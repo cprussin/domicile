@@ -95,6 +95,7 @@ describe("ShellWindow", () => {
         barHiddenAt: undefined,
         // The view reports these later.
         description: undefined,
+        extensionWindow: undefined,
         icon: undefined,
         id: browserWindowId("2"),
         isApp: false,

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
-import type { ShowMessageBoxMessage } from "./message-boxes.ts";
+import type {
+  MessageBoxRequest,
+  ShowMessageBoxMessage,
+} from "./message-boxes.ts";
 import { boxFor, createMessageBoxes } from "./message-boxes.ts";
 
 describe("boxFor", () => {
@@ -81,7 +84,9 @@ describe("boxFor", () => {
 describe("createMessageBoxes", () => {
   it("resolves each box with its own answer", async () => {
     const sent: ShowMessageBoxMessage[] = [];
-    const boxes = createMessageBoxes((message) => sent.push(message));
+    const boxes = createMessageBoxes((message) => {
+      sent.push(message as ShowMessageBoxMessage);
+    });
 
     const first = boxes.ask(3, { message: "First?" });
     const second = boxes.ask(3, { message: "Second?" });
@@ -107,12 +112,61 @@ describe("createMessageBoxes", () => {
 
   it("rejects a box the engine can't take, sending nothing", async () => {
     const sent: ShowMessageBoxMessage[] = [];
-    const boxes = createMessageBoxes((message) => sent.push(message));
+    const boxes = createMessageBoxes((message) => {
+      sent.push(message as ShowMessageBoxMessage);
+    });
 
     await expect(
       boxes.ask(3, { buttons: Array(17).fill("x"), message: "" }),
     ).rejects.toThrow("at most 16 buttons");
     expect(sent).toEqual([]);
+  });
+
+  it("shows a box of an app with no window in a window of its own, until answered", async () => {
+    const sent: MessageBoxRequest[] = [];
+    const boxes = createMessageBoxes((message) => sent.push(message));
+
+    const answer = boxes.askAlone(9, "Element", { message: "No keyring" });
+
+    expect(sent).toEqual([
+      { title: "Element", type: "open_window", url: "about:blank", window: 9 },
+      boxFor(9, 1, { message: "No keyring" }),
+    ]);
+    boxes.hear({
+      box: 1,
+      checkbox_checked: false,
+      response: 0,
+      type: "message_box_answered",
+      window: 9,
+    });
+    expect(await answer).toEqual({ checkboxChecked: false, response: 0 });
+    expect(sent.slice(2)).toEqual([{ type: "destroy_window", window: 9 }]);
+  });
+
+  it("cancels a box in its own window as the user closes the window", () => {
+    const sent: MessageBoxRequest[] = [];
+    const boxes = createMessageBoxes((message) => sent.push(message));
+    void boxes.askAlone(9, "Element", { message: "No keyring" });
+
+    boxes.closeAsked(9);
+    // An app's own window goes through its `close` listeners instead.
+    boxes.closeAsked(3);
+
+    // The engine answers the box with its cancel as the window goes.
+    expect(sent.slice(2)).toEqual([{ type: "destroy_window", window: 9 }]);
+  });
+
+  it("closes its own window when the box can't be asked", async () => {
+    const sent: MessageBoxRequest[] = [];
+    const boxes = createMessageBoxes((message) => sent.push(message));
+
+    await expect(
+      boxes.askAlone(9, "Element", {
+        buttons: Array.from({ length: 17 }, String),
+        message: "Too many",
+      }),
+    ).rejects.toThrow();
+    expect(sent.at(-1)).toEqual({ type: "destroy_window", window: 9 });
   });
 
   it("throws for an answer to a box nothing asked", () => {

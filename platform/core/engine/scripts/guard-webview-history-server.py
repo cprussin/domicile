@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Serves /one, /two and /slow for guard-webview-history.sh.
+"""Serves /one, /two, their icons and /slow for guard-webview-history.sh.
 
   /one    where the window starts
   /two    where it goes next
+  /one.png, /two.png  their icons, told apart by width
   /slow   answers after --slow-seconds, or never if the browser hangs up
 
 - Pages log `GUARD guest-shown path=… serial=… persisted=…` on `pageshow`, so
@@ -13,22 +14,25 @@
 
 import argparse
 import select
+import struct
 import sys
 import threading
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 # guard-webview-history.js navigates to these paths and the guard compares
 # them. Not "/", so a stray request gets a 404.
 FAST_PATHS = ("/one", "/two")
 SLOW_PATH = "/slow"
+# Each page's icon, by its width: the shell reads the width.
+ICON_WIDTHS = {"/one.png": 16, "/two.png": 32}
 
 PAGE = """<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <title>{path}</title>
-    <!-- What the element's `favicon` must name: never fetched, because the
-         browser reports the icon a page links rather than one it loaded. -->
+    <!-- What the element's `favicon` must hold. -->
     <link rel="icon" href="{path}.png" />
   </head>
   <body>
@@ -48,8 +52,26 @@ PAGE = """<!doctype html>
 """
 
 
+def png(width):
+    """A blue square, `width` pixels on a side."""
+
+    def chunk(name, data):
+        body = name + data
+        return (
+            struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body))
+        )
+
+    row = b"\0" + b"\x20\x40\xc0" * width
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, width, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(row * width))
+        + chunk(b"IEND", b"")
+    )
+
+
 class HasAHistory(BaseHTTPRequestHandler):
-    """Answers the three paths, and everything else with a 404."""
+    """Answers the paths above, and everything else with a 404."""
 
     # Set by main(): BaseHTTPRequestHandler is instantiated per request.
     slow_seconds = 0.0
@@ -73,6 +95,14 @@ class HasAHistory(BaseHTTPRequestHandler):
             if hung_up:
                 sys.stderr.write("abandoned %s\n" % self.path)
                 return
+        elif self.path in ICON_WIDTHS:
+            icon = png(ICON_WIDTHS[self.path])
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(icon)))
+            self.end_headers()
+            self.wfile.write(icon)
+            return
         elif self.path not in FAST_PATHS:
             self.send_error(404, "this server has three pages: /one /two /slow")
             return

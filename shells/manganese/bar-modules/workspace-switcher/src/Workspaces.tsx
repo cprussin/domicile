@@ -38,6 +38,8 @@ type Props = {
    * chips' cards stay closed.
    */
   overviewOpen: boolean;
+  /** The workspaces with a window shared, which get a dot. */
+  shared: readonly string[];
   /** The titles of each workspace's windows, by name, for its card. */
   titles: Readonly<Partial<Record<string, readonly ListedTitle[]>>>;
   /** This screen's workspaces, in order. */
@@ -53,7 +55,8 @@ type Props = {
  * white outline; the rest are slightly dimmed and light up under the pointer.
  *
  * A workspace an agent is working on, seen or not, gets a dot in the agents'
- * violet at its corner.
+ * violet at its corner; one with a window shared, as on a call, a red dot
+ * beside it.
  *
  * Resting the pointer on a chip opens its card: the workspace's name and its
  * windows' titles ({@link WorkspaceCard}). Cards stay closed while the
@@ -74,6 +77,7 @@ export const Workspaces = ({
   measureChip = offsetPlace,
   onSelect,
   overviewOpen,
+  shared,
   titles,
   workspaces,
 }: Props) => {
@@ -104,12 +108,14 @@ export const Workspaces = ({
                 // be wrong: a press on it switches back via
                 // `workspaceAutoBackAndForth`.
                 aria-current={name === current ? "true" : undefined}
-                // The number, and what the dot says.
-                aria-label={
-                  agents.includes(name)
-                    ? `${name}, an agent is working here`
-                    : undefined
-                }
+                // The number, and what the dots say.
+                aria-label={[
+                  name,
+                  ...(agents.includes(name)
+                    ? ["an agent is working here"]
+                    : []),
+                  ...(shared.includes(name) ? ["a window is shared here"] : []),
+                ].join(", ")}
                 className={cx(
                   chipStyles,
                   workspaceStyles({
@@ -132,7 +138,10 @@ export const Workspaces = ({
                 type="button"
               >
                 <span className={labelStyles}>{name}</span>
-                {agents.includes(name) && <AgentDot />}
+                <Dots
+                  agent={agents.includes(name)}
+                  shared={shared.includes(name)}
+                />
               </button>
             }
           />
@@ -154,7 +163,10 @@ export const Workspaces = ({
           {workspaces.map((name) => (
             <span className={chipStyles} data-label={name} key={name}>
               <span className={labelStyles}>{name}</span>
-              {agents.includes(name) && <AgentDot />}
+              <Dots
+                agent={agents.includes(name)}
+                shared={shared.includes(name)}
+              />
             </span>
           ))}
         </div>
@@ -198,9 +210,12 @@ const WorkspaceCard = ({
   );
 };
 
-/** The dot on a workspace an agent is working on. */
-const AgentDot = () => (
-  <span aria-hidden="true" className={agentDotStyles} data-agent="" />
+/** The dots on a workspace with a window shared or an agent working. */
+const Dots = ({ agent, shared }: { agent: boolean; shared: boolean }) => (
+  <span aria-hidden="true" className={dotsStyles}>
+    {shared && <span className={dotStyles({ of: "shared" })} data-shared="" />}
+    {agent && <span className={dotStyles({ of: "agent" })} data-agent="" />}
+  </span>
 );
 
 /**
@@ -253,7 +268,7 @@ const chipStyles = css({
   minInlineSize: 6,
   paddingBlock: 0,
   paddingInline: 2,
-  // For the agent's dot.
+  // For its dots.
   position: "relative",
   textAlign: "center",
 });
@@ -284,16 +299,27 @@ const cardQuietStyles = css({
 // In the chip's top end corner, inside it so the highlight's rounded clip
 // keeps it whole, ringed in the bar's photo color so it reads over a bright
 // wallpaper and over the white highlight alike.
-const agentDotStyles = css({
-  backgroundColor: "agent",
-  blockSize: 1.5,
-  borderRadius: "full",
-  boxShadow: "0 0 0 0.09375rem {colors.onPhoto}",
-  inlineSize: 1.5,
+const dotsStyles = hstack({
+  gap: 0.75,
   insetBlockStart: 0.5,
   insetInlineEnd: 0.5,
   pointerEvents: "none",
   position: "absolute",
+});
+
+const dotStyles = cva({
+  base: {
+    blockSize: 1.5,
+    borderRadius: "full",
+    boxShadow: "0 0 0 0.09375rem {colors.onPhoto}",
+    inlineSize: 1.5,
+  },
+  variants: {
+    of: {
+      agent: { backgroundColor: "agent" },
+      shared: { backgroundColor: "danger" },
+    },
+  },
 });
 
 const workspaceStyles = cva({

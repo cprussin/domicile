@@ -2,7 +2,7 @@
 # Tests the verdict block of `guard-shell-local-network.sh`: which side it
 # blames and what it passes.
 #
-# The block is read from the real script. The control's second leg passes
+# The block is read from the real script. The control's later legs pass
 # on an absent picture, but only after its first leg found one.
 set -u
 
@@ -64,18 +64,26 @@ expect "nothing drawn blames the harness" "yes" "$(says "shell 2" "harness")"
 expect "an unusable probe fails" "fail" "$(verdict "shell 3")"
 
 echo
-echo "the control — a public page, its own picture and then loopback's"
-expect "shown then held is the pass" "pass" "$(verdict "control 0 1")"
-expect "loopback shown too is a failure" "fail" "$(verdict "control 0 0")"
+echo "the control — a public page, its own picture, loopback's, and an unnamed origin's"
+expect "shown then held is the pass" "pass" "$(verdict "control 0 1 1")"
+expect "loopback shown too is a failure" "fail" "$(verdict "control 0 0 1")"
 expect "and says LNA is not holding anything" "yes" \
-  "$(says "control 0 0" "not holding anything")"
+  "$(says "control 0 0 1" "not holding anything")"
+expect "an unnamed origin's picture shown is a failure" "fail" \
+  "$(verdict "control 0 1 0")"
+expect "and says the policy does not hold" "yes" \
+  "$(says "control 0 1 0" "ShellContentSecurityPolicy")"
+expect "an unnamed leg that measured nothing fails" "fail" \
+  "$(verdict "control 0 1 2")"
+expect "an unusable probe fails the unnamed leg" "fail" \
+  "$(verdict "control 0 1 3")"
 expect "a first leg that saw nothing fails, however right the second looks" \
-  "fail" "$(verdict "control 1 1")"
+  "fail" "$(verdict "control 1 1 1")"
 expect "and so does one whose second leg found it" "fail" \
-  "$(verdict "control 1 0")"
-expect "a first leg that measured nothing fails" "fail" "$(verdict "control 2 1")"
-expect "a second leg that measured nothing fails" "fail" "$(verdict "control 0 2")"
-expect "an unusable probe fails the second leg" "fail" "$(verdict "control 0 3")"
+  "$(verdict "control 1 0 1")"
+expect "a first leg that measured nothing fails" "fail" "$(verdict "control 2 1 1")"
+expect "a second leg that measured nothing fails" "fail" "$(verdict "control 0 2 1")"
+expect "an unusable probe fails the second leg" "fail" "$(verdict "control 0 3 1")"
 
 echo
 echo "a run that measured nothing at all"

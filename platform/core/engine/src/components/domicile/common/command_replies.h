@@ -86,6 +86,16 @@ struct ReplySitePermissions : SiteSettings {
                          const ReplySitePermissions&) = default;
 };
 
+// A part of a site the user hid from a browser window.
+struct HiddenElement {
+  // What the user saw it called, such as "Newsletter".
+  std::string name;
+  // The CSS selector whose matches are hidden.
+  std::string selector;
+
+  friend bool operator==(const HiddenElement&, const HiddenElement&) = default;
+};
+
 // Each protection the site has on or off of its own.
 struct SitePrivacyProtections {
   std::optional<bool> block_popups;
@@ -97,11 +107,13 @@ struct SitePrivacyProtections {
                          const SitePrivacyProtections&) = default;
 };
 
-// One site with ad blocking or protections of its own in one browser
-// profile.
+// One site with ad blocking, protections or hidden parts of its own in one
+// browser profile.
 struct SitePrivacy {
-  // `None` for a site with only protections of its own.
+  // `None` for a site that keeps its profile's.
   std::optional<AdBlocking> block_ads_and_trackers;
+  // What the user hid on the site, oldest first.
+  std::vector<HiddenElement> hidden = {};
   // The browser profile's id.
   std::string profile;
   // Each protection the site has on or off of its own.
@@ -122,7 +134,7 @@ struct ReplySitePrivacy {
 };
 
 // The engine stored a site's setting, a preferred media device, whether
-// an extension is enabled or an extension's settings.
+// an extension is enabled, an extension's settings or a flag.
 struct ReplySet {
 
   friend bool operator==(const ReplySet&, const ReplySet&) = default;
@@ -177,8 +189,36 @@ struct ReplyMediaDevices : MediaDevices {
                          const ReplyMediaDevices&) = default;
 };
 
+// Keys a command was given that something else holds.
+struct BlockedKeys {
+  // Who holds them, such as `Bitwarden: Lock the vault`, or `the desktop`
+  // for the shell's own keys.
+  std::string holder;
+  std::string keys;
+
+  friend bool operator==(const BlockedKeys&, const BlockedKeys&) = default;
+};
+
+// One of an extension's commands and its keys, which `settings.commands`
+// changes.
+struct ExtensionCommand {
+  // Keys it was given and cannot have, since something else holds them.
+  std::optional<BlockedKeys> blocked;
+  // What the extension says it does; empty for its action's own.
+  std::string description;
+  // The keys that run it, such as `Ctrl+Shift+K`, or empty for none.
+  std::string keys;
+  std::string name;
+
+  friend bool operator==(const ExtensionCommand&,
+                         const ExtensionCommand&) = default;
+};
+
 // One installed extension.
 struct InstalledExtension {
+  // Its `chrome.commands`, its action's own (`_execute_action`) first.
+  // An engine that lists none sends none.
+  std::vector<ExtensionCommand> commands = {};
   std::string description;
   bool enabled = false;
   // The file of its manifest icon closest to 128px, or none when its
@@ -293,6 +333,14 @@ struct ReplyDeleted {
   friend bool operator==(const ReplyDeleted&, const ReplyDeleted&) = default;
 };
 
+// The engine added this many visits.
+struct ReplyImportedVisits {
+  uint32_t added = 0;
+
+  friend bool operator==(const ReplyImportedVisits&,
+                         const ReplyImportedVisits&) = default;
+};
+
 // The engine cleared the browsing data or a host's site data.
 struct ReplyCleared {
 
@@ -317,6 +365,69 @@ struct ReplySiteData {
   friend bool operator==(const ReplySiteData&, const ReplySiteData&) = default;
 };
 
+// The kinds of reason a flag can't be changed.
+enum class FlagReason {
+  kPlatform,
+  kMissingPart,
+  kProtection,
+  kUnchecked,
+  kCommandLine,
+};
+
+// Why a flag can't be changed.
+struct FlagUnavailable {
+  // What it is about: the platforms a flag is for, what a site or an
+  // extension could do, or the switch that sets the flag. Empty when the
+  // reason says it all.
+  std::string detail;
+  FlagReason reason;
+
+  friend bool operator==(const FlagUnavailable&,
+                         const FlagUnavailable&) = default;
+};
+
+// One of Chromium's flags.
+struct EngineFlag {
+  // The option it is set to, an index into `options`.
+  uint32_t chosen = 0;
+  std::string description;
+  // Its name in `chrome://flags/#<id>`, such as `overlay-scrollbars`.
+  std::string id;
+  std::string name;
+  // Whether its feature is on in the running engine. Absent for a flag that
+  // is a command-line switch.
+  std::optional<bool> on;
+  // What it can be set to. The first is its default.
+  std::vector<std::string> options;
+  // The option the engine started with, an index into `options`.
+  uint32_t running = 0;
+  // The text the engine started with.
+  std::optional<std::string> running_text;
+  // The text of a flag that takes some, such as a list of sites.
+  std::optional<std::string> text;
+  // Why it can't be changed. Absent for one that can.
+  std::optional<FlagUnavailable> unavailable;
+
+  friend bool operator==(const EngineFlag&, const EngineFlag&) = default;
+};
+
+// Every flag the engine was built with.
+struct EngineFlags {
+  std::vector<EngineFlag> flags;
+  // The engine started without the chosen flags, because it kept failing
+  // with them or was told to.
+  bool left_out = false;
+
+  friend bool operator==(const EngineFlags&, const EngineFlags&) = default;
+};
+
+// Every one of Chromium's flags the engine was built with.
+struct ReplyEngineFlags : EngineFlags {
+
+  friend bool operator==(const ReplyEngineFlags&,
+                         const ReplyEngineFlags&) = default;
+};
+
 // Whether the touchpads rest while a keyboard types.
 struct ReplyDisableWhileTyping {
   bool enabled = false;
@@ -332,6 +443,13 @@ struct ReplyDevtools {
   friend bool operator==(const ReplyDevtools&, const ReplyDevtools&) = default;
 };
 
+// The connection now carries DevTools Protocol messages.
+struct ReplyDebugPipe {
+
+  friend bool operator==(const ReplyDebugPipe&,
+                         const ReplyDebugPipe&) = default;
+};
+
 // A browser window as the user has it now, as `browser_windows` lists it.
 struct BrowserWindowLayout {
   // The shell's focused page is this window's. The user's keyboard is in
@@ -340,6 +458,9 @@ struct BrowserWindowLayout {
   std::optional<uint32_t> height;
   // Its id in the engine.
   std::string id;
+  // The renderer process its page is in, absent for none, as for an
+  // unloaded page.
+  std::optional<int32_t> pid;
   // Its page's size in CSS pixels, absent while the shell doesn't draw it.
   std::optional<uint32_t> width;
 
@@ -383,6 +504,9 @@ struct ReplyRefused {
   friend bool operator==(const ReplyRefused&, const ReplyRefused&) = default;
 };
 
+// Each enum's value by its name on the wire.
+std::string_view NameOf(FlagReason value);
+
 // Each line as its reader reads it, tag and all.
 base::DictValue WriteLine(const ReplyLoaded& line);
 base::DictValue WriteLine(const ReplyOpened& line);
@@ -398,10 +522,13 @@ base::DictValue WriteLine(const ReplyBrowserProfiles& line);
 base::DictValue WriteLine(const ReplyHistory& line);
 base::DictValue WriteLine(const ReplyVisits& line);
 base::DictValue WriteLine(const ReplyDeleted& line);
+base::DictValue WriteLine(const ReplyImportedVisits& line);
 base::DictValue WriteLine(const ReplyCleared& line);
 base::DictValue WriteLine(const ReplySiteData& line);
+base::DictValue WriteLine(const ReplyEngineFlags& line);
 base::DictValue WriteLine(const ReplyDisableWhileTyping& line);
 base::DictValue WriteLine(const ReplyDevtools& line);
+base::DictValue WriteLine(const ReplyDebugPipe& line);
 base::DictValue WriteLine(const ReplyBrowserWindows& line);
 base::DictValue WriteLine(const ReplyPrivateAreas& line);
 base::DictValue WriteLine(const ReplyRefused& line);

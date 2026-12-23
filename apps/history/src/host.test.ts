@@ -6,6 +6,7 @@ import {
 
 import type { HistoryHost } from "./host";
 import { spawnedHost } from "./host";
+import type { ImportProgress } from "./import-source";
 
 /** The host over fake processes, with what it already asked. */
 const started = <T>(ask: (host: HistoryHost) => T) =>
@@ -93,6 +94,59 @@ describe(spawnedHost, () => {
       });
       hosts[0]?.answer({ id: 3, type: "opened" });
       await opened;
+    });
+
+    it("lists the browsers to import from, each with its last import", async () => {
+      const { asked, hosts } = await started((host) => host.importSources());
+      expect(hosts[0]?.sent).toEqual([{ id: 1, type: "import_sources" }]);
+      const chrome = {
+        from: "Google Chrome",
+        id: "google-chrome/Default",
+        profile: "Personal",
+      };
+      hosts[0]?.answer({
+        id: 1,
+        sources: [
+          { ...chrome, account: "sam@example.com", last_import: 5 },
+          { ...chrome, account: null, last_import: null },
+        ],
+        type: "import_sources",
+      });
+      expect(await asked).toEqual([
+        { ...chrome, account: "sam@example.com", lastImport: 5 },
+        { ...chrome, account: undefined, lastImport: undefined },
+      ]);
+    });
+
+    it("imports a history, saying how far it has got until it ends", async () => {
+      const progress: ImportProgress[] = [];
+      const { asked, host, hosts } = await started((host) =>
+        host.importHistory("google-chrome/Default", (reached) => {
+          progress.push(reached);
+        }),
+      );
+      expect(hosts[0]?.sent).toEqual([
+        { id: 1, source: "google-chrome/Default", type: "import_history" },
+      ]);
+      hosts[0]?.answer({ done: 0, total: 2, type: "import_progress" });
+      hosts[0]?.answer({ done: 2, total: 2, type: "import_progress" });
+      hosts[0]?.answer({ added: 1, id: 1, type: "imported_history" });
+      expect(await asked).toBe(1);
+      expect(progress).toEqual([
+        { done: 0, total: 2 },
+        { done: 2, total: 2 },
+      ]);
+
+      hosts[0]?.answer({ done: 0, total: 9, type: "import_progress" });
+      const removed = host.removeImportedHistory();
+      await settled();
+      expect(hosts[0]?.sent.at(-1)).toEqual({
+        id: 2,
+        type: "remove_imported_history",
+      });
+      hosts[0]?.answer({ id: 2, type: "deleted" });
+      await removed;
+      expect(progress).toHaveLength(2);
     });
 
     it("rejects with the host's reason when it refuses", async () => {

@@ -2110,6 +2110,93 @@
           ]
         },
         {
+          "description": "What a page's drag carries, for the native windows it goes over. Sent\nbefore its first [`ChromeMessage::Drag`]; replaces the last drag's.",
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DragItem"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "drag_contents"
+            }
+          },
+          "required": [
+            "type",
+            "items"
+          ]
+        },
+        {
+          "description": "A page's drag over a native app. See [`drag::Drag`].",
+          "type": "object",
+          "properties": {
+            "app_id": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "drag"
+            }
+          },
+          "oneOf": [
+            {
+              "description": "Over the window, at `x`, `y` in what the client drew, as pointer motion\nis. The first one enters the window.",
+              "type": "object",
+              "properties": {
+                "phase": {
+                  "type": "string",
+                  "const": "motion"
+                },
+                "x": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "y": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": [
+                "phase",
+                "x",
+                "y"
+              ]
+            },
+            {
+              "description": "Off the window, or canceled over it.",
+              "type": "object",
+              "properties": {
+                "phase": {
+                  "type": "string",
+                  "const": "leave"
+                }
+              },
+              "required": [
+                "phase"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "phase": {
+                  "type": "string",
+                  "const": "drop"
+                }
+              },
+              "required": [
+                "phase"
+              ]
+            }
+          ],
+          "required": [
+            "type",
+            "app_id"
+          ]
+        },
+        {
           "description": "Pointer button changed over an app. `button` is a Linux input event code\n(e.g. `0x110` = left, `0x111` = right, `0x112` = middle).",
           "type": "object",
           "properties": {
@@ -3661,6 +3748,27 @@
         }
       ]
     },
+    "DragItem": {
+      "description": "One thing a drag can be dropped as.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "description": "The bytes, as padded base64.",
+          "type": "string"
+        },
+        "mime_types": {
+          "description": "Every MIME type `data` is offered as.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "mime_types",
+        "data"
+      ]
+    },
     "EmulatedInput": {
       "description": "One event of a [`ChromeMessage::Emulate`].",
       "oneOf": [
@@ -3788,7 +3896,7 @@
           ]
         },
         {
-          "description": "Give the native window `window`, a `list-windows` id, the agent's\nkeyboard focus. Only an [`ChromeMessage::Emulate`] with an `agent`\ntakes it.",
+          "description": "Give the native window `window`, a `list-windows` id, keyboard focus,\nand send the rest once it has it: the agent's keyboard, or without an\n`agent` the user's, which the shell moves or refuses to\n([`HostMessage::FocusRequested`]).",
           "type": "object",
           "properties": {
             "kind": {
@@ -3824,9 +3932,16 @@
       ]
     },
     "ExtensionSettings": {
-      "description": "One extension's chrome://extensions settings, in\n[`HostMessage::Extensions`]. Each is left as the user set it when absent.",
+      "description": "One extension's chrome://extensions settings, in\n[`HostMessage::Extensions`]. Each is left as the user set it when absent,\nas is a command `commands` leaves out.",
       "type": "object",
       "properties": {
+        "commands": {
+          "description": "Keys for its commands, by command name, as Chrome spells them, such as\n`\"Ctrl+Shift+K\"`; `\"\"` for none.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "file_access": {
           "description": "Runs on `file://` pages.",
           "type": [
@@ -4072,6 +4187,38 @@
           "type": "string",
           "const": "other"
         }
+      ]
+    },
+    "FilledPassword": {
+      "description": "The password a [`SystemRequest::FillLogin`] types, and the field's ref.",
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "value": {
+          "$ref": "#/$defs/Passphrase"
+        }
+      },
+      "required": [
+        "field",
+        "value"
+      ]
+    },
+    "FilledUsername": {
+      "description": "The username a [`SystemRequest::FillLogin`] types, and the field's ref.",
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "value"
       ]
     },
     "FoundIcon": {
@@ -6243,7 +6390,7 @@
           "$ref": "#/$defs/WindowKind"
         },
         "pid": {
-          "description": "A native window's process.",
+          "description": "A native window's process, or a browser window's page's renderer.\nThe compositor doesn't know the renderer: the engine says it.",
           "type": [
             "integer",
             "null"
@@ -6615,7 +6762,7 @@
       ]
     },
     "Passphrase": {
-      "description": "A passphrase typed at the lock screen.\n\nA newtype so that its [`Debug`] never prints the secret: a `debug!` of a\n[`ChromeMessage::Unlock`] must not put the passphrase in the journal. Read\nit only through [`Passphrase::as_str`]. Serialized as a plain string.",
+      "description": "A passphrase typed at the lock screen, or a password filled in an app.\n\nA newtype so that its [`Debug`] never prints the secret: a `debug!` of a\n[`ChromeMessage::Unlock`] must not put the passphrase in the journal. Read\nit only through [`Passphrase::as_str`]. Serialized as a plain string.",
       "type": "string"
     },
     "PointerAxisSource": {
@@ -8950,6 +9097,31 @@
           ]
         },
         {
+          "description": "The username and password fields a window shows, each by its ref in the\naccessibility tree. A form that asks in two steps has one of them, and\na window with no login form neither.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "login_form"
+            },
+            "password": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "username": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
           "description": "A page ran the command, and what it printed, if anything.",
           "type": "object",
           "properties": {
@@ -8969,7 +9141,7 @@
           ]
         },
         {
-          "description": "The window's states were replaced, or the color temperature set.",
+          "description": "The window's states were replaced, the color temperature set, or the\nlogin filled.",
           "type": "object",
           "properties": {
             "kind": {
@@ -9689,6 +9861,60 @@
           "required": [
             "call",
             "window"
+          ]
+        },
+        {
+          "description": "Find where a login goes in the client window `app_id`, for a password\nmanager to fill. Read from the app's accessibility tree, so an app with\nnone fails. Answered with [`SystemReply::LoginForm`].",
+          "type": "object",
+          "properties": {
+            "app_id": {
+              "type": "string"
+            },
+            "call": {
+              "type": "string",
+              "const": "login_form"
+            }
+          },
+          "required": [
+            "call",
+            "app_id"
+          ]
+        },
+        {
+          "description": "Type a login in the fields [`SystemReply::LoginForm`] named, replacing\nwhat they hold. Refused for a field of another process, and for a\npassword in a field that shows its text. Answered with\n[`SystemReply::Set`].",
+          "type": "object",
+          "properties": {
+            "app_id": {
+              "type": "string"
+            },
+            "call": {
+              "type": "string",
+              "const": "fill_login"
+            },
+            "password": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FilledPassword"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "username": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FilledUsername"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "call",
+            "app_id"
           ]
         },
         {

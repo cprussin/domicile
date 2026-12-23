@@ -515,7 +515,7 @@ impl Store {
         Store {
             applications: application_dirs(&data_dirs),
             held: Mutex::new(Held {
-                notifications: Notifications::new(TrayIcons::new(data_dirs, theme)),
+                notifications: Notifications::new(TrayIcons::new(data_dirs, theme), now()),
                 portal: PortalNotifications::default(),
             }),
             publish: OnceLock::new(),

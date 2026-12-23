@@ -29,6 +29,11 @@ void DieIfTheShellDied(const GURL& page,
                        base::TerminationStatus status,
                        int exit_code);
 
+// From now on DieIfTheShellDied returns for the shell's page too. Called as the
+// engine starts to exit: a session's end signals the renderers as well, so the
+// shell's may go first, and the engine still has to end cleanly.
+void ExpectTheShellToDie();
+
 }  // namespace domicile
 
 #endif  // COMPONENTS_DOMICILE_BROWSER_SHELL_DEATH_H_

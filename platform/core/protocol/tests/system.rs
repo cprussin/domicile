@@ -6,11 +6,12 @@
 use std::collections::BTreeMap;
 
 use domicile_protocol::{
-    named_window, AppName, Bus, ChromeMessage, DirEntry, FileType, FoundIcon, HostMessage,
-    InhibitorAction, InstalledApp, KeymapChoice, ListedKeymap, Opener, PreviewedWindow,
-    RecordMicrophone, RecordedSource, ResizeEdges, Scale, ScriptedRecording, ShellBinding,
-    ShellCommandHelp, ShotRect, Signal, Stream, SystemEnd, SystemError, SystemErrorKind,
-    SystemEvent, SystemReply, SystemRequest, UnlockRefusal, WindowRequest, WindowState,
+    named_window, AppName, Bus, ChromeMessage, DirEntry, FileType, FilledPassword, FilledUsername,
+    FoundIcon, HostMessage, InhibitorAction, InstalledApp, KeymapChoice, ListedKeymap, Opener,
+    PreviewedWindow, RecordMicrophone, RecordedSource, ResizeEdges, Scale, ScriptedRecording,
+    ShellBinding, ShellCommandHelp, ShotRect, Signal, Stream, SystemEnd, SystemError,
+    SystemErrorKind, SystemEvent, SystemReply, SystemRequest, UnlockRefusal, WindowRequest,
+    WindowState,
 };
 
 fn chrome(json: &str) -> ChromeMessage {
@@ -595,6 +596,66 @@ fn a_window_preview_is_answered_with_its_frame() {
         }),
         r#"{"type":"system_reply","id":12,"reply":{"kind":"preview","frame":"data:image/png;base64,AA=="}}"#
     );
+}
+
+/// The shell finds an app's login fields, then fills them with what the
+/// password manager gave it.
+#[test]
+fn a_login_form_is_found_then_filled() {
+    assert_eq!(
+        chrome(
+            r#"{"type":"system_request","id":14,"request":{"call":"login_form","app_id":"app-3"}}"#
+        ),
+        ChromeMessage::SystemRequest {
+            id: 14,
+            request: SystemRequest::LoginForm {
+                app_id: "app-3".into()
+            },
+        }
+    );
+    assert_eq!(
+        host(&HostMessage::SystemReply {
+            id: 14,
+            reply: SystemReply::LoginForm {
+                username: None,
+                password: Some(":1.7/pass".into()),
+            },
+        }),
+        r#"{"type":"system_reply","id":14,"reply":{"kind":"login_form","password":":1.7/pass"}}"#
+    );
+    assert_eq!(
+        chrome(
+            r#"{"type":"system_request","id":15,"request":{"call":"fill_login","app_id":"app-3","username":{"field":":1.7/user","value":"alex"},"password":{"field":":1.7/pass","value":"s3cret"}}}"#
+        ),
+        ChromeMessage::SystemRequest {
+            id: 15,
+            request: SystemRequest::FillLogin {
+                app_id: "app-3".into(),
+                username: Some(FilledUsername {
+                    field: ":1.7/user".into(),
+                    value: "alex".into(),
+                }),
+                password: Some(FilledPassword {
+                    field: ":1.7/pass".into(),
+                    value: "s3cret".into(),
+                }),
+            },
+        }
+    );
+}
+
+/// A request logged for debugging must not hold the password.
+#[test]
+fn a_filled_password_is_never_printed() {
+    let filled = SystemRequest::FillLogin {
+        app_id: "app-3".into(),
+        username: None,
+        password: Some(FilledPassword {
+            field: ":1.7/pass".into(),
+            value: "s3cret".into(),
+        }),
+    };
+    assert!(!format!("{filled:?}").contains("s3cret"));
 }
 
 /// Without a file the shell's dialog picks the area; with one the whole desk

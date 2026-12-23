@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "third_party/blink/public/web/web_blob.h"
 #include "v8/include/v8-array-buffer.h"
 #include "v8/include/v8-container.h"
 #include "v8/include/v8-context.h"
@@ -253,6 +254,15 @@ v8::MaybeLocal<v8::Value> CopyArray(v8::Isolate* isolate,
   return copy;
 }
 
+// The file or blob `value` is, or a null one. It crosses as an object of the
+// other world for the same bytes, as Electron gives it: a preload asks for
+// the path of a File the page hands it.
+blink::WebBlob BlobOf(v8::Isolate* isolate, v8::Local<v8::Object> value) {
+  // Only Blink's own objects are asked: a plain one is no blob.
+  return value->IsApiWrapper() ? blink::WebBlob::FromV8Value(isolate, value)
+                               : blink::WebBlob();
+}
+
 v8::MaybeLocal<v8::Value> CopyObject(v8::Isolate* isolate,
                                      v8::Local<v8::Context> from,
                                      v8::Local<v8::Context> to,
@@ -313,6 +323,10 @@ v8::MaybeLocal<v8::Value> Copy(v8::Isolate* isolate,
     return v8::Date::New(to, value.As<v8::Date>()->ValueOf());
   } else if (value->IsArray()) {
     return CopyArray(isolate, from, to, value.As<v8::Array>(), depth);
+  } else if (blink::WebBlob blob = BlobOf(isolate, value.As<v8::Object>());
+             !blob.IsNull()) {
+    v8::Context::Scope scope(to);
+    return blob.ToV8Value(isolate);
   } else {
     return CopyObject(isolate, from, to, value.As<v8::Object>(), depth);
   }

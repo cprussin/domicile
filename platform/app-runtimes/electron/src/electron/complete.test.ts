@@ -52,6 +52,28 @@ describe(completeElectron, () => {
     ]);
   });
 
+  it("sets a member that keeps a private field, as LosslessCut sets app.name", () => {
+    class App {
+      #name = "host";
+      get name() {
+        return this.#name;
+      }
+      set name(name: string) {
+        this.#name = name;
+      }
+    }
+    const electron = completeElectron(
+      { app: new App() },
+      "LosslessCut",
+      hooks().hooks,
+    );
+    const app = electron.app as App;
+
+    app.name = "LosslessCut";
+
+    expect(app.name).toBe("LosslessCut");
+  });
+
   it("logs once a read of what Electron doesn't have, and gives undefined", () => {
     const { hooks: h, said } = hooks();
     const electron = completeElectron({ app: {} }, "Slack", h);

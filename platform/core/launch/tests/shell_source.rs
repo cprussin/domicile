@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use domicile_control::shell_origin::ShellOrigin;
 use domicile_launch::shell_path::{Shell, ShellFiles, ShellPathError};
 use domicile_launch::shell_source::{imports_a_package, shell_source, ShellSource};
 
@@ -48,6 +49,7 @@ fn a_bundle_is_served_as_it_is() {
         ),
         Ok(ShellSource::Module(Shell {
             files: ShellFiles::Directory,
+            origins: Vec::new(),
             root: "/home/me/desk/dist".into(),
             module: "shell.js".into(),
         }))
@@ -101,6 +103,7 @@ fn a_word_that_is_a_file_where_it_was_typed_is_the_file() {
         ),
         Ok(ShellSource::Module(Shell {
             files: ShellFiles::Directory,
+            origins: Vec::new(),
             root: "/home/me/desk".into(),
             module: "shell.js".into(),
         }))
@@ -122,6 +125,7 @@ fn a_packaged_desktop_s_module_is_its_own() {
         ),
         Ok(ShellSource::Module(Shell {
             files: ShellFiles::Directory,
+            origins: Vec::new(),
             root: "/nix/store/x-page".into(),
             module: "shell.js".into(),
         }))
@@ -197,7 +201,37 @@ fn javascript_its_package_json_names_as_the_shell_is_served_as_it_is() {
         ),
         Ok(ShellSource::Module(Shell {
             files: ShellFiles::Directory,
+            origins: Vec::new(),
             root: "/home/me/desk/dist".into(),
+            module: "shell.js".into(),
+        }))
+    );
+}
+
+#[test]
+fn a_named_module_reached_through_a_parent_is_served_as_it_is() {
+    assert_eq!(
+        source(
+            "../other/dist/shell.js",
+            &[
+                (
+                    "/home/me/desk/../other/package.json",
+                    r#"{"domicile":{"shell":"dist/shell.js"}}"#
+                ),
+                (
+                    "/home/me/other/package.json",
+                    r#"{"domicile":{"shell":"dist/shell.js"}}"#
+                ),
+                (
+                    "/home/me/desk/../other/dist/shell.js",
+                    r#"import x from "zod"; export const Shell = x;"#
+                ),
+            ]
+        ),
+        Ok(ShellSource::Module(Shell {
+            files: ShellFiles::Directory,
+            origins: Vec::new(),
+            root: "/home/me/desk/../other/dist".into(),
             module: "shell.js".into(),
         }))
     );
@@ -209,7 +243,7 @@ fn a_directory_s_named_module_is_never_built() {
     let files = [
         (
             "/home/me/desk/package.json",
-            r#"{"domicile":{"shell":"dist/shell.js"}}"#,
+            r#"{"domicile":{"origins":["https://api.example.com"],"shell":"dist/shell.js"}}"#,
         ),
         ("/home/me/desk/dist/package.json", r#"{"type":"module"}"#),
         ("/home/me/desk/dist/shell.js", r#"import x from "zod";"#),
@@ -236,9 +270,78 @@ fn a_directory_s_named_module_is_never_built() {
         ),
         Ok(ShellSource::Module(Shell {
             files: ShellFiles::Directory,
+            origins: vec![
+                ShellOrigin::try_from("https://api.example.com".to_string()).expect("an origin")
+            ],
             root: "/home/me/desk/dist".into(),
             module: "shell.js".into(),
         }))
+    );
+}
+
+#[test]
+fn a_module_loads_from_the_origins_of_the_nearest_package_json() {
+    let nearest = |named: &str, files: &[(&str, &str)]| {
+        let Ok(ShellSource::Module(shell)) = source(named, files) else {
+            panic!("{named} is a module");
+        };
+        shell.origins
+    };
+    let module = "export const Shell = () => {};";
+    let origins = r#"{"domicile":{"origins":["https://api.example.com"]}}"#;
+    let named =
+        vec![ShellOrigin::try_from("https://api.example.com".to_string()).expect("an origin")];
+    assert_eq!(
+        nearest(
+            "./dist/shell.js",
+            &[
+                ("/home/me/desk/package.json", origins),
+                ("/home/me/desk/dist/shell.js", module),
+            ],
+        ),
+        named
+    );
+    // The nearest speaks for the module, whatever is above it.
+    assert_eq!(
+        nearest(
+            "./shell/shell.js",
+            &[
+                ("/home/me/desk/package.json", origins),
+                ("/home/me/desk/shell/package.json", "{}"),
+                ("/home/me/desk/shell/shell.js", module),
+            ],
+        ),
+        Vec::new()
+    );
+    // `..` leaves the directory before it.
+    assert_eq!(
+        nearest(
+            "../other/shell.js",
+            &[
+                ("/home/me/desk/package.json", origins),
+                ("/home/me/desk/../other/shell.js", module),
+            ],
+        ),
+        Vec::new()
+    );
+}
+
+#[test]
+fn a_shell_naming_what_is_not_an_origin_is_refused() {
+    let refused = source(
+        "./shell.js",
+        &[
+            (
+                "/home/me/desk/package.json",
+                r#"{"domicile":{"origins":["https://*.example.com"]}}"#,
+            ),
+            ("/home/me/desk/shell.js", "export const Shell = () => {};"),
+        ],
+    );
+    assert!(
+        matches!(&refused, Err(ShellPathError::Manifest { why, .. })
+            if why.contains("https://*.example.com")),
+        "{refused:?}"
     );
 }
 

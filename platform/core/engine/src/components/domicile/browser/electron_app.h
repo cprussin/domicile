@@ -44,7 +44,8 @@ class ElectronHeldPage {
 struct ElectronPageCalls {
   // ipcRenderer.send.
   base::RepeatingCallback<void(std::string channel, base::ListValue args)> sent;
-  // ipcRenderer.invoke. The answer may come after the page is gone.
+  // ipcRenderer.invoke. `answer` runs once, with a failure when the page goes
+  // or its window closes first, or is dropped when the app goes.
   base::RepeatingCallback<
       void(std::string channel, base::ListValue args, ElectronAnswer answer)>
       invoked;
@@ -227,7 +228,14 @@ class ElectronSession {
   // own, which a document needs a loader for before it asks.
   std::vector<std::string> LocalSchemes() const;
   // Asks the app's handler for `fetch`, a request in a scheme it handles.
-  void Fetch(ElectronFetch fetch, std::unique_ptr<ElectronResponder> responder);
+  // Returns the request's number.
+  int Fetch(ElectronFetch fetch, std::unique_ptr<ElectronResponder> responder);
+  // The page took `bytes` of request `request`'s streamed answer, so the app
+  // may send as much again.
+  void FetchTaken(int request, int bytes);
+  // The page wants no more of request `request`'s answer. The app may have
+  // sent more already, so the request stays until the app ends it.
+  void CancelFetch(int request);
 
   // Whether the app has a webRequest listener for `event` in this session.
   bool ListensFor(ElectronWebRequestEvent event) const;
@@ -250,7 +258,8 @@ class ElectronSession {
   bool HandlesPermissions() const { return handles_permissions_; }
   // Asks the app's handler about `details`, a request desk window `window`'s
   // page made. `answered` runs once, with the handler's answer or, when the
-  // app goes first, with a denial.
+  // app goes first, with a denial. It is dropped when the window closes first,
+  // as are the sign-in and certificate questions below.
   void AskPermission(const std::string& window,
                      ElectronPermissionDetails details,
                      base::OnceCallback<void(bool granted)> answered);
@@ -318,50 +327,51 @@ class ElectronCookieWatch {
   virtual ~ElectronCookieWatch() = default;
 };
 
+// What an Electron app opens a window with, for its page and for itself.
+struct ElectronWindowPage {
+  std::string app_id;
+  // Runs before each of its pages' own scripts. None when empty.
+  std::string preload;
+  // What its renderer is told, as Electron's additionalArguments.
+  std::vector<std::string> arguments;
+  // Its pages have Node.js, in a renderer of their own that isn't sandboxed.
+  std::optional<ElectronNode> node;
+  // What its pages tell the app.
+  ElectronPageCalls calls;
+  // What its pages load through.
+  base::WeakPtr<ElectronSession> session;
+  // The window shows it instead of its page's, when it isn't empty.
+  std::string title;
+  // Listed for the shell to leave out of sight.
+  bool hidden = false;
+  // It loads as this, or as its session's when empty.
+  std::string user_agent;
+  // Without it, its pages read other origins' answers.
+  bool web_security = true;
+};
+
 // What an Electron app's windows are on the desk: app windows, named by the
 // desk's own window ids. //chrome implements it over its browser windows.
 class ElectronDesk {
  public:
   virtual ~ElectronDesk() = default;
 
-  // Opens an app window at `url` for app `app_id`, in `partition`, whose
-  // pages run `preload` (none when empty) in a renderer told `arguments`,
-  // make `calls` and load through
-  // `session`. A `view` is a WebContentsView's page, listed only while a
-  // window holds it. A window shows `title` instead of its page's when it
-  // isn't empty, and opens `hidden` when asked. It loads as `user_agent`,
-  // or as its session's when that is empty. With a `history`, the page opens
-  // with it, at its entry `url`, instead of loading `url`. Returns its id, or
-  // nothing when there is no shell to open it in.
+  // Opens an app window at `url` that shows `page`, in `partition`. A `view`
+  // is a WebContentsView's page, listed only while a window holds it. With a
+  // `history`, the page opens with it, at its entry `url`, instead of loading
+  // `url`. Returns its id, or nothing when there is no shell to open it in.
   virtual std::optional<std::string> Open(
       const GURL& url,
       const std::optional<ElectronHistory>& history,
-      const std::string& app_id,
       const WebViewPartition& partition,
-      const std::string& preload,
-      const std::vector<std::string>& arguments,
-      const std::optional<ElectronNode>& node,
-      ElectronPageCalls calls,
-      base::WeakPtr<ElectronSession> session,
       bool view,
-      const std::string& title,
-      bool hidden,
-      const std::string& user_agent) = 0;
-  // Makes `page`, a page's new window the app allowed, a window of app
-  // `app_id`, as Open does with the rest. It stays in its opener's partition
-  // and session. Returns its id, or nothing when there is no shell to show
-  // it in.
+      ElectronWindowPage page) = 0;
+  // Makes `held`, a page's new window the app allowed, a window that shows
+  // `page`. It stays in its opener's partition and session. Returns its id, or
+  // nothing when there is no shell to show it in.
   virtual std::optional<std::string> Adopt(
-      std::unique_ptr<ElectronHeldPage> page,
-      const std::string& app_id,
-      const std::string& preload,
-      const std::vector<std::string>& arguments,
-      const std::optional<ElectronNode>& node,
-      ElectronPageCalls calls,
-      base::WeakPtr<ElectronSession> session,
-      const std::string& title,
-      bool hidden,
-      const std::string& user_agent) = 0;
+      std::unique_ptr<ElectronHeldPage> held,
+      ElectronWindowPage page) = 0;
   // Window `id` holds `views`, bottom first, and no others. A view another
   // window held moves here.
   virtual void SetViews(const std::string& id,
@@ -632,9 +642,12 @@ class ElectronApp {
   // A change to the cookies of session `session`, which the app watches.
   void CookieChanged(const std::string& session,
                      const ElectronCookieChange& change);
-  void StartFetch(const std::string& session,
-                  ElectronFetch fetch,
-                  std::unique_ptr<ElectronResponder> responder);
+  int StartFetch(const std::string& session,
+                 ElectronFetch fetch,
+                 std::unique_ptr<ElectronResponder> responder);
+  // See ElectronSession. Neither tells the app of a request it has ended.
+  void FetchTaken(int request, int bytes);
+  void CancelFetch(int request);
   void Respond(ElectronProtocolResponse response);
   void ReceiveData(ElectronProtocolData data);
   void EndBody(const ElectronProtocolEnd& end);
@@ -654,6 +667,8 @@ class ElectronApp {
   // take the keyboard back from the user's choice. xdg-activation drops a
   // native window's request from before the keyboard last moved the same way.
   void FocusWindow(const std::string& id, bool focused);
+  // What the window `open` asks for opens with.
+  ElectronWindowPage PageFor(const ElectronOpenWindow& open);
   // What window `number`'s page calls the app with.
   ElectronPageCalls CallsFor(ElectronWindow number);
   // Window `number`'s page asked for a window: the app's handler decides.
@@ -662,6 +677,8 @@ class ElectronApp {
                          std::unique_ptr<ElectronHeldPage> held);
   void AnswerWindowOpen(ElectronWindowOpenAnswer answer);
   void Reply(ElectronReply reply);
+  // Fails window `number`'s page's invokes the app has not answered, for `why`.
+  void FailInvokes(ElectronWindow number, const std::string& why);
   void PageSent(ElectronWindow number,
                 std::string channel,
                 base::ListValue args);
@@ -761,8 +778,12 @@ class ElectronApp {
   std::map<ElectronWindow, Window> windows_;
   // The popup menu each window shows, by the app's number for it.
   std::map<ElectronWindow, int> popups_;
-  // The pages' invokes waiting on the app's handlers, by number.
-  std::map<int, ElectronAnswer> invokes_;
+  // The pages' invokes and sendSyncs waiting on the app's handlers, by number.
+  struct Invoke {
+    ElectronWindow window;
+    ElectronAnswer answer;
+  };
+  std::map<int, Invoke> invokes_;
   int next_invoke_ = 1;
   // The app's sessions, by Electron partition, "" its own.
   std::map<std::string, std::unique_ptr<ElectronSession>> sessions_;
@@ -775,7 +796,12 @@ class ElectronApp {
   std::map<int, Ask> asks_;
   int next_ask_ = 1;
   // The pages' permission requests waiting on the app's handlers, by ask.
-  std::map<int, base::OnceCallback<void(bool granted)>> permission_asks_;
+  struct PermissionAsk {
+    // Nothing when no window of the app's made it.
+    std::optional<ElectronWindow> window;
+    base::OnceCallback<void(bool granted)> answered;
+  };
+  std::map<int, PermissionAsk> permission_asks_;
   int next_permission_ask_ = 1;
   // The pages' downloads the app has not heard are done, by the numbers it
   // knows them by.

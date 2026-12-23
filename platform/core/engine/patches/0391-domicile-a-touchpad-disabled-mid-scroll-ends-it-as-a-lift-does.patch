@@ -1,0 +1,33 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a touchpad disabled mid-scroll ends the scroll as a
+ lift does
+
+OnDisabled sent an axis stop with no fling start. Once a device has flung,
+the browser waits for a fling start to end each touchpad scroll, so the
+first scroll after the device came back went nowhere. It now sends one at
+zero speed, as a slow lift does.
+---
+ ui/events/ozone/evdev/libinput_event_converter.cc | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/ui/events/ozone/evdev/libinput_event_converter.cc b/ui/events/ozone/evdev/libinput_event_converter.cc
+index 8405d65..8507e8e 100644
+--- a/ui/events/ozone/evdev/libinput_event_converter.cc
++++ b/ui/events/ozone/evdev/libinput_event_converter.cc
+@@ -359,6 +359,14 @@ void LibInputEventConverter::OnDisabled() {
+   CancelPinch(time);
+   shell_gesture_.Cancel();
+   if (auto stop = active_scroll_axes_.TakeStop()) {
++    // As a lift does, with no glide: see HandlePointerAxis.
++    if (stop->source == NativeScrollSource::kFinger) {
++      fling_tracker_.Release(time);
++      flinging_ = true;
++      dispatcher_->DispatchScrollEvent(ScrollEventParams(
++          input_device_.id, EventType::kScrollFlingStart,
++          cursor_->GetLocation(), gfx::Vector2dF(), gfx::Vector2dF(), 2, time));
++    }
+     ScrollEventParams params(input_device_.id, EventType::kScroll,
+                              cursor_->GetLocation(), gfx::Vector2dF(),
+                              gfx::Vector2dF(), 2, time);

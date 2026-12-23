@@ -17,16 +17,19 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use domicile_app_host::folder_chooser::{choose_folder, connected};
 use domicile_app_host::{
-    answer, edited, event_message, replace, takes_long, watched, AppEvent, Host, Rereads,
+    answer, edited, event_message, replace, takes_long, watched, AppEvent, Host, ImportPlaces,
+    Rereads,
 };
 use domicile_control::framed_json::{read_message, write_message};
 use domicile_control::history::CLEAR_WITHIN;
 use domicile_control::socket::{ask, listen, this_desktop, PATIENCE};
 use domicile_control::{Request, Response, EXPORT_WITHIN};
 use domicile_protocol::WatchTopic;
+use domicile_xdg::base_dirs::BaseDir;
 use notify::Watcher as _;
 
 fn main() -> ExitCode {
@@ -45,11 +48,13 @@ fn run() -> Result<(), String> {
     domicile_mcp::say_through(domicile_log::desk::say);
     let socket = this_desktop().map_err(|why| why.to_string())?;
     // The desktop waits up to PATIENCE on the engine for most requests, and
-    // up to CLEAR_WITHIN to clear browsing data.
+    // up to CLEAR_WITHIN to clear browsing data or imported visits.
     let desktop = socket.clone();
     let asking = move |request: &Request| {
         let patience = match request {
-            Request::ClearBrowsingData(_) => CLEAR_WITHIN + PATIENCE,
+            Request::ClearBrowsingData(_) | Request::RemoveImportedVisits => {
+                CLEAR_WITHIN + PATIENCE
+            }
             Request::ExportLogs { .. } => EXPORT_WITHIN,
             _ => PATIENCE * 2,
         };
@@ -65,9 +70,10 @@ fn run() -> Result<(), String> {
     let signed_in = domicile_xdg::base_dirs::domicile_state(&env)
         .map(|directory| directory.join(domicile_mcp::SIGNED_IN_FILE));
     // Where `xdg-user-dirs` names the Downloads folder.
-    let user_dirs = domicile_xdg::base_dirs::home(domicile_xdg::base_dirs::BaseDir::Config, &env)
+    let user_dirs = domicile_xdg::base_dirs::home(BaseDir::Config, &env)
         .and_then(|config| std::fs::read_to_string(config.join("user-dirs.dirs")).ok());
     let downloads = domicile_app_host::downloads(&env, user_dirs.as_deref(), home.as_deref());
+    let imports = import_places(&env, home.as_deref());
     let icon_dirs: Vec<PathBuf> = domicile_xdg::data_dirs::data_dirs(&env)
         .into_iter()
         .map(|dir| dir.join("icons"))
@@ -110,6 +116,9 @@ fn run() -> Result<(), String> {
                     false => Err(format!("domicile open {} {status}", folder.display())),
                 }
             },
+            imports: imports.as_ref(),
+            now: &SystemTime::now,
+            tell: &|event| say(&output, &event_message(event)),
         };
         say(&output, &answer(message, &host))
     };
@@ -131,6 +140,19 @@ fn run() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Where History's import looks and writes. `None` without a home.
+fn import_places(
+    env: &dyn Fn(&str) -> Option<String>,
+    home: Option<&Path>,
+) -> Option<ImportPlaces> {
+    Some(ImportPlaces {
+        config: domicile_xdg::base_dirs::home(BaseDir::Config, env)?,
+        home: home?.to_path_buf(),
+        cache: domicile_xdg::base_dirs::home(BaseDir::Cache, env)?.join("domicile"),
+        record: domicile_xdg::base_dirs::domicile_state(env)?.join("history-imports.json"),
+    })
 }
 
 /// Tells the app `{"type":"changed"}` whenever a settings file changes on

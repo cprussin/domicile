@@ -170,6 +170,7 @@ describe("a loaded tree", () => {
         {
           agent: undefined,
           appId: "",
+          extensionWindow: undefined,
           height: 0,
           id: "7",
           ignoresPointer: false,
@@ -178,6 +179,7 @@ describe("a loaded tree", () => {
           isDiscarded: false,
           isHidden,
           isPrivate: false,
+          isShared: false,
           menu: undefined,
           menuBarAutoHide: false,
           menuBarVisible: true,
@@ -185,6 +187,7 @@ describe("a loaded tree", () => {
           opener: undefined,
           parent: undefined,
           partition: "",
+          pid: undefined,
           popupMenu: undefined,
           popupWindow: undefined,
           profile: "default",

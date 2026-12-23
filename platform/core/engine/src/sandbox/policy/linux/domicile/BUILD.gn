@@ -1,0 +1,26 @@
+# Copyright 2026 Connor Prussin
+# SPDX-License-Identifier: MIT
+
+# Whether the threads a process still lists are on their way out. Linked from
+# //sandbox/policy; tested from //components/domicile:unit_tests.
+source_set("exiting_threads") {
+  sources = [
+    "exiting_threads.cc",
+    "exiting_threads.h",
+  ]
+
+  deps = [ "//base" ]
+}
+
+source_set("unit_tests") {
+  testonly = true
+
+  sources = [ "exiting_threads_unittest.cc" ]
+
+  deps = [
+    ":exiting_threads",
+    "//base",
+    "//base/test:test_support",
+    "//testing/gtest",
+  ]
+}

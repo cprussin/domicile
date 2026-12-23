@@ -5,15 +5,26 @@
 #include <xf86drmMode.h>
 
 #include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
 
+#include "base/files/file_path.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/test/task_environment.h"
 #include "base/time/time.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "ui/display/types/display_color_management.h"
+#include "ui/display/types/display_constants.h"
+#include "ui/display/types/display_snapshot.h"
+#include "ui/gfx/geometry/point.h"
 #include "ui/gfx/geometry/size.h"
+#include "ui/gfx/hdr_static_metadata.h"
 #include "ui/gfx/linux/gbm_buffer.h"
 #include "ui/gfx/linux/test/mock_gbm_device.h"
+#include "ui/ozone/platform/drm/common/hardware_display_controller_info.h"
+#include "ui/ozone/platform/drm/gpu/drm_display.h"
 #include "ui/ozone/platform/drm/gpu/drm_framebuffer.h"
 #include "ui/ozone/platform/drm/gpu/drm_gpu_util.h"
 #include "ui/ozone/platform/drm/gpu/drm_overlay_plane.h"
@@ -154,6 +165,152 @@ TEST_F(DrmColorCommitTest, ACrtcWithNoPlaneCommitsItsGammaAtOnce) {
   drm_->plane_manager()->SetGammaAdjustment(crtc_id_, Warm());
   EXPECT_EQ(drm_->get_commit_count(), 1);
   EXPECT_NE(GammaLut(), 0u);
+}
+
+constexpr uint32_t kColorspacePropId = 7000;
+constexpr uint32_t kHdrMetadataPropId = 7001;
+constexpr uint64_t kColorspaceDefault = 0;
+constexpr uint64_t kColorspaceBt2020 = 9;
+
+// A device whose connector keeps the properties set on it.
+class ConnectorPropertiesDrmDevice : public FakeDrmDevice {
+ public:
+  using FakeDrmDevice::FakeDrmDevice;
+  using FakeDrmDevice::GetProperty;
+
+  ScopedDrmPropertyPtr GetProperty(drmModeConnector* connector,
+                                   const char* name) const override {
+    for (const DrmDevice::Property& property :
+         connector_property(0).properties) {
+      if (property_names().at(property.id) == name) {
+        return GetProperty(property.id);
+      }
+    }
+    return nullptr;
+  }
+
+  bool SetProperty(uint32_t connector_id,
+                   uint32_t property_id,
+                   uint64_t value) override {
+    ++sets;
+    return SetObjectProperty(connector_id, DRM_MODE_OBJECT_CONNECTOR,
+                             property_id, value);
+  }
+
+  int sets = 0;
+
+ private:
+  ~ConnectorPropertiesDrmDevice() override = default;
+};
+
+// A display's Colorspace and HDR_OUTPUT_METADATA, over the `DrmDisplay`s a
+// connector has in turn: each reading of the displays makes a new one.
+class DrmDisplayColorTest : public testing::Test {
+ protected:
+  // A DrmDevice is deleted on the sequence it was made on.
+  base::test::SingleThreadTaskEnvironment task_environment_;
+
+  void SetUp() override {
+    drm_ = base::MakeRefCounted<ConnectorPropertiesDrmDevice>(
+        std::make_unique<MockGbmDevice>());
+    FakeDrmDevice::FakeDrmState& state = drm_->ResetStateWithDefaultObjects(
+        /*crtc_count=*/1, /*planes_per_crtc=*/1);
+    state.property_names[kColorspacePropId] = "Colorspace";
+    state.property_names[kHdrMetadataPropId] = "HDR_OUTPUT_METADATA";
+    drm_->SetPossibleValuesForEnumProperty(
+        kColorspacePropId,
+        {{kColorspaceDefault, "Default"}, {kColorspaceBt2020, "BT2020_RGB"}});
+    connector_id_ = drm_->connector_property(0).id;
+    drm_->AddProperty(connector_id_, {.id = kColorspacePropId, .value = 0});
+    drm_->AddProperty(connector_id_, {.id = kHdrMetadataPropId, .value = 0});
+    drm_->InitializeState(/*use_atomic=*/true);
+  }
+
+  void TearDown() override { drm_->ResetPlaneManagerForTesting(); }
+
+  // The display a reading of the connector makes, in place of one that was
+  // driven in HDR if `was_hdr`.
+  std::unique_ptr<DrmDisplay> Read(bool was_hdr, bool takes_pq = true) {
+    display::DisplaySnapshot::ColorInfo color;
+    if (takes_pq) {
+      color.hdr_static_metadata.emplace(
+          1000, 400, 0.01,
+          gfx::HDRStaticMetadata::EotfMask(
+              {gfx::HDRStaticMetadata::Eotf::kPq}));
+    }
+    const display::DisplaySnapshot snapshot(
+        /*display_id=*/1, /*port_display_id=*/1, /*edid_display_id=*/1,
+        /*connector_index=*/0, gfx::Point(), gfx::Size(),
+        display::DISPLAY_CONNECTION_TYPE_DISPLAYPORT, connector_id_,
+        /*path_topology=*/{}, /*is_aspect_preserving_scaling=*/false,
+        /*has_overscan=*/false, display::kNotSupported,
+        /*has_content_protection_key=*/false, color, /*display_name=*/"",
+        base::FilePath(), /*modes=*/{}, display::PanelOrientation::kNormal,
+        /*edid=*/{}, /*current_mode=*/nullptr, /*native_mode=*/nullptr,
+        /*product_code=*/0, /*year_of_manufacture=*/2026,
+        /*maximum_cursor_size=*/gfx::Size(),
+        display::VariableRefreshRateState::kVrrNotCapable,
+        display::DrmFormatsAndModifiers());
+    HardwareDisplayControllerInfo info(drm_->GetConnector(connector_id_),
+                                       drm_->GetCrtc(drm_->crtc_property(0).id),
+                                       /*index=*/0,
+                                       /*edid_parser=*/std::nullopt);
+    return std::make_unique<DrmDisplay>(drm_, &info, snapshot, was_hdr);
+  }
+
+  uint64_t Value(uint32_t property_id) {
+    for (const DrmDevice::Property& property :
+         drm_->connector_property(0).properties) {
+      if (property.id == property_id) {
+        return property.value;
+      }
+    }
+    ADD_FAILURE() << "no property " << property_id;
+    return 0;
+  }
+
+  scoped_refptr<ConnectorPropertiesDrmDevice> drm_;
+  uint32_t connector_id_ = 0;
+};
+
+// The displays are read again on every hotplug, and a reading that changes no
+// mode is followed by no modeset to ask for HDR again.
+TEST_F(DrmDisplayColorTest, AnHdrDisplayReadAgainStaysInHdr) {
+  std::unique_ptr<DrmDisplay> display = Read(/*was_hdr=*/false);
+  EXPECT_FALSE(display->domicile_hdr());
+  ASSERT_TRUE(display->DomicileSetHdr(true));
+  EXPECT_EQ(Value(kColorspacePropId), kColorspaceBt2020);
+  EXPECT_NE(Value(kHdrMetadataPropId), 0u);
+
+  display = Read(display->domicile_hdr());
+  EXPECT_TRUE(display->domicile_hdr());
+  EXPECT_EQ(Value(kColorspacePropId), kColorspaceBt2020);
+  EXPECT_NE(Value(kHdrMetadataPropId), 0u);
+}
+
+// Another monitor can be on the connector by the next reading.
+TEST_F(DrmDisplayColorTest, ADisplayThatTakesNoPqIsReadInSdr) {
+  Read(/*was_hdr=*/false)->DomicileSetHdr(true);
+
+  EXPECT_FALSE(Read(/*was_hdr=*/true, /*takes_pq=*/false)->domicile_hdr());
+  EXPECT_EQ(Value(kColorspacePropId), kColorspaceDefault);
+  EXPECT_EQ(Value(kHdrMetadataPropId), 0u);
+}
+
+// A display keeps the connector as it was read, which says nothing of what has
+// been set since.
+TEST_F(DrmDisplayColorTest, LeavingHdrPutsBothPropertiesBack) {
+  std::unique_ptr<DrmDisplay> display = Read(/*was_hdr=*/false);
+  ASSERT_TRUE(display->DomicileSetHdr(true));
+  ASSERT_TRUE(display->DomicileSetHdr(false));
+  EXPECT_EQ(Value(kColorspacePropId), kColorspaceDefault);
+  EXPECT_EQ(Value(kHdrMetadataPropId), 0u);
+}
+
+// Setting a connector's property is a commit, which waits for a vblank.
+TEST_F(DrmDisplayColorTest, ReadingAnSdrDisplaySetsNothing) {
+  Read(/*was_hdr=*/false);
+  EXPECT_EQ(drm_->sets, 0);
 }
 
 }  // namespace

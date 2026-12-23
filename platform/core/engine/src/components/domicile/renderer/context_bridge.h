@@ -14,8 +14,9 @@ namespace domicile {
 // page's main world. Neither world ever holds the other's objects:
 //
 // - Primitives pass as they are.
-// - Arrays, plain objects, dates, errors and bytes are copied. Any other
-//   object is copied as a plain object of its own enumerable properties.
+// - Arrays, plain objects, dates, errors and bytes are copied. A Blob or File
+//   becomes the receiving world's object for the same bytes. Any other object
+//   is copied as a plain object of its own enumerable properties.
 //   Bytes arrive as a Uint8Array.
 // - A function becomes a function of the receiving world that copies its
 //   arguments over, calls the original in the original's own world, and

@@ -28,6 +28,7 @@
 #include "base/time/time.h"
 #include "base/types/expected.h"
 #include "base/values.h"
+#include "components/domicile/browser/shell_content_security_policy.h"
 #include "components/domicile/browser/site_permissions.h"
 #include "components/domicile/browser/site_privacy.h"
 #include "components/domicile/common/command_lines.h"
@@ -303,11 +304,24 @@ void Answer(const command_wire::CommandLoadShell& command,
                                ? ShellFiles::kDevServer
                                : ShellFiles::kDirectory;
 
+  // Left out is none. Refused rather than skipped, so the user hears why the
+  // shell cannot load from one.
+  const std::vector<std::string> origins =
+      command.origins.value_or(std::vector<std::string>());
+  for (const std::string& origin : origins) {
+    if (!IsShellOrigin(origin)) {
+      std::move(reply).Run(RefusedCommand(base::StrCat(
+          {"load_shell's \"origins\" holds \"", origin,
+           "\", which is not an origin such as https://api.example.com"})));
+      return;
+    }
+  }
+
   // The root and module are not checked here. `domicile load-shell` validates
   // the path first (`shell_path` in domicile-launch), and a module that fails
   // to run is refused once the page says so.
   actions.load_shell(
-      shell_root, command.module, files,
+      shell_root, command.module, files, origins,
       base::BindOnce(
           [](CommandReply reply, base::expected<void, std::string> loaded) {
             std::move(reply).Run(DoneOr<command_wire::ReplyLoaded>(loaded));
@@ -445,6 +459,9 @@ void Answer(const command_wire::CommandBrowserWindows&,
       entry.width = base::checked_cast<uint32_t>(window.width);
       entry.height = base::checked_cast<uint32_t>(window.height);
     }
+    if (window.pid != 0) {
+      entry.pid = window.pid;
+    }
   }
   std::move(reply).Run(Line(listed));
 }
@@ -535,6 +552,9 @@ std::string SitePrivacyLine(
     for (const auto& [protection, on] : site.settings.protections) {
       ProtectionIn(entry.protections, protection) = on;
     }
+    for (const HiddenElement& hidden : site.settings.hidden) {
+      entry.hidden.push_back({.name = hidden.name, .selector = hidden.selector});
+    }
   }
   return Line(listed);
 }
@@ -575,11 +595,15 @@ void Answer(const command_wire::CommandSetSitePrivacy& command,
       }
     }
   }
+  if (command.show.has_value()) {
+    change.show = *command.show;
+  }
   if (!change.block_ads_and_trackers.has_value() &&
-      change.protections.empty()) {
+      change.protections.empty() && change.show.empty()) {
     std::move(reply).Run(RefusedCommand(
         "set_site_privacy needs its \"block_ads_and_trackers\" or a "
-        "protection in its \"protections\", each null for the profile's"));
+        "protection in its \"protections\", each null for the profile's, or "
+        "a selector in its \"show\""));
     return;
   }
   std::move(reply).Run(DoneOr<command_wire::ReplySet>(
@@ -670,6 +694,16 @@ void Answer(const command_wire::CommandExtensions&,
     entry.version = extension.version;
     entry.enabled = extension.enabled;
     entry.settings = WireExtensionSettingsOf(extension.settings);
+    for (const ListedCommand& command : extension.commands) {
+      command_wire::ExtensionCommand& row = entry.commands.emplace_back();
+      row.name = command.name;
+      row.description = command.description;
+      row.keys = command.keys;
+      if (!command.blocked_keys.empty()) {
+        row.blocked = command_wire::BlockedKeys{.holder = command.holder,
+                                                .keys = command.blocked_keys};
+      }
+    }
     if (extension.options_url.is_valid()) {
       entry.options_url = extension.options_url.spec();
     }
@@ -705,7 +739,8 @@ void Answer(const command_wire::CommandConfigureExtension& command,
   if (*settings == ExtensionSettings()) {
     std::move(reply).Run(RefusedCommand(
         "configure_extension's \"settings\" set nothing: it takes "
-        "\"file_access\", \"user_scripts\" and \"site_access\". Whether it "
+        "\"file_access\", \"user_scripts\", \"site_access\" and "
+        "\"commands\". Whether it "
         "runs in private windows is a private browser profile's switch"));
     return;
   }
@@ -870,6 +905,43 @@ void Answer(const command_wire::CommandDeleteHistory& command,
       times, ReplyWhenDone<command_wire::ReplyDeleted>(std::move(reply)));
 }
 
+void Answer(const command_wire::CommandImportVisits& command,
+            const CommandActions& actions,
+            CommandReply reply) {
+  std::vector<ImportedVisit> visits;
+  for (const command_wire::ImportedVisit& visit : command.visits) {
+    GURL url(visit.url);
+    // One address this engine cannot read must not stop the rest.
+    if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
+      continue;
+    }
+    visits.push_back({.url = std::move(url),
+                      .title = visit.title,
+                      .time = TimeFromWire(visit.time),
+                      .typed = visit.typed});
+  }
+  actions.import_visits(
+      std::move(visits),
+      base::BindOnce(
+          [](CommandReply reply, base::expected<int, std::string> added) {
+            if (!added.has_value()) {
+              std::move(reply).Run(RefusedCommand(added.error()));
+              return;
+            }
+            command_wire::ReplyImportedVisits imported;
+            imported.added = added.value();
+            std::move(reply).Run(Line(imported));
+          },
+          std::move(reply)));
+}
+
+void Answer(const command_wire::CommandRemoveImportedVisits&,
+            const CommandActions& actions,
+            CommandReply reply) {
+  actions.remove_imported_visits(
+      ReplyWhenDone<command_wire::ReplyDeleted>(std::move(reply)));
+}
+
 std::optional<BrowsingDataKind> BrowsingDataKindNamed(std::string_view name) {
   static constexpr std::pair<std::string_view, BrowsingDataKind> kNames[] = {
       {"cache", BrowsingDataKind::kCache},
@@ -1012,6 +1084,27 @@ void Answer(const command_wire::CommandClearSiteData& command,
       ReplyWhenDone<command_wire::ReplyCleared>(std::move(reply)));
 }
 
+void Answer(const command_wire::CommandEngineFlags&,
+            const CommandActions& actions,
+            CommandReply reply) {
+  std::move(reply).Run(
+      Line(command_wire::ReplyEngineFlags{actions.list_flags()}));
+}
+
+void Answer(const command_wire::CommandSetEngineFlag& command,
+            const CommandActions& actions,
+            CommandReply reply) {
+  std::move(reply).Run(DoneOr<command_wire::ReplySet>(
+      actions.set_flag(command.flag, command.option, command.text)));
+}
+
+void Answer(const command_wire::CommandResetEngineFlags&,
+            const CommandActions& actions,
+            CommandReply reply) {
+  actions.reset_flags();
+  std::move(reply).Run(Line(command_wire::ReplySet()));
+}
+
 void Answer(const command_wire::CommandDisableWhileTyping& command,
             const CommandActions& actions,
             CommandReply reply) {
@@ -1096,6 +1189,20 @@ void Answer(const command_wire::CommandDevtools& command,
                 .result = base::Value(std::move(answered.value()))}));
           },
           std::move(reply)));
+}
+
+void Answer(const command_wire::CommandDebugPipe& command,
+            const CommandActions& actions,
+            CommandReply reply) {
+  if (command.agent.empty()) {
+    std::move(reply).Run(RefusedCommand(
+        "debug_pipe needs an \"agent\": the agent seat its input is, such as "
+        "\"agent-3\""));
+    return;
+  }
+  actions.start_debug_pipe(
+      {.agent = command.agent, .shell = command.shell.value_or(false)});
+  std::move(reply).Run(Line(command_wire::ReplyDebugPipe()));
 }
 
 void Answer(const command_wire::CommandOpenDevtools& command,

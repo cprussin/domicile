@@ -256,6 +256,11 @@ Engine restart:
 - On a tty the screen is blank between engines, because the engine holds DRM
   master. The new engine modesets from the same `DisplaySnapshot`s, and the
   compositor re-sends its connectors once the engine joins.
+- The control socket's `restart_engine` asks for one, to apply Chromium flags.
+  It starts at once and counts as no failure (`engine_starts`).
+- After two failures in a row within a minute of starting, with flags chosen,
+  the next engine starts with `--no-experiments`
+  ([SETTINGS.md](../SETTINGS.md#flags)).
 
 Compositor restart:
 
@@ -309,6 +314,7 @@ Renderer unavailable:
 - Chromium relaunches a crashed GPU process, falls back to the CPU after
   three crashes, and gives up when the CPU fails too. Patch 0178 then exits
   the engine 69 (`EX_UNAVAILABLE`).
+- With Chromium flags chosen, the engine first starts once more without them.
 - An engine that exits 69 within a minute of starting ends the run
   (`restart::renderer_unavailable`): the launcher prints
   `domicile: renderer unavailable: ...` and exits 69 itself. One that ran
@@ -346,6 +352,8 @@ The shell's renderer:
 - The supervisor then restarts the engine as for any engine failure. A shell
   that kills its renderer on every start hits the restart limit and the
   desktop stops, saying why.
+- An engine that is already exiting ends cleanly instead: a logout signals the
+  shell's renderer too.
 - Script errors are not this: a shell catches its own with `try`/`catch`,
   `window.onerror` and `unhandledrejection`.
 - A `<webview>` page that dies is normal. It reports `renderProcessGone` and
@@ -489,6 +497,10 @@ Wire, one line each way:
   rather than a directory
   ([DOMICILE-SCHEME.md](/docs/architecture/DOMICILE-SCHEME.md#dev-server)).
   It is left out otherwise, so an older engine reads every other line.
+- `"origins"` lists what else the shell's page may load from
+  ([SHELL-PACKAGING.md](/docs/SHELL-PACKAGING.md#network)). It is left out when
+  the shell names none, and the engine refuses a line with anything but
+  origins in it.
 
 - The request carries a version, and the engine refuses one it does not
   support. The engine and the supervisor ship separately (`engine-release.nix`

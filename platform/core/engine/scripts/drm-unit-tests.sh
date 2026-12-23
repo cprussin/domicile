@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the DRM platform's gtest cases in ozone_unittests, plus the evdev suites
-# linked there (`ScrollAcceleratorTest`, `FlingTrackerTest` and `WheelTicksTest`;
+# linked there (`ScrollAcceleratorTest`, `ScrollFactorTest`, `FlingTrackerTest`
+# and `WheelTicksTest`;
 # see platform/core/engine/tests/test-a-fast-scroll-goes-further.sh,
 # platform/core/engine/tests/test-a-flick-on-a-page-glides.sh and
 # platform/core/engine/tests/test-a-mouse-goes-through-libinput.sh; and the `AbsoluteMouse*`
@@ -41,7 +42,7 @@ esac
 SUITES=(
   DrmScreenTest:49
   DrmModesetTest:41
-  DrmVtSwitcherTest:25
+  DrmVtSwitcherTest:26
   DrmSleepTest:2
   DrmFullscreenTest:4
   DrmInputDevicesTest:27
@@ -60,8 +61,10 @@ SUITES=(
   DrmCanvasTest:7
   DrmNoGbmModesetTest:2
   GbmPixmapScanoutTest:3
+  GbmPlaneTest:3
   DrmFramebufferOpaqueTest:3
   ScrollAcceleratorTest:13
+  ScrollFactorTest:2
   FlingTrackerTest:5
   InTimeOrderTest:6
   LibInputKeyboardPathTest:2
@@ -81,11 +84,12 @@ SUITES=(
   HeadlessDeskInputTest:10
   HeadlessDeskCursorsTest:4
   DrmColorCommitTest:5
+  DrmDisplayColorTest:4
   DrmCursorHotspotTest:2
   DrmPageFlipTimeoutTest:12
-  DrmDamageClipsTest:4
+  DrmDamageClipsTest:5
   DrmInputMethodTest:13
-  DeskInputMethodTest:4
+  DeskInputMethodTest:5
 )
 
 cd "$ENGINE_OUT"

@@ -7,6 +7,7 @@
 #include <iterator>
 #include <utility>
 
+#include "base/auto_reset.h"
 #include "base/check.h"
 #include "base/check_op.h"
 #include "base/functional/bind.h"
@@ -53,6 +54,10 @@ constexpr char kDeskUserDataKey[] = "domicile_desk";
 constexpr char kMutedInfoKey[] = "mutedInfo";
 constexpr char kTabIdKey[] = "tabId";
 constexpr char kGroupIdKey[] = "groupId";
+constexpr char kOldWindowIdKey[] = "oldWindowId";
+constexpr char kOldPositionKey[] = "oldPosition";
+constexpr char kNewWindowIdKey[] = "newWindowId";
+constexpr char kNewPositionKey[] = "newPosition";
 // A windows event filter key, also local in WindowsEventRouter.
 constexpr char kWindowTypesKey[] = "windowTypes";
 
@@ -187,6 +192,24 @@ void Broadcast(Profile* profile, std::unique_ptr<extensions::Event> event) {
   }
 }
 
+// Fires tabs.onDetached or onAttached: tab `tab_id` left or joined window
+// `window_id` at `position`.
+void BroadcastTabMove(Profile* profile,
+                      extensions::events::HistogramValue histogram,
+                      const std::string& event_name,
+                      int tab_id,
+                      const char* window_key,
+                      int window_id,
+                      const char* position_key,
+                      int position) {
+  auto args = base::MakeRefCounted<extensions::EventArgs>();
+  args->data.Append(tab_id);
+  args->data.Append(
+      base::DictValue().Set(window_key, window_id).Set(position_key, position));
+  Broadcast(profile, std::make_unique<extensions::Event>(
+                         histogram, event_name, std::move(args), profile));
+}
+
 }  // namespace
 
 // Observes one guest as a tab, like TabsEventRouter::TabEntry, plus focus and
@@ -203,6 +226,9 @@ class DomicileWindowController::Tab : public content::WebContentsObserver {
     zoomed_ = web_view->AddZoomChangedCallback(
         base::BindRepeating(&Tab::OnZoomed, base::Unretained(this)));
   }
+
+  // The tab moved to `window`.
+  void MoveTo(DomicileWindowController& window) { window_ = ToRawRef(window); }
 
   // content::WebContentsObserver:
   void NavigationEntryCommitted(
@@ -267,7 +293,7 @@ class DomicileWindowController::Tab : public content::WebContentsObserver {
     return changed;
   }
 
-  const raw_ref<DomicileWindowController> window_;
+  raw_ref<DomicileWindowController> window_;
   const int tab_id_;
   GURL url_;
   bool complete_waiting_on_load_ = false;
@@ -344,7 +370,8 @@ DomicileWindowController* DomicileWindowController::LastFocusedDesk(
   // window is.
   DomicileWindowController* last = nullptr;
   for (DomicileWindowController* desk : Visible(context, include_private)) {
-    const bool open = desk == Find(context) || desk->GetTabCount() > 0;
+    const bool open =
+        desk == Find(context) || desk->CurrentWindow().GetTabCount() > 0;
     if (open && (last == nullptr || desk->focused_at_ > last->focused_at_)) {
       last = desk;
     }
@@ -356,17 +383,21 @@ DomicileWindowController::DomicileWindowController(Profile* profile)
     : extensions::WindowController(&window_, profile),
       session_id_(SessionID::NewUnique()),
       desk_(nullptr),
-      last_focused_(session_id_.id()) {
+      type_(DeskWindowType::kNormal),
+      last_focused_(session_id_.id()),
+      last_focused_normal_(session_id_.id()) {
   Live().push_back(this);
   extensions::WindowControllerList::GetInstance()->AddExtensionWindow(this);
 }
 
 DomicileWindowController::DomicileWindowController(
     Profile* profile,
-    DomicileWindowController& desk)
+    DomicileWindowController& desk,
+    DeskWindowType type)
     : extensions::WindowController(&window_, profile),
       session_id_(SessionID::NewUnique()),
-      desk_(&desk) {
+      desk_(&desk),
+      type_(type) {
   Live().push_back(this);
   extensions::WindowControllerList::GetInstance()->AddExtensionWindow(this);
 }
@@ -410,55 +441,145 @@ void DomicileWindowController::WhenNextTab(
   waiting_for_tab_.push_back(std::move(gained));
 }
 
-DomicileWindowController& DomicileWindowController::OpenPopup() {
-  CHECK(!IsPopup());
+DomicileWindowController& DomicileWindowController::OpenWindow(
+    DeskWindowType type) {
+  CHECK(IsDesk());
   std::unique_ptr<DomicileWindowController> made =
-      base::WrapUnique(new DomicileWindowController(profile(), *this));
-  DomicileWindowController& popup = *made;
-  VLOG(1) << "domicile: extension popup window " << popup.GetWindowId()
-          << " opens over window " << GetWindowId();
-  popups_.emplace(popup.GetWindowId(), std::move(made));
-  BroadcastWindowEvent(popup, /*created=*/true);
-  return popup;
+      base::WrapUnique(new DomicileWindowController(profile(), *this, type));
+  DomicileWindowController& window = *made;
+  VLOG(1) << "domicile: extension " << window.GetWindowTypeText() << " window "
+          << window.GetWindowId() << " opens over window " << GetWindowId();
+  opened_.emplace(window.GetWindowId(), std::move(made));
+  BroadcastWindowEvent(window, /*created=*/true);
+  return window;
 }
 
 DomicileWindowController* DomicileWindowController::PopupAwaitingTab(
     int window_id) const {
-  CHECK(!IsPopup());
-  const auto found = popups_.find(window_id);
-  return found == popups_.end() || found->second->GetTabCount() > 0
+  CHECK(IsDesk());
+  const auto found = opened_.find(window_id);
+  return found == opened_.end() || !found->second->IsPopup() ||
+                 found->second->GetTabCount() > 0
              ? nullptr
              : found->second.get();
 }
 
-void DomicileWindowController::ClosePopup(int window_id) {
-  CHECK(!IsPopup());
-  const auto found = popups_.find(window_id);
-  CHECK(found != popups_.end());
+void DomicileWindowController::CloseWindow(int window_id) {
+  CHECK(IsDesk());
+  const auto found = opened_.find(window_id);
+  CHECK(found != opened_.end());
   CHECK_EQ(found->second->GetTabCount(), 0);
-  std::unique_ptr<DomicileWindowController> popup = std::move(found->second);
-  popups_.erase(found);
-  VLOG(1) << "domicile: extension popup window " << window_id << " closes";
+  std::unique_ptr<DomicileWindowController> window = std::move(found->second);
+  opened_.erase(found);
+  VLOG(1) << "domicile: extension window " << window_id << " closes";
   if (last_focused_ == window_id) {
     last_focused_ = GetWindowId();
   }
-  BroadcastWindowEvent(*popup, /*created=*/false);
+  if (last_focused_normal_ == window_id) {
+    last_focused_normal_ = GetWindowId();
+    NotifyActiveTabChanged();
+  }
+  BroadcastWindowEvent(*window, /*created=*/false);
   // Tell windows.create callers that the tab will never arrive.
-  while (!popup->waiting_for_tab_.empty()) {
+  while (!window->waiting_for_tab_.empty()) {
     base::OnceCallback<void(content::WebContents*)> gained =
-        std::move(popup->waiting_for_tab_.front());
-    popup->waiting_for_tab_.pop_front();
+        std::move(window->waiting_for_tab_.front());
+    window->waiting_for_tab_.pop_front();
     std::move(gained).Run(nullptr);
   }
 }
 
+void DomicileWindowController::MoveTab(int tab_id,
+                                       DomicileWindowController& to,
+                                       int index) {
+  CHECK(IsDesk());
+  DomicileWindowController* from = WindowWithTab(tab_id);
+  CHECK(from);
+  CHECK_NE(from, &to);
+  CHECK_EQ(WindowWithId(to.GetWindowId()), &to);
+  CHECK(!from->IsPopup());
+  CHECK(!to.IsPopup());
+  const int from_id = from->GetWindowId();
+  const int to_id = to.GetWindowId();
+  VLOG(1) << "domicile: an extension moved tab " << tab_id << " from window "
+          << from_id << " to window " << to_id << ".";
+  // Read before the tab goes, and set before observers ask for the active tab.
+  const bool active = from->tabs_.Active() == tab_id;
+  const bool focused = active && last_focused_normal_ == from_id;
+  if (focused) {
+    last_focused_normal_ = to_id;
+  }
+  if (active && last_focused_ == from_id) {
+    last_focused_ = to_id;
+  }
+  {
+    base::AutoReset<bool> moving(&moving_tab_, true);
+    std::unique_ptr<Tab> tab = from->Detach(tab_id);
+    to.Attach(tab_id, std::move(tab), index, focused);
+  }
+  NotifyActiveTabChanged();
+  if (!from->IsDesk() && from->GetTabCount() == 0) {
+    CloseWindow(from_id);
+  }
+}
+
+std::unique_ptr<DomicileWindowController::Tab> DomicileWindowController::Detach(
+    int tab_id) {
+  Ungroup({tab_id});
+  const int position = tabs_.IndexOf(tab_id);
+  const std::optional<int> before = tabs_.Active();
+  const auto found = by_id_.find(tab_id);
+  std::unique_ptr<Tab> tab = std::move(found->second);
+  by_id_.erase(found);
+  tabs_.Remove(tab_id);
+  BroadcastTabMove(profile(), extensions::events::TABS_ON_DETACHED,
+                   extensions::api::tabs::OnDetached::kEventName, tab_id,
+                   kOldWindowIdKey, GetWindowId(), kOldPositionKey, position);
+  ActiveMaybeChanged(before);
+  return tab;
+}
+
+void DomicileWindowController::Attach(int tab_id,
+                                      std::unique_ptr<Tab> tab,
+                                      int index,
+                                      bool focused) {
+  const std::optional<int> before = tabs_.Active();
+  sessions::SessionTabHelper::FromWebContents(tab->web_contents())
+      ->SetWindowID(session_id_);
+  tab->MoveTo(*this);
+  tabs_.Insert(tab_id, index);
+  by_id_.emplace(tab_id, std::move(tab));
+  if (focused) {
+    tabs_.Focus(tab_id);
+  }
+  BroadcastTabMove(profile(), extensions::events::TABS_ON_ATTACHED,
+                   extensions::api::tabs::OnAttached::kEventName, tab_id,
+                   kNewWindowIdKey, GetWindowId(), kNewPositionKey, index);
+  ActiveMaybeChanged(before);
+}
+
+base::AutoReset<int> DomicileWindowController::NewTabsJoin(
+    DomicileWindowController& window) {
+  CHECK(IsDesk());
+  CHECK(!window.IsPopup());
+  CHECK_EQ(WindowWithId(window.GetWindowId()), &window);
+  return base::AutoReset<int>(&new_tabs_join_, window.GetWindowId());
+}
+
+DomicileWindowController& DomicileWindowController::NewTabWindow() const {
+  DomicileWindowController* window =
+      WindowWithId(new_tabs_join_ == -1 ? GetWindowId() : new_tabs_join_);
+  CHECK(window);
+  return *window;
+}
+
 std::vector<DomicileWindowController*> DomicileWindowController::Windows()
     const {
-  CHECK(!IsPopup());
+  CHECK(IsDesk());
   std::vector<DomicileWindowController*> windows = {
       const_cast<DomicileWindowController*>(this)};
-  for (const auto& [window_id, popup] : popups_) {
-    windows.push_back(popup.get());
+  for (const auto& [window_id, window] : opened_) {
+    windows.push_back(window.get());
   }
   return windows;
 }
@@ -499,26 +620,47 @@ DomicileWindowController& DomicileWindowController::LastFocused() const {
   return *window;
 }
 
-void DomicileWindowController::PopupFocused(int window_id) {
-  CHECK(!IsPopup());
-  last_focused_ = window_id;
-  TookFocus();
+DomicileWindowController& DomicileWindowController::CurrentWindow() const {
+  DomicileWindowController* last = WindowWithId(last_focused_normal_);
+  CHECK(last);
+  if (last->GetTabCount() > 0) {
+    return *last;
+  }
+  const std::vector<DomicileWindowController*> windows = Windows();
+  const auto with_tab =
+      std::ranges::find_if(windows, [](const DomicileWindowController* window) {
+        return !window->IsPopup() && window->GetTabCount() > 0;
+      });
+  return with_tab == windows.end() ? *windows.front() : **with_tab;
 }
 
-void DomicileWindowController::TookFocus() {
-  CHECK(!IsPopup());
+DomicileWindowController& DomicileWindowController::Desk() {
+  return IsDesk() ? *this : *desk_;
+}
+
+void DomicileWindowController::TookFocus(DomicileWindowController& window) {
+  CHECK(IsDesk());
   const bool was_last = focused_at_ == FocusCount();
+  const DomicileWindowController* current = &CurrentWindow();
   focused_at_ = ++FocusCount();
+  last_focused_ = window.GetWindowId();
+  if (!window.IsPopup()) {
+    last_focused_normal_ = window.GetWindowId();
+  }
   VLOG(1) << "domicile: extension window " << GetWindowId()
           << " took focus, last focused " << last_focused_;
   // From another desk: a profile's desk and its private profile's take turns
-  // as the active tab's.
-  if (!was_last) {
+  // as the active tab's, as this desk's normal windows do.
+  if (!was_last || current != &CurrentWindow()) {
     NotifyActiveTabChanged();
   }
 }
 
 void DomicileWindowController::NotifyActiveTabChanged() {
+  CHECK(IsDesk());
+  if (moving_tab_) {
+    return;
+  }
   for (DeskObserver& observer : observers_) {
     observer.OnActiveTabChanged();
   }
@@ -531,11 +673,6 @@ void DomicileWindowController::NotifyActiveTabChanged() {
       }
     }
   }
-}
-
-// Called last in the popup's Removed, because it deletes the popup.
-void DomicileWindowController::PopupEmptied(int window_id) {
-  ClosePopup(window_id);
 }
 
 void DomicileWindowController::BroadcastWindowEvent(
@@ -718,11 +855,11 @@ content::WebContents* DomicileWindowController::GetActiveTab() const {
 }
 
 int DomicileWindowController::GetTabCount() const {
-  return static_cast<int>(tabs_.InCreationOrder().size());
+  return static_cast<int>(tabs_.InOrder().size());
 }
 
 content::WebContents* DomicileWindowController::GetWebContentsAt(int i) const {
-  const std::vector<int>& order = tabs_.InCreationOrder();
+  const std::vector<int>& order = tabs_.InOrder();
   return i < 0 || static_cast<size_t>(i) >= order.size()
              ? nullptr
              : TabWithId(order[static_cast<size_t>(i)]);
@@ -745,7 +882,7 @@ base::DictValue DomicileWindowController::CreateWindowValueForExtension(
   window.Set("type", GetWindowTypeText());
   // Focused if its desk's window last took focus, and that desk did of the
   // profile's and its private profile's.
-  const DomicileWindowController& desk = IsPopup() ? *desk_ : *this;
+  const DomicileWindowController& desk = IsDesk() ? *this : *desk_;
   window.Set("focused", desk.last_focused_ == GetWindowId() &&
                             LastFocusedDesk(profile()->GetOriginalProfile(),
                                             /*include_private=*/true) == &desk);
@@ -769,7 +906,7 @@ base::ListValue DomicileWindowController::CreateTabList(
     const extensions::Extension* extension,
     extensions::mojom::ContextType context) const {
   base::ListValue list;
-  for (int tab_id : tabs_.InCreationOrder()) {
+  for (int tab_id : tabs_.InOrder()) {
     content::WebContents* tab = TabWithId(tab_id);
     list.Append(
         ExtensionTabUtil::CreateTabObject(
@@ -787,11 +924,8 @@ bool DomicileWindowController::OpenOptionsPage(
     const extensions::Extension* extension,
     const GURL& url,
     bool open_in_tab) {
-  // A popup's tab is an extension page, so ask through the desk's window.
-  if (IsPopup()) {
-    return desk_->OpenOptionsPage(extension, url, open_in_tab);
-  }
-  content::WebContents* active = GetActiveTab();
+  // Through a normal window's tab: a popup's is an extension page.
+  content::WebContents* active = Desk().CurrentWindow().GetActiveTab();
   if (active == nullptr) {
     return false;
   }
@@ -799,16 +933,16 @@ bool DomicileWindowController::OpenOptionsPage(
   return true;
 }
 
-// A focused popup tab only updates the desk's last-focused window. A desk tab
-// becomes active per DeskTabs' rule, which also makes the desk last focused.
+// A focused popup tab only updates the desk's last-focused window. A normal
+// window's becomes active per DeskTabs' rule, which also makes its window last
+// focused.
 void DomicileWindowController::Focused(int tab_id, content::WebContents& tab) {
   if (IsPopup()) {
-    desk_->PopupFocused(GetWindowId());
+    desk_->TookFocus(*this);
   } else if (TakesActiveOnFocus(tab.GetLastCommittedURL().scheme())) {
     const std::optional<int> before = tabs_.Active();
     tabs_.Focus(tab_id);
-    last_focused_ = GetWindowId();
-    TookFocus();
+    Desk().TookFocus(*this);
     ActiveMaybeChanged(before);
   }
 }
@@ -852,9 +986,10 @@ void DomicileWindowController::Removed(int tab_id) {
 
   base::DictValue info;
   info.Set(extensions::tabs_constants::kWindowIdKey, GetWindowId());
-  // A popup closes with its tab; the desk's window never closes.
+  // A window an extension opened closes with its last tab; the desk's never
+  // closes.
   info.Set(extensions::tabs_constants::kIsWindowClosingKey,
-           IsPopup() && GetTabCount() == 0);
+           !IsDesk() && GetTabCount() == 0);
   auto args = base::MakeRefCounted<extensions::EventArgs>();
   args->data.Append(tab_id);
   args->data.Append(std::move(info));
@@ -868,8 +1003,8 @@ void DomicileWindowController::Removed(int tab_id) {
   ActiveMaybeChanged(before);
 
   // Must be last: it deletes this.
-  if (IsPopup() && GetTabCount() == 0) {
-    desk_->PopupEmptied(GetWindowId());
+  if (!IsDesk() && GetTabCount() == 0) {
+    desk_->CloseWindow(GetWindowId());
   }
 }
 
@@ -889,7 +1024,7 @@ void DomicileWindowController::ActiveMaybeChanged(std::optional<int> before) {
                              extensions::api::tabs::OnActivated::kEventName,
                              std::move(args), profile()));
   }
-  NotifyActiveTabChanged();
+  Desk().NotifyActiveTabChanged();
 }
 
 bool DeskWindow::IsActive() const {

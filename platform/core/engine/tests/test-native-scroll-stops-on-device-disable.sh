@@ -12,6 +12,7 @@ added = "\n".join(line[1:] for patch in sorted((engine / "patches").glob("*.patc
 checks = {
     "delivered axes are tracked independently": "active_scroll_axes_.Observe(" in added,
     "disabling a device forwards its remaining stops": "active_scroll_axes_.TakeStop()" in added and "LibInputEventConverter::OnDisabled()" in added,
+    "disabling a device ends a finger scroll with a fling start": "if (stop->source == NativeScrollSource::kFinger) {" in added,
     "active-axis behavior tests run in the DRM suite": "ActiveScrollAxesTest:3" in (engine / "scripts/drm-unit-tests.sh").read_text(),
     "native Wayland source tests run in the DRM suite": "WaylandPointerTest:19" in (engine / "scripts/drm-unit-tests.sh").read_text(),
 }

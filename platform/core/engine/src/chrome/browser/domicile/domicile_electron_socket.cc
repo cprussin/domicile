@@ -16,14 +16,12 @@
 #include "base/check.h"
 #include "base/check_op.h"
 #include "base/command_line.h"
-#include "base/containers/circular_deque.h"
 #include "base/containers/flat_set.h"
 #include "base/containers/unique_ptr_adapters.h"
 #include "base/functional/bind.h"
 #include "base/json/json_reader.h"
 #include "base/strings/strcat.h"
 #include "base/logging.h"
-#include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/task/bind_post_task.h"
@@ -40,8 +38,8 @@
 #include "chrome/browser/domicile/domicile_spellcheck.h"
 #include "components/domicile/browser/browser_window_listing.h"
 #include "components/domicile/browser/electron_app.h"
+#include "components/domicile/browser/electron_line_socket.h"
 #include "components/domicile/browser/electron_protocol.h"
-#include "components/domicile/browser/line_framer.h"
 #include "components/domicile/browser/shell_window_wait.h"
 #include "components/domicile/common/domicile_scheme.h"
 #include "components/domicile/common/electron_schemes.h"
@@ -51,11 +49,9 @@
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/gpu_data_manager.h"
 #include "content/public/browser/gpu_data_manager_observer.h"
-#include "net/base/io_buffer.h"
 #include "net/base/net_errors.h"
 #include "net/socket/stream_socket.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
-#include "net/traffic_annotation/network_traffic_annotation.h"
 #include "url/gurl.h"
 
 namespace domicile {
@@ -63,8 +59,6 @@ namespace {
 
 // Apps dial at login together, so let several wait.
 constexpr int kBacklog = 16;
-
-constexpr int kReadBufferSize = 16 * 1024;
 
 // How long the socket waits for a shell's page before it takes apps anyway.
 // The launcher gives the engine as long to take its shell
@@ -98,35 +92,14 @@ class ChromeElectronDesk final : public ElectronDesk {
  public:
   std::optional<std::string> Open(const GURL& url,
                                   const std::optional<ElectronHistory>& history,
-                                  const std::string& app_id,
                                   const WebViewPartition& partition,
-                                  const std::string& preload,
-                                  const std::vector<std::string>& arguments,
-                                  const std::optional<ElectronNode>& node,
-                                  ElectronPageCalls calls,
-                                  base::WeakPtr<ElectronSession> session,
                                   bool view,
-                                  const std::string& title,
-                                  bool hidden,
-                                  const std::string& user_agent) override {
-    return OpenElectronWindow(url, history, app_id, partition, preload,
-                              arguments, node, std::move(calls),
-                              std::move(session), view, title, hidden,
-                              user_agent);
+                                  ElectronWindowPage page) override {
+    return OpenElectronWindow(url, history, partition, view, std::move(page));
   }
-  std::optional<std::string> Adopt(std::unique_ptr<ElectronHeldPage> page,
-                                   const std::string& app_id,
-                                   const std::string& preload,
-                                   const std::vector<std::string>& arguments,
-                                   const std::optional<ElectronNode>& node,
-                                   ElectronPageCalls calls,
-                                   base::WeakPtr<ElectronSession> session,
-                                   const std::string& title,
-                                   bool hidden,
-                                   const std::string& user_agent) override {
-    return AdoptElectronWindow(std::move(page), app_id, preload, arguments,
-                               node, std::move(calls), std::move(session),
-                               title, hidden, user_agent);
+  std::optional<std::string> Adopt(std::unique_ptr<ElectronHeldPage> held,
+                                   ElectronWindowPage page) override {
+    return AdoptElectronWindow(std::move(held), std::move(page));
   }
   void SetViews(const std::string& id,
                 std::vector<ElectronDeskView> views) override {
@@ -377,16 +350,15 @@ class AppOnUIThread : public content::GpuDataManagerObserver {
   base::CallbackListSubscription dictionaries_;
 };
 
-// One connection on the IO thread: reads its lines, writes its events, and
-// keeps its app on the UI thread for as long as it is open.
+// One connection on the IO thread: hands its lines to its app on the UI thread,
+// which it keeps for as long as it is open, and writes the app's events.
 class Connection {
  public:
   Connection(std::unique_ptr<net::StreamSocket> socket,
              base::OnceCallback<void(Connection*)> closed)
-      : socket_(std::move(socket)),
-        closed_(std::move(closed)),
-        read_buffer_(
-            base::MakeRefCounted<net::IOBufferWithSize>(kReadBufferSize)) {
+      : lines_(std::move(socket),
+               base::BindRepeating(&Connection::Take, base::Unretained(this)),
+               base::BindOnce(std::move(closed), base::Unretained(this))) {
     app_ = base::SequenceBound<AppOnUIThread>(
         content::GetUIThreadTaskRunner({}),
         base::BindPostTask(content::GetIOThreadTaskRunner({}),
@@ -400,95 +372,20 @@ class Connection {
 
   // Starts reading. Not in the constructor: a read that ends at once closes
   // the connection, which its socket must own by then.
-  void Start() { Read(); }
+  void Start() { lines_.Start(); }
 
  private:
-  void Read() {
-    const int result = socket_->Read(
-        read_buffer_.get(), kReadBufferSize,
-        base::BindOnce(&Connection::OnRead, weak_factory_.GetWeakPtr()));
-    if (result != net::ERR_IO_PENDING) {
-      OnRead(result);
-    }
-  }
-
-  void OnRead(int result) {
-    if (result <= 0) {
-      // The app's main process ended, or its socket failed.
-      if (result < 0) {
-        LOG(ERROR) << "domicile: lost an Electron app: "
-                   << net::ErrorToString(result);
-      } else {
-        VLOG(1) << "domicile: an Electron app closed its connection";
-      }
-      Close();
-      return;
-    }
-    for (std::string& line : framer_.Take(std::string_view(
-             read_buffer_->data(), static_cast<size_t>(result)))) {
-      VLOG(2) << "domicile: an Electron app asks " << Described(line);
-      app_.AsyncCall(&AppOnUIThread::Take).WithArgs(std::move(line));
-    }
-    Read();
+  void Take(std::string line) {
+    VLOG(2) << "domicile: an Electron app asks " << Described(line);
+    app_.AsyncCall(&AppOnUIThread::Take).WithArgs(std::move(line));
   }
 
   void Send(std::string line) {
     VLOG(3) << "domicile: an Electron app hears " << Described(line);
-    pending_.push_back(std::move(line));
-    if (!writing_) {
-      Write();
-    }
+    lines_.Send(std::move(line));
   }
 
-  void Write() {
-    if (pending_.empty()) {
-      writing_ = false;
-      return;
-    }
-    writing_ = true;
-    std::string line = std::move(pending_.front());
-    pending_.pop_front();
-    const size_t size = line.size();
-    auto buffer = base::MakeRefCounted<net::DrainableIOBuffer>(
-        base::MakeRefCounted<net::StringIOBuffer>(std::move(line)), size);
-    WriteSome(std::move(buffer));
-  }
-
-  void WriteSome(scoped_refptr<net::DrainableIOBuffer> buffer) {
-    const int result =
-        socket_->Write(buffer.get(), buffer->BytesRemaining(),
-                       base::BindOnce(&Connection::OnWrite,
-                                      weak_factory_.GetWeakPtr(), buffer),
-                       MISSING_TRAFFIC_ANNOTATION);
-    if (result != net::ERR_IO_PENDING) {
-      OnWrite(std::move(buffer), result);
-    }
-  }
-
-  void OnWrite(scoped_refptr<net::DrainableIOBuffer> buffer, int result) {
-    if (result < 0) {
-      LOG(ERROR) << "domicile: could not write to an Electron app: "
-                 << net::ErrorToString(result);
-      Close();
-      return;
-    }
-    buffer->DidConsume(result);
-    if (buffer->BytesRemaining() > 0) {
-      WriteSome(std::move(buffer));
-    } else {
-      Write();
-    }
-  }
-
-  // Ends this connection. Destroys it, so nothing may follow.
-  void Close() { std::move(closed_).Run(this); }
-
-  std::unique_ptr<net::StreamSocket> socket_;
-  base::OnceCallback<void(Connection*)> closed_;
-  scoped_refptr<net::IOBufferWithSize> read_buffer_;
-  LineFramer framer_;
-  base::circular_deque<std::string> pending_;
-  bool writing_ = false;
+  ElectronLineSocket lines_;
   base::SequenceBound<AppOnUIThread> app_;
   base::WeakPtrFactory<Connection> weak_factory_{this};
 };

@@ -52,6 +52,40 @@ def the_gpu_process_stays_up_in_its_sandbox():
     seccomp = machine.succeed(f"grep -E '^Seccomp:' /proc/{first}/status").split()
     assert seccomp == ["Seccomp:", "2"], f"the GPU process is not under seccomp: {seccomp}"
 
+def a_driver_s_threads_are_in_the_sandbox_too():
+    # Mesa's CPU driver keeps threads of its own once GL starts, as AMD's
+    # does, so this engine draws WebGL through it off any screen (patch 0374).
+    machine.succeed("install -d -o alice /tmp/threads/shell")
+    machine.copy_from_host(NIX["webgl"], "/tmp/threads/shell/shell.js")
+    machine.succeed(
+        "cat > /tmp/threads/start <<'EOF'\n"
+        "engine=$(dirname $(readlink /proc/$(pgrep -u alice -f -- --type=gpu-process)/exe))/chrome\n"
+        "exec $engine --app=domicile://shell/ --domicile-shell-root=/tmp/threads/shell "
+        "--domicile-shell-module=shell.js --domicile-broker-socket=/tmp/threads/broker "
+        "--user-data-dir=/tmp/threads/profile --ozone-platform=headless --use-gl=angle "
+        "--use-angle=gl-egl --ignore-gpu-blocklist --password-store=basic --no-first-run "
+        "--enable-logging=stderr --log-level=0 >/tmp/threads/log 2>&1\n"
+        "EOF\n"
+        "chown -R alice /tmp/threads")
+    machine.succeed("su alice -c 'HOME=/tmp/threads bash /tmp/threads/start' >/dev/null 2>&1 &")
+    try:
+        machine.wait_until_succeeds(
+            "grep -q 'DREW .*llvmpipe' /tmp/threads/log", timeout=dt.timedelta(seconds=180))
+        pid = machine.succeed(
+            "pgrep -u alice -f -- '--type=gpu-process.*/tmp/threads/profile'").strip()
+        threads = machine.succeed(
+            f"cd /proc/{pid}/task; for t in *; do "
+            # A thread may end between the list and the read.
+            "s=$(cat $t/comm $t/status 2>/dev/null) && echo $(grep Seccomp: <<<$s) $(head -n1 <<<$s) || true; done"
+        ).splitlines()
+        assert any("llvmpipe" in thread for thread in threads), f"no driver thread: {threads}"
+        outside = [thread for thread in threads if not thread.startswith("Seccomp: 2 ")]
+        assert outside == [], f"GPU threads outside seccomp: {outside}"
+    except Exception:
+        print(machine.execute(
+            "grep -vi dbus /tmp/threads/log | tail -30 | cut -c1-200")[1])
+        raise
+
 # When the engine imported foot's frame against the embed and the
 # fallback, for a miss: viz once found no image for it.
 def print_the_timeline():
@@ -65,6 +99,7 @@ machine.wait_for_unit("multi-user.target")
 try:
     the_desktop_shows_a_window()
     the_gpu_process_stays_up_in_its_sandbox()
+    a_driver_s_threads_are_in_the_sandbox_too()
 except Exception:
     print_the_timeline()
     # What the screen showed instead: its biggest colors.

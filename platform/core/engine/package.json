@@ -65,6 +65,12 @@
           "scripts/guard-shell-script-src.js": 2
         },
         "why": "Guard fixture only: the script-src guard adds an inline script and one from the shell root, to check the shell's CSP blocks the first and runs the second."
+      },
+      "webFrame.executeJavaScript(code)": {
+        "files": {
+          "scripts/guard-electron-preload-app/preload.js": 1
+        },
+        "why": "Guard fixture only: runs the guard's own fixed strings in its own page, to check an Electron preload's webFrame.executeJavaScript answers."
       }
     },
     "globals": {
@@ -245,6 +251,18 @@
         },
         "why": "What an action's build-time script is run with: paths in the build tree it reads and writes (rebase_path of its inputs, outputs and Chromium directories), and for js2c Node's own js2c tool built for the host."
       },
+      "process._linkedBinding": {
+        "files": {
+          "scripts/guard-electron-node-app/preload.js": 2
+        },
+        "why": "Guard fixture only: reads the two bindings @electron/remote loads, plain objects electron_node.cc makes, to check they are there. No native module is loaded."
+      },
+      "process.contextId": {
+        "files": {
+          "scripts/guard-electron-node-app/preload.js": 1
+        },
+        "why": "Guard fixture only: reads the id electron_node.cc gives a page's context, a string, to check it is there."
+      },
       "proprietary_codecs = true": {
         "files": {
           "src/build/args/domicile_codecs.gn": 1
@@ -321,6 +339,7 @@
         "scripts/guard-app-routes-input.js": 1,
         "scripts/guard-app-window-reuse.js": 2,
         "scripts/guard-browser-protections.js": 1,
+        "scripts/guard-debug-pipe.js": 1,
         "scripts/guard-domicile-fetch.js": 3,
         "scripts/guard-exit-unload.js": 1,
         "scripts/guard-extension-installer.js": 1,
@@ -330,6 +349,7 @@
         "scripts/guard-extension-tab-partition.js": 1,
         "scripts/guard-extension-tray-extension/popup.js": 1,
         "scripts/guard-extension-tray.js": 1,
+        "scripts/guard-hidden-elements.js": 1,
         "scripts/guard-iframe-renderer-lingers.js": 1,
         "scripts/guard-notification-site-icon.js": 1,
         "scripts/guard-notification-window.js": 1,
@@ -342,6 +362,7 @@
         "scripts/guard-shell-local-network.js": 1,
         "scripts/guard-shell-pdf.js": 1,
         "scripts/guard-shell-script-src.js": 1,
+        "scripts/guard-shell-web-apis-worker.js": 1,
         "scripts/guard-shell-web-apis.js": 1,
         "scripts/guard-site-privacy.js": 2,
         "scripts/guard-webview-activate.js": 1,
@@ -350,6 +371,7 @@
         "scripts/guard-webview-app-window.js": 2,
         "scripts/guard-webview-beforeunload.js": 1,
         "scripts/guard-webview-browser-page.js": 2,
+        "scripts/guard-webview-changes-site.js": 1,
         "scripts/guard-webview-chrome-sheets.js": 1,
         "scripts/guard-webview-click-match.js": 1,
         "scripts/guard-webview-click.js": 1,
@@ -364,6 +386,8 @@
         "scripts/guard-webview-external-app.js": 1,
         "scripts/guard-webview-file-chooser.js": 1,
         "scripts/guard-webview-find.js": 1,
+        "scripts/guard-webview-focus-crossing.js": 1,
+        "scripts/guard-webview-focus-not-echoed.js": 1,
         "scripts/guard-webview-framing.js": 1,
         "scripts/guard-webview-frozen.js": 1,
         "scripts/guard-webview-fullscreen.js": 1,
@@ -371,8 +395,9 @@
         "scripts/guard-webview-hidden.js": 1,
         "scripts/guard-webview-history-menu.js": 1,
         "scripts/guard-webview-history-new-window.js": 1,
-        "scripts/guard-webview-history.js": 1,
+        "scripts/guard-webview-history.js": 2,
         "scripts/guard-webview-keyboard.js": 1,
+        "scripts/guard-webview-login.js": 1,
         "scripts/guard-webview-media-devices.js": 1,
         "scripts/guard-webview-moved.js": 1,
         "scripts/guard-webview-new-window.js": 1,
@@ -404,16 +429,19 @@
         "scripts/guard-webview-wake-lock.js": 1,
         "scripts/guard-webview-will-navigate.js": 2,
         "scripts/guard-webview-window-open.js": 1,
+        "scripts/spike-css-page.js": 3,
+        "scripts/spike-resize-page.js": 1,
         "src/chrome/browser/domicile/BUILD.gn": 3,
         "src/chrome/browser/domicile/domicile_ad_blocking.cc": 31,
-        "src/chrome/browser/domicile/domicile_command_socket.cc": 5,
+        "src/chrome/browser/domicile/domicile_command_socket.cc": 3,
+        "src/chrome/browser/domicile/domicile_debug_pipe.cc": 4,
         "src/chrome/browser/domicile/domicile_electron_certificates.cc": 7,
         "src/chrome/browser/domicile/domicile_electron_certificates.h": 1,
         "src/chrome/browser/domicile/domicile_electron_loader.cc": 17,
         "src/chrome/browser/domicile/domicile_electron_loader.h": 1,
         "src/chrome/browser/domicile/domicile_electron_network.cc": 21,
-        "src/chrome/browser/domicile/domicile_electron_page.cc": 2,
-        "src/chrome/browser/domicile/domicile_electron_socket.cc": 5,
+        "src/chrome/browser/domicile/domicile_electron_page.cc": 3,
+        "src/chrome/browser/domicile/domicile_electron_socket.cc": 3,
         "src/chrome/browser/domicile/domicile_electron_storage.cc": 12,
         "src/chrome/browser/domicile/domicile_electron_web_request.cc": 17,
         "src/chrome/browser/domicile/domicile_electron_web_request.h": 3,
@@ -426,15 +454,21 @@
         "src/components/domicile/ad_blocking/ad_blocker.h": 1,
         "src/components/domicile/ad_blocking/BUILD.gn": 3,
         "src/components/domicile/ad_blocking/domains.cc": 1,
-        "src/components/domicile/BUILD.gn": 16,
+        "src/components/domicile/BUILD.gn": 22,
         "src/components/domicile/browser/app_channel.cc": 2,
         "src/components/domicile/browser/app_channel.h": 2,
         "src/components/domicile/browser/browser_profiles.cc": 1,
+        "src/components/domicile/browser/command_server.cc": 5,
+        "src/components/domicile/browser/command_server.h": 2,
         "src/components/domicile/browser/control_channel.cc": 1,
         "src/components/domicile/browser/control_channel.h": 2,
+        "src/components/domicile/browser/electron_line_socket.cc": 4,
+        "src/components/domicile/browser/electron_line_socket.h": 1,
         "src/components/domicile/browser/electron_protocol.cc": 1,
         "src/components/domicile/browser/file_choice.cc": 1,
         "src/components/domicile/browser/link_tracking_throttle.cc": 1,
+        "src/components/domicile/browser/login_page_interceptor.cc": 8,
+        "src/components/domicile/browser/page_drag_drop_data.cc": 1,
         "src/components/domicile/browser/popup_blocking.cc": 1,
         "src/components/domicile/browser/portal_file_chooser.cc": 1,
         "src/components/domicile/browser/shell_dev_server.cc": 10,
@@ -448,7 +482,7 @@
         "src/components/domicile/renderer/procedural_filters/procedural_filters.js": 4,
         "src/content/browser/domicile/domicile_code_cache.cc": 1
       },
-      "why": "The engine is Chromium: it loads the pages, apps and shell the desktop shows, and its own code makes the requests the network policy lists. The guard scripts in scripts/ are CI checks that point webviews and windows at the test pages their harness serves, or at chrome:// pages. Some guards also open app windows on their harness pages (openAppWindow), or set a test element's style by a property they name at run time. The procedural cosmetic filters bind each operator's function, looked up by the rule's type in their own table of operator functions (ruleTypeToFuncMap), to its argument: a function by a key the reader can't pin. They also keep their state on the page's window (window.content_cosmetic) for the next run of the script, which the reader counts since any of the page's scripts can call a member of it: a timer's id, a queue count, and their own pump function, none a method of an element. They are Brave's, bundled unchanged by bundle.sh."
+      "why": "The engine is Chromium: it loads the pages, apps and shell the desktop shows, and its own code makes the requests the network policy lists. login_page_interceptor.cc makes none: it answers a navigation to a <webview>'s login form from memory and fails its others. The guard scripts in scripts/ are CI checks that point webviews and windows at the test pages their harness serves, or at chrome:// pages. Some guards also open app windows on their harness pages (openAppWindow), or set a test element's style by a property they name at run time. The procedural cosmetic filters bind each operator's function, looked up by the rule's type in their own table of operator functions (ruleTypeToFuncMap), to its argument: a function by a key the reader can't pin. They also keep their state on the page's window (window.content_cosmetic) for the next run of the script, which the reader counts since any of the page's scripts can call a member of it: a timer's id, a queue count, and their own pump function, none a method of an element. They are Brave's, bundled unchanged by bundle.sh."
     },
     "programs": {
       "channel_->Spawn(argv, from.IsNull() ? g_empty_string : from)": {

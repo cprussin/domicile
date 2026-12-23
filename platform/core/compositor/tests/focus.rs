@@ -12,8 +12,11 @@
 
 mod running;
 
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+
 use domicile_protocol::{
-    Bus as DbusBus, ChromeMessage, HostMessage, SystemRequest, TrayAction, TrayItem,
+    Bus as DbusBus, ChromeMessage, EmulatedInput, HostMessage, SystemRequest, TrayAction, TrayItem,
 };
 
 use crate::running::bus::Bus;
@@ -62,15 +65,88 @@ fn the_window_with_the_keyboard_is_the_activated_one() {
     );
 }
 
+/// `domicile key --window` types once the shell has given the window the
+/// keyboard, not in the window it was in when asked.
+#[test]
+fn a_key_for_a_window_waits_until_the_shell_gives_it_the_keyboard() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let users = compositor.client("users");
+    let users_id = appeared(&mut chrome);
+    let mut named = compositor.client("named");
+    let (named_id, named_listed) = listed(&mut chrome);
+    focus(&mut chrome, &users_id);
+
+    let mut asking = UnixStream::connect(compositor.socket()).expect("the chrome socket is up");
+    let key = |pressed| EmulatedInput::Key {
+        key: "a".to_string(),
+        pressed,
+    };
+    let said = serde_json::to_string(&ChromeMessage::Emulate {
+        input: vec![
+            EmulatedInput::Focus {
+                window: named_listed,
+            },
+            key(true),
+            key(false),
+        ],
+        agent: None,
+    })
+    .unwrap();
+    writeln!(asking, "{said}").expect("the compositor reads the input");
+    assert_eq!(
+        chrome
+            .wait_for(|message| matches!(message, HostMessage::FocusRequested { .. }))
+            .expect("the shell is asked to give the window the keyboard"),
+        HostMessage::FocusRequested {
+            app_id: named_id.clone()
+        }
+    );
+    focus(&mut chrome, &named_id);
+
+    let mut answer = String::new();
+    BufReader::new(asking)
+        .read_line(&mut answer)
+        .expect("the compositor answers");
+    assert_eq!(
+        serde_json::from_str::<HostMessage>(&answer).expect("the answer reads"),
+        HostMessage::Emulated { refused: None }
+    );
+    assert!(
+        named.wait_for_trace(&format!(", {EVDEV_KEY_A}, 1)"), 1),
+        "the key never reached the window named; it traced:\n{}",
+        named.trace()
+    );
+    assert!(
+        !users.trace().contains(&format!(", {EVDEV_KEY_A}, 1)")),
+        "the key went to the window the keyboard was in; it traced:\n{}",
+        users.trace()
+    );
+}
+
+/// `KEY_A` in `linux/input-event-codes.h`.
+const EVDEV_KEY_A: u32 = 30;
+
 /// The id of the next window the chrome is told about.
 fn appeared(chrome: &mut test_chrome::Chrome) -> String {
+    listed(chrome).0
+}
+
+/// The id of the next window the chrome is told about, and its
+/// `list-windows` id.
+fn listed(chrome: &mut test_chrome::Chrome) -> (String, String) {
     let appeared = chrome
         .wait_for(|message| matches!(message, HostMessage::AppAppeared { .. }))
         .expect("a client that opened a window is announced to the chrome");
-    let HostMessage::AppAppeared { app_id, .. } = appeared else {
+    let HostMessage::AppAppeared {
+        app_id,
+        toplevel_id,
+        ..
+    } = appeared
+    else {
         unreachable!("the wait matched on this variant")
     };
-    app_id
+    (app_id, toplevel_id)
 }
 
 /// A request backed by the user's own focus change reaches the shell, which

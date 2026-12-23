@@ -1,0 +1,39 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a layer a hair before a pixel starts on it
+
+Setting a monitor's scale could end the shell's renderer, and with it the
+desktop, on an engine with DCHECKs.
+
+PixelAlignmentOffset takes how far into a pixel a layer starts as
+f - floor(f). Where f is a hair below a whole number, such as -1e-8, that
+rounds to 1 in a float, and a tiling's raster translation must be less
+than 1. Upstream's own code, which a page on fractional positions reaches.
+
+An offset that rounds to 1 is the next pixel's 0.
+
+//cc/domicile's DomicilePixelAlignmentTest covers it.
+---
+ cc/trees/draw_property_utils.cc | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/cc/trees/draw_property_utils.cc b/cc/trees/draw_property_utils.cc
+index 2fe5afc..6ae62cf 100644
+--- a/cc/trees/draw_property_utils.cc
++++ b/cc/trees/draw_property_utils.cc
+@@ -1849,7 +1849,11 @@
+     return std::nullopt;
+   }
+ 
+-  auto subpixel = [](float f) -> float { return f - std::floor(f); };
++  // DOMICILE: a hair below a whole pixel rounds to 1, which is that pixel.
++  auto subpixel = [](float f) -> float {
++    const float offset = f - std::floor(f);
++    return offset < 1.f ? offset : 0.f;
++  };
+   gfx::Vector2dF screen_translation = screen_space_transform.To2dTranslation();
+   float screen_subpixel_x = subpixel(screen_translation.x());
+   float screen_subpixel_y = subpixel(screen_translation.y());
+-- 
+2.55.0

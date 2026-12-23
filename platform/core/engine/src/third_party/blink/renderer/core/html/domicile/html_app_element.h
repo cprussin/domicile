@@ -27,6 +27,7 @@
 
 namespace blink {
 
+class DragEvent;
 class HTMLAppElement;
 class MouseEvent;
 class PointerEvent;
@@ -46,6 +47,9 @@ class WheelEvent;
 // A touch point's step, as `wl_touch` has them. A cancel ends every point the
 // window holds.
 enum class AppTouchPhase { kDown, kMotion, kUp, kCancel };
+
+// A page's drag over a window. A motion enters it, if the drag was not on it.
+enum class AppDragPhase { kMotion, kLeave, kDrop };
 
 class CORE_EXPORT AppInputClient : public Supplement<LocalDOMWindow> {
  public:
@@ -93,6 +97,12 @@ class CORE_EXPORT AppInputClient : public Supplement<LocalDOMWindow> {
                         uint32_t time,
                         const gfx::PointF& point,
                         const gfx::SizeF& size) = 0;
+  // A page's drag over `app_id`'s window. `point` and `size` are as for motion,
+  // and mean nothing for a leave or a drop.
+  virtual void AppDrag(const String& app_id,
+                       AppDragPhase phase,
+                       const gfx::PointF& point,
+                       const gfx::SizeF& size) = 0;
   // A scroll as `wl_pointer` wants it: a distance and 120ths of a detent.
   virtual void AppPointerAxis(const String& app_id,
                               double dx,
@@ -224,6 +234,10 @@ class CORE_EXPORT HTMLAppElement final
   // Embed the frame AtFrame() names now, holding the page's frame for it.
   void ShowFrame();
 
+  // Whether this is still in a document a page shows. Asked after AppPressed,
+  // whose event the shell's page may answer by moving this out of it.
+  bool InAPage() const;
+
   // Send `event` to the client `app_id` names, through `client`.
   void ForwardInput(AppInputClient& client,
                     const String& app_id,
@@ -235,6 +249,13 @@ class CORE_EXPORT HTMLAppElement final
   // The points down on this element, and the window they went to.
   Vector<int32_t> touches_;
   String touch_app_id_;
+
+  // A page's drag, which the window takes as a drag of its own system's.
+  void ForwardDrag(AppInputClient&, const String&, DragEvent&);
+  // Takes a drag off the window it is over, dropping nothing.
+  void CancelDrag();
+  // The window a drag is over, or null.
+  String drag_app_id_;
 
   void ForwardPinch(AppInputClient&, const String&, const WheelEvent&);
   void CancelPinch();

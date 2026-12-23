@@ -62,8 +62,7 @@ constexpr char kCaptureScreenshot[] = "Page.captureScreenshot";
 // The id of the one method a client sends.
 constexpr int kMethodId = 1;
 
-// How long a page has to answer. The command socket serves one request at a
-// time, so a page that never answers must not hold it.
+// How long a page has to answer. One that hangs never does.
 constexpr base::TimeDelta kPatience = base::Seconds(10);
 
 // A DevTools client that sends one method, answers with its result, then
@@ -324,15 +323,27 @@ void SendDevToolsNow(const std::string& window,
         base::StrCat({method, " is refused on the shell's page"})));
     return;
   }
-  // Before the private check: closing reads nothing of the page, and
-  // `domicile close-window` closes the user's private windows too.
-  if (method == kCloseMethod) {
+  // Before the private check: closing and focusing read nothing of the page,
+  // and `domicile close-window` and `focus-window` act on the user's private
+  // windows too.
+  if (method == kCloseMethod || method == kFocusMethod) {
     if (window == kShellWindow) {
       std::move(answered).Run(base::unexpected(base::StrCat(
           {method, " is for a browser window; the shell's page stays"})));
       return;
     }
-    UserAskedToCloseBrowserWindow(window);
+    if (method == kFocusMethod && agent.has_value()) {
+      std::move(answered).Run(base::unexpected(
+          base::StrCat({method,
+                        " moves the user's keyboard; an agent's own goes to a "
+                        "window with focus-window --agent"})));
+      return;
+    }
+    if (method == kCloseMethod) {
+      UserAskedToCloseBrowserWindow(window);
+    } else {
+      FocusBrowserWindow(window);
+    }
     std::move(answered).Run(base::ok(base::DictValue()));
     return;
   }
@@ -411,23 +422,6 @@ void SendDevToolsNow(const std::string& window,
       ->Send(method, std::move(params));
 }
 
-// Why the shell's page is not pictured while `areas` are private, or nothing
-// when none are.
-std::optional<std::string> ShellShowsPrivate(
-    const base::expected<std::vector<gfx::Rect>, std::string>& areas) {
-  if (!areas.has_value()) {
-    return base::StrCat(
-        {"the shell's page is not pictured: where private "
-         "windows are drawn is unknown: ",
-         areas.error()});
-  }
-  if (!areas->empty()) {
-    return "the shell's page is not pictured while it shows a private "
-           "window; the desktop's screenshot blacks private windows out";
-  }
-  return std::nullopt;
-}
-
 // Answers the shell's picture, `answer`, unless a private window is shown now.
 void AnswerShellPicture(
     DevToolsAnswered answered,
@@ -484,6 +478,21 @@ void SendDevToolsToBrowserWindow(const std::string& window,
   FindShellPrivateAreas(base::BindOnce(&PictureShellUnlessPrivate, window,
                                        agent, method, std::move(params),
                                        std::move(answered)));
+}
+
+std::optional<std::string> ShellShowsPrivate(
+    const base::expected<std::vector<gfx::Rect>, std::string>& areas) {
+  if (!areas.has_value()) {
+    return base::StrCat(
+        {"the shell's page is not pictured: where private "
+         "windows are drawn is unknown: ",
+         areas.error()});
+  }
+  if (!areas->empty()) {
+    return "the shell's page is not pictured while it shows a private "
+           "window; the desktop's screenshot blacks private windows out";
+  }
+  return std::nullopt;
 }
 
 }  // namespace domicile

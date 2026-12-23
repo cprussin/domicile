@@ -107,25 +107,25 @@ describe(spawnedHost, () => {
         id: 1,
         type: "site_privacy",
       });
-      const sites = [
-        {
-          block_ads_and_trackers: "off",
-          profile: "work",
-          protections: {},
-          site: "nytimes.com",
-        },
-        {
-          block_ads_and_trackers: null,
-          profile: "work",
-          protections: { hide_device_details: false },
-          site: "zoom.us",
-        },
-      ] as const;
-      hosts[0]?.answer({ id: 1, sites, type: "site_privacy" });
+      const nytimes = {
+        block_ads_and_trackers: "off" as const,
+        hidden: [{ name: "Newsletter", selector: ".promo" }],
+        profile: "work",
+        protections: {},
+        site: "nytimes.com",
+      };
+      const zoom = {
+        block_ads_and_trackers: null,
+        hidden: [],
+        profile: "work",
+        protections: { hide_device_details: false },
+        site: "zoom.us",
+      };
+      hosts[0]?.answer({ id: 1, sites: [nytimes, zoom], type: "site_privacy" });
       // A site with only protections of its own has no ad blocking.
       expect(await asked).toEqual([
-        sites[0],
-        { ...sites[1], block_ads_and_trackers: undefined },
+        nytimes,
+        { ...zoom, block_ads_and_trackers: undefined },
       ]);
 
       const change = {
@@ -293,6 +293,62 @@ describe(spawnedHost, () => {
       await cleared;
     });
 
+    it("lists, sets and resets Chromium's flags, and restarts the engine", async () => {
+      const { asked, host, hosts } = await started((host) =>
+        host.engineFlags(),
+      );
+      expect(hosts[0]?.sent.at(-1)).toEqual({ id: 1, type: "engine_flags" });
+      const flag = {
+        chosen: 1,
+        description: "Scrollbars that take no room.",
+        id: "overlay-scrollbars",
+        name: "Overlay Scrollbars",
+        on: false,
+        options: ["Default", "Enabled", "Disabled"],
+        running: 0,
+      };
+      hosts[0]?.answer({
+        flags: [flag],
+        id: 1,
+        left_out: false,
+        type: "engine_flags",
+      });
+      expect(await asked).toEqual({
+        flags: [
+          {
+            ...flag,
+            running_text: undefined,
+            text: undefined,
+            unavailable: undefined,
+          },
+        ],
+        left_out: false,
+      });
+      const set = host.setEngineFlag({ flag: "overlay-scrollbars", option: 2 });
+      await settled();
+      expect(hosts[0]?.sent.at(-1)).toEqual({
+        flag: "overlay-scrollbars",
+        id: 2,
+        option: 2,
+        type: "set_engine_flag",
+      });
+      hosts[0]?.answer({ id: 2, type: "stored" });
+      await set;
+      const reset = host.resetEngineFlags();
+      await settled();
+      expect(hosts[0]?.sent.at(-1)).toEqual({
+        id: 3,
+        type: "reset_engine_flags",
+      });
+      hosts[0]?.answer({ id: 3, type: "stored" });
+      await reset;
+      const restarted = host.restartEngine();
+      await settled();
+      expect(hosts[0]?.sent.at(-1)).toEqual({ id: 4, type: "restart_engine" });
+      hosts[0]?.answer({ id: 4, type: "done" });
+      await restarted;
+    });
+
     it("loads and uninstalls extensions, and lists the config's", async () => {
       const id = "b".repeat(32);
       const { asked, host, hosts } = await started((host) =>
@@ -330,6 +386,14 @@ describe(spawnedHost, () => {
       const { asked, hosts } = await started((host) => host.extensions());
       expect(hosts[0]?.sent).toEqual([{ id: 1, type: "extensions" }]);
       const extension = {
+        commands: [
+          {
+            blocked: { holder: "the desktop", keys: "Ctrl+F" },
+            description: "Turn on for this site",
+            keys: "",
+            name: "toggle",
+          },
+        ],
         description: "An efficient content blocker.",
         enabled: true,
         id: "a".repeat(32),

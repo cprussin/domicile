@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# Guard: the shell can take the keyboard back from a browser window after its
+# own focus request crossed one of the browser's.
+#
+#   nix develop .#full --command \
+#     ./platform/core/engine/scripts/guard-webview-focus-crossing.sh /build/chromium/src
+#
+# Runs headless with software compositing, on guard-webview-focus-crossing.js.
+# Each round the page has the keyboard and the shell is busy as a press lands
+# on it. The browser gives the shell the focus; the shell handles the press
+# first and gives the focus back to the page; only then does it hear the
+# browser. Without patch 0403 the shell then thinks it has the focus itself, so
+# focusing a field asks the browser for nothing and typing stays in the page.
+#
+# Assertions:
+#
+#   every round ran, with the press made while the shell was busy
+#   the shell's field took the keyboard in every round (the claim)
+#
+# NEGATIVE=1 is the control: the shell never focuses the field, so no round may
+# report that it took the keyboard.
+set -u
+
+SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=platform/core/engine/scripts/lib-annotate.sh
+. "$SCRIPTS/lib-annotate.sh"
+# shellcheck source=platform/core/engine/scripts/lib-last-words.sh
+. "$SCRIPTS/lib-last-words.sh"
+# shellcheck source=platform/core/engine/scripts/lib-ports.sh
+. "$SCRIPTS/lib-ports.sh"
+# shellcheck source=platform/core/engine/scripts/lib-profile.sh
+. "$SCRIPTS/lib-profile.sh"
+# shellcheck source=platform/core/engine/scripts/lib-broker.sh
+. "$SCRIPTS/lib-broker.sh"
+
+CHROMIUM="${1:-}"
+if [ -z "$CHROMIUM" ]; then
+  annotate "guard-webview-focus-crossing: no path to chromium/src was given"
+  exit 1
+fi
+
+NEGATIVE="${NEGATIVE:-0}"
+ROUNDS="${ROUNDS:-4}"
+
+OUT="${OUT:-out/Domicile}"
+BROKER="${BROKER:-/tmp/domicile-focus-crossing-broker}"
+PROFILE="${PROFILE:-/tmp/domicile-focus-crossing-profile}"
+FOR_SECONDS="${FOR_SECONDS:-90}"
+
+WHICH=""
+[ "$NEGATIVE" = "1" ] && WHICH="-negative"
+ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-focus-crossing$WHICH-engine.log}"
+HTTP_LOG="${HTTP_LOG:-/tmp/domicile-focus-crossing$WHICH-http.log}"
+CLICK_LOG="${CLICK_LOG:-/tmp/domicile-focus-crossing$WHICH-mouse.log}"
+
+ASKS=yes
+[ "$NEGATIVE" = "1" ] && ASKS=no
+
+STARTED=()
+cleanup() {
+  if [ ${#STARTED[@]} -gt 0 ]; then
+    kill "${STARTED[@]}" 2>/dev/null
+  fi
+  remove_profile "$PROFILE"
+}
+trap cleanup EXIT
+
+[ -x "$CHROMIUM/$OUT/chrome" ] || {
+  annotate "guard-webview-focus-crossing: no engine at $CHROMIUM/$OUT/chrome; build it with ./platform/core/engine/scripts/build.sh"
+  exit 1
+}
+command -v python3 >/dev/null || {
+  skip "guard-webview-focus-crossing: no python3, which serves the page and presses"
+  exit 77
+}
+
+fresh_broker
+rm -rf "$PROFILE"; mkdir -p "$PROFILE"
+
+wait_for_line() { # $1 tries, $2 pattern, $3 file
+  for _ in $(seq 1 "$1"); do
+    grep -qF "$2" "$3" 2>/dev/null && return 0
+    sleep 0.25
+  done
+  return 1
+}
+
+count() { # $1 pattern
+  grep -cF "$1" "$ENGINE_LOG" 2>/dev/null
+}
+
+rm -f "$HTTP_LOG"
+python3 "$SCRIPTS/guard-webview-guest-page.py" --port 0 >"$HTTP_LOG" 2>&1 &
+STARTED+=($!)
+wait_for_line 240 "serving" "$HTTP_LOG" || {
+  annotate_from "guard-webview-focus-crossing: its page server never came up" "$HTTP_LOG"
+  exit 1
+}
+PORT="$(served_port "$HTTP_LOG")" || {
+  annotate_from "guard-webview-focus-crossing: its page server never said which port it took" "$HTTP_LOG"
+  exit 1
+}
+SUBJECT="http://127.0.0.1:$PORT/page"
+
+rm -f "$ENGINE_LOG"
+"$CHROMIUM/$OUT/chrome" \
+  --ozone-platform=headless \
+  --disable-gpu \
+  --app="domicile://shell/?rounds=$ROUNDS&asks=$ASKS&src=$SUBJECT" \
+  --domicile-shell-root="$SCRIPTS" \
+  --domicile-shell-module="guard-webview-focus-crossing.js" \
+  --remote-debugging-port=0 \
+  --no-sandbox --password-store=basic --no-first-run --disable-component-update \
+  --user-data-dir="$PROFILE" \
+  --window-size=1024,768 \
+  --enable-logging=stderr --log-level=0 \
+  --domicile-broker-socket="$BROKER" >"$ENGINE_LOG" 2>&1 &
+STARTED+=($!)
+
+TRIES=$((FOR_SECONDS * 4))
+wait_for_line "$TRIES" "GUARD shell-loaded" "$ENGINE_LOG" || {
+  annotate_from "guard-webview-focus-crossing: the shell page never ran" "$ENGINE_LOG"
+  exit 1
+}
+DEBUG_PORT="$(devtools_port "$PROFILE" "$TRIES")" || {
+  annotate_from "guard-webview-focus-crossing: the engine never said which debugging port it took" "$ENGINE_LOG"
+  exit 1
+}
+
+rm -f "$CLICK_LOG"
+WAIT=$TRIES # For the first round, which comes after the page loads.
+for round in $(seq 1 "$ROUNDS"); do
+  wait_for_line "$WAIT" "GUARD busy $round" "$ENGINE_LOG" ||
+    echo "the shell never said round $round had started" >&2
+  WAIT=20
+  # In the shell's half, below the field.
+  python3 "$SCRIPTS/guard-webview-click-mouse.py" \
+    --port "$DEBUG_PORT" --x 200 --y 400 >>"$CLICK_LOG" 2>&1 ||
+    echo "round $round's press could not be made; see $CLICK_LOG" >&2
+done
+wait_for_line 60 "GUARD done" "$ENGINE_LOG" ||
+  echo "the rounds never finished" >&2
+
+RAN="$(count "GUARD round ")"
+CROSSED="$(count "crossed=true")"
+TOOK="$(count "took=true")"
+
+echo
+echo "rounds=$ROUNDS ran=$RAN crossed=$CROSSED took=$TOOK"
+echo
+
+# `platform/core/engine/tests/test-webview-focus-crossing-guard.sh` tests
+# this block.
+FAILURE=""
+PASSED=""
+if [ "$RAN" != "$ROUNDS" ]; then
+  FAILURE="only $RAN of $ROUNDS rounds ran: the page never loaded, or the \
+shell's module stopped"
+elif [ "$CROSSED" != "$ROUNDS" ]; then
+  FAILURE="the press came while the shell was busy in only $CROSSED of \
+$ROUNDS rounds, so nothing crossed in the others"
+elif [ "$NEGATIVE" = "1" ]; then
+  if [ "$TOOK" -eq 0 ]; then
+    PASSED="the control is sharp: a field the shell never focused is not \
+reported as having the keyboard"
+  else
+    FAILURE="the control's field was reported to have the keyboard in $TOOK \
+rounds without being focused, so a clean positive run would mean nothing"
+  fi
+elif [ "$TOOK" != "$ROUNDS" ]; then
+  FAILURE="the shell's field did not take the keyboard in $((ROUNDS - TOOK)) \
+of $ROUNDS rounds: the shell followed a focus message older than its own \
+request (Frame::FocusImpl)"
+else
+  PASSED="in all $ROUNDS rounds the shell's field took the keyboard"
+fi
+
+if [ -n "$FAILURE" ]; then
+  annotate_from "guard-webview-focus-crossing: $FAILURE" "$ENGINE_LOG"
+  last_words "$ENGINE_LOG"
+  exit 1
+fi
+echo "PASS: $PASSED"

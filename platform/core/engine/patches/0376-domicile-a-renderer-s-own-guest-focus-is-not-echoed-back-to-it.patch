@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a renderer's own guest focus is not echoed back to
+ it
+
+A shell focusing a <webview> asks the browser to focus the guest's page
+(RenderFrameProxyHost::DidFocusFrame). FrameTree::SetFocusedFrame skips the
+renderer that asked, since it already knows. FocusOuterFrameTrees does not:
+it tells the outer renderer too, and patch 0011 makes the shell's document
+focus the element again on that.
+
+Late, that echo takes focus back. A shell that focuses one <webview> and
+then another gets the first back, then the second when its own echo lands.
+On a loaded machine the first's echo arrives after the shell has hidden that
+window: the hidden element refuses focus, the new page loses it, and no
+window keeps the keyboard (Domicile #3645).
+
+The source now reaches FocusOuterFrameTrees, which skips it as
+SetFocusedFrame does. Focus a page takes itself, or the browser gives, is
+still told to every outer renderer.
+---
+ content/browser/renderer_host/frame_tree.cc       | 6 ++++--
+ content/browser/renderer_host/frame_tree.h        | 6 +++++-
+ content/browser/web_contents/web_contents_impl.cc | 9 +++++----
+ content/browser/web_contents/web_contents_impl.h  | 7 ++++++-
+ 4 files changed, 20 insertions(+), 8 deletions(-)
+
+diff --git a/content/browser/renderer_host/frame_tree.cc b/content/browser/renderer_host/frame_tree.cc
+index bcfa2f9..4d0fb4d 100644
+--- a/content/browser/renderer_host/frame_tree.cc
++++ b/content/browser/renderer_host/frame_tree.cc
+@@ -1258,7 +1258,7 @@ base::SafeRef<FrameTree> FrameTree::GetSafeRef() {
+   return weak_ptr_factory_.GetSafeRef();
+ }
+ 
+-void FrameTree::FocusOuterFrameTrees() {
++void FrameTree::FocusOuterFrameTrees(SiteInstanceGroup* source) {
+   OPTIONAL_TRACE_EVENT0("content", "FrameTree::FocusOuterFrameTrees");
+ 
+   FrameTree* frame_tree_to_focus = this;
+@@ -1278,7 +1278,9 @@ void FrameTree::FocusOuterFrameTrees() {
+     // (that renderer was not notified) and drop the event.
+     if (auto* proxy_to_outer_delegate = frame_tree_to_focus->root()
+                                             ->render_manager()
+-                                            ->GetProxyToOuterDelegate()) {
++                                            ->GetProxyToOuterDelegate();
++        proxy_to_outer_delegate &&
++        proxy_to_outer_delegate->site_instance_group() != source) {
+       proxy_to_outer_delegate->SetFocusedFrame();
+     }
+     frame_tree_to_focus = &outer_node->frame_tree();
+diff --git a/content/browser/renderer_host/frame_tree.h b/content/browser/renderer_host/frame_tree.h
+index 03b9d32..6f8e3c6 100644
+--- a/content/browser/renderer_host/frame_tree.h
++++ b/content/browser/renderer_host/frame_tree.h
+@@ -651,7 +651,11 @@ class CONTENT_EXPORT FrameTree {
+ 
+   // Walks up the FrameTree chain and focuses the FrameTreeNode where
+   // each inner FrameTree is attached.
+-  void FocusOuterFrameTrees();
++  //
++  // Domicile: tells each outer renderer but `source`, which asked for the
++  // focus. Told late, it would take its focus back from wherever it had moved
++  // it since: a shell focusing one <webview> then another got the first back.
++  void FocusOuterFrameTrees(SiteInstanceGroup* source = nullptr);
+ 
+   // Discards the frame tree. The root frame is transitioned to an empty
+   // document in blink and BFCache entries are cleared. The tree is configured
+diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+index e63b7ca..c53efb3 100644
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -11716,7 +11716,8 @@ void WebContentsImpl::SetAsFocusedWebContentsIfNecessary() {
+   SetFocusedFrameTree(&GetPrimaryFrameTree());
+ }
+ 
+-void WebContentsImpl::SetFocusedFrameTree(FrameTree* frame_tree_to_focus) {
++void WebContentsImpl::SetFocusedFrameTree(FrameTree* frame_tree_to_focus,
++                                          SiteInstanceGroup* source) {
+   OPTIONAL_TRACE_EVENT0("content", "WebContentsImpl::SetFocusedFrameTree");
+   DCHECK(frame_tree_to_focus);
+ 
+@@ -11732,7 +11733,7 @@ void WebContentsImpl::SetFocusedFrameTree(FrameTree* frame_tree_to_focus) {
+   }
+ 
+   if (GetOuterWebContents()) {
+-    GetOuterWebContents()->SetFocusedFrameTree(frame_tree_to_focus);
++    GetOuterWebContents()->SetFocusedFrameTree(frame_tree_to_focus, source);
+     return;
+   }
+ 
+@@ -11763,7 +11764,7 @@ void WebContentsImpl::SetFocusedFrameTree(FrameTree* frame_tree_to_focus) {
+     // `frame_tree_to_focus`.
+     frame_tree_to_focus->SetFocusedFrame(frame_tree_to_focus->root(), nullptr);
+   }
+-  frame_tree_to_focus->FocusOuterFrameTrees();
++  frame_tree_to_focus->FocusOuterFrameTrees(source);
+ 
+   RenderWidgetHostImpl* domicile_widget =
+       frame_tree_to_focus->root()->current_frame_host()->GetRenderWidgetHost();
+@@ -11855,7 +11856,7 @@ void WebContentsImpl::SetFocusedFrame(FrameTreeNode* node,
+       // inner WebContents, so it must have an outer WebContents. Otherwise, we
+       // have an inconsistent state.
+       CHECK(GetOuterWebContents());
+-      SetFocusedFrameTree(&node->frame_tree());
++      SetFocusedFrameTree(&node->frame_tree(), source);
+     }
+   } else if ((!GetOuterWebContents() && !surface_embed_connector_) ||
+              GetFocusedWebContents() == this) {
+diff --git a/content/browser/web_contents/web_contents_impl.h b/content/browser/web_contents/web_contents_impl.h
+index 07c06f2..72583e6 100644
+--- a/content/browser/web_contents/web_contents_impl.h
++++ b/content/browser/web_contents/web_contents_impl.h
+@@ -1545,7 +1545,12 @@ class CONTENT_EXPORT WebContentsImpl
+   // Sets the focused frame tree to be the `frame_tree_to_focus`.
+   // `frame_tree_to_focus` must be either this WebContents's frame tree or
+   // contained within it (but not owned by another WebContents).
+-  void SetFocusedFrameTree(FrameTree* frame_tree_to_focus);
++  //
++  // Domicile: `source` is the renderer that asked for the focus, if one did.
++  // It already knows, so the outer frame trees' renderers other than it are
++  // told (see FrameTree::FocusOuterFrameTrees).
++  void SetFocusedFrameTree(FrameTree* frame_tree_to_focus,
++                           SiteInstanceGroup* source = nullptr);
+ 
+   // Records a recent interaction timestamp for an edit action and notifies
+   // `WebContentsObserver::OnPaste` when `is_paste` is true.

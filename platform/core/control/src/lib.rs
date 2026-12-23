@@ -7,10 +7,12 @@
 //! answers it. Each side depends on this crate rather than on the other.
 
 pub mod browser_profiles;
+pub mod engine_flags;
 pub mod extensions;
 pub mod framed_json;
 pub mod history;
 pub mod media_devices;
+pub mod shell_origin;
 pub mod site_data;
 pub mod site_permissions;
 pub mod site_privacy;

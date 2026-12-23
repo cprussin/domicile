@@ -19,6 +19,10 @@
 # `_execute_action` asked the shell for the fixture's popup. Then that a key the
 # shell reserves is no longer the fixture's.
 #
+# Then the engine starts twice more on that profile: with a config that gives
+# `fill` another key and `_execute_action` none, which the fixture must then
+# have, and with one that no longer does, where it must have its own again.
+#
 # Not here: keys pressed in a page, and the items of its own context menu
 # (guard-extension-page.sh).
 #
@@ -51,6 +55,8 @@ NEGATIVE="${NEGATIVE:-0}"
 readonly ID="cobncddhpfhclknjbapgflpohofecjhg"
 readonly FILL="Ctrl+Shift+L"
 readonly ACTION="Ctrl+Shift+U"
+# What the config gives `fill` on the second start.
+readonly GIVEN="Ctrl+Shift+K"
 
 EXTENSION="$SCRIPTS/guard-extension-commands-extension"
 
@@ -62,6 +68,8 @@ CONTROL="${CONTROL:-/tmp/domicile-extension-commands-control}"
 PROFILE="${PROFILE:-/tmp/domicile-extension-commands-profile}"
 ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-extension-commands-engine.log}"
 SOCKET_LOG="${SOCKET_LOG:-/tmp/domicile-extension-commands-socket.log}"
+GIVEN_LOG="${GIVEN_LOG:-/tmp/domicile-extension-commands-given.log}"
+AGAIN_LOG="${AGAIN_LOG:-/tmp/domicile-extension-commands-again.log}"
 
 STARTED=()
 cleanup() {
@@ -90,49 +98,63 @@ wait_for_line() { # $1 tries, $2 pattern, $3 file
   return 1
 }
 
-fresh_broker
-rm -f "$CONTROL"
+TRIES=$((FOR_SECONDS * 4))
 rm -rf "$PROFILE"
 mkdir -p "$PROFILE"
+rm -f "$GIVEN_LOG" "$AGAIN_LOG"
 
-# 1. The compositor's end, naming the fixture -- or, for the control, nothing.
 if [ "$NEGATIVE" = "1" ]; then
   NAMED=()
 else
   NAMED=(--unpacked "$EXTENSION")
 fi
-rm -f "$SOCKET_LOG"
-python3 "$SCRIPTS/guard-extension-installer-compositor.py" \
-  --socket "$CONTROL" ${NAMED[@]+"${NAMED[@]}"} >"$SOCKET_LOG" 2>&1 &
-STARTED+=($!)
-wait_for_line 240 "listening on" "$SOCKET_LOG" || {
-  annotate_from "guard-extension-commands: the compositor stand-in never listened on $CONTROL" "$SOCKET_LOG"
-  tail -20 "$SOCKET_LOG" >&2
-  exit 1
+
+# Starts the compositor's end, naming the fixture -- or, for the control,
+# nothing -- and the engine on $PROFILE, in a real window as
+# guard-extension-tray.sh's.
+start() { # $1 the config's extension settings, $2 the page's query, $3 socket log, $4 engine log
+  fresh_broker
+  rm -f "$CONTROL" "$3" "$4"
+  python3 "$SCRIPTS/guard-extension-installer-compositor.py" \
+    --socket "$CONTROL" ${NAMED[@]+"${NAMED[@]}"} --settings "$1" >"$3" 2>&1 &
+  STAND_IN=$!
+  STARTED+=("$STAND_IN")
+  wait_for_line 240 "listening on" "$3" || {
+    annotate_from "guard-extension-commands: the compositor stand-in never listened on $CONTROL" "$3"
+    tail -20 "$3" >&2
+    exit 1
+  }
+  "$CHROMIUM/$OUT/chrome" \
+    --ozone-platform=headless \
+    --ozone-override-screen-size=1024,768 \
+    --window-size=1024,768 \
+    --disable-gpu \
+    --app="domicile://shell/?expect=$ID&$2" \
+    --domicile-shell-root="$SCRIPTS" \
+    --domicile-shell-module="guard-extension-commands.js" \
+    --domicile-control-socket="$CONTROL" \
+    --no-sandbox --password-store=basic --no-first-run --disable-component-update \
+    --user-data-dir="$PROFILE" \
+    --enable-logging=stderr --log-level=0 \
+    --domicile-broker-socket="$BROKER" >"$4" 2>&1 &
+  ENGINE=$!
+  STARTED+=("$ENGINE")
+  wait_for_line "$TRIES" '"GUARD listening"' "$4" ||
+    echo "the shell module never said it was listening; the verdict below says what that means" >&2
 }
 
-# 2. The engine. A real window, as guard-extension-tray.sh's.
-rm -f "$ENGINE_LOG"
-"$CHROMIUM/$OUT/chrome" \
-  --ozone-platform=headless \
-  --ozone-override-screen-size=1024,768 \
-  --window-size=1024,768 \
-  --disable-gpu \
-  --app="domicile://shell/?expect=$ID&control=$NEGATIVE" \
-  --domicile-shell-root="$SCRIPTS" \
-  --domicile-shell-module="guard-extension-commands.js" \
-  --domicile-control-socket="$CONTROL" \
-  --no-sandbox --password-store=basic --no-first-run --disable-component-update \
-  --user-data-dir="$PROFILE" \
-  --enable-logging=stderr --log-level=0 \
-  --domicile-broker-socket="$BROKER" >"$ENGINE_LOG" 2>&1 &
-STARTED+=($!)
+# Stops the engine as a person quitting it does, so it writes its preferences.
+stop() {
+  kill -TERM "$ENGINE" 2>/dev/null
+  wait "$ENGINE" 2>/dev/null
+  kill "$STAND_IN" 2>/dev/null
+  wait "$STAND_IN" 2>/dev/null
+}
 
-TRIES=$((FOR_SECONDS * 4))
-wait_for_line "$TRIES" '"GUARD listening"' "$ENGINE_LOG" ||
-  echo "the shell module never said it was listening; the verdict below says what that means" >&2
+# 1. The first start, with no settings.
+start "{}" "control=$NEGATIVE" "$SOCKET_LOG" "$ENGINE_LOG"
 
-# 3. The wait: the claim ends on the reserved key, the control on its empty menu.
+# 2. The wait: the claim ends on the reserved key, the control on its empty menu.
 #    Either stops at a failed call.
 for _ in $(seq 1 "$TRIES"); do
   grep -qE '"GUARD (reserved|none|failed )' "$ENGINE_LOG" 2>/dev/null && break
@@ -144,8 +166,14 @@ sleep 1
 
 # THE READINGS, each anchored on the quote Chromium puts after a console
 # message -- see guard-windows-state.sh for why.
-saw() { # $1 fixed string
-  grep -qF -- "$1" "$ENGINE_LOG" 2>/dev/null && echo 1 || echo 0
+saw() { # $1 fixed string, $2 the log, the first start's by default
+  grep -qF -- "$1" "${2:-$ENGINE_LOG}" 2>/dev/null && echo 1 || echo 0
+}
+# Waits for the row with these keys on the start that $3 is the log of.
+keyed() { # $1 fill's, $2 the action's, $3 the log
+  local row="\"GUARD row fill=$1 action=$2\""
+  wait_for_line "$TRIES" "$row" "$3"
+  saw "$row" "$3"
 }
 
 SENT=0
@@ -155,24 +183,40 @@ if [ "$NEGATIVE" = "1" ]; then
   # Any row for the fixture at all: an empty list must leave none.
   MEASURED="control $SENT $HEARD $(saw '"GUARD row ') $(saw '"GUARD none"') $(saw 'domicile: ran command')"
 else
-  MEASURED="commands $SENT $HEARD $(saw "\"GUARD row fill=$FILL action=$ACTION\"") $(saw '"GUARD ran badge=c:fill"') $(saw '"GUARD menu type=checkbox label=Remember"') $(saw '"GUARD clicked badge=m:remember:true"') $(saw "\"GUARD popup url=chrome-extension://$ID/popup.html\"") $(saw '"GUARD reserved fill=."')"
+  FIRST="commands $SENT $HEARD $(saw "\"GUARD row fill=$FILL action=$ACTION\"") $(saw '"GUARD ran badge=c:fill"') $(saw '"GUARD menu type=checkbox label=Remember"') $(saw '"GUARD clicked badge=m:remember:true"') $(saw "\"GUARD popup url=chrome-extension://$ID/popup.html\"") $(saw '"GUARD reserved fill=."')"
+
+  # 3. The starts with a config that gives the keys, and with one that no
+  #    longer does.
+  stop
+  start "{\"$ID\": {\"commands\": {\"fill\": \"$GIVEN\", \"_execute_action\": \"\"}}}" \
+    "keys=1" "$GIVEN_LOG.socket" "$GIVEN_LOG"
+  GAVE=$(keyed "$GIVEN" "" "$GIVEN_LOG")
+  stop
+  start "{}" "keys=1" "$AGAIN_LOG.socket" "$AGAIN_LOG"
+  AGAIN=$(keyed "$FILL" "$ACTION" "$AGAIN_LOG")
+  MEASURED="$FIRST $GAVE $AGAIN"
 fi
 
 echo
 echo "measured: $MEASURED"
 echo "what the shell said:"
 grep -F '"GUARD ' "$ENGINE_LOG" | tail -12 || true
+if [ "$NEGATIVE" != "1" ]; then
+  echo "and with keys the config gave, and then did not:"
+  grep -hF '"GUARD row ' "$GIVEN_LOG" "$AGAIN_LOG" | tail -12 || true
+fi
 
 # WHICH END TO BLAME. `platform/core/engine/tests/test-extension-commands-guard.sh` runs this
 # block directly. MEASURED is "commands <sent> <heard> <row> <ran> <menu>
-# <clicked> <popup> <reserved>", or "control <sent> <heard> <row> <none> <ran>".
+# <clicked> <popup> <reserved> <config's keys> <its own again>", or "control <sent> <heard> <row> <none> <ran>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"commands 1 1 1 1 1 1 1 1")
+"commands 1 1 1 1 1 1 1 1 1 1")
   PASSED="the shell heard the fixture's keys, its service worker heard the \
 command and the menu item the shell ran, its action's own command asked for its \
-popup, and a key the shell reserved is no longer the fixture's"
+popup, a key the shell reserved is no longer the fixture's, and the config's \
+keys were its commands' until the config named them no more"
   ;;
 "commands 0 "*)
   FAILURE="the list was never sent: the browser did not connect to the \
@@ -202,13 +246,22 @@ MenuReader"
 contextMenus.onClicked with the box checked: RunActionMenuItem, or an id the \
 newest menu does not have"
   ;;
-"commands 1 1 1 1 1 1 1 0")
+"commands 1 1 1 1 1 1 1 0 "*)
   FAILURE="a key the shell reserved is still the fixture's: \
 reserveExtensionKeys(), ReserveKeys, or IsReservedByShell"
   ;;
 "commands 1 1 1 1 1 1 0 "*)
   FAILURE="running _execute_action did not ask the shell for the fixture's \
 popup"
+  ;;
+"commands 1 1 1 1 1 1 1 1 0 "*)
+  FAILURE="the config gave one command another key and cleared the other's, \
+and the fixture never had them so: ApplyConfigKeys, or the settings' commands \
+never crossed"
+  ;;
+"commands 1 1 1 1 1 1 1 1 1 0")
+  FAILURE="the config named the commands no more, and they did not go back to \
+the keys the manifest suggests: ReconcileSettings, or ApplyConfigKeys"
   ;;
 "control 1 1 0 1 0")
   PASSED="the control is sharp: an empty list left no commands for the fixture \
@@ -247,6 +300,10 @@ fi
 annotate_from "guard-extension-commands: $FAILURE" "$ENGINE_LOG"
 echo "the compositor stand-in said:" >&2
 tail -20 "$SOCKET_LOG" >&2
-echo "the engine's last words ($ENGINE_LOG):" >&2
-last_words "$ENGINE_LOG" >&2
+for log in "$ENGINE_LOG" "$GIVEN_LOG" "$AGAIN_LOG"; do
+  if [ -f "$log" ]; then
+    echo "the engine's last words ($log):" >&2
+    last_words "$log" >&2
+  fi
+done
 exit 1

@@ -41,8 +41,8 @@ screens that are blanked or [asleep](#sleeping-on-demand).
 
 | Input | Counts |
 |---|---|
-| `key`, `touch`, `pointer_button`, `pointer_axis`, `pointer_pinch`, `pointer_swipe`, `pointer_hold` | Yes |
-| `pointer_motion`, `pointer_relative` | No |
+| `key`, `touch`, `pointer_button`, `pointer_axis`, `pointer_pinch`, `pointer_swipe`, `pointer_hold`, `drag` | Yes |
+| `pointer_motion`, `pointer_relative`, `drag_contents` | No |
 | `activity` with kind `key`, `touch` or `pointer` | Yes |
 | `activity` with kind `pointer_motion` or `other`, or no kind | No |
 | An unlock attempt, `wake-displays`, `displays.wake()` | Yes |

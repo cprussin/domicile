@@ -42,9 +42,16 @@ export const agentReachSchema = z.union([
 ]);
 
 /** A message the host sends unasked, without an `id`. */
-export const appEventSchema = z.object({
-  type: z.literal("changed"),
-});
+export const appEventSchema = z.union([
+  z.object({
+    type: z.literal("changed"),
+  }),
+  z.object({
+    done: z.number().int().min(0).max(4_294_967_295),
+    total: z.number().int().min(0).max(4_294_967_295),
+    type: z.literal("import_progress"),
+  }),
+]);
 
 /** A file Settings edits. */
 export const hostFileSchema = z.object({
@@ -97,14 +104,21 @@ export const siteSettingsSchema = z.object({
   sites: z.array(sitePermissionSchema),
 });
 
+/** A part of a site the user hid from a browser window. */
+export const hiddenElementSchema = z.object({
+  name: z.string(),
+  selector: z.string(),
+});
+
 /**
- * One site with ad blocking or protections of its own in one browser
- * profile.
+ * One site with ad blocking, protections or hidden parts of its own in one
+ * browser profile.
  */
 export const sitePrivacySchema = z.object({
   block_ads_and_trackers: adBlockingSchema
     .nullish()
     .transform((value) => value ?? undefined),
+  hidden: z.array(hiddenElementSchema),
   profile: z.string(),
   protections: z.object({
     block_popups: z.boolean().optional(),
@@ -136,6 +150,23 @@ export const installedThemeSchema = z.object({
   title: z.string(),
 });
 
+/** Keys a command was given that something else holds. */
+export const blockedKeysSchema = z.object({
+  holder: z.string(),
+  keys: z.string(),
+});
+
+/**
+ * One of an extension's commands and its keys, which `settings.commands`
+ * changes.
+ */
+export const extensionCommandSchema = z.object({
+  blocked: blockedKeysSchema.nullish().transform((value) => value ?? undefined),
+  description: z.string(),
+  keys: z.string(),
+  name: z.string(),
+});
+
 /** [`SiteAccess`] other than a list of sites. */
 export const siteAccessModeSchema = z.enum(["on_click", "all_sites"]);
 
@@ -150,9 +181,11 @@ export const siteAccessSchema = z.union([
 
 /**
  * One extension's chrome://extensions settings, in
- * [`HostMessage::Extensions`]. Each is left as the user set it when absent.
+ * [`HostMessage::Extensions`]. Each is left as the user set it when absent,
+ * as is a command `commands` leaves out.
  */
 export const extensionSettingsSchema = z.object({
+  commands: z.record(z.string(), z.string()).optional(),
   file_access: z
     .boolean()
     .nullish()
@@ -171,6 +204,7 @@ export const extensionSettingsSchema = z.object({
  * from its file.
  */
 export const shownExtensionSchema = z.object({
+  commands: z.array(extensionCommandSchema),
   description: z.string(),
   enabled: z.boolean(),
   icon: z
@@ -232,11 +266,72 @@ export const historyItemSchema = z.object({
   url: z.string(),
 });
 
+/** A profile whose history can be imported. */
+export const importSourceSchema = z.object({
+  account: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  from: z.string(),
+  id: z.string(),
+  last_import: z
+    .number()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  profile: z.string(),
+});
+
 /** What one host stores: cookies, local storage, IndexedDB and the rest. */
 export const siteDataSchema = z.object({
   bytes: z.number(),
   cookies: z.number().int().min(0).max(4_294_967_295),
   host: z.string(),
+});
+
+/** The kinds of reason a flag can't be changed. */
+export const flagReasonSchema = z.enum([
+  "platform",
+  "missing_part",
+  "protection",
+  "unchecked",
+  "command_line",
+]);
+
+/** Why a flag can't be changed. */
+export const flagUnavailableSchema = z.object({
+  detail: z.string(),
+  reason: flagReasonSchema,
+});
+
+/** One of Chromium's flags. */
+export const engineFlagSchema = z.object({
+  chosen: z.number().int().min(0).max(4_294_967_295),
+  description: z.string(),
+  id: z.string(),
+  name: z.string(),
+  on: z
+    .boolean()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  options: z.array(z.string()),
+  running: z.number().int().min(0).max(4_294_967_295),
+  running_text: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  text: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  unavailable: flagUnavailableSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
+/** Every flag the engine was built with. */
+export const engineFlagsSchema = z.object({
+  flags: z.array(engineFlagSchema),
+  left_out: z.boolean(),
 });
 
 /**
@@ -399,12 +494,25 @@ export const appReplySchema = z.union([
     type: z.literal("deleted"),
   }),
   z.object({
+    sources: z.array(importSourceSchema),
+    type: z.literal("import_sources"),
+  }),
+  z.object({
+    added: z.number().int().min(0).max(4_294_967_295),
+    type: z.literal("imported_history"),
+  }),
+  z.object({
     type: z.literal("cleared"),
   }),
   z.object({
     sites: z.array(siteDataSchema),
     type: z.literal("site_data"),
   }),
+  engineFlagsSchema.extend(
+    z.object({
+      type: z.literal("engine_flags"),
+    }).shape,
+  ),
   z.object({
     overrides: z.array(configOverrideSchema),
     type: z.literal("config_overrides"),

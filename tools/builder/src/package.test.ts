@@ -1,6 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import { installedName, packageProject, prebuiltOf } from "./package";
+import {
+  installedName,
+  originsOf,
+  packageProject,
+  prebuiltOf,
+} from "./package";
 
 describe("packageProject", () => {
   it("is one directory per package, under the cache", () => {
@@ -30,5 +35,16 @@ describe("prebuiltOf", () => {
       "dist/shell.js",
     );
     expect(prebuiltOf('{"main":"src/index.ts"}')).toBeUndefined();
+    expect(prebuiltOf('{"domicile":{"origins":[]}}')).toBeUndefined();
+  });
+});
+
+describe("originsOf", () => {
+  it("is the origins a package's `domicile.origins` names, or none", () => {
+    expect(
+      originsOf('{"domicile":{"origins":["https://api.example.com"]}}'),
+    ).toEqual(["https://api.example.com"]);
+    expect(originsOf('{"domicile":{"shell":"dist/shell.js"}}')).toEqual([]);
+    expect(originsOf("{}")).toEqual([]);
   });
 });

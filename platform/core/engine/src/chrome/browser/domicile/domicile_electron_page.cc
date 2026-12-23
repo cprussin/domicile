@@ -49,12 +49,14 @@
 #include "net/base/net_errors.h"
 #include "net/http/http_response_headers.h"
 #include "sandbox/policy/switches.h"
+#include "services/network/public/mojom/network_context.mojom.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
 #include "third_party/blink/public/common/input/web_mouse_event.h"
 #include "third_party/blink/public/common/input/web_touch_event.h"
 #include "third_party/blink/public/common/switches.h"
 #include "third_party/blink/public/common/tokens/tokens.h"
+#include "third_party/blink/public/common/web_preferences/web_preferences.h"
 #include "third_party/blink/public/mojom/frame/find_in_page.mojom.h"
 #include "ui/gfx/geometry/point_conversions.h"
 #include "url/gurl.h"
@@ -152,7 +154,7 @@ ElectronNavigation NavigationOf(content::NavigationHandle& navigation) {
 }
 
 mojom::ElectronNodePtr ToMojom(const ElectronNode& node) {
-  return mojom::ElectronNode::New(node.preload, node.integration,
+  return mojom::ElectronNode::New(node.preloads, node.integration,
                                   node.context_isolation, node.app_path,
                                   base::flat_map<std::string, std::string>(
                                       node.env.begin(), node.env.end()));
@@ -165,15 +167,17 @@ ElectronPage::ElectronPage(content::WebContents* contents,
                            std::vector<std::string> arguments,
                            std::optional<ElectronNode> node,
                            ElectronPageCalls calls,
-                           base::WeakPtr<ElectronSession> session)
+                           base::WeakPtr<ElectronSession> session,
+                           bool web_security)
     : content::WebContentsObserver(contents),
       content::WebContentsUserData<ElectronPage>(*contents),
       preload_(std::move(preload)),
       arguments_(std::move(arguments)),
       node_(std::move(node)),
       calls_(std::move(calls)),
-      session_(std::move(session)) {
-  // The protocol keeps a Node page's preload in node_->preload.
+      session_(std::move(session)),
+      web_security_(web_security) {
+  // The protocol keeps a Node page's preloads in node_->preloads.
   CHECK(!node_.has_value() || preload_.empty());
   download_manager_observation_.Observe(
       contents->GetBrowserContext()->GetDownloadManager());
@@ -187,10 +191,49 @@ void ElectronPage::Attach(content::WebContents& contents,
                           std::vector<std::string> arguments,
                           std::optional<ElectronNode> node,
                           ElectronPageCalls calls,
-                          base::WeakPtr<ElectronSession> session) {
+                          base::WeakPtr<ElectronSession> session,
+                          bool web_security) {
   CHECK(!FromWebContents(&contents));
   CreateForWebContents(&contents, std::move(preload), std::move(arguments),
-                       std::move(node), std::move(calls), std::move(session));
+                       std::move(node), std::move(calls), std::move(session),
+                       web_security);
+  // They were worked out before it was an Electron window's.
+  contents.OnWebPreferencesChanged();
+}
+
+// static
+void ElectronPage::OverrideWebPreferences(
+    content::WebContents& contents,
+    blink::web_pref::WebPreferences& prefs) {
+  const ElectronPage* page = FromWebContents(&contents);
+  if (page) {
+    prefs.allow_file_access_from_file_urls = true;
+    prefs.allow_universal_access_from_file_urls = true;
+    prefs.web_security_enabled = page->web_security_;
+  }
+}
+
+// static
+void ElectronPage::OverrideURLLoaderFactoryParams(
+    network::mojom::URLLoaderFactoryParams& params) {
+  // Neither the browser's own requests nor a shared or service worker's, which
+  // have no top frame and which Electron holds to the same-origin policy too.
+  if (params.process_id.is_browser() || !params.top_frame_id.has_value()) {
+    return;
+  }
+  content::RenderFrameHost* frame = content::RenderFrameHost::FromFrameToken(
+      content::GlobalRenderFrameHostToken(
+          params.process_id.GetUnsafeValue(),
+          blink::LocalFrameToken(*params.top_frame_id)));
+  if (!frame) {
+    return;
+  }
+  const ElectronPage* page =
+      FromWebContents(content::WebContents::FromRenderFrameHost(frame));
+  if (page && !page->web_security_) {
+    params.disable_web_security = true;
+    params.is_orb_enabled = false;
+  }
 }
 
 // static
@@ -777,16 +820,18 @@ void ElectronPage::ReadyToCommitNavigation(
   if (!navigation->IsInPrimaryMainFrame() || navigation->IsSameDocument()) {
     return;
   }
-  // The document going took its ports and listeners: the app forgets them
-  // before the new one's can arrive.
-  if (frame_.is_bound() && HasPreload()) {
+  const bool replaces_a_page = frame_.is_bound() && HasPreload();
+  frame_.reset();
+  receiver_.reset();
+  // The document going takes its ports and listeners: the app forgets them
+  // before the new one's can arrive. After the reset, so its unanswered
+  // invokes, which fail here, don't reject in a page that is leaving.
+  if (replaces_a_page) {
     calls_.gone.Run();
   }
   // Associated with the frame's channel, as the commit is, so the preload
   // arrives first and the next Deliver or script after. Every document gets
   // one, for the app's scripts; only one the preload runs in hears IPC.
-  frame_.reset();
-  receiver_.reset();
   navigation->GetRenderFrameHost()
       ->GetRemoteAssociatedInterfaces()
       ->GetInterface(&frame_);

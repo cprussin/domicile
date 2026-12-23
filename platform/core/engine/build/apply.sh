@@ -81,15 +81,17 @@ if [ -n "$(ls -A "$SERIES/src" 2>/dev/null | grep -v '^\.gitkeep$')" ]; then
     exit 1
   fi
   echo "laying in new files..."
-  cp -r "$SERIES/src/." "$CHROMIUM/"
+  cp -r "$SERIES/src/." "$CHROMIUM/" || {
+    echo "could not copy src/ into $CHROMIUM; clean it before applying again" >&2
+    exit 1
+  }
 fi
 
 # Edits to Chromium's own files. These are what a pin bump can reject.
-PATCHES="$(find "$SERIES/patches" -name '*.patch' | sort)"
-if [ -n "$PATCHES" ]; then
+mapfile -t PATCHES < <(find "$SERIES/patches" -name '*.patch' | sort)
+if [ "${#PATCHES[@]}" -gt 0 ]; then
   echo "applying patches..."
-  # shellcheck disable=SC2086
-  git -C "$CHROMIUM" am --keep-non-patch $PATCHES || {
+  git -C "$CHROMIUM" am --keep-non-patch "${PATCHES[@]}" || {
     echo >&2
     echo "a patch did not apply. Resolve it in $CHROMIUM, then:" >&2
     echo "  git -C $CHROMIUM am --continue" >&2

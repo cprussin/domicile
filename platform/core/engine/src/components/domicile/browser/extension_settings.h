@@ -47,6 +47,10 @@ struct ExtensionSettings {
   std::optional<SiteAccess> site_access;
   // With kSpecificSites: hosts, each also as `*.host` for its subdomains.
   std::vector<std::string> sites;
+  // Keys to give its commands, by command name, as ui::Command spells them:
+  // empty for none, and nothing for those its manifest suggests. A command
+  // not named here stays as it is.
+  std::map<std::string, std::optional<std::string>> commands;
 };
 
 // Settings by extension id.
@@ -55,7 +59,8 @@ using ExtensionSettingsMap = std::map<std::string, ExtensionSettings>;
 // Reads settings by id as the config spells them:
 //
 //   {"<id>": {"private": true, "file_access": true, "user_scripts": true,
-//             "site_access": "on_click" | "all_sites" | ["github.com", ...]}}
+//             "site_access": "on_click" | "all_sites" | ["github.com", ...],
+//             "commands": {"<name>": "Ctrl+Shift+K", ...}}}
 //
 // Every key is optional. Nothing for anything else, so a bad list changes
 // nothing.
@@ -94,13 +99,15 @@ std::vector<std::string> SitesWithPatterns(
 
 // What to set so a profile holds `wanted`, the config's settings, when it
 // held `previous`: every setting in `wanted`, plus Chrome's default for each
-// one `previous` named and `wanted` no longer does. A setting the config
+// one `previous` named and `wanted` no longer does, a command's suggested
+// keys among them. A setting the config
 // never named is the user's, from the Settings app, and is left alone.
 ExtensionSettingsMap ReconcileSettings(const ExtensionSettingsMap& wanted,
                                        const ExtensionSettingsMap& previous);
 
 // The first setting `wanted` sets that `configured`, the config's, also sets,
-// as the config spells its key; nothing if none. Only the config changes
+// as the config spells its key, `commands.<name>` for a command's; nothing if
+// none. Only the config changes
 // what it sets.
 std::optional<std::string> SetByConfig(const ExtensionSettings& wanted,
                                        const ExtensionSettings& configured);

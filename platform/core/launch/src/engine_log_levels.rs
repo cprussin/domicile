@@ -129,7 +129,11 @@ const FILES: [(Subsystem, &[&str]); 13] = [
     (Subsystem::Electron, &["electron_*", "domicile_electron_*"]),
     (
         Subsystem::Agents,
-        &["domicile_devtools", "domicile_agent_*"],
+        &[
+            "domicile_devtools",
+            "domicile_agent_*",
+            "domicile_debug_pipe",
+        ],
     ),
     (
         Subsystem::Shell,
@@ -139,6 +143,7 @@ const FILES: [(Subsystem, &[&str]); 13] = [
             "domicile_host",
             "shell_*",
             "domicile_command_socket",
+            "command_server",
             "domicile_extension_*",
             "domicile_window_controller",
             "desk_downloads",

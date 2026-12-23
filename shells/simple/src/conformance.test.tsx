@@ -145,6 +145,7 @@ const ELEMENT_EVENTS: Record<ElementEvent, Answer> = {
   "domicile-identity": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-key-delivered": Answer.Notice(),
   "domicile-permission-request": Answer.Unanswered(NO_BROWSER_WINDOWS),
+  "domicile-pick": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-picker": Answer.Unanswered(NO_BROWSER_WINDOWS),
   "domicile-presented": Answer.Notice(),
   "domicile-prompt": Answer.Unanswered(NO_BROWSER_WINDOWS),

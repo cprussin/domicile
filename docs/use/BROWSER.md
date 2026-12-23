@@ -142,6 +142,10 @@ add one from a folder; it asks which profiles to turn it on in. **Choose
 profiles** opens **Profiles**, where each profile has a switch for each
 extension.
 
+Each of an extension's shortcuts has a field. Type its keys, such as
+`Ctrl+Shift+K`, or clear it for none. If something else has those keys, it says
+what.
+
 <!-- tab: Config file -->
 
 List Chrome Web Store ids, or folders of unpacked extensions:
@@ -150,13 +154,22 @@ List Chrome Web Store ids, or folders of unpacked extensions:
 {
   "extensions": {
     "web_store": ["ddkjiahejlhfcafbddmgiahcphecmpfh"],
-    "unpacked": ["~/src/my-extension"]
+    "unpacked": ["~/src/my-extension"],
+    "settings": {
+      "ddkjiahejlhfcafbddmgiahcphecmpfh": {
+        "commands": { "_execute_action": "Ctrl+Shift+K" }
+      }
+    }
   }
 }
 ```
 
 Listed extensions install without asking. Taking one off the list uninstalls
 it.
+
+`commands` gives an extension's shortcuts their keys, or `""` for none.
+`_execute_action` opens the extension; the others are the names under
+`commands` in its `manifest.json`.
 
 <!-- /tabs -->
 
@@ -311,7 +324,7 @@ menus. So:
   the desktop's print dialog.
 - **Manifest V3 extensions only.** uBlock Origin Lite works; uBlock Origin
   does not.
-- **Some extension features are missing,** such as moving tabs.
+- **Some extension features are missing,** such as reordering or pinning tabs.
 
 Sites are told the browser is Google Chrome, as some sign-ins require.
 
@@ -320,5 +333,8 @@ Sites are told the browser is Google Chrome, as some sign-ins require.
 - **History**, in the launcher, lists the pages you visited by day. Search
   them, pick a day in the calendar, or pick a site to see only its pages.
   **Clear browsing data** removes them.
+- **Import** in History copies the last 90 days of history from Chrome,
+  Chromium, Brave, Edge or Vivaldi, even while it's open. Import again to add
+  what's new, or choose **Remove imported history** to take it out.
 - Settings' **Site permissions**, under Privacy, lists every site's permissions, and
   **Site data** what each site stores, largest first, with **Remove**.

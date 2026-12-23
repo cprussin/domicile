@@ -616,7 +616,7 @@ describe("Launcher", () => {
   describe("a bookmark's icon learned from its own page", () => {
     // The preview loads with the user's sign-in, so it can find icons an
     // anonymous lookup can't.
-    const LEARNED = "https://cdn.example.com/mail-31.ico";
+    const LEARNED = "data:image/png;base64,bWFpbA==";
 
     it("is learned from the page the preview shows", async () => {
       using panel = launcher([], false, [], [MAIL]);

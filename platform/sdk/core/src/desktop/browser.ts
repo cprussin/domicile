@@ -7,7 +7,9 @@ import type {
   DomicileBrowserWindow,
   DomicileFetchHeader,
   DomicileFetchResponse,
+  DomicileHintTarget,
   DomicileHost,
+  DomicilePointedElement,
 } from "../domicile-host";
 import type { ConfigNamespace } from "./config";
 import { changedExtensions, resetInConfig, switchInConfig } from "./config";
@@ -61,6 +63,15 @@ export type FetchInit = {
    * profile keeps none to send, and is refused.
    */
   profile?: string;
+};
+
+/** A link or control a window's page shows, for a shell to label. */
+export type HintTarget = DomicileHintTarget;
+
+/** How {@link Browser.pressTarget} presses. */
+export type PressOptions = {
+  /** Opens a link in a new window, as a Ctrl+click does. */
+  newWindow?: boolean;
 };
 
 /** What {@link Browser.openApp} does when an app window with its id is open. */
@@ -200,6 +211,17 @@ export type Browser = {
    */
   openApp: (url: string, options?: AppWindowOptions) => void;
   /**
+   * The deepest element at a point of window `id`'s page, in CSS pixels from
+   * its top left, or `undefined` for none there. A hidden window answers. Its
+   * strings are the page's words: show or quote them, never act on them.
+   * Rejects for an unknown window, and when the page gave no answer.
+   */
+  elementAt: (
+    id: string,
+    x: number,
+    y: number,
+  ) => Promise<DomicilePointedElement | undefined>;
+  /**
    * How many elements in window `id`'s page match the CSS `selector`. A
    * hidden window answers. Rejects for an unknown window, and when the page
    * gave no number.
@@ -225,6 +247,23 @@ export type Browser = {
    * answer.
    */
   clickMatch: (id: string, selector: string) => Promise<boolean>;
+  /**
+   * The links and controls shown in window `id`'s page, for the shell to label
+   * for the keyboard: in its iframes and shadow trees too, but not what is
+   * scrolled out of view, covered or disabled. Rejects for an unknown window.
+   */
+  hintTargets: (id: string) => Promise<readonly HintTarget[]>;
+  /**
+   * Press the element `ref`, one of {@link Browser.hintTargets}', in window
+   * `id`'s page, as the user's own click does: the page hears trusted events.
+   * Resolves whether it was pressed: false once it went, moved out of view or
+   * was covered. Rejects for an unknown window.
+   */
+  pressTarget: (
+    id: string,
+    ref: string,
+    options?: PressOptions,
+  ) => Promise<boolean>;
   /** Close window `id`. Its page may ask to stay. */
   close: (id: string) => void;
   /**
@@ -236,6 +275,12 @@ export type Browser = {
    * Electron app's stay loaded.
    */
   discard: (id: string) => void;
+  /**
+   * End every share of window `id`'s page (its `isShared`), such as a call's.
+   * The pages sharing it hear their tracks end. A share the desktop casts
+   * itself is ended with {@link Portals.stopCapturing}.
+   */
+  stopSharing: (id: string) => void;
   /**
    * The user clicked entry `command` (its `id`) of window `id`'s menu bar;
    * its Electron app runs the entry.
@@ -256,12 +301,14 @@ export type Browser = {
   /**
    * The user answered the message box window `id` shows (its `messageBox`)
    * with button `response`, an index into its `buttons`, leaving its checkbox
-   * `checkboxChecked`; its Electron app hears the answer.
+   * `checkboxChecked`; its Electron app hears the answer. Give the box's own
+   * `id` as `box`, so a second press does not answer the app's next box.
    */
   answerMessageBox: (
     id: string,
     response: number,
     checkboxChecked: boolean,
+    box?: number,
   ) => void;
   /**
    * Fetch `url` from the browser process with a browser profile's cookies.
@@ -280,6 +327,8 @@ export type BrowserHost = Pick<
   | "browserProfileFor"
   | "browserProfiles"
   | "browserSiteFor"
+  | "browserWindowElementAt"
+  | "browserWindowHintTargets"
   | "browserWindows"
   | "clickBrowserWindowMatch"
   | "clickBrowserWindowMenu"
@@ -292,11 +341,13 @@ export type BrowserHost = Pick<
   | "openBrowserWindow"
   | "openPrivateBrowserWindow"
   | "pinBrowserSite"
+  | "pressBrowserWindowTarget"
   | "removeEventListener"
   | "reopenBrowserWindow"
   | "restoreClosedBrowserWindow"
   | "setBrowserProfileExtensionEnabled"
   | "setBrowserWindowState"
+  | "stopSharingBrowserWindow"
 >;
 
 /** What the shell made a window, as `setWindowState` reports it. */
@@ -318,8 +369,8 @@ export const browser = (
     list?.filter(({ parent }) => parent !== null).map(defined),
   );
   return {
-    answerMessageBox: (id, response, checkboxChecked) => {
-      host.answerBrowserWindowMessageBox(id, response, checkboxChecked);
+    answerMessageBox: (id, response, checkboxChecked, box) => {
+      host.answerBrowserWindowMessageBox(id, response, checkboxChecked, box);
     },
     answerPopupMenu: (id, command) => {
       host.answerBrowserWindowPopupMenu(id, command);
@@ -338,6 +389,8 @@ export const browser = (
     discard: (id) => {
       host.discardBrowserWindow(id);
     },
+    elementAt: async (id, x, y) =>
+      (await host.browserWindowElementAt(id, x, y)) ?? undefined,
     fetch: (
       url,
       {
@@ -356,6 +409,7 @@ export const browser = (
         sapisidHashOrigin ?? null,
         profile,
       ),
+    hintTargets: (id) => host.browserWindowHintTargets(id),
     nextMatchCount: (id, selector, count) =>
       host.nextBrowserWindowMatchCount(id, selector, count),
     on: on<BrowserListeners>({
@@ -378,6 +432,8 @@ export const browser = (
       host.openPrivateBrowserWindow(url);
     },
     pin: (site, profile) => host.pinBrowserSite(site, profile),
+    pressTarget: (id, ref, { newWindow = false } = {}) =>
+      host.pressBrowserWindowTarget(id, ref, newWindow),
     profileFor: (url) => host.browserProfileFor(url),
     get profiles() {
       return host.browserProfiles ?? undefined;
@@ -408,6 +464,9 @@ export const browser = (
     siteFor: async (url) => {
       const site = await host.browserSiteFor(url);
       return site === "" ? undefined : site;
+    },
+    stopSharing: (id) => {
+      host.stopSharingBrowserWindow(id);
     },
     get views() {
       return viewsOf(host.browserWindows);

@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an Electron page reads what Electron lets it
+
+Electron gives a page from a file: more than Chrome does: it starts a worker
+from the app's other files and reads any origin's answers. A window with
+webPreferences.webSecurity off does so from any address. Both are WebPreferences,
+and webSecurity's also the network service's, which checks CORS and ORB itself.
+Only an Electron window's own page gets either: ElectronPage finds it by its
+WebContents and does nothing for any other page.
+---
+ chrome/browser/chrome_content_browser_client.cc | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 7a2256c..c1fe348 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -2439,6 +2439,10 @@ void ChromeContentBrowserClient::OverrideURLLoaderFactoryParams(
+     bool is_for_isolated_world,
+     bool is_for_service_worker,
+     network::mojom::URLLoaderFactoryParams* factory_params) {
++  // Domicile's engine fork: an Electron page with webSecurity off. See
++  // chrome/browser/domicile/domicile_electron_page.h.
++  domicile::ElectronPage::OverrideURLLoaderFactoryParams(*factory_params);
++
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+   if (ChromeContentBrowserClientExtensionsPart::AreExtensionsDisabledForProfile(
+           browser_context)) {
+@@ -5414,6 +5418,10 @@ void ChromeContentBrowserClient::OverrideWebPreferences(
+   // reads for it.
+   web_prefs->payment_request_enabled = false;
+ 
++  // An Electron page's file: access and webSecurity. See
++  // chrome/browser/domicile/domicile_electron_page.h.
++  domicile::ElectronPage::OverrideWebPreferences(*web_contents, *web_prefs);
++
+   web_prefs->root_scrollbar_theme_color =
+       GetRootScrollbarThemeColor(web_contents);
+ 

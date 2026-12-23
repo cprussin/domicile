@@ -51,6 +51,23 @@
         }
       ]
     },
+    "BlockedKeys": {
+      "description": "Keys a command was given that something else holds.",
+      "type": "object",
+      "properties": {
+        "holder": {
+          "description": "Who holds them, such as `Bitwarden: Lock the vault`, or `the desktop`\nfor the shell's own keys.",
+          "type": "string"
+        },
+        "keys": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "keys",
+        "holder"
+      ]
+    },
     "BrowserProfileList": {
       "description": "Every browser profile, and where each listed site opens.",
       "type": "object",
@@ -102,6 +119,15 @@
           "description": "Its id in the engine.",
           "type": "string"
         },
+        "pid": {
+          "description": "The renderer process its page is in, absent for none, as for an\nunloaded page.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32",
+          "default": null
+        },
         "width": {
           "description": "Its page's size in CSS pixels, absent while the shell doesn't draw it.",
           "type": [
@@ -130,6 +156,14 @@
             },
             "module": {
               "type": "string"
+            },
+            "origins": {
+              "description": "Left out for none.",
+              "type": "array",
+              "items": {
+                "description": "An origin a shell's page may load from, such as `https://api.example.com`.\n\nThe engine writes it into the page's Content-Security-Policy, so it is only\never a scheme, a host and maybe a port, spelled as a URL serializes them.",
+                "type": "string"
+              }
             },
             "root": {
               "type": "string"
@@ -342,6 +376,12 @@
               },
               "additionalProperties": false,
               "x-null-unsets": true
+            },
+            "show": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
             "site": {
               "type": "string"
@@ -673,6 +713,49 @@
         {
           "type": "object",
           "properties": {
+            "type": {
+              "type": "string",
+              "const": "import_visits"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "visits": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ImportedVisit"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "version",
+            "visits"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "remove_imported_visits"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "version"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "origins": {
               "type": [
                 "array",
@@ -747,6 +830,76 @@
             "type",
             "version",
             "host"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "engine_flags"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "version"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "flag": {
+              "type": "string"
+            },
+            "option": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "set_engine_flag"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "version",
+            "flag",
+            "option"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "reset_engine_flags"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "version"
           ]
         },
         {
@@ -836,6 +989,31 @@
         {
           "type": "object",
           "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "shell": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "debug_pipe"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "version",
+            "agent"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "type": {
               "type": "string",
               "const": "open_devtools"
@@ -893,10 +1071,145 @@
         }
       ]
     },
-    "ExtensionSettings": {
-      "description": "One extension's chrome://extensions settings, in\n[`HostMessage::Extensions`]. Each is left as the user set it when absent.",
+    "EngineFlag": {
+      "description": "One of Chromium's flags.",
       "type": "object",
       "properties": {
+        "chosen": {
+          "description": "The option it is set to, an index into `options`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "description": {
+          "type": "string"
+        },
+        "id": {
+          "description": "Its name in `chrome://flags/#<id>`, such as `overlay-scrollbars`.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "on": {
+          "description": "Whether its feature is on in the running engine. Absent for a flag that\nis a command-line switch.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "options": {
+          "description": "What it can be set to. The first is its default.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "running": {
+          "description": "The option the engine started with, an index into `options`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "running_text": {
+          "description": "The text the engine started with.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "description": "The text of a flag that takes some, such as a list of sites.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Why it can't be changed. Absent for one that can.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlagUnavailable"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "options",
+        "chosen",
+        "running"
+      ]
+    },
+    "EngineFlags": {
+      "description": "Every flag the engine was built with.",
+      "type": "object",
+      "properties": {
+        "flags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EngineFlag"
+          }
+        },
+        "left_out": {
+          "description": "The engine started without the chosen flags, because it kept failing\nwith them or was told to.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "flags",
+        "left_out"
+      ]
+    },
+    "ExtensionCommand": {
+      "description": "One of an extension's commands and its keys, which `settings.commands`\nchanges.",
+      "type": "object",
+      "properties": {
+        "blocked": {
+          "description": "Keys it was given and cannot have, since something else holds them.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BlockedKeys"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "description": "What the extension says it does; empty for its action's own.",
+          "type": "string"
+        },
+        "keys": {
+          "description": "The keys that run it, such as `Ctrl+Shift+K`, or empty for none.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "keys"
+      ]
+    },
+    "ExtensionSettings": {
+      "description": "One extension's chrome://extensions settings, in\n[`HostMessage::Extensions`]. Each is left as the user set it when absent,\nas is a command `commands` leaves out.",
+      "type": "object",
+      "properties": {
+        "commands": {
+          "description": "Keys for its commands, by command name, as Chrome spells them, such as\n`\"Ctrl+Shift+K\"`; `\"\"` for none.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "file_access": {
           "description": "Runs on `file://` pages.",
           "type": [
@@ -924,6 +1237,71 @@
         }
       }
     },
+    "FlagReason": {
+      "description": "The kinds of reason a flag can't be changed.",
+      "oneOf": [
+        {
+          "description": "It is for other operating systems.",
+          "type": "string",
+          "const": "platform"
+        },
+        {
+          "description": "It is for a part of Chrome that Domicile doesn't have.",
+          "type": "string",
+          "const": "missing_part"
+        },
+        {
+          "description": "It would weaken a protection.",
+          "type": "string",
+          "const": "protection"
+        },
+        {
+          "description": "Nobody has checked what it does to Domicile yet.",
+          "type": "string",
+          "const": "unchecked"
+        },
+        {
+          "description": "The engine's command line sets it.",
+          "type": "string",
+          "const": "command_line"
+        }
+      ]
+    },
+    "FlagUnavailable": {
+      "description": "Why a flag can't be changed.",
+      "type": "object",
+      "properties": {
+        "detail": {
+          "description": "What it is about: the platforms a flag is for, what a site or an\nextension could do, or the switch that sets the flag. Empty when the\nreason says it all.",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/FlagReason"
+        }
+      },
+      "required": [
+        "reason",
+        "detail"
+      ]
+    },
+    "HiddenElement": {
+      "description": "A part of a site the user hid from a browser window.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "What the user saw it called, such as \"Newsletter\".",
+          "type": "string"
+        },
+        "selector": {
+          "description": "The CSS selector whose matches are hidden.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "selector",
+        "name"
+      ]
+    },
     "HistoryItem": {
       "description": "One page in the history.",
       "type": "object",
@@ -947,10 +1325,44 @@
         "title"
       ]
     },
+    "ImportedVisit": {
+      "description": "A visit made in another browser.",
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": "number",
+          "format": "double"
+        },
+        "title": {
+          "type": "string"
+        },
+        "typed": {
+          "description": "Whether the user typed the address.",
+          "type": "boolean"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "title",
+        "time",
+        "typed"
+      ]
+    },
     "InstalledExtension": {
       "description": "One installed extension.",
       "type": "object",
       "properties": {
+        "commands": {
+          "description": "Its `chrome.commands`, its action's own (`_execute_action`) first.\nAn engine that lists none sends none.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ExtensionCommand"
+          }
+        },
         "description": {
           "type": "string"
         },
@@ -1232,7 +1644,7 @@
           ]
         },
         {
-          "description": "The engine stored a site's setting, a preferred media device, whether\nan extension is enabled or an extension's settings.",
+          "description": "The engine stored a site's setting, a preferred media device, whether\nan extension is enabled, an extension's settings or a flag.",
           "type": "object",
           "properties": {
             "type": {
@@ -1397,6 +1809,25 @@
           ]
         },
         {
+          "description": "The engine added this many visits.",
+          "type": "object",
+          "properties": {
+            "added": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "imported_visits"
+            }
+          },
+          "required": [
+            "type",
+            "added"
+          ]
+        },
+        {
           "description": "The engine cleared the browsing data or a host's site data.",
           "type": "object",
           "properties": {
@@ -1430,6 +1861,20 @@
           ]
         },
         {
+          "description": "Every one of Chromium's flags the engine was built with.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "engine_flags"
+            }
+          },
+          "$ref": "#/$defs/EngineFlags",
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "Whether the touchpads rest while a keyboard types.",
           "type": "object",
           "properties": {
@@ -1459,6 +1904,19 @@
           "required": [
             "type",
             "result"
+          ]
+        },
+        {
+          "description": "The connection now carries DevTools Protocol messages.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "debug_pipe"
+            }
+          },
+          "required": [
+            "type"
           ]
         },
         {
@@ -1604,11 +2062,11 @@
       ]
     },
     "SitePrivacy": {
-      "description": "One site with ad blocking or protections of its own in one browser\nprofile.",
+      "description": "One site with ad blocking, protections or hidden parts of its own in one\nbrowser profile.",
       "type": "object",
       "properties": {
         "block_ads_and_trackers": {
-          "description": "`None` for a site with only protections of its own.",
+          "description": "`None` for a site that keeps its profile's.",
           "anyOf": [
             {
               "$ref": "#/$defs/AdBlocking"
@@ -1617,6 +2075,14 @@
               "type": "null"
             }
           ]
+        },
+        "hidden": {
+          "description": "What the user hid on the site, oldest first.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/HiddenElement"
+          }
         },
         "profile": {
           "description": "The browser profile's id.",

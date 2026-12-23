@@ -165,8 +165,7 @@ base::expected<std::vector<gfx::Rect>, std::string> MarkedPrivateAreas(
     const base::Value& said);
 
 // A callback that runs `said` with the first of what it is given and, after
-// `patience`, none. A shell page that hangs never answers the script, and the
-// command socket serves one request at a time.
+// `patience`, none. A shell page that hangs never answers the script.
 base::OnceCallback<void(base::Value)> OrNoneAfter(
     base::TimeDelta patience,
     base::OnceCallback<void(base::Value)> said);

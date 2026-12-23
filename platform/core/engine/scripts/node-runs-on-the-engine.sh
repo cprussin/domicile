@@ -13,6 +13,9 @@
 #   missing.
 # - **Promise hooks are on** (`v8_enable_javascript_promise_hooks`): an
 #   `AsyncLocalStorage` value survives an `await`.
+# - **What Node 25 and 26 removed and Electron apps still use is there**:
+#   `buffer.SlowBuffer`, which `buffer-equal-constant-time` reads as it loads,
+#   `fs.R_OK` and the like, and the `_stream_*` modules.
 # - **`chrome` runs as Node only with ELECTRON_RUN_AS_NODE**, as Electron's
 #   program does: with it, the checks above hold, and an Electron app's main
 #   process gets what it needs there: ICU's data (Intl formats in German),
@@ -73,6 +76,23 @@ check("ripemd160 hashes as it should",
 let threw = false;
 try { crypto.createHash("no-such-digest"); } catch { threw = true; }
 check("the control: a digest no build has throws", threw);
+
+// What older Electron's Node has and this one's authors removed: see
+// domicile_node_keeps_what_electron_apps_still_use_of_older_node.patch.
+const { SlowBuffer } = require("node:buffer");
+check("buffer.SlowBuffer makes a Buffer, and has a prototype to extend",
+  typeof SlowBuffer === "function" && Buffer.isBuffer(SlowBuffer(4)) &&
+    SlowBuffer(4).length === 4 && SlowBuffer.prototype instanceof Uint8Array);
+const fs = require("node:fs");
+for (const mode of ["F_OK", "R_OK", "W_OK", "X_OK"]) {
+  check(`fs.${mode} is fs.constants.${mode}`, fs[mode] === fs.constants[mode]);
+}
+for (const kind of ["Duplex", "PassThrough", "Readable", "Transform", "Writable"]) {
+  const name = `_stream_${kind.toLowerCase()}`;
+  let loaded;
+  try { loaded = require(name); } catch { /* Checked below. */ }
+  check(`${name} is stream.${kind}`, loaded === require("node:stream")[kind]);
+}
 
 if (extra === "app") {
   check("Intl formats with ICU's data",

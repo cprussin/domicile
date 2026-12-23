@@ -141,6 +141,8 @@ export const completeElectron = (
               // The target, not the proxy, as `this`: getters read private fields.
               return Reflect.get(target, key);
             },
+            // Likewise: setters write private fields.
+            set: (target, key, value) => Reflect.set(target, key, value),
           });
   }
   return electron;

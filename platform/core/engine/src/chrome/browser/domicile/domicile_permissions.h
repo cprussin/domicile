@@ -26,6 +26,9 @@ namespace domicile {
 // the app instead, for the kinds Electron names (ElectronPermissionFor in
 // components/domicile/browser/electron_app.h).
 //
+// An Electron app's page may show notifications without asking, as in
+// Electron.
+//
 // Called from AttachTabHelpers, before the guest's first navigation.
 void AttachPermissionPrompts(content::WebContents& guest);
 

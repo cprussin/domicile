@@ -21,7 +21,7 @@
 //   GUARD calling …            a call under test (positive run only)
 //   GUARD history-state …      canGoBack/canGoForward and change events so far
 //   GUARD page-state …         path, security and URL
-//   GUARD favicon-state …      the favicon's path
+//   GUARD favicon-state …      how wide the favicon is
 //   GUARD loading-state …      `loading` and change events so far
 //   GUARD load-progress …      `loadProgress` and change events so far
 //   GUARD done                 the schedule finished
@@ -166,13 +166,15 @@ export const HostShell = () => {
     );
   };
 
-  // Logs the favicon's path. Read at `two-pages` only, where both runs are on
-  // /two.
-  const readFavicon = (at) => {
-    const icon = view.favicon ?? "";
-    say(
-      `favicon-state at=${at} path=${icon === "" ? "" : new URL(icon).pathname}`,
-    );
+  // Logs how wide the favicon the element holds is: each page's has its own
+  // width. Read at `two-pages` only, where both runs are on /two.
+  const readFavicon = async (at) => {
+    const icon = new Image();
+    icon.src = view.favicon ?? "";
+    await icon.decode().catch(() => {
+      // No icon, or not one the shell may load: 0 wide.
+    });
+    say(`favicon-state at=${at} width=${icon.naturalWidth}`);
   };
 
   // The guest's path, or "" before the element reports a URL (`new URL("")`
@@ -257,10 +259,10 @@ export const HostShell = () => {
     // Read before `listen()`, to check the state without any listener.
     readState("two-pages");
     readPage("two-pages");
-    // The favicon is reported once the head is parsed, which may be after the
+    // The favicon is reported once the guest has read it, which is after the
     // page shows.
-    await until(() => (view.favicon ?? "").endsWith("/two.png"), step);
-    readFavicon("two-pages");
+    await until(() => (view.favicon ?? "") !== "", step);
+    await readFavicon("two-pages");
     listen();
     const back = arrived("/one");
     call("goBack", (v) => v.goBack());

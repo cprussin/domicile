@@ -68,9 +68,17 @@ std::vector<std::string> ElectronSession::LocalSchemes() const {
   return local;
 }
 
-void ElectronSession::Fetch(ElectronFetch fetch,
-                            std::unique_ptr<ElectronResponder> responder) {
-  app_->StartFetch(name_, std::move(fetch), std::move(responder));
+int ElectronSession::Fetch(ElectronFetch fetch,
+                           std::unique_ptr<ElectronResponder> responder) {
+  return app_->StartFetch(name_, std::move(fetch), std::move(responder));
+}
+
+void ElectronSession::FetchTaken(int request, int bytes) {
+  app_->FetchTaken(request, bytes);
+}
+
+void ElectronSession::CancelFetch(int request) {
+  app_->CancelFetch(request);
 }
 
 bool ElectronSession::ListensFor(ElectronWebRequestEvent event) const {
@@ -193,8 +201,8 @@ ElectronApp::~ElectronApp() {
         .Run(ElectronWebRequestAnswer{.ask = number, .cancel = true});
   }
   // Nor is a permission the handler never answered granted.
-  for (auto& [number, answered] : std::exchange(permission_asks_, {})) {
-    std::move(answered).Run(false);
+  for (auto& [number, ask] : std::exchange(permission_asks_, {})) {
+    std::move(ask.answered).Run(false);
   }
   // Nor is a download the app never placed saved anywhere.
   for (auto& [number, download] : std::exchange(downloads_, {})) {
@@ -439,6 +447,12 @@ void ElectronApp::Listed(const std::vector<ListedBrowserWindow>& listing) {
   }
   for (ElectronWindow number : closed) {
     windows_.erase(number);
+    FailInvokes(number, "the window is closed");
+    // Dropped rather than denied: Chrome remembers a denial for the site.
+    std::erase_if(permission_asks_, [number](const auto& entry) {
+      return entry.second.window == number;
+    });
+    sign_ins_.Drop(number);
     send_.Run(ElectronWindowClosed(number));
   }
 }
@@ -507,12 +521,8 @@ void ElectronApp::Open(const ElectronOpenWindow& open) {
                                   })) {
     return;
   }
-  ElectronPageCalls calls = CallsFor(open.window);
-  const std::optional<std::string> id = desk_->Open(
-      open.url, open.history, hello_->app_id, *partition, open.preload,
-      open.arguments, open.node, std::move(calls),
-      SessionNamed(open.session).GetWeakPtr(), open.view, open.title,
-      open.hidden, open.user_agent);
+  const std::optional<std::string> id =
+      desk_->Open(open.url, open.history, *partition, open.view, PageFor(open));
   if (!id.has_value()) {
     send_.Run(
         ElectronWindowRefused(open.window, "there is no shell to open it in"));
@@ -526,6 +536,21 @@ void ElectronApp::Open(const ElectronOpenWindow& open) {
                                          .user_agent = open.user_agent});
     send_.Run(ElectronWindowOpened(open.window));
   }
+}
+
+ElectronWindowPage ElectronApp::PageFor(const ElectronOpenWindow& open) {
+  return ElectronWindowPage{
+      .app_id = hello_->app_id,
+      .preload = open.preload,
+      .arguments = open.arguments,
+      .node = open.node,
+      .calls = CallsFor(open.window),
+      .session = SessionNamed(open.session).GetWeakPtr(),
+      .title = open.title,
+      .hidden = open.hidden,
+      .user_agent = open.user_agent,
+      .web_security = open.web_security,
+  };
 }
 
 ElectronPageCalls ElectronApp::CallsFor(ElectronWindow number) {
@@ -725,10 +750,8 @@ void ElectronApp::AnswerWindowOpen(ElectronWindowOpenAnswer answer) {
                                    " is already open"})));
     return;
   }
-  const std::optional<std::string> id = desk_->Adopt(
-      std::move(asked.held), hello_->app_id, open.preload, open.arguments,
-      open.node, CallsFor(open.window), SessionNamed(open.session).GetWeakPtr(),
-      open.title, open.hidden, open.user_agent);
+  const std::optional<std::string> id =
+      desk_->Adopt(std::move(asked.held), PageFor(open));
   if (!id.has_value()) {
     send_.Run(
         ElectronWindowRefused(open.window, "there is no shell to show it in"));
@@ -858,15 +881,30 @@ void ElectronApp::SessionCallDone(
 }
 
 void ElectronApp::Reply(ElectronReply reply) {
-  auto waiting = invokes_.find(reply.invoke);
-  if (waiting == invokes_.end()) {
+  if (reply.invoke < 1 || reply.invoke >= next_invoke_) {
     send_.Run(ElectronRefused(base::StrCat(
         {"no invoke ", base::NumberToString(reply.invoke), " is waiting"})));
     return;
   }
-  ElectronAnswer answer = std::move(waiting->second);
+  auto waiting = invokes_.find(reply.invoke);
+  // The page went before its handler settled.
+  if (waiting == invokes_.end()) {
+    return;
+  }
+  ElectronAnswer answer = std::move(waiting->second.answer);
   invokes_.erase(waiting);
   std::move(answer).Run(std::move(reply.answer));
+}
+
+void ElectronApp::FailInvokes(ElectronWindow number, const std::string& why) {
+  for (auto waiting = invokes_.begin(); waiting != invokes_.end();) {
+    if (waiting->second.window == number) {
+      std::move(waiting->second.answer).Run(base::unexpected(why));
+      waiting = invokes_.erase(waiting);
+    } else {
+      ++waiting;
+    }
+  }
 }
 
 void ElectronApp::PageSent(ElectronWindow number,
@@ -888,7 +926,8 @@ void ElectronApp::PageInvoked(ElectronWindow number,
     return;
   }
   const int invoke = next_invoke_++;
-  invokes_.emplace(invoke, std::move(answer));
+  invokes_.emplace(invoke,
+                   Invoke{.window = number, .answer = std::move(answer)});
   send_.Run(sync ? ElectronIpcSendSync(number, invoke, channel, args)
                  : ElectronIpcInvoke(number, invoke, channel, args));
 }
@@ -918,6 +957,7 @@ void ElectronApp::PagePortClosed(ElectronWindow number, std::string port) {
 
 void ElectronApp::PageGone(ElectronWindow number) {
   if (windows_.contains(number)) {
+    FailInvokes(number, "the page is gone");
     send_.Run(ElectronPageGone(number));
   }
 }
@@ -1309,20 +1349,26 @@ void ElectronApp::StartPermissionAsk(
     const ElectronPermissionDetails& details,
     base::OnceCallback<void(bool granted)> answered) {
   const int number = next_permission_ask_++;
-  permission_asks_.emplace(number, std::move(answered));
-  send_.Run(
-      ElectronPermissionRequest(number, NumberOf(window), session, details));
+  const std::optional<ElectronWindow> asker = NumberOf(window);
+  permission_asks_.emplace(
+      number, PermissionAsk{.window = asker, .answered = std::move(answered)});
+  send_.Run(ElectronPermissionRequest(number, asker, session, details));
 }
 
 void ElectronApp::AnswerPermission(const ElectronPermissionAnswer& answer) {
-  auto found = permission_asks_.find(answer.ask);
-  if (found == permission_asks_.end()) {
+  if (answer.ask < 1 || answer.ask >= next_permission_ask_) {
     send_.Run(ElectronRefused(
         base::StrCat({"no permission request is waiting for answer ",
                       base::NumberToString(answer.ask)})));
     return;
   }
-  base::OnceCallback<void(bool granted)> answered = std::move(found->second);
+  auto found = permission_asks_.find(answer.ask);
+  // The window closed before the handler answered.
+  if (found == permission_asks_.end()) {
+    return;
+  }
+  base::OnceCallback<void(bool granted)> answered =
+      std::move(found->second.answered);
   permission_asks_.erase(found);
   std::move(answered).Run(answer.granted);
 }
@@ -1422,12 +1468,25 @@ bool ElectronApp::Opens(ElectronWindow number,
   return false;
 }
 
-void ElectronApp::StartFetch(const std::string& session,
-                             ElectronFetch fetch,
-                             std::unique_ptr<ElectronResponder> responder) {
+int ElectronApp::StartFetch(const std::string& session,
+                            ElectronFetch fetch,
+                            std::unique_ptr<ElectronResponder> responder) {
   const int request = next_fetch_++;
   fetches_.emplace(request, Pending{.responder = std::move(responder)});
   send_.Run(ElectronProtocolRequest(request, session, fetch));
+  return request;
+}
+
+void ElectronApp::FetchTaken(int request, int bytes) {
+  if (fetches_.contains(request)) {
+    send_.Run(ElectronProtocolTaken(request, bytes));
+  }
+}
+
+void ElectronApp::CancelFetch(int request) {
+  if (fetches_.contains(request)) {
+    send_.Run(ElectronProtocolCanceled(request));
+  }
 }
 
 void ElectronApp::Respond(ElectronProtocolResponse response) {

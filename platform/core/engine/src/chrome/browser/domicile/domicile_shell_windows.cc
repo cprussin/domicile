@@ -433,7 +433,10 @@ class ShellWindows : public display::DisplayObserver {
     std::vector<ShellWindowPage> pages;
     pages.reserve(held.size());
     for (const ShellWindow& one : held) {
-      pages.emplace_back(one.window);
+      // A window `Reconcile` closed may have let go of its page already.
+      if (one.window->GetActiveTabInterface() != nullptr) {
+        pages.emplace_back(one.window);
+      }
     }
     std::vector<SleepingShellPage*> sleeping;
     for (ShellWindowPage& page : pages) {

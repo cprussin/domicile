@@ -240,8 +240,16 @@ void RegisterExtensionRecordPrefs(PrefRegistrySimple* registry);
 
 // Records in `prefs`, a Chrome profile's, that extension `id` was switched
 // there, so a later switch is the user's to keep. Returns whether this is the
-// first time since it was installed (ForgetSwitch).
-bool RecordSwitch(PrefService& prefs, std::string_view id);
+// first time since it was installed (ForgetSwitch), or since the user
+// installed it again (`reinstalls`, from Reinstalls).
+bool RecordSwitch(PrefService& prefs, std::string_view id, int reinstalls);
+
+// Whether `prefs`, a Chrome profile's, has a switch for extension `id` from
+// before the user last installed it again (`reinstalls`): the profile was not
+// loaded to see it uninstalled, so its copy keeps the old switch.
+bool HasSwitchFromBeforeReinstall(const PrefService& prefs,
+                                  std::string_view id,
+                                  int reinstalls);
 
 // Extension `id` was uninstalled from the Chrome profile whose prefs `prefs`
 // are: installed again, it starts at its default.
@@ -252,8 +260,13 @@ void ForgetSwitch(PrefService& prefs, std::string_view id);
 // it loads.
 void RememberUninstall(PrefService& prefs, std::string_view id);
 
-// The user installed extension `id` again, so no profile drops it.
+// Extension `id` was installed. When the user had uninstalled it, no profile
+// drops it any more, and Reinstalls counts one more.
 void ForgetUninstall(PrefService& prefs, std::string_view id);
+
+// How many times extension `id` was installed again after the user
+// uninstalled it, from the shell's prefs.
+int Reinstalls(const PrefService& prefs, std::string_view id);
 
 // The extensions RememberUninstall keeps, in the order the user uninstalled
 // them.

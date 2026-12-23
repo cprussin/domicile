@@ -12,19 +12,33 @@ multiple threads in process gpu-process". The tty VM test on a 2D
 virtio card hit it in about 2 of 5 sessions.
 
 - In the GPU process, InitializeSandbox() polls /proc every millisecond
-  for up to a second before it counts threads as real.
+  while each other thread it lists is exiting, for up to a second.
+- A thread still running, such as a graphics driver's, ends the wait and
+  keeps upstream's behavior: a warning and no seccomp-BPF. Waiting for it
+  cost an AMD laptop a second at each start.
 - It logs how long it waited.
-- A thread still there after a second (a driver's own) keeps upstream's
-  behavior: a warning and no seccomp-BPF.
 
-Verified: not built. This repository cannot build Chromium; the engine
-job builds it on `crux`.
+Verified: the new code type-checks against Chromium's headers. This
+repository cannot build Chromium; the engine job builds it on `crux`.
 ---
- sandbox/policy/linux/sandbox_linux.cc | 18 +++++++++++++++++-
- 1 file changed, 17 insertions(+), 1 deletion(-)
+ sandbox/policy/BUILD.gn               |  1 +
+ sandbox/policy/linux/sandbox_linux.cc | 23 ++++++++++++++++++++++-
+ 2 files changed, 23 insertions(+), 1 deletion(-)
 
+diff --git a/sandbox/policy/BUILD.gn b/sandbox/policy/BUILD.gn
+index eb281ef..9c762f2 100644
+--- a/sandbox/policy/BUILD.gn
++++ b/sandbox/policy/BUILD.gn
+@@ -131,6 +131,7 @@ component("policy") {
+       "//sandbox/linux:sandbox_services",
+       "//sandbox/linux:seccomp_bpf",
+       "//sandbox/linux:suid_sandbox_client",
++      "//sandbox/policy/linux/domicile:exiting_threads",
+     ]
+   }
+   if (is_chromeos) {
 diff --git a/sandbox/policy/linux/sandbox_linux.cc b/sandbox/policy/linux/sandbox_linux.cc
-index 12f64e9..7688240 100644
+index 12f64e9..9f5a031 100644
 --- a/sandbox/policy/linux/sandbox_linux.cc
 +++ b/sandbox/policy/linux/sandbox_linux.cc
 @@ -32,6 +32,7 @@
@@ -35,7 +49,15 @@ index 12f64e9..7688240 100644
  #include "build/build_config.h"
  #include "sandbox/constants.h"
  #include "sandbox/linux/seccomp-bpf-helpers/sigsys_handlers.h"
-@@ -344,7 +345,22 @@ bool SandboxLinux::InitializeSandbox(sandbox::mojom::Sandbox sandbox_type,
+@@ -51,6 +52,7 @@
+ #include "sandbox/linux/system_headers/linux_stat.h"
+ #include "sandbox/policy/features.h"
+ #include "sandbox/policy/linux/bpf_broker_policy_linux.h"
++#include "sandbox/policy/linux/domicile/exiting_threads.h"
+ #include "sandbox/policy/linux/sandbox_seccomp_bpf_linux.h"
+ #include "sandbox/policy/mojom/sandbox.mojom.h"
+ #include "sandbox/policy/sandbox.h"
+@@ -344,7 +346,26 @@ bool SandboxLinux::InitializeSandbox(sandbox::mojom::Sandbox sandbox_type,
      CheckForBrokenPromises(sandbox_type);
    };
  
@@ -46,10 +68,14 @@ index 12f64e9..7688240 100644
 +  // drops the thread from /proc/self/task, so a thread the GPU process
 +  // joined just before can still be counted here. Counted, it cost the GPU
 +  // process its seccomp filter, at random. Wait up to a second for /proc to
-+  // catch up; a thread still there after that is real.
++  // catch up, unless a thread is still running, such as a graphics driver's:
++  // it won't leave, and waiting held up each start by that second.
 +  if (has_threads && process_type == switches::kGpuProcess) {
++    const base::ScopedFD proc_fd(OpenProc(proc_fd_));
++    CHECK(proc_fd.is_valid());
 +    const base::TimeTicks start = base::TimeTicks::Now();
-+    while (has_threads && base::TimeTicks::Now() - start < base::Seconds(1)) {
++    while (has_threads && OtherThreadsAreExiting(proc_fd.get()) &&
++           base::TimeTicks::Now() - start < base::Seconds(1)) {
 +      base::PlatformThread::Sleep(base::Milliseconds(1));
 +      has_threads = !IsSingleThreaded();
 +    }

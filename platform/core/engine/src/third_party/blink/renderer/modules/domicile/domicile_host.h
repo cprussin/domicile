@@ -58,6 +58,7 @@ class DomicileCastSink;
 class DomicileDisplay;
 class DomicileDownload;
 class DomicilePictureInPictureVideo;
+class DomicilePointedElement;
 class DomicileClipboardEntry;
 class DomicileSeat;
 class DomicileTrayItem;
@@ -67,6 +68,7 @@ class DomicileExtensionSettings;
 class DomicileInstalledExtension;
 class DomicileWindow;
 class DomicileFileSearch;
+class DomicileHintTarget;
 class DomicileFetchHeader;
 class DomicileFetchResponse;
 struct DomicileWindowState;
@@ -142,6 +144,10 @@ class MODULES_EXPORT DomicileHost final
                 uint32_t time,
                 const gfx::PointF& point,
                 const gfx::SizeF& size) override;
+  void AppDrag(const String& app_id,
+               AppDragPhase phase,
+               const gfx::PointF& point,
+               const gfx::SizeF& size) override;
   void AppPointerAxis(const String& app_id,
                       double dx,
                       double dy,
@@ -579,8 +585,26 @@ class MODULES_EXPORT DomicileHost final
                                                     const String& id,
                                                     const String& selector,
                                                     ExceptionState&);
+  ScriptPromise<IDLNullable<DomicilePointedElement>> browserWindowElementAt(
+      ScriptState*,
+      const String& id,
+      double x,
+      double y,
+      ExceptionState&);
+  ScriptPromise<IDLSequence<DomicileHintTarget>> browserWindowHintTargets(
+      ScriptState*,
+      const String& id,
+      ExceptionState&);
+  ScriptPromise<IDLBoolean> pressBrowserWindowTarget(ScriptState*,
+                                                     const String& id,
+                                                     const String& ref,
+                                                     bool new_window,
+                                                     ExceptionState&);
   void closeBrowserWindow(ScriptState*, const String& id, ExceptionState&);
   void discardBrowserWindow(ScriptState*, const String& id, ExceptionState&);
+  void stopSharingBrowserWindow(ScriptState*,
+                                const String& id,
+                                ExceptionState&);
   void reopenBrowserWindow(ScriptState*,
                            const String& id,
                            const String& profile,
@@ -622,6 +646,7 @@ class MODULES_EXPORT DomicileHost final
                                      const String& id,
                                      int32_t response,
                                      bool checkbox_checked,
+                                     int32_t box,
                                      ExceptionState&);
 
   // The TVs, or null until the browser has listed them.

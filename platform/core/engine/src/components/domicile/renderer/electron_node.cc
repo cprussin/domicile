@@ -11,7 +11,6 @@
 #include <memory>
 #include <set>
 #include <string>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -79,6 +78,9 @@ constexpr char kNodeInit[] = R"JS(
   fixed(process, 'type', 'renderer');
   fixed(process, 'sandboxed', false);
   fixed(process, 'contextIsolated', options.contextIsolated);
+  // As electron_preload.cc's bootstrap makes a sandboxed preload's.
+  fixed(process, 'contextId',
+        world.crypto.getRandomValues(new Uint32Array(4)).join('-'));
   fixed(process, 'resourcesPath', options.resourcesPath);
   fixed(process.versions, 'electron', options.electronVersion);
   fixed(process.versions, 'chrome', options.chromeVersion);
@@ -86,6 +88,30 @@ constexpr char kNodeInit[] = R"JS(
   for (const [key, value] of Object.entries(options.env)) {
     process.env[key] = value;
   }
+
+  // What Electron links into Node that @electron/remote reads as it loads, as
+  // host-hand-offs.ts gives the app's own process: a value kept beside an
+  // object without the object showing it, and what this Electron was built
+  // with.
+  const hidden = new WeakMap();
+  const linked = new Map([
+    ['electron_common_v8_util', {
+      deleteHiddenValue: (object, key) => { hidden.get(object)?.delete(key); },
+      getHiddenValue: (object, key) => hidden.get(object)?.get(key),
+      setHiddenValue: (object, key, value) => {
+        if (!hidden.has(object)) hidden.set(object, new Map());
+        hidden.get(object).set(key, value);
+      },
+    }],
+    ['electron_common_features', {
+      isDesktopCapturerEnabled: () => true,
+      isViewApiEnabled: () => false,
+    }],
+  ]);
+  process._linkedBinding = (name) => {
+    if (linked.has(name)) return linked.get(name);
+    throw new Error(`No such binding was linked: ${name}`);
+  };
 
   // Node's loop runs in turns the page's own tasks don't see: work queued
   // from the page's side wakes it, as Electron's activateUvLoop does.
@@ -110,6 +136,12 @@ constexpr char kNodeInit[] = R"JS(
     world.reportError(error);
   };
   process.on('uncaughtException', uncaught);
+
+  // Node ends with the document, too late for script. The page hears of its
+  // end while script still runs, so process's 'exit' does too.
+  world.addEventListener('pagehide', (event) => {
+    if (!event.persisted) process.emit('exit', process.exitCode ?? 0);
+  });
 
   if (options.integration && !options.contextIsolated) {
     // The page's own world gets Node's module globals, its file's directory
@@ -143,12 +175,13 @@ constexpr char kNodeInit[] = R"JS(
     world.__dirname = path.dirname(filename);
   }
 
-  if (options.preload !== '') {
+  // Each runs whatever became of the one before, as Electron's do.
+  for (const preload of options.preloads) {
     try {
-      Module._load(options.preload, null, false);
+      Module._load(preload, null, false);
     } catch (error) {
       options.preloadFailed(error);
-      console.error(`Unable to load preload script: ${options.preload}`);
+      console.error(`Unable to load preload script: ${preload}`);
       console.error(error);
     }
   }
@@ -197,6 +230,10 @@ void StartNodeOnce() {
       // ("!new_code->is_disabled_builtin()"). V8's flags must stay as the
       // isolate was made.
       "--no-js-source-phase-imports",
+      // Without these Node deletes the page's own EventSource and Worker, as
+      // it takes them for its own that are still experiments.
+      "--experimental-eventsource",
+      "--experimental-web-worker",
   };
   const uint64_t flags =
       node::ProcessInitializationFlags::kNoInitializeCppgc |
@@ -319,7 +356,7 @@ std::unique_ptr<ElectronNodeEnvironment> ElectronNodeEnvironment::Start(
         ->CreateDataProperty(context, gin::StringToSymbol(isolate, key), value)
         .Check();
   };
-  set("preload", gin::StringToV8(isolate, node.preload_path));
+  set("preloads", gin::ConvertToV8(isolate, node.preload_paths));
   set("integration", v8::Boolean::New(isolate, node.integration));
   set("contextIsolated", v8::Boolean::New(isolate, node.context_isolation));
   set("resourcesPath", gin::StringToV8(isolate, app.resources_path));
@@ -396,9 +433,9 @@ ElectronNodeEnvironment::~ElectronNodeEnvironment() {
     v8::HandleScope handle_scope(isolate_);
     v8::Local<v8::Context> context = context_.Get(isolate_);
     v8::Context::Scope context_scope(context);
-    // Freeing it runs its loop's last callbacks, which enter Node.
+    // Freeing it runs its loop's last callbacks, which enter Node. None run
+    // script, which Blink forbids as a frame goes: kNodeInit emits 'exit'.
     ExplicitMicrotasks microtasks(context->GetMicrotaskQueue());
-    std::ignore = node::EmitProcessExit(environment_);
     node::FreeEnvironment(environment_.ExtractAsDangling());
     node::FreeIsolateData(isolate_data_.ExtractAsDangling());
   }

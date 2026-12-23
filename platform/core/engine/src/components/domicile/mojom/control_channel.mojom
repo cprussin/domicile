@@ -25,6 +25,10 @@ struct Touch {
   double y;
 };
 
+// A page's drag over a native window. A motion enters the window if the drag
+// was not over it.
+enum DragPhase { kMotion, kLeave, kDrop };
+
 struct Pinch {
   PinchPhase phase;
   uint32 device;
@@ -592,6 +596,10 @@ interface ControlChannel {
   PointerButton(string app_id, uint32 button, bool pressed);
   PointerPinch(string app_id, Pinch pinch);
   Touch(string app_id, Touch touch);
+  // `x` and `y` are in what the client drew, and mean nothing but for a
+  // motion. What the drag carries is not the page's to say: the browser has it
+  // (components/domicile/browser/page_drag.h).
+  Drag(string app_id, DragPhase phase, double x, double y);
   PointerAxis(string app_id, double dx, double dy, int32 v120_x, int32 v120_y,
               PointerAxisSource source, bool stop_x, bool stop_y);
 };

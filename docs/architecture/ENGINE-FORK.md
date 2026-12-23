@@ -180,7 +180,8 @@ two frame sinks, so the page needs a new token for it.
   the old producer go, so a compositor started at once can dial before it
   listens: the socket file refuses, or is briefly missing while the next one
   is bound. `ConnectToBroker` dials again on those two answers, for up to
-  10 s, instead of failing the new compositor's start.
+  10 s, instead of failing the new compositor's start. A listen that fails is
+  tried again each second.
 - The producer's end of the broker socket is close-on-exec
   (`broker_socket.cc`). A child the compositor starts would otherwise hold it,
   and the engine would never see the compositor go.
@@ -190,6 +191,8 @@ two frame sinks, so the page needs a new token for it.
   `DomicileHost` sends the page's size and density again and fires
   `compositorreplaced`, and the new compositor's state follows. The SDK sends each watch and D-Bus match again,
   and streams `Listened.Missed()` once the new compositor starts it.
+- Each agent's seat ends with the old compositor: its keys and buttons come up
+  in the pages it used, and its clipboard goes (`domicile_agent_input.cc`).
 - An app module's channel (`app_channel.cc`) ends its calls the same way and
   dials the new compositor. Both channels track calls with `OpenCalls`
   (`system_call.h`).
@@ -376,8 +379,8 @@ Decisions:
   cannot create new ones. This takes the browser off the per-frame path.
 - **The browser keeps each buffer's handle**, to import it again. That holds
   open a descriptor per plane for the buffer's life; the browser raises its
-  descriptor limit and the compositor does not. It keeps up to 64 a window and
-  4096 in all (`KeptFds`): a buffer past those is drawn, but its window stays
+  descriptor limit and the compositor does not. It keeps up to 64 a window, and
+  a quarter of the limit but at most 4096 in all (`KeptFds`): a buffer past those is drawn, but its window stays
   blank after a GPU restart until its client draws in a new one.
 - `ImportBuffer` refuses a DRM fourcc it cannot map. Guessing swaps color
   channels (`ARGB8888` vs `ABGR8888`).

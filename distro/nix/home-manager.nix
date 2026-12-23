@@ -368,10 +368,12 @@
           | jq -rR "fromjson? | select(.step == \"$1\") | $2"
       }
       evaluated=$(run evaluated .config --evaluate config/${entry})
-      shell=$(run built .root --entry config/${entry})
+      shell=$(run built . --entry config/${entry})
       mkdir "$out"
       cp "$evaluated" "$out/config.json"
-      cp -r "$shell" "$out/shell"
+      cp -r "$(jq -r .root <<<"$shell")" "$out/shell"
+      # `domicile` reads the origins the shell may load from beside it.
+      jq '{domicile: {origins}}' <<<"$shell" >"$out/shell/package.json"
     '');
 
   # The one `domicile.{ts,tsx,js,mjs}` in `directory`.
@@ -500,6 +502,17 @@ in {
                     '';
                     type = lib.types.nullOr (lib.types.either (lib.types.enum ["on_click" "all_sites"]) (lib.types.listOf lib.types.str));
                     default = null;
+                  };
+                  commands = lib.mkOption {
+                    description = ''
+                      Keys for its commands, by command name, as Chrome spells
+                      them, such as `"Ctrl+Shift+K"`; `""` for none. A command
+                      left out keeps the keys the extension suggests, or those
+                      you give it in the Settings app.
+                    '';
+                    type = lib.types.attrsOf lib.types.str;
+                    default = {};
+                    example = {lock_vault = "Ctrl+Shift+K";};
                   };
                 };
               });

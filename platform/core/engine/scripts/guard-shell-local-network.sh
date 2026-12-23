@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Checks that the shell can fetch a picture from this machine without a Local
-# Network Access prompt.
+# Checks that the shell can show a picture from this machine, whose origin it
+# names, without a Local Network Access prompt, and none from one it does not.
 #
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-shell-local-network.sh /build/chromium/src
 #
-# The launcher fetches bookmark favicons, including from LAN and localhost.
+# A shell may name an origin on the LAN or localhost.
 # domicile:// has no IP address, so LNA would treat the shell as public and
 # prompt. Patch 0066 classes the shell as loopback.
 #
@@ -13,12 +13,14 @@
 #
 # Asserts that the picture's color is on the shell's page.
 #
-# NEGATIVE=1 runs two legs on a plain http page marked public
+# NEGATIVE=1 runs three legs, the first two on a plain http page marked public
 # (`--ip-address-space-overrides`):
 #
 #   1. a picture from the page's own server must show, proving the harness
 #      can see it
 #   2. a picture from the loopback server must not, proving LNA is active
+#   3. the claim's own page without `--domicile-shell-origins` must not show it,
+#      proving the Content-Security-Policy is enforced
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -84,9 +86,10 @@ command -v python3 >/dev/null || {
 }
 
 # Runs the engine on one URL and returns the probe's status. Runs differ only
-# in the URL.
-measure() { # $1 which run, $2 the URL to open
+# in the URL and the origins the shell names.
+measure() { # $1 which run, $2 the URL to open, $3... switches
   local which="$1" url="$2"
+  shift 2
   local engine_log="/tmp/domicile-shell-local-network-$which-engine.log"
   local probe_log="/tmp/domicile-shell-local-network-$which-probe.log"
   LAST_ENGINE_LOG="$engine_log"
@@ -101,7 +104,7 @@ measure() { # $1 which run, $2 the URL to open
     --disable-gpu \
     --app="$url" \
     --domicile-shell-root="$SCRIPTS" \
-    --domicile-shell-module="guard-shell-local-network.js" \
+    --domicile-shell-module="guard-shell-local-network.js" "$@" \
     --ip-address-space-overrides="127.0.0.1:$PAGES_PORT=public" \
     --no-sandbox --password-store=basic --no-first-run --disable-component-update \
     --user-data-dir="$PROFILE" \
@@ -165,7 +168,7 @@ PAGES="http://127.0.0.1:$PAGES_PORT"
 PICTURES="http://127.0.0.1:$PICTURES_PORT"
 echo "pages at $PAGES (public), pictures at $PICTURES (loopback)"
 
-# 2. The runs. The control's first leg must pass before the second means
+# 2. The runs. The control's first leg must pass before the others mean
 #    anything.
 if [ "$NEGATIVE" = "1" ]; then
   LEG_STARTED="$(date +%s)"
@@ -178,9 +181,14 @@ if [ "$NEGATIVE" = "1" ]; then
   FOR_SECONDS="$(budget_for shell-local-network "$FOR_SECONDS")" \
     measure into-loopback "$PAGES/shows?src=$PICTURES/picture"
   INTO_STATUS=$?
-  MEASURED="control $SAME_STATUS $INTO_STATUS"
+
+  FOR_SECONDS="$(budget_for shell-local-network "$FOR_SECONDS")" \
+    measure unnamed "domicile://shell/?witness=$WITNESS&src=$PICTURES/picture"
+  UNNAMED_STATUS=$?
+  MEASURED="control $SAME_STATUS $INTO_STATUS $UNNAMED_STATUS"
 else
-  measure shell "domicile://shell/?witness=$WITNESS&src=$PICTURES/picture"
+  measure shell "domicile://shell/?witness=$WITNESS&src=$PICTURES/picture" \
+    "--domicile-shell-origins=$PICTURES"
   MEASURED="shell $?"
 fi
 
@@ -198,7 +206,7 @@ Access did not hold its request"
 "shell 1")
   FAILURE="the shell drew but the picture did not. Local Network Access held \
 the request -- the shell is not classed loopback (patch 0066) -- or the \
-server was never asked; its log says which"
+shell's policy refused it (--domicile-shell-origins); the engine log says which"
   ;;
 "shell 2")
   FAILURE="nothing was measured: the shell's own background never appeared, \
@@ -208,17 +216,31 @@ so the browser drew no page at all. This is the harness, not LNA"
   FAILURE="the probe did not run for the claim ($MEASURED), so there is no \
 measurement here of any kind"
   ;;
-"control 0 1")
+"control 0 1 1")
   PASSED="the control is sharp: a public page showed a picture from its own \
 address space and not one from loopback, so LNA is live in this engine and \
-the shell's picture is the shell being exempt"
+the shell's picture is the shell being exempt; and the shell showed none from \
+an origin it does not name"
   ;;
-"control 0 0")
+"control 0 1 0")
+  FAILURE="the shell showed a picture from an origin it does not name, so its \
+Content-Security-Policy does not hold it to its own files \
+(ShellContentSecurityPolicy)"
+  ;;
+"control 0 1 2")
+  FAILURE="the unnamed leg measured nothing: its own shell never drew, so \
+the picture being absent is not a reading. This is the harness"
+  ;;
+"control 0 1 "*)
+  FAILURE="the probe did not run for the control's unnamed leg \
+($MEASURED), so nothing was measured against the first leg"
+  ;;
+"control 0 0 "*)
   FAILURE="a public page showed a picture from loopback, so Local Network \
 Access is not holding anything in this engine and the shell showing one says \
 nothing. Check the override and that LocalNetworkAccessChecks is enabled"
   ;;
-"control 0 2")
+"control 0 2 "*)
   FAILURE="the loopback leg measured nothing: its own page never drew, so \
 the picture being absent is not a reading. This is the harness"
   ;;

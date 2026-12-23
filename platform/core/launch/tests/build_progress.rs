@@ -2,9 +2,14 @@
 
 use std::path::PathBuf;
 
+use domicile_control::shell_origin::ShellOrigin;
 use domicile_launch::build_progress::{bar, heard, Heard, Step};
 use domicile_launch::paint::Paint;
 use domicile_launch::shell_path::{Shell, ShellFiles};
+
+fn origin(text: &str) -> ShellOrigin {
+    ShellOrigin::try_from(text.to_string()).expect("an origin")
+}
 
 #[test]
 fn each_step_is_read_off_its_line() {
@@ -22,9 +27,12 @@ fn each_step_is_read_off_its_line() {
 #[test]
 fn a_build_ends_with_the_module_or_why_not() {
     assert_eq!(
-        heard(r#"{"cached":true,"module":"shell.js","root":"/c/k","step":"built"}"#),
+        heard(
+            r#"{"cached":true,"module":"shell.js","origins":["https://api.example.com"],"root":"/c/k","step":"built"}"#
+        ),
         Heard::Built(Shell {
             files: ShellFiles::Directory,
+            origins: vec![origin("https://api.example.com")],
             root: PathBuf::from("/c/k"),
             module: PathBuf::from("shell.js"),
         })
@@ -44,13 +52,26 @@ fn a_dev_server_says_where_it_listens() {
     // `domicile dev` loads this, so the engine reads the shell's files from
     // the socket rather than from a directory.
     assert_eq!(
-        heard(r#"{"module":"domicile-dev-shell.js","socket":"/run/dev.sock","step":"serving"}"#),
+        heard(
+            r#"{"module":"domicile-dev-shell.js","origins":[],"socket":"/run/dev.sock","step":"serving"}"#
+        ),
         Heard::Serving(Shell {
             files: ShellFiles::DevServer,
+            origins: Vec::new(),
             root: PathBuf::from("/run/dev.sock"),
             module: PathBuf::from("domicile-dev-shell.js"),
         })
     );
+}
+
+#[test]
+fn a_build_naming_what_is_not_an_origin_fails_with_why() {
+    let line =
+        r#"{"cached":true,"module":"shell.js","origins":["*"],"root":"/c/k","step":"built"}"#;
+    let Heard::Failed(why) = heard(line) else {
+        panic!("a wildcard would let the page load from anywhere");
+    };
+    assert!(why.contains("'*' is not an origin"), "{why}");
 }
 
 #[test]

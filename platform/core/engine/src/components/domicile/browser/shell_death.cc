@@ -16,6 +16,13 @@
 
 namespace domicile {
 
+namespace {
+
+// Set by ExpectTheShellToDie.
+bool g_shell_may_die = false;
+
+}  // namespace
+
 bool IsTheShellsPage(const GURL& page) {
   return page.SchemeIs(kDomicileScheme) && page.host() == kDomicileShellHost;
 }
@@ -34,9 +41,13 @@ std::string ShellDeathMessage(const GURL& page,
 void DieIfTheShellDied(const GURL& page,
                        base::TerminationStatus status,
                        int exit_code) {
-  if (IsTheShellsPage(page)) {
+  if (IsTheShellsPage(page) && !g_shell_may_die) {
     LOG(FATAL) << ShellDeathMessage(page, status, exit_code);
   }
+}
+
+void ExpectTheShellToDie() {
+  g_shell_may_die = true;
 }
 
 }  // namespace domicile

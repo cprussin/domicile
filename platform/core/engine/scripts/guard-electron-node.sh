@@ -11,7 +11,7 @@
 #
 # Set up as guard-electron-preload.sh is. A python client plays
 # `electron-host` and opens four windows on guard-electron-node-app, the
-# first three with `node` and its preload.js:
+# first three with `node`, its session.js and its preload.js:
 #
 #   1  nodeIntegration, no context isolation
 #   2  sandbox: false, context isolation
@@ -21,16 +21,19 @@
 # and asserts:
 #
 #   ready       the socket took the hello
-#   preloaded   window 1's preload ran on Node: Node's process, the app's
+#   preloaded   window 1's preload ran on Node, after its session's, which
+#               throws: Node's process, the app's
 #               environment, Electron's versions, the app's own module by a
-#               relative require, and `electron`
+#               relative require, `electron` with its shell and clipboard,
+#               and the bindings @electron/remote reads
 #
 # and, from the engine's log, that each Node page committed in a renderer
 # of its own, started for Node, and the sandboxed page in none of those. The
 # engine runs with --no-sandbox here, as every guard does, so the sandbox
 # itself is not what this measures.
 #   integrated  window 1's page has Node's require, its relative requires
-#               from the app's directory
+#               from the app's directory, and keeps its own Worker and
+#               EventSource
 #   looped      a Node timer and a file read in window 1's preload called back
 #   isolated    window 2's preload had Node; its page has neither require nor
 #               process
@@ -38,6 +41,8 @@
 #               once the preload ran, though a listener of the preload's for
 #               process's "loaded" threw, which ends no page
 #   unnoded     the control: window 4 has no Node
+#   reloaded    window 1's page reloads itself, and its preload runs on Node
+#               again: ending the old document's Node leaves the renderer up
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -197,7 +202,8 @@ def said(window, channel, within=None):
     return event["args"][0] if event and event.get("args") else None
 
 def node(integration, context_isolation):
-    return {"preload": app_dir + "/preload.js", "integration": integration,
+    return {"preloads": [app_dir + "/session.js", app_dir + "/preload.js"],
+            "integration": integration,
             "context_isolation": context_isolation,
             "app_path": app_dir,
             "env": {"DOMICILE_GUARD_NODE": "yes"}}
@@ -208,7 +214,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 pending = b""
 
@@ -236,26 +242,33 @@ page_3 = said(3, "page")
 send({"type": "open_window", "window": 4, "url": page})
 control = hear_until(lambda e: e.get("type") == "title_changed" and
                      e.get("window") == 4 and e.get("title") == "no node")
+# Last, and forgetting what window 1's first document said.
+heard[:] = [e for e in heard if not message(1, "preload")(e)]
+send({"type": "execute_javascript", "window": 1, "call": 1,
+      "code": "location.reload()", "user_gesture": False})
+reloaded = said(1, "preload", 30)
 
 print("preload 1: %s" % json.dumps(preload_1), flush=True)
 print("page 1: %s" % json.dumps(page_1), flush=True)
 print("preload 2: %s" % json.dumps(preload_2), flush=True)
 print("page 2: %s" % json.dumps(page_2), flush=True)
 print("page 3: %s" % json.dumps(page_3), flush=True)
-print("measured: %d %d %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     preload_1 == {"chrome": "string", "electron": "45.2.1", "env": "yes",
-                  "helper": 42, "isolated": False, "node": "string",
-                  "type": "renderer"},
-    page_1 == {"dirname": "string", "helper": 42, "joined": "a/b",
-               "process": "object"},
+                  "helper": 42, "isolated": False, "linked": True,
+                  "modules": "function function", "node": "string",
+                  "session": True, "type": "renderer"},
+    page_1 == {"dirname": "string", "events": "function", "helper": 42,
+               "joined": "a/b", "process": "object", "worker": "function"},
     ticked is True and read is True,
     preload_2 is not None and preload_2.get("isolated") is True and
     preload_2.get("node") == "string" and
     page_2 == {"process": "undefined", "require": "undefined"},
     page_3 == {"buffer": "undefined", "process": "undefined",
                "require": "undefined"},
-    control is not None), flush=True)
+    control is not None,
+    reloaded is not None and reloaded == preload_1), flush=True)
 PY
 
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
@@ -275,11 +288,11 @@ elif ! grep -q "starts for an Electron page with Node.js" "$ENGINE_LOG"; then
 fi
 echo
 echo "measured: $MEASURED (Node renderers: $(echo $NODE_IDS); sandboxed: $(echo $SANDBOXED_IDS); $RENDERERS)"
-echo "  (ready preloaded integrated looped isolated stripped unnoded)"
+echo "  (ready preloaded integrated looped isolated stripped unnoded reloaded)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-node-guard.sh`
 # runs this block directly. MEASURED is "<ready> <preloaded> <integrated>
-# <looped> <isolated> <stripped> <unnoded>"; RENDERERS, ok when left out,
+# <looped> <isolated> <stripped> <unnoded> <reloaded>"; RENDERERS, ok when left out,
 # says whether each Node page had a renderer of its own.
 FAILURE=""
 PASSED=""
@@ -287,11 +300,12 @@ if [ "${MEASURED%% *}" = "1" ] && [ "${RENDERERS:-ok}" != ok ]; then
   MEASURED="own-renderers-missing"
 fi
 case "$MEASURED" in
-"1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1")
   PASSED="each Electron window that isn't sandboxed got a renderer started \
 for its page, its preload ran on Node with the app's environment, modules and \
 electron, Node's loop called back, the page's own world had Node only with \
-nodeIntegration and no context isolation, and a sandboxed window had none"
+nodeIntegration and no context isolation, a sandboxed window had none, and a \
+reloaded page got Node again"
   ;;
 "own-renderers-missing")
   FAILURE="A NODE PAGE SHARED A RENDERER, or ran in one not started for it: \
@@ -309,13 +323,15 @@ guard-electron-socket.sh is the guard for that"
   FAILURE="window 1's preload never said what Node it had, or had the wrong \
 one: the renderer must start for Node (ElectronPage::AppendRendererSwitches), \
 ElectronPreload::Run start ElectronNodeEnvironment, and its kNodeInit set \
-process, the app's env and require(\"electron\") before loading the preload \
--- the app's log has what the preload said, the engine's any Node error"
+process, its linked bindings, the app's env and require(\"electron\") (with \
+the bootstrap's shell and clipboard, electron_preload.cc) before loading the \
+preload -- the app's log has what the preload said, the engine's any Node error"
   ;;
 "1 1 0 "*)
   FAILURE="window 1's page did not get Node's require with nodeIntegration and \
 no context isolation, or its relative require did not start from the app's \
-directory: kNodeInit's makeRequireFunction and the page's module paths"
+directory: kNodeInit's makeRequireFunction and the page's module paths; or \
+Node deleted the page's own Worker or EventSource: StartNodeOnce's arguments"
   ;;
 "1 1 1 0 "*)
   FAILURE="Node's loop never called back in the page: \
@@ -332,9 +348,14 @@ what contextBridge exposed"
 kNodeInit removes process, Buffer and the rest from the page's world once the \
 preload ran, as Electron does"
   ;;
-"1 1 1 1 1 1 0")
+"1 1 1 1 1 1 0 "*)
   FAILURE="A SANDBOXED WINDOW GOT NODE, or its page never loaded: only a \
 window opened with \"node\" gets Node"
+  ;;
+"1 1 1 1 1 1 1 0")
+  FAILURE="A PAGE WITH NODE DID NOT COME BACK FROM A RELOAD: \
+~ElectronNodeEnvironment ends the old document's Node while Blink forbids \
+script, so it may run none -- the engine's log has the renderer's last words"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

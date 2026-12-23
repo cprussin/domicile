@@ -78,6 +78,7 @@ gn gen "$OUT" --args="
   import(\"//build/args/domicile_node.gn\")
 $CACHE_ARG" || exit 1
 
+# unit-tests.sh and drm-unit-tests.sh need the two unit test binaries,
 # guard-css-and-resize.sh needs `domicile_css_parity`,
 # guard-webview-framing.sh needs `domicile_color_probe`,
 # guard-display-capture.sh needs `domicile_capture_probe`, and
@@ -85,4 +86,5 @@ $CACHE_ARG" || exit 1
 # guard-engine-node.sh needs Electron's Node.
 exec autoninja -C "$OUT" chrome domicile_solid_color_submitter \
   domicile_css_parity domicile_color_probe domicile_capture_probe \
-  domicile_desk_probe third_party/electron_node:node
+  domicile_desk_probe domicile_unittests ozone_unittests \
+  third_party/electron_node:node

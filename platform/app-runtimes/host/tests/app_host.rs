@@ -11,6 +11,7 @@ use domicile_config::AdBlocking;
 use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
 };
+use domicile_control::engine_flags::{EngineFlag, EngineFlags, FlagChoice};
 use domicile_control::extensions::{
     ExtensionSettings, InstalledExtension, SiteAccess, SiteAccessMode,
 };
@@ -18,7 +19,7 @@ use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
 use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
-use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange};
+use domicile_control::site_privacy::{HiddenElement, SitePrivacy, SitePrivacyChange};
 use domicile_control::{ExportTo, Request, Response, SettingsFiles};
 use domicile_protocol::{
     DesktopStatus, DisplayHdr, HostMessage, LogLevel, LogLevels, MonitorInfo, Theme,
@@ -242,7 +243,7 @@ fn the_sites_ad_blocking_is_the_desktops() {
         json!({
             "id": 6,
             "type": "site_privacy",
-            "sites": [{"profile": "work", "site": "nytimes.com", "block_ads_and_trackers": "off", "protections": {}}],
+            "sites": [{"profile": "work", "site": "nytimes.com", "block_ads_and_trackers": "off", "protections": {}, "hidden": [{"selector": ".promo", "name": "Newsletter"}]}],
         })
     );
 }
@@ -251,7 +252,7 @@ fn the_sites_ad_blocking_is_the_desktops() {
 fn a_sites_ad_blocking_is_set_on_the_desktop() {
     let host = a_host(FILES.clone());
     assert_eq!(
-        host.answer(&json!({"id": 8, "type": "set_site_privacy", "change": {"profile": "work", "site": "nytimes.com", "block_ads_and_trackers": null}})),
+        host.answer(&json!({"id": 8, "type": "set_site_privacy", "change": {"profile": "work", "site": "nytimes.com", "block_ads_and_trackers": null, "show": [".promo"]}})),
         json!({"id": 8, "type": "stored"})
     );
     assert_eq!(
@@ -262,6 +263,7 @@ fn a_sites_ad_blocking_is_set_on_the_desktop() {
                 site: "nytimes.com".to_string(),
                 block_ads_and_trackers: Some(None),
                 protections: BTreeMap::new(),
+                show: vec![".promo".to_string()],
             }
         })
     );
@@ -525,6 +527,7 @@ fn every_installed_extension_is_the_desktop_s() {
                 "options_url": null,
                 "settings": {"file_access": false},
                 "icon": "data:image/png;base64,iVBORw==",
+                "commands": [],
             }],
         })
     );
@@ -997,6 +1000,10 @@ impl Fake {
                                 site: "nytimes.com".to_string(),
                                 block_ads_and_trackers: Some(AdBlocking::Off),
                                 protections: BTreeMap::new(),
+                                hidden: vec![HiddenElement {
+                                    selector: ".promo".to_string(),
+                                    name: "Newsletter".to_string(),
+                                }],
                             }],
                         },
                         Request::SetSitePrivacy { .. } => Response::Stored,
@@ -1044,6 +1051,7 @@ impl Fake {
                                     ..ExtensionSettings::default()
                                 },
                                 icon_path: Some(ICON.to_string()),
+                                commands: vec![],
                             }],
                         },
                         Request::SetExtensionEnabled { .. } => Response::Stored,
@@ -1090,6 +1098,12 @@ impl Fake {
                             }],
                         },
                         Request::ClearSiteData { .. } => Response::Cleared,
+                        Request::EngineFlags => Response::EngineFlags(EngineFlags {
+                            flags: vec![a_flag()],
+                            left_out: false,
+                        }),
+                        Request::SetEngineFlag(_) | Request::ResetEngineFlags => Response::Stored,
+                        Request::RestartEngine => Response::Done,
                         Request::Monitors => Response::Monitors {
                             monitors: vec![MonitorInfo {
                                 names: vec![
@@ -1162,6 +1176,9 @@ impl Fake {
                     self.opened.borrow_mut().push(folder.to_path_buf());
                     Ok(())
                 },
+                imports: None,
+                now: &|| panic!("only an import asks the time"),
+                tell: &|_| panic!("only an import tells the app of an event"),
             },
         )
     }
@@ -1245,4 +1262,70 @@ fn the_downloads_folder_is_the_one_xdg_names() {
         Some(PathBuf::from("/data/dl"))
     );
     assert_eq!(downloads(&none, None, None), None);
+}
+
+/// A flag set to a value other than the one the engine started with.
+fn a_flag() -> EngineFlag {
+    EngineFlag {
+        id: "overlay-scrollbars".to_string(),
+        name: "Overlay Scrollbars".to_string(),
+        description: "Scrollbars over the page.".to_string(),
+        options: vec!["Default".to_string(), "Enabled".to_string()],
+        chosen: 1,
+        running: 0,
+        on: Some(false),
+        text: None,
+        running_text: None,
+        unavailable: None,
+    }
+}
+
+#[test]
+fn the_engine_s_flags_are_listed_set_and_reset_and_the_engine_restarted() {
+    let host = a_host(FILES.clone());
+    assert_eq!(
+        host.answer(&json!({"id": 1, "type": "engine_flags"})),
+        json!({
+            "id": 1,
+            "type": "engine_flags",
+            "left_out": false,
+            "flags": [{
+                "id": "overlay-scrollbars",
+                "name": "Overlay Scrollbars",
+                "description": "Scrollbars over the page.",
+                "options": ["Default", "Enabled"],
+                "chosen": 1,
+                "running": 0,
+                "on": false,
+            }],
+        })
+    );
+    assert_eq!(
+        host.answer(
+            &json!({"id": 2, "type": "set_engine_flag", "flag": "overlay-scrollbars", "option": 1})
+        ),
+        json!({"id": 2, "type": "stored"})
+    );
+    assert_eq!(
+        host.answer(&json!({"id": 3, "type": "reset_engine_flags"})),
+        json!({"id": 3, "type": "stored"})
+    );
+    assert_eq!(
+        host.answer(&json!({"id": 4, "type": "restart_engine"})),
+        json!({"id": 4, "type": "done"})
+    );
+    let asked = host.asked.take();
+    assert_eq!(
+        asked[asked.len() - 4..],
+        [
+            Request::EngineFlags,
+            Request::SetEngineFlag(FlagChoice {
+                flag: "overlay-scrollbars".to_string(),
+                option: 1,
+                text: None,
+            }),
+            Request::ResetEngineFlags,
+            Request::RestartEngine,
+        ]
+    );
 }

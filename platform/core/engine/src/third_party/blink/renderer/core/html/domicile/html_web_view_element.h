@@ -8,6 +8,7 @@
 #include <optional>
 #include <utility>
 
+#include "components/domicile/mojom/page_elements.mojom-blink.h"
 #include "components/domicile/mojom/web_view_guest.mojom-blink.h"
 #include "third_party/blink/renderer/bindings/core/v8/idl_types.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_promise.h"
@@ -29,12 +30,17 @@ class DomicileContextMenuEvent;
 class DomicileDeviceRequestEvent;
 class DomicileDialogEvent;
 class DomicileExternalAppEvent;
+class DomicilePageOutlines;
 class DomicilePickerEvent;
+class DomicilePointedElement;
 class DomicileIdentityEvent;
 class DomicilePromptEvent;
 class DomicileSignInEvent;
 class DomicileFileChooserEvent;
 class DomicileHistory;
+class DomicileLogin;
+class DomicileLoginForm;
+class DomicileLoginRequest;
 class DomicileMediaDevices;
 class DomicilePermissionRequestEvent;
 class ExceptionState;
@@ -235,6 +241,13 @@ class CORE_EXPORT HTMLWebViewElement final
   // What popup blocking stopped, from SitePrivacyChanged.
   HeapVector<Member<DomicileBlockedPopup>> blockedPopups() const;
   void openBlockedPopup(int32_t id);
+  // What the user hid on the page's site, as selector and name, from
+  // SitePrivacyChanged.
+  const Vector<std::pair<String, String>>& hiddenElements() const {
+    return hidden_elements_;
+  }
+  void hideElement(const String& selector, const String& name, ExceptionState&);
+  void showElement(const String& selector, ExceptionState&);
   ScriptPromise<DomicileMediaDevices> mediaDevices(ScriptState*,
                                                    ExceptionState&);
   ScriptPromise<IDLUndefined> setMediaDevice(ScriptState*,
@@ -251,6 +264,27 @@ class CORE_EXPORT HTMLWebViewElement final
   ScriptPromise<IDLBoolean> clickMatch(ScriptState*,
                                        const String& selector,
                                        ExceptionState&);
+  ScriptPromise<IDLNullable<DomicileLoginForm>> loginForm(ScriptState*,
+                                                          ExceptionState&);
+  ScriptPromise<IDLBoolean> fillLogin(ScriptState*,
+                                      const DomicileLogin* login,
+                                      ExceptionState&);
+  ScriptPromise<IDLNullable<DomicileLogin>> askForLogin(
+      ScriptState*,
+      const DomicileLoginRequest* request,
+      ExceptionState&);
+
+  ScriptPromise<IDLNullable<DomicilePointedElement>>
+  elementAt(ScriptState*, double x, double y, ExceptionState&);
+  ScriptPromise<IDLNullable<DomicilePointedElement>>
+  elementFor(ScriptState*, const String& ref, ExceptionState&);
+  void startPicking(ExceptionState&);
+  void stopPicking();
+  DomicilePointedElement* pickHover() const;
+  void outline(const Vector<String>& refs,
+               const String& selector,
+               ExceptionState&);
+  DomicilePageOutlines* outlines() const;
 
   // Releases the permission request once answered. See
   // `permission_request_`.
@@ -367,6 +401,13 @@ class CORE_EXPORT HTMLWebViewElement final
   // InvalidStateError if not.
   bool IsCurrentMenu(const DomicileContextMenuEvent& menu, ExceptionState&);
 
+  // Asks a new guest for the picking and outlines the last one had.
+  void SendPicking();
+
+  // Store what a page says and tell the shell.
+  void SetPickHover(domicile::mojom::blink::PointedElementPtr element);
+  void SetOutlines(domicile::mojom::blink::PageOutlinesPtr outlines);
+
   // kIframe, not a new value: everything that switches on owner type should
   // treat this like an <iframe>, and a new value in this //content enum would
   // touch every such switch.
@@ -425,6 +466,11 @@ class CORE_EXPORT HTMLWebViewElement final
   void ContentSizeChanged(int32_t width, int32_t height) override;
   void PageFullscreenChanged(bool fullscreen) override;
   void WakeLockChanged(bool held) override;
+  void PickHoverChanged(domicile::mojom::blink::PointedElementPtr element,
+                        PickHoverChangedCallback callback) override;
+  void Picked(domicile::mojom::blink::PointedElementPtr element) override;
+  void OutlinesChanged(domicile::mojom::blink::PageOutlinesPtr outlines,
+                       OutlinesChangedCallback callback) override;
   void RenderProcessChanged(domicile::mojom::blink::WebViewRenderProcess state,
                             int32_t exit_code) override;
   void PageFailureChanged(
@@ -597,6 +643,14 @@ class CORE_EXPORT HTMLWebViewElement final
   // See
   // PointerMoved.
   Member<NativeEventListener> pointer_listener_;
+  // What the shell asked for, which a page that replaces this one is asked for
+  // too.
+  bool picking_ = false;
+  String outlined_selector_;
+  // From PickHoverChanged, null for none, and OutlinesChanged.
+  domicile::mojom::blink::PointedElementPtr pick_hover_;
+  domicile::mojom::blink::PageOutlinesPtr outlines_ =
+      domicile::mojom::blink::PageOutlines::New();
   int32_t find_matches_ = 0;
   int32_t find_active_match_ = 0;
   int32_t content_width_ = 0;
@@ -661,6 +715,8 @@ class CORE_EXPORT HTMLWebViewElement final
   // See privacyProtections().
   Vector<std::pair<String, String>> privacy_protections_;
   Vector<std::pair<String, String>> privacy_protections_set_for_;
+  // See hiddenElements().
+  Vector<std::pair<String, String>> hidden_elements_;
   // See blockedPopups().
   struct BlockedPopup {
     int32_t id;

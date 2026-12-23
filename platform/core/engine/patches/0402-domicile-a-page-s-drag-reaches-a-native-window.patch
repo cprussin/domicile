@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a page's drag reaches a native window
+
+An image dragged from a page onto a native window, such as ChatGPT's own
+app, went nowhere. The shell's page hears the drag over the window's
+<app>, but only the types it carries.
+
+The shell's delegate is asked about every drag that enters its view,
+before the page hears it. It now keeps what the drag carries, which
+ControlChannel::Drag() sends the compositor once the drag is over an
+<app> (components/domicile/browser/page_drag.h).
+---
+ chrome/browser/ui/browser_web_contents_delegate/BUILD.gn     | 1 +
+ .../browser_web_contents_delegate.cc                         | 5 +++++
+ 2 files changed, 6 insertions(+)
+
+diff --git a/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn b/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
+index dd59efd..bc9ef2c 100644
+--- a/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
++++ b/chrome/browser/ui/browser_web_contents_delegate/BUILD.gn
+@@ -39,6 +39,7 @@ if (!is_android) {
+       "//chrome/browser/ui/views/frame:browser_view_header",
+       "//chrome/browser/ui/views/frame:contents_web_view",
+       "//chrome/browser/ui/web_applications",
++      "//components/domicile:page_drag_drop_data",
+       "//components/find_in_page",
+       "//components/headless/console_message_logger",
+       "//components/javascript_dialogs",
+diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+index 08bc90c..9a23393 100644
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -67,6 +67,7 @@
+ #include "components/custom_handlers/protocol_handler.h"
+ #include "components/custom_handlers/protocol_handler_registry.h"
+ #include "components/custom_handlers/register_protocol_handler_permission_request.h"
++#include "components/domicile/browser/page_drag_drop_data.h"
+ #include "components/find_in_page/find_tab_helper.h"
+ #include "components/headless/console_message_logger/headless_console_message_logger.h"
+ #include "components/javascript_dialogs/tab_modal_dialog_manager.h"
+@@ -541,6 +542,10 @@ bool BrowserWebContentsDelegate::CanDragEnter(
+     return false;
+   }
+ #endif
++  // Domicile: a native window is an <app> in this page, and the drag may go
++  // over one. What it carries never reaches the page, so the browser keeps it
++  // for the window.
++  domicile::CarryPageDrag(domicile::ContentsOfDrop(data));
+   return true;
+ }
+ 
+-- 
+2.50.1
+

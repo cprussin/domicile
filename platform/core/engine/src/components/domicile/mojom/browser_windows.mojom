@@ -3,6 +3,8 @@
 
 module domicile.mojom;
 
+import "components/domicile/mojom/page_elements.mojom";
+import "ui/gfx/geometry/mojom/geometry.mojom";
 import "url/mojom/url.mojom";
 
 // The desk's browser windows. The browser owns their pages.
@@ -71,7 +73,7 @@ struct BrowserWindow {
   // The page's title. Empty when the page has none.
   string title;
   // The chrome.windows id of the extension popup window (windows.create) whose
-  // one tab this is. 0 for a tab of the desk's own window.
+  // one tab this is. 0 for any other window.
   int32 popup_window;
   // The size the popup window, or the page's window.open(), asked for, in CSS
   // pixels. 0 on an axis it left unset. For a view, the size its app gave it.
@@ -99,6 +101,10 @@ struct BrowserWindow {
   // laid out, so a shell keeps a window it hides, such as behind a tab, laid
   // out while it is captured.
   bool captured;
+  // Whether a page shares this window's page, as `getDisplayMedia()` of it on
+  // a call does, until the share ends (StopSharing). A share the desktop casts
+  // itself, as a native app's, is the ScreenCast portal's to list.
+  bool shared;
   // Whether the page is unloaded (Discard). It loads when a <webview> shows
   // it, so a shell that would rather not draws something else.
   bool discarded;
@@ -126,8 +132,9 @@ struct BrowserWindow {
   bool menu_bar_auto_hide;
   // The message box an Electron app asks over this window, for the shell to
   // show over its page, as JSON (see ElectronShowMessageBox in
-  // electron_protocol.h); empty for none. One at a time: the next is listed
-  // once this one is answered with BrowserWindows.AnswerMessageBox.
+  // electron_protocol.h, and `id`, which names it among the window's boxes);
+  // empty for none. One at a time: the next is listed once this one is
+  // answered with BrowserWindows.AnswerMessageBox.
   string message_box;
   // The popup menu an Electron app shows over this window (Menu.popup), for
   // the shell to draw over its page, as JSON: {"menu": its entries, as
@@ -158,6 +165,15 @@ struct BrowserWindow {
   // `agent-<session>`; empty for none. The shell opens it without taking the
   // user's focus. The compositor's seats say who holds it from then on.
   string agent;
+  // The renderer process its page's main frame is in; 0 for none, as for an
+  // unloaded or crashed page. Pages of one site can share a process, and a
+  // page can change process as it navigates.
+  int32 pid;
+  // The chrome.windows id of the normal window an extension made
+  // (windows.create with a `tabId`) that this is a tab of. 0 for a tab of the
+  // desk's own window, and for a popup window's. Changes while the window is
+  // open, as an extension moves it (tabs.move).
+  int32 extension_window;
 };
 
 // What OpenApp does when an app window with its `app_id` is already open.
@@ -168,6 +184,17 @@ enum AppReuse {
   kFocus,
   // Loads the address in the open one and brings it to the front.
   kNavigate,
+};
+
+// A link or control a window's page shows. See BrowserWindows.HintTargets.
+struct HintTarget {
+  // Names it to PressTarget; components/domicile/browser/page_targets.h has
+  // its form.
+  string ref;
+  // Where it shows, in the CSS pixels of the window's page, from its top left.
+  gfx.mojom.RectF box;
+  // Whether it goes to an address, so it can open in a new window.
+  bool link;
 };
 
 // Renderer -> browser, bound per document.
@@ -220,6 +247,12 @@ interface BrowserWindows {
   // element matched; null for an unknown id, and when the page gave no answer.
   ClickMatch(string id, string selector) => (bool? clicked);
 
+  // The deepest element at `at` in window `id`'s main document, as a
+  // <webview>'s ElementAt finds it. Not `answered` for an unknown id, and when
+  // the page went first.
+  ElementAt(string id, gfx.mojom.PointF at)
+      => (bool answered, PointedElement? element);
+
   // Closes window `id` and destroys its page once the page agrees; it leaves
   // the next list. A page with a `beforeunload` handler may ask the shell
   // first, and stays open if the shell answers Cancel. An unknown id is a
@@ -234,6 +267,11 @@ interface BrowserWindows {
   // an extension's popup window, a DevTools window, and an app module's or
   // Electron app's do nothing, logged.
   Discard(string id);
+
+  // Ends every share of window `id`'s page (BrowserWindow.shared); each
+  // sharing page hears its tracks end. A window nothing shares, or an unknown
+  // one, does nothing.
+  StopSharing(string id);
 
   // The user clicked entry `command` of window `id`'s menu bar; its app runs
   // the entry. A window that closed meanwhile, or has no menu, is a click
@@ -251,12 +289,14 @@ interface BrowserWindows {
   // closed meanwhile, does nothing.
   SetWindowState(string id, bool maximized, bool minimized, bool fullscreen);
 
-  // The user answered the message box window `id` shows with button
-  // `response`, leaving its checkbox checked or not; its app hears the
-  // answer and the window lists its next box, if any. A window that closed
-  // meanwhile, or shows none, is an answer that raced it and does nothing. A
-  // `response` the box has no button for is a bad message.
-  AnswerMessageBox(string id, int32 response, bool checkbox_checked);
+  // The user answered message box `box` of window `id`, by the `id` it was
+  // listed with, with button `response`, leaving its checkbox checked or not;
+  // its app hears the answer and the window lists its next box, if any. A
+  // `box` of 0 is whichever the window shows. A window that closed meanwhile,
+  // shows another box or none, or whose box has no such button, is an answer
+  // that raced it and does nothing. A negative `box` or `response` is a bad
+  // message.
+  AnswerMessageBox(string id, int32 box, int32 response, bool checkbox_checked);
 
   // Moves window `id`'s page to browser profile `profile`: a new page under
   // the same id, given the old one's back and forward list as addresses and
@@ -301,6 +341,19 @@ interface BrowserWindows {
   // switches (`locked`).
   SetExtensionEnabled(string profile, string id, bool enabled)
       => (string error);
+
+  // The links and controls shown in window `id`'s page, iframes' too, for the
+  // shell to label. Read by the page's renderer, so the page neither hears it
+  // nor can change the answer. A frame too busy to answer is left out. Null
+  // for an unknown id.
+  HintTargets(string id) => (array<HintTarget>? targets);
+
+  // Presses the element `ref`, one of HintTargets', in window `id`'s page with
+  // the mouse's main button, as the user's own click does: the page hears
+  // trusted events. `new_window` holds Ctrl, which opens a link in a new
+  // window. Whether it was pressed: not once it went, moved out of view or was
+  // covered. Null for an unknown id.
+  PressTarget(string id, string ref, bool new_window) => (bool? pressed);
 };
 
 // Browser -> renderer.

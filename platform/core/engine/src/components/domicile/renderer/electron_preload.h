@@ -11,7 +11,9 @@
 #include <vector>
 
 #include "base/containers/span.h"
+#include "base/functional/callback_forward.h"
 #include "base/memory/weak_ptr.h"
+#include "base/values.h"
 #include "components/domicile/mojom/electron_frame.mojom.h"
 #include "content/public/renderer/render_frame_observer.h"
 #include "content/public/renderer/render_frame_observer_tracker.h"
@@ -20,6 +22,10 @@
 #include "mojo/public/cpp/bindings/pending_associated_remote.h"
 #include "v8/include/v8-forward.h"
 #include "v8/include/v8-persistent-handle.h"
+
+namespace blink {
+struct WebScriptSource;
+}
 
 namespace domicile {
 
@@ -125,6 +131,17 @@ class ElectronPreload final
                 double id,
                 bool ok,
                 const std::string& answer);
+  // Runs `sources` in Electron's world `world`. `done` gets what the last
+  // one gave, a promise awaited, or nothing when it threw or the document
+  // went.
+  void RunScripts(int32_t world,
+                  base::span<const blink::WebScriptSource> sources,
+                  bool user_gesture,
+                  base::OnceCallback<void(std::optional<base::Value>)> done);
+  // Answers webFrame's executeJavaScript `id`, unless its document went.
+  void ScriptsRan(uint64_t document,
+                  double id,
+                  std::optional<base::Value> result);
 
   // The preload's natives, which the bootstrap wraps.
   static ElectronPreload* Of(v8::Isolate* isolate);
@@ -142,6 +159,12 @@ class ElectronPreload final
   static void DeviceScale(const v8::FunctionCallbackInfo<v8::Value>& info);
   static void SetPageScaleLimits(
       const v8::FunctionCallbackInfo<v8::Value>& info);
+  static void RunPreloadScripts(
+      const v8::FunctionCallbackInfo<v8::Value>& info);
+  static void GetPathForFile(const v8::FunctionCallbackInfo<v8::Value>& info);
+  static void CpuSeconds(const v8::FunctionCallbackInfo<v8::Value>& info);
+  static void HeapStatistics(const v8::FunctionCallbackInfo<v8::Value>& info);
+  static void SystemVersion(const v8::FunctionCallbackInfo<v8::Value>& info);
 
   // webFrame.routingId: this frame's number in its renderer.
   const int routing_id_;

@@ -39,6 +39,8 @@ class BrowserContext;
 
 namespace domicile {
 
+class LateInstall;
+
 // The desk's browser profiles as Chrome profiles. See
 // docs/architecture/BROWSER-PROFILES.md.
 //
@@ -185,7 +187,7 @@ class BrowserProfileRegistry final
   // browser profile's context; otherwise `context`'s original profile.
   Profile& HomeOf(content::BrowserContext& context) const;
 
-  // Uninstalls extension `id` from `profile`, a copy that finished loading
+  // Uninstalls extension `id` from `profile`, a copy that finished installing
   // after the user uninstalled it everywhere else (OnExtensionInstalled).
   void UninstallAbandoned(base::WeakPtr<Profile> profile,
                           const std::string& id);
@@ -260,7 +262,8 @@ class BrowserProfileRegistry final
       const std::pair<base::FilePath, std::string>& load,
       base::expected<std::string, std::string> loaded);
   // Uninstalls extension `id` from every profile whose extensions are ready
-  // but `from`, which is uninstalling it, if any.
+  // but `from`, which is uninstalling it, if any, and stops installing it in
+  // those that lack it.
   void UninstallEverywhere(const Profile* from, const std::string& id);
   // The Chrome profiles that hold extensions and whose extension systems are
   // ready: the shell's and each loaded one's.
@@ -271,8 +274,9 @@ class BrowserProfileRegistry final
   // The browser profile `profile`, a Chrome profile, is: null for none.
   const BrowserProfile* AsBrowserProfile(Profile& profile) const;
   // Once `profile`'s extension system is ready: gives each of its extensions
-  // the shell's profile's settings (TakeUpTheShellsSettings), and switches
-  // each of the config's as the config says (SwitchExtension).
+  // the shell's profile's settings (TakeUpTheShellsSettings), switches each
+  // the user installed again while it was not loaded as if just installed,
+  // and each of the config's as the config says (SwitchExtension).
   void SwitchExtensions(base::WeakPtr<Profile> profile);
   // Gives `profile`'s copy of `extension`, just installed or just loaded, the
   // site and file access the shell's profile's copy has (ConfigureEverywhere),
@@ -290,6 +294,8 @@ class BrowserProfileRegistry final
                        const BrowserProfile& as,
                        const std::string& id,
                        bool installed_now);
+  // How many times the user installed extension `id` again (Reinstalls).
+  int ReinstallsOf(const std::string& id) const;
   // Tells the observers an extension changed in a profile.
   void ExtensionsChanged();
 
@@ -327,6 +333,11 @@ class BrowserProfileRegistry final
   // The unpacked directories MirrorUserExtensions is loading, each with the
   // path of the profile it loads into.
   std::set<std::pair<base::FilePath, std::string>> loading_unpacked_;
+  // The Web Store copies MirrorUserExtensions was installing when the user
+  // uninstalled the extension, by the profile's path and the extension's id.
+  std::map<std::pair<base::FilePath, std::string>,
+           std::unique_ptr<LateInstall>>
+      late_installs_;
   // By id. Never the default profile, which is the shell's.
   std::map<std::string, Loaded> loaded_;
   // Switches asked for before profile `id` had the extension, by profile id

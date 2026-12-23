@@ -46,6 +46,8 @@ source_set("domicile") {
     "domicile_command_socket.h",
     "domicile_cursor_display.cc",
     "domicile_cursor_display.h",
+    "domicile_debug_pipe.cc",
+    "domicile_debug_pipe.h",
     "domicile_desk.cc",
     "domicile_desk.h",
     "domicile_desk_activity.cc",
@@ -84,6 +86,8 @@ source_set("domicile") {
     "domicile_electron_socket.h",
     "domicile_extension_installer.cc",
     "domicile_extension_installer.h",
+    "domicile_extension_keys.cc",
+    "domicile_extension_keys.h",
     "domicile_extension_menus.cc",
     "domicile_extension_menus.h",
     "domicile_extension_settings.cc",
@@ -94,6 +98,8 @@ source_set("domicile") {
     "domicile_external_apps.h",
     "domicile_file_dialogs.cc",
     "domicile_file_dialogs.h",
+    "domicile_flags.cc",
+    "domicile_flags.h",
     "domicile_history.cc",
     "domicile_history.h",
     "domicile_identity_dialog.cc",
@@ -167,9 +173,24 @@ source_set("domicile") {
     "//components/domicile:browser_window_capture_target",
     # Lists each browser window for capture tools.
     "//components/domicile:browser_window_listing",
+    # The message boxes an Electron app asks over its windows.
+    "//components/domicile:message_boxes",
     # Where a shell marks what shows a private page.
     "//components/domicile:private_areas",
     "//components/domicile:command_protocol",
+    "//components/domicile:command_server",
+    # What a script on `debug_pipe` may send.
+    "//components/domicile:debug_pipe_rules",
+
+    # Which pages are the shell's own, for the same pipe.
+    "//components/domicile:shell_origin",
+
+    # Chromium's flags, for the Settings app, and which of them it changes.
+    "//components/domicile:command_replies",
+    "//components/domicile:engine_flags",
+    "//components/webui/flags",
+    "//components/webui/flags:switches",
+
     # An Electron window's context menus, as its app hears them.
     "//components/domicile:context_menu",
     # Marks the renderer an Electron page with Node.js starts.
@@ -188,12 +209,15 @@ source_set("domicile") {
     "//components/domicile:electron_downloads",
     # An Electron app's page's input, as its webContents hears it.
     "//components/domicile:electron_input",
+    # An Electron app's connection.
+    "//components/domicile:electron_line_socket",
     # The engine's user agent and version, which Electron's user agent names.
     "//components/embedder_support:user_agent",
     # Scores a page's visits and input, as Chrome's tabs do.
     "//components/site_engagement/content",
     "//components/version_info",
-    "//components/domicile:line_framer",
+    # An Electron app's response, waiting for its page.
+    "//components/domicile:waiting_bytes",
     # Where the pointer is on the desk, from aura's own events.
     "//components/domicile:desk_pointer",
     # Hides the pointer while typing and after a pause, from aura's own events
@@ -208,6 +232,8 @@ source_set("domicile") {
     "//components/domicile:pointer_hiding",
     "//components/domicile:notification_window",
     "//components/domicile:pointer_warp",
+    # An engine that is exiting outlives its shell's renderer.
+    "//components/domicile:shell_death",
     "//components/domicile:shell_source",
     "//components/domicile:shell_swap",
     "//components/domicile:shell_window_wait",
@@ -220,6 +246,8 @@ source_set("domicile") {
     "//components/domicile:protection_settings",
     # Each page's ad blocking, its site's and its window's, for the shield.
     "//components/domicile:page_privacy",
+    # The links and controls the shell labels in a page.
+    "//components/domicile:page_targets",
     "//components/domicile:site_privacy",
     # The seed each page's device details are farbled with, under a key the
     # profile keeps for the session.
@@ -276,6 +304,8 @@ source_set("domicile") {
     "//ui/menus",
     # The shell's tray: extension actions and their icons as PNGs.
     "//components/domicile:extension_tray_entry",
+    # Paces the window list and the tray's actions.
+    "//components/domicile:paced_report",
     "//components/domicile/mojom",
     "//mojo/public/cpp/bindings",
     "//mojo/public/cpp/system",
@@ -342,6 +372,7 @@ source_set("domicile") {
     # The History app's history, favicons and browsing data, through the
     # command socket.
     "//chrome/browser/browsing_data:constants",
+    "//components/domicile:history_import",
     "//components/favicon/core",
     "//components/favicon_base",
     "//components/history/core/browser",

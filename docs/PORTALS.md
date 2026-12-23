@@ -262,9 +262,13 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   output, which only viz has: the engine runs a `FrameSinkVideoCapturer` on
   the display's root frame sink and sends each frame's dmabuf over the broker
   socket. Frames come in shared memory instead when the GPU cannot make
-  dmabufs, as nested in a Wayland session with no render node. A capture viz
+  dmabufs, as nested in a Wayland session with no render node, and from then
+  on when the desktop falls back to software compositing. A capture viz
   stops fails every stream and shot on it with viz's cause, such as a first
-  frame it could not allocate. One producer keeps cursor modes and restore tokens in one place.
+  frame it could not allocate. A capture follows its source to a new
+  frame sink (`FrameSinkBroker::MoveCapture`): a monitor that slept or was
+  unplugged comes back with a new window, and a browser window's page can get
+  a new renderer when it changes site. One producer keeps cursor modes and restore tokens in one place.
   The producer is the compositor's `src/casting/`, behind the handle in
   `domicile-casting`: `Casting::start` takes a `Source` and reports the node. `Source::Monitor` names a `wl_output`; `Source::Region`
   is a desktop rectangle in logical pixels. The pointer is drawn where the
@@ -454,6 +458,8 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   cast holds `domicile-sound-desk`, which links every app's. Apps keep
   playing where they were. A node outlives its last cast and consumer by 5
   s, so a page capture that restores its pick in a new session finds it.
+  The engine leaves these nodes out of a page's microphones (patch `0372`): a
+  call may switch to a microphone that arrives, which mutes the person sharing.
   The ScreenCast interface has no audio, so only the engine reads the node,
   by the name `Pick` gives, through PipeWire's PulseAudio server. An app in its own PID namespace, as Flatpak's are, may report a
   pid the compositor does not know, and is then not heard. The code is

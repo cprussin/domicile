@@ -22,20 +22,23 @@ namespace domicile {
 
 // Each extension's chrome://extensions settings, which a desk has no
 // chrome://extensions for: whether it runs in private windows and on file://
-// pages, may use chrome.userScripts, and which sites it runs on. The config
+// pages, may use chrome.userScripts, which sites it runs on, and its
+// commands' keys (domicile_extension_keys.h). The config
 // sets them (`extensions.settings`) and the Settings app changes them.
 // See docs/architecture/EXTENSIONS.md#settings.
 
 // Registers the pref of the settings the config last set.
 void RegisterExtensionSettingsPrefs(PrefRegistrySimple* registry);
 
-// `extension`'s settings in `profile`, each unset where it cannot use it.
+// `extension`'s settings in `profile`, each unset where it cannot use it, and
+// no commands: ListCommands has those.
 ExtensionSettings SettingsOf(Profile& profile,
                              const extensions::Extension& extension);
 
 // Sets each of `settings` that is set on extension `id`, as its user would on
 // chrome://extensions, or says why not without setting any. One the extension
-// cannot use is refused.
+// cannot use is refused, as are keys the config gives a command, or that the
+// shell or another command holds.
 base::expected<void, std::string> ConfigureExtensionIn(
     Profile& profile,
     const std::string& id,

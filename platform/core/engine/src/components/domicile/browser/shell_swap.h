@@ -82,13 +82,15 @@ class ShellSwap {
   ShellSwap& operator=(const ShellSwap&) = delete;
   ~ShellSwap();
 
-  // Serves `module` out of `root`, as `files` says, loads it, and answers
+  // Serves `module` out of `root`, as `files` says, lets it load from
+  // `origins`, loads it, and answers
   // `swapped` once the page says whether it ran. A swap still waiting is
   // answered first, as replaced; the shell to go back to stays the one that
   // last ran.
   void Swap(const base::FilePath& root,
             const std::string& module,
             ShellFiles files,
+            const std::vector<std::string>& origins,
             Swapped swapped);
 
   // The shell's page served for ShellSource serial `serial` said whether its
@@ -103,6 +105,7 @@ class ShellSwap {
     base::FilePath root;
     std::string module;
     ShellFiles files = ShellFiles::kDirectory;
+    std::vector<std::string> origins;
   };
 
   // Answers the waiting swap with `ran` and stops waiting.

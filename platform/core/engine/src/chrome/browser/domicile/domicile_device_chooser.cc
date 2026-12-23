@@ -90,8 +90,13 @@ class ShellDeviceChooser
   // place of OnOptionsInitialized. Either way the list is read afresh.
   void OnAdapterEnabledChanged(bool enabled) override { Relist(); }
   void OnAdapterAuthorizationChanged(bool authorized) override { Relist(); }
-  // No rescan is offered.
-  void OnRefreshStateChanged(bool refreshing) override {}
+  // Web Bluetooth lists nothing first when its adapter is on: this is its only
+  // word that the scan began. No rescan is offered.
+  void OnRefreshStateChanged(bool refreshing) override {
+    if (!listed_) {
+      Relist();
+    }
+  }
 
  private:
   friend class content::WebContentsUserData<ShellDeviceChooser>;
@@ -177,7 +182,7 @@ class ShellDeviceChooser
   const base::WeakPtr<WebViewGuest> guest_;
   std::unique_ptr<permissions::ChooserController> controller_;
   DeviceChoices choices_;
-  // Whether the controller has listed its devices.
+  // Whether the controller has listed its devices, or begun to look for them.
   bool listed_ = false;
   base::WeakPtrFactory<ShellDeviceChooser> weak_factory_{this};
 

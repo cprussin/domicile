@@ -8,10 +8,14 @@
 #include "base/command_line.h"
 #include "base/files/file_path.h"
 #include "components/domicile/common/domicile_scheme.h"
+#include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
 namespace domicile {
 namespace {
+
+using ::testing::ElementsAre;
+using ::testing::IsEmpty;
 
 // The command line seeds the shell, no command line means no shell, and Set
 // replaces the shell at runtime.
@@ -58,20 +62,41 @@ TEST(ShellSourceTest, TakesANewShellWholesale) {
   // `domicile load-shell` changes both the root and the module.
   ShellSource source(WithShell("/opt/domicile/shell", "shell.js"));
   source.Set(base::FilePath("/home/someone/desktop/dist"), "desktop.js",
-             ShellFiles::kDirectory);
+             ShellFiles::kDirectory, {});
   EXPECT_EQ(source.Root(), base::FilePath("/home/someone/desktop/dist"));
   EXPECT_EQ(source.Module(), "desktop.js");
 
   source.Set(base::FilePath("/run/user/1000/domicile-dev.sock"),
-             "@domicile/shell.js", ShellFiles::kDevServer);
+             "@domicile/shell.js", ShellFiles::kDevServer, {});
   EXPECT_EQ(source.Files(), ShellFiles::kDevServer);
+}
+
+TEST(ShellSourceTest, StartsWithTheOriginsTheCommandLineNamed) {
+  base::CommandLine command_line =
+      WithShell("/opt/domicile/shell", "shell.js");
+  command_line.AppendSwitchASCII(
+      kDomicileShellOriginsSwitch,
+      "https://api.example.com,wss://live.example.com");
+  EXPECT_THAT(ShellSource(command_line).Origins(),
+              ElementsAre("https://api.example.com", "wss://live.example.com"));
+}
+
+TEST(ShellSourceTest, KeepsNoOriginOfTheShellBefore) {
+  ShellSource source(WithShell("/opt/domicile/shell", "shell.js"));
+  EXPECT_THAT(source.Origins(), IsEmpty());
+  source.Set(base::FilePath("/home/someone/desktop/dist"), "desktop.js",
+             ShellFiles::kDirectory, {"https://api.example.com"});
+  EXPECT_THAT(source.Origins(), ElementsAre("https://api.example.com"));
+  source.Set(base::FilePath("/opt/domicile/shell"), "shell.js",
+             ShellFiles::kDirectory, {});
+  EXPECT_THAT(source.Origins(), IsEmpty());
 }
 
 TEST(ShellSourceTest, CountsEachNewShell) {
   ShellSource source(WithShell("/opt/domicile/shell", "shell.js"));
   const uint64_t first = source.Serial();
   source.Set(base::FilePath("/opt/domicile/shell"), "shell.js",
-             ShellFiles::kDirectory);
+             ShellFiles::kDirectory, {});
   EXPECT_NE(source.Serial(), first);
 }
 

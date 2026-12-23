@@ -7,8 +7,11 @@ import { z } from "zod";
 // bookmark in `localStorage`, which every page of the desk shares, so they
 // persist across reloads.
 
-/** Storage key, versioned per the rule for persisted state. */
-const ICONS_KEY = "bookmark-icons:v1";
+/**
+ * Storage key, versioned per the rule for persisted state. v1 held the icons'
+ * addresses, which the page may no longer load.
+ */
+const ICONS_KEY = "bookmark-icons:v2";
 
 const iconsSchema = z.record(z.string(), z.string());
 

@@ -40,8 +40,9 @@ class ShellSwapTest : public testing::Test {
   // Swaps to `module` under `root`, keeping the answer in `answers_`.
   void Swap(const std::string& root,
             const std::string& module,
-            ShellFiles files = ShellFiles::kDirectory) {
-    swap_.Swap(base::FilePath(root), module, files,
+            ShellFiles files = ShellFiles::kDirectory,
+            const std::vector<std::string>& origins = {}) {
+    swap_.Swap(base::FilePath(root), module, files, origins,
                base::BindOnce(
                    [](std::vector<ShellOutcome>* answers, const ShellOutcome& ran) {
                      answers->push_back(ran);
@@ -108,6 +109,24 @@ TEST_F(ShellSwapTest, GoesBackFromADevServerToTheFilesItReplaced) {
 
   EXPECT_EQ(source_.Root(), base::FilePath("/run/splash"));
   EXPECT_EQ(source_.Files(), ShellFiles::kDirectory);
+}
+
+TEST_F(ShellSwapTest, GivesEachShellItsOwnOrigins) {
+  // The shell before comes back with its origins, not the failed shell's.
+  Swap("/a/dist", "shell.js", ShellFiles::kDirectory,
+       {"https://a.example.com"});
+  EXPECT_EQ(source_.Origins(),
+            std::vector<std::string>({"https://a.example.com"}));
+  Heard(std::nullopt);
+
+  Swap("/b/dist", "shell.js", ShellFiles::kDirectory,
+       {"https://b.example.com"});
+  EXPECT_EQ(source_.Origins(),
+            std::vector<std::string>({"https://b.example.com"}));
+  Heard(kWhy);
+  EXPECT_EQ(source_.Root(), base::FilePath("/a/dist"));
+  EXPECT_EQ(source_.Origins(),
+            std::vector<std::string>({"https://a.example.com"}));
 }
 
 TEST_F(ShellSwapTest, StaysOnTheSameShellReloadedWhenItDidNotRun) {

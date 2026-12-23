@@ -1,0 +1,99 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+module domicile.mojom;
+
+import "ui/gfx/geometry/mojom/geometry.mojom";
+
+// The most a page may say about an element, in UTF-8 bytes and in count. The
+// renderer keeps to these, and the browser kills one that does not. See
+// components/domicile/browser/page_elements.h.
+const uint32 kMaxPageElementRole = 64;
+const uint32 kMaxPageElementName = 1000;
+const uint32 kMaxPageElementTag = 256;
+const uint32 kMaxPageElementSelector = 2000;
+const uint32 kMaxPageElementAncestors = 10;
+const uint32 kMaxPageElementSelectors = 6;
+const uint32 kMaxOutlinedElements = 100;
+const uint32 kMaxOutlinedMatches = 500;
+
+// An element of a page's main document. The strings are the page's words: data
+// to show or quote, never to act on.
+struct PageElement {
+  // Its DevTools backendDOMNodeId, which an agent's browser_snapshot and
+  // browser_click call its ref. Above 0, and good for this document only.
+  int32 ref;
+  // Its accessibility role, as DevTools names it, and its accessible name.
+  // Empty when it has none.
+  string role;
+  string name;
+  // Its tag name, lower case for an HTML element.
+  string tag;
+  // In CSS pixels from the top left of the page's box, whatever the page's
+  // zoom. Empty for an element that is not laid out.
+  gfx.mojom.RectF box;
+};
+
+// An element a shell asked about, and what a shell needs to name it again.
+struct PointedElement {
+  PageElement element;
+  // The elements around it, nearest first, through shadow roots.
+  array<PageElement> ancestors;
+  // CSS selectors that each match it alone in the document, the steadiest
+  // first. Empty inside a shadow tree, which no document selector reaches.
+  array<string> selectors;
+  // A CSS selector for it and the others like it, or empty for none.
+  string similar;
+};
+
+// An outlined element that is still in the page and laid out.
+struct ElementOutline {
+  int32 ref;
+  gfx.mojom.RectF box;
+};
+
+// Where what a shell outlines is now.
+struct PageOutlines {
+  // The refs asked for that are in the page, in the order asked for.
+  array<ElementOutline> elements;
+  // The selector's matches in view, in document order.
+  array<gfx.mojom.RectF> matches;
+  // How many elements in the document the selector matches, in view or not.
+  int32 total;
+};
+
+// Reads a frame's elements, in the renderer, from Blink and not from a script,
+// so the page cannot change or see a read. Every frame has one; the browser
+// asks a <webview>'s main frame. An embedded frame is one element here: its
+// contents are never read. See components/domicile/renderer/
+// page_elements_agent.h.
+interface PageElements {
+  // The deepest element at `at`, in CSS pixels from the top left of the page's
+  // box, or null for none there.
+  ElementAt(gfx.mojom.PointF at) => (PointedElement? element);
+
+  // The element `ref` names, or null when it is not in the document.
+  ElementFor(int32 ref) => (PointedElement? element);
+
+  // Follows elements as the page scrolls and changes, until `watch` closes.
+  // Replaces an earlier watch.
+  Watch(pending_associated_receiver<PageElementsWatch> watch,
+        pending_associated_remote<PageElementsWatcher> watcher);
+};
+
+// What a watch follows.
+interface PageElementsWatch {
+  // The element under `at`, as ElementAt finds it, or nothing for null.
+  PointTo(gfx.mojom.PointF? at);
+
+  // The elements `refs` name, at most kMaxOutlinedElements, and those the CSS
+  // `selector` matches. An empty selector matches none.
+  Outline(array<int32> refs, string selector);
+};
+
+// Hears what a watch finds. Each is sent when the answer changes, as the page
+// draws, never on a timer.
+interface PageElementsWatcher {
+  Pointed(PointedElement? element);
+  Outlined(PageOutlines outlines);
+};

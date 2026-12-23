@@ -18,6 +18,7 @@ DomicileBrowserWindow::DomicileBrowserWindow(
     bool is_app,
     const String& app_id,
     bool is_captured,
+    bool is_shared,
     bool is_discarded,
     const String& toplevel_id,
     const String& parent,
@@ -36,7 +37,9 @@ DomicileBrowserWindow::DomicileBrowserWindow(
     bool ignores_pointer,
     const String& shape,
     const String& opener,
-    const String& agent)
+    const String& agent,
+    std::optional<int32_t> pid,
+    std::optional<int32_t> extension_window)
     : id_(id),
       url_(url),
       title_(title),
@@ -49,6 +52,7 @@ DomicileBrowserWindow::DomicileBrowserWindow(
       is_app_(is_app),
       app_id_(app_id),
       is_captured_(is_captured),
+      is_shared_(is_shared),
       is_discarded_(is_discarded),
       toplevel_id_(toplevel_id),
       parent_(parent),
@@ -67,7 +71,9 @@ DomicileBrowserWindow::DomicileBrowserWindow(
       ignores_pointer_(ignores_pointer),
       shape_(shape),
       opener_(opener),
-      agent_(agent) {}
+      agent_(agent),
+      pid_(pid),
+      extension_window_(extension_window) {}
 
 DomicileBrowserWindow::~DomicileBrowserWindow() = default;
 

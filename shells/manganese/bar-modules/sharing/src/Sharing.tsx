@@ -1,7 +1,15 @@
 import { sourceName } from "@domicile-desktop/manganese-portal-dialog/source-name";
+import type {
+  Browser,
+  BrowserWindow,
+} from "@domicile-desktop/sdk/desktop/browser";
 import type { Portals } from "@domicile-desktop/sdk/desktop/portals";
-import type { Captured, Capturing } from "@domicile-desktop/sdk/portal";
-import { CapturedKind, CapturingKind } from "@domicile-desktop/sdk/portal";
+import type { Capturing } from "@domicile-desktop/sdk/portal";
+import {
+  Captured,
+  CapturedKind,
+  CapturingKind,
+} from "@domicile-desktop/sdk/portal";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { Popover } from "@domicile-desktop/sdk-component-library/Popover";
 import type { App } from "@domicile-desktop/sdk-component-library/useApps";
@@ -18,8 +26,12 @@ import { useEffect, useState } from "react";
 import { css } from "../styled-system/css";
 import { center, flex, hstack } from "../styled-system/patterns";
 
-/** What the indicator reads: captures, and applications' desktop entries. */
+/**
+ * What the indicator reads: captures, the browser windows pages share, and
+ * applications' desktop entries.
+ */
 export type SharingDesktop = AppsDesktop & {
+  readonly browser: Pick<Browser, "on" | "stopSharing" | "windows">;
   readonly portals: Pick<Portals, "capturing" | "on" | "stopCapturing">;
 };
 
@@ -33,12 +45,13 @@ type ScreenCast = Extract<Capturing, { kind: CapturingKind.ScreenCast }>;
 
 /**
  * Top bar sharing indicator: a red pill naming what is shared, shown while an
- * application records the desktop through the ScreenCast portal. Its panel
- * lists each application, what it records and a button that stops it. Agents
- * are `<Agents />`'s, and input sessions `<PortalDialogs />`'s.
+ * application records the desktop through the ScreenCast portal or a web page
+ * shares a browser window. Its panel lists each, what it shares and a button
+ * that stops it. Agents are `<Agents />`'s, and input sessions `<PortalDialogs />`'s.
  */
 export const Sharing = ({ domicile }: Props) => {
   const [capturing, setCapturing] = useState<readonly ScreenCast[]>([]);
+  const [pages, setPages] = useState<readonly BrowserWindow[]>([]);
   const apps = useApps(domicile, [
     ...capturing.map((capture) => capture.appId),
     ...capturing.flatMap((capture) => windowAppIds(capture.sources)),
@@ -55,37 +68,59 @@ export const Sharing = ({ domicile }: Props) => {
     return portals.on("change", heard);
   }, [domicile]);
 
-  return capturing.length > 0 ? (
+  useEffect(() => {
+    const heard = () => {
+      setPages(
+        (domicile.browser.windows ?? []).filter(({ isShared }) => isShared),
+      );
+    };
+    heard();
+    return domicile.browser.on("change", heard);
+  }, [domicile]);
+
+  return capturing.length + pages.length > 0 ? (
     <Casts
       apps={apps}
       capturing={capturing}
+      pages={pages}
       stop={(id) => {
         domicile.portals.stopCapturing(id);
+      }}
+      stopPage={(id) => {
+        domicile.browser.stopSharing(id);
       }}
     />
   ) : undefined;
 };
 
-/** The red pill, and its panel of each application's cast. */
+/** The red pill, and its panel of each application's cast and page's share. */
 const Casts = ({
   apps,
   capturing,
+  pages,
   stop,
+  stopPage,
 }: {
   apps: (appId: string) => App;
   capturing: readonly ScreenCast[];
+  /** The browser windows web pages share. */
+  pages: readonly BrowserWindow[];
   stop: (id: number) => void;
+  stopPage: (id: string) => void;
 }) => (
   <Popover
     align="center"
     label="Sharing"
     side="bottom"
     tone="overPhoto"
-    tooltip={who(apps, capturing)}
+    tooltip={who(apps, capturing, pages)}
     trigger={
       <button className={triggerStyles} type="button">
         <ScreencastIcon aria-hidden size={15} weight="bold" />
-        {`Sharing ${what(capturing.flatMap(({ sources }) => sources))}`}
+        {`Sharing ${what([
+          ...capturing.flatMap(({ sources }) => sources),
+          ...pages.map(pageSource),
+        ])}`}
       </button>
     }
   >
@@ -94,10 +129,23 @@ const Casts = ({
         <Session
           app={apps(capture.appId)}
           apps={apps}
-          capture={capture}
           key={capture.id}
+          label={`Shared by ${apps(capture.appId).name}`}
+          sources={capture.sources}
           stop={() => {
             stop(capture.id);
+          }}
+        />
+      ))}
+      {pages.map((page) => (
+        <Session
+          app={WEB_PAGE}
+          apps={apps}
+          key={`page:${page.id}`}
+          label="Shared with a web page"
+          sources={[pageSource(page)]}
+          stop={() => {
+            stopPage(page.id);
           }}
         />
       ))}
@@ -105,16 +153,26 @@ const Casts = ({
   </Popover>
 );
 
-/** One application's cast: who, each source it records, and a stop button. */
+/** Who shares, in the panel, when a page does: the engine names none. */
+const WEB_PAGE: App = { icon: undefined, name: "A web page" };
+
+/** The browser window a page shares, as a source of a cast. */
+const pageSource = ({ id, title, url }: BrowserWindow): Captured =>
+  Captured.BrowserWindow({ id, title: title === "" ? url : title });
+
+/** One share: who, each source it takes, and a stop button. */
 const Session = ({
   app,
   apps,
-  capture,
+  label,
+  sources,
   stop,
 }: {
   app: App;
   apps: (appId: string) => App;
-  capture: ScreenCast;
+  /** What names its list of sources. */
+  label: string;
+  sources: readonly Captured[];
   stop: () => void;
 }) => (
   <section className={sessionStyles}>
@@ -124,8 +182,8 @@ const Session = ({
       )}
       {app.name}
     </span>
-    <ul aria-label={`Shared by ${app.name}`} className={sourcesStyles}>
-      {capture.sources.map((source) => (
+    <ul aria-label={label} className={sourcesStyles}>
+      {sources.map((source) => (
         <Source apps={apps} key={sourceKey(source)} source={source} />
       ))}
     </ul>
@@ -153,7 +211,7 @@ const Source = ({
       <SourceIcon apps={apps} source={source} />
     </span>
     <span className={sourceTextStyles}>
-      <span className={sourceNameStyles}>{label(source)}</span>
+      <span className={sourceNameStyles}>{nameOf(source)}</span>
       <span className={detailStyles}>{detail(apps, source)}</span>
     </span>
   </li>
@@ -187,7 +245,7 @@ const SourceIcon = ({
 };
 
 /** A source's name in the panel: a browser window by its title alone. */
-const label = (source: Captured): string =>
+const nameOf = (source: Captured): string =>
   source.kind === CapturedKind.BrowserWindow
     ? source.title
     : sourceName(source);
@@ -214,8 +272,12 @@ const detail = (apps: (appId: string) => App, source: Captured): string => {
 const who = (
   apps: (appId: string) => App,
   capturing: readonly ScreenCast[],
+  pages: readonly BrowserWindow[],
 ): string => {
-  const names = capturing.map(({ appId }) => apps(appId).name);
+  const names = [
+    ...capturing.map(({ appId }) => apps(appId).name),
+    ...(pages.length === 0 ? [] : ["a web page"]),
+  ];
   const last = names.at(-1);
   return names.length > 1 && last !== undefined
     ? `Shared with ${names.slice(0, -1).join(", ")} and ${last}`

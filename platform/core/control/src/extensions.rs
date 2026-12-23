@@ -30,4 +30,31 @@ pub struct InstalledExtension {
     /// image itself, and none of the path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon_path: Option<String>,
+    /// Its `chrome.commands`, its action's own (`_execute_action`) first.
+    /// An engine that lists none sends none.
+    #[serde(default)]
+    pub commands: Vec<ExtensionCommand>,
+}
+
+/// One of an extension's commands and its keys, which `settings.commands`
+/// changes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ExtensionCommand {
+    pub name: String,
+    /// What the extension says it does; empty for its action's own.
+    pub description: String,
+    /// The keys that run it, such as `Ctrl+Shift+K`, or empty for none.
+    pub keys: String,
+    /// Keys it was given and cannot have, since something else holds them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<BlockedKeys>,
+}
+
+/// Keys a command was given that something else holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BlockedKeys {
+    pub keys: String,
+    /// Who holds them, such as `Bitwarden: Lock the vault`, or `the desktop`
+    /// for the shell's own keys.
+    pub holder: String,
 }

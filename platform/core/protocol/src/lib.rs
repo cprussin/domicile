@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub mod drag;
 pub mod pinch;
 pub mod swipe;
 pub mod touch;
@@ -53,7 +54,7 @@ pub enum ActivityKind {
     Other,
 }
 
-/// A passphrase typed at the lock screen.
+/// A passphrase typed at the lock screen, or a password filled in an app.
 ///
 /// A newtype so that its [`Debug`] never prints the secret: a `debug!` of a
 /// [`ChromeMessage::Unlock`] must not put the passphrase in the journal. Read
@@ -142,7 +143,8 @@ pub enum AdBlocking {
 }
 
 /// One extension's chrome://extensions settings, in
-/// [`HostMessage::Extensions`]. Each is left as the user set it when absent.
+/// [`HostMessage::Extensions`]. Each is left as the user set it when absent,
+/// as is a command `commands` leaves out.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ExtensionSettings {
     /// Runs on `file://` pages.
@@ -154,6 +156,10 @@ pub struct ExtensionSettings {
     /// Which sites it runs on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site_access: Option<SiteAccess>,
+    /// Keys for its commands, by command name, as Chrome spells them, such as
+    /// `"Ctrl+Shift+K"`; `""` for none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub commands: BTreeMap<String, String>,
 }
 
 /// Which sites an extension runs on: a mode, or only the hosts listed (each
@@ -457,6 +463,15 @@ pub enum ChromeMessage {
         app_id: String,
         #[serde(flatten)]
         touch: touch::Touch,
+    },
+    /// What a page's drag carries, for the native windows it goes over. Sent
+    /// before its first [`ChromeMessage::Drag`]; replaces the last drag's.
+    DragContents { items: Vec<drag::DragItem> },
+    /// A page's drag over a native app. See [`drag::Drag`].
+    Drag {
+        app_id: String,
+        #[serde(flatten)]
+        drag: drag::Drag,
     },
     /// Pointer button changed over an app. `button` is a Linux input event code
     /// (e.g. `0x110` = left, `0x111` = right, `0x112` = middle).
@@ -2185,9 +2200,10 @@ pub enum EmulatedInput {
     /// Wait `ms` milliseconds before the next event, as a hand would between
     /// the moves of a drag.
     Wait { ms: u32 },
-    /// Give the native window `window`, a `list-windows` id, the agent's
-    /// keyboard focus. Only an [`ChromeMessage::Emulate`] with an `agent`
-    /// takes it.
+    /// Give the native window `window`, a `list-windows` id, keyboard focus,
+    /// and send the rest once it has it: the agent's keyboard, or without an
+    /// `agent` the user's, which the shell moves or refuses to
+    /// ([`HostMessage::FocusRequested`]).
     Focus { window: String },
     /// Hold window `window`, a `list-windows` id, which the agent acts on by
     /// ref, with neither its keyboard nor its pointer: the shell marks it as
@@ -2692,6 +2708,20 @@ pub enum PreviewedWindow {
     Browser { id: String },
 }
 
+/// The username a [`SystemRequest::FillLogin`] types, and the field's ref.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FilledUsername {
+    pub field: String,
+    pub value: String,
+}
+
+/// The password a [`SystemRequest::FillLogin`] types, and the field's ref.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FilledPassword {
+    pub field: String,
+    pub value: Passphrase,
+}
+
 /// A monitor's device pixels per logical pixel, such as 1.5. Always
 /// from 0.01 to 100: a message with any other does not parse.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema)]
@@ -2891,6 +2921,21 @@ pub enum SystemRequest {
     /// Draw `window` as it last drew itself, for a picker to preview one it
     /// cannot see on the frozen desk. Answered with [`SystemReply::Preview`].
     PreviewWindow { window: PreviewedWindow },
+    /// Find where a login goes in the client window `app_id`, for a password
+    /// manager to fill. Read from the app's accessibility tree, so an app with
+    /// none fails. Answered with [`SystemReply::LoginForm`].
+    LoginForm { app_id: String },
+    /// Type a login in the fields [`SystemReply::LoginForm`] named, replacing
+    /// what they hold. Refused for a field of another process, and for a
+    /// password in a field that shows its text. Answered with
+    /// [`SystemReply::Set`].
+    FillLogin {
+        app_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        username: Option<FilledUsername>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<FilledPassword>,
+    },
     /// Report each command sent with [`SystemRequest::SendShell`]. Answered
     /// with [`SystemReply::Started`], then a [`SystemEvent::ShellCommand`] per
     /// command, which the page answers with
@@ -3286,12 +3331,22 @@ pub enum SystemReply {
     Copied,
     /// A window's frame, as a `data:` URL of a PNG.
     Preview { frame: String },
+    /// The username and password fields a window shows, each by its ref in the
+    /// accessibility tree. A form that asks in two steps has one of them, and
+    /// a window with no login form neither.
+    LoginForm {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        username: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        password: Option<String>,
+    },
     /// A page ran the command, and what it printed, if anything.
     Sent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output: Option<String>,
     },
-    /// The window's states were replaced, or the color temperature set.
+    /// The window's states were replaced, the color temperature set, or the
+    /// login filled.
     Set,
     /// The virtual monitor was added, as the `wl_output` named `output`.
     VirtualMonitor { output: String },
@@ -3915,7 +3970,8 @@ pub struct ListedWindow {
     pub title: String,
     /// A native window's desktop entry id, or a browser window's app id.
     pub app: Option<String>,
-    /// A native window's process.
+    /// A native window's process, or a browser window's page's renderer.
+    /// The compositor doesn't know the renderer: the engine says it.
     pub pid: Option<i32>,
     /// A native window's size, logical, or a browser window's page's in CSS
     /// pixels while the shell draws it.

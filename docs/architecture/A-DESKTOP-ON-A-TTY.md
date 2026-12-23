@@ -191,13 +191,28 @@ and upstream answers a drag without one with `kNone` before it starts.
   `ui/views/widget/desktop_aura/domicile/desk_drag_handler.h`) is the handler
   of any desk window whose platform has none: DRM and headless.
 - While a drag runs, an `aura::Env` pre-target handler takes every pointer,
-  touch and key event. Moves and the release go to the window's drop handler
-  (`DesktopDragDropClientOzone`) through `DeskDrag`.
-- Escape or a touch cancel cancels.
+  touch and key event. Moves and the release of the pointer that started the
+  drag go to the window's drop handler (`DesktopDragDropClientOzone`) through
+  `DeskDrag`. Other fingers and mouse buttons do nothing.
+- A touch drag cancels its finger on the page it started on, which hears no
+  release.
+- Escape or a cancel of the dragging touch cancels.
 - The drag image is a layer at the top of the root window.
 - A drop on another monitor finds the desk page with `aura::DeskWindowAt`.
 
-Drags between pages and native windows are a [known gap](/docs/KNOWN-GAPS.md#drag-and-drop).
+A page's drag goes on into a native window:
+
+- The shell's page hears it over the window's `<app>` and sends each step
+  (`drag`: motion, leave or drop). `preventDefault()` keeps it from the window.
+- The browser sends what it carries (`drag_contents`) ahead of the first step.
+  The page only knows the types. An image goes as a file, as Chromium's own
+  Wayland drags send it (`components/domicile/browser/page_drag.h`).
+- Links go only if they are `http:` or `https:`: a page picks what its drag
+  carries, and a window opens a dropped `file:` address.
+- The compositor holds a `wl_data_device` drag of its own on the seat while
+  the drag is over a window (`platform/core/compositor/src/page_drag.rs`).
+
+A native window's drag into a page is a [known gap](/docs/KNOWN-GAPS.md#drag-and-drop).
 
 ## The window has to be the size of the CRTC
 
@@ -283,7 +298,17 @@ vkms) gives the GPU process no GL. The desktop is composited on the CPU instead.
   card0 ...: EACCES`). Patch 0169 lets through, read-only, libgbm's directory
   (its `gbm/` backend, `dri/` drivers and their libraries),
   `/run/opengl-driver/lib`, `GBM_BACKENDS_PATH`, `LIBGL_DRIVERS_PATH`,
-  `/usr/share/drirc.d` and sysfs, plus the render nodes and readlink.
+  `/usr/share/drirc.d` and sysfs, plus the render nodes and readlink. Patch 0374
+  adds `LIBVA_DRIVERS_PATH` and NixOS's list of Vulkan drivers.
+- **The driver's threads:** Mesa's drivers, AMD's among them, keep threads
+  from the moment GL starts, and Chromium then runs the GPU process with no
+  seccomp filter. Patch 0374 has the kernel put the filter on every thread
+  at once. The drivers for video and Vulkan load before it, as it cannot open
+  what they link. Mesa cannot open its shader cache under it. The filter stays
+  off while NVIDIA's own driver is loaded, untested. To see:
+  `grep Seccomp: /proc/<gpu process>/task/*/status` is 2 on each. To rule the
+  filter out of a graphics bug, start with
+  `DOMICILE_ENGINE_ARGS=--disable-gpu-sandbox`.
 - **VMware:** patch 0170 drops the GPU blocklist's "VMware is buggy on Linux"
   entry, which put every VMware guest on the CPU. A guest with 3D on draws on
   the GPU, as GNOME does there.

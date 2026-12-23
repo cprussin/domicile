@@ -34,6 +34,12 @@
 //                                again, as a shell lays out a captured window
 //                                nobody sees, so its page has a frame to take
 //   GUARD captured hidden id=…   its capture ended, and it is hidden again
+//   GUARD focus-request id=…     the engine asked the shell to focus a browser
+//                                window (`domicile-focus-request`), which it
+//                                leaves alone.
+//                                guard-agent-load-and-close.sh reads it.
+//   GUARD pid id=… pid=…         a browser window's `pid` changed.
+//                                guard-agent-load-and-close.sh reads it.
 //   GUARD unseen id=…            a browser window was drawn with `unseen`,
 //                                as a shell draws one nobody sees, once the
 //                                shell's address has `?unseen`.
@@ -109,8 +115,13 @@ export const HostShell = (root, desktop) => {
   });
 
   const drawn = new Set();
+  const pids = new Map();
   desktop.addEventListener("browserwindowschanged", () => {
     for (const window of desktop.browserWindows ?? []) {
+      if (window.pid !== pids.get(window.id)) {
+        pids.set(window.id, window.pid);
+        say(`pid id=${window.id} pid=${window.pid}`);
+      }
       if (!drawn.has(window.id)) {
         drawn.add(window.id);
         // An explicit size: a replaced element with `auto` size takes its
@@ -129,6 +140,9 @@ export const HostShell = (root, desktop) => {
         }
         view.addEventListener("domicile-key-delivered", () => {
           say("key-delivered");
+        });
+        view.addEventListener("domicile-focus-request", () => {
+          say(`focus-request id=${window.id}`);
         });
         view.addEventListener("domicile-file-chooser", (event) => {
           say(`shell-asked-for-files mode=${event.mode}`);

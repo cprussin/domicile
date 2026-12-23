@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "base/files/file_path.h"
 #include "base/memory/scoped_refptr.h"
@@ -50,6 +51,7 @@ class ShellURLLoaderFactory : public network::SelfDeletingURLLoaderFactory {
   ShellURLLoaderFactory(
       mojo::PendingReceiver<network::mojom::URLLoaderFactory> factory_receiver,
       const base::FilePath& shell_root,
+      const std::vector<std::string>& shell_origins,
       const base::FilePath& home,
       const std::optional<url::Origin>& page,
       base::SelfDeletingPassKey key);
@@ -61,12 +63,20 @@ class ShellURLLoaderFactory : public network::SelfDeletingURLLoaderFactory {
   // serial `serial`. Exposed for testing.
   static std::string ShellDocument(const std::string& module, uint64_t serial);
 
-  // The response head ShellDocument is served with. Exposed for testing.
-  static network::mojom::URLResponseHeadPtr ShellDocumentHead();
+  // The response head ShellDocument is served with, for a shell that may load
+  // from `origins`. Exposed for testing.
+  static network::mojom::URLResponseHeadPtr ShellDocumentHead(
+      const std::vector<std::string>& origins);
 
-  // The headers every file under the shell root is served with, new for each
-  // request because the file loader adds to them. Exposed for testing.
-  static scoped_refptr<net::HttpResponseHeaders> ShellFileHeaders();
+  // The headers every file under the shell root is served with, for a shell
+  // that may load from `origins`. New for each request because the file loader
+  // adds to them. Exposed for testing.
+  static scoped_refptr<net::HttpResponseHeaders> ShellFileHeaders(
+      const std::vector<std::string>& origins);
+
+  // The headers every file under an app's root is served with, new for each
+  // request as ShellFileHeaders is. Exposed for testing.
+  static scoped_refptr<net::HttpResponseHeaders> AppFileHeaders();
 
   // Resolves a domicile:// URL to a file under `shell_root`, or fails. Exposed
   // for testing.
@@ -149,6 +159,9 @@ class ShellURLLoaderFactory : public network::SelfDeletingURLLoaderFactory {
       override;
 
   const base::FilePath shell_root_;
+  // The origins of the shell at `shell_root_`, kept with it so that a swap
+  // changes neither for the page being replaced.
+  const std::vector<std::string> shell_origins_;
   const base::FilePath home_;
   // The page this serves, or nullopt for the browser's own loads.
   const std::optional<url::Origin> page_;

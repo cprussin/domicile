@@ -3,6 +3,8 @@
 
 #include "components/domicile/browser/shell_death.h"
 
+#include <unistd.h>
+
 #include <string>
 
 #include "base/process/kill.h"
@@ -57,6 +59,18 @@ TEST_F(ShellDeathTest, TheEngineDiesWithTheShell) {
       DieIfTheShellDied(GURL("domicile://shell/"),
                         base::TERMINATION_STATUS_OOM, 0),
       "the Domicile shell's renderer died \\(oom, exit code 0\\)");
+}
+
+TEST_F(ShellDeathTest, AnEngineThatIsExitingOutlivesTheShell) {
+  // In a process of its own, as the expectation lasts for the rest of one.
+  EXPECT_EXIT(
+      {
+        ExpectTheShellToDie();
+        DieIfTheShellDied(GURL("domicile://shell/"),
+                          base::TERMINATION_STATUS_PROCESS_WAS_KILLED, 15);
+        _exit(0);
+      },
+      testing::ExitedWithCode(0), "");
 }
 
 TEST_F(ShellDeathTest, AnyOtherPageLeftItsRendererToChrome) {

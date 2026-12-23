@@ -217,8 +217,8 @@ Other rules:
 
 ## Scripts
 
-Domicile serves its document with `Content-Security-Policy: script-src
-'self' 'wasm-unsafe-eval'`, so only files under the module's directory run.
+The page's Content-Security-Policy has `script-src 'self'
+'wasm-unsafe-eval'`, so only files under the module's directory run.
 Markup from outside (a notification body, window title or file name put in
 `innerHTML`) cannot run script with the desktop.
 
@@ -238,8 +238,49 @@ Refused:
 - `blob:` and `data:` scripts and workers
 
 Vite's build emits none of these. A library that probes for `eval` and falls
-back, such as Zod, logs one violation to the console. Styles are not
-restricted, so inlined CSS and `style` attributes work.
+back, such as Zod, logs one violation to the console. Inlined CSS and `style`
+attributes work.
+
+## Network
+
+The page and its workers load only from:
+
+- the shell's own files
+- `data:` and `blob:` URLs, except a stylesheet from either or a frame from
+  `data:`
+- `domicile://` pages and the user's files, except stylesheets
+
+For anything else, name its origin in the nearest `package.json` above the
+module or entry. Given a directory or a package, that is its own:
+
+```json
+{
+  "domicile": {
+    "origins": ["https://api.example.com", "wss://live.example.com"]
+  }
+}
+```
+
+- An origin is a scheme (`https`, `http`, `wss` or `ws`), a lowercase name or
+  IPv4 address and a port if it is not the scheme's default. No path, no
+  wildcard and no IPv6 address, which a policy can't name; anything else is
+  refused, with the reason.
+- `https://` does not cover `wss://`. Name both if you need both.
+- A named origin serves `fetch`, WebSockets, images, fonts, styles, media and
+  frames. It never serves scripts or workers.
+- An address that redirects needs every origin on its way.
+- `<webview>` and `<app>` load what they like: their pages have their own
+  rules.
+- For an address you can't know ahead, such as a feed the user types in, use
+  `domicile.browser.fetch`, which returns text.
+- A shell that runs manganese, built by `domicile`, also gets
+  [manganese's own](/shells/manganese/shell/package.json). With your own Vite,
+  name them yourself.
+- `domicile load-shell` applies the new shell's list. A running `domicile dev`
+  needs a restart to read a changed one.
+
+A refused load fails like a network error, and the console names the
+directive that refused it.
 
 ## Distributing
 
@@ -267,6 +308,8 @@ domicile ./my-desktop/dist/shell.js
 
   A directory with no `domicile.shell` is refused.
 - Files next to the module are served. Nothing above its directory is.
+- A shell that names [origins](#network) ships its `package.json` too.
+  `shellBuild` writes one with them beside the module.
 
 `domicile` can also build a shell from source:
 

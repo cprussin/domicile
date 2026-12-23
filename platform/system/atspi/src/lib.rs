@@ -11,6 +11,10 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
 
+pub mod login;
+
+use login::Place;
+
 /// An accessible object: its owner on the accessibility bus and its path.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Element {
@@ -53,9 +57,28 @@ pub mod state {
     pub const EDITABLE: u32 = 7;
     pub const EXPANDED: u32 = 10;
     pub const FOCUSED: u32 = 12;
+    pub const MULTI_LINE: u32 = 17;
     pub const PRESSED: u32 = 20;
     pub const SELECTED: u32 = 23;
+    pub const SHOWING: u32 = 25;
     pub const VISIBLE: u32 = 30;
+}
+
+/// AT-SPI's number for a password field's role.
+const PASSWORD_TEXT: u32 = 40;
+
+/// The role name [`role`] gives a password field.
+pub(crate) const PASSWORD_ROLE: &str = "password text";
+
+/// The role name of an element whose app gives it `number` and `name`. Apps
+/// choose the name: GTK 4 and Qt call a password field a text field, so only
+/// the number says that its text is secret.
+pub fn role(number: u32, name: String) -> String {
+    if number == PASSWORD_TEXT {
+        PASSWORD_ROLE.to_string()
+    } else {
+        name
+    }
 }
 
 impl Described {
@@ -67,7 +90,7 @@ impl Described {
 }
 
 /// What `accessibility-act` does to an element.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Act {
     /// Its click, press or activate action, or else its first.
     Click,
@@ -75,6 +98,17 @@ pub enum Act {
     Focus,
     /// Replace its text.
     SetText(String),
+}
+
+/// Leaves out the text, which may be a password: a refused act is printed.
+impl std::fmt::Debug for Act {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Act::Click => "Click",
+            Act::Focus => "Focus",
+            Act::SetText(_) => "SetText(..)",
+        })
+    }
 }
 
 /// Why an element could not be read.
@@ -104,6 +138,8 @@ pub trait Accessible {
     fn process(&mut self, bus: &str) -> Result<u32, String>;
     fn children(&mut self, element: &Element) -> Result<Vec<Element>, Unreadable>;
     fn describe(&mut self, element: &Element) -> Result<Described, Unreadable>;
+    /// Where `element` is in its window.
+    fn place(&mut self, element: &Element) -> Result<Place, String>;
     fn act(&mut self, element: &Element, act: &Act) -> Result<(), String>;
 }
 
@@ -280,7 +316,7 @@ impl Outline {
             self.lines
                 .push_str(&format!(" [ref={}]", element.reference()));
             match text {
-                _ if role == "password text" => {}
+                _ if role == PASSWORD_ROLE => {}
                 Some(text) if !text.is_empty() => {
                     self.lines.push_str(&format!(" text={:?}", shortened(text)));
                 }
@@ -357,6 +393,9 @@ pub struct AtSpi {
 const ANSWER_WITHIN: Duration = Duration::from_secs(5);
 
 const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
+
+/// AT-SPI's `ATSPI_COORD_TYPE_WINDOW`.
+const COORDS_IN_WINDOW: u32 = 1;
 
 impl AtSpi {
     /// Connects to the session's accessibility bus, which `org.a11y.Bus` on
@@ -496,7 +535,10 @@ impl Accessible for AtSpi {
     }
 
     fn describe(&mut self, element: &Element) -> Result<Described, Unreadable> {
-        let role: String = self.call(element, ACCESSIBLE, "GetRoleName", &())?;
+        let role = role(
+            self.call(element, ACCESSIBLE, "GetRole", &())?,
+            self.call(element, ACCESSIBLE, "GetRoleName", &())?,
+        );
         let name: String = self.property(element, ACCESSIBLE, "Name")?;
         let states: Vec<u32> = self.call(element, ACCESSIBLE, "GetState", &())?;
         let mut described = Described {
@@ -518,6 +560,16 @@ impl Accessible for AtSpi {
                 Some(self.call(element, "org.a11y.atspi.Text", "GetText", &(0i32, read))?);
         }
         Ok(described)
+    }
+
+    fn place(&mut self, element: &Element) -> Result<Place, String> {
+        let (x, y, _, _): (i32, i32, i32, i32) = self.call(
+            element,
+            "org.a11y.atspi.Component",
+            "GetExtents",
+            &(COORDS_IN_WINDOW,),
+        )?;
+        Ok(Place { x, y })
     }
 
     fn act(&mut self, element: &Element, act: &Act) -> Result<(), String> {

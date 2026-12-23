@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 
 import { learnedIcons, learnIcon } from "./learned-icons";
 
-const ICONS_KEY = "bookmark-icons:v1";
+const ICONS_KEY = "bookmark-icons:v2";
 
 beforeEach(() => {
   globalThis.localStorage.clear();
@@ -14,13 +14,13 @@ describe("the icons learned from bookmarks' own pages", () => {
   });
 
   it("are each bookmark's last learned icon", () => {
-    learnIcon("https://cal.example", "https://cdn.example/cal_30.ico");
-    learnIcon("https://mail.example", "https://cdn.example/mail.ico");
-    learnIcon("https://cal.example", "https://cdn.example/cal_31.ico");
+    learnIcon("https://cal.example", "data:image/png;base64,cal_30");
+    learnIcon("https://mail.example", "data:image/png;base64,mail");
+    learnIcon("https://cal.example", "data:image/png;base64,cal_31");
 
     expect(learnedIcons()).toStrictEqual({
-      "https://cal.example": "https://cdn.example/cal_31.ico",
-      "https://mail.example": "https://cdn.example/mail.ico",
+      "https://cal.example": "data:image/png;base64,cal_31",
+      "https://mail.example": "data:image/png;base64,mail",
     });
   });
 

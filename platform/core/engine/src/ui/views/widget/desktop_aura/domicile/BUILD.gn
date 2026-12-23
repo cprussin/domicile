@@ -63,6 +63,8 @@ source_set("unit_tests") {
     "//testing/gtest",
     "//ui/base/cursor",
     "//ui/base/dragdrop:types",
+    "//ui/events",
+    "//ui/gfx/geometry",
     "//ui/native_theme",
     "//ui/platform_window/wm",
   ]

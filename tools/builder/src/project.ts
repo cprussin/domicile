@@ -189,3 +189,7 @@ export const cacheKey = (
   hash.update(`${lockfile}\0${domicile}\0${version}`);
   return hash.digest("hex");
 };
+
+/** The manganese package directory in a Domicile install. */
+export const manganeseIn = (domicile: string): string =>
+  path.join(domicile, "shells", "manganese", "shell");

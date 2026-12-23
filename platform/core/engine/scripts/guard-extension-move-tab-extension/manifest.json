@@ -1,0 +1,21 @@
+{
+  "action": {
+    "default_title": "Domicile move-tab guard"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "js": ["content.js"],
+      "matches": ["http://127.0.0.1/*"],
+      "run_at": "document_end"
+    }
+  ],
+  "description": "Moves a tab into a window of its own and back, as Detach Tab does, for guard-extension-move-tab.sh.",
+  "host_permissions": ["http://127.0.0.1/*"],
+  "manifest_version": 3,
+  "name": "Domicile move-tab guard",
+  "permissions": ["scripting"],
+  "version": "1"
+}

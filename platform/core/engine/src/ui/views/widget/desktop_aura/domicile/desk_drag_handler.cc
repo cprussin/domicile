@@ -8,6 +8,7 @@
 #include "base/check.h"
 #include "base/memory/weak_ptr.h"
 #include "base/run_loop.h"
+#include "base/time/time.h"
 #include "ui/aura/env.h"
 #include "ui/aura/window.h"
 #include "ui/base/cursor/cursor.h"
@@ -16,9 +17,11 @@
 #include "ui/compositor/paint_recorder.h"
 #include "ui/events/event.h"
 #include "ui/events/event_target.h"
-#include "ui/events/keycodes/keyboard_codes.h"
+#include "ui/events/gestures/gesture_recognizer.h"
+#include "ui/events/gestures/gesture_types.h"
 #include "ui/gfx/canvas.h"
 #include "ui/gfx/geometry/point_conversions.h"
+#include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/platform_window/wm/wm_drop_handler.h"
 
@@ -50,6 +53,20 @@ bool DeskDragHandler::StartDrag(const ui::OSExchangeData& data,
   ui::WmDropHandler* target = ui::GetWmDropHandler(*platform_window_);
   CHECK(target) << "domicile: the desk window has no drop handler";
 
+  base::WeakPtr<DeskDragHandler> alive = weak_factory_.GetWeakPtr();
+  finger_.reset();
+  if (source == ui::mojom::DragEventSource::kTouch) {
+    // No one finger is down to carry the drag.
+    if (!touch_id) {
+      return false;
+    }
+    finger_ = touch_id;
+    TakeFinger(*touch_id);
+    if (!alive) {
+      return false;
+    }
+  }
+
   drag_ = std::make_unique<DeskDrag>(*target, data, operations);
   location_delegate_ = location_delegate;
   shown_operation_.reset();
@@ -57,7 +74,6 @@ bool DeskDragHandler::StartDrag(const ui::OSExchangeData& data,
   image_ = data.provider().GetDragImage();
   image_offset_ = data.provider().GetDragImageOffset();
 
-  base::WeakPtr<DeskDragHandler> alive = weak_factory_.GetWeakPtr();
   base::RunLoop loop(base::RunLoop::Type::kNestableTasksAllowed);
   quit_ = loop.QuitClosure();
   aura::Env::GetInstance()->AddPreTargetHandler(
@@ -96,25 +112,17 @@ void DeskDragHandler::OnEvent(ui::Event* event) {
   // No page hears the pointer or the keys while a drag holds them, as on
   // every platform whose window manager runs the drag.
   event->StopPropagation();
-  switch (event->type()) {
-    case ui::EventType::kMouseMoved:
-    case ui::EventType::kMouseDragged:
-    case ui::EventType::kTouchMoved:
+  switch (DeskDragStepFor(*event, finger_)) {
+    case DeskDragStep::kMove:
       Move(event->AsLocatedEvent()->root_location_f(), event->flags());
       return;
-    case ui::EventType::kMouseReleased:
-    case ui::EventType::kTouchReleased:
+    case DeskDragStep::kRelease:
       Release(event->flags());
       return;
-    case ui::EventType::kTouchCancelled:
+    case DeskDragStep::kCancel:
       Cancel();
       return;
-    case ui::EventType::kKeyPressed:
-      if (event->AsKeyEvent()->key_code() == ui::VKEY_ESCAPE) {
-        Cancel();
-      }
-      return;
-    default:
+    case DeskDragStep::kNone:
       return;
   }
 }
@@ -127,6 +135,19 @@ void DeskDragHandler::OnPaintLayer(const ui::PaintContext& context) {
 void DeskDragHandler::OnDeviceScaleFactorChanged(
     float old_device_scale_factor,
     float new_device_scale_factor) {}
+
+void DeskDragHandler::TakeFinger(ui::PointerId finger) {
+  ui::GestureRecognizer* recognizer =
+      aura::Env::GetInstance()->gesture_recognizer();
+  ui::GestureConsumer* consumer = recognizer->GetTouchLockedTarget(
+      ui::TouchEvent(ui::EventType::kTouchMoved, gfx::PointF(), gfx::PointF(),
+                     base::TimeTicks::Now(),
+                     ui::PointerDetails(ui::EventPointerType::kTouch, finger)));
+  if (consumer && consumer != root_.get()) {
+    recognizer->TransferEventsTo(consumer, root_.get(),
+                                 ui::TransferTouchesBehavior::kCancel);
+  }
+}
 
 void DeskDragHandler::Move(const gfx::PointF& at, int modifiers) {
   drag_->Move(at, modifiers);

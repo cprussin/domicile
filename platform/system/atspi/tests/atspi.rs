@@ -1,96 +1,14 @@
 //! Tests for reading native windows' accessibility trees and acting on them.
 
-use std::collections::HashMap;
+mod bus;
+
 use std::os::unix::net::UnixStream;
 
+use bus::{at, states, Bus};
 use domicile_atspi::{
-    act_on, lists, outline, state, window, Accessible, Act, AtSpi, Described, Element, Unreadable,
-    MOST,
+    act_on, lists, outline, role, state, window, Accessible, Act, AtSpi, Described, Element,
+    Unreadable, MOST,
 };
-
-/// An accessibility bus held in memory.
-#[derive(Default)]
-struct Bus {
-    applications: Vec<Element>,
-    processes: HashMap<String, u32>,
-    children: HashMap<Element, Vec<Element>>,
-    described: HashMap<Element, Described>,
-    /// Elements whose children can't be listed, and why.
-    unlisted: HashMap<Element, Unreadable>,
-    acted: Vec<(Element, Act)>,
-}
-
-impl Accessible for Bus {
-    fn applications(&mut self) -> Result<Vec<Element>, String> {
-        Ok(self.applications.clone())
-    }
-    fn process(&mut self, bus: &str) -> Result<u32, String> {
-        self.processes
-            .get(bus)
-            .copied()
-            .ok_or_else(|| format!("no {bus}"))
-    }
-    fn children(&mut self, element: &Element) -> Result<Vec<Element>, Unreadable> {
-        match self.unlisted.get(element) {
-            Some(why) => Err(why.clone()),
-            None => Ok(self.children.get(element).cloned().unwrap_or_default()),
-        }
-    }
-    fn describe(&mut self, element: &Element) -> Result<Described, Unreadable> {
-        self.described
-            .get(element)
-            .cloned()
-            .ok_or_else(|| Unreadable::Element(format!("no {}", element.reference())))
-    }
-    fn act(&mut self, element: &Element, act: &Act) -> Result<(), String> {
-        self.acted.push((element.clone(), act.clone()));
-        Ok(())
-    }
-}
-
-fn at(bus: &str, path: &str) -> Element {
-    Element {
-        bus: bus.to_string(),
-        path: path.to_string(),
-    }
-}
-
-/// State words with each of `states` set.
-fn states(states: &[u32]) -> Vec<u32> {
-    let mut words = vec![0, 0];
-    for state in states {
-        words[(state / 32) as usize] |= 1 << (state % 32);
-    }
-    words
-}
-
-impl Bus {
-    /// Adds `element` under `parent`, visible with `more` states.
-    fn add(
-        &mut self,
-        parent: Option<&Element>,
-        element: &Element,
-        role: &str,
-        name: &str,
-        more: &[u32],
-    ) {
-        if let Some(parent) = parent {
-            self.children
-                .entry(parent.clone())
-                .or_default()
-                .push(element.clone());
-        }
-        self.described.insert(
-            element.clone(),
-            Described {
-                role: role.to_string(),
-                name: name.to_string(),
-                states: states(&[&[state::VISIBLE], more].concat()),
-                text: None,
-            },
-        );
-    }
-}
 
 /// A text editor, process 4242 on bus `:1.7`, with two windows, and another
 /// app on `:1.9`.
@@ -135,6 +53,13 @@ fn editor() -> Bus {
         &[],
     );
     bus
+}
+
+/// GTK 4 names a password field's role "text box", and Qt names it "text".
+#[test]
+fn a_password_field_is_one_whatever_its_app_calls_it() {
+    assert_eq!(role(40, "text box".to_string()), "password text");
+    assert_eq!(role(61, "text box".to_string()), "text box");
 }
 
 #[test]
@@ -208,6 +133,9 @@ impl Accessible for Endless {
             states: states(&[state::VISIBLE]),
             text: None,
         })
+    }
+    fn place(&mut self, _: &Element) -> Result<domicile_atspi::login::Place, String> {
+        unreachable!("only its outline is read")
     }
     fn act(&mut self, _: &Element, _: &Act) -> Result<(), String> {
         unreachable!("only its outline is read")
@@ -346,4 +274,13 @@ fn an_act_goes_only_to_an_element_of_the_windows_process() {
     let why = act_on(&mut bus, 7, &save, &Act::Focus).unwrap_err();
     assert!(why.contains("4242"), "{why}");
     assert_eq!(bus.acted.len(), 1);
+}
+
+/// A refused act is printed, and the text may be a password.
+#[test]
+fn an_act_is_printed_without_its_text() {
+    assert_eq!(
+        format!("{:?}", Act::SetText("s3cret".to_string())),
+        "SetText(..)"
+    );
 }

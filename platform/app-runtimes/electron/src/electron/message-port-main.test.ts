@@ -71,7 +71,12 @@ describe(createPagePorts, () => {
     expect(names).toEqual(["m1"]);
     expect(sent).toEqual([
       { ports: ["m1"], type: "carry", window: 2 },
-      { data: { a: [1, null] }, port: "m1", type: "port_post", window: 2 },
+      {
+        data: { a: [1, { $domicileValue: ["undefined"] }] },
+        port: "m1",
+        type: "port_post",
+        window: 2,
+      },
       { port: "m1", type: "port_close", window: 2 },
     ]);
   });
