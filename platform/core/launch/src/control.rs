@@ -21,9 +21,9 @@ use domicile_control::{
 use domicile_host::system::DisplayPower;
 use domicile_protocol::{
     focused_window, AgentReach, ChromeMessage, ConfigOverride, DeskRect, DeskShot, DesktopStatus,
-    DisplayChange, EmulatedInput, KnownAgents, ListedDisplay, ListedInput, ListedWindow, LogLevels,
-    MonitorInfo, ScriptedRecording, ShellBinding, ShellCommandHelp, Theme, WatchTopic, WindowAct,
-    WindowKind, SHELL_WINDOW,
+    DisplayChange, EmulatedInput, KnownAgents, KnownShell, ListedDisplay, ListedInput,
+    ListedWindow, LogLevels, MonitorInfo, ScriptedRecording, ShellBinding, ShellCommandHelp,
+    ShellPermissionChange, Theme, WatchTopic, WindowAct, WindowKind, SHELL_WINDOW,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -381,6 +381,17 @@ pub type ReadingLogs<'a> = &'a dyn Fn() -> Result<Vec<Said>, String>;
 /// [`crate::compositor_socket::monitors`] in a desktop; a closure in tests.
 pub type ListMonitors<'a> = &'a dyn Fn() -> Result<Vec<MonitorInfo>, String>;
 
+/// Asks the compositor for every shell it knows, with what each may use.
+///
+/// [`crate::compositor_socket::shells`] in a desktop; a closure in tests.
+pub type ListShells<'a> = &'a dyn Fn() -> Result<Vec<KnownShell>, String>;
+
+/// Has the compositor change what a shell may use.
+///
+/// [`crate::compositor_socket::set_shell_permission`] in a desktop; a closure
+/// in tests.
+pub type SettingAShellPermission<'a> = &'a dyn Fn(ShellPermissionChange) -> Result<(), String>;
+
 /// Sends the compositor a request of the temporary changes to the config, and
 /// returns them after it.
 ///
@@ -530,6 +541,8 @@ pub struct Desktop<'a> {
     pub logs_in_the_journal: bool,
     pub logs: ReadingLogs<'a>,
     pub monitors: ListMonitors<'a>,
+    pub shells: ListShells<'a>,
+    pub set_shell_permission: SettingAShellPermission<'a>,
     pub config_overrides: ChangingTheConfig<'a>,
     pub displays: ListDisplays<'a>,
     pub windows: ListWindows<'a>,
@@ -862,6 +875,16 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
             Ok(monitors) => Response::Monitors { monitors },
             Err(why) => Response::Refused { why },
         }),
+        Ok(Request::Shells) => to_line(&match (desktop.shells)() {
+            Ok(shells) => Response::Shells { shells },
+            Err(why) => Response::Refused { why },
+        }),
+        Ok(Request::SetShellPermission { change }) => {
+            to_line(&match (desktop.set_shell_permission)(change) {
+                Ok(()) => Response::Stored,
+                Err(why) => Response::Refused { why },
+            })
+        }
         Ok(Request::SetConfigOverride { path, value }) => to_line(&overridden(
             desktop,
             ChromeMessage::SetConfigOverride { path, value },

@@ -193,6 +193,35 @@ describe(spawnedHost, () => {
       expect(await reset).toEqual([]);
     });
 
+    it("lists the shells and changes what one may use", async () => {
+      const { asked, hosts } = await started((host) => host.shells());
+      const shells = [
+        {
+          bundled: false,
+          name: "Harbor",
+          permissions: [{ allowed: true, permission: "screen" as const }],
+          running: true,
+          spec: "github:harbor/shell",
+        },
+      ];
+      hosts[0]?.answer({ id: 1, shells, type: "shells" });
+      expect(await asked).toEqual(shells);
+
+      const change = {
+        allowed: false,
+        permission: "screen" as const,
+        shell: "github:harbor/shell",
+      };
+      const set = await started((host) => host.setShellPermission(change));
+      expect(set.hosts[0]?.sent.at(-1)).toEqual({
+        change,
+        id: 1,
+        type: "set_shell_permission",
+      });
+      set.hosts[0]?.answer({ id: 1, type: "stored" });
+      await set.asked;
+    });
+
     it("lists the monitors", async () => {
       const { asked, hosts } = await started((host) => host.monitors());
       const monitors = [

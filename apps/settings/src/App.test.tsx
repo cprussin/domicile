@@ -23,6 +23,7 @@ import type {
   InstalledExtension,
   InstalledThemes,
   KnownAgents,
+  KnownShell,
   Monitor,
   SettingsFiles,
   SitePrivacy,
@@ -214,6 +215,7 @@ const renderApp = async (
     options,
     profiles,
     refuse,
+    shells,
     sitePrivacy,
     systemKeyboard,
     themes,
@@ -244,6 +246,8 @@ const renderApp = async (
     installed?: InstalledExtension[];
     /** The lit monitors; none by default. */
     monitors?: Monitor[];
+    /** The shells running and agreed to; none by default. */
+    shells?: KnownShell[];
     /** What the shell declares; none by default. */
     options?: Options;
     refuse?: string;
@@ -265,6 +269,7 @@ const renderApp = async (
     monitors,
     profiles: structuredClone(profiles),
     refuse,
+    shells,
     siteData: structuredClone(SITE_DATA),
     sitePrivacy: structuredClone(sitePrivacy),
     sites: structuredClone(SITES),
@@ -294,6 +299,7 @@ const PARENTS: Readonly<Record<string, string>> = {
   "Desktop options": "Appearance",
   "Site data": "Privacy",
   "Site permissions": "Privacy",
+  "What shells can do": "Privacy",
 };
 
 /** The config the app last wrote. */
@@ -2847,6 +2853,86 @@ describe(App, () => {
       expect(
         (await ublock()).queryByRole("button", { name: "Uninstall" }),
       ).not.toBeInTheDocument();
+    });
+  });
+
+  describe("what shells can do", () => {
+    const HARBOR: KnownShell = {
+      bundled: false,
+      name: "Harbor",
+      permissions: [
+        { allowed: true, permission: "screen" },
+        { allowed: false, permission: "programs" },
+      ],
+      running: true,
+      spec: "github:harbor/shell",
+    };
+    const TIDEPOOL: KnownShell = {
+      bundled: false,
+      name: undefined,
+      permissions: [
+        { allowed: true, permission: "files" },
+        { allowed: false, permission: "clipboard-history" },
+      ],
+      running: false,
+      spec: "tidepool-shell",
+    };
+
+    it("turns off something the running shell may do", async () => {
+      const { host, user } = await renderApp("What shells can do", {
+        shells: [HARBOR],
+      });
+      const harbor = await screen.findByRole("region", { name: "Harbor" });
+      expect(harbor.textContent).toContain("Harbor keeps running");
+      const seeing = within(harbor).getByRole("switch", {
+        name: "See your screen",
+      });
+      expect(seeing.getAttribute("aria-checked")).toBe("true");
+      await user.click(seeing);
+      await waitFor(() => {
+        expect(seeing.getAttribute("aria-checked")).toBe("false");
+      });
+      expect(host.state.shells?.[0]?.permissions[0]?.allowed).toBe(false);
+    });
+
+    it("shows a change that holds though it could not be saved", async () => {
+      const { user } = await renderApp("What shells can do", {
+        refuse: "the disk is full",
+        shells: [HARBOR],
+      });
+      const seeing = await screen.findByRole("switch", {
+        name: "See your screen",
+      });
+      await user.click(seeing);
+      await screen.findByText("the disk is full");
+      expect(seeing.getAttribute("aria-checked")).toBe("false");
+    });
+
+    it("opens another shell's switches from how much it may do", async () => {
+      const { user } = await renderApp("What shells can do", {
+        shells: [HARBOR, TIDEPOOL],
+      });
+      await screen.findByText("Allowed 1 of 2");
+      await user.click(
+        screen.getByRole("button", { name: "Show tidepool-shell" }),
+      );
+      await screen.findByRole("switch", { name: "See what you copy" });
+    });
+
+    it("says why a shell isn't asked", async () => {
+      await renderApp("What shells can do", {
+        shells: [
+          {
+            bundled: true,
+            name: "Manganese",
+            permissions: [],
+            running: true,
+            spec: "@domicile-desktop/manganese",
+          },
+        ],
+      });
+      await screen.findByText("Comes with Domicile, so it doesn't ask.");
+      expect(screen.queryByText(/keeps running/)).toBeNull();
     });
   });
 

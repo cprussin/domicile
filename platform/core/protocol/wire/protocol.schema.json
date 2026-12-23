@@ -2445,6 +2445,36 @@
           ]
         },
         {
+          "description": "Report each shell the user agreed to and the ones running, with what\neach may do. Answered with [`HostMessage::KnownShells`] on this\nconnection only.\n\nSent by `domicile-app-host` for Settings.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "which_shells"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Allow or refuse a shell one permission, at once. Answered with\n[`HostMessage::ShellPermissionSet`] on this connection only.\n\nSent by `domicile-app-host` for Settings.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "$ref": "#/$defs/ShellPermissionChange"
+            },
+            "type": {
+              "type": "string",
+              "const": "set_shell_permission"
+            }
+          },
+          "required": [
+            "type",
+            "change"
+          ]
+        },
+        {
           "description": "Report every display with the names it answers to and whether it is\nlit. Answered with [`HostMessage::DisplayList`] on this connection\nonly. Sent by `domicile list-displays`.",
           "type": "object",
           "properties": {
@@ -5025,6 +5055,45 @@
           ]
         },
         {
+          "description": "Answers [`ChromeMessage::WhichShells`] on the asking connection only.",
+          "type": "object",
+          "properties": {
+            "shells": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/KnownShell"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "known_shells"
+            }
+          },
+          "required": [
+            "type",
+            "shells"
+          ]
+        },
+        {
+          "description": "Answers [`ChromeMessage::SetShellPermission`] on the asking connection\nonly. `refused` says why it was not made, or not kept.",
+          "type": "object",
+          "properties": {
+            "refused": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "shell_permission_set"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "Answers [`ChromeMessage::WhichDisplays`] on the asking connection only.",
           "type": "object",
           "properties": {
@@ -6405,6 +6474,44 @@
         "remembered"
       ]
     },
+    "KnownShell": {
+      "description": "A shell the user runs or ran, and what it may do beyond the everyday, for\nSettings.",
+      "type": "object",
+      "properties": {
+        "bundled": {
+          "description": "Whether it is trusted with all it lists, as [`ShellPackage::bundled`].",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The shell's name for itself, while it runs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permissions": {
+          "description": "What the user is asked about, in the order its package lists it. Empty\nfor a bundled one.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PermissionSwitch"
+          }
+        },
+        "running": {
+          "description": "Whether it draws the desktop now.",
+          "type": "boolean"
+        },
+        "spec": {
+          "description": "What the desktop was told to run, as [`ShellPackage::spec`].",
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec",
+        "running",
+        "bundled",
+        "permissions"
+      ]
+    },
     "LauncherDialog": {
       "description": "A `PrepareInstall`: the launcher an application would install.",
       "type": "object",
@@ -7256,6 +7363,22 @@
           "type": "string",
           "const": "dbus"
         }
+      ]
+    },
+    "PermissionSwitch": {
+      "description": "Whether a shell may use `permission`.",
+      "type": "object",
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "permission": {
+          "$ref": "#/$defs/Permission"
+        }
+      },
+      "required": [
+        "permission",
+        "allowed"
       ]
     },
     "PointerAxisSource": {
@@ -8918,6 +9041,27 @@
       },
       "required": [
         "spec"
+      ]
+    },
+    "ShellPermissionChange": {
+      "description": "A switch the user flipped in Settings.",
+      "type": "object",
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "permission": {
+          "$ref": "#/$defs/Permission"
+        },
+        "shell": {
+          "description": "[`KnownShell::spec`].",
+          "type": "string"
+        }
+      },
+      "required": [
+        "shell",
+        "permission",
+        "allowed"
       ]
     },
     "ShellQuestion": {

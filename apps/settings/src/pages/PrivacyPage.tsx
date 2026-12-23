@@ -223,6 +223,15 @@ export const PrivacyPage = ({ editor, host, onPage, report, title }: Props) => {
           title={PAGES[PageId.SiteData].title}
         />
       </RowGroup>
+      <RowGroup title="What shells have">
+        <OpenRow
+          hint="What each shell you've used may do, such as see your screen."
+          onOpen={() => {
+            onPage(PageId.ShellPermissions);
+          }}
+          title={PAGES[PageId.ShellPermissions].title}
+        />
+      </RowGroup>
     </Page>
   );
 };

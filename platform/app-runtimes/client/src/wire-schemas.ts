@@ -386,21 +386,66 @@ export const monitorInfoSchema = z.object({
   names: z.array(z.string()),
 });
 
-/** A key or gesture the shell binds. See `domicile_protocol::ShellBinding`. */
-export const shellKeySchema = z.object({
-  action: z.string(),
-  chord: z.string(),
-  description: z
+/**
+ * Something a shell may do beyond drawing the desktop, as its package lists
+ * it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
+ */
+export const permission2Schema = z.enum([
+  "battery",
+  "brightness",
+  "sound",
+  "bluetooth",
+  "network",
+  "commands",
+  "apps",
+  "casting",
+  "keep-awake",
+  "notify",
+  "web-pages",
+  "menus",
+  "icon-theme",
+  "media",
+  "hardware",
+  "displays",
+  "links",
+  "search-files",
+  "clipboard-history",
+  "notification-center",
+  "app-requests",
+  "agents",
+  "screen",
+  "screen-keyboard",
+  "fill-logins",
+  "browser",
+  "read-pages",
+  "signed-in-pages",
+  "extensions",
+  "downloads",
+  "plain-keys",
+  "files",
+  "programs",
+  "dbus",
+]);
+
+/** Whether a shell may use `permission`. */
+export const permissionSwitchSchema = z.object({
+  allowed: z.boolean(),
+  permission: permission2Schema,
+});
+
+/**
+ * A shell the user runs or ran, and what it may do beyond the everyday, for
+ * Settings.
+ */
+export const knownShellSchema = z.object({
+  bundled: z.boolean(),
+  name: z
     .string()
     .nullish()
     .transform((value) => value ?? undefined),
-  mode: z.string(),
-});
-
-/** Answers `desk_keys`. */
-export const deskKeysSchema = z.object({
-  apps: z.array(appKeySchema),
-  shell: z.array(shellKeySchema),
+  permissions: z.array(permissionSwitchSchema),
+  running: z.boolean(),
+  spec: z.string(),
 });
 
 /** An agent let in now. */
@@ -570,6 +615,10 @@ export const appReplySchema = z.union([
       type: z.literal("desk_keys"),
     }).shape,
   ),
+  z.object({
+    shells: z.array(knownShellSchema),
+    type: z.literal("shells"),
+  }),
   z.object({
     agents: knownAgentsSchema,
     type: z.literal("agents"),

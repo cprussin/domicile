@@ -45,6 +45,7 @@ Reading the clipboard's history, recording the screen or starting any program no
 - Say why your shell wants something with `"reasons"` beside `"permissions"`. [Before your shell first runs](SHELL-PERMISSIONS.md#before-your-shell-first-runs)
 - `domicile.permissions.ask("screen", { reason })` asks the user, once, and resolves with their answer. [Ask for more later](SHELL-PERMISSIONS.md#ask-for-more-later)
 - `domicile.permissions.allows("screen")` says whether your shell may use it now, without asking. [Ask for more later](SHELL-PERMISSIONS.md#ask-for-more-later)
+- Settings › Privacy › **What shells can do** changes a choice later, for each shell the user has agreed to run. It holds at once, so check `allows` each time. [What the user changes later](SHELL-PERMISSIONS.md#what-the-user-changes-later)
 ### Lock screens
 - **Breaking:** a lock screen no longer gets the keys that type the passphrase; Domicile takes them. Draw it from `session.passphraseLength` and `session.checkingPassphrase`, or `usePassphrase()` in React, and call `session.unlock()` to offer it. [Drawing the lock screen](SHELL-IDLE-AND-LOCK.md#drawing-the-lock-screen)
 ### The `domicile` command

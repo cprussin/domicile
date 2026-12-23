@@ -9,6 +9,7 @@ import type {
   MediaKind,
   Permission,
   Setting,
+  ShellPermissionChange,
   SitePermission,
   SitePrivacyChange,
   Target,
@@ -40,7 +41,13 @@ export const PERMISSIONS = [
   "automatic-downloads",
 ] as const satisfies readonly Permission[];
 
-export type { Permission, SitePermission, SitePrivacyChange, Target };
+export type {
+  Permission,
+  ShellPermissionChange,
+  SitePermission,
+  SitePrivacyChange,
+  Target,
+};
 
 export const SETTINGS = [
   "ask",
@@ -157,6 +164,12 @@ export type Monitor = Reply<"monitors">["monitors"][number];
  * {@link InstalledExtension}.
  */
 export type DeskKeys = Omit<Reply<"desk_keys">, "type">;
+
+/**
+ * A shell that is running or that the user agreed to run, with a switch for
+ * each permission it is asked about.
+ */
+export type KnownShell = Reply<"shells">["shells"][number];
 
 /**
  * An extension's chrome://extensions settings, spelled as the config's
@@ -313,6 +326,13 @@ export type SettingsHost = {
   monitors: () => Promise<Monitor[]>;
   /** The shell's and apps' keys. */
   deskKeys: () => Promise<DeskKeys>;
+  /** The running shells, then the others the user agreed to run. */
+  shells: () => Promise<KnownShell[]>;
+  /**
+   * Changes what a shell may use, at once. Refused when it could not be saved,
+   * though the change then holds until the desktop restarts.
+   */
+  setShellPermission: (change: ShellPermissionChange) => Promise<void>;
   /** The temporary changes to the config, in the order they were made. */
   configOverrides: () => Promise<ConfigOverride[]>;
   /**
@@ -595,11 +615,18 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
     setMediaDevice: async (kind, device) => {
       await ask({ device, kind, type: "set_media_device" }, "stored");
     },
+    setShellPermission: async (change) => {
+      await ask({ change, type: "set_shell_permission" }, "stored");
+    },
     setSitePermission: async (site) => {
       await ask({ site, type: "set_site_permission" }, "stored");
     },
     setSitePrivacy: async (change) => {
       await ask({ change, type: "set_site_privacy" }, "stored");
+    },
+    shells: async () => {
+      const reply = await ask({ type: "shells" }, "shells");
+      return reply.shells;
     },
     signOutWebAgent: async (client) => {
       await ask({ client, type: "sign_out_web_agent" }, "done");

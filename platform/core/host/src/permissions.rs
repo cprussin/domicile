@@ -149,6 +149,8 @@ fn hearing_needs(message: &HostMessage) -> Option<Permission> {
         | HostMessage::AppInhibitsShortcuts { .. }
         | HostMessage::Displays { .. }
         | HostMessage::Monitors { .. }
+        | HostMessage::KnownShells { .. }
+        | HostMessage::ShellPermissionSet { .. }
         | HostMessage::DisplayList { .. }
         | HostMessage::WindowList { .. }
         | HostMessage::Status(_)
@@ -277,6 +279,9 @@ pub fn needs(message: &ChromeMessage) -> Needs {
         // A log level can put what the user types in the journal.
         | ChromeMessage::SetLogLevels { .. }
         // Puts a question on Domicile's own screen, about any shell.
+        // A shell could switch on its own.
+        | ChromeMessage::WhichShells
+        | ChromeMessage::SetShellPermission { .. }
         | ChromeMessage::AskToRunShell { .. } => only(Permission::Programs),
 
         ChromeMessage::SetConfigOverride { path, .. } if is_a_profiles_extensions(path) => {

@@ -14,8 +14,12 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use domicile_protocol::{
-    AskedPermission, Permission, Settled, ShellAnswer, ShellPackage, ShellQuestion,
+    AskedPermission, KnownShell, Permission, PermissionSwitch, Settled, ShellAnswer, ShellPackage,
+    ShellPermissionChange, ShellQuestion,
 };
+
+use serde::de::value::{Error as ValueError, StrDeserializer};
+use serde::Deserialize;
 
 use crate::shell_answers::{Answer, Answers, ShellAnswers};
 
@@ -115,6 +119,64 @@ impl ShellPermissions {
                 .filter(|&permission| self.allows(shell, permission))
                 .collect(),
         )
+    }
+
+    /// The `running` shells, then the others the user agreed to, with a switch
+    /// for each permission they are asked about.
+    pub fn known(&self, running: &[ShellPackage]) -> Vec<KnownShell> {
+        let mut shells: Vec<KnownShell> = Vec::new();
+        for shell in running {
+            if !shells.iter().any(|known| known.spec == shell.spec) {
+                shells.push(KnownShell {
+                    spec: shell.spec.clone(),
+                    name: shell.name.clone(),
+                    running: true,
+                    bundled: shell.bundled,
+                    permissions: shell
+                        .permissions
+                        .iter()
+                        .flatten()
+                        .filter(|permission| !needs_no_answer(shell, **permission))
+                        .map(|&permission| PermissionSwitch {
+                            permission,
+                            allowed: self.allows(shell, permission),
+                        })
+                        .collect(),
+                });
+            }
+        }
+        let state = self.0.lock().unwrap();
+        for (spec, answers) in state.answers.shells() {
+            if !shells.iter().any(|known| known.spec == *spec) {
+                shells.push(KnownShell {
+                    spec: spec.clone(),
+                    name: None,
+                    running: false,
+                    bundled: false,
+                    permissions: answers.iter().filter_map(switch).collect(),
+                });
+            }
+        }
+        shells
+    }
+
+    /// Make the user's `change` from Settings. One that can't be saved holds
+    /// until the desktop restarts.
+    pub fn set(&self, change: &ShellPermissionChange) -> Result<(), String> {
+        let answer = match change.allowed {
+            true => Answer::Allowed,
+            false => Answer::Refused,
+        };
+        let answers = Answers::from([(change.permission.to_string(), answer)]);
+        let mut state = self.0.lock().unwrap();
+        // An answer is also what lets a shell run unasked.
+        if !state.answers.shells().contains_key(&change.shell) {
+            return Err(format!("{} is no shell you agreed to run", change.shell));
+        }
+        state
+            .answers
+            .record(&change.shell, answers)
+            .map_err(|why| format!("it holds until you restart, but could not be saved: {why}"))
     }
 
     /// Ask the user to let `shell` run, and for what it lists beyond the
@@ -284,6 +346,16 @@ impl State {
 /// Domicile is trusted as Domicile is.
 fn needs_no_answer(shell: &ShellPackage, permission: Permission) -> bool {
     shell.bundled || shell.permissions.is_none() || permission.is_everyday()
+}
+
+/// The switch for an answer kept by name. `None` for a permission this version
+/// does not know, which grants nothing here.
+fn switch((name, answer): (&String, &Answer)) -> Option<PermissionSwitch> {
+    let known = Permission::deserialize(StrDeserializer::<ValueError>::new(name));
+    known.ok().map(|permission| PermissionSwitch {
+        permission,
+        allowed: *answer == Answer::Allowed,
+    })
 }
 
 /// A question about a running `shell`, before it has an id.
@@ -672,5 +744,78 @@ mod tests {
         };
         assert_eq!(desk.ask_to_run(&bundled).try_recv(), Ok(Settled::Agreed));
         assert!(desk.unchanged());
+    }
+
+    fn change(shell: &str, permission: Permission, allowed: bool) -> ShellPermissionChange {
+        ShellPermissionChange {
+            shell: shell.into(),
+            permission,
+            allowed,
+        }
+    }
+
+    fn switched(permission: Permission, allowed: bool) -> PermissionSwitch {
+        PermissionSwitch {
+            permission,
+            allowed,
+        }
+    }
+
+    #[test]
+    fn settings_lists_the_running_shell_then_the_others_agreed_to() {
+        let desk = desk();
+        let _ = desk.ask_to_run(&harbor());
+        let id = desk.on_the_screen().expect("asked").id;
+        desk.answer(id, agreed("screen"));
+        let running = ShellPackage {
+            bundled: true,
+            ..ShellPackage::unlisted("@domicile-desktop/manganese")
+        };
+
+        // Two pages of one shell are one shell.
+        let known = desk.permissions.known(&[running.clone(), running]);
+        assert_eq!(
+            known
+                .iter()
+                .map(|shell| (shell.spec.as_str(), shell.running, shell.bundled))
+                .collect::<Vec<_>>(),
+            [
+                ("@domicile-desktop/manganese", true, true),
+                ("github:harbor/shell", false, false),
+            ]
+        );
+        assert_eq!(known[0].permissions, []);
+        assert!(known[1]
+            .permissions
+            .contains(&switched(Permission::Screen, true)));
+    }
+
+    #[test]
+    fn settings_changes_what_a_running_shell_may_use_at_once() {
+        let desk = desk();
+        let shell = harbor();
+        let _ = desk.ask_to_run(&shell);
+        let id = desk.on_the_screen().expect("asked").id;
+        desk.answer(id, agreed("screen"));
+
+        // Nowhere to save it, which it says; it holds all the same.
+        let set = desk
+            .permissions
+            .set(&change(&shell.spec, Permission::Screen, false));
+        assert!(set.is_err_and(|why| why.starts_with("it holds until you restart")));
+        assert!(!desk.permissions.allows(&shell, Permission::Screen));
+        assert!(desk.permissions.known(&[shell])[0]
+            .permissions
+            .contains(&switched(Permission::Screen, false)));
+    }
+
+    #[test]
+    fn settings_cannot_answer_for_a_shell_the_user_never_agreed_to() {
+        let desk = desk();
+        let set = desk
+            .permissions
+            .set(&change("github:harbor/shell", Permission::Screen, true));
+        assert!(set.is_err());
+        assert_eq!(desk.permissions.known(&[]), []);
     }
 }

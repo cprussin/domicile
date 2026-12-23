@@ -294,6 +294,10 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
                         panic!("a question about this desktop reaches no compositor")
                     },
                     monitors: &|| panic!("a question about this desktop reaches no compositor"),
+                    shells: &|| panic!("a question about this desktop reaches no compositor"),
+                    set_shell_permission: &|_| {
+                        panic!("a question about this desktop reaches no compositor")
+                    },
                     config_overrides: &|_| {
                         panic!("a question about this desktop reaches no compositor")
                     },

@@ -31,9 +31,9 @@ use domicile_log::journal::Priority;
 use domicile_protocol::{
     focused_window, AdaptiveSync, ChromeMessage, ConfigKey, ConfigOverride, DeskRect, DeskShot,
     DesktopStatus, DisplayChange, DisplayHdr, DisplayInfo, DisplayTransform, EmulatedInput,
-    InputConnection, InputKind, ListedDisplay, ListedInput, ListedView, ListedWindow, LogLevel,
-    LogLevels, MonitorInfo, RecordedSource, ScriptedRecording, ShellBinding, ShellCommandHelp,
-    ShellPackage, Subsystem, Theme, WindowAct, WindowKind,
+    InputConnection, InputKind, KnownShell, ListedDisplay, ListedInput, ListedView, ListedWindow,
+    LogLevel, LogLevels, MonitorInfo, RecordedSource, ScriptedRecording, ShellBinding,
+    ShellCommandHelp, ShellPackage, ShellPermissionChange, Subsystem, Theme, WindowAct, WindowKind,
 };
 
 #[test]
@@ -1109,6 +1109,69 @@ fn a_temporary_change_to_the_config_goes_to_the_compositor() {
 }
 
 #[test]
+fn a_desktop_asked_its_shells_asks_the_compositor() {
+    let harbor = KnownShell {
+        spec: "github:harbor/shell".to_string(),
+        name: Some("Harbor".to_string()),
+        running: true,
+        bundled: false,
+        permissions: vec![],
+    };
+    assert_eq!(
+        reply_to(
+            "{\"type\":\"shells\"}",
+            &Desktop {
+                shells: &|| Ok(vec![harbor.clone()]),
+                ..nothing_dialed()
+            },
+        ),
+        Response::Shells {
+            shells: vec![harbor.clone()]
+        }
+    );
+}
+
+#[test]
+fn a_desktop_changes_what_a_shell_may_use_and_says_when_it_could_not() {
+    let said = "{\"type\":\"set_shell_permission\",\"change\":{\
+                \"shell\":\"github:harbor/shell\",\"permission\":\"screen\",\"allowed\":false}}";
+    let asked = RefCell::new(vec![]);
+    assert_eq!(
+        reply_to(
+            said,
+            &Desktop {
+                set_shell_permission: &|change| {
+                    asked.borrow_mut().push(change);
+                    Ok(())
+                },
+                ..nothing_dialed()
+            },
+        ),
+        Response::Stored
+    );
+    assert_eq!(
+        asked.into_inner(),
+        [ShellPermissionChange {
+            shell: "github:harbor/shell".to_string(),
+            permission: domicile_protocol::Permission::Screen,
+            allowed: false,
+        }]
+    );
+    assert_eq!(
+        reply_to(
+            said,
+            &Desktop {
+                set_shell_permission: &|_| Err("the disk is full".to_string()),
+                ..nothing_dialed()
+            },
+        ),
+        Response::Refused {
+            why: "the disk is full".to_string()
+        }
+    );
+}
+
+#[test]
 fn a_desktop_asked_its_monitors_asks_the_compositor() {
     let lit = MonitorInfo {
         names: vec!["drm-1".to_string()],
@@ -1956,6 +2019,8 @@ fn nothing_dialed() -> Desktop<'static> {
         logs_in_the_journal: false,
         logs: &|| panic!("only recent_logs and export_logs read the logs"),
         monitors: &|| panic!("only monitors lists the monitors"),
+        shells: &|| panic!("only shells lists the shells"),
+        set_shell_permission: &|_| panic!("only set_shell_permission changes one"),
         config_overrides: &|_| panic!("only the config override requests change the config"),
         displays: &|| panic!("only displays lists the displays"),
         windows: &|| panic!("only windows lists the windows"),

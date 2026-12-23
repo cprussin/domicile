@@ -522,6 +522,10 @@ pub fn refused(asked: Asked) -> Option<Refusal> {
         | Asked::OnTheConnection(
             ConnectionRequest::WhichTheme
             | ConnectionRequest::WhichMonitors
+            // What a shell may do is no secret, and a switch shows nothing the
+            // lock hides.
+            | ConnectionRequest::WhichShells
+            | ConnectionRequest::SetShellPermission { .. }
             | ConnectionRequest::WhichDisplays
             | ConnectionRequest::WhichWindows
             | ConnectionRequest::WhichStatus
@@ -1320,6 +1324,7 @@ mod tests {
         for request in [
             ConnectionRequest::WhichTheme,
             ConnectionRequest::WhichMonitors,
+            ConnectionRequest::WhichShells,
             ConnectionRequest::WhichDisplays,
             ConnectionRequest::WhichWindows,
             ConnectionRequest::WhichStatus,

@@ -19,8 +19,8 @@ use domicile_launch::handshake::Handshake;
 use domicile_protocol::{
     named_window, negotiate, AgentReach, ChromeMessage, DeskRect, DeskShot, DisplayChange,
     EmulatedInput, HostMessage, KnownAgents, Permission, RecordedSource, Settled, ShellPackage,
-    SystemError, SystemErrorKind, SystemReply, SystemRequest, Theme, WindowAct,
-    ASKING_FOR_A_WINDOW, PROTOCOL_VERSION, WINDOW_FLAG,
+    ShellPermissionChange, SystemError, SystemErrorKind, SystemReply, SystemRequest, Theme,
+    WindowAct, ASKING_FOR_A_WINDOW, PROTOCOL_VERSION, WINDOW_FLAG,
 };
 use tracing::{debug, error, info, warn};
 
@@ -54,6 +54,8 @@ pub enum ConnectionRequest {
     SearchFiles { query: String },
     WhichTheme,
     WhichMonitors,
+    WhichShells,
+    SetShellPermission { change: ShellPermissionChange },
     WhichDisplays,
     WhichWindows,
     WhichStatus,
@@ -726,6 +728,12 @@ fn read_chrome_messages(
             }
             Ok(ChromeMessage::WhichMonitors) => {
                 answer_on_the_connection(hub, ConnectionRequest::WhichMonitors)
+            }
+            Ok(ChromeMessage::WhichShells) => {
+                answer_on_the_connection(hub, ConnectionRequest::WhichShells)
+            }
+            Ok(ChromeMessage::SetShellPermission { change }) => {
+                answer_on_the_connection(hub, ConnectionRequest::SetShellPermission { change })
             }
             Ok(ChromeMessage::WhichDisplays) => {
                 answer_on_the_connection(hub, ConnectionRequest::WhichDisplays)
@@ -1885,6 +1893,15 @@ fn answered_on_the_connection(hub: &ChromeHub, request: ConnectionRequest) -> Ve
         ConnectionRequest::WhichTheme => vec![hub.host.lock().unwrap().desktop.describe_theme()],
         // So Settings can offer HDR only on the monitors that take it.
         ConnectionRequest::WhichMonitors => vec![hub.host.lock().unwrap().desktop.monitors()],
+        // For Settings' switches.
+        ConnectionRequest::WhichShells => vec![HostMessage::KnownShells {
+            shells: hub.known_shells(),
+        }],
+        ConnectionRequest::SetShellPermission { change } => {
+            vec![HostMessage::ShellPermissionSet {
+                refused: hub.set_shell_permission(&change).err(),
+            }]
+        }
         // For `domicile list-displays` and `list-windows`.
         ConnectionRequest::WhichDisplays => vec![hub.host.lock().unwrap().desktop.list_displays()],
         ConnectionRequest::WhichWindows => vec![hub.host.lock().unwrap().windows.list_windows()],

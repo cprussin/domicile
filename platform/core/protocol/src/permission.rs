@@ -173,6 +173,40 @@ pub struct ShellPackage {
     pub reasons: BTreeMap<Permission, String>,
 }
 
+/// A shell the user runs or ran, and what it may do beyond the everyday, for
+/// Settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct KnownShell {
+    /// What the desktop was told to run, as [`ShellPackage::spec`].
+    pub spec: String,
+    /// The shell's name for itself, while it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Whether it draws the desktop now.
+    pub running: bool,
+    /// Whether it is trusted with all it lists, as [`ShellPackage::bundled`].
+    pub bundled: bool,
+    /// What the user is asked about, in the order its package lists it. Empty
+    /// for a bundled one.
+    pub permissions: Vec<PermissionSwitch>,
+}
+
+/// Whether a shell may use `permission`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PermissionSwitch {
+    pub permission: Permission,
+    pub allowed: bool,
+}
+
+/// A switch the user flipped in Settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShellPermissionChange {
+    /// [`KnownShell::spec`].
+    pub shell: String,
+    pub permission: Permission,
+    pub allowed: bool,
+}
+
 impl ShellPackage {
     /// The package at `spec`, which has no list.
     pub fn unlisted(spec: impl Into<String>) -> Self {

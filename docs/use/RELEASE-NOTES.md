@@ -15,6 +15,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 [Files](../FILES.md)
 ### Other desktops, safely
 - Domicile asks before a desktop you installed first runs, with a switch for each private thing it wants.
+- Change those answers in Settings › Privacy › What shells can do. [What shells can do](CONFIGURE.md#what-shells-can-do)
 - A floating window you reopen floats again when it closed on another workspace.
 - The tray menu's warning about an extension is gone the next time you open the menu.
 - With `keymap.hideDefault`, the keymap list no longer opens by itself when you switch keymaps.

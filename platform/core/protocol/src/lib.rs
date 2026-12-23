@@ -16,7 +16,9 @@ pub mod pinch;
 pub mod swipe;
 pub mod touch;
 
-pub use permission::{Permission, ShellPackage};
+pub use permission::{
+    KnownShell, Permission, PermissionSwitch, ShellPackage, ShellPermissionChange,
+};
 
 /// The protocol version this build speaks.
 ///
@@ -560,6 +562,19 @@ pub enum ChromeMessage {
     /// Sent by `domicile-app-host` for Settings, whose connection never says
     /// `hello` and so hears no broadcast.
     WhichMonitors,
+
+    /// Report each shell the user agreed to and the ones running, with what
+    /// each may do. Answered with [`HostMessage::KnownShells`] on this
+    /// connection only.
+    ///
+    /// Sent by `domicile-app-host` for Settings.
+    WhichShells,
+
+    /// Allow or refuse a shell one permission, at once. Answered with
+    /// [`HostMessage::ShellPermissionSet`] on this connection only.
+    ///
+    /// Sent by `domicile-app-host` for Settings.
+    SetShellPermission { change: ShellPermissionChange },
 
     /// Report every display with the names it answers to and whether it is
     /// lit. Answered with [`HostMessage::DisplayList`] on this connection
@@ -1240,6 +1255,16 @@ pub enum HostMessage {
     /// Answers [`ChromeMessage::WhichMonitors`] on the asking connection
     /// only, so Settings can offer HDR only where a monitor takes it.
     Monitors { monitors: Vec<MonitorInfo> },
+
+    /// Answers [`ChromeMessage::WhichShells`] on the asking connection only.
+    KnownShells { shells: Vec<KnownShell> },
+
+    /// Answers [`ChromeMessage::SetShellPermission`] on the asking connection
+    /// only. `refused` says why it was not made, or not kept.
+    ShellPermissionSet {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        refused: Option<String>,
+    },
 
     /// Answers [`ChromeMessage::WhichDisplays`] on the asking connection only.
     DisplayList { displays: Vec<ListedDisplay> },

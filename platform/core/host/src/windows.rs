@@ -712,6 +712,8 @@ impl Windows {
             | ChromeMessage::WhichConfigOverrides
             | ChromeMessage::WhichTheme
             | ChromeMessage::WhichMonitors
+            | ChromeMessage::WhichShells
+            | ChromeMessage::SetShellPermission { .. }
             | ChromeMessage::WhichDisplays
             | ChromeMessage::WhichWindows
             | ChromeMessage::WhichStatus

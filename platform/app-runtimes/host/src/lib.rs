@@ -56,7 +56,8 @@ use domicile_control::{
 use domicile_mcp::web::WebStatus;
 use domicile_mcp::SignedIn;
 use domicile_protocol::{
-    ConfigKey, ConfigOverride, HostMessage, KnownAgents, LogLevel, LogLevels, MonitorInfo,
+    ConfigKey, ConfigOverride, HostMessage, KnownAgents, KnownShell, LogLevel, LogLevels,
+    MonitorInfo, ShellPermissionChange,
 };
 use domicile_xdg::icon_theme::{installed, Named};
 
@@ -281,6 +282,11 @@ enum AppRequest {
     RestartEngine,
     Monitors,
     DeskKeys,
+    /// Every shell running or agreed to, with what each may use.
+    Shells,
+    SetShellPermission {
+        change: ShellPermissionChange,
+    },
     Agents,
     StopAgent {
         session: u32,
@@ -394,6 +400,9 @@ enum AppReply {
     /// Every shortcut the shell and apps hold; extensions' are the engine's
     /// to list.
     DeskKeys(DeskKeys),
+    Shells {
+        shells: Vec<KnownShell>,
+    },
     Agents {
         agents: KnownAgents,
     },
@@ -680,6 +689,16 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
             Response::DeskKeys(keys) => Ok(AppReply::DeskKeys(keys)),
             other => Err(refusal_or_surprise(other)),
         },
+        AppRequest::Shells => match (host.ask)(&Request::Shells)? {
+            Response::Shells { shells } => Ok(AppReply::Shells { shells }),
+            other => Err(refusal_or_surprise(other)),
+        },
+        AppRequest::SetShellPermission { change } => {
+            match (host.ask)(&Request::SetShellPermission { change })? {
+                Response::Stored => Ok(AppReply::Stored),
+                other => Err(refusal_or_surprise(other)),
+            }
+        }
         AppRequest::Agents => match (host.ask)(&Request::Agents)? {
             Response::Agents { agents } => Ok(AppReply::Agents { agents }),
             other => Err(refusal_or_surprise(other)),

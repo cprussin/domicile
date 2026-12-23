@@ -60,8 +60,8 @@ use domicile_launch::compositor_socket::{
     act_on_window, agents, ask_for_window, ask_to_run_shell, complete_shell, config_overrides,
     configure_display, displays, emulate, forget_agent, global_shortcuts, idle_time, inputs,
     launch, lock, monitors, open_link, power_displays, screen_record, screenshot, send_shell,
-    set_log_levels, shell_bindings, shell_commands, shoot_desk, status, stop_agent, theme, windows,
-    CompositorError,
+    set_log_levels, set_shell_permission, shell_bindings, shell_commands, shells, shoot_desk,
+    status, stop_agent, theme, windows, CompositorError,
 };
 use domicile_launch::config_check::check;
 use domicile_launch::config_notice::{ConfigNotice, DID_NOT_BUILD};
@@ -1538,6 +1538,7 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         | Response::SiteData { .. }
         | Response::EngineFlags(_)
         | Response::Monitors { .. }
+        | Response::Shells { .. }
         | Response::ConfigOverrides { .. }
         | Response::DeskKeys(_)
         // `listed` asks for these.
@@ -3771,6 +3772,11 @@ fn answer_a_command(
                     },
                     monitors: &|| {
                         monitors(chrome, Some(ANSWER_WITHIN)).map_err(|why| why.to_string())
+                    },
+                    shells: &|| shells(chrome, Some(ANSWER_WITHIN)).map_err(|why| why.to_string()),
+                    set_shell_permission: &|change| {
+                        set_shell_permission(chrome, change, Some(ANSWER_WITHIN))
+                            .map_err(|why| why.to_string())
                     },
                     config_overrides: &|request| {
                         config_overrides(chrome, request, Some(ANSWER_WITHIN))

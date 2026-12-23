@@ -11,13 +11,14 @@ use domicile_launch::cli::MonitorMode;
 use domicile_launch::compositor_socket::{
     act_on_window, agent, agents, complete_shell, displays, forget_agent, global_shortcuts, inputs,
     launch, lock, monitors, power_displays, screen_record, screenshot, send_shell, set_log_levels,
-    shell_bindings, shell_commands, status, stop_agent, theme, virtual_monitor, windows, AgentTold,
-    CompositorError,
+    set_shell_permission, shell_bindings, shell_commands, shells, status, stop_agent, theme,
+    virtual_monitor, windows, AgentTold, CompositorError,
 };
 use domicile_launch::control::Shot;
 use domicile_protocol::{
-    AgentReach, ConnectedAgent, DisplayHdr, KnownAgents, LogLevel, LogLevels, MonitorInfo,
-    RememberedAgent, Scale, Theme, WindowAct,
+    AgentReach, ConnectedAgent, DisplayHdr, KnownAgents, KnownShell, LogLevel, LogLevels,
+    MonitorInfo, Permission, PermissionSwitch, RememberedAgent, Scale, ShellPermissionChange,
+    Theme, WindowAct,
 };
 
 /// Reply timeout: long enough for a loaded machine, short enough for a fast
@@ -465,6 +466,67 @@ fn the_compositor_is_asked_its_monitors_and_says_them() {
         heard.join().expect("the compositor was listening"),
         vec!["{\"type\":\"which_monitors\"}\n".to_string()]
     );
+}
+
+#[test]
+fn the_compositor_is_asked_its_shells_and_says_what_each_may_use() {
+    let (_scratch, path) = scratch();
+    let heard = a_compositor_asked(
+        &path,
+        "which_shells",
+        "{\"type\":\"known_shells\",\"shells\":[{\"spec\":\"github:harbor/shell\",\
+         \"name\":\"Harbor\",\"running\":true,\"bundled\":false,\
+         \"permissions\":[{\"permission\":\"screen\",\"allowed\":true}]}]}\n",
+    );
+
+    assert_eq!(
+        shells(&path, Some(BRIEFLY)),
+        Ok(vec![KnownShell {
+            spec: "github:harbor/shell".to_string(),
+            name: Some("Harbor".to_string()),
+            running: true,
+            bundled: false,
+            permissions: vec![PermissionSwitch {
+                permission: Permission::Screen,
+                allowed: true,
+            }],
+        }])
+    );
+    heard.join().expect("the compositor was listening");
+}
+
+#[test]
+fn a_shells_permission_is_changed_unless_the_compositor_says_why_not() {
+    let change = ShellPermissionChange {
+        shell: "github:harbor/shell".to_string(),
+        permission: Permission::Screen,
+        allowed: false,
+    };
+    let (_scratch, path) = scratch();
+    let heard = a_compositor_asked(
+        &path,
+        "set_shell_permission",
+        "{\"type\":\"shell_permission_set\"}\n",
+    );
+    assert_eq!(
+        set_shell_permission(&path, change.clone(), Some(BRIEFLY)),
+        Ok(())
+    );
+    heard.join().expect("the compositor was listening");
+
+    let (_scratch, path) = scratch();
+    let heard = a_compositor_asked(
+        &path,
+        "set_shell_permission",
+        "{\"type\":\"shell_permission_set\",\"refused\":\"the disk is full\"}\n",
+    );
+    assert_eq!(
+        set_shell_permission(&path, change, Some(BRIEFLY)),
+        Err(CompositorError::Refused {
+            why: "the disk is full".to_string()
+        })
+    );
+    heard.join().expect("the compositor was listening");
 }
 
 #[test]

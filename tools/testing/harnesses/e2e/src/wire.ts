@@ -583,6 +583,13 @@ export const keyModifiersSchema = z.object({
  */
 export const themeSchema = z.enum(["dark", "light"]);
 
+/** A switch the user flipped in Settings. */
+export const shellPermissionChangeSchema = z.object({
+  allowed: z.boolean(),
+  permission: permissionSchema,
+  shell: z.string(),
+});
+
 /** What a [`ChromeMessage::Watch`] hears about. */
 export const watchTopicSchema = z.enum([
   "windows",
@@ -1828,6 +1835,13 @@ export const chromeMessageSchema = z.union([
     type: z.literal("which_monitors"),
   }),
   z.object({
+    type: z.literal("which_shells"),
+  }),
+  z.object({
+    change: shellPermissionChangeSchema,
+    type: z.literal("set_shell_permission"),
+  }),
+  z.object({
     type: z.literal("which_displays"),
   }),
   z.object({
@@ -2347,6 +2361,27 @@ export const monitorInfoSchema = z.object({
   hdr: displayHdrSchema,
   mode: z.array(z.number().int().min(0).max(4_294_967_295)).min(2).max(2),
   names: z.array(z.string()),
+});
+
+/** Whether a shell may use `permission`. */
+export const permissionSwitchSchema = z.object({
+  allowed: z.boolean(),
+  permission: permissionSchema,
+});
+
+/**
+ * A shell the user runs or ran, and what it may do beyond the everyday, for
+ * Settings.
+ */
+export const knownShellSchema = z.object({
+  bundled: z.boolean(),
+  name: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  permissions: z.array(permissionSwitchSchema),
+  running: z.boolean(),
+  spec: z.string(),
 });
 
 /**
@@ -3452,6 +3487,17 @@ export const hostMessageSchema = z.union([
   z.object({
     monitors: z.array(monitorInfoSchema),
     type: z.literal("monitors"),
+  }),
+  z.object({
+    shells: z.array(knownShellSchema),
+    type: z.literal("known_shells"),
+  }),
+  z.object({
+    refused: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    type: z.literal("shell_permission_set"),
   }),
   z.object({
     displays: z.array(listedDisplaySchema),

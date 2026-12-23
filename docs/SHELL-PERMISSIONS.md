@@ -121,7 +121,7 @@ and a path given to `domicile`, `domicile load-shell` or `domicile dev`.
 
 ## Ask for more later
 
-A user who left a switch off has said no, which only Settings changes. Ask about
+A user who left a switch off has said no, which only [Settings](#what-the-user-changes-later) changes. Ask about
 a permission they have not been asked about, such as one a new version lists:
 
 ```ts
@@ -142,6 +142,16 @@ const record = async (domicile: Domicile) => {
   `PermissionDenied` for one that is not there.
 - `permissions.allows("screen")` says whether the shell may use it now, and asks
   nobody. Use it to leave out a button that would do nothing.
+
+## What the user changes later
+
+Settings › Privacy › **What shells can do** has the same switches, for the
+running shell and each other one the user agreed to run.
+
+- A change holds at once, with your shell running. Nothing tells it, so call
+  `permissions.allows()` each time rather than keeping the answer.
+- A call for something switched off fails with `PermissionDenied`.
+- What is already under way, such as a program your shell started, goes on.
 
 ## Which calls need which
 

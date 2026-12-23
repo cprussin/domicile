@@ -13,6 +13,7 @@ import type {
   InstalledExtension,
   InstalledThemes,
   KnownAgents,
+  KnownShell,
   MediaDevices,
   Monitor,
   SettingsFiles,
@@ -48,6 +49,8 @@ export type FakeHostState = {
   monitors?: Monitor[] | undefined;
   /** The shell's and apps' keys; none by default. */
   deskKeys?: DeskKeys | undefined;
+  /** The shells running and agreed to; none by default. */
+  shells?: KnownShell[] | undefined;
   /** The agents in now and remembered; none by default. */
   agents?: KnownAgents | undefined;
   /** Agents on the web; no status and nobody signed in by default. */
@@ -354,6 +357,21 @@ export const fakeHost = (initial: FakeHostState) => {
       state.media = { ...state.media, [list]: [...preferred, ...others] };
       return Promise.resolve();
     },
+    setShellPermission: ({ allowed, permission, shell }) => {
+      state.shells = state.shells?.map((known) =>
+        known.spec === shell
+          ? {
+              ...known,
+              permissions: known.permissions.map((each) =>
+                each.permission === permission ? { allowed, permission } : each,
+              ),
+            }
+          : known,
+      );
+      return state.refuse === undefined
+        ? Promise.resolve()
+        : Promise.reject(new Error(state.refuse));
+    },
     setSitePermission: (site) => {
       const others = state.sites.sites.filter(
         (stored) =>
@@ -407,6 +425,7 @@ export const fakeHost = (initial: FakeHostState) => {
           : [...others, changed];
       return Promise.resolve();
     },
+    shells: () => Promise.resolve(structuredClone(state.shells ?? [])),
     signOutWebAgent: (client) => {
       if (state.webAgents !== undefined) {
         state.webAgents = {

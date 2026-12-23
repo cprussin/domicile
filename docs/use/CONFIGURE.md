@@ -23,6 +23,7 @@ your config file, which the first change creates.
 | Privacy | [What sites can learn about you](BROWSER.md#privacy), and [what they may do and store](BROWSER.md#history-and-site-data) |
 | Extensions | [Browser extensions](BROWSER.md#extensions) |
 | Agents | [Agents](AGENTS.md) that can use the desktop |
+| What shells can do | [What a shell you installed may use](#what-shells-can-do) |
 | Advanced | The config file, in a text editor, and [logs to send with a bug report](TROUBLESHOOTING.md#still-stuck) |
 
 ### Chromium flags
@@ -34,6 +35,14 @@ for one, choose an option, then press **Restart browser**. Your apps stay open.
   say why.
 - If a flag stops the browser from starting, the desktop starts without your
   flags, and Settings says so. Reset the one at fault there.
+
+### What shells can do
+
+Domicile asks before a shell you installed first runs, with a switch for each
+private thing it wants. To change your mind, open Settings › Privacy › What
+shells can do. A switch works right away, and the shell keeps running.
+
+Domicile's own shells don't ask.
 
 ## The config file
 

@@ -18,6 +18,7 @@ export enum PageId {
   Shell,
   Permissions,
   SiteData,
+  ShellPermissions,
   Flags,
 }
 
@@ -120,6 +121,12 @@ export const PAGES: Readonly<Record<PageId, PageInfo>> = {
     sections: [],
     title: "Site data",
     words: "cookies storage clear",
+  },
+  [PageId.ShellPermissions]: {
+    parent: PageId.Privacy,
+    sections: [],
+    title: "What shells can do",
+    words: "shell permissions allow desktop screen files clipboard programs",
   },
   [PageId.Flags]: {
     parent: PageId.Advanced,

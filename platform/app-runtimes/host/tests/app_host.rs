@@ -414,6 +414,33 @@ fn themes_are_those_installed() {
 }
 
 #[test]
+fn what_a_shell_may_use_is_the_desktops_to_say_and_change() {
+    let host = a_host(FILES.clone());
+    assert_eq!(
+        host.answer(&json!({"id": 20, "type": "shells"})),
+        json!({
+            "id": 20,
+            "type": "shells",
+            "shells": [{
+                "spec": "github:harbor/shell",
+                "name": "Harbor",
+                "running": true,
+                "bundled": false,
+                "permissions": [{"permission": "screen", "allowed": true}],
+            }],
+        })
+    );
+    assert_eq!(
+        host.answer(&json!({
+            "id": 21,
+            "type": "set_shell_permission",
+            "change": {"shell": "github:harbor/shell", "permission": "screen", "allowed": false},
+        })),
+        json!({"id": 21, "type": "stored"})
+    );
+}
+
+#[test]
 fn the_monitors_are_the_desktops() {
     let host = a_host(FILES.clone());
     assert_eq!(
@@ -1390,6 +1417,19 @@ impl Fake {
                                 description: "Mute".to_string(),
                             }],
                         }),
+                        Request::Shells => Response::Shells {
+                            shells: vec![domicile_protocol::KnownShell {
+                                spec: "github:harbor/shell".to_string(),
+                                name: Some("Harbor".to_string()),
+                                running: true,
+                                bundled: false,
+                                permissions: vec![domicile_protocol::PermissionSwitch {
+                                    permission: domicile_protocol::Permission::Screen,
+                                    allowed: true,
+                                }],
+                            }],
+                        },
+                        Request::SetShellPermission { .. } => Response::Stored,
                         Request::Agents => Response::Agents {
                             agents: domicile_protocol::KnownAgents {
                                 connected: vec![],

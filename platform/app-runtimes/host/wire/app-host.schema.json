@@ -650,6 +650,25 @@
         {
           "type": "object",
           "properties": {
+            "shells": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/KnownShell"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "shells"
+            }
+          },
+          "required": [
+            "type",
+            "shells"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "agents": {
               "$ref": "#/$defs/KnownAgents"
             },
@@ -1361,6 +1380,35 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "Every shell running or agreed to, with what each may use.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "shells"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "change": {
+              "$ref": "#/$defs/ShellPermissionChange"
+            },
+            "type": {
+              "type": "string",
+              "const": "set_shell_permission"
+            }
+          },
+          "required": [
+            "type",
+            "change"
           ]
         },
         {
@@ -2107,6 +2155,44 @@
         "remembered"
       ]
     },
+    "KnownShell": {
+      "description": "A shell the user runs or ran, and what it may do beyond the everyday, for\nSettings.",
+      "type": "object",
+      "properties": {
+        "bundled": {
+          "description": "Whether it is trusted with all it lists, as [`ShellPackage::bundled`].",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The shell's name for itself, while it runs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "permissions": {
+          "description": "What the user is asked about, in the order its package lists it. Empty\nfor a bundled one.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PermissionSwitch"
+          }
+        },
+        "running": {
+          "description": "Whether it draws the desktop now.",
+          "type": "boolean"
+        },
+        "spec": {
+          "description": "What the desktop was told to run, as [`ShellPackage::spec`].",
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec",
+        "running",
+        "bundled",
+        "permissions"
+      ]
+    },
     "ListedBrowserProfile": {
       "description": "One browser profile.",
       "type": "object",
@@ -2257,6 +2343,197 @@
         "automatic-downloads"
       ]
     },
+    "Permission2": {
+      "description": "Something a shell may do beyond drawing the desktop, as its package lists\nit in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.",
+      "oneOf": [
+        {
+          "description": "The battery's charge.",
+          "type": "string",
+          "const": "battery"
+        },
+        {
+          "description": "The screen's brightness, and the light in the room.",
+          "type": "string",
+          "const": "brightness"
+        },
+        {
+          "description": "Volume, mute and the sound devices.",
+          "type": "string",
+          "const": "sound"
+        },
+        {
+          "description": "Bluetooth adapters and devices.",
+          "type": "string",
+          "const": "bluetooth"
+        },
+        {
+          "description": "The network and Wi-Fi: its state, joining and leaving. A profile's other\nsettings, such as its DNS servers, need [`Permission::Dbus`].",
+          "type": "string",
+          "const": "network"
+        },
+        {
+          "description": "The programs the config's `commands` names.",
+          "type": "string",
+          "const": "commands"
+        },
+        {
+          "description": "The applications installed on the desk: listing and starting them, and\nopening a file with one.",
+          "type": "string",
+          "const": "apps"
+        },
+        {
+          "description": "TVs near the desk, and casts to them.",
+          "type": "string",
+          "const": "casting"
+        },
+        {
+          "description": "Keeping the desktop from going idle.",
+          "type": "string",
+          "const": "keep-awake"
+        },
+        {
+          "description": "Notifying the user, hearing the notification pressed and taking it down.",
+          "type": "string",
+          "const": "notify"
+        },
+        {
+          "description": "Reading any web page, one on the local network too, with no cookies.",
+          "type": "string",
+          "const": "web-pages"
+        },
+        {
+          "description": "The tray: clicking applications' icons, and reading and clicking the\nmenus they show from them.",
+          "type": "string",
+          "const": "menus"
+        },
+        {
+          "description": "The icon theme the config names.",
+          "type": "string",
+          "const": "icon-theme"
+        },
+        {
+          "description": "What plays, and its controls.",
+          "type": "string",
+          "const": "media"
+        },
+        {
+          "description": "The machine's hardware, as the kernel describes it: `/sys`, and changes\nto its devices. Reads only.",
+          "type": "string",
+          "const": "hardware"
+        },
+        {
+          "description": "Adding and removing monitors that only a capture shows, how each one is\nset up, its white point, and turning it off and on.",
+          "type": "string",
+          "const": "displays"
+        },
+        {
+          "description": "Opening a web address in a browser window, and the links applications\nopen. An address can carry what the shell knows to a site.",
+          "type": "string",
+          "const": "links"
+        },
+        {
+          "description": "The names of the files in the home directory, by search.",
+          "type": "string",
+          "const": "search-files"
+        },
+        {
+          "description": "What was copied, and putting it back on the clipboard.",
+          "type": "string",
+          "const": "clipboard-history"
+        },
+        {
+          "description": "Applications' notifications: closing, pressing and answering them.",
+          "type": "string",
+          "const": "notification-center"
+        },
+        {
+          "description": "Answering what applications and sites ask the user: a file to open, the\nscreen to share, an agent to let in.",
+          "type": "string",
+          "const": "app-requests"
+        },
+        {
+          "description": "The agents let into the desk: seeing them, ending and forgetting them,\nand handing them windows.",
+          "type": "string",
+          "const": "agents"
+        },
+        {
+          "description": "Pictures and recordings of the screen.",
+          "type": "string",
+          "const": "screen"
+        },
+        {
+          "description": "Being an on-screen keyboard: what the focused field holds, and typing\ninto it.",
+          "type": "string",
+          "const": "screen-keyboard"
+        },
+        {
+          "description": "Finding where an application's window takes a login, and typing one\nthere.",
+          "type": "string",
+          "const": "fill-logins"
+        },
+        {
+          "description": "The browser: its windows, web views in the shell, and videos in\npicture-in-picture.",
+          "type": "string",
+          "const": "browser"
+        },
+        {
+          "description": "Reading a web page a browser window or web view shows, and clicking in\nit.",
+          "type": "string",
+          "const": "read-pages"
+        },
+        {
+          "description": "Requests to any site with the browser's cookies, as the user.",
+          "type": "string",
+          "const": "signed-in-pages"
+        },
+        {
+          "description": "The browser's extensions: their buttons, menus, shortcuts and settings,\nand switching them on and off.",
+          "type": "string",
+          "const": "extensions"
+        },
+        {
+          "description": "The browser's downloads: seeing, canceling and clearing them.",
+          "type": "string",
+          "const": "downloads"
+        },
+        {
+          "description": "Binding a key that types text, with no Ctrl, Alt or Super held. The\nshell hears each press, in every window.",
+          "type": "string",
+          "const": "plain-keys"
+        },
+        {
+          "description": "Every file the user can read or write.",
+          "type": "string",
+          "const": "files"
+        },
+        {
+          "description": "Starting any program, and so anything the user can do.",
+          "type": "string",
+          "const": "programs"
+        },
+        {
+          "description": "Calling any D-Bus service, and hearing its signals.",
+          "type": "string",
+          "const": "dbus"
+        }
+      ]
+    },
+    "PermissionSwitch": {
+      "description": "Whether a shell may use `permission`.",
+      "type": "object",
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "permission": {
+          "$ref": "#/$defs/Permission2"
+        }
+      },
+      "required": [
+        "permission",
+        "allowed"
+      ]
+    },
     "ProfileExtension": {
       "description": "One extension's switch in a profile.",
       "type": "object",
@@ -2306,31 +2583,25 @@
         "block"
       ]
     },
-    "ShellKey": {
-      "description": "A key or gesture the shell binds. See `domicile_protocol::ShellBinding`.",
+    "ShellPermissionChange": {
+      "description": "A switch the user flipped in Settings.",
       "type": "object",
       "properties": {
-        "action": {
-          "type": "string"
+        "allowed": {
+          "type": "boolean"
         },
-        "chord": {
-          "type": "string"
+        "permission": {
+          "$ref": "#/$defs/Permission2"
         },
-        "description": {
-          "description": "What the shell says its command does; absent when the action is not\none it describes.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "mode": {
+        "shell": {
+          "description": "[`KnownShell::spec`].",
           "type": "string"
         }
       },
       "required": [
-        "mode",
-        "chord",
-        "action"
+        "shell",
+        "permission",
+        "allowed"
       ]
     },
     "ShownExtension": {

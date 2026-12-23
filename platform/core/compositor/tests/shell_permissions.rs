@@ -10,8 +10,9 @@ use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use domicile_protocol::{
-    ChromeMessage, HostMessage, Permission, Settled, ShellAnswer, ShellPackage, ShellQuestion,
-    SystemErrorKind, SystemReply, SystemRequest, PROTOCOL_VERSION,
+    ChromeMessage, HostMessage, Permission, Settled, ShellAnswer, ShellPackage,
+    ShellPermissionChange, ShellQuestion, SystemErrorKind, SystemReply, SystemRequest,
+    PROTOCOL_VERSION,
 };
 use test_chrome::{hear, say};
 
@@ -411,4 +412,60 @@ fn nothing_is_asked_while_the_desk_is_locked() {
         panic!("the user was asked: {reply:?}");
     };
     assert_eq!(error.kind, SystemErrorKind::Locked);
+}
+
+/// Settings asks on a connection of its own, and a change reaches the running
+/// shell at once.
+#[test]
+fn settings_lists_the_shells_and_changes_what_one_may_use() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut page = Page::running_a(&compositor, harbor());
+    page.say(&wants(Permission::Files));
+    let id = page.hears(question).id;
+    page.say(&ChromeMessage::AnswerAboutShell {
+        id,
+        answer: ShellAnswer::Agreed {
+            allowed: vec!["files".into()],
+        },
+    });
+    assert!(page.hears(permitted));
+
+    let files_of_harbor = |message: &HostMessage| match message {
+        HostMessage::KnownShells { shells } => {
+            let harbor = &shells[0];
+            assert_eq!(harbor.name.as_deref(), Some("Harbor"));
+            assert!(harbor.running);
+            harbor
+                .permissions
+                .iter()
+                .find(|switch| switch.permission == Permission::Files)
+                .map(|switch| switch.allowed)
+        }
+        _ => None,
+    };
+    let mut settings = Page::connected(&compositor);
+    settings.say(&ChromeMessage::WhichShells);
+    assert!(settings.hears(files_of_harbor));
+
+    let mut settings = Page::connected(&compositor);
+    settings.say(&ChromeMessage::SetShellPermission {
+        change: ShellPermissionChange {
+            shell: harbor().spec,
+            permission: Permission::Files,
+            allowed: false,
+        },
+    });
+    let refused = settings.hears(|message| match message {
+        HostMessage::ShellPermissionSet { refused } => Some(refused.clone()),
+        _ => None,
+    });
+    assert_eq!(refused, None);
+    page.hears(|message| match message {
+        HostMessage::ShellPermissions { allowed } => {
+            allowed.as_ref().filter(|a| a.is_empty()).map(|_| ())
+        }
+        _ => None,
+    });
+    let (_, reply) = page.asked(the_home());
+    assert!(matches!(reply, SystemReply::Failed { .. }), "{reply:?}");
 }

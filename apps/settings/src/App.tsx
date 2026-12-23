@@ -56,6 +56,7 @@ import { PowerPage } from "./pages/PowerPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
 import { ProfilesPage } from "./pages/ProfilesPage";
 import { ShellPage } from "./pages/ShellPage";
+import { ShellPermissionsPage } from "./pages/ShellPermissionsPage";
 import { SiteDataPage } from "./pages/SiteDataPage";
 import { SearchResults } from "./SearchResults";
 import { ShellOptionGroups } from "./ShellOptionGroups";
@@ -461,6 +462,8 @@ const PageContent = ({
       );
     case PageId.SiteData:
       return <SiteDataPage {...opened} host={host} report={report} />;
+    case PageId.ShellPermissions:
+      return <ShellPermissionsPage {...opened} host={host} report={report} />;
     case PageId.Flags:
       return (
         <FlagsPage

@@ -16,10 +16,10 @@ use std::time::Duration;
 use domicile_host::system::DisplayPower;
 use domicile_protocol::{
     AgentReach, ChromeMessage, ConfigOverride, DeskRect, DeskShot, DesktopStatus, DisplayChange,
-    EmulatedInput, GlobalShortcut, HostMessage, KnownAgents, ListedDisplay, ListedInput,
-    ListedWindow, LogLevels, MonitorInfo, ScriptedRecording, Settled, ShellBinding,
-    ShellCommandHelp, ShellPackage, SystemError, SystemErrorKind, SystemEvent, SystemReply,
-    SystemRequest, Theme, WatchTopic, WindowAct,
+    EmulatedInput, GlobalShortcut, HostMessage, KnownAgents, KnownShell, ListedDisplay,
+    ListedInput, ListedWindow, LogLevels, MonitorInfo, ScriptedRecording, Settled, ShellBinding,
+    ShellCommandHelp, ShellPackage, ShellPermissionChange, SystemError, SystemErrorKind,
+    SystemEvent, SystemReply, SystemRequest, Theme, WatchTopic, WindowAct,
 };
 
 use crate::cli::MonitorMode;
@@ -469,6 +469,46 @@ pub fn monitors(
     let said = exchanged(socket, &[ChromeMessage::WhichMonitors], patience)?;
     match serde_json::from_str::<HostMessage>(&said) {
         Ok(HostMessage::Monitors { monitors }) => Ok(monitors),
+        _ => Err(CompositorError::Unreadable {
+            path: socket.display().to_string(),
+            said,
+        }),
+    }
+}
+
+/// Asks the compositor at `socket` for every shell that is running or that the
+/// user agreed to run, with what each may use.
+pub fn shells(
+    socket: &Path,
+    patience: Option<Duration>,
+) -> Result<Vec<KnownShell>, CompositorError> {
+    let said = exchanged(socket, &[ChromeMessage::WhichShells], patience)?;
+    match serde_json::from_str::<HostMessage>(&said) {
+        Ok(HostMessage::KnownShells { shells }) => Ok(shells),
+        _ => Err(CompositorError::Unreadable {
+            path: socket.display().to_string(),
+            said,
+        }),
+    }
+}
+
+/// Has the compositor at `socket` make the user's `change` to what a shell may
+/// use.
+pub fn set_shell_permission(
+    socket: &Path,
+    change: ShellPermissionChange,
+    patience: Option<Duration>,
+) -> Result<(), CompositorError> {
+    let said = exchanged(
+        socket,
+        &[ChromeMessage::SetShellPermission { change }],
+        patience,
+    )?;
+    match serde_json::from_str::<HostMessage>(&said) {
+        Ok(HostMessage::ShellPermissionSet { refused: None }) => Ok(()),
+        Ok(HostMessage::ShellPermissionSet { refused: Some(why) }) => {
+            Err(CompositorError::Refused { why })
+        }
         _ => Err(CompositorError::Unreadable {
             path: socket.display().to_string(),
             said,

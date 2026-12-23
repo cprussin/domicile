@@ -162,7 +162,11 @@ export type AppRequest =
       type: "monitors";
     }
   | {
-      type: "desk_keys";
+      type: "shells";
+    }
+  | {
+      change: ShellPermissionChange;
+      type: "set_shell_permission";
     }
   | {
       type: "agents";
@@ -272,10 +276,58 @@ export type Permission =
   | "automatic-downloads";
 
 /**
+ * Something a shell may do beyond drawing the desktop, as its package lists
+ * it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
+ */
+export type Permission2 =
+  | "battery"
+  | "brightness"
+  | "sound"
+  | "bluetooth"
+  | "network"
+  | "commands"
+  | "apps"
+  | "casting"
+  | "keep-awake"
+  | "notify"
+  | "web-pages"
+  | "menus"
+  | "icon-theme"
+  | "media"
+  | "hardware"
+  | "displays"
+  | "links"
+  | "search-files"
+  | "clipboard-history"
+  | "notification-center"
+  | "app-requests"
+  | "agents"
+  | "screen"
+  | "screen-keyboard"
+  | "fill-logins"
+  | "browser"
+  | "read-pages"
+  | "signed-in-pages"
+  | "extensions"
+  | "downloads"
+  | "plain-keys"
+  | "files"
+  | "programs"
+  | "dbus";
+
+/**
  * What a site gets when it asks. Setting a permission's default removes the
  * site's own setting.
  */
 export type Setting = "ask" | "allow" | "block";
+
+/** A switch the user flipped in Settings. */
+export type ShellPermissionChange = {
+  allowed: boolean;
+  permission: Permission2;
+  /** [`KnownShell::spec`]. */
+  shell: string;
+};
 
 /**
  * Which sites an extension runs on: a mode, or only the hosts listed (each

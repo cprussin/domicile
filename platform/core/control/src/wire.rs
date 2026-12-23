@@ -6,9 +6,9 @@ use std::path::PathBuf;
 
 use domicile_protocol::{
     AgentReach, ConfigKey, ConfigOverride, DeskRect, DeskShot, DesktopStatus, DisplayChange,
-    EmulatedInput, HostMessage, KnownAgents, ListedDisplay, ListedInput, ListedWindow, LogLevel,
-    LogLevels, MonitorInfo, Scale, ScriptedRecording, ShellBinding, ShellCommandHelp, ShellPackage,
-    Subsystem, Theme, WatchTopic, WindowAct,
+    EmulatedInput, HostMessage, KnownAgents, KnownShell, ListedDisplay, ListedInput, ListedWindow,
+    LogLevel, LogLevels, MonitorInfo, Scale, ScriptedRecording, ShellBinding, ShellCommandHelp,
+    ShellPackage, ShellPermissionChange, Subsystem, Theme, WatchTopic, WindowAct,
 };
 use serde::{Deserialize, Serialize};
 
@@ -211,6 +211,12 @@ pub enum Request {
     /// by. Asked by `domicile-app-host`, so Settings offers HDR only where a
     /// monitor takes it.
     Monitors,
+    /// Report every shell that is running or that the user agreed to run, with
+    /// what each may use. Asked by `domicile-app-host` for Settings.
+    Shells,
+    /// Change what a shell may use, at once. Asked by `domicile-app-host` for
+    /// Settings.
+    SetShellPermission { change: ShellPermissionChange },
     /// Lay `value`, JSON text, over the config at `path` until the desktop
     /// stops. Answered with the temporary changes. Asked by
     /// `domicile-app-host` for Settings. See `docs/SETTINGS.md`.
@@ -607,6 +613,9 @@ pub enum Response {
 
     /// Answers `monitors`.
     Monitors { monitors: Vec<MonitorInfo> },
+
+    /// Answers `shells`.
+    Shells { shells: Vec<KnownShell> },
 
     /// Answers `set_config_override`, `reset_config_overrides` and
     /// `config_overrides`: the temporary changes after the request.

@@ -69,6 +69,10 @@ not in the Extensions page or any extension list.
   **Remove** clears everything the site stores after a confirmation.
   History clears data by time range or for one row's site
   ([HISTORY.md](HISTORY.md)).
+- **What shells can do:** a switch for each permission the running shell is
+  asked about, then each other shell the user agreed to run. A change holds at
+  once ([SHELL-PERMISSIONS.md](SHELL-PERMISSIONS.md)). A shell that isn't
+  running goes by where it came from, since nothing keeps its name.
 - **Camera and microphone device:** under Camera and Microphone, the device a
   site gets when it does not ask for a particular one. A site that names a
   device still gets that device. Manganese's address bar site permissions panel picks
@@ -269,7 +273,9 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
                                                                                 which_monitors,
                                                                                 which_shell_bindings,
                                                                                 which_shell_commands,
-                                                                                which_global_shortcuts
+                                                                                which_global_shortcuts,
+                                                                                which_shells,
+                                                                                set_shell_permission
 ```
 
 | Part | Where |
@@ -290,6 +296,7 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
 | Flags | The engine's `engine_flags`, `set_engine_flag` and `reset_engine_flags` commands, on Chromium's `about_flags`. The control socket's `restart_engine` restarts the engine. |
 | Camera and microphone | The engine's `media_devices` and `set_media_device` commands. They read and write Chrome's device ranking in the shell profile's prefs, which Chrome uses for a site that names no device. |
 | Icon and pointer themes | The host's `themes` lists the themes under each XDG data directory's `icons`, and pointer themes where the engine looks: in `XCURSOR_PATH` alone when it is set, else in the same folders and `~/.icons` (`domicile_xdg::icon_theme::installed`, `domicile_xdg::data_dirs::cursor_dirs`): an icon theme lists `Directories`, a pointer theme has `cursors`. |
+| What shells can do | The host's `shells` and `set_shell_permission` ask the compositor, which holds the answers (`domicile_host::shell_questions`). It takes a change only for a shell the user agreed to run, since an answer is also what lets a shell run. One it can't save holds until the desktop restarts, and Settings says so. |
 | Arranging monitors | A profile's map (`apps/settings/src/arrangement.ts`) draws each monitor that is on at its mode, turned and scaled, or 1920x1080 if it isn't plugged in. A drop lands against the nearest free edge, and writes a position for every monitor on the map. |
 | Monitors | The host's `monitors` asks the compositor `which_monitors`: each lit monitor's names (output name, connector, and its EDID name with either maker spelling), HDR state and mode. A profile monitor whose `display` names a plugged-in monitor that can't show HDR says "Not supported" in place of its switch. A monitor that isn't plugged in keeps its switch. The host follows the compositor's `displays` watch topic, so the page asks again when a monitor is plugged in. |
 | Shortcuts | The host's `desk_keys` asks `domicile`, which asks the compositor `which_shell_bindings`, `which_shell_commands` and `which_global_shortcuts`. It describes each binding by the shell command usage closest to it and names apps by their desktop entries (`domicile_launch::desk_keys`). The app adds the engine's `extensions` and finds the clashes (`desk-keys.ts`). |
