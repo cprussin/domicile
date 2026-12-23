@@ -473,7 +473,15 @@ fn takes(verb: &str) -> Option<Takes> {
             args: &[],
             rest: None,
         },
-        "agent" | "forget-agent" => one(&[Value::AgentName]),
+        "agent" => Takes {
+            flags: &[Flag {
+                name: "--sign-in",
+                value: Some(Value::Free),
+            }],
+            args: &[Value::AgentName],
+            rest: None,
+        },
+        "forget-agent" => one(&[Value::AgentName]),
         "stop-agent" => one(&[Value::AgentSession]),
         "ask-for-window" => Takes {
             flags: AGENT,

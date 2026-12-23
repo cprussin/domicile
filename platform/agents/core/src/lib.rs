@@ -28,7 +28,9 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread;
 use std::time::Duration;
 
-use domicile_host::system::{AgentChanged, AgentLease, AgentStopped, AgentTold, LetIn};
+use domicile_host::system::{
+    AgentChanged, AgentLease, AgentStopped, AgentTold, AskingAgent, LetIn,
+};
 use domicile_protocol::{
     AgentAction, AgentDialog, AgentReach, AgentSession, AgentWindow, CapturingKind, ConnectedAgent,
     KnownAgents, ListedWindow, PortalAnswer, PortalKind, RememberedAgent, SystemError,
@@ -77,7 +79,7 @@ pub struct Door {
     connected: Mutex<Vec<(u32, Arc<Mutex<AgentSession>>)>>,
     /// Agents the user stopped since they last answered its dialog: each
     /// asks next time, remembered or not, so a stop holds until they say.
-    stopped: Mutex<HashSet<String>>,
+    stopped: Mutex<HashSet<AskingAgent>>,
     /// `domicile --agents-full-control`: every agent not stopped is let reach
     /// the whole desk without the dialog, until the user stops any agent.
     full_control: FullControl,
@@ -140,12 +142,13 @@ impl Door {
         }
     }
 
-    /// Lets `agent` in: at once when it is remembered, else when the user
+    /// Lets `agent` in: at once when it is remembered, by its sign-in too if
+    /// it has one, else when the user
     /// allows it, offering `windows` but private browser windows. Blocks
     /// until the user answers, or the patience passes.
     pub fn let_in(
         self: &Arc<Self>,
-        agent: String,
+        agent: AskingAgent,
         windows: OpenWindows,
         told: AgentTold,
     ) -> Result<LetIn, SystemError> {
@@ -155,12 +158,12 @@ impl Door {
         let (reach, remember) = if remembered {
             (AgentReach::Desk, true)
         } else if full_control {
-            warn!(%agent, "an agent was given full control without asking (--agents-full-control)");
+            warn!(agent = %agent.name, "an agent was given full control without asking (--agents-full-control)");
             (AgentReach::Desk, false)
         } else {
             let offered = offered(windows());
             let kind = PortalKind::Agent(AgentDialog {
-                agent: agent.clone(),
+                agent: agent.name.clone(),
                 windows: offered.clone(),
                 current: None,
                 remembered: false,
@@ -181,9 +184,9 @@ impl Door {
         if remember {
             self.remembered.lock().unwrap().used(&agent, (self.clock)());
         }
-        debug!(%agent, ?reach, remembered, "an agent was let in");
+        debug!(agent = %agent.name, ?reach, remembered, "an agent was let in");
         let session = Arc::new(Mutex::new(AgentSession {
-            agent: agent.clone(),
+            agent: agent.name.clone(),
             reach: reach.clone(),
             actions: Vec::new(),
         }));
@@ -250,7 +253,7 @@ impl Door {
                     }
                 })
                 .collect(),
-            remembered: self.remembered.lock().unwrap().agents.clone(),
+            remembered: self.remembered.lock().unwrap().listed(),
         }
     }
 
@@ -273,9 +276,12 @@ impl Door {
         Ok(())
     }
 
-    /// Makes `agent` ask again next time.
+    /// Makes every agent named `agent` ask again next time.
     pub fn forget(&self, agent: &str) {
-        self.remembered.lock().unwrap().forget(agent);
+        self.remembered
+            .lock()
+            .unwrap()
+            .forget(|kept| kept.name == agent);
     }
 
     /// Asks the user again what agent session `id` may reach, unless they
@@ -296,7 +302,7 @@ impl Door {
             let current = session.lock().unwrap().reach.clone();
             let remembered = self.remembered.lock().unwrap().has(&agent);
             let kind = PortalKind::Agent(AgentDialog {
-                agent: agent.clone(),
+                agent: agent.name.clone(),
                 windows: offered.clone(),
                 current: Some(current),
                 remembered,
@@ -310,7 +316,7 @@ impl Door {
             let reach = match offered_only(reach, &offered) {
                 Ok(reach) => reach,
                 Err(why) => {
-                    warn!(%agent, %why.message, "the shell changed an agent to a window it did not offer");
+                    warn!(agent = %agent.name, %why.message, "the shell changed an agent to a window it did not offer");
                     return;
                 }
             };
@@ -319,7 +325,7 @@ impl Door {
                 if remember {
                     remembered.used(&agent, (self.clock)());
                 } else {
-                    remembered.forget(&agent);
+                    remembered.forget(|kept| *kept == agent);
                 }
             }
             let listed = {
@@ -333,7 +339,7 @@ impl Door {
                 .revise_session(id, move |kind| *kind = CapturingKind::Agent(listed))
                 .is_ok()
             {
-                debug!(%agent, ?reach, "an agent's reach was changed");
+                debug!(agent = %agent.name, ?reach, "an agent's reach was changed");
                 changed(reach);
             }
         });
@@ -345,7 +351,7 @@ struct Controls {
     door: Weak<Door>,
     /// The session's id, once listed.
     listed: Arc<OnceLock<u32>>,
-    agent: String,
+    agent: AskingAgent,
     session: Arc<Mutex<AgentSession>>,
     windows: OpenWindows,
     stopped: Mutex<Option<AgentStopped>>,
@@ -362,7 +368,7 @@ impl Controls {
                 if let Some(door) = self.door.upgrade() {
                     door.stopped.lock().unwrap().insert(self.agent.clone());
                     if door.full_control.end() {
-                        warn!(agent = %self.agent, "an agent was stopped, so agents no longer have full control: each asks again, and those let in without asking are stopped");
+                        warn!(agent = %self.agent.name, "an agent was stopped, so agents no longer have full control: each asks again, and those let in without asking are stopped");
                         let own = self.listed.get().copied();
                         let unasked = std::mem::take(&mut *door.unasked.lock().unwrap());
                         // Outside the lock: each stop comes back through here.
@@ -532,13 +538,31 @@ impl Drop for Lease {
 struct Remembered {
     path: Option<PathBuf>,
     /// Most recently used first.
-    agents: Vec<RememberedAgent>,
+    agents: Vec<KeptAgent>,
 }
 
 /// `agents.json`.
 #[derive(Default, Serialize, Deserialize)]
 struct Kept {
-    agents: Vec<RememberedAgent>,
+    agents: Vec<KeptAgent>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct KeptAgent {
+    #[serde(flatten)]
+    agent: RememberedAgent,
+    /// The sign-in it comes by; none for one on this computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sign_in: Option<String>,
+}
+
+impl KeptAgent {
+    fn asking(&self) -> AskingAgent {
+        AskingAgent {
+            name: self.agent.agent.clone(),
+            sign_in: self.sign_in.clone(),
+        }
+    }
 }
 
 impl Remembered {
@@ -549,26 +573,40 @@ impl Remembered {
         Remembered { path, agents }
     }
 
-    fn has(&self, agent: &str) -> bool {
-        self.agents.iter().any(|kept| kept.agent == agent)
+    fn has(&self, agent: &AskingAgent) -> bool {
+        self.agents.iter().any(|kept| kept.asking() == *agent)
+    }
+
+    /// Each name once, as last used: sign-ins may share one.
+    fn listed(&self) -> Vec<RememberedAgent> {
+        let mut named = HashSet::new();
+        self.agents
+            .iter()
+            .map(|kept| &kept.agent)
+            .filter(|kept| named.insert(&kept.agent))
+            .cloned()
+            .collect()
     }
 
     /// Remembers `agent`, as last used at `at_ms`.
-    fn used(&mut self, agent: &str, at_ms: u64) {
-        self.agents.retain(|kept| kept.agent != agent);
+    fn used(&mut self, agent: &AskingAgent, at_ms: u64) {
+        self.agents.retain(|kept| kept.asking() != *agent);
         self.agents.insert(
             0,
-            RememberedAgent {
-                agent: agent.into(),
-                last_used_ms: at_ms,
+            KeptAgent {
+                agent: RememberedAgent {
+                    agent: agent.name.clone(),
+                    last_used_ms: at_ms,
+                },
+                sign_in: agent.sign_in.clone(),
             },
         );
         self.save();
     }
 
-    fn forget(&mut self, agent: &str) {
+    fn forget(&mut self, forgotten: impl Fn(&AskingAgent) -> bool) {
         let before = self.agents.len();
-        self.agents.retain(|kept| kept.agent != agent);
+        self.agents.retain(|kept| !forgotten(&kept.asking()));
         if self.agents.len() != before {
             self.save();
         }
@@ -585,7 +623,7 @@ impl Remembered {
     }
 }
 
-fn read(path: &Path) -> Vec<RememberedAgent> {
+fn read(path: &Path) -> Vec<KeptAgent> {
     let parsed = fs::read(path)
         .map_err(|why| why.to_string())
         .and_then(|bytes| serde_json::from_slice::<Kept>(&bytes).map_err(|why| why.to_string()));
@@ -600,7 +638,7 @@ fn read(path: &Path) -> Vec<RememberedAgent> {
     }
 }
 
-fn write(path: &Path, agents: &[RememberedAgent]) -> io::Result<()> {
+fn write(path: &Path, agents: &[KeptAgent]) -> io::Result<()> {
     if let Some(directory) = path.parent() {
         fs::create_dir_all(directory)?;
     }
@@ -968,6 +1006,55 @@ mod tests {
             fs::read_to_string(&path).expect("the file is kept"),
             r#"{"agents":[]}"#
         );
+    }
+
+    #[test]
+    fn a_remembered_sign_in_lets_no_other_in_under_its_name() {
+        let state = tempfile::tempdir().expect("a temporary directory");
+        let path = state.path().join("agents.json");
+        let by = |sign_in: Option<&str>| AskingAgent {
+            name: "Claude (claude.ai)".into(),
+            sign_in: sign_in.map(str::to_string),
+        };
+        fs::write(
+            &path,
+            r#"{"agents":[
+                {"agent":"Claude (claude.ai)","last_used_ms":3,"sign_in":"a"},
+                {"agent":"Claude (claude.ai)","last_used_ms":2,"sign_in":"b"},
+                {"agent":"Claude Code","last_used_ms":1}
+            ]}"#,
+        )
+        .expect("the file is written");
+        let desk = desk(Some(path), Duration::from_millis(50));
+        let let_in = |agent: AskingAgent| {
+            let (told_it, _) = told();
+            desk.door
+                .let_in(agent, Arc::new(Vec::new), told_it)
+                .map(|let_in| let_in.reach)
+                .map_err(|error| error.kind)
+        };
+        let asked = Err(SystemErrorKind::Canceled);
+
+        assert_eq!(let_in(by(Some("a"))), Ok(AgentReach::Desk));
+        assert_eq!(let_in(by(Some("b"))), Ok(AgentReach::Desk));
+        assert_eq!(let_in(by(Some("c"))), asked, "another sign-in");
+        assert_eq!(let_in(by(None)), asked, "one on this computer");
+        assert_eq!(
+            let_in(AskingAgent {
+                name: "Claude Code".into(),
+                sign_in: Some("a".into()),
+            }),
+            asked,
+            "a sign-in under the name of one on this computer"
+        );
+
+        let names = |desk: &Desk| -> Vec<String> {
+            let remembered = desk.door.known().remembered;
+            remembered.into_iter().map(|kept| kept.agent).collect()
+        };
+        assert_eq!(names(&desk), ["Claude (claude.ai)", "Claude Code"]);
+        desk.door.forget("Claude (claude.ai)");
+        assert_eq!(names(&desk), ["Claude Code"], "each sign-in of the name");
     }
 
     #[test]

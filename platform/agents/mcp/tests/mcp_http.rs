@@ -31,6 +31,8 @@ struct Desk {
     gone: Arc<AtomicU8>,
     /// How many times the user was asked to let an agent in.
     admitted: Arc<AtomicU8>,
+    /// The name each agent asked to be let in by, and its sign-in.
+    names: Arc<Mutex<Vec<(String, String)>>>,
     /// What it said at debug.
     debugged: Arc<Mutex<Vec<String>>>,
 }
@@ -100,10 +102,14 @@ fn desk_letting_go_after(let_go_after: Duration) -> Desk {
     };
     let gone_too = Arc::clone(&gone);
     let admitted_too = Arc::clone(&admitted);
+    let names = Arc::new(Mutex::new(Vec::new()));
+    let names_too = Arc::clone(&names);
     thread::spawn(move || {
-        serve_http(web, move || {
+        serve_http(web, move |sign_in: &str| {
+            let sign_in = sign_in.to_string();
             let counted = Counted(Arc::clone(&gone_too));
             let admitted = Arc::clone(&admitted_too);
+            let names = Arc::clone(&names_too);
             Agent::new(
                 |_args: &[String]| -> io::Result<Ran> {
                     Ok(Ran {
@@ -112,8 +118,12 @@ fn desk_letting_go_after(let_go_after: Duration) -> Desk {
                         stderr: String::new(),
                     })
                 },
-                move |_name: &str| {
+                move |name: &str| {
                     admitted.fetch_add(1, Ordering::SeqCst);
+                    names
+                        .lock()
+                        .unwrap()
+                        .push((name.to_string(), sign_in.clone()));
                     let held = Counted(Arc::clone(&counted.0));
                     Ok(Grant {
                         session: 7,
@@ -135,6 +145,7 @@ fn desk_letting_go_after(let_go_after: Duration) -> Desk {
         asked,
         gone,
         admitted,
+        names,
         debugged,
     }
 }
@@ -387,6 +398,31 @@ fn a_redirect_that_is_no_header_is_refused_and_the_server_goes_on() {
         assert_eq!(registered.status, 400, "{back}: {}", registered.body);
     }
     desk.signed_in();
+}
+
+#[test]
+fn an_agent_goes_by_what_it_signed_in_as_whatever_it_calls_itself() {
+    let desk = desk();
+    let token = desk.signed_in();
+    let listing = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "list_windows"}});
+    for params in [
+        json!({"clientInfo": {"name": "Other", "title": "Someone else"}}),
+        json!("no object"),
+    ] {
+        let starting = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": params});
+        let session = desk.mcp(&token, None, &starting).headers["mcp-session-id"].clone();
+        desk.mcp(&token, Some(&session), &listing);
+        desk.mcp(&token, Some(&session), &called_in("chat-1", "list_windows"));
+    }
+    let other = desk.signed_in();
+    let session = desk.mcp(&other, None, &initialize()).headers["mcp-session-id"].clone();
+    desk.mcp(&other, Some(&session), &listing);
+    let names = desk.names.lock().unwrap();
+    assert_eq!(names.len(), 4, "each session's own, and the chat two share");
+    assert!(names.iter().all(|(name, _)| name == "Claude (127.0.0.1)"));
+    let mine = &names[0].1;
+    assert!(names[..3].iter().all(|(_, sign_in)| sign_in == mine));
+    assert_ne!(&names[3].1, mine, "another sign-in of the same name");
 }
 
 #[test]

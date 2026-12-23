@@ -413,7 +413,7 @@ fn agents_on_the_web_are_read_and_signed_out_from_mcps_files() {
     .unwrap();
     std::fs::write(
         dir.path().join("signed-in-agents.json"),
-        r#"{"clients":[{"id":"c1","name":"claude.ai","redirect_uris":[]}],"refresh":[{"hash":"h","client":"c1","used_ms":5}]}"#,
+        r#"{"clients":[{"id":"c1","name":"Claude","redirect_uris":["https://claude.ai/back"]}],"refresh":[{"hash":"h","client":"c1","used_ms":5}]}"#,
     )
     .unwrap();
     assert_eq!(
@@ -422,7 +422,7 @@ fn agents_on_the_web_are_read_and_signed_out_from_mcps_files() {
             "id": 23,
             "type": "web_agents",
             "status": {"address": "https://desk.relay.example/mcp", "ready": true, "problem": null},
-            "signed_in": [{"client": "c1", "name": "claude.ai", "last_used_ms": 5}],
+            "signed_in": [{"client": "c1", "name": "Claude (claude.ai)", "last_used_ms": 5}],
         })
     );
     assert_eq!(
