@@ -172,6 +172,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Try again in Settings reconnects right away when the relay can't be reached, and a certificate problem stays on show after the relay comes back.
 - A relay that takes the connection but never answers no longer leaves your desktop unreachable until it restarts.
 - An agent you sign out stays signed out when another one connects.
+- An agent on the web stays signed in when your connection drops as it renews its sign-in.
 - Agents' broken connections close, instead of piling up as you move between networks.
 - Settings lists an agent only while it's signed in, not after 30 days unused.
 - The relay and your desktop limit how many connections and agents that never sign in they hold, and an agent's session is only its own.
