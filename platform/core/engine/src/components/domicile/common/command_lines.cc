@@ -111,6 +111,8 @@ bool Read(const base::Value& value, bool& out, Path& at) {
 bool ReadFields(const base::DictValue& dict, Package& out, Path& at);
 bool Read(const base::Value& value, Package& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandLoadShell& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandShowTrialCard& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandHideTrialCard& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandRunApp& out, Path& at);
 bool Named(std::string_view name, AppReuse& out);
 bool Read(const base::Value& value, AppReuse& out, Path& at);
@@ -379,6 +381,16 @@ bool ReadFields(const base::DictValue& dict, CommandLoadShell& out, Path& at) {
          Required(dict, "package", out.package, at) &&
          Required(dict, "root", out.root, at) &&
          Required(dict, "version", out.version, at);
+}
+
+bool ReadFields(const base::DictValue& dict, CommandShowTrialCard& out, Path& at) {
+  return Required(dict, "back_to", out.back_to, at) &&
+         Required(dict, "trying", out.trying, at) &&
+         Required(dict, "version", out.version, at);
+}
+
+bool ReadFields(const base::DictValue& dict, CommandHideTrialCard& out, Path& at) {
+  return Required(dict, "version", out.version, at);
 }
 
 bool ReadFields(const base::DictValue& dict, CommandRunApp& out, Path& at) {
@@ -808,6 +820,12 @@ bool ReadFields(const base::DictValue& dict, Command& out, Path& at) {
   if (*tag == "load_shell") {
     return ReadFields(dict, out.emplace<CommandLoadShell>(), at);
   }
+  if (*tag == "show_trial_card") {
+    return ReadFields(dict, out.emplace<CommandShowTrialCard>(), at);
+  }
+  if (*tag == "hide_trial_card") {
+    return ReadFields(dict, out.emplace<CommandHideTrialCard>(), at);
+  }
   if (*tag == "run_app") {
     return ReadFields(dict, out.emplace<CommandRunApp>(), at);
   }
@@ -1010,6 +1028,8 @@ std::string_view NameOf(SiteAccessMode value) {
 
 bool ReadsCommand(std::string_view type) {
   return type == "load_shell" ||
+         type == "show_trial_card" ||
+         type == "hide_trial_card" ||
          type == "run_app" ||
          type == "open_url" ||
          type == "site_permissions" ||

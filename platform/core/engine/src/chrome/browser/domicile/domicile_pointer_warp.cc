@@ -12,6 +12,7 @@
 #include "base/check.h"
 #include "base/logging.h"
 #include "chrome/browser/domicile/domicile_own_screen.h"
+#include "chrome/browser/domicile/domicile_trial_card.h"
 #include "components/domicile/browser/desk_geometry.h"
 #include "components/domicile/browser/desk_pointer.h"
 #include "components/domicile/browser/pointer_warp.h"
@@ -105,6 +106,10 @@ void WarpPointerIn(content::GlobalRenderFrameHostId frame_id,
     // unexpected renderer. See `PointerWarpTarget`.
     LOG(WARNING) << "domicile: a page asked for the pointer to be put at " << x
                  << "," << y << ", which is nowhere in its window";
+    return;
+  }
+  // Nor on a button of the card over a shell being tried.
+  if (TrialCardCovers(*root, *at)) {
     return;
   }
   root->GetHost()->MoveCursorToLocationInDIP(*at);

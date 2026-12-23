@@ -56,6 +56,27 @@ struct CommandLoadShell {
                          const CommandLoadShell&) = default;
 };
 
+// Shows a card over the shell being tried, with a way to keep it and one
+// back. Answered once the card is gone.
+struct CommandShowTrialCard {
+  // The name of the one going back serves.
+  std::string back_to;
+  // The tried shell's name, for a person to read.
+  std::string trying;
+  uint32_t version = 0;
+
+  friend bool operator==(const CommandShowTrialCard&,
+                         const CommandShowTrialCard&) = default;
+};
+
+// Takes that card down, if one is up.
+struct CommandHideTrialCard {
+  uint32_t version = 0;
+
+  friend bool operator==(const CommandHideTrialCard&,
+                         const CommandHideTrialCard&) = default;
+};
+
 struct CommandRunApp {
   std::optional<std::string> fragment;
   std::string module;
@@ -443,6 +464,8 @@ struct CommandPrivateAreas {
 // Which one its `type` names.
 using Command = std::variant<
     CommandLoadShell,
+    CommandShowTrialCard,
+    CommandHideTrialCard,
     CommandRunApp,
     CommandOpenUrl,
     CommandSitePermissions,
@@ -501,6 +524,12 @@ inline constexpr std::string_view kTypeOf = std::string_view();
 template <>
 inline constexpr std::string_view kTypeOf<CommandLoadShell> =
     "load_shell";
+template <>
+inline constexpr std::string_view kTypeOf<CommandShowTrialCard> =
+    "show_trial_card";
+template <>
+inline constexpr std::string_view kTypeOf<CommandHideTrialCard> =
+    "hide_trial_card";
 template <>
 inline constexpr std::string_view kTypeOf<CommandRunApp> =
     "run_app";

@@ -435,6 +435,12 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 
 {"type":"private_areas","version":1}
 {"type":"private_areas","areas":[{"x":100,"y":50,"width":1280,"height":720}]}   |   {"type":"refused","why":"…"}
+
+{"type":"show_trial_card","version":1,"trying":"Harbor","back_to":"Manganese"}
+{"type":"trial_card","closed":"keep"}   |   {"type":"refused","why":"…"}
+
+{"type":"hide_trial_card","version":1}
+{"type":"set"}
 ```
 
 - Without the switch, the engine binds nothing. Every desktop `domicile`
@@ -442,7 +448,7 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 - Requests are served side by side, up to 32 at once; further clients wait
   their turn. A client has 10 seconds to send its line and 10 to read the
   reply. A command that has not answered in 2 minutes is refused, and may
-  still be carried out. See `components/domicile/browser/command_server.h`.
+  still be carried out. `show_trial_card` has no limit. See `components/domicile/browser/command_server.h`.
 - `load_shell`, `run_app` and `open_url` that arrive while the shell window's
   first page is loading wait up to 3 seconds for it to commit, then refuse.
   With no shell window at all, they refuse at once. The 3 seconds is under the
@@ -647,6 +653,10 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   their shadows and outlines, cut where an in-flow ancestor clips them, and
   nothing under `opacity: 0` or `visibility: hidden`. Refused when the shell's page goes
   before it answers. None without a shell.
+- `show_trial_card` puts a card over the shell the user is trying
+  ([TRYING-A-SHELL.md](/docs/architecture/TRYING-A-SHELL.md)). It answers once
+  the card is gone: `keep` or `back` for the button the user pressed, or `hidden`
+  for one that `hide_trial_card` or another `show_trial_card` took down.
 - It is its own socket because the compositor has no part in choosing the
   shell. The supervisor also passes it at
   launch as `--domicile-shell-root` and `--domicile-shell-module`. See

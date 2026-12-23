@@ -110,6 +110,11 @@ struct Told {
   std::optional<DebugPipe> debug_pipe;
   std::optional<int> min_log_level;
   std::string vmodule;
+  std::string trying;
+  std::string back_to;
+  // Set while a trial's card is up.
+  TrialCardGone card;
+  bool hid_card = false;
 };
 
 // The id the recording `load_unpacked` gives what it loads, and the one the
@@ -573,6 +578,18 @@ std::string Answer(std::string_view line,
                                                          {.id = "7"}}
                       : std::vector<BrowserWindowLayout>();
   };
+  // A card stays up until the test takes it down.
+  auto show_trial_card = [told, has_window](const TrialCard& card,
+                                            TrialCardGone gone) {
+    told->trying = card.trying;
+    told->back_to = card.back_to;
+    if (!has_window) {
+      std::move(gone).Run(base::unexpected("no shell is up"));
+      return;
+    }
+    told->card = std::move(gone);
+  };
+  auto hide_trial_card = [told]() { told->hid_card = true; };
   told->reply.clear();
   AnswerCommand(line,
                 {.load_shell = load_shell,
@@ -610,7 +627,9 @@ std::string Answer(std::string_view line,
                  .open_devtools = open_devtools,
                  .set_log_levels = set_log_levels,
                  .list_browser_windows = list_browser_windows,
-                 .find_private_areas = find_private_areas},
+                 .find_private_areas = find_private_areas,
+                 .show_trial_card = show_trial_card,
+                 .hide_trial_card = hide_trial_card},
                 base::BindOnce([](std::string* out,
                                   std::string line) { *out = std::move(line); },
                                &told->reply));
@@ -2470,6 +2489,53 @@ TEST(CommandProtocolTest, RefusesToOpenDevToolsOnNothingSayingWhy) {
              /*has_window=*/false);
   EXPECT_EQ(TypeOf(gone), "refused");
   EXPECT_THAT(WhyOf(gone), HasSubstr("no browser window w9"));
+}
+
+constexpr char kTryingHarbor[] =
+    R"({"type":"show_trial_card","version":1,"trying":"Harbor",)"
+    R"("back_to":"Manganese"})";
+
+TEST(CommandProtocolTest, SaysHowATrialsCardClosedOnceItHas) {
+  for (const auto& [closed, name] :
+       {std::pair(command_wire::TrialCardClosed::kKeep, "keep"),
+        std::pair(command_wire::TrialCardClosed::kBack, "back"),
+        std::pair(command_wire::TrialCardClosed::kHidden, "hidden")}) {
+    Told told;
+    EXPECT_EQ(Answer(kTryingHarbor, &told), "") << name;
+    EXPECT_EQ(told.trying, "Harbor");
+    EXPECT_EQ(told.back_to, "Manganese");
+
+    std::move(told.card).Run(closed);
+    EXPECT_EQ(TypeOf(told.reply), "trial_card") << name;
+    EXPECT_THAT(told.reply,
+                HasSubstr(base::StrCat({R"("closed":")", name, R"(")"})));
+  }
+}
+
+TEST(CommandProtocolTest, RefusesATrialsCardItCannotShow) {
+  Told told;
+  const std::string refused =
+      Answer(kTryingHarbor, &told, /*has_window=*/false);
+  EXPECT_EQ(TypeOf(refused), "refused");
+  EXPECT_THAT(WhyOf(refused), HasSubstr("no shell is up"));
+
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"show_trial_card","version":1})", &told)),
+            "refused");
+}
+
+TEST(CommandProtocolTest, OnlyATrialsCardAwaitsTheUser) {
+  EXPECT_TRUE(AwaitsTheUser(kTryingHarbor));
+  for (const char* line : {R"({"type":"hide_trial_card","version":1})",
+                           R"({"version":1})", "show_trial_card", ""}) {
+    EXPECT_FALSE(AwaitsTheUser(line)) << line;
+  }
+}
+
+TEST(CommandProtocolTest, HidesATrialsCard) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"hide_trial_card","version":1})", &told)),
+            "set");
+  EXPECT_TRUE(told.hid_card);
 }
 
 }  // namespace

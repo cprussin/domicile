@@ -145,6 +145,7 @@ base::Value ValueOf(const EngineFlag& value);
 base::DictValue FieldsOf(const EngineFlags& value);
 base::DictValue FieldsOf(const ReplyEngineFlags& value);
 base::DictValue FieldsOf(const ReplyDisableWhileTyping& value);
+base::DictValue FieldsOf(const ReplyTrialCard& value);
 base::DictValue FieldsOf(const ReplyDevtools& value);
 base::DictValue FieldsOf(const ReplyDebugPipe& value);
 base::DictValue FieldsOf(const BrowserWindowLayout& value);
@@ -618,6 +619,12 @@ base::DictValue FieldsOf(const ReplyDisableWhileTyping& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const ReplyTrialCard& value) {
+  base::DictValue dict;
+  dict.Set("closed", ValueOf(value.closed));
+  return dict;
+}
+
 base::DictValue FieldsOf(const ReplyDevtools& value) {
   base::DictValue dict;
   dict.Set("result", ValueOf(value.result));
@@ -797,6 +804,12 @@ base::DictValue WriteLine(const ReplyDisableWhileTyping& line) {
   return dict;
 }
 
+base::DictValue WriteLine(const ReplyTrialCard& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "trial_card");
+  return dict;
+}
+
 base::DictValue WriteLine(const ReplyDevtools& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "devtools");
@@ -839,6 +852,18 @@ std::string_view NameOf(FlagReason value) {
       return "unchecked";
     case FlagReason::kCommandLine:
       return "command_line";
+  }
+  NOTREACHED();
+}
+
+std::string_view NameOf(TrialCardClosed value) {
+  switch (value) {
+    case TrialCardClosed::kKeep:
+      return "keep";
+    case TrialCardClosed::kBack:
+      return "back";
+    case TrialCardClosed::kHidden:
+      return "hidden";
   }
   NOTREACHED();
 }

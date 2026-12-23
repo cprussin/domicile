@@ -8,7 +8,7 @@
     "react-dom": "catalog:",
     "zod": "catalog:"
   },
-  "description": "The page of Domicile's own screen, which asks what a shell may do.",
+  "description": "The pages of Domicile's own screen, which asks what a shell may do, and of the card over a shell being tried.",
   "devDependencies": {
     "@cprussin/tsconfig": "catalog:",
     "@domicile-desktop/test-support": "workspace:*",
@@ -36,6 +36,12 @@
         },
         "why": "The page of Domicile's own screen: the browser process asks a question by calling this function by name, as chrome:// pages are called. The page keeps it for that call alone; no other page can reach it."
       },
+      "globalThis.askAboutTrial = ask": {
+        "files": {
+          "src/engine.ts": 1
+        },
+        "why": "The page of Domicile's own screen: the browser process asks a question by calling this function by name, as chrome:// pages are called. The page keeps it for that call alone; no other page can reach it."
+      },
       "globalThis.askForApp = ask": {
         "files": {
           "src/engine.ts": 1
@@ -58,7 +64,7 @@
     "layer": "app",
     "network": {
       "files": {
-        "src/engine.ts": 4
+        "src/engine.ts": 5
       },
       "why": "The page makes no request. The reader counts a function put on the global object here, since any script of the page can call it: see `globals`."
     }

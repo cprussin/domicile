@@ -77,6 +77,7 @@ TOGETHER=(
   guard-headless-desk
   guard-night-light-over-blur
   guard-own-screen
+  guard-trial-card
   guard-engine-stays-quiet
   guard-shell-hmr
   guard-webview-scale-animation

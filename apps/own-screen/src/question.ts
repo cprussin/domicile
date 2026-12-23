@@ -3,22 +3,13 @@ import { SHELL_PERMISSION_WORDS } from "@domicile-desktop/sdk-component-library/
 import { z } from "zod";
 
 import { plainText } from "./plain-text";
+import { shellNameSchema } from "./shell-name";
 
 /** What a shell wants, as the browser says it. */
 export type Question = z.infer<typeof questionSchema>;
 
 const isPermission = (name: string): name is Permission =>
   Object.hasOwn(SHELL_PERMISSION_WORDS, name);
-
-/** The longest name the buttons fit, in characters. */
-const NAME_FITS = 24;
-
-const shortened = (name: string): string => {
-  const characters = [...name];
-  return characters.length > NAME_FITS
-    ? `${characters.slice(0, NAME_FITS).join("").trimEnd()}…`
-    : name;
-};
 
 /**
  * What the browser calls `askAboutShell` with. A permission this page has no
@@ -28,7 +19,7 @@ export const questionSchema = z.strictObject({
   /** Whether the shell has not run before. */
   firstUse: z.boolean(),
   id: z.int(),
-  name: z.string().transform((name) => shortened(plainText(name))),
+  name: shellNameSchema,
   permissions: z.array(
     z.strictObject({
       permission: z

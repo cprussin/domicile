@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "base/values.h"
+#include "content/public/browser/web_contents_delegate.h"
 
 namespace content {
 class WebContents;
@@ -16,40 +17,62 @@ class GURL;
 
 namespace domicile {
 
-// What the page of Domicile's own screen says to the browser.
+// Domicile's own pages, which it draws above the shell.
+enum class OwnPage {
+  // What a shell may do, on Domicile's own screen.
+  kQuestion,
+  // The card over a shell the user is trying.
+  kTrial,
+};
+
+// What one of the pages says to the browser.
 class OwnScreenPageListener {
  public:
-  // The page runs, and can be asked a question.
+  // The page runs, and can be shown what to ask.
   virtual void PageReady() = 0;
-  // The page drew the question.
-  virtual void PageDrewQuestion() = 0;
-  // The user answered. See `OwnScreenQuestion::Read`.
+  // The page drew it. The trial's card says its size: see `TrialCardBounds`.
+  virtual void PageDrew(const base::ListValue& drew) = 0;
+  // The user answered. See `OwnScreenQuestion::Read` and `TrialCardPick`.
   virtual void PageAnswered(const base::ListValue& answer) = 0;
   // The page wants something of the user's folders. See `AnswerFolders`.
-  virtual void PageAskedFolders(int id, base::DictValue ask) = 0;
+  virtual void PageAskedFolders(int id, base::DictValue ask) {}
 
  protected:
   virtual ~OwnScreenPageListener() = default;
 };
 
-// Registers the page, `chrome://domicile-own-screen/`, whose files are in the
-// directory --domicile-own-screen-root names. A chrome:// page is in a process
-// no other page shares, and neither a shell nor a <webview> can open or embed
-// it. One opened any other way than by the screen hears no question.
+// Keeps one of the pages from opening anything over itself, or taking a drop.
+class OwnScreenPageDelegate : public content::WebContentsDelegate {
+ public:
+  bool HandleContextMenu(content::RenderFrameHost& frame,
+                         const content::ContextMenuParams& params) override;
+  bool ShouldSuppressDialogs(content::WebContents* source) override;
+  bool CanDragEnter(content::WebContents* source,
+                    const content::DropData& data,
+                    blink::DragOperationsMask allowed) override;
+};
+
+// Registers the pages, at `chrome://domicile-own-screen/`, whose files are in
+// the directory --domicile-own-screen-root names. A chrome:// page is in a
+// process no other page shares, and neither a shell nor a <webview> can open or
+// embed it. One opened any other way than by `LoadOwnScreenPage` hears nothing.
 void RegisterOwnScreenPage();
 
-// Where the page is.
-GURL OwnScreenPageUrl();
+// Where `page` is.
+GURL OwnScreenPageUrl(OwnPage page);
 
-// Loads the page in `contents`, which tells `listener`. Both must outlive the
+// Loads `page` in `contents`, which tells `listener`. Both must outlive the
 // page.
 void LoadOwnScreenPage(content::WebContents& contents,
+                       OwnPage page,
                        OwnScreenPageListener& listener);
 
-// Calls the page's function `ask` with `question`. See `OwnScreenQuestion`.
+// Calls the function `ask` that the page in `contents` defines, with what to
+// show: an `OwnScreenQuestion`, or `kAskAboutTrial` with the names in a
+// `TrialCard`.
 void AskOwnScreenPage(content::WebContents& contents,
                       std::string_view ask,
-                      const base::DictValue& question);
+                      const base::DictValue& asked);
 
 // Gives the page the reply to what it asked of the user's folders as `id`.
 void TellOwnScreenPageFolders(content::WebContents& contents,

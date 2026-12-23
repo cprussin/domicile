@@ -43,8 +43,8 @@ class CommandServer {
  public:
   // How long a client has to send its whole request.
   static constexpr base::TimeDelta kRequestWithin = base::Seconds(10);
-  // How long a command has to answer. Longer than any caller waits: the
-  // longest is a minute, for clearing browsing data.
+  // How long a command has to answer, unless it `AwaitsTheUser`. Longer than
+  // any caller waits: the longest is a minute, for clearing browsing data.
   static constexpr base::TimeDelta kAnswerWithin = base::Seconds(120);
   // How long a client has to read its whole reply.
   static constexpr base::TimeDelta kReadReplyWithin = base::Seconds(10);

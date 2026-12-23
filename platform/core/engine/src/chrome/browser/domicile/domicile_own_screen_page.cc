@@ -17,6 +17,7 @@
 #include "base/logging.h"
 #include "base/memory/raw_ref.h"
 #include "base/memory/ref_counted_memory.h"
+#include "base/notreached.h"
 #include "base/supports_user_data.h"
 #include "base/task/thread_pool.h"
 #include "components/domicile/common/domicile_scheme.h"
@@ -37,8 +38,9 @@ namespace {
 
 constexpr char kHost[] = "domicile-own-screen";
 constexpr char kIndex[] = "index.html";
+constexpr char kTrial[] = "trial.html";
 
-// What the page sends (`chrome.send`).
+// What a page sends (`chrome.send`).
 constexpr char kReady[] = "ready";
 constexpr char kDrew[] = "drew";
 constexpr char kAnswer[] = "answer";
@@ -93,9 +95,9 @@ class Handler : public content::WebUIMessageHandler {
     }
   }
 
-  void Drew(const base::ListValue&) {
+  void Drew(const base::ListValue& drew) {
     if (OwnScreenPageListener* listener = Heard()) {
-      listener->PageDrewQuestion();
+      listener->PageDrew(drew);
     }
   }
 
@@ -133,7 +135,7 @@ scoped_refptr<base::RefCountedMemory> Read(const base::FilePath& file) {
   std::string bytes;
   if (!base::ReadFileToString(file, &bytes)) {
     PLOG(ERROR) << "domicile: cannot read " << file.value()
-                << ", part of the page Domicile's own screen shows";
+                << ", part of what Domicile draws above the shell";
     return nullptr;
   }
   return base::MakeRefCounted<base::RefCountedString>(std::move(bytes));
@@ -146,7 +148,7 @@ void Serve(const std::string& path,
           kDomicileOwnScreenRootSwitch);
   const base::FilePath file = base::FilePath::FromUTF8Unsafe(FileOf(path));
   if (root.empty() || file.IsAbsolute() || file.ReferencesParent()) {
-    LOG(ERROR) << "domicile: Domicile's own screen has no " << file.value()
+    LOG(ERROR) << "domicile: Domicile's own pages have no " << file.value()
                << " under --" << kDomicileOwnScreenRootSwitch << "=\""
                << root.value() << "\"";
     std::move(got).Run(nullptr);
@@ -178,29 +180,54 @@ class OwnScreenUI : public content::WebUIController {
 
 }  // namespace
 
+bool OwnScreenPageDelegate::HandleContextMenu(
+    content::RenderFrameHost&,
+    const content::ContextMenuParams&) {
+  return true;
+}
+
+bool OwnScreenPageDelegate::ShouldSuppressDialogs(content::WebContents*) {
+  return true;
+}
+
+bool OwnScreenPageDelegate::CanDragEnter(content::WebContents*,
+                                         const content::DropData&,
+                                         blink::DragOperationsMask) {
+  return false;
+}
+
 void RegisterOwnScreenPage() {
   content::WebUIConfigMap::GetInstance().AddWebUIConfig(
       std::make_unique<content::DefaultWebUIConfig<OwnScreenUI>>(
           content::kChromeUIScheme, kHost));
 }
 
-GURL OwnScreenPageUrl() {
-  return GURL(std::string(content::kChromeUIScheme) + "://" + kHost + "/");
+GURL OwnScreenPageUrl(OwnPage page) {
+  const std::string root =
+      std::string(content::kChromeUIScheme) + "://" + kHost + "/";
+  switch (page) {
+    case OwnPage::kQuestion:
+      return GURL(root);
+    case OwnPage::kTrial:
+      return GURL(root + kTrial);
+  }
+  NOTREACHED();
 }
 
 void LoadOwnScreenPage(content::WebContents& contents,
+                       OwnPage page,
                        OwnScreenPageListener& listener) {
   Listener::Set(contents, listener);
   contents.GetController().LoadURLWithParams(
-      content::NavigationController::LoadURLParams(OwnScreenPageUrl()));
+      content::NavigationController::LoadURLParams(OwnScreenPageUrl(page)));
 }
 
 void AskOwnScreenPage(content::WebContents& contents,
                       std::string_view ask,
-                      const base::DictValue& question) {
+                      const base::DictValue& asked) {
   content::WebUI* web_ui = contents.GetWebUI();
-  CHECK(web_ui) << "Domicile's own screen asked before its page was ready";
-  web_ui->CallJavascriptFunctionUnsafe(ask, question);
+  CHECK(web_ui) << "one of Domicile's own pages asked before it was ready";
+  web_ui->CallJavascriptFunctionUnsafe(ask, asked);
 }
 
 void TellOwnScreenPageFolders(content::WebContents& contents,

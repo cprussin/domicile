@@ -37,6 +37,7 @@
 #include "chrome/browser/domicile/domicile_media_devices.h"
 #include "chrome/browser/domicile/domicile_shell_package.h"
 #include "chrome/browser/domicile/domicile_site_data.h"
+#include "chrome/browser/domicile/domicile_trial_card.h"
 #include "chrome/browser/profiles/profile.h"
 #include "base/task/bind_post_task.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection.h"
@@ -850,7 +851,7 @@ void SetEngineLogLevels(int min_level, const std::string& vmodule) {
 // and loading a shell navigates a window. `reply` may be called from any
 // thread, and later for `load_shell`, `run_app`,
 // `open_url`, `load_unpacked`, the History app's commands, site data,
-// `devtools` and `private_areas`.
+// `devtools`, `private_areas` and `show_trial_card`.
 void AnswerOnUIThread(const std::string& line, ServerReply reply) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
   // Shared with the reply, which most commands give after this returns.
@@ -894,7 +895,9 @@ void AnswerOnUIThread(const std::string& line, ServerReply reply) {
                  .open_devtools = &OpenDevToolsOn,
                  .set_log_levels = &SetEngineLogLevels,
                  .list_browser_windows = &ListDeskBrowserWindows,
-                 .find_private_areas = &FindShellPrivateAreas},
+                 .find_private_areas = &FindShellPrivateAreas,
+                 .show_trial_card = &ShowTrialCard,
+                 .hide_trial_card = &HideTrialCard},
                 base::BindOnce(
                     [](scoped_refptr<
                            base::RefCountedData<std::optional<DebugPipe>>>

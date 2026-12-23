@@ -703,6 +703,25 @@ using PrivateAreasFound = base::OnceCallback<void(
 // window's title. Runs `found` once, possibly after returning.
 using FindPrivateAreas = base::FunctionRef<void(PrivateAreasFound found)>;
 
+// The card over a shell the user is trying, for `show_trial_card`.
+struct TrialCard {
+  // The shell's name, and the one going back serves.
+  std::string trying;
+  std::string back_to;
+};
+
+// Runs once with what took the card down, or why the engine can't show it.
+using TrialCardGone = base::OnceCallback<void(
+    base::expected<command_wire::TrialCardClosed, std::string> closed)>;
+
+// Carries out `show_trial_card`, in place of any card that is up. Runs `gone`
+// once the card is, which is as late as the user likes.
+using ShowTrialCardOver =
+    base::FunctionRef<void(const TrialCard& card, TrialCardGone gone)>;
+
+// Carries out `hide_trial_card`. Does nothing while no card is up.
+using HideTrialCardNow = base::FunctionRef<void()>;
+
 // Carries out `set_log_levels`: logs at `min_level` and VLOGs at `vmodule` in
 // every engine process, and in those started later.
 using SetLogLevels =
@@ -746,6 +765,8 @@ struct CommandActions {
   SetLogLevels set_log_levels;
   ListBrowserWindowLayouts list_browser_windows;
   FindPrivateAreas find_private_areas;
+  ShowTrialCardOver show_trial_card;
+  HideTrialCardNow hide_trial_card;
 };
 
 // Receives the reply line, including its trailing newline.
@@ -756,10 +777,17 @@ using CommandReply = base::OnceCallback<void(std::string)>;
 // `load_unpacked`, `browser_profiles`, `site_privacy`, `history`, `visits`,
 // `delete_history`, `import_visits`, `remove_imported_visits`,
 // `clear_browsing_data`, `site_data`, `clear_site_data`, `devtools`,
-// `open_devtools` and `private_areas`, which answer once their action is done.
+// `open_devtools` and `private_areas`, which answer once their action is done,
+// and `show_trial_card`, which answers once the card is gone.
+//
+// AwaitsTheUser says which lines are the last kind.
 void AnswerCommand(std::string_view line,
                    const CommandActions& actions,
                    CommandReply reply);
+
+// Whether `line` is a request answered once the user acts, however long they
+// take, as `show_trial_card` is.
+bool AwaitsTheUser(std::string_view line);
 
 // Returns the refusal reply line for `why`.
 //

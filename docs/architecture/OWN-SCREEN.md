@@ -51,6 +51,9 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 | `chrome.send("answer", [id, "agreed", […]])` | the user allowed these permissions, all of them asked for |
 | `chrome.send("answer", [id, "declined"])` | the user said no |
 
+The same root has `trial.html`, the card over
+[a shell the user is trying](TRYING-A-SHELL.md).
+
 ## Key decisions
 
 - **A window over a layer or a dialog.** A shell's popups, menus and tooltips

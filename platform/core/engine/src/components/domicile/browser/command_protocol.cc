@@ -1226,6 +1226,32 @@ void Answer(const command_wire::CommandDebugPipe& command,
   std::move(reply).Run(Line(command_wire::ReplyDebugPipe()));
 }
 
+void Answer(const command_wire::CommandShowTrialCard& command,
+            const CommandActions& actions,
+            CommandReply reply) {
+  actions.show_trial_card(
+      {.trying = command.trying, .back_to = command.back_to},
+      base::BindOnce(
+          [](CommandReply reply,
+             base::expected<command_wire::TrialCardClosed, std::string>
+                 closed) {
+            if (!closed.has_value()) {
+              std::move(reply).Run(RefusedCommand(closed.error()));
+              return;
+            }
+            std::move(reply).Run(
+                Line(command_wire::ReplyTrialCard{.closed = closed.value()}));
+          },
+          std::move(reply)));
+}
+
+void Answer(const command_wire::CommandHideTrialCard&,
+            const CommandActions& actions,
+            CommandReply reply) {
+  actions.hide_trial_card();
+  std::move(reply).Run(Line(command_wire::ReplySet()));
+}
+
 void Answer(const command_wire::CommandOpenDevtools& command,
             const CommandActions& actions,
             CommandReply reply) {
@@ -1326,6 +1352,14 @@ SitePrivacyChange::~SitePrivacyChange() = default;
 
 std::string RefusedCommand(std::string_view why) {
   return Line(command_wire::ReplyRefused{.why = std::string(why)});
+}
+
+bool AwaitsTheUser(std::string_view line) {
+  const std::optional<base::DictValue> request =
+      base::JSONReader::ReadDict(line, base::JSON_PARSE_RFC);
+  const std::string* type = request ? request->FindString("type") : nullptr;
+  return type != nullptr &&
+         *type == command_wire::kTypeOf<command_wire::CommandShowTrialCard>;
 }
 
 void AnswerCommand(std::string_view line,

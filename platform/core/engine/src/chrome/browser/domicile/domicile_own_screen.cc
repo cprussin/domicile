@@ -46,7 +46,6 @@
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/domicile_desk.h"
 #include "content/public/browser/web_contents.h"
-#include "content/public/browser/web_contents_delegate.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "third_party/skia/include/core/SkColor.h"
 #include "ui/aura/client/capture_client.h"
@@ -89,7 +88,7 @@ constexpr float kDeskOpacity = 0.35f;
 // One question, from being asked to being answered. Owned by `OwnScreen`, whose
 // callback deletes it.
 class Asking : public OwnScreenPageListener,
-               public content::WebContentsDelegate,
+               public OwnScreenPageDelegate,
                public content::WebContentsObserver,
                public ui::EventHandler,
                public RootWatchOwner,
@@ -110,7 +109,7 @@ class Asking : public OwnScreenPageListener,
     contents_->SetPageBaseBackgroundColor(SK_ColorTRANSPARENT);
     Observe(contents_.get());
     Wait();
-    LoadOwnScreenPage(*contents_, *this);
+    LoadOwnScreenPage(*contents_, OwnPage::kQuestion, *this);
   }
 
   Asking(const Asking&) = delete;
@@ -142,7 +141,7 @@ class Asking : public OwnScreenPageListener,
     ready_ = true;
     AskOwnScreenPage(*contents_, question_.ask, question_.page);
   }
-  void PageDrewQuestion() override {
+  void PageDrew(const base::ListValue&) override {
     if (window_ == nullptr) {
       PutUp();
     }
@@ -168,16 +167,6 @@ class Asking : public OwnScreenPageListener,
   }
 
   // content::WebContentsDelegate:
-  bool HandleContextMenu(content::RenderFrameHost&,
-                         const content::ContextMenuParams&) override {
-    return true;
-  }
-  bool ShouldSuppressDialogs(content::WebContents*) override { return true; }
-  bool CanDragEnter(content::WebContents*,
-                    const content::DropData&,
-                    blink::DragOperationsMask) override {
-    return false;
-  }
   void RendererUnresponsive(content::WebContents*,
                             content::RenderWidgetHost*,
                             base::RepeatingClosure) override {

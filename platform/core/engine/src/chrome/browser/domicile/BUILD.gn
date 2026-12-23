@@ -163,6 +163,8 @@ source_set("domicile") {
     "domicile_site_data.h",
     "domicile_tab_helpers.cc",
     "domicile_tab_helpers.h",
+    "domicile_trial_card.cc",
+    "domicile_trial_card.h",
     "domicile_window_controller.cc",
     "domicile_window_controller.h",
   ]
@@ -264,6 +266,8 @@ source_set("domicile") {
     "//components/domicile:own_screen_folders",
     "//components/domicile:own_screen_input",
     "//components/domicile:own_screen_queue",
+    # The card over a shell the user is trying.
+    "//components/domicile:trial_card",
     "//components/domicile:written_lines",
     # Hears a tap of Super alone for the shell, from aura's own events.
     "//components/domicile:desk_modifier_taps",

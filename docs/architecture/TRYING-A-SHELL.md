@@ -25,6 +25,31 @@ try-shell ── try_shell ──► launcher ── load_shell ─────�
   configured one it is instead of. Nothing is written before that.
 - **Back** serves the shell from before the trial.
 
+## The card
+
+`domicile_trial_card.h` puts a window at the bottom of the monitor that hosts the
+shell's page, above everything but [Domicile's own screen](OWN-SCREEN.md). It
+follows the shell to another monitor when that one is unplugged, and hides while
+the desk is locked. Its page is `trial.html` in
+[`apps/own-screen`](/apps/own-screen/README.md).
+
+| The page | |
+|---|---|
+| `chrome.send("ready")` | it can be asked |
+| `askAboutTrial({trying, backTo})` | what the browser calls, with both shells' names |
+| `chrome.send("drew", [width, height])` | the card is drawn at this size. The window hides until then, so it is said without waiting for a frame. Said again, it resizes the card |
+| `chrome.send("answer", ["keep"])`, or `["back"]` | the button the user pressed |
+
+- The shell cannot cover the card, warp the pointer onto it, or get a button
+  pressed by a double click it asked for: a press in its first 700 ms is
+  dropped, as on Domicile's own screen.
+- The rest of the desk stays the shell's. A click on the card gives the keyboard
+  back to what had it.
+- A page that crashes, hangs or does not draw in 10 seconds takes the card down.
+  The trial goes on, and `domicile leave-shell` ends it.
+
+## When it ends
+
 | When | The desktop is on |
 |---|---|
 | the user goes back, or logs out | the shell from before the trial |
@@ -34,6 +59,12 @@ try-shell ── try_shell ──► launcher ── load_shell ─────�
 | the config's shell is edited during a trial | the tried shell; Back goes to the edited one |
 | `load-shell` during a trial | the loaded shell, with no way back |
 | the user goes back from a kept shell | the config's shell |
+
+## Limits
+
+- A shell can hold the pointer inside a window, as games do, so the card can be
+  out of its reach. `domicile leave-shell` and logging out still go back.
+- The card's buttons take a pointer or a finger, not the keyboard.
 
 ## Which start runs the kept shell
 
