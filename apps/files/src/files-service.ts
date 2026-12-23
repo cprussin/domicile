@@ -12,6 +12,7 @@ import type { z } from "zod";
 import type {
   hitSchema,
   itemSchema,
+  openerSchema,
   trashedItemSchema,
   troubleSchema,
 } from "./files-wire-schemas";
@@ -45,16 +46,34 @@ export type Searching = {
   done: Promise<boolean>;
 };
 
+/** An app that opens a file. */
+export type Opener = z.output<typeof openerSchema>;
+
+export type Openers = {
+  /**
+   * The one to open it with first, or every app that opens files when none is
+   * for its type.
+   */
+  apps: readonly Opener[];
+  /** Whether any is for its type. */
+  known: boolean;
+};
+
 /** What the app asks of the service. Paths are absolute. */
 export type FilesService = {
+  /** Keeps a small PNG, in base64, as the thumbnail of a file. */
+  keepThumbnail: (path: string, picture: string) => Promise<void>;
   list: (folder: string) => Promise<Listing>;
   listTrash: () => Promise<Trash>;
+  openers: (path: string) => Promise<Openers>;
   /** Looks in `folder` and every folder in it, giving finds as they come. */
   search: (
     folder: string,
     query: Query,
     onFound: (hits: readonly Hit[]) => void,
   ) => Searching;
+  /** A file's kept thumbnail, a PNG in base64. */
+  thumbnail: (path: string) => Promise<string | undefined>;
 };
 
 /**
@@ -85,8 +104,12 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
     });
   };
   return {
+    keepThumbnail: async (path, picture) => {
+      await ask({ path, picture, type: "keep_thumbnail" }, "thumbnail_kept");
+    },
     list: (folder) => ask({ folder, type: "list" }, "listing"),
     listTrash: () => ask({ type: "list_trash" }, "trash"),
+    openers: (path) => ask({ path, type: "openers" }, "openers"),
     search: (folder, query, onFound) => {
       const { id, reply } = send({ folder, query, type: "search" });
       searches.set(id, onFound);
@@ -105,6 +128,8 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
           }),
       };
     },
+    thumbnail: async (path) =>
+      (await ask({ path, type: "thumbnail" }, "thumbnail")).picture,
   };
 };
 

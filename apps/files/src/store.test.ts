@@ -9,7 +9,12 @@ describe(storeIn, () => {
   it("keeps how files are shown for the next window", () => {
     const storage = fakeStorage();
     expect(storeIn(storage).read()).toEqual(DEFAULT_LOOK);
-    const look = { hidden: true, sort: Sort.Newest, view: View.List };
+    const look = {
+      hidden: true,
+      preview: false,
+      sort: Sort.Newest,
+      view: View.List,
+    };
     storeIn(storage).write(look);
     expect(storeIn(storage).read()).toEqual(look);
   });

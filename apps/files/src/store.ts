@@ -17,6 +17,8 @@ const KEY = "look";
 const lookSchema = z.object({
   /** Whether hidden items show. */
   hidden: z.boolean(),
+  /** Whether the pick's preview shows beside the files. */
+  preview: z.boolean(),
   sort: z.enum(Sort),
   view: z.enum(View),
 });
@@ -25,6 +27,7 @@ export type Look = z.output<typeof lookSchema>;
 
 export const DEFAULT_LOOK: Look = {
   hidden: false,
+  preview: true,
   sort: Sort.Name,
   view: View.Grid,
 };

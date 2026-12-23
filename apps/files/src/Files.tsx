@@ -14,6 +14,7 @@ import type { Place } from "./place";
 import { PlaceKind } from "./place";
 import type { Look } from "./store";
 import { View } from "./store";
+import type { Thumbnails } from "./thumbnails";
 import { unreadable } from "./trouble";
 import type { Contents } from "./usePlace";
 import { ContentsKind } from "./usePlace";
@@ -26,6 +27,7 @@ export type FilesProps = {
   focusable: string | undefined;
   /** The paths picked. */
   paths: ReadonlySet<string>;
+  thumbnails: Thumbnails;
 };
 
 type Props = FilesProps & {

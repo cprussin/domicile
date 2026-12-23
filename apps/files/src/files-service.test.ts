@@ -42,6 +42,29 @@ describe(spawnedFilesService, () => {
     expect(found).toEqual([hit]);
   });
 
+  it("tells the apps that open a file", async () => {
+    const { asked, hosts } = await asking((service) => service.openers("/a"));
+    expect(hosts[0]?.sent).toEqual([{ id: 1, path: "/a", type: "openers" }]);
+    const apps = [{ id: "viewer.desktop", name: "Viewer" }];
+    hosts[0]?.answer({ apps, id: 1, known: true, type: "openers" });
+    expect(await asked).toMatchObject({ apps, known: true });
+  });
+
+  it("finds and keeps thumbnails", async () => {
+    const { asked, hosts } = await asking((service) => ({
+      found: service.thumbnail("/a"),
+      kept: service.keepThumbnail("/a", "iVBO"),
+    }));
+    expect(hosts[0]?.sent).toEqual([
+      { id: 1, path: "/a", type: "thumbnail" },
+      { id: 2, path: "/a", picture: "iVBO", type: "keep_thumbnail" },
+    ]);
+    hosts[0]?.answer({ id: 1, picture: null, type: "thumbnail" });
+    hosts[0]?.answer({ id: 2, type: "thumbnail_kept" });
+    expect(await asked.found).toBeUndefined();
+    await asked.kept;
+  });
+
   it("says why it was refused", async () => {
     const { asked, hosts } = await asking((service) => service.list("/f"));
     hosts[0]?.answer({

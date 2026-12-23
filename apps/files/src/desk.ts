@@ -3,15 +3,22 @@
 import type { AppDomicile } from "@domicile-desktop/sdk/desktop/app-desktop";
 
 export type Desk = {
-  /** Opens a file in the user's app for it. */
-  open: (path: string) => Promise<void>;
+  /** Opens a file in the user's app for it, or in the one with the id `app`. */
+  open: (path: string, app?: string) => Promise<void>;
 };
 
 export const domicileDesk = (domicile: {
   processes: Pick<AppDomicile["processes"], "run">;
 }): Desk => ({
-  open: async (path) => {
-    (await domicile.processes.run(["domicile", "open", path])).match({
+  open: async (path, app) => {
+    (
+      await domicile.processes.run([
+        "domicile",
+        "open",
+        ...(app === undefined ? [] : ["--with", app]),
+        path,
+      ])
+    ).match({
       Err: ({ message }) => {
         throw new Error(message);
       },

@@ -17,7 +17,10 @@ import { Files } from "./Files";
 import type { Held } from "./file-act";
 import type { FilesService } from "./files-service";
 import { Header } from "./Header";
+import type { Previews } from "./InsideView";
+import { Pane } from "./Pane";
 import {
+  crumbsOf,
   folderOf,
   Place,
   parentOf,
@@ -27,6 +30,7 @@ import {
   visited,
 } from "./place";
 import { placeItems } from "./place-items";
+import { QuickPreview } from "./QuickPreview";
 import { Sidebar } from "./Sidebar";
 import type { Selection } from "./selection";
 import {
@@ -53,6 +57,7 @@ type Props = {
   folders: Folders;
   /** The user's home, where the window starts. */
   home: string;
+  previews: Previews;
   service: FilesService;
   store: Store;
 };
@@ -66,6 +71,7 @@ export const App = ({
   desk,
   folders,
   home,
+  previews,
   service,
   store,
 }: Props) => {
@@ -73,6 +79,7 @@ export const App = ({
   const [trail, setTrail] = useState(() => trailFrom(Place.Folder(home)));
   const [look, setLook] = useState(() => store.read());
   const [picked, setPicked] = useState<Selection>(NONE_PICKED);
+  const [large, setLarge] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
 
   const found = useUserFolders(folders, home);
@@ -94,6 +101,11 @@ export const App = ({
   );
   const order = useMemo(() => entries.map(({ path }) => path), [entries]);
   const selection = useMemo(() => within(picked, order), [order, picked]);
+
+  const chosen = entries.filter(({ path }) => selection.paths.has(path));
+  const single = chosen.length === 1 ? chosen[0] : undefined;
+
+  const shownFolder = folderOf(trail.at);
 
   const show = (next: Look) => {
     setLook(next);
@@ -118,13 +130,13 @@ export const App = ({
   };
 
   const open = useCallback(
-    ({ kind, name, path, was }: Entry) => {
+    ({ kind, name, path, was }: Entry, app?: string) => {
       // What is in the trash is put back first.
       if (was === undefined) {
         if (kind === EntryKind.Folder) {
           go(Place.Folder(path));
         } else {
-          desk.open(path).catch((error: unknown) => {
+          desk.open(path, app).catch((error: unknown) => {
             // biome-ignore lint/suspicious/noConsole: the toast leaves out why
             console.error(`cannot open ${path}`, error);
             toasts.add({
@@ -154,6 +166,16 @@ export const App = ({
   );
   const act = useMemo(() => ({ onOpen: open, onPick: pick }), [open, pick]);
 
+  const walk = (by: number, extend: boolean) => {
+    const from =
+      selection.at === undefined ? undefined : order.indexOf(selection.at);
+    const path =
+      order[from === undefined ? 0 : steppedTo(from, by, order.length)];
+    if (path !== undefined) {
+      setPicked(extend ? extendedTo(selection, order, path) : pickedOnly(path));
+    }
+  };
+
   useFileKeys({
     onAll: () => {
       setPicked(pickedAll(order));
@@ -165,23 +187,14 @@ export const App = ({
       setPicked(NONE_PICKED);
     },
     onOpen: () => {
-      for (const entry of entries) {
-        if (selection.paths.has(entry.path)) {
-          open(entry);
-        }
+      for (const entry of chosen) {
+        open(entry);
       }
     },
-    onStep: (by, extend) => {
-      const from =
-        selection.at === undefined ? undefined : order.indexOf(selection.at);
-      const path =
-        order[from === undefined ? 0 : steppedTo(from, by, order.length)];
-      if (path !== undefined) {
-        setPicked(
-          extend ? extendedTo(selection, order, path) : pickedOnly(path),
-        );
-      }
+    onPreview: () => {
+      setLarge(single !== undefined);
     },
+    onStep: walk,
     onTrail: step,
     onUp: up,
   });
@@ -205,7 +218,10 @@ export const App = ({
   return (
     <Toaster.Provider toastManager={toasts}>
       <div className={windowStyles}>
-        <div className={layoutStyles}>
+        <div
+          className={layoutStyles}
+          data-preview={look.preview ? "" : undefined}
+        >
           <div className={sidebarStyles}>
             <Sidebar at={trail.at} items={items} onPlace={go} />
           </div>
@@ -243,10 +259,43 @@ export const App = ({
                 }}
                 paths={selection.paths}
                 place={trail.at}
+                thumbnails={previews.thumbnails}
               />
             </div>
           </main>
+          {look.preview && (
+            <div className={paneStyles}>
+              <Pane
+                around={
+                  shownFolder === undefined
+                    ? undefined
+                    : {
+                        count: entries.length,
+                        name: crumbsOf(shownFolder, home).at(-1)?.name ?? "",
+                      }
+                }
+                home={home}
+                now={clock()}
+                onOpen={open}
+                picked={chosen}
+                previews={previews}
+                service={service}
+              />
+            </div>
+          )}
         </div>
+        <QuickPreview
+          entry={large ? single : undefined}
+          onClose={() => {
+            setLarge(false);
+          }}
+          onOpen={open}
+          onStep={(by) => {
+            walk(by, false);
+          }}
+          previews={previews}
+          service={service}
+        />
         <TextToaster label="Messages" />
       </div>
     </Toaster.Provider>
@@ -255,6 +304,9 @@ export const App = ({
 
 /** A window too narrow for the places beside the files. */
 const NARROW = "@container (max-width: 42rem)";
+
+/** A window too narrow for the preview too. */
+const SNUG = "@container (max-width: 60rem)";
 
 const windowStyles = css({
   backgroundColor: "page",
@@ -265,7 +317,15 @@ const windowStyles = css({
 });
 
 const layoutStyles = grid({
-  [NARROW]: { gridTemplateColumns: "minmax(0, 1fr)" },
+  "&[data-preview]": {
+    gridTemplateColumns: "{spacing.56} minmax(0, 1fr) {spacing.76}",
+  },
+  [NARROW]: {
+    "&, &[data-preview]": { gridTemplateColumns: "minmax(0, 1fr)" },
+  },
+  [SNUG]: {
+    "&[data-preview]": { gridTemplateColumns: "{spacing.56} minmax(0, 1fr)" },
+  },
   blockSize: "100%",
   gap: 0,
   gridTemplateColumns: "{spacing.56} minmax(0, 1fr)",
@@ -284,6 +344,8 @@ const mainStyles = vstack({
   minBlockSize: 0,
   minInlineSize: 0,
 });
+
+const paneStyles = css({ [SNUG]: { display: "none" }, minBlockSize: 0 });
 
 const scrollerStyles = css({
   flexGrow: 1,

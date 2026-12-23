@@ -27,6 +27,14 @@ describe(domicileDesk, () => {
     expect(ran).toEqual([["domicile", "open", "/f/a.txt"]]);
   });
 
+  it("opens a file in an app the user names", async () => {
+    const { desk, ran } = running(0);
+    await desk.open("/f/a.txt", "editor.desktop");
+    expect(ran).toEqual([
+      ["domicile", "open", "--with", "editor.desktop", "/f/a.txt"],
+    ]);
+  });
+
   it("fails when nothing opens it", async () => {
     await expect(running(1).desk.open("/f/a.txt")).rejects.toThrow("no app");
     const missing: SystemError = {

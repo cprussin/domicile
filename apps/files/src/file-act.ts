@@ -7,7 +7,8 @@ export type Held = Pick<MouseEvent, "ctrlKey" | "metaKey" | "shiftKey">;
 
 /** What the user does to a file in the grid or the list. */
 export type FileAct = {
-  onOpen: (entry: Entry) => void;
+  /** Opens it in its usual app, or in the one with the id `app`. */
+  onOpen: (entry: Entry, app?: string) => void;
   onPick: (path: string, held: Held) => void;
 };
 

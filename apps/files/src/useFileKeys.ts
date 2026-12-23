@@ -8,6 +8,7 @@ export type FileKeys = {
   onHidden: () => void;
   onNone: () => void;
   onOpen: () => void;
+  onPreview: () => void;
   /** Moves the pick by `by` entries, taking those between with `extend`. */
   onStep: (by: number, extend: boolean) => void;
   onTrail: (by: -1 | 1) => void;
@@ -16,8 +17,8 @@ export type FileKeys = {
 
 /**
  * The keys of a file manager, wherever the focus is but in a text field, a
- * menu or a dialog: arrows (with Shift for a range), Home, End, Enter, Escape,
- * Backspace or Alt+Up, Alt+Left and Alt+Right, Ctrl+A and Ctrl+H.
+ * menu or a dialog: arrows (with Shift for a range), Home, End, Enter, Space,
+ * Escape, Backspace or Alt+Up, Alt+Left and Alt+Right, Ctrl+A and Ctrl+H.
  */
 export const useFileKeys = (keys: FileKeys) => {
   const latest = useRef(keys);
@@ -95,6 +96,9 @@ const plainActOf = (
   switch (key) {
     case "Enter": {
       return keys.onOpen;
+    }
+    case " ": {
+      return keys.onPreview;
     }
     case "Escape": {
       return keys.onNone;

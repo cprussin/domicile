@@ -2,15 +2,14 @@ import { byteSize } from "@domicile-desktop/sdk-component-library/byte-size";
 import { memo } from "react";
 
 import { css, cx } from "../styled-system/css";
-import { EntryIcon } from "./EntryIcon";
 import type { Entry } from "./entry";
 import { EntryKind, kindOf, Sort } from "./entry";
 import type { FilesProps } from "./Files";
 import type { FileAct } from "./file-act";
 import { optionProps } from "./file-act";
+import { Thumb, ThumbSize } from "./Thumb";
+import type { Thumbnails } from "./thumbnails";
 import { when } from "./when";
-
-const ICON_SIZE = 22;
 
 /** The columns, and how pressing each sorts. */
 const COLUMNS = [
@@ -35,6 +34,7 @@ export const FileList = ({
   onSort,
   paths,
   sort,
+  thumbnails,
 }: Props) => (
   <div className={listStyles}>
     <div className={cx(columnStyles, headStyles)}>
@@ -63,6 +63,7 @@ export const FileList = ({
           key={entry.path}
           now={now}
           picked={paths.has(entry.path)}
+          thumbnails={thumbnails}
         />
       ))}
     </div>
@@ -75,26 +76,29 @@ type RowProps = {
   focusable: boolean;
   now: number;
   picked: boolean;
+  thumbnails: Thumbnails;
 };
 
-const Row = memo(({ act, entry, focusable, now, picked }: RowProps) => (
-  <div
-    className={cx(columnStyles, rowStyles)}
-    {...optionProps(entry, { focusable, picked }, act)}
-  >
-    <span className={nameStyles}>
-      <EntryIcon entry={entry} size={ICON_SIZE} />
-      <span className={cutStyles}>{entry.name}</span>
-    </span>
-    <span className={cx(cutStyles, detailStyles)}>
-      {entry.changed === undefined ? "" : when(entry.changed, now)}
-    </span>
-    <span className={detailStyles} data-column="Size">
-      {entry.kind === EntryKind.File ? byteSize(entry.size) : ""}
-    </span>
-    <span className={cx(cutStyles, detailStyles)}>{kindOf(entry)}</span>
-  </div>
-));
+const Row = memo(
+  ({ act, entry, focusable, now, picked, thumbnails }: RowProps) => (
+    <div
+      className={cx(columnStyles, rowStyles)}
+      {...optionProps(entry, { focusable, picked }, act)}
+    >
+      <span className={nameStyles}>
+        <Thumb entry={entry} size={ThumbSize.Row} thumbnails={thumbnails} />
+        <span className={cutStyles}>{entry.name}</span>
+      </span>
+      <span className={cx(cutStyles, detailStyles)}>
+        {entry.changed === undefined ? "" : when(entry.changed, now)}
+      </span>
+      <span className={detailStyles} data-column="Size">
+        {entry.kind === EntryKind.File ? byteSize(entry.size) : ""}
+      </span>
+      <span className={cx(cutStyles, detailStyles)}>{kindOf(entry)}</span>
+    </div>
+  ),
+);
 
 /** Too narrow for more than the name and when it changed. */
 const SNUG = "@container list (max-width: 40rem)";

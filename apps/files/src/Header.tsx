@@ -1,3 +1,4 @@
+import { Toggle } from "@base-ui/react/toggle";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { IconButton } from "@domicile-desktop/sdk-component-library/IconButton";
 import { Menu } from "@domicile-desktop/sdk-component-library/Menu";
@@ -5,6 +6,7 @@ import { ToggleGroup } from "@domicile-desktop/sdk-component-library/ToggleGroup
 import { ArrowLeftIcon } from "@phosphor-icons/react/dist/ssr/ArrowLeft";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowRight";
 import { CaretDownIcon } from "@phosphor-icons/react/dist/ssr/CaretDown";
+import { SidebarSimpleIcon } from "@phosphor-icons/react/dist/ssr/SidebarSimple";
 import { SortAscendingIcon } from "@phosphor-icons/react/dist/ssr/SortAscending";
 
 import { css } from "../styled-system/css";
@@ -109,6 +111,19 @@ export const Header = ({
       options={VIEWS}
       value={look.view}
     />
+    <span className={previewStyles}>
+      <Toggle
+        onPressedChange={(preview) => {
+          onLook({ ...look, preview });
+        }}
+        pressed={look.preview}
+        render={
+          <Button label="Preview" size="sm" variant="ghost">
+            <SidebarSimpleIcon mirrored size={16} />
+          </Button>
+        }
+      />
+    </span>
   </header>
 );
 
@@ -168,5 +183,10 @@ const headerStyles = hstack({
 });
 
 const stepStyles = css({ display: "flex", flexShrink: 0 });
+
+/** As `App`'s: too narrow for the preview. */
+const SNUG = "@container (max-width: 60rem)";
+
+const previewStyles = css({ [SNUG]: { display: "none" }, display: "flex" });
 
 const placesStyles = css({ [NARROW]: { display: "block" }, display: "none" });

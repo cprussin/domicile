@@ -2,17 +2,21 @@ import { memo } from "react";
 
 import { css } from "../styled-system/css";
 import { grid } from "../styled-system/patterns";
-import { EntryIcon } from "./EntryIcon";
 import type { Entry } from "./entry";
 import type { FilesProps } from "./Files";
 import type { FileAct } from "./file-act";
 import { optionProps } from "./file-act";
-
-/** The size of a file's icon, in pixels. */
-const ICON_SIZE = 76;
+import { Thumb, ThumbSize } from "./Thumb";
+import type { Thumbnails } from "./thumbnails";
 
 /** The files as tiles: a picture over a name. */
-export const FileGrid = ({ act, entries, focusable, paths }: FilesProps) => (
+export const FileGrid = ({
+  act,
+  entries,
+  focusable,
+  paths,
+  thumbnails,
+}: FilesProps) => (
   <div
     aria-label="Files"
     aria-multiselectable
@@ -26,6 +30,7 @@ export const FileGrid = ({ act, entries, focusable, paths }: FilesProps) => (
         focusable={entry.path === focusable}
         key={entry.path}
         picked={paths.has(entry.path)}
+        thumbnails={thumbnails}
       />
     ))}
   </div>
@@ -36,19 +41,22 @@ type TileProps = {
   entry: Entry;
   focusable: boolean;
   picked: boolean;
+  thumbnails: Thumbnails;
 };
 
-const Tile = memo(({ act, entry, focusable, picked }: TileProps) => (
-  <div
-    className={tileStyles}
-    {...optionProps(entry, { focusable, picked }, act)}
-  >
-    <span className={pictureStyles}>
-      <EntryIcon entry={entry} size={ICON_SIZE} />
-    </span>
-    <span className={nameStyles}>{entry.name}</span>
-  </div>
-));
+const Tile = memo(
+  ({ act, entry, focusable, picked, thumbnails }: TileProps) => (
+    <div
+      className={tileStyles}
+      {...optionProps(entry, { focusable, picked }, act)}
+    >
+      <span className={pictureStyles}>
+        <Thumb entry={entry} size={ThumbSize.Tile} thumbnails={thumbnails} />
+      </span>
+      <span className={nameStyles}>{entry.name}</span>
+    </div>
+  ),
+);
 
 const gridStyles = grid({
   alignItems: "start",

@@ -116,7 +116,7 @@ describe("App", () => {
     it("opens a file in its app, and says when nothing could", async () => {
       const { desk, user } = renderApp(TREE);
       await user.dblClick(await option("notes.txt"));
-      expect(desk.open).toHaveBeenCalledWith("/home/me/notes.txt");
+      expect(desk.open).toHaveBeenCalledWith("/home/me/notes.txt", undefined);
       desk.open.mockImplementationOnce(() =>
         Promise.reject(new Error("no app")),
       );
@@ -167,7 +167,12 @@ describe("App", () => {
       expect(await option("notes.txt")).toHaveTextContent("2 kB");
       await user.click(screen.getByRole("button", { name: "Size" }));
       await listed("Pictures", "notes.txt", "alps.jpg");
-      expect(store.read()).toEqual({ hidden: false, sort: 2, view: 1 });
+      expect(store.read()).toEqual({
+        hidden: false,
+        preview: true,
+        sort: 2,
+        view: 1,
+      });
     });
 
     it("shows hidden items with Ctrl+H", async () => {
@@ -176,5 +181,106 @@ describe("App", () => {
       await user.keyboard("{Control>}h{/Control}");
       await listed("Pictures", ".profile", "alps.jpg", "notes.txt");
     });
+  });
+});
+
+describe("the preview", () => {
+  const preview = () =>
+    within(screen.getByRole("complementary", { name: "Preview" }));
+
+  it("tells what the folder is, then what the pick is", async () => {
+    const { user } = renderApp(TREE, {
+      contents: { "/home/me/notes.txt": "buy milk" },
+    });
+    await listed("Pictures", "alps.jpg", "notes.txt");
+    expect(preview().getByText("3 items")).toBeInTheDocument();
+    await user.click(await option("notes.txt"));
+    expect(await preview().findByText("buy milk")).toBeInTheDocument();
+    expect(preview().getByText("TXT document, 2 kB")).toBeInTheDocument();
+    expect(preview().getByText("Home")).toBeInTheDocument();
+  });
+
+  it("counts many picks and adds up their sizes", async () => {
+    const { user } = renderApp(TREE);
+    await user.click(await option("alps.jpg"));
+    await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    expect(preview().getByText("2 items")).toBeInTheDocument();
+    expect(preview().getByText("3 kB")).toBeInTheDocument();
+  });
+
+  it("opens a file in its usual app, or in another", async () => {
+    const { desk, user } = renderApp(TREE, {
+      service: {
+        openers: () =>
+          Promise.resolve({
+            apps: [
+              { id: "editor.desktop", name: "Editor" },
+              { id: "notes.desktop", name: "Notes" },
+            ],
+            known: true,
+          }),
+      },
+    });
+    await user.click(await option("notes.txt"));
+    await user.click(
+      await preview().findByRole("button", { name: "Open in Editor" }),
+    );
+    await user.click(preview().getByRole("button", { name: "Other apps" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Notes" }));
+    expect(desk.open.mock.calls).toEqual([
+      ["/home/me/notes.txt", "editor.desktop"],
+      ["/home/me/notes.txt", "notes.desktop"],
+    ]);
+  });
+
+  it("offers every app for a file none is for", async () => {
+    const { user } = renderApp(TREE, {
+      service: {
+        openers: () =>
+          Promise.resolve({
+            apps: [{ id: "editor.desktop", name: "Editor" }],
+            known: false,
+          }),
+      },
+    });
+    await user.click(await option("notes.txt"));
+    await user.click(
+      await preview().findByRole("button", { name: "Open with" }),
+    );
+    expect(
+      await screen.findByRole("menuitem", { name: "Editor" }),
+    ).toBeInTheDocument();
+  });
+
+  it("goes away for good at its button", async () => {
+    const { store, user } = renderApp(TREE);
+    await listed("Pictures", "alps.jpg", "notes.txt");
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+    expect(store.read().preview).toBe(false);
+  });
+
+  it("shows a file large at Space, and goes on at the arrows", async () => {
+    const { user } = renderApp(TREE, {
+      contents: { "/home/me/notes.txt": "buy milk" },
+    });
+    await user.click(await option("alps.jpg"));
+    await user.keyboard(" ");
+    const large = within(
+      await screen.findByRole("dialog", { name: "alps.jpg" }),
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toContainElement(
+        document.activeElement as HTMLElement,
+      );
+    });
+    await user.keyboard("{ArrowRight}");
+    expect(await large.findByText("buy milk")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "notes.txt" })).toBeVisible();
+    await user.keyboard(" ");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(picked()).toEqual(["notes.txt"]);
   });
 });

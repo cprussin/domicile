@@ -15,8 +15,10 @@ import icon from "../icons/files.svg";
 import { token } from "../styled-system/tokens";
 import { App } from "./App";
 import { domicileDesk } from "./desk";
+import { drawThumbnail } from "./draw-thumbnail";
 import { spawnedFilesService } from "./files-service";
 import { storeIn } from "./store";
+import { thumbnailsFrom } from "./thumbnails";
 
 import "@domicile-desktop/sdk-component-library/fonts/inter.css";
 import "./global.css";
@@ -36,6 +38,14 @@ export const main: AppMain = async (root, domicile) => {
     domicile.processes.spawn(["domicile-files"], { stdin: true }),
   );
   const folders = desktopFolders(domicile.files);
+  const previews = {
+    files: domicile.files,
+    thumbnails: thumbnailsFrom({
+      draw: drawThumbnail,
+      files: domicile.files,
+      service,
+    }),
+  };
   const [home] = await Promise.all([
     homeOf(domicile.files),
     followPortalAppearance(domicile),
@@ -47,6 +57,7 @@ export const main: AppMain = async (root, domicile) => {
         desk={domicileDesk(domicile)}
         folders={folders}
         home={home}
+        previews={previews}
         service={service}
         store={storeIn(localStorage)}
       />
