@@ -675,8 +675,9 @@ impl IdleConfig {
 
 /// What unlocks this desk: the user's password, checked by PAM.
 ///
-/// If `/etc/pam.d` lacks the service, the desk does not lock, since nothing
-/// could unlock it, until the file is added. See `docs/LOCK.md#verifiers`.
+/// If `/etc/pam.d` lacks the service, `domicile` is used. If it lacks that too,
+/// the desk does not lock, since nothing could unlock it, until a file is
+/// added. See `docs/LOCK.md#verifiers`.
 // `PartialEq` lets a reload detect a change; see the compositor's
 // `Restatement`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -1725,6 +1726,11 @@ impl ConfigStore {
     /// The temporary changes, in the order they were made.
     pub fn overrides(&self) -> Vec<ConfigOverride> {
         self.overrides.clone()
+    }
+
+    /// The file's configuration, without the temporary changes.
+    pub fn written(&self) -> Config {
+        Config::from_value(self.written.clone()).expect("the file was valid when it was read")
     }
 
     /// What the file has at `path`, under any temporary change: `null` where
