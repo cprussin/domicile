@@ -30,7 +30,26 @@ KEEP_DAYS="$2"
 : "${GITHUB_REPOSITORY:?}"
 BUILDS_REPO="${DOMICILE_BUILDS_REPO:-cprussin/domicile-builds}"
 NOW="${DOMICILE_BUILDS_NOW:-$(date -u +%s)}"
-PINS=(platform/core/engine/engine-release.nix platform/core/engine/engine-official.nix)
+PINS=(engine-release.nix engine-official.nix)
+# Where the engine package is, then where it was up to release-20261125-174432.
+ENGINE_DIRS=(platform/core/engine packages/domicile-engine)
+
+# Prints a pin file at a ref. Only a 404 tries the next directory, and one in
+# none of them fails: a pin this missed would let a release's engine go.
+read_pin() { # ref, file
+  local dir
+  for dir in "${ENGINE_DIRS[@]}"; do
+    if gh api -H "Accept: application/vnd.github.raw" \
+      "repos/$GITHUB_REPOSITORY/contents/$dir/$2?ref=$1" \
+      >"$work/pin" 2>"$work/error"; then
+      cat "$work/pin"
+      return
+    fi
+    grep -q 'HTTP 404' "$work/error" || break
+  done
+  echo "::error::can't read $2 at $1: $(cat "$work/error")" >&2
+  return 1
+}
 
 # The refs whose pins are kept, then the release tags in <repository> they
 # pin. Each `gh` runs in this shell, not a command or process substitution, so
@@ -47,8 +66,7 @@ pins="$work/pins"
 : >"$pins"
 for ref in "${refs[@]}"; do
   for pin in "${PINS[@]}"; do
-    gh api -H "Accept: application/vnd.github.raw" \
-      "repos/$GITHUB_REPOSITORY/contents/$pin?ref=$ref" >>"$pins"
+    read_pin "$ref" "$pin" >>"$pins"
   done
 done
 pinned="$(sed -n "s|.*github\.com/$REPO/releases/download/\([^/]*\)/.*|\1|p" "$pins" | sort -u)"
