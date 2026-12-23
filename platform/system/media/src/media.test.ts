@@ -333,6 +333,46 @@ describe(watchPlayers, () => {
     expect(await heard.next()).toEqual(Err(NO_REPLY));
   });
 
+  it.each<[string, Result<DbusBody, SystemError>]>([
+    ["fails", Err(NO_REPLY)],
+    ["answers no properties", Ok({ body: ["what?"], signature: "s" })],
+    ["answers nothing", Ok({ body: [], signature: "" })],
+  ])(
+    "leaves out a player that %s while others can be read",
+    async (_, broken) => {
+      const bus = fakeBus({
+        current: (call) => {
+          if (call.member === "ListNames") {
+            return Ok(names(MPV, SPOTIFY));
+          } else {
+            return call.destination === SPOTIFY
+              ? broken
+              : mpvPlays("One")(call);
+          }
+        },
+      });
+      const heard = reports();
+
+      watchPlayers(bus.domicile, heard.on);
+
+      expect(titles(await heard.next())).toEqual(Ok(["One"]));
+    },
+  );
+
+  it("reports a player that answers no properties when it is the only one", async () => {
+    const bus = fakeBus({
+      current: (call) =>
+        call.member === "ListNames"
+          ? Ok(names(MPV))
+          : Ok({ body: ["what?"], signature: "s" }),
+    });
+    const heard = reports();
+
+    watchPlayers(bus.domicile, heard.on);
+
+    expect((await heard.next()).isErr()).toBe(true);
+  });
+
   describe("with a player that never answers", () => {
     afterEach(() => {
       jest.useRealTimers();

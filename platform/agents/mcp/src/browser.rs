@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::io;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use domicile_protocol::{ListedView, ListedWindow, WindowKind};
@@ -772,23 +773,25 @@ fn found(
         .iter()
         .filter_map(|node| Some((node["nodeId"].as_str()?, *node)))
         .collect();
-    let mut parents: HashMap<&str, &str> = HashMap::new();
-    for node in &nodes {
-        let Some(id) = node["nodeId"].as_str() else {
-            continue;
-        };
-        for child in node["childIds"].as_array().into_iter().flatten() {
-            if let Some(child) = child.as_str() {
-                parents.insert(child, id);
-            }
-        }
-    }
+    let of_the_role = |element: &Value| {
+        wanted.is_none_or(|wanted| {
+            element["role"]["value"]
+                .as_str()
+                .is_some_and(|role| role.eq_ignore_ascii_case(wanted))
+        })
+    };
     // What the page shows, as a snapshot lists it: nothing within an element
     // of a private window, which also keeps the elements a text is found as
-    // out of one.
-    let mut shown: HashSet<&str> = HashSet::new();
-    let mut unvisited: Vec<&Value> = nodes.first().copied().into_iter().collect();
-    while let Some(node) = unvisited.pop() {
+    // out of one. Each with the element it is found as: for a text, the
+    // nearest it is in that the page doesn't leave out, and for any, the
+    // nearest of the role wanted.
+    let mut shown: HashMap<&str, &Value> = HashMap::new();
+    let mut unvisited: Vec<(&Value, Option<&Value>)> = nodes
+        .first()
+        .map(|root| (*root, None))
+        .into_iter()
+        .collect();
+    while let Some((node, around)) = unvisited.pop() {
         if node["backendDOMNodeId"]
             .as_u64()
             .is_some_and(|element| marks.nodes.contains(&element))
@@ -798,12 +801,18 @@ fn found(
         let Some(id) = node["nodeId"].as_str() else {
             continue;
         };
-        if !shown.insert(id) {
+        if shown.contains_key(id) {
             continue;
         }
+        let passed_over = (wanted.is_none() && node["role"]["value"] == "StaticText")
+            || !of_the_role(node)
+            || node["ignored"].as_bool().unwrap_or(false)
+            || node["backendDOMNodeId"].as_u64().is_none();
+        let found_as = around.filter(|_| passed_over).unwrap_or(node);
+        shown.insert(id, found_as);
         for child in node["childIds"].as_array().into_iter().flatten() {
             if let Some(child) = child.as_str().and_then(|id| by_id.get(id)) {
-                unvisited.push(child);
+                unvisited.push((child, Some(found_as)));
             }
         }
     }
@@ -815,9 +824,9 @@ fn found(
         if node["ignored"].as_bool().unwrap_or(false) || role == "InlineTextBox" {
             continue;
         }
-        if !node["nodeId"].as_str().is_some_and(|id| shown.contains(id)) {
+        let Some(element) = node["nodeId"].as_str().and_then(|id| shown.get(id)) else {
             continue;
-        }
+        };
         let name = node["name"]["value"].as_str().unwrap_or("");
         let value = node["value"]["value"].as_str().unwrap_or("");
         let said = match (name.is_empty(), value.is_empty()) {
@@ -839,32 +848,8 @@ fn found(
         }
         let spaced = lower.split_whitespace().collect::<Vec<_>>().join(" ");
         let score = (matched, spaced.contains(&whole_query));
-        // A text is found as the nearest element it is in that the page
-        // doesn't leave out, and words as the nearest of the role wanted.
-        let of_the_role = |element: &Value| {
-            wanted.is_none_or(|wanted| {
-                element["role"]["value"]
-                    .as_str()
-                    .is_some_and(|role| role.eq_ignore_ascii_case(wanted))
-            })
-        };
         if words.is_empty() && !of_the_role(node) {
             continue;
-        }
-        let mut element = *node;
-        while (wanted.is_none() && element["role"]["value"] == "StaticText")
-            || !of_the_role(element)
-            || element["ignored"].as_bool().unwrap_or(false)
-            || element["backendDOMNodeId"].as_u64().is_none()
-        {
-            match element["nodeId"]
-                .as_str()
-                .and_then(|id| parents.get(id))
-                .and_then(|parent| by_id.get(parent))
-            {
-                Some(parent) => element = *parent,
-                None => break,
-            }
         }
         let Some(id) = element["backendDOMNodeId"]
             .as_u64()
@@ -976,25 +961,29 @@ fn in_a_keyed_field<D: FnMut(&[String]) -> io::Result<Ran>>(
             .flatten()
             .any(|property| property["name"] == "focused" && property["value"]["value"] == true)
     };
-    let mut at = match element {
+    let by_id: HashMap<&str, &Value> = nodes
+        .iter()
+        .filter_map(|node| Some((node["nodeId"].as_str()?, node)))
+        .collect();
+    let at = match element {
         Some(element) => nodes
             .iter()
             .find(|node| node["backendDOMNodeId"].as_u64() == Some(element)),
         None => nodes.iter().find(focused),
     };
     // Up through its parents, since the focus is in one of the field's parts.
-    while let Some(node) = at {
-        if node["role"]["value"]
+    let keyed = std::iter::successors(at, |node| {
+        node["parentId"]
+            .as_str()
+            .and_then(|parent| by_id.get(parent).copied())
+    })
+    .take(nodes.len())
+    .any(|node| {
+        node["role"]["value"]
             .as_str()
             .is_some_and(|role| KEYED_FIELDS.contains(&role))
-        {
-            return Ok(Ok(true));
-        }
-        at = node["parentId"]
-            .as_str()
-            .and_then(|parent| nodes.iter().find(|node| node["nodeId"] == parent));
-    }
-    Ok(Ok(false))
+    });
+    Ok(Ok(keyed))
 }
 
 /// The window a call opened for the agent, and what to answer about it. The
@@ -1992,7 +1981,7 @@ fn outline_from(
         cut: false,
     };
     if let Some(root) = root {
-        write_node(root, &by_id, depth, "", prefix, marks, &mut outline);
+        write_nodes(root, &by_id, depth, prefix, marks, &mut outline);
     }
     // One that lists nothing says so, unless what it holds is hidden as
     // private.
@@ -2057,15 +2046,79 @@ struct Outline<'a> {
     cut: bool,
 }
 
+/// What is left to do of an outline.
+enum Line<'a> {
+    /// Write this node, at this depth in one of this name.
+    Write(&'a Value, usize, Rc<str>),
+    /// Mark the element written last as holding more, when the outline is
+    /// still this long and left out what it holds.
+    EndElement(usize),
+}
+
+/// Writes `root` and what it holds to `outline`. The lines left are a list, as
+/// a page can nest more elements than a stack holds calls.
+fn write_nodes<'a>(
+    root: &'a Value,
+    by_id: &HashMap<&str, &'a Value>,
+    depth: usize,
+    prefix: &str,
+    marks: &PrivateMarks,
+    outline: &mut Outline<'_>,
+) {
+    let mut written = HashSet::new();
+    let mut left = vec![Line::Write(root, depth, "".into())];
+    while let Some(line) = left.pop() {
+        match line {
+            Line::EndElement(holds_from) => {
+                // The last level's elements hold lines of none, only what was
+                // left out.
+                if outline.deeper && outline.lines.len() == holds_from {
+                    outline.lines.pop();
+                    outline.lines.push_str(" …\n");
+                    outline.deeper = false;
+                }
+            }
+            Line::Write(node, _, _) if outline.cut || !written.insert(std::ptr::from_ref(node)) => {
+            }
+            Line::Write(node, depth, parent_name) => {
+                let before = outline.lines.len();
+                let (depth, name) =
+                    match write_node(node, by_id, depth, &parent_name, prefix, marks, outline) {
+                        Below::Nothing => continue,
+                        Below::Named(name) => (depth + 1, name.into()),
+                        Below::InPlace => (depth, parent_name),
+                    };
+                if outline.lines.len() > before {
+                    outline.deeper = false;
+                    left.push(Line::EndElement(outline.lines.len()));
+                }
+                let children = node["childIds"].as_array().into_iter().flatten().rev();
+                for child in children.filter_map(|id| by_id.get(id.as_str()?)) {
+                    left.push(Line::Write(child, depth, Rc::clone(&name)));
+                }
+            }
+        }
+    }
+}
+
+/// Where what a node holds goes in an outline.
+enum Below {
+    Nothing,
+    /// A step in from the node, which has this name.
+    Named(String),
+    /// Where the node would have been, as it is left out.
+    InPlace,
+}
+
 fn write_node(
     node: &Value,
-    by_id: &std::collections::HashMap<&str, &Value>,
+    by_id: &HashMap<&str, &Value>,
     depth: usize,
     parent_name: &str,
     prefix: &str,
     marks: &PrivateMarks,
     outline: &mut Outline<'_>,
-) {
+) -> Below {
     let below = outline.ends.is_some_and(|ends| depth >= ends);
     if node["backendDOMNodeId"]
         .as_u64()
@@ -2073,15 +2126,14 @@ fn write_node(
     {
         if below {
             outline.deeper = true;
-            return;
+            return Below::Nothing;
         }
         outline.lines.push_str(&"  ".repeat(depth));
         outline.lines.push_str(&format!("- {HIDDEN}\n"));
-        return;
+        return Below::Nothing;
     }
     let role = node["role"]["value"].as_str().unwrap_or("");
     let name = marks.unless_private(node["name"]["value"].as_str().unwrap_or(""));
-    let name = name.as_str();
     let ignored = node["ignored"].as_bool().unwrap_or(false);
     let shown = !ignored
         && role != "InlineTextBox"
@@ -2094,14 +2146,14 @@ fn write_node(
         };
     if shown && below {
         outline.deeper = true;
-        return;
+        return Below::Nothing;
     }
     if shown
-        && (outline.listed >= outline.listing.from + outline.listing.limit
+        && (outline.listed >= outline.listing.from.saturating_add(outline.listing.limit)
             || outline.lines.len() >= MOST_ANSWER)
     {
         outline.cut = true;
-        return;
+        return Below::Nothing;
     }
     if shown {
         outline.listed += 1;
@@ -2110,7 +2162,7 @@ fn write_node(
     let written = shown && outline.listed > outline.listing.from;
     let listing = outline.listing;
     let lines = &mut outline.lines;
-    let (depth_below, name_below) = if written {
+    if written {
         lines.push_str(&"  ".repeat(depth));
         lines.push_str("- ");
         lines.push_str(role);
@@ -2118,7 +2170,7 @@ fn write_node(
         // The words it holds aren't listed, so one with no name says them.
         let said = match listing.interactive && name.is_empty() && value.is_empty() {
             true => words_in(node, by_id, marks),
-            false => name.to_string(),
+            false => name.clone(),
         };
         if !said.is_empty() {
             lines.push_str(&format!(" {:?}", shortened(&said)));
@@ -2149,34 +2201,11 @@ fn write_node(
             }
         }
         lines.push('\n');
-        (depth + 1, name)
-    } else if shown {
-        (depth + 1, name)
+    }
+    if shown {
+        Below::Named(name)
     } else {
-        (depth, parent_name)
-    };
-    if written {
-        outline.deeper = false;
-    }
-    let holds_from = outline.lines.len();
-    for child in node["childIds"].as_array().into_iter().flatten() {
-        if let Some(child) = child.as_str().and_then(|id| by_id.get(id)) {
-            write_node(
-                child,
-                by_id,
-                depth_below,
-                name_below,
-                prefix,
-                marks,
-                outline,
-            );
-        }
-    }
-    // The last level's elements hold lines of none, only what was left out.
-    if written && outline.deeper && outline.lines.len() == holds_from {
-        outline.lines.pop();
-        outline.lines.push_str(" …\n");
-        outline.deeper = false;
+        Below::InPlace
     }
 }
 
@@ -2191,7 +2220,11 @@ fn words_in(
     // The nodes left to read, the next one last, each starting on a new word
     // or running on.
     let mut unread = vec![(node, false)];
+    let mut read = HashSet::new();
     while let Some((next, starts)) = unread.pop() {
+        if !read.insert(std::ptr::from_ref(next)) {
+            continue;
+        }
         if starts {
             words.push(' ');
         }
@@ -2334,6 +2367,9 @@ const INLINE: [&str; 12] = [
     "deletion",
     "image",
 ];
+
+/// The deepest heading Markdown marks. A page can give one any level.
+const DEEPEST_HEADING: u64 = 6;
 
 /// Roles of a table's cells, which share their row's line.
 const CELLS: [&str; 4] = ["cell", "gridcell", "columnheader", "rowheader"];
@@ -2503,7 +2539,7 @@ fn lines_of(nodes: &[Value], root: Option<&Value>, displays: &HashMap<u64, Strin
         .collect();
     let mut text = Text::default();
     if let Some(root) = root {
-        write_text(root, &by_id, displays, &mut text);
+        write_texts(root, &by_id, displays, &mut text);
     }
     text.end_line();
     text.lines
@@ -2542,16 +2578,65 @@ impl Text {
     }
 }
 
-fn write_text(
-    node: &Value,
-    by_id: &HashMap<&str, &Value>,
+/// What is left to do of a page's text.
+enum Step<'a> {
+    Write(&'a Value),
+    EndLine,
+    EndCell,
+    /// Ends the line, and with it what a heading or list item marks. One that
+    /// wrote no text leaves its mark unused: the text after it takes the mark
+    /// it replaced, as the item it is in.
+    EndMarked(String),
+}
+
+/// Writes `root` and what it holds to `text`. The steps left are a list, as a
+/// page can nest more elements than a stack holds calls.
+fn write_texts<'a>(
+    root: &'a Value,
+    by_id: &HashMap<&str, &'a Value>,
     displays: &HashMap<u64, String>,
     text: &mut Text,
 ) {
+    let mut written = HashSet::new();
+    let mut steps = vec![Step::Write(root)];
+    while let Some(step) = steps.pop() {
+        match step {
+            Step::Write(node) if !written.insert(std::ptr::from_ref(node)) => {}
+            Step::Write(node) => {
+                let (within, then) = write_text(node, displays, text);
+                steps.extend(then);
+                if within {
+                    let children = node["childIds"].as_array().into_iter().flatten().rev();
+                    steps.extend(
+                        children
+                            .filter_map(|id| by_id.get(id.as_str()?))
+                            .map(|child| Step::Write(child)),
+                    );
+                }
+            }
+            Step::EndLine => text.end_line(),
+            Step::EndCell => text.cells -= 1,
+            Step::EndMarked(outer) => {
+                text.end_line();
+                if !text.mark.is_empty() {
+                    text.mark = outer;
+                }
+            }
+        }
+    }
+}
+
+/// Writes what `node` itself says to `text`, answering whether what it holds
+/// is written too and what to do after that.
+fn write_text(
+    node: &Value,
+    displays: &HashMap<u64, String>,
+    text: &mut Text,
+) -> (bool, Option<Step<'static>>) {
     let role = node["role"]["value"].as_str().unwrap_or("");
     // A list item's marker repeats its "- "; a text's boxes repeat it.
     if role == "ListMarker" || role == "InlineTextBox" {
-        return;
+        return (false, None);
     }
     let display = node["backendDOMNodeId"]
         .as_u64()
@@ -2559,30 +2644,22 @@ fn write_text(
     if node["ignored"].as_bool().unwrap_or(false) {
         // Hidden itself, but what it holds may show, on a line of its own
         // when it is laid out as a block.
-        if role != "StaticText" {
-            let block = display.is_some_and(|display| !runs_inline(display));
-            if block {
-                text.end_line();
-            }
-            write_children(node, by_id, displays, text);
-            if block {
-                text.end_line();
-            }
+        let block = role != "StaticText" && display.is_some_and(|display| !runs_inline(display));
+        if block {
+            text.end_line();
         }
-        return;
+        return (role != "StaticText", block.then_some(Step::EndLine));
     }
     if role == "StaticText" {
         text.push(node["name"]["value"].as_str().unwrap_or(""));
-        return;
+        return (false, None);
     }
     if CELLS.contains(&role) {
         if !text.line.trim().is_empty() {
             text.line.push_str(" | ");
         }
         text.cells += 1;
-        write_children(node, by_id, displays, text);
-        text.cells -= 1;
-        return;
+        return (true, Some(Step::EndCell));
     }
     // A line break is laid out inline, but ends its line. A heading starts
     // one of its own, marked, however it is laid out, unless it is in a
@@ -2595,8 +2672,7 @@ fn write_text(
             None => INLINE.contains(&role),
         };
     if inline {
-        write_children(node, by_id, displays, text);
-        return;
+        return (true, None);
     }
     text.end_line();
     let level = node["properties"]
@@ -2605,7 +2681,7 @@ fn write_text(
         .flatten()
         .find(|property| property["name"] == "level")
         .and_then(|property| property["value"]["value"].as_u64())
-        .unwrap_or(1);
+        .map_or(1, |level| level.min(DEEPEST_HEADING));
     // The mark it replaces, unused so far: a list item's or a heading's it is
     // in, or none.
     let outer = match role {
@@ -2616,24 +2692,5 @@ fn write_text(
         "listitem" => Some(std::mem::replace(&mut text.mark, "- ".to_string())),
         _ => None,
     };
-    write_children(node, by_id, displays, text);
-    text.end_line();
-    // A heading or list item that wrote no text leaves its mark unused: the
-    // text after it takes the mark it replaced, as the item it is in.
-    if let Some(outer) = outer.filter(|_| !text.mark.is_empty()) {
-        text.mark = outer;
-    }
-}
-
-fn write_children(
-    node: &Value,
-    by_id: &HashMap<&str, &Value>,
-    displays: &HashMap<u64, String>,
-    text: &mut Text,
-) {
-    for child in node["childIds"].as_array().into_iter().flatten() {
-        if let Some(child) = child.as_str().and_then(|id| by_id.get(id)) {
-            write_text(child, by_id, displays, text);
-        }
-    }
+    (true, Some(outer.map_or(Step::EndLine, Step::EndMarked)))
 }
