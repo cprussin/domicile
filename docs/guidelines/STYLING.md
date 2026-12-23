@@ -377,6 +377,8 @@ tokens, such as `chrome`.
   value.
 - Derived tokens (`border`, `muted`, `card`, `chrome`, …) mix `foreground` and
   `background` where they are declared, so they follow an override of either.
+  In a panel over the wallpaper `muted` mixes `onPhoto` instead, to stay
+  readable over a bright one.
 
 ### Domicile's apps
 
