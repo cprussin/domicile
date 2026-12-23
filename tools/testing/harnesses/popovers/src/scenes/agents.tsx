@@ -2,11 +2,8 @@
 // window whose title is too long for its row.
 
 import { Agents } from "@domicile-desktop/manganese-bar-module-agents";
-import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
-import { desktop } from "@domicile-desktop/sdk/desktop/desktop";
-import type { PortalsHost } from "@domicile-desktop/sdk/desktop/portals";
-import { portals } from "@domicile-desktop/sdk/desktop/portals";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
+import { Capturing } from "@domicile-desktop/sdk/portal";
 import { DomicileProvider } from "@domicile-desktop/sdk-react/domicile-provider";
 
 import { Bar } from "../Bar";
@@ -14,89 +11,52 @@ import { Bar } from "../Bar";
 /** A window title too long for a row, so it must not squeeze the row's button. */
 const LONG_TITLE = "Sample File Upload Form on a page with a long title";
 
-const SESSIONS = Array.from({ length: 12 }, (_, index) => ({
-  app_id: "",
-  body: {
-    actions: [
-      { at_ms: Date.now(), said: "Clicked Submit" },
-      { at_ms: Date.now(), said: "Read Pull requests" },
-    ],
-    agent: "Claude Code",
-    reach: {
-      type: "windows",
-      windows: [
-        {
-          id: `w${(index + 1).toString()}`,
-          kind: "browser",
-          title: LONG_TITLE,
-        },
+const SESSIONS = Array.from({ length: 12 }, (_, index) =>
+  Capturing.Agent(
+    { appId: "", id: index + 1 },
+    {
+      actions: [
+        { atMs: Date.now(), said: "Clicked Submit" },
+        { atMs: Date.now(), said: "Read Pull requests" },
       ],
+      agent: "Claude Code",
+      reach: {
+        kind: "windows",
+        windows: [
+          {
+            app: undefined,
+            browser: true,
+            id: `w${(index + 1).toString()}`,
+            title: LONG_TITLE,
+          },
+        ],
+      },
     },
-  },
-  id: index + 1,
-  kind: "agent",
-}));
+  ),
+);
 
-/** A desktop whose portals say `SESSIONS` are in control, as listeners join. */
-const PORTALS_HOST = {
-  addEventListener: (
-    _type: "portalrequests",
-    listener: (event: MessageEvent<string>) => void,
-  ) => {
-    queueMicrotask(() => {
-      listener(
-        new MessageEvent("portalrequests", {
-          data: JSON.stringify({
-            capturing: SESSIONS,
-            items: [],
-            type: "portal_requests",
-          }),
-        }),
-      );
-    });
-  },
-  answerPortalRequest: () => undefined,
-  removeEventListener: () => undefined,
-} as unknown as PortalsHost;
-
-/** A desktop where each session's seat types in a window of its own. */
-const seatsHost = (): FakeDomicileHost => {
-  const host = new FakeDomicileHost();
-  for (const session of SESSIONS) {
-    host.appear(`w${session.id.toString()}`, { title: LONG_TITLE });
-  }
-  host.set({
-    seats: SESSIONS.map((session) => ({
-      askingFor: null,
-      askingWhy: null,
-      focused: `w${session.id.toString()}`,
-      holds: [`w${session.id.toString()}`],
-      id: `agent-${session.id.toString()}`,
+/** `SESSIONS` in control, each one's seat typing in a window of its own. */
+const DESKTOP = new FakeDesktop();
+for (const { id } of SESSIONS) {
+  DESKTOP.appear(`w${id.toString()}`, { title: LONG_TITLE });
+}
+DESKTOP.set({
+  portals: { capturing: SESSIONS, requests: [] },
+  seats: {
+    list: SESSIONS.map(({ id }) => ({
+      asking: undefined,
+      focused: `w${id.toString()}`,
+      holds: [`w${id.toString()}`],
+      id: `agent-${id.toString()}`,
       name: "Claude Code",
-      pointerX: null,
-      pointerY: null,
+      pointer: undefined,
       taken: [],
     })),
-  });
-  return host;
-};
-
-const SEATS = desktop(seatsHost().host);
-
-const DOMICILE: Domicile = {
-  ...SEATS,
-  portals: portals(PORTALS_HOST, {
-    agents: () => {
-      throw new Error("the bar lists no remembered agents");
-    },
-    forgetAgent: () => {
-      throw new Error("the bar forgets no agents");
-    },
-  }),
-};
+  },
+});
 
 export const AgentsScene = () => (
-  <DomicileProvider domicile={DOMICILE}>
+  <DomicileProvider domicile={DESKTOP.domicile}>
     <Bar>
       <Agents />
     </Bar>
