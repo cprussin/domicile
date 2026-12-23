@@ -13,6 +13,7 @@
 use std::collections::HashMap;
 use std::fs;
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -50,6 +51,8 @@ const MOST_UNSIGNED: usize = 100;
 const MOST_REDIRECT_BYTES: usize = 8 * 1024;
 /// The longest name a client may give itself.
 const MOST_NAME_CHARS: usize = 40;
+/// The longest host name DNS allows.
+const MOST_HOST_BYTES: usize = 253;
 
 /// What the server keeps between runs.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -174,6 +177,7 @@ pub fn signed_in(path: &Path, now_ms: u64) -> Vec<SignedIn> {
 /// a running server drops its access tokens when it sees the file change. It
 /// signs in again only once the user allows it on the desk.
 pub fn sign_out(path: &Path, client: &str) -> io::Result<()> {
+    let _held = held(path)?;
     let mut saved = load(path);
     saved.refresh.retain(|refresh| refresh.client != client);
     write(path, &saved)
@@ -218,7 +222,7 @@ pub(super) struct Auth {
     asked: Vec<Asked>,
     /// When the kept file was last read or written, to see another process
     /// change it.
-    seen: Option<(SystemTime, u64)>,
+    seen: Option<Seen>,
     clock: Box<dyn Fn() -> u64 + Send>,
     random: Box<dyn FnMut() -> [u8; 32] + Send>,
     ask: Box<Asks>,
@@ -235,8 +239,9 @@ impl Auth {
         random: impl FnMut() -> [u8; 32] + Send + 'static,
         ask: impl Fn(&str, &str, &str, Answer) + Send + 'static,
     ) -> Auth {
-        let saved = path.as_deref().map(load).unwrap_or_default();
+        // First, so a write between the two is read later.
         let seen = path.as_deref().and_then(modified);
+        let saved = path.as_deref().map(load).unwrap_or_default();
         Auth {
             issuer,
             path,
@@ -295,7 +300,7 @@ impl Auth {
         if let Some(uri) = redirect_uris.iter().find(|uri| !redirectable(uri)) {
             return Err(refusal(
                 "invalid_redirect_uri",
-                &format!("{uri} is neither https nor on this computer"),
+                &format!("{uri} is not a plain address, https or on this computer"),
             ));
         }
         if redirect_uris.iter().map(String::len).sum::<usize>() > MOST_REDIRECT_BYTES {
@@ -311,11 +316,11 @@ impl Auth {
             .unwrap_or("An agent")
             .to_string();
         // The desk's dialog names it in its title.
-        if name.chars().count() > MOST_NAME_CHARS || name.chars().any(char::is_control) {
+        if name.chars().count() > MOST_NAME_CHARS || name.chars().any(reorders) {
             return Err(refusal(
                 "invalid_client_metadata",
                 &format!(
-                    "client_name is over {MOST_NAME_CHARS} characters or holds a control character"
+                    "client_name is over {MOST_NAME_CHARS} characters or holds a control or text direction character"
                 ),
             ));
         }
@@ -392,7 +397,8 @@ impl Auth {
                 .any(|asked| asked.answer.given().is_none())
             {
                 return Authorized::Failed(
-                    "Your desktop is already asking about another sign-in. Answer it there, then try again."
+                    "Your desktop is already asking about another sign-in. If you didn't start that one, \
+                     don't allow it. Cancel it there, then try again."
                         .into(),
                 );
             }
@@ -480,7 +486,7 @@ impl Auth {
         }
         let client = field("client_id").to_string();
         let now = (self.clock)();
-        self.reread();
+        let _held = self.held();
         match field("grant_type") {
             "authorization_code" => {
                 let at = self
@@ -599,6 +605,26 @@ impl Auth {
         });
     }
 
+    /// Holds the kept file, as last written, until what this answers is
+    /// dropped, so a sign-out in another process is never written over. One
+    /// that can't be held is said, and used as it is.
+    fn held(&mut self) -> Option<fs::File> {
+        let path = self.path.clone()?;
+        let held = held(&path);
+        self.reread();
+        match held {
+            Ok(held) => Some(held),
+            Err(why) => {
+                crate::said::say(
+                    Subsystem::Agents,
+                    LogLevel::Error,
+                    &format!("could not lock {}: {why}", path.display()),
+                );
+                None
+            }
+        }
+    }
+
     fn save(&mut self) {
         let Some(path) = &self.path else { return };
         let written = write(path, &self.saved);
@@ -616,13 +642,31 @@ impl Auth {
     }
 }
 
-/// When `path` changed, and its length, which tells two writes apart within
-/// one tick of a coarse clock.
-fn modified(path: &Path) -> Option<(SystemTime, u64)> {
+/// A file's time, length and inode: each write makes a new file, so they
+/// tell two apart within one tick of a coarse clock.
+type Seen = (SystemTime, u64, u64);
+
+fn modified(path: &Path) -> Option<Seen> {
     let metadata = fs::metadata(path).ok()?;
-    Some((metadata.modified().ok()?, metadata.len()))
+    Some((metadata.modified().ok()?, metadata.len(), metadata.ino()))
 }
 
+/// Waits until no other process writes the kept file at `path`, and keeps
+/// others from it until the answer is dropped.
+fn held(path: &Path) -> io::Result<fs::File> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path.with_extension("lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+/// Writes `saved` to `path`, which the caller holds ([`held`]).
 fn write(path: &Path, saved: &Saved) -> io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -652,23 +696,53 @@ fn load(path: &Path) -> Saved {
     }
 }
 
+/// Whether `character` can break a line or change the order of the text
+/// around it, so the dialog would read as something else.
+fn reorders(character: char) -> bool {
+    character.is_control()
+        || matches!(
+            character,
+            '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+        )
+}
+
 fn refusal(error: &str, description: &str) -> Value {
     json!({"error": error, "error_description": description})
 }
 
 /// Whether a client may be sent back to `uri`: over https, or to this
-/// computer, with no user or backslash in its address, which would make the
-/// site the dialog names misleading, and in the characters a header holds.
+/// computer, at a plain host and port, so the site the dialog names is where
+/// a browser goes. It goes back in a header, so it is printable ASCII.
 fn redirectable(uri: &str) -> bool {
     let loopback = ["http://localhost", "http://127.0.0.1", "http://[::1]"];
-    uri.bytes()
-        .all(|byte| byte.is_ascii_graphic() && byte != b'\\')
-        && !authority(uri).contains('@')
+    uri.bytes().all(|byte| byte.is_ascii_graphic())
+        && plain(authority(uri))
         && (uri.starts_with("https://")
             || loopback.iter().any(|base| {
                 uri.strip_prefix(base)
                     .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/']))
             }))
+}
+
+/// Whether `authority` is a host name or address and maybe a port, with
+/// nothing browsers may read otherwise: no user, backslash or empty host.
+fn plain(authority: &str) -> bool {
+    let (named, port) = match authority.strip_prefix("[::1]") {
+        Some(rest) => (true, rest),
+        None => {
+            let (host, port) = authority.split_at(authority.find(':').unwrap_or(authority.len()));
+            let named = (1..=MOST_HOST_BYTES).contains(&host.len())
+                && host
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'));
+            (named, port)
+        }
+    };
+    let ported = match port.strip_prefix(':') {
+        Some(port) => port.bytes().all(|byte| byte.is_ascii_digit()) && port.parse::<u16>().is_ok(),
+        None => port.is_empty(),
+    };
+    named && ported
 }
 
 /// `uri` with `fields` added to its query.
@@ -712,6 +786,7 @@ pub(super) fn base64url(bytes: &[u8]) -> String {
 mod tests {
     use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
     use std::sync::{Arc, Mutex};
+    use std::thread;
 
     use super::*;
 
@@ -1220,6 +1295,87 @@ mod tests {
         let code = query_of(&to)["code"].clone();
         desk.exchanged(&answering, &code).unwrap();
         desk.started(&asking(&signed_in));
+    }
+
+    /// Every token refreshed writes the kept file, as a sign-out does.
+    #[test]
+    fn a_sign_out_holds_while_another_client_refreshes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("signed-in.json");
+        let mut desk = desk(Some(path.clone()));
+        let other = desk.registered();
+        let code = desk.code(&other);
+        let mut tokens = desk.exchanged(&other, &code).unwrap();
+        for _ in 0..20 {
+            let client = desk.registered();
+            let code = desk.code(&client);
+            desk.exchanged(&client, &code).unwrap();
+            thread::scope(|scope| {
+                let signing_out = scope.spawn(|| sign_out(&path, &client));
+                while !signing_out.is_finished() {
+                    let refreshing = params(&[
+                        ("grant_type", "refresh_token"),
+                        ("client_id", &other),
+                        ("refresh_token", tokens["refresh_token"].as_str().unwrap()),
+                    ]);
+                    tokens = desk.auth.token(&refreshing).unwrap();
+                }
+                signing_out.join().unwrap().unwrap();
+            });
+            let left = signed_in(&path, 1_000);
+            assert!(left.iter().all(|kept| kept.client == other), "{left:?}");
+        }
+    }
+
+    #[test]
+    fn a_redirect_names_the_host_a_browser_goes_to() {
+        for good in [
+            "https://site.example/api/mcp/auth_callback",
+            "https://site.example",
+            "https://desk.example:8443/back?a=b",
+            "http://localhost:8123/callback",
+            "http://127.0.0.1/",
+            "http://[::1]:80/back",
+            "http://[::1]/back",
+        ] {
+            assert!(redirectable(good), "{good}");
+        }
+        for bad in [
+            "https:///other.example/back",
+            "https://site.example@other.example/back",
+            "https://site.example).other.example/back",
+            "https://site.example\\.other.example/back",
+            "https://site.example/é",
+            "https://a.example/ b",
+            "http://other.example/back",
+        ] {
+            assert!(!redirectable(bad), "{bad}");
+        }
+        for port in [":", ":+80", ":80:90", ":65536"] {
+            assert!(!plain(&format!("site.example{port}")), "{port}");
+        }
+    }
+
+    #[test]
+    fn a_name_that_reorders_the_dialog_is_refused() {
+        let mut desk = desk(None);
+        let refused = desk.auth.register(
+            &json!({"client_name": "Claude\u{202e}", "redirect_uris": ["https://site.example/back"]}),
+        );
+        assert_eq!(refused.unwrap_err()["error"], "invalid_client_metadata");
+    }
+
+    /// Someone else may have started the one the desk asks about, so the page
+    /// never sends the user to allow it.
+    #[test]
+    fn a_sign_in_that_finds_another_waiting_says_not_to_allow_that_one() {
+        let mut desk = desk(None);
+        let client = desk.registered();
+        desk.started(&asking(&client));
+        let Authorized::Failed(why) = desk.auth.authorize(&asking(&client)) else {
+            panic!("it asked about two");
+        };
+        assert!(why.contains("Cancel it there"), "{why}");
     }
 
     #[test]
