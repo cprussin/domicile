@@ -24,6 +24,7 @@ import type { ClosedWindow } from "./recently-closed";
 import { ClosedKind, REOPEN_WAIT_MS } from "./recently-closed";
 import { reopened } from "./reopen";
 import type { PlacedScreen } from "./screens/screen-toward";
+import { tellUser } from "./tell-user";
 import { useHeldTabs } from "./useHeldTabs";
 import { appIdOf, appWindowId, browserIdOf } from "./window";
 import { windowChanges } from "./window-changes";
@@ -132,7 +133,9 @@ export const useWindows = (
         domicile.session.lock();
       }
       if (action.kind === WindowActionKind.ScreenshotTaken) {
-        takeScreenshot(domicile);
+        takeScreenshot(domicile).catch((error: unknown) => {
+          log.error("The screenshot was not taken", error);
+        });
       }
       if (action.kind === WindowActionKind.TerminalOpened) {
         openTerminal(domicile);
@@ -390,27 +393,28 @@ const openTerminal = (domicile: Domicile) => {
     });
 };
 
-/** Takes a screenshot, logging any failure but a dismissed dialog. */
-const takeScreenshot = (domicile: Pick<Domicile, "capture">) => {
-  domicile.capture
-    .screenshot()
-    .then((taken) => {
-      taken.match({
-        Err: (error) => {
-          if (error.kind !== SystemErrorKind.Canceled) {
-            // biome-ignore lint/suspicious/noConsole: surfacing a failed screenshot
-            console.error("The screenshot was not saved", error);
-          }
-        },
-        // The PNG is under `$XDG_PICTURES_DIR/Screenshots/`, or on the
-        // clipboard after Ctrl+C. A portal screenshot says nothing either.
-        Ok: () => undefined,
-      });
-    })
-    .catch((error: unknown) => {
-      // biome-ignore lint/suspicious/noConsole: surfacing a broken desktop call
-      console.error("The screenshot was not taken", error);
-    });
+/**
+ * Takes a screenshot, telling the user of any failure but a dismissed dialog:
+ * the dialog has closed by then, so it would look saved.
+ */
+const takeScreenshot = async (
+  domicile: Pick<Domicile, "capture" | "dbus">,
+): Promise<void> => {
+  const taken = await domicile.capture.screenshot();
+  await taken.match({
+    Err: async (error) => {
+      if (error.kind !== SystemErrorKind.Canceled) {
+        log.error("The screenshot was not saved", error);
+        await tellUser(domicile, {
+          what: "Your screenshot wasn't saved",
+          why: error.message,
+        });
+      }
+    },
+    // The PNG is under `$XDG_PICTURES_DIR/Screenshots/`, or on the
+    // clipboard after Ctrl+C. A portal screenshot says nothing either.
+    Ok: () => Promise.resolve(),
+  });
 };
 
 /**
