@@ -12,6 +12,9 @@
 //   GUARD keydown <code>               a key reached this document
 //   GUARD key-delivered <id> <how>     a key press reached a window's client,
 //                                      with whether the event bubbles
+//   GUARD made-up <type>               pointer input this page made landed on
+//                                      `term`: an event it built, or the
+//                                      user's press sent again
 //   GUARD pressed <tag>                the control only: a press reached this
 //                                      document, on what
 //
@@ -36,6 +39,43 @@ const place = (appId, style) => {
   return element;
 };
 
+// Every kind of pointer input an <app> passes on, made here rather than by the
+// user, at a point in `term` the user never touches. A click is in it because Blink runs its default
+// handling for one a script made, and for no other type.
+const makeUpInput = (element) => {
+  const at = {
+    bubbles: true,
+    button: 0,
+    buttons: 1,
+    cancelable: true,
+    clientX: 480,
+    clientY: 170,
+    composed: true,
+    isPrimary: true,
+    pointerId: 1,
+  };
+  const mouse = { ...at, pointerType: "mouse" };
+  const touch = { ...at, pointerId: 7, pointerType: "touch" };
+  const events = [
+    new PointerEvent("pointermove", mouse),
+    new PointerEvent("pointerdown", mouse),
+    new PointerEvent("pointerup", mouse),
+    new PointerEvent("pointerout", mouse),
+    new PointerEvent("pointerdown", touch),
+    new PointerEvent("pointermove", touch),
+    new PointerEvent("pointerup", touch),
+    new WheelEvent("wheel", { ...at, deltaY: 100 }),
+    new WheelEvent("click", { ...at, deltaY: 100 }),
+    new PointerEvent("click", mouse),
+    new DragEvent("dragover", at),
+    new DragEvent("drop", at),
+  ];
+  for (const event of events) {
+    element.dispatchEvent(event);
+  }
+  element.click();
+};
+
 export const HostShell = (_root, desktop) => {
   if (desktop === null || desktop === undefined) {
     throw new Error(
@@ -43,7 +83,7 @@ export const HostShell = (_root, desktop) => {
         " document was not served by the forked engine",
     );
   }
-  place("term", {
+  const term = place("term", {
     background: "#336",
     height: "100px",
     left: "100px",
@@ -84,6 +124,23 @@ export const HostShell = (_root, desktop) => {
     );
   };
   const early = { capture: true, passive: true };
+  const heardMadeUp = (event) => {
+    if (!event.isTrusted) {
+      console.log(`GUARD made-up ${event.type}`);
+    }
+  };
+  for (const type of [
+    "pointermove",
+    "pointerdown",
+    "pointerup",
+    "pointerout",
+    "wheel",
+    "click",
+    "dragover",
+    "drop",
+  ]) {
+    term.addEventListener(type, heardMadeUp, { passive: true });
+  }
   document.addEventListener("pointerdown", saw, early);
   document.addEventListener("pointerup", saw, early);
   document.addEventListener("mousedown", saw, early);
@@ -111,6 +168,15 @@ export const HostShell = (_root, desktop) => {
           `guard-app-routes-input: the desk lists only ${ids.join(", ")}`,
         );
       }
+      makeUpInput(term);
+      // The user's own press, sent again once it is over.
+      term.addEventListener(
+        "pointerdown",
+        (event) => {
+          setTimeout(() => term.dispatchEvent(event), 0);
+        },
+        { once: true },
+      );
       console.log("GUARD ready");
     }
   });

@@ -55,6 +55,11 @@
 # `term` three times, and `domicile-key-delivered`, bubbling, for `term` twice:
 # the keys, not their releases.
 #
+# The page also makes pointer input up: before the drive it dispatches every
+# kind an `<app>` passes on at `term`, and after the first press it sends that
+# press again. It hears all of it, and the lines above stay the same: a shell
+# can't click, touch or scroll in a window by script.
+#
 # HOW IT CAN FAIL. NEGATIVE=1 draws the same two boxes as `<div>`s and drives
 # the same input. The page hears the press -- it says so -- and not one of the
 # lines above may reach the compositor: a run where they do is a run where they
@@ -174,9 +179,21 @@ sleep 2
 PAGE=$(grep -oE '"GUARD [a-z-]+ [^"]*"' "$ENGINE_LOG" | tr '\n' ' ')
 
 FAILURE=$(KIND="$KIND" PAGE="$PAGE" SOCKET_LOG="$SOCKET_LOG" python3 - <<'PY'
-import json, os
+import json, os, re
 
-ROUTED = {"pointer_motion", "pointer_button", "pointer_axis", "pointer_leave", "key", "focus_app", "focus_chrome"}
+ROUTED = {
+    "pointer_motion", "pointer_button", "pointer_axis", "pointer_leave",
+    "pointer_pinch", "touch", "key", "focus_app",
+    "focus_chrome",
+}
+# What the page makes up, in order: the events it builds, `click()`, and the
+# press it sends again.
+MADE_UP = [
+    "pointermove", "pointerdown", "pointerup", "pointerout",
+    "pointerdown", "pointermove", "pointerup",
+    "wheel", "click", "click", "dragover", "drop", "click",
+    "pointerdown",
+]
 
 said = []
 with open(os.environ["SOCKET_LOG"], encoding="utf-8") as log:
@@ -263,10 +280,12 @@ elif asked != 3:
     print("the page heard %d cancelable, bubbling `domicile-focus-requested` for term where the three presses owed three (%s)" % (asked, page))
 elif page.count('"GUARD key-delivered') != 2 or page.count('"GUARD key-delivered term bubbles=true"') != 2:
     print("the page heard `domicile-key-delivered` other than twice, bubbling, for term, where the two keys owed one each (%s)" % page)
+elif re.findall(r'"GUARD made-up (\w+)"', page) != MADE_UP:
+    print("the page made up other than %s (%s), so what the compositor was not sent says nothing about it" % (MADE_UP, page))
 elif heard != wanted:
     print("the compositor was sent %s where %s was owed" % (heard, wanted))
 PY
-)
+) || FAILURE="${FAILURE:-the check of what the compositor heard crashed; its traceback is above}"
 
 echo "page: $PAGE"
 
