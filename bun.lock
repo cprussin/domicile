@@ -609,6 +609,7 @@
       },
       "devDependencies": {
         "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/test-support": "workspace:*",
         "@types/bun": "catalog:",
         "@types/react": "catalog:",
         "react": "catalog:",

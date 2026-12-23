@@ -1026,6 +1026,11 @@ export const systemRequestSchema = z.union([
     source: soundSourceSchema,
   }),
   z.object({
+    auto_join: z.boolean(),
+    call: z.literal("wifi_auto_join"),
+    profile: z.string(),
+  }),
+  z.object({
     call: z.literal("unwatch"),
   }),
   z.object({

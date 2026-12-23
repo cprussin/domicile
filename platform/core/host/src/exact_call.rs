@@ -24,6 +24,11 @@ pub(crate) enum Word {
     /// A D-Bus variant that holds a boolean: this one, or either. Only in a
     /// body.
     Switch(Option<bool>),
+    /// A D-Bus dictionary with nothing in it. Only in a body.
+    Nothing,
+    /// The settings a new Wi-Fi profile starts from: nothing for an open
+    /// network, or its password. Only in a body.
+    WifiPassword,
 }
 
 /// A system call, field by field: every request that differs from it anywhere is
@@ -136,11 +141,8 @@ fn word_fits(word: Word, arg: &str) -> bool {
         Word::Under(prefix) => {
             arg.len() <= MAX_NAME && arg.strip_prefix(prefix).is_some_and(is_name_elements)
         }
-        Word::Within(parent) => arg
-            .strip_prefix(parent)
-            .and_then(|rest| rest.strip_prefix('/'))
-            .is_some_and(|rest| rest.split('/').all(is_path_element)),
-        Word::Switch(_) => false,
+        Word::Within(parent) => is_path_within(parent, arg),
+        Word::Switch(_) | Word::Nothing | Word::WifiPassword => false,
     }
 }
 
@@ -161,6 +163,13 @@ fn is_name_elements(rest: &str) -> bool {
     })
 }
 
+/// Whether `path` is an object path under `parent`.
+pub(crate) fn is_path_within(parent: &str, path: &str) -> bool {
+    path.strip_prefix(parent)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .is_some_and(|rest| rest.split('/').all(is_path_element))
+}
+
 /// Whether `element` is one of an object path's: non-empty, of `[A-Za-z0-9_]`.
 fn is_path_element(element: &str) -> bool {
     !element.is_empty()
@@ -177,6 +186,18 @@ fn is_switch(value: &Json, is: Option<bool>) -> bool {
         .any(|held| *value == json!({ "signature": "b", "value": held }))
 }
 
+fn is_wifi_password(value: &Json) -> bool {
+    let password = &value["802-11-wireless-security"]["psk"]["value"];
+    *value == json!({})
+        || password.is_string()
+            && *value
+                == json!({
+                    "802-11-wireless-security": {
+                        "psk": { "signature": "s", "value": password },
+                    },
+                })
+}
+
 /// Whether `body`, JSON text, holds one value per word that fits it.
 fn body_fits(words: &[Word], body: &str) -> bool {
     match serde_json::from_str::<Json>(body) {
@@ -185,6 +206,8 @@ fn body_fits(words: &[Word], body: &str) -> bool {
                 && words.iter().zip(&values).all(|(word, value)| match word {
                     Word::Whole => value.is_u64(),
                     Word::Switch(is) => is_switch(value, *is),
+                    Word::Nothing => *value == json!({}),
+                    Word::WifiPassword => is_wifi_password(value),
                     _ => value.as_str().is_some_and(|text| word_fits(*word, text)),
                 })
         }

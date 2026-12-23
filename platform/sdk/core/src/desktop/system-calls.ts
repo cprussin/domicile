@@ -115,6 +115,14 @@ export type System = {
     source: SoundSource,
   ) => Promise<Result<Listening<number>, SystemError>>;
   /**
+   * Sets whether NetworkManager joins the Wi-Fi network saved as `profile`, its
+   * object path, by itself. Refused while the desktop is locked.
+   */
+  setWifiAutoJoin: (
+    profile: string,
+    autoJoin: boolean,
+  ) => Promise<Result<"set", SystemError>>;
+  /**
    * The applications installed on the desk, by desktop file ID, from the
    * desktop entries in the XDG data directories: an ID in an earlier
    * directory hides the same ID in later ones. Read anew on each call.
@@ -686,6 +694,12 @@ export const system = (host: SystemHost): System => {
           // The compositor reads a whole number.
           kelvin: Math.round(kelvin),
         },
+        (reply) => (reply.kind === "set" ? "set" : unexpected(reply)),
+      ),
+    setWifiAutoJoin: (profile, autoJoin) =>
+      oneShot(
+        calls,
+        { auto_join: autoJoin, call: "wifi_auto_join", profile },
         (reply) => (reply.kind === "set" ? "set" : unexpected(reply)),
       ),
     setWindowStates: (appId, states) =>

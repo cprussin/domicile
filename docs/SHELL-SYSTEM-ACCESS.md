@@ -142,6 +142,8 @@ sent.match({
   meters. The compositor records the source with `parec` and measures it, so
   the page never gets the sound. A metered microphone shows as in use, so
   stop when no meter shows.
+- `network.setAutoJoin(profile, autoJoin)` sets whether NetworkManager joins a
+  saved Wi-Fi network by itself, changing nothing else in its profile.
 - `keyboard.keymaps()` streams the config's keymaps and the active one;
   `keyboard.selectKeymap()` switches to another
   ([SHELL-CONFIG.md](SHELL-CONFIG.md#keyboard)).

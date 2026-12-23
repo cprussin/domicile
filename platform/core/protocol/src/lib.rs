@@ -2976,6 +2976,11 @@ pub enum SystemRequest {
     /// [`SystemRequest::Unwatch`] ends it. A microphone shows as in use while
     /// it is metered.
     Loudness { source: SoundSource },
+    /// Set whether NetworkManager joins a saved Wi-Fi network by itself.
+    /// `profile` is its object path under
+    /// `/org/freedesktop/NetworkManager/Settings`. Answered with
+    /// [`SystemReply::Set`].
+    WifiAutoJoin { profile: String, auto_join: bool },
     /// End the watch or D-Bus match with this id. It ends with
     /// [`SystemEnd::Stopped`].
     Unwatch,
@@ -3506,7 +3511,8 @@ pub enum SystemReply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output: Option<String>,
     },
-    /// The window's states were replaced, the color temperature set, or the
+    /// The window's states were replaced, the color temperature or a Wi-Fi
+    /// network's automatic joining set, or the
     /// login filled.
     Set,
     /// The virtual monitor was added, as the `wl_output` named `output`.

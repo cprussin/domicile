@@ -35,11 +35,14 @@ const recorded = (file: string, library: string): unknown[] =>
  * A `SystemHost` that keeps each call sent, parsed, in `sent`. Calls that only
  * stop something are left out: a locked desktop runs those anyway.
  *
- * A spawn starts and exits with code 1, a D-Bus match starts, a D-Bus method
- * named in `answered` returns nothing, and anything else fails, so a library
+ * A spawn starts and exits with code 1, a D-Bus match starts, a D-Bus call
+ * answers with its body in `answers`, by its path and member as in
+ * `"/org/bluez/hci0 StartDiscovery"`, and anything else fails, so a library
  * goes on to its next call.
  */
-export const recordingHost = (answered: readonly string[] = []) => {
+export const recordingHost = (
+  answers: Readonly<Record<string, readonly unknown[]>> = {},
+) => {
   const sent: unknown[] = [];
   const listeners: ((event: MessageEvent<string>) => void)[] = [];
   const tell = (message: object) => {
@@ -59,11 +62,20 @@ export const recordingHost = (answered: readonly string[] = []) => {
       if (!STOPS.includes(request.call)) {
         sent.push(request);
         queueMicrotask(() => {
-          answer(
-            tell,
-            id,
-            answered.includes(request.member ?? "") ? "answered" : request.call,
-          );
+          const body = answers[`${request.path} ${request.member}`];
+          if (request.call === "dbus_call" && body !== undefined) {
+            tell({
+              id,
+              reply: {
+                body: JSON.stringify(body),
+                kind: "returned",
+                signature: "",
+              },
+              type: "system_reply",
+            });
+          } else {
+            answer(tell, id, request.call);
+          }
         });
       }
     },
@@ -80,6 +92,7 @@ const readoutSchema = z.object({
 const callSchema = z.looseObject({
   call: z.string(),
   member: z.string().optional(),
+  path: z.string().optional(),
 });
 
 const answer = (
@@ -94,14 +107,6 @@ const answer = (
         end: { code: 1, kind: "exited", signal: null },
         id,
         type: "system_end",
-      });
-      break;
-    }
-    case "answered": {
-      tell({
-        id,
-        reply: { body: "[]", kind: "returned", signature: "" },
-        type: "system_reply",
       });
       break;
     }

@@ -314,6 +314,18 @@ fn a_device_watch_names_its_subsystems_and_hears_each_change() {
         }
     );
     assert_eq!(
+        chrome(
+            r#"{"type":"system_request","id":6,"request":{"call":"wifi_auto_join","profile":"/p/1","auto_join":false}}"#
+        ),
+        ChromeMessage::SystemRequest {
+            id: 6,
+            request: SystemRequest::WifiAutoJoin {
+                profile: "/p/1".into(),
+                auto_join: false,
+            },
+        }
+    );
+    assert_eq!(
         host(&HostMessage::SystemEvent {
             id: 5,
             event: SystemEvent::DeviceChanged {

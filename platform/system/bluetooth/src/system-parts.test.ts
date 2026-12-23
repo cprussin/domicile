@@ -20,7 +20,7 @@ const DEVICE = `${ADAPTER}/dev_00_11_22_33_44_55`;
 
 describe("a Bluetooth panel", () => {
   it("sends only the recorded calls", async () => {
-    const { host, sent } = recordingHost(["Pair"]);
+    const { host, sent } = recordingHost({ [`${DEVICE} Pair`]: [] });
     const domicile = appDesktop(host);
 
     await setPowered(domicile, ADAPTER, true);

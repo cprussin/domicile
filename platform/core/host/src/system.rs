@@ -65,6 +65,7 @@ use crate::shell_commands::{Heard, Sent, ShellCommands};
 use crate::system_parts::{is_in_sys, runs_while_locked};
 use crate::unlock_refusals::UnlockRefusals;
 use crate::white_point::{white_point, WhitePoint, NEUTRAL, WARMEST};
+use crate::wifi_profile::set_auto_join;
 use crate::window_requests::WindowRequests;
 use crate::AppId;
 use base64::engine::general_purpose::STANDARD;
@@ -478,6 +479,7 @@ pub fn reach(request: &SystemRequest) -> Reach {
             false => Reach::Acts,
         },
         SystemRequest::WatchDevices { .. } => Reach::ReadsTheKernel,
+        SystemRequest::WifiAutoJoin { .. } => Reach::Acts,
         // A microphone's would let a locked desktop hear when someone speaks.
         SystemRequest::Loudness { .. } => Reach::Acts,
         // They read files anywhere the data directories say.
@@ -559,6 +561,7 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::Watch { .. }
         | SystemRequest::WatchDevices { .. }
         | SystemRequest::Loudness { .. }
+        | SystemRequest::WifiAutoJoin { .. }
         | SystemRequest::Spawn { .. }
         | SystemRequest::DbusCall { .. }
         | SystemRequest::DbusMatch { .. }
@@ -624,6 +627,7 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::Watch { .. }
         | SystemRequest::WatchDevices { .. }
         | SystemRequest::Loudness { .. }
+        | SystemRequest::WifiAutoJoin { .. }
         | SystemRequest::Unwatch
         | SystemRequest::Spawn { .. }
         | SystemRequest::Stdin { .. }
@@ -1121,6 +1125,14 @@ impl System {
                     }?;
                     let (signature, body) = body_of(&returned)?;
                     Ok(SystemReply::Returned { signature, body })
+                })
+            }
+            SystemRequest::WifiAutoJoin { profile, auto_join } => {
+                let (connect, buses) = (self.connect.clone(), self.buses.clone());
+                self.on_a_thread(id, move |_| -> Result<SystemReply, Failure> {
+                    let system_bus = shared(&connect, &buses, Bus::System)?;
+                    zbus::block_on(set_auto_join(&system_bus, &profile, auto_join))?;
+                    Ok(SystemReply::Set)
                 })
             }
             SystemRequest::DbusMatch {

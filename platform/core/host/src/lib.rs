@@ -73,6 +73,7 @@ pub mod uri;
 pub mod usb_names;
 pub mod wallpaper;
 pub mod white_point;
+mod wifi_profile;
 pub mod window_requests;
 pub mod xdg_foreign;
 

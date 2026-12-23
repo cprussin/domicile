@@ -3201,11 +3201,12 @@ mod apps {
 /// D-Bus calls and matches, against a service on a peer-to-peer connection
 /// rather than a bus, so no bus daemon is needed.
 mod dbus {
+    use std::collections::HashMap;
     use std::os::unix::net::UnixStream;
     use std::sync::{Arc, Mutex};
 
     use zbus::connection::Builder;
-    use zbus::Connection;
+    use zbus::{Connection, OwnedVariant, Variant};
 
     use super::*;
 
@@ -3222,6 +3223,43 @@ mod dbus {
             Err(zbus::fdo::Error::Failed("on purpose".into()))
         }
     }
+
+    type Settings = HashMap<String, HashMap<String, OwnedVariant>>;
+
+    /// A saved network, as NetworkManager serves one.
+    struct Profile(Settings);
+
+    #[zbus::interface(name = "org.freedesktop.NetworkManager.Settings.Connection")]
+    impl Profile {
+        fn get_settings(&self) -> Settings {
+            self.0.clone()
+        }
+
+        fn update(&mut self, settings: Settings) {
+            self.0 = settings;
+        }
+    }
+
+    fn profile() -> Settings {
+        let section = |name: &str, value: Variant<'_>| {
+            (name.to_string(), OwnedVariant::try_from(value).unwrap())
+        };
+        HashMap::from([
+            (
+                "connection".into(),
+                HashMap::from([
+                    section("id", "Home".into()),
+                    section("autoconnect", true.into()),
+                ]),
+            ),
+            (
+                "ipv4".into(),
+                HashMap::from([section("method", "auto".into())]),
+            ),
+        ])
+    }
+
+    const HOME_PROFILE: &str = "/org/freedesktop/NetworkManager/Settings/1";
 
     /// Each connection the system opens, by the service's end of it.
     type Services = Arc<Mutex<Vec<Connection>>>;
@@ -3249,6 +3287,7 @@ mod dbus {
                     .server(zbus::Guid::generate())
                     .p2p()
                     .serve_at("/test", Greeter)
+                    .serve_at(HOME_PROFILE, Profile(profile()))
                     .build(),
             )
         });
@@ -3334,6 +3373,57 @@ mod dbus {
             matches!(reply(&heard, id), SystemReply::Returned { .. })
         });
         assert!(returned);
+    }
+
+    #[test]
+    fn a_saved_network_joins_by_itself_and_keeps_its_other_settings() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard, services) = connected(home.path());
+
+        system.handle(
+            1,
+            SystemRequest::WifiAutoJoin {
+                profile: HOME_PROFILE.into(),
+                auto_join: false,
+            },
+        );
+
+        assert_eq!(reply(&heard, 1), SystemReply::Set);
+        let written = zbus::block_on(async {
+            let service = services.lock().unwrap()[0].clone();
+            let held = service
+                .object_server()
+                .interface::<_, Profile>(HOME_PROFILE)
+                .await
+                .unwrap();
+            let written = held.get().await.0.clone();
+            written
+        });
+        let mut expected = profile();
+        expected.get_mut("connection").unwrap().insert(
+            "autoconnect".into(),
+            Variant::from(false).try_into().unwrap(),
+        );
+        assert_eq!(written, expected);
+    }
+
+    #[test]
+    fn only_a_profile_joins_by_itself() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard, _services) = connected(home.path());
+
+        system.handle(
+            1,
+            SystemRequest::WifiAutoJoin {
+                profile: "/test".into(),
+                auto_join: true,
+            },
+        );
+
+        let SystemReply::Failed { error } = reply(&heard, 1) else {
+            panic!("it was set");
+        };
+        assert_eq!(error.kind, SystemErrorKind::InvalidInput);
     }
 
     #[test]

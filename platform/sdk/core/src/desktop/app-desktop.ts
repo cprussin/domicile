@@ -6,6 +6,8 @@ import type { Dbus } from "./dbus";
 import { dbus } from "./dbus";
 import type { Files } from "./files";
 import { fileCalls } from "./files";
+import type { NetworkSettings } from "./network";
+import { network } from "./network";
 import type { Processes } from "./processes";
 import { processCalls } from "./processes";
 import type { Sound } from "./sound";
@@ -18,6 +20,7 @@ export type AppDomicile = {
   /** {@link Files} without `search`, which only a shell has. */
   readonly files: Omit<Files, "search">;
   /** {@link Processes} without `launch`, which only a shell has. */
+  readonly network: NetworkSettings;
   readonly processes: Omit<Processes, "launch">;
   readonly sound: Sound;
 };
@@ -28,6 +31,7 @@ export const appDesktop = (host: DomicileAppHost): AppDomicile => {
   return {
     dbus: dbus(calls),
     files: fileCalls(calls),
+    network: network(calls),
     processes: processCalls(calls),
     sound: sound(calls),
   };

@@ -1,8 +1,6 @@
 //! Which part of the system each request reaches: every call the libraries
 //! record sending reaches its library's part, and anything else reaches none.
 
-use std::collections::BTreeMap;
-
 use domicile_host::system::{reach, Reach};
 use domicile_host::system_parts::{parts_of, Part};
 use domicile_protocol::{Bus, SoundSource, SystemRequest};
@@ -24,10 +22,17 @@ fn parts(request: &SystemRequest) -> Vec<Part> {
 
 /// A run of `argv` as `system-audio` runs one.
 fn spawn(argv: &[&str]) -> SystemRequest {
+    spawn_with(argv, &[("LC_ALL", "C")])
+}
+
+fn spawn_with(argv: &[&str], env: &[(&str, &str)]) -> SystemRequest {
     SystemRequest::Spawn {
         argv: argv.iter().map(|word| word.to_string()).collect(),
         cwd: None,
-        env: BTreeMap::from([("LC_ALL".into(), "C".into())]),
+        env: env
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect(),
         stdin: false,
     }
 }
@@ -38,6 +43,7 @@ fn part(library: &str) -> Part {
         "system-backlight" => Part::Brightness,
         "system-audio" => Part::Sound,
         "system-bluetooth" => Part::Bluetooth,
+        "system-network" => Part::Network,
         "system-media" => Part::Media,
         other => panic!("no part for {other}"),
     }
@@ -147,6 +153,76 @@ fn a_near_miss_of_bluetooth_reaches_none() {
             body: body.into(),
         };
         assert_eq!(parts(&request), [], "{request:?}");
+    }
+}
+
+#[test]
+fn a_near_miss_of_the_network_reaches_none() {
+    const NM: &str = "org.freedesktop.NetworkManager";
+    const ROOT: &str = "/org/freedesktop/NetworkManager";
+    let device = "/org/freedesktop/NetworkManager/Devices/3";
+    let point = "/org/freedesktop/NetworkManager/AccessPoint/1";
+    let profile = "/org/freedesktop/NetworkManager/Settings/4";
+    let add = |settings: &str| {
+        network(
+            ROOT,
+            NM,
+            "AddAndActivateConnection",
+            "a{sa{sv}}oo",
+            &format!(r#"[{settings},"{device}","{point}"]"#),
+        )
+    };
+    let near = [
+        // Every setting of a profile, among them its DNS servers.
+        network(
+            profile,
+            "org.freedesktop.NetworkManager.Settings.Connection",
+            "Update",
+            "a{sa{sv}}",
+            "[{}]",
+        ),
+        // The passwords of one.
+        network(
+            profile,
+            "org.freedesktop.NetworkManager.Settings.Connection",
+            "GetSecrets",
+            "s",
+            r#"["802-11-wireless-security"]"#,
+        ),
+        add(r#"{"ipv4":{"dns-search":{"signature":"as","value":["example.com"]}}}"#),
+        add(r#"{"802-11-wireless-security":{}}"#),
+        add(
+            r#"{"802-11-wireless-security":{"key-mgmt":{"signature":"s","value":"wpa-psk"},"psk":{"signature":"s","value":"hunter22"}},"ipv4":{}}"#,
+        ),
+        add(
+            r#"{"802-11-wireless-security":{"key-mgmt":{"signature":"s","value":"wpa-eap"},"psk":{"signature":"s","value":"hunter22"}}}"#,
+        ),
+        network(ROOT, NM, "Sleep", "b", "[true]"),
+        spawn_with(&["curl", "http://example.com"], &[]),
+        spawn_with(&["ip", "-j", "link", "set", "wlan0", "down"], &[]),
+        spawn_with(&["iwctl", "known-networks", "Home", "forget"], &[]),
+    ];
+    for request in &near {
+        assert_eq!(parts(request), [], "{request:?}");
+    }
+}
+
+/// A call to NetworkManager.
+fn network(
+    path: &str,
+    interface: &str,
+    member: &str,
+    signature: &str,
+    body: &str,
+) -> SystemRequest {
+    SystemRequest::DbusCall {
+        bus: Bus::System,
+        destination: "org.freedesktop.NetworkManager".into(),
+        path: path.into(),
+        interface: interface.into(),
+        member: member.into(),
+        signature: signature.into(),
+        body: body.into(),
     }
 }
 

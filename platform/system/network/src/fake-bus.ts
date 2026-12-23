@@ -131,6 +131,7 @@ export const fakeBus = (
   const calls: DbusCall[] = [];
   const matches: DbusMatch[] = [];
   const owners = nameOwners();
+  const autoJoins: [profile: string, autoJoin: boolean][] = [];
   /** The match last listened to, once there is one. */
   const heard = Promise.withResolvers<Heard>();
   const state = { latest: heard.promise, stopped: 0 };
@@ -162,6 +163,8 @@ export const fakeBus = (
     };
   };
   return {
+    /** Each saved network set to join by itself, or not to. */
+    autoJoins,
     break: async (error: SystemError) => {
       const { controller, ended } = await state.latest;
       controller.close();
@@ -186,6 +189,15 @@ export const fakeBus = (
               ? Ok<Listening<Listened<DbusSignal>>, SystemError>(listen())
               : Err<Listening<Listened<DbusSignal>>, SystemError>(refused),
           );
+        },
+      },
+      network: {
+        setAutoJoin: (
+          profile: string,
+          autoJoin: boolean,
+        ): Promise<Result<"set", SystemError>> => {
+          autoJoins.push([profile, autoJoin]);
+          return Promise.resolve(Ok("set"));
         },
       },
     },

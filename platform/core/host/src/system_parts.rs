@@ -2,8 +2,8 @@
 //! which calls each part is.
 //!
 //! [`PARTS`] lists each call that `@domicile-desktop/system-battery`,
-//! `system-backlight`, `system-audio`, `system-bluetooth` and `system-media`
-//! make, field by field. A request no part lists is broad: it can reach
+//! `system-backlight`, `system-audio`, `system-bluetooth`, `system-network`
+//! and `system-media` make, field by field. A request no part lists is broad: it can reach
 //! anything a file, a program or D-Bus can.
 //!
 //! A locked desktop still runs the calls under `always`, so a lock screen can
@@ -31,6 +31,9 @@ pub enum Part {
     Sound,
     /// Bluetooth adapters and devices.
     Bluetooth,
+    /// The network and Wi-Fi: its state, joining and leaving. A profile's other
+    /// settings, such as its DNS servers, stay broad.
+    Network,
     /// What plays, and its controls.
     Media,
     /// The machine's hardware, as the kernel describes it: `/sys`, and changes
@@ -50,6 +53,19 @@ struct Listed {
 const UPOWER: &str = "org.freedesktop.UPower";
 const DISPLAY_DEVICE: &str = "/org/freedesktop/UPower/devices/DisplayDevice";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+const OBJECTS: &str = "org.freedesktop.DBus.ObjectManager";
+const NM: &str = "org.freedesktop.NetworkManager";
+const NM_PATH: &str = "/org/freedesktop/NetworkManager";
+const NM_DEVICES: &str = "/org/freedesktop/NetworkManager/Devices";
+const NM_ACCESS_POINTS: &str = "/org/freedesktop/NetworkManager/AccessPoint";
+const NM_SETTINGS: &str = "/org/freedesktop/NetworkManager/Settings";
+const NM_PROFILE: &str = "org.freedesktop.NetworkManager.Settings.Connection";
+const IWD: &str = "net.connman.iwd";
+const IWD_PATH: &str = "/net/connman/iwd";
+const IWD_STATION: &str = "net.connman.iwd.Station";
+const IWD_KNOWN: &str = "net.connman.iwd.KnownNetwork";
+const WPA: &str = "fi.w1.wpa_supplicant1";
+const WPA_PATH: &str = "/fi/w1/wpa_supplicant1";
 const BLUEZ: &str = "org.bluez";
 const BLUEZ_PATH: &str = "/org/bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -274,7 +290,7 @@ const PARTS: &[Listed] = &[
                 bus: Bus::System,
                 destination: Word::Is(BLUEZ),
                 path: Word::Is("/"),
-                interface: "org.freedesktop.DBus.ObjectManager",
+                interface: OBJECTS,
                 member: "GetManagedObjects",
                 signature: "",
                 body: &[],
@@ -367,6 +383,336 @@ const PARTS: &[Listed] = &[
                 member: "RemoveDevice",
                 signature: "o",
                 body: &[Word::Within(BLUEZ_PATH)],
+            },
+        ],
+    },
+    Listed {
+        part: Part::Network,
+        always: &[],
+        unlocked: &[
+            // Which network service runs.
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(BUS_DAEMON),
+                path: Word::Is(BUS_PATH),
+                interface: BUS_DAEMON,
+                member: "NameHasOwner",
+                signature: "s",
+                body: &[Word::OneOf(&[NM, IWD, WPA])],
+            },
+            // NetworkManager's objects, and changes to them. A profile is read
+            // without its passwords.
+            ExactCall::Match {
+                bus: Bus::System,
+                sender: Some(NM),
+                path: None,
+                interface: None,
+                member: None,
+            },
+            ExactCall::Match {
+                bus: Bus::System,
+                sender: Some(NM),
+                path: None,
+                interface: Some(PROPERTIES),
+                member: Some("PropertiesChanged"),
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(NM),
+                path: Word::Is(NM_PATH),
+                interface: PROPERTIES,
+                member: "GetAll",
+                signature: "s",
+                body: &[Word::Is(NM)],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(NM),
+                path: Word::Within(NM_PATH),
+                interface: PROPERTIES,
+                member: "GetAll",
+                signature: "s",
+                body: &[Word::OneOf(&[
+                    "org.freedesktop.NetworkManager.AccessPoint",
+                    "org.freedesktop.NetworkManager.Connection.Active",
+                    "org.freedesktop.NetworkManager.Device",
+                    "org.freedesktop.NetworkManager.Device.Wireless",
+                    "org.freedesktop.NetworkManager.IP4Config",
+                ])],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(NM),
+                path: Word::Is(NM_PATH),
+                interface: NM,
+                member: "GetDevices",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(NM),
+                path: Word::Is(NM_SETTINGS),
+                interface: "org.freedesktop.NetworkManager.Settings",
+                member: "ListConnections",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(NM),
+                path: Word::Within(NM_SETTINGS),
+                interface: NM_PROFILE,
+                member: "GetSettings",
+                signature: "",
+                body: &[],
+            },
+            // The Wi-Fi radio, a scan, and joining, leaving and forgetting a
+            // network. A new profile holds a password and nothing else: one can also
+            // name DNS servers, and files to read as root.
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(NM),
+                path: Word::Is(NM_PATH),
+                interface: PROPERTIES,
+                member: "Set",
+                signature: "ssv",
+                body: &[
+                    Word::Is(NM),
+                    Word::Is("WirelessEnabled"),
+                    Word::Switch(None),
+                ],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(NM),
+                path: Word::Within(NM_DEVICES),
+                interface: "org.freedesktop.NetworkManager.Device.Wireless",
+                member: "RequestScan",
+                signature: "a{sv}",
+                body: &[Word::Nothing],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(NM),
+                path: Word::Is(NM_PATH),
+                interface: NM,
+                member: "AddAndActivateConnection",
+                signature: "a{sa{sv}}oo",
+                body: &[
+                    Word::WifiPassword,
+                    Word::Within(NM_DEVICES),
+                    Word::Within(NM_ACCESS_POINTS),
+                ],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(NM),
+                path: Word::Is(NM_PATH),
+                interface: NM,
+                member: "ActivateConnection",
+                signature: "ooo",
+                body: &[
+                    Word::Within(NM_SETTINGS),
+                    Word::Within(NM_DEVICES),
+                    Word::Within(NM_ACCESS_POINTS),
+                ],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(NM),
+                path: Word::Within(NM_DEVICES),
+                interface: "org.freedesktop.NetworkManager.Device",
+                member: "Disconnect",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(NM),
+                path: Word::Within(NM_SETTINGS),
+                interface: NM_PROFILE,
+                member: "Delete",
+                signature: "",
+                body: &[],
+            },
+            // iwd's, the same.
+            ExactCall::Match {
+                bus: Bus::System,
+                sender: Some(IWD),
+                path: None,
+                interface: None,
+                member: None,
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(IWD),
+                path: Word::Is("/"),
+                interface: OBJECTS,
+                member: "GetManagedObjects",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(IWD),
+                path: Word::Within(IWD_PATH),
+                interface: IWD_STATION,
+                member: "GetOrderedNetworks",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(IWD),
+                path: Word::Within(IWD_PATH),
+                interface: "net.connman.iwd.StationDiagnostic",
+                member: "GetDiagnostics",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(IWD),
+                path: Word::Within(IWD_PATH),
+                interface: PROPERTIES,
+                member: "Set",
+                signature: "ssv",
+                body: &[
+                    Word::Is("net.connman.iwd.Device"),
+                    Word::Is("Powered"),
+                    Word::Switch(None),
+                ],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(IWD),
+                path: Word::Within(IWD_PATH),
+                interface: IWD_STATION,
+                member: "Scan",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(IWD),
+                path: Word::Within(IWD_PATH),
+                interface: "net.connman.iwd.Network",
+                member: "Connect",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(IWD),
+                path: Word::Within(IWD_PATH),
+                interface: IWD_STATION,
+                member: "Disconnect",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(IWD),
+                path: Word::Within(IWD_PATH),
+                interface: IWD_KNOWN,
+                member: "Forget",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(IWD),
+                path: Word::Within(IWD_PATH),
+                interface: PROPERTIES,
+                member: "Set",
+                signature: "ssv",
+                body: &[
+                    Word::Is(IWD_KNOWN),
+                    Word::Is("AutoConnect"),
+                    Word::Switch(None),
+                ],
+            },
+            // Joins a new network with its password, which iwd asks an agent for.
+            ExactCall::Spawn {
+                argv: &[
+                    Word::Is("iwctl"),
+                    Word::Is("--passphrase"),
+                    Word::Name,
+                    Word::Is("station"),
+                    Word::Name,
+                    Word::Is("connect"),
+                    Word::Name,
+                ],
+                env: &[],
+            },
+            // wpa_supplicant's network. Reads only.
+            ExactCall::Match {
+                bus: Bus::System,
+                sender: Some(WPA),
+                path: None,
+                interface: None,
+                member: None,
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(WPA),
+                path: Word::Is(WPA_PATH),
+                interface: PROPERTIES,
+                member: "GetAll",
+                signature: "s",
+                body: &[Word::Is(WPA)],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(WPA),
+                path: Word::Within(WPA_PATH),
+                interface: PROPERTIES,
+                member: "GetAll",
+                signature: "s",
+                body: &[Word::OneOf(&[
+                    "fi.w1.wpa_supplicant1.BSS",
+                    "fi.w1.wpa_supplicant1.Interface",
+                ])],
+            },
+            // Each interface's addresses and gateway.
+            ExactCall::Spawn {
+                argv: &[
+                    Word::Is("ip"),
+                    Word::Is("-j"),
+                    Word::Is("address"),
+                    Word::Is("show"),
+                ],
+                env: &[],
+            },
+            ExactCall::Spawn {
+                argv: &[
+                    Word::Is("ip"),
+                    Word::Is("-j"),
+                    Word::Is("route"),
+                    Word::Is("show"),
+                    Word::Is("default"),
+                ],
+                env: &[],
+            },
+            // Whether the network asks for a sign-in, and where. Its one address is
+            // Chrome's, and answers nothing.
+            ExactCall::Spawn {
+                argv: &[
+                    Word::Is("curl"),
+                    Word::Is("--silent"),
+                    Word::Is("--output"),
+                    Word::Is("/dev/null"),
+                    Word::Is("--max-time"),
+                    Word::Is("15"),
+                    Word::Is("--retry"),
+                    Word::Is("3"),
+                    Word::Is("--retry-all-errors"),
+                    Word::Is("--write-out"),
+                    Word::Is("%{http_code} %{redirect_url}"),
+                    Word::Is("http://www.gstatic.com/generate_204"),
+                ],
+                env: &[],
             },
         ],
     },
@@ -482,6 +828,7 @@ pub(crate) fn is_in_sys(path: &str) -> bool {
 fn own_part(request: &SystemRequest) -> Option<Part> {
     match request {
         SystemRequest::Loudness { .. } => Some(Part::Sound),
+        SystemRequest::WifiAutoJoin { .. } => Some(Part::Network),
         SystemRequest::WatchDevices { .. } => Some(Part::Hardware),
         SystemRequest::ReadFile { path, .. }
         | SystemRequest::ReadDir { path }

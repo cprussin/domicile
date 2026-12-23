@@ -162,6 +162,10 @@
       "types": "./dist/desktop/sound.d.ts",
       "default": "./dist/desktop/sound.js"
     },
+    "./desktop/network": {
+      "types": "./dist/desktop/network.d.ts",
+      "default": "./dist/desktop/network.js"
+    },
     "./desktop/shell": {
       "types": "./dist/desktop/shell.d.ts",
       "default": "./dist/desktop/shell.js"

@@ -32,6 +32,8 @@ import type { GoogleCast } from "./google-cast";
 import { googleCast } from "./google-cast";
 import type { Keyboard } from "./keyboard";
 import { keyboard } from "./keyboard";
+import type { NetworkSettings } from "./network";
+import { network } from "./network";
 import type { Notifications } from "./notifications";
 import { notifications } from "./notifications";
 import type { PictureInPicture } from "./picture-in-picture";
@@ -94,6 +96,7 @@ export type Domicile = {
   readonly pictureInPicture: PictureInPicture;
   readonly pointer: Pointer;
   readonly portals: Portals;
+  readonly network: NetworkSettings;
   readonly processes: Processes;
   readonly seats: Seats;
   readonly session: Session;
@@ -140,6 +143,7 @@ const build = (host: DomicileHost): Domicile => {
     gestures: gestures(host),
     googleCast: googleCast(host),
     keyboard: keyboard(host, calls),
+    network: network(calls),
     notifications: notifications(host),
     on: on<DomicileListeners>({
       compositorreplaced: (listener) =>

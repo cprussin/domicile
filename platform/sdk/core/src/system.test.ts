@@ -934,6 +934,20 @@ describe("print dialogs' pages", () => {
   });
 });
 
+describe("Wi-Fi", () => {
+  it("sets whether a saved network is joined by itself", async () => {
+    const host = new FakeHost();
+    const profile = "/org/freedesktop/NetworkManager/Settings/1";
+    const setting = system(host).setWifiAutoJoin(profile, false);
+    host.reply(1, { kind: "set" });
+
+    expect(await setting).toStrictEqual(Ok("set"));
+    expect(host.calls).toStrictEqual([
+      [1, { auto_join: false, call: "wifi_auto_join", profile }],
+    ]);
+  });
+});
+
 describe("loudness", () => {
   it("streams how loud a microphone is, from 0 to 1", async () => {
     const host = new FakeHost();
