@@ -178,7 +178,8 @@ agent ── MCP (stdio) ── domicile mcp ── domicile agent <name> ──
   `domicile mcp` reads as stopped. Each tool call checks the grant first
   (`mcp::guarded`). With only some windows, `list_windows` lists only those,
   `close_window` and the browser and app tools take only those, and every tool
-  that reaches the whole desk is refused.
+  that reaches the whole desk is refused. The app tools act only on elements
+  `app_snapshot` showed in that window.
 - **It guards consent, not a hostile process.** A local agent that can run
   `domicile` itself can bypass `domicile mcp`; so can anything else running as
   the user. The ask is about the user knowing and choosing what an agent they
