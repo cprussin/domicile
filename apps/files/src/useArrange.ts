@@ -6,6 +6,7 @@ import type { Arranged, Undo } from "./arrange";
 import { arranger, localTime } from "./arrange";
 import type { Failure, FilesService, Transfer } from "./files-service";
 import { troubleOf } from "./files-service";
+import type { Crumb } from "./place";
 import { folderNameOf, nameOf, parentOf } from "./place";
 import { ClashAnswer, Question } from "./question";
 import { reasonOf } from "./trouble";
@@ -21,7 +22,7 @@ const PROGRESS_AFTER_MS = 500;
 type Options = {
   clock: () => number;
   folders: Pick<Folders, "create">;
-  home: string;
+  roots: readonly Crumb[];
   /** Hears where the files arranged are now. */
   onArranged: (paths: readonly string[]) => void;
   service: FilesService;
@@ -51,7 +52,7 @@ export type Arrange = {
 export const useArrange = ({
   clock,
   folders,
-  home,
+  roots,
   onArranged,
   service,
   toasts,
@@ -71,12 +72,12 @@ export const useArrange = ({
           }),
         clock,
         folders,
-        home,
         onArranged,
+        roots,
         service,
         toasts,
       }),
-    [clock, folders, home, onArranged, service, toasts],
+    [clock, folders, roots, onArranged, service, toasts],
   );
   return { arrange, question };
 };
@@ -91,7 +92,7 @@ const arrangeWith = ({
   ask,
   clock,
   folders,
-  home,
+  roots,
   onArranged,
   service,
   toasts,
@@ -239,7 +240,7 @@ const arrangeWith = ({
         : await ask<ClashAnswer>((answered) =>
             Question.Clash(
               taken.map(nameOf),
-              folderNameOf(into, home),
+              folderNameOf(into, roots),
               answered,
             ),
           );
@@ -352,7 +353,7 @@ const arrangeWith = ({
               tell(
                 type,
                 done,
-                `${subjectAt(done.paths)} ${type === "move" ? "moved" : "copied"} to ${folderNameOf(into, home)}`,
+                `${subjectAt(done.paths)} ${type === "move" ? "moved" : "copied"} to ${folderNameOf(into, roots)}`,
               );
             }
           }),

@@ -7,15 +7,23 @@ import userEvent from "@testing-library/user-event";
 
 import { App } from "./App";
 import { clipIn } from "./clip";
+import type { Drives } from "./drives";
 import type { Tree } from "./fake-files";
 import { fakeContents, fakeDrive, fakeStorage } from "./fake-files";
 import type { FilesService } from "./files-service";
 import { storeIn } from "./store";
 
 type Over = {
+  drives?: Drives;
   contents?: Parameters<typeof fakeContents>[0];
   folders?: Folders;
   service?: Partial<FilesService>;
+};
+
+const NO_DRIVES: Drives = {
+  eject: () => Promise.reject(new Error("no drive")),
+  mount: () => Promise.reject(new Error("no drive")),
+  watch: () => () => undefined,
 };
 
 /** The app at `/home/me`, over what `tree` holds. */
@@ -32,6 +40,7 @@ export const renderApp = (tree: Tree, over: Over = {}) => {
     <App
       clip={clipIn(storage)}
       desk={desk}
+      drives={over.drives ?? NO_DRIVES}
       folders={over.folders ?? folders}
       home="/home/me"
       previews={{

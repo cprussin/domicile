@@ -69,6 +69,9 @@ export type Trash = {
   unnamed: number;
 };
 
+/** Bytes on a drive. */
+export type Space = { free: number; total: number };
+
 /** A search under way. */
 export type Searching = {
   cancel: () => void;
@@ -108,6 +111,8 @@ export type FilesService = {
     query: Query,
     onFound: (hits: readonly Hit[]) => void,
   ) => Searching;
+  /** The room on the drive that `path` is on. */
+  space: (path: string) => Promise<Space>;
   /** A file's kept thumbnail, a PNG in base64. */
   thumbnail: (path: string) => Promise<string | undefined>;
   /** Moves or copies, telling how many bytes of how many it has copied. */
@@ -178,6 +183,10 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
             searches.delete(id);
           }),
       };
+    },
+    space: async (path) => {
+      const { free, total } = await ask({ path, type: "space" }, "space");
+      return { free, total };
     },
     thumbnail: async (path) =>
       (await ask({ path, type: "thumbnail" }, "thumbnail")).picture,

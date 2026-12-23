@@ -1,22 +1,23 @@
 import { CaretRightIcon } from "@phosphor-icons/react/dist/ssr/CaretRight";
 
 import { css } from "../styled-system/css";
-import type { Carried } from "./drag";
+import type { Dropped } from "./drop-props";
 import { DROPPING, takingIn } from "./drop-props";
+import type { Crumb } from "./place";
 import { crumbsOf, Place, PlaceKind } from "./place";
 
 type Props = {
   at: Place;
-  home: string;
+  roots: readonly Crumb[];
   /** Puts files in a place. */
-  onDrop: (place: Place, carried: Carried) => void;
+  onDrop: (place: Place, dropped: Dropped) => void;
   onPlace: (place: Place) => void;
 };
 
 /** The folders down to the one shown, each of which can be gone to. */
-export const Crumbs = ({ at, home, onDrop, onPlace }: Props) => (
+export const Crumbs = ({ at, roots, onDrop, onPlace }: Props) => (
   <nav aria-label="Path" className={crumbsStyles}>
-    {stopsOf(at, home).map(({ name, place }, index, all) => (
+    {stopsOf(at, roots).map(({ name, place }, index, all) => (
       <span className={crumbStyles} key={`${index} ${name}`}>
         {index > 0 && <CaretRightIcon aria-hidden size={12} />}
         <button
@@ -37,11 +38,11 @@ export const Crumbs = ({ at, home, onDrop, onPlace }: Props) => (
 
 const stopsOf = (
   at: Place,
-  home: string,
+  roots: readonly Crumb[],
 ): readonly { name: string; place: Place }[] => {
   switch (at.kind) {
     case PlaceKind.Folder: {
-      return crumbsOf(at.path, home).map(({ name, path }) => ({
+      return crumbsOf(at.path, roots).map(({ name, path }) => ({
         name,
         place: Place.Folder(path),
       }));

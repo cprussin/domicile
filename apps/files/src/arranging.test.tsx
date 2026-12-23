@@ -1,12 +1,7 @@
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
-import {
-  createEvent,
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 
+import { drag } from "./drag.fixture";
 import { listed, option, options, picked, renderApp } from "./fake-app";
 import { item } from "./fake-files";
 
@@ -39,34 +34,6 @@ const inMenu = async (user: App["user"], name: string, choice: string) => {
 
 const undo = async (user: App["user"]) => {
   await user.click(await screen.findByRole("button", { name: "Undo" }));
-};
-
-/** A drag's data, as the browser keeps it from start to drop. */
-const dragData = () => {
-  const held = new Map<string, string>();
-  return {
-    dropEffect: "none",
-    effectAllowed: "all",
-    getData: (type: string) => held.get(type) ?? "",
-    setData: (type: string, value: string) => {
-      held.set(type, value);
-    },
-    get types() {
-      return [...held.keys()];
-    },
-  };
-};
-
-const drag = (from: Element, to: Element, ctrlKey = false) => {
-  const dataTransfer = dragData();
-  fireEvent.dragStart(from, { dataTransfer });
-  fireEvent.dragOver(to, { dataTransfer });
-  expect(to.hasAttribute("data-dropping")).toBe(true);
-  // happy-dom has no DragEvent, so the key is set by hand.
-  const drop = createEvent.drop(to, { dataTransfer });
-  Object.defineProperty(drop, "ctrlKey", { value: ctrlKey });
-  fireEvent(to, drop);
-  expect(to.hasAttribute("data-dropping")).toBe(false);
 };
 
 const namesIn = async ({ drive }: App, folder: string) =>

@@ -12,23 +12,35 @@ import {
 
 const HOME = "/home/me";
 
+const ROOTS = [
+  { name: "Home", path: HOME },
+  { name: "Backup", path: `${HOME}/Backup` },
+];
+
 describe(crumbsOf, () => {
+  it("starts at the nearest root", () => {
+    expect(crumbsOf(`${HOME}/Backup/a`, ROOTS)).toEqual([
+      { name: "Backup", path: `${HOME}/Backup` },
+      { name: "a", path: `${HOME}/Backup/a` },
+    ]);
+  });
+
   it("starts at the home for a folder in it", () => {
-    expect(crumbsOf("/home/me/Pictures/Lake", HOME)).toEqual([
+    expect(crumbsOf("/home/me/Pictures/Lake", ROOTS)).toEqual([
       { name: "Home", path: "/home/me" },
       { name: "Pictures", path: "/home/me/Pictures" },
       { name: "Lake", path: "/home/me/Pictures/Lake" },
     ]);
-    expect(crumbsOf(HOME, HOME)).toEqual([{ name: "Home", path: HOME }]);
+    expect(crumbsOf(HOME, ROOTS)).toEqual([{ name: "Home", path: HOME }]);
   });
 
   it("starts at the computer for any other", () => {
-    expect(crumbsOf("/home/meg", HOME)).toEqual([
+    expect(crumbsOf("/home/meg", ROOTS)).toEqual([
       { name: "Computer", path: "/" },
       { name: "home", path: "/home" },
       { name: "meg", path: "/home/meg" },
     ]);
-    expect(crumbsOf("/", HOME)).toEqual([{ name: "Computer", path: "/" }]);
+    expect(crumbsOf("/", ROOTS)).toEqual([{ name: "Computer", path: "/" }]);
   });
 });
 

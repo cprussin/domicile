@@ -17,6 +17,7 @@ import { App } from "./App";
 import { clipIn } from "./clip";
 import { domicileDesk } from "./desk";
 import { drawThumbnail } from "./draw-thumbnail";
+import { systemDrives } from "./drives";
 import { spawnedFilesService } from "./files-service";
 import { storeIn } from "./store";
 import { thumbnailsFrom } from "./thumbnails";
@@ -38,6 +39,7 @@ export const main: AppMain = async (root, domicile) => {
   const service = spawnedFilesService(() =>
     domicile.processes.spawn(["domicile-files"], { stdin: true }),
   );
+  const drives = systemDrives(domicile.dbus);
   const folders = desktopFolders(domicile.files);
   const previews = {
     files: domicile.files,
@@ -57,6 +59,7 @@ export const main: AppMain = async (root, domicile) => {
       <App
         clip={clipIn(localStorage)}
         desk={domicileDesk(domicile)}
+        drives={drives}
         folders={folders}
         home={home}
         previews={previews}

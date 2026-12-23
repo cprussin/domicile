@@ -16,6 +16,9 @@ import { clipText } from "./clip";
 import type { Desk } from "./desk";
 import type { Carried } from "./drag";
 import { carry as carryIn } from "./drag";
+import type { Drive, Drives } from "./drives";
+import { isBusy } from "./drives";
+import type { Dropped } from "./drop-props";
 import { DROPPING, takingIn } from "./drop-props";
 import type { Entry } from "./entry";
 import { EntryKind, sorted, visible } from "./entry";
@@ -28,17 +31,21 @@ import type { FilesService } from "./files-service";
 import { Header } from "./Header";
 import type { Previews } from "./InsideView";
 import { Pane } from "./Pane";
+import type { Crumb } from "./place";
 import {
   folderNameOf,
   folderOf,
+  isWithin,
   Place,
   PlaceKind,
   parentOf,
+  rootOf,
   stepped,
   steps,
   trailFrom,
   visited,
 } from "./place";
+import type { PlaceItem } from "./place-items";
 import { placeItems } from "./place-items";
 import { QuestionDialog } from "./QuestionDialog";
 import { QuickPreview } from "./QuickPreview";
@@ -58,6 +65,7 @@ import {
 import type { Look, Store } from "./store";
 import { useArrange } from "./useArrange";
 import { useClipboard } from "./useClipboard";
+import { useDrives } from "./useDrives";
 import { useFileKeys } from "./useFileKeys";
 import { ContentsKind, usePlace } from "./usePlace";
 import type { Finds } from "./useSearch";
@@ -82,6 +90,8 @@ type Props = {
   /** The time now, in milliseconds since 1970. */
   clock?: () => number;
   desk: Desk;
+  /** Hears of drives and mounts them. */
+  drives: Drives;
   folders: Folders;
   /** The user's home, where the window starts. */
   home: string;
@@ -98,6 +108,7 @@ export const App = ({
   clip,
   clock = Date.now,
   desk,
+  drives: source,
   folders,
   home,
   previews,
@@ -114,17 +125,22 @@ export const App = ({
   const scroller = useRef<HTMLDivElement>(null);
 
   const found = useUserFolders(folders, home);
-  const items = useMemo(() => placeItems(home, found), [found, home]);
+  const { drives, measure, room } = useDrives(source, service);
+  const items = useMemo(
+    () => placeItems(home, found, drives),
+    [drives, found, home],
+  );
+  const roots = useMemo(() => rootsOf(home, drives), [drives, home]);
   const userFolders = useMemo(() => found.map(({ path }) => path), [found]);
   const [sought, setSought] = useState(NOTHING_SOUGHT);
   const searching = isSearch(sought);
   const search = useMemo(
-    () => (searching ? { home, words: wordsOf(sought.text) } : undefined),
-    [home, searching, sought.text],
+    () => (searching ? { roots, words: wordsOf(sought.text) } : undefined),
+    [roots, searching, sought.text],
   );
   const finds = useSearch({
     clock,
-    folder: searchedFrom(trail.at, home),
+    folder: searchedFrom(trail.at, home, roots),
     service,
     sought,
   });
@@ -159,26 +175,34 @@ export const App = ({
     store.write(next);
   };
 
-  const onArranged = useCallback((paths: readonly string[]) => {
-    setPicked(pickedAll(paths));
-    // A search does not hear of changes, so it looks again.
-    setSought((current) => ({ ...current }));
-  }, []);
+  const onArranged = useCallback(
+    (paths: readonly string[]) => {
+      setPicked(pickedAll(paths));
+      // A search does not hear of changes, so it looks again.
+      setSought((current) => ({ ...current }));
+      measure();
+    },
+    [measure],
+  );
   const { arrange, question } = useArrange({
     clock,
     folders,
-    home,
     onArranged,
+    roots,
     service,
     toasts,
   });
 
   /** Puts files in a place. */
   const drop = useCallback(
-    (place: Place, { cut, paths }: Carried) => {
+    (place: Place, { cut, paths }: Dropped) => {
       switch (place.kind) {
         case PlaceKind.Folder: {
-          arrange.transfer(cut ? "move" : "copy", paths, place.path);
+          arrange.transfer(
+            (cut ?? staysOnDrive(paths, place.path, roots)) ? "move" : "copy",
+            paths,
+            place.path,
+          );
           break;
         }
         case PlaceKind.Trash: {
@@ -190,7 +214,7 @@ export const App = ({
         }
       }
     },
-    [arrange],
+    [arrange, roots],
   );
   const paste = (carried: Carried) => {
     if (shownFolder !== undefined) {
@@ -251,6 +275,54 @@ export const App = ({
     setPicked(NONE_PICKED);
     scroller.current?.scrollTo({ top: 0 });
   };
+  /** Tells that `what` failed, and why when the user can do something. */
+  const tellFailed = (what: string, error: unknown) => {
+    // biome-ignore lint/suspicious/noConsole: the toast leaves out the cause
+    console.error(what, error);
+    toasts.add({
+      ...(isBusy(error)
+        ? { description: "Something on it is still open." }
+        : {}),
+      timeout: TOAST_MS,
+      title: what,
+      type: "danger",
+    });
+  };
+  const goToItem = ({ drive, place }: PlaceItem) => {
+    if (place !== undefined) {
+      go(place);
+    } else if (drive !== undefined) {
+      source.mount(drive).then(
+        (path) => {
+          go(Place.Folder(path));
+        },
+        (error: unknown) => {
+          tellFailed(`Couldn't open ${drive.name}`, error);
+        },
+      );
+    }
+  };
+  const eject = (drive: Drive) => {
+    const at = folderOf(trail.at);
+    if (
+      drive.path !== undefined &&
+      at !== undefined &&
+      isWithin(at, drive.path)
+    ) {
+      go(Place.Folder(home));
+    }
+    source.eject(drive).then(
+      () => {
+        toasts.add({
+          timeout: TOAST_MS,
+          title: `${drive.name} is safe to unplug`,
+        });
+      },
+      (error: unknown) => {
+        tellFailed(`Couldn't eject ${drive.name}`, error);
+      },
+    );
+  };
   const step = (by: -1 | 1) => {
     setTrail(stepped(trail, by));
     setPicked(NONE_PICKED);
@@ -259,7 +331,12 @@ export const App = ({
   const up = () => {
     const folder = folderOf(trail.at);
     const parent = folder === undefined ? undefined : parentOf(folder);
-    if (folder !== undefined && parent !== undefined) {
+    if (
+      folder !== undefined &&
+      parent !== undefined &&
+      // A drive is the top of its files.
+      driveAt(folder, roots) !== folder
+    ) {
       go(Place.Folder(parent), pickedOnly(folder));
     }
   };
@@ -314,8 +391,8 @@ export const App = ({
   const act = useMemo(
     () => ({
       onDrag: drag,
-      onDrop: (path: string, carried: Carried) => {
-        drop(Place.Folder(path), carried);
+      onDrop: (path: string, dropped: Dropped) => {
+        drop(Place.Folder(path), dropped);
       },
       onMenu: (entry: Entry, at: Point) => {
         setPicked((current) =>
@@ -413,7 +490,9 @@ export const App = ({
               at={searching ? undefined : trail.at}
               items={items}
               onDrop={drop}
-              onPlace={go}
+              onEject={eject}
+              onItem={goToItem}
+              room={room}
             >
               <SearchBox
                 onDone={() => {
@@ -432,7 +511,6 @@ export const App = ({
           <main className={mainStyles}>
             <Header
               at={trail.at}
-              home={home}
               items={items}
               look={look}
               onDrop={drop}
@@ -443,10 +521,12 @@ export const App = ({
                     }
                   : undefined
               }
+              onItem={goToItem}
               onLook={show}
               onNewFolder={shownFolder === undefined ? undefined : newFolder}
               onPlace={go}
               onStep={step}
+              roots={roots}
               steps={steps(trail)}
               title={
                 finds === undefined
@@ -516,10 +596,9 @@ export const App = ({
                     ? undefined
                     : {
                         count: entries.length,
-                        name: folderNameOf(shownFolder, home),
+                        name: folderNameOf(shownFolder, roots),
                       }
                 }
-                home={home}
                 now={clock()}
                 onOpen={open}
                 onPutBack={putBack}
@@ -528,6 +607,7 @@ export const App = ({
                 }}
                 picked={chosen}
                 previews={previews}
+                roots={roots}
                 service={service}
               />
             </div>
@@ -616,14 +696,39 @@ export const App = ({
   );
 };
 
-/** The folder searched from `place`: the home, unless it is not in it. */
-const searchedFrom = (place: Place, home: string): string => {
-  const folder = folderOf(place);
-  return folder === undefined ||
-    folder === home ||
-    folder.startsWith(`${home}/`)
-    ? home
-    : folder;
+const rootsOf = (home: string, drives: readonly Drive[]): readonly Crumb[] => [
+  { name: "Home", path: home },
+  ...drives.flatMap(({ name, path }) =>
+    path === undefined ? [] : [{ name, path }],
+  ),
+];
+
+/** Whether all of `paths` are on the drive that `folder` is on. */
+const staysOnDrive = (
+  paths: readonly string[],
+  folder: string,
+  roots: readonly Crumb[],
+): boolean => {
+  const drive = driveAt(folder, roots);
+  return paths.every((path) => driveAt(path, roots) === drive);
+};
+
+/** The drive `path` is on, or `undefined` for the computer's own. */
+const driveAt = (
+  path: string,
+  [, ...drives]: readonly Crumb[],
+): string | undefined =>
+  drives.find((drive) => isWithin(path, drive.path))?.path;
+
+/** The folder searched from `place`: a root, or a folder in none. */
+const searchedFrom = (
+  place: Place,
+  home: string,
+  roots: readonly Crumb[],
+): string => {
+  const folder = folderOf(place) ?? home;
+  const { path } = rootOf(folder, roots);
+  return path === "/" ? folder : path;
 };
 
 const foundTitle = (count: number, { contents, more }: Finds): string => {

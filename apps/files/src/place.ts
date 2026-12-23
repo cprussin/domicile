@@ -37,12 +37,25 @@ export const nameOf = (path: string): string =>
 /** A folder on the way to another. */
 export type Crumb = { name: string; path: string };
 
-/** The folders from the home, or else the computer's root, down to `path`. */
-export const crumbsOf = (path: string, home: string): readonly Crumb[] => {
-  const root =
-    path === home || path.startsWith(`${home}/`)
-      ? { name: "Home", path: home }
-      : { name: "Computer", path: "/" };
+/** Whether `path` is `folder`, or in it. */
+export const isWithin = (path: string, folder: string): boolean =>
+  path === folder || path.startsWith(folder === "/" ? "/" : `${folder}/`);
+
+const COMPUTER: Crumb = { name: "Computer", path: "/" };
+
+/** The nearest of `roots` that `path` is in, or else the computer's own. */
+export const rootOf = (path: string, roots: readonly Crumb[]): Crumb =>
+  roots
+    .filter((root) => isWithin(path, root.path))
+    .toSorted((one, other) => other.path.length - one.path.length)[0] ??
+  COMPUTER;
+
+/** The folders from the nearest of `roots` down to `path`. */
+export const crumbsOf = (
+  path: string,
+  roots: readonly Crumb[],
+): readonly Crumb[] => {
+  const root = rootOf(path, roots);
   return path
     .slice(root.path.length)
     .split("/")
@@ -57,8 +70,8 @@ export const crumbsOf = (path: string, home: string): readonly Crumb[] => {
 };
 
 /** What the folder at `path` is called, such as "Home". */
-export const folderNameOf = (path: string, home: string): string =>
-  crumbsOf(path, home).at(-1)?.name ?? nameOf(path);
+export const folderNameOf = (path: string, roots: readonly Crumb[]): string =>
+  crumbsOf(path, roots).at(-1)?.name ?? nameOf(path);
 
 /** The place shown, and those before and after it. */
 export type Trail = {

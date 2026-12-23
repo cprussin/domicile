@@ -1,6 +1,6 @@
 import type { DragEvent, MouseEvent } from "react";
 
-import type { Carried } from "./drag";
+import type { Dropped } from "./drop-props";
 import { dropProps } from "./drop-props";
 import type { Entry } from "./entry";
 import { EntryKind } from "./entry";
@@ -13,7 +13,7 @@ export type FileAct = {
   /** Starts dragging it, and the others picked with it. */
   onDrag: (entry: Entry, data: DataTransfer) => void;
   /** Puts files in the folder at `path`. */
-  onDrop: (path: string, carried: Carried) => void;
+  onDrop: (path: string, dropped: Dropped) => void;
   /** Opens its menu at a point of the window. */
   onMenu: (entry: Entry, at: { x: number; y: number }) => void;
   /** Ends giving it a new name: `undefined` to keep its own. */

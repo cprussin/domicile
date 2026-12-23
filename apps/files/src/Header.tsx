@@ -12,9 +12,9 @@ import { SortAscendingIcon } from "@phosphor-icons/react/dist/ssr/SortAscending"
 import { css } from "../styled-system/css";
 import { hstack } from "../styled-system/patterns";
 import { Crumbs } from "./Crumbs";
-import type { Carried } from "./drag";
+import type { Dropped } from "./drop-props";
 import { Sort } from "./entry";
-import type { Place } from "./place";
+import type { Crumb, Place } from "./place";
 import type { PlaceItem } from "./place-items";
 import type { Look } from "./store";
 import { View } from "./store";
@@ -33,15 +33,16 @@ const VIEWS = [
 
 type Props = {
   at: Place;
-  home: string;
+  roots: readonly Crumb[];
   items: readonly (readonly PlaceItem[])[];
   look: Look;
-  onDrop: (place: Place, carried: Carried) => void;
+  onDrop: (place: Place, dropped: Dropped) => void;
   /** Empties the trash, when it shows and holds something. */
   onEmpty: (() => void) | undefined;
   onLook: (look: Look) => void;
   /** Makes a folder in the one shown, if one is. */
   onNewFolder: (() => void) | undefined;
+  onItem: (item: PlaceItem) => void;
   onPlace: (place: Place) => void;
   onStep: (by: -1 | 1) => void;
   /** What to show in place of where the window is, such as "3 results". */
@@ -55,11 +56,12 @@ type Props = {
 /** Where the window is, and how it shows files. */
 export const Header = ({
   at,
-  home,
+  roots,
   items,
   look,
   onDrop,
   onEmpty,
+  onItem,
   onLook,
   onNewFolder,
   onPlace,
@@ -90,7 +92,7 @@ export const Header = ({
       </IconButton>
     </span>
     {title === undefined ? (
-      <Crumbs at={at} home={home} onDrop={onDrop} onPlace={onPlace} />
+      <Crumbs at={at} onDrop={onDrop} onPlace={onPlace} roots={roots} />
     ) : (
       <strong className={titleStyles}>{title}</strong>
     )}
@@ -118,17 +120,20 @@ export const Header = ({
           </Button>
         }
       >
-        {items.flat().map(({ icon: Icon, label, place }) => (
-          <Menu.Item
-            icon={<Icon />}
-            key={label}
-            onClick={() => {
-              onPlace(place);
-            }}
-          >
-            {label}
-          </Menu.Item>
-        ))}
+        {items.flat().map((item) => {
+          const { drive, icon: Icon, label } = item;
+          return (
+            <Menu.Item
+              icon={<Icon />}
+              key={drive?.id ?? label}
+              onClick={() => {
+                onItem(item);
+              }}
+            >
+              {label}
+            </Menu.Item>
+          );
+        })}
       </Menu>
     </span>
     <SortMenu look={look} onLook={onLook} />

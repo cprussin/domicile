@@ -17,6 +17,7 @@ import type { FilesService } from "./files-service";
 import type { Previews } from "./InsideView";
 import { InsideView } from "./InsideView";
 import { OpenWith } from "./OpenWith";
+import type { Crumb } from "./place";
 import { crumbsOf, parentOf } from "./place";
 import { Thumb, ThumbSize } from "./Thumb";
 import { when } from "./when";
@@ -31,7 +32,7 @@ export type Around = { count: number; name: string };
 type Props = {
   /** `undefined` where the window shows no folder. */
   around: Around | undefined;
-  home: string;
+  roots: readonly Crumb[];
   now: number;
   onOpen: FileAct["onOpen"];
   /** Moves the picks from the trash to where they were. */
@@ -76,7 +77,7 @@ const None = ({ around }: Pick<Props, "around">) =>
 
 const One = ({
   entry,
-  home,
+  roots,
   now,
   onOpen,
   onPutBack,
@@ -117,7 +118,7 @@ const One = ({
             : [
                 [
                   entry.was === undefined ? "Where" : "Was in",
-                  crumbsOf(folder, home)
+                  crumbsOf(folder, roots)
                     .map(({ name }) => name)
                     .join(" › "),
                 ] as const,

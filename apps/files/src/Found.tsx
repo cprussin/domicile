@@ -1,10 +1,11 @@
 import { css } from "../styled-system/css";
 import type { Entry } from "./entry";
+import type { Crumb } from "./place";
 import { crumbsOf, folderNameOf, parentOf } from "./place";
 import { partsOf } from "./search";
 
-/** What a search is shown with: its words, and the home its paths start at. */
-export type Search = { home: string; words: readonly string[] };
+/** What a search is shown with: its words, and the roots its paths start at. */
+export type Search = { roots: readonly Crumb[]; words: readonly string[] };
 
 export const hasWords = (search: Search | undefined): boolean =>
   search !== undefined && search.words.length > 0;
@@ -30,14 +31,14 @@ export const Marked = ({
 /** Why a file was found: the line with a word in it, or where the file is. */
 export const Reason = ({
   entry: { line, path },
-  search: { home, words },
+  search: { roots, words },
 }: {
   entry: Entry;
   search: Search;
 }) => (
   <span className={reasonStyles}>
     {line === undefined ? (
-      crumbsOf(parentOf(path) ?? "/", home)
+      crumbsOf(parentOf(path) ?? "/", roots)
         .map(({ name }) => name)
         .join(" › ")
     ) : (
@@ -49,13 +50,13 @@ export const Reason = ({
 /** The folder a file was found in. */
 export const Whereabouts = ({
   entry: { path },
-  search: { home },
+  search: { roots },
 }: {
   entry: Entry;
   search: Search;
 }) => (
   <span className={reasonStyles}>
-    in {folderNameOf(parentOf(path) ?? "/", home)}
+    in {folderNameOf(parentOf(path) ?? "/", roots)}
   </span>
 );
 
