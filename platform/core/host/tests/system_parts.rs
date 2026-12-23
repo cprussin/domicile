@@ -46,6 +46,7 @@ fn part(library: &str) -> Part {
         "system-network" => Part::Network,
         "miracast" => Part::Casting,
         "idle-inhibitor" => Part::KeepingAwake,
+        "mail-notices" => Part::Notifying,
         "system-media" => Part::Media,
         other => panic!("no part for {other}"),
     }
@@ -229,6 +230,34 @@ fn a_near_miss_of_keeping_awake_reaches_none() {
     ];
     for body in near {
         assert_eq!(parts(&inhibit(body)), [], "{body}");
+    }
+}
+
+#[test]
+fn a_near_miss_of_notifying_reaches_none() {
+    let notify = |body: &str| SystemRequest::DbusCall {
+        bus: Bus::Session,
+        destination: "org.freedesktop.Notifications".into(),
+        path: "/org/freedesktop/Notifications".into(),
+        interface: "org.freedesktop.Notifications".into(),
+        member: "Notify".into(),
+        signature: "susssasa{sv}i".into(),
+        body: body.into(),
+    };
+    let near = [
+        // In place of another application's.
+        r#"["Work",4,"mail","a","b",["default","Open"],{"image-path":{"signature":"s","value":"gmail"}},-1]"#,
+        // The server reads a file named as the picture, and the shell sees it.
+        r#"["Work",0,"mail","a","b",["default","Open"],{"image-path":{"signature":"s","value":"/home/me/scan.png"}},-1]"#,
+        r#"["Work",0,"mail","a","b",["default","Open"],{"image-path":{"signature":"s","value":"file:///home/me/scan.png"}},-1]"#,
+        r#"["Work",0,"/home/me/scan.png","a","b",["default","Open"],{"image-path":{"signature":"s","value":"gmail"}},-1]"#,
+        // As another application.
+        r#"["Work",0,"mail","a","b",["default","Open"],{"image-path":{"signature":"s","value":"gmail"},"desktop-entry":{"signature":"s","value":"bank"}},-1]"#,
+        // With a button of its own.
+        r#"["Work",0,"mail","a","b",["default","Open","pay","Pay"],{"image-path":{"signature":"s","value":"gmail"}},-1]"#,
+    ];
+    for body in near {
+        assert_eq!(parts(&notify(body)), [], "{body}");
     }
 }
 

@@ -3,8 +3,8 @@
 //!
 //! [`PARTS`] lists each call that `@domicile-desktop/system-battery`,
 //! `system-backlight`, `system-audio`, `system-bluetooth`, `system-network`,
-//! `system-media`, the SDK's Miracast and Manganese's idle inhibitor make,
-//! field by field. A request no part lists is broad: it can reach
+//! `system-media`, the SDK's Miracast and Manganese's idle inhibitor and mail
+//! notices make, field by field. A request no part lists is broad: it can reach
 //! anything a file, a program or D-Bus can.
 //!
 //! A locked desktop still runs the calls under `always`, so a lock screen can
@@ -43,6 +43,8 @@ pub enum Part {
     Casting,
     /// Keeping the desktop from going idle.
     KeepingAwake,
+    /// Notifying the user, hearing the notification pressed and taking it down.
+    Notifying,
     /// What plays, and its controls.
     Media,
     /// The machine's hardware, as the kernel describes it: `/sys`, and changes
@@ -82,7 +84,9 @@ const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const PORTAL_REQUESTS: &str = "/org/freedesktop/portal/desktop/request";
 /// The Inhibit portal's flag for the idle timer.
-const IDLE: u64 = 8;
+const IDLE: i64 = 8;
+const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
+const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 const BLUEZ: &str = "org.bluez";
 const BLUEZ_PATH: &str = "/org/bluez";
 const ADAPTER: &str = "org.bluez.Adapter1";
@@ -114,7 +118,8 @@ const SERVICES_COME_AND_GO: ExactCall = ExactCall::Match {
 /// Every part, and each call that reaches it. A system bus call names its
 /// service, and a spawn runs from `PATH`, so a page names no service or
 /// program of its own. On the session bus, a call reaches only the bus itself,
-/// an MPRIS player, Domicile's Miracast service or the Inhibit portal.
+/// an MPRIS player, Domicile's Miracast service, the notification server or the
+/// Inhibit portal.
 const PARTS: &[Listed] = &[
     Listed {
         part: Part::Battery,
@@ -812,6 +817,49 @@ const PARTS: &[Listed] = &[
                 member: "Close",
                 signature: "",
                 body: &[],
+            },
+        ],
+    },
+    Listed {
+        part: Part::Notifying,
+        always: &[],
+        unlocked: &[
+            // A new notification with no buttons, which stays up as long as the
+            // server chooses. It replaces none, names no file to draw and claims no
+            // application's desktop entry.
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(NOTIFICATIONS),
+                path: Word::Is(NOTIFICATIONS_PATH),
+                interface: NOTIFICATIONS,
+                member: "Notify",
+                signature: "susssasa{sv}i",
+                body: &[
+                    Word::Text,
+                    Word::Number(0),
+                    Word::Icon,
+                    Word::Text,
+                    Word::Text,
+                    Word::Press,
+                    Word::Picture,
+                    Word::Number(-1),
+                ],
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(NOTIFICATIONS),
+                path: Word::Is(NOTIFICATIONS_PATH),
+                interface: NOTIFICATIONS,
+                member: "CloseNotification",
+                signature: "u",
+                body: &[Word::Whole],
+            },
+            ExactCall::Match {
+                bus: Bus::Session,
+                sender: None,
+                path: Some(NOTIFICATIONS_PATH),
+                interface: Some(NOTIFICATIONS),
+                member: Some("ActionInvoked"),
             },
         ],
     },

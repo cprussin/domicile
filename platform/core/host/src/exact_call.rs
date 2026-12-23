@@ -25,7 +25,17 @@ pub(crate) enum Word {
     /// body.
     Switch(Option<bool>),
     /// This number. Only in a body.
-    Number(u64),
+    Number(i64),
+    /// Any string, empty too. Only in a body.
+    Text,
+    /// A picture that names no file: an icon of the theme, or an image's
+    /// `data:` URL. Only in a body.
+    Icon,
+    /// A notification's hints: its picture, as [`Word::Icon`], and no other.
+    /// Only in a body.
+    Picture,
+    /// A notification's actions: a press on it, and no buttons. Only in a body.
+    Press,
     /// D-Bus options that only say why, in the user's words. Only in a body.
     Reason,
     /// A D-Bus dictionary with nothing in it. Only in a body.
@@ -146,9 +156,15 @@ fn word_fits(word: Word, arg: &str) -> bool {
             arg.len() <= MAX_NAME && arg.strip_prefix(prefix).is_some_and(is_name_elements)
         }
         Word::Within(parent) => is_path_within(parent, arg),
-        Word::Switch(_) | Word::Number(_) | Word::Reason | Word::Nothing | Word::WifiPassword => {
-            false
-        }
+        Word::Switch(_)
+        | Word::Number(_)
+        | Word::Text
+        | Word::Icon
+        | Word::Picture
+        | Word::Press
+        | Word::Reason
+        | Word::Nothing
+        | Word::WifiPassword => false,
     }
 }
 
@@ -192,6 +208,23 @@ fn is_switch(value: &Json, is: Option<bool>) -> bool {
         .any(|held| *value == json!({ "signature": "b", "value": held }))
 }
 
+/// Whether `value` is a picture that names no file: the notification server
+/// reads the file at a path, and shows it to the shell.
+fn is_icon(value: &Json) -> bool {
+    value
+        .as_str()
+        .is_some_and(|name| !name.contains('/') || name.starts_with("data:image/"))
+}
+
+fn is_picture(value: &Json) -> bool {
+    let picture = &value["image-path"]["value"];
+    is_icon(picture) && *value == json!({ "image-path": { "signature": "s", "value": picture } })
+}
+
+fn is_press(value: &Json) -> bool {
+    value[1].is_string() && *value == json!(["default", value[1]])
+}
+
 fn is_wifi_password(value: &Json) -> bool {
     let password = &value["802-11-wireless-security"]["psk"]["value"];
     *value == json!({})
@@ -212,7 +245,11 @@ fn body_fits(words: &[Word], body: &str) -> bool {
                 && words.iter().zip(&values).all(|(word, value)| match word {
                     Word::Whole => value.is_u64(),
                     Word::Switch(is) => is_switch(value, *is),
-                    Word::Number(is) => value.as_u64() == Some(*is),
+                    Word::Number(is) => value.as_i64() == Some(*is),
+                    Word::Text => value.is_string(),
+                    Word::Icon => is_icon(value),
+                    Word::Picture => is_picture(value),
+                    Word::Press => is_press(value),
                     Word::Reason => {
                         let reason = &value["reason"]["value"];
                         reason.is_string()
