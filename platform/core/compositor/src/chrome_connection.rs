@@ -1,7 +1,7 @@
 //! One chrome's connection: reading its messages, answering what it can
 //! without the Wayland thread, and forwarding the rest there.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::Ordering;
@@ -673,6 +673,7 @@ fn read_chrome_messages(
                         HostMessage::AskAboutShell { question: None },
                         HostMessage::AskForApp {
                             asker: String::new(),
+                            apps: BTreeMap::new(),
                             request: None,
                         },
                     ]

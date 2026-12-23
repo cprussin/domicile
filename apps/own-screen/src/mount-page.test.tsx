@@ -245,6 +245,103 @@ describe(mountPage, () => {
       ).toBeVisible();
     });
 
+    describe("that is an agent", () => {
+      const notes = {
+        app: "org.example.Notes",
+        id: "w1",
+        kind: "native",
+        title: "Boat trip",
+      };
+      const page = { id: "w2", kind: "browser", title: "" };
+      const agent = { agent: "Codex", windows: [notes, page] };
+      const pick = async (name: RegExp) => {
+        await userEvent.click(screen.getByRole("radio", { name }));
+      };
+      const check = async (name: RegExp) => {
+        await userEvent.click(screen.getByRole("checkbox", { name }));
+      };
+
+      it("starts on everything, and says what that hands over", async () => {
+        await askForApp("agent", agent);
+        expect(
+          screen.getByText("because Codex wants to use your desktop"),
+        ).toBeVisible();
+        expect(heading("Let Codex use your desktop?")).toBeVisible();
+        expect(screen.getByRole("radio", { name: /Everything/ })).toBeChecked();
+        expect(
+          screen.getByText("This hands Codex your computer"),
+        ).toBeVisible();
+        await press("Allow everything");
+        expect(sent.at(-1)).toEqual([
+          "answer",
+          [5, { kind: "agent", reach: { type: "desk" }, remember: false }],
+        ]);
+      });
+
+      it("allows only the windows the user picks", async () => {
+        await askForApp("agent", agent);
+        await pick(/Only windows you pick/);
+        expect(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
+        await check(/Boat trip/);
+        await check(/Untitled window/);
+        expect(
+          screen.getByRole("button", { name: "Allow 2 windows" }),
+        ).toBeEnabled();
+        await check(/Untitled window/);
+        await press("Allow 1 window");
+        expect(sent.at(-1)).toEqual([
+          "answer",
+          [
+            5,
+            {
+              kind: "agent",
+              reach: { type: "windows", windows: [notes] },
+              remember: false,
+            },
+          ],
+        ]);
+      });
+
+      it("names the application of each window", async () => {
+        await act(async () => {
+          showApp({
+            apps: { "org.example.Notes": "Notes" },
+            request: { app_id: "", body: agent, id: 5, kind: "agent" },
+          });
+          await Promise.resolve();
+        });
+        await pick(/Only windows you pick/);
+        expect(screen.getByText("Notes")).toBeVisible();
+        expect(screen.getByText("Browser")).toBeVisible();
+      });
+
+      it("starts a change from what the agent has", async () => {
+        await askForApp("agent", {
+          ...agent,
+          current: { type: "windows", windows: [notes] },
+        });
+        expect(heading("Change what Codex can use?")).toBeVisible();
+        expect(
+          screen.getByRole("button", { name: "Allow 1 window" }),
+        ).toBeEnabled();
+        await press("Keep it as it is");
+        expect(sent.at(-1)).toEqual(["answer", [5, { kind: "canceled" }]]);
+      });
+
+      it("keeps a remembered agent remembered", async () => {
+        await askForApp("agent", {
+          ...agent,
+          current: { type: "desk" },
+          remembered: true,
+        });
+        await press("Allow everything");
+        expect(sent.at(-1)).toEqual([
+          "answer",
+          [5, { kind: "agent", reach: { type: "desk" }, remember: true }],
+        ]);
+      });
+    });
+
     it("draws nothing for what it has no dialog for", async () => {
       await expect(askForApp("print", {})).rejects.toThrow();
       expect(sent).toEqual([["ready"]]);

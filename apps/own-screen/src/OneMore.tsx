@@ -1,4 +1,3 @@
-import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { ShellPermissionIcon } from "@domicile-desktop/sdk-component-library/ShellPermissionIcon";
 import {
   allowsNearlyEverything,
@@ -6,7 +5,7 @@ import {
 } from "@domicile-desktop/sdk-component-library/shell-permission-words";
 
 import { css } from "../styled-system/css";
-import { grid } from "../styled-system/patterns";
+import { Answers } from "./Answers";
 import type { Answer } from "./browser";
 import type { Question } from "./question";
 import { Sheet } from "./Sheet";
@@ -35,28 +34,17 @@ export const OneMore = ({
   return (
     <Sheet
       actions={
-        <div className={answersStyles}>
-          <Button
-            disabled={answered}
-            onClick={() => {
-              onAnswer({ kind: "declined" });
-            }}
-            size="lg"
-            variant="primary"
-          >
-            Don't allow
-          </Button>
-          <Button
-            disabled={answered}
-            onClick={() => {
-              onAnswer({ allowed: [permission], kind: "agreed" });
-            }}
-            size="lg"
-            variant="primary"
-          >
-            Allow
-          </Button>
-        </div>
+        <Answers
+          answered={answered}
+          no="Don't allow"
+          onNo={() => {
+            onAnswer({ kind: "declined" });
+          }}
+          onYes={() => {
+            onAnswer({ allowed: [permission], kind: "agreed" });
+          }}
+          yes="Allow"
+        />
       }
       note={`${name} can ask this only once. After that, it's a switch in Settings.`}
       width="narrow"
@@ -83,8 +71,6 @@ export const OneMore = ({
 
 const uncapitalized = (sentence: string): string =>
   sentence.charAt(0).toLowerCase() + sentence.slice(1);
-
-const answersStyles = grid({ columns: 2, flex: 1, gap: 3 });
 
 const iconStyles = css({
   "&[data-warning]": { color: "warning" },

@@ -4,7 +4,9 @@
 //! applications want of the user when no shell may answer them. Questions about
 //! a shell come first. See `docs/architecture/OWN-SCREEN.md`.
 
-use domicile_protocol::{HostMessage, PortalAnswer, PortalKind, PortalRequest, ShellQuestion};
+use domicile_protocol::{
+    HostMessage, PortalAnswer, PortalKind, PortalRequest, ShellQuestion, WindowKind,
+};
 
 /// Whether Domicile has a dialog of its own for `kind`. An application is
 /// refused the others when no shell may answer it.
@@ -12,12 +14,12 @@ pub fn draws(kind: &PortalKind) -> bool {
     match kind {
         PortalKind::Access(_)
         | PortalKind::Account(_)
+        | PortalKind::Agent(_)
         | PortalKind::InputCapture(_)
         | PortalKind::RemoteDesktop(_)
         | PortalKind::Usb(_)
         | PortalKind::Wallpaper(_) => true,
-        PortalKind::Agent(_)
-        | PortalKind::AppChooser(_)
+        PortalKind::AppChooser(_)
         | PortalKind::DynamicLauncher(_)
         | PortalKind::FileChooser(_)
         | PortalKind::GlobalShortcuts(_)
@@ -26,6 +28,19 @@ pub fn draws(kind: &PortalKind) -> bool {
         | PortalKind::Print(_)
         | PortalKind::ScreenCast(_)
         | PortalKind::Screenshot(_) => false,
+    }
+}
+
+/// The applications whose windows `kind` offers, each perhaps more than once.
+fn offered_apps(kind: &PortalKind) -> Vec<&str> {
+    match kind {
+        PortalKind::Agent(dialog) => dialog
+            .windows
+            .iter()
+            .filter(|window| window.kind == WindowKind::Native)
+            .filter_map(|window| window.app.as_deref())
+            .collect(),
+        _ => vec![],
     }
 }
 
@@ -92,6 +107,12 @@ impl OwnScreen {
                 .filter(|request| !request.app_id.is_empty())
                 .map(|request| (self.name_app)(&request.app_id))
                 .unwrap_or_default(),
+            apps: request
+                .map(|request| offered_apps(&request.kind))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|app| (app.to_owned(), (self.name_app)(app)))
+                .collect(),
             request: request.cloned().map(Box::new),
         }
     }
@@ -130,7 +151,9 @@ impl OwnScreen {
 
 #[cfg(test)]
 mod tests {
-    use domicile_protocol::{AccountDialog, Inhibited, Inhibition};
+    use std::collections::BTreeMap;
+
+    use domicile_protocol::{AccountDialog, AgentDialog, AgentWindow, Inhibited, Inhibition};
 
     use super::*;
 
@@ -161,6 +184,7 @@ mod tests {
     fn asks(request: Option<PortalRequest>) -> HostMessage {
         HostMessage::AskForApp {
             asker: request.iter().map(|_| "Call").collect(),
+            apps: BTreeMap::new(),
             request: request.map(Box::new),
         }
     }
@@ -204,7 +228,44 @@ mod tests {
             screen.requests(std::slice::from_ref(&nameless)),
             vec![HostMessage::AskForApp {
                 asker: String::new(),
+                apps: BTreeMap::new(),
                 request: Some(Box::new(nameless)),
+            }]
+        );
+    }
+
+    #[test]
+    fn it_names_the_applications_whose_windows_an_agent_may_use() {
+        let window = |kind, app: Option<&str>| AgentWindow {
+            id: "1".into(),
+            kind,
+            title: "Boat trip".into(),
+            app: app.map(Into::into),
+        };
+        let asks = PortalRequest {
+            kind: PortalKind::Agent(AgentDialog {
+                agent: "Codex".into(),
+                windows: vec![
+                    window(WindowKind::Native, Some("com.example.Notes")),
+                    window(WindowKind::Native, None),
+                    window(WindowKind::Browser, Some("calendar")),
+                ],
+                current: None,
+                remembered: false,
+            }),
+            ..request(1)
+        };
+        let mut screen = OwnScreen::new(|app| format!("the name of {app}"));
+        screen.answer_apps(true);
+        assert_eq!(
+            screen.requests(std::slice::from_ref(&asks)),
+            vec![HostMessage::AskForApp {
+                asker: "the name of com.example.App".into(),
+                apps: BTreeMap::from([(
+                    "com.example.Notes".into(),
+                    "the name of com.example.Notes".into(),
+                )]),
+                request: Some(Box::new(asks)),
             }]
         );
     }

@@ -5,9 +5,24 @@ import { plainText } from "./plain-text";
 /** What an application wants, as the browser says it. */
 export type AppRequest = z.infer<typeof appRequestSchema>;
 
+/** The request of kind `Kind`. */
+export type OfKind<Kind extends AppRequest["request"]["kind"]> = Extract<
+  AppRequest["request"],
+  { kind: Kind }
+>;
+
+export type AgentWindow = z.infer<typeof agentWindowSchema>;
+
 /** The user's answer to an application, as the compositor reads it. */
 export type AppAnswer =
   | { kind: "access" }
+  | {
+      kind: "agent";
+      reach:
+        | { type: "desk" }
+        | { type: "windows"; windows: readonly AgentWindow[] };
+      remember: boolean;
+    }
   | { kind: "canceled" }
   | { kind: "input_capture" }
   | { kind: "remote_desktop"; clipboard: boolean; devices: Devices };
@@ -26,6 +41,16 @@ const devicesSchema = z.object({
   touchscreen: z.boolean(),
 });
 
+const agentWindowSchema = z.object({
+  app: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  id: z.string(),
+  kind: z.enum(["native", "browser"]),
+  title: text,
+});
+
 const base = { id: z.int() };
 
 /**
@@ -33,6 +58,10 @@ const base = { id: z.int() };
  * A kind this page has no dialog for is refused: the user can't be asked it.
  */
 export const appRequestSchema = z.object({
+  apps: z
+    .record(z.string(), text)
+    .default({})
+    .transform((names) => new Map(Object.entries(names))),
   asker: optionalText.transform((name) => name ?? "an app"),
   request: z.discriminatedUnion("kind", [
     z.object({
@@ -50,6 +79,25 @@ export const appRequestSchema = z.object({
       ...base,
       body: z.object({ image: optionalText, name: text, reason: optionalText }),
       kind: z.literal("account"),
+    }),
+    z.object({
+      ...base,
+      body: z.object({
+        agent: text,
+        current: z
+          .discriminatedUnion("type", [
+            z.object({ type: z.literal("desk") }),
+            z.object({
+              type: z.literal("windows"),
+              windows: z.array(agentWindowSchema),
+            }),
+          ])
+          .nullish()
+          .transform((value) => value ?? undefined),
+        remembered: z.boolean().default(false),
+        windows: z.array(agentWindowSchema),
+      }),
+      kind: z.literal("agent"),
     }),
     z.object({
       ...base,

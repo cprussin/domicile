@@ -5750,6 +5750,13 @@
           "description": "The application's request that Domicile's own screen asks the user\nabout, since no shell may answer it, or `None` to take the screen down.\n\nRead by the browser process alone. [`ChromeMessage::AnswerForApp`]\nanswers it.",
           "type": "object",
           "properties": {
+            "apps": {
+              "description": "The names of the applications whose windows the request offers, by\nthe id it gives each.",
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
             "asker": {
               "description": "The application's name, from its desktop file. Empty when unknown.",
               "type": "string"

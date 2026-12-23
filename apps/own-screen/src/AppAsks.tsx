@@ -1,44 +1,38 @@
-import { Button } from "@domicile-desktop/sdk-component-library/Button";
-
 import { css } from "../styled-system/css";
-import { grid } from "../styled-system/patterns";
+import { Answers } from "./Answers";
 import type { AppAnswer, AppRequest, Devices } from "./app-request";
 import { Sheet } from "./Sheet";
 
+/** What a yes or a no answers. */
+type YesOrNo = Exclude<AppRequest["request"], { kind: "agent" }>;
+
 type Props = {
   answered: boolean;
+  asker: string;
   onAnswer: (answer: AppAnswer) => void;
-  request: AppRequest;
+  request: YesOrNo;
 };
 
 /** Asks a yes or a no for an application. */
-export const AppAsks = ({ answered, onAnswer, request }: Props) => {
-  const { allow, allowed, deny, items, means, says, title } = wordsFor(request);
+export const AppAsks = ({ answered, asker, onAnswer, request }: Props) => {
+  const { allow, allowed, deny, items, means, says, title } = wordsFor(
+    asker,
+    request,
+  );
   return (
     <Sheet
       actions={
-        <div className={answersStyles}>
-          <Button
-            disabled={answered}
-            onClick={() => {
-              onAnswer({ kind: "canceled" });
-            }}
-            size="lg"
-            variant="primary"
-          >
-            {deny ?? "Don't allow"}
-          </Button>
-          <Button
-            disabled={answered}
-            onClick={() => {
-              onAnswer(allowed);
-            }}
-            size="lg"
-            variant="primary"
-          >
-            {allow ?? "Allow"}
-          </Button>
-        </div>
+        <Answers
+          answered={answered}
+          no={deny ?? "Don't allow"}
+          onNo={() => {
+            onAnswer({ kind: "canceled" });
+          }}
+          onYes={() => {
+            onAnswer(allowed);
+          }}
+          yes={allow ?? "Allow"}
+        />
       }
       width="narrow"
     >
@@ -74,7 +68,7 @@ type Words = {
   title: string;
 };
 
-const wordsFor = ({ asker, request }: AppRequest): Words => {
+const wordsFor = (asker: string, request: YesOrNo): Words => {
   switch (request.kind) {
     case "access":
       return {
@@ -156,8 +150,6 @@ const deviceNames = ({ keyboard, pointer, touchscreen }: Devices): string =>
     ...(pointer ? ["mouse"] : []),
     ...(touchscreen ? ["touchscreen"] : []),
   ]);
-
-const answersStyles = grid({ columns: 2, flex: 1, gap: 3 });
 
 const headingStyles = css({
   fontSize: "2xl",

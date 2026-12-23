@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
+import { AgentAsks } from "./AgentAsks";
 import { AppAsks } from "./AppAsks";
-import type { AppAnswer } from "./app-request";
+import type { AppAnswer, AppRequest } from "./app-request";
 import { appRequestSchema } from "./app-request";
 import type { Send } from "./browser";
 import { answer, answerApp, drew, ready } from "./browser";
@@ -47,20 +48,52 @@ export const mountPage = (
     );
   });
   listenForApps((asked) => {
-    const request = appRequestSchema.parse(asked);
-    const { id } = request.request;
+    const app = appRequestSchema.parse(asked);
+    const { id } = app.request;
     react.render(
       <Screen
-        about={`because ${request.asker} needs your OK`}
+        about={whyFor(app)}
         key={`app ${id.toString()}`}
         onAnswer={(given: AppAnswer) => {
           answerApp(send, id, given);
         }}
         onDrawn={drawn}
       >
-        {(settle) => <AppAsks {...settle} request={request} />}
+        {(settle) => <AppQuestion {...settle} {...app} />}
       </Screen>,
     );
   });
   ready(send);
+};
+
+const whyFor = ({ asker, request }: AppRequest): string => {
+  switch (request.kind) {
+    case "agent":
+      return `because ${request.body.agent} wants to use your desktop`;
+    default:
+      return `because ${asker} needs your OK`;
+  }
+};
+
+const AppQuestion = ({
+  apps,
+  request,
+  ...props
+}: AppRequest & {
+  answered: boolean;
+  onAnswer: (answer: AppAnswer) => void;
+}) => {
+  switch (request.kind) {
+    case "agent":
+      return (
+        <AgentAsks
+          answered={props.answered}
+          apps={apps}
+          body={request.body}
+          onAnswer={props.onAnswer}
+        />
+      );
+    default:
+      return <AppAsks {...props} request={request} />;
+  }
 };

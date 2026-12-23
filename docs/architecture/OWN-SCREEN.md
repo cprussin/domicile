@@ -42,7 +42,7 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 |---|---|
 | `chrome.send("ready")` | it can take a question |
 | `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse`, `starting` and `permissions` |
-| `askForApp(request)` | the same for an application, with its name (`asker`) and `PortalRequest` |
+| `askForApp(request)` | the same for an application, with its name (`asker`), its `PortalRequest`, and the names of the applications whose windows that offers (`apps`) |
 | `chrome.send("drew")` | the question is drawn |
 | `chrome.send("answer", [id, "agreed", […]])` | the user allowed these permissions, all of them asked for |
 | `chrome.send("answer", [id, "declined"])` | the user said no |
@@ -124,4 +124,5 @@ told to run: a package's name and version, or a path.
 - [x] let a running shell ask for more
 - [x] take applications' requests that no shell may answer
 - [x] the page's yes-or-no dialogs for them
-- [ ] its dialogs for sharing the screen, agents and files
+- [x] its dialog for an agent
+- [ ] its dialogs for sharing the screen and files

@@ -1498,6 +1498,10 @@ pub enum HostMessage {
         /// The application's name, from its desktop file. Empty when unknown.
         #[serde(default, skip_serializing_if = "String::is_empty")]
         asker: String,
+        /// The names of the applications whose windows the request offers, by
+        /// the id it gives each.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        apps: BTreeMap<String, String>,
         request: Option<Box<PortalRequest>>,
     },
 

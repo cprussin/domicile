@@ -3691,6 +3691,7 @@ export const hostMessageSchema = z.union([
     type: z.literal("ask_about_shell"),
   }),
   z.object({
+    apps: z.record(z.string(), z.string()).optional(),
     asker: z.string().optional(),
     request: portalRequestSchema
       .nullish()
