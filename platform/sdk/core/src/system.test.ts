@@ -934,6 +934,35 @@ describe("print dialogs' pages", () => {
   });
 });
 
+describe("starting applications", () => {
+  it("names the application, and where the launch started", async () => {
+    const host = new FakeHost();
+    const opening = system(host).openApp("editor.desktop", "launcher");
+    host.reply(1, { kind: "launched" });
+    const missing = system(host).openApp("gone.desktop");
+    const error = { kind: "not_found", message: "no application" } as const;
+    host.reply(2, { error, kind: "failed" });
+
+    expect(await opening).toStrictEqual(Ok("opened"));
+    expect(await missing).toStrictEqual(
+      Err({ kind: SystemErrorKind.NotFound, message: "no application" }),
+    );
+    expect(host.calls).toStrictEqual([
+      [1, { call: "open_app", from: "launcher", id: "editor.desktop" }],
+      [2, { call: "open_app", id: "gone.desktop" }],
+    ]);
+  });
+
+  it("starts the config's terminal", async () => {
+    const host = new FakeHost();
+    const opening = system(host).openTerminal();
+    host.reply(1, { kind: "launched" });
+
+    expect(await opening).toStrictEqual(Ok("opened"));
+    expect(host.calls).toStrictEqual([[1, { call: "open_terminal" }]]);
+  });
+});
+
 describe("Wi-Fi", () => {
   it("sets whether a saved network is joined by itself", async () => {
     const host = new FakeHost();

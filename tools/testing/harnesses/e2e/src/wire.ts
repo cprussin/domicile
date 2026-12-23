@@ -989,6 +989,21 @@ export const systemRequestSchema = z.union([
     call: z.literal("apps"),
   }),
   z.object({
+    call: z.literal("open_app"),
+    from: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    id: z.string(),
+  }),
+  z.object({
+    call: z.literal("open_terminal"),
+    from: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
     call: z.literal("openers"),
     path: z.string(),
   }),
@@ -2545,6 +2560,9 @@ export const systemReplySchema = z.union([
     content_type: z.string(),
     kind: z.literal("openers"),
     openers: z.array(openerSchema),
+  }),
+  z.object({
+    kind: z.literal("launched"),
   }),
   z.object({
     ids: z.array(z.string()),

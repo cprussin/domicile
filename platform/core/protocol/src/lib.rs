@@ -2935,6 +2935,20 @@ pub enum SystemRequest {
     /// List the applications installed on the desk, from the desktop entries
     /// in the XDG data directories. Answered with [`SystemReply::Apps`].
     Apps,
+    /// Start the application whose desktop file id is `id`, `.desktop`
+    /// included, by the command its desktop entry gives. `from` is as in
+    /// [`ChromeMessage::Spawn`]. Answered with [`SystemReply::Launched`].
+    OpenApp {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+    },
+    /// Start the terminal the desk's config names. Answered with
+    /// [`SystemReply::Launched`].
+    OpenTerminal {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+    },
     /// Name the applications that open the file or folder at `path`.
     /// Answered with [`SystemReply::Openers`].
     Openers { path: String },
@@ -3536,6 +3550,9 @@ pub enum SystemReply {
         content_type: String,
         openers: Vec<Opener>,
     },
+    /// The application is starting. One that cannot start is said in a
+    /// notification.
+    Launched,
     /// The desktop file ids `mimeapps.list` sets as a type's default, most
     /// preferred first, whether or not they are installed.
     DefaultApps { ids: Vec<String> },

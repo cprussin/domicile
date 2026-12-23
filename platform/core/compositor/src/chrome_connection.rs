@@ -393,6 +393,17 @@ fn read_chrome_messages(
             Ok(())
         }
     })
+    .launching_with({
+        let hub = hub.clone();
+        move |command, from| {
+            hub.send_request(ClientRequest::Spawn {
+                command,
+                from,
+                answer: None,
+                agent: None,
+            });
+        }
+    })
     .sharing_window_requests(hub.window_requests.clone())
     .sharing_bells(hub.bells.clone())
     .adding_virtual_monitors_with({

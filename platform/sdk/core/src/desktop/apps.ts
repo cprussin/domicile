@@ -1,6 +1,6 @@
 // The applications installed on the desk, which the compositor reads from
 // the desktop entries in the XDG data directories, which open a file, how
-// each is named and drawn, and the desk's terminal.
+// each is named and drawn, the desk's terminal, and starting them.
 // See docs/SHELL-SYSTEM-ACCESS.md.
 
 import type { System } from "./system-calls";
@@ -44,18 +44,29 @@ export type Apps = {
    * argv put after it. None when it names none.
    */
   terminal: System["deskTerminal"];
+  open: System["openApp"];
+  openTerminal: System["openTerminal"];
 };
 
 export const apps = (
   calls: Pick<
     System,
-    "appNames" | "apps" | "defaultApps" | "deskTerminal" | "icons" | "openers"
+    | "appNames"
+    | "apps"
+    | "defaultApps"
+    | "deskTerminal"
+    | "icons"
+    | "openApp"
+    | "openTerminal"
+    | "openers"
   >,
 ): Apps => ({
   defaults: (contentType) => calls.defaultApps(contentType),
   icons: (names, query) => calls.icons(names, query),
   installed: () => calls.apps(),
   names: (ids) => calls.appNames(ids),
+  open: (id, from) => calls.openApp(id, from),
   openers: (path) => calls.openers(path),
+  openTerminal: (from) => calls.openTerminal(from),
   terminal: () => calls.deskTerminal(),
 });

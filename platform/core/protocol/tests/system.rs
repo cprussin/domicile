@@ -326,6 +326,18 @@ fn a_device_watch_names_its_subsystems_and_hears_each_change() {
         }
     );
     assert_eq!(
+        chrome(
+            r#"{"type":"system_request","id":7,"request":{"call":"open_app","id":"foot.desktop"}}"#
+        ),
+        ChromeMessage::SystemRequest {
+            id: 7,
+            request: SystemRequest::OpenApp {
+                id: "foot.desktop".into(),
+                from: None,
+            },
+        }
+    );
+    assert_eq!(
         host(&HostMessage::SystemEvent {
             id: 5,
             event: SystemEvent::DeviceChanged {

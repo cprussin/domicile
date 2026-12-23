@@ -269,6 +269,9 @@ export const systemReplySchema = z.union([
     openers: z.array(openerSchema),
   }),
   z.object({
+    kind: z.literal("launched"),
+  }),
+  z.object({
     ids: z.array(z.string()),
     kind: z.literal("default_apps"),
   }),

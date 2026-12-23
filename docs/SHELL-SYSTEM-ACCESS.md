@@ -109,6 +109,10 @@ sent.match({
   `data:` URLs, with the lookup the tray and notifications use; and
   `apps.terminal()` names the terminal the desk's config sets. The compositor
   reads them anew on each call.
+- `apps.open(id, from)` starts an installed application by the `id` that
+  `apps.installed()` lists, and `apps.openTerminal(from)` the config's
+  terminal. The compositor takes the command from the desktop entry or the
+  config, so a shell names an application, never a program.
 - `capture.screenshot()` takes an interactive Screenshot portal screenshot as if the
   shell were the app: `<PortalDialogs />` draws the dialog, and the call
   resolves with `ScreenshotKept.Saved(path)`, `ScreenshotKept.Copied()` when

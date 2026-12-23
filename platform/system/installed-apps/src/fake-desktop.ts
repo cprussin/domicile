@@ -150,6 +150,7 @@ export const fakeDesktop = (
       installed: () => Promise.resolve(Ok([...(apps.installed ?? [])])),
       names: (ids) =>
         Promise.resolve(Ok(ids.map((id) => ({ id, ...nameOf(apps, id) })))),
+      open: unexpected,
       openers: (path) => {
         const found = apps.openers?.[path];
         return Promise.resolve(
@@ -158,6 +159,7 @@ export const fakeDesktop = (
             : Ok(found),
         );
       },
+      openTerminal: unexpected,
       terminal: () =>
         Promise.resolve(
           Ok(apps.terminal === undefined ? None() : Some([...apps.terminal])),

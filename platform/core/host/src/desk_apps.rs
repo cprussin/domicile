@@ -1,6 +1,7 @@
 //! The applications installed on the desk, which open a file, and how each is
-//! named and drawn, for a shell's `SystemRequest::Apps`, `Openers`,
-//! `DefaultApps`, `AppNames`, `Icons` and `DeskTerminal`.
+//! named and drawn, for a shell's `SystemRequest::Apps`, `OpenApp`,
+//! `OpenTerminal`, `Openers`, `DefaultApps`, `AppNames`, `Icons` and
+//! `DeskTerminal`.
 //!
 //! Read from the desktop entries, `mimeapps.list` and shared MIME info under
 //! the XDG directories of the environment the desk's processes start in,
@@ -44,6 +45,27 @@ pub fn opening(path: &Path, places: &Places) -> io::Result<SystemReply> {
             })
             .collect(),
     })
+}
+
+/// The command that starts the application `id`.
+pub fn command(id: &str, places: &Places) -> io::Result<Vec<String>> {
+    installed(&places.application_dirs())
+        .iter()
+        .find(|entry| entry.id == id)
+        .and_then(|entry| entry.command(places.terminal.as_deref()))
+        .ok_or_else(|| not_found(format!("no application {id} to start")))
+}
+
+/// The command that starts the terminal the desk's config names.
+pub fn terminal(places: &Places) -> io::Result<Vec<String>> {
+    places
+        .terminal
+        .clone()
+        .ok_or_else(|| not_found("the config names no terminal".into()))
+}
+
+fn not_found(message: String) -> io::Error {
+    io::Error::new(io::ErrorKind::NotFound, message)
 }
 
 /// The ids `mimeapps.list` sets as `content_type`'s default.

@@ -166,6 +166,7 @@ pub struct System {
     /// Lets agents in; `None` on a system that lets none in.
     agents: Option<Arc<dyn Agents>>,
     /// Sets every monitor's white point; `None` on a system that sets none.
+    launch: Option<Launch>,
     set_white_point: Option<SetWhitePoint>,
     /// Turns the monitors off and on; `None` on a system that powers none.
     power_displays: Option<PowerDisplays>,
@@ -314,6 +315,10 @@ pub type ShortcutsInhibitor = Arc<dyn Fn(InhibitorAction) -> Result<(), SystemEr
 /// Replaces the states the shell set on a window.
 pub type SetWindowStates =
     Arc<dyn Fn(AppId, Vec<WindowState>) -> Result<(), SystemError> + Send + Sync>;
+
+/// Starts a program (argv) as the shell's own launches are, saying where the
+/// launch started, if anywhere.
+pub type Launch = Arc<dyn Fn(Vec<String>, Option<String>) + Send + Sync>;
 
 /// Sets the white point one display draws with, by name, or every display
 /// with `None`.
@@ -484,6 +489,8 @@ pub fn reach(request: &SystemRequest) -> Reach {
         SystemRequest::Loudness { .. } => Reach::Acts,
         // They read files anywhere the data directories say.
         SystemRequest::Apps
+        | SystemRequest::OpenApp { .. }
+        | SystemRequest::OpenTerminal { .. }
         | SystemRequest::Openers { .. }
         | SystemRequest::DefaultApps { .. }
         | SystemRequest::AppNames { .. }
@@ -553,6 +560,8 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::ReadDir { .. }
         | SystemRequest::Stat { .. }
         | SystemRequest::Apps
+        | SystemRequest::OpenApp { .. }
+        | SystemRequest::OpenTerminal { .. }
         | SystemRequest::Openers { .. }
         | SystemRequest::DefaultApps { .. }
         | SystemRequest::AppNames { .. }
@@ -641,6 +650,8 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::ScreenKeyboardKey { .. }
         // The desk's applications are the launcher's, which an app is not.
         | SystemRequest::Apps
+        | SystemRequest::OpenApp { .. }
+        | SystemRequest::OpenTerminal { .. }
         | SystemRequest::Openers { .. }
         | SystemRequest::DefaultApps { .. }
         | SystemRequest::AppNames { .. }
@@ -732,6 +743,7 @@ impl System {
             claim_screen_keyboard: None,
             type_on_screen: None,
             shortcuts_inhibitor: None,
+            launch: None,
             set_white_point: None,
             power_displays: None,
         }
@@ -910,6 +922,15 @@ impl System {
         self
     }
 
+    /// This system, starting applications through `launch`.
+    pub fn launching_with(
+        mut self,
+        launch: impl Fn(Vec<String>, Option<String>) + Send + Sync + 'static,
+    ) -> System {
+        self.launch = Some(Arc::new(launch));
+        self
+    }
+
     /// This system, setting a display's white point, or every display's,
     /// through `set`.
     pub fn setting_white_points_with(
@@ -1019,6 +1040,12 @@ impl System {
             SystemRequest::Apps => {
                 let places = self.places();
                 self.on_a_thread(id, move |_| Ok::<_, io::Error>(desk_apps::apps(&places)))
+            }
+            SystemRequest::OpenApp { id: app, from } => {
+                self.launching(id, from, move |_, places| desk_apps::command(&app, places))
+            }
+            SystemRequest::OpenTerminal { from } => {
+                self.launching(id, from, |_, places| desk_apps::terminal(places))
             }
             SystemRequest::Openers { path } => {
                 let places = self.places();
@@ -1892,6 +1919,24 @@ impl System {
             })
         });
         Handled::Done
+    }
+
+    /// Starts what `command` finds under the home and the desk's places.
+    fn launching(
+        &self,
+        id: u32,
+        from: Option<String>,
+        command: impl FnOnce(&Path, &Places) -> io::Result<Vec<String>> + Send + 'static,
+    ) -> Handled {
+        let (places, launch) = (self.places(), self.launch.clone());
+        self.on_a_thread(id, move |home| -> Result<SystemReply, SystemError> {
+            let launch = launch.ok_or_else(|| SystemError {
+                kind: SystemErrorKind::Other,
+                message: "this desktop starts no applications".into(),
+            })?;
+            launch(command(home, &places).map_err(error_of)?, from);
+            Ok(SystemReply::Launched)
+        })
     }
 
     /// Turn the monitor named `display`, or every one, `power`, and reply

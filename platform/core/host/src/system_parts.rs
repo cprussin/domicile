@@ -35,6 +35,8 @@ pub enum Part {
     /// The network and Wi-Fi: its state, joining and leaving. A profile's other
     /// settings, such as its DNS servers, stay broad.
     Network,
+    /// The applications installed on the desk: listing and starting them.
+    Apps,
     /// Miracast TVs, and casts to them.
     Casting,
     /// Keeping the desktop from going idle.
@@ -924,6 +926,14 @@ fn own_part(request: &SystemRequest) -> Option<Part> {
     match request {
         SystemRequest::Loudness { .. } => Some(Part::Sound),
         SystemRequest::WifiAutoJoin { .. } => Some(Part::Network),
+        SystemRequest::Apps
+        | SystemRequest::OpenApp { .. }
+        | SystemRequest::OpenTerminal { .. }
+        | SystemRequest::Openers { .. }
+        | SystemRequest::DefaultApps { .. }
+        | SystemRequest::AppNames { .. }
+        | SystemRequest::Icons { .. }
+        | SystemRequest::DeskTerminal => Some(Part::Apps),
         SystemRequest::WatchDevices { .. } => Some(Part::Hardware),
         SystemRequest::ReadFile { path, .. }
         | SystemRequest::ReadDir { path }

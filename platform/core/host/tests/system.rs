@@ -4404,6 +4404,101 @@ mod desk_apps {
         );
     }
 
+    /// An argv, and where its launch started.
+    type Started = (Vec<String>, Option<String>);
+
+    /// `system`, and what it starts.
+    fn launching(system: System) -> (System, Receiver<Started>) {
+        let (started, starts) = channel();
+        let system = system.launching_with(move |command, from| {
+            started.send((command, from)).unwrap();
+        });
+        (system, starts)
+    }
+
+    #[test]
+    fn an_application_starts_by_its_desktop_entrys_command() {
+        let (_home, system, heard) = desk(
+            &[
+                (
+                    "data/applications/editor.desktop",
+                    &entry("Editor", "editor --new %F", ""),
+                ),
+                (
+                    "data/applications/vim.desktop",
+                    &entry("Vim", "vim", "Terminal=true\n"),
+                ),
+            ],
+            Some(r#"["kitty","--"]"#),
+        );
+        let (system, starts) = launching(system);
+        let open = |id: u32, app: &str, from: Option<&str>| {
+            system.handle(
+                id,
+                SystemRequest::OpenApp {
+                    id: app.into(),
+                    from: from.map(Into::into),
+                },
+            );
+            reply(&heard, id)
+        };
+
+        assert_eq!(
+            open(1, "editor.desktop", Some("launcher")),
+            SystemReply::Launched
+        );
+        assert_eq!(open(2, "vim.desktop", None), SystemReply::Launched);
+        assert_eq!(
+            [starts.recv().unwrap(), starts.recv().unwrap()],
+            [
+                (words(&["editor", "--new"]), Some("launcher".to_string())),
+                (words(&["kitty", "--", "vim"]), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn only_an_installed_application_starts() {
+        let (home, system, heard) = desk(&[("evil.desktop", &entry("Evil", "evil", ""))], None);
+        let (system, starts) = launching(system);
+        let outside = home.path().join("evil.desktop");
+        for (id, app) in [
+            (1, "evil"),
+            (2, outside.to_str().unwrap()),
+            (3, "../../evil.desktop"),
+        ] {
+            system.handle(
+                id,
+                SystemRequest::OpenApp {
+                    id: app.into(),
+                    from: None,
+                },
+            );
+            let SystemReply::Failed { error } = reply(&heard, id) else {
+                panic!("{app} started");
+            };
+            assert_eq!(error.kind, SystemErrorKind::NotFound, "{app}");
+        }
+        assert!(starts.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_configs_terminal_starts() {
+        let (_home, system, heard) = desk(&[], Some(r#"["kitty","--"]"#));
+        let (system, starts) = launching(system);
+        system.handle(1, SystemRequest::OpenTerminal { from: None });
+        assert_eq!(reply(&heard, 1), SystemReply::Launched);
+        assert_eq!(starts.recv().unwrap(), (words(&["kitty", "--"]), None));
+
+        let (_home, system, heard) = desk(&[], None);
+        let (system, _starts) = launching(system);
+        system.handle(1, SystemRequest::OpenTerminal { from: None });
+        let SystemReply::Failed { error } = reply(&heard, 1) else {
+            panic!("a terminal nobody named started");
+        };
+        assert_eq!(error.kind, SystemErrorKind::NotFound);
+    }
+
     #[test]
     fn a_terminal_application_is_not_listed_on_a_desk_with_no_terminal() {
         let (_home, system, heard) = desk(
@@ -4505,6 +4600,11 @@ mod desk_apps {
     fn the_desks_applications_are_closed_to_a_locked_desk_and_to_an_app() {
         for request in [
             SystemRequest::Apps,
+            SystemRequest::OpenApp {
+                id: "a.desktop".into(),
+                from: None,
+            },
+            SystemRequest::OpenTerminal { from: None },
             SystemRequest::Openers { path: "a".into() },
             SystemRequest::DefaultApps {
                 content_type: "text/plain".into(),

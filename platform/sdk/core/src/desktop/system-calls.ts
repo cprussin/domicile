@@ -161,6 +161,18 @@ export type System = {
    * an argv put after it. None when it names none.
    */
   deskTerminal: () => Promise<Result<Option<string[]>, SystemError>>;
+  /**
+   * Starts the application whose desktop file id is `id`, `.desktop` included,
+   * as {@link apps} lists it. `from` names where the launch started, such as
+   * `"launcher"`; the window that answers it says so in its `launchedFrom`.
+   * Resolves once it is starting: the desktop itself says when one cannot.
+   */
+  openApp: (
+    id: string,
+    from?: string,
+  ) => Promise<Result<"opened", SystemError>>;
+  /** Starts the terminal the desk's config names; `NotFound` when it names none. */
+  openTerminal: (from?: string) => Promise<Result<"opened", SystemError>>;
   /** Run `argv` directly, with no shell; `argv[0]` is looked up on `PATH`. */
   spawn: (
     argv: readonly string[],
@@ -621,6 +633,8 @@ export const system = (host: SystemHost): System => {
         (event) =>
           event.kind === "loudness" ? event.peak / 1000 : unexpected(event),
       ),
+    openApp: (id, from) =>
+      opening(calls, { call: "open_app", id, ...optional("from", from) }),
     openers: (path) =>
       oneShot(calls, { call: "openers", path }, (reply) =>
         reply.kind === "openers"
@@ -633,6 +647,8 @@ export const system = (host: SystemHost): System => {
             }
           : unexpected(reply),
       ),
+    openTerminal: (from) =>
+      opening(calls, { call: "open_terminal", ...optional("from", from) }),
     previewWindow: (window) =>
       oneShot(
         calls,
@@ -913,6 +929,15 @@ const oneShot = <T extends NonNullable<unknown>>(
       },
     });
   });
+
+/** Starts an application. */
+const opening = (
+  calls: Calls,
+  request: object,
+): Promise<Result<"opened", SystemError>> =>
+  oneShot(calls, request, (reply) =>
+    reply.kind === "launched" ? "opened" : unexpected(reply),
+  );
 
 const readFile = (
   calls: Calls,

@@ -221,6 +221,34 @@ fn an_app_gets_the_egl_vendor_the_user_set() {
     assert_eq!(an_apps_egl_vendor("/users.json", false), "/users.json");
 }
 
+/// A chrome that opens the terminal starts the config's, on this
+/// compositor's display, without naming it.
+#[test]
+fn an_opened_terminal_is_the_configs() {
+    let directory = tempfile::tempdir().expect("a directory to report into");
+    let reported = directory.path().join("opened-terminal");
+    let compositor = Compositor::started_with(&format!(
+        r#"{{
+  "output": {{ "displays": [{{ "name": "left", "size": [1920, 1080] }}] }},
+  "terminal": ["sh", "-c", "printf '%s' \"$WAYLAND_DISPLAY\" > {0}.new && mv {0}.new {0}"]
+}}"#,
+        reported.display()
+    ));
+    let mut chrome = compositor.chrome();
+
+    chrome
+        .say(&ChromeMessage::SystemRequest {
+            id: 1,
+            request: SystemRequest::OpenTerminal { from: None },
+        })
+        .expect("the chrome socket takes a system request");
+
+    assert_eq!(
+        compositor.await_file(&reported),
+        compositor.wayland_display()
+    );
+}
+
 /// An empty spawn does not stop the compositor reading that chrome.
 ///
 /// `an_empty_command_spawns_nothing` unit-tests the refusal. This checks the

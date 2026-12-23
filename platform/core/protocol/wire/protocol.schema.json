@@ -9555,6 +9555,19 @@
           ]
         },
         {
+          "description": "The application is starting. One that cannot start is said in a\nnotification.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "launched"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
           "description": "The desktop file ids `mimeapps.list` sets as a type's default, most\npreferred first, whether or not they are installed.",
           "type": "object",
           "properties": {
@@ -9773,6 +9786,48 @@
             "call": {
               "type": "string",
               "const": "apps"
+            }
+          },
+          "required": [
+            "call"
+          ]
+        },
+        {
+          "description": "Start the application whose desktop file id is `id`, `.desktop`\nincluded, by the command its desktop entry gives. `from` is as in\n[`ChromeMessage::Spawn`]. Answered with [`SystemReply::Launched`].",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "open_app"
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "call",
+            "id"
+          ]
+        },
+        {
+          "description": "Start the terminal the desk's config names. Answered with\n[`SystemReply::Launched`].",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "open_terminal"
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
