@@ -1597,7 +1597,8 @@ fn agents_served_through_relay(relay: Option<String>) -> Result<ExitCode, String
     let listener = std::net::TcpListener::bind("127.0.0.1:0")
         .map_err(|why| format!("mcp: could not listen on this computer: {why}"))?;
     let local = listener.local_addr().map_err(|why| format!("mcp: {why}"))?;
-    let relay = relay.unwrap_or_else(|| mcp::web::RELAY.to_string());
+    let relay = mcp::web::DeskPort::at(relay.as_deref().unwrap_or(mcp::web::RELAY))
+        .map_err(|why| format!("mcp: {why}"))?;
     let host = mcp::web::reach(mcp::web::Reach {
         relay: relay.clone(),
         state: domicile_state(&process_env).map(|directory| directory.join("relay.json")),

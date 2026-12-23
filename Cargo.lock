@@ -767,6 +767,7 @@ dependencies = [
  "test-noise",
  "tiny_http",
  "ureq",
+ "webpki-roots",
 ]
 
 [[package]]

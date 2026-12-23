@@ -8,7 +8,8 @@ use std::fmt;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
@@ -20,10 +21,12 @@ use domicile_xdg::whole_file;
 use ed25519_dalek::{Signer, SigningKey};
 use rustls::crypto::aws_lc_rs::sign::any_supported_type;
 use rustls::pki_types::pem::PemObject;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
-use rustls::{ServerConfig, ServerConnection};
+use rustls::{
+    ClientConfig, ClientConnection, Connection, RootCertStore, ServerConfig, ServerConnection,
+};
 
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -31,7 +34,7 @@ use serde::{Deserialize, Serialize};
 use super::acme::{self, AccountKey, Answer, Challenge, Http, Issued};
 
 /// The relay Domicile runs, at `<label>.mcp.domicile-desktop.com`.
-pub const RELAY: &str = "mcp.domicile-desktop.com:7444";
+pub const RELAY: &str = "mcp.domicile-desktop.com:7445";
 
 /// Let's Encrypt's ACME directory.
 pub const LETS_ENCRYPT: &str = "https://acme-v02.api.letsencrypt.org/directory";
@@ -146,6 +149,92 @@ pub fn server_config(certificates: Arc<Certificates>) -> Arc<ServerConfig> {
     Arc::new(config)
 }
 
+/// The most bytes a message from the relay takes.
+const MOST_SAID: u64 = 4 * 1024;
+
+/// A relay's desk port, and how the desk knows it.
+#[derive(Debug, Clone)]
+pub struct DeskPort {
+    /// Its host and port.
+    address: String,
+    /// The name its certificate must hold and the authorities the desk
+    /// trusts to say so, or `None` for a relay dialed in plain TCP.
+    tls: Option<(ServerName<'static>, Arc<ClientConfig>)>,
+}
+
+impl fmt::Display for DeskPort {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.address)
+    }
+}
+
+impl DeskPort {
+    /// The relay at `relay`, `<host>:<port>` over TLS or `tcp://<host>:<port>`
+    /// in plain TCP, trusting the authorities browsers do.
+    pub fn at(relay: &str) -> Result<DeskPort, String> {
+        Self::trusting(
+            relay,
+            webpki_roots::TLS_SERVER_ROOTS.iter().cloned().collect(),
+        )
+    }
+
+    /// [`DeskPort::at`], trusting `authorities` instead.
+    pub fn trusting(relay: &str, authorities: RootCertStore) -> Result<DeskPort, String> {
+        let (address, secure) = match relay.strip_prefix("tcp://") {
+            Some(address) => (address, false),
+            None => (relay, true),
+        };
+        let (host, _) = address
+            .rsplit_once(':')
+            .ok_or_else(|| format!("{relay} has no port"))?;
+        let name = ServerName::try_from(host.trim_matches(['[', ']']).to_string())
+            .map_err(|why| format!("{relay} is no relay's address: {why}"))?;
+        Ok(DeskPort {
+            address: address.to_string(),
+            tls: secure.then(|| (name, client_config(authorities))),
+        })
+    }
+
+    /// Connects to it, once `prepared` has set the connection up. Returns the
+    /// plaintext, after the relay shows its certificate.
+    fn connected(
+        &self,
+        prepared: impl FnOnce(&TcpStream) -> io::Result<()>,
+    ) -> io::Result<TcpStream> {
+        let tcp = TcpStream::connect(&self.address)?;
+        // Each write goes out at once. Nagle's algorithm would hold one back
+        // until the last is acknowledged, which a peer delays ~40 ms, on
+        // every exchange.
+        tcp.set_nodelay(true)?;
+        prepared(&tcp)?;
+        let Some((name, config)) = &self.tls else {
+            return Ok(tcp);
+        };
+        let connection =
+            ClientConnection::new(Arc::clone(config), name.clone()).map_err(io::Error::other)?;
+        let (connection, tls) = shaken_hands(connection.into(), tcp).map_err(unanswered)?;
+        let (plain, passed_on) = UnixStream::pair()?;
+        thread::Builder::new()
+            .spawn(move || passed(connection, tls, OwnedFd::from(passed_on).into()))?;
+        // The calls on it are the same as on a TCP socket.
+        Ok(OwnedFd::from(plain).into())
+    }
+}
+
+/// TLS for the desk's connections to a relay whose certificate one of
+/// `authorities` signed.
+fn client_config(authorities: RootCertStore) -> Arc<ClientConfig> {
+    Arc::new(
+        ClientConfig::builder_with_provider(
+            Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+        )
+        .with_safe_default_protocol_versions()
+        .expect("aws-lc-rs supports the default versions")
+        .with_root_certificates(authorities)
+        .with_no_client_auth(),
+    )
+}
+
 /// The desk dialed in to a relay.
 pub struct Dialed {
     /// The address agents reach it at.
@@ -155,11 +244,10 @@ pub struct Dialed {
 
 /// Dials the relay's desk port at `relay` as the desk whose Ed25519 key is
 /// `seed`. Fails when the relay leaves it without an answer for [`PATIENCE`].
-pub fn dial(relay: &str, seed: &[u8; 32]) -> io::Result<Dialed> {
+pub fn dial(relay: &DeskPort, seed: &[u8; 32]) -> io::Result<Dialed> {
     let key = SigningKey::from_bytes(seed);
-    let mut stream = TcpStream::connect(relay)?;
+    let mut stream = relay.connected(|tcp| given_up_unacknowledged(tcp, HEARTBEAT))?;
     stream.set_read_timeout(Some(PATIENCE))?;
-    given_up_unacknowledged(&stream, HEARTBEAT)?;
     let mut control = BufReader::new(stream.try_clone()?);
     said(
         &mut stream,
@@ -192,7 +280,7 @@ pub fn dial(relay: &str, seed: &[u8; 32]) -> io::Result<Dialed> {
 /// `config` and passing what's inside to `local`, until the relay hangs up.
 pub fn serve(
     mut dialed: Dialed,
-    relay: &str,
+    relay: &DeskPort,
     config: &Arc<ServerConfig>,
     local: SocketAddr,
 ) -> io::Result<()> {
@@ -211,15 +299,10 @@ pub fn serve(
             Err(why) if why.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
             Err(why) => return Err(why),
         };
-        let relay = relay.to_string();
+        let relay = relay.clone();
         let config = Arc::clone(config);
         let started = thread::Builder::new().spawn(move || {
-            let opened = TcpStream::connect(&relay).and_then(|mut stream| {
-                // Each write goes out at once. Nagle's algorithm would hold
-                // one back until the last is acknowledged, which a peer
-                // delays ~40 ms, on every exchange.
-                stream.set_nodelay(true)?;
-                checked_while_quiet(&stream)?;
+            let opened = relay.connected(checked_while_quiet).and_then(|mut stream| {
                 said(&mut stream, &DeskSays::Accept { token })?;
                 Ok(stream)
             });
@@ -240,79 +323,111 @@ pub fn serve(
 
 /// Ends TLS on `tls` and passes its plaintext to and from `local`. An agent
 /// whose handshake takes longer than [`PATIENCE`] is hung up on.
-fn bridged(tls: TcpStream, config: &Arc<ServerConfig>, local: SocketAddr) -> io::Result<()> {
-    let mut connection = ServerConnection::new(Arc::clone(config)).map_err(io::Error::other)?;
-    let mut opening = Opening::new(tls, Instant::now() + PATIENCE);
-    while connection.is_handshaking() {
-        connection.complete_io(&mut opening)?;
-    }
-    let mut tls = opening.opened();
-    tls.set_read_timeout(None)?;
+pub fn bridged(tls: TcpStream, config: &Arc<ServerConfig>, local: SocketAddr) -> io::Result<()> {
+    let connection = ServerConnection::new(Arc::clone(config)).map_err(io::Error::other)?;
+    let (mut connection, mut tls) = shaken_hands(connection.into(), tls)?;
     // The authority checks the certificate, and says nothing.
     if connection.alpn_protocol() == Some(ACME_TLS) {
         connection.send_close_notify();
         let _ = connection.complete_io(&mut tls);
         return Ok(());
     }
-    let mut plain = TcpStream::connect(local)?;
+    let plain = TcpStream::connect(local)?;
     plain.set_nodelay(true)?;
-    // The handshake's last read may have brought the agent's first request.
-    let mut early = Vec::new();
-    match connection.reader().read_to_end(&mut early) {
-        Err(why) if why.kind() == io::ErrorKind::WouldBlock => {}
-        Err(why) => return Err(why),
-        Ok(_) => {}
+    passed(connection, tls, plain)
+}
+
+/// Finishes `connection`'s handshake on `tls`, within [`PATIENCE`].
+fn shaken_hands(mut connection: Connection, tls: TcpStream) -> io::Result<(Connection, TcpStream)> {
+    let mut opening = Opening::new(tls, Instant::now() + PATIENCE);
+    while connection.is_handshaking() {
+        connection.complete_io(&mut opening)?;
     }
-    plain.write_all(&early)?;
+    while connection.wants_write() {
+        connection.write_tls(&mut opening)?;
+    }
+    let tls = opening.opened();
+    tls.set_read_timeout(None)?;
+    Ok((connection, tls))
+}
+
+/// Passes `connection`'s plaintext between `tls`, whose handshake is done,
+/// and `plain`, until both ways end.
+fn passed(connection: Connection, tls: TcpStream, plain: TcpStream) -> io::Result<()> {
     let connection = Arc::new(Mutex::new(connection));
     let up = {
-        let (connection, mut from) = (Arc::clone(&connection), tls.try_clone()?);
-        let (to, mut answer) = (plain.try_clone()?, tls.try_clone()?);
+        let connection = Arc::clone(&connection);
+        let (tls, plain) = (tls.try_clone()?, plain.try_clone()?);
         thread::Builder::new().spawn(move || {
-            let mut read = [0; 16 * 1024];
-            let mut passed = || loop {
-                let count = from.read(&mut read)?;
-                if count == 0 {
-                    return Ok(());
-                }
-                let mut unread = &read[..count];
-                let mut plaintext = Vec::new();
-                let closed = {
-                    let mut connection = connection.lock().unwrap();
-                    let mut closed = false;
-                    while !closed && !unread.is_empty() {
-                        connection.read_tls(&mut unread)?;
-                        let state = connection.process_new_packets().map_err(io::Error::other)?;
-                        let mut more = vec![0; state.plaintext_bytes_to_read()];
-                        connection.reader().read_exact(&mut more)?;
-                        plaintext.extend(more);
-                        closed |= state.peer_has_closed();
-                    }
-                    // Records go out in the order they were made, so they
-                    // are written under the lock.
-                    while connection.wants_write() {
-                        connection.write_tls(&mut answer)?;
-                    }
-                    closed
-                };
-                (&to).write_all(&plaintext)?;
-                if closed {
-                    return Ok(());
-                }
-            };
-            let ended: io::Result<()> = passed();
-            // An agent done sending still reads its answer. One whose
-            // connection broke doesn't, so the server's side ends too.
-            let _ = to.shutdown(match ended {
+            // One done sending still reads its answer. One whose connection
+            // broke doesn't, so the other side ends too.
+            let _ = plain.shutdown(match decrypted(&connection, tls, &plain) {
                 Ok(()) => Shutdown::Write,
                 Err(_) => Shutdown::Both,
             });
         })?
     };
-    let mut from = plain;
+    let ended = encrypted(&connection, plain, &tls);
+    let _ = tls.shutdown(match ended {
+        Ok(()) => Shutdown::Write,
+        Err(_) => Shutdown::Both,
+    });
+    let _ = up.join();
+    ended
+}
+
+/// Passes what `tls` brings to `plain`, decrypted, until its peer is done.
+fn decrypted(
+    connection: &Mutex<Connection>,
+    mut tls: TcpStream,
+    mut plain: &TcpStream,
+) -> io::Result<()> {
+    let mut read = [0; 16 * 1024];
+    // The handshake's last read may have brought the first of it.
+    let mut unread: &[u8] = &[];
+    loop {
+        let mut plaintext = Vec::new();
+        let closed = {
+            let mut connection = connection.lock().unwrap();
+            let closed = loop {
+                let state = connection.process_new_packets().map_err(io::Error::other)?;
+                let mut more = vec![0; state.plaintext_bytes_to_read()];
+                connection.reader().read_exact(&mut more)?;
+                plaintext.extend(more);
+                // What follows its close is not read.
+                if state.peer_has_closed() || unread.is_empty() {
+                    break state.peer_has_closed();
+                }
+                connection.read_tls(&mut unread)?;
+            };
+            // Records go out in the order they were made, so they are
+            // written under the lock.
+            while connection.wants_write() {
+                connection.write_tls(&mut tls)?;
+            }
+            closed
+        };
+        plain.write_all(&plaintext)?;
+        if closed {
+            return Ok(());
+        }
+        let count = tls.read(&mut read)?;
+        if count == 0 {
+            return Ok(());
+        }
+        unread = &read[..count];
+    }
+}
+
+/// Passes what `plain` brings to `tls`, encrypted, until its peer is done.
+fn encrypted(
+    connection: &Mutex<Connection>,
+    mut plain: TcpStream,
+    mut tls: &TcpStream,
+) -> io::Result<()> {
     let mut read = [0; 16 * 1024];
     loop {
-        let count = from.read(&mut read)?;
+        let count = plain.read(&mut read)?;
         let mut connection = connection.lock().unwrap();
         if count == 0 {
             connection.send_close_notify();
@@ -323,12 +438,9 @@ fn bridged(tls: TcpStream, config: &Arc<ServerConfig>, local: SocketAddr) -> io:
             connection.write_tls(&mut tls)?;
         }
         if count == 0 {
-            break;
+            return Ok(());
         }
     }
-    let _ = tls.shutdown(Shutdown::Write);
-    let _ = up.join();
-    Ok(())
 }
 
 /// Sets `TCP_USER_TIMEOUT` on `socket`: data unacknowledged for `after`
@@ -382,13 +494,19 @@ fn set_option(
 
 /// What the relay answers while a desk dials in, or that it answers nothing.
 fn answer(reader: &mut BufReader<TcpStream>) -> io::Result<RelaySays> {
-    heard(reader).map_err(|why| match why.kind() {
-        io::ErrorKind::WouldBlock => io::Error::new(
+    heard(reader).map_err(unanswered)
+}
+
+/// `why` a relay that is dialing in failed, saying so when it is that nothing
+/// came in time.
+fn unanswered(why: io::Error) -> io::Error {
+    match why.kind() {
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => io::Error::new(
             io::ErrorKind::TimedOut,
             "it accepts connections but doesn't answer",
         ),
         _ => why,
-    })
+    }
 }
 
 fn said(stream: &mut TcpStream, message: &DeskSays) -> io::Result<()> {
@@ -399,8 +517,11 @@ fn said(stream: &mut TcpStream, message: &DeskSays) -> io::Result<()> {
 
 fn heard(reader: &mut BufReader<TcpStream>) -> io::Result<RelaySays> {
     let mut line = String::new();
-    if reader.read_line(&mut line)? == 0 {
+    if reader.take(MOST_SAID).read_line(&mut line)? == 0 {
         return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    if !line.ends_with('\n') {
+        return Err(io::Error::other("the relay's message has no end"));
     }
     serde_json::from_str(line.trim()).map_err(io::Error::other)
 }
@@ -679,8 +800,7 @@ impl Told {
 
 /// Where and how the desk is reached through a relay.
 pub struct Reach {
-    /// The relay's desk port, such as [`RELAY`].
-    pub relay: String,
+    pub relay: DeskPort,
     /// Where [`Kept`] is kept, if anywhere.
     pub state: Option<PathBuf>,
     /// The ACME directory certificates come from, such as [`LETS_ENCRYPT`].
@@ -759,7 +879,7 @@ pub fn reach(reach: Reach) -> io::Result<String> {
 /// Dials `relay` until it answers, waiting longer each time. At login the
 /// network is often not up yet, so failing here would only start over: the
 /// first failure is said once, and the rest are in the status.
-fn first_dial(relay: &str, seed: &[u8; 32], told: &Told) -> Dialed {
+fn first_dial(relay: &DeskPort, seed: &[u8; 32], told: &Told) -> Dialed {
     let mut backoff = Duration::from_secs(1);
     let mut said = false;
     loop {
@@ -801,7 +921,7 @@ fn first_dial(relay: &str, seed: &[u8; 32], told: &Told) -> Dialed {
 /// longer each time it can't be reached.
 fn kept_dialed(
     mut dialed: Dialed,
-    relay: &str,
+    relay: &DeskPort,
     seed: &[u8; 32],
     config: &Arc<ServerConfig>,
     local: SocketAddr,
@@ -1150,13 +1270,41 @@ mod tests {
     }
 
     #[test]
+    fn a_handshake_leaves_the_connection_free_to_go_quiet() {
+        let made = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let certificates = Arc::new(Certificates::default());
+        certificates
+            .set(&made.cert.pem(), &made.signing_key.serialize_pem())
+            .unwrap();
+        let mut roots = RootCertStore::empty();
+        roots.add(made.cert.der().clone()).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let dialing = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let answering = listener.accept().unwrap().0;
+        let server = ServerConnection::new(server_config(certificates)).unwrap();
+        let answered = thread::spawn(move || shaken_hands(server.into(), answering).unwrap());
+        let client = ClientConnection::new(
+            client_config(roots),
+            ServerName::try_from("localhost").unwrap(),
+        )
+        .unwrap();
+        let (_, tls) = shaken_hands(client.into(), dialing).unwrap();
+        assert_eq!(tls.read_timeout().unwrap(), None);
+        assert_eq!(answered.join().unwrap().1.read_timeout().unwrap(), None);
+    }
+
+    #[test]
     fn a_relay_that_stops_acknowledging_the_heartbeat_is_given_up_on() {
         let desks = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = desks.local_addr().unwrap().to_string();
         let public = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let relay = domicile_relay::Relay::new("relay.example", || [1; 32]);
         thread::spawn(move || relay.serve(public, desks));
-        let dialed = dial(&address, &[2; 32]).unwrap();
+        let dialed = dial(
+            &DeskPort::at(&format!("tcp://{address}")).unwrap(),
+            &[2; 32],
+        )
+        .unwrap();
         let mut timeout: libc::c_uint = 0;
         let mut size = std::mem::size_of_val(&timeout) as libc::socklen_t;
         // SAFETY: the descriptor is the control connection's, open for this
