@@ -69,5 +69,55 @@ TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswer) {
   }
 }
 
+TEST(OwnScreenAnswerTest, AQuestionAboutAShellIsAnsweredInTheCompositorsWords) {
+  const OwnScreenQuestion question = AboutShell(Harbor());
+  EXPECT_EQ(question.ask, kAskAboutShell);
+  EXPECT_EQ(question.page, QuestionForPage(Harbor()));
+  EXPECT_EQ(
+      question.read.Run(base::test::ParseJsonList(R"([7, "declined"])")),
+      base::test::ParseJsonDict(
+          R"({"type": "answer_about_shell", "id": 7,
+              "answer": {"kind": "declined"}})"));
+  EXPECT_EQ(question.read.Run(base::ListValue()), std::nullopt);
+  EXPECT_EQ(question.unanswered,
+            base::test::ParseJsonDict(
+                R"({"type": "answer_about_shell", "id": 7,
+                    "answer": {"kind": "unanswered"}})"));
+}
+
+TEST(OwnScreenAnswerTest, AnApplicationGetsThePagesAnswer) {
+  constexpr std::string_view kRequest =
+      R"({"asker": "Call", "request":
+          {"id": 3, "app_id": "org.example.Call", "kind": "usb"}})";
+  const std::optional<OwnScreenQuestion> question =
+      ForApp(base::test::ParseJsonDict(kRequest));
+  ASSERT_TRUE(question);
+  EXPECT_EQ(question->ask, kAskForApp);
+  EXPECT_EQ(question->id, 3u);
+  EXPECT_EQ(question->about, "org.example.Call");
+  EXPECT_EQ(question->page, base::test::ParseJsonDict(kRequest));
+  EXPECT_EQ(
+      question->read.Run(base::test::ParseJsonList(R"([3, {"kind": "access"}])")),
+      base::test::ParseJsonDict(
+          R"({"type": "answer_for_app", "id": 3, "answer": {"kind": "access"}})"));
+  EXPECT_EQ(question->unanswered,
+            base::test::ParseJsonDict(
+                R"({"type": "answer_for_app", "id": 3,
+                    "answer": {"kind": "refused"}})"));
+}
+
+TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswerForAnApplication) {
+  const std::optional<OwnScreenQuestion> question =
+      ForApp(base::test::ParseJsonDict(R"({"request": {"id": 3}})"));
+  ASSERT_TRUE(question);
+  for (const std::string_view args :
+       {"[]", "[3]", R"([3, "access"])", "[3, {}]",
+        R"([4, {"kind": "access"}])"}) {
+    EXPECT_EQ(question->read.Run(base::test::ParseJsonList(args)), std::nullopt)
+        << args;
+  }
+  EXPECT_FALSE(ForApp(base::test::ParseJsonDict(R"({"request": {"kind": "usb"}})")));
+}
+
 }  // namespace
 }  // namespace domicile

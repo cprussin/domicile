@@ -841,7 +841,7 @@ mod tests {
             move |items, capturing| {
                 let _ = publish.send((items, capturing));
             },
-            || true,
+            |_| true,
             |_| None,
         );
         Desk {

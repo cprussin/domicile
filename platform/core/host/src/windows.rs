@@ -695,6 +695,7 @@ impl Windows {
             | ChromeMessage::GiveBack { .. }
             | ChromeMessage::AnswerAgent { .. }
             | ChromeMessage::AnswerAboutShell { .. }
+            | ChromeMessage::AnswerForApp { .. }
             | ChromeMessage::AskForWindow { .. }
             | ChromeMessage::AskToRunShell { .. }
             | ChromeMessage::Spawn { .. }

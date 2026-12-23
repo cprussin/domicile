@@ -242,18 +242,6 @@ export const castSourceSchema = z.union([
   }),
 ]);
 
-/** A rectangle of the desktop, in logical pixels. */
-export const deskRectSchema = z.object({
-  position: z.tuple([
-    z.number().int().min(-2_147_483_648).max(2_147_483_647),
-    z.number().int().min(-2_147_483_648).max(2_147_483_647),
-  ]),
-  size: z.tuple([
-    z.number().int().min(-2_147_483_648).max(2_147_483_647),
-    z.number().int().min(-2_147_483_648).max(2_147_483_647),
-  ]),
-});
-
 /** IPP's `print-color-mode`, as far as a dialog offers it. */
 export const colorModeSchema = z.enum(["color", "monochrome"]);
 
@@ -299,6 +287,18 @@ export const printOptionsSchema = z.object({
     .nullish()
     .transform((value) => value ?? undefined),
   sides: sidesSchema.nullish().transform((value) => value ?? undefined),
+});
+
+/** A rectangle of the desktop, in logical pixels. */
+export const deskRectSchema = z.object({
+  position: z.tuple([
+    z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  ]),
+  size: z.tuple([
+    z.number().int().min(-2_147_483_648).max(2_147_483_647),
+    z.number().int().min(-2_147_483_648).max(2_147_483_647),
+  ]),
 });
 
 /** One answer a [`FileChoice`] offers. */

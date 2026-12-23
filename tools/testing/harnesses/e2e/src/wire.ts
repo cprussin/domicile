@@ -542,6 +542,196 @@ export const shellAnswerSchema = z.union([
   }),
 ]);
 
+/** What the user chose in a [`PortalKind::FileChooser`]. */
+export const fileChooserAnswerSchema = z.object({
+  choices: z.record(z.string(), z.string()),
+  current_filter: z
+    .number()
+    .int()
+    .min(0)
+    .max(4_294_967_295)
+    .nullish()
+    .transform((value) => value ?? undefined),
+  paths: z.array(z.string()),
+});
+
+/** The microphone the shell's own screen recording records. */
+export const recordMicrophoneSchema = z.object({
+  node: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  own_track: z.boolean(),
+});
+
+/** IPP's `print-color-mode`, as far as a dialog offers it. */
+export const colorModeSchema = z.enum(["color", "monochrome"]);
+
+/** IPP's `orientation-requested`. */
+export const orientationSchema = z.enum([
+  "portrait",
+  "landscape",
+  "reverse_landscape",
+  "reverse_portrait",
+]);
+
+/** Pages `first` to `last`, counted from 1, both included. */
+export const pageRangeSchema = z.object({
+  first: z.number().int().min(0).max(4_294_967_295),
+  last: z.number().int().min(0).max(4_294_967_295),
+});
+
+/** IPP's `print-quality`. */
+export const printQualitySchema = z.enum(["draft", "normal", "high"]);
+
+/** IPP's `sides`. */
+export const sidesSchema = z.enum([
+  "one_sided",
+  "two_sided_long_edge",
+  "two_sided_short_edge",
+]);
+
+/** A print job's options. An absent option is the printer's default. */
+export const printOptionsSchema = z.object({
+  color_mode: colorModeSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+  copies: z.number().int().min(0).max(4_294_967_295),
+  media: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  orientation: orientationSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+  pages: z.array(pageRangeSchema),
+  quality: printQualitySchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+  sides: sidesSchema.nullish().transform((value) => value ?? undefined),
+});
+
+/**
+ * The shell's answer to a [`PortalRequest`].
+ *
+ * Each backend reads only its own kind; any other answer refuses the
+ * request.
+ */
+export const portalAnswerSchema = z.union([
+  z.object({
+    kind: z.literal("access"),
+  }),
+  z.object({
+    choice: z.string(),
+    kind: z.literal("app_chooser"),
+  }),
+  fileChooserAnswerSchema.extend(
+    z.object({
+      kind: z.literal("file_chooser"),
+    }).shape,
+  ),
+  z.object({
+    clipboard: z.boolean(),
+    devices: devicesSchema,
+    kind: z.literal("remote_desktop"),
+  }),
+  z.object({
+    kind: z.literal("input_capture"),
+  }),
+  z.object({
+    kind: z.literal("dynamic_launcher"),
+    name: z.string(),
+  }),
+  z.object({
+    kind: z.literal("screen_cast"),
+    microphone: recordMicrophoneSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
+    seconds: z
+      .number()
+      .int()
+      .min(0)
+      .max(4_294_967_295)
+      .nullish()
+      .transform((value) => value ?? undefined),
+    silent: z.boolean().optional(),
+    sources: z.array(castPickSchema),
+  }),
+  z.object({
+    kind: z.literal("print"),
+    options: printOptionsSchema,
+    printer: z.string(),
+  }),
+  z.object({
+    kind: z.literal("save_to_pdf"),
+    options: printOptionsSchema,
+    path: z.string(),
+  }),
+  z.object({
+    kind: z.literal("stop"),
+  }),
+  z.object({
+    kind: z.literal("global_shortcuts"),
+    triggers: z.array(chosenTriggerSchema),
+  }),
+  z.object({
+    area: shotRectSchema,
+    copy: z.boolean().prefault(false),
+    kind: z.literal("screenshot"),
+  }),
+  z.object({
+    area: shotRectSchema.nullish().transform((value) => value ?? undefined),
+    copy: z.boolean().prefault(false),
+    id: z.string(),
+    kind: z.literal("screenshot_window"),
+  }),
+  z.object({
+    area: shotRectSchema.nullish().transform((value) => value ?? undefined),
+    copy: z.boolean().prefault(false),
+    id: z.string(),
+    kind: z.literal("screenshot_browser_window"),
+  }),
+  z.object({
+    copy: z.boolean().prefault(false),
+    kind: z.literal("screenshot_marked_up"),
+    png: z.string(),
+  }),
+  z.object({
+    kind: z.literal("pick_color"),
+    x: z.number().int().min(0).max(4_294_967_295),
+    y: z.number().int().min(0).max(4_294_967_295),
+  }),
+  z.object({
+    kind: z.literal("agent"),
+    reach: agentReachSchema,
+    remember: z.boolean().optional(),
+  }),
+  z.object({
+    kind: z.literal("change"),
+  }),
+  z.object({
+    kind: z.literal("pause"),
+  }),
+  z.object({
+    kind: z.literal("resume"),
+  }),
+  z.object({
+    kind: z.literal("discard"),
+  }),
+  z.object({
+    kind: z.literal("pressed"),
+  }),
+  z.object({
+    kind: z.literal("released"),
+  }),
+  z.object({
+    kind: z.literal("canceled"),
+  }),
+  z.object({
+    kind: z.literal("refused"),
+  }),
+]);
+
 /** One thing a drag can be dropped as. */
 export const dragItemSchema = z.object({
   data: z.string(),
@@ -850,15 +1040,6 @@ export const signalSchema = z.enum([
   "usr1",
   "usr2",
 ]);
-
-/** The microphone the shell's own screen recording records. */
-export const recordMicrophoneSchema = z.object({
-  node: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  own_track: z.boolean(),
-});
 
 /**
  * What a [`ScriptedRecording`] records, named as `domicile list-displays`
@@ -1442,148 +1623,6 @@ export const systemRequestSchema = z.union([
   }),
 ]);
 
-/** What the user chose in a [`PortalKind::FileChooser`]. */
-export const fileChooserAnswerSchema = z.object({
-  choices: z.record(z.string(), z.string()),
-  current_filter: z
-    .number()
-    .int()
-    .min(0)
-    .max(4_294_967_295)
-    .nullish()
-    .transform((value) => value ?? undefined),
-  paths: z.array(z.string()),
-});
-
-/**
- * The shell's answer to a [`PortalRequest`].
- *
- * Each backend reads only its own kind; any other answer refuses the
- * request.
- */
-export const portalAnswerSchema = z.union([
-  z.object({
-    kind: z.literal("access"),
-  }),
-  z.object({
-    choice: z.string(),
-    kind: z.literal("app_chooser"),
-  }),
-  fileChooserAnswerSchema.extend(
-    z.object({
-      kind: z.literal("file_chooser"),
-    }).shape,
-  ),
-  z.object({
-    clipboard: z.boolean(),
-    devices: devicesSchema,
-    kind: z.literal("remote_desktop"),
-  }),
-  z.object({
-    kind: z.literal("input_capture"),
-  }),
-  z.object({
-    kind: z.literal("dynamic_launcher"),
-    name: z.string(),
-  }),
-  z.object({
-    kind: z.literal("screen_cast"),
-    microphone: recordMicrophoneSchema
-      .nullish()
-      .transform((value) => value ?? undefined),
-    seconds: z
-      .number()
-      .int()
-      .min(0)
-      .max(4_294_967_295)
-      .nullish()
-      .transform((value) => value ?? undefined),
-    silent: z.boolean().optional(),
-    sources: z.array(castPickSchema),
-  }),
-  z.object({
-    kind: z.literal("print"),
-    options: printOptionsSchema,
-    printer: z.string(),
-  }),
-  z.object({
-    kind: z.literal("save_to_pdf"),
-    options: printOptionsSchema,
-    path: z.string(),
-  }),
-  z.object({
-    kind: z.literal("preview_print"),
-    options: printOptionsSchema,
-    printer: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    kind: z.literal("stop"),
-  }),
-  z.object({
-    kind: z.literal("global_shortcuts"),
-    triggers: z.array(chosenTriggerSchema),
-  }),
-  z.object({
-    area: shotRectSchema,
-    copy: z.boolean().prefault(false),
-    kind: z.literal("screenshot"),
-  }),
-  z.object({
-    area: shotRectSchema.nullish().transform((value) => value ?? undefined),
-    copy: z.boolean().prefault(false),
-    id: z.string(),
-    kind: z.literal("screenshot_window"),
-  }),
-  z.object({
-    area: shotRectSchema.nullish().transform((value) => value ?? undefined),
-    copy: z.boolean().prefault(false),
-    id: z.string(),
-    kind: z.literal("screenshot_browser_window"),
-  }),
-  z.object({
-    copy: z.boolean().prefault(false),
-    kind: z.literal("screenshot_marked_up"),
-    png: z.string(),
-  }),
-  z.object({
-    kind: z.literal("pick_color"),
-    x: z.number().int().min(0).max(4_294_967_295),
-    y: z.number().int().min(0).max(4_294_967_295),
-  }),
-  z.object({
-    kind: z.literal("agent"),
-    reach: agentReachSchema,
-    remember: z.boolean().optional(),
-  }),
-  z.object({
-    kind: z.literal("change"),
-  }),
-  z.object({
-    kind: z.literal("pause"),
-  }),
-  z.object({
-    kind: z.literal("resume"),
-  }),
-  z.object({
-    kind: z.literal("discard"),
-  }),
-  z.object({
-    kind: z.literal("pressed"),
-  }),
-  z.object({
-    kind: z.literal("released"),
-  }),
-  z.object({
-    kind: z.literal("canceled"),
-  }),
-  z.object({
-    kind: z.literal("refused"),
-  }),
-]);
-
 /** Messages sent from the chrome (in-page client) to the host. */
 export const chromeMessageSchema = z.union([
   z.object({
@@ -1637,6 +1676,11 @@ export const chromeMessageSchema = z.union([
     answer: shellAnswerSchema,
     id: z.number().int().min(0).max(4_294_967_295),
     type: z.literal("answer_about_shell"),
+  }),
+  z.object({
+    answer: portalAnswerSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    type: z.literal("answer_for_app"),
   }),
   z.object({
     app_id: z.string(),
@@ -2521,6 +2565,322 @@ export const shellQuestionSchema = z.object({
   starting: z.boolean().optional(),
 });
 
+/** A session change an [`Inhibition`] holds off. */
+export const inhibitedSchema = z.enum(["logout", "user_switch", "suspend"]);
+
+/** What an application's inhibitor holds off, and why. */
+export const inhibitionSchema = z.object({
+  reason: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  what: z.array(inhibitedSchema),
+});
+
+/** What a RemoteDesktop session asks to control. */
+export const remoteDesktopDialogSchema = z.object({
+  clipboard: z.boolean(),
+  devices: devicesSchema,
+});
+
+/** What an InputCapture session asks to take. */
+export const inputCaptureDialogSchema = z.object({
+  devices: devicesSchema,
+});
+
+/** One shortcut a [`ShortcutsDialog`] reviews. */
+export const proposedShortcutSchema = z.object({
+  description: z.string(),
+  id: z.string(),
+  trigger: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
+/** A chord another application holds. */
+export const takenChordSchema = z.object({
+  app_id: z.string(),
+  chord: z.string(),
+});
+
+/**
+ * The shortcuts an application asks to bind, for the user to accept, change
+ * or clear.
+ */
+export const shortcutsDialogSchema = z.object({
+  shortcuts: z.array(proposedShortcutSchema),
+  taken: z.array(takenChordSchema),
+});
+
+/** Where a Wallpaper portal picture goes: the portal's `set-on`. */
+export const wallpaperTargetSchema = z.enum([
+  "background",
+  "lockscreen",
+  "both",
+]);
+
+/** A `SetWallpaperURI` with `show-preview`. */
+export const wallpaperDialogSchema = z.object({
+  path: z.string(),
+  set_on: wallpaperTargetSchema,
+});
+
+/** What a launcher starts: the portal's `launcher_type`. */
+export const launcherTypeSchema = z.enum(["application", "webapp"]);
+
+/** A `PrepareInstall`: the launcher an application would install. */
+export const launcherDialogSchema = z.object({
+  editable_name: z.boolean(),
+  icon: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  launcher_type: launcherTypeSchema,
+  name: z.string(),
+  target: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
+/** One USB device, named as udev names it. */
+export const usbDeviceSchema = z.object({
+  id: z.string(),
+  product: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  vendor: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  writable: z.boolean(),
+});
+
+/** An `AcquireDevices`: the devices an application would open. */
+export const usbDialogSchema = z.object({
+  devices: z.array(usbDeviceSchema),
+});
+
+/** A screen cast source picker's choices. */
+export const screenCastDialogSchema = z.object({
+  browser_windows: z.boolean(),
+  desk: frozenDeskSchema.nullish().transform((value) => value ?? undefined),
+  multiple: z.boolean(),
+  region: z.boolean(),
+  sources: z.array(castSourceSchema),
+});
+
+/** A paper size. */
+export const mediaSchema = z.object({
+  label: z.string(),
+  name: z.string(),
+});
+
+/**
+ * A CUPS queue and the options it supports. An empty list means the
+ * printer takes no choice of that option.
+ */
+export const printerSchema = z.object({
+  color_modes: z.array(colorModeSchema),
+  copies_max: z.number().int().min(0).max(4_294_967_295),
+  description: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  initial: printOptionsSchema,
+  media: z.array(mediaSchema),
+  name: z.string(),
+  orientations: z.array(orientationSchema),
+  page_ranges: z.boolean(),
+  qualities: z.array(printQualitySchema),
+  sides: z.array(sidesSchema),
+});
+
+/**
+ * A print dialog: the printers CUPS offers, each with what it supports, and
+ * saving to a PDF.
+ */
+export const printDialogSchema = z.object({
+  accept_label: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  home: z.string(),
+  pdf: printerSchema,
+  printer: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  printers: z.array(printerSchema),
+  title: z.string(),
+});
+
+/** A dialog an application asked for through a portal. */
+export const portalRequestSchema = z.union([
+  z.object({
+    app_id: z.string(),
+    body: accessDialogSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("access"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: appChooserDialogSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("app_chooser"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: fileChooserDialogSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("file_chooser"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: inhibitionSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("inhibit"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: remoteDesktopDialogSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("remote_desktop"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: inputCaptureDialogSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("input_capture"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: accountDialogSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("account"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: shortcutsDialogSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("global_shortcuts"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: wallpaperDialogSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("wallpaper"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: launcherDialogSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("dynamic_launcher"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: usbDialogSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("usb"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: screenCastDialogSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("screen_cast"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: printDialogSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("print"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: frozenDeskSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("screenshot"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: frozenDeskSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("pick_color"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    app_id: z.string(),
+    body: agentDialogSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("agent"),
+    parent_app_id: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+]);
+
 /** One system tray icon. */
 export const trayItemSchema = z.object({
   bus: z.string(),
@@ -2995,336 +3355,6 @@ export const systemEndSchema = z.union([
   }),
 ]);
 
-/** A session change an [`Inhibition`] holds off. */
-export const inhibitedSchema = z.enum(["logout", "user_switch", "suspend"]);
-
-/** What an application's inhibitor holds off, and why. */
-export const inhibitionSchema = z.object({
-  reason: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  what: z.array(inhibitedSchema),
-});
-
-/** What a RemoteDesktop session asks to control. */
-export const remoteDesktopDialogSchema = z.object({
-  clipboard: z.boolean(),
-  devices: devicesSchema,
-});
-
-/** What an InputCapture session asks to take. */
-export const inputCaptureDialogSchema = z.object({
-  devices: devicesSchema,
-});
-
-/** One shortcut a [`ShortcutsDialog`] reviews. */
-export const proposedShortcutSchema = z.object({
-  description: z.string(),
-  id: z.string(),
-  trigger: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-});
-
-/** A chord another application holds. */
-export const takenChordSchema = z.object({
-  app_id: z.string(),
-  chord: z.string(),
-});
-
-/**
- * The shortcuts an application asks to bind, for the user to accept, change
- * or clear.
- */
-export const shortcutsDialogSchema = z.object({
-  shortcuts: z.array(proposedShortcutSchema),
-  taken: z.array(takenChordSchema),
-});
-
-/** Where a Wallpaper portal picture goes: the portal's `set-on`. */
-export const wallpaperTargetSchema = z.enum([
-  "background",
-  "lockscreen",
-  "both",
-]);
-
-/** A `SetWallpaperURI` with `show-preview`. */
-export const wallpaperDialogSchema = z.object({
-  path: z.string(),
-  set_on: wallpaperTargetSchema,
-});
-
-/** What a launcher starts: the portal's `launcher_type`. */
-export const launcherTypeSchema = z.enum(["application", "webapp"]);
-
-/** A `PrepareInstall`: the launcher an application would install. */
-export const launcherDialogSchema = z.object({
-  editable_name: z.boolean(),
-  icon: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  launcher_type: launcherTypeSchema,
-  name: z.string(),
-  target: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-});
-
-/** One USB device, named as udev names it. */
-export const usbDeviceSchema = z.object({
-  id: z.string(),
-  product: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  vendor: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  writable: z.boolean(),
-});
-
-/** An `AcquireDevices`: the devices an application would open. */
-export const usbDialogSchema = z.object({
-  devices: z.array(usbDeviceSchema),
-});
-
-/** A screen cast source picker's choices. */
-export const screenCastDialogSchema = z.object({
-  browser_windows: z.boolean(),
-  desk: frozenDeskSchema.nullish().transform((value) => value ?? undefined),
-  multiple: z.boolean(),
-  region: z.boolean(),
-  sources: z.array(castSourceSchema),
-});
-
-/** A paper size. */
-export const mediaSchema = z.object({
-  label: z.string(),
-  name: z.string(),
-});
-
-/**
- * A CUPS queue and the options it supports. An empty list means the
- * printer takes no choice of that option.
- */
-export const printerSchema = z.object({
-  color_modes: z.array(colorModeSchema),
-  copies_max: z.number().int().min(0).max(4_294_967_295),
-  description: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  initial: printOptionsSchema,
-  media: z.array(mediaSchema),
-  name: z.string(),
-  orientations: z.array(orientationSchema),
-  page_ranges: z.boolean(),
-  qualities: z.array(printQualitySchema),
-  sides: z.array(sidesSchema),
-});
-
-/**
- * How a print dialog can show the document's pages. In all but
- * [`Self::Offered`] the shell gets them with [`SystemRequest::DrawPrint`].
- */
-export const printPreviewSchema = z.enum([
-  "live",
-  "document",
-  "prepared",
-  "offered",
-]);
-
-/**
- * A print dialog: the printers CUPS offers, each with what it supports, and
- * saving to a PDF.
- */
-export const printDialogSchema = z.object({
-  accept_label: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  home: z.string(),
-  pdf: printerSchema,
-  preview: printPreviewSchema
-    .nullish()
-    .transform((value) => value ?? undefined),
-  printer: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  printers: z.array(printerSchema),
-  title: z.string(),
-});
-
-/** A dialog an application asked for through a portal. */
-export const portalRequestSchema = z.union([
-  z.object({
-    app_id: z.string(),
-    body: accessDialogSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("access"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: appChooserDialogSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("app_chooser"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: fileChooserDialogSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("file_chooser"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: inhibitionSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("inhibit"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: remoteDesktopDialogSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("remote_desktop"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: inputCaptureDialogSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("input_capture"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: accountDialogSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("account"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: shortcutsDialogSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("global_shortcuts"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: wallpaperDialogSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("wallpaper"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: launcherDialogSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("dynamic_launcher"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: usbDialogSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("usb"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: screenCastDialogSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("screen_cast"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: printDialogSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("print"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: frozenDeskSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("screenshot"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: frozenDeskSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("pick_color"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-  z.object({
-    app_id: z.string(),
-    body: agentDialogSchema,
-    id: z.number().int().min(0).max(4_294_967_295),
-    kind: z.literal("agent"),
-    parent_app_id: z
-      .string()
-      .nullish()
-      .transform((value) => value ?? undefined),
-  }),
-]);
-
 /**
  * The pictures applications set through the Wallpaper portal, as absolute
  * paths the shell reads with `read_file`. Absent where none was set.
@@ -3659,6 +3689,13 @@ export const hostMessageSchema = z.union([
       .nullish()
       .transform((value) => value ?? undefined),
     type: z.literal("ask_about_shell"),
+  }),
+  z.object({
+    asker: z.string().optional(),
+    request: portalRequestSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
+    type: z.literal("ask_for_app"),
   }),
   z.object({
     allowed: z

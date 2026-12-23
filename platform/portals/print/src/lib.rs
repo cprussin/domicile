@@ -627,7 +627,7 @@ mod tests {
             move |items, _| {
                 let _ = publish.send(items);
             },
-            || true,
+            |_| true,
             |_| None,
         );
         let serving = Arc::clone(&queue);

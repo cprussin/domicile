@@ -6,9 +6,9 @@
 use domicile_protocol::{
     negotiate, ActivityKind, AdBlocking, AdaptiveSync, AppCursorImage, AppFrame, Appearance,
     BrowserProfile, BrowserProtections, ChromeMessage, ClipboardEntry, CursorHiding, CursorImage,
-    CursorShape, CursorTheme, DisplayHdr, DisplayInfo, DisplayTransform, ExtensionSettings,
-    HostMessage, Owner, Passphrase, PointerConstraint, PointerOverWindow, ShellAnswer, SurfaceRect,
-    PROTOCOL_VERSION,
+    CursorShape, CursorTheme, Devices, DisplayHdr, DisplayInfo, DisplayTransform,
+    ExtensionSettings, HostMessage, Owner, Passphrase, PointerConstraint, PointerOverWindow,
+    PortalAnswer, ShellAnswer, SurfaceRect, PROTOCOL_VERSION,
 };
 
 fn chrome_round_trip(msg: &ChromeMessage) {
@@ -1105,6 +1105,39 @@ fn the_shell_answers_an_agents_ask_on_the_wire() {
             seat: "agent-3".into(),
             window: "w7".into(),
             hand_over: true,
+        }
+    );
+}
+
+/// As [`the_users_answers_about_a_shell_on_the_wire`], from what Domicile's own
+/// page answers an application with.
+#[test]
+fn the_users_answer_for_an_app_on_the_wire() {
+    assert_eq!(
+        serde_json::from_str::<ChromeMessage>(
+            r#"{"answer":{"kind":"access"},"id":3,"type":"answer_for_app"}"#
+        )
+        .expect("parsed"),
+        ChromeMessage::AnswerForApp {
+            id: 3,
+            answer: PortalAnswer::Access,
+        }
+    );
+    assert_eq!(
+        serde_json::from_str::<ChromeMessage>(
+            r#"{"answer":{"clipboard":true,"devices":{"keyboard":true,"pointer":true,"touchscreen":false},"kind":"remote_desktop"},"id":5,"type":"answer_for_app"}"#
+        )
+        .expect("parsed"),
+        ChromeMessage::AnswerForApp {
+            id: 5,
+            answer: PortalAnswer::RemoteDesktop {
+                devices: Devices {
+                    keyboard: true,
+                    pointer: true,
+                    touchscreen: false,
+                },
+                clipboard: true,
+            },
         }
     );
 }

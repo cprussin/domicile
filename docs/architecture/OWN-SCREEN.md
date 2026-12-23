@@ -9,11 +9,17 @@ nothing: any shell could draw one, or cover it. A fake drawn by a shell grants
 nothing either, since only this screen's answer reaches the compositor. The
 screen never asks for a password.
 
+It also asks what an application wants of the user, such as a camera, when no
+shell may answer it (`app-requests`).
+
 ## Design
 
 ```
 compositor ── ask_about_shell ──► browser ── askAboutShell(question) ──► page
            ◄─ answer_about_shell ─         ◄─ chrome.send("answer") ────
+
+           ── ask_for_app ──────►         ── askForApp(request) ───────►
+           ◄─ answer_for_app ─────         ◄─ chrome.send("answer") ────
 ```
 
 - The compositor asks one question at a time (`ShellQuestion` in
@@ -36,6 +42,7 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 |---|---|
 | `chrome.send("ready")` | it can take a question |
 | `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse`, `starting` and `permissions` |
+| `askForApp(request)` | the same for an application, with its name (`asker`) and `PortalRequest` |
 | `chrome.send("drew")` | the question is drawn |
 | `chrome.send("answer", [id, "agreed", […]])` | the user allowed these permissions, all of them asked for |
 | `chrome.send("answer", [id, "declined"])` | the user said no |
@@ -74,6 +81,19 @@ in line.
   through the seat on a desk with real devices, so it never reaches the screen.
   On a headless desk it does, so an agent there can answer.
 
+## What applications ask
+
+`domicile_host::own_screen` holds what the screen shows, one thing at a time.
+
+- A question about a shell comes first, and nothing is asked while the desk is
+  locked.
+- It asks an application's request only while no connected shell may answer one.
+  A page that reloads leaves no shell for a moment, which changes nothing.
+- `own_screen::draws` lists the kinds it has a dialog for. The rest are refused
+  at once, as is one that waits when its shell loses `app-requests`.
+- The page answers `[id, answer]`, a `PortalAnswer`. One that does not fit, or a
+  page that fails, refuses the application, which would wait for good.
+
 ## Before a shell first runs
 
 `domicile` decides whether to ask, before the engine loads the shell
@@ -102,3 +122,6 @@ told to run: a package's name and version, or a path.
 - [x] the page
 - [x] ask before a shell runs for the first time
 - [x] let a running shell ask for more
+- [x] take applications' requests that no shell may answer
+- [x] the page's yes-or-no dialogs for them
+- [ ] its dialogs for sharing the screen, agents and files

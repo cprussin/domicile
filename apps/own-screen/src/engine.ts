@@ -6,11 +6,15 @@ import type { Ask, Browser } from "./mount-page";
 
 declare global {
   var askAboutShell: Ask | undefined;
+  var askForApp: Ask | undefined;
   const chrome: { send: Send };
 }
 
 export const engine: Browser = {
-  listen: (ask) => {
+  listenForApps: (ask) => {
+    globalThis.askForApp = ask;
+  },
+  listenForShells: (ask) => {
     globalThis.askAboutShell = ask;
   },
   send: (message, args = []) => {

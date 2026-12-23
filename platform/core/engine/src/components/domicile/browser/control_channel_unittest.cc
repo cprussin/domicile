@@ -27,6 +27,7 @@
 #include "base/test/run_until.h"
 #include "base/test/task_environment.h"
 #include "base/test/test_future.h"
+#include "base/test/values_test_util.h"
 #include "base/time/time.h"
 #include "components/domicile/browser/desk_faults.h"
 #include "components/domicile/browser/desk_passphrase.h"
@@ -853,6 +854,30 @@ TEST_F(ControlChannelTest, AQuestionAboutTheShellIsAskedByTheBrowserAlone) {
   Say("{\"type\":\"ask_about_shell\",\"question\":null}\n");
   EXPECT_EQ(std::get<0>(heard.Take()), std::nullopt);
   SetShellQuestionSink(ShellQuestionSink());
+}
+
+// So is what an application asks when no shell may answer it.
+TEST_F(ControlChannelTest, AnApplicationsRequestIsAskedByTheBrowserAlone) {
+  base::test::TestFuture<std::optional<base::DictValue>, ShellAnswerTell> heard;
+  SetAppRequestSink(
+      heard.GetRepeatingCallback<std::optional<base::DictValue>,
+                                 ShellAnswerTell>());
+
+  Say("{\"type\":\"ask_for_app\",\"request\":{\"id\":3,\"kind\":\"usb\"}}\n");
+  const auto [request, tell] = heard.Take();
+  EXPECT_EQ(request, base::test::ParseJsonDict(R"({
+    "type": "ask_for_app",
+    "request": {"id": 3, "kind": "usb"}
+  })"));
+
+  tell.Run(base::test::ParseJsonDict(
+      R"({"type": "answer_for_app", "id": 3, "answer": {"kind": "access"}})"));
+  EXPECT_EQ(Heard(),
+            R"({"answer":{"kind":"access"},"id":3,"type":"answer_for_app"})");
+
+  Say("{\"type\":\"ask_for_app\",\"request\":null}\n");
+  EXPECT_EQ(std::get<0>(heard.Take()), std::nullopt);
+  SetAppRequestSink(AppRequestSink());
 }
 
 // The desk's browser profiles are this process's too, and reach it with the

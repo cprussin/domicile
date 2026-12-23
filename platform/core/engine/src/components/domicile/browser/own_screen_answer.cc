@@ -4,10 +4,13 @@
 #include "components/domicile/browser/own_screen_answer.h"
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include <algorithm>
 #include <string>
 #include <utility>
+
+#include "base/functional/bind.h"
 
 namespace domicile {
 namespace {
@@ -15,6 +18,7 @@ namespace {
 constexpr size_t kId = 0;
 constexpr size_t kKind = 1;
 constexpr size_t kAllowed = 2;
+constexpr size_t kAnswer = 1;
 
 constexpr char kAgreed[] = "agreed";
 constexpr char kDeclined[] = "declined";
@@ -24,6 +28,37 @@ bool AsksFor(const wire::ShellQuestion& question,
   return std::ranges::find(question.permissions, permission,
                            &wire::AskedPermission::permission) !=
          question.permissions.end();
+}
+
+base::DictValue ShellLine(uint32_t id, wire::ShellAnswer answer) {
+  return wire::WriteLine(
+      wire::ChromeLineAnswerAboutShell{.answer = std::move(answer), .id = id});
+}
+
+base::DictValue AppLine(int id, base::DictValue answer) {
+  return base::DictValue()
+      .Set("type", "answer_for_app")
+      .Set("id", id)
+      .Set("answer", std::move(answer));
+}
+
+std::optional<base::DictValue> ReadShellAnswer(
+    const wire::ShellQuestion& question,
+    const base::ListValue& args) {
+  std::optional<wire::ShellAnswer> answer = AnswerFromPage(args, question);
+  if (!answer) {
+    return std::nullopt;
+  }
+  return ShellLine(question.id, *std::move(answer));
+}
+
+std::optional<base::DictValue> ReadAppAnswer(int id,
+                                             const base::ListValue& args) {
+  if (args.size() <= kAnswer || args[kId] != id || !args[kAnswer].is_dict() ||
+      args[kAnswer].GetDict().FindString("kind") == nullptr) {
+    return std::nullopt;
+  }
+  return AppLine(id, args[kAnswer].GetDict().Clone());
 }
 
 }  // namespace
@@ -72,6 +107,30 @@ std::optional<wire::ShellAnswer> AnswerFromPage(
     agreed.allowed.push_back(permission.GetString());
   }
   return agreed;
+}
+
+OwnScreenQuestion AboutShell(wire::ShellQuestion question) {
+  return {.ask = kAskAboutShell,
+          .id = question.id,
+          .about = question.shell,
+          .page = QuestionForPage(question),
+          .read = base::BindRepeating(&ReadShellAnswer, question),
+          .unanswered = ShellLine(question.id, wire::ShellAnswerUnanswered())};
+}
+
+std::optional<OwnScreenQuestion> ForApp(base::DictValue line) {
+  const std::optional<int> id = line.FindIntByDottedPath("request.id");
+  if (!id) {
+    return std::nullopt;
+  }
+  const std::string* app = line.FindStringByDottedPath("request.app_id");
+  return OwnScreenQuestion{
+      .ask = kAskForApp,
+      .id = static_cast<uint32_t>(*id),
+      .about = app == nullptr ? std::string() : *app,
+      .page = std::move(line),
+      .read = base::BindRepeating(&ReadAppAnswer, *id),
+      .unanswered = AppLine(*id, base::DictValue().Set("kind", "refused"))};
 }
 
 }  // namespace domicile

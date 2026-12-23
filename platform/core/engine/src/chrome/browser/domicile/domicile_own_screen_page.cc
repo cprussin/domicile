@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "base/check.h"
@@ -37,11 +38,10 @@ namespace {
 constexpr char kHost[] = "domicile-own-screen";
 constexpr char kIndex[] = "index.html";
 
-// What the page sends (`chrome.send`), and the function it defines to be asked.
+// What the page sends (`chrome.send`).
 constexpr char kReady[] = "ready";
 constexpr char kDrew[] = "drew";
 constexpr char kAnswer[] = "answer";
-constexpr char kAsk[] = "askAboutShell";
 
 // The listener of the contents the screen made. A page in any other has none.
 class Listener : public base::SupportsUserData::Data {
@@ -176,10 +176,11 @@ void LoadOwnScreenPage(content::WebContents& contents,
 }
 
 void AskOwnScreenPage(content::WebContents& contents,
+                      std::string_view ask,
                       const base::DictValue& question) {
   content::WebUI* web_ui = contents.GetWebUI();
   CHECK(web_ui) << "Domicile's own screen asked before its page was ready";
-  web_ui->CallJavascriptFunctionUnsafe(kAsk, question);
+  web_ui->CallJavascriptFunctionUnsafe(ask, question);
 }
 
 }  // namespace domicile

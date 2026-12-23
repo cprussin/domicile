@@ -195,6 +195,8 @@ impl DomicileCompositor {
         self.hub
             .broadcast(crate::lock::announced(self.the_desk_is_locked()));
         self.hub.shell_permissions.locked(self.the_desk_is_locked());
+        self.hub
+            .on_own_screen(|screen| screen.locked(self.the_desk_is_locked()));
         self.tell_the_portal_about_the_screensaver();
     }
 

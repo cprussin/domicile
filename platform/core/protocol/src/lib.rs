@@ -386,6 +386,10 @@ pub enum ChromeMessage {
     /// has no member for it.
     AnswerAboutShell { id: u32, answer: ShellAnswer },
 
+    /// The user's answer on Domicile's own screen to [`HostMessage::AskForApp`]'s
+    /// request `id`. Sent as [`ChromeMessage::AnswerAboutShell`] is.
+    AnswerForApp { id: u32, answer: PortalAnswer },
+
     /// Ask the client that owns `app_id` to close it.
     ///
     /// The client may refuse, for example to ask about unsaved work. There is
@@ -1484,6 +1488,18 @@ pub enum HostMessage {
     /// Read by the browser process alone, which never tells the shell.
     /// [`ChromeMessage::AnswerAboutShell`] answers it.
     AskAboutShell { question: Option<ShellQuestion> },
+
+    /// The application's request that Domicile's own screen asks the user
+    /// about, since no shell may answer it, or `None` to take the screen down.
+    ///
+    /// Read by the browser process alone. [`ChromeMessage::AnswerForApp`]
+    /// answers it.
+    AskForApp {
+        /// The application's name, from its desktop file. Empty when unknown.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        asker: String,
+        request: Option<Box<PortalRequest>>,
+    },
 
     /// What the shell on this connection may use, or `None` for everything.
     ///

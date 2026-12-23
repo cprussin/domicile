@@ -4,6 +4,8 @@
 #ifndef CHROME_BROWSER_DOMICILE_DOMICILE_OWN_SCREEN_PAGE_H_
 #define CHROME_BROWSER_DOMICILE_DOMICILE_OWN_SCREEN_PAGE_H_
 
+#include <string_view>
+
 #include "base/values.h"
 
 namespace content {
@@ -21,7 +23,7 @@ class OwnScreenPageListener {
   virtual void PageReady() = 0;
   // The page drew the question.
   virtual void PageDrewQuestion() = 0;
-  // The user answered. See `AnswerFromPage`.
+  // The user answered. See `OwnScreenQuestion::Read`.
   virtual void PageAnswered(const base::ListValue& answer) = 0;
 
  protected:
@@ -42,8 +44,9 @@ GURL OwnScreenPageUrl();
 void LoadOwnScreenPage(content::WebContents& contents,
                        OwnScreenPageListener& listener);
 
-// Shows the page `question`, a `QuestionForPage`.
+// Calls the page's function `ask` with `question`. See `OwnScreenQuestion`.
 void AskOwnScreenPage(content::WebContents& contents,
+                      std::string_view ask,
                       const base::DictValue& question);
 
 }  // namespace domicile

@@ -141,6 +141,12 @@ ShellQuestionSink& ShellQuestionSlot() {
   return *sink;
 }
 
+// Storage for SetAppRequestSink's callback.
+AppRequestSink& AppRequestSlot() {
+  static base::NoDestructor<AppRequestSink> sink;
+  return *sink;
+}
+
 // Storage for SetSpellcheckSink's callback.
 SpellcheckSink& SpellcheckSlot() {
   static base::NoDestructor<SpellcheckSink> sink;
@@ -1568,6 +1574,20 @@ void ControlChannel::Handle(wire::HostLineAskAboutShell line) {
                                              weak_factory_.GetWeakPtr())));
 }
 
+void ControlChannel::AskForApp(base::DictValue line) {
+  if (AppRequestSlot().is_null()) {
+    LOG(ERROR) << "domicile: the compositor sent `ask_for_app` and this engine "
+                  "has no screen to ask on.";
+    return;
+  }
+  const bool asks = line.FindDict("request") != nullptr;
+  AppRequestSlot().Run(
+      asks ? std::make_optional(std::move(line)) : std::nullopt,
+      base::BindPostTask(base::SequencedTaskRunner::GetCurrentDefault(),
+                         base::BindRepeating(&ControlChannel::SendMessage,
+                                             weak_factory_.GetWeakPtr())));
+}
+
 // What the shell may use, for this process like the question that changed it.
 // The page asks with `permissions` instead.
 template <>
@@ -2037,6 +2057,13 @@ void ControlChannel::DispatchLine(const std::string& line,
     return;
   }
 
+  // For Domicile's own screen, like `ask_about_shell`: the shell's page must
+  // not hear it.
+  if (*type == "ask_for_app") {
+    AskForApp(std::move(*parsed));
+    return;
+  }
+
   // Everything below is relayed to the page as it arrived, so it is held
   // until SetClient for the reason the lines above are.
   if (!client_) {
@@ -2272,6 +2299,11 @@ void SetDeskLockedSink(DeskLockedSink sink) {
 void SetShellQuestionSink(ShellQuestionSink sink) {
   CHECK(ShellQuestionSlot().is_null() || sink.is_null());
   ShellQuestionSlot() = std::move(sink);
+}
+
+void SetAppRequestSink(AppRequestSink sink) {
+  CHECK(AppRequestSlot().is_null() || sink.is_null());
+  AppRequestSlot() = std::move(sink);
 }
 
 void SetSpellcheckSink(SpellcheckSink sink) {

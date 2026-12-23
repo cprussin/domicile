@@ -50,6 +50,7 @@ mod loudness;
 pub mod named_icons;
 pub mod notifications;
 pub mod open_files;
+pub mod own_screen;
 pub mod permissions;
 pub mod png;
 pub mod portal_notifications;

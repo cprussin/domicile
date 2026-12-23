@@ -961,7 +961,7 @@ mod tests {
             move |items, _| {
                 let _ = publish.send(items);
             },
-            || true,
+            |_| true,
             |_| None,
         );
         let store = Store::default();
@@ -1462,7 +1462,7 @@ mod tests {
             move |items, _| {
                 let _ = publish.send(items);
             },
-            || true,
+            |_| true,
             |_| None,
         );
         let album = tempfile::tempdir().expect("a temporary folder");

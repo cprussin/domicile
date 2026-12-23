@@ -1,0 +1,275 @@
+//! What Domicile's own screen shows: one thing at a time, above the shell.
+//!
+//! It asks what a shell may do ([`crate::shell_questions`]), and it asks what
+//! applications want of the user when no shell may answer them. Questions about
+//! a shell come first. See `docs/architecture/OWN-SCREEN.md`.
+
+use domicile_protocol::{HostMessage, PortalAnswer, PortalKind, PortalRequest, ShellQuestion};
+
+/// Whether Domicile has a dialog of its own for `kind`. An application is
+/// refused the others when no shell may answer it.
+pub fn draws(kind: &PortalKind) -> bool {
+    match kind {
+        PortalKind::Access(_)
+        | PortalKind::Account(_)
+        | PortalKind::InputCapture(_)
+        | PortalKind::RemoteDesktop(_)
+        | PortalKind::Usb(_)
+        | PortalKind::Wallpaper(_) => true,
+        PortalKind::Agent(_)
+        | PortalKind::AppChooser(_)
+        | PortalKind::DynamicLauncher(_)
+        | PortalKind::FileChooser(_)
+        | PortalKind::GlobalShortcuts(_)
+        | PortalKind::Inhibit(_)
+        | PortalKind::PickColor(_)
+        | PortalKind::Print(_)
+        | PortalKind::ScreenCast(_)
+        | PortalKind::Screenshot(_) => false,
+    }
+}
+
+/// Names an application by its desktop file's id.
+type NameApp = Box<dyn Fn(&str) -> String + Send>;
+
+/// What waits for the screen, and what is on it.
+pub struct OwnScreen {
+    name_app: NameApp,
+    question: Option<ShellQuestion>,
+    /// The first unanswered request that [`draws`] takes.
+    request: Option<PortalRequest>,
+    /// Whether applications are asked here, since no shell may answer them.
+    answers_apps: bool,
+    locked: bool,
+}
+
+impl OwnScreen {
+    /// A screen with nothing on it, which names applications with `name_app`.
+    pub fn new(name_app: impl Fn(&str) -> String + Send + 'static) -> OwnScreen {
+        OwnScreen {
+            name_app: Box::new(name_app),
+            question: None,
+            request: None,
+            answers_apps: false,
+            locked: false,
+        }
+    }
+
+    /// The question about a shell to ask now. Returns what to tell the browser.
+    pub fn ask_about_shell(&mut self, question: Option<ShellQuestion>) -> Vec<HostMessage> {
+        let asks = HostMessage::AskAboutShell {
+            question: question.clone(),
+        };
+        let taken = question.is_none();
+        let mut told = self.change(|screen| screen.question = question);
+        // The browser takes one thing down before it puts another up.
+        told.insert(if taken { 0 } else { told.len() }, asks);
+        told
+    }
+
+    /// Every unanswered request, oldest first.
+    pub fn requests(&mut self, requests: &[PortalRequest]) -> Vec<HostMessage> {
+        let first = requests.iter().find(|request| draws(&request.kind));
+        self.change(|screen| screen.request = first.cloned())
+    }
+
+    /// Whether no shell may answer applications, so this screen does.
+    pub fn answer_apps(&mut self, answers: bool) -> Vec<HostMessage> {
+        self.change(|screen| screen.answers_apps = answers)
+    }
+
+    /// The desktop locked or unlocked. No application is answered while it is
+    /// locked: the user may not be the one at it.
+    pub fn locked(&mut self, locked: bool) -> Vec<HostMessage> {
+        self.change(|screen| screen.locked = locked)
+    }
+
+    /// What asks the application's request on the screen, or takes it down.
+    pub fn ask_for_app(&self) -> HostMessage {
+        let request = self.asking_for_app();
+        HostMessage::AskForApp {
+            asker: request
+                .filter(|request| !request.app_id.is_empty())
+                .map(|request| (self.name_app)(&request.app_id))
+                .unwrap_or_default(),
+            request: request.cloned().map(Box::new),
+        }
+    }
+
+    /// The application's request on the screen.
+    pub fn asking_for_app(&self) -> Option<&PortalRequest> {
+        self.request
+            .as_ref()
+            .filter(|_| self.answers_apps && !self.locked && self.question.is_none())
+    }
+
+    /// The answer the application gets when the screen gives `answer` to
+    /// request `id`. `None` when that is not what it asks: it was taken back as
+    /// the user answered. One that does not fit refuses the application, which
+    /// would wait for good.
+    pub fn answered(&self, id: u32, answer: PortalAnswer) -> Option<PortalAnswer> {
+        self.asking_for_app()
+            .filter(|request| request.id == id)
+            .map(|request| match request.kind.accepts(&answer) {
+                true => answer,
+                false => PortalAnswer::Refused,
+            })
+    }
+
+    /// Apply `change`, and return the line about applications if it changed.
+    fn change(&mut self, change: impl FnOnce(&mut Self)) -> Vec<HostMessage> {
+        let before = self.asking_for_app().cloned();
+        change(self);
+        if self.asking_for_app() == before.as_ref() {
+            Vec::new()
+        } else {
+            vec![self.ask_for_app()]
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use domicile_protocol::{AccountDialog, Inhibited, Inhibition};
+
+    use super::*;
+
+    fn request(id: u32) -> PortalRequest {
+        PortalRequest {
+            id,
+            app_id: "com.example.App".into(),
+            parent_app_id: None,
+            kind: PortalKind::Account(AccountDialog {
+                reason: None,
+                name: "Ada Lovelace".into(),
+                image: None,
+            }),
+        }
+    }
+
+    fn question() -> ShellQuestion {
+        ShellQuestion {
+            id: 7,
+            name: "Harbor".into(),
+            shell: "github:harbor/shell".into(),
+            first_use: true,
+            starting: false,
+            permissions: vec![],
+        }
+    }
+
+    fn asks(request: Option<PortalRequest>) -> HostMessage {
+        HostMessage::AskForApp {
+            asker: request.iter().map(|_| "Call").collect(),
+            request: request.map(Box::new),
+        }
+    }
+
+    fn asks_about(question: Option<ShellQuestion>) -> HostMessage {
+        HostMessage::AskAboutShell { question }
+    }
+
+    /// A screen that names every application Call.
+    fn screen() -> OwnScreen {
+        OwnScreen::new(|_| "Call".into())
+    }
+
+    /// A screen that answers applications, asking request 1.
+    fn asking() -> OwnScreen {
+        let mut screen = screen();
+        assert_eq!(screen.answer_apps(true), vec![]);
+        assert_eq!(
+            screen.requests(&[request(1), request(2)]),
+            vec![asks(Some(request(1)))]
+        );
+        screen
+    }
+
+    #[test]
+    fn it_asks_the_oldest_request_and_then_the_next() {
+        let mut screen = asking();
+        assert_eq!(screen.requests(&[request(1), request(2)]), vec![]);
+        assert_eq!(screen.requests(&[request(2)]), vec![asks(Some(request(2)))]);
+        assert_eq!(screen.requests(&[]), vec![asks(None)]);
+    }
+
+    #[test]
+    fn an_application_with_no_id_has_no_name() {
+        let mut screen = asking();
+        let nameless = PortalRequest {
+            app_id: String::new(),
+            ..request(3)
+        };
+        assert_eq!(
+            screen.requests(std::slice::from_ref(&nameless)),
+            vec![HostMessage::AskForApp {
+                asker: String::new(),
+                request: Some(Box::new(nameless)),
+            }]
+        );
+    }
+
+    #[test]
+    fn it_leaves_applications_to_a_shell_that_may_answer() {
+        let mut screen = screen();
+        assert_eq!(screen.requests(&[request(1)]), vec![]);
+        assert_eq!(screen.answer_apps(true), vec![asks(Some(request(1)))]);
+        assert_eq!(screen.answer_apps(false), vec![asks(None)]);
+    }
+
+    #[test]
+    fn it_skips_what_it_has_no_dialog_for() {
+        let mut screen = screen();
+        screen.answer_apps(true);
+        let held = PortalRequest {
+            kind: PortalKind::Inhibit(Inhibition {
+                what: vec![Inhibited::Suspend],
+                reason: None,
+            }),
+            ..request(1)
+        };
+        assert_eq!(
+            screen.requests(&[held, request(2)]),
+            vec![asks(Some(request(2)))]
+        );
+    }
+
+    #[test]
+    fn a_question_about_a_shell_comes_first() {
+        let mut screen = asking();
+        assert_eq!(
+            screen.ask_about_shell(Some(question())),
+            vec![asks(None), asks_about(Some(question()))]
+        );
+        assert_eq!(
+            screen.ask_about_shell(None),
+            vec![asks_about(None), asks(Some(request(1)))]
+        );
+    }
+
+    #[test]
+    fn it_asks_nothing_while_the_desktop_is_locked() {
+        let mut screen = asking();
+        assert_eq!(screen.locked(true), vec![asks(None)]);
+        assert_eq!(screen.answered(1, PortalAnswer::Access), None);
+        assert_eq!(screen.locked(false), vec![asks(Some(request(1)))]);
+    }
+
+    #[test]
+    fn an_answer_is_for_the_request_on_the_screen() {
+        let screen = asking();
+        assert_eq!(
+            screen.answered(1, PortalAnswer::Access),
+            Some(PortalAnswer::Access)
+        );
+        assert_eq!(screen.answered(2, PortalAnswer::Access), None);
+    }
+
+    #[test]
+    fn an_answer_that_does_not_fit_refuses_the_application() {
+        assert_eq!(
+            asking().answered(1, PortalAnswer::Stop),
+            Some(PortalAnswer::Refused)
+        );
+    }
+}

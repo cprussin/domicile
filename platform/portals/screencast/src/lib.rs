@@ -1392,7 +1392,7 @@ mod tests {
             move |items, capturing| {
                 let _ = publish.send((items, capturing));
             },
-            || true,
+            |_| true,
             |_| None,
         );
         let hold = Arc::new(AtomicBool::new(false));

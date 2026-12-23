@@ -1180,6 +1180,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             // A stop that ends full control also ends the agent's session,
             // which is told here, so the bar drops its pill with it.
             let full_control = publishing.portals.agents().has_full_control();
+            let requests = items.clone();
             let mut host = publishing.host.lock().unwrap();
             let ended = host.desktop.set_agents_full_control(full_control);
             let told = host.desktop.set_portal_requests(items, capturing).or(ended);
@@ -1187,8 +1188,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(message) = told {
                 publishing.broadcast(message);
             }
+            publishing.on_own_screen(|screen| screen.requests(&requests));
         },
-        move || !asking.chromes.lock().unwrap().is_empty(),
+        move |kind| asking.can_answer(kind),
         move |parent_window| {
             resolving
                 .host

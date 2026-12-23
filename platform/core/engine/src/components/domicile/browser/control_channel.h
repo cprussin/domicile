@@ -215,11 +215,19 @@ void SetAgentHoldsSink(AgentHoldsSink sink);
 // screen, let alone answer it. Process-wide as AgentInputSink: //chrome sets it
 // once with SetShellQuestionSink, before any channel; a test sets one and gives
 // it back with a null sink. See chrome/browser/domicile/domicile_own_screen.h.
+//
+// An application's request that no shell may answer (`ask_for_app`) reaches it
+// the same way, through SetAppRequestSink. It is the line as it arrived,
+// which Domicile's own page parses.
 using ShellAnswerTell = base::RepeatingCallback<void(base::DictValue)>;
 using ShellQuestionSink =
     base::RepeatingCallback<void(std::optional<wire::ShellQuestion>,
                                  ShellAnswerTell)>;
 void SetShellQuestionSink(ShellQuestionSink sink);
+using AppRequestSink =
+    base::RepeatingCallback<void(std::optional<base::DictValue>,
+                                 ShellAnswerTell)>;
+void SetAppRequestSink(AppRequestSink sink);
 
 // How what the shell on this channel may use (`shell_permissions`) reaches the
 // page the channel was bound for. A callback for KeymapSink's reason: what a
@@ -527,6 +535,9 @@ class ControlChannel : public mojom::ControlChannel {
   // Specialized for each in the .cc.
   template <typename Line>
   void Handle(Line line);
+
+  // Hands an application's request (`ask_for_app`) to AppRequestSink.
+  void AskForApp(base::DictValue line);
 
   const std::string socket_path_;
   const KeymapSink keymap_sink_;

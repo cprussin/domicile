@@ -1617,6 +1617,29 @@
           ]
         },
         {
+          "description": "The user's answer on Domicile's own screen to [`HostMessage::AskForApp`]'s\nrequest `id`. Sent as [`ChromeMessage::AnswerAboutShell`] is.",
+          "type": "object",
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/PortalAnswer"
+            },
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "answer_for_app"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "answer"
+          ]
+        },
+        {
           "description": "Ask the client that owns `app_id` to close it.\n\nThe client may refuse, for example to ask about unsaved work. There is\nno direct reply; [`HostMessage::AppClosed`] follows if it closes.",
           "type": "object",
           "properties": {
@@ -5717,6 +5740,33 @@
             "type": {
               "type": "string",
               "const": "ask_about_shell"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "The application's request that Domicile's own screen asks the user\nabout, since no shell may answer it, or `None` to take the screen down.\n\nRead by the browser process alone. [`ChromeMessage::AnswerForApp`]\nanswers it.",
+          "type": "object",
+          "properties": {
+            "asker": {
+              "description": "The application's name, from its desktop file. Empty when unknown.",
+              "type": "string"
+            },
+            "request": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PortalRequest"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "ask_for_app"
             }
           },
           "required": [

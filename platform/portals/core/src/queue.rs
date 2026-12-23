@@ -28,9 +28,12 @@ use crate::session;
 /// `<app>` a `parent_window` names.
 struct Listener {
     publish: Box<Publish>,
-    listening: Box<dyn Fn() -> bool + Send + Sync>,
+    answerable: Box<Answerable>,
     parent: Box<Resolve>,
 }
+
+/// Whether anybody can answer a request of this kind.
+type Answerable = dyn Fn(&PortalKind) -> bool + Send + Sync;
 
 /// Hears the dialogs and the sessions on each change.
 type Publish = dyn Fn(Vec<PortalRequest>, Vec<Capturing>) + Send + Sync;
@@ -52,19 +55,19 @@ pub struct Queue {
 }
 
 impl Queue {
-    /// Publish every change through `publish`. `listening` says whether a
-    /// chrome is connected; a request made while none is, or before this is
-    /// called, is refused at once. `parent` resolves a `parent_window` to the
+    /// Publish every change through `publish`. A request that
+    /// `answerable` says nobody can answer, or made before this is called, is
+    /// refused at once. `parent` resolves a `parent_window` to the
     /// app id the dialog is modal over.
     pub fn listen(
         &self,
         publish: impl Fn(Vec<PortalRequest>, Vec<Capturing>) + Send + Sync + 'static,
-        listening: impl Fn() -> bool + Send + Sync + 'static,
+        answerable: impl Fn(&PortalKind) -> bool + Send + Sync + 'static,
         parent: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
     ) {
         let listener = Listener {
             publish: Box::new(publish),
-            listening: Box::new(listening),
+            answerable: Box::new(answerable),
             parent: Box::new(parent),
         };
         if self.listener.set(listener).is_err() {
@@ -180,7 +183,7 @@ impl Queue {
         match self.listener.get() {
             Some(listener) => {
                 let mut held = self.held.lock().unwrap();
-                held.set_listening((listener.listening)());
+                held.set_listening((listener.answerable)(&kind));
                 held.submit(app_id, (listener.parent)(parent_window), kind, replier)
             }
             None => Err(NotAsked::NoShell),
@@ -233,7 +236,7 @@ impl Drop for Listed {
 ///
 /// Exports the frontend's `handle` as a `Request` while the dialog is up, so
 /// the application can close it. [`PortalAnswer::Refused`] when nobody
-/// listens. A call that first waits on something else opens a [`Call`]
+/// can answer. A call that first waits on something else opens a [`Call`]
 /// before it.
 pub async fn ask(
     queue: &Arc<Queue>,
@@ -402,7 +405,7 @@ pub async fn ask_noting(
             answered.await.unwrap_or(PortalAnswer::Refused)
         }
         Err(_) => {
-            debug!("no shell is listening for portal dialogs; refused");
+            debug!("nobody can answer this portal dialog; refused");
             PortalAnswer::Refused
         }
     }
@@ -429,7 +432,7 @@ mod tests {
             move |_, capturing| {
                 let _ = publish.send(capturing);
             },
-            || true,
+            |_| true,
             |_| None,
         );
         let (stop, stopped) = channel();

@@ -31,8 +31,8 @@ use domicile_host::portal_notifications::Invoked;
 use domicile_host::system::Kept;
 use domicile_portal_print::cups::Cups;
 use domicile_protocol::{
-    BoundShortcut, Capturing, GlobalShortcut, PortalAnswer, PortalRequest, PortalWallpaper,
-    PreviewedWindow, SystemError, Theme,
+    BoundShortcut, Capturing, GlobalShortcut, PortalAnswer, PortalKind, PortalRequest,
+    PortalWallpaper, PreviewedWindow, SystemError, Theme,
 };
 use domicile_xdg::app_names::application_dirs;
 use domicile_xdg::base_dirs::{domicile_state, home, process_env, BaseDir};
@@ -195,14 +195,14 @@ impl Portals {
     }
 
     /// Publish the pending dialogs through `publish` on every change. See
-    /// [`Queue::listen`] for `listening` and `parent`.
+    /// [`Queue::listen`] for `answerable` and `parent`.
     pub fn listen(
         &self,
         publish: impl Fn(Vec<PortalRequest>, Vec<Capturing>) + Send + Sync + 'static,
-        listening: impl Fn() -> bool + Send + Sync + 'static,
+        answerable: impl Fn(&PortalKind) -> bool + Send + Sync + 'static,
         parent: impl Fn(&str) -> Option<String> + Send + Sync + 'static,
     ) {
-        self.backends.queue.listen(publish, listening, parent);
+        self.backends.queue.listen(publish, answerable, parent);
     }
 
     /// The windows' applications changed: each window's app id, and whether
@@ -1221,7 +1221,7 @@ mod tests {
     use domicile_portal_account::User;
     use domicile_protocol::{
         AccessDialog, AccountDialog, AppChooserDialog, FileChooserAnswer, Inhibited, Inhibition,
-        Notification as Shown, PortalKind,
+        Notification as Shown,
     };
     use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
@@ -1270,7 +1270,7 @@ mod tests {
             move |items, _| {
                 let _ = publish.send(items);
             },
-            move || listening,
+            move |_| listening,
             |parent_window| (parent_window == "wayland:abc").then(|| "app-3".to_string()),
         );
         let (server, client) = domicile_portal::testing::connected(|builder| {

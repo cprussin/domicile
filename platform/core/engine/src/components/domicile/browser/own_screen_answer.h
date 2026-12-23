@@ -4,8 +4,13 @@
 #ifndef COMPONENTS_DOMICILE_BROWSER_OWN_SCREEN_ANSWER_H_
 #define COMPONENTS_DOMICILE_BROWSER_OWN_SCREEN_ANSWER_H_
 
-#include <optional>
+#include <stdint.h>
 
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "base/functional/callback.h"
 #include "base/values.h"
 #include "components/domicile/common/host_lines.h"
 #include "components/domicile/common/written_lines.h"
@@ -21,6 +26,33 @@ base::DictValue QuestionForPage(const wire::ShellQuestion& question);
 std::optional<wire::ShellAnswer> AnswerFromPage(
     const base::ListValue& args,
     const wire::ShellQuestion& question);
+
+// One thing Domicile's own page asks: about a shell, or for an application.
+struct OwnScreenQuestion {
+  // Reads what the page sent into the line that answers the compositor. Empty
+  // when it is no answer.
+  using Read = base::RepeatingCallback<std::optional<base::DictValue>(
+      const base::ListValue&)>;
+
+  // The function the page defines to be asked this.
+  std::string_view ask;
+  uint32_t id = 0;
+  // Who it is about, for the log.
+  std::string about;
+  base::DictValue page;
+  Read read;
+  // The line for when the user never saw it, which allows nothing.
+  base::DictValue unanswered;
+};
+
+inline constexpr std::string_view kAskAboutShell = "askAboutShell";
+inline constexpr std::string_view kAskForApp = "askForApp";
+
+OwnScreenQuestion AboutShell(wire::ShellQuestion question);
+
+// What the `ask_for_app` line `line` asks. The page parses it, and answers with
+// `[id, answer]`, a `PortalAnswer`. Empty for one with no request or id.
+std::optional<OwnScreenQuestion> ForApp(base::DictValue line);
 
 }  // namespace domicile
 

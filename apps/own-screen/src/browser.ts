@@ -3,6 +3,8 @@
 
 import type { Permission } from "@domicile-desktop/sdk/permission";
 
+import type { AppAnswer } from "./app-request";
+
 /** `chrome.send`, which only a chrome:// page has. */
 export type Send = (message: string, args?: readonly unknown[]) => void;
 
@@ -29,4 +31,9 @@ export const answer = (send: Send, id: number, given: Answer): void => {
       send("answer", [id, given.kind]);
       break;
   }
+};
+
+/** Answers the application whose request `id` names. */
+export const answerApp = (send: Send, id: number, given: AppAnswer): void => {
+  send("answer", [id, given]);
 };

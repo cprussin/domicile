@@ -145,6 +145,7 @@ fn freshened(hub: &ChromeHub, message: HostMessage) -> HostMessage {
             HostMessage::AskAboutShell { .. } => HostMessage::AskAboutShell {
                 question: hub.shell_permissions.asking(),
             },
+            HostMessage::AskForApp { .. } => hub.own_screen.lock().unwrap().ask_for_app(),
             other => other,
         }
     };
@@ -215,6 +216,7 @@ fn chrome_connection(
         .lock()
         .unwrap()
         .retain(|held| !Arc::ptr_eq(&held.writer, &writer));
+    hub.settle_who_answers_apps();
     hub.watchers.forget(&writer);
     info!("chrome client disconnected");
 }
@@ -636,6 +638,7 @@ fn read_chrome_messages(
                     // render `<app frame>`.
                     hub.chrome_syncs_frames(writer, false);
                     hub.chrome_runs(writer, &shell);
+                    hub.settle_who_answers_apps();
                     // Announce after joining. The Wayland thread announces open
                     // windows by broadcast, so a chrome not yet in the list
                     // would miss them. Tested by
@@ -666,7 +669,13 @@ fn read_chrome_messages(
                 if ready && shell.package().is_some() {
                     tell_what_it_may_use(writer, &shell);
                     // A browser that started again shows no question.
-                    vec![HostMessage::AskAboutShell { question: None }]
+                    vec![
+                        HostMessage::AskAboutShell { question: None },
+                        HostMessage::AskForApp {
+                            asker: String::new(),
+                            request: None,
+                        },
+                    ]
                 } else {
                     Vec::new()
                 }
@@ -1164,6 +1173,10 @@ fn read_chrome_messages(
             }
             Ok(ChromeMessage::AnswerAboutShell { id, answer }) => {
                 hub.shell_answered(id, answer);
+                Vec::new()
+            }
+            Ok(ChromeMessage::AnswerForApp { id, answer }) => {
+                hub.app_answered(id, answer);
                 Vec::new()
             }
             // Held per connection, since every chrome hears each move. See

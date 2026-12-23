@@ -68,7 +68,8 @@ impl Shell {
         hearing_needs(message).is_none_or(|permission| self.allows(permission))
     }
 
-    fn allows(&self, permission: Permission) -> bool {
+    /// Whether the shell may use `permission` now.
+    pub fn allows(&self, permission: Permission) -> bool {
         self.package
             .as_ref()
             .is_none_or(|shell| self.permissions.allows(shell, permission))
@@ -193,6 +194,7 @@ fn hearing_needs(message: &HostMessage) -> Option<Permission> {
         | HostMessage::SystemEnd { .. }
         // The browser keeps these from the page.
         | HostMessage::AskAboutShell { .. }
+        | HostMessage::AskForApp { .. }
         | HostMessage::LockAnswered { .. }
         | HostMessage::ShellPermissions { .. } => None,
     }
@@ -265,6 +267,7 @@ pub fn needs(message: &ChromeMessage) -> Needs {
         | ChromeMessage::PersonInAgentsWindow { .. }
         | ChromeMessage::LockAndAnswer { .. }
         | ChromeMessage::AnswerAboutShell { .. }
+        | ChromeMessage::AnswerForApp { .. }
         | ChromeMessage::TextInput { .. }
         | ChromeMessage::KeyForInputMethod { .. } => Needs::Nothing,
 

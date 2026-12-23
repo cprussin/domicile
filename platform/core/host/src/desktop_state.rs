@@ -470,6 +470,13 @@ impl DesktopState {
             .flatten()
     }
 
+    /// The unanswered portal requests, oldest first.
+    pub fn portal_requests(&self) -> &[PortalRequest] {
+        self.portal_requests
+            .as_ref()
+            .map_or(&[], |(items, _)| items.as_slice())
+    }
+
     /// The portal requests message, or `None` if none were set.
     pub fn describe_portal_requests(&self) -> Option<HostMessage> {
         self.portal_requests

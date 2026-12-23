@@ -57,7 +57,7 @@ These reach what is private, or act for the user:
 | Permission | Lets the shell |
 |---|---|
 | `agents` | stop agents, answer them, and hand them windows |
-| `app-requests` | show and answer what apps ask the user, such as which screen to share |
+| `app-requests` | show and answer what apps ask the user, such as which screen to share. Without it Domicile asks a yes or a no itself, and refuses the rest |
 | `clipboard-history` | see what was copied, and copy it again |
 | `dictation` | hear the microphone, as the words said into it |
 | `fill-logins` | find where an app takes a login, and type one there |

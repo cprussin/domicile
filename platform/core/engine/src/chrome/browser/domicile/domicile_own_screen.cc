@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "base/check.h"
@@ -23,6 +24,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
+#include "base/values.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "chrome/browser/domicile/domicile_own_screen_page.h"
 #include "chrome/browser/domicile/domicile_shell_windows.h"
@@ -30,7 +32,6 @@
 #include "components/domicile/browser/own_screen_answer.h"
 #include "components/domicile/browser/own_screen_input.h"
 #include "components/domicile/common/host_lines.h"
-#include "components/domicile/common/written_lines.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/domicile_desk.h"
@@ -83,10 +84,11 @@ class Asking : public OwnScreenPageListener,
                public aura::WindowObserver,
                public aura::client::FocusChangeObserver {
  public:
-  using Done = base::OnceCallback<void(wire::ShellAnswer)>;
+  using Done = base::OnceCallback<void(base::DictValue)>;
 
-  // Asks `question` above `shell`'s page. `done` runs once, from a posted task.
-  Asking(wire::ShellQuestion question, content::WebContents& shell, Done done)
+  // Asks `question` above `shell`'s page. `done` runs once with the line that
+  // answers it, from a posted task.
+  Asking(OwnScreenQuestion question, content::WebContents& shell, Done done)
       : question_(std::move(question)),
         shell_(shell.GetWeakPtr()),
         done_(std::move(done)),
@@ -111,14 +113,17 @@ class Asking : public OwnScreenPageListener,
     contents_->SetDelegate(nullptr);
   }
 
-  uint32_t id() const { return question_.id; }
+  bool IsAsking(std::string_view ask, uint32_t id) const {
+    return question_.ask == ask && question_.id == id;
+  }
+  std::string_view ask() const { return question_.ask; }
 
   // Null until the page has drawn the question.
   aura::Window* window() const { return window_.get(); }
 
   // OwnScreenPageListener:
   void PageReady() override {
-    AskOwnScreenPage(*contents_, QuestionForPage(question_));
+    AskOwnScreenPage(*contents_, question_.ask, question_.page);
   }
   void PageDrewQuestion() override {
     if (window_ == nullptr) {
@@ -126,8 +131,7 @@ class Asking : public OwnScreenPageListener,
     }
   }
   void PageAnswered(const base::ListValue& answer) override {
-    std::optional<wire::ShellAnswer> answered =
-        AnswerFromPage(answer, question_);
+    std::optional<base::DictValue> answered = question_.read.Run(answer);
     if (!answered) {
       GiveUp("its page sent something that is no answer: " +
              answer.DebugString());
@@ -275,7 +279,7 @@ class Asking : public OwnScreenPageListener,
       TakePresses();
     }
     VLOG(1) << "domicile: asking question " << question_.id << " about "
-            << question_.shell;
+            << question_.about;
   }
 
   // The reverse of `PutUp`. Does nothing if it never ran.
@@ -337,12 +341,12 @@ class Asking : public OwnScreenPageListener,
 
   void GiveUp(const std::string& why) {
     LOG(ERROR) << "domicile: question " << question_.id << " about "
-               << question_.shell << " went unanswered: " << why;
-    Finish(wire::ShellAnswerUnanswered());
+               << question_.about << " went unanswered: " << why;
+    Finish(question_.unanswered.Clone());
   }
 
   // Posted: this runs inside calls from what `done_` deletes.
-  void Finish(wire::ShellAnswer answer) {
+  void Finish(base::DictValue answer) {
     if (!done_.is_null()) {
       patience_.Stop();
       base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
@@ -350,7 +354,7 @@ class Asking : public OwnScreenPageListener,
     }
   }
 
-  const wire::ShellQuestion question_;
+  const OwnScreenQuestion question_;
   const base::WeakPtr<content::WebContents> shell_;
   Done done_;
   std::unique_ptr<content::WebContents> contents_;
@@ -375,12 +379,15 @@ class Asking : public OwnScreenPageListener,
 // The screen: at most one question at a time.
 class OwnScreen {
  public:
-  void Ask(std::optional<wire::ShellQuestion> question, ShellAnswerTell tell) {
-    if (!question) {
+  // Takes down what `ask` put up.
+  void TakeBack(std::string_view ask) {
+    if (asking_ != nullptr && asking_->ask() == ask) {
       asking_.reset();
-      return;
     }
-    if (asking_ != nullptr && asking_->id() == question->id) {
+  }
+
+  void Ask(OwnScreenQuestion question, ShellAnswerTell tell) {
+    if (asking_ != nullptr && asking_->IsAsking(question.ask, question.id)) {
       // Another page's channel, or the same one after a reconnect. The one that
       // asked first may be gone.
       tell_ = std::move(tell);
@@ -390,20 +397,21 @@ class OwnScreen {
     // on the last.
     asking_.reset();
     tell_ = std::move(tell);
-    const uint32_t id = question->id;
     content::WebContents* shell = DeskShellContents();
     if (shell == nullptr) {
-      LOG(ERROR) << "domicile: question " << id
-                 << " about a shell went unanswered: no shell is up to ask it "
-                    "above";
-      Tell(id, wire::ShellAnswerUnanswered());
+      LOG(ERROR) << "domicile: question " << question.id << " about "
+                 << question.about
+                 << " went unanswered: no shell is up to ask it above";
+      tell_.Run(std::move(question.unanswered));
       return;
     }
     // Unretained: this is a NoDestructor. A question taken back has no answer:
     // its `Asking` may be gone when this runs, and another may be up.
+    const std::string_view ask = question.ask;
+    const uint32_t id = question.id;
     asking_ = std::make_unique<Asking>(
-        *std::move(question), *shell,
-        base::BindOnce(&OwnScreen::Answered, base::Unretained(this), id));
+        std::move(question), *shell,
+        base::BindOnce(&OwnScreen::Answered, base::Unretained(this), ask, id));
   }
 
   aura::Window* window() const {
@@ -411,17 +419,12 @@ class OwnScreen {
   }
 
  private:
-  void Answered(uint32_t id, wire::ShellAnswer answer) {
-    if (asking_ == nullptr || asking_->id() != id) {
+  void Answered(std::string_view ask, uint32_t id, base::DictValue answer) {
+    if (asking_ == nullptr || !asking_->IsAsking(ask, id)) {
       return;
     }
     asking_.reset();
-    Tell(id, std::move(answer));
-  }
-
-  void Tell(uint32_t id, wire::ShellAnswer answer) {
-    tell_.Run(wire::WriteLine(wire::ChromeLineAnswerAboutShell{
-        .answer = std::move(answer), .id = id}));
+    tell_.Run(std::move(answer));
   }
 
   std::unique_ptr<Asking> asking_;
@@ -442,7 +445,27 @@ void StartOwnScreen() {
       content::GetUIThreadTaskRunner({}),
       base::BindRepeating([](std::optional<wire::ShellQuestion> question,
                              ShellAnswerTell tell) {
-        Screen().Ask(std::move(question), std::move(tell));
+        if (question) {
+          Screen().Ask(AboutShell(*std::move(question)), std::move(tell));
+        } else {
+          Screen().TakeBack(kAskAboutShell);
+        }
+      })));
+  SetAppRequestSink(base::BindPostTask(
+      content::GetUIThreadTaskRunner({}),
+      base::BindRepeating([](std::optional<base::DictValue> line,
+                             ShellAnswerTell tell) {
+        if (!line) {
+          Screen().TakeBack(kAskForApp);
+          return;
+        }
+        std::optional<OwnScreenQuestion> question = ForApp(*std::move(line));
+        if (!question) {
+          LOG(ERROR) << "domicile: the compositor sent `ask_for_app` with a "
+                        "request that has no id; dropped.";
+          return;
+        }
+        Screen().Ask(*std::move(question), std::move(tell));
       })));
 }
 

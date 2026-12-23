@@ -8,6 +8,7 @@ import { mountPage } from "./mount-page";
 let root: HTMLElement;
 let sent: unknown[][];
 let show: Ask;
+let showApp: Ask;
 
 const ask = async (question: Record<string, unknown>) => {
   await act(async () => {
@@ -19,6 +20,17 @@ const ask = async (question: Record<string, unknown>) => {
       shell: "harbor-shell@1.4.2",
       starting: false,
       ...question,
+    });
+    await Promise.resolve();
+  });
+};
+
+const askForApp = async (kind: string, body: unknown, asker = "Call") => {
+  await act(async () => {
+    showApp({
+      asker,
+      request: { app_id: "org.example.Call", body, id: 5, kind },
+      type: "ask_for_app",
     });
     await Promise.resolve();
   });
@@ -38,7 +50,10 @@ beforeEach(() => {
   sent = [];
   act(() => {
     mountPage(root, {
-      listen: (each) => {
+      listenForApps: (each) => {
+        showApp = each;
+      },
+      listenForShells: (each) => {
         show = each;
       },
       send: (...message) => {
@@ -158,6 +173,81 @@ describe(mountPage, () => {
       await ask(more);
       await press("Don't allow");
       expect(sent.at(-1)).toEqual(["answer", [3, "declined"]]);
+    });
+  });
+
+  describe("for an application", () => {
+    const heading = (name: string) => screen.getByRole("heading", { name });
+    const devices = { keyboard: true, pointer: true, touchscreen: false };
+
+    it("says who wants something, and answers yes", async () => {
+      await askForApp("usb", {
+        devices: [
+          { id: "1", product: "Key", vendor: "Yubico", writable: true },
+        ],
+      });
+      expect(screen.getByText("because Call needs your OK")).toBeVisible();
+      expect(heading("Let Call use this USB device?")).toBeVisible();
+      expect(screen.getByText("Yubico Key")).toBeVisible();
+      expect(sent.at(-1)).toEqual(["drew"]);
+      await press("Allow");
+      expect(sent.at(-1)).toEqual(["answer", [5, { kind: "access" }]]);
+      expect(screen.getByRole("button", { name: "Allow" })).toBeDisabled();
+    });
+
+    it("answers no", async () => {
+      await askForApp("input_capture", { devices });
+      expect(heading("Let Call take your keyboard and mouse?")).toBeVisible();
+      await press("Don't allow");
+      expect(sent.at(-1)).toEqual(["answer", [5, { kind: "canceled" }]]);
+    });
+
+    it("asks in the application's words", async () => {
+      await askForApp("access", {
+        body: "",
+        deny_label: "Not now",
+        destructive: false,
+        grant_label: "Turn on",
+        subtitle: "Call wants your camera.",
+        title: "Turn on the\u202E camera?",
+      });
+      expect(heading("Turn on the camera?")).toBeVisible();
+      expect(screen.getByText("Call wants your camera.")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Not now" })).toBeVisible();
+      await press("Turn on");
+      expect(sent.at(-1)).toEqual(["answer", [5, { kind: "access" }]]);
+    });
+
+    it("names what it would share about the user", async () => {
+      await askForApp("account", { name: "Ada", reason: "To greet you" });
+      expect(heading("Share your name with Call?")).toBeVisible();
+      expect(
+        screen.getByText("In its own words: “To greet you”"),
+      ).toBeVisible();
+      await press("Don't share");
+      expect(sent.at(-1)).toEqual(["answer", [5, { kind: "canceled" }]]);
+    });
+
+    it("hands over the devices asked for, and the clipboard", async () => {
+      await askForApp("remote_desktop", { clipboard: true, devices });
+      expect(heading("Let Call control your computer?")).toBeVisible();
+      await press("Allow");
+      expect(sent.at(-1)).toEqual([
+        "answer",
+        [5, { clipboard: true, devices, kind: "remote_desktop" }],
+      ]);
+    });
+
+    it("asks for an application with no name", async () => {
+      await askForApp("wallpaper", { path: "/a.png", set_on: "both" }, "");
+      expect(
+        heading("Let an app change your wallpaper and lock screen picture?"),
+      ).toBeVisible();
+    });
+
+    it("draws nothing for what it has no dialog for", async () => {
+      await expect(askForApp("print", {})).rejects.toThrow();
+      expect(sent).toEqual([["ready"]]);
     });
   });
 });
