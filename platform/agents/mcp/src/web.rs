@@ -280,7 +280,7 @@ fn bridged(tls: TcpStream, config: &Arc<ServerConfig>, local: SocketAddr) -> io:
                 let closed = {
                     let mut connection = connection.lock().unwrap();
                     let mut closed = false;
-                    while !unread.is_empty() {
+                    while !closed && !unread.is_empty() {
                         connection.read_tls(&mut unread)?;
                         let state = connection.process_new_packets().map_err(io::Error::other)?;
                         let mut more = vec![0; state.plaintext_bytes_to_read()];
