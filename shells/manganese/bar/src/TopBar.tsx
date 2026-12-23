@@ -41,7 +41,13 @@ export const TOP_BAR = 32;
  * Memoized, so an item redraws only when the context it reads changes.
  */
 export const TopBar = memo(({ layout }: { layout: BarLayout }) => (
-  <header className={barStyles} style={{ blockSize: `${TOP_BAR}px` }}>
+  <header
+    className={barStyles}
+    // Dark in both themes, so a warning or muted icon in it is drawn as the
+    // dark theme does.
+    data-tone="overPhoto"
+    style={{ blockSize: `${TOP_BAR}px` }}
+  >
     <div className={startStyles}>
       {fluid(layout.left, "wide", "start", layout.left.length - 1)}
     </div>
