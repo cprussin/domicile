@@ -135,7 +135,8 @@ const indicatorStyles = css({
   inlineSize: "var(--active-tab-width)",
   // Over the list's bottom line.
   insetBlockEnd: 0,
-  insetInlineStart: 0,
+  // Physical, as `--active-tab-left` is.
+  left: 0,
   position: "absolute",
   transform: "translateX(var(--active-tab-left))",
   // No animation on first paint (`none` direction), so the bar doesn't fly

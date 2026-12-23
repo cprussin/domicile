@@ -73,6 +73,7 @@ const noticeStyles = hstack({
 // pseudo-element so the level can change without layout.
 const meterStyles = css({
   "&::after": {
+    _rtl: { transformOrigin: "right" },
     backgroundColor: "accent",
     borderRadius: "full",
     content: '""',

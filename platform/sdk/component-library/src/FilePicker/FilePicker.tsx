@@ -825,6 +825,7 @@ const crumbStyles = hstack({
 });
 
 const crumbSeparatorStyles = css({
+  _rtl: { transform: "scaleX(-1)" },
   color: "textTertiary",
   display: "inline-flex",
   marginInline: 0.5,

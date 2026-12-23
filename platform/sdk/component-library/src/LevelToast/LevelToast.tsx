@@ -193,6 +193,8 @@ const meterStyles = css({
 // level skips layout. `translateX` is physical: a transform takes no logical
 // direction.
 const fillStyles = css({
+  _rtl: { "--forward": "-1" },
+  "--forward": "1",
   "[data-muted] > &": {
     backgroundColor: "muted",
   },
@@ -201,7 +203,8 @@ const fillStyles = css({
   borderRadius: "full",
   display: "block",
   inlineSize: "100%",
-  transform: "translateX(calc((var(--level-toast-level) - 1) * 100%))",
+  transform:
+    "translateX(calc(var(--forward) * (var(--level-toast-level) - 1) * 100%))",
   transition:
     "transform {durations.fast} {easings.out}, background-color {durations.fast} {easings.out}",
 });

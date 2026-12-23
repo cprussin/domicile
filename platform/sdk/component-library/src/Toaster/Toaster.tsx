@@ -1,3 +1,4 @@
+import { useDirection } from "@base-ui/react/direction-provider";
 import type { ToastObject } from "@base-ui/react/toast";
 import { Toast as BaseToast } from "@base-ui/react/toast";
 import type { CSSProperties, PointerEvent, ReactNode } from "react";
@@ -104,6 +105,7 @@ const ToastRoot = <Data extends object>({
 }) => {
   const press = useRef<Press>(undefined);
   const moves = useRef<readonly PointerSample[]>([]);
+  const trailing = useDirection() === "rtl" ? "left" : "right";
   return (
     <BaseToast.Root
       className={rootStyles}
@@ -152,7 +154,7 @@ const ToastRoot = <Data extends object>({
           `${String(Math.round(flung))}ms`,
         );
       }}
-      swipeDirection={["right", "up"]}
+      swipeDirection={[trailing, "up"]}
       toast={toast}
     >
       <BaseToast.Content className={contentStyles}>
@@ -265,6 +267,9 @@ const rootStyles = css({
   _focusVisible: {
     outlineColor: "accent",
   },
+  _rtl: { "--forward": "-1" },
+  // `translateX` is physical: a transform takes no logical direction.
+  "--forward": "1",
   "--gap": "{spacing.2.5}",
   "--height": "var(--toast-frontmost-height, var(--toast-height))",
   "--offset-y":
@@ -277,19 +282,20 @@ const rootStyles = css({
     transition:
       "transform {durations.springs.snappy} {easings.springs.snappy}, opacity {durations.fast} {easings.in}",
   },
+  "&[data-ending-style]:is([data-swipe-direction=left], [data-swipe-direction=right])":
+    {
+      transform:
+        "translateX(calc(var(--toast-swipe-movement-x) + var(--forward) * (100% + {spacing.6}))) translateY(var(--offset-y))",
+    },
   // Exit toward the trailing edge, or in the swipe direction if swiped.
   "&[data-ending-style]:not([data-swipe-direction])": {
     transform:
-      "translateX(calc(100% + {spacing.6})) translateY(var(--offset-y))",
+      "translateX(calc(var(--forward) * (100% + {spacing.6}))) translateY(var(--offset-y))",
   },
   // A swiped toast keeps the speed it was let go at; see `--toast-fling`.
   "&[data-ending-style][data-swipe-direction]": {
     transition:
       "transform var(--toast-fling) {easings.linear}, opacity var(--toast-fling) {easings.linear}",
-  },
-  "&[data-ending-style][data-swipe-direction=right]": {
-    transform:
-      "translateX(calc(var(--toast-swipe-movement-x) + 100% + {spacing.6})) translateY(var(--offset-y))",
   },
   "&[data-ending-style][data-swipe-direction=up]": {
     transform: "translateY(calc(var(--toast-swipe-movement-y) - 150%))",
@@ -304,7 +310,7 @@ const rootStyles = css({
     opacity: 0,
   },
   "&[data-starting-style]": {
-    transform: "translateX(calc(100% + {spacing.6}))",
+    transform: "translateX(calc(var(--forward) * (100% + {spacing.6})))",
   },
   "&[data-type=danger]": {
     borderColor: "color-mix(in oklab, {colors.danger} 55%, transparent)",
@@ -349,9 +355,11 @@ const contentStyles = css({
 });
 
 // The countdown bar. It pauses while expanded, matching base-ui's timers.
-// Uses physical `left`/`to right` because `linear-gradient` and
+// Uses physical `left` and `to right` because `linear-gradient` and
 // `transform-origin` have no logical keywords.
 const countdownStyles = css({
+  _rtl: { "--toward": "left", transformOrigin: "right" },
+  "--toward": "right",
   // Only the front card shows its bar while collapsed.
   "[data-behind] ~ &": {
     opacity: 0,
@@ -360,13 +368,15 @@ const countdownStyles = css({
     animationPlayState: "paused",
   },
   "[data-type=danger] > &": {
-    backgroundImage: "linear-gradient(to right, transparent, {colors.danger})",
+    backgroundImage:
+      "linear-gradient(to var(--toward), transparent, {colors.danger})",
   },
   animationDuration: "var(--toast-timeout)",
   animationFillMode: "forwards",
   animationName: "toastCountdown",
   animationTimingFunction: "linear",
-  backgroundImage: "linear-gradient(to right, transparent, {colors.accent})",
+  backgroundImage:
+    "linear-gradient(to var(--toward), transparent, {colors.accent})",
   blockSize: 0.5,
   insetBlockEnd: 0,
   insetInline: 0,

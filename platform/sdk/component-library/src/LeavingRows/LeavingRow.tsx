@@ -109,16 +109,19 @@ const rowStyles = css({
 
 const bodyStyles = cva({
   base: {
+    // `translateX` is physical: a transform takes no logical direction.
+    _rtl: { "--forward": "-1" },
+    "--forward": "1",
     "[data-arriving] > &": {
       _starting: {
         opacity: 0,
-        transform: "translateX({spacing.4})",
+        transform: "translateX(calc(var(--forward) * {spacing.4}))",
       },
     },
     "[data-leaving] > &": {
       opacity: 0,
       pointerEvents: "none",
-      transform: "translateX({spacing.6})",
+      transform: "translateX(calc(var(--forward) * {spacing.6}))",
       transition:
         "opacity {durations.normal} {easings.in} calc(var(--leave-order) * {durations.fastest}), transform {durations.springs.snappy} {easings.springs.snappy} calc(var(--leave-order) * {durations.fastest})",
     },
