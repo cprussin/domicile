@@ -37,6 +37,17 @@ describe(startAt, () => {
     });
   });
 
+  it("picks a folder in its own when asked to", async () => {
+    expect(await startAt(files, "#/home/me/what%3Fpick?pick")).toEqual({
+      folder: "/home/me",
+      pick: "/home/me/what?pick",
+    });
+    expect(await startAt(files, "#/?pick")).toEqual({
+      folder: "/",
+      pick: undefined,
+    });
+  });
+
   it("names none without a path", async () => {
     expect(await startAt(files, "")).toBeUndefined();
   });

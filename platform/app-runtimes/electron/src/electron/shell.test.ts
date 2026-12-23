@@ -83,7 +83,9 @@ describe(createShell, () => {
     shell.showItemInFolder("/home/me/Downloads/claude.zip");
     await Promise.resolve();
 
-    expect(ran).toEqual([["domicile", "open", "/home/me/Downloads"]]);
+    expect(ran).toEqual([
+      ["domicile", "open", "--in-folder", "/home/me/Downloads/claude.zip"],
+    ]);
   });
 
   it("moves an item to the trash", async () => {

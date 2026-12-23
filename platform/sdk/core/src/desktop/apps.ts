@@ -45,6 +45,12 @@ export type Apps = {
    */
   terminal: System["deskTerminal"];
   /**
+   * Shows the file or folder at `path`, relative to the home or absolute, in
+   * its folder: picked in Files, or the folder alone in the application the
+   * user opens folders with. `NotFound` when there is no such file.
+   */
+  showInFolder: System["showInFolder"];
+  /**
    * Starts the application whose desktop file id is `id`, `.desktop` included,
    * as {@link Apps.installed} lists it. `from` names where the launch started,
    * such as `"launcher"`; the window that answers it says so in its
@@ -97,6 +103,7 @@ export const apps = (
     | "openTerminal"
     | "openers"
     | "runCommand"
+    | "showInFolder"
   >,
 ): Apps => ({
   defaults: (contentType) => calls.defaultApps(contentType),
@@ -110,5 +117,6 @@ export const apps = (
   openLink: (url) => calls.openAddress(url),
   openTerminal: (from) => calls.openTerminal(from),
   runCommand: (name, from) => calls.runCommand(name, from),
+  showInFolder: (path) => calls.showInFolder(path),
   terminal: () => calls.deskTerminal(),
 });

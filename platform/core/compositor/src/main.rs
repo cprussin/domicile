@@ -113,6 +113,7 @@ mod engine_session;
 mod engine_surfaces;
 mod engine_waiting;
 mod file_indexing;
+mod file_manager;
 mod foreign_toplevels;
 mod frame_callbacks;
 mod frame_descriptor;
@@ -245,6 +246,7 @@ use domicile_host::{open_files, priority};
 use domicile_launch::arguments::arguments;
 use domicile_launch::handshake::{silence, Handshake, WAIT_FOR_A_PAGE};
 use domicile_launch::kept_lock::{LockKeeper, Starts};
+use domicile_launch::open::{folders_open_in_files, Places};
 use domicile_launch::session::{publish, Session};
 use domicile_protocol::WindowRequest;
 use domicile_xdg::data_dirs::data_dirs;
@@ -966,25 +968,30 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // Whether this desk queues behind its host's bus names. See `bus_names`.
     let in_a_window = bus_names::in_a_window(std::env::var_os("WAYLAND_DISPLAY").as_deref());
+    // Starts what a press or an application on the bus asks for.
+    let start = {
+        let display = socket_name.clone();
+        let scoped = arguments.scope_clients;
+        let launched = launched.clone();
+        Arc::new(move |command: &[String], token: Option<&str>| {
+            start_client(
+                command,
+                &display,
+                scoped,
+                child_nice,
+                token,
+                launched.as_ref(),
+            )
+        })
+    };
     // Notifications, from the bus and from the portal. Published once the hub
     // exists. See `notifications`.
     let notification_server = notifications::serve(
         data_dirs(&domicile_xdg::base_dirs::process_env),
         config.theme.icon_theme.clone(),
         {
-            let display = socket_name.clone();
-            let scoped = arguments.scope_clients;
-            let launched = launched.clone();
-            Box::new(move |command, token| {
-                start_client(
-                    command,
-                    &display,
-                    scoped,
-                    child_nice,
-                    Some(token),
-                    launched.as_ref(),
-                )
-            })
+            let start = Arc::clone(&start);
+            Box::new(move |command, token| start(command, Some(token)))
         },
         in_a_window,
     );
@@ -1187,6 +1194,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     screen_saver::serve(in_a_window, move |by, change| {
         waking.send_request(ClientRequest::HeldAwakeByTheScreenSaver { by, change });
     });
+    // Applications' "Show in folder", unless the user opens folders elsewhere.
+    if folders_open_in_files(&Places::of_this_process()) {
+        file_manager::serve(in_a_window, Box::new(move |command| start(command, None)));
+    }
     // The chords applications hold, which ride on the portal requests.
     let publishing = Arc::clone(&hub);
     hub.portals.listen_for_shortcuts(move |shortcuts| {

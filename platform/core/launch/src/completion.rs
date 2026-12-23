@@ -337,6 +337,10 @@ fn takes(verb: &str) -> Option<Takes> {
                     value: Some(Value::Free),
                 },
                 Flag {
+                    name: "--in-folder",
+                    value: None,
+                },
+                Flag {
                     name: "--agent",
                     value: Some(Value::AgentSession),
                 },

@@ -33,6 +33,7 @@ domicile open <file|url>          # a web link in the running desktop; anything 
 domicile open --app <url|module>  # a site, or an app module, in an app window (WEB-APPS.md, APP-MODULES.md)
 domicile open --which <file|url>  # print the desktop file id `open` would run; nothing for a web link
 domicile open --with <app> <file|folder>  # open it with the app of that desktop file id
+domicile open --in-folder <file|folder>  # show it in its folder, picked in Files
 domicile install-app <url>        # write a desktop entry from the site's web app manifest; needs no desktop
 domicile uninstall-app <url>      # remove the entry and icon install-app wrote, given its address or start URL
 domicile screenshot               # the shell's interactive screenshot (Print in manganese)

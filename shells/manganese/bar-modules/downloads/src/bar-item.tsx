@@ -37,9 +37,9 @@ export const Downloads = () => {
       onRemove={domicile.downloads.remove}
       onShowInFolder={(path) => {
         domicile.apps
-          .openFile(path.slice(0, path.lastIndexOf("/")))
-          .then((opened) => {
-            opened.match({
+          .showInFolder(path)
+          .then((shown) => {
+            shown.match({
               Err: (error) => {
                 throw new Error(error.message);
               },
@@ -48,7 +48,7 @@ export const Downloads = () => {
           })
           .catch((error: unknown) => {
             // biome-ignore lint/suspicious/noConsole: surfacing a failed launch
-            console.error(`Could not open the folder of ${path}`, error);
+            console.error(`Could not show ${path} in its folder`, error);
           });
       }}
       popsUp={popsUp}

@@ -30,6 +30,13 @@ const OWN_APPS: [&str; 4] = [FILES, "history", "scanner", "settings"];
 /// The own app that shows folders.
 const FILES: &str = "files";
 
+/// The desktop file id that opens folders in Files.
+const FOLDERS_IN_FILES: &str = "domicile-open-folder.desktop";
+
+/// What ends Files' page to pick what it names, even a folder. The path is
+/// percent-encoded, so holds no `?`. `apps/files/src/start.ts` reads it.
+const PICKED: &str = "?pick";
+
 /// What opening a target does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Opening {
@@ -89,6 +96,8 @@ pub enum OpenError {
     OpensNoFiles { id: String, target: String },
     #[error("{target} names a page its app does not have")]
     NoSuchPage { target: String },
+    #[error("{target} is no file or folder, so it is in no folder")]
+    NotAFile { target: String },
 }
 
 /// What `domicile open --app` does with a target.
@@ -144,7 +153,10 @@ pub fn app_opening(target: &str, here: &Path) -> Result<AppOpening, OpenError> {
         }
     };
     if found.is_dir() {
-        files_at(target, &path)
+        Ok(AppOpening::OwnApp(OwnApp {
+            name: FILES,
+            page: Some(files_page(target, &path)?),
+        }))
     } else if !is_page(&path) {
         Ok(AppOpening::Module {
             entry: target.to_string(),
@@ -155,26 +167,26 @@ pub fn app_opening(target: &str, here: &Path) -> Result<AppOpening, OpenError> {
     }
 }
 
-/// Running Files at the folder `path`, which the user named `target`.
-fn files_at(target: &str, path: &Path) -> Result<AppOpening, OpenError> {
-    let unreadable = |why: std::io::Error| OpenError::Unreadable {
-        path: target.to_string(),
-        why: why.to_string(),
-    };
+/// Files' page at `path`, which the user named `target`.
+fn files_page(target: &str, path: &Path) -> Result<String, OpenError> {
     // As the user named it, links and all, unless `..` needs them followed.
-    let folder = if path.components().any(|part| part == Component::ParentDir) {
+    let named = if path.components().any(|part| part == Component::ParentDir) {
         path.canonicalize()
     } else {
         std::path::absolute(path)
     }
-    .map_err(unreadable)?;
-    let folder = folder
+    .map_err(|why| unreadable(target, &why))?;
+    let named = named
         .to_str()
-        .ok_or_else(|| unreadable(std::io::ErrorKind::InvalidFilename.into()))?;
-    Ok(AppOpening::OwnApp(OwnApp {
-        name: FILES,
-        page: Some(percent_encoded(folder, PATH)),
-    }))
+        .ok_or_else(|| unreadable(target, &std::io::ErrorKind::InvalidFilename.into()))?;
+    Ok(percent_encoded(named, PATH))
+}
+
+fn unreadable(target: &str, why: &std::io::Error) -> OpenError {
+    OpenError::Unreadable {
+        path: target.to_string(),
+        why: why.to_string(),
+    }
 }
 
 /// Whether `path` is a web page, which opens in an app window as an address
@@ -235,6 +247,39 @@ pub fn opening_with(
             id: id.to_string(),
             target: target.to_string(),
         })
+}
+
+/// What showing the file or folder `target`, a path relative to `here` or a
+/// `file:` address, in its folder does: picks it in Files, or opens the folder
+/// in the app the user opens folders with instead.
+pub fn in_folder(target: &str, here: &Path, places: &Places) -> Result<Opening, OpenError> {
+    let path = match scheme(target).as_deref() {
+        Some("file") => here.join(file_path(target)),
+        Some(_) => {
+            return Err(OpenError::NotAFile {
+                target: target.to_string(),
+            })
+        }
+        None => here.join(target),
+    };
+    std::fs::symlink_metadata(&path).map_err(|why| unreadable(target, &why))?;
+    let page = files_page(target, &path)?;
+    // The root is in no folder.
+    let folder = path.parent().unwrap_or(&path);
+    Ok(match file_opening(target, folder, places)? {
+        Resolved::Run { id, .. } if id == FOLDERS_IN_FILES => Opening::OwnApp(OwnApp {
+            name: FILES,
+            page: Some(format!("{page}{PICKED}")),
+        }),
+        Resolved::Run { argv, .. } => Opening::Run(argv),
+        Resolved::Browse(url) => Opening::Browse(url),
+        Resolved::OwnApp(app) => Opening::OwnApp(app),
+    })
+}
+
+/// Whether the desk at `places` opens folders in Files.
+pub fn folders_open_in_files(places: &Places) -> bool {
+    handler(&["inode/directory"], places).is_ok_and(|handler| handler.id == FOLDERS_IN_FILES)
 }
 
 /// Whether a shell page may claim `target`, an address whose scheme is

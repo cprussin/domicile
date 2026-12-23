@@ -84,6 +84,16 @@ pub fn file_command(path: &Path, app: Option<&str>, places: &Places) -> io::Resu
         })
 }
 
+/// The command that shows the file or folder at the absolute `path` in its
+/// folder.
+pub fn in_folder_command(path: &Path) -> io::Result<Vec<String>> {
+    path.symlink_metadata()?;
+    let path = path.to_str().ok_or(io::ErrorKind::InvalidFilename)?;
+    Ok(["domicile", "open", "--in-folder", path]
+        .map(Into::into)
+        .to_vec())
+}
+
 /// The command that opens the address `url`.
 pub fn address_command(url: &str) -> io::Result<Vec<String>> {
     address_scheme(url)?;

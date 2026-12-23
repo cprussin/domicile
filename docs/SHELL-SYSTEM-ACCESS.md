@@ -120,6 +120,8 @@ sent.match({
   `apps.openLink(url)` opens an address as `domicile open` does, and
   `apps.linkOpener(url)` names the application that would. A `file:` address
   is refused.
+- `apps.showInFolder(path)` picks a file in Files, or opens its folder in the
+  app the user opens folders with.
 - `capture.screenshot()` takes an interactive Screenshot portal screenshot as if the
   shell were the app: `<PortalDialogs />` draws the dialog, and the call
   resolves with `ScreenshotKept.Saved(path)`, `ScreenshotKept.Copied()` when
@@ -261,7 +263,7 @@ recorded output.
 | The lock and PAM | must outlive the page ([LOCK.md](LOCK.md)) |
 | Notifications, tray, portals | D-Bus servers that own a bus name |
 | The home file index and `searchFiles` | speed: only the matches cross to the page |
-| Desktop entries, `mimeapps.list`, shared MIME info and icon themes (`apps`, `open_app`, `open_terminal`, `run_command`, `open_file`, `open_address`, `address_opener`, `openers`, `default_apps`, `app_names`, `icons`, `desk_terminal`) | one reader, `domicile_xdg`'s, so what a shell lists, offers and draws agrees with what `domicile open`, the tray and notifications do |
+| Desktop entries, `mimeapps.list`, shared MIME info and icon themes (`apps`, `open_app`, `open_terminal`, `run_command`, `open_file`, `show_in_folder`, `open_address`, `address_opener`, `openers`, `default_apps`, `app_names`, `icons`, `desk_terminal`) | one reader, `domicile_xdg`'s, so what a shell lists, offers and draws agrees with what `domicile open`, the tray and notifications do |
 | Launching apps (`spawn`) | a client outlives a shell reload and runs on the compositor's Wayland display |
 | Clipboard history (`copyClipboardEntry`, `removeClipboardEntry`) | the compositor serves the paste, so it outlives the client that copied; full text stays out of the page ([CLIPBOARD.md](../shells/manganese/clipboard/docs/CLIPBOARD.md)) |
 | The screen's color temperature (`set_color_temperature`) | only the engine reaches the display's gamma ramp ([Night light](DISPLAYS.md#night-light-and-gamma-control)) |
@@ -270,7 +272,7 @@ recorded output.
 ## Wire
 
 - Page to compositor: `system_request { id, request }`. `request` starts a
-  call (`read_file`, `write_file`, `create_dir`, `read_dir`, `stat`, `apps`, `open_app`, `open_terminal`, `run_command`, `open_file`, `open_address`, `address_opener`, `openers`, `default_apps`, `app_names`, `icons`, `desk_terminal`, `watch`, `watch_devices`, `spawn`,
+  call (`read_file`, `write_file`, `create_dir`, `read_dir`, `stat`, `apps`, `open_app`, `open_terminal`, `run_command`, `open_file`, `show_in_folder`, `open_address`, `address_opener`, `openers`, `default_apps`, `app_names`, `icons`, `desk_terminal`, `watch`, `watch_devices`, `spawn`,
   `dbus_call`, `dbus_match`, `screenshot`, `screen_record`, `preview_window`, `login_form`, `fill_login`, `shell_commands`, `answer_shell_command`, `complete_shell`, `send_shell`, `claim_links`, `open_link`,
   `idle_after`, `idle_before_blanking`, `idle_holds`, `unlock_refusals`, `set_window_states`, `window_requests`, `bells`, `shortcuts_inhibitor`,
   `virtual_monitor`, `resize_virtual_monitor`, `sleep_displays`, `wake_displays`, `agent`, `agents`, `stop_agent`, `forget_agent`, `keymaps`, `select_keymap`, `screen_keyboard`, `screen_keyboard_input`, `screen_keyboard_key`, `set_color_temperature`)

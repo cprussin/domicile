@@ -2972,6 +2972,12 @@ pub enum SystemRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<String>,
     },
+    /// Show the file or folder at `path` in its folder, as `domicile open
+    /// --in-folder` does: picked in Files, or the folder alone in the
+    /// application the user opens folders with. Answered with
+    /// [`SystemReply::Launched`], or [`SystemErrorKind::NotFound`] when there
+    /// is no such file.
+    ShowInFolder { path: String },
     /// Open the address `url` as `domicile open` does: in a browser window,
     /// in the page that claims its scheme, or with the application for it. A
     /// `file:` address is refused: [`SystemRequest::OpenFile`] opens files.

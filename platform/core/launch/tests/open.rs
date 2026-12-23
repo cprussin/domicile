@@ -4,8 +4,8 @@ use std::fs;
 use std::path::Path;
 
 use domicile_launch::open::{
-    app_opening, check_own_app, claimable, opener, opening, opening_with, own_app, AppOpening,
-    OpenError, Opening, OwnApp, Places,
+    app_opening, check_own_app, claimable, folders_open_in_files, in_folder, opener, opening,
+    opening_with, own_app, AppOpening, OpenError, Opening, OwnApp, Places,
 };
 
 /// A directory holding `files`, as relative paths and text.
@@ -117,6 +117,70 @@ fn text_and_folders_open_with_what_text_plain_and_folders_default_to() {
             ]
         );
     }
+}
+
+#[test]
+fn showing_in_a_folder_picks_the_item_in_files() {
+    let desk = written(&[(
+        "applications/domicile-open-folder.desktop",
+        &app("domicile open --app %f", "inode/directory;"),
+    )]);
+    let home = written(&[("a b?.txt", "hi"), ("dir/x", "")]);
+    let places = places(desk.path(), "");
+    let page = |name: &str| {
+        Ok(Opening::OwnApp(OwnApp {
+            name: "files",
+            page: Some(format!("{}/{name}?pick", home.path().display())),
+        }))
+    };
+
+    assert_eq!(
+        in_folder("a b?.txt", home.path(), &places),
+        page("a%20b%3F.txt")
+    );
+    assert_eq!(
+        in_folder(
+            &format!("file://{}/dir/", home.path().display()),
+            Path::new("/"),
+            &places
+        ),
+        page("dir/")
+    );
+    assert!(folders_open_in_files(&places));
+}
+
+#[test]
+fn showing_in_a_folder_opens_the_users_other_app_for_folders() {
+    let desk = desk();
+    let home = written(&[("a.txt", "hi")]);
+    let places = places(desk.path(), "inode/directory=editor.desktop\n");
+
+    assert_eq!(
+        in_folder("a.txt", home.path(), &places),
+        Ok(Opening::Run(vec![
+            "editor".into(),
+            "-c".into(),
+            home.path().display().to_string()
+        ]))
+    );
+    assert!(!folders_open_in_files(&places));
+}
+
+#[test]
+fn only_a_file_that_is_there_is_shown_in_its_folder() {
+    let desk = desk();
+    let places = places(desk.path(), "inode/directory=editor.desktop\n");
+
+    assert!(matches!(
+        in_folder("gone.txt", desk.path(), &places),
+        Err(OpenError::Unreadable { .. })
+    ));
+    assert_eq!(
+        in_folder("https://example.com/a", desk.path(), &places),
+        Err(OpenError::NotAFile {
+            target: "https://example.com/a".into()
+        })
+    );
 }
 
 #[test]

@@ -29,6 +29,18 @@ describe("App", () => {
       ).toHaveTextContent("Home");
     });
 
+    it("starts on the file it is asked to show, which the focus scrolls to", async () => {
+      renderApp(TREE, {
+        start: {
+          folder: "/home/me/Pictures",
+          pick: "/home/me/Pictures/sea.jpg",
+        },
+      });
+      await listed("lake.jpg", "river.jpg", "sea.jpg");
+      expect(picked()).toEqual(["sea.jpg"]);
+      expect(await option("sea.jpg")).toHaveFocus();
+    });
+
     it("opens a folder by a double click, then goes back, forward and up", async () => {
       const { user } = renderApp(TREE);
       await user.dblClick(await option("Pictures"));

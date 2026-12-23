@@ -981,6 +981,17 @@ describe("starting applications", () => {
     ]);
   });
 
+  it("shows a file in its folder", async () => {
+    const host = new FakeHost();
+    const showing = system(host).showInFolder("a.zip");
+    host.reply(1, { kind: "launched" });
+
+    expect(await showing).toStrictEqual(Ok("opened"));
+    expect(host.calls).toStrictEqual([
+      [1, { call: "show_in_folder", path: "a.zip" }],
+    ]);
+  });
+
   it("opens an address, and names the application that would", async () => {
     const host = new FakeHost();
     const opening = system(host).openAddress("zoommtg:x");

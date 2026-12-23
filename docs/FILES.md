@@ -16,6 +16,10 @@ domicile://files`, opens it. It is an app module
 
 - `domicile open <folder>`, `xdg-open` and an app's "Show in folder" open
   Files, unless your `mimeapps.list` names another app for `inode/directory`.
+- "Show in folder" picks the file. Apps ask over D-Bus
+  (`org.freedesktop.FileManager1`), and scripts with `domicile open --in-folder
+  <file>`. A desk that starts with another app for folders leaves the D-Bus
+  name to it.
 - `domicile open --app <folder>` always opens Files.
 
 ## What it needs

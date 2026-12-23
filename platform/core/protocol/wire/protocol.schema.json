@@ -9925,6 +9925,23 @@
           ]
         },
         {
+          "description": "Show the file or folder at `path` in its folder, as `domicile open\n--in-folder` does: picked in Files, or the folder alone in the\napplication the user opens folders with. Answered with\n[`SystemReply::Launched`], or [`SystemErrorKind::NotFound`] when there\nis no such file.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "show_in_folder"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "call",
+            "path"
+          ]
+        },
+        {
           "description": "Open the address `url` as `domicile open` does: in a browser window,\nin the page that claims its scheme, or with the application for it. A\n`file:` address is refused: [`SystemRequest::OpenFile`] opens files.\nAnswered with [`SystemReply::Launched`].",
           "type": "object",
           "properties": {

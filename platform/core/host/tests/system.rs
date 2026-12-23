@@ -4584,6 +4584,28 @@ mod desk_apps {
     }
 
     #[test]
+    fn a_file_shows_in_its_folder_even_one_named_like_an_option() {
+        let (home, system, heard) = desk(&[("--electron", "")], None);
+        let (system, starts) = launching(system);
+        let show = |id: u32, path: &str| {
+            system.handle(id, SystemRequest::ShowInFolder { path: path.into() });
+            reply(&heard, id)
+        };
+
+        assert_eq!(show(1, "--electron"), SystemReply::Launched);
+        let path = home.path().join("--electron");
+        assert_eq!(
+            starts.recv().unwrap(),
+            (
+                words(&["domicile", "open", "--in-folder", path.to_str().unwrap()]),
+                None
+            )
+        );
+        assert_eq!(failure(show(2, "missing.txt")), SystemErrorKind::NotFound);
+        assert!(starts.try_recv().is_err());
+    }
+
+    #[test]
     fn an_address_opens_through_domicile_open_and_a_file_or_an_option_does_not() {
         let (_home, system, heard) = desk(&[], None);
         let (system, starts) = launching(system);
@@ -4826,6 +4848,7 @@ mod desk_apps {
                 app: None,
                 from: None,
             },
+            SystemRequest::ShowInFolder { path: "a".into() },
             SystemRequest::OpenAddress { url: "a:b".into() },
             SystemRequest::AddressOpener { url: "a:b".into() },
             SystemRequest::Openers { path: "a".into() },

@@ -1030,6 +1030,10 @@ export const systemRequestSchema = z.union([
     path: z.string(),
   }),
   z.object({
+    call: z.literal("show_in_folder"),
+    path: z.string(),
+  }),
+  z.object({
     call: z.literal("open_address"),
     url: z.string(),
   }),

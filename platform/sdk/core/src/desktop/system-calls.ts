@@ -182,6 +182,12 @@ export type System = {
     options?: { app?: string | undefined; from?: string | undefined },
   ) => Promise<Result<"opened", SystemError>>;
   /**
+   * Shows the file or folder at `path`, relative to the home or absolute, in
+   * its folder: picked in Files, or the folder alone in the application the
+   * user opens folders with. `NotFound` when there is no such file.
+   */
+  showInFolder: (path: string) => Promise<Result<"opened", SystemError>>;
+  /**
    * Opens the address `url` as `domicile open` does: in a browser window, in
    * the page that claims its scheme, or with the application for it. A `file:`
    * address is refused; {@link openFile} opens files.
@@ -787,6 +793,7 @@ export const system = (host: SystemHost): System => {
         },
         readShellCommand,
       ),
+    showInFolder: (path) => opening(calls, { call: "show_in_folder", path }),
     sleepDisplays: (display) =>
       oneShot(
         calls,

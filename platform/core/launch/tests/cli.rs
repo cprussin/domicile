@@ -348,6 +348,17 @@ fn open_with_which_asks_what_would_open_it() {
 }
 
 #[test]
+fn open_in_folder_takes_one_file() {
+    assert_eq!(
+        run(&["open", "--in-folder", "a.txt"]).unwrap(),
+        Invocation::OpenInFolder {
+            target: "a.txt".to_string()
+        }
+    );
+    assert_eq!(run(&["open", "--in-folder"]), Err(CliError::NothingToOpen));
+}
+
+#[test]
 fn open_with_an_app_takes_its_id_and_one_file() {
     assert_eq!(
         run(&["open", "--with", "gimp.desktop", "a.png"]).unwrap(),

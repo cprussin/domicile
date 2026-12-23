@@ -131,6 +131,7 @@ const CALLS: {
   "apps.openLink": Returns.Promise,
   "apps.openTerminal": Returns.Promise,
   "apps.runCommand": Returns.Promise,
+  "apps.showInFolder": Returns.Promise,
   "apps.terminal": Returns.Promise,
   "browser.answerMessageBox": Returns.Nothing,
   "browser.answerPopupMenu": Returns.Nothing,

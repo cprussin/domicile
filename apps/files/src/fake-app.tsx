@@ -11,6 +11,7 @@ import type { Drives } from "./drives";
 import type { Tree } from "./fake-files";
 import { fakeContents, fakeDrive, fakeStorage } from "./fake-files";
 import type { FilesService } from "./files-service";
+import type { Start } from "./start";
 import { storeIn } from "./store";
 
 type Over = {
@@ -18,6 +19,7 @@ type Over = {
   contents?: Parameters<typeof fakeContents>[0];
   folders?: Folders;
   service?: Partial<FilesService>;
+  start?: Start;
 };
 
 const NO_DRIVES: Drives = {
@@ -51,6 +53,7 @@ export const renderApp = (tree: Tree, over: Over = {}) => {
         },
       }}
       service={{ ...service, ...over.service }}
+      start={over.start}
       store={store}
     />,
   );

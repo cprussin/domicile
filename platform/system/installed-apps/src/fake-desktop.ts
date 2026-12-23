@@ -167,6 +167,7 @@ export const fakeDesktop = (
       openLink: unexpected,
       openTerminal: unexpected,
       runCommand: unexpected,
+      showInFolder: unexpected,
       terminal: () =>
         Promise.resolve(
           Ok(apps.terminal === undefined ? None() : Some([...apps.terminal])),

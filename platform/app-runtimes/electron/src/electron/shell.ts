@@ -3,7 +3,6 @@
 // Trashed items go to the desktop's trash, and a beep rings the compositor's
 // bell for the shell to sound.
 
-import { dirname } from "node:path";
 import { Priority, say } from "../journal.ts";
 
 /** Runs a command, answering its exit code and what it printed. */
@@ -22,8 +21,8 @@ export type ShellDesktop = {
 /** Electron's `shell`, on Domicile. */
 export const createShell = (run: Run, desktop: ShellDesktop) => {
   /** Opens `target` with `domicile open`: why it couldn't, or undefined. */
-  const open = async (target: string) => {
-    const { code, output } = await run(["domicile", "open", target]);
+  const open = async (target: string, ...flags: readonly string[]) => {
+    const { code, output } = await run(["domicile", "open", ...flags, target]);
     if (code === 0) {
       return undefined;
     } else {
@@ -60,9 +59,9 @@ export const createShell = (run: Run, desktop: ShellDesktop) => {
     },
     /** Opens a file with its default app: an empty string, or why it couldn't. */
     openPath: async (path: string) => (await open(path)) ?? "",
-    /** Opens the folder `path` is in. */
+    /** Shows `path` in its folder. */
     showItemInFolder: (path: string) => {
-      open(dirname(path)).then(
+      open(path, "--in-folder").then(
         (why) => {
           if (why !== undefined) {
             // Electron's showItemInFolder answers nothing, so the log is

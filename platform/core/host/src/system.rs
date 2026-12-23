@@ -521,6 +521,7 @@ pub fn reach(request: &SystemRequest) -> Reach {
         | SystemRequest::OpenTerminal { .. }
         | SystemRequest::RunCommand { .. }
         | SystemRequest::OpenFile { .. }
+        | SystemRequest::ShowInFolder { .. }
         | SystemRequest::OpenAddress { .. }
         | SystemRequest::AddressOpener { .. }
         | SystemRequest::Openers { .. }
@@ -596,6 +597,7 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::OpenTerminal { .. }
         | SystemRequest::RunCommand { .. }
         | SystemRequest::OpenFile { .. }
+        | SystemRequest::ShowInFolder { .. }
         | SystemRequest::OpenAddress { .. }
         | SystemRequest::AddressOpener { .. }
         | SystemRequest::Openers { .. }
@@ -690,6 +692,7 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::OpenTerminal { .. }
         | SystemRequest::RunCommand { .. }
         | SystemRequest::OpenFile { .. }
+        | SystemRequest::ShowInFolder { .. }
         | SystemRequest::OpenAddress { .. }
         | SystemRequest::AddressOpener { .. }
         | SystemRequest::Openers { .. }
@@ -1115,6 +1118,9 @@ impl System {
                     desk_apps::file_command(&home.join(path), app.as_deref(), places)
                 })
             }
+            SystemRequest::ShowInFolder { path } => self.launching(id, None, move |home, _| {
+                desk_apps::in_folder_command(&home.join(path))
+            }),
             SystemRequest::OpenAddress { url } => {
                 self.launching(id, None, move |_, _| desk_apps::address_command(&url))
             }
