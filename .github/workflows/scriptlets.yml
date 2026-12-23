@@ -77,7 +77,7 @@ jobs:
     if: github.event_name != 'pull_request' && needs.build.outputs.built == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # DOMICILE_BUILDS_TOKEN is only in `publish`, which only main may use.
+    # domicile-ci's key is only in `publish`, which only main may use.
     environment: publish
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -85,6 +85,14 @@ jobs:
         with:
           name: scriptlet-resources
           path: ${{ runner.temp }}/built
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: builds
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: cprussin
+          repositories: domicile-builds
+          permission-contents: write
       - run: .github/scripts/scriptlet-resources.sh --publish "$RUNNER_TEMP/built/resources.json"
         env:
-          GH_TOKEN: ${{ secrets.DOMICILE_BUILDS_TOKEN }}
+          GH_TOKEN: ${{ steps.builds.outputs.token }}

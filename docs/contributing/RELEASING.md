@@ -143,9 +143,15 @@ use, so no branch's workflow can read one.
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | secret | An R2 token that reads and writes the bucket. |
 | `AUR_SSH_KEY` | secret | The AUR account's SSH key. |
 | `PUBLISH_APP_PRIVATE_KEY`, `PUBLISH_APP_CLIENT_ID` | secret, variable | The `domicile-publish` app, which pushes `stable`, `site`, `release` and the release tags. |
+| `CI_APP_PRIVATE_KEY`, `CI_APP_CLIENT_ID` | secret, variable | The `domicile-ci` app, which publishes builds, opens CI's pull requests and pushes write-backs. |
 | `R2_ACCOUNT_ID` | optional variable | Overrides the Cloudflare account. |
 | `DOMICILE_R2_BUCKET` | optional variable | Overrides the bucket, `domicile-packages`. |
 | `DOMICILE_REPO_URL` | optional variable | Overrides the bucket's public address, https://packages.domicile-desktop.com. |
+
+The `domicile-ci` app is installed on `cprussin/domicile` and
+`cprussin/domicile-builds` only, with Contents, Pull requests and Workflows
+read and write. Each job mints a token from its key that lasts an hour at most
+and names the one repository and the permissions the job needs.
 
 To change the signing key, put the new one in `DOMICILE_SIGNING_KEY`. The
 next release sees that `domicile.asc` changed, signs every package the

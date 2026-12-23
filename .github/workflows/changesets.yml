@@ -59,7 +59,7 @@ jobs:
   version:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    # DOMICILE_WRITEBACK_TOKEN is only in `publish`, which only main may use.
+    # domicile-ci's key is only in `publish`, which only main may use.
     environment: publish
     steps:
       # The action pushes with its own token; a persisted GITHUB_TOKEN would
@@ -74,11 +74,19 @@ jobs:
         with:
           no-cache: true
       - run: bun install --frozen-lockfile
-      # With DOMICILE_WRITEBACK_TOKEN: a pull request GITHUB_TOKEN opens runs
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: writeback
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+      # With domicile-ci's token: a pull request GITHUB_TOKEN opens runs
       # no checks. See platform/core/engine/docs/RELEASES.md.
       - uses: changesets/action@ae32849d5ba541f9ae29e40e22a623bc13562f51 # v2.1.2
         with:
           version-script: bun run version-packages
           pr-title: Version packages
           commit-message: Version packages
-          github-token: ${{ secrets.DOMICILE_WRITEBACK_TOKEN }}
+          github-token: ${{ steps.writeback.outputs.token }}

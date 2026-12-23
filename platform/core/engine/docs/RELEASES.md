@@ -40,8 +40,11 @@ How CI publishes prebuilt engines and how the flake picks one.
   [`cprussin/domicile-builds`](https://github.com/cprussin/domicile-builds),
   not here, so people watching this repository hear only of real releases.
 - `DOMICILE_BUILDS_REPO` overrides the repository.
-- The publish steps need the secret `DOMICILE_BUILDS_TOKEN`: a fine-grained
-  token with Contents read and write on that repository.
+- Workflows on main publish there as the
+  [`domicile-ci` app](/docs/contributing/RELEASING.md#secrets). `engine.yml`
+  publishes a pull request's engine with the repository secret
+  `DOMICILE_BUILDS_TOKEN`, a fine-grained token with Contents read and write
+  on that repository.
 - Releases there are tagged on its default branch; the body names the
   Domicile commit.
 - `builds-prune.yml` deletes builds older than a week each day, except what
@@ -105,15 +108,12 @@ On a pull request that changes the series, `engine.yml`:
 `engine-release.yml` opens a pull request that updates `engine-official.nix`
 (`.github/scripts/engine-official-repin.sh`), with auto-merge on.
 
-It needs the secret `DOMICILE_WRITEBACK_TOKEN`. A pull request
-opened by `GITHUB_TOKEN` starts no checks. The secret is a fine-grained personal access token:
+It opens it as the [`domicile-ci` app](/docs/contributing/RELEASING.md#secrets),
+because a pull request opened by `GITHUB_TOKEN` starts no checks. The
+repository allows auto-merge (Settings → General → Pull Requests).
 
-- Repository access: `cprussin/domicile` only.
-- Permissions: Contents, Pull requests and Workflows, read and write.
-- The repository allows auto-merge (Settings → General → Pull Requests).
-
-It lives in the `publish` environment, which only main may use, so no pull
-request's own workflow can read it. A pull request's write-back (`engine.yml`,
+The app's key lives in the `publish` environment, which only main may use, so
+no pull request's own workflow can read it. A pull request's write-back (`engine.yml`,
 `docs-media.yml`, `renovate-fixup.yml`) bundles its commit, and `writeback.yml`,
-running main's code, pushes it with this token, so the push starts CI
+running main's code, pushes it as the app, so the push starts CI
 (`.github/scripts/writeback-apply.sh`).

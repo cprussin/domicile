@@ -57,7 +57,7 @@ jobs:
     with:
       ref: ${{ needs.promote.outputs.promoted }}
       publish: true
-    # DOMICILE_BUILDS_TOKEN, to publish into cprussin/domicile-builds.
+    # domicile-ci's key, to publish into cprussin/domicile-builds.
     secrets: inherit
 
   nix-cache:
