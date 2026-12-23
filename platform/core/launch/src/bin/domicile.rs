@@ -55,7 +55,7 @@ use domicile_launch::compositor_socket::{
     act_on_window, agents, ask_for_window, complete_shell, config_overrides, configure_display,
     displays, emulate, forget_agent, idle_time, inputs, launch, lock, monitors, open_link,
     power_displays, screen_record, screenshot, send_shell, set_log_levels, shell_bindings,
-    shell_commands, shoot_desk, status, stop_agent, theme, windows,
+    shell_commands, shoot_desk, status, stop_agent, theme, windows, CompositorError,
 };
 use domicile_launch::config_check::check;
 use domicile_launch::config_path::{config_file, ConfigFile};
@@ -71,6 +71,7 @@ use domicile_launch::electron_wrapper::{record, through_wrappers, WrapperError, 
 use domicile_launch::engine_log::EngineLog;
 use domicile_launch::engine_log_levels::{engine_levels, starting_switches};
 use domicile_launch::environment::process_env;
+use domicile_launch::freeze::{watch, Part, Patience};
 use domicile_launch::graphical_session;
 use domicile_launch::heard::Heard;
 use domicile_launch::help::{command_help, error, overview, version_lines, with_usage};
@@ -123,7 +124,7 @@ use domicile_launch::version::engine as engine_version;
 use domicile_log::journal::{self, stderr_is_the_journal};
 use domicile_mcp as mcp;
 use domicile_protocol::{
-    focused_window, LogLevels, Theme, WatchTopic, WindowKind, ASKING_FOR_A_WINDOW,
+    focused_window, ChromeMessage, LogLevels, Theme, WatchTopic, WindowKind, ASKING_FOR_A_WINDOW,
 };
 use domicile_xdg::base_dirs::domicile_state;
 
@@ -2630,6 +2631,7 @@ fn one_part(
             }
         }
     }
+    end_the_part_that_freezes(desktop, running);
     let exit = running.until_one_exits();
     match restarts(&exit, desktop.platform) {
         // The other part keeps serving. A compositor rejoins the next engine
@@ -2649,6 +2651,62 @@ fn one_part(
             PartAttempt::Failed { part, lived }
         }
         None => ended(&exit, over),
+    }
+}
+
+/// Watches the engine and the compositor until one exits, ending one that
+/// freezes. See `domicile_launch::freeze`.
+fn end_the_part_that_freezes(desktop: &Desktop, running: &Running) {
+    let part = |what, ask| {
+        let (pid, pid_fd) = running.process(what);
+        Part {
+            what,
+            pid,
+            pid_fd,
+            ask,
+        }
+    };
+    let engine = desktop.places.command.clone();
+    let compositor = desktop.places.chrome_socket.clone();
+    // The compositor waits for the engine, so the engine is first.
+    let parts = vec![
+        part(
+            "engine",
+            Arc::new(move || until_the_engine_answers(&engine)),
+        ),
+        part(
+            "compositor",
+            Arc::new(move || until_the_compositor_answers(&compositor)),
+        ),
+    ];
+    std::thread::spawn(move || watch(parts, &Patience::default()));
+}
+
+/// Longer than a freeze lasts, for a question only its part's end cuts short.
+const HOWEVER_LONG: Duration = Duration::from_secs(60 * 60);
+
+/// Returns once the engine's main thread answers, or it is gone.
+fn until_the_engine_answers(socket: &Path) {
+    // Any answer will do, and an engine that hung up is gone.
+    let _ = browser_windows(socket, HOWEVER_LONG);
+}
+
+/// Returns once the compositor's main thread answers, or it is gone.
+fn until_the_compositor_answers(socket: &Path) {
+    // The connection has a thread of its own, which gives up on a frozen main
+    // thread after a while and refuses. A refusal at once is the main thread's.
+    loop {
+        let asked = Instant::now();
+        let answer = config_overrides(
+            socket,
+            ChromeMessage::WhichConfigOverrides,
+            Some(HOWEVER_LONG),
+        );
+        let gave_up = matches!(answer, Err(CompositorError::Refused { .. }))
+            && asked.elapsed() >= Duration::from_secs(1);
+        if !gave_up {
+            return;
+        }
     }
 }
 
