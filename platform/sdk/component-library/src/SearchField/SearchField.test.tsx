@@ -64,6 +64,22 @@ describe(SearchField, () => {
       expect(field()).toHaveFocus();
     });
 
+    it("leaves / to an app that uses it, and shows its other key", async () => {
+      const { user } = renderField({ hotkey: true, slash: false });
+      await user.keyboard("/");
+      expect(field()).not.toHaveFocus();
+      expect(screen.getByText("Ctrl F")).toBeInTheDocument();
+      await user.keyboard("{Control>}f{/Control}");
+      expect(field()).toHaveFocus();
+    });
+
+    it("stays out of a dialog's way", async () => {
+      const { user } = renderField({ hotkey: true });
+      await user.click(screen.getByRole("button", { name: "Replace" }));
+      await user.keyboard("/{Control>}f{/Control}");
+      expect(field()).not.toHaveFocus();
+    });
+
     it("shows its key while it is empty", async () => {
       const { user } = renderField({ hotkey: true });
       expect(screen.getByText("/")).toBeInTheDocument();
@@ -83,14 +99,14 @@ describe(SearchField, () => {
 const field = () => screen.getByRole("searchbox", { name: "Search history" });
 
 const renderField = (
-  props: Pick<ComponentProps<typeof SearchField>, "hotkey"> = {},
+  props: Pick<ComponentProps<typeof SearchField>, "hotkey" | "slash"> = {},
 ) => {
   render(<Searched {...props} />);
   return { user: userEvent.setup() };
 };
 
 const Searched = (
-  props: Pick<ComponentProps<typeof SearchField>, "hotkey">,
+  props: Pick<ComponentProps<typeof SearchField>, "hotkey" | "slash">,
 ) => {
   const [search, setSearch] = useState("");
   return (
@@ -103,6 +119,9 @@ const Searched = (
       />
       <input aria-label="Name" />
       <input aria-label="Glass" type="radio" />
+      <div role="dialog">
+        <button type="button">Replace</button>
+      </div>
     </>
   );
 };

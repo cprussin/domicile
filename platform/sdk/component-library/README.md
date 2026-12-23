@@ -52,6 +52,7 @@ Each export is `@domicile-desktop/sdk-component-library/<name>`.
 | `MenuBar` | An app's menu bar. |
 | `ModalDialog` | Modal dialog with `title`, `footer` and `trigger` props. `screen` centers it on a display and dims only that one; `wide` dims and blocks every display. The same module's `PinnedDialog` around one keeps it on the display it opened on and leaves the others usable. |
 | `useSpringFrom` | Hook: a ref for a popup that springs from an element, as `ModalDialog`'s does. |
+| `NavItem` | A place to go in an app's sidebar, marked while the window shows it. |
 | `Notice` | Pill that briefly shows a change, such as a zoom level or volume, with an optional level meter. Key it per change. |
 | `ContextMenu` | Menu opened at a point, such as a right click's. Parts: `Item`, `CheckboxItem`, `RadioGroup` and `RadioItem`, `Submenu`, `Separator`. Items take an `icon` and a `mnemonic`, whose letter chooses them. |
 | `Panel` | Titled panel: a `PanelHeader`, then its content a step apart. `PanelAction` puts the content's controls in the header. |
@@ -69,7 +70,7 @@ Each export is `@domicile-desktop/sdk-component-library/<name>`.
 | `Screen` | Renders its children once per selected display. |
 | `DisplayProvider` | Supplies the host's displays to `Screen`. |
 | `display-source` | `Display` and `DisplaySource` types for `DisplayProvider`. |
-| `SearchField` | Search over the page or list it heads. Escape empties it, then leaves it; `hotkey` gives it `/` and Ctrl+F, for the one search a window has. |
+| `SearchField` | Search over the page or list it heads. Escape empties it, then leaves it; `hotkey` gives it `/` and Ctrl+F, for the one search a window has, and `slash={false}` leaves it Ctrl+F alone. |
 | `Select` | Select / listbox. |
 | `SlideOver` | Drawer anchored to a screen edge. |
 | `SliderRow` | A slider with what it sets, its value and an optional button, lined up with the rows around it. |
