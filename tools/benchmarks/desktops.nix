@@ -123,14 +123,17 @@ let
     '';
   };
 
+  processNames = ./vm/process-names.sh;
+
   # The 25 programs holding the most proportional memory, as JSON: by name,
-  # Chromium's processes by their type, and bun's by the script they run
-  # (Domicile runs each Electron app's main process, and its children, in
-  # bun), so a sum says which part holds it.
+  # Chromium's processes by their type, and Domicile's Electron hosts' and
+  # Bun's by the script they run, so a sum says which part holds it.
   top = pkgs.writeShellApplication {
     name = "bench-top";
-    runtimeInputs = [ pkgs.coreutils pkgs.gawk pkgs.gnugrep pkgs.jq ];
+    runtimeInputs = [ pkgs.coreutils pkgs.gawk pkgs.gnugrep pkgs.gnused pkgs.jq ];
     text = ''
+      # shellcheck source=/dev/null
+      . ${processNames}
       for dir in /proc/[0-9]*; do
         # PSS, and the part of it files don't back (anonymous and shared
         # memory).
@@ -141,17 +144,7 @@ let
           END { if (pss != "") print pss, (seen == 2 ? own : "-") }' "$dir/smaps_rollup" 2>/dev/null) || continue
         name=$(cat "$dir/comm" 2>/dev/null) || continue
         args=$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null) || continue
-        type=$(grep -o -- '--type=[^ ]*' <<<"$args" | head -1 | cut -d= -f2) || true
-        # A utility process by its service: the network, storage, audio.
-        service=$(grep -o -- '--utility-sub-type=[^ ]*' <<<"$args" | head -1 | cut -d= -f2) || true
-        type="$type''${service:+:$service}"
-        if [ "$name" = bun ]; then
-          type=$(grep -oE '[^ /]+\.(ts|js|mjs|cjs)( |$)' <<<"$args" | tail -1 | tr -d ' ') || true
-          # Whose: Domicile's Slack host and editor host both run main.ts.
-          app=$(grep -oE -m1 'slack|codium|vscode' <<<"$args" | head -1) || true
-          type="$type''${app:+:$app}"
-        fi
-        [ -n "$pss" ] && printf '%s\t%s\t%s\n' "$pss" "$own" "$name''${type:+[$type]}"
+        [ -n "$pss" ] && printf '%s\t%s\t%s\n' "$pss" "$own" "$(process_name "$name" "$args")"
       done |
         awk -F'\t' '{ sum[$3] += $1; if ($2 == "-") unsplit[$3] = 1; else own[$3] += $2 } END { for (name in sum) printf "%d\t%s\t%s\n", sum[name], (name in unsplit ? "-" : own[name] + 0), name }' |
         sort -rn | head -25 |
@@ -168,18 +161,14 @@ let
     name = "bench-threads";
     runtimeInputs = [ pkgs.coreutils pkgs.gnugrep ];
     text = ''
+      # shellcheck source=/dev/null
+      . ${processNames}
       for dir in /proc/[0-9]*; do
         program=$(cat "$dir/comm" 2>/dev/null) || continue
         # Chromium's children rewrite their command line as one string, so
-        # the type is found among spaces as well as NULs.
-        type=$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null | grep -o -- '--type=[^ ]*' | head -1) || true
-        label="$program''${type:+[''${type#--type=}]}"
-        if [ "$program" = bun ]; then
-          # Whose, as bench-top tells them: Domicile's Slack host and editor
-          # host are both bun.
-          app=$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null | grep -oE -m1 'slack|codium|vscode' | head -1) || true
-          label="$program''${app:+[$app]}"
-        fi
+        # the names are found among spaces, not NULs.
+        args=$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null) || true
+        label=$(thread_owner "$program" "$args")
         for task in "$dir"/task/[0-9]*; do
           stat=$(cat "$task/stat" 2>/dev/null) || continue
           thread=$(cat "$task/comm" 2>/dev/null) || continue
@@ -195,6 +184,24 @@ let
       done
       read -r _ _ _ _ _ _ irq softirq _ </proc/stat
       printf 'kernel/irq\t(kernel)/irq\t%d\nkernel/softirq\t(kernel)/softirq\t%d\n' "$irq" "$softirq"
+    '';
+  };
+
+  # The editor's processes: every one of alice's whose command line runs from
+  # VSCodium's package (lib/vscode).
+  editorProcesses = pkgs.writeShellApplication {
+    name = "bench-editor-processes";
+    runtimeInputs = [ pkgs.coreutils pkgs.gnugrep pkgs.gnused ];
+    text = ''
+      # shellcheck source=/dev/null
+      . ${processNames}
+      for dir in /proc/[0-9]*; do
+        grep -qE '^Uid:[[:space:]]+1000[[:space:]]' "$dir/status" 2>/dev/null || continue
+        args=$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null) || continue
+        case "$args" in *vscodium* | */lib/vscode/*) ;; *) continue ;; esac
+        name=$(cat "$dir/comm" 2>/dev/null) || continue
+        editor_process "$name" "$args"
+      done | sort
     '';
   };
 
@@ -1207,6 +1214,7 @@ let
     environment.systemPackages = [
       sample
       top
+      editorProcesses
       threads
       console
       evaluate

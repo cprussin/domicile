@@ -1600,26 +1600,6 @@ HOST_WARNINGS = (
     " | sed -E 's,slack://[^ ]*,slack://masked,g; s,magic-login/[^ ]*,magic-login/…,g; s,([A-Za-z][A-Za-z0-9+.-]*:(//|\\\\/\\\\/)[^ ?#]*)[?#][^ ]*,\\1,g' | sort -u | head -50 || true"
 )
 
-# The editor's processes, one line each, sorted (a Node service elsewhere
-# shows its Chromium type, node.mojom.NodeService): every one of alice's
-# processes whose command line runs from VSCodium's package (lib/vscode), labeled by its program and
-# Chromium type, or for bun, the script it runs.
-EDITOR_PROCESSES = (
-    "for dir in /proc/[0-9]*; do"
-    " grep -qE '^Uid:[[:space:]]+1000[[:space:]]' $dir/status 2>/dev/null || continue;"
-    " args=$(tr '\\0' ' ' <$dir/cmdline 2>/dev/null) || continue;"
-    " case $args in *vscodium*|*/lib/vscode/*) ;; *) continue;; esac;"
-    " name=$(cat $dir/comm 2>/dev/null) || continue;"
-    " type=$(grep -oE -- '--(type|utility-sub-type)=[^ ]*' <<<\"$args\" | tail -1 | cut -d= -f2 || true);"
-    " script=$(grep -oE '[^ /]+\\.(ts|js|mjs|cjs)( |$)' <<<\"$args\" | head -1 | tr -d ' ' || true);"
-    # Domicile's utility processes all run one script: each by the module
-    # it was forked with, as a Node service (Electron's utilityProcess).
-    " case $args in *utility-process-child.ts\\ *) rest=${args#*utility-process-child.ts };"
-    " module=${rest%% *}; script=\"node-service:${module##*/}\";; esac;"
-    " echo \"$name${type:+[$type]}${script:+ $script}\";"
-    " done | sort"
-)
-
 # Each program's package, from the processes' executables and the paths
 # in their command lines: which engine, Chromium, Slack and VSCodium, and
 # which compositor and desktop parts (sway's, Hyprland's, GNOME's, Plasma's,
@@ -1785,7 +1765,7 @@ def survivors():
         ("GPU processes", "--type=gpu-process"),
         # The apps' Node side: Electron's Node services elsewhere (VSCodium's
         # extension host, shared process, pty host), Domicile's Electron
-        # hosts and the utility processes they fork on bun.
+        # hosts and the utility processes they fork.
         (
             "apps' Node processes",
             "--utility-sub-type=node.mojom.NodeService|app-runtimes/electron/src/main\\.ts|utility-process-child"
@@ -2466,9 +2446,9 @@ try:
                 .strip()
                 .splitlines(),
             },
-            # The editor's processes, by program and Chromium type or bun
+            # The editor's processes, by program and Chromium type or
             # script: its extension host and any helper an extension started.
-            "editorProcesses": machine.succeed(EDITOR_PROCESSES).splitlines()
+            "editorProcesses": machine.succeed("bench-editor-processes").splitlines()
             if "editor" in WORKLOADS[WORKLOAD]
             else [],
             "focus": FOCUS,

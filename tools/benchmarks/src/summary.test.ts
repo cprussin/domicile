@@ -1606,7 +1606,7 @@ describe("Electron host warnings", () => {
     const rows = summarize([
       {
         ...run("domicile", "chat-web-and-editor", 4096),
-        editorProcesses: ["bun extensionHostProcess.js"],
+        editorProcesses: ["electron-host main.ts"],
       },
       {
         ...run("sway", "chat-web-and-editor", 4096),
@@ -1626,7 +1626,7 @@ describe("Electron host warnings", () => {
       {
         ...run("domicile", "chat-web-and-editor", 4096),
         animations: { slack: 0 },
-        editorProcesses: ["bun node-service:extensionHostProcess.js"],
+        editorProcesses: ["electron-host node-service:extensionHostProcess.js"],
         stalls: ["domicile: frame sink 3 got no begin frames"],
       },
       {

@@ -255,7 +255,8 @@ Each run also takes measures once (`measures`, titled in `src/summary.ts`):
   shortly after the window ends (after its last checks, about 15 to 30
   seconds on), before the end screenshot, each by its median over
   the group's runs, Chromium's processes by type (and a utility process by
-  its service), bun's by the script they run and the app it runs it for.
+  its service), an Electron host's by the script it runs and the app it runs
+  it for.
   Each also records the part of its PSS that files don't back (`ownKib`).
 - **Why the memory tables can disagree**: a process's PSS counts the files
   it maps, its programs' and libraries' code among them, which
@@ -351,9 +352,9 @@ still differs, and which way it leans:
   workload here): that leans against those three in `rest`. swaybar, the
   run's waybar, Domicile's bar and Plasma's panel have a tray, so Slack's
   icon is drawn there; GNOME's panel has none by design, a small lean
-  toward GNOME. Domicile's bar also has quick settings and checks for
-  hardware every 10 seconds (audio, Bluetooth, backlight, battery) and the
-  network every 5, where
+  toward GNOME. Domicile's bar also has quick settings and follows
+  the hardware's state (audio, Bluetooth, backlight, battery, network), read
+  when the kernel says a device changed, where
   swaybar and waybar show only workspaces, the tray and the clock: that
   leans against Domicile beside sway and Hyprland (GNOME's and Plasma's
   panels have quick settings too).
@@ -462,8 +463,9 @@ still differs, and which way it leans:
   if one lacks a flag the run gives it, so a flag a wrapper dropped can't
   pass unseen.
 - **The apps' runtime**: on Domicile, Slack's and VSCodium's main process,
-  extension host and other Node processes run on Bun (JavaScriptCore), not
-  on Electron's Node (V8). The run checks the editor did the same work on
+  extension host and other Node processes run on the Node built into
+  Domicile's engine (Electron's, on the engine's V8), not on the Node and V8
+  of the Electron each app bundles. The run checks the editor did the same work on
   every desktop: the summary flags, in bold, any desktop whose VSCodium
   activated different extensions, or whose extension failed to activate.
   Every warning or error Domicile's Electron host logs (an app reaching for
@@ -473,7 +475,7 @@ still differs, and which way it leans:
   host's `crashReporter.start()` starts no crash handler, where stock
   Electron starts `chrome_crashpad_handler` (counted on the others, under
   Biggest programs), and an error any of the host's stand-ins throws, or an
-  app's own native module raises under Bun, that the app catches and moves
+  app's own native module raises there, that the app catches and moves
   past leaves no line. The summary lists the editor's processes on each
   desktop (its extension host and any helper an extension started), and
   calls the results not ones to publish if the extensions' helpers
@@ -626,7 +628,7 @@ still differs, and which way it leans:
   50 ms inside Domicile's clock (not in the harness's tabled CPU; it leans
   against Domicile). Elsewhere the run's own scope is made before the
   launch clock starts; on Domicile the Electron hosts' scopes are made
-  after it, inside Slack's and the editor's clocks (against Domicile). Both Electron hosts (Bun) are started
+  after it, inside Slack's and the editor's clocks (against Domicile). Both Electron hosts (the engine's Node) are started
   by the desktop, each in a scope of its own (`app-domicile-*.scope`, under
   `app.slice`), as every app the desktop starts is: each when `domicile
   exec` hands the compositor `domicile open --electron`. Slack's sign-in
@@ -1021,7 +1023,7 @@ still differs, and which way it leans:
   before it exits: a little untimed work Domicile's second host doesn't do
   (against the others). More broadly, their second instance starts a whole
   Electron (its zygote and crash handler) up to its single-instance check,
-  where Domicile's is a Bun host talking to the running engine: untimed and
+  where Domicile's is a Node host talking to the running engine: untimed and
   gone within the 30 seconds, but more work (against the others). When the
   30 seconds are up,
   those checks must still pass and the client must still be the page whose
