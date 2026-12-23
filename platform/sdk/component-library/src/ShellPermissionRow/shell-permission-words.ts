@@ -57,6 +57,10 @@ export const SHELL_PERMISSION_WORDS: Readonly<
     does: "Control other programs",
     means: "It could have your apps and system do almost anything you can.",
   },
+  dictation: {
+    does: "Hear what you say",
+    means: "It could listen whenever it likes, and gets your words as text.",
+  },
   displays: {
     does: "Set up your monitors",
     means: "Turn them on and off, and warm their colors.",

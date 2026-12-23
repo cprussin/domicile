@@ -42,6 +42,7 @@ Each export is `@domicile-desktop/sdk-component-library/<name>`.
 | `folders` | `desktopFolders`: what `FilePicker` does to folders, through the desktop's files. |
 | `IconButton` | Round, quiet button that shows only an icon: a back arrow, a details arrow, a mute button. Drawn in `currentcolor`. |
 | `file-request` | `FileRequest` and `ChooserMode`: what `FilePicker` asks for and how it answers. |
+| `identity-words` | What a site's "Sign in with" dialog says. |
 | `Input` | Text input with prefix icon, clear button and invalid state. |
 | `Kbd` | Keyboard key cap. |
 | `LevelToast` | Large toast showing a level, such as the volume, that fades after its last change. |

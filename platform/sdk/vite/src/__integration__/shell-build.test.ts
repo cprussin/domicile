@@ -123,7 +123,7 @@ describe("a shell build", () => {
         permissions: ["screen"],
         reasons: { screen: "For the Record button" },
       };
-      expect(await built(asked)).toEqual({
+      expect(await manifestFor(asked)).toEqual({
         domicile: { origins: [], ...asked },
       });
       expect(await manifestFor({ shell: "out/shell.js" })).toBeUndefined();

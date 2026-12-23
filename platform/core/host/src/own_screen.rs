@@ -87,16 +87,32 @@ pub enum AsksForApps {
     Everything,
 }
 
+/// What applications ask of the user.
+struct AppRequests {
+    /// The unanswered requests that [`draws`] takes, oldest first.
+    waiting: Vec<PortalRequest>,
+    asks: AsksForApps,
+}
+
+impl AppRequests {
+    /// The first request to ask here, whatever else is on the screen.
+    fn first(&self) -> Option<&PortalRequest> {
+        self.waiting.iter().find(|request| match self.asks {
+            AsksForApps::Nothing => false,
+            AsksForApps::Files => matches!(request.kind, PortalKind::FileChooser(_)),
+            AsksForApps::Everything => true,
+        })
+    }
+}
+
 /// What waits for the screen, and what is on it.
 pub struct OwnScreen {
     name_app: NameApp,
     question: Option<ShellQuestion>,
     /// The folder a shell asks for. Never with a `question`.
     folder: Option<FolderQuestion>,
-    /// The unanswered requests that [`draws`] takes, oldest first.
-    requests: Vec<PortalRequest>,
+    requests: AppRequests,
     offers: Offers,
-    asks_for_apps: AsksForApps,
     locked: bool,
 }
 
@@ -107,9 +123,11 @@ impl OwnScreen {
             name_app: Box::new(name_app),
             question: None,
             folder: None,
-            requests: vec![],
+            requests: AppRequests {
+                waiting: vec![],
+                asks: AsksForApps::Nothing,
+            },
             offers: Offers::Unwanted,
-            asks_for_apps: AsksForApps::Nothing,
             locked: false,
         }
     }
@@ -138,23 +156,12 @@ impl OwnScreen {
     pub fn requests(&mut self, requests: &[PortalRequest]) -> Vec<HostMessage> {
         let drawn = requests.iter().filter(|request| draws(&request.kind));
         let drawn = drawn.cloned().collect();
-        self.change(|screen| screen.requests = drawn)
+        self.change(|screen| screen.requests.waiting = drawn)
     }
 
     /// Ask `asks` of what applications want, and leave the rest to a shell.
     pub fn ask_for_apps(&mut self, asks: AsksForApps) -> Vec<HostMessage> {
-        self.change(|screen| screen.asks_for_apps = asks)
-    }
-
-    /// The first request to ask here, whatever else is on the screen.
-    fn request(&self) -> Option<&PortalRequest> {
-        self.requests
-            .iter()
-            .find(|request| match self.asks_for_apps {
-                AsksForApps::Nothing => false,
-                AsksForApps::Files => matches!(request.kind, PortalKind::FileChooser(_)),
-                AsksForApps::Everything => true,
-            })
+        self.change(|screen| screen.requests.asks = asks)
     }
 
     /// The desktop locked or unlocked. No application is answered while it is
@@ -166,7 +173,7 @@ impl OwnScreen {
     /// The request to draw offers for now, asked once for each. They come back
     /// through [`OwnScreen::offer`].
     pub fn wants_offers(&mut self) -> Option<(u32, ScreenCastDialog)> {
-        let request = self.request()?;
+        let request = self.requests.first()?;
         let PortalKind::ScreenCast(dialog) = &request.kind else {
             return None;
         };
@@ -230,7 +237,8 @@ impl OwnScreen {
 
     /// The application's request on the screen.
     pub fn asking_for_app(&self) -> Option<&PortalRequest> {
-        self.request()
+        self.requests
+            .first()
             .filter(|_| !self.locked && self.question.is_none() && self.folder.is_none())
             .filter(|request| match (&request.kind, &self.offers) {
                 (PortalKind::ScreenCast(_), Offers::Drawn(id, _)) => *id == request.id,

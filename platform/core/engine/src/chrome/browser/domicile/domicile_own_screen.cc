@@ -22,7 +22,6 @@
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/process/kill.h"
-#include "base/scoped_multi_source_observation.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
@@ -31,6 +30,7 @@
 #include "base/values.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "chrome/browser/domicile/domicile_own_screen_page.h"
+#include "chrome/browser/domicile/domicile_root_watch.h"
 #include "chrome/browser/domicile/domicile_shell_windows.h"
 #include "components/domicile/browser/control_channel.h"
 #include "components/domicile/browser/desk_lock.h"
@@ -56,9 +56,9 @@
 #include "ui/aura/client/window_types.h"
 #include "ui/aura/env.h"
 #include "ui/aura/window.h"
-#include "ui/aura/window_observer.h"
 #include "ui/aura/window_tracker.h"
 #include "ui/aura/window_tree_host.h"
+#include "ui/compositor/compositor.h"
 #include "ui/compositor/layer.h"
 #include "ui/compositor/layer_solid_color.h"
 #include "ui/compositor/layer_type.h"
@@ -92,7 +92,7 @@ class Asking : public OwnScreenPageListener,
                public content::WebContentsDelegate,
                public content::WebContentsObserver,
                public ui::EventHandler,
-               public aura::WindowObserver,
+               public RootWatchOwner,
                public aura::client::FocusChangeObserver {
  public:
   using Done = base::OnceCallback<void(base::DictValue)>;
@@ -109,9 +109,7 @@ class Asking : public OwnScreenPageListener,
     // The desk shows through; see `PutUp`.
     contents_->SetPageBaseBackgroundColor(SK_ColorTRANSPARENT);
     Observe(contents_.get());
-    patience_.Start(FROM_HERE, kPatience,
-                    base::BindOnce(&Asking::GiveUp, base::Unretained(this),
-                                   "its page did not draw in time"));
+    Wait();
     LoadOwnScreenPage(*contents_, *this);
   }
 
@@ -220,32 +218,30 @@ class Asking : public OwnScreenPageListener,
         base::BindOnce(&Asking::TakeKeyboard, weak_factory_.GetWeakPtr()));
   }
 
-  // aura::WindowObserver, on the host's root window and its other children:
-  void OnWindowAdded(aura::Window* window) override {
-    if (window != window_.get()) {
-      others_.AddObservation(window);
-      Raise();
+  // RootWatchOwner:
+  void Raise() override {
+    if (window_ != nullptr && root_->children().back() != window_.get()) {
+      root_->StackChildAtTop(window_.get());
     }
   }
-  void OnWillRemoveWindow(aura::Window* window) override {
-    if (others_.IsObservingSource(window)) {
-      others_.RemoveObservation(window);
+  void Fit() override {
+    const gfx::Rect all(root_->bounds().size());
+    window_->SetBounds(all);
+    contents_->GetNativeView()->SetBounds(all);
+    if (desk_ != nullptr) {
+      desk_->layer()->SetBounds(
+          shell_ == nullptr ? all
+                            : shell_->GetNativeView()->GetBoundsInRootWindow());
+      gfx::Transform smaller;
+      smaller.Translate(all.width() * (1 - kDeskScale) / 2,
+                        all.height() * kDeskTop);
+      smaller.Scale(kDeskScale);
+      desk_->layer()->SetTransform(smaller);
     }
   }
-  void OnWindowStackingChanged(aura::Window*) override { Raise(); }
-  void OnWindowBoundsChanged(aura::Window* window,
-                             const gfx::Rect&,
-                             const gfx::Rect&,
-                             ui::PropertyChangeReason) override {
-    if (window == root_) {
-      Fit();
-    }
-  }
-  void OnWindowDestroying(aura::Window* window) override {
-    if (window == root_) {
-      GiveUp("the window it was in closed");
-      TakeDown();
-    }
+  void RootClosing() override {
+    GiveUp("the window it was in closed");
+    TakeDown();
   }
 
  private:
@@ -277,6 +273,9 @@ class Asking : public OwnScreenPageListener,
     window_->Init(ui::LAYER_SOLID_COLOR);
     window_->SetName("DomicileOwnScreen");
     window_->layer()->AsSolidColor()->SetColor(kBackdrop);
+    // Says only that it hides nothing: behind an opaque window every page is
+    // occluded, and Chromium cancels the file picker of a page that is.
+    window_->SetTransparent(true);
     window_->layer()->SetMasksToBounds(true);
     desk_ = content::MirrorDomicileDeskPage(shell_.get());
     if (desk_ != nullptr) {
@@ -287,10 +286,7 @@ class Asking : public OwnScreenPageListener,
     window_->AddChild(contents_->GetNativeView());
     contents_->GetNativeView()->Show();
 
-    for (aura::Window* other : root_->children()) {
-      others_.AddObservation(other);
-    }
-    others_.AddObservation(root_);
+    root_watch_.Start(root_, window_.get());
     root_->AddChild(window_.get());
     Fit();
     window_->Show();
@@ -317,7 +313,7 @@ class Asking : public OwnScreenPageListener,
       return;
     }
     aura::Env::GetInstance()->RemovePreTargetHandler(this);
-    others_.RemoveAllObservations();
+    root_watch_.Stop();
     // Gone before a root window that closes.
     if (auto* focus = aura::client::GetFocusClient(root_)) {
       focus->RemoveObserver(this);
@@ -332,28 +328,6 @@ class Asking : public OwnScreenPageListener,
     OwnScreenChanged();
   }
 
-  void Fit() {
-    const gfx::Rect all(root_->bounds().size());
-    window_->SetBounds(all);
-    contents_->GetNativeView()->SetBounds(all);
-    if (desk_ != nullptr) {
-      desk_->layer()->SetBounds(
-          shell_ == nullptr ? all
-                            : shell_->GetNativeView()->GetBoundsInRootWindow());
-      gfx::Transform smaller;
-      smaller.Translate(all.width() * (1 - kDeskScale) / 2,
-                        all.height() * kDeskTop);
-      smaller.Scale(kDeskScale);
-      desk_->layer()->SetTransform(smaller);
-    }
-  }
-
-  void Raise() {
-    if (window_ != nullptr && root_->children().back() != window_.get()) {
-      root_->StackChildAtTop(window_.get());
-    }
-  }
-
   void TakeKeyboard() {
     if (window_ != nullptr) {
       contents_->Focus();
@@ -366,6 +340,24 @@ class Asking : public OwnScreenPageListener,
       patience_.Stop();
       input_.Drawn(base::TimeTicks::Now());
     }
+  }
+
+  void Wait() {
+    patience_.Start(
+        FROM_HERE, kPatience,
+        base::BindOnce(&Asking::OutOfPatience, base::Unretained(this)));
+  }
+
+  // Nothing draws while every display is off: the user finds the question when
+  // they come back.
+  void OutOfPatience() {
+    aura::Window* root =
+        shell_ == nullptr ? nullptr : shell_->GetNativeView()->GetRootWindow();
+    if (root != nullptr && !root->GetHost()->compositor()->IsVisible()) {
+      Wait();
+      return;
+    }
+    GiveUp("its page did not draw in time");
   }
 
   void TellFolders(int id, base::DictValue reply) {
@@ -405,8 +397,8 @@ class Asking : public OwnScreenPageListener,
   std::unique_ptr<content::DomicileDeskMirror> desk_;
   // The window that gets the keyboard back.
   aura::WindowTracker had_keyboard_;
-  base::ScopedMultiSourceObservation<aura::Window, aura::WindowObserver>
-      others_{this};
+  // Declared after the window, so it lets go of it first.
+  RootWatch root_watch_{this};
 
   base::WeakPtrFactory<Asking> weak_factory_{this};
 };
@@ -496,6 +488,26 @@ class OwnScreen {
                    answered,
                base::DictValue line) {
               std::move(answered).Run(SiteSignInAnswer(line));
+            },
+            std::move(answered)));
+    Show();
+    return id;
+  }
+
+  uint32_t AskForSiteIdentity(
+      const std::string& origin,
+      base::DictValue step,
+      base::OnceCallback<void(mojom::WebViewIdentityAction, int32_t)>
+          answered) {
+    const uint32_t id = next_site_++;
+    queue_.AskForSite(
+        ForSiteIdentity(id, origin, std::move(step)),
+        base::BindOnce(
+            [](base::OnceCallback<void(mojom::WebViewIdentityAction, int32_t)>
+                   answered,
+               base::DictValue line) {
+              const SiteIdentityAnswered given = SiteIdentityAnswer(line);
+              std::move(answered).Run(given.action, given.index);
             },
             std::move(answered)));
     Show();
@@ -691,6 +703,43 @@ base::ScopedClosureRunner AskForCredentials(
   return base::ScopedClosureRunner(base::BindOnce(&StopAskingForSite, id));
 }
 
+base::ScopedClosureRunner AskHowToSignIn(
+    const GURL& origin,
+    const mojom::WebViewIdentityRequest& request,
+    base::OnceCallback<void(mojom::WebViewIdentityAction, int32_t)> answered) {
+  base::ListValue providers;
+  for (const mojom::WebViewIdentityProviderPtr& provider : request.providers) {
+    providers.Append(base::DictValue()
+                         .Set("name", provider->name)
+                         .Set("addAccount", provider->add_account));
+  }
+  base::ListValue accounts;
+  for (const mojom::WebViewIdentityAccountPtr& account : request.accounts) {
+    base::ListValue shared;
+    for (const mojom::WebViewIdentityField field : account->shared) {
+      shared.Append(WebViewIdentityFieldName(field));
+    }
+    accounts.Append(base::DictValue()
+                        .Set("provider", account->provider)
+                        .Set("name", account->name)
+                        .Set("identifier", account->identifier)
+                        .Set("picture", account->picture)
+                        .Set("shared", std::move(shared)));
+  }
+  const uint32_t id = Screen().AskForSiteIdentity(
+      origin.spec(),
+      base::DictValue()
+          .Set("step", WebViewIdentityStepName(request.step))
+          .Set("site", request.site)
+          .Set("frameSite", request.frame_site)
+          .Set("purpose", WebViewIdentityPurposeName(request.purpose))
+          .Set("providers", std::move(providers))
+          .Set("accounts", std::move(accounts))
+          .Set("hasDetails", !request.error_url.is_empty()),
+      std::move(answered));
+  return base::ScopedClosureRunner(base::BindOnce(&StopAskingForSite, id));
+}
+
 }  // namespace
 
 void StartOwnScreen() {
@@ -702,6 +751,8 @@ void StartOwnScreen() {
   WebViewGuest::SetAskOwnScreenToOpenLink(base::BindRepeating(&AskToOpenLink));
   WebViewGuest::SetAskOwnScreenToSignIn(
       base::BindRepeating(&AskForCredentials));
+  WebViewGuest::SetAskOwnScreenForIdentity(
+      base::BindRepeating(&AskHowToSignIn));
   SetShellQuestionSink(base::BindPostTask(
       content::GetUIThreadTaskRunner({}),
       base::BindRepeating([](std::optional<wire::ShellQuestion> question,

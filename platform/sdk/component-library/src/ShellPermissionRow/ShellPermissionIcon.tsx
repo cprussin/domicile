@@ -19,6 +19,7 @@ import { HandPalmIcon } from "@phosphor-icons/react/dist/ssr/HandPalm";
 import { KeyboardIcon } from "@phosphor-icons/react/dist/ssr/Keyboard";
 import { LinkIcon } from "@phosphor-icons/react/dist/ssr/Link";
 import { ListIcon } from "@phosphor-icons/react/dist/ssr/List";
+import { MicrophoneIcon } from "@phosphor-icons/react/dist/ssr/Microphone";
 import { MonitorIcon } from "@phosphor-icons/react/dist/ssr/Monitor";
 import { MonitorPlayIcon } from "@phosphor-icons/react/dist/ssr/MonitorPlay";
 import { MusicNotesIcon } from "@phosphor-icons/react/dist/ssr/MusicNotes";
@@ -60,6 +61,7 @@ const ICONS: Readonly<Record<Permission, Icon>> = {
   "clipboard-history": ClipboardTextIcon,
   commands: TerminalWindowIcon,
   dbus: PlugsIcon,
+  dictation: MicrophoneIcon,
   displays: MonitorIcon,
   downloads: DownloadSimpleIcon,
   extensions: PuzzlePieceIcon,

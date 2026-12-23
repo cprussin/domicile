@@ -2474,6 +2474,11 @@
           "const": "screen-keyboard"
         },
         {
+          "description": "Hearing the microphone, as the words said into it.",
+          "type": "string",
+          "const": "dictation"
+        },
+        {
           "description": "Finding where an application's window takes a login, and typing one\nthere.",
           "type": "string",
           "const": "fill-logins"

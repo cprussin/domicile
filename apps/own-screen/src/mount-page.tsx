@@ -10,6 +10,7 @@ import type {
   Send,
   SiteAnswer,
   SiteFilesAnswer,
+  SiteIdentityAnswer,
   SitePromptAnswer,
   SiteSignInAnswer,
 } from "./browser";
@@ -17,6 +18,7 @@ import {
   answer,
   answerApp,
   answerSite,
+  answerSiteIdentity,
   answerSitePrompt,
   answerSiteSignIn,
   drew,
@@ -26,6 +28,7 @@ import { browserFolders } from "./browser-folders";
 import { DeviceAsks, whyDevice } from "./DeviceAsks";
 import { FileAsks, wantsOf } from "./FileAsks";
 import { FolderAsks } from "./FolderAsks";
+import { IdentityAsks, WHY_IDENTITY } from "./IdentityAsks";
 import { LinkAsks, whyLink } from "./LinkAsks";
 import { PromptAsks, whyPrompt } from "./PromptAsks";
 import { QuestionScreen } from "./QuestionScreen";
@@ -178,6 +181,18 @@ const SiteQuestion = ({
               origin={origin}
             />
           )}
+        </Screen>
+      );
+    case "identity":
+      return (
+        <Screen
+          about={WHY_IDENTITY}
+          onAnswer={(given: SiteIdentityAnswer) => {
+            answerSiteIdentity(send, id, given);
+          }}
+          onDrawn={onDrawn}
+        >
+          {(settle) => <IdentityAsks {...settle} identity={site.identity} />}
         </Screen>
       );
     case "link":

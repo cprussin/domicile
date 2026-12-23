@@ -25,6 +25,8 @@ constexpr size_t kChoice = 2;
 constexpr size_t kText = 3;
 constexpr size_t kUsername = 2;
 constexpr size_t kPassword = 3;
+constexpr size_t kAction = 1;
+constexpr size_t kIndex = 2;
 
 constexpr char kAgreed[] = "agreed";
 constexpr char kDeclined[] = "declined";
@@ -44,6 +46,28 @@ constexpr char kSiteText[] = "text";
 
 constexpr char kSiteUsername[] = "username";
 constexpr char kSitePassword[] = "password";
+
+constexpr char kSiteAction[] = "action";
+constexpr char kSiteIndex[] = "index";
+
+constexpr std::pair<std::string_view, mojom::WebViewIdentityAction>
+    kIdentityActions[] = {
+        {"choose", mojom::WebViewIdentityAction::kChoose},
+        {"dismiss", mojom::WebViewIdentityAction::kDismiss},
+        {"more-details", mojom::WebViewIdentityAction::kMoreDetails},
+        {"sign-in-to-provider",
+         mojom::WebViewIdentityAction::kSignInToProvider},
+};
+
+// The action `name` names, or `kNone`.
+mojom::WebViewIdentityAction IdentityActionNamed(const std::string& name) {
+  const auto* named = std::ranges::find(
+      kIdentityActions, name,
+      &std::pair<std::string_view, mojom::WebViewIdentityAction>::first);
+  return named == std::ranges::end(kIdentityActions)
+             ? mojom::WebViewIdentityAction::kNone
+             : named->second;
+}
 
 bool AsksFor(const wire::ShellQuestion& question,
              const std::string& permission) {
@@ -83,13 +107,23 @@ std::optional<base::DictValue> ReadAppAnswer(int id,
   return AppLine(id, args[kAnswer].GetDict().Clone());
 }
 
-std::optional<base::DictValue> ReadSiteAnswer(int id,
-                                              const base::ListValue& args) {
+// Whether `args` allows the question `id`, or `std::nullopt` when it answers
+// no such question.
+std::optional<bool> Allowed(int id, const base::ListValue& args) {
   if (args.size() <= kAnswer || args[kId] != id ||
       (args[kAnswer] != kAllow && args[kAnswer] != kDeny)) {
     return std::nullopt;
   }
-  return base::DictValue().Set(kSiteAllowed, args[kAnswer] == kAllow);
+  return args[kAnswer] == kAllow;
+}
+
+std::optional<base::DictValue> ReadSiteAnswer(int id,
+                                              const base::ListValue& args) {
+  const std::optional<bool> allowed = Allowed(id, args);
+  if (!allowed) {
+    return std::nullopt;
+  }
+  return base::DictValue().Set(kSiteAllowed, *allowed);
 }
 
 std::optional<base::DictValue> ReadSiteFiles(int id,
@@ -109,14 +143,12 @@ std::optional<base::DictValue> ReadSiteFiles(int id,
 
 std::optional<base::DictValue> ReadSitePrompt(int id,
                                               const base::ListValue& args) {
-  if (args.size() <= kAnswer || args[kId] != id) {
-    return std::nullopt;
-  }
-  if (args[kAnswer] == kDeny) {
+  const std::optional<bool> allowed = Allowed(id, args);
+  if (allowed == false) {
     return base::DictValue();
   }
-  if (args[kAnswer] != kAllow || args.size() <= kText ||
-      !args[kChoice].is_int() || !args[kText].is_string()) {
+  if (!allowed || args.size() <= kText || !args[kChoice].is_int() ||
+      !args[kText].is_string()) {
     return std::nullopt;
   }
   return base::DictValue()
@@ -126,19 +158,30 @@ std::optional<base::DictValue> ReadSitePrompt(int id,
 
 std::optional<base::DictValue> ReadSiteSignIn(int id,
                                               const base::ListValue& args) {
-  if (args.size() <= kAnswer || args[kId] != id) {
-    return std::nullopt;
-  }
-  if (args[kAnswer] == kDeny) {
+  const std::optional<bool> allowed = Allowed(id, args);
+  if (allowed == false) {
     return base::DictValue();
   }
-  if (args[kAnswer] != kAllow || args.size() <= kPassword ||
-      !args[kUsername].is_string() || !args[kPassword].is_string()) {
+  if (!allowed || args.size() <= kPassword || !args[kUsername].is_string() ||
+      !args[kPassword].is_string()) {
     return std::nullopt;
   }
   return base::DictValue()
       .Set(kSiteUsername, args[kUsername].GetString())
       .Set(kSitePassword, args[kPassword].GetString());
+}
+
+std::optional<base::DictValue> ReadSiteIdentity(int id,
+                                                const base::ListValue& args) {
+  if (args.size() <= kIndex || args[kId] != id || !args[kAction].is_string() ||
+      !args[kIndex].is_int() ||
+      IdentityActionNamed(args[kAction].GetString()) ==
+          mojom::WebViewIdentityAction::kNone) {
+    return std::nullopt;
+  }
+  return base::DictValue()
+      .Set(kSiteAction, args[kAction].GetString())
+      .Set(kSiteIndex, args[kIndex].GetInt());
 }
 
 }  // namespace
@@ -291,6 +334,21 @@ OwnScreenQuestion ForSiteSignIn(uint32_t id,
       .unanswered = base::DictValue()};
 }
 
+OwnScreenQuestion ForSiteIdentity(uint32_t id,
+                                  const std::string& origin,
+                                  base::DictValue step) {
+  const int page_id = static_cast<int>(id);
+  return {.ask = kAskForSite,
+          .id = id,
+          .about = origin,
+          .page = base::DictValue()
+                      .Set("id", page_id)
+                      .Set("origin", origin)
+                      .Set("identity", std::move(step)),
+          .read = base::BindRepeating(&ReadSiteIdentity, page_id),
+          .unanswered = base::DictValue()};
+}
+
 std::optional<bool> SiteAllowed(const base::DictValue& line) {
   return line.FindBool(kSiteAllowed);
 }
@@ -324,6 +382,15 @@ std::optional<SiteCredentials> SiteSignInAnswer(const base::DictValue& line) {
     return std::nullopt;
   }
   return SiteCredentials{.username = *username, .password = *password};
+}
+
+SiteIdentityAnswered SiteIdentityAnswer(const base::DictValue& line) {
+  const std::string* action = line.FindString(kSiteAction);
+  const std::optional<int> index = line.FindInt(kSiteIndex);
+  if (action == nullptr || !index) {
+    return {};
+  }
+  return {.action = IdentityActionNamed(*action), .index = *index};
 }
 
 }  // namespace domicile

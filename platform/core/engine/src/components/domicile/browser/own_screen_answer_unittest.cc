@@ -292,5 +292,34 @@ TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswerToASignIn) {
   }
 }
 
+OwnScreenQuestion Accounts() {
+  return ForSiteIdentity(3, "https://news.example/",
+                         base::DictValue().Set("step", "accounts"));
+}
+
+TEST(OwnScreenAnswerTest, AWebsiteSignsInWithTheAccountTheUserChose) {
+  EXPECT_EQ(Accounts().page, base::test::ParseJsonDict(R"({
+    "id": 3,
+    "origin": "https://news.example/",
+    "identity": {"step": "accounts"}
+  })"));
+  const SiteIdentityAnswered chosen = SiteIdentityAnswer(
+      *Accounts().read.Run(base::test::ParseJsonList(R"([3, "choose", 1])")));
+  EXPECT_EQ(chosen.action, mojom::WebViewIdentityAction::kChoose);
+  EXPECT_EQ(chosen.index, 1);
+  EXPECT_EQ(SiteIdentityAnswer(Accounts().unanswered).action,
+            mojom::WebViewIdentityAction::kNone);
+}
+
+TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswerToAnAccountStep) {
+  for (const std::string_view args :
+       {"[]", "[3]", R"([3, "choose"])", R"([3, "choose", "1"])",
+        R"([3, "none", 0])", R"([2, "choose", 0])", "[3, 1, 0]"}) {
+    EXPECT_EQ(Accounts().read.Run(base::test::ParseJsonList(args)),
+              std::nullopt)
+        << args;
+  }
+}
+
 }  // namespace
 }  // namespace domicile

@@ -34,7 +34,7 @@ export type DialogDesktop = {
   >;
   readonly capture: Pick<Capture, "preview">;
   readonly dbus: Pick<Dbus, "call">;
-  readonly files: Omit<Files, "search">;
+  readonly files: Omit<Files, "askForFolder" | "pickedFolders" | "search">;
   readonly portals: Pick<Portals, "drawPrint" | "printPage">;
   readonly processes: Pick<Processes, "run" | "spawn">;
 };

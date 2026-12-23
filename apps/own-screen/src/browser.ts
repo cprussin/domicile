@@ -44,6 +44,13 @@ export type SitePromptAnswer =
 export type SiteSignInAnswer =
   { kind: "allow"; password: string; username: string } | { kind: "deny" };
 
+/** The user's answer to a step of signing in with an account. */
+export type SiteIdentityAnswer = {
+  /** The account or the provider meant; 0 for the others. */
+  index: number;
+  kind: "choose" | "dismiss" | "more-details" | "sign-in-to-provider";
+};
+
 /** Says the page can take a question. */
 export const ready = (send: Send): void => {
   send("ready");
@@ -110,6 +117,15 @@ export const answerSiteSignIn = (
       send("answer", [id, given.kind]);
       break;
   }
+};
+
+/** Answers the step of signing in that `id` names. */
+export const answerSiteIdentity = (
+  send: Send,
+  id: number,
+  given: SiteIdentityAnswer,
+): void => {
+  send("answer", [id, given.kind, given.index]);
 };
 
 /** Answers the application whose request `id` names. */

@@ -85,7 +85,9 @@ use domicile_launch::engine_log_levels::{engine_levels, starting_switches};
 use domicile_launch::engine_starts::{flags_chosen, EngineStarts, Verdict, WITHOUT_FLAGS};
 use domicile_launch::environment::process_env;
 use domicile_launch::first_run::{opens_setup, Login};
-use domicile_launch::first_use::{admission, is_the_configs, the_users_own, Admission};
+use domicile_launch::first_use::{
+    admission, asks_for_a_package, is_the_configs, the_users_own, Admission,
+};
 use domicile_launch::freeze::{watch, Part, Patience};
 use domicile_launch::graphical_session;
 use domicile_launch::heard::Heard;
@@ -1013,7 +1015,7 @@ impl Wanted {
 
     /// Whether it is installed from npm or GitHub.
     fn is_package(&self) -> bool {
-        matches!(self, Wanted::Built(asked) if asked.first().is_some_and(|flag| flag == "--package"))
+        matches!(self, Wanted::Built(asked) if asks_for_a_package(asked))
     }
 
     /// The file the shell is written in, which the Settings app edits: a

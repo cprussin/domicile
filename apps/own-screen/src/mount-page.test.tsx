@@ -169,6 +169,33 @@ const askToSignIn = async (
   });
 };
 
+const ADA = {
+  identifier: "ada@idp.example",
+  name: "Ada Lovelace",
+  picture: "",
+  provider: 0,
+  shared: ["name", "email"],
+};
+
+const askIdentity = async (step: Record<string, unknown>) => {
+  await act(async () => {
+    showSite({
+      id: 3,
+      identity: {
+        accounts: [],
+        frameSite: "",
+        hasDetails: false,
+        providers: [{ addAccount: true, name: "idp.example" }],
+        purpose: "sign-in",
+        site: "news.example",
+        ...step,
+      },
+      origin: "https://news.example/",
+    });
+    await Promise.resolve();
+  });
+};
+
 beforeEach(() => {
   root = document.createElement("div");
   document.body.append(root);
@@ -966,6 +993,77 @@ describe(mountPage, () => {
       expect(screen.getByText(/Others on your network/)).toBeVisible();
       await press("Cancel");
       expect(sent.at(-1)).toEqual(["answer", [3, "deny"]]);
+    });
+
+    it("signs in with a lone account in one press", async () => {
+      await askIdentity({ accounts: [ADA], step: "accounts" });
+      expect(
+        screen.getByText("because a website wants to sign you in"),
+      ).toBeVisible();
+      expect(heading("Sign in to news.example with idp.example")).toBeVisible();
+      expect(
+        screen.getByText(
+          "To continue, idp.example will share your name and email address with this site.",
+        ),
+      ).toBeVisible();
+      await press("Continue as Ada");
+      expect(sent.at(-1)).toEqual(["answer", [3, "choose", 0]]);
+    });
+
+    it("signs in with the account the user picks", async () => {
+      await askIdentity({
+        accounts: [
+          ADA,
+          { ...ADA, identifier: "ada@work.example", name: "Work", shared: [] },
+        ],
+        step: "accounts",
+      });
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+      await userEvent.click(
+        screen.getByRole("radio", { name: /ada@work.example/ }),
+      );
+      await press("Continue as Work");
+      expect(sent.at(-1)).toEqual(["answer", [3, "choose", 1]]);
+    });
+
+    it("goes to the provider for another account", async () => {
+      await askIdentity({
+        accounts: [ADA],
+        frameSite: "widget.example",
+        step: "accounts",
+      });
+      expect(
+        screen.getByText("A part of the page from widget.example is asking."),
+      ).toBeVisible();
+      await press("Use another account");
+      expect(sent.at(-1)).toEqual(["answer", [3, "sign-in-to-provider", 0]]);
+    });
+
+    it("goes to the provider the user is signed out of", async () => {
+      await askIdentity({ step: "signed-out" });
+      expect(
+        screen.getByText(/You're not signed in to idp.example/),
+      ).toBeVisible();
+      await press("Go to idp.example");
+      expect(sent.at(-1)).toEqual(["answer", [3, "sign-in-to-provider", 0]]);
+    });
+
+    it("says the provider refused", async () => {
+      await askIdentity({ hasDetails: true, step: "error" });
+      expect(heading("Can't sign in with idp.example")).toBeVisible();
+      await press("More details");
+      expect(sent.at(-1)).toEqual(["answer", [3, "more-details", 0]]);
+    });
+
+    it("closes a refusal with no more to say", async () => {
+      await askIdentity({ step: "error" });
+      await press("Close");
+      expect(sent.at(-1)).toEqual(["answer", [3, "dismiss", 0]]);
+    });
+
+    it("draws nothing for a step that asks nothing", async () => {
+      await expect(askIdentity({ step: "verifying" })).rejects.toThrow();
+      expect(sent).toEqual([["ready"]]);
     });
 
     it("draws nothing for a prompt that is the shell's to ask", async () => {

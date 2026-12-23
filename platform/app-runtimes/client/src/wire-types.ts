@@ -304,6 +304,7 @@ export type Permission2 =
   | "agents"
   | "screen"
   | "screen-keyboard"
+  | "dictation"
   | "fill-logins"
   | "browser"
   | "read-pages"

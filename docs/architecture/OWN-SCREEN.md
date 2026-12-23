@@ -44,7 +44,7 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 | `chrome.send("ready")` | it can take a question |
 | `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse`, `starting` and `permissions` |
 | `askForApp(request)` | the same for an application, with its name (`asker`), its `PortalRequest`, the names of the applications whose windows that offers (`apps`), and what it may share (`offers`). With `for_a_shell`, a shell asks for a folder |
-| `askForSite(request)` | the same for a website, with `id`, `origin`, and `permissions`, what its file dialog needs (`files`), the devices it may use (`device`), a link for an app (`link`), a name and password (`signIn`), or another question of the browser's (`prompt`) |
+| `askForSite(request)` | the same for a website, with `id`, `origin`, and `permissions`, what its file dialog needs (`files`), the devices it may use (`device`), a link for an app (`link`), a name and password (`signIn`), an account (`identity`), or another question of the browser's (`prompt`) |
 | `chrome.send("folders", [n, ask])` | the file dialog asks for something in the user's folders |
 | `hearFolders(n, reply)` | what the browser found |
 | `chrome.send("drew")` | the question is drawn |
@@ -60,7 +60,8 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
   reach.
 - **No answer over a wrong one.** A page that crashes, hangs, does not draw in 10
   seconds or sends something malformed takes the screen down, and the answer is
-  `unanswered`, which allows nothing.
+  `unanswered`, which allows nothing. While every display is off, a question
+  waits.
 - **The desk's own monitor only.** The question is on the monitor that hosts the
   shell's page. The others are black, so no shell's picture is beside it.
 - **The pointer stays with the user.** The shell cannot warp or confine it while
@@ -142,6 +143,13 @@ the screen (`domicile_permissions.h`), by whether the shell may use
   `[id, "deny"]`.
 - So is the name and password a server or proxy asks for. The page answers
   `[id, "allow", name, password]` or `[id, "deny"]`. Neither is ever logged.
+  A page has one such question up at a time, and after a no it is asked nothing
+  until the user presses a key or clicks in it, or loads it again: the screen
+  covers the desk.
+- So is signing in with an account (FedCM), after the page's own button. Only
+  the steps that need an answer come here; the page answers
+  `[id, action, index]`. An offer the user did not ask for fails quietly: it
+  would cover the desk.
 - A shell that may not answer cannot allow a site ahead of time either:
   `setSitePermission` drops an `allow`.
 
@@ -184,5 +192,5 @@ told to run: a package's name and version, or a path.
 - [x] certificates, risky files, Bluetooth pairing and extensions
 - [x] which device a website may use
 - [x] a website's link that opens an app
-- [ ] signing in to a website with an account (#4073)
+- [x] signing in to a website with an account
 - [x] a website's name and password

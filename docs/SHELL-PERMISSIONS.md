@@ -84,10 +84,10 @@ These allow nearly everything. Use one only when no other covers the call:
 Domicile asks the user before it runs a shell they have not used. The question
 is on a screen of Domicile's own, which no shell can cover or answer. It has a
 switch, off to begin with, for each of these your package lists: `agents`,
-`app-requests`, `clipboard-history`, `commands`, `dbus`, `files`,
-`fill-logins`, `notification-center`, `programs`, `read-pages`, `screen`,
-`screen-keyboard`, `signed-in-pages` and `web-pages`. The rest need only be
-listed.
+`app-requests`, `clipboard-history`, `commands`, `dbus`, `dictation`, `files`,
+`fill-logins`, `notification-center`, `plain-keys`, `programs`, `read-pages`,
+`screen`, `screen-keyboard`, `signed-in-pages` and `web-pages`. The rest need
+only be listed.
 
 Say why your shell wants each one:
 

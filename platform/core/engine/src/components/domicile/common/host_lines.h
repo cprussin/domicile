@@ -387,6 +387,7 @@ enum class Permission {
   kAgents,
   kScreen,
   kScreenKeyboard,
+  kDictation,
   kFillLogins,
   kBrowser,
   kReadPages,

@@ -37,6 +37,7 @@ export const permissionSchema = z.enum([
   "agents",
   "screen",
   "screen-keyboard",
+  "dictation",
   "fill-logins",
   "browser",
   "read-pages",

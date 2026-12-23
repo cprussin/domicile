@@ -3,11 +3,11 @@
 
 import "./zod-without-eval";
 
-import { followReducedMotion } from "@domicile-desktop/sdk-component-library/media-theme-source";
 import { applyTheme } from "@domicile-desktop/sdk-component-library/theme-core";
 
 import { engine } from "./engine";
 import { mountPage } from "./mount-page";
+import { followReducedMotion } from "./reduced-motion";
 
 import "@domicile-desktop/sdk-component-library/fonts/inter.css";
 import "./global.css";

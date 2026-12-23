@@ -89,6 +89,7 @@
     "./fonts/inter.css": "./src/fonts/inter.css",
     "./IconButton": "./src/IconButton/IconButton.tsx",
     "./Input": "./src/Input/Input.tsx",
+    "./identity-words": "./src/identity-words.ts",
     "./Kbd": "./src/Kbd/Kbd.tsx",
     "./LeavingRow": "./src/LeavingRows/LeavingRow.tsx",
     "./LevelToast": "./src/LevelToast/LevelToast.tsx",

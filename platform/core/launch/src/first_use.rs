@@ -9,6 +9,8 @@
 //! - Any other runs only once they agree, and may do only what its package
 //!   lists. See `docs/SHELL-PERMISSIONS.md`.
 
+use std::ffi::OsString;
+
 use domicile_host::shell_answers::ShellAnswers;
 
 use crate::shell_path::Shell;
@@ -49,6 +51,12 @@ pub fn is_the_configs(typed: Option<&str>, configured: Option<&str>) -> bool {
         (None, configured) => configured.is_some(),
         (Some(typed), configured) => Some(typed) == configured,
     }
+}
+
+/// Whether the shell builder is asked, with `arguments`, for a package from npm
+/// or GitHub. Other flags may come before the one that names it.
+pub fn asks_for_a_package(arguments: &[OsString]) -> bool {
+    arguments.iter().any(|argument| argument == "--package")
 }
 
 /// `shell`, which is part of the user's own setup, trusted as Domicile's are.
@@ -127,6 +135,25 @@ mod tests {
         assert!(!is_the_configs(Some("/tmp/other.js"), configured));
         assert!(!is_the_configs(Some("/tmp/other.js"), None));
         assert!(!is_the_configs(None, None));
+    }
+
+    #[test]
+    fn a_package_is_one_whatever_comes_before_its_name() {
+        let asked = |arguments: &[&str]| {
+            let arguments: Vec<OsString> = arguments.iter().map(Into::into).collect();
+            asks_for_a_package(&arguments)
+        };
+        assert!(asked(&["--package", "github:harbor/shell"]));
+        assert!(asked(&[
+            "--pins",
+            "/home/ada/.local/state/domicile/pins",
+            "--min-release-age",
+            "7",
+            "--package",
+            "github:harbor/shell",
+        ]));
+        assert!(!asked(&["--entry", "/home/ada/shell.tsx"]));
+        assert!(!asked(&[]));
     }
 
     #[test]

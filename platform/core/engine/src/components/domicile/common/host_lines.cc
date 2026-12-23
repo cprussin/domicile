@@ -795,6 +795,10 @@ bool Named(std::string_view name, Permission& out) {
     out = Permission::kScreenKeyboard;
     return true;
   }
+  if (name == "dictation") {
+    out = Permission::kDictation;
+    return true;
+  }
   if (name == "fill-logins") {
     out = Permission::kFillLogins;
     return true;
@@ -1783,6 +1787,8 @@ std::string_view NameOf(Permission value) {
       return "screen";
     case Permission::kScreenKeyboard:
       return "screen-keyboard";
+    case Permission::kDictation:
+      return "dictation";
     case Permission::kFillLogins:
       return "fill-logins";
     case Permission::kBrowser:

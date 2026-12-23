@@ -365,6 +365,17 @@ using AskOwnScreenToSignInCallback =
                                 const std::string& username,
                                 const std::string& password)> answered)>;
 
+// Asks the user, on Domicile's own screen, for `origin`'s page, one step of
+// signing in with an account, as `AskIdentity` does the shell. `answered` runs
+// with kNone if they never see it. Asks until what this returns is destroyed.
+// Provided by //chrome, as above.
+using AskOwnScreenForIdentityCallback =
+    base::RepeatingCallback<base::ScopedClosureRunner(
+        const GURL& origin,
+        const mojom::WebViewIdentityRequest& request,
+        base::OnceCallback<void(mojom::WebViewIdentityAction action,
+                                int32_t index)> answered)>;
+
 // A device request on Domicile's own screen.
 struct OwnScreenDeviceRequest {
   // Replaces the devices to pick from, as OfferDevices does.
@@ -630,6 +641,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // password when the shell may not answer for the user.
   static void SetAskOwnScreenToSignIn(AskOwnScreenToSignInCallback ask);
 
+  // Set once by //chrome, before any guest exists. Runs for signing in with an
+  // account when the shell may not answer for the user.
+  static void SetAskOwnScreenForIdentity(AskOwnScreenForIdentityCallback ask);
+
   // Set once by //chrome, before any guest exists. See MediaAccess.
   static void SetMediaAccess(MediaAccess* access);
 
@@ -713,8 +728,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // //chrome/browser/domicile/domicile_file_dialogs.h.
   //
   // `chosen` gets absolute paths, or nothing if the shell canceled or never
-  // answered.
-  void ChooseFiles(
+  // answered. Returns the request's number, for WithdrawFiles.
+  int ChooseFiles(
       mojom::WebViewFileChooserMode mode,
       const std::vector<std::string>& accept,
       const base::FilePath& suggested_path,
@@ -738,6 +753,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   base::expected<void, std::string> AnswerDialogForAgent(
       bool accepted,
       const std::u16string& user_input);
+
+  // Takes request `id` off Domicile's own screen: nobody waits for its files.
+  // Does nothing if the shell or an agent has it, or a newer one replaced it.
+  void WithdrawFiles(int id);
 
   // An agent's own input, DevTools or its seat's, gave this page a press or a
   // key. Until a person's does, a file request the page makes is the agent's
@@ -898,8 +917,8 @@ class WebViewGuest : public mojom::WebViewGuest,
                   bool secure,
                   SignInAnswered answered);
 
-  // Tells the shell to stop asking for request `id`. Does nothing once it was
-  // answered or a newer request replaced it.
+  // Stops asking for request `id`. Does nothing once it was answered or a newer
+  // request replaced it.
   void WithdrawSignIn(int id);
 
   // Asks the shell `prompt`, or the user on Domicile's own screen when it hands
@@ -1611,6 +1630,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // reports the new site's permissions.
   void PrimaryPageChanged(content::Page& page) override;
 
+  void DidStartNavigation(
+      content::NavigationHandle* navigation_handle) override;
   // Reports a failed load of the page, or a load after one, to the element.
   // See PageFailureChanged in the mojom.
   void DidFinishNavigation(
@@ -1682,6 +1703,23 @@ class WebViewGuest : public mojom::WebViewGuest,
                    std::string suggested_name,
                    std::string folder,
                    FilesAnswered answered);
+
+  // Asks the user to sign in on Domicile's own screen, as request `id`. One
+  // question per page: a request for the same server and realm shares its
+  // answer, and any other is canceled.
+  using SignedIn = base::OnceCallback<void(bool sign_in,
+                                           const std::string& username,
+                                           const std::string& password)>;
+  void AskOwnScreenForSignIn(int id,
+                             const GURL& url,
+                             const std::string& realm,
+                             bool proxy,
+                             bool secure,
+                             SignedIn answered);
+  void OwnScreenSignedIn(int id,
+                         bool sign_in,
+                         const std::string& username,
+                         const std::string& password);
 
   // Copies `url` as text, like Chrome's "copy link address".
   void CopyAddress(content::RenderFrameHost& frame, const GURL& url);
@@ -1864,6 +1902,11 @@ class WebViewGuest : public mojom::WebViewGuest,
   void CaptureScreen(content::WebContents& web_contents,
                      const content::MediaStreamRequest& request,
                      content::MediaResponseCallback callback);
+
+  // Answers `request` when the shell may not: Domicile's own screen asks it, or
+  // nothing does. See AskIdentity.
+  void KeepIdentityFromShell(const mojom::WebViewIdentityRequest& request,
+                             IdentityAnswered answered);
   // The browser window a desktop getUserMedia() `request` names for
   // capture without the picker, if it names one (see FindWindowSourcesWith).
   std::optional<std::string> NamedWindowSource(
@@ -1964,6 +2007,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   std::optional<AgentFileRequest> agent_file_request_;
   FilesAnswered agent_files_answered_;
 
+  int last_files_ = 0;
+
   // Takes back the file request Domicile's own screen has, if any.
   base::ScopedClosureRunner own_screen_files_;
 
@@ -1973,8 +2018,28 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Takes back the link Domicile's own screen asks to open, if any.
   base::ScopedClosureRunner own_screen_link_;
 
-  // Takes back the sign-in Domicile's own screen has, if any.
-  base::ScopedClosureRunner own_screen_sign_in_;
+  // The one sign-in of this page's that Domicile's own screen has.
+  struct OwnSignIn {
+    // The request that put it up.
+    int first = 0;
+    GURL url;
+    std::string realm;
+    bool proxy = false;
+    // Every request it answers, by number.
+    std::map<int, SignedIn> waiting;
+    // Takes it back.
+    base::ScopedClosureRunner asking;
+  };
+  std::optional<OwnSignIn> own_sign_in_;
+
+  // The user canceled a sign-in on Domicile's own screen and did nothing in
+  // this page since. That screen covers the desk, so a page that asks again
+  // on its own could hold it.
+  bool own_sign_in_refused_ = false;
+
+  // Ends the step of signing in with an account that is kept from the shell,
+  // if any, whether or not Domicile's own screen asks it.
+  base::ScopedClosureRunner own_identity_;
 
   // The device request Domicile's own screen has, if any.
   std::optional<OwnScreenDeviceRequest> own_screen_device_;

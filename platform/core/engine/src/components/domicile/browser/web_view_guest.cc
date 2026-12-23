@@ -391,6 +391,12 @@ AskOwnScreenToSignInCallback& AskOwnScreenToSignInSlot() {
   return *ask;
 }
 
+// Storage for SetAskOwnScreenForIdentity's callback.
+AskOwnScreenForIdentityCallback& AskOwnScreenForIdentitySlot() {
+  static base::NoDestructor<AskOwnScreenForIdentityCallback> ask;
+  return *ask;
+}
+
 // Whether a yes to a prompt gives a site or an extension something, rather than
 // only says what the page does next.
 bool HandsSomethingOver(mojom::WebViewPromptKind kind) {
@@ -1422,6 +1428,13 @@ void WebViewGuest::SetAskOwnScreenToSignIn(AskOwnScreenToSignInCallback ask) {
 }
 
 // static
+void WebViewGuest::SetAskOwnScreenForIdentity(
+    AskOwnScreenForIdentityCallback ask) {
+  CHECK(AskOwnScreenForIdentitySlot().is_null());
+  AskOwnScreenForIdentitySlot() = std::move(ask);
+}
+
+// static
 void WebViewGuest::SetMediaAccess(MediaAccess* access) {
   CHECK(!g_media_access);
   g_media_access = access;
@@ -1461,7 +1474,7 @@ void WebViewGuest::ChooseDownloadPath(
               base::BindOnce(&DownloadPathChosen, std::move(chosen)));
 }
 
-void WebViewGuest::ChooseFiles(
+int WebViewGuest::ChooseFiles(
     mojom::WebViewFileChooserMode mode,
     const std::vector<std::string>& accept,
     const base::FilePath& suggested_path,
@@ -1471,11 +1484,19 @@ void WebViewGuest::ChooseFiles(
               mode, accept, SuggestedName(suggested_path),
               StartFolder(suggested_path),
               base::BindOnce(&DialogFilesChosen, mode, std::move(chosen)));
+  return last_files_;
+}
+
+void WebViewGuest::WithdrawFiles(int id) {
+  if (id == last_files_) {
+    own_screen_files_.RunAndReset();
+  }
 }
 
 void WebViewGuest::NoteAgentInput(std::optional<std::string> seat) {
   agent_drove_last_ = true;
   agent_site_.reset();
+  own_sign_in_refused_ = false;
   agent_seat_driving_ = std::move(seat);
 }
 
@@ -1490,6 +1511,7 @@ void WebViewGuest::LetAgentLeave() {
 void WebViewGuest::NotePersonInput() {
   agent_drove_last_ = false;
   agent_site_.reset();
+  own_sign_in_refused_ = false;
   agent_seat_driving_.reset();
   DropAgentFileRequest();
 }
@@ -1580,6 +1602,7 @@ void WebViewGuest::AskForFiles(const url::Origin& origin,
       std::move(answered), std::nullopt);
   // A sandboxed frame's origin is opaque: named for the site it came from.
   const url::SchemeHostPort& site = origin.GetTupleOrPrecursorTupleIfOpaque();
+  ++last_files_;
   // Takes back the last one, which is canceled, as a shell's picker does.
   own_screen_files_.RunAndReset();
   if (!agent_drove_last_ && !may_.Run(wire::Permission::kFiles)) {
@@ -1761,8 +1784,6 @@ int WebViewGuest::AskToSignIn(const GURL& url,
                               SignInAnswered answered) {
   const int id = ++last_sign_in_;
   open_sign_in_ = id;
-  // Takes back the last one, which is canceled, as the element does.
-  own_screen_sign_in_.RunAndReset();
   // Wrapped, as in AskPermission: unanswered cancels. Bound to a weak
   // pointer, so an answer after the guest is gone still runs `answered`.
   auto once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
@@ -1783,12 +1804,11 @@ int WebViewGuest::AskToSignIn(const GURL& url,
           weak_factory_.GetWeakPtr(), id, std::move(answered)),
       false, std::string(), std::string());
   if (!may_.Run(wire::Permission::kAppRequests)) {
-    LOG(INFO) << "domicile: a <webview>'s " << (proxy ? "proxy" : "site")
-              << " asked to sign in; asking on Domicile's own screen.";
-    own_screen_sign_in_ =
-        AskOwnScreenToSignInSlot().Run(url, proxy, secure, std::move(once));
+    AskOwnScreenForSignIn(id, url, realm, proxy, secure, std::move(once));
     return id;
   }
+  // The user let the shell answer meanwhile.
+  std::ignore = std::exchange(own_sign_in_, std::nullopt);
   // Logged before asking; the sign-in guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s " << (proxy ? "proxy" : "site")
             << " asked to sign in; asking the shell.";
@@ -1803,15 +1823,71 @@ int WebViewGuest::AskToSignIn(const GURL& url,
   return id;
 }
 
+void WebViewGuest::AskOwnScreenForSignIn(int id,
+                                         const GURL& url,
+                                         const std::string& realm,
+                                         bool proxy,
+                                         bool secure,
+                                         SignedIn answered) {
+  if (own_sign_in_.has_value()) {
+    if (own_sign_in_->url == url && own_sign_in_->realm == realm &&
+        own_sign_in_->proxy == proxy) {
+      own_sign_in_->waiting.emplace(id, std::move(answered));
+      return;
+    }
+    LOG(INFO) << "domicile: a <webview>'s page asked for a second sign-in "
+                 "while the user answers one; canceled.";
+    return;
+  }
+  if (own_sign_in_refused_) {
+    LOG(INFO) << "domicile: a <webview>'s page asked to sign in again after "
+                 "the user canceled; canceled.";
+    return;
+  }
+  LOG(INFO) << "domicile: a <webview>'s " << (proxy ? "proxy" : "site")
+            << " asked to sign in; asking on Domicile's own screen.";
+  own_sign_in_.emplace(
+      OwnSignIn{.first = id, .url = url, .realm = realm, .proxy = proxy});
+  own_sign_in_->waiting.emplace(id, std::move(answered));
+  base::ScopedClosureRunner asking = AskOwnScreenToSignInSlot().Run(
+      url, proxy, secure,
+      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+          base::BindOnce(&WebViewGuest::OwnScreenSignedIn,
+                         weak_factory_.GetWeakPtr(), id),
+          false, std::string(), std::string()));
+  // Answered already if no shell is up to ask it above.
+  if (own_sign_in_.has_value()) {
+    own_sign_in_->asking = std::move(asking);
+  }
+}
+
+// `id` is the request that put the question up. One taken back answers too,
+// with no: nobody waits for it, and it is no refusal.
+void WebViewGuest::OwnScreenSignedIn(int id,
+                                     bool sign_in,
+                                     const std::string& username,
+                                     const std::string& password) {
+  if (!own_sign_in_.has_value() || own_sign_in_->first != id) {
+    return;
+  }
+  OwnSignIn answered = *std::exchange(own_sign_in_, std::nullopt);
+  own_sign_in_refused_ = !sign_in;
+  for (auto& [request, waiting] : answered.waiting) {
+    std::move(waiting).Run(sign_in, username, password);
+  }
+}
+
 void WebViewGuest::WithdrawSignIn(int id) {
+  if (own_sign_in_.has_value() && own_sign_in_->waiting.erase(id) != 0) {
+    if (own_sign_in_->waiting.empty()) {
+      std::ignore = std::exchange(own_sign_in_, std::nullopt);
+    }
+    return;
+  }
   if (open_sign_in_ != id || id == 0) {
     return;
   }
   open_sign_in_ = 0;
-  if (own_screen_sign_in_) {
-    own_screen_sign_in_.RunAndReset();
-    return;
-  }
   AskOnceShown(base::BindOnce(
       [](WebViewGuest* guest) { guest->client_->SignInWithdrawn(); },
       base::Unretained(this)));
@@ -1875,30 +1951,67 @@ int WebViewGuest::AskIdentity(mojom::WebViewIdentityRequestPtr request,
                               IdentityAnswered answered) {
   const int id = ++last_identity_;
   open_identity_ = id;
+  own_identity_.RunAndReset();
+  // Wrapped, as in AskPrompt: unanswered is kNone.
+  auto once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+      base::BindOnce(
+          [](base::WeakPtr<WebViewGuest> guest, int id,
+             IdentityAnswered answered, mojom::WebViewIdentityAction action,
+             int32_t index) {
+            if (guest && guest->open_identity_ == id) {
+              guest->open_identity_ = 0;
+            }
+            // Logged for the sign-in-with guard.
+            LOG(INFO) << "domicile: a <webview>'s sign-in step was "
+                         "answered: "
+                      << action << ".";
+            std::move(answered).Run(action, index);
+          },
+          weak_factory_.GetWeakPtr(), id, std::move(answered)),
+      mojom::WebViewIdentityAction::kNone, 0);
+  if (!may_.Run(wire::Permission::kAppRequests)) {
+    KeepIdentityFromShell(*request, std::move(once));
+    return id;
+  }
   // Logged before asking; the sign-in-with guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s page signs in with an identity "
                "provider; asking the shell to show its "
             << request->step << " step.";
-  // Wrapped, as in AskPrompt: unanswered is kNone.
-  client_->IdentityRequested(
-      std::move(request),
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-          base::BindOnce(
-              [](base::WeakPtr<WebViewGuest> guest, int id,
-                 IdentityAnswered answered,
-                 mojom::WebViewIdentityAction action, int32_t index) {
-                if (guest && guest->open_identity_ == id) {
-                  guest->open_identity_ = 0;
-                }
-                // Logged for the sign-in-with guard.
-                LOG(INFO) << "domicile: a <webview>'s sign-in step was "
-                             "answered: "
-                          << action << ".";
-                std::move(answered).Run(action, index);
-              },
-              weak_factory_.GetWeakPtr(), id, std::move(answered)),
-          mojom::WebViewIdentityAction::kNone, 0));
+  client_->IdentityRequested(std::move(request), std::move(once));
   return id;
+}
+
+void WebViewGuest::KeepIdentityFromShell(
+    const mojom::WebViewIdentityRequest& request,
+    IdentityAnswered answered) {
+  switch (request.step) {
+    case mojom::WebViewIdentityStep::kLoading:
+    case mojom::WebViewIdentityStep::kVerifying:
+      // Nothing to ask. Held, because an answer would end the sign-in.
+      own_identity_ = base::ScopedClosureRunner(
+          base::BindOnce([](IdentityAnswered) {}, std::move(answered)));
+      return;
+    case mojom::WebViewIdentityStep::kAccounts:
+    case mojom::WebViewIdentityStep::kSignedOut:
+    case mojom::WebViewIdentityStep::kError:
+      break;
+  }
+  if (!request.button) {
+    // The screen would cover the desk for something nobody asked for.
+    LOG(INFO) << "domicile: a <webview>'s page offers to sign in unasked, and "
+                 "the shell may not answer; it is not offered.";
+    std::move(answered).Run(mojom::WebViewIdentityAction::kNone, 0);
+    return;
+  }
+  LOG(INFO) << "domicile: a <webview>'s page signs in with an identity "
+               "provider; asking on Domicile's own screen, step "
+            << request.step << ".";
+  own_identity_ = AskOwnScreenForIdentitySlot().Run(
+      guest_contents_->GetPrimaryMainFrame()
+          ->GetLastCommittedOrigin()
+          .GetTupleOrPrecursorTupleIfOpaque()
+          .GetURL(),
+      request, std::move(answered));
 }
 
 void WebViewGuest::WithdrawIdentity(int id) {
@@ -1908,6 +2021,10 @@ void WebViewGuest::WithdrawIdentity(int id) {
   open_identity_ = 0;
   // The sign-in-with guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s sign-in step was withdrawn.";
+  if (own_identity_) {
+    own_identity_.RunAndReset();
+    return;
+  }
   client_->IdentityWithdrawn();
 }
 
@@ -3646,6 +3763,15 @@ security_interstitials::SecurityInterstitialPage* WarningOf(
 }
 
 }  // namespace
+
+// The user asked for the page again, from the shell.
+void WebViewGuest::DidStartNavigation(
+    content::NavigationHandle* navigation_handle) {
+  if (navigation_handle->IsInPrimaryMainFrame() &&
+      !navigation_handle->IsRendererInitiated()) {
+    own_sign_in_refused_ = false;
+  }
+}
 
 void WebViewGuest::DidFinishNavigation(
     content::NavigationHandle* navigation_handle) {

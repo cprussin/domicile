@@ -2726,6 +2726,7 @@ source_set("own_screen_answer") {
     ":host_lines",
     ":written_lines",
     "//base",
+    "//components/domicile/mojom",
   ]
 }
 

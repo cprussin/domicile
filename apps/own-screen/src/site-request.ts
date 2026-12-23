@@ -1,5 +1,7 @@
 import {
   WEBVIEW_FILE_CHOOSER_MODES,
+  WEBVIEW_IDENTITY_FIELDS,
+  WEBVIEW_IDENTITY_PURPOSES,
   WEBVIEW_PERMISSIONS,
   WEBVIEW_PROMPT_KINDS,
 } from "@domicile-desktop/sdk/webview-element";
@@ -18,6 +20,9 @@ export type SiteFiles = z.infer<typeof filesSchema>;
 
 /** Which device a website may use. */
 export type SiteDevice = z.infer<typeof deviceSchema>;
+
+/** A step of signing in to a website with an account. */
+export type SiteIdentity = z.infer<typeof identitySchema>;
 
 /** A link a website opens in an application. */
 export type SiteLink = z.infer<typeof linkSchema>;
@@ -55,6 +60,52 @@ const deviceSchema = z.object({
   /** Chrome's question, naming the site and the kind of device. */
   title: z.string().transform(plainText),
 });
+
+const plainSchema = z.string().transform(plainText);
+
+const identityProviderSchema = z.object({
+  /** Whether it can sign in another account. */
+  addAccount: z.boolean(),
+  /** Such as `google.com`. */
+  name: plainSchema,
+});
+
+const identityStep = {
+  /** The part of the page that asks, when it is another site's. */
+  frameSite: plainSchema,
+  /** Never empty: accounts name theirs by index. */
+  providers: z.tuple([identityProviderSchema], identityProviderSchema),
+  purpose: z.enum(WEBVIEW_IDENTITY_PURPOSES),
+  /** The site to sign in to, as the browser names it. */
+  site: plainSchema,
+};
+
+/** The other steps ask nothing. */
+const identitySchema = z.discriminatedUnion("step", [
+  z.object({
+    ...identityStep,
+    accounts: z.array(
+      z.object({
+        /** Its email address, most often. */
+        identifier: plainSchema,
+        name: plainSchema,
+        // A `data:` URL.
+        picture: z.string(),
+        provider: z.number(),
+        /** What signing in with it for the first time shares. */
+        shared: z.array(z.enum(WEBVIEW_IDENTITY_FIELDS)),
+      }),
+    ),
+    step: z.literal("accounts"),
+  }),
+  z.object({ ...identityStep, step: z.literal("signed-out") }),
+  z.object({
+    ...identityStep,
+    /** Whether the provider has a page about it. */
+    hasDetails: z.boolean(),
+    step: z.literal("error"),
+  }),
+]);
 
 const linkSchema = z.object({
   /** Whether such links may open unasked from then on. */
@@ -105,6 +156,9 @@ export const siteRequestSchema = z.union([
   z
     .object({ files: filesSchema, id: z.number(), origin: originSchema })
     .transform((asked) => ({ kind: "files" as const, ...asked })),
+  z
+    .object({ id: z.number(), identity: identitySchema, origin: originSchema })
+    .transform((asked) => ({ kind: "identity" as const, ...asked })),
   z
     .object({ id: z.number(), link: linkSchema, origin: originSchema })
     .transform((asked) => ({ kind: "link" as const, ...asked })),

@@ -35,7 +35,6 @@ bool IsEveryday(wire::Permission permission) {
     case wire::Permission::kBrowser:
     case wire::Permission::kExtensions:
     case wire::Permission::kDownloads:
-    case wire::Permission::kPlainKeys:
       return true;
     case wire::Permission::kCommands:
     case wire::Permission::kWebPages:
@@ -45,9 +44,11 @@ bool IsEveryday(wire::Permission permission) {
     case wire::Permission::kAgents:
     case wire::Permission::kScreen:
     case wire::Permission::kScreenKeyboard:
+    case wire::Permission::kDictation:
     case wire::Permission::kFillLogins:
     case wire::Permission::kReadPages:
     case wire::Permission::kSignedInPages:
+    case wire::Permission::kPlainKeys:
     case wire::Permission::kFiles:
     case wire::Permission::kPrograms:
     case wire::Permission::kDbus:

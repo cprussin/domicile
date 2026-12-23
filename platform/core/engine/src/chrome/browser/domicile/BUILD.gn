@@ -147,6 +147,8 @@ source_set("domicile") {
     "domicile_printing.h",
     "domicile_prompts.cc",
     "domicile_prompts.h",
+    "domicile_root_watch.cc",
+    "domicile_root_watch.h",
     "domicile_shell_fetch.cc",
     "domicile_shell_fetch.h",
     "domicile_shell_package.cc",

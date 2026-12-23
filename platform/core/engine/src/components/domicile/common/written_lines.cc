@@ -159,6 +159,12 @@ std::string_view TagOf(const ShellAnswerUnanswered&) {
 
 base::DictValue FieldsOf(const ShellPackage& value) {
   base::DictValue dict;
+  if (value.bundled) {
+    dict.Set("bundled", ValueOf(*value.bundled));
+  }
+  if (value.name) {
+    dict.Set("name", ValueOf(*value.name));
+  }
   if (value.permissions) {
     dict.Set("permissions", ValueOf(*value.permissions));
   }
@@ -413,82 +419,6 @@ base::DictValue WriteLine(const HostLineAppClosed& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "app_closed");
   return dict;
-}
-
-std::string_view NameOf(Permission value) {
-  switch (value) {
-    case Permission::kBattery:
-      return "battery";
-    case Permission::kBrightness:
-      return "brightness";
-    case Permission::kSound:
-      return "sound";
-    case Permission::kBluetooth:
-      return "bluetooth";
-    case Permission::kNetwork:
-      return "network";
-    case Permission::kCommands:
-      return "commands";
-    case Permission::kApps:
-      return "apps";
-    case Permission::kCasting:
-      return "casting";
-    case Permission::kKeepAwake:
-      return "keep-awake";
-    case Permission::kNotify:
-      return "notify";
-    case Permission::kWebPages:
-      return "web-pages";
-    case Permission::kMenus:
-      return "menus";
-    case Permission::kIconTheme:
-      return "icon-theme";
-    case Permission::kMedia:
-      return "media";
-    case Permission::kHardware:
-      return "hardware";
-    case Permission::kDisplays:
-      return "displays";
-    case Permission::kLinks:
-      return "links";
-    case Permission::kSearchFiles:
-      return "search-files";
-    case Permission::kClipboardHistory:
-      return "clipboard-history";
-    case Permission::kNotificationCenter:
-      return "notification-center";
-    case Permission::kAppRequests:
-      return "app-requests";
-    case Permission::kAgents:
-      return "agents";
-    case Permission::kScreen:
-      return "screen";
-    case Permission::kScreenKeyboard:
-      return "screen-keyboard";
-    case Permission::kDictation:
-      return "dictation";
-    case Permission::kFillLogins:
-      return "fill-logins";
-    case Permission::kBrowser:
-      return "browser";
-    case Permission::kReadPages:
-      return "read-pages";
-    case Permission::kSignedInPages:
-      return "signed-in-pages";
-    case Permission::kExtensions:
-      return "extensions";
-    case Permission::kDownloads:
-      return "downloads";
-    case Permission::kPlainKeys:
-      return "plain-keys";
-    case Permission::kFiles:
-      return "files";
-    case Permission::kPrograms:
-      return "programs";
-    case Permission::kDbus:
-      return "dbus";
-  }
-  NOTREACHED();
 }
 
 std::optional<Permission> PermissionNamed(std::string_view name) {

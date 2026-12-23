@@ -15,6 +15,7 @@
 #include "base/values.h"
 #include "components/domicile/common/host_lines.h"
 #include "components/domicile/common/written_lines.h"
+#include "components/domicile/mojom/web_view_guest.mojom-shared.h"
 
 namespace domicile {
 
@@ -100,6 +101,15 @@ OwnScreenQuestion ForSiteSignIn(uint32_t id,
                                 bool proxy,
                                 bool secure);
 
+// How the user signs in to the website at `origin` with an account, as one step
+// of its "Sign in with" request. `step` is as the page's `site-request.ts` has
+// it. The page answers `[id, action, index]`, as `mojom::WebViewIdentityAction`
+// has them: "choose" an account, "sign-in-to-provider", "more-details" or
+// "dismiss".
+OwnScreenQuestion ForSiteIdentity(uint32_t id,
+                                  const std::string& origin,
+                                  base::DictValue step);
+
 // Whether the user allowed a website what it asked, from the line that answers
 // `ForSite`. Empty when they never saw the question.
 std::optional<bool> SiteAllowed(const base::DictValue& line);
@@ -126,6 +136,15 @@ struct SiteCredentials {
 // What the user signs in with, from the line that answers `ForSiteSignIn`.
 // Empty when they canceled, or never saw the question.
 std::optional<SiteCredentials> SiteSignInAnswer(const base::DictValue& line);
+
+struct SiteIdentityAnswered {
+  mojom::WebViewIdentityAction action = mojom::WebViewIdentityAction::kNone;
+  int32_t index = 0;
+};
+
+// The user's answer, from the line that answers `ForSiteIdentity`. `kNone` when
+// they never saw the question.
+SiteIdentityAnswered SiteIdentityAnswer(const base::DictValue& line);
 
 }  // namespace domicile
 

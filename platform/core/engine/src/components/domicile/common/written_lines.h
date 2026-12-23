@@ -27,51 +27,20 @@
 
 namespace domicile::wire {
 
-// Something a shell may do beyond drawing the desktop, as its package lists
-// it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
-enum class Permission {
-  kBattery,
-  kBrightness,
-  kSound,
-  kBluetooth,
-  kNetwork,
-  kCommands,
-  kApps,
-  kCasting,
-  kKeepAwake,
-  kNotify,
-  kWebPages,
-  kMenus,
-  kIconTheme,
-  kMedia,
-  kHardware,
-  kDisplays,
-  kLinks,
-  kSearchFiles,
-  kClipboardHistory,
-  kNotificationCenter,
-  kAppRequests,
-  kAgents,
-  kScreen,
-  kScreenKeyboard,
-  kDictation,
-  kFillLogins,
-  kBrowser,
-  kReadPages,
-  kSignedInPages,
-  kExtensions,
-  kDownloads,
-  kPlainKeys,
-  kFiles,
-  kPrograms,
-  kDbus,
-};
-
 // The package a shell's page runs from.
 struct ShellPackage {
+  // Whether it came with Domicile or is part of the user's own setup, by
+  // where it was loaded from. The user is never asked about such a shell.
+  std::optional<bool> bundled;
+  // The shell's name for itself, which could say anything.
+  std::optional<std::string> name;
   // The permissions its package lists. `None` when it has no list, which
-  // allows everything.
+  // allows everything. The launcher gives a shell the user is asked about an
+  // empty list instead.
   std::optional<std::vector<Permission>> permissions;
+  // Why it wants what it lists, in its own words, for the question before
+  // it first runs.
+  std::optional<base::flat_map<std::string, std::string>> reasons;
   // What the desktop was told to run: a package's name and version, or a
   // path.
   std::string spec;
@@ -297,9 +266,6 @@ struct ChromeLineLockAndAnswer {
   friend bool operator==(const ChromeLineLockAndAnswer&,
                          const ChromeLineLockAndAnswer&) = default;
 };
-
-// Each enum's value by its name on the wire.
-std::string_view NameOf(Permission value);
 
 // The value a name stands for, if any.
 std::optional<Permission> PermissionNamed(std::string_view name);

@@ -128,8 +128,7 @@ impl Permission {
             | Permission::SearchFiles
             | Permission::Browser
             | Permission::Extensions
-            | Permission::Downloads
-            | Permission::PlainKeys => true,
+            | Permission::Downloads => true,
             Permission::Commands
             | Permission::WebPages
             | Permission::ClipboardHistory
@@ -142,6 +141,7 @@ impl Permission {
             | Permission::FillLogins
             | Permission::ReadPages
             | Permission::SignedInPages
+            | Permission::PlainKeys
             | Permission::Files
             | Permission::Programs
             | Permission::Dbus => false,
