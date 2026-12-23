@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use domicile_protocol::{Preedit, SystemError, SystemEvent, TextField};
 
-use crate::fanout::{Fanout, Hear, Listener};
+use crate::fanout::{Fanout, Hear, Listener, Telling};
 
 /// Takes the seat's input method for the on-screen keyboard (`true`) or gives
 /// it back (`false`). Taking it fails when another input method holds the
@@ -48,14 +48,19 @@ pub struct ScreenKeyboard {
 #[derive(Default)]
 struct Shared {
     pages: usize,
+    /// How many stand-ins broke, so a page of a broken one isn't counted
+    /// among the next one's.
+    broken: u64,
     field: TextField,
 }
 
 impl ScreenKeyboard {
-    /// The editor the keyboard types into changed. The compositor calls this.
-    pub fn tell(&self, field: TextField) {
+    /// The editor the keyboard types into changed. Returns what tells the
+    /// pages. The compositor calls this.
+    #[must_use = "the pages hear nothing until it runs"]
+    pub fn tell(&self, field: TextField) -> Telling {
         self.shared.lock().unwrap().field = field.clone();
-        self.fields.send(&field);
+        self.fields.telling(field)
     }
 
     /// The editor the keyboard types into, as last told.
@@ -68,10 +73,17 @@ impl ScreenKeyboard {
         self.shared.lock().unwrap().pages > 0
     }
 
-    /// The compositor's stand-in broke: every page's call ends with `error`.
-    /// The compositor calls this.
-    pub fn broke(&self, error: SystemError) {
-        self.breaks.send(&error);
+    /// The compositor's stand-in broke. Returns what ends every page's call
+    /// with `error`; a page that starts meanwhile claims again. The compositor
+    /// calls this.
+    #[must_use = "the pages' calls go on until it runs"]
+    pub fn broke(&self, error: SystemError) -> Telling {
+        {
+            let mut shared = self.shared.lock().unwrap();
+            shared.pages = 0;
+            shared.broken += 1;
+        }
+        self.breaks.telling(error)
     }
 
     /// Calls `hear` with each editor, and `end` if the stand-in breaks, until
@@ -92,7 +104,11 @@ impl ScreenKeyboard {
                 claim(false).expect("giving the seat back is never refused");
             })?;
         }
-        self.shared.lock().unwrap().pages += 1;
+        let broken = {
+            let mut shared = self.shared.lock().unwrap();
+            shared.pages += 1;
+            shared.broken
+        };
         drop(claiming);
         let hearing = (self.fields.listen(hear), self.breaks.listen(end));
         let (claiming, shared) = (Arc::clone(&self.claiming), Arc::clone(&self.shared));
@@ -100,7 +116,9 @@ impl ScreenKeyboard {
             drop(hearing);
             let _claiming = claiming.lock().unwrap();
             let mut shared = shared.lock().unwrap();
-            shared.pages -= 1;
+            if shared.broken == broken {
+                shared.pages -= 1;
+            }
             if shared.pages == 0 {
                 shared.field = TextField::default();
                 drop(shared);
@@ -199,12 +217,41 @@ mod tests {
         keyboard.broke(SystemError {
             kind: SystemErrorKind::Other,
             message: "lost its connection".into(),
-        });
+        })();
         assert_eq!(
             *ended.lock().unwrap(),
             vec!["lost its connection", "lost its connection"]
         );
         drop(listeners);
+    }
+
+    /// The writer tells the broken pages later, behind other messages.
+    #[test]
+    fn a_page_that_starts_before_the_broken_ones_end_claims_again() {
+        let keyboard = ScreenKeyboard::default();
+        let (claim, claims) = counting();
+        let listen = || {
+            keyboard
+                .listen(Arc::new(|_| {}), Arc::new(|_| {}), Arc::clone(&claim))
+                .unwrap()
+        };
+        let broken = listen();
+        let telling = keyboard.broke(SystemError {
+            kind: SystemErrorKind::Other,
+            message: "lost its connection".into(),
+        });
+        let next = listen();
+        assert_eq!(*claims.lock().unwrap(), vec![true, true]);
+        telling();
+        drop(broken);
+        assert_eq!(
+            *claims.lock().unwrap(),
+            vec![true, true],
+            "a broken page gives back nothing of the next one's"
+        );
+        assert!(keyboard.held());
+        drop(next);
+        assert_eq!(*claims.lock().unwrap(), vec![true, true, false]);
     }
 
     #[test]
@@ -227,7 +274,7 @@ mod tests {
             purpose: 2,
             ..TextField::default()
         };
-        keyboard.tell(field.clone());
+        keyboard.tell(field.clone())();
         assert_eq!(heard.load(Ordering::SeqCst), 1);
         assert_eq!(keyboard.field(), field);
         drop(listener);

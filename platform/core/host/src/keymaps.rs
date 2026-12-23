@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use domicile_protocol::{KeymapChoice, ListedKeymap, SystemEvent};
 
-use crate::fanout::{Fanout, Hear, Listener};
+use crate::fanout::{Fanout, Hear, Listener, Telling};
 
 /// The keymaps, in the config's order, and the name of the active one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,16 +67,17 @@ pub struct Keymaps {
 }
 
 impl Keymaps {
-    /// Sets the list, and tells every listener if it changed.
-    pub fn list(&self, listed: Listed) {
+    /// Sets the list. Returns what tells every listener, if it changed.
+    #[must_use = "the pages hear nothing until it runs"]
+    pub fn list(&self, listed: Listed) -> Option<Telling> {
         {
             let mut current = self.listed.lock().unwrap();
             if current.as_ref() == Some(&listed) {
-                return;
+                return None;
             }
             *current = Some(listed.clone());
         }
-        self.hearing.send(&listed);
+        Some(self.hearing.telling(listed))
     }
 
     /// The current list, once the compositor gave one.

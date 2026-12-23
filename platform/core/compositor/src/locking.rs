@@ -170,7 +170,8 @@ impl DomicileCompositor {
     /// The `locked` message is the answer a waiting page reads; the refusal
     /// goes first, so the page knows why when it reads it.
     fn tell_the_chromes_the_desk_refused(&self, refused: &Refused) {
-        self.hub.unlock_refusals.send(refused);
+        let telling = self.hub.unlock_refusals.telling(*refused);
+        self.hub.outbound.telling(telling);
         self.tell_the_chromes_whether_the_desk_is_locked();
     }
 

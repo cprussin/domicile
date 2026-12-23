@@ -31,10 +31,39 @@ fn an_agent_whose_compositor_goes_is_only_hung_up_on() {
 }
 
 #[test]
+fn an_agent_the_user_refuses_is_told_so() {
+    let said = said_to_an_agent(failing("canceled"));
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("refused"), "{said:?}");
+}
+
+/// As while the compositor or its shell restarts.
+#[test]
+fn an_agent_the_user_was_not_asked_about_is_only_hung_up_on() {
+    assert_eq!(said_to_an_agent(String::new()), Vec::<String>::new());
+    assert_eq!(said_to_an_agent(failing("other")), Vec::<String>::new());
+}
+
+#[test]
+fn the_command_exits_apart_for_a_refusal_and_a_desktop_away() {
+    let refused = "{\"type\":\"refused\",\"why\":\"the user did not let it in\"}\n";
+    assert_eq!(exit_of_an_agent_answered(refused), Some(STOPPED.into()));
+    assert_eq!(exit_of_an_agent_answered(""), Some(1));
+}
+
+#[test]
 fn the_command_exits_apart_for_a_stop_and_a_hang_up() {
     let stopped = "{\"type\":\"refused\",\"why\":\"the user stopped it\"}\n";
     assert_eq!(exit_of_an_agent(stopped), Some(STOPPED.into()));
     assert_eq!(exit_of_an_agent(""), Some(1));
+}
+
+/// A compositor's answer that it did not let the agent in, for `kind`.
+fn failing(kind: &str) -> String {
+    format!(
+        "{{\"type\":\"system_reply\",\"id\":1,\"reply\":{{\"kind\":\"failed\",\
+         \"error\":{{\"kind\":\"{kind}\",\"message\":\"it is not in\"}}}}}}\n"
+    )
 }
 
 /// The lines an agent's client hears from a compositor that says `with` and
@@ -58,6 +87,20 @@ fn said_to_an_agent(with: String) -> Vec<String> {
     compositor.join().expect("the compositor went");
     lending.join().expect("the lend ended with its compositor");
     said
+}
+
+/// How `domicile agent` exits, on a desktop that answers `first` and hangs up.
+fn exit_of_an_agent_answered(first: &str) -> Option<i32> {
+    let (_scratch, socket) = scratch();
+    let desktop = answering_once(&socket, first.to_string());
+    let exit = Command::new(env!("CARGO_BIN_EXE_domicile"))
+        .args(["agent", "Claude Code"])
+        .env("DOMICILE_SOCK", &socket)
+        .stdin(Stdio::null())
+        .status()
+        .expect("domicile starts");
+    desktop.join().expect("the desktop went");
+    exit.code()
 }
 
 /// How `domicile agent` exits, on a desktop that lets it in, then says `last`

@@ -10,6 +10,10 @@ use std::sync::{Arc, Mutex};
 /// Hears one item, on behalf of one page.
 pub(crate) type Hear<T> = Arc<dyn Fn(&T) + Send + Sync>;
 
+/// Tells the pages listening of a change already made. Run it on a thread that
+/// may wait: each page is told under its connection's lock, over its socket.
+pub type Telling = Box<dyn FnOnce() + Send>;
+
 /// Every page listening. Clones share the listeners, so every connection's
 /// [`crate::system::System`] holds a clone of one.
 pub struct Fanout<T: ?Sized>(Arc<Mutex<Listeners<T>>>);
@@ -51,11 +55,29 @@ impl<T: ?Sized + 'static> Fanout<T> {
     /// Each is called outside the lock, since hearing takes its connection's
     /// lock, which a page starting to listen holds while it takes this one.
     pub fn send(&self, item: &T) -> usize {
-        let hearing: Vec<Hear<T>> = self.0.lock().unwrap().hearing.values().cloned().collect();
+        let hearing = self.hearing();
         for hear in &hearing {
             hear(item);
         }
         hearing.len()
+    }
+
+    /// [`Fanout::send`] to the pages listening now, once it is run.
+    #[must_use = "the pages hear nothing until it runs"]
+    pub fn telling(&self, item: T) -> Telling
+    where
+        T: Sized + Send,
+    {
+        let hearing = self.hearing();
+        Box::new(move || {
+            for hear in hearing {
+                hear(&item);
+            }
+        })
+    }
+
+    fn hearing(&self) -> Vec<Hear<T>> {
+        self.0.lock().unwrap().hearing.values().cloned().collect()
     }
 }
 

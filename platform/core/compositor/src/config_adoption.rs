@@ -303,7 +303,7 @@ impl DomicileCompositor {
             .iter()
             .position(|keymap| keymap.name == active)
             .unwrap_or(0);
-        self.hub.keymaps.list(Listed {
+        self.list_the_keymaps(Listed {
             keymaps: listed_keymaps(&keymaps),
             active: keymaps[at].name.clone(),
         });
@@ -361,13 +361,20 @@ impl DomicileCompositor {
         match compiled_keymap(&keymap) {
             Err(why) => error!(%why, "{}", grepped::KEYMAP_REFUSED),
             Ok(compiled) => {
-                self.hub.keymaps.list(Listed {
+                self.list_the_keymaps(Listed {
                     keymaps: listed.keymaps,
                     active: name,
                 });
                 self.retype_the_desktop(&keymap, compiled);
                 self.rebind_the_keys();
             }
+        }
+    }
+
+    /// List the keymaps, and tell the pages listening if that changed.
+    fn list_the_keymaps(&self, listed: Listed) {
+        if let Some(telling) = self.hub.keymaps.list(listed) {
+            self.hub.outbound.telling(telling);
         }
     }
 

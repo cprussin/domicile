@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use domicile_atspi::MOST;
-use domicile_mcp::{serve, serve_following, Desktops, Grant, Ran, LET_GO_AFTER};
+use domicile_mcp::{serve, serve_following, Desktops, Grant, NotLetIn, Ran, LET_GO_AFTER};
 use domicile_protocol::{AgentReach, AgentWindow, WindowKind};
 use serde_json::{json, Value};
 
@@ -24,7 +24,7 @@ fn served(requests: &[Value], domicile: impl FnMut(&[String]) -> io::Result<Ran>
 fn served_letting(
     requests: &[Value],
     domicile: impl FnMut(&[String]) -> io::Result<Ran>,
-    admit: impl FnMut(&str) -> Result<Grant, String>,
+    admit: impl FnMut(&str) -> Result<Grant, NotLetIn>,
 ) -> Vec<Value> {
     let input: String = requests
         .iter()
@@ -2394,7 +2394,7 @@ fn an_agent_the_user_did_not_let_in_is_refused_every_call_without_asking_again()
         never_run,
         |_| {
             asked.set(asked.get() + 1);
-            Err("the user did not let it in".to_string())
+            Err(NotLetIn::Refused("the user did not let it in".to_string()))
         },
     );
     assert_eq!(asked.get(), 1);
@@ -2406,6 +2406,39 @@ fn an_agent_the_user_did_not_let_in_is_refused_every_call_without_asking_again()
             "{text}"
         );
     }
+}
+
+/// As while the compositor restarts: the user was not asked.
+#[test]
+fn an_agent_the_desktop_could_not_ask_about_is_not_refused_and_asks_again() {
+    let asked = Cell::new(0);
+    let replies = served_letting(
+        &[
+            call("status", json!({})),
+            call("ask_to_use_desktop", json!({})),
+            call("status", json!({})),
+        ],
+        |_| printed("{}"),
+        |_| {
+            asked.set(asked.get() + 1);
+            if asked.get() < 3 {
+                Err(NotLetIn::Unreachable("no compositor".to_string()))
+            } else {
+                Ok(reaching(AgentReach::Desk).0)
+            }
+        },
+    );
+    for reply in &replies[..2] {
+        assert_eq!(reply["result"]["isError"], true);
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(
+            text.contains("no compositor") && text.contains("Try again"),
+            "{text}"
+        );
+        assert!(!text.contains("did not let"), "{text}");
+    }
+    assert_eq!(replies[2]["result"]["isError"], false);
+    assert_eq!(asked.get(), 3);
 }
 
 #[test]
@@ -2589,7 +2622,7 @@ fn an_agent_turned_away_can_ask_again() {
         |_| {
             asked.set(asked.get() + 1);
             if asked.get() == 1 {
-                Err("the user did not let it in".to_string())
+                Err(NotLetIn::Refused("the user did not let it in".to_string()))
             } else {
                 Ok(reaching(AgentReach::Desk).0)
             }
