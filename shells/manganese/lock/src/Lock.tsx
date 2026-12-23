@@ -521,6 +521,8 @@ const refusalStyles = css({
  * - focus leaving the field, including to nothing or to a `<webview>`'s page,
  *   which moves no focus in this document (`focusout`),
  * - the page regaining the keyboard (window `focus`),
+ * - the page losing it (window `blur`), since an unfocused page moves focus with
+ *   no `focusin` or `focusout`,
  * - a panel closing, which drops its focus to nothing (`panels` changing),
  * - a key, checked before it lands so it types into the field (`keydown`).
  *
@@ -555,6 +557,7 @@ const holdKeyboard = (
   document.addEventListener("focusin", holdLater, true);
   document.addEventListener("focusout", holdLater, true);
   window.addEventListener("focus", holdLater);
+  window.addEventListener("blur", holdLater);
   window.addEventListener("keydown", hold, true);
   return () => {
     clearTimeout(pending);
@@ -562,6 +565,7 @@ const holdKeyboard = (
     document.removeEventListener("focusin", holdLater, true);
     document.removeEventListener("focusout", holdLater, true);
     window.removeEventListener("focus", holdLater);
+    window.removeEventListener("blur", holdLater);
     window.removeEventListener("keydown", hold, true);
   };
 };

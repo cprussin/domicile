@@ -1,4 +1,4 @@
-import { describe, expect, it, jest } from "bun:test";
+import { describe, expect, it, jest, onTestFinished } from "bun:test";
 import {
   OnOneScreen,
   SCREEN,
@@ -443,6 +443,28 @@ describe("Lock", () => {
       const { field } = lock();
 
       field().blur();
+      await nextTask();
+
+      expect(document.activeElement).toBe(field());
+    });
+
+    it("is taken back when the page loses focus", async () => {
+      // An unfocused document moves focus without `focusin` or `focusout`.
+      // Only the window's `blur` says so.
+      const unseen = (event: Event) => {
+        event.stopImmediatePropagation();
+      };
+      window.addEventListener("focusin", unseen, true);
+      window.addEventListener("focusout", unseen, true);
+      onTestFinished(() => {
+        window.removeEventListener("focusin", unseen, true);
+        window.removeEventListener("focusout", unseen, true);
+      });
+      const { field } = lock();
+      await nextTask();
+
+      field().blur();
+      window.dispatchEvent(new Event("blur"));
       await nextTask();
 
       expect(document.activeElement).toBe(field());
