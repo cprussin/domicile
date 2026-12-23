@@ -140,6 +140,7 @@ const AUTHOR_SECTIONS: readonly DocSection[] = [
         "Shader effects",
       ),
       doc("shells/packaging", "docs/SHELL-PACKAGING.md", "Packaging"),
+      doc("shells/permissions", "docs/SHELL-PERMISSIONS.md", "Permissions"),
       doc("shells/logs", "docs/LOGGING.md", "Logs"),
     ],
     product: "domicile",

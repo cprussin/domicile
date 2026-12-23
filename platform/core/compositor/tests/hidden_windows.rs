@@ -128,6 +128,7 @@ fn a_new_page_shows_every_hidden_window() {
         .say(&ChromeMessage::Hello {
             protocol_version: domicile_protocol::PROTOCOL_VERSION,
             checked: false,
+            shell: None,
         })
         .expect("the chrome socket takes a second hello");
 

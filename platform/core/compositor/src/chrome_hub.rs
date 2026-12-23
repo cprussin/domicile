@@ -14,6 +14,7 @@ use domicile_host::idle_holds::IdleHolds;
 use domicile_host::idle_watches::IdleWatches;
 use domicile_host::ipc::{apply_chrome_message, to_line};
 use domicile_host::keymaps::Keymaps;
+use domicile_host::permissions::Shell;
 use domicile_host::screen_keyboard::ScreenKeyboard;
 use domicile_host::shell_commands::ShellCommands;
 use domicile_host::unlock_refusals::UnlockRefusals;
@@ -42,6 +43,8 @@ pub struct Chrome {
     /// The page sent `sync_frames` since its last `hello`. See
     /// [`ChromeHub::syncs_frames`].
     pub syncs_frames: bool,
+    /// Decides which broadcasts the page hears.
+    pub shell: Shell,
 }
 
 /// State shared by the Wayland thread and the chrome connection threads.
@@ -305,6 +308,15 @@ impl ChromeHub {
         }
     }
 
+    /// Record the shell the chrome on `writer` runs.
+    pub fn chrome_runs(&self, writer: &Arc<Mutex<UnixStream>>, shell: &Shell) {
+        for chrome in self.chromes.lock().unwrap().iter_mut() {
+            if Arc::ptr_eq(&chrome.writer, writer) {
+                chrome.shell = shell.clone();
+            }
+        }
+    }
+
     /// How the desktop is, answering `which_status`.
     pub fn status(&self) -> HostMessage {
         self.host.lock().unwrap().desktop.status(
@@ -458,15 +470,17 @@ pub fn serve_outbound(hub: Arc<ChromeHub>, outbound: OutboundReceiver) {
             }
         };
         crate::protocol_trace::trace("every shell", &message);
-        // Encoded once; every chrome gets the same line.
+        // Encoded once; every chrome that hears it gets the same line.
         let line = to_line(&message);
         let mut chromes = hub.chromes.lock().unwrap();
         chromes.retain(|chrome| {
-            let mut stream = chrome.writer.lock().unwrap();
-            stream
-                .write_all(line.as_bytes())
-                .and_then(|_| stream.flush())
-                .is_ok()
+            !chrome.shell.hears(&message) || {
+                let mut stream = chrome.writer.lock().unwrap();
+                stream
+                    .write_all(line.as_bytes())
+                    .and_then(|_| stream.flush())
+                    .is_ok()
+            }
         });
         drop(chromes);
         hub.watchers.tell(|topic| hub.watched(topic));
@@ -546,18 +560,22 @@ pub mod fixture {
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
-    use std::io::{BufRead, BufReader};
+    use std::io::{BufRead as _, BufReader};
     use std::os::unix::net::UnixStream;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use domicile_protocol::{ChromeMessage, HostMessage, Theme, WatchTopic};
+    use domicile_host::ipc::to_line;
+    use domicile_host::permissions::Shell;
+    use domicile_protocol::{
+        ChromeMessage, HostMessage, Permission, ShellPackage, Theme, WatchTopic,
+    };
     use smithay::reexports::calloop::channel::channel;
 
     use super::fixture::{drawn, hub_with_an_app, queued};
     use super::{
         announce_open_apps, broadcast_closed, broadcast_focus_change_after,
-        broadcast_focus_decision, broadcast_focus_request, serve_outbound, ChromeHub,
+        broadcast_focus_decision, broadcast_focus_request, serve_outbound, Chrome, ChromeHub,
     };
     use crate::client_requests::ClientRequest;
     use crate::outbound::Outbound;
@@ -588,6 +606,45 @@ mod tests {
             .expect("the watcher hears the change");
         assert!(said.contains("mpv"), "{said}");
         drop(release);
+    }
+
+    #[test]
+    fn a_broadcast_reaches_only_the_shells_that_may_hear_it() {
+        let (hub, outbound, _) = hub_with_an_app();
+        let join = |permissions| {
+            let (page, writer) = UnixStream::pair().expect("a socket pair");
+            page.set_read_timeout(Some(Duration::from_secs(10)))
+                .expect("a read that can time out");
+            hub.chromes.lock().unwrap().push(Chrome {
+                writer: Arc::new(Mutex::new(writer)),
+                syncs_frames: false,
+                shell: Shell::named(Some(ShellPackage {
+                    spec: "a-shell".into(),
+                    permissions: Some(permissions),
+                })),
+            });
+            BufReader::new(page)
+        };
+        let mut without = join(vec![]);
+        let mut with = join(vec![Permission::ClipboardHistory]);
+        std::thread::spawn({
+            let hub = hub.clone();
+            move || serve_outbound(hub, outbound)
+        });
+        let clipboard = HostMessage::Clipboard { entries: vec![] };
+        let locked = HostMessage::Locked { locked: true };
+
+        hub.broadcast(clipboard.clone());
+        hub.broadcast(locked.clone());
+
+        let next = |page: &mut BufReader<UnixStream>| {
+            let mut line = String::new();
+            page.read_line(&mut line).expect("a broadcast");
+            line
+        };
+        assert_eq!(next(&mut with), to_line(&clipboard));
+        assert_eq!(next(&mut with), to_line(&locked));
+        assert_eq!(next(&mut without), to_line(&locked));
     }
 
     #[test]

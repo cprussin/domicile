@@ -462,6 +462,51 @@ export const chosenTriggerSchema = z.object({
     .transform((value) => value ?? undefined),
 });
 
+/**
+ * Something a shell may do beyond drawing the desktop, as its package lists
+ * it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
+ */
+export const permissionSchema = z.enum([
+  "battery",
+  "brightness",
+  "sound",
+  "bluetooth",
+  "network",
+  "commands",
+  "apps",
+  "casting",
+  "keep-awake",
+  "notify",
+  "web-pages",
+  "menus",
+  "icon-theme",
+  "media",
+  "hardware",
+  "displays",
+  "links",
+  "search-files",
+  "clipboard-history",
+  "notification-center",
+  "app-requests",
+  "agents",
+  "screen",
+  "screen-keyboard",
+  "dictation",
+  "fill-logins",
+  "files",
+  "programs",
+  "dbus",
+]);
+
+/** The package a shell's page runs from. */
+export const shellPackageSchema = z.object({
+  permissions: z
+    .array(permissionSchema)
+    .nullish()
+    .transform((value) => value ?? undefined),
+  spec: z.string(),
+});
+
 /** One thing a drag can be dropped as. */
 export const dragItemSchema = z.object({
   data: z.string(),
@@ -1491,6 +1536,9 @@ export const chromeMessageSchema = z.union([
   z.object({
     checked: z.boolean(),
     protocol_version: z.number().int().min(0).max(4_294_967_295),
+    shell: shellPackageSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
     type: z.literal("hello"),
   }),
   z.object({

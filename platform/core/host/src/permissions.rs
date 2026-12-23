@@ -1,0 +1,365 @@
+//! What each shell may do: which permission a message needs, and whether its
+//! package lists it.
+//!
+//! [`needs`] names every message, with no wildcard, so a new one does not
+//! build until someone decides. See `docs/SHELL-PERMISSIONS.md`.
+
+use domicile_protocol::{
+    ChromeMessage, HostMessage, Permission, ShellPackage, SystemErrorKind, SystemRequest,
+};
+
+use crate::system::refused;
+use crate::system_parts::{is_in_sys, parts_of};
+
+/// The shell on a connection, and what it may do. One the browser named no
+/// package for may do everything.
+#[derive(Clone, Debug, Default)]
+pub struct Shell(Option<ShellPackage>);
+
+/// A message a shell may not send.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Refusal {
+    /// Which permission it lacks, for the log.
+    pub why: String,
+    /// What the page is told, when it waits for an answer.
+    pub answer: Option<HostMessage>,
+}
+
+impl Shell {
+    /// The shell `hello` named.
+    pub fn named(package: Option<ShellPackage>) -> Self {
+        Self(package)
+    }
+
+    /// Why `message` may not be acted on, or `None` when it may.
+    pub fn refusal(&self, message: &ChromeMessage) -> Option<Refusal> {
+        match (&self.0, needs(message)) {
+            (Some(shell), Needs::AnyOf(any)) if !any.iter().any(|&one| self.allows(one)) => {
+                let why = lacks(&shell.spec, &any);
+                Some(Refusal {
+                    answer: answer(message, &why),
+                    why,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the shell is told `message`.
+    pub fn hears(&self, message: &HostMessage) -> bool {
+        hearing_needs(message).is_none_or(|permission| self.allows(permission))
+    }
+
+    fn allows(&self, permission: Permission) -> bool {
+        self.0
+            .as_ref()
+            .and_then(|shell| shell.permissions.as_ref())
+            .is_none_or(|listed| listed.contains(&permission))
+    }
+}
+
+/// `spec` lacks each of `any`, in words a shell's author can act on.
+fn lacks(spec: &str, any: &[Permission]) -> String {
+    let names: Vec<String> = any
+        .iter()
+        .map(|one| serde_json::to_string(one).expect("a permission is a string"))
+        .collect();
+    format!(
+        "{spec} needs {} in its package.json's domicile.permissions",
+        names.join(" or ")
+    )
+}
+
+/// What the page that sent `message` is told, when it waits for an answer.
+fn answer(message: &ChromeMessage, why: &str) -> Option<HostMessage> {
+    match message {
+        ChromeMessage::SystemRequest { id, request } => {
+            refused(*id, request, SystemErrorKind::PermissionDenied, why)
+        }
+        // The page counts these answers, so a missing one gives the next
+        // question this one's.
+        ChromeMessage::SetConfigOverride { .. }
+        | ChromeMessage::ResetConfigOverrides { .. }
+        | ChromeMessage::WhichConfigOverrides => Some(HostMessage::ConfigOverrides {
+            overrides: Vec::new(),
+            refused: Some(why.into()),
+        }),
+        // The page waits for no other. The command line does, but names no
+        // package.
+        _ => None,
+    }
+}
+
+/// The permission a shell needs to be told `message`.
+fn hearing_needs(message: &HostMessage) -> Option<Permission> {
+    match message {
+        HostMessage::Clipboard { .. } => Some(Permission::ClipboardHistory),
+        HostMessage::Notifications { .. } => Some(Permission::NotificationCenter),
+        HostMessage::Tray { .. } => Some(Permission::Menus),
+        HostMessage::PortalRequests { .. } => Some(Permission::AppRequests),
+        HostMessage::Welcome { .. }
+        | HostMessage::Modifiers { .. }
+        | HostMessage::AppAppeared { .. }
+        | HostMessage::BrowserToplevelIds { .. }
+        | HostMessage::AppTitled { .. }
+        | HostMessage::AppDesktopId { .. }
+        | HostMessage::AppResized { .. }
+        | HostMessage::PopupPlaced { .. }
+        | HostMessage::AppMinSize { .. }
+        | HostMessage::AppMaxSize { .. }
+        | HostMessage::AppClosed { .. }
+        | HostMessage::AppCursor { .. }
+        | HostMessage::AppPointerConstraint { .. }
+        | HostMessage::AppPresented { .. }
+        | HostMessage::AppSuspended { .. }
+        | HostMessage::AppTransientFor { .. }
+        | HostMessage::AppAnchored { .. }
+        | HostMessage::AppLaunchedFrom { .. }
+        | HostMessage::AppUrgent { .. }
+        | HostMessage::AppInhibitsShortcuts { .. }
+        | HostMessage::Displays { .. }
+        | HostMessage::Monitors { .. }
+        | HostMessage::DisplayList { .. }
+        | HostMessage::WindowList { .. }
+        | HostMessage::Status(_)
+        | HostMessage::ShellCommandList { .. }
+        | HostMessage::ShellBindingList { .. }
+        | HostMessage::GlobalShortcutList { .. }
+        | HostMessage::InputList { .. }
+        | HostMessage::IdleTime { .. }
+        | HostMessage::WindowActed { .. }
+        | HostMessage::DisplayConfigured { .. }
+        | HostMessage::ConfigOverrides { .. }
+        | HostMessage::ConfigTakenUp { .. }
+        | HostMessage::LogLevelsSet { .. }
+        | HostMessage::DeskShot { .. }
+        | HostMessage::Executed { .. }
+        | HostMessage::Emulated { .. }
+        | HostMessage::WindowAsked { .. }
+        | HostMessage::Keymap { .. }
+        | HostMessage::InputMethod { .. }
+        | HostMessage::Composition { .. }
+        | HostMessage::KeyPassed { .. }
+        | HostMessage::Extensions { .. }
+        | HostMessage::BrowserProfiles { .. }
+        | HostMessage::Spellcheck { .. }
+        | HostMessage::ForceDark { .. }
+        | HostMessage::FocusChanged { .. }
+        | HostMessage::FocusRequested { .. }
+        | HostMessage::FoundFiles { .. }
+        | HostMessage::Seats { .. }
+        | HostMessage::AgentInput { .. }
+        | HostMessage::Theme { .. }
+        | HostMessage::Idle { .. }
+        | HostMessage::Locked { .. }
+        | HostMessage::WindowsTheme { .. }
+        | HostMessage::Appearance(_)
+        | HostMessage::ShellConfig { .. }
+        | HostMessage::SystemReply { .. }
+        | HostMessage::SystemEvent { .. }
+        | HostMessage::SystemEnd { .. }
+        // The browser keeps this from the page.
+        | HostMessage::LockAnswered { .. } => None,
+    }
+}
+
+/// What a shell must be allowed before a message of its is acted on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Needs {
+    /// Part of drawing the desktop, or the browser's own report.
+    Nothing,
+    /// One of these. A call a narrow permission covers is also covered by the
+    /// broad one that could make it.
+    AnyOf(Vec<Permission>),
+}
+
+/// What `message` needs.
+pub fn needs(message: &ChromeMessage) -> Needs {
+    match message {
+        ChromeMessage::SystemRequest { request, .. } => system_needs(request),
+
+        // Input to a window the shell draws, and where the window is.
+        ChromeMessage::SetAppBounds { .. }
+        | ChromeMessage::FocusApp { .. }
+        | ChromeMessage::FocusChrome
+        | ChromeMessage::CloseApp { .. }
+        | ChromeMessage::ActOnWindow { .. }
+        | ChromeMessage::PointerMotion { .. }
+        | ChromeMessage::PointerRelative { .. }
+        | ChromeMessage::PointerConstrained { .. }
+        | ChromeMessage::PointerLeave { .. }
+        | ChromeMessage::PointerPinch { .. }
+        | ChromeMessage::PointerSwipe { .. }
+        | ChromeMessage::PointerHold { .. }
+        | ChromeMessage::Touch { .. }
+        | ChromeMessage::DragContents { .. }
+        | ChromeMessage::Drag { .. }
+        | ChromeMessage::PointerButton { .. }
+        | ChromeMessage::PointerAxis { .. }
+        | ChromeMessage::Key { .. }
+        // The user takes a window from an agent, never the reverse.
+        | ChromeMessage::TakeOver { .. }
+        // The page's own state.
+        | ChromeMessage::Hello { .. }
+        | ChromeMessage::AppHello { .. }
+        | ChromeMessage::SetDevicePixelRatio { .. }
+        | ChromeMessage::SetDesktopSize { .. }
+        | ChromeMessage::SyncFrames
+        | ChromeMessage::SetTheme { .. }
+        | ChromeMessage::ThemeCaptured { .. }
+        // The compositor checks the passphrase.
+        | ChromeMessage::Lock
+        | ChromeMessage::Unlock { .. }
+        // Questions about what every shell is told.
+        | ChromeMessage::WhichTheme
+        | ChromeMessage::WhichMonitors
+        | ChromeMessage::WhichDisplays
+        | ChromeMessage::WhichWindows
+        | ChromeMessage::WhichStatus
+        | ChromeMessage::WhichShellCommands
+        | ChromeMessage::WhichShellBindings
+        | ChromeMessage::WhichInputs
+        | ChromeMessage::WhichIdleTime
+        | ChromeMessage::Watch { .. }
+        // The browser's reports, which no page writes.
+        | ChromeMessage::Activity { .. }
+        | ChromeMessage::EngineFault { .. }
+        | ChromeMessage::DeskPointer { .. }
+        | ChromeMessage::DeskCursor { .. }
+        | ChromeMessage::AgentInputReached { .. }
+        | ChromeMessage::PersonInAgentsWindow { .. }
+        | ChromeMessage::LockAndAnswer { .. }
+        | ChromeMessage::TextInput { .. }
+        | ChromeMessage::KeyForInputMethod { .. } => Needs::Nothing,
+
+        ChromeMessage::Spawn { .. }
+        | ChromeMessage::Exec { .. }
+        // Input to any window, such as a terminal.
+        | ChromeMessage::Emulate { .. }
+        // Writes a file its sender names.
+        | ChromeMessage::ShootDesk { .. }
+        // A setting can name a program to start.
+        | ChromeMessage::SetConfigOverride { .. }
+        | ChromeMessage::ResetConfigOverrides { .. }
+        | ChromeMessage::WhichConfigOverrides
+        // A log level can put what the user types in the journal.
+        | ChromeMessage::SetLogLevels { .. } => only(Permission::Programs),
+
+        ChromeMessage::ConfigureDisplay { .. } => only(Permission::Displays),
+        ChromeMessage::CopyClipboardEntry { .. } | ChromeMessage::RemoveClipboardEntry { .. } => {
+            only(Permission::ClipboardHistory)
+        }
+        ChromeMessage::SearchFiles { .. } => only(Permission::SearchFiles),
+        ChromeMessage::ActivateTrayItem { .. } => only(Permission::Menus),
+        ChromeMessage::DismissNotifications { .. }
+        | ChromeMessage::InvokeNotificationAction { .. }
+        | ChromeMessage::ReplyToNotification { .. } => only(Permission::NotificationCenter),
+        ChromeMessage::AnswerPortalRequest { .. }
+        // The shortcuts apps asked for and got.
+        | ChromeMessage::WhichGlobalShortcuts => only(Permission::AppRequests),
+        ChromeMessage::GiveBack { .. }
+        | ChromeMessage::AnswerAgent { .. }
+        | ChromeMessage::AskForWindow { .. } => only(Permission::Agents),
+    }
+}
+
+/// What a call on the system needs.
+fn system_needs(request: &SystemRequest) -> Needs {
+    match request {
+        // A drive of what this shell was already allowed to start.
+        SystemRequest::Unwatch
+        | SystemRequest::Stdin { .. }
+        | SystemRequest::CloseStdin
+        | SystemRequest::Kill { .. }
+        | SystemRequest::ResizeVirtualMonitor { .. }
+        | SystemRequest::AgentDid { .. }
+        // The shell's own commands, windows and lock screen.
+        | SystemRequest::ShellCommands { .. }
+        | SystemRequest::SendShell { .. }
+        | SystemRequest::CompleteShell { .. }
+        | SystemRequest::AnswerShellCommand { .. }
+        | SystemRequest::UnlockRefusals
+        | SystemRequest::SetWindowStates { .. }
+        | SystemRequest::WindowRequests
+        | SystemRequest::Bells
+        | SystemRequest::ShortcutsInhibitor { .. }
+        // Whether somebody is at the desk, and what keeps it awake.
+        | SystemRequest::IdleAfter { .. }
+        | SystemRequest::IdleBeforeBlanking { .. }
+        | SystemRequest::IdleHolds
+        // The config's keymaps, by name.
+        | SystemRequest::Keymaps
+        | SystemRequest::SelectKeymap { .. } => Needs::Nothing,
+
+        SystemRequest::ReadFile { path, .. }
+        | SystemRequest::ReadDir { path }
+        | SystemRequest::Stat { path }
+        | SystemRequest::Watch { path }
+            if is_in_sys(path) =>
+        {
+            Needs::AnyOf(vec![Permission::Hardware, Permission::Files])
+        }
+        SystemRequest::ReadFile { .. }
+        | SystemRequest::ReadDir { .. }
+        | SystemRequest::Stat { .. }
+        | SystemRequest::Watch { .. }
+        | SystemRequest::WriteFile { .. }
+        | SystemRequest::CreateDir { .. } => only(Permission::Files),
+        SystemRequest::Spawn { .. } => listed_or(request, Permission::Programs),
+        SystemRequest::DbusCall { .. } | SystemRequest::DbusMatch { .. } => {
+            listed_or(request, Permission::Dbus)
+        }
+
+        SystemRequest::WatchDevices { .. } => only(Permission::Hardware),
+        SystemRequest::Loudness { .. } => only(Permission::Sound),
+        SystemRequest::WifiAutoJoin { .. } => only(Permission::Network),
+        SystemRequest::RunCommand { .. } => only(Permission::Commands),
+        SystemRequest::Apps
+        | SystemRequest::OpenApp { .. }
+        | SystemRequest::OpenTerminal { .. }
+        | SystemRequest::OpenFile { .. }
+        | SystemRequest::ShowInFolder { .. }
+        | SystemRequest::AddressOpener { .. }
+        | SystemRequest::Openers { .. }
+        | SystemRequest::DefaultApps { .. }
+        | SystemRequest::AppNames { .. }
+        | SystemRequest::Icons { .. }
+        | SystemRequest::DeskTerminal => only(Permission::Apps),
+        SystemRequest::OpenAddress { .. }
+        | SystemRequest::OpenLink { .. }
+        | SystemRequest::ClaimLinks { .. } => only(Permission::Links),
+        SystemRequest::VirtualMonitor { .. }
+        | SystemRequest::SetColorTemperature { .. }
+        | SystemRequest::SleepDisplays { .. }
+        | SystemRequest::WakeDisplays { .. } => only(Permission::Displays),
+        SystemRequest::Agent { .. }
+        | SystemRequest::Agents
+        | SystemRequest::StopAgent { .. }
+        | SystemRequest::ForgetAgent { .. } => only(Permission::Agents),
+        SystemRequest::ScreenKeyboard
+        | SystemRequest::ScreenKeyboardInput { .. }
+        | SystemRequest::ScreenKeyboardKey { .. } => only(Permission::ScreenKeyboard),
+        // An app's document, which the print dialog shows.
+        SystemRequest::DrawPrint { .. } | SystemRequest::PrintPage { .. } => {
+            only(Permission::AppRequests)
+        }
+        SystemRequest::LoginForm { .. } | SystemRequest::FillLogin { .. } => {
+            only(Permission::FillLogins)
+        }
+        SystemRequest::PreviewWindow { .. }
+        | SystemRequest::Screenshot { file: None }
+        | SystemRequest::ScreenRecord { scripted: None } => only(Permission::Screen),
+        // With no dialog, the caller picks what is seen and where it goes.
+        SystemRequest::Screenshot { file: Some(_) }
+        | SystemRequest::ScreenRecord { scripted: Some(_) } => only(Permission::Programs),
+    }
+}
+
+fn only(permission: Permission) -> Needs {
+    Needs::AnyOf(vec![permission])
+}
+
+/// The permission that lists exactly this call, or `broad`.
+fn listed_or(request: &SystemRequest, broad: Permission) -> Needs {
+    Needs::AnyOf(parts_of(request).chain([broad]).collect())
+}

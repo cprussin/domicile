@@ -27,13 +27,63 @@
 
 namespace domicile::wire {
 
+// Something a shell may do beyond drawing the desktop, as its package lists
+// it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
+enum class Permission {
+  kBattery,
+  kBrightness,
+  kSound,
+  kBluetooth,
+  kNetwork,
+  kCommands,
+  kApps,
+  kCasting,
+  kKeepAwake,
+  kNotify,
+  kWebPages,
+  kMenus,
+  kIconTheme,
+  kMedia,
+  kHardware,
+  kDisplays,
+  kLinks,
+  kSearchFiles,
+  kClipboardHistory,
+  kNotificationCenter,
+  kAppRequests,
+  kAgents,
+  kScreen,
+  kScreenKeyboard,
+  kDictation,
+  kFillLogins,
+  kFiles,
+  kPrograms,
+  kDbus,
+};
+
+// The package a shell's page runs from.
+struct ShellPackage {
+  // The permissions its package lists. `None` when it has no list, which
+  // allows everything.
+  std::optional<std::vector<Permission>> permissions;
+  // What the desktop was told to run: a package's name and version, or a
+  // path.
+  std::string spec;
+
+  friend bool operator==(const ShellPackage&, const ShellPackage&) = default;
+};
+
 // First message after connecting; declares the version the chrome speaks.
 //
 // `checked` is whether the engine is a checked build (DCHECKs on), which
 // runs slower and uses more memory than the official build.
+//
+// `shell` is the package the page runs, as the browser was started with
+// it: the page can't say. Absent when the browser was told of none.
 struct ChromeLineHello {
   bool checked = false;
   uint32_t protocol_version = 0;
+  std::optional<ShellPackage> shell;
 
   friend bool operator==(const ChromeLineHello&,
                          const ChromeLineHello&) = default;
@@ -197,6 +247,9 @@ struct ChromeLineLockAndAnswer {
   friend bool operator==(const ChromeLineLockAndAnswer&,
                          const ChromeLineLockAndAnswer&) = default;
 };
+
+// Each enum's value by its name on the wire.
+std::string_view NameOf(Permission value);
 
 // Each line as its reader reads it, tag and all.
 base::DictValue WriteLine(const ChromeLineHello& line);

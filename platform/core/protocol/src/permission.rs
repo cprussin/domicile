@@ -1,0 +1,91 @@
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// Something a shell may do beyond drawing the desktop, as its package lists
+/// it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum Permission {
+    /// The battery's charge.
+    Battery,
+    /// The screen's brightness, and the light in the room.
+    Brightness,
+    /// Volume, mute and the sound devices.
+    Sound,
+    /// Bluetooth adapters and devices.
+    Bluetooth,
+    /// The network and Wi-Fi: its state, joining and leaving. A profile's other
+    /// settings, such as its DNS servers, need [`Permission::Dbus`].
+    Network,
+    /// The programs the config's `commands` names.
+    Commands,
+    /// The applications installed on the desk: listing and starting them, and
+    /// opening a file with one.
+    Apps,
+    /// Miracast TVs, and casts to them.
+    Casting,
+    /// Keeping the desktop from going idle.
+    KeepAwake,
+    /// Notifying the user, hearing the notification pressed and taking it down.
+    Notify,
+    /// Reading any web page, one on the local network too, with no cookies.
+    WebPages,
+    /// The tray: clicking applications' icons, and reading and clicking the
+    /// menus they show from them.
+    Menus,
+    /// The icon theme the config names.
+    IconTheme,
+    /// What plays, and its controls.
+    Media,
+    /// The machine's hardware, as the kernel describes it: `/sys`, and changes
+    /// to its devices. Reads only.
+    Hardware,
+    /// Adding and removing monitors that only a capture shows, how each one is
+    /// set up, its white point, and turning it off and on.
+    Displays,
+    /// Opening a web address in a browser window, and the links applications
+    /// open. An address can carry what the shell knows to a site.
+    Links,
+    /// The names of the files in the home directory, by search.
+    SearchFiles,
+    /// What was copied, and putting it back on the clipboard.
+    ClipboardHistory,
+    /// Applications' notifications: closing, pressing and answering them.
+    NotificationCenter,
+    /// Answering what applications and sites ask the user: a file to open, the
+    /// screen to share, an agent to let in.
+    AppRequests,
+    /// The agents let into the desk: seeing them, ending and forgetting them,
+    /// and handing them windows.
+    Agents,
+    /// Pictures and recordings of the screen.
+    Screen,
+    /// Being an on-screen keyboard: what the focused field holds, and typing
+    /// into it.
+    ScreenKeyboard,
+    /// Hearing the microphone, as the words said into it.
+    Dictation,
+    /// Finding where an application's window takes a login, and typing one
+    /// there.
+    FillLogins,
+    /// Every file the user can read or write.
+    Files,
+    /// Starting any program, and so anything the user can do.
+    Programs,
+    /// Calling any D-Bus service, and hearing its signals.
+    Dbus,
+}
+
+/// The package a shell's page runs from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShellPackage {
+    /// What the desktop was told to run: a package's name and version, or a
+    /// path.
+    pub spec: String,
+    /// The permissions its package lists. `None` when it has no list, which
+    /// allows everything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permissions: Option<Vec<Permission>>,
+}

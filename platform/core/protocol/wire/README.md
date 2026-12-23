@@ -61,7 +61,9 @@ one per line, tagged by library.
 The other system requests those libraries make, which only an unlocked desktop
 runs, in the same form.
 
-- **`platform/core/host/tests/system_parts.rs`**: checks that each one reaches
-  its library's part of the system, and that a locked desktop refuses it.
+- **`platform/core/host/tests/permissions.rs`**: checks that each one needs its
+  library's permission.
+- **`platform/core/host/tests/system_parts.rs`**: checks that a locked desktop
+  refuses it.
 - **Each library's `system-parts.test.ts`**: checks that the library sends
   exactly its lines.

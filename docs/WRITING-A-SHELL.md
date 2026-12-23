@@ -34,6 +34,8 @@ More:
 - [SHELL-SHADER-EFFECTS.md](SHELL-SHADER-EFFECTS.md): your own SkSL over
   windows and elements, for close effects, meshes and glass.
 - [SHELL-PACKAGING.md](SHELL-PACKAGING.md): bundling and distributing a shell.
+- [SHELL-PERMISSIONS.md](SHELL-PERMISSIONS.md): what a shell may do, and
+  listing it.
 
 ## What a shell is
 

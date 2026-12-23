@@ -1625,6 +1625,7 @@ fn the_displays_are_answered_after_the_welcome() {
         ChromeMessage::Hello {
             protocol_version: PROTOCOL_VERSION,
             checked: false,
+            shell: None,
         },
     );
     assert_eq!(

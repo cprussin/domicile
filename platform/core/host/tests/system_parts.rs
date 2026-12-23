@@ -1,13 +1,11 @@
-//! Which part of the system each request reaches: every call the libraries
-//! record sending reaches its library's part, and anything else reaches none.
+//! A request that nearly matches a listed call is none of them. `permissions.rs`
+//! checks the calls the libraries record sending.
 
 use domicile_host::system::{reach, Reach};
-use domicile_host::system_parts::{parts_of, Part};
-use domicile_protocol::{Bus, SoundSource, SystemRequest};
+use domicile_host::system_parts::parts_of;
+use domicile_protocol::{Bus, Permission, SystemRequest};
 
-/// What the libraries send whether or not the desktop is locked.
-const ALWAYS: &str = include_str!("../../protocol/wire/lock-screen-readouts.jsonl");
-/// What they send only on an unlocked one.
+/// What the libraries send only on an unlocked desktop.
 const UNLOCKED: &str = include_str!("../../protocol/wire/system-parts.jsonl");
 
 #[derive(serde::Deserialize)]
@@ -16,7 +14,7 @@ struct Recorded {
     request: SystemRequest,
 }
 
-fn parts(request: &SystemRequest) -> Vec<Part> {
+fn parts(request: &SystemRequest) -> Vec<Permission> {
     parts_of(request).collect()
 }
 
@@ -34,38 +32,6 @@ fn spawn_with(argv: &[&str], env: &[(&str, &str)]) -> SystemRequest {
             .map(|(name, value)| (name.to_string(), value.to_string()))
             .collect(),
         stdin: false,
-    }
-}
-
-fn part(library: &str) -> Part {
-    match library {
-        "system-battery" => Part::Battery,
-        "system-backlight" => Part::Brightness,
-        "system-audio" => Part::Sound,
-        "system-bluetooth" => Part::Bluetooth,
-        "system-network" => Part::Network,
-        "miracast" => Part::Casting,
-        "idle-inhibitor" => Part::KeepingAwake,
-        "system-apps" => Part::WebPages,
-        "dbusmenu" => Part::Menus,
-        "icon-theme" => Part::IconTheme,
-        "mail-notices" => Part::Notifying,
-        "system-media" => Part::Media,
-        other => panic!("no part for {other}"),
-    }
-}
-
-#[test]
-fn each_library_reaches_its_own_part() {
-    for line in ALWAYS.lines().chain(UNLOCKED.lines()) {
-        let Recorded { library, request } = serde_json::from_str(line).expect("a recorded call");
-        let reached = parts(&request);
-        assert!(reached.contains(&part(&library)), "{line}");
-        // Libraries share one call: a service of theirs came or went.
-        assert!(
-            reached.len() == 1 || line.contains("NameOwnerChanged"),
-            "{line}"
-        );
     }
 }
 
@@ -267,6 +233,26 @@ fn a_near_miss_of_notifying_reaches_none() {
 }
 
 #[test]
+fn a_near_miss_of_typing_reaches_none() {
+    let run = |argv: &[&str]| parts(&spawn_with(argv, &[]));
+    assert_eq!(
+        run(&["domicile", "type", "Hi."]),
+        [Permission::ScreenKeyboard]
+    );
+    for near in [
+        // Into a window the caller picks, or as an agent.
+        &["domicile", "type", "--window"][..],
+        &["domicile", "type", "--window", "7", "Hi."],
+        // Presses keys, not text.
+        &["domicile", "key", "Return"],
+        // The microphone's program can't be told to stop.
+        &["domicile-speech"],
+    ] {
+        assert_eq!(run(near), [], "{near:?}");
+    }
+}
+
+#[test]
 fn a_near_miss_of_a_web_page_reaches_none() {
     let recorded = UNLOCKED
         .lines()
@@ -279,7 +265,7 @@ fn a_near_miss_of_a_web_page_reaches_none() {
     let run = |argv: &[&str]| parts(&spawn_with(argv, &[]));
     let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
     let options = &argv[..argv.len() - 1];
-    assert_eq!(run(&argv), [Part::WebPages]);
+    assert_eq!(run(&argv), [Permission::WebPages]);
     for near in [
         [options, &["file:///etc/passwd"][..]].concat(),
         [options, &["https://a.example/", "https://b.example/"][..]].concat(),
@@ -310,7 +296,7 @@ fn a_near_miss_of_a_menu_reaches_none() {
     let layout = r#"[0,-1,[]]"#;
     assert_eq!(
         parts(&menu("com.canonical.dbusmenu", "GetLayout", "iias", layout)),
-        [Part::Menus]
+        [Permission::Menus]
     );
     let near = [
         menu("org.kde.StatusNotifierItem", "GetLayout", "iias", layout),
@@ -363,36 +349,6 @@ fn network(
         signature: signature.into(),
         body: body.into(),
     }
-}
-
-#[test]
-fn a_meter_reaches_sound() {
-    let meter = SystemRequest::Loudness {
-        source: SoundSource::Stream { index: 0 },
-    };
-    assert_eq!(parts(&meter), [Part::Sound]);
-}
-
-#[test]
-fn only_the_kernels_files_reach_hardware() {
-    let read = |path: &str| SystemRequest::ReadFile {
-        path: path.into(),
-        offset: 0,
-        length: None,
-    };
-    assert_eq!(
-        parts(&read("/sys/class/dmi/id/sys_vendor")),
-        [Part::Hardware]
-    );
-    for outside in ["/sys/../etc/passwd", "/system", "sys/class", "/"] {
-        assert_eq!(parts(&read(outside)), [], "{outside}");
-    }
-    assert_eq!(
-        parts(&SystemRequest::WatchDevices {
-            subsystems: vec!["sound".into()]
-        }),
-        [Part::Hardware]
-    );
 }
 
 #[test]

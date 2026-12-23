@@ -4,8 +4,10 @@
 //! [`PARTS`] lists each call that `@domicile-desktop/system-battery`,
 //! `system-backlight`, `system-audio`, `system-bluetooth`, `system-network`,
 //! `system-media`, the SDK's Miracast, tray menus and icon theme,
-//! `system-apps`' site icons, and Manganese's idle inhibitor and mail notices make, field by field. A request no part lists is broad: it can reach
-//! anything a file, a program or D-Bus can.
+//! `system-apps`' site icons, and Manganese's idle inhibitor and mail notices
+//! make, field by field. A request no part lists is broad: it can reach
+//! anything a file, a program or D-Bus can. `crate::permissions` turns either
+//! into what a shell must be allowed.
 //!
 //! A locked desktop still runs the calls under `always`, so a lock screen can
 //! show the battery and Bluetooth, adjust the brightness and volume, and show
@@ -17,51 +19,13 @@
 
 use std::path::{Component, Path};
 
-use domicile_protocol::{Bus, SystemRequest};
+use domicile_protocol::{Bus, Permission, SystemRequest};
 
 use crate::exact_call::{fits, ExactCall, Word};
 
-/// A part of the desktop's system.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Part {
-    /// The battery's charge.
-    Battery,
-    /// The screen's brightness, and the light in the room.
-    Brightness,
-    /// Volume, mute and the sound devices.
-    Sound,
-    /// Bluetooth adapters and devices.
-    Bluetooth,
-    /// The network and Wi-Fi: its state, joining and leaving. A profile's other
-    /// settings, such as its DNS servers, stay broad.
-    Network,
-    /// The programs the config's `commands` names.
-    Commands,
-    /// The applications installed on the desk: listing and starting them.
-    Apps,
-    /// Miracast TVs, and casts to them.
-    Casting,
-    /// Keeping the desktop from going idle.
-    KeepingAwake,
-    /// Notifying the user, hearing the notification pressed and taking it down.
-    Notifying,
-    /// Reading any web page, one on the local network too, with no cookies.
-    WebPages,
-    /// The menus applications show from their tray icons: reading and clicking
-    /// them.
-    Menus,
-    /// The icon theme the config names.
-    IconTheme,
-    /// What plays, and its controls.
-    Media,
-    /// The machine's hardware, as the kernel describes it: `/sys`, and changes
-    /// to its devices. Reads only.
-    Hardware,
-}
-
 /// The calls that reach one part.
 struct Listed {
-    part: Part,
+    part: Permission,
     /// Those a locked desktop runs too.
     always: &'static [ExactCall],
     /// Those only an unlocked one runs.
@@ -143,7 +107,7 @@ const fn names_come_and_go(bus: Bus) -> ExactCall {
 /// notification server, the Inhibit portal, or an application's menu.
 const PARTS: &[Listed] = &[
     Listed {
-        part: Part::Battery,
+        part: Permission::Battery,
         always: &[
             SERVICES_COME_AND_GO,
             // The battery's charge. Reads UPower's combined device; changes
@@ -169,7 +133,7 @@ const PARTS: &[Listed] = &[
         unlocked: &[],
     },
     Listed {
-        part: Part::Brightness,
+        part: Permission::Brightness,
         always: &[
             SERVICES_COME_AND_GO,
             // Sets a backlight, as the keyboard's brightness keys may. logind allows
@@ -214,7 +178,7 @@ const PARTS: &[Listed] = &[
         unlocked: &[],
     },
     Listed {
-        part: Part::Sound,
+        part: Permission::Sound,
         always: &[
             // The sound server's state, and its changes. Reads only.
             ExactCall::Spawn {
@@ -324,7 +288,7 @@ const PARTS: &[Listed] = &[
         ],
     },
     Listed {
-        part: Part::Bluetooth,
+        part: Permission::Bluetooth,
         always: &[
             SERVICES_COME_AND_GO,
             // Bluetooth adapters, connected devices and their batteries. Reads BlueZ's
@@ -430,7 +394,7 @@ const PARTS: &[Listed] = &[
         ],
     },
     Listed {
-        part: Part::Network,
+        part: Permission::Network,
         always: &[SERVICES_COME_AND_GO],
         unlocked: &[
             // Which network service runs.
@@ -760,7 +724,7 @@ const PARTS: &[Listed] = &[
         ],
     },
     Listed {
-        part: Part::Casting,
+        part: Permission::Casting,
         always: &[APPLICATIONS_COME_AND_GO],
         unlocked: &[
             // The TVs `domicile-miracast` finds, and a cast to one. What it sends is
@@ -816,7 +780,7 @@ const PARTS: &[Listed] = &[
         ],
     },
     Listed {
-        part: Part::KeepingAwake,
+        part: Permission::KeepAwake,
         always: &[],
         unlocked: &[
             // Holds off the idle timer, and nothing else the portal can: not signing
@@ -842,7 +806,7 @@ const PARTS: &[Listed] = &[
         ],
     },
     Listed {
-        part: Part::Notifying,
+        part: Permission::Notify,
         always: &[],
         unlocked: &[
             // A new notification with no buttons, which stays up as long as the
@@ -885,7 +849,31 @@ const PARTS: &[Listed] = &[
         ],
     },
     Listed {
-        part: Part::WebPages,
+        part: Permission::Dictation,
+        always: &[],
+        unlocked: &[
+            ExactCall::Piped {
+                argv: &[Word::Is("domicile-speech")],
+            },
+            // Downloads the speech model.
+            ExactCall::Piped {
+                argv: &[Word::Is("domicile-speech-model")],
+            },
+        ],
+    },
+    Listed {
+        part: Permission::ScreenKeyboard,
+        always: &[],
+        unlocked: &[
+            // Types where no editor takes the text itself.
+            ExactCall::Spawn {
+                argv: &[Word::Is("domicile"), Word::Is("type"), Word::Said],
+                env: &[],
+            },
+        ],
+    },
+    Listed {
+        part: Permission::WebPages,
         always: &[],
         unlocked: &[
             // One address, and where it redirects, to standard output. `--` stops
@@ -915,7 +903,7 @@ const PARTS: &[Listed] = &[
         ],
     },
     Listed {
-        part: Part::Menus,
+        part: Permission::Menus,
         always: &[],
         unlocked: &[
             // An application's menu, wherever it answers: its layout, changes to
@@ -963,7 +951,7 @@ const PARTS: &[Listed] = &[
         ],
     },
     Listed {
-        part: Part::IconTheme,
+        part: Permission::IconTheme,
         always: &[],
         unlocked: &[
             // How the config says applications look, and changes to it.
@@ -986,7 +974,7 @@ const PARTS: &[Listed] = &[
         ],
     },
     Listed {
-        part: Part::Media,
+        part: Permission::Media,
         always: &[
             // The session bus's names, to find the media players among them.
             ExactCall::Call {
@@ -1053,9 +1041,9 @@ const PARTS: &[Listed] = &[
     },
 ];
 
-/// The parts `request` reaches, none when it is broad. A request more than one
-/// part lists needs any one of them.
-pub fn parts_of(request: &SystemRequest) -> impl Iterator<Item = Part> + '_ {
+/// The permissions that list exactly `request`, none when it is broad. Any one
+/// of them allows it.
+pub fn parts_of(request: &SystemRequest) -> impl Iterator<Item = Permission> + '_ {
     PARTS
         .iter()
         .filter(move |listed| {
@@ -1066,7 +1054,6 @@ pub fn parts_of(request: &SystemRequest) -> impl Iterator<Item = Part> + '_ {
                 .any(|call| fits(call, request))
         })
         .map(|listed| listed.part)
-        .chain(own_part(request))
 }
 
 /// Whether `request` is a call a locked desktop runs.
@@ -1084,34 +1071,4 @@ pub(crate) fn is_in_sys(path: &str) -> bool {
         && path
             .components()
             .all(|part| !matches!(part, Component::ParentDir))
-}
-
-/// The part a request reaches by its kind or its path.
-fn own_part(request: &SystemRequest) -> Option<Part> {
-    match request {
-        SystemRequest::Loudness { .. } => Some(Part::Sound),
-        SystemRequest::WifiAutoJoin { .. } => Some(Part::Network),
-        SystemRequest::Apps
-        | SystemRequest::OpenApp { .. }
-        | SystemRequest::OpenTerminal { .. }
-        | SystemRequest::OpenFile { .. }
-        | SystemRequest::OpenAddress { .. }
-        | SystemRequest::AddressOpener { .. }
-        | SystemRequest::Openers { .. }
-        | SystemRequest::DefaultApps { .. }
-        | SystemRequest::AppNames { .. }
-        | SystemRequest::Icons { .. }
-        | SystemRequest::DeskTerminal => Some(Part::Apps),
-        SystemRequest::RunCommand { .. } => Some(Part::Commands),
-        SystemRequest::WatchDevices { .. } => Some(Part::Hardware),
-        SystemRequest::ReadFile { path, .. }
-        | SystemRequest::ReadDir { path }
-        | SystemRequest::Stat { path }
-        | SystemRequest::Watch { path }
-            if is_in_sys(path) =>
-        {
-            Some(Part::Hardware)
-        }
-        _ => None,
-    }
 }

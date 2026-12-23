@@ -17,6 +17,8 @@ pub(crate) enum Word {
     Whole,
     /// An `http` or `https` address.
     WebAddress,
+    /// Text a program can't read as one of its options. Only in an argv.
+    Said,
     /// A well-known bus name that starts with this prefix and has at least one
     /// more element. See [`is_name_elements`].
     Under(&'static str),
@@ -39,10 +41,11 @@ pub(crate) enum Word {
     /// A picture that names no file: an icon of the theme, or an image's
     /// `data:` URL. Only in a body.
     Icon,
-    /// A notification's hints: its picture, as [`Word::Icon`], and no other.
+    /// A notification's hints: its picture, as [`Word::Icon`], or none.
     /// Only in a body.
     Picture,
-    /// A notification's actions: a press on it, and no buttons. Only in a body.
+    /// A notification's actions: a press on it, or none. No buttons. Only in a
+    /// body.
     Press,
     /// D-Bus options that only say why, in the user's words. Only in a body.
     Reason,
@@ -79,6 +82,8 @@ pub(crate) enum ExactCall {
         argv: &'static [Word],
         env: &'static [(&'static str, &'static str)],
     },
+    /// A process from `PATH` with `stdin`, and no `cwd` or `env`.
+    Piped { argv: &'static [Word] },
 }
 
 /// Whether `request` is `call`.
@@ -142,16 +147,27 @@ pub(crate) fn fits(call: &ExactCall, request: &SystemRequest) -> bool {
                 env: with,
                 stdin: false,
             },
-        ) => {
-            argv.len() == run.len()
-                && argv
-                    .iter()
-                    .zip(run)
-                    .all(|(word, arg)| word_fits(*word, arg))
-                && *with == environment(env)
-        }
+        ) => argv_fits(argv, run) && *with == environment(env),
+        (
+            ExactCall::Piped { argv },
+            SystemRequest::Spawn {
+                argv: run,
+                cwd: None,
+                env,
+                stdin: true,
+            },
+        ) => argv_fits(argv, run) && env.is_empty(),
         _ => false,
     }
+}
+
+/// Whether `run` holds one argument per word that fits it.
+fn argv_fits(words: &[Word], run: &[String]) -> bool {
+    words.len() == run.len()
+        && words
+            .iter()
+            .zip(run)
+            .all(|(word, arg)| word_fits(*word, arg))
 }
 
 /// Whether a match's sender or path is `word`, both left out for `None`.
@@ -172,6 +188,7 @@ fn word_fits(word: Word, arg: &str) -> bool {
         Word::Under(prefix) => {
             arg.len() <= MAX_NAME && arg.strip_prefix(prefix).is_some_and(is_name_elements)
         }
+        Word::Said => !arg.is_empty() && !arg.starts_with('-'),
         Word::WebAddress => arg.starts_with("http://") || arg.starts_with("https://"),
         Word::Within(parent) => is_path_within(parent, arg),
         Word::Switch(_)
@@ -239,11 +256,13 @@ fn is_icon(value: &Json) -> bool {
 
 fn is_picture(value: &Json) -> bool {
     let picture = &value["image-path"]["value"];
-    is_icon(picture) && *value == json!({ "image-path": { "signature": "s", "value": picture } })
+    *value == json!({})
+        || is_icon(picture)
+            && *value == json!({ "image-path": { "signature": "s", "value": picture } })
 }
 
 fn is_press(value: &Json) -> bool {
-    value[1].is_string() && *value == json!(["default", value[1]])
+    *value == json!([]) || value[1].is_string() && *value == json!(["default", value[1]])
 }
 
 fn is_wifi_password(value: &Json) -> bool {

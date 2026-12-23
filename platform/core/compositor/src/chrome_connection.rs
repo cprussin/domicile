@@ -1,6 +1,7 @@
 //! One chrome's connection: reading its messages, answering what it can
 //! without the Wayland thread, and forwarding the rest there.
 
+use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::Ordering;
@@ -9,6 +10,7 @@ use std::thread;
 use std::time::Instant;
 
 use domicile_host::ipc::{apply_chrome_message, parse_chrome, to_line};
+use domicile_host::permissions::{Refusal, Shell};
 use domicile_host::screen_keyboard::Typed;
 use domicile_host::system::{
     locked_out, reach, refused_to_an_app, AgentTold, Agents, AskingAgent, Handled, LetIn, System,
@@ -16,9 +18,9 @@ use domicile_host::system::{
 use domicile_launch::handshake::Handshake;
 use domicile_protocol::{
     named_window, negotiate, AgentReach, ChromeMessage, DeskRect, DeskShot, DisplayChange,
-    EmulatedInput, HostMessage, KnownAgents, RecordedSource, SystemError, SystemErrorKind,
-    SystemReply, SystemRequest, Theme, WindowAct, ASKING_FOR_A_WINDOW, PROTOCOL_VERSION,
-    WINDOW_FLAG,
+    EmulatedInput, HostMessage, KnownAgents, RecordedSource, ShellPackage, SystemError,
+    SystemErrorKind, SystemReply, SystemRequest, Theme, WindowAct, ASKING_FOR_A_WINDOW,
+    PROTOCOL_VERSION, WINDOW_FLAG,
 };
 use tracing::{debug, error, info, warn};
 
@@ -521,6 +523,9 @@ fn read_chrome_messages(
     // Whether this connection is an app's, which may make only the system
     // calls an app may. See `docs/architecture/APP-MODULES.md`.
     let mut app = false;
+    // The shell the page runs, and what it was refused, each logged once.
+    let mut shell = Shell::default();
+    let mut refusals = HashSet::new();
     let mut gesture_owner = None;
     let mut touch_owner = None;
     let mut drag_owner = None;
@@ -544,6 +549,18 @@ fn read_chrome_messages(
             }
             continue;
         }
+        // Before anything acts on it. A connection that names no shell is the
+        // user's own command line.
+        let refused = said.as_ref().ok().and_then(|said| shell.refusal(said));
+        if let Some(Refusal { why, answer }) = refused {
+            if refusals.insert(why.clone()) {
+                error!("refused, and will be each time: {why}");
+            }
+            if !write_responses(hub, writer, answer.into_iter().collect()) {
+                return;
+            }
+            continue;
+        }
         let responses = match said {
             // `hello` means a page started (including after a reload or crash),
             // so it resets what the compositor records the chrome as holding. A
@@ -552,7 +569,9 @@ fn read_chrome_messages(
             Ok(ChromeMessage::Hello {
                 protocol_version,
                 checked,
+                shell: package,
             }) => {
+                shell = Shell::named(package.clone());
                 // Scoped so the `host` guard drops before `chromes` is locked
                 // below. Otherwise this can deadlock: `serve_outbound` locks
                 // `chromes` then a `writer`, and `write_responses` locks a
@@ -567,6 +586,7 @@ fn read_chrome_messages(
                         ChromeMessage::Hello {
                             protocol_version,
                             checked,
+                            shell: package,
                         },
                     )
                 };
@@ -597,6 +617,7 @@ fn read_chrome_messages(
                         hub.chromes.lock().unwrap().push(Chrome {
                             writer: writer.clone(),
                             syncs_frames: false,
+                            shell: shell.clone(),
                         });
                         joined = true;
                         debug!("chrome agreed the protocol; it now gets the desktop");
@@ -604,6 +625,7 @@ fn read_chrome_messages(
                     // A page that started again may run a shell that does not
                     // render `<app frame>`.
                     hub.chrome_syncs_frames(writer, false);
+                    hub.chrome_runs(writer, &shell);
                     // Announce after joining. The Wayland thread announces open
                     // windows by broadcast, so a chrome not yet in the list
                     // would miss them. Tested by
@@ -625,6 +647,9 @@ fn read_chrome_messages(
                     );
                 }
                 responses
+                    .into_iter()
+                    .filter(|told| shell.hears(told))
+                    .collect()
             }
             // Never joins the broadcast list and is not announced as a
             // chrome, so an app hears nothing of the desktop.
@@ -1144,6 +1169,14 @@ fn read_chrome_messages(
                 // `pointer_motion` would log 60 lines a second. The frame is
                 // already logged at trace above.
                 error!(%err, "{}", grepped::UNPARSEABLE);
+                if is_a_hello(&line) {
+                    // Its page still speaks after it, and a connection that
+                    // names no shell may do everything.
+                    shell = Shell::named(Some(ShellPackage {
+                        spec: "a shell whose hello could not be read".to_string(),
+                        permissions: Some(Vec::new()),
+                    }));
+                }
                 system
                     .refuse_unreadable(line.trim(), &err)
                     .into_iter()
@@ -1157,6 +1190,12 @@ fn read_chrome_messages(
             return;
         }
     }
+}
+
+/// Whether `line`, which is no message this build knows, says it is a `hello`.
+fn is_a_hello(line: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(line)
+        .is_ok_and(|said| said.get("type").is_some_and(|kind| kind == "hello"))
 }
 
 /// The output name of the monitor a shell or the CLI called `display`, which
@@ -1850,6 +1889,7 @@ mod tests {
         hub.chromes.lock().unwrap().push(Chrome {
             writer: writer.clone(),
             syncs_frames: false,
+            shell: domicile_host::permissions::Shell::default(),
         });
 
         let serving = {
@@ -2150,6 +2190,7 @@ mod tests {
                 domicile_protocol::ChromeMessage::Hello {
                     protocol_version: domicile_protocol::PROTOCOL_VERSION,
                     checked: false,
+                    shell: None,
                 },
             )
         };
@@ -2298,6 +2339,7 @@ mod tests {
         hub.chromes.lock().unwrap().push(Chrome {
             writer: writer.clone(),
             syncs_frames: false,
+            shell: domicile_host::permissions::Shell::default(),
         });
         let serving = {
             let hub = hub.clone();

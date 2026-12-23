@@ -581,11 +581,26 @@ pub fn reach(request: &SystemRequest) -> Reach {
 
 /// What the page is told when the lock refuses `request`.
 ///
-/// A call that would start something fails with
-/// [`SystemErrorKind::Locked`], so the page's promise settles. A call that
-/// drives something running gets nothing, since only events and the end may
-/// follow a start.
+/// A call that would start something fails with [`SystemErrorKind::Locked`],
+/// so the page's promise settles. See [`refused`].
 pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
+    refused(
+        id,
+        request,
+        SystemErrorKind::Locked,
+        "the desktop is locked",
+    )
+}
+
+/// What the page is told when `request` is not acted on, or nothing for a call
+/// that drives something running, since only events and the end may follow a
+/// start.
+pub fn refused(
+    id: u32,
+    request: &SystemRequest,
+    kind: SystemErrorKind,
+    why: &str,
+) -> Option<HostMessage> {
     match request {
         SystemRequest::ReadFile { .. }
         | SystemRequest::WriteFile { .. }
@@ -645,11 +660,7 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::ScreenKeyboard
         | SystemRequest::ScreenKeyboardInput { .. }
         | SystemRequest::ScreenKeyboardKey { .. }
-        | SystemRequest::ShortcutsInhibitor { .. } => Some(refusal(
-            id,
-            SystemErrorKind::Locked,
-            "the desktop is locked",
-        )),
+        | SystemRequest::ShortcutsInhibitor { .. } => Some(refusal(id, kind, why)),
         SystemRequest::Unwatch
         | SystemRequest::Stdin { .. }
         | SystemRequest::CloseStdin

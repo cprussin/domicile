@@ -254,6 +254,7 @@ impl Raw {
             &ChromeMessage::Hello {
                 protocol_version,
                 checked,
+                shell: None,
             },
         )
         .expect("the socket takes a hello");

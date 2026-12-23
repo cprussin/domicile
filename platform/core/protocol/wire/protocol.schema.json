@@ -1355,7 +1355,7 @@
       "description": "Messages sent from the chrome (in-page client) to the host.",
       "oneOf": [
         {
-          "description": "First message after connecting; declares the version the chrome speaks.\n\n`checked` is whether the engine is a checked build (DCHECKs on), which\nruns slower and uses more memory than the official build.",
+          "description": "First message after connecting; declares the version the chrome speaks.\n\n`checked` is whether the engine is a checked build (DCHECKs on), which\nruns slower and uses more memory than the official build.\n\n`shell` is the package the page runs, as the browser was started with\nit: the page can't say. Absent when the browser was told of none.",
           "type": "object",
           "properties": {
             "checked": {
@@ -1365,6 +1365,16 @@
               "type": "integer",
               "format": "uint32",
               "minimum": 0
+            },
+            "shell": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ShellPackage"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "type": {
               "type": "string",
@@ -6942,6 +6952,156 @@
       "description": "A passphrase typed at the lock screen, or a password filled in an app.\n\nA newtype so that its [`Debug`] never prints the secret: a `debug!` of a\n[`ChromeMessage::Unlock`] must not put the passphrase in the journal. Read\nit only through [`Passphrase::as_str`]. Serialized as a plain string.",
       "type": "string"
     },
+    "Permission": {
+      "description": "Something a shell may do beyond drawing the desktop, as its package lists\nit in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.",
+      "oneOf": [
+        {
+          "description": "The battery's charge.",
+          "type": "string",
+          "const": "battery"
+        },
+        {
+          "description": "The screen's brightness, and the light in the room.",
+          "type": "string",
+          "const": "brightness"
+        },
+        {
+          "description": "Volume, mute and the sound devices.",
+          "type": "string",
+          "const": "sound"
+        },
+        {
+          "description": "Bluetooth adapters and devices.",
+          "type": "string",
+          "const": "bluetooth"
+        },
+        {
+          "description": "The network and Wi-Fi: its state, joining and leaving. A profile's other\nsettings, such as its DNS servers, need [`Permission::Dbus`].",
+          "type": "string",
+          "const": "network"
+        },
+        {
+          "description": "The programs the config's `commands` names.",
+          "type": "string",
+          "const": "commands"
+        },
+        {
+          "description": "The applications installed on the desk: listing and starting them, and\nopening a file with one.",
+          "type": "string",
+          "const": "apps"
+        },
+        {
+          "description": "Miracast TVs, and casts to them.",
+          "type": "string",
+          "const": "casting"
+        },
+        {
+          "description": "Keeping the desktop from going idle.",
+          "type": "string",
+          "const": "keep-awake"
+        },
+        {
+          "description": "Notifying the user, hearing the notification pressed and taking it down.",
+          "type": "string",
+          "const": "notify"
+        },
+        {
+          "description": "Reading any web page, one on the local network too, with no cookies.",
+          "type": "string",
+          "const": "web-pages"
+        },
+        {
+          "description": "The tray: clicking applications' icons, and reading and clicking the\nmenus they show from them.",
+          "type": "string",
+          "const": "menus"
+        },
+        {
+          "description": "The icon theme the config names.",
+          "type": "string",
+          "const": "icon-theme"
+        },
+        {
+          "description": "What plays, and its controls.",
+          "type": "string",
+          "const": "media"
+        },
+        {
+          "description": "The machine's hardware, as the kernel describes it: `/sys`, and changes\nto its devices. Reads only.",
+          "type": "string",
+          "const": "hardware"
+        },
+        {
+          "description": "Adding and removing monitors that only a capture shows, how each one is\nset up, its white point, and turning it off and on.",
+          "type": "string",
+          "const": "displays"
+        },
+        {
+          "description": "Opening a web address in a browser window, and the links applications\nopen. An address can carry what the shell knows to a site.",
+          "type": "string",
+          "const": "links"
+        },
+        {
+          "description": "The names of the files in the home directory, by search.",
+          "type": "string",
+          "const": "search-files"
+        },
+        {
+          "description": "What was copied, and putting it back on the clipboard.",
+          "type": "string",
+          "const": "clipboard-history"
+        },
+        {
+          "description": "Applications' notifications: closing, pressing and answering them.",
+          "type": "string",
+          "const": "notification-center"
+        },
+        {
+          "description": "Answering what applications and sites ask the user: a file to open, the\nscreen to share, an agent to let in.",
+          "type": "string",
+          "const": "app-requests"
+        },
+        {
+          "description": "The agents let into the desk: seeing them, ending and forgetting them,\nand handing them windows.",
+          "type": "string",
+          "const": "agents"
+        },
+        {
+          "description": "Pictures and recordings of the screen.",
+          "type": "string",
+          "const": "screen"
+        },
+        {
+          "description": "Being an on-screen keyboard: what the focused field holds, and typing\ninto it.",
+          "type": "string",
+          "const": "screen-keyboard"
+        },
+        {
+          "description": "Hearing the microphone, as the words said into it.",
+          "type": "string",
+          "const": "dictation"
+        },
+        {
+          "description": "Finding where an application's window takes a login, and typing one\nthere.",
+          "type": "string",
+          "const": "fill-logins"
+        },
+        {
+          "description": "Every file the user can read or write.",
+          "type": "string",
+          "const": "files"
+        },
+        {
+          "description": "Starting any program, and so anything the user can do.",
+          "type": "string",
+          "const": "programs"
+        },
+        {
+          "description": "Calling any D-Bus service, and hearing its signals.",
+          "type": "string",
+          "const": "dbus"
+        }
+      ]
+    },
     "PointerAxisSource": {
       "description": "The physical source of a scroll, matching `wl_pointer.axis_source`.",
       "type": "string",
@@ -8490,6 +8650,29 @@
       "required": [
         "usage",
         "description"
+      ]
+    },
+    "ShellPackage": {
+      "description": "The package a shell's page runs from.",
+      "type": "object",
+      "properties": {
+        "permissions": {
+          "description": "The permissions its package lists. `None` when it has no list, which\nallows everything.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Permission"
+          }
+        },
+        "spec": {
+          "description": "What the desktop was told to run: a package's name and version, or a\npath.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec"
       ]
     },
     "ShortcutsDialog": {

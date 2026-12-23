@@ -1,0 +1,297 @@
+//! Which permission each message from a shell needs, and what a shell without
+//! it is told.
+
+use domicile_host::permissions::{needs, Needs, Refusal, Shell};
+use domicile_protocol::{
+    ChromeMessage, HostMessage, Permission, PortalAnswer, RecordedSource, ScriptedRecording,
+    ShellPackage, Signal, SystemError, SystemErrorKind, SystemReply, SystemRequest,
+};
+
+/// What the libraries send, one call a line.
+const RECORDED: [&str; 2] = [
+    include_str!("../../protocol/wire/lock-screen-readouts.jsonl"),
+    include_str!("../../protocol/wire/system-parts.jsonl"),
+];
+
+fn asks(request: SystemRequest) -> Needs {
+    needs(&ChromeMessage::SystemRequest { id: 1, request })
+}
+
+fn one(permission: Permission) -> Needs {
+    Needs::AnyOf(vec![permission])
+}
+
+fn read(path: &str) -> SystemRequest {
+    SystemRequest::ReadFile {
+        path: path.into(),
+        offset: 0,
+        length: None,
+    }
+}
+
+fn run(argv: &[&str]) -> SystemRequest {
+    SystemRequest::Spawn {
+        argv: argv.iter().map(|word| word.to_string()).collect(),
+        cwd: None,
+        env: Default::default(),
+        stdin: false,
+    }
+}
+
+#[test]
+fn drawing_the_desktop_needs_nothing() {
+    for message in [
+        ChromeMessage::FocusChrome,
+        ChromeMessage::CloseApp { app_id: "a".into() },
+        ChromeMessage::Lock,
+        ChromeMessage::SyncFrames,
+    ] {
+        assert_eq!(needs(&message), Needs::Nothing, "{message:?}");
+    }
+}
+
+#[test]
+fn driving_what_was_allowed_needs_nothing() {
+    for request in [
+        SystemRequest::Unwatch,
+        SystemRequest::CloseStdin,
+        SystemRequest::Stdin { data: "a".into() },
+        SystemRequest::Kill {
+            signal: Signal::Term,
+        },
+    ] {
+        assert_eq!(asks(request.clone()), Needs::Nothing, "{request:?}");
+    }
+}
+
+#[test]
+fn a_file_needs_files_and_the_kernels_only_hardware() {
+    assert_eq!(asks(read(".ssh/id_ed25519")), one(Permission::Files));
+    for outside in ["/sys/../etc/passwd", "/system", "sys/class", "/"] {
+        assert_eq!(asks(read(outside)), one(Permission::Files), "{outside}");
+    }
+    assert_eq!(
+        asks(read("/sys/class/dmi/id/sys_vendor")),
+        Needs::AnyOf(vec![Permission::Hardware, Permission::Files])
+    );
+    assert_eq!(
+        asks(SystemRequest::WriteFile {
+            path: "/sys/class/leds/a/brightness".into(),
+            data: "1".into(),
+            atomic: false,
+        }),
+        one(Permission::Files)
+    );
+}
+
+#[test]
+fn a_program_needs_programs_by_either_message() {
+    assert_eq!(asks(run(&["sh", "-c", "id"])), one(Permission::Programs));
+    assert_eq!(
+        needs(&ChromeMessage::Spawn {
+            command: vec!["foot".into()],
+            from: None,
+        }),
+        one(Permission::Programs)
+    );
+}
+
+/// A settings change can name the program `commands` or `terminal` starts.
+#[test]
+fn changing_a_setting_needs_programs() {
+    assert_eq!(
+        needs(&ChromeMessage::SetConfigOverride {
+            path: vec![],
+            value: "{}".into(),
+        }),
+        one(Permission::Programs)
+    );
+}
+
+#[test]
+fn a_librarys_call_needs_its_own_permission_or_a_broad_one() {
+    for line in RECORDED.iter().flat_map(|calls| calls.lines()) {
+        let Recorded { library, request } = serde_json::from_str(line).expect("a recorded call");
+        let Needs::AnyOf(any) = asks(request) else {
+            panic!("needs nothing: {line}");
+        };
+        assert!(any.contains(&permission(&library)), "{line}");
+        // Libraries share one call: a service of theirs came or went.
+        if !line.contains("NameOwnerChanged") {
+            assert!(any.iter().skip(1).all(is_broad), "{line}");
+        }
+    }
+}
+
+#[derive(serde::Deserialize)]
+struct Recorded {
+    library: String,
+    request: SystemRequest,
+}
+
+fn permission(library: &str) -> Permission {
+    match library {
+        "system-battery" => Permission::Battery,
+        "system-backlight" => Permission::Brightness,
+        "system-audio" => Permission::Sound,
+        "system-bluetooth" => Permission::Bluetooth,
+        "system-network" => Permission::Network,
+        "miracast" => Permission::Casting,
+        "idle-inhibitor" => Permission::KeepAwake,
+        "system-apps" => Permission::WebPages,
+        "dbusmenu" => Permission::Menus,
+        "dictation" => Permission::Dictation,
+        "dictation-typing" => Permission::ScreenKeyboard,
+        "failure-notices" => Permission::Notify,
+        "icon-theme" => Permission::IconTheme,
+        "mail-notices" => Permission::Notify,
+        "system-media" => Permission::Media,
+        other => panic!("no permission for {other}"),
+    }
+}
+
+fn is_broad(permission: &Permission) -> bool {
+    matches!(
+        permission,
+        Permission::Files | Permission::Programs | Permission::Dbus
+    )
+}
+
+#[test]
+fn opening_an_address_needs_links_and_an_application_apps() {
+    let open = SystemRequest::OpenAddress {
+        url: "https://example.com/".into(),
+    };
+    assert_eq!(asks(open), one(Permission::Links));
+    let open = SystemRequest::OpenApp {
+        id: "foot.desktop".into(),
+        from: None,
+    };
+    assert_eq!(asks(open), one(Permission::Apps));
+}
+
+/// The dialog names what is seen and where it goes. Without it the caller
+/// does, which only the command line needs.
+#[test]
+fn a_picture_the_user_does_not_pick_needs_programs() {
+    let picture = |file: Option<&str>| {
+        asks(SystemRequest::Screenshot {
+            file: file.map(String::from),
+        })
+    };
+    assert_eq!(picture(None), one(Permission::Screen));
+    assert_eq!(picture(Some("/home/a/b.png")), one(Permission::Programs));
+
+    let recording = |scripted| asks(SystemRequest::ScreenRecord { scripted });
+    assert_eq!(recording(None), one(Permission::Screen));
+    assert_eq!(
+        recording(Some(ScriptedRecording {
+            source: RecordedSource::Monitor { name: "a".into() },
+            silent: false,
+            microphone: None,
+            seconds: None,
+        })),
+        one(Permission::Programs)
+    );
+}
+
+#[test]
+fn answering_for_the_user_needs_a_permission_of_its_own() {
+    assert_eq!(
+        needs(&ChromeMessage::AnswerPortalRequest {
+            id: 1,
+            answer: PortalAnswer::Canceled,
+        }),
+        one(Permission::AppRequests)
+    );
+    assert_eq!(
+        needs(&ChromeMessage::ReplyToNotification {
+            id: 1,
+            text: "a".into(),
+        }),
+        one(Permission::NotificationCenter)
+    );
+    assert_eq!(
+        needs(&ChromeMessage::AnswerAgent {
+            seat: "a".into(),
+            window: "b".into(),
+            hand_over: true,
+        }),
+        one(Permission::Agents)
+    );
+}
+
+fn shell(permissions: Option<Vec<Permission>>) -> Shell {
+    Shell::named(Some(ShellPackage {
+        spec: "a-shell@1.0.0".into(),
+        permissions,
+    }))
+}
+
+fn asking(request: SystemRequest) -> ChromeMessage {
+    ChromeMessage::SystemRequest { id: 7, request }
+}
+
+#[test]
+fn a_shell_may_do_what_its_package_lists() {
+    let shell = shell(Some(vec![Permission::Hardware]));
+    let in_sys = asking(read("/sys/class/dmi/id/sys_vendor"));
+    assert_eq!(shell.refusal(&in_sys), None);
+    assert_eq!(shell.refusal(&ChromeMessage::FocusChrome), None);
+    assert_eq!(
+        shell.refusal(&asking(read("notes.txt"))),
+        Some(Refusal {
+            why: LACKS_FILES.into(),
+            answer: Some(HostMessage::SystemReply {
+                id: 7,
+                reply: SystemReply::Failed {
+                    error: SystemError {
+                        kind: SystemErrorKind::PermissionDenied,
+                        message: LACKS_FILES.into(),
+                    },
+                },
+            }),
+        })
+    );
+}
+
+const LACKS_FILES: &str =
+    r#"a-shell@1.0.0 needs "files" in its package.json's domicile.permissions"#;
+
+#[test]
+fn a_shell_that_lists_nothing_may_do_nothing_and_one_with_no_list_everything() {
+    let start = ChromeMessage::Spawn {
+        command: vec!["foot".into()],
+        from: None,
+    };
+    let refused = shell(Some(vec![])).refusal(&start).expect("a refusal");
+    assert_eq!(refused.answer, None, "a page waits for no answer to it");
+    assert_eq!(shell(None).refusal(&start), None);
+    assert_eq!(Shell::default().refusal(&start), None);
+}
+
+/// The page matches these answers to its questions in order.
+#[test]
+fn a_refused_settings_change_is_answered() {
+    let refused = shell(Some(vec![]))
+        .refusal(&ChromeMessage::WhichConfigOverrides)
+        .expect("a refusal");
+    assert_eq!(
+        refused.answer,
+        Some(HostMessage::ConfigOverrides {
+            overrides: vec![],
+            refused: Some(refused.why),
+        })
+    );
+}
+
+#[test]
+fn a_shell_is_told_only_what_it_may_know() {
+    let clipboard = HostMessage::Clipboard { entries: vec![] };
+    let notifications = HostMessage::Notifications { items: vec![] };
+    let reader = shell(Some(vec![Permission::ClipboardHistory]));
+    assert!(reader.hears(&clipboard));
+    assert!(!reader.hears(&notifications));
+    assert!(reader.hears(&HostMessage::Locked { locked: true }));
+    assert!(shell(None).hears(&clipboard));
+}

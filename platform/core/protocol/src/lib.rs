@@ -11,9 +11,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub mod drag;
+mod permission;
 pub mod pinch;
 pub mod swipe;
 pub mod touch;
+
+pub use permission::{Permission, ShellPackage};
 
 /// The protocol version this build speaks.
 ///
@@ -299,9 +302,14 @@ pub enum ChromeMessage {
     ///
     /// `checked` is whether the engine is a checked build (DCHECKs on), which
     /// runs slower and uses more memory than the official build.
+    ///
+    /// `shell` is the package the page runs, as the browser was started with
+    /// it: the page can't say. Absent when the browser was told of none.
     Hello {
         protocol_version: u32,
         checked: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shell: Option<ShellPackage>,
     },
 
     /// First message from an app's connection, in place of `Hello`.
