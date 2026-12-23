@@ -140,6 +140,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Dragging a group of one tab by its tab rail moves just the tab, so dropping it in another group adds a tab rather than a group inside a tab.
 - A program asking for a password on the console can no longer freeze the desktop.
 - A menu an agent opens in a window you can't see, such as a dropdown on another workspace, no longer shows on your screen.
+- What you type right after a shortcut that switches windows goes to the new window.
 
 #### Sharing and recording
 
