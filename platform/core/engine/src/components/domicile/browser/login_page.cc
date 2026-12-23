@@ -83,6 +83,11 @@ std::u16string NextLoginScript() {
          u"settle();"
          u"}, true);"
          u"document.addEventListener('keyup', () => { typing = false; }, true);"
+         // An extension's content script may have filled the form already: it
+         // runs as the page's DOM loads, and this a moment after.
+         u"if (fields.some((field) => field.value !== '')) {"
+         u"changed(new Event('change'));"
+         u"}"
          u"})";
 }
 
