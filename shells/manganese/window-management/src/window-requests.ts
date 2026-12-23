@@ -2,9 +2,12 @@
 // the shell grants. See docs/WRITING-A-SHELL.md.
 
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { eachOf } from "@domicile-desktop/sdk/streams";
 import type { Listening } from "@domicile-desktop/sdk/system";
 import type { WindowRequest } from "@domicile-desktop/sdk/window-state";
+
+const log = logger("windows");
 
 /**
  * Call `onRequest` with each window request a client makes, until `stop`. A
@@ -43,6 +46,5 @@ export const hearWindowRequests = (
 };
 
 const report = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: windows still work; only clients' fullscreen requests go unheard
-  console.error("this page cannot hear window requests", error);
+  log.error("this page cannot hear window requests", error);
 };

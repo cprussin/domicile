@@ -1,4 +1,5 @@
 import type { Result } from "@cprussin/option-result";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import type { SharedWatch } from "@domicile-desktop/sdk-react/shared-watch";
 import { colorTemperature } from "./color-temperature";
@@ -6,6 +7,8 @@ import type { Every } from "./every";
 import type { Override } from "./night-light-override";
 import type { Night, Schedule } from "./night-light-schedule";
 import { nightEnd, nightsAround, strengthAt } from "./night-light-schedule";
+
+const log = logger("brightness");
 
 /** What the config and Settings set for the night light. */
 export type NightLightSettings = {
@@ -161,6 +164,5 @@ export const nightLight = ({
 };
 
 const logFailure = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: a background tint has no caller to tell
-  console.error("could not set the night light", error);
+  log.error("could not set the night light", error);
 };

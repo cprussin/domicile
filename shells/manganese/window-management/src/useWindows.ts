@@ -371,8 +371,7 @@ const openTerminal = (domicile: Domicile) => {
     .then((found) => {
       found.match({
         Err: (error) => {
-          // biome-ignore lint/suspicious/noConsole: surfacing a failed launch
-          console.error("The terminal could not be found", error);
+          log.error("The terminal could not be found", error);
         },
         Ok: (terminal) => {
           terminal.match({
@@ -388,8 +387,7 @@ const openTerminal = (domicile: Domicile) => {
       });
     })
     .catch((error: unknown) => {
-      // biome-ignore lint/suspicious/noConsole: surfacing a failed launch
-      console.error("The terminal could not be found", error);
+      log.error("The terminal could not be found", error);
     });
 };
 

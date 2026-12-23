@@ -1,8 +1,11 @@
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { Openers } from "@domicile-desktop/sdk/system";
 import { AppChooser } from "@domicile-desktop/sdk-component-library/AppChooser";
 import type { AppsDesktop } from "@domicile-desktop/system-apps/apps-desktop";
 import { opens, pickAnyApp } from "@domicile-desktop/system-apps/opens";
 import { useEffect, useState } from "react";
+
+const log = logger("launcher");
 
 type Props = {
   onClose: () => void;
@@ -86,8 +89,7 @@ const useOpeners = (
         });
       })
       .catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: reports why the dialog lists nothing
-        console.error("Could not find what opens the file", error);
+        log.error("Could not find what opens the file", error);
       });
     return () => {
       current = false;

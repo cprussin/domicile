@@ -7,10 +7,13 @@ import type { Session } from "./desktop/session";
 import { watchAcrossLocks } from "./desktop/session";
 import type { IconThemeDesktop } from "./icon-theme";
 import { watchIconTheme } from "./icon-theme";
+import { logger } from "./logger";
 
 import { perDesktop } from "./per-desktop";
 import type { SystemError } from "./system";
 import { SystemErrorKind } from "./system";
+
+const log = logger("sdk");
 
 /** The icon theme as last read, or `undefined` for `hicolor` only. */
 export type IconTheme = () => Promise<string | undefined>;
@@ -46,8 +49,7 @@ export const followIconTheme = (
     read.match({
       Err: (error) => {
         if (error.kind !== SystemErrorKind.Locked) {
-          // biome-ignore lint/suspicious/noConsole: icons fall back to hicolor; say why
-          console.error(
+          log.error(
             "Could not read the icon theme; drawing hicolor icons",
             error,
           );

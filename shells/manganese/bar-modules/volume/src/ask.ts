@@ -1,6 +1,9 @@
 import type { Result } from "@cprussin/option-result";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { Asked } from "@domicile-desktop/system-audio/asked";
 import type { AudioError } from "@domicile-desktop/system-audio/audio-error";
+
+const log = logger("volume");
 
 /**
  * Sends a mixer request without waiting. The mixer follows the server's
@@ -11,15 +14,13 @@ export const ask = (asking: Promise<Result<Asked, AudioError>>): void => {
     (asked) => {
       asked.match({
         Err: (error) => {
-          // biome-ignore lint/suspicious/noConsole: nothing in the mixer shows a refusal
-          console.error("the sound server refused the mixer", error);
+          log.error("the sound server refused the mixer", error);
         },
         Ok: () => undefined,
       });
     },
     (error: unknown) => {
-      // biome-ignore lint/suspicious/noConsole: nothing in the mixer shows a failure
-      console.error("the mixer could not ask the sound server", error);
+      log.error("the mixer could not ask the sound server", error);
     },
   );
 };

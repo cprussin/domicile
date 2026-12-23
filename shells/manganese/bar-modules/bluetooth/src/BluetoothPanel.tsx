@@ -1,5 +1,6 @@
 import { Result } from "@cprussin/option-result";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { EmptyState } from "@domicile-desktop/sdk-component-library/EmptyState";
@@ -22,6 +23,8 @@ import { XIcon } from "@phosphor-icons/react/dist/ssr/X";
 import type { ReactNode } from "react";
 import { useEffect } from "react";
 import type { BluetoothActions } from "./bluetooth-actions";
+
+const log = logger("bluetooth");
 
 type Props = {
   bluetooth: Bluetooth;
@@ -319,15 +322,13 @@ const report = (
     (result) => {
       result.match({
         Err: (error) => {
-          // biome-ignore lint/suspicious/noConsole: nothing in the panel shows it
-          console.error(`BlueZ refused to ${what}`, error);
+          log.error(`BlueZ refused to ${what}`, error);
         },
         Ok: () => undefined,
       });
     },
     (error: unknown) => {
-      // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-      console.error(`Failed to ${what}`, error);
+      log.error(`Failed to ${what}`, error);
     },
   );
 };

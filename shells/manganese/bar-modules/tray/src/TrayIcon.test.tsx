@@ -385,8 +385,9 @@ describe("TrayIcon", () => {
       );
 
       expect(await logged.promise).toStrictEqual([
+        "[sdk]",
         "Could not read a tray menu's icons",
-        new Error("could not read the icons: locked"),
+        expect.stringContaining("could not read the icons: locked"),
       ]);
     });
 
@@ -453,8 +454,9 @@ describe("TrayIcon", () => {
       await user.click(screen.getByRole("menuitem", { name: "Open" }));
 
       expect(await logged.promise).toStrictEqual([
+        "[tray]",
         "A tray menu refused a request",
-        refused,
+        JSON.stringify(refused),
       ]);
     });
   });

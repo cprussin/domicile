@@ -11,6 +11,7 @@ import {
   variant,
   watchProperties,
 } from "@domicile-desktop/sdk/desktop/dbus-properties";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type {
   DbusSignal,
   Listening,
@@ -23,6 +24,8 @@ import {
   SystemErrorKind,
 } from "@domicile-desktop/sdk/system";
 import { z } from "zod";
+
+const log = logger("brightness");
 
 const PROXY = "net.hadess.SensorProxy";
 const PATH = "/net/hadess/SensorProxy";
@@ -159,8 +162,7 @@ const release = (bus: SensorBus): void => {
 };
 
 const logRelease = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: a background release has no caller to tell
-  console.error("could not release the ambient light sensor", error);
+  log.error("could not release the ambient light sensor", error);
 };
 
 /** Each level the sensor's properties hold, when it changes. */
