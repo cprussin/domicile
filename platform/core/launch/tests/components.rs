@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use domicile_launch::components::{
-    app_module, builder, components, electron_host, engine, our_shell, perfetto, version_file,
-    Components,
+    app_module, builder, components, electron_host, engine, our_shell, perfetto, project_of,
+    version_file, Components,
 };
 
 fn nothing(_: &str) -> Option<String> {
@@ -113,6 +113,18 @@ fn the_builder_is_beside_the_engine_or_where_the_environment_says() {
         builder(Path::new("/usr/bin/domicile"), &named, &|_| false),
         Ok(PathBuf::from("/src/builder.sh"))
     );
+}
+
+/// Tools such as Tailwind and UnoCSS look for their config in the working
+/// directory.
+#[test]
+fn the_builder_runs_in_the_project_of_the_file_it_is_asked_for() {
+    let shell = Path::new("/desk/src/shell.tsx");
+    assert_eq!(
+        project_of(shell, &|path| path == Path::new("/desk/package.json")),
+        Path::new("/desk")
+    );
+    assert_eq!(project_of(shell, &|_| false), Path::new("/desk/src"));
 }
 
 #[test]

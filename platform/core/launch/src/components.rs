@@ -89,6 +89,17 @@ pub fn builder(
     )
 }
 
+/// The project `file`, an absolute path, is in, as the builder finds it
+/// (`tools/builder/src/project.ts`). The builder runs there: tools a vite
+/// config adds, such as Tailwind, look for their own config in the working
+/// directory.
+pub fn project_of<'a>(file: &'a Path, exists: &dyn Fn(&Path) -> bool) -> &'a Path {
+    let own = file.parent().unwrap_or_else(|| Path::new("/"));
+    own.ancestors()
+        .find(|directory| exists(&directory.join("package.json")))
+        .unwrap_or(own)
+}
+
 /// What runs an Electron app's main process: `DOMICILE_ELECTRON_HOST`, or
 /// `libexec/domicile/electron-host`. See `docs/architecture/ELECTRON-APPS.md`.
 pub fn electron_host(

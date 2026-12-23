@@ -49,7 +49,7 @@ use domicile_launch::completion::{complete, Completion, Sources};
 use domicile_launch::component_log::{self, Sink};
 use domicile_launch::components::{
     app_module, builder, components, electron_host, engine as engine_path, our_shell,
-    perfetto as perfetto_path, version_file, Components,
+    perfetto as perfetto_path, project_of, version_file, Components,
 };
 use domicile_launch::compositor_socket::{
     act_on_window, agents, ask_for_window, complete_shell, config_overrides, configure_display,
@@ -927,6 +927,14 @@ fn myself() -> Result<PathBuf, String> {
     std::env::current_exe().map_err(|why| format!("cannot find myself: {why}"))
 }
 
+/// The shell builder of the install `binary` is in, as an absolute path: it
+/// starts in the shell's project, where a relative one could name another file.
+fn our_builder(binary: &Path) -> Result<PathBuf, String> {
+    let found = builder(binary, &process_env, &|path| path.exists())
+        .map_err(|missing| missing.to_string())?;
+    std::path::absolute(&found).map_err(|why| format!("cannot find {}: {why}", found.display()))
+}
+
 /// Runs the shell builder and returns its final result, showing progress.
 ///
 /// On a terminal the bar redraws in place; otherwise each step is one line.
@@ -937,11 +945,23 @@ fn built(
     asked: &[std::ffi::OsString],
     stepped: &mut dyn FnMut(&Step),
 ) -> Result<BuilderHeard, String> {
-    let env = process_env;
-    let builder =
-        builder(binary, &env, &|path| path.exists()).map_err(|missing| missing.to_string())?;
-    let mut child = Command::new(&builder)
-        .args(asked)
+    let builder = our_builder(binary)?;
+    let mut command = Command::new(&builder);
+    match asked {
+        // A path as it was typed means nothing in the project.
+        [flag, file] if flag != "--package" => {
+            let file = std::path::absolute(file)
+                .map_err(|why| format!("cannot find {}: {why}", Path::new(file).display()))?;
+            command
+                .current_dir(project_of(&file, &|path| path.exists()))
+                .arg(flag)
+                .arg(file);
+        }
+        _ => {
+            command.args(asked);
+        }
+    }
+    let mut child = command
         .arg("--cache")
         .arg(shells_cache()?)
         .stdout(Stdio::piped())
@@ -1034,12 +1054,12 @@ fn developed(entry: &str) -> Result<ExitCode, String> {
          only you can open it",
     )?;
     let socket = dev_socket(Path::new(&runtime), std::process::id());
-    let builder = builder(&myself()?, &process_env, &|path| path.exists())
-        .map_err(|missing| missing.to_string())?;
+    let builder = our_builder(&myself()?)?;
     // Ctrl-C reaches only this process, which loads the old shell before it
     // stops the dev server, so the page never asks a server that is gone.
     catch_interrupts();
     let mut server = Command::new(&builder)
+        .current_dir(project_of(&entry, &|path| path.exists()))
         .arg("--serve")
         .arg(&entry)
         .arg("--socket")
