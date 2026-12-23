@@ -106,7 +106,7 @@ jobs:
           [ -n "$id" ] || echo "the run handed over no engine"
           echo "id=$id" >>"$GITHUB_OUTPUT"
       - if: steps.find.outputs.id != ''
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ steps.find.outputs.id }}
           run-id: ${{ github.event.workflow_run.id }}
@@ -121,7 +121,7 @@ jobs:
         run: .github/scripts/writeback-engine.sh check "$RUNNER_TEMP/engine" "$RAN"
       - name: The release the engine job built
         if: steps.check.outputs.artifact != ''
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           artifact-ids: ${{ steps.check.outputs.artifact }}
           run-id: ${{ github.event.workflow_run.id }}
@@ -150,7 +150,7 @@ jobs:
       # tools/testing/ci-workflows/tests/test-the-pinned-engine-is-this-series.sh
       # fails instead.
       - if: steps.find.outputs.id != '' && github.event.workflow_run.event == 'pull_request'
-        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       # Contents alone: the pin is one file.
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: writeback
