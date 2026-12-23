@@ -210,6 +210,7 @@ fn nothing_the_last_desktop_bound_or_published_outlives_it() {
         &runtime.command,
         &runtime.session,
         &runtime.launches,
+        &runtime.kept_config,
     ] {
         std::fs::write(path, "the last desktop's").expect("it is written");
     }
@@ -218,6 +219,12 @@ fn nothing_the_last_desktop_bound_or_published_outlives_it() {
     std::fs::write(&runtime.control, "this process's own").expect("it is written");
 
     clear_the_last_one(&runtime).expect("it clears");
+
+    // A mistake in the config does not stop the next desktop.
+    assert!(
+        runtime.kept_config.exists(),
+        "the next desktop needs the last config that parsed"
+    );
 
     // A new desktop launches none of the last one's clients again.
     assert!(
@@ -650,6 +657,7 @@ fn runtime(directory: &std::path::Path) -> Runtime {
         session: directory.join("session.json"),
         electron_entries: directory.join("share"),
         launches: directory.join("launches.json"),
+        kept_config: directory.join("kept-config.json"),
         agents_full_control_ended: directory.join("agents-full-control-ended"),
     }
 }

@@ -146,6 +146,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
             "shell_config",
             "config_adoption",
             "config_overrides",
+            "kept_config",
             "theme_turnover",
             "watchers",
             "file_indexing",
