@@ -849,6 +849,24 @@ void F() { base::LaunchProcess(command_line, options); execvp(argv[0], argv); }`
   });
 });
 
+describe("gnUses on a flag held in a variable", () => {
+  it("counts it, once, whatever variable holds it", () => {
+    const uses = (...lines: readonly string[]) =>
+      gnUses("a/BUILD.gn", lines.join("\n")).map((use) =>
+        "entry" in use ? `${use.key} ${use.entry}` : use.key,
+      );
+    expect(uses('_x = "G=getenv"')).toEqual(['native _x = "G=getenv"']);
+    expect(uses('common += [ "f(x)=system(x)" ]')).toEqual([
+      'native common += [ "f(x)=system(x)"',
+    ]);
+    expect(uses("_x = [", '  "a.cc",', '  "-include",', "]")).toEqual([
+      'native "-include"',
+    ]);
+    expect(uses('defines = [ "G=getenv" ]')).toHaveLength(1);
+    expect(uses('description = "a = b, derive(C)"')).toEqual([]);
+  });
+});
+
 describe("gnUses on code whose uses don't count", () => {
   const file = "platform/core/engine/src/components/domicile/BUILD.gn";
   const uses = (...lines: string[]) => shown(gnUses(file, lines.join("\n")));

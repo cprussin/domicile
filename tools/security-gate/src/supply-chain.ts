@@ -12,15 +12,15 @@ export const SUPPLY_CHAIN_FILES = new Bun.Glob(
   "{**/package.json,**/Cargo.toml,**/*.rs,**/bun.lock,**/Cargo.lock,**/flake.lock,**/*.nix}",
 );
 
-/** Nix builtins and fetchers that download, and the attribute that makes a derivation fixed-output (it may use the network). */
+/** Nix builtins and fetchers that download, and the attributes that make a derivation fixed-output (it may use the network). */
 const NIX_FETCHES =
-  /\b(?:fetch[A-Z]\w*\b(?!\s*=)|fetch(?:url|zip|git|hg|svn|cvs|patch2?|tarball)|getFlake|outputHashMode)\b/gu;
+  /\b(?:fetch[A-Z]\w*\b(?!\s*=)|fetch(?:url|zip|git|hg|svn|cvs|patch2?|tarball)|getFlake|outputHash(?:Mode)?)\b/gu;
 
 const NIX_URL = /"(https?:\/\/[^/"]+(?:\/[^/"]+){0,2})/gu;
 
-/** What says which repository, revision or package a fetcher that takes no URL fetches. */
+/** What says which repository, revision or package a fetcher that takes no URL fetches, and what a fixed-output derivation ends up with. */
 const NIX_NAMED =
-  /\b(?:owner|repo|rev|tag|pname|crateName)"?\s*(?:=|$|#|\/\*)|\binherit\b.*\b(?:owner|repo|rev|tag|pname|crateName)\b/u;
+  /\b(?:owner|repo|rev|tag|pname|crateName|outputHash)"?\s*(?:=|$|#|\/\*)|\binherit\b.*\b(?:owner|repo|rev|tag|pname|crateName|outputHash)\b/u;
 
 const packageJson = z.looseObject({
   trustedDependencies: z.array(z.string()).optional(),

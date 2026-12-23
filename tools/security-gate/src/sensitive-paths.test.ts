@@ -1001,6 +1001,72 @@ describe("the engine's own checks", () => {
     expect(engineLineFindings([{ line: "  Load(url);", path }])).toEqual([]);
   });
 
+  it("holds a line that reaches out, asks another program, or writes a file", () => {
+    const path = `${TREE}components/domicile/browser/desk_geometry.cc`;
+    for (const line of [
+      "  contents->DownloadImage(url, false, {}, 0, false, {});",
+      "  auto p = std::make_unique<download::DownloadUrlParameters>(url, t);",
+      "  g_browser_process->shared_url_loader_factory()->Clone(r);",
+      '  BIO* bio = BIO_new_connect("a:1");',
+      "  uv_getaddrinfo(loop, request, done, name, nullptr, nullptr);",
+      "  webrtc::CreatePeerConnectionFactory(a, b);",
+      "  dbus::MethodCall call(interface, method);",
+      "  mprotect(page, size, PROT_READ | PROT_EXEC);",
+      "  installer = extensions::CrxInstaller::Create(service, {});",
+      '  base::WriteFile(home.Append(".bashrc"), text);',
+      "  int fd = open(path, O_CREAT | O_WRONLY, 0600);",
+      "  std::move(callback).Run(blink::mojom::PermissionStatus::GRANTED);",
+      "  partition->GetCookieManagerForBrowserProcess();",
+      "  OSCrypt::DecryptString(sealed, &plain);",
+      '  line->AppendSwitch(std::string("no-") + rest);',
+      "  line->AppendSwitch(name);",
+      '  line->AppendArg("--no-" + rest);',
+      "  ProfilePasswordStoreFactory::GetForProfile(profile, access);",
+      '  base::ScopedFILE file(base::OpenFile(path, "w"));',
+      "  base::Move(from, to);",
+      "  base::WriteFileNonBlocking(fd, bytes);",
+      "  registry->AddExtension(",
+      "  if (link(from.c_str(), to.c_str()) != 0) {",
+      "  std::filesystem::rename(from, to);",
+      "  partition->GetURLLoaderFactoryForBrowserProcess();",
+      "  resolver->ResolveHost(host);",
+      "  ptrace(PTRACE_ATTACH, pid);",
+    ]) {
+      expect([line, engineLineFindings([{ line, path }]).length]).toEqual([
+        line,
+        1,
+      ]);
+    }
+    for (const line of [
+      "  base::ReadFileToString(path, &text);",
+      "  int fd = open(path, O_RDONLY);",
+      "  line->AppendSwitch(kDomicileShellDevServerSwitch);",
+      "  line->AppendSwitchASCII(switches::kLang,",
+      "class SimpleURLLoader;",
+      '#include "services/shared_url_loader_factory.h"',
+      '  path = path.AddExtension(".png");',
+      "    case CONTENT_SETTING_ALLOW:",
+      "  drag->Move(at, modifiers);",
+      "  // See the link (below), or bind by name.",
+      "  std::move(callback).Run(PermissionStatus::DENIED);",
+      "  mmap(nullptr, size, PROT_READ, MAP_SHARED, fd, 0);",
+    ]) {
+      expect(engineLineFindings([{ line, path }])).toEqual([]);
+    }
+  });
+
+  it("reads a wrapped switch's name on the next line", () => {
+    const path = `${TREE}components/domicile/browser/desk_geometry.cc`;
+    const wrapped = (name: string) =>
+      engineLineFindings(
+        ["  line->AppendSwitchASCII(", `      ${name}, value);`].map(
+          (line) => ({ line, path }),
+        ),
+      );
+    expect(wrapped("switches::kLang")).toEqual([]);
+    expect(wrapped("name")).toHaveLength(1);
+  });
+
   it("holds a file's whole change once, whatever it names", () => {
     const path = `${TREE}components/domicile/browser/desk_geometry.cc`;
     const held = engineLineFindings([

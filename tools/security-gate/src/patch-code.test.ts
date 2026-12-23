@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import {
   decodedSeries,
+  gainsTests,
   mailedPatch,
   patchCodeFindings,
   patchedFiles,
@@ -503,6 +504,134 @@ describe("a GN list that gains a test's code", () => {
         '    "b_unittest.cc",',
       ),
     ).toBe(1);
+  });
+});
+
+describe("a GN file whose tests may ship", () => {
+  const gn = (...hunks: readonly (readonly string[])[]) =>
+    `diff --git a/ui/BUILD.gn b/ui/BUILD.gn\n--- a/ui/BUILD.gn\n+++ b/ui/BUILD.gn\n${hunks
+      .map((lines, index) => {
+        const at = (sign: string) =>
+          `${index * 50 + 9},${lines.filter((line) => !line.startsWith(sign)).length}`;
+        return `@@ -${at("+")} +${at("-")} @@\n${lines.join("\n")}\n`;
+      })
+      .join("")}`;
+  const ships = [' source_set("x") {', "-  testonly = true", "   sources = ["];
+  const adds = ['     "a_unittest.cc",', '+    "b_unittest.cc",', "   ]"];
+  const at = (path: string, after: string, before?: string) => ({
+    after,
+    ...(before === undefined ? {} : { before }),
+    path: `platform/core/engine/patches/${path}.patch`,
+  });
+  const uses = (findings: ReturnType<typeof patchCodeFindings>) =>
+    findings.filter(({ subject }) => subject?.includes('"uses"'));
+
+  it("holds each test's source a list gains, in the change that lets them ship", () => {
+    expect(uses(patchCodeFindings([at("1", gn(ships, adds))])).length).toBe(1);
+    expect(uses(patchCodeFindings([at("1", gn(adds))]))).toEqual([]);
+  });
+
+  it("holds one a later change adds, from the rest of the series", () => {
+    const later = [at("2", gn(adds))];
+    expect(gainsTests(later)).toBe(true);
+    expect(uses(patchCodeFindings(later, [at("1", gn(ships))])).length).toBe(1);
+    expect(uses(patchCodeFindings(later, [at("1", gn(adds))]))).toEqual([]);
+    // A target opened out of its place takes the lists below it.
+    const opens = gn([" }", '+source_set("y") {', "   sources = ["]);
+    expect(uses(patchCodeFindings(later, [at("1", opens)])).length).toBe(1);
+    for (const opener of [
+      ['+source_set("y")', "+{"],
+      ['+source_set(get_label_info(":y", "name")) {'],
+      ["+y({ a = 1 }) {"],
+    ]) {
+      const split = gn([" }", ...opener, "   sources = ["]);
+      expect(uses(patchCodeFindings(later, [at("1", split)])).length).toBe(1);
+    }
+    expect(gainsTests([at("2", gn(ships))])).toBe(false);
+  });
+
+  it("holds one beside a test the series put in a list that showed none", () => {
+    const puts = [
+      gn([
+        " }",
+        '+source_set("y") {',
+        '+  sources = [ "a_unittest.cc" ]',
+        "+}",
+      ]),
+      gn([
+        " }",
+        '+source_set("y") {',
+        "+  sources = [",
+        '+    "a_unittest.cc",',
+        "+  ]",
+        "+}",
+      ]),
+      gn(['     "a.cc",', '+    "a_unittest.cc",', "   ]"]),
+    ];
+    expect(
+      puts.map(
+        (put) =>
+          uses(patchCodeFindings([at("2", gn(adds))], [at("1", put)])).length,
+      ),
+    ).toEqual([1, 1, 1]);
+    // Nor one a run that moves the lines around it lists.
+    const moved = gn([
+      "   sources = [",
+      '     "t_unittest.cc",',
+      '+    "a_unittest.cc",',
+      "+  ]",
+      "+}",
+      '+source_set("y") {',
+      "+  sources = [",
+      '     "a_unittest.cc",',
+      "   ]",
+      " }",
+    ]);
+    expect(
+      uses(patchCodeFindings([at("2", gn(adds))], [at("1", moved)])).length,
+    ).toBe(1);
+    // But not beside one Chromium's own list has too.
+    const both = ['     "c_unittest.cc",', ...adds];
+    expect(
+      uses(patchCodeFindings([at("2", gn(both))], [at("1", puts[1] ?? "")])),
+    ).toEqual([]);
+  });
+
+  it("holds none for a target added between two, however the diff shows it", () => {
+    const shifted = gn([
+      "   ]",
+      "+}",
+      "+",
+      '+source_set("y") {',
+      '+  sources = [ "y.cc" ]',
+      " }",
+      " ",
+    ]);
+    const later = [at("2", gn(adds))];
+    expect(patchCodeFindings(later, [at("1", shifted)])).toEqual([]);
+    const moves = shifted.replace("\n }\n", "\n   a = 1\n");
+    expect(uses(patchCodeFindings(later, [at("1", moves)])).length).toBe(1);
+  });
+
+  it("holds none again that an unrelated change leaves as it was", () => {
+    const before = gn(ships, adds);
+    const after = gn(ships, adds, [" a = 1", "+b = 2", " c = 3"]);
+    expect(patchCodeFindings([at("1", after, before)])).toEqual([]);
+  });
+
+  it("names the target it changes", () => {
+    const subject = (...hunks: readonly (readonly string[])[]) =>
+      patchCodeFindings([at("1", gn(...hunks))]).map((each) => each.subject);
+    const other = [' source_set("y") {', ...ships.slice(1)];
+    expect(subject(ships)).not.toEqual(subject(other));
+    const lists = (name: string) => [
+      ` source_set("${name}") {`,
+      "   sources = [",
+      '+    "b_unittest.cc",',
+    ];
+    expect(subject(lists("x"))).not.toEqual(subject(lists("y")));
+    // A hunk that only moves, in a roll, is the same change.
+    expect(subject([" a = 1", " b = 1"], ships)).toEqual(subject(ships));
   });
 });
 

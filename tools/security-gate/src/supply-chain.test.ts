@@ -511,10 +511,27 @@ describe("supplyChainFindings", () => {
               '{ outputHashMode = "recursive"; outputHash = "sha256-b="; }',
             before:
               '{ outputHashMode = "recursive"; outputHash = "sha256-a="; }',
-            path: "flake.nix",
+            path: "h.nix",
+          },
+          {
+            after:
+              '{ x = runCommand "x" { outputHash = "sha256-a="; } "curl https://a.example"; }',
+            before: "{ }",
+            path: "i.nix",
+          },
+          {
+            after: '{\n  outputHash = "sha256-a=";\n  b = 2;\n}',
+            before: '{\n  outputHash = "sha256-a=";\n}',
+            path: "j.nix",
           },
         ]),
-      ).toEqual(["nix-fetch e.nix", "nix-fetch f.nix", "nix-fetch g.nix"]);
+      ).toEqual([
+        "nix-fetch e.nix",
+        "nix-fetch f.nix",
+        "nix-fetch g.nix",
+        "nix-fetch h.nix",
+        "nix-fetch i.nix",
+      ]);
     });
 
     it("flags a fetcher that names another repository or package without a URL", () => {

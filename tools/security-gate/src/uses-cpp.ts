@@ -2076,6 +2076,31 @@ const gnFlagUses = (text: string, spans: [number, number][]): Use[] => {
 };
 
 /**
+ * Each string outside `spans` that is a compiler's flag (`"-include"`) or a
+ * macro's definition (`"G=getenv"`): a variable, here or in a file that
+ * imports this one, carries it to a `defines` or `cflags` whose own text
+ * doesn't change.
+ */
+const gnStrayFlagUses = (
+  text: string,
+  spans: readonly (readonly [number, number])[],
+): Use[] =>
+  [
+    ...gnCode(text).matchAll(
+      /(?:(?<![\w.])[\w.]{1,80}\s{0,8}\+?=\s{0,8}\[?\s{0,8})?("(?:-|[A-Za-z_]\w*(?:\([^"\n]*\))?=)(?:[^"\\\n]|\\.)*")/gu,
+    ),
+  ]
+    .filter(({ 0: match, 1: flag = "", index }) => {
+      const at = index + match.length - flag.length;
+      return !spans.some(([from, to]) => at >= from && at < to);
+    })
+    .map(({ 0: match, index }) => ({
+      at: index,
+      entry: collapsed(match),
+      key: "native",
+    }));
+
+/**
  * Each use in a GN file's `text`: a dependency on a network target, and
  * each line of a flags assignment (`GN_FLAGS`).
  */
@@ -2088,6 +2113,7 @@ export const gnUses = (path: string, text: string): Use[] => {
       ({ at }) => !spans.some(([from, to]) => at >= from && at < to),
     ),
     ...gnFlagUses(text, spans),
+    ...gnStrayFlagUses(text, spans),
     ...(isUncounted(path) ? [] : gnTestUses(text, spans)),
   ];
 };
