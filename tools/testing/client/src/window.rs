@@ -11,6 +11,7 @@ use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use wayland_client::backend::ObjectId;
+use wayland_client::protocol::wl_data_device_manager::DndAction;
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_compositor, wl_data_device, wl_data_device_manager, wl_data_offer,
     wl_data_source, wl_keyboard, wl_output, wl_pointer, wl_region, wl_registry, wl_seat, wl_shm,
@@ -478,6 +479,10 @@ struct Client {
     copy_primary: Option<String>,
     /// See [`Arguments::paste`].
     paste: bool,
+    /// See [`Arguments::take_drag`].
+    take_drag: Option<String>,
+    /// The offer of the drag over the window.
+    drag: Option<wl_data_offer::WlDataOffer>,
     /// See [`Arguments::notify`]. Taken when sent.
     notify: Option<String>,
     /// The bus `notify` was sent on, which must outlive the notification;
@@ -849,6 +854,8 @@ impl Client {
             copy: asked.copy.clone(),
             copy_primary: asked.copy_primary.clone(),
             paste: asked.paste,
+            take_drag: asked.take_drag.clone(),
+            drag: None,
             notify: asked.notify.clone(),
             notified_on: None,
             selections: None,
@@ -1163,13 +1170,17 @@ impl Client {
         Ok(())
     }
 
-    /// Create the clipboard and primary selection devices, if copy or paste
-    /// was requested.
+    /// Create the clipboard and primary selection devices, if a copy, a paste
+    /// or a drag was requested.
     ///
     /// A missing manager is an error, so a compositor without one fails here
     /// rather than in a check that never ran.
     fn take_selection_devices(&mut self, handle: &QueueHandle<Client>) -> Result<(), ClientError> {
-        if self.copy.is_none() && self.copy_primary.is_none() && !self.paste {
+        if self.copy.is_none()
+            && self.copy_primary.is_none()
+            && !self.paste
+            && self.take_drag.is_none()
+        {
             return Ok(());
         }
         let seat = self
@@ -2830,7 +2841,33 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for Client {
                     offer.receive(TEXT_MIME.to_string(), fd);
                 });
             }
-            // Drag-and-drop events; unused.
+            wl_data_device::Event::Enter {
+                serial,
+                id: Some(offer),
+                ..
+            } => {
+                if let Some(mime_type) = client.take_drag.clone() {
+                    offer.accept(serial, Some(mime_type.clone()));
+                    offer.set_actions(DndAction::Copy, DndAction::Copy);
+                    paste("drag entered", connection, |fd| {
+                        offer.receive(mime_type, fd)
+                    });
+                    client.drag = Some(offer);
+                }
+            }
+            wl_data_device::Event::Leave => {
+                if let Some(offer) = client.drag.take() {
+                    crate::trace::say(format_args!("drag left"));
+                    offer.destroy();
+                }
+            }
+            wl_data_device::Event::Drop => {
+                if let Some(offer) = client.drag.take() {
+                    crate::trace::say(format_args!("drag dropped"));
+                    offer.finish();
+                    offer.destroy();
+                }
+            }
             _ => {}
         }
     }

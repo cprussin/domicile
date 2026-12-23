@@ -74,6 +74,7 @@ pub fn described(request: &ClientRequest) -> Option<String> {
         ClientRequest::Touch { app_id, touch, .. } => {
             write!(said, "touch {touch:?} on {app_id}")
         }
+        ClientRequest::Drag { app_id, drag } => write!(said, "drag {drag:?} over {app_id}"),
         ClientRequest::Activity { input, kind } => {
             let input = input.as_deref().unwrap_or("input");
             match kind {

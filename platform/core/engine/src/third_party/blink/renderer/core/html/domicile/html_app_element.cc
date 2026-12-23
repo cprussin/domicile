@@ -17,12 +17,14 @@
 #include "components/domicile/common/synced_frame.h"
 #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
 #include "third_party/blink/public/platform/task_type.h"
+#include "third_party/blink/renderer/core/clipboard/data_transfer.h"
 #include "third_party/blink/renderer/core/dom/document.h"
 #include "third_party/blink/renderer/core/dom/element_traversal.h"
 #include "third_party/blink/renderer/core/dom/events/add_event_listener_options_resolved.h"
 #include "third_party/blink/renderer/core/dom/events/event.h"
 #include "third_party/blink/renderer/core/dom/events/native_event_listener.h"
 #include "third_party/blink/renderer/core/event_type_names.h"
+#include "third_party/blink/renderer/core/events/drag_event.h"
 #include "third_party/blink/renderer/core/events/mouse_event.h"
 #include "third_party/blink/renderer/core/events/pointer_event.h"
 #include "third_party/blink/renderer/core/events/wheel_event.h"
@@ -159,6 +161,7 @@ void HTMLAppElement::ParseAttribute(
   if (params.name == html_names::kAppIdAttr) {
     CancelPinch();
     CancelTouches();
+    CancelDrag();
     // Re-embed into the existing layer so the element keeps its box and its
     // place in the layer tree.
     if (embed_in_flight_ && params.old_value != params.new_value) {
@@ -211,6 +214,7 @@ Node::InsertionNotificationRequest HTMLAppElement::InsertedInto(
 void HTMLAppElement::RemovedFrom(ContainerNode& insertion_point) {
   CancelPinch();
   CancelTouches();
+  CancelDrag();
   // Keep the embedder: a moved element shows the same window. A new embedder
   // would wait for the producer to reconnect, which a running client never
   // does.
@@ -469,6 +473,14 @@ void HTMLAppElement::DefaultEventHandler(Event& event) {
     event.SetDefaultHandled();
     return;
   }
+  // Before the mouse events below: a DragEvent is one.
+  // Only one the browser dispatched, so a script can't drop on a window.
+  if (auto* drag = DynamicTo<DragEvent>(event)) {
+    if (drag->isTrusted()) {
+      ForwardDrag(*client, app_id, *drag);
+    }
+    return;
+  }
   ForwardInput(*client, app_id, event);
   HTMLElement::DefaultEventHandler(event);
 }
@@ -665,6 +677,52 @@ void HTMLAppElement::CancelTouches() {
     if (auto* client = AppInputClient::From(*window)) {
       client->AppTouch(app_id, AppTouchPhase::kCancel, 0, 0, gfx::PointF(),
                        gfx::SizeF());
+    }
+  }
+}
+
+// A shell that wants a drag itself, as to move a window it draws the title of,
+// calls `preventDefault()` on the event, and it never gets here.
+//
+// Taking the event is what tells the page's drag that it may drop here. The
+// window is not asked: it answers after the event is over. The copy is what
+// the compositor offers it.
+void HTMLAppElement::ForwardDrag(AppInputClient& client,
+                                 const String& app_id,
+                                 DragEvent& drag) {
+  const AtomicString& type = drag.type();
+  if (type == event_type_names::kDragenter ||
+      type == event_type_names::kDragover) {
+    gfx::PointF point;
+    gfx::SizeF size;
+    if (!MapToContent(drag, point, size)) {
+      return;
+    }
+    drag_app_id_ = app_id;
+    client.AppDrag(app_id, AppDragPhase::kMotion, point, size);
+    if (DataTransfer* transfer = drag.dataTransfer()) {
+      transfer->setDropEffect(AtomicString("copy"));
+    }
+    drag.SetDefaultHandled();
+  } else if (type == event_type_names::kDragleave) {
+    CancelDrag();
+  } else if (type == event_type_names::kDrop && !drag_app_id_.IsNull()) {
+    drag_app_id_ = String();
+    client.AppDrag(app_id, AppDragPhase::kDrop, gfx::PointF(), gfx::SizeF());
+    drag.SetDefaultHandled();
+  }
+}
+
+void HTMLAppElement::CancelDrag() {
+  if (drag_app_id_.IsNull()) {
+    return;
+  }
+  const String app_id = drag_app_id_;
+  drag_app_id_ = String();
+  if (auto* window = GetDocument().domWindow()) {
+    if (auto* client = AppInputClient::From(*window)) {
+      client->AppDrag(app_id, AppDragPhase::kLeave, gfx::PointF(),
+                      gfx::SizeF());
     }
   }
 }

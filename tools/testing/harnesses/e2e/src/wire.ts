@@ -462,6 +462,12 @@ export const chosenTriggerSchema = z.object({
     .transform((value) => value ?? undefined),
 });
 
+/** One thing a drag can be dropped as. */
+export const dragItemSchema = z.object({
+  data: z.string(),
+  mime_types: z.array(z.string()),
+});
+
 /** The physical source of a scroll, matching `wl_pointer.axis_source`. */
 export const pointerAxisSourceSchema = z.enum([
   "wheel",
@@ -1540,6 +1546,27 @@ export const chromeMessageSchema = z.union([
     phase: z.literal("cancel"),
     time: z.number().int().min(0).max(4_294_967_295),
     type: z.literal("touch"),
+  }),
+  z.object({
+    items: z.array(dragItemSchema),
+    type: z.literal("drag_contents"),
+  }),
+  z.object({
+    app_id: z.string(),
+    phase: z.literal("motion"),
+    type: z.literal("drag"),
+    x: z.number(),
+    y: z.number(),
+  }),
+  z.object({
+    app_id: z.string(),
+    phase: z.literal("leave"),
+    type: z.literal("drag"),
+  }),
+  z.object({
+    app_id: z.string(),
+    phase: z.literal("drop"),
+    type: z.literal("drag"),
   }),
   z.object({
     app_id: z.string(),

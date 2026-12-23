@@ -93,6 +93,10 @@ pub struct Arguments {
     /// once the window has keyboard focus.
     pub paste: bool,
 
+    /// The MIME type to take from a drag over the window. Read when the drag
+    /// enters, as Chromium does, and traced.
+    pub take_drag: Option<String>,
+
     /// Whether to open a popup over the window once it is up.
     ///
     /// See [`crate::window::POPUP`] for its placement and color.
@@ -386,6 +390,7 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
     let mut notify = None;
     let mut tray = None;
     let mut paste = None;
+    let mut take_drag = None;
     let mut popup = None;
     let mut popup_grab = None;
     let mut repositioned_popup = None;
@@ -495,6 +500,9 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
             }
             "--paste" => {
                 take(&mut paste, &flag, true)?;
+            }
+            "--take-drag" => {
+                take(&mut take_drag, &flag, value(&mut args, &flag)?)?;
             }
             "--popup" => {
                 take(&mut popup, &flag, true)?;
@@ -624,6 +632,7 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
         notify,
         tray: tray.unwrap_or(false),
         paste: paste.unwrap_or(false),
+        take_drag,
         popup: popup.unwrap_or(false)
             || popup_grab.unwrap_or(false)
             || repositioned_popup.unwrap_or(false),

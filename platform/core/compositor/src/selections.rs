@@ -10,7 +10,7 @@ use smithay::wayland::{
     selection::data_device::{
         clear_data_device_selection, current_data_device_selection_userdata,
         request_data_device_client_selection, set_data_device_selection, ClientDndGrabHandler,
-        DataDeviceHandler, DataDeviceState, ServerDndGrabHandler,
+        DataDeviceHandler, DataDeviceState,
     },
     selection::ext_data_control::{
         DataControlHandler as ExtDataControlHandler, DataControlState as ExtDataControlState,
@@ -194,8 +194,6 @@ impl WlrDataControlHandler for DomicileCompositor {
 delegate_data_control!(DomicileCompositor);
 
 impl ClientDndGrabHandler for DomicileCompositor {}
-
-impl ServerDndGrabHandler for DomicileCompositor {}
 
 impl DataDeviceHandler for DomicileCompositor {
     fn data_device_state(&self) -> &DataDeviceState {

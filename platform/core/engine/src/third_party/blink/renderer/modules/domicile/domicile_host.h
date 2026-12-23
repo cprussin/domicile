@@ -144,6 +144,10 @@ class MODULES_EXPORT DomicileHost final
                 uint32_t time,
                 const gfx::PointF& point,
                 const gfx::SizeF& size) override;
+  void AppDrag(const String& app_id,
+               AppDragPhase phase,
+               const gfx::PointF& point,
+               const gfx::SizeF& size) override;
   void AppPointerAxis(const String& app_id,
                       double dx,
                       double dy,

@@ -268,6 +268,17 @@ impl Drop for TouchOwner<'_> {
     }
 }
 
+/// A page's drag ends with the connection that sent it, as its touches do.
+struct DragOwner<'a> {
+    hub: &'a ChromeHub,
+}
+
+impl Drop for DragOwner<'_> {
+    fn drop(&mut self) {
+        self.hub.send_request(ClientRequest::DragOwnerGone);
+    }
+}
+
 /// `scripted` as the screen cast picker would answer it, with the displays
 /// and windows `hub` lists: a display by any of its names, as
 /// [`output_named`] finds it. One nothing lists fails as not found.
@@ -487,6 +498,7 @@ fn read_chrome_messages(
     let mut app = false;
     let mut gesture_owner = None;
     let mut touch_owner = None;
+    let mut drag_owner = None;
     for line in reader.lines() {
         let Ok(line) = line else { break };
         let said = parse_chrome(line.trim());
@@ -873,6 +885,15 @@ fn read_chrome_messages(
                     app_id,
                     touch,
                 });
+                Vec::new()
+            }
+            Ok(ChromeMessage::DragContents { items }) => {
+                hub.send_request(ClientRequest::DragContents { items });
+                Vec::new()
+            }
+            Ok(ChromeMessage::Drag { app_id, drag }) => {
+                drag_owner.get_or_insert_with(|| DragOwner { hub });
+                hub.send_request(ClientRequest::Drag { app_id, drag });
                 Vec::new()
             }
             Ok(ChromeMessage::PointerButton {

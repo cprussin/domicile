@@ -33,6 +33,7 @@
 #include "components/domicile/browser/desk_pointer_hiding.h"
 #include "components/domicile/browser/extension_settings.h"
 #include "components/domicile/browser/input_method_lines.h"
+#include "components/domicile/browser/page_drag.h"
 #include "components/domicile/browser/portal_request.h"
 #include "components/domicile/browser/shell_swap.h"
 #include "components/domicile/browser/system_call.h"
@@ -929,6 +930,37 @@ void ControlChannel::Touch(const std::string& app_id, mojom::TouchPtr touch) {
   CHECK(base::JSONWriter::WriteWithOptions(
       message, base::JSONWriter::OPTIONS_OMIT_DOUBLE_TYPE_PRESERVATION, &line));
   Send(line);
+}
+
+void ControlChannel::Drag(const std::string& app_id,
+                          mojom::DragPhase phase,
+                          double x,
+                          double y) {
+  // What a drag carries goes ahead of its first step over a window. The
+  // compositor keeps it, for a drag that leaves and comes back. Only a motion
+  // takes it: the end of one drag can come after the next one started.
+  if (phase == mojom::DragPhase::kMotion) {
+    if (std::optional<base::ListValue> items = TakePageDragItems()) {
+      base::DictValue contents = Typed("drag_contents");
+      contents.Set("items", std::move(*items));
+      SendMessage(std::move(contents));
+    }
+  }
+  base::DictValue message = ForApp("drag", app_id);
+  switch (phase) {
+    case mojom::DragPhase::kMotion:
+      message.Set("phase", "motion");
+      message.Set("x", x);
+      message.Set("y", y);
+      break;
+    case mojom::DragPhase::kLeave:
+      message.Set("phase", "leave");
+      break;
+    case mojom::DragPhase::kDrop:
+      message.Set("phase", "drop");
+      break;
+  }
+  SendMessage(std::move(message));
 }
 
 void ControlChannel::PointerAxis(const std::string& app_id,

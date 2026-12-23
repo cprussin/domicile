@@ -84,9 +84,12 @@ the detail, when there is one. Remove a gap when it's fixed.
 
 ## Drag and drop
 
-- **Drags don't cross between pages and native windows,** in either
-  direction: the desk runs its own drags, and the compositor's
+- **A native window's drag doesn't reach a page:** the compositor's
   `wl_data_device` drags stay among native windows.
+- **A native window that took a drop can read a later page drag** of the same
+  types if it never finished the first: Smithay keeps the old offer open.
+- **A page's drag shows a copy over every native window,** including one that
+  takes nothing it carries.
   [A-DESKTOP-ON-A-TTY.md](/docs/architecture/A-DESKTOP-ON-A-TTY.md#drag-and-drop).
 
 ## Clipboard

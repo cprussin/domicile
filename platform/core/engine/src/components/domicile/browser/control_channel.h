@@ -256,6 +256,10 @@ class ControlChannel : public mojom::ControlChannel {
                      bool pressed) override;
   void PointerPinch(const std::string& app_id, mojom::PinchPtr pinch) override;
   void Touch(const std::string& app_id, mojom::TouchPtr touch) override;
+  void Drag(const std::string& app_id,
+            mojom::DragPhase phase,
+            double x,
+            double y) override;
   void PointerAxis(const std::string& app_id,
                    double dx,
                    double dy,

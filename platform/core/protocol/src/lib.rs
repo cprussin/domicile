@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub mod drag;
 pub mod pinch;
 pub mod swipe;
 pub mod touch;
@@ -462,6 +463,15 @@ pub enum ChromeMessage {
         app_id: String,
         #[serde(flatten)]
         touch: touch::Touch,
+    },
+    /// What a page's drag carries, for the native windows it goes over. Sent
+    /// before its first [`ChromeMessage::Drag`]; replaces the last drag's.
+    DragContents { items: Vec<drag::DragItem> },
+    /// A page's drag over a native app. See [`drag::Drag`].
+    Drag {
+        app_id: String,
+        #[serde(flatten)]
+        drag: drag::Drag,
     },
     /// Pointer button changed over an app. `button` is a Linux input event code
     /// (e.g. `0x110` = left, `0x111` = right, `0x112` = middle).

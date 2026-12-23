@@ -434,6 +434,38 @@ source_set("dropped_image") {
   ]
 }
 
+# What a page's drag offers a native window. Without //content, which the
+# control channel that sends it stays free of.
+source_set("page_drag") {
+  sources = [
+    "browser/page_drag.cc",
+    "browser/page_drag.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//url",
+  ]
+
+  deps = [ "//ui/base/clipboard:clipboard_types" ]
+}
+
+# The same, out of the drop the shell's view was given.
+source_set("page_drag_drop_data") {
+  sources = [
+    "browser/page_drag_drop_data.cc",
+    "browser/page_drag_drop_data.h",
+  ]
+
+  public_deps = [ ":page_drag" ]
+
+  deps = [
+    "//base",
+    "//content/public/common",
+    "//net",
+  ]
+}
+
 # Whether an origin is the shell's or an app's. Its own target for
 # :web_view_url's reason: the check needs no browser, so its tests need none
 # either.
@@ -2496,6 +2528,7 @@ source_set("control_channel") {
     ":agent_input_lines",
     ":input_method_lines",
     ":line_framer",
+    ":page_drag",
     ":portal_request",
     ":shell_swap",
     ":shortcut_registry",
@@ -2621,6 +2654,7 @@ source_set("unit_tests") {
     "browser/shell_url_loader_factory_unittest.cc",
     "browser/shell_fetch_unittest.cc",
     "browser/dropped_image_unittest.cc",
+    "browser/page_drag_unittest.cc",
     "browser/shell_origin_unittest.cc",
     "browser/shell_death_unittest.cc",
     "browser/shell_oom_score_unittest.cc",
@@ -2759,6 +2793,8 @@ source_set("unit_tests") {
     ":screen_capture",
     ":shell_fetch",
     ":dropped_image",
+    ":page_drag",
+    ":page_drag_drop_data",
     ":shell_origin",
     ":shell_death",
     ":shell_oom_score",
@@ -2856,6 +2892,7 @@ source_set("unit_tests") {
     "//ui/events/ozone/layout",
     # The provider data :identity_dialog's tests build.
     "//ui/gfx",
+    "//content/public/common",
     "//url",
     "//ui/gfx/geometry",
     # The pointer's colors are views' and live beside it, not here: //ui may

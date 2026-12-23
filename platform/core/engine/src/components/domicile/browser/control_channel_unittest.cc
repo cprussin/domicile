@@ -27,6 +27,7 @@
 #include "base/time/time.h"
 #include "components/domicile/browser/desk_faults.h"
 #include "components/domicile/browser/desk_pointer_hiding.h"
+#include "components/domicile/browser/page_drag.h"
 #include "components/domicile/browser/shell_swap.h"
 #include "components/domicile/browser/socket_peer_unittest_util.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
@@ -1190,6 +1191,35 @@ TEST_F(ControlChannelTest, TouchesKeepTheirPointsAndUnsignedTimes) {
     EXPECT_EQ(frame->FindInt("id").has_value(),
               phase != mojom::TouchPhase::kCancel);
   }
+}
+
+TEST_F(ControlChannelTest, ADragSaysWhatItCarriesOnce) {
+  control_->SetClient(client_.BindRemote());
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(), kHello);
+  PageDragContents contents;
+  contents.text = u"hi";
+  CarryPageDrag(std::move(contents));
+
+  // The end of the drag before it.
+  control_->Drag("app", mojom::DragPhase::kDrop, 0, 0);
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(), R"({"app_id":"app","phase":"drop","type":"drag"})");
+  control_->Drag("app", mojom::DragPhase::kMotion, 12.5, 40.5);
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(),
+            R"({"items":[{"data":"aGk=","mime_types":)"
+            R"(["text/plain;charset=utf-8","text/plain"]}],)"
+            R"("type":"drag_contents"})");
+  EXPECT_EQ(Heard(),
+            R"({"app_id":"app","phase":"motion","type":"drag",)"
+            R"("x":12.5,"y":40.5})");
+  control_->Drag("app", mojom::DragPhase::kLeave, 0, 0);
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(), R"({"app_id":"app","phase":"leave","type":"drag"})");
+  control_->Drag("app", mojom::DragPhase::kDrop, 0, 0);
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(), R"({"app_id":"app","phase":"drop","type":"drag"})");
 }
 
 TEST_F(ControlChannelTest, PinchPhasesKeepUnsignedTimesAndAbsoluteScale) {

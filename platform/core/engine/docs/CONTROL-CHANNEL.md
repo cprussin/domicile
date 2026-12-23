@@ -28,7 +28,7 @@ The engine has two channels to the rest of Domicile:
   `focus_chrome`, `sync_frames`, `close_app`, `take_over`, `give_back`, `answer_agent`, `set_app_bounds`, `set_desktop_size`,
   `set_device_pixel_ratio`, `set_theme`, `theme_captured`, `unlock`, `lock`,
   `key`, `pointer_motion`, `pointer_leave`, `pointer_button`, `pointer_axis`,
-  `pointer_pinch`, `touch`.
+  `pointer_pinch`, `touch`, `drag`.
   The browser also sends `hello` on connect, with `checked` saying whether
   it is a checked build (DCHECKs on), `activity` for its own
   input, with its kind, for the idle clock, `desk_pointer` for
@@ -79,6 +79,11 @@ The engine has two channels to the rest of Domicile:
   and `y` in the client's coordinates, `up` with the `id`, and `cancel`,
   which ends every point on that window. `time` is the event's unsigned
   millisecond clock.
+- **`drag`** comes from `<app>` default handling of a page's drag events:
+  `motion` with `x` and `y` in the client's coordinates, `leave` or `drop`.
+  Before a new drag's first one the browser sends **`drag_contents`**, each
+  item's MIME types and base64 bytes, which the page never has. See
+  `components/domicile/browser/page_drag.h`.
 - **`call_system`** and **`system`** carry the shell's system calls. The
   browser wraps the page's request as a `system_request` line and relays
   `system_reply`, `system_event` and `system_end` lines whole, as a

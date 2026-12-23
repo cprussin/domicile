@@ -200,7 +200,19 @@ and upstream answers a drag without one with `kNone` before it starts.
 - The drag image is a layer at the top of the root window.
 - A drop on another monitor finds the desk page with `aura::DeskWindowAt`.
 
-Drags between pages and native windows are a [known gap](/docs/KNOWN-GAPS.md#drag-and-drop).
+A page's drag goes on into a native window:
+
+- The shell's page hears it over the window's `<app>` and sends each step
+  (`drag`: motion, leave or drop). `preventDefault()` keeps it from the window.
+- The browser sends what it carries (`drag_contents`) ahead of the first step.
+  The page only knows the types. An image goes as a file, as Chromium's own
+  Wayland drags send it (`components/domicile/browser/page_drag.h`).
+- Links go only if they are `http:` or `https:`: a page picks what its drag
+  carries, and a window opens a dropped `file:` address.
+- The compositor holds a `wl_data_device` drag of its own on the seat while
+  the drag is over a window (`platform/core/compositor/src/page_drag.rs`).
+
+A native window's drag into a page is a [known gap](/docs/KNOWN-GAPS.md#drag-and-drop).
 
 ## The window has to be the size of the CRTC
 

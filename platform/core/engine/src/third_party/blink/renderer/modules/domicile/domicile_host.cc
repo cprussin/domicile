@@ -1670,6 +1670,29 @@ void DomicileHost::AppTouch(const String& app_id,
                               step, id, time, at.x(), at.y()));
 }
 
+void DomicileHost::AppDrag(const String& app_id,
+                           AppDragPhase phase,
+                           const gfx::PointF& point,
+                           const gfx::SizeF& size) {
+  if (!EnsureBound()) {
+    return;
+  }
+  switch (phase) {
+    case AppDragPhase::kMotion: {
+      const gfx::PointF at = IntoClient(app_id, point, size);
+      channel_->Drag(app_id, domicile::mojom::blink::DragPhase::kMotion,
+                     at.x(), at.y());
+      return;
+    }
+    case AppDragPhase::kLeave:
+      channel_->Drag(app_id, domicile::mojom::blink::DragPhase::kLeave, 0, 0);
+      return;
+    case AppDragPhase::kDrop:
+      channel_->Drag(app_id, domicile::mojom::blink::DragPhase::kDrop, 0, 0);
+      return;
+  }
+}
+
 void DomicileHost::AppPointerButton(const String& app_id,
                                     uint32_t button,
                                     bool pressed) {

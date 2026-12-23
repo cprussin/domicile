@@ -66,6 +66,7 @@ impl DomicileCompositor {
             self.cancel_pinch();
             self.cancel_swipe();
             self.cancel_touches();
+            self.page_drag_leaves();
             self.tell_the_chromes_whether_the_desk_is_locked();
             // After the chromes hear `locked`, so a shell does not hand the
             // keyboard straight back to the window.

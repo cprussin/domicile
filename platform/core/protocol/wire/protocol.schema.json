@@ -2110,6 +2110,93 @@
           ]
         },
         {
+          "description": "What a page's drag carries, for the native windows it goes over. Sent\nbefore its first [`ChromeMessage::Drag`]; replaces the last drag's.",
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DragItem"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "drag_contents"
+            }
+          },
+          "required": [
+            "type",
+            "items"
+          ]
+        },
+        {
+          "description": "A page's drag over a native app. See [`drag::Drag`].",
+          "type": "object",
+          "properties": {
+            "app_id": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "drag"
+            }
+          },
+          "oneOf": [
+            {
+              "description": "Over the window, at `x`, `y` in what the client drew, as pointer motion\nis. The first one enters the window.",
+              "type": "object",
+              "properties": {
+                "phase": {
+                  "type": "string",
+                  "const": "motion"
+                },
+                "x": {
+                  "type": "number",
+                  "format": "double"
+                },
+                "y": {
+                  "type": "number",
+                  "format": "double"
+                }
+              },
+              "required": [
+                "phase",
+                "x",
+                "y"
+              ]
+            },
+            {
+              "description": "Off the window, or canceled over it.",
+              "type": "object",
+              "properties": {
+                "phase": {
+                  "type": "string",
+                  "const": "leave"
+                }
+              },
+              "required": [
+                "phase"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "phase": {
+                  "type": "string",
+                  "const": "drop"
+                }
+              },
+              "required": [
+                "phase"
+              ]
+            }
+          ],
+          "required": [
+            "type",
+            "app_id"
+          ]
+        },
+        {
           "description": "Pointer button changed over an app. `button` is a Linux input event code\n(e.g. `0x110` = left, `0x111` = right, `0x112` = middle).",
           "type": "object",
           "properties": {
@@ -3659,6 +3746,27 @@
           "type": "string",
           "const": "rotate-270"
         }
+      ]
+    },
+    "DragItem": {
+      "description": "One thing a drag can be dropped as.",
+      "type": "object",
+      "properties": {
+        "data": {
+          "description": "The bytes, as padded base64.",
+          "type": "string"
+        },
+        "mime_types": {
+          "description": "Every MIME type `data` is offered as.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "mime_types",
+        "data"
       ]
     },
     "EmulatedInput": {

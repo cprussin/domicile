@@ -130,7 +130,10 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
             "pam",
         ],
     ),
-    (Subsystem::Clipboard, &["clipboard", "selections"]),
+    (
+        Subsystem::Clipboard,
+        &["clipboard", "page_drag", "selections"],
+    ),
     (Subsystem::Notifications, &["notifications", "bell", "tray"]),
     (Subsystem::Electron, &["electron_apps"]),
     (Subsystem::Agents, &["web_agents"]),
@@ -260,7 +263,7 @@ mod tests {
         };
         assert_eq!(
             directives("warn", &levels),
-            "warn,domicile_compositor::clipboard=trace,domicile_compositor::selections=trace,domicile::engine::clipboard=trace"
+            "warn,domicile_compositor::clipboard=trace,domicile_compositor::page_drag=trace,domicile_compositor::selections=trace,domicile::engine::clipboard=trace"
         );
     }
 
