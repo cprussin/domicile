@@ -60,6 +60,12 @@ impl Timeline {
             .map_or(pts, |&(_, end)| end);
         self.place(shown)
     }
+
+    /// The last time up to `at` that is in the file.
+    pub fn last(&self, at: u64) -> u64 {
+        self.paused_since
+            .map_or(at, |since| at.min(since.saturating_sub(1)))
+    }
 }
 
 #[cfg(test)]
@@ -123,6 +129,17 @@ mod tests {
             [9, 20, 35].map(|pts| timeline.place_picture(pts)),
             [Some(9), Some(10), Some(15)]
         );
+    }
+
+    #[test]
+    fn a_pause_still_running_ends_the_file_where_it_started() {
+        let mut timeline = Timeline::default();
+        assert_eq!(timeline.last(20), 20);
+
+        timeline.pause(10);
+
+        assert_eq!(timeline.last(20), 9);
+        assert_eq!(timeline.place(timeline.last(20)), Some(9));
     }
 
     #[test]
