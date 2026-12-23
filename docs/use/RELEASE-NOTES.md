@@ -159,6 +159,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Windows no longer tear or show their popups a frame early.
 - After a graphics crash, app windows and every screen come back instead of staying blank.
 - A video player in a huge window no longer uses all your memory on a computer with no graphics card.
+- The desktop no longer restarts when a page changes site as its window moves to another monitor.
 - Many ways for a misbehaving web page, app or extension to crash or freeze the desktop are fixed.
 - `domicile open --profile private` works right after the desktop starts.
 - A window that draws faster than your screen, such as a game, no longer keeps stale patches where it skipped a frame.

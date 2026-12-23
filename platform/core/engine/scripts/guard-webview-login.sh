@@ -12,6 +12,8 @@
 #   replaces it, and serves its form at an address no server has. The
 #   extension in `guard-webview-login-extension/` fills that form, and the
 #   shell gets what it filled.
+# - A call a removed `<webview>` had not answered is rejected. One left with no
+#   answer kills the shell.
 # - The form's address is not in the profile's history, where the page's is.
 # - Headless: nothing here is read from the screen.
 # - Control (`NEGATIVE=1`): the same without the extension. The ask must go
@@ -141,6 +143,9 @@ HEARD_PASSWORD=$(saw 'GUARD page-heard change secret=pä$$ <1>')
 HEARD_OTHERS=$(($(heard search) + $(heard step) + $(heard remark)))
 REFUSED_HTTP=$(saw "GUARD bad-address name=TypeError")
 REPLACED=$(saw "GUARD replaced login=null")
+REMOVED=$(saw "GUARD removed loginForm=InvalidStateError \
+fillLogin=InvalidStateError askForLogin=InvalidStateError \
+elementAt=InvalidStateError.")
 ASKED=$(saw 'GUARD asked username=alex password=pä$$ <1>.')
 UNANSWERED=$(saw "GUARD unanswered")
 LOGIN_VISITS="$(grep -o 'GUARD visits login=[0-9]*' "$ENGINE_LOG" | head -1 | cut -d= -f2)"
@@ -150,7 +155,7 @@ echo
 echo "shell=$SAW_SHELL found=$FOUND filled=$FILLED"
 echo "the page heard username=$HEARD_USERNAME password=$HEARD_PASSWORD \
 others=$HEARD_OTHERS (want 0)"
-echo "http refused=$REFUSED_HTTP replaced=$REPLACED asked=$ASKED \
+echo "http refused=$REFUSED_HTTP replaced=$REPLACED removed=$REMOVED asked=$ASKED \
 unanswered=$UNANSWERED"
 echo "visits of the form=${LOGIN_VISITS:-?} (want 0) of the page=${SITE_VISITS:-?}"
 echo
@@ -178,6 +183,9 @@ HTMLWebViewElement::askForLogin must throw a TypeError"
 elif [ "$REPLACED" != "1" ]; then
   FAILURE="an ask a newer one replaced did not answer null: \
 WebViewGuest::AskForLogin"
+elif [ "$REMOVED" != "1" ]; then
+  FAILURE="a call a removed <webview> had not answered was not rejected: \
+HTMLWebViewElement must bind its answer with RejectUnanswered"
 elif [ "$NEGATIVE" = "1" ]; then
   if [ "$UNANSWERED" = "1" ]; then
     PASSED="with no extension to fill the form, the ask goes unanswered"

@@ -147,5 +147,29 @@ TEST_F(DomicileMonitorTwinActivationTest, ThePagesOwnTilingIsOfferedOnce) {
   }
 }
 
+// Unplugging a less dense monitor shrinks the page off it while the active
+// tree still holds the monitor's tiles.
+TEST_F(DomicileMonitorTwinActivationTest,
+       APageThatShrinksOffAMonitorDropsTheMonitorsTiles) {
+  const gfx::Size with_monitor(4300, 1800);
+  const gfx::Size without_monitor(1900, 1000);
+  scoped_refptr<FakeRasterSource> source =
+      FakeRasterSource::CreateFilled(with_monitor);
+  SetupTrees(source, source);
+
+  PictureLayerTiling* tiling = AddHalfScaleTiling(active_layer());
+  tiling->SetDomicileDisplay(0.5f, gfx::Rect(1900, 0, 2400, 1800));
+  Prioritize(active_layer(), with_monitor);
+  ASSERT_FALSE(tiling->AllTilesForTesting().empty());
+  const gfx::Size tile_size = tiling->tile_size();
+
+  tiling->SetRasterSourceAndResize(
+      FakeRasterSource::CreateFilled(without_monitor));
+
+  // A new tile size drops every tile, whatever the monitor.
+  ASSERT_EQ(tiling->tile_size(), tile_size);
+  EXPECT_TRUE(tiling->AllTilesForTesting().empty());
+}
+
 }  // namespace
 }  // namespace cc

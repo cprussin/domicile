@@ -984,8 +984,11 @@ HTMLWebViewElement::elementAt(ScriptState* script_state,
       ScriptPromiseResolver<IDLNullable<DomicilePointedElement>>>(
       script_state, exception_state.GetContext());
   auto promise = resolver->Promise();
-  guest_->ElementAt(gfx::PointF(x, y),
-                    BindOnce(&SettlePointedElement, WrapPersistent(resolver)));
+  guest_->ElementAt(
+      gfx::PointF(x, y),
+      mojo::WrapCallbackWithDropHandler(
+          BindOnce(&SettlePointedElement, WrapPersistent(resolver)),
+          BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -1008,8 +1011,10 @@ HTMLWebViewElement::elementFor(ScriptState* script_state,
       ScriptPromiseResolver<IDLNullable<DomicilePointedElement>>>(
       script_state, exception_state.GetContext());
   auto promise = resolver->Promise();
-  guest_->ElementFor(*id,
-                     BindOnce(&SettlePointedElement, WrapPersistent(resolver)));
+  guest_->ElementFor(
+      *id, mojo::WrapCallbackWithDropHandler(
+               BindOnce(&SettlePointedElement, WrapPersistent(resolver)),
+               BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -1124,7 +1129,9 @@ ScriptPromise<IDLNullable<DomicileLoginForm>> HTMLWebViewElement::loginForm(
       ScriptPromiseResolver<IDLNullable<DomicileLoginForm>>>(
       script_state, exception_state.GetContext());
   auto promise = resolver->Promise();
-  guest_->FindLogin(BindOnce(&ResolveLoginForm, WrapPersistent(resolver)));
+  guest_->FindLogin(mojo::WrapCallbackWithDropHandler(
+      BindOnce(&ResolveLoginForm, WrapPersistent(resolver)),
+      BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -1143,7 +1150,9 @@ ScriptPromise<IDLBoolean> HTMLWebViewElement::fillLogin(
   // A null String is mojom's null.
   guest_->FillLogin(login->hasUsername() ? login->username() : String(),
                     login->hasPassword() ? login->password() : String(),
-                    BindOnce(&ResolveFilled, WrapPersistent(resolver)));
+                    mojo::WrapCallbackWithDropHandler(
+                        BindOnce(&ResolveFilled, WrapPersistent(resolver)),
+                        BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -1176,7 +1185,9 @@ ScriptPromise<IDLNullable<DomicileLogin>> HTMLWebViewElement::askForLogin(
           request->hasUsername() ? request->username() : String(),
           request->hasPassword() ? request->password() : String(),
           request->submit(), request->style()),
-      BindOnce(&ResolveLogin, WrapPersistent(resolver)));
+      mojo::WrapCallbackWithDropHandler(
+          BindOnce(&ResolveLogin, WrapPersistent(resolver)),
+          BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
   return promise;
 }
 

@@ -24,6 +24,7 @@ source_set("unit_tests") {
     "hidden_page_tiles_unittest.cc",
     "lcd_text_activation_unittest.cc",
     "monitor_twin_activation_unittest.cc",
+    "pixel_alignment_unittest.cc",
   ]
 
   deps = [

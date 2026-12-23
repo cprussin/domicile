@@ -102,6 +102,7 @@ TOGETHER=(
   guard-notification-server-late
   guard-webview-fullscreen
   guard-webview-moved
+  guard-webview-changes-site
   guard-agent-seat-in-pages
   guard-agent-popup
   guard-agent-popup-unseen

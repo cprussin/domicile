@@ -11,6 +11,9 @@
 //   GUARD bad-address name=…        what askForLogin() threw for http
 //   GUARD replaced login=…          what an ask answered once a newer one
 //                                   took its place
+//   GUARD removed loginForm=… fillLogin=… askForLogin=… elementAt=…
+//                                   how each call a removed page was still
+//                                   answering ended
 //   GUARD asked username=… password=…
 //                                   the login the extension filled
 //   GUARD unanswered                nothing filled the form in 10 seconds
@@ -40,13 +43,14 @@ export const HostShell = () => {
     };
     const page = viewOf(src);
     const form = viewOf("about:blank");
+    const gone = viewOf("about:blank");
 
     const wait = (milliseconds) =>
       new Promise((resolve) => {
         setTimeout(resolve, milliseconds);
       });
     const loaded = async (tries) => {
-      if (page.url === src && !page.loading && !form.loading) {
+      if (page.url === src && !page.loading && !form.loading && !gone.loading) {
         return true;
       } else if (tries === 0) {
         return false;
@@ -55,8 +59,8 @@ export const HostShell = () => {
         return loaded(tries - 1);
       }
     };
-    const ask = (request) =>
-      form.askForLogin({
+    const ask = (request, view = form) =>
+      view.askForLogin({
         style: "input { display: block; }",
         submit: "Fill in",
         title: "Mail",
@@ -85,6 +89,27 @@ export const HostShell = () => {
       } catch (error) {
         say(`bad-address name=${error.name}`);
       }
+
+      const unanswered = {
+        loginForm: gone.loginForm(),
+        fillLogin: gone.fillLogin({ username: "alex" }),
+        askForLogin: ask({ password: "Password" }, gone),
+        elementAt: gone.elementAt(1, 1),
+      };
+      gone.remove();
+      const ends = await Promise.all(
+        Object.entries(unanswered).map(async ([call, answer]) => {
+          const end = await Promise.race([
+            answer.then(
+              () => "answered",
+              (error) => error.name,
+            ),
+            wait(5000).then(() => "nothing"),
+          ]);
+          return `${call}=${end}`;
+        }),
+      );
+      say(`removed ${ends.join(" ")}.`);
 
       const replaced = ask({ password: "Password" });
       const asked = ask({ password: "Password", username: "Email" });

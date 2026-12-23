@@ -41,6 +41,7 @@ run_block() { # $1 NEGATIVE, then NAME=value overrides
     HEARD_OTHERS=0
     REFUSED_HTTP=1
     REPLACED=1
+    REMOVED=1
     ASKED=1
     UNANSWERED=0
     LOGIN_VISITS=0
@@ -95,6 +96,10 @@ expect "the extension's login is the pass" "pass" "$(verdict 0)"
 expect "an http address taken is a failure" "fail" "$(verdict 0 REFUSED_HTTP=0)"
 expect "a replaced ask left waiting is a failure" "fail" \
   "$(verdict 0 REPLACED=0)"
+expect "a removed page's call left waiting is a failure" "fail" \
+  "$(verdict 0 REMOVED=0)"
+expect "and names what answers it" "yes" \
+  "$(blames "RejectUnanswered" 0 REMOVED=0)"
 expect "no login is a failure" "fail" "$(verdict 0 ASKED=0 UNANSWERED=1)"
 expect "and names the interceptor" "yes" \
   "$(blames "LoginPageInterceptorFor" 0 ASKED=0)"

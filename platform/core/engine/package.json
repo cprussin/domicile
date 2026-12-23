@@ -371,6 +371,7 @@
         "scripts/guard-webview-app-window.js": 2,
         "scripts/guard-webview-beforeunload.js": 1,
         "scripts/guard-webview-browser-page.js": 2,
+        "scripts/guard-webview-changes-site.js": 1,
         "scripts/guard-webview-chrome-sheets.js": 1,
         "scripts/guard-webview-click-match.js": 1,
         "scripts/guard-webview-click.js": 1,
