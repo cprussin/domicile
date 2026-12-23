@@ -25,6 +25,7 @@
 #include "chrome/browser/domicile/domicile_printing.h"
 #include "chrome/browser/domicile/domicile_prompts.h"
 #include "chrome/browser/domicile/domicile_sign_in.h"
+#include "chrome/browser/domicile/domicile_own_screen.h"
 #include "chrome/browser/domicile/domicile_spellcheck.h"
 #include "chrome/browser/domicile/domicile_window_controller.h"
 #include "chrome/browser/extensions/domicile_desk_hooks.h"
@@ -131,6 +132,8 @@ void StartDesk(Profile* profile) {
     StartSpellcheck();
     // Agents' own pointers and keyboards in the browser's pages.
     StartAgentInput();
+    // Questions about the shell, which it must not draw or hear of.
+    StartOwnScreen();
     // The extension items of the shell's context menus.
     UseChromeForGuestExtensionMenus();
     // Camera and microphone requests, asked through the shell's prompt.

@@ -119,6 +119,10 @@ source_set("domicile") {
     "domicile_media_devices.h",
     "domicile_modifier_taps.cc",
     "domicile_modifier_taps.h",
+    "domicile_own_screen.cc",
+    "domicile_own_screen.h",
+    "domicile_own_screen_page.cc",
+    "domicile_own_screen_page.h",
     "domicile_page_discarding.cc",
     "domicile_page_discarding.h",
     "domicile_page_print.cc",
@@ -252,6 +256,11 @@ source_set("domicile") {
     # and the touchpad gestures the shell and applications take.
     "//components/domicile:desk_gestures",
     "//components/domicile:desk_pointer_hiding",
+    # Domicile's own screen, where it asks what a shell may do.
+    "//components/domicile:host_lines",
+    "//components/domicile:own_screen_answer",
+    "//components/domicile:own_screen_input",
+    "//components/domicile:written_lines",
     # Hears a tap of Super alone for the shell, from aura's own events.
     "//components/domicile:desk_modifier_taps",
     # When a press moves a shell page's focus, and when a key may go.

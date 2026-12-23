@@ -1095,6 +1095,10 @@ fn read_chrome_messages(
                 });
                 Vec::new()
             }
+            Ok(ChromeMessage::AnswerAboutShell { id, answer }) => {
+                error!("the engine answered question {id} about a shell, which nothing asked: {answer:?}");
+                Vec::new()
+            }
             // Held per connection, since every chrome hears each move. See
             // `ChromeHub::syncs_frames`.
             Ok(ChromeMessage::TextInput { field }) => {

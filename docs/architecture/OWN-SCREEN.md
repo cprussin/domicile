@@ -1,0 +1,77 @@
+# Domicile's own screen
+
+Domicile asks what a shell may do on a screen of its own, above the shell and
+every window. The shell cannot cover the question, answer it, or see what the
+user does there.
+
+The shell draws everything else on the desk, so a dialog in its page would prove
+nothing: any shell could draw one, or cover it. A fake drawn by a shell grants
+nothing either, since only this screen's answer reaches the compositor. The
+screen never asks for a password.
+
+## Design
+
+```
+compositor ── ask_about_shell ──► browser ── askAboutShell(question) ──► page
+           ◄─ answer_about_shell ─         ◄─ chrome.send("answer") ────
+```
+
+- The compositor asks one question at a time (`ShellQuestion` in
+  `platform/core/protocol`), and takes it back with `question: null`. The
+  browser process keeps both lines: no shell page hears the question, and the
+  shell's channel has no member that answers it.
+- `domicile_own_screen.h` puts a window over the desk's root window: charcoal,
+  the desk shrunken and gray behind, and the page on top. It goes up once the
+  page has drawn, so the user never sees it empty. The other monitors go black.
+- `domicile_own_screen_page.h` serves the page as
+  `chrome://domicile-own-screen/` from the directory
+  `--domicile-own-screen-root` names.
+- `own_screen_input.h` sees the desk's input first and passes on only what is
+  meant for the screen. A press in its first 700 ms is dropped, so a shell
+  cannot get an answer out of a double click it asked for.
+
+| The page | |
+|---|---|
+| `chrome.send("ready")` | it can take a question |
+| `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse` and `permissions` |
+| `chrome.send("drew")` | the question is drawn |
+| `chrome.send("answer", [id, "agreed", […]])` | the user allowed these permissions, all of them asked for |
+| `chrome.send("answer", [id, "declined"])` | the user said no |
+
+## Key decisions
+
+- **A window over a layer or a dialog.** A shell's popups, menus and tooltips
+  are windows. The screen puts itself above any that opens or moves.
+- **A web page over native widgets.** It is drawn with the same components as
+  the rest of Domicile. It runs in its own renderer, which the shell cannot
+  reach.
+- **No answer over a wrong one.** A page that crashes, hangs, does not draw in 10
+  seconds or sends something malformed takes the screen down, and the answer is
+  `unanswered`, which allows nothing.
+- **The desk's own monitor only.** The question is on the monitor that hosts the
+  shell's page. The others are black, so no shell's picture is beside it.
+- **The pointer stays with the user.** The shell cannot warp or confine it while
+  the screen is up, and a drag or a held button ends as it goes up.
+
+## The compositor's part
+
+The browser cannot check these, so the compositor must:
+
+- Never ask while the desk is locked, and take the question back when it locks.
+- Send an open question again to a channel that reconnects. The same `id` keeps
+  the screen up.
+- Refuse emulated input, from the RemoteDesktop portal or an agent, while a
+  question is up on a desk with real devices.
+
+## Limits
+
+- On a nested desk the host session's own windows can cover it, and a shell's
+  menu can be such a window. The question's input is still its own.
+
+## Plan
+
+- [x] draw the screen above a running shell, and keep its input
+- [x] remember the user's answers (`shell_answers.rs`)
+- [ ] the page
+- [ ] ask before a shell runs for the first time
+- [ ] let a running shell ask for more

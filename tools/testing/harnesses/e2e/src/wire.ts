@@ -254,6 +254,15 @@ export const appearanceSchema = z.object({
   reduced_motion: z.boolean(),
 });
 
+/** A permission a [`ShellQuestion`] asks for. */
+export const askedPermissionSchema = z.object({
+  permission: z.string(),
+  reason: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
 /** A chord an application holds, as [`HostMessage::PortalRequests`] lists it. */
 export const boundShortcutSchema = z.object({
   app_id: z.string(),
@@ -512,6 +521,20 @@ export const shellPackageSchema = z.object({
     .transform((value) => value ?? undefined),
   spec: z.string(),
 });
+
+/** What the user answered a [`ShellQuestion`]. */
+export const shellAnswerSchema = z.union([
+  z.object({
+    allowed: z.array(z.string()),
+    kind: z.literal("agreed"),
+  }),
+  z.object({
+    kind: z.literal("declined"),
+  }),
+  z.object({
+    kind: z.literal("unanswered"),
+  }),
+]);
 
 /** One thing a drag can be dropped as. */
 export const dragItemSchema = z.object({
@@ -1587,6 +1610,11 @@ export const chromeMessageSchema = z.union([
     window: z.string(),
   }),
   z.object({
+    answer: shellAnswerSchema,
+    id: z.number().int().min(0).max(4_294_967_295),
+    type: z.literal("answer_about_shell"),
+  }),
+  z.object({
     app_id: z.string(),
     type: z.literal("close_app"),
   }),
@@ -2421,6 +2449,15 @@ export const listedInputSchema = z.object({
   product: z.number().int().min(0).max(65_535),
   sys_path: z.string(),
   vendor: z.number().int().min(0).max(65_535),
+});
+
+/** A question about a shell, which Domicile's own screen asks the user. */
+export const shellQuestionSchema = z.object({
+  first_use: z.boolean(),
+  id: z.number().int().min(0).max(4_294_967_295),
+  name: z.string(),
+  permissions: z.array(askedPermissionSchema),
+  shell: z.string(),
 });
 
 /** One system tray icon. */
@@ -3529,6 +3566,12 @@ export const hostMessageSchema = z.union([
     enabled: z.boolean(),
     languages: z.array(z.string()),
     type: z.literal("spellcheck"),
+  }),
+  z.object({
+    question: shellQuestionSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
+    type: z.literal("ask_about_shell"),
   }),
   z.object({
     sites: z.array(z.string()),

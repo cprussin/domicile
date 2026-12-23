@@ -205,6 +205,21 @@ using AgentHoldsSink =
     base::RepeatingCallback<void(AgentHolds, AgentInputTell)>;
 void SetAgentHoldsSink(AgentHoldsSink sink);
 
+// How the question about a shell that Domicile's own screen asks
+// (`ask_about_shell`) reaches //chrome, which draws the screen; none takes it
+// down. `tell` sends the user's answer back on the channel that heard it, from
+// any thread. Every page's channel hears each question, and hears it again
+// after a reconnect, so the sink keeps one question under each id and the
+// newest `tell`. Nothing goes on to the page: the shell must not know of the
+// screen, let alone answer it. Process-wide as AgentInputSink: //chrome sets it
+// once with SetShellQuestionSink, before any channel; a test sets one and gives
+// it back with a null sink. See chrome/browser/domicile/domicile_own_screen.h.
+using ShellAnswerTell = base::RepeatingCallback<void(base::DictValue)>;
+using ShellQuestionSink =
+    base::RepeatingCallback<void(std::optional<wire::ShellQuestion>,
+                                 ShellAnswerTell)>;
+void SetShellQuestionSink(ShellQuestionSink sink);
+
 // The shell's control channel, in the browser process.
 //
 // Speaks newline-delimited JSON over the compositor's unix control socket --

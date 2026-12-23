@@ -11,6 +11,7 @@
 
 #include "base/check.h"
 #include "base/logging.h"
+#include "chrome/browser/domicile/domicile_own_screen.h"
 #include "components/domicile/browser/desk_geometry.h"
 #include "components/domicile/browser/desk_pointer.h"
 #include "components/domicile/browser/pointer_warp.h"
@@ -73,6 +74,10 @@ void WarpPointerIn(content::GlobalRenderFrameHostId frame_id,
                    const std::vector<gfx::RectF>& only_over,
                    const std::optional<gfx::RectF>& unless_over) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  // The shell must not put the pointer on an answer as the user clicks.
+  if (OwnScreenWindow() != nullptr) {
+    return;
+  }
   // The shell cannot see the pointer over a browser window's page; this
   // process can. `DeskPointer` is in the shell page's CSS pixels, as the
   // boxes are.

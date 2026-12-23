@@ -63,6 +63,11 @@ inline constexpr char kDomicileCommandSocketSwitch[] =
 inline constexpr char kDomicileElectronSocketSwitch[] =
     "domicile-electron-socket";
 
+// Directory of the page Domicile's own screen shows, which asks what a shell may
+// do. Never the shell's: see chrome/browser/domicile/domicile_own_screen.h.
+inline constexpr char kDomicileOwnScreenRootSwitch[] =
+    "domicile-own-screen-root";
+
 // Path to the shell's JavaScript module. There is no manifest: the shell
 // provides everything through its exports once running.
 inline constexpr char kDomicileShellModuleSwitch[] = "domicile-shell-module";

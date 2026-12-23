@@ -377,6 +377,13 @@ pub enum ChromeMessage {
         hand_over: bool,
     },
 
+    /// The user's answer on Domicile's own screen to [`HostMessage::AskAboutShell`]'s
+    /// question `id`.
+    ///
+    /// The browser process sends it itself. No page can: the shell's channel
+    /// has no member for it.
+    AnswerAboutShell { id: u32, answer: ShellAnswer },
+
     /// Ask the client that owns `app_id` to close it.
     ///
     /// The client may refuse, for example to ask about unsaved work. There is
@@ -920,6 +927,45 @@ pub struct KeyModifiers {
     pub shift: bool,
 }
 
+/// What the user answered a [`ShellQuestion`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ShellAnswer {
+    /// The shell may run, with these of the permissions asked for.
+    Agreed { allowed: Vec<String> },
+    /// The shell may not run, or not have the permission it asked for.
+    Declined,
+    /// The screen went away with no answer, as when its page crashed. Nothing
+    /// was allowed or refused.
+    Unanswered,
+}
+
+/// A question about a shell, which Domicile's own screen asks the user.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShellQuestion {
+    /// The id [`ChromeMessage::AnswerAboutShell`] uses. Never reused.
+    pub id: u32,
+    /// The shell's name for itself, which could say anything.
+    pub name: String,
+    /// The spec the shell is run by, which says where it comes from.
+    pub shell: String,
+    /// Whether the user has never run this shell. Otherwise it is running,
+    /// and asks for something more.
+    pub first_use: bool,
+    /// What the shell asks for beyond the everyday.
+    pub permissions: Vec<AskedPermission>,
+}
+
+/// A permission a [`ShellQuestion`] asks for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct AskedPermission {
+    /// Its name, as [`ShellAnswer::Agreed`] lists it.
+    pub permission: String,
+    /// Why, in the shell's own words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
 /// Messages sent from the host to the chrome (in-page client).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -1374,6 +1420,13 @@ pub enum HostMessage {
         enabled: bool,
         languages: Vec<String>,
     },
+
+    /// The question about a shell that Domicile's own screen asks, above every
+    /// window and the shell, or `None` to take the screen down.
+    ///
+    /// Read by the browser process alone, which never tells the shell.
+    /// [`ChromeMessage::AnswerAboutShell`] answers it.
+    AskAboutShell { question: Option<ShellQuestion> },
 
     /// Host names of sites the browser draws dark while the theme is dark.
     ///

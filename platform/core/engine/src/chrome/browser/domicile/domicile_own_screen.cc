@@ -1,0 +1,454 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+#include "chrome/browser/domicile/domicile_own_screen.h"
+
+#include <stdint.h>
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+
+#include "base/check.h"
+#include "base/functional/bind.h"
+#include "base/location.h"
+#include "base/logging.h"
+#include "base/memory/raw_ptr.h"
+#include "base/memory/weak_ptr.h"
+#include "base/no_destructor.h"
+#include "base/process/kill.h"
+#include "base/scoped_multi_source_observation.h"
+#include "base/task/bind_post_task.h"
+#include "base/task/sequenced_task_runner.h"
+#include "base/time/time.h"
+#include "base/timer/timer.h"
+#include "chrome/browser/domicile/domicile_browser_windows.h"
+#include "chrome/browser/domicile/domicile_own_screen_page.h"
+#include "chrome/browser/domicile/domicile_shell_windows.h"
+#include "components/domicile/browser/control_channel.h"
+#include "components/domicile/browser/own_screen_answer.h"
+#include "components/domicile/browser/own_screen_input.h"
+#include "components/domicile/common/host_lines.h"
+#include "components/domicile/common/written_lines.h"
+#include "content/public/browser/browser_task_traits.h"
+#include "content/public/browser/browser_thread.h"
+#include "content/public/browser/domicile_desk.h"
+#include "content/public/browser/web_contents.h"
+#include "content/public/browser/web_contents_delegate.h"
+#include "content/public/browser/web_contents_observer.h"
+#include "third_party/skia/include/core/SkColor.h"
+#include "ui/aura/client/capture_client.h"
+#include "ui/aura/client/drag_drop_client.h"
+#include "ui/aura/client/focus_change_observer.h"
+#include "ui/aura/client/focus_client.h"
+#include "ui/aura/client/window_types.h"
+#include "ui/aura/env.h"
+#include "ui/aura/window.h"
+#include "ui/aura/window_observer.h"
+#include "ui/aura/window_tracker.h"
+#include "ui/aura/window_tree_host.h"
+#include "ui/compositor/layer.h"
+#include "ui/compositor/layer_solid_color.h"
+#include "ui/compositor/layer_type.h"
+#include "ui/events/event.h"
+#include "ui/events/event_handler.h"
+#include "ui/events/event_target.h"
+#include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/transform.h"
+#include "ui/ozone/public/ozone_platform.h"
+
+namespace domicile {
+namespace {
+
+// How long the page has to draw a question, from when it is asked. A page that
+// does not leaves the user nothing to answer, so the screen goes away.
+constexpr base::TimeDelta kPatience = base::Seconds(10);
+
+// Domicile's charcoal, which covers the shell even before the page draws.
+constexpr SkColor4f kBackdrop = {0.09f, 0.09f, 0.1f, 1.0f};
+
+// The desk as a picture in the screen: smaller, gray and dim, so the question is
+// plainly in front of the desk and not on it.
+constexpr float kDeskScale = 0.85f;
+constexpr float kDeskTop = 0.12f;
+constexpr float kDeskOpacity = 0.35f;
+
+// One question, from being asked to being answered. Owned by `OwnScreen`, whose
+// callback deletes it.
+class Asking : public OwnScreenPageListener,
+               public content::WebContentsDelegate,
+               public content::WebContentsObserver,
+               public ui::EventHandler,
+               public aura::WindowObserver,
+               public aura::client::FocusChangeObserver {
+ public:
+  using Done = base::OnceCallback<void(wire::ShellAnswer)>;
+
+  // Asks `question` above `shell`'s page. `done` runs once, from a posted task.
+  Asking(wire::ShellQuestion question, content::WebContents& shell, Done done)
+      : question_(std::move(question)),
+        shell_(shell.GetWeakPtr()),
+        done_(std::move(done)),
+        contents_(content::WebContents::Create(
+            content::WebContents::CreateParams(shell.GetBrowserContext()))) {
+    contents_->SetDelegate(this);
+    // The desk shows through; see `PutUp`.
+    contents_->SetPageBaseBackgroundColor(SK_ColorTRANSPARENT);
+    Observe(contents_.get());
+    patience_.Start(FROM_HERE, kPatience,
+                    base::BindOnce(&Asking::GiveUp, base::Unretained(this),
+                                   "its page did not draw in time"));
+    LoadOwnScreenPage(*contents_, *this);
+  }
+
+  Asking(const Asking&) = delete;
+  Asking& operator=(const Asking&) = delete;
+
+  ~Asking() override {
+    Observe(nullptr);
+    TakeDown();
+    contents_->SetDelegate(nullptr);
+  }
+
+  uint32_t id() const { return question_.id; }
+
+  // Null until the page has drawn the question.
+  aura::Window* window() const { return window_.get(); }
+
+  // OwnScreenPageListener:
+  void PageReady() override {
+    AskOwnScreenPage(*contents_, QuestionForPage(question_));
+  }
+  void PageDrewQuestion() override {
+    if (window_ == nullptr) {
+      PutUp();
+    }
+  }
+  void PageAnswered(const base::ListValue& answer) override {
+    std::optional<wire::ShellAnswer> answered =
+        AnswerFromPage(answer, question_);
+    if (!answered) {
+      GiveUp("its page sent something that is no answer: " +
+             answer.DebugString());
+      return;
+    }
+    Finish(*std::move(answered));
+  }
+
+  // content::WebContentsDelegate:
+  bool HandleContextMenu(content::RenderFrameHost&,
+                         const content::ContextMenuParams&) override {
+    return true;
+  }
+  bool ShouldSuppressDialogs(content::WebContents*) override { return true; }
+  bool CanDragEnter(content::WebContents*,
+                    const content::DropData&,
+                    blink::DragOperationsMask) override {
+    return false;
+  }
+  void RendererUnresponsive(content::WebContents*,
+                            content::RenderWidgetHost*,
+                            base::RepeatingClosure) override {
+    GiveUp("its page hung");
+  }
+
+  // content::WebContentsObserver:
+  void DidFirstVisuallyNonEmptyPaint() override {
+    painted_ = true;
+    TakePresses();
+  }
+  void PrimaryMainFrameRenderProcessGone(base::TerminationStatus) override {
+    GiveUp("its page crashed");
+  }
+
+  // ui::EventHandler, on aura::Env: every event of every window comes here
+  // first.
+  void OnEvent(ui::Event* event) override {
+    auto* target = static_cast<aura::Window*>(event->target());
+    const bool at_screen = target != nullptr && window_->Contains(target);
+    if (!input_.Passes(*event, at_screen, base::TimeTicks::Now())) {
+      event->SetHandled();
+      event->StopPropagation();
+    }
+  }
+
+  // aura::client::FocusChangeObserver:
+  void OnWindowFocused(aura::Window* gained, aura::Window*) override {
+    // Nothing has the keyboard while a nested desk's window is not the host
+    // session's active one, or this console is not the one shown.
+    if (gained == nullptr || window_->Contains(gained)) {
+      return;
+    }
+    // A page asked for the keyboard. Its keys are dropped until this has it
+    // back, which waits because focus cannot move while it is moving.
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&Asking::TakeKeyboard,
+                                  weak_factory_.GetWeakPtr()));
+  }
+
+  // aura::WindowObserver, on the host's root window and its other children:
+  void OnWindowAdded(aura::Window* window) override {
+    if (window != window_.get()) {
+      others_.AddObservation(window);
+      Raise();
+    }
+  }
+  void OnWillRemoveWindow(aura::Window* window) override {
+    if (others_.IsObservingSource(window)) {
+      others_.RemoveObservation(window);
+    }
+  }
+  void OnWindowStackingChanged(aura::Window*) override { Raise(); }
+  void OnWindowBoundsChanged(aura::Window* window,
+                             const gfx::Rect&,
+                             const gfx::Rect&,
+                             ui::PropertyChangeReason) override {
+    if (window == root_) {
+      Fit();
+    }
+  }
+  void OnWindowDestroying(aura::Window* window) override {
+    if (window == root_) {
+      GiveUp("the window it was in closed");
+      TakeDown();
+    }
+  }
+
+ private:
+  // Covers the desk with the screen. The page has the question by now, so the
+  // user never sees an empty one.
+  void PutUp() {
+    if (shell_ == nullptr ||
+        shell_->GetNativeView()->GetRootWindow() == nullptr) {
+      GiveUp("the shell's window closed");
+      return;
+    }
+    root_ = shell_->GetNativeView()->GetRootWindow();
+
+    // A drag, a held button or a confined pointer would keep the pointer with
+    // the shell's page.
+    if (auto* drags = aura::client::GetDragDropClient(root_);
+        drags != nullptr && drags->IsDragDropInProgress()) {
+      drags->DragCancel();
+    }
+    if (aura::Window* captor = aura::client::GetCaptureWindow(root_)) {
+      captor->ReleaseCapture();
+    }
+    ui::OzonePlatform::GetInstance()->SetDomicilePointerConfinement(
+        root_->GetHost()->GetAcceleratedWidget(), {});
+
+    window_ = std::make_unique<aura::Window>(nullptr,
+                                             aura::client::WINDOW_TYPE_POPUP);
+    window_->set_owned_by_parent(false);
+    window_->Init(ui::LAYER_SOLID_COLOR);
+    window_->SetName("DomicileOwnScreen");
+    window_->layer()->AsSolidColor()->SetColor(kBackdrop);
+    window_->layer()->SetMasksToBounds(true);
+    desk_ = content::MirrorDomicileDeskPage(shell_.get());
+    if (desk_ != nullptr) {
+      desk_->layer()->SetOpacity(kDeskOpacity);
+      desk_->layer()->SetLayerGrayscale(1.0f);
+      window_->layer()->Add(desk_->layer());
+    }
+    window_->AddChild(contents_->GetNativeView());
+    contents_->GetNativeView()->Show();
+
+    for (aura::Window* other : root_->children()) {
+      others_.AddObservation(other);
+    }
+    others_.AddObservation(root_);
+    root_->AddChild(window_.get());
+    Fit();
+    window_->Show();
+
+    aura::Env::GetInstance()->AddPreTargetHandler(
+        this, ui::EventTarget::Priority::kSystem);
+    aura::client::FocusClient* focus = aura::client::GetFocusClient(root_);
+    if (aura::Window* focused = focus->GetFocusedWindow()) {
+      had_keyboard_.Add(focused);
+    }
+    focus->AddObserver(this);
+    TakeKeyboard();
+    OwnScreenChanged();
+    if (painted_) {
+      TakePresses();
+    }
+    VLOG(1) << "domicile: asking question " << question_.id << " about "
+            << question_.shell;
+  }
+
+  // The reverse of `PutUp`. Does nothing if it never ran.
+  void TakeDown() {
+    if (window_ == nullptr) {
+      return;
+    }
+    aura::Env::GetInstance()->RemovePreTargetHandler(this);
+    others_.RemoveAllObservations();
+    // Gone before a root window that closes.
+    if (auto* focus = aura::client::GetFocusClient(root_)) {
+      focus->RemoveObserver(this);
+      if (!had_keyboard_.windows().empty()) {
+        focus->FocusWindow(had_keyboard_.Pop());
+      }
+    }
+    window_->RemoveChild(contents_->GetNativeView());
+    desk_.reset();
+    window_.reset();
+    root_ = nullptr;
+    OwnScreenChanged();
+  }
+
+  void Fit() {
+    const gfx::Rect all(root_->bounds().size());
+    window_->SetBounds(all);
+    contents_->GetNativeView()->SetBounds(all);
+    if (desk_ != nullptr) {
+      desk_->layer()->SetBounds(
+          shell_ == nullptr ? all
+                            : shell_->GetNativeView()->GetBoundsInRootWindow());
+      gfx::Transform smaller;
+      smaller.Translate(all.width() * (1 - kDeskScale) / 2,
+                        all.height() * kDeskTop);
+      smaller.Scale(kDeskScale);
+      desk_->layer()->SetTransform(smaller);
+    }
+  }
+
+  void Raise() {
+    if (window_ != nullptr && root_->children().back() != window_.get()) {
+      root_->StackChildAtTop(window_.get());
+    }
+  }
+
+  void TakeKeyboard() {
+    if (window_ != nullptr) {
+      contents_->Focus();
+    }
+  }
+
+  // The user sees the question from now.
+  void TakePresses() {
+    if (window_ != nullptr) {
+      patience_.Stop();
+      input_.Drawn(base::TimeTicks::Now());
+    }
+  }
+
+  void GiveUp(const std::string& why) {
+    LOG(ERROR) << "domicile: question " << question_.id << " about "
+               << question_.shell << " went unanswered: " << why;
+    Finish(wire::ShellAnswerUnanswered());
+  }
+
+  // Posted: this runs inside calls from what `done_` deletes.
+  void Finish(wire::ShellAnswer answer) {
+    if (!done_.is_null()) {
+      patience_.Stop();
+      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+          FROM_HERE, base::BindOnce(std::move(done_), std::move(answer)));
+    }
+  }
+
+  const wire::ShellQuestion question_;
+  const base::WeakPtr<content::WebContents> shell_;
+  Done done_;
+  std::unique_ptr<content::WebContents> contents_;
+  base::OneShotTimer patience_;
+  OwnScreenInput input_;
+  bool painted_ = false;
+
+  // Set while the screen is up.
+  raw_ptr<aura::Window> root_ = nullptr;
+  std::unique_ptr<aura::Window> window_;
+  // Declared after the window so it is destroyed first: its layer is in the
+  // window's.
+  std::unique_ptr<content::DomicileDeskMirror> desk_;
+  // The window that gets the keyboard back.
+  aura::WindowTracker had_keyboard_;
+  base::ScopedMultiSourceObservation<aura::Window, aura::WindowObserver>
+      others_{this};
+
+  base::WeakPtrFactory<Asking> weak_factory_{this};
+};
+
+// The screen: at most one question at a time.
+class OwnScreen {
+ public:
+  void Ask(std::optional<wire::ShellQuestion> question, ShellAnswerTell tell) {
+    if (!question) {
+      asking_.reset();
+      return;
+    }
+    if (asking_ != nullptr && asking_->id() == question->id) {
+      // Another page's channel, or the same one after a reconnect. The one that
+      // asked first may be gone.
+      tell_ = std::move(tell);
+      return;
+    }
+    // The compositor asks one question at a time, so a new one means it gave up
+    // on the last.
+    asking_.reset();
+    tell_ = std::move(tell);
+    const uint32_t id = question->id;
+    content::WebContents* shell = DeskShellContents();
+    if (shell == nullptr) {
+      LOG(ERROR) << "domicile: question " << id
+                 << " about a shell went unanswered: no shell is up to ask it "
+                    "above";
+      Tell(id, wire::ShellAnswerUnanswered());
+      return;
+    }
+    // Unretained: this is a NoDestructor. A question taken back has no answer:
+    // its `Asking` may be gone when this runs, and another may be up.
+    asking_ = std::make_unique<Asking>(
+        *std::move(question), *shell,
+        base::BindOnce(&OwnScreen::Answered, base::Unretained(this), id));
+  }
+
+  aura::Window* window() const {
+    return asking_ == nullptr ? nullptr : asking_->window();
+  }
+
+ private:
+  void Answered(uint32_t id, wire::ShellAnswer answer) {
+    if (asking_ == nullptr || asking_->id() != id) {
+      return;
+    }
+    asking_.reset();
+    Tell(id, std::move(answer));
+  }
+
+  void Tell(uint32_t id, wire::ShellAnswer answer) {
+    tell_.Run(wire::WriteLine(wire::ChromeLineAnswerAboutShell{
+        .answer = std::move(answer), .id = id}));
+  }
+
+  std::unique_ptr<Asking> asking_;
+  ShellAnswerTell tell_;
+};
+
+OwnScreen& Screen() {
+  static base::NoDestructor<OwnScreen> screen;
+  return *screen;
+}
+
+}  // namespace
+
+void StartOwnScreen() {
+  CHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  RegisterOwnScreenPage();
+  SetShellQuestionSink(base::BindPostTask(
+      content::GetUIThreadTaskRunner({}),
+      base::BindRepeating([](std::optional<wire::ShellQuestion> question,
+                             ShellAnswerTell tell) {
+        Screen().Ask(std::move(question), std::move(tell));
+      })));
+}
+
+aura::Window* OwnScreenWindow() {
+  CHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  return Screen().window();
+}
+
+}  // namespace domicile

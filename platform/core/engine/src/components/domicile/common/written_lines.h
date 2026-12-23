@@ -194,6 +194,50 @@ struct ChromeLineAnswerAgent {
                          const ChromeLineAnswerAgent&) = default;
 };
 
+// The shell may run, with these of the permissions asked for.
+struct ShellAnswerAgreed {
+  std::vector<std::string> allowed;
+
+  friend bool operator==(const ShellAnswerAgreed&,
+                         const ShellAnswerAgreed&) = default;
+};
+
+// The shell may not run, or not have the permission it asked for.
+struct ShellAnswerDeclined {
+
+  friend bool operator==(const ShellAnswerDeclined&,
+                         const ShellAnswerDeclined&) = default;
+};
+
+// The screen went away with no answer, as when its page crashed. Nothing
+// was allowed or refused.
+struct ShellAnswerUnanswered {
+
+  friend bool operator==(const ShellAnswerUnanswered&,
+                         const ShellAnswerUnanswered&) = default;
+};
+
+// What the user answered a [`ShellQuestion`].
+// Which one its `kind` names.
+using ShellAnswer = std::variant<
+    ShellAnswerAgreed,
+    ShellAnswerDeclined,
+    ShellAnswerUnanswered>;
+
+// The user's answer on Domicile's own screen to
+// [`HostMessage::AskAboutShell`]'s
+// question `id`.
+//
+// The browser process sends it itself. No page can: the shell's channel
+// has no member for it.
+struct ChromeLineAnswerAboutShell {
+  ShellAnswer answer;
+  uint32_t id = 0;
+
+  friend bool operator==(const ChromeLineAnswerAboutShell&,
+                         const ChromeLineAnswerAboutShell&) = default;
+};
+
 // The text around a field's cursor, in [`TextField`].
 struct Surrounding {
   uint32_t anchor = 0;
@@ -268,6 +312,7 @@ base::DictValue WriteLine(const ChromeLineDeskCursor& line);
 base::DictValue WriteLine(const ChromeLineAgentInputReached& line);
 base::DictValue WriteLine(const ChromeLinePersonInAgentsWindow& line);
 base::DictValue WriteLine(const ChromeLineAnswerAgent& line);
+base::DictValue WriteLine(const ChromeLineAnswerAboutShell& line);
 base::DictValue WriteLine(const ChromeLineTextInput& line);
 base::DictValue WriteLine(const ChromeLineKeyForInputMethod& line);
 base::DictValue WriteLine(const ChromeLineLockAndAnswer& line);

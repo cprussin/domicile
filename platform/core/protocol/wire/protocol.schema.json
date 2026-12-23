@@ -690,6 +690,26 @@
         "reduced_motion"
       ]
     },
+    "AskedPermission": {
+      "description": "A permission a [`ShellQuestion`] asks for.",
+      "type": "object",
+      "properties": {
+        "permission": {
+          "description": "Its name, as [`ShellAnswer::Agreed`] lists it.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why, in the shell's own words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "permission"
+      ]
+    },
     "BoundShortcut": {
       "description": "A chord an application holds, as [`HostMessage::PortalRequests`] lists it.",
       "type": "object",
@@ -1571,6 +1591,29 @@
             "seat",
             "window",
             "hand_over"
+          ]
+        },
+        {
+          "description": "The user's answer on Domicile's own screen to [`HostMessage::AskAboutShell`]'s\nquestion `id`.\n\nThe browser process sends it itself. No page can: the shell's channel\nhas no member for it.",
+          "type": "object",
+          "properties": {
+            "answer": {
+              "$ref": "#/$defs/ShellAnswer"
+            },
+            "id": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "answer_about_shell"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "answer"
           ]
         },
         {
@@ -5551,6 +5594,29 @@
           ]
         },
         {
+          "description": "The question about a shell that Domicile's own screen asks, above every\nwindow and the shell, or `None` to take the screen down.\n\nRead by the browser process alone, which never tells the shell.\n[`ChromeMessage::AnswerAboutShell`] answers it.",
+          "type": "object",
+          "properties": {
+            "question": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ShellQuestion"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "ask_about_shell"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "Host names of sites the browser draws dark while the theme is dark.\n\nThe config's `theme.force_dark`. Always the full list. Sent with the\nhandshake and on reloads that change it.",
           "type": "object",
           "properties": {
@@ -8633,6 +8699,57 @@
         "source"
       ]
     },
+    "ShellAnswer": {
+      "description": "What the user answered a [`ShellQuestion`].",
+      "oneOf": [
+        {
+          "description": "The shell may run, with these of the permissions asked for.",
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "agreed"
+            }
+          },
+          "required": [
+            "kind",
+            "allowed"
+          ]
+        },
+        {
+          "description": "The shell may not run, or not have the permission it asked for.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "declined"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The screen went away with no answer, as when its page crashed. Nothing\nwas allowed or refused.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "unanswered"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
     "ShellBinding": {
       "description": "One key or gesture a shell binds, as `domicile list-bindings` prints it.",
       "type": "object",
@@ -8703,6 +8820,44 @@
       },
       "required": [
         "spec"
+      ]
+    },
+    "ShellQuestion": {
+      "description": "A question about a shell, which Domicile's own screen asks the user.",
+      "type": "object",
+      "properties": {
+        "first_use": {
+          "description": "Whether the user has never run this shell. Otherwise it is running,\nand asks for something more.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "The id [`ChromeMessage::AnswerAboutShell`] uses. Never reused.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "name": {
+          "description": "The shell's name for itself, which could say anything.",
+          "type": "string"
+        },
+        "permissions": {
+          "description": "What the shell asks for beyond the everyday.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AskedPermission"
+          }
+        },
+        "shell": {
+          "description": "The spec the shell is run by, which says where it comes from.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "shell",
+        "first_use",
+        "permissions"
       ]
     },
     "ShortcutsDialog": {

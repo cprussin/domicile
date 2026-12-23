@@ -98,6 +98,12 @@ base::DictValue FieldsOf(const ChromeLineDeskCursor& value);
 base::DictValue FieldsOf(const ChromeLineAgentInputReached& value);
 base::DictValue FieldsOf(const ChromeLinePersonInAgentsWindow& value);
 base::DictValue FieldsOf(const ChromeLineAnswerAgent& value);
+base::DictValue FieldsOf(const ShellAnswerAgreed& value);
+base::DictValue FieldsOf(const ShellAnswerDeclined& value);
+base::DictValue FieldsOf(const ShellAnswerUnanswered& value);
+base::DictValue FieldsOf(const ShellAnswer& value);
+base::Value ValueOf(const ShellAnswer& value);
+base::DictValue FieldsOf(const ChromeLineAnswerAboutShell& value);
 base::DictValue FieldsOf(const Surrounding& value);
 base::Value ValueOf(const Surrounding& value);
 base::DictValue FieldsOf(const TextField& value);
@@ -137,6 +143,18 @@ base::Value ValueOf(const base::flat_map<std::string, T>& value) {
     dict.Set(key, ValueOf(entry));
   }
   return base::Value(std::move(dict));
+}
+
+std::string_view TagOf(const ShellAnswerAgreed&) {
+  return "agreed";
+}
+
+std::string_view TagOf(const ShellAnswerDeclined&) {
+  return "declined";
+}
+
+std::string_view TagOf(const ShellAnswerUnanswered&) {
+  return "unanswered";
 }
 
 base::DictValue FieldsOf(const ShellPackage& value) {
@@ -223,6 +241,45 @@ base::DictValue FieldsOf(const ChromeLineAnswerAgent& value) {
   dict.Set("hand_over", ValueOf(value.hand_over));
   dict.Set("seat", ValueOf(value.seat));
   dict.Set("window", ValueOf(value.window));
+  return dict;
+}
+
+base::DictValue FieldsOf(const ShellAnswerAgreed& value) {
+  base::DictValue dict;
+  dict.Set("allowed", ValueOf(value.allowed));
+  return dict;
+}
+
+base::DictValue FieldsOf(const ShellAnswerDeclined& value) {
+  (void)value;
+  base::DictValue dict;
+  return dict;
+}
+
+base::DictValue FieldsOf(const ShellAnswerUnanswered& value) {
+  (void)value;
+  base::DictValue dict;
+  return dict;
+}
+
+base::DictValue FieldsOf(const ShellAnswer& value) {
+  return std::visit(
+      [](const auto& held) {
+        base::DictValue dict = FieldsOf(held);
+        dict.Set("kind", TagOf(held));
+        return dict;
+      },
+      value);
+}
+
+base::Value ValueOf(const ShellAnswer& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const ChromeLineAnswerAboutShell& value) {
+  base::DictValue dict;
+  dict.Set("answer", ValueOf(value.answer));
+  dict.Set("id", ValueOf(value.id));
   return dict;
 }
 
@@ -322,6 +379,12 @@ base::DictValue WriteLine(const ChromeLinePersonInAgentsWindow& line) {
 base::DictValue WriteLine(const ChromeLineAnswerAgent& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "answer_agent");
+  return dict;
+}
+
+base::DictValue WriteLine(const ChromeLineAnswerAboutShell& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "answer_about_shell");
   return dict;
 }
 

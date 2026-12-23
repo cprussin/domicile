@@ -318,6 +318,46 @@ struct HostLineAgentInput {
                          const HostLineAgentInput&) = default;
 };
 
+// A permission a [`ShellQuestion`] asks for.
+struct AskedPermission {
+  // Its name, as [`ShellAnswer::Agreed`] lists it.
+  std::string permission;
+  // Why, in the shell's own words.
+  std::optional<std::string> reason;
+
+  friend bool operator==(const AskedPermission&,
+                         const AskedPermission&) = default;
+};
+
+// A question about a shell, which Domicile's own screen asks the user.
+struct ShellQuestion {
+  // Whether the user has never run this shell. Otherwise it is running,
+  // and asks for something more.
+  bool first_use = false;
+  // The id [`ChromeMessage::AnswerAboutShell`] uses. Never reused.
+  uint32_t id = 0;
+  // The shell's name for itself, which could say anything.
+  std::string name;
+  // What the shell asks for beyond the everyday.
+  std::vector<AskedPermission> permissions;
+  // The spec the shell is run by, which says where it comes from.
+  std::string shell;
+
+  friend bool operator==(const ShellQuestion&, const ShellQuestion&) = default;
+};
+
+// The question about a shell that Domicile's own screen asks, above every
+// window and the shell, or `None` to take the screen down.
+//
+// Read by the browser process alone, which never tells the shell.
+// [`ChromeMessage::AnswerAboutShell`] answers it.
+struct HostLineAskAboutShell {
+  std::optional<ShellQuestion> question;
+
+  friend bool operator==(const HostLineAskAboutShell&,
+                         const HostLineAskAboutShell&) = default;
+};
+
 // Text being composed, in [`HostMessage::Composition`]: shown in place,
 // with the cursor from `cursor_begin` to `cursor_end`, byte offsets into
 // `text`. Both `-1` hides the cursor.
@@ -1260,6 +1300,7 @@ using HostLine = std::variant<
     HostLineSpellcheck,
     HostLineInputMethod,
     HostLineAgentInput,
+    HostLineAskAboutShell,
     HostLineComposition,
     HostLineKeyPassed,
     HostLineWelcome,
@@ -1341,6 +1382,9 @@ inline constexpr std::string_view kTypeOf<HostLineInputMethod> =
 template <>
 inline constexpr std::string_view kTypeOf<HostLineAgentInput> =
     "agent_input";
+template <>
+inline constexpr std::string_view kTypeOf<HostLineAskAboutShell> =
+    "ask_about_shell";
 template <>
 inline constexpr std::string_view kTypeOf<HostLineComposition> =
     "composition";

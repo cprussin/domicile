@@ -27,6 +27,14 @@
 // PATH to exist before it clicks. It checks nothing itself: the guard that
 // runs it reads what the input reached. guard-agent-popup.sh does.
 //
+// With `--own-screen=RRGGBB --ask=PATH`, once both displays show their color
+// it clicks the middle of the left one and types A, so the shell has the
+// keyboard, and creates PATH, at which the guard's stand-in has Domicile ask on
+// its own screen. The left display must turn `--own-screen` and the right one
+// black. Then it clicks the screen beside the button, types A, clicks the
+// button (the screen's first 200x200 pixels), and once the left display shows
+// `--left` again it clicks and types once more. guard-own-screen.sh does.
+//
 // Exit status:
 //
 //   0  both displays came on their connectors and show their color
@@ -68,6 +76,8 @@ constexpr char kClickAtSwitch[] = "click-at";
 constexpr char kDeskSwitch[] = "desk";
 constexpr char kKeySwitch[] = "key";
 constexpr char kClickWhenSwitch[] = "click-when";
+constexpr char kOwnScreenSwitch[] = "own-screen";
+constexpr char kAskSwitch[] = "ask";
 
 // evdev codes.
 constexpr uint32_t kBtnLeft = 0x110;
@@ -259,6 +269,23 @@ void Type(Seen* seen, uint32_t code) {
   }
 }
 
+// Presses and releases the left button at desk point `x`,`y`.
+void Click(Seen* seen, double x, double y) {
+  Inject(seen, {.kind = DOMICILE_DESK_INPUT_POINTER, .x = x, .y = y});
+  for (uint32_t pressed : {1u, 0u}) {
+    Inject(seen, {.kind = DOMICILE_DESK_INPUT_BUTTON,
+                  .code = kBtnLeft,
+                  .pressed = pressed});
+  }
+  printf("clicked desk point %g,%g\n", x, y);
+}
+
+// Lets the engine take what was sent, and the page act on it.
+void Settle(Seen* seen) {
+  DispatchUntil(seen, base::TimeTicks::Now() + base::Seconds(1),
+                [] { return false; });
+}
+
 // Lays the wanted displays out side by side, `lit` or each asleep in its
 // place, as the compositor answers the display list.
 void LayOut(Seen* seen, bool lit) {
@@ -374,6 +401,59 @@ Verdict Probe(Seen* seen, base::TimeTicks deadline) {
       return verdict;
     }
   }
+  return Verdict::kFound;
+}
+
+// `--own-screen`: a question on Domicile's own screen must cover the shell on
+// both displays, `asked` on the left one, until it is answered. What the clicks
+// and keys reached is for the guard to read.
+Verdict DriveOwnScreen(Seen* seen,
+                       uint32_t asked,
+                       const base::FilePath& ask,
+                       base::TimeTicks deadline) {
+  Wanted& left = seen->wanted[0];
+  Wanted& right = seen->wanted[1];
+  const uint32_t shell = left.color;
+
+  // From this key on, the page tries to come out on top.
+  Click(seen, 320, 240);
+  Type(seen, kKeyA);
+  Settle(seen);
+
+  if (!base::WriteFile(ask, "")) {
+    fprintf(stderr, "could not create %s\n", ask.value().c_str());
+    return Verdict::kUnusable;
+  }
+  left.color = asked;
+  right.color = 0;
+  Verdict verdict = Capture(seen, left, deadline);
+  if (verdict != Verdict::kFound) {
+    return verdict;
+  }
+  verdict = Capture(seen, right, deadline);
+  if (verdict != Verdict::kFound) {
+    return verdict;
+  }
+
+  // Time for the page to cover the screen, and for the screen to take presses.
+  Settle(seen);
+  verdict = Capture(seen, left, deadline);
+  if (verdict != Verdict::kFound) {
+    return verdict;
+  }
+  Click(seen, 500, 400);
+  Type(seen, kKeyA);
+  Settle(seen);
+  Click(seen, 100, 100);
+
+  left.color = shell;
+  verdict = Capture(seen, left, deadline);
+  if (verdict != Verdict::kFound) {
+    return verdict;
+  }
+  Click(seen, 320, 240);
+  Type(seen, kKeyA);
+  Settle(seen);
   return Verdict::kFound;
 }
 
@@ -517,12 +597,14 @@ int main(int argc, char** argv) {
   }
   const bool drives = command_line.HasSwitch(kClickedSwitch);
   const bool sleeps = command_line.HasSwitch(kSleptSwitch);
+  const bool asks = command_line.HasSwitch(kOwnScreenSwitch);
   uint32_t clicked = 0;
   uint32_t typed = 0;
   uint32_t slept = 0;
   uint32_t woke = 0;
   const bool warms = command_line.HasSwitch(kWarmedSwitch);
   uint32_t warmed = 0;
+  uint32_t asked = 0;
   if (socket.empty() ||
       !base::HexStringToUInt(command_line.GetSwitchValueASCII(kLeftSwitch),
                              &seen.wanted[0].color) ||
@@ -543,12 +625,16 @@ int main(int argc, char** argv) {
                       command_line.GetSwitchValueASCII(kWokeSwitch), &woke))) ||
       (warms &&
        !base::HexStringToUInt(command_line.GetSwitchValueASCII(kWarmedSwitch),
-                              &warmed))) {
+                              &warmed)) ||
+      (asks &&
+       (drives || !command_line.HasSwitch(kAskSwitch) ||
+        !base::HexStringToUInt(
+            command_line.GetSwitchValueASCII(kOwnScreenSwitch), &asked)))) {
     fprintf(stderr, "%s",
             "usage: domicile_desk_probe --domicile-broker-socket=<path> "
             "--left=RRGGBB --right=RRGGBB [--clicked=RRGGBB --typed=RRGGBB "
             "[--slept=RRGGBB --woke=RRGGBB]] [--warmed=RRGGBB] "
-            "[--for-seconds=60]\n");
+            "[--own-screen=RRGGBB --ask=PATH] [--for-seconds=60]\n");
     return static_cast<int>(Verdict::kUnusable);
   }
 
@@ -574,6 +660,11 @@ int main(int argc, char** argv) {
   }
   if (verdict == Verdict::kFound && warms) {
     verdict = Warm(&seen, warmed, deadline);
+  }
+  if (verdict == Verdict::kFound && asks) {
+    verdict = DriveOwnScreen(&seen, asked,
+                             command_line.GetSwitchValuePath(kAskSwitch),
+                             deadline);
   }
   domicile_engine_destroy(seen.engine);
   return static_cast<int>(verdict);

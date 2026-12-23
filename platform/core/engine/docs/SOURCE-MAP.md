@@ -109,6 +109,17 @@ and shader effects animating on the compositor.
 `DomicileHost.registerShaderEffect` and `shadereffectlost` are in
 `modules/domicile/`.
 
+## Domicile's own screen
+
+Design: [OWN-SCREEN.md](/docs/architecture/OWN-SCREEN.md).
+
+| File | Role |
+|---|---|
+| `chrome/browser/domicile/domicile_own_screen.{h,cc}` | the screen: puts a question over the desk, keeps it on top and focused, and takes it down |
+| `chrome/browser/domicile/domicile_own_screen_page.{h,cc}` | serves `chrome://domicile-own-screen/` and carries the page's messages |
+| `components/domicile/browser/own_screen_input.{h,cc}` | which of the user's input goes on while a question is up |
+| `components/domicile/browser/own_screen_answer.{h,cc}` | a question as the page is given it, and the page's answer, checked against it |
+
 ## Tests
 
 - Unit tests: `frame_sink_broker_unittest.cc` (the broker and its provider,

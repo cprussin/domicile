@@ -135,6 +135,12 @@ std::vector<OwnerSend> TakeQueued(const Page& page) {
   return taken;
 }
 
+// Storage for SetShellQuestionSink's callback.
+ShellQuestionSink& ShellQuestionSlot() {
+  static base::NoDestructor<ShellQuestionSink> sink;
+  return *sink;
+}
+
 // Storage for SetSpellcheckSink's callback.
 SpellcheckSink& SpellcheckSlot() {
   static base::NoDestructor<SpellcheckSink> sink;
@@ -634,6 +640,7 @@ bool ForThisProcess(const wire::HostLine& line) {
          std::holds_alternative<wire::HostLineSpellcheck>(line) ||
          std::holds_alternative<wire::HostLineInputMethod>(line) ||
          std::holds_alternative<wire::HostLineAgentInput>(line) ||
+         std::holds_alternative<wire::HostLineAskAboutShell>(line) ||
          std::holds_alternative<wire::HostLineComposition>(line) ||
          std::holds_alternative<wire::HostLineKeyPassed>(line) ||
          std::holds_alternative<wire::HostLineLockAnswered>(line) ||
@@ -1538,6 +1545,25 @@ void ControlChannel::Handle(wire::HostLineAgentInput line) {
                                              weak_factory_.GetWeakPtr())));
 }
 
+// DOMICILE'S OWN SCREEN'S, for this process like `keymap`: a question about the
+// shell, which the shell's page must not hear. See
+// chrome/browser/domicile/domicile_own_screen.h.
+template <>
+void ControlChannel::Handle(wire::HostLineAskAboutShell line) {
+  if (ShellQuestionSlot().is_null()) {
+    // //chrome sets the sink before the shell can bind a channel, as
+    // `agent_input`'s.
+    LOG(ERROR) << "domicile: the compositor sent `ask_about_shell` and this "
+                  "engine has no screen to ask on.";
+    return;
+  }
+  ShellQuestionSlot().Run(
+      std::move(line.question),
+      base::BindPostTask(base::SequencedTaskRunner::GetCurrentDefault(),
+                         base::BindRepeating(&ControlChannel::SendMessage,
+                                             weak_factory_.GetWeakPtr())));
+}
+
 // The input method's too: what was composed in the field focused on the desk's
 // input method. Every page's channel hears these, and the desk's input method
 // keeps the first of each serial. Nothing goes on to the page: what was
@@ -2230,6 +2256,11 @@ void ControlChannel::TellDeskFocus(const DeskFocusLine& line) {
 void SetDeskLockedSink(DeskLockedSink sink) {
   CHECK(DeskLockedSlot().is_null() || sink.is_null());
   DeskLockedSlot() = std::move(sink);
+}
+
+void SetShellQuestionSink(ShellQuestionSink sink) {
+  CHECK(ShellQuestionSlot().is_null() || sink.is_null());
+  ShellQuestionSlot() = std::move(sink);
 }
 
 void SetSpellcheckSink(SpellcheckSink sink) {

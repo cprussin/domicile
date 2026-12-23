@@ -23,6 +23,7 @@
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/domicile/domicile_cursor_display.h"
 #include "chrome/browser/domicile/domicile_desk_presenters.h"
+#include "chrome/browser/domicile/domicile_own_screen.h"
 #include "chrome/browser/ui/browser_window/public/browser_collection.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
@@ -290,6 +291,8 @@ class ShellWindows : public display::DisplayObserver {
   ShellWindows& operator=(const ShellWindows&) = delete;
 
   ~ShellWindows() override = default;
+
+  void OwnScreenChanged() { presenters_.Cover(OwnScreenWindow() != nullptr); }
 
   // display::DisplayObserver:
   void OnDisplayAdded(const display::Display&) override { ReconcileSoon(); }
@@ -724,7 +727,17 @@ class ShellWindows : public display::DisplayObserver {
   base::CallbackListSubscription desk_laid_out_;
 };
 
+// Null when nested. See `ScansOut`.
+ShellWindows* g_windows = nullptr;
+
 }  // namespace
+
+void OwnScreenChanged() {
+  CHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  if (g_windows != nullptr) {
+    g_windows->OwnScreenChanged();
+  }
+}
 
 void StartShellWindows() {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
@@ -734,6 +747,7 @@ void StartShellWindows() {
   }
   // Lives for the life of the browser.
   static base::NoDestructor<ShellWindows> windows;
+  g_windows = windows.get();
 }
 
 }  // namespace domicile

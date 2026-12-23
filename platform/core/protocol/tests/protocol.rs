@@ -7,7 +7,7 @@ use domicile_protocol::{
     negotiate, ActivityKind, AdBlocking, AdaptiveSync, AppCursorImage, AppFrame, Appearance,
     BrowserProfile, BrowserProtections, ChromeMessage, ClipboardEntry, CursorHiding, CursorImage,
     CursorShape, CursorTheme, DisplayHdr, DisplayInfo, DisplayTransform, ExtensionSettings,
-    HostMessage, Owner, Passphrase, PointerConstraint, PointerOverWindow, SurfaceRect,
+    HostMessage, Owner, Passphrase, PointerConstraint, PointerOverWindow, ShellAnswer, SurfaceRect,
     PROTOCOL_VERSION,
 };
 
@@ -1106,6 +1106,33 @@ fn the_shell_answers_an_agents_ask_on_the_wire() {
             window: "w7".into(),
             hand_over: true,
         }
+    );
+}
+
+/// The browser process writes these lines itself, for no page
+/// (`ControlChannel`'s `ShellQuestionSink`).
+#[test]
+fn the_users_answers_about_a_shell_on_the_wire() {
+    let answer = |json: &str| match serde_json::from_str(json).expect("parsed") {
+        ChromeMessage::AnswerAboutShell { id: 7, answer } => answer,
+        other => panic!("{other:?} is not the answer to question 7"),
+    };
+
+    assert_eq!(
+        answer(
+            r#"{"answer":{"allowed":["screen"],"kind":"agreed"},"id":7,"type":"answer_about_shell"}"#
+        ),
+        ShellAnswer::Agreed {
+            allowed: vec!["screen".into()]
+        }
+    );
+    assert_eq!(
+        answer(r#"{"answer":{"kind":"declined"},"id":7,"type":"answer_about_shell"}"#),
+        ShellAnswer::Declined
+    );
+    assert_eq!(
+        answer(r#"{"answer":{"kind":"unanswered"},"id":7,"type":"answer_about_shell"}"#),
+        ShellAnswer::Unanswered
     );
 }
 

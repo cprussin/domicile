@@ -137,6 +137,11 @@ bool ReadFields(const base::DictValue& dict, AgentPageInputGone& out, Path& at);
 bool ReadFields(const base::DictValue& dict, AgentPageInput& out, Path& at);
 bool Read(const base::Value& value, AgentPageInput& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineAgentInput& out, Path& at);
+bool ReadFields(const base::DictValue& dict, AskedPermission& out, Path& at);
+bool Read(const base::Value& value, AskedPermission& out, Path& at);
+bool ReadFields(const base::DictValue& dict, ShellQuestion& out, Path& at);
+bool Read(const base::Value& value, ShellQuestion& out, Path& at);
+bool ReadFields(const base::DictValue& dict, HostLineAskAboutShell& out, Path& at);
 bool ReadFields(const base::DictValue& dict, Preedit& out, Path& at);
 bool Read(const base::Value& value, Preedit& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineComposition& out, Path& at);
@@ -654,6 +659,39 @@ bool ReadFields(const base::DictValue& dict, HostLineAgentInput& out, Path& at) 
          Optional(dict, "quiet", out.quiet, at) &&
          Required(dict, "seat", out.seat, at) &&
          Required(dict, "serial", out.serial, at);
+}
+
+bool Read(const base::Value& value, AskedPermission& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, AskedPermission& out, Path& at) {
+  return Required(dict, "permission", out.permission, at) &&
+         Optional(dict, "reason", out.reason, at);
+}
+
+bool Read(const base::Value& value, ShellQuestion& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, ShellQuestion& out, Path& at) {
+  return Required(dict, "first_use", out.first_use, at) &&
+         Required(dict, "id", out.id, at) &&
+         Required(dict, "name", out.name, at) &&
+         Required(dict, "permissions", out.permissions, at) &&
+         Required(dict, "shell", out.shell, at);
+}
+
+bool ReadFields(const base::DictValue& dict, HostLineAskAboutShell& out, Path& at) {
+  return Optional(dict, "question", out.question, at);
 }
 
 bool Read(const base::Value& value, Preedit& out, Path& at) {
@@ -1385,6 +1423,9 @@ bool ReadFields(const base::DictValue& dict, HostLine& out, Path& at) {
   if (*tag == "agent_input") {
     return ReadFields(dict, out.emplace<HostLineAgentInput>(), at);
   }
+  if (*tag == "ask_about_shell") {
+    return ReadFields(dict, out.emplace<HostLineAskAboutShell>(), at);
+  }
   if (*tag == "composition") {
     return ReadFields(dict, out.emplace<HostLineComposition>(), at);
   }
@@ -1685,6 +1726,7 @@ bool ReadsHostLine(std::string_view type) {
          type == "spellcheck" ||
          type == "input_method" ||
          type == "agent_input" ||
+         type == "ask_about_shell" ||
          type == "composition" ||
          type == "key_passed" ||
          type == "welcome" ||

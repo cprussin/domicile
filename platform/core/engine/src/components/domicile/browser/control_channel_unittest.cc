@@ -37,6 +37,7 @@
 #include "components/domicile/browser/shortcut_registry.h"
 #include "components/domicile/browser/socket_peer_unittest_util.h"
 #include "components/domicile/browser/shortcut_registry.h"
+#include "components/domicile/common/written_lines.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
@@ -801,6 +802,41 @@ TEST_F(ControlChannelTest, SpellCheckingReachesTheBrowser) {
   EXPECT_EQ(heard.Take(),
             (SpellcheckSettings{.enabled = false, .languages = {"de-DE"}}));
   SetSpellcheckSink(SpellcheckSink());
+}
+
+// A question about a shell is for Domicile's own screen: it reaches the browser
+// and never the page, and the answer goes back down the channel. None takes the
+// screen down.
+TEST_F(ControlChannelTest, AQuestionAboutTheShellIsAskedByTheBrowserAlone) {
+  base::test::TestFuture<std::optional<wire::ShellQuestion>, ShellAnswerTell>
+      heard;
+  SetShellQuestionSink(
+      heard.GetRepeatingCallback<std::optional<wire::ShellQuestion>,
+                                 ShellAnswerTell>());
+
+  Say("{\"type\":\"ask_about_shell\",\"question\":{\"id\":7,"
+      "\"name\":\"Harbor\",\"shell\":\"github:harbor/shell\","
+      "\"first_use\":false,\"permissions\":[{\"permission\":\"screen\","
+      "\"reason\":\"To record\"}]}}\n");
+
+  const auto [question, tell] = heard.Take();
+  EXPECT_EQ(question, (wire::ShellQuestion{
+                          .first_use = false,
+                          .id = 7,
+                          .name = "Harbor",
+                          .permissions = {{.permission = "screen",
+                                           .reason = "To record"}},
+                          .shell = "github:harbor/shell"}));
+
+  tell.Run(wire::WriteLine(wire::ChromeLineAnswerAboutShell{
+      .answer = wire::ShellAnswerAgreed{.allowed = {"screen"}}, .id = 7}));
+  EXPECT_EQ(
+      Heard(),
+      R"({"answer":{"allowed":["screen"],"kind":"agreed"},"id":7,"type":"answer_about_shell"})");
+
+  Say("{\"type\":\"ask_about_shell\",\"question\":null}\n");
+  EXPECT_EQ(std::get<0>(heard.Take()), std::nullopt);
+  SetShellQuestionSink(ShellQuestionSink());
 }
 
 // The desk's browser profiles are this process's too, and reach it with the
