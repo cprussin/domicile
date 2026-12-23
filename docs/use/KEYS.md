@@ -70,7 +70,7 @@ or Super key).
 ## Add your own
 
 Keys are set in a config module, `~/.config/domicile/domicile.tsx`, in place
-of `domicile.json`. Edit it in any editor, or on the Settings app's **Code**
+of `domicile.json`. Edit it in any editor, or on the Settings app's **Advanced**
 page; the desktop reloads it when you save. This one keeps the defaults and
 adds a music player on Meta+M:
 
@@ -91,8 +91,8 @@ export const Shell = runManganese({
 - `exec` takes the program and its arguments. For a shell line, use
   `exec("sh", "-c", "…")`.
 - Every other action has a command too, such as `resize grow left`,
-  `notifications`, `night-light` and `keymap next`. The full list, and an
-  example for other keyboard layouts:
+  `notifications`, `night-light`, `address-bar toggle` and `keymap next`.
+  The full list, and an example for other keyboard layouts:
   [KEYS.md](../../shells/manganese/window-management/docs/KEYS.md#commands).
 - `domicile send-shell <command>` runs one from a terminal:
   `domicile send-shell workspace 2`.

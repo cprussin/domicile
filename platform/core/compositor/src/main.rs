@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use smithay::input::{keyboard::XkbConfig, Seat, SeatState};
+use smithay::input::{keyboard::Keycode, keyboard::XkbConfig, Seat, SeatState};
 use smithay::reexports::{
     calloop::{
         channel::{channel, Event as ChannelEvent},
@@ -219,9 +219,10 @@ use domicile_config::{ConfigError, ConfigStore, Written};
 use domicile_eis::barriers::Zone;
 use domicile_host::clipboard::History;
 use domicile_host::keymaps::Listed;
-use domicile_host::priority;
+use domicile_host::{open_files, priority};
 use domicile_launch::arguments::arguments;
 use domicile_launch::handshake::{silence, Handshake, WAIT_FOR_A_PAGE};
+use domicile_launch::kept_lock::{LockKeeper, Starts};
 use domicile_launch::session::{publish, Session};
 use domicile_xdg::data_dirs::data_dirs;
 use smithay::backend::renderer::gles::GlesRenderer;
@@ -350,6 +351,9 @@ struct DomicileCompositor {
     /// A half-written save still parses. The watcher thread's coalescing
     /// handles that.
     config: ConfigStore,
+    /// The keymaps the desktop can type on, which `hub.keymaps` lists: the
+    /// config's, or the last ones xkb compiled when it refused the config's.
+    keymaps: Vec<domicile_config::Keymap>,
     /// The outputs' layout, and whether the config or the chrome controls it.
     screens: Screens,
     /// The engine's last report of the monitors. Empty until it sends one.
@@ -536,6 +540,8 @@ struct DomicileCompositor {
     chrome_frame_shape: Option<((f64, f64), bool, bool)>,
     /// Which modifiers the chrome was last told are held.
     modifiers: Held,
+    /// The keys held that a window heard go down, not an input method.
+    keys_windows_heard: HashSet<Keycode>,
     /// Set when the user closes the desktop window. The event loop reads it and
     /// stops.
     stop: Arc<AtomicBool>,
@@ -595,18 +601,21 @@ impl DomicileCompositor {
 fn advertise_dmabuf(
     state: &mut DmabufState,
     display: &DisplayHandle,
-    main_device: Option<u64>,
-    formats: Vec<smithay::backend::allocator::Format>,
+    gpu: &mut Gpu,
 ) -> DmabufGlobal {
-    let feedback = main_device.and_then(|device| {
-        match DmabufFeedbackBuilder::new(device, formats.clone()).build() {
-            Ok(feedback) => Some(feedback),
-            Err(err) => {
-                tracing::error!(%err, "cannot build dmabuf feedback; falling back to v3");
-                None
+    let formats: Vec<_> = DmabufImporter::formats(gpu.renderer())
+        .into_iter()
+        .collect();
+    let feedback =
+        gpu.importer.main_device().and_then(|device| {
+            match DmabufFeedbackBuilder::new(device, formats.clone()).build() {
+                Ok(feedback) => Some(feedback),
+                Err(err) => {
+                    tracing::error!(%err, "cannot build dmabuf feedback; falling back to v3");
+                    None
+                }
             }
-        }
-    });
+        });
     debug!(
         count = formats.len(),
         feedback = feedback.is_some(),
@@ -701,6 +710,8 @@ fn start_logging() -> Result<LogFilter, Box<dyn std::error::Error>> {
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let log_filter = start_logging()?;
+    // Before any client connects or any process starts.
+    open_files::raise()?;
 
     // Read before any thread is raised, so the processes the desktop starts
     // run at the priority it was started at.
@@ -709,6 +720,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Parse arguments before binding anything. Another program writes them, so
     // an error is a bug and should not be buried in the startup log.
     let arguments = arguments(std::env::args_os().skip(1))?;
+    // Before anything starts a process, which would inherit stdin.
+    let kept_lock = match arguments.lock_on_stdin {
+        true => Some(LockKeeper::on_stdin()?),
+        false => None,
+    };
 
     // A config that will not load is fatal. Shells generate it, so a bad one
     // means a broken shell, and falling back to defaults would hide that.
@@ -1124,6 +1140,48 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             showing.broadcast(message);
         }
     });
+    // A machine without libpam, or a uid with no user, is fatal: a desktop
+    // that cannot lock fails open. A missing service is not; see
+    // `pam::Pam::undeclared`.
+    //
+    // Verdicts come back to this loop; see `heard_the_verdict`.
+    let pam_confdir = arguments
+        .pam_confdir
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(pam::SERVICES));
+    let verifier = pam::for_the_desk(config.lock.service(), &pam_confdir)?;
+    let checks_passphrases = verifier.checks_passphrases();
+    let lock = Lock::held_by(Box::new(verifier), move |verdict| {
+        verdicts
+            .send(verdict)
+            .expect("the loop that hears a verdict outlives the lock that asked for one")
+    });
+    let lock = match kept_lock {
+        Some((keeper, starts)) => {
+            if let Starts::Unknown(why) = &starts {
+                error!(%why, "could not hear whether this desktop was locked, so it starts locked");
+            }
+            if starts.locked() {
+                info!("this desktop starts locked, as the last compositor left it");
+            }
+            lock.kept_by(keeper, starts.locked())
+        }
+        None => lock,
+    };
+    // Such a desk does not lock (see `Lock::shut`), unless it already is. Tell the person, not
+    // only the log.
+    if !checks_passphrases && !lock.locked() {
+        hub.notifications
+            .get()
+            .expect("the notification server is handed to the hub before the lock is made")
+            .warn_that_the_desk_does_not_lock();
+    }
+    // Give chrome connections the lock state (see `answer_on_the_connection`).
+    // Before any connects: a desk that starts locked refuses from the first.
+    hub.lock
+        .set(lock.seen())
+        .expect("the lock is handed to the hub once, at startup");
+
     // Bind here so a failure ends the run. Nothing can connect yet: the shell
     // waits for the session document, published much later.
     let chrome_listener = bind_chrome_socket(&arguments.chrome_socket)?;
@@ -1207,13 +1265,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let dmabuf_global = gpu
         .as_mut()
         .filter(|_| !arguments.software_compositing)
-        .map(|gpu| {
-            let importer_device = gpu.importer.main_device();
-            let formats: Vec<_> = DmabufImporter::formats(gpu.renderer())
-                .into_iter()
-                .collect();
-            advertise_dmabuf(&mut dmabuf_state, &dh, importer_device, formats)
-        });
+        .map(|gpu| advertise_dmabuf(&mut dmabuf_state, &dh, gpu));
 
     // Load the engine if asked. Failure is fatal and names the library:
     // `dlopen` only keeps `cargo build` from needing Chromium, not a license to
@@ -1257,36 +1309,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    // A machine without libpam, or a uid with no user, is fatal: a desktop
-    // that cannot lock fails open. A missing service is not; see
-    // `pam::Pam::undeclared`.
-    //
-    // Verdicts come back to this loop; see `heard_the_verdict`.
-    let pam_confdir = arguments
-        .pam_confdir
-        .clone()
-        .unwrap_or_else(|| PathBuf::from(pam::SERVICES));
-    let verifier = pam::for_the_desk(config.lock.service(), &pam_confdir)?;
-    // Such a desk does not lock (see `Lock::shut`). Tell the person, not
-    // only the log.
-    if !verifier.checks_passphrases() {
-        hub.notifications
-            .get()
-            .expect("the notification server is handed to the hub before the lock is made")
-            .warn_that_the_desk_does_not_lock();
-    }
-    let lock = Lock::held_by(Box::new(verifier), move |verdict| {
-        verdicts
-            .send(verdict)
-            .expect("the loop that hears a verdict outlives the lock that asked for one")
-    });
-    // Give chrome connections the lock state (see `answer_on_the_connection`).
-    // Safe to set after connections start: the desktop starts unlocked, and
-    // nothing can lock it before the event loop runs.
-    hub.lock
-        .set(lock.seen())
-        .expect("the lock is handed to the hub once, at startup");
-
     let dialed = engine.as_ref().and_then(EngineSession::browser_pid);
     let state = DomicileCompositor {
         compositor_state: CompositorState::new::<DomicileCompositor>(&dh),
@@ -1316,11 +1338,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             history: History::default(),
             copying: [Vec::new(), Vec::new()],
             holding: [None, None],
+            replaced: [0, 0],
         },
         display_handle: dh.clone(),
         seat,
         outputs,
         config: ConfigStore::new(written),
+        keymaps,
         engine_displays: Vec::new(),
         display_overrides: Vec::new(),
         virtual_displays: Vec::new(),
@@ -1382,6 +1406,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         screens,
         device_pixel_ratio: 1.0,
         modifiers: Held::default(),
+        keys_windows_heard: HashSet::new(),
         stop: Arc::new(AtomicBool::new(false)),
         engine,
         // The watch is armed below, and re-armed by `rejoin_the_engine`. The
@@ -1433,7 +1458,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         // Started below, after the event loop's sources.
         index: None,
         locking: locking::Locking {
-            // Starts unlocked. Built once, never on reload; see the field.
+            // Built once, never on reload; see the field.
             lock,
             // Taken by `logind::listen`, below.
             sleep_inhibitor: None,
@@ -1549,6 +1574,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // comes from `Idle::next_check`. Shares `arm_the_idle_clock` with reloads,
     // but a failure here is fatal since nothing is running yet.
     data.state.arm_the_idle_clock()?;
+    // A desk that starts locked, before any application asks.
+    data.state.tell_the_portal_about_the_screensaver();
 
     // Emulated input, served on this thread like the engine's, and handed to
     // the portals that take it.

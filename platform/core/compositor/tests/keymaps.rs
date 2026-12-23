@@ -14,6 +14,10 @@ use smithay::input::keyboard::xkb;
 
 use crate::running::Compositor;
 
+/// `a` and left Shift, in evdev codes.
+const KEY_A: u32 = 30;
+const LEFT_SHIFT: u32 = 42;
+
 /// Dvorak, then plain US.
 const TWO_KEYMAPS: &str = r#"
 {
@@ -33,6 +37,17 @@ const THREE_KEYMAPS: &str = r#"
     { "name": "dvorak", "xkb_variant": "dvorak" },
     { "name": "de", "xkb_layout": "de" },
     { "name": "us" }
+  ] } }
+}
+"#;
+
+/// Dvorak, then a keymap xkb cannot compile: no rules file has this name.
+const A_KEYMAP_XKB_REFUSES: &str = r#"
+{
+  "output": { "displays": [{ "name": "left", "size": [1920, 1080] }] },
+  "input": { "keyboard": { "keymaps": [
+    { "name": "dvorak", "xkb_variant": "dvorak" },
+    { "name": "broken", "xkb_rules": "no-such-rules" }
   ] } }
 }
 "#;
@@ -191,6 +206,20 @@ fn a_reload_that_drops_the_active_keymap_goes_back_to_the_first() {
     );
 }
 
+/// A refused reload keeps the keymaps the desktop had, so switching picks one
+/// of those, which the config no longer names.
+#[test]
+fn a_reload_xkb_refuses_leaves_the_old_keymaps_to_switch_to() {
+    let compositor = Compositor::started_with(TWO_KEYMAPS);
+    let mut chrome = compositor.chrome();
+    listen(&mut chrome, 1);
+
+    compositor.reconfigure(A_KEYMAP_XKB_REFUSES);
+    compositor.wait_for_log("keeping the keymap the desktop is typing on");
+
+    assert_eq!(heard_after_next(&mut chrome), "us");
+}
+
 /// Listen for the keymaps under `id`, and return the names in the first
 /// list heard.
 fn listen(chrome: &mut test_chrome::Chrome, id: u32) -> (Vec<String>, String) {
@@ -302,4 +331,59 @@ fn layout_name(keymap: &str) -> String {
     .expect("xkb reads the keymap the chrome was sent")
     .layout_get_name(0)
     .to_string()
+}
+
+/// A chord that switches keymaps is still held as the keymap changes.
+#[test]
+fn a_modifier_held_through_a_switch_comes_up() {
+    let compositor = Compositor::started_with(TWO_KEYMAPS);
+    let mut window = compositor.client("typing");
+    let mut chrome = compositor.chrome();
+    let HostMessage::AppAppeared { app_id, .. } = chrome
+        .wait_for(|message| matches!(message, HostMessage::AppAppeared { .. }))
+        .expect("the window is announced")
+    else {
+        unreachable!("the wait matched on the variant");
+    };
+    let key = |chrome: &mut test_chrome::Chrome, keycode: u32, pressed: bool| {
+        chrome
+            .say(&ChromeMessage::Key {
+                app_id: app_id.clone(),
+                keycode,
+                pressed,
+            })
+            .expect("the chrome socket takes a key");
+    };
+    chrome
+        .say(&ChromeMessage::FocusApp {
+            app_id: app_id.clone(),
+        })
+        .expect("the chrome socket takes a focus");
+
+    key(&mut chrome, LEFT_SHIFT, true);
+    key(&mut chrome, KEY_A, true);
+    assert!(window.wait_for_trace(&format!(", {KEY_A}, 1)"), 1));
+    assert_eq!(select(&mut chrome, 2, KeymapChoice::Next), SystemReply::Set);
+    assert!(window.wait_for_trace("keymap(", 2));
+    key(&mut chrome, KEY_A, false);
+    key(&mut chrome, LEFT_SHIFT, false);
+
+    assert!(
+        window.wait_for_trace(&format!(", {LEFT_SHIFT}, 0)"), 1),
+        "the release was lost in the switch:\n{}",
+        window.trace()
+    );
+    // The mask is sent after the key.
+    key(&mut chrome, KEY_A, true);
+    assert!(window.wait_for_trace(&format!(", {KEY_A}, 1)"), 2));
+    let trace = window.trace();
+    assert_eq!(trace.matches(&format!(", {KEY_A}, 0)")).count(), 1);
+    assert_eq!(
+        trace
+            .rsplit("modifiers(")
+            .next()
+            .and_then(|last| last.split(", ").nth(1)),
+        Some("0"),
+        "Shift is still held:\n{trace}"
+    );
 }

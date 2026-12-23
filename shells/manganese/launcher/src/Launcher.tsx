@@ -18,7 +18,6 @@ import {
   LogoTile,
   RowTile,
 } from "@domicile-desktop/sdk-component-library/RowTile";
-import { nothingOpens } from "@domicile-desktop/system-apps/opens";
 import { AppWindowIcon } from "@phosphor-icons/react/dist/ssr/AppWindow";
 import { BinaryIcon } from "@phosphor-icons/react/dist/ssr/Binary";
 import { BookmarkSimpleIcon } from "@phosphor-icons/react/dist/ssr/BookmarkSimple";
@@ -33,7 +32,6 @@ import { GlobeSimpleIcon } from "@phosphor-icons/react/dist/ssr/GlobeSimple";
 import { GoogleLogoIcon } from "@phosphor-icons/react/dist/ssr/GoogleLogo";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
 import { UserCircleIcon } from "@phosphor-icons/react/dist/ssr/UserCircle";
-import { WarningCircleIcon } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { YoutubeLogoIcon } from "@phosphor-icons/react/dist/ssr/YoutubeLogo";
 import type { ReactNode, RefObject } from "react";
 import {
@@ -116,7 +114,7 @@ type Props = {
   open: boolean;
   /**
    * Whether an app opens the file at `path`, relative to home, asked before
-   * opening one, so the launcher can say when none does instead.
+   * opening one, so the launcher can ask what to open it with when none does.
    */
   opens: (path: string) => Promise<boolean>;
   /**
@@ -216,6 +214,7 @@ export const Launcher = memo(
         fromPrivate={fromPrivate}
         glances={glances}
         onLaunch={onLaunch}
+        open={open}
         opening={opening}
         opens={opens}
         preview={preview}
@@ -232,6 +231,8 @@ type QueryProps = {
   fromPrivate: boolean;
   glances: ReadonlyMap<string, AppGlance>;
   onLaunch: (launch: Launch) => void;
+  /** Whether it is open, rather than drawn while it closes. */
+  open: boolean;
   opens: (path: string) => Promise<boolean>;
   opening: FoundApps;
   preview: Preview;
@@ -251,6 +252,7 @@ const Query = ({
   fromPrivate,
   glances,
   onLaunch,
+  open,
   opening,
   opens,
   preview,
@@ -292,11 +294,8 @@ const Query = ({
     setLearned(learnedIcons());
   }, []);
 
-  // The file the user tried to open that no app opens, which its row says.
-  const [unopenable, setUnopenable] = useState<string | undefined>(undefined);
-
   // A tag fills in the box; any other row launches, asking what to open a
-  // file with if `openWith`. A file no app opens stays, saying so.
+  // file with if `openWith` or no app opens it.
   const choose = (choice: Choice, openWith: boolean) => {
     if (
       choice.kind === ChoiceKind.Tag ||
@@ -308,11 +307,7 @@ const Query = ({
       const { path } = choice.row;
       opens(path).then(
         (opened) => {
-          if (opened) {
-            onLaunch(launchOf(choice));
-          } else {
-            setUnopenable(path);
-          }
+          onLaunch(opened ? launchOf(choice) : openWithOf(choice));
         },
         (error: unknown) => {
           // biome-ignore lint/suspicious/noConsole: surfacing a background failure
@@ -324,7 +319,9 @@ const Query = ({
     }
   };
 
-  useEffect(() => keepKeyboardIn(mounted(box)), []);
+  // Not while it closes, when the press that closed it may be going to a window
+  // on another screen.
+  useEffect(() => (open ? keepKeyboardIn(mounted(box)) : undefined), [open]);
   useEffect(() => scrollOnWheel(mounted(pane)), []);
 
   return (
@@ -394,12 +391,7 @@ const Query = ({
             onHighlight={setStepped}
           >
             {(choice) => (
-              <ChoiceRow
-                choice={choice}
-                learned={learned}
-                query={query}
-                unopenable={unopenable}
-              />
+              <ChoiceRow choice={choice} learned={learned} query={query} />
             )}
           </ResultList>
           {/*
@@ -482,13 +474,10 @@ const ChoiceRow = ({
   choice,
   learned,
   query,
-  unopenable,
 }: {
   choice: Choice;
   learned: LearnedIcons;
   query: string;
-  /** The file no app opens, if the user tried one. */
-  unopenable: string | undefined;
 }) => {
   switch (choice.kind) {
     case ChoiceKind.App: {
@@ -518,13 +507,7 @@ const ChoiceRow = ({
       );
     }
     case ChoiceKind.File: {
-      return (
-        <FileChoice
-          query={query}
-          row={choice.row}
-          unopenable={unopenable === choice.row.path}
-        />
-      );
+      return <FileChoice query={query} row={choice.row} />;
     }
     case ChoiceKind.Site: {
       return (
@@ -630,16 +613,7 @@ const InWhere = ({
 };
 
 /** A path's row: the directory it is in, over its name. */
-const FileChoice = ({
-  query,
-  row,
-  unopenable,
-}: {
-  query: string;
-  row: FileRow;
-  /** No app opens it, which the row says under its name. */
-  unopenable: boolean;
-}) => (
+const FileChoice = ({ query, row }: { query: string; row: FileRow }) => (
   <>
     <RowTile icon={row.isDirectory ? FolderIcon : FileIcon} />
     <span className={rowTextStyles}>
@@ -651,12 +625,6 @@ const FileChoice = ({
       <span className={rowNameStyles}>
         <Marked query={query} text={row.name} />
       </span>
-      {unopenable && (
-        <span className={rowWarningStyles}>
-          <WarningCircleIcon aria-hidden size={12} />
-          {nothingOpens(row.name)}
-        </span>
-      )}
     </span>
   </>
 );
@@ -1370,15 +1338,6 @@ const rowDirectoryStyles = css({
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
-});
-
-// Under the name, in the warning color, as a panel's warning note.
-const rowWarningStyles = css({
-  alignItems: "center",
-  color: "warning",
-  display: "inline-flex",
-  fontSize: "xs",
-  gap: 1,
 });
 
 // Tabular figures, so the count doesn't shift as it changes.

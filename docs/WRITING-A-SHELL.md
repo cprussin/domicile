@@ -106,7 +106,8 @@ domicile dev ./my-desktop/src/shell.tsx
 - An edit nothing accepts, such as one to the entry itself, reloads the shell.
   Windows stay open.
 - Ctrl-C goes back to the shell you had.
-- Your `vite.config` applies, as in a build. `import.meta.hot` works as in
+- Your `vite.config` applies, as in a build. After you change it, run
+  `domicile dev` again. `import.meta.hot` works as in
   any Vite app, including `import.meta.hot.send` and custom events.
 - No port opens: the engine reaches the dev server over a socket only you can
   open
@@ -196,7 +197,8 @@ export const Shell = (root, domicile) => {
   listener added in React's first effect misses none.
 - A call the compositor answers returns a promise of a `Result`
   (`@cprussin/option-result`): `Ok` with the answer, or `Err` with a
-  `SystemError`. `files.search` rejects an older search with an `AbortError`
+  `SystemError`. Read it with `match({ Ok, Err })`, `map`, `unwrapOr(fallback)`
+  or `isOk()`; a refused call never throws. `files.search` rejects an older search with an `AbortError`
   when a newer one starts.
 - Only Domicile calls a shell, so there is no plain-browser case to check
   for. Develop against a real desktop.
@@ -317,7 +319,17 @@ canceling its pointer events, or bind a swipe in from a screen's edge
 **Tests:** hand `FakeDomicileHost`'s `domicile` to your shell. `set` changes
 attributes and says they changed, `appear`, `change` and `close` edit the
 windows, `dispatch` fires a moment, and `calls` records every call the shell
-made of the host underneath.
+made of the host underneath. Calls that return a promise, such as
+`apps.installed()` and `files.readText()`, never settle on the fake. Give your
+shell answers of your own:
+
+```ts
+const fake = new FakeDomicileHost();
+const domicile = {
+  ...fake.domicile,
+  apps: { ...fake.domicile.apps, installed: async () => Ok([terminal]) },
+};
+```
 
 `@domicile-desktop/sdk-component-library` is the React and Panda CSS design
 system this repo's shells use. Shells do not need it.
@@ -345,7 +357,7 @@ export const Shell = (root, domicile) => {
   const mounted = new Map();
 
   const show = () => {
-    const windows = domicile.windows.list ?? [];
+    const windows = domicile.windows.list;
     for (const [appId, element] of mounted) {
       if (!windows.some((window) => window.appId === appId)) {
         element.remove();
@@ -873,6 +885,7 @@ binding mode, like sway:
 <!-- tab: React -->
 
 ```tsx
+import { Err, Ok } from "@cprussin/option-result";
 import { bindKeys } from "@domicile-desktop/sdk/bind-keys";
 import { KeyAction } from "@domicile-desktop/sdk/key-action";
 
@@ -896,7 +909,11 @@ const Keys = () => {
     () =>
       bindKeys(domicile, KEYS, {
         commands: [{ usage: "focus left|right", description: "Move focus." }],
-        onCommand: (args) => run(args), // ["focus", "right"] -> Ok("ran") or Err(why)
+        // ["focus", "right"]. `move` is your own.
+        onCommand: ([command, way]) =>
+          command === "focus" && way !== undefined && move(way)
+            ? Ok("ran")
+            : Err(`can't ${command} ${way}`),
         onModeChanged: setMode, // "resize", "default"
       }).unbind,
     [domicile],
@@ -908,6 +925,7 @@ const Keys = () => {
 <!-- tab: JavaScript -->
 
 ```js
+import { Err, Ok } from "@cprussin/option-result";
 import { bindKeys } from "@domicile-desktop/sdk/bind-keys";
 import { KeyAction } from "@domicile-desktop/sdk/key-action";
 
@@ -927,14 +945,21 @@ bindKeys(
   },
   {
     commands: [{ usage: "focus left|right", description: "Move focus." }],
-    onCommand: (args) => run(args),        // ["focus", "right"] -> Ok("ran") or Err(why)
-    onModeChanged: (mode) => show(mode),   // "resize", "default"
+    // ["focus", "right"]. `move` is your own.
+    onCommand: ([command, way]) =>
+      command === "focus" && way !== undefined && move(way)
+        ? Ok("ran")
+        : Err(`can't ${command} ${way}`),
+    onModeChanged: (mode) => show(mode), // "resize", "default"
   },
 );
 ```
 
 <!-- /tabs -->
 
+- Move the keyboard before `onCommand` returns, as the next key goes to
+  whichever window has it then. In React, change state in `flushSync`, which
+  also runs the effects that focus.
 - A chord is modifiers (`Meta`, `Shift`, `Ctrl`, `Alt`) plus an xkb keysym
   name, joined by `+`.
 - The engine finds the key each keysym is on in the configured layout, so
@@ -1010,14 +1035,13 @@ A shell can open links of a scheme itself, instead of the app
 `mimeapps.list` names: manganese writes `mailto:` links from its inboxes.
 
 ```ts
+import { eachOf } from "@domicile-desktop/sdk/streams";
+
 const claimed = await domicile.shell.links(["mailto"]);
 claimed.match({
   Err: (error) => console.error("cannot claim mailto links", error),
-  Ok: async ({ items }) => {
-    for await (const { url, appId } of items) {
-      writeEmail(url, appId);
-    }
-  },
+  Ok: ({ items }) =>
+    void eachOf(items, ({ url, appId }) => writeEmail(url, appId)),
 });
 ```
 
@@ -1047,7 +1071,7 @@ extensions) in one config file. The compositor reloads it on every change. See
 
 Options are settings a user changes without editing the shell's code. Declare
 them, and the user sets them under `shell_options` in the config or on the
-Settings app's **Shell** page ([SETTINGS.md](SETTINGS.md)).
+Settings app's **Desktop options** page, under Appearance ([SETTINGS.md](SETTINGS.md)).
 
 ```ts
 import { defineOptions, option } from "@domicile-desktop/sdk/options";

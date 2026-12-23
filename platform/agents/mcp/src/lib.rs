@@ -16,6 +16,7 @@ mod changes;
 mod http;
 mod oauth;
 mod said;
+mod validity;
 pub mod web;
 
 use std::collections::HashMap;
@@ -1064,6 +1065,13 @@ fn within(
     let window = match tool {
         Tool::Listing("list-windows") => return Ok(()),
         Tool::WindowAct("close-window") => arguments.get("window"),
+        // A file is the user's, not a window's.
+        Tool::Browser(Browser::ChooseFiles) if arguments.contains_key("paths") => {
+            return Err(format!(
+                "The user shared only some windows with {name}, and choosing files takes the \
+                 whole desktop. Cancel the chooser, or ask the user to choose."
+            ))
+        }
         Tool::Browser(_) | Tool::AppSnapshot | Tool::AppAct(_) => arguments.get("window"),
         _ => {
             return Err(format!(

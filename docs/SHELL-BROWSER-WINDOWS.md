@@ -129,7 +129,7 @@ import { WEBVIEW_WILL_NAVIGATE_EVENT } from "@domicile-desktop/sdk/webview-eleme
 
 useEffect(() => {
   const view = viewRef.current; // the <webview>
-  const navigating = (event) => {
+  const navigating = (event: DomicileWillNavigateEvent) => {
     if (!allowed(event.url)) {
       event.preventDefault(); // stays on the page; nothing is requested
     }
@@ -526,7 +526,9 @@ The browser opens a window without you for:
 - `domicile open --app <url>`, which lists the window with `isApp`, and
   `appId` from `--id`. Draw it
   without an address bar, and with a read-only one while its page is off the
-  origin it opened at ([WEB-APPS.md](architecture/WEB-APPS.md)).
+  origin it opened at ([WEB-APPS.md](architecture/WEB-APPS.md)). The bar is
+  the shell's to draw: manganese's `address-bar` command shows it on such a
+  window, or hides it on a browser window.
 - an extension's `tabs.create` or `windows.create`
 - DevTools, from `view.inspect()` or a context menu's `inspect`
 
@@ -927,7 +929,7 @@ import { WEBVIEW_FILE_CHOOSER_EVENT } from "@domicile-desktop/sdk/webview-elemen
 
 useEffect(() => {
   const frame = frameRef.current; // the browser window's element
-  const choosing = (event) => {
+  const choosing = (event: DomicileFileChooserEvent) => {
     event.preventDefault(); // claim it
     showPicker(event.mode, event.accept, event.suggestedName).then(
       (paths) => event.choose(paths),
@@ -1011,7 +1013,7 @@ import { WEBVIEW_PERMISSION_REQUEST_EVENT } from "@domicile-desktop/sdk/webview-
 
 useEffect(() => {
   const frame = frameRef.current; // the browser window's element
-  const asked = (event) => {
+  const asked = (event: DomicilePermissionRequestEvent) => {
     event.preventDefault(); // claim it
     ask(event.origin, event.permissions).then(
       (allowed) => (allowed ? event.allow() : event.deny()),
@@ -1159,7 +1161,7 @@ import { WEBVIEW_DEVICE_REQUEST_EVENT } from "@domicile-desktop/sdk/webview-elem
 
 useEffect(() => {
   const frame = frameRef.current; // the browser window's element
-  const asked = (event) => {
+  const asked = (event: DomicileDeviceRequestEvent) => {
     event.preventDefault(); // claim it
     pick(event.title, () => event.devices()).then(
       (id) => event.choose([id]),
@@ -1216,7 +1218,7 @@ import { WEBVIEW_DIALOG_EVENT } from "@domicile-desktop/sdk/webview-element";
 
 useEffect(() => {
   const frame = frameRef.current; // the browser window's element
-  const asked = (event) => {
+  const asked = (event: DomicileDialogEvent) => {
     event.preventDefault(); // claim it
     show(event.dialogType, event.message, event.defaultValue).then(
       (value) => event.accept(value),
@@ -1274,7 +1276,7 @@ import { WEBVIEW_EXTERNAL_APP_EVENT } from "@domicile-desktop/sdk/webview-elemen
 
 useEffect(() => {
   const frame = frameRef.current; // the browser window's element
-  const asked = (event) => {
+  const asked = (event: DomicileExternalAppEvent) => {
     event.preventDefault(); // claim it
     ask(event.url, event.origin, event.mayRemember).then(
       (remember) => event.open(remember),
@@ -1329,7 +1331,7 @@ import { WEBVIEW_SIGN_IN_EVENT } from "@domicile-desktop/sdk/webview-element";
 
 useEffect(() => {
   const frame = frameRef.current; // the browser window's element
-  const asked = (event) => {
+  const asked = (event: DomicileSignInEvent) => {
     event.preventDefault(); // claim it
     ask(event.url, event.proxy, event.secure).then(
       ({ username, password }) => event.signIn(username, password),
@@ -1383,7 +1385,7 @@ import { WEBVIEW_PROMPT_EVENT } from "@domicile-desktop/sdk/webview-element";
 
 useEffect(() => {
   const frame = frameRef.current; // the browser window's element
-  const asked = (event) => {
+  const asked = (event: DomicilePromptEvent) => {
     event.preventDefault(); // claim it
     ask(event.kind, event.origin, event.subject, event.details).then(
       ({ choice, text }) => event.accept(choice, text),
@@ -1438,7 +1440,7 @@ import { WEBVIEW_PICKER_EVENT } from "@domicile-desktop/sdk/webview-element";
 
 useEffect(() => {
   const frame = frameRef.current; // the browser window's element
-  const opened = (event) => {
+  const opened = (event: DomicilePickerEvent) => {
     event.preventDefault(); // claim it
     pick(event.kind, event.value, event.options, {
       x: event.anchorX,
@@ -1500,7 +1502,7 @@ import { WEBVIEW_IDENTITY_EVENT } from "@domicile-desktop/sdk/webview-element";
 
 useEffect(() => {
   const frame = frameRef.current; // the browser window's element
-  const asked = (event) => {
+  const asked = (event: DomicileIdentityEvent) => {
     event.preventDefault(); // claim it
     show(event.step, event.site, event.providers(), event.accounts()).then(
       (account) => event.choose(account),

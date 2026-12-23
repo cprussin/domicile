@@ -2,19 +2,18 @@
 # Judges one pull request against this checkout of main, and prints one line
 # of JSON: its number, the base and head judged, its base branch and the
 # verdict (security-gate.yml's `run` for one pull request, `rejudge` for each
-# a recheck held). Reads the pull request only as data: its objects are
+# a recheck left to judge). Reads the pull request only as data: its objects are
 # fetched, never checked out, and nothing from it is installed or run.
 #
 # Exits nonzero, printing nothing, when the pull request can't be judged
-# here: it moved while it was read, or main moved since this run started
-# (the run for main's new tip judges it).
+# here: it moved while it was read, or main moved since this checkout
+# (the run for main's new tip judges it if it is landing).
 #
 # The line also names the newest comment read, so a post can tell a
 # signature that came after it (scripts/post.sh).
 #
-# Environment: GITHUB_REPOSITORY, GITHUB_SHA (main's tip, this checkout),
-# GITHUB_STEP_SUMMARY, GH_TOKEN (GITHUB_TOKEN), DEFAULT_BRANCH, KEY (the
-# approvers' key fingerprint).
+# Environment: GITHUB_REPOSITORY, GITHUB_STEP_SUMMARY, GH_TOKEN
+# (GITHUB_TOKEN), DEFAULT_BRANCH, KEY (the approvers' key fingerprint).
 set -euo pipefail
 
 PR="$1"
@@ -38,8 +37,8 @@ git fetch -q --no-tags "https://github.com/$GITHUB_REPOSITORY" \
 base="$(git rev-parse refs/gate/base)"
 # The rules, approvers and footprint are this checkout's: judge only
 # against the main they came from. If main moved, `recheck` runs it.
-if [ "$base_ref" = "$DEFAULT_BRANCH" ] && [ "$base" != "$GITHUB_SHA" ]; then
-  echo "$base_ref moved since this run started; the run for its new tip checks #$PR" >&2
+if [ "$base_ref" = "$DEFAULT_BRANCH" ] && [ "$base" != "$(git rev-parse HEAD)" ]; then
+  echo "$base_ref moved since this checkout; the run for its new tip checks #$PR" >&2
   exit 1
 fi
 gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/issues/$PR/comments" > "$work/comments.json"

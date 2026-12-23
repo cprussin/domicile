@@ -40,7 +40,7 @@ Each browser profile's `protections` block ads, trackers, cookie banners and pop
 
 ### Theming
 
-`option.theme(label)` declares token overrides as a shell option, and `applyThemeOverrides` applies them at run time. The component library and manganese's tabs now take every color, corner and gap from tokens, so a theme changes all of them.
+`option.theme(label)` declares token overrides as a shell option, and `applyThemeOverrides` applies them at run time. The component library and manganese's tabs now take every color, corner and gap from tokens, so a theme changes all of them. `page` and `raised` color an app window's ground and the row groups on it, which `RowGroup` draws.
 
 [Theming](guidelines/STYLING.md#theming) · [Tab face tokens](/shells/manganese/window-management/docs/WINDOW-MANAGEMENT.md#tab-face-tokens)
 
@@ -89,6 +89,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - The SDK has helpers to grant pointer lock and confinement. [Windows](WRITING-A-SHELL.md#windows)
 - Screen recordings can now include microphone audio, and the `screen_record` system call's `scripted` records a monitor, window or region without the picker. [Portals](PORTALS.md#screen-recording)
 - `PortalAnswer.ScreenshotMarkedUp(png, copy)` answers a screenshot with a picture the shell drew, such as a pick with marks on it. `ToggleGroup` in the component library picks one of a few options. [Portals](PORTALS.md)
+- `PinnedDialog` in the component library keeps a `ModalDialog` on the screen it opened on and the other screens usable, and `ModalDialog` takes `wide` to cover every screen. `PortalDialogs` takes `visit`, and calls `holdKeyboard` with the dialog's screen. [Portals](PORTALS.md)
 - `TooltipGroup` groups side-by-side tooltips, such as a strip's tabs: once one is open, the next opens at once. [Component library](/platform/sdk/component-library/README.md)
 - `useWindowPreview` draws a window that isn't on screen, as manganese's tab cards and screen pickers do. [manganese-portal-dialog](/shells/manganese/portal-dialogs/core/README.md)
 - App modules can show pages in a `<webview>`, in storage of their own. `<app>` stays the shell's. [App modules](architecture/APP-MODULES.md#webview)
@@ -134,6 +135,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - A cast that extends the desk onto a Google Cast TV keeps running: the SDK answers the second ScreenCast request Chrome's mirroring makes, whose refusal ended every such cast two seconds in. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
 - Screen capture works from the first login: OBS and other apps that ask for a cursor mode no longer get "Unavailable cursor mode" when the portal frontend started before the desktop. [Portals](PORTALS.md#key-decisions)
 - On a desktop that composites on the CPU, windows in XRGB, such as Qt apps and software-rendered GL, show their real colors instead of red and blue swapped. [Window compositing](architecture/WINDOW-COMPOSITING.md#wl_shm-clients-on-the-cpu)
+- Your editor shows docs for every call on `domicile`; `apps`, `files` and some of `windows` and `session` had none. [The SDK](/platform/sdk/core/README.md)
 - Presses and drags with Meta held always reach your shell's page, never a `<webview>`. [Elements](/platform/sdk/core/docs/ELEMENTS.md)
 - Processes the compositor starts run in their own session, so one prompting on the tty can no longer stop the desktop. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md#page-api)
 - OBS and `wf-recorder` can record the screen, and window screenshots include subsurfaces, such as Firefox's content.
@@ -150,9 +152,14 @@ Every pull request passes a security gate that refuses code using more than its 
 - Electron apps' `webContents.focus()` and logind sleep and shutdown signals work. [Electron apps](architecture/ELECTRON-APPS.md)
 - An app module's page that the shell lets use a camera or microphone sees each device's id and name in `enumerateDevices()`, so it can switch cameras.
 - A monitor unplugged on a tty leaves the display list before any other change, so your shell never sees a monitor with no name in its place.
+- `domicile dev` keeps updating your shell after 30 seconds, after an edit to its `.env`, and once you fix an edit that broke its entry. [Hot module replacement](WRITING-A-SHELL.md#hot-module-replacement)
+- A built shell finds the images and fonts its CSS names, a lazy `import()` of a module with its own CSS loads, and source maps have the right lines. [Shell packaging](SHELL-PACKAGING.md)
+- Starting a shell no longer moves packages from `devDependencies` to another version, or refuses imports only Vite resolves, such as `./x.js` for `x.ts`, `?raw`, `@/…` aliases and virtual modules. An edit to a file its CSS or a worker's URL names now rebuilds it. [Shell packaging](SHELL-PACKAGING.md)
+- In the component library, a `Field`'s error no longer takes focus from the control being typed in, a disabled or read-only `Input` or `Textarea` has no clear button, `Menu` items answer their mnemonics, a `Switch`'s label works with an `id` of your own, and `Autocomplete` takes `defaultValue`.
 - Fixed engine crashes on an agent's fullscreen request, DevTools auto-attach, and extensions asking for a page's language.
 - On a tty, `--enable-native-gpu-memory-buffers` no longer hangs the GPU process until its watchdog kills it every 30 seconds. [GPU flags](RUNNING-A-DESKTOP.md#gpu-flags)
 - A compositor restarted right after a crash waits for the engine to listen again, instead of sometimes failing to start. [Engine fork](architecture/ENGINE-FORK.md#a-compositor-restart)
+- Editing a file your shell's CSS names with `@import` or `url()` builds the shell again, and a build that failed is never loaded from the cache. Builds no longer leave `domicile-config-*` directories in `/tmp`.
 - Under low memory the kernel kills pages before your shell, so running out of memory no longer restarts the desktop. Pages keep Chrome's OOM score; `renderProcessGone` and `reload()` recover them.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
@@ -214,6 +221,7 @@ Grouped `--help`, `domicile help <command>` for usage and examples, and man page
 - Electron apps control their pages, with `insertCSS`, `executeJavaScriptInIsolatedWorld`, `capturePage`, `printToPDF`, device emulation and frame subscription, and their windows have parents, modals and `setEnabled`. [Page calls](architecture/ELECTRON-APPS.md#page-calls)
 - Spell checking in pages and Electron apps, in the languages of `spellcheck`. A context menu event over a misspelling carries `misspelledWord`, `spellingSuggestions` and `replaceMisspelling()`, and runs `add-to-dictionary`. [`spellcheck`](SHELL-CONFIG.md#spelling) · [Context menus](SHELL-BROWSER-WINDOWS.md#the-keyboard)
 - VSCodium runs on the engine: Electron apps get `original-fs` and `module.registerHooks`, and VSCodium's schemes register from the engine's first start. [Design](architecture/ELECTRON-APPS.md)
+- More Electron apps open: an app's main has `SlowBuffer`, `require.main` and a working @electron/remote, and can add to `Reflect`, `JSON` and `Math`. [Design](architecture/ELECTRON-APPS.md)
 - HDR and 10-bit color. [`hdr`](SHELL-CONFIG.md#hdr) · [Design](architecture/COLOR.md) · [#1974](https://github.com/cprussin/domicile/issues/1974)
 - `<app picture-in-picture>` floats a page's video as a shell window. [Picture-in-picture](SHELL-BROWSER-WINDOWS.md#picture-in-picture-video) · [#2077](https://github.com/cprussin/domicile/pull/2077) · [#2177](https://github.com/cprussin/domicile/pull/2177)
 - `system-network`: saved Wi-Fi networks in `Wifi.saved`, with `setWifiAutoJoin()` and `forgetWifi()`, from NetworkManager or iwd. [Libraries](SHELL-SYSTEM-ACCESS.md#libraries) · [#2334](https://github.com/cprussin/domicile/pull/2334)

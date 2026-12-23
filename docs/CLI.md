@@ -467,7 +467,7 @@ its panel `BOE NE135A1M-NY1`, or its output name `drm-12345`), turn only that
 one off. A name no display, or more than one, answers to fails, listing every
 display's names. It keeps its windows and workspace, the pointer does not
 enter it, and it stays off through input until `wake-displays` names it or
-names none. See
+names none. When no other monitor is lit, input lights it. See
 [IDLE.md](IDLE.md#sleeping-on-demand).
 
 ## `domicile wake-displays [display]`
@@ -520,7 +520,9 @@ It changes the profile that matches the plugged-in monitors, as
 [DISPLAYS.md](DISPLAYS.md) describes. With no matching profile, it starts one
 of every plugged-in monitor at its defaults. A change that makes a profile the
 config would refuse, such as turning off the last monitor, is refused and
-changes nothing. A config that describes the desktop with `output.displays`
+changes nothing. When every monitor plugged in is one it turned off, as when a
+laptop with its panel off leaves its dock, they are lit until another is
+plugged in. A config that describes the desktop with `output.displays`
 sets its monitors there, so this refuses them.
 
 ## `domicile list-windows [--json]`
@@ -666,7 +668,8 @@ answers: `window_list` (with `windows`), `display_list` (`displays`),
 `input_list` (`inputs`) or `status` (the fields of `status --json`'s
 `status`). A line is sent only when it differs from the last for its topic.
 Most changes arrive at once; what holds the screens on or captures the
-desktop may take up to five seconds. It ends when the desktop does.
+desktop may take up to five seconds. It ends when the desktop does, or
+when nothing reads its output, as when it is paused, for a few hundred lines.
 
 ## `domicile load-extension <directory>`
 

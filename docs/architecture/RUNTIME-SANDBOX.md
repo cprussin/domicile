@@ -105,7 +105,8 @@ all compartments share, so identity and `instanceof` hold across files.
   the graph, its loading already `loadsCode`, sets it unreported with its
   own code, not through native code that could be running a compartment's
   function. That file's own function runs with its authority even when a
-  package calls it (`.then(main.setPool)`).
+  package calls it (`.then(main.setPool)`). The `fs` packages get is
+  checked even there: such a file loads the real one.
 - A use the stack names no module for runs as whoever's code is innermost: a
   function with no frame of its own (native code, a proxy, the sandbox's
   traps, lockdown's setters) bound (`Reflect.set.bind(…)`) as the file that
@@ -185,12 +186,16 @@ of what a policy names is checked against its grants:
     `fetched` endpoints of the file, checked on the copy they send: the URL,
     a proxy, `unix`, `socketPath`. A URL is checked as the URL parser reads it.
     `fetch` follows redirects itself, to http and https only, checking each
-    address first. An S3 URL or `s3` option (and `Bun.file`'s) is `{}`, and
-    reads `env` `{}`. An `http` request with no agent gets the
+    address first. An `EventSource` follows them unchecked, so it is `{}`,
+    which no grant covers. An S3 URL or `s3` option (and `Bun.file`'s) is
+    `{}`, and reads `env` `{}`. An `http` request with no agent gets the
     module's default agent as it was at startup, and its port is set to the
     one checked. One whose agent, lookup, connection or default port the
     caller picks is `{}`. A `{}` in an endpoint stands for one host label or
     path segment.
+  - An Electron app's own requests aren't the host's: they go out with the
+    app's realm's `fetch` and `WebSocket`, unchecked, as the app could send
+    them itself (`host-hand-offs.ts`).
   - Sockets and other clients (`net`, `tls`, `dgram`, `dns`, `http2`,
     `_http_client`, `ws`, `undici`, `Bun.connect`, SQL, Redis, S3), and raw
     bytes written to a checked request's connection (`_writeRaw`),

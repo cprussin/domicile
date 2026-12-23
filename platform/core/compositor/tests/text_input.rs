@@ -5,6 +5,7 @@
 //! See `src/text_input.rs` for what the compositor adds to Smithay's relay,
 //! and `docs/architecture/TEXT-INPUT.md` for the design.
 
+mod raw;
 mod running;
 
 use std::cell::Cell;
@@ -32,6 +33,7 @@ use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::{
     zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1,
 };
 
+use crate::raw::Raw;
 use crate::running::{Client, Compositor};
 
 const A_DESK: &str = r#"
@@ -48,7 +50,12 @@ const A_DESK_THAT_LOCKS_IN_A_SECOND: &str = r#"
 
 /// `a` and `s`, in evdev codes.
 const EVDEV_KEY_A: u32 = 30;
+const EVDEV_LEFT_SHIFT: u32 = 42;
 const EVDEV_KEY_S: u32 = 31;
+
+/// The opcodes of two `zwp_text_input_v3` requests.
+const SET_TEXT_CHANGE_CAUSE: u16 = 4;
+const SET_CONTENT_TYPE: u16 = 5;
 
 /// How long to wait for the compositor to answer.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -310,6 +317,42 @@ fn an_editor_the_keyboard_leaves_hears_leave() {
     );
 }
 
+/// A later protocol's content type or change cause is dropped, and the editor
+/// goes on.
+#[test]
+fn a_content_type_the_compositor_does_not_know_is_ignored() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut chrome = compositor.chrome();
+    let mut ime = Peer::an_input_method(&compositor);
+    let mut editor = Raw::connected(&compositor);
+    let text_input = editor.text_input();
+    editor.drawn_window((300, 200));
+    editor.roundtrip();
+    let app_id = appeared(&mut chrome);
+    chrome
+        .say(&ChromeMessage::FocusApp { app_id })
+        .expect("the chrome socket takes a focus");
+    editor.waits_for("text input entered", 1);
+
+    text_input.enable();
+    editor.send(&text_input, SET_TEXT_CHANGE_CAUSE, &[999]);
+    editor.send(&text_input, SET_CONTENT_TYPE, &[0x8000_0000, 999]);
+    text_input.set_surrounding_text("typed".to_string(), 5, 5);
+    text_input.commit();
+    editor.roundtrip();
+
+    assert!(
+        ime.waits_for("surrounding_text(\"typed\")", 1),
+        "the input method never heard the editor; it heard {}",
+        ime.said()
+    );
+    assert!(
+        !ime.said().contains("content_type") && !ime.said().contains("text_change_cause"),
+        "the input method heard {}",
+        ime.said()
+    );
+}
+
 /// The seat takes one input method. A second hears `unavailable`, and the
 /// first keeps working.
 #[test]
@@ -417,6 +460,104 @@ fn a_grabbing_input_method_hears_the_window_s_keys() {
         "the key went to the input method, not the window; it traced:\n{}",
         editor.trace()
     );
+}
+
+/// A key the window hears go down before an input method grabs the keyboard,
+/// and that comes up after: a window never told would repeat it for good.
+#[test]
+fn a_key_held_as_an_input_method_grabs_comes_up_in_the_window() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut chrome = compositor.chrome();
+    let mut ime = Peer::an_input_method(&compositor);
+    let (mut editor, app_id) = a_focused_editor(&compositor, &mut chrome, "editor");
+    assert!(ime.waits_for("activate", 1), "it heard {}", ime.said());
+    a_key(&mut chrome, &app_id, true);
+    assert!(editor.wait_for_trace(", 30, 1)", 1));
+
+    let handle = ime.queue.handle();
+    let _grab = ime.input_method().grab_keyboard(&handle, ());
+    ime.roundtrip();
+    a_key(&mut chrome, &app_id, false);
+
+    assert!(
+        editor.wait_for_trace(", 30, 0)", 1),
+        "the window holds the key for good; it traced:\n{}\nthe input method heard {}",
+        editor.trace(),
+        ime.said()
+    );
+    assert!(!ime.said().contains("key(30, 0)"));
+}
+
+/// The input method follows the modifiers, so it hears a held one come up too.
+#[test]
+fn a_modifier_held_as_an_input_method_grabs_comes_up_for_both() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut chrome = compositor.chrome();
+    let mut ime = Peer::an_input_method(&compositor);
+    let (mut editor, app_id) = a_focused_editor(&compositor, &mut chrome, "editor");
+    assert!(ime.waits_for("activate", 1), "it heard {}", ime.said());
+    let mut shift = |pressed| {
+        chrome
+            .say(&ChromeMessage::Key {
+                app_id: app_id.clone(),
+                keycode: EVDEV_LEFT_SHIFT,
+                pressed,
+            })
+            .expect("the chrome socket takes a key");
+    };
+    shift(true);
+    assert!(editor.wait_for_trace(", 42, 1)", 1));
+
+    let handle = ime.queue.handle();
+    let _grab = ime.input_method().grab_keyboard(&handle, ());
+    ime.roundtrip();
+    shift(false);
+
+    assert!(ime.waits_for("key(42, 0)", 1), "it heard {}", ime.said());
+    assert!(
+        editor.wait_for_trace(", 42, 0)", 1),
+        "the window holds Shift for good; it traced:\n{}",
+        editor.trace()
+    );
+}
+
+/// An input method that goes away with a key down leaves the window typing.
+#[test]
+fn a_key_an_input_method_held_as_it_left_types_again() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut chrome = compositor.chrome();
+    let mut ime = Peer::an_input_method(&compositor);
+    let (mut editor, app_id) = a_focused_editor(&compositor, &mut chrome, "editor");
+    assert!(ime.waits_for("activate", 1), "it heard {}", ime.said());
+    let handle = ime.queue.handle();
+    ime.input_method().grab_keyboard(&handle, ());
+    ime.roundtrip();
+    a_key(&mut chrome, &app_id, true);
+    assert!(ime.waits_for("key(30, 1)", 1), "it heard {}", ime.said());
+
+    drop(ime);
+    compositor.wait_for_log("input method: gone; the seat takes another");
+    a_key(&mut chrome, &app_id, false);
+    a_key(&mut chrome, &app_id, true);
+    a_key(&mut chrome, &app_id, false);
+
+    assert!(
+        editor.wait_for_trace(", 30, 1)", 1) && editor.wait_for_trace(", 30, 0)", 1),
+        "the window heard no key once the input method left; it traced:\n{}",
+        editor.trace()
+    );
+    assert_eq!(editor.trace().matches(", 30, 1)").count(), 1);
+}
+
+/// `a` from the page, down or up.
+fn a_key(chrome: &mut test_chrome::Chrome, app_id: &str, pressed: bool) {
+    chrome
+        .say(&ChromeMessage::Key {
+            app_id: app_id.to_string(),
+            keycode: EVDEV_KEY_A,
+            pressed,
+        })
+        .expect("the chrome socket takes a key");
 }
 
 /// A virtual keyboard's keys reach the focused window.
@@ -729,6 +870,49 @@ fn a_page_field(text: &str) -> ChromeMessage {
             cursor: Some([200, 100, 2, 18]),
         },
     }
+}
+
+/// A page can put a NUL in its field, and the on-screen keyboard's page can
+/// type one. Wayland's strings hold none, so each is sent as a space.
+#[test]
+fn a_nul_in_a_pages_text_reaches_the_input_method_as_a_space() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut chrome = compositor.chrome();
+    the_screen_keyboard(&mut chrome, &compositor, 7);
+    chrome
+        .say(&a_page_field("a\0b"))
+        .expect("the chrome socket takes a field");
+    let field = keyboard_editor(&mut chrome, &compositor, 7);
+    assert_eq!(
+        field.surrounding.map(|surrounding| surrounding.text),
+        Some("a b".to_string()),
+    );
+
+    let typed = SystemRequest::ScreenKeyboardInput {
+        preedit: Some(Preedit {
+            text: "c\0d".to_string(),
+            cursor_begin: 3,
+            cursor_end: 3,
+        }),
+        commit: Some("e\0f".to_string()),
+        delete: None,
+    };
+    chrome
+        .say(&ChromeMessage::SystemRequest {
+            id: 8,
+            request: typed,
+        })
+        .expect("the chrome socket takes a system call");
+    let HostMessage::Composition {
+        preedit, commit, ..
+    } = composed(&mut chrome, &compositor)
+    else {
+        unreachable!("the wait matched on this variant")
+    };
+    assert_eq!(
+        (preedit.map(|preedit| preedit.text), commit),
+        (Some("c d".to_string()), Some("e f".to_string())),
+    );
 }
 
 /// The browser's next composition, waiting for it.
