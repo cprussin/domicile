@@ -2,10 +2,13 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::os::unix::fs::symlink;
+use std::fs;
+use std::os::unix::fs::{symlink, MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use domicile_app_host::{answer, downloads, edited, read_message, watched, write_message, Host};
+use domicile_app_host::{
+    answer, downloads, edited, read_message, replace, watched, write_message, Host, Rereads,
+};
 use domicile_config::AdBlocking;
 use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
@@ -19,7 +22,9 @@ use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
 use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange};
 use domicile_control::{ExportTo, Request, Response, SettingsFiles};
-use domicile_protocol::{DisplayHdr, LogLevel, LogLevels, MonitorInfo};
+use domicile_protocol::{
+    DesktopStatus, DisplayHdr, HostMessage, LogLevel, LogLevels, MonitorInfo, Theme,
+};
 use serde_json::{json, Value};
 
 #[test]
@@ -849,6 +854,83 @@ fn an_edit_to_a_linked_file_may_change_each_file_it_leads_to() {
             at("config/loop.ts"),
         ]
     );
+}
+
+#[test]
+fn a_linked_file_is_replaced_whole_and_its_link_and_mode_kept() {
+    let home = tempfile::tempdir().expect("a directory");
+    let dotfiles = home.path().join("dotfiles");
+    fs::create_dir(&dotfiles).expect("a directory");
+    let file = dotfiles.join("domicile.json");
+    fs::write(&file, "old").expect("the file is written");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).expect("its mode is set");
+    let link = home.path().join("domicile.json");
+    symlink(&file, &link).expect("a link");
+    let before = fs::metadata(&file).expect("the file").ino();
+
+    replace(&link, "new").expect("it is replaced");
+
+    assert_eq!(fs::read_link(&link).expect("still a link"), file);
+    assert_eq!(fs::read_to_string(&file).expect("the file"), "new");
+    let after = fs::metadata(&file).expect("the file");
+    assert_eq!(after.permissions().mode() & 0o777, 0o640);
+    // A new inode: the old text was whole until the new text was.
+    assert_ne!(after.ino(), before);
+    assert_eq!(
+        fs::read_dir(&dotfiles).expect("the directory").count(),
+        1,
+        "nothing is left beside it"
+    );
+}
+
+#[test]
+fn a_file_in_a_directory_that_takes_no_new_file_is_still_written() {
+    let home = tempfile::tempdir().expect("a directory");
+    let file = home.path().join("domicile.json");
+    fs::write(&file, "old").expect("the file is written");
+    // Root may write there all the same, and replaces the file.
+    fs::set_permissions(home.path(), fs::Permissions::from_mode(0o555)).expect("its mode is set");
+
+    let written = replace(&file, "new");
+
+    fs::set_permissions(home.path(), fs::Permissions::from_mode(0o755)).expect("its mode is set");
+    written.expect("it is written");
+    assert_eq!(fs::read_to_string(&file).expect("the file"), "new");
+}
+
+#[test]
+fn the_app_reads_again_once_the_desk_unlocks() {
+    // What it asks while the desk is locked is dropped.
+    let mut rereads = Rereads::default();
+    let told = [false, false, true, true, false, false].map(|locked| rereads.on(&status(locked)));
+    assert_eq!(told, [false, false, false, false, true, false]);
+}
+
+#[test]
+fn the_app_reads_again_when_temporary_changes_change_after_the_first() {
+    // The first are the changes as they stand, which the app asks for itself.
+    let mut rereads = Rereads::default();
+    let told = [status(false), overrides(), status(false), overrides()]
+        .map(|message| rereads.on(&message));
+    assert_eq!(told, [false, false, false, true]);
+}
+
+fn overrides() -> HostMessage {
+    HostMessage::ConfigOverrides {
+        overrides: vec![],
+        refused: None,
+    }
+}
+
+fn status(locked: bool) -> HostMessage {
+    HostMessage::Status(DesktopStatus {
+        theme: Theme::Dark,
+        locked,
+        keymap: None,
+        screens_off: false,
+        held_awake_by: vec![],
+        capturing: vec![],
+    })
 }
 
 /// An extension id.

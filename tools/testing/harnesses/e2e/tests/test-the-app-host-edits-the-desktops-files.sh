@@ -8,7 +8,8 @@
 # the binary: the framing on real pipes, reading and writing real files, the
 # read-only check, and the change notice when a file is edited elsewhere or a
 # temporary change is made. The desktop is a fake that answers
-# `settings_files` and holds a `subscribe` to the temporary changes open.
+# `settings_files` and holds a `subscribe` to the temporary changes and the lock
+# open.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/../../../../.." && pwd)"
@@ -54,7 +55,7 @@ def desktop():
     while True:
         conn, _ = server.accept()
         request = json.loads(conn.makefile().readline())
-        if request == {"type": "subscribe", "topics": ["config-overrides"]}:
+        if request == {"type": "subscribe", "topics": ["config-overrides", "status"]}:
             conn.sendall(heard([]))
             following.append(conn)
             followed.set()
