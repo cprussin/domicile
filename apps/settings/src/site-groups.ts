@@ -73,13 +73,13 @@ export const resetSite = (
     }));
 
 /**
- * A site as a person reads it: a web site's host, an installed extension's
- * name, or the whole origin.
+ * A site as a person reads it: the host of one served over https, an installed
+ * extension's name, or the whole origin. So an http site and the https one of
+ * the same host read apart.
  */
 export const siteName = (origin: string, names: ExtensionNames): string => {
   const url = new URL(origin);
   switch (url.protocol) {
-    case "http:":
     case "https:":
       return url.host;
     case "chrome-extension:":
