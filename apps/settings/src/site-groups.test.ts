@@ -84,7 +84,16 @@ describe(sites, () => {
 describe(siteName, () => {
   it("names a web site by its host, and keeps a port that is not the default", () => {
     expect(siteName("https://meet.example", NAMES)).toBe("meet.example");
-    expect(siteName("http://127.0.0.1:8000", NAMES)).toBe("127.0.0.1:8000");
+    expect(siteName("https://meet.example:8443", NAMES)).toBe(
+      "meet.example:8443",
+    );
+  });
+
+  it("names a site served over http by its whole origin", () => {
+    expect(siteName("http://meet.example", NAMES)).toBe("http://meet.example");
+    expect(siteName("http://127.0.0.1:8000", NAMES)).toBe(
+      "http://127.0.0.1:8000",
+    );
   });
 
   it("names an installed extension by its name, and another by its origin", () => {
