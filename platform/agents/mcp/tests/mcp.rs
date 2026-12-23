@@ -379,16 +379,115 @@ fn exec_runs_its_argv_for_the_agents_seat_on_its_own_workspace() {
     );
 }
 
+/// What `domicile` runs to open an agent's windows beside the user's.
+const WITH_USER: &str = "send-shell --agent 7 workspace with_user";
+
+/// Native window `id` titled `title`, held by the agent's seat, as
+/// `list-windows --json` prints it.
+fn a_programs_window(id: &str, title: &str) -> Value {
+    json!({
+        "id": id, "kind": "native", "title": title, "app": "kitty", "pid": 4,
+        "size": [800.0, 600.0], "focused": false, "urgent": false,
+        "held_by": "agent-7", "focused_by": "agent-7", "url": null,
+        "private": false, "engine_id": null,
+    })
+}
+
 #[test]
-fn open_and_exec_show_what_they_open_to_the_user_when_asked() {
-    // Every open says where, so one shown never leaves the next with the user.
+fn a_program_shown_to_the_user_is_the_only_window_that_opens_beside_theirs() {
+    let (mut ran, mut listed) = (Vec::new(), 0);
+    let replies = served(
+        &[call(
+            "exec",
+            json!({"argv": ["kitty"], "show_to_user": true}),
+        )],
+        |args: &[String]| {
+            if args[0] == "idle-time" {
+                return idle_for(AWAY);
+            }
+            ran.push(args.join(" "));
+            if args[0] != "list-windows" {
+                return printed("");
+            }
+            listed += 1;
+            // The agent already had a window, and the program takes a while.
+            let old = a_programs_window("w1", "notes");
+            printed(&match listed {
+                1 | 2 => json!([old]).to_string(),
+                _ => json!([old, a_programs_window("w2", "kitty")]).to_string(),
+            })
+        },
+    );
+    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
     assert_eq!(
-        runs_for("exec", json!({"argv": ["kitty"], "show_to_user": true})),
+        replies[0]["result"]["content"][0]["text"],
+        "Opened window w2, \"kitty\"."
+    );
+    assert_eq!(
+        ran,
         [
-            "send-shell --agent 7 workspace with_user",
-            "exec --agent 7 kitty"
+            WITH_USER,
+            "list-windows --json",
+            "exec --agent 7 kitty",
+            "list-windows --json",
+            "list-windows --json",
+            OWN,
         ]
     );
+}
+
+#[test]
+fn a_page_shown_to_the_user_is_the_only_window_that_opens_beside_theirs() {
+    let mut ran = Vec::new();
+    served(
+        &[call(
+            "open",
+            json!({"target": "https://example.com/", "show_to_user": true}),
+        )],
+        opening(&mut ran),
+    );
+    assert_eq!(ran.first().map(String::as_str), Some(WITH_USER));
+    assert_eq!(ran.last().map(String::as_str), Some(OWN));
+}
+
+#[test]
+fn a_program_still_to_show_opens_beside_the_users_when_it_does() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call(
+            "exec",
+            json!({"argv": ["gimp"], "show_to_user": true}),
+        )],
+        |args: &[String]| match args[0].as_str() {
+            "idle-time" => idle_for(AWAY),
+            "list-windows" => printed("[]"),
+            _ => {
+                ran.push(args.join(" "));
+                printed("")
+            }
+        },
+    );
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "No window of yours showed it within 5 s: list_windows lists it once it does."
+    );
+    assert_eq!(ran, [WITH_USER, "exec --agent 7 gimp"]);
+}
+
+#[test]
+fn a_site_shown_as_an_app_is_not_waited_for() {
+    // It may be the user's open one.
+    assert_eq!(
+        runs_for(
+            "open",
+            json!({"target": "https://example.com", "app": true, "show_to_user": true})
+        ),
+        [WITH_USER, "open --agent 7 --app https://example.com"]
+    );
+}
+
+#[test]
+fn open_leaves_what_it_opens_on_the_agents_workspace_unless_asked() {
     assert_eq!(
         runs_for(
             "open",

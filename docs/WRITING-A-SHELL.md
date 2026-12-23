@@ -1015,7 +1015,8 @@ bindKeys(
   alone; a window whose `agent` or `heldBy` names that seat then opens on it.
   An agent that chose none gets a workspace no screen shows. The MCP's `open`
   and `exec` send `workspace with_user` before opening a window the agent
-  shows the user, and `workspace own` before any other.
+  shows the user and `workspace own` once it shows, and `workspace own` before
+  any other.
 - `commands` describes what `onCommand` runs: `domicile list-shell-commands`
   (and `send-shell --help`) prints it. `window: true` marks a command that
   acts on a window, which then takes `--window <id>` after its first word.

@@ -997,38 +997,70 @@ fn in_a_keyed_field<D: FnMut(&[String]) -> io::Result<Ran>>(
     Ok(Ok(false))
 }
 
-/// What `open` answers once agent `seat`'s keyboard is in a browser window
-/// that is none of `before`, the windows listed before it opened: the window
-/// and its title once its page loads, or that none showed within
-/// [`LOADS_WITHIN`].
+/// The window a call opened for the agent, and what to answer about it. The
+/// window's id is `None` when none showed in time.
+pub(super) struct Opened {
+    pub window: Option<String>,
+    pub said: String,
+}
+
+/// The window of kind `kind` that agent `seat`'s keyboard is in and that is
+/// none of `before`, the windows listed before the call opened it, waiting up
+/// to `within` for it.
+pub(super) fn showed(
+    seat: u32,
+    kind: WindowKind,
+    before: &[String],
+    within: Duration,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+) -> io::Result<Opened> {
+    let started = Instant::now();
+    loop {
+        let windows = match listed(domicile)? {
+            Ok(windows) => windows,
+            Err(why) => {
+                return Ok(Opened {
+                    window: None,
+                    said: format!("Its window could not be listed: {why}"),
+                })
+            }
+        };
+        if let Some(window) = windows.into_iter().find(|window| {
+            window.kind == kind
+                && window.focused_by.as_deref() == Some(format!("agent-{seat}").as_str())
+                && !before.contains(&window.id)
+        }) {
+            return Ok(Opened {
+                said: format!("Opened window {}, {:?}.", window.id, window.title),
+                window: Some(window.id),
+            });
+        }
+        if started.elapsed() >= within {
+            return Ok(Opened {
+                window: None,
+                said: format!(
+                    "No window of yours showed it within {} s: list_windows lists it once it does.",
+                    within.as_secs()
+                ),
+            });
+        }
+        std::thread::sleep(ASKS_EVERY);
+    }
+}
+
+/// [`showed`] for the browser window `open` opened on a page, answering its
+/// title once the page loads.
 pub(super) fn opened(
     seat: u32,
     before: &[String],
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
-) -> io::Result<String> {
-    let started = Instant::now();
-    let window = loop {
-        let windows = match listed(domicile)? {
-            Ok(windows) => windows,
-            Err(why) => return Ok(format!("Its window could not be listed: {why}")),
-        };
-        if let Some(window) = windows.into_iter().find(|window| {
-            window.kind == WindowKind::Browser
-                && window.focused_by.as_deref() == Some(format!("agent-{seat}").as_str())
-                && !before.contains(&window.id)
-        }) {
-            break window.id;
-        }
-        if started.elapsed() >= LOADS_WITHIN {
-            return Ok(format!(
-                "No window of yours showed it within {} s: list_windows lists it once it does.",
-                LOADS_WITHIN.as_secs()
-            ));
-        }
-        std::thread::sleep(ASKS_EVERY);
+) -> io::Result<Opened> {
+    let opened = showed(seat, WindowKind::Browser, before, LOADS_WITHIN, domicile)?;
+    let Some(id) = &opened.window else {
+        return Ok(opened);
     };
     let mut page = Page {
-        window: window.clone(),
+        window: id.clone(),
         agent: None,
         view: None,
         domicile,
@@ -1043,14 +1075,17 @@ pub(super) fn opened(
     let title = match listed(page.domicile)? {
         Ok(windows) => windows
             .into_iter()
-            .find(|listed| listed.id == window)
+            .find(|listed| listed.id == *id)
             .map_or_else(
                 || "closed".to_string(),
                 |listed| format!("{:?}", listed.title),
             ),
         Err(why) => format!("its title could not be read: {why}"),
     };
-    Ok(format!("Opened browser window {window}, {title}. {note}"))
+    Ok(Opened {
+        said: format!("Opened browser window {id}, {title}. {note}"),
+        ..opened
+    })
 }
 
 /// The windows `domicile list-windows` lists, or why it lists none.
