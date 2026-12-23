@@ -85,4 +85,39 @@ describe("useModifiers", () => {
     says({ ...HELD, meta: false });
     expect(result.current.modifiers).toEqual({ meta: true, shift: false });
   });
+
+  it("says while any modifier is down, a spent Shift too", () => {
+    const { domicile } = client();
+    const { result } = renderHook(() => useModifiers(domicile));
+    expect(result.current.anyHeld).toBe(false);
+    for (const [key, flag] of [
+      ["Alt", "altKey"],
+      ["Control", "ctrlKey"],
+      ["Meta", "metaKey"],
+      ["Shift", "shiftKey"],
+    ] as const) {
+      act(() => {
+        fireEvent.keyDown(document, { [flag]: true, key });
+      });
+      act(() => {
+        result.current.spendShift();
+      });
+      expect(result.current.anyHeld).toBe(true);
+      // Chromium on Wayland reports a release with the flag still set.
+      act(() => {
+        fireEvent.keyUp(document, { [flag]: true, key });
+      });
+      expect(result.current.anyHeld).toBe(false);
+    }
+  });
+
+  it("says while a browser window's page hears one down", () => {
+    const { domicile, says } = client();
+    const { result } = renderHook(() => useModifiers(domicile));
+    focusBrowserWindow();
+    says({ ...HELD, ctrl: true, meta: false });
+    expect(result.current.anyHeld).toBe(true);
+    says({ ...HELD, meta: false });
+    expect(result.current.anyHeld).toBe(false);
+  });
 });

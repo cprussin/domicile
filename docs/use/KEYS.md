@@ -47,6 +47,7 @@ or Super key).
 | Meta+Space, Meta+D, Meta+T, spreading three fingers | [The launcher](LAUNCHER.md) |
 | Meta+Return | The [terminal](FIRST-STEPS.md#open-a-terminal) your config names |
 | Meta+Shift+T | Bring back the window you closed last, where it was |
+| Meta+M, held | [Dictation](DICTATION.md): talk, and let go to have it typed |
 | Meta+Shift+V | [Clipboard history](CLIPBOARD.md) |
 | Meta+Shift+Space | Open the copied address, or search for the copied text |
 | Meta+Shift+Return | Lock |
@@ -83,7 +84,7 @@ import {
 
 export const Shell = runManganese({
   keybindings: {
-    keybindings: { ...DEFAULT_KEYBINDINGS, "Meta+m": exec("rhythmbox") },
+    keybindings: { ...DEFAULT_KEYBINDINGS, "Meta+n": exec("rhythmbox") },
   },
 });
 ```

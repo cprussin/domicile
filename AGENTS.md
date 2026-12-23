@@ -286,6 +286,7 @@ How to use, configure and debug Domicile. No authority level.
 | [/docs/SHELL-PACKAGING.md](/docs/SHELL-PACKAGING.md) | Packaging a shell: required Vite settings, inlined CSS, avoiding a theme flash, distributing, building with `domicile`. |
 | [/docs/DISPLAYS.md](/docs/DISPLAYS.md) | Displays on a tty: display-list sources, profiles, which connectors light, pointer crossing, tablets, rotation, shell windows per CRTC, monitor names. |
 | [/docs/CASTING-TO-TVS.md](/docs/CASTING-TO-TVS.md) | Casting to TVs: Google Cast in the engine, `domicile-miracast` for Miracast, Extend onto a virtual monitor or Cast… through the share picker. |
+| [/docs/SPEECH.md](/docs/SPEECH.md) | Speech to text on this computer: `domicile-speech` and `domicile-speech-model`, their lines, the model and why it was picked. |
 | [/docs/IDLE.md](/docs/IDLE.md) | Idle blanking, `HostMessage::Idle`, idle inhibitors, sleeping the monitors on demand, and log lines to check on hardware. |
 | [/docs/LOCK.md](/docs/LOCK.md) | The screen lock: where it is enforced, request categories, ordering, verifiers, passphrase checks, fail-closed PAM, log lines. |
 | [/docs/TTY-SESSION.md](/docs/TTY-SESSION.md) | DRM master, console switching through logind, suspend, and input from logind. |
@@ -316,6 +317,7 @@ How to use, configure and debug Domicile. No authority level.
 | [/shells/manganese/shell/docs/CUSTOM-BAR-ITEMS.md](/shells/manganese/shell/docs/CUSTOM-BAR-ITEMS.md) | Styling custom bar items. |
 | [/shells/manganese/launcher/docs/LAUNCHER.md](/shells/manganese/launcher/docs/LAUNCHER.md) | Launcher row order, sources and previews. |
 | [/shells/manganese/clipboard/docs/CLIPBOARD.md](/shells/manganese/clipboard/docs/CLIPBOARD.md) | Clipboard history and the browser-window clipboard on tty vs nested. |
+| [/shells/manganese/dictation/docs/DICTATION.md](/shells/manganese/dictation/docs/DICTATION.md) | Dictation while a chord is held: its states, which window gets the text, and how it is typed. |
 | [/shells/manganese/wallpaper/docs/WALLPAPER.md](/shells/manganese/wallpaper/docs/WALLPAPER.md) | Wallpaper rotation, per-theme photos, crossfade, sources. |
 | [/shells/manganese/shell/docs/SOURCE.md](/shells/manganese/shell/docs/SOURCE.md) | How the root composes manganese's packages, and its source map. |
 

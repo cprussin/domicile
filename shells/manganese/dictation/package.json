@@ -1,0 +1,79 @@
+{
+  "dependencies": {
+    "@cprussin/option-result": "catalog:",
+    "@domicile-desktop/sdk": "workspace:*",
+    "@domicile-desktop/sdk-component-library": "workspace:*",
+    "@domicile-desktop/sdk-react": "workspace:*",
+    "@pandacss/dev": "catalog:",
+    "@phosphor-icons/react": "catalog:",
+    "react": "catalog:",
+    "zod": "catalog:"
+  },
+  "description": "Manganese's dictation: speech typed into the focused window while a chord is held.",
+  "devDependencies": {
+    "@cprussin/tsconfig": "catalog:",
+    "@domicile-desktop/test-support": "workspace:*",
+    "@pandacss/preset-panda": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/bun": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "postcss": "catalog:",
+    "typescript": "catalog:"
+  },
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "exports": {
+    "./Dictation": "./src/Dictation.tsx",
+    "./useDictation": "./src/useDictation.ts"
+  },
+  "files": [
+    "src/**",
+    "styled-system/**",
+    "!src/**/*.test.ts",
+    "!src/**/*.test.tsx"
+  ],
+  "license": "MIT",
+  "name": "@domicile-desktop/manganese-dictation",
+  "policy": {
+    "layer": "manganese",
+    "programs": {
+      "domicile": {
+        "files": {
+          "src/typing.ts": 1
+        },
+        "why": "Types what was said with `domicile type`, in a window whose editor takes no text input, such as a game or an X11 app."
+      },
+      "domicile-speech": {
+        "files": {
+          "src/programs.ts": 1
+        },
+        "why": "Listens to the microphone while the dictation chord is held, and says what was said."
+      },
+      "domicile-speech-model": {
+        "files": {
+          "src/programs.ts": 1
+        },
+        "why": "Downloads the speech model, once the user asks for it on the set-up card."
+      }
+    }
+  },
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "directory": "shells/manganese/dictation",
+    "type": "git",
+    "url": "git+https://github.com/cprussin/domicile.git"
+  },
+  "scripts": {
+    "prepare": "panda codegen --log-level silent",
+    "test:types": "tsc --noEmit",
+    "test:unit": "bun test"
+  },
+  "type": "module",
+  "version": "0.0.0"
+}

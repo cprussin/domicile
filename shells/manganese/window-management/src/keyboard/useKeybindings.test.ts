@@ -18,6 +18,8 @@ import { useKeybindings } from "./useKeybindings";
 const KEYS: ShellKeybindings = {
   keybindings: {
     "Meta+l": KeyAction.SendShell(["focus", "right"]),
+    "Meta+m": KeyAction.SendShell(["dictation", "start"]),
+    "Meta+n": KeyAction.SendShell(["dictation", "stop"]),
     "Meta+o": KeyAction.SendShell(["overview"]),
     "Meta+Return": KeyAction.SendShell(["terminal"]),
     "Meta+r": KeyAction.Mode("resize"),
@@ -204,6 +206,14 @@ describe("useKeybindings", () => {
       WindowAction.LayerRaised(),
       WindowAction.LayerLowered(),
     ]);
+  });
+
+  it("lets a dictation end, but not start, behind the launcher and the overview", () => {
+    for (const { acted, presses } of [bound(true), bound(false, true)]) {
+      presses("Meta+m");
+      presses("Meta+n");
+      expect(acted).toStrictEqual([WindowAction.DictationStopped()]);
+    }
   });
 
   it("says which command it does not know, and does nothing", () => {

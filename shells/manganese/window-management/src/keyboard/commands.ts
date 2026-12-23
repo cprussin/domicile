@@ -71,6 +71,12 @@ export const removeVirtualMonitor = () => command("virtual-monitor", "remove");
 export const nightLight = () => command("night-light");
 /** Take a screenshot, picking the area in a dialog. */
 export const screenshot = () => command("screenshot");
+/**
+ * Dictate into the focused window while the chord is held. Bind it to a chord
+ * with Ctrl, Alt or Meta, or its key types into the window too.
+ */
+export const dictation = () =>
+  KeyAction.Hold(command("dictation", "start"), command("dictation", "stop"));
 /** Switch to the next of the config's keymaps, or to the one named. */
 export const keymap = (name: string) => command("keymap", name);
 /** Step the default output's volume, or toggle its mute. */
@@ -175,6 +181,7 @@ export const DEFAULT_KEYBINDINGS: ModeKeybindings = {
   "Meta+e": layout("toggle split"),
   "Meta+f": fullscreen(),
   "Meta+g": group(),
+  "Meta+m": dictation(),
   "Meta+minus": scratchpad(),
   "Meta+o": overview(),
   "Meta+Return": terminal(),

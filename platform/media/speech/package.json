@@ -1,0 +1,21 @@
+{
+  "description": "Turns what the microphone hears into text on this computer, for dictation",
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/speech",
+  "policy": {
+    "layer": "platform",
+    "programs": {
+      "parec": {
+        "files": {
+          "src/microphone.rs": 1
+        },
+        "why": "Records the default microphone, from the program's start until it is told to stop, or for five minutes. What it hears stays in this process, which has no network access: it is turned into text and written to stdout."
+      }
+    }
+  },
+  "private": true,
+  "version": "0.0.0"
+}

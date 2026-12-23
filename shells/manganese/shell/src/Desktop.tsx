@@ -27,6 +27,11 @@ import { BROWSER_KEYS } from "@domicile-desktop/manganese-browser/browser-comman
 import { useBrowserProfiles } from "@domicile-desktop/manganese-browser/useBrowserProfile";
 import { Clipboard } from "@domicile-desktop/manganese-clipboard/Clipboard";
 import { useClipboard } from "@domicile-desktop/manganese-clipboard/useClipboard";
+import { Dictation } from "@domicile-desktop/manganese-dictation/Dictation";
+import {
+  useDictation,
+  useDictationFocus,
+} from "@domicile-desktop/manganese-dictation/useDictation";
 import { appSearch } from "@domicile-desktop/manganese-launcher/app-search";
 import type { ApplicationsConfig } from "@domicile-desktop/manganese-launcher/applications-config";
 import { Launcher } from "@domicile-desktop/manganese-launcher/Launcher";
@@ -264,7 +269,7 @@ export const Desktop = ({
   // Super returns the pointer to the page; Shift turns a drag into a resize.
   // Read from this page's key events and from the engine's report for browser
   // windows, whose keys this page never sees.
-  const { modifiers, spendShift } = useModifiers(domicile);
+  const { anyHeld, modifiers, spendShift } = useModifiers(domicile);
 
   // The compositor indexes the home directory and returns matches; the page
   // has no filesystem. Memoized because a new function would restart the
@@ -570,6 +575,11 @@ export const Desktop = ({
   // Once for the desk, so a portal's sign-in page opens once, not per bar.
   const portal = useCaptivePortal(domicile);
 
+  const dictation = useDictation(domicile, {
+    locked: lock.locked,
+    modifierHeld: anyHeld,
+  });
+
   // Shift is spent whether or not a window was floated: the user pressed it
   // for the chord, so it should not carry over to the next window. Both the
   // page's keydown and the compositor's forwarded chords come through here.
@@ -620,6 +630,14 @@ export const Desktop = ({
         }
         case WindowActionKind.IdleInhibitorToggled: {
           deskIdleInhibitor(domicile).toggle();
+          break;
+        }
+        case WindowActionKind.DictationStarted: {
+          dictation.press();
+          break;
+        }
+        case WindowActionKind.DictationStopped: {
+          dictation.release();
           break;
         }
         case WindowActionKind.NightLightToggled: {
@@ -686,6 +704,7 @@ export const Desktop = ({
     [
       act,
       brightnessKeys,
+      dictation,
       dismissNotifications,
       domicile,
       closeNotifications,
@@ -743,6 +762,21 @@ export const Desktop = ({
       [act],
     ),
   );
+
+  // While a desktop panel is open the page keeps the keyboard; see
+  // `AppWindow`. Extension popups, dialogs and the lock screen count.
+  const behindPanel =
+    windows.launcherOpen ||
+    windows.overviewOpen ||
+    windows.clipboardOpen ||
+    asks ||
+    openingWith !== undefined ||
+    opened !== undefined ||
+    notificationsOpen ||
+    heldPanels > 0 ||
+    overlays.held ||
+    lock.locked;
+  useDictationFocus(dictation, behindPanel ? undefined : windows.activeId);
 
   // The panels' callbacks and the lock screen's bar, memoized so a panel
   // redraws only when what it shows changes.
@@ -1032,20 +1066,7 @@ export const Desktop = ({
         {screens.length > 0 && (
           <Stage
             activeId={windows.activeId}
-            behindPanel={
-              windows.launcherOpen ||
-              windows.overviewOpen ||
-              windows.clipboardOpen ||
-              asks ||
-              openingWith !== undefined ||
-              opened !== undefined ||
-              notificationsOpen ||
-              heldPanels > 0 ||
-              overlays.held ||
-              lock.locked
-            }
-            // While a desktop panel is open the page keeps the keyboard; see
-            // `AppWindow`. Extension popups, dialogs and the lock screen count.
+            behindPanel={behindPanel}
             clientIcons={clientIcons}
             domicile={domicile}
             draggingId={windows.draggingId}
@@ -1177,6 +1198,10 @@ export const Desktop = ({
             />
           )}
         </PinnedDialog>
+        {/* Not over the lock screen, which it would show words on. */}
+        {!lock.locked && (
+          <Dictation dictation={dictation} screen={windows.focused} />
+        )}
         {/*
         Over the windows and under every panel, so a toast never covers the
         launcher. On the screen with the keyboard. Hidden while locked or
