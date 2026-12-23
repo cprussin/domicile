@@ -1894,7 +1894,7 @@ const KEYS = 20;
 /**
  * The language servers and other helpers an editor's extensions started,
  * by script, from `editorProcesses`: the same on every desktop, or one
- * editor did less work. The runtimes' own processes (Electron's, bun's)
+ * editor did less work. The runtimes' own processes (Electron's, the engine's Node's)
  * differ by design and aren't compared.
  */
 export const editorHelpers = (listed: readonly string[]): string[] =>
@@ -1912,7 +1912,7 @@ export const editorHelpers = (listed: readonly string[]): string[] =>
 /**
  * The editor's processes on each desktop, in its first run: its extension
  * host and every helper an extension started, which a reader can compare
- * (Domicile's run on bun, the others' on Electron's Node).
+ * (Domicile's on its engine's Node, the others' on their Electron's).
  */
 const editorProcesses = (rows: readonly Row[]): string[] => {
   const listed = rows.filter((row) => row.editorProcesses.length > 0);
