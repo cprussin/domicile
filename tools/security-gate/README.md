@@ -20,11 +20,16 @@ bun run turbo test --filter=@domicile-desktop/test-security
 ## How it runs
 
 - `.github/workflows/security-gate.yml` runs `src/main.ts` from main's checkout
-  on each push to a pull request, and again on each new comment that holds an
-  armored PGP signature (no other comment can change the verdict). A push
+  on each push to a pull request someone is landing or signing: one labeled
+  `ready to land`, `full tests` or `ready to sign`, or with auto-merge on. It
+  also runs when one gets that label or auto-merge, is edited or reopened, and
+  on each new comment that holds an armored PGP signature (no other comment
+  can change the verdict). A push
   reaches it as `workflow_run` of `security-gate-trigger.yml`, a pull request
   run with no secrets, so `pull_request_target` stays blocked (GitHub's
-  default on public repositories). Nothing from that run is trusted.
+  default on public repositories). From that run it trusts only
+  its name saying nobody is landing the pull request, which can only leave one
+  without a verdict, or on the head's older pass until the next sweep.
 - It reads the pull request as data: `git diff` against main and its comments.
   A pull request into any other branch fails: a status belongs to a commit,
   so a head judged against another base would pass into main too.
@@ -44,9 +49,9 @@ bun run turbo test --filter=@domicile-desktop/test-security
   the merge base decide it. Each push to main marks every open pull request
   pending. Those labeled `ready to land`, `full tests` or `ready to sign`,
   or with auto-merge on, are judged again in one job without the key. Any
-  other stays pending until it is one of those, or a push or signature starts
-  a run of its own, so the runners aren't filled for pull requests nobody is
-  landing. If main moves under that run, it needs the label. A
+  other stays pending until it is one of those, or is edited, reopened or
+  signed, so the runners aren't filled for pull requests nobody is landing. If
+  main moves under that run, it needs the label. A
   verdict is posted only if main is still where it was judged. That job's
   failures are posted, but each pass is judged again in a run of its own
   before it is: one pull request that broke the shared job could have

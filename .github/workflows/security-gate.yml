@@ -14,8 +14,10 @@ run-name: >-
 #
 # A push reaches it through security-gate-trigger.yml, a pull request run with
 # no secrets, as `workflow_run`. Not `pull_request_target`, which GitHub blocks
-# on public repositories by default. Nothing from the trigger's run is
-# trusted: only which branch moved, which GitHub reports.
+# on public repositories by default. Two things are read from the trigger's
+# run: which branch moved, which GitHub reports, and whether its name says
+# nobody is landing it, which only leaves it without a verdict, or
+# on its head's older pass until the next sweep.
 #
 # The status is posted by the `domicile-gate` GitHub App, and main's ruleset
 # requires `security-gate` from that app. Its key is in the `gate`
@@ -31,7 +33,8 @@ on:
   # carries its mark.
   schedule:
     - cron: "*/10 * * * *"
-  # A push to a pull request (security-gate-trigger.yml).
+  # A push to a pull request someone is landing or signing, or the label that
+  # says so (security-gate-trigger.yml). `find` and `run` skip any other.
   workflow_run:
     workflows: [Security gate trigger]
     types: [requested]
@@ -59,6 +62,7 @@ jobs:
   find:
     if: >-
       github.event_name == 'workflow_run'
+      && github.event.workflow_run.display_title != 'Security gate trigger, not landing'
       && (github.event.workflow_run.head_repository.id != github.event.repository.id
           || github.event.workflow_run.pull_requests[0].base.repo.id != github.event.repository.id
           || github.event.workflow_run.pull_requests[0].head.sha != github.event.workflow_run.head_sha
@@ -104,7 +108,8 @@ jobs:
       !cancelled() && (
         needs.find.outputs.number != ''
         || (needs.find.result == 'skipped' && (
-          github.event_name == 'workflow_run'
+          (github.event_name == 'workflow_run'
+            && github.event.workflow_run.display_title != 'Security gate trigger, not landing')
           || github.event_name == 'workflow_dispatch'
           || (github.event.issue.pull_request
               && contains(github.event.comment.body, '-----BEGIN PGP SIGNATURE-----')))))

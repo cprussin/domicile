@@ -13,8 +13,9 @@
 # Only a pull request someone is about to land or sign is judged again: one
 # labeled `ready to land`, `full tests` or `ready to sign`, or with auto-merge
 # on. Any other stays pending, so it can't merge, until it is one of those
-# (the next sweep judges it), or a push or signature starts a run of its own;
-# if main moves under that run, it needs the label. Judging every open one
+# (the label starts a run, or the next sweep judges it), or an edit, a reopen
+# or a signature starts a run of its own; if main moves under that run, it
+# needs the label. Judging every open one
 # filled the runners every time main moved. Whoever can label can already
 # merge, and a label only has a pull request judged.
 #
