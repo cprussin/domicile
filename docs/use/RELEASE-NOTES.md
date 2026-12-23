@@ -185,6 +185,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
 - The launcher finds files you just saved, and previews sites signed in to the row's profile.
 - Bar panels stay on their own screen and resize smoothly.
+- After you unplug a monitor you changed with `domicile configure-display`, the monitors you plug in next work again.
 - The launcher, clipboard and dialogs stay on the monitor they opened on, instead of jumping between monitors with your pointer, and your other monitors stay usable. The screenshot picker covers every monitor. [Windows](WINDOWS.md#tiling)
 - A bar panel you open right after clicking in a browser window no longer shuts as it opens.
 - Text files no app claims open in your text editor.

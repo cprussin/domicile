@@ -1368,6 +1368,25 @@ fn an_override_for_an_unplugged_monitor_waits() {
     );
 }
 
+/// Every monitor unplugged, or only virtual ones left, which are not matched.
+#[test]
+fn an_override_with_no_monitor_connected_waits() {
+    let output = Config::parse("{}").expect("no config parses").output;
+
+    let unplugged = output
+        .overridden(
+            &[],
+            &[DisplayOverride {
+                display: LAPTOP.to_string(),
+                scale: Some(2.0),
+                ..DisplayOverride::default()
+            }],
+        )
+        .expect("kept for when it is plugged in");
+
+    assert_eq!(unplugged.layout(&[]).unwrap(), None);
+}
+
 /// A docked laptop's panel turned off lights when the dock goes.
 #[test]
 fn the_only_monitor_plugged_in_is_lit_though_an_override_turns_it_off() {
