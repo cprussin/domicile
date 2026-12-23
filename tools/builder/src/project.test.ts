@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import {
+  buildTools,
   cacheKey,
   checkInstalls,
   missingPackages,
@@ -8,22 +9,83 @@ import {
   projectOf,
   settingsOf,
   specOf,
+  toolOutputsOf,
   uninstalledPackages,
   viteConfigOf,
 } from "./project";
 
+const holdsHome = (directory: string) =>
+  ["/", "/home", "/home/me"].includes(directory);
+
 describe("projectOf", () => {
+  it("is never a directory that holds the user's home", () => {
+    expect(
+      projectOf(
+        "/home/me/desk/bar/domicile.tsx",
+        (file) => file === "/home/me/package.json",
+        holdsHome,
+      ),
+    ).toBe("/home/me/desk/bar");
+  });
+
   it("is the nearest directory above the entry with a package.json", () => {
     const has = new Set(["/home/me/desk/package.json"]);
     expect(
-      projectOf("/home/me/desk/bar/domicile.tsx", (file) => has.has(file)),
+      projectOf(
+        "/home/me/desk/bar/domicile.tsx",
+        (file) => has.has(file),
+        holdsHome,
+      ),
     ).toBe("/home/me/desk");
   });
 
   it("is the entry's own directory where nothing above has one", () => {
-    expect(projectOf("/home/me/desk/domicile.tsx", () => false)).toBe(
-      "/home/me/desk",
-    );
+    expect(
+      projectOf("/home/me/desk/domicile.tsx", () => false, holdsHome),
+    ).toBe("/home/me/desk");
+  });
+});
+
+describe("toolOutputsOf", () => {
+  it("is what Panda writes in a project with a config for it", () => {
+    const has = new Set([
+      "/home/me/desk/panda.config.ts",
+      "/home/me/node_modules",
+      "/node_modules",
+    ]);
+    expect(toolOutputsOf("/home/me/desk", (file) => has.has(file))).toEqual([
+      {
+        directory: "/home/me/desk/styled-system",
+        within: "/home/me/desk",
+      },
+      {
+        directory: "/home/me/node_modules/.panda",
+        within: "/home/me/node_modules",
+      },
+    ]);
+  });
+
+  it("is nothing for a project without one", () => {
+    expect(toolOutputsOf("/home/me/desk", () => false)).toEqual([]);
+  });
+});
+
+describe("buildTools", () => {
+  it("is each package at the version the shell builds with, if it says", () => {
+    expect(
+      buildTools(["clsx", "react-kit", "vite"], {
+        devDependencies: { vite: "^8" },
+        peerDependencies: { "react-kit": "^2" },
+      }),
+    ).toEqual(["clsx", "react-kit@^2", "vite@^8"]);
+  });
+
+  it("leaves out a version only the shell's own workspace knows", () => {
+    expect(
+      buildTools(["react-kit", "vite"], {
+        devDependencies: { "react-kit": "workspace:*", vite: "catalog:" },
+      }),
+    ).toEqual(["react-kit", "vite"]);
   });
 });
 

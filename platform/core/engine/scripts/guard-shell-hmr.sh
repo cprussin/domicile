@@ -93,7 +93,8 @@ TRIES=$((FOR_SECONDS * 4))
 rm -f "$SERVER_LOG"
 bun "$ROOT/tools/builder/src/main.ts" \
   --serve "$STAGE/project/shell.js" --socket "$SOCKET" \
-  --domicile "$ROOT" --cache "$STAGE/cache" >"$SERVER_LOG" 2>&1 &
+  --domicile "$ROOT" --cache "$STAGE/cache" \
+  --confine "$ROOT/target/debug/domicile-confine" >"$SERVER_LOG" 2>&1 &
 STARTED+=($!)
 wait_for_line "$TRIES" '"step":"serving"' "$SERVER_LOG" || {
   annotate_from "guard-shell-hmr: the dev server never said it was serving" "$SERVER_LOG"

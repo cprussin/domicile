@@ -250,6 +250,10 @@
       "name": "@domicile-desktop/config",
       "version": "0.0.0",
     },
+    "platform/core/confine": {
+      "name": "@domicile-desktop/confine",
+      "version": "0.0.0",
+    },
     "platform/core/control": {
       "name": "@domicile-desktop/control",
       "version": "0.0.0",
@@ -531,11 +535,16 @@
       "version": "0.0.0",
       "dependencies": {
         "@domicile-desktop/sdk": "workspace:*",
+        "ses": "catalog:",
         "zod": "catalog:",
       },
       "devDependencies": {
         "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/test-harness-stories": "workspace:*",
+        "@domicile-desktop/test-runner": "workspace:*",
         "@types/bun": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
         "typescript": "catalog:",
         "vite": "catalog:",
       },
@@ -2349,6 +2358,7 @@
         "@cprussin/tsconfig": "catalog:",
         "@domicile-desktop/manganese": "workspace:*",
         "@domicile-desktop/sandbox": "workspace:*",
+        "@domicile-desktop/test-runner": "workspace:*",
         "@pandacss/dev": "catalog:",
         "@types/bun": "catalog:",
         "@vitejs/plugin-react": "catalog:",
@@ -2792,6 +2802,8 @@
     "@domicile-desktop/compositor": ["@domicile-desktop/compositor@workspace:platform/core/compositor"],
 
     "@domicile-desktop/config": ["@domicile-desktop/config@workspace:platform/core/config"],
+
+    "@domicile-desktop/confine": ["@domicile-desktop/confine@workspace:platform/core/confine"],
 
     "@domicile-desktop/control": ["@domicile-desktop/control@workspace:platform/core/control"],
 

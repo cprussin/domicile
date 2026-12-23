@@ -175,6 +175,9 @@ engine or Smithay:
   downloads their models. See [SPEECH.md](../SPEECH.md).
 - `domicile-files`: the service the Files app spawns to list, search
   and change folders, and to keep the trash other file managers share.
+- `domicile-confine`: runs a program that can open only the files it is given.
+  The builder installs and builds shells in it. See
+  [SHELL-BUILD-CONFINEMENT.md](SHELL-BUILD-CONFINEMENT.md).
 - `domicile-relay`: a server, not part of a desk, that passes web agents'
   connections to desks without decrypting them. See
   [AGENTS.md](../AGENTS.md#the-relay).

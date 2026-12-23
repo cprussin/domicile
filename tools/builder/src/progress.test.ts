@@ -49,4 +49,13 @@ describe("line", () => {
     );
     expect(line(Step.Failed("no"))).toBe('{"step":"failed","why":"no"}');
   });
+
+  it("leaves out what a terminal would act on in a name a package chose", () => {
+    expect(line(Step.Failed("no \u001b]0;x\u0007"))).toBe(
+      '{"step":"failed","why":"no ]0;x"}',
+    );
+    expect(line(Step.Installing(["a\u001b[2J"]))).toBe(
+      '{"packages":["a[2J"],"step":"installing"}',
+    );
+  });
 });

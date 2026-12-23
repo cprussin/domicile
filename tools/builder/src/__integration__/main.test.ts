@@ -19,6 +19,9 @@ import { noModule, packageProject, unpublished } from "../package";
 /** The Domicile checkout, which the builder builds with. */
 const ROOT = join(import.meta.dir, "../../../..");
 
+/** The checks here run without Rust. `tests/` has those of the box itself. */
+const UNCONFINED = join(import.meta.dir, "../../fixtures/unconfined");
+
 const MAIN = "tools/builder/src/main.ts";
 
 const VANILLA = join(ROOT, "examples/shells/vanilla/shell.js");
@@ -45,6 +48,8 @@ const build = async (entry: string, sandboxed: boolean) => {
       ROOT,
       "--cache",
       cache,
+      "--confine",
+      UNCONFINED,
     ],
     {
       cwd: ROOT,
@@ -107,11 +112,14 @@ const until = async (
 
 /** Runs the builder with `args`, its temporary files in `scratch`, and returns the last step it reports. */
 const lastStep = async (args: readonly string[], scratch = tmpdir()) => {
-  const child = Bun.spawn(["bun", join(ROOT, MAIN), ...args], {
-    cwd: ROOT,
-    env: { ...env, TMPDIR: scratch },
-    stdout: "pipe",
-  });
+  const child = Bun.spawn(
+    ["bun", join(ROOT, MAIN), ...args, "--confine", UNCONFINED],
+    {
+      cwd: ROOT,
+      env: { ...env, TMPDIR: scratch },
+      stdout: "pipe",
+    },
+  );
   const steps = await new Response(child.stdout).text();
   return JSON.parse(steps.trim().split("\n").at(-1) ?? "");
 };
@@ -136,6 +144,8 @@ const serving = async (entry: string) => {
       ROOT,
       "--cache",
       join(dirname(entry), "cache"),
+      "--confine",
+      UNCONFINED,
     ],
     {
       cwd: ROOT,
@@ -309,6 +319,8 @@ describe("domicile-builder", () => {
           ROOT,
           "--cache",
           await mkdtemp(join(tmpdir(), "builder-cache-")),
+          "--confine",
+          UNCONFINED,
         ],
         { cwd: ROOT, stdout: "pipe" },
       );

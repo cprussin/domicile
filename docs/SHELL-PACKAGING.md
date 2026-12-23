@@ -471,6 +471,41 @@ export default defineConfig({
 - The [builder's tests](/tools/builder/fixtures/panda-shell) build
   this setup.
 
+### What a build can reach
+
+A build runs your entry's `options`, your `vite.config` and the packages they
+import. They can read:
+
+- your project, or the workspace it is in
+- a file outside it that your entry imports, or a package your `package.json`
+  names by path
+- the variables your own files name, as `process.env.NAME`. A package's files
+  can't ask for one
+
+They can't read your other files or variables, write outside the build's
+cache, or use the network. Programs they start can't either. A build that tries
+fails with `EACCES` or `EPERM`.
+
+- **A tool that needs a file elsewhere:** copy the file into the project.
+- **A build that downloads something:** download it beforehand, as a script of
+  your own.
+- **A tool that writes into the project**, such as code generation: run it
+  yourself before the build. With a `panda.config`, a build may write
+  Panda's default `outdir`, `styled-system`.
+
+Installing packages can use the internet, your proxy and your registry
+settings, and can write only to the project and Domicile's own package cache.
+A dependency linked with `bun link`, or cloned with your SSH key, can't be read:
+name it by path, or publish it to a registry.
+
+- **A shell directly in your home directory** doesn't build, since a build
+  reads its shell's whole directory. Keep it in one of its own.
+- **A package that needs a build tool** lists it in `devDependencies` with a
+  version. Its own lockfile, `.npmrc` and `bunfig.toml` aren't used.
+
+This needs Linux 5.19 or later with Landlock, which most distributions turn
+on.
+
 ### What the builder adds
 
 - The config's plugins and settings apply. `domicile` sets the output

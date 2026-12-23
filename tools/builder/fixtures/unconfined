@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stands in for `domicile-confine` in tests that run without Rust: starts the
+# program with no box around it.
+while [ "$1" != -- ]; do shift; done
+shift
+exec "$@"

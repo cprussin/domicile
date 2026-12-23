@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 // `domicile-builder (--entry <file> | --package <spec> | --evaluate <config>)
-// --domicile <install> --cache <dir>`
+// --domicile <install> --cache <dir> --confine <domicile-confine>`
 // `domicile-builder --serve <file> --socket <path> --domicile <install>
-// --cache <dir>`
+// --cache <dir> --confine <domicile-confine>`
 //
 // Builds an entry or package into a shell module, evaluates a config module
 // into the compositor's JSON, or serves an entry with hot module replacement
@@ -10,12 +10,17 @@
 //
 // Only a JSON object with a `step` field is a step. Other stdout output, such
 // as a tool's warnings, is the build log, which `domicile` shows as is.
+//
+// This process runs none of the shell's code. What does run it, and what
+// installs its packages, runs in a box: this program again with `--confined`
+// in place of `--confine` and `--cache`, or `bun`.
 
 // First: before any module makes a schema.
 import "./zod-without-eval";
 
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -29,11 +34,26 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-
+import { checkFiles } from "./check-files";
+import { confined } from "./confined";
+import {
+  BUILT,
+  buildConfined,
+  EVALUATED,
+  EXPORTS_SHELL,
+  evaluateConfined,
+  FOUND,
+  MODULE,
+  serveConfined,
+} from "./confined-steps";
+import { DEV_MODULE } from "./dev-module";
 import { reasonFor } from "./failure";
-import { foundIn, keyWith, listOf } from "./found-files";
+import { foundIn, keyWith, listOf, readBy } from "./found-files";
 import type { FindFile, ReadFile } from "./graph";
 import { importGraph, mergedGraph } from "./graph";
+import { holdsHome } from "./home";
+import type { Install, Project } from "./install-packages";
+import { runBun } from "./install-packages";
 import { onceItReads } from "./once-it-reads";
 import {
   installedName,
@@ -46,8 +66,7 @@ import {
   reasonsOf,
   unpublished,
 } from "./package";
-import { line, Step } from "./progress";
-import type { Manifest } from "./project";
+import { Step, say } from "./progress";
 import {
   cacheKey,
   checkInstalls,
@@ -55,51 +74,43 @@ import {
   manganeseIn,
   missingPackages,
   namesPackage,
-  parseManifest,
   projectOf,
   settingsOf,
   specOf,
+  toolOutputsOf,
   uninstalledPackages,
   viteConfigOf,
 } from "./project";
+import { manifestOf, readFile } from "./project-files";
+import type { Reach } from "./reach";
+import {
+  buildReach,
+  isInside,
+  packageGround,
+  Sockets,
+  userGround,
+} from "./reach";
+import { withScratch } from "./scratch";
+import { variables } from "./variables";
 
-/** The built module's file name in its output directory. */
-const MODULE = "shell.js";
-
-/** The shell's declared options, beside the module, for the Settings app. */
-const OPTIONS = "options.json";
-
-const say = (step: Step): void => {
-  process.stdout.write(`${line(step)}\n`);
+/** A shell's entry read, with what its build may reach. */
+type Prepared = Project & {
+  readonly entry: string;
+  readonly files: ReadonlyMap<string, string>;
+  /** Every package the entry's files import. */
+  readonly packages: ReadonlySet<string>;
+  /** The directory the shell's own `package.json` is in. */
+  readonly root: string;
 };
 
-/** A file's text, or `undefined` if there is no file. */
-const readFile = (file: string): string | undefined =>
-  existsSync(file) && statSync(file).isFile()
-    ? readFileSync(file, "utf8")
-    : undefined;
-
-/** Run bun with `args` in `cwd`; throw with its stderr if it fails. */
-const runBun = (cwd: string, args: readonly string[]): void => {
-  const ran = Bun.spawnSync([process.execPath, ...args], {
-    cwd,
-    stderr: "pipe",
-    stdout: "pipe",
-  });
-  if (ran.exitCode !== 0) {
-    throw new Error(
-      `domicile-builder: \`bun ${args.join(" ")}\` in ${cwd} failed:\n${ran.stderr.toString()}`,
-    );
-  }
-};
-
-/** The project's `package.json`, or `undefined` if it has none. */
-const manifestOf = (
-  project: string,
-  read: ReadFile = readFile,
-): Manifest | undefined => {
-  const text = read(path.join(project, "package.json"));
-  return text === undefined ? undefined : parseManifest(text);
+/** Pass on a confined step's output. */
+const RELAY = {
+  error: (line: string): void => {
+    process.stderr.write(`${line}\n`);
+  },
+  log: (line: string): void => {
+    process.stdout.write(`${line}\n`);
+  },
 };
 
 /** What the `package.json` in `project` lets its shell do. */
@@ -121,16 +132,12 @@ const allowedIn = (project: string) => {
  * `spec` is the package the user ran, if it is one.
  */
 const allowedFor = (
-  {
-    entry,
-    graph,
-    project,
-  }: { entry: string } & Pick<ReturnType<typeof prepared>, "graph" | "project">,
+  { entry, packages, root }: Prepared,
   domicile: string,
-  spec: string = specOf(entry, project, manifestOf(project)),
+  spec: string = specOf(entry, root, manifestOf(root)),
 ) => {
-  const own = allowedIn(project);
-  const manganese = graph.packages.has("@domicile-desktop/manganese")
+  const own = allowedIn(root);
+  const manganese = packages.has("@domicile-desktop/manganese")
     ? allowedIn(manganeseIn(domicile))
     : { origins: [], permissions: [] };
   return {
@@ -156,56 +163,88 @@ const union = (
  * Read the import graphs of the entry and its project's vite config, and add
  * any packages the project lacks. Builds and evaluations both start here.
  *
- * A package's packages are in `installer`, the project that installs it. Its
- * own `package.json` also lists what only its author needs.
+ * @param installed - The project under the cache that holds the entry, for
+ *   an installed package's.
  */
-const prepared = (
+const prepared = async (
   entry: string,
-  installer?: string,
-  read: ReadFile = readFile,
+  install: Install,
+  installed?: string,
+  readShell: ReadFile = readFile,
   find?: FindFile,
-) => {
+): Promise<Prepared> => {
   say(Step.Resolving());
-  const project = projectOf(entry, existsSync);
-  const config = viteConfigOf(project, existsSync);
-  const graph = mergedGraph(
+  const root = projectOf(entry, existsSync, holdsHome);
+  if (holdsHome(root)) {
+    throw new Error(
+      `domicile-builder: ${entry} is in ${root}, and a build may read all of its shell's directory. Move it to a directory of its own.`,
+    );
+  }
+  const config = viteConfigOf(root, existsSync);
+  const outputs = toolOutput(root);
+  const isOutput = (file: string): boolean =>
+    outputs.some((output) => isInside(output, realpathSync(file)));
+  const { files, packages } = mergedGraph(
     [entry, ...(config === undefined ? [] : [config])].map((file) =>
-      importGraph(file, read, project, find),
+      importGraph(file, readShell, isOutput, root, find),
     ),
   );
-  const manifest = manifestOf(project, read);
+  const manifest = manifestOf(root, readShell);
   const missing =
-    installer === undefined
-      ? missingPackages(graph.packages, manifest)
-      : uninstalledPackages(graph.packages, project, manifest, existsSync);
+    installed === undefined
+      ? missingPackages(packages, manifest)
+      : uninstalledPackages(packages, root, manifest, existsSync);
   checkInstalls(missing, manifest);
-  if (missing.length > 0) {
-    say(Step.Installing(missing));
-    runBun(installer ?? project, [
+  if (installed === undefined) {
+    const ground = userGround(root, files, manifest, {
+      exists: existsSync,
+      holdsHome,
+      isOutput,
+      manifestIn: manifestOf,
+      real: realpathSync,
+    });
+    const read = { entry, files, ground, packages, project: root, root };
+    await add(read, install, missing);
+    return read;
+  } else {
+    const ground = packageGround(installed, existsSync);
+    const read = { entry, files, ground, packages, project: installed, root };
+    // Beside the package, whose own project is its author's to configure.
+    await add(read, install, missing, ["--dev"]);
+    return read;
+  }
+};
+
+/** Add `packages`, if any, to `read`'s project. */
+const add = async (
+  read: Prepared,
+  install: Install,
+  packages: readonly string[],
+  options: readonly string[] = [],
+): Promise<void> => {
+  if (packages.length > 0) {
+    say(Step.Installing(packages));
+    await runBun(read, install, [
       "add",
-      // The packages `installedName` doesn't count.
-      ...(installer === undefined ? [] : ["--dev"]),
       "--ignore-scripts",
-      ...missing,
+      ...options,
+      "--",
+      ...packages,
     ]);
   }
-  return { config, graph, installer, project };
 };
 
 /** The cache key for what `prepared` read. */
-const keyOf = (
-  { graph, installer, project }: ReturnType<typeof prepared>,
-  domicile: string,
-): string =>
+const keyOf = ({ files, project, root }: Prepared, domicile: string): string =>
   cacheKey(
     new Map([
-      ...graph.files,
-      ...settingsOf(project, readdirSync(project)).map(
+      ...files,
+      ...settingsOf(root, readdirSync(root)).map(
         (file) => [file, readFile(file) ?? ""] as const,
       ),
-      ...assetsOf(project),
+      ...assetsOf(root),
     ]),
-    readFile(path.join(installer ?? project, "bun.lock")) ?? "",
+    readFile(path.join(project, "bun.lock")) ?? "",
     domicile,
     readFile(versionFileOf(domicile)) ?? "",
   );
@@ -229,105 +268,179 @@ const assetsOf = (project: string): readonly (readonly [string, string])[] => {
 const versionFileOf = (domicile: string): string =>
   path.join(domicile, "..", "version");
 
-/** Install what the project lists, if anything. A package's is installed with it. */
-const installed = ({
-  installer,
-  project,
-}: ReturnType<typeof prepared>): void => {
-  if (installer === undefined && listedPackages(manifestOf(project)).size > 0) {
-    runBun(project, ["install", "--ignore-scripts", "--frozen-lockfile"]);
+/** Install the dependencies the project lists, if any. */
+const installDependencies = async (
+  read: Prepared,
+  install: Install,
+): Promise<void> => {
+  if (listedPackages(manifestOf(read.project)).size > 0) {
+    await runBun(read, install, [
+      "install",
+      "--ignore-scripts",
+      "--frozen-lockfile",
+    ]);
   }
 };
+
+/**
+ * What this program's step that runs `read`'s code may reach, writing in
+ * `scratch` and `write`.
+ */
+const reachOf = (
+  { ground, root }: Prepared,
+  { domicile }: Install,
+  scratch: string,
+  write: readonly string[] = [],
+): Reach =>
+  buildReach(
+    {
+      bun: process.execPath,
+      domicile,
+      ground,
+      scratch,
+      write: [...write, ...toolOutput(root)],
+    },
+    variables,
+  );
+
+/** Make the directories the project's own tools write, and name them. */
+const toolOutput = (root: string): readonly string[] =>
+  toolOutputsOf(root, existsSync).map(({ directory, within }) => {
+    mkdirSync(directory, { recursive: true });
+    const real = realpathSync(directory);
+    // Not a link, even to elsewhere in the project: the build writes there.
+    if (real === path.join(realpathSync(within), path.basename(directory))) {
+      return real;
+    } else {
+      throw new Error(
+        `domicile-builder: ${directory} is a link to ${real}, and a build writes there. Make it a directory.`,
+      );
+    }
+  });
+
+/** Keeps bun from what a directory's own files say to load or set. */
+const PLAIN_BUN = [
+  "--config=/dev/null",
+  "--no-env-file",
+  "--tsconfig-override=/dev/null",
+];
+
+/** This program's command line for a step that runs a shell's code. */
+const stepCommand = (
+  step: "--entry" | "--evaluate" | "--serve",
+  { entry }: Prepared,
+  { domicile }: Install,
+  scratch: string,
+  options: readonly string[] = [],
+): readonly string[] => [
+  process.execPath,
+  ...PLAIN_BUN,
+  process.argv[1] ?? "",
+  step,
+  entry,
+  "--domicile",
+  domicile,
+  "--confined",
+  scratch,
+  ...options,
+];
+
+/** Run a step that ends in a box, writing in `scratch`. */
+const runStep = (
+  step: "--entry" | "--evaluate",
+  read: Prepared,
+  install: Install,
+  scratch: string,
+): Promise<void> =>
+  confined(
+    {
+      command: stepCommand(step, read, install, scratch),
+      confine: install.confine,
+      cwd: read.root,
+      reach: reachOf(read, install, scratch),
+    },
+    RELAY,
+  ).done;
 
 /** Where the files the last build of the project keyed `key` found are listed. */
 const listFor = (cache: string, key: string): string =>
   path.join(cache, "found", `${key}.json`);
 
+/** Where the cache has a build of `read` as its files are now, if it has one. */
+const cachedBuild = (
+  cache: string,
+  key: string,
+  { project }: Prepared,
+): string | undefined => {
+  const list = readFile(listFor(cache, key));
+  if (list === undefined) {
+    return undefined;
+  } else {
+    const built = path.join(
+      cache,
+      keyWith(key, foundIn(list, project), project),
+    );
+    return readFile(path.join(built, MODULE)) === undefined ? undefined : built;
+  }
+};
+
 /**
- * Build `entry`, whose project is keyed `key`, into a directory of its own, and
- * move it to its place in `cache` once it is whole: a build that fails or is
+ * Build `read`, whose project is keyed `key`, in a scratch directory, and move
+ * it to its place in the cache once it is whole: a build that fails or is
  * killed partway is never taken for a cached one, and two at once never write
  * over each other. Returns that place.
  */
-const buildInto = async (
-  cache: string,
+const buildInto = (
   key: string,
-  entry: string,
-  { config, graph, project }: ReturnType<typeof prepared>,
-  domicile: string,
-): Promise<string> => {
-  mkdirSync(cache, { recursive: true });
-  const building = mkdtempSync(path.join(cache, "building-"));
-  try {
-    // Imported lazily: vite takes most of a second to load, and a cached
-    // build needs none of it.
-    const { bundle } = await import("./bundle");
-    const read = await bundle(entry, building, domicile, config);
-    const { extractOptions } = await import("./evaluate");
-    await extractOptions(
-      entry,
-      path.join(building, MODULE),
-      path.join(building, OPTIONS),
-      domicile,
-      config,
+  read: Prepared,
+  install: Install,
+): Promise<string> =>
+  withScratch(install.cache, async (scratch) => {
+    await runStep("--entry", read, install, scratch);
+    const made = path.join(scratch, BUILT);
+    const list = path.join(scratch, FOUND);
+    checkFiles(made);
+    checkFiles(list);
+    const known = new Set([...read.files.keys()].map((f) => realpathSync(f)));
+    const found = new Map(
+      [...readBy(readFileSync(list, "utf8"))].filter(
+        ([file]) => !known.has(file),
+      ),
     );
-    const known = new Set([...graph.files.keys()].map((f) => realpathSync(f)));
-    const found = new Map([...read].filter(([file]) => !known.has(file)));
-    const root = path.join(cache, keyWith(key, found, entry, project));
-    const list = path.join(building, "found.json");
-    writeFileSync(list, listOf(found));
-    mkdirSync(path.dirname(listFor(cache, key)), { recursive: true });
-    renameSync(list, listFor(cache, key));
+    const root = path.join(install.cache, keyWith(key, found, read.project));
+    writeFileSync(list, listOf(found, read.project));
+    mkdirSync(path.dirname(listFor(install.cache, key)), { recursive: true });
+    renameSync(list, listFor(install.cache, key));
     // Another build of the same files may have finished first.
     if (readFile(path.join(root, MODULE)) === undefined) {
       rmSync(root, { force: true, recursive: true });
-      renameSync(building, root);
+      renameSync(made, root);
     }
     return root;
-  } finally {
-    rmSync(building, { force: true, recursive: true });
-  }
-};
+  });
 
 /** Build `entry`, the shell of the package the user ran as `spec`, if any. */
 const build = async (
   entry: string,
-  domicile: string,
-  cache: string,
-  installer?: string,
+  install: Install,
+  installed?: string,
   spec?: string,
 ): Promise<void> => {
-  const read = prepared(entry, installer);
-  const key = keyOf(read, domicile);
-  const cached = cachedBuild(cache, key, entry, read.project);
+  const read = await prepared(entry, install, installed);
+  const key = keyOf(read, install.domicile);
+  const cached = cachedBuild(install.cache, key, read);
   if (cached === undefined) {
-    installed(read);
+    await installDependencies(read, install);
     say(Step.Bundling());
   }
   say(
     Step.Built({
       cached: cached !== undefined,
       module: MODULE,
-      ...allowedFor({ ...read, entry }, domicile, spec),
-      root: cached ?? (await buildInto(cache, key, entry, read, domicile)),
+      root: cached ?? (await buildInto(key, read, install)),
+      ...allowedFor(read, install.domicile, spec),
     }),
   );
-};
-
-/** Where `cache` has a build of `entry` as its files are now, if it has one. */
-const cachedBuild = (
-  cache: string,
-  key: string,
-  entry: string,
-  project: string,
-): string | undefined => {
-  const list = readFile(listFor(cache, key));
-  if (list === undefined) {
-    return undefined;
-  } else {
-    const root = path.join(cache, keyWith(key, foundIn(list), entry, project));
-    return readFile(path.join(root, MODULE)) === undefined ? undefined : root;
-  }
 };
 
 /**
@@ -336,11 +449,12 @@ const cachedBuild = (
  */
 const preparedOnceFixed = async (
   entry: string,
-): Promise<ReturnType<typeof prepared>> => {
+  install: Install,
+): Promise<Prepared> => {
   const stop = () => process.exit(0);
   process.once("SIGTERM", stop);
   const read = await onceItReads(
-    (file) => prepared(entry, undefined, file),
+    (file) => prepared(entry, install, undefined, file),
     readFile,
     (why) => {
       process.stdout.write(
@@ -354,67 +468,103 @@ const preparedOnceFixed = async (
 
 /**
  * Serve `entry` on `socket` with hot module replacement until the process is
- * stopped. Vite's dependency cache is kept per project under `cache`.
+ * stopped. Vite's dependency cache is kept per project under the cache.
  */
 const serveEntry = async (
   entry: string,
   socket: string,
-  domicile: string,
-  cache: string,
+  install: Install,
 ): Promise<void> => {
-  const read = await preparedOnceFixed(entry);
-  const { config, graph, project } = read;
-  installed(read);
-  const { DEV_MODULE, serve } = await import("./serve");
-  const serving = await serve({
-    cache: path.join(
-      cache,
-      "dev",
-      createHash("sha256").update(project).digest("hex").slice(0, 16),
-    ),
-    config,
-    domicile,
-    entry,
-    project,
-    socket,
-  });
-  // Listens before saying so: whoever hears may stop it at once.
-  const stopped = new Promise<void>((resolve, reject) => {
-    const stop = () => {
-      serving.close().then(resolve, reject);
-    };
-    process.once("SIGINT", stop);
-    process.once("SIGTERM", stop);
-  });
-  say(
-    Step.Serving({
-      module: DEV_MODULE,
-      socket,
-      ...allowedFor({ entry, graph, project }, domicile),
-    }),
+  const read = await preparedOnceFixed(entry, install);
+  await installDependencies(read, install);
+  const modules = path.join(
+    install.cache,
+    "dev",
+    createHash("sha256").update(read.project).digest("hex").slice(0, 16),
   );
-  await stopped;
+  mkdirSync(modules, { recursive: true });
+  // The server makes its socket in a directory of its own, since it may
+  // write nothing beside `socket`. Moved, it still answers.
+  const making = mkdtempSync(`${socket}-`);
+  try {
+    await withScratch(install.cache, async (scratch) => {
+      const running = confined(
+        {
+          command: stepCommand("--serve", read, install, scratch, [
+            "--socket",
+            path.join(making, "s"),
+            "--cache",
+            modules,
+          ]),
+          confine: install.confine,
+          cwd: read.root,
+          reach: {
+            ...reachOf(read, install, scratch, [modules, making]),
+            sockets: Sockets.Listening,
+          },
+        },
+        {
+          ...RELAY,
+          serving: () => {
+            renameSync(path.join(making, "s"), socket);
+            // Only this user may ask the server for the shell's sources.
+            chmodSync(socket, 0o600);
+            say(
+              Step.Serving({
+                module: DEV_MODULE,
+                socket,
+                ...allowedFor(read, install.domicile),
+              }),
+            );
+          },
+        },
+      );
+      process.once("SIGINT", running.stop);
+      process.once("SIGTERM", running.stop);
+      await running.done;
+    });
+  } finally {
+    rmSync(making, { force: true, recursive: true });
+    rmSync(socket, { force: true });
+  }
 };
 
 /** Evaluate the config module `config` into the JSON the compositor reads. */
 const evaluateConfig = async (
   config: string,
-  domicile: string,
-  cache: string,
+  install: Install,
 ): Promise<void> => {
-  const read = prepared(config, undefined, readFile, aliasedFile);
-  const key = path.join(cache, "configs", keyOf(read, domicile));
+  const read = await prepared(
+    config,
+    install,
+    undefined,
+    readFile,
+    aliasedFile,
+  );
+  const key = path.join(
+    install.cache,
+    "configs",
+    keyOf(read, install.domicile),
+  );
   const out = `${key}.json`;
   // Whether the config exports a `Shell`, kept for the next evaluation.
   const exportsShell = `${key}.shell`;
   const cached = readFile(exportsShell);
   if (cached === undefined || readFile(out) === undefined) {
-    installed(read);
+    await installDependencies(read, install);
     mkdirSync(path.dirname(out), { recursive: true });
-    const { evaluate } = await import("./evaluate");
-    const shell = await evaluate(config, out, domicile);
-    writeFileSync(exportsShell, String(shell));
-    say(Step.Evaluated(out, shell, false));
+    await withScratch(install.cache, async (scratch) => {
+      await runStep("--evaluate", read, install, scratch);
+      for (const [left, kept] of [
+        [EVALUATED, out],
+        [EXPORTS_SHELL, exportsShell],
+      ] as const) {
+        const made = path.join(scratch, left);
+        checkFiles(made);
+        renameSync(made, kept);
+      }
+    });
+    say(Step.Evaluated(out, readFile(exportsShell) === "true", false));
   } else {
     say(Step.Evaluated(out, cached === "true", true));
   }
@@ -467,18 +617,18 @@ const entryOf = (name: string, project: string): string => {
  * Install `spec` into its own project, then use its prebuilt module or build
  * its entry.
  */
-const buildPackage = async (
-  spec: string,
-  domicile: string,
-  cache: string,
-): Promise<void> => {
+const buildPackage = async (spec: string, install: Install): Promise<void> => {
   say(Step.Resolving());
-  const project = packageProject(cache, spec);
+  const project = packageProject(install.cache, spec);
   if (manifestOf(project)?.dependencies === undefined) {
     say(Step.Installing([spec]));
     mkdirSync(project, { recursive: true });
     writeFileSync(path.join(project, "package.json"), "{}\n");
-    runBun(project, ["add", "--ignore-scripts", spec]);
+    await runBun(
+      { ground: packageGround(project, existsSync), project },
+      install,
+      ["add", "--ignore-scripts", "--", spec],
+    );
   }
   const name = installedName(manifestOf(project) ?? {});
   const installed = path.join(project, "node_modules", name);
@@ -486,12 +636,18 @@ const buildPackage = async (
     readFile(path.join(installed, "package.json")) ?? "{}",
   );
   if (prebuilt === undefined) {
-    await build(entryOf(name, project), domicile, cache, project, spec);
+    await build(
+      realInside(project, entryOf(name, project)),
+      install,
+      realpathSync(project),
+      spec,
+    );
   } else {
-    const module = path.join(installed, prebuilt);
-    if (readFile(module) === undefined) {
+    const published = path.join(installed, prebuilt);
+    if (readFile(published) === undefined) {
       throw new Error(unpublished(name, prebuilt));
     }
+    const module = realInside(project, published);
     const {
       name: called,
       origins,
@@ -510,9 +666,26 @@ const buildPackage = async (
   }
 };
 
+/**
+ * `file` with its links followed. Throws if they lead out of `project`, which
+ * a package's own files never should.
+ */
+const realInside = (project: string, file: string): string => {
+  const real = realpathSync(file);
+  if (isInside(realpathSync(project), real)) {
+    return real;
+  } else {
+    throw new Error(
+      `domicile-builder: ${file} is ${real}, outside ${project} which should hold it`,
+    );
+  }
+};
+
 const { values } = parseArgs({
   options: {
     cache: { type: "string" },
+    confine: { type: "string" },
+    confined: { type: "string" },
     domicile: { type: "string" },
     entry: { type: "string" },
     evaluate: { type: "string" },
@@ -521,15 +694,20 @@ const { values } = parseArgs({
     socket: { type: "string" },
   },
 });
-const {
-  cache,
-  domicile,
-  entry,
-  evaluate: config,
-  package: spec,
-  serve: served,
-  socket,
-} = values;
+
+/** An argument's path, or `undefined` if it wasn't given. */
+const pathOf = (argument: string | undefined): string | undefined =>
+  argument === undefined ? undefined : path.resolve(argument);
+
+const cache = pathOf(values.cache);
+const confine = pathOf(values.confine);
+const scratch = pathOf(values.confined);
+const domicile = pathOf(values.domicile);
+const entry = pathOf(values.entry);
+const config = pathOf(values.evaluate);
+const spec = values.package;
+const served = pathOf(values.serve);
+const socket = pathOf(values.socket);
 
 /** Start what the arguments ask for, or `undefined` if they are invalid. */
 const asked = (): Promise<void> | undefined => {
@@ -538,34 +716,47 @@ const asked = (): Promise<void> | undefined => {
   );
   if (
     domicile === undefined ||
-    cache === undefined ||
     asking.length !== 1 ||
     (served === undefined) !== (socket === undefined)
   ) {
     return undefined;
-  } else if (served !== undefined && socket !== undefined) {
-    return serveEntry(
-      path.resolve(served),
-      path.resolve(socket),
-      path.resolve(domicile),
-      path.resolve(cache),
-    );
+  } else if (scratch !== undefined) {
+    return askedConfined(domicile, scratch);
+  } else if (cache === undefined || confine === undefined) {
+    return undefined;
+  } else {
+    return askedOf({ cache, confine, domicile });
+  }
+};
+
+/** Start what the user asks for, running none of the shell's code here. */
+const askedOf = (install: Install): Promise<void> | undefined => {
+  if (served !== undefined && socket !== undefined) {
+    return serveEntry(served, socket, install);
   } else if (config !== undefined) {
-    return evaluateConfig(
-      path.resolve(config),
-      path.resolve(domicile),
-      path.resolve(cache),
-    );
+    return evaluateConfig(config, install);
   } else if (entry !== undefined) {
-    return build(
-      path.resolve(entry),
-      path.resolve(domicile),
-      path.resolve(cache),
-    );
+    return build(entry, install);
   } else if (spec === undefined) {
     return undefined;
   } else {
-    return buildPackage(spec, path.resolve(domicile), path.resolve(cache));
+    return buildPackage(spec, install);
+  }
+};
+
+/** Start a step that runs the shell's code, in the box this was started in. */
+const askedConfined = (
+  domicile: string,
+  scratch: string,
+): Promise<void> | undefined => {
+  if (served !== undefined && socket !== undefined && cache !== undefined) {
+    return serveConfined(served, socket, domicile, cache);
+  } else if (config !== undefined) {
+    return evaluateConfined(config, domicile, scratch);
+  } else if (entry === undefined) {
+    return undefined;
+  } else {
+    return buildConfined(entry, domicile, scratch);
   }
 };
 
@@ -573,7 +764,7 @@ const building = asked();
 if (building === undefined) {
   say(
     Step.Failed(
-      "usage: domicile-builder (--entry <file> | --package <spec> | --evaluate <config> | --serve <file> --socket <path>) --domicile <install> --cache <dir>",
+      "usage: domicile-builder (--entry <file> | --package <spec> | --evaluate <config> | --serve <file> --socket <path>) --domicile <install> --cache <dir> --confine <domicile-confine>",
     ),
   );
   process.exit(2);

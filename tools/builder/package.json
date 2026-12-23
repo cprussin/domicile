@@ -12,6 +12,7 @@
     "@cprussin/tsconfig": "catalog:",
     "@domicile-desktop/manganese": "workspace:*",
     "@domicile-desktop/sandbox": "workspace:*",
+    "@domicile-desktop/test-runner": "workspace:*",
     "@pandacss/dev": "catalog:",
     "@types/bun": "catalog:",
     "@vitejs/plugin-react": "catalog:",
@@ -50,14 +51,19 @@
       "http://shell": {
         "kind": "not-fetched",
         "why": "The builder's dev server parses each request's path against this placeholder base. Never fetched."
+      },
+      "https://domicile-desktop.com/docs/shells/packaging": {
+        "kind": "not-fetched",
+        "why": "Printed when a build fails for want of a file it can't reach, for the user to read."
       }
     },
     "env": {
       "{}": {
         "files": {
-          "src/main.ts": 1
+          "src/confined.ts": 1,
+          "src/variables.ts": 1
         },
-        "why": "Runs bun (process.execPath) to install and build a user's shell with the user's own environment, which bun needs for its install cache, registry settings and PATH."
+        "why": "variables.ts hands the user's environment to reach.ts, which picks by name what a shell's install or build gets; confined.ts starts the program with only those."
       }
     },
     "layer": "sdk",
@@ -149,21 +155,23 @@
     },
     "network": {
       "files": {
+        "src/reach.ts": 1,
         "src/serve.ts": 1
       },
-      "why": "The shell dev server: serves the shell and passes Vite's hot updates to it over HTTP."
+      "why": "The shell dev server: serves the shell and passes Vite's hot updates to it over HTTP. reach.ts only names the variables that say which proxy a package install goes through."
     },
     "programs": {
       "{}": {
         "files": {
-          "src/main.ts": 1
+          "src/confined.ts": 1
         },
-        "why": "Runs bun, as its own executable (process.execPath): bun add --ignore-scripts and bun install --ignore-scripts --frozen-lockfile, which download from the npm registry the packages a shell imports, at whatever version the shell names (unpinned unless the shell's lockfile pins them). Install scripts never run."
+        "why": "Runs domicile-confine, which holds what it starts to a few files: bun, as this program's own executable, to install the packages a shell imports from the npm registry, at whatever version the shell names (unpinned unless its lockfile pins them), or this program again to run the shell's build. Install scripts never run."
       }
     }
   },
   "private": true,
   "scripts": {
+    "test:e2e": "test-runner tests/e2e-*.sh",
     "test:types": "tsc --noEmit",
     "test:unit": "bun test"
   },

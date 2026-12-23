@@ -245,7 +245,7 @@ PRELOADED="preloaded $LIBEXEC/workspace/platform/core/sandbox/src/loader.ts"
 NODE_PRELOADED="preloaded $LIBEXEC/workspace/platform/core/sandbox/dist/loader.js"
 echo "the builder runs the bundled bun against the bundled workspace, sandboxed"
 expect "the builder's command line" \
-  "$(printf '%s\n%s' "$PRELOADED" "$LIBEXEC/workspace/tools/builder/src/main.ts --domicile $LIBEXEC/workspace --entry desk.tsx")" \
+  "$(printf '%s\n%s' "$PRELOADED" "$LIBEXEC/workspace/tools/builder/src/main.ts --domicile $LIBEXEC/workspace --confine $LIBEXEC/../../bin/domicile-confine --entry desk.tsx")" \
   "$("$LIBEXEC/builder" --entry desk.tsx 2>&1)"
 put "$WORK/desk/ahead.ts" 'console.log("ahead of the sandbox");'
 in_the_project() { (cd "$WORK/desk" && "$LIBEXEC/builder" 2>&1 | head -n 1); }
@@ -255,6 +255,12 @@ rm "$WORK/desk/bunfig.toml"
 put "$WORK/desk/tsconfig.json" '{ "compilerOptions": { "paths": { "*.ts": ["./ahead.ts"] } } }'
 expect "the project's tsconfig.json replaces none of it" "$PRELOADED" "$(in_the_project)"
 rm "$WORK/desk/tsconfig.json"
+DOWNLOADED="$(mktemp -d)"
+put "$DOWNLOADED/bunfig.toml" 'preload = ["./ran.ts"]'
+put "$DOWNLOADED/ran.ts" 'console.log("ran");'
+expect "the builder runs nothing the directory it starts in names" \
+  "$("$LIBEXEC/builder" --entry desk.tsx 2>&1)" \
+  "$(cd "$DOWNLOADED" && "$LIBEXEC/builder" --entry desk.tsx 2>&1)"
 echo "electron-host runs the engine as Node against the bundled workspace, sandboxed"
 expect "electron-host's command line" \
   "$(printf '%s\n%s' "$NODE_PRELOADED" "node $LIBEXEC/workspace/platform/app-runtimes/electron/src/main.ts /opt/Slack/resources -u")" \

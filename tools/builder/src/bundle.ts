@@ -9,6 +9,7 @@ import { build } from "vite";
 
 import type { Found } from "./found-files";
 import { findFiles } from "./found-files";
+import { holdsHome } from "./home";
 import { postcssConfigLoads } from "./postcss-config";
 import { manganeseIn, projectOf } from "./project";
 import { stylesheets } from "./stylesheets";
@@ -52,7 +53,7 @@ export const bundle = async (
   domicile: string,
   config?: string,
 ): Promise<Found> => {
-  const project = projectOf(entry, existsSync);
+  const project = projectOf(entry, existsSync, holdsHome);
   const shell = shellBuild({ entry, workspaces: [domicile] });
   const merged = await withViteConfig(config, "build", {
     base: "./",

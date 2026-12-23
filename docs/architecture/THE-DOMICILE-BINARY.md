@@ -175,6 +175,9 @@ Checks:
   bar.
 - A built bundle, or a bundled shell (`@domicile-desktop/manganese`, prebuilt
   under `libexec/domicile/shells`), needs no build.
+- A shell's own code, and its packages' install, run in a box that can't reach
+  the user's other files, variables or running programs
+  ([SHELL-BUILD-CONFINEMENT.md](SHELL-BUILD-CONFINEMENT.md)).
 - Users need no build toolchain. The supervisor only spawns the builder; the
   builder owns the bundler
   ([`domicile-builder`](/tools/builder/README.md)).
@@ -377,6 +380,7 @@ The shell's renderer:
 ```
 <prefix>/bin/domicile
 <prefix>/bin/domicile-compositor
+<prefix>/bin/domicile-confine         the box a shell's build runs in
 <prefix>/libexec/domicile/engine/     the Chromium tree, with `chrome` inside
 <prefix>/libexec/domicile/version     the version or channel, and the commit, `--version` prints
 <prefix>/libexec/domicile/builder     builds a shell from an entry or a package

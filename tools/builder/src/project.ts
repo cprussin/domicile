@@ -13,6 +13,9 @@ export type Exists = (file: string) => boolean;
 
 const packagesSchema = z.record(z.string(), z.string()).optional();
 
+/** Whether a directory is the user's home, or above it. */
+export type HoldsHome = (directory: string) => boolean;
+
 /** The `package.json` fields used here; other fields pass through. */
 const manifestSchema = z.looseObject({
   dependencies: packagesSchema,
@@ -25,6 +28,14 @@ const manifestSchema = z.looseObject({
     .optional(),
   optionalDependencies: packagesSchema,
   peerDependencies: packagesSchema,
+  workspaces: z
+    .union([
+      z.array(z.string()),
+      z
+        .looseObject({ packages: z.array(z.string()) })
+        .transform((it) => it.packages),
+    ])
+    .optional(),
 });
 
 export type Manifest = z.infer<typeof manifestSchema>;
@@ -32,6 +43,11 @@ export type Manifest = z.infer<typeof manifestSchema>;
 /** Parse a project's `package.json`. Throws if it is invalid. */
 export const parseManifest = (text: string): Manifest =>
   manifestSchema.parse(JSON.parse(text));
+
+/** The directories a workspace's `manifest` says its packages are in. */
+export const workspacesOf = (
+  manifest: Manifest | undefined,
+): readonly string[] => manifest?.workspaces ?? [];
 
 /**
  * Packages always taken from Domicile's install, never the project's.
@@ -56,10 +72,17 @@ export const namesPackage = (specifier: string): boolean =>
  * The directory whose `package.json` and `bun.lock` hold an entry's packages:
  * the nearest ancestor with a `package.json`, or else the entry's own
  * directory, where one is created.
+ *
+ * Never a directory that holds the user's home: a build reads its whole
+ * project.
  */
-export const projectOf = (entry: string, exists: Exists): string => {
+export const projectOf = (
+  entry: string,
+  exists: Exists,
+  holdsHome: HoldsHome,
+): string => {
   const own = path.dirname(path.resolve(entry));
-  return nearestProject(own, exists) ?? own;
+  return nearestProject(own, exists, holdsHome) ?? own;
 };
 
 /**
@@ -109,18 +132,58 @@ export const viteConfigOf = (
 ): string | undefined =>
   VITE_CONFIGS.map((name) => path.join(project, name)).find(exists);
 
+/** `directory` and each directory above it, nearest first. */
+export const ancestors = (directory: string): readonly string[] => {
+  const parent = path.dirname(directory);
+  return parent === directory ? [directory] : [directory, ...ancestors(parent)];
+};
+
+/** A directory a project's tool writes, and the one that must hold it. */
+export type ToolOutput = {
+  readonly directory: string;
+  readonly within: string;
+};
+
+/**
+ * The directories the project's own tools write as they build. Panda, where
+ * the project has a config for it, writes the code it generates, and its
+ * config's bundle in the nearest `node_modules`.
+ */
+export const toolOutputsOf = (
+  project: string,
+  exists: Exists,
+): readonly ToolOutput[] => {
+  const hasPanda = ["ts", "mts", "cts", "js", "mjs", "cjs"].some((extension) =>
+    exists(path.join(project, `panda.config.${extension}`)),
+  );
+  if (hasPanda) {
+    const modules = ancestors(project)
+      .map((directory) => path.join(directory, "node_modules"))
+      .find(exists);
+    return [
+      { directory: path.join(project, "styled-system"), within: project },
+      ...(modules === undefined
+        ? []
+        : [{ directory: path.join(modules, ".panda"), within: modules }]),
+    ];
+  } else {
+    return [];
+  }
+};
+
 /** `directory` or its nearest ancestor with a `package.json`, if any. */
 const nearestProject = (
   directory: string,
   exists: Exists,
+  holdsHome: HoldsHome,
 ): string | undefined => {
   const parent = path.dirname(directory);
-  if (exists(path.join(directory, "package.json"))) {
-    return directory;
-  } else if (parent === directory) {
+  if (holdsHome(directory) || parent === directory) {
     return undefined;
+  } else if (exists(path.join(directory, "package.json"))) {
+    return directory;
   } else {
-    return nearestProject(parent, exists);
+    return nearestProject(parent, exists, holdsHome);
   }
 };
 
@@ -175,6 +238,24 @@ export const checkInstalls = (
 };
 
 /**
+ * What to install for a shell package to build: each of `missing` at the
+ * version the package's `manifest` asks for, if it says.
+ */
+export const buildTools = (
+  missing: readonly string[],
+  manifest: Manifest | undefined,
+): readonly string[] => {
+  const listed = listedPackages(manifest);
+  return missing.map((name) => {
+    const version = listed.get(name);
+    // These two name a version in the workspace the shell was published from.
+    return version === undefined || /^(?:workspace|catalog):/.test(version)
+      ? name
+      : `${name}@${version}`;
+  });
+};
+
+/**
  * The {@link neededPackages} an installed package in `directory` can't reach,
  * such as a tool for its vite config, each at the version `manifest` asks for.
  */
@@ -183,15 +264,13 @@ export const uninstalledPackages = (
   directory: string,
   manifest: Manifest | undefined,
   exists: Exists,
-): readonly string[] => {
-  const listed = listedPackages(manifest);
-  return neededPackages(imported)
-    .filter((name) => !isInstalled(name, directory, exists))
-    .map((name) => {
-      const version = listed.get(name);
-      return version === undefined ? name : `${name}@${version}`;
-    });
-};
+): readonly string[] =>
+  buildTools(
+    neededPackages(imported).filter(
+      (name) => !isInstalled(name, directory, exists),
+    ),
+    manifest,
+  );
 
 /** Whether `directory` or one above it has the package `name` installed. */
 const isInstalled = (

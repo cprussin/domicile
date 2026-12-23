@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the compositor that the guards run, and `domicile`, which
-# `guard-shell.sh` starts its desktop with.
+# Builds the compositor that the guards run, `domicile`, which `guard-shell.sh`
+# starts its desktop with, and `domicile-confine`, which `guard-shell-hmr.sh`'s
+# dev server runs in.
 #
 # The guards only check for the binary, and the `crux` runner deletes its work
 # directory on every start. A check, not a workflow step, so `run-checks.sh`
@@ -23,4 +24,4 @@ if [ -n "${DOMICILE_CARGO_TARGET:-}" ] && { [ -L target ] || [ ! -e target ]; };
   mkdir -p "$DOMICILE_CARGO_TARGET"
   ln -sfn "$DOMICILE_CARGO_TARGET" target
 fi
-cargo build -p domicile-compositor -p domicile-launch
+cargo build -p domicile-compositor -p domicile-launch -p domicile-confine

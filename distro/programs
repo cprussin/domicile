@@ -3,6 +3,7 @@
 # lists match.
 domicile
 domicile-compositor
+domicile-confine
 domicile-open-url
 domicile-xdg-open
 domicile-xdg-email

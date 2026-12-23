@@ -1,0 +1,186 @@
+{
+  "description": "Runs a program that can reach only the files it is given, and no network unless asked: what builds a shell's code",
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/confine",
+  "policy": {
+    "env": {
+      "{}": {
+        "files": {
+          "src/left_behind.rs": 1
+        },
+        "why": "Reads no environment. It reads /proc/<pid>/status of the processes the confined program left behind, to end them, and the gate counts a /proc path made at run time, which could name an environ."
+      }
+    },
+    "layer": "platform",
+    "native": {
+      "libc::inotify_add_watch": {
+        "files": {
+          "tests/confine.rs": 1
+        },
+        "why": "Test only: checks a confined program can't watch a file it may not open."
+      },
+      "libc::inotify_init": {
+        "files": {
+          "tests/confine.rs": 1
+        },
+        "why": "Test only: makes the watcher that check needs."
+      },
+      "libc::kill": {
+        "files": {
+          "src/left_behind.rs": 1,
+          "src/starting.rs": 1,
+          "tests/confine.rs": 6
+        },
+        "why": "Ends the confined program, passes it the signals sent to this one, and ends what it left behind. The tests signal the programs they start."
+      },
+      "libc::listxattr": {
+        "files": {
+          "tests/confine.rs": 1
+        },
+        "why": "Test only: checks a confined program can't list the attributes of a file it may not open."
+      },
+      "libc::open": {
+        "files": {
+          "tests/confine.rs": 2
+        },
+        "why": "Test only: checks a confined program can't empty a file it may not write."
+      },
+      "libc::prctl": {
+        "files": {
+          "src/left_behind.rs": 1,
+          "src/lib.rs": 2
+        },
+        "why": "Each sets only this process's own: no new privileges, end with its parent, and take in the processes its children leave."
+      },
+      "libc::prlimit": {
+        "files": {
+          "tests/confine.rs": 1
+        },
+        "why": "Test only: checks a confined program can't change the limits of a process outside."
+      },
+      "libc::process_vm_readv": {
+        "files": {
+          "src/own_maps.rs": 1
+        },
+        "why": "Reads the file name a confined program asks to open, from that program's own memory, to hand it /proc/self/maps when it names that. Only a process this one started, and only a name's length."
+      },
+      "libc::raise": {
+        "files": {
+          "src/left_behind.rs": 1
+        },
+        "why": "Tells this process itself to look for children that ended."
+      },
+      "libc::setpgid": {
+        "files": {
+          "src/starting.rs": 1
+        },
+        "why": "Puts the confined program in a process group of its own, so a signal reaches all of it."
+      },
+      "libc::setpriority": {
+        "files": {
+          "tests/confine.rs": 1
+        },
+        "why": "Test only: checks a confined program can't change the priority of a process outside."
+      },
+      "libc::signalfd": {
+        "files": {
+          "src/starting.rs": 1
+        },
+        "why": "Reads the signals sent to this process, to pass them on. Opens no path."
+      },
+      "libc::sigqueue": {
+        "files": {
+          "tests/confine.rs": 1
+        },
+        "why": "Test only: sends the program it started a signal with a value."
+      },
+      "libc::syscall( libc::SYS_close_range, 3, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC, )": {
+        "files": {
+          "src/lib.rs": 1
+        },
+        "why": "Marks every open file to close when the confined program starts, so it holds none of the caller's."
+      },
+      "libc::syscall( libc::SYS_landlock_add_rule, self.handle.as_raw_fd(), RULE_PATH_BENEATH, &raw const rule, 0, )": {
+        "files": {
+          "src/files.rs": 1
+        },
+        "why": "Adds one path the program may open to the Landlock ruleset."
+      },
+      "libc::syscall( libc::SYS_landlock_create_ruleset, &raw const attributes, size_of::<RulesetAttr>(), 0, )": {
+        "files": {
+          "src/files.rs": 1
+        },
+        "why": "Makes the Landlock ruleset, which refuses every file not added to it."
+      },
+      "libc::syscall( libc::SYS_landlock_create_ruleset, std::ptr::null::<RulesetAttr>(), 0_usize, CREATE_RULESET_VERSION, )": {
+        "files": {
+          "src/files.rs": 1
+        },
+        "why": "Asks which Landlock version the kernel has."
+      },
+      "libc::syscall( libc::SYS_landlock_create_ruleset, std::ptr::null::<u8>(), 0_usize, VERSION, )": {
+        "files": {
+          "tests/confine.rs": 1
+        },
+        "why": "Asks which Landlock version the kernel has, for the test of what an older one allows."
+      },
+      "libc::syscall( libc::SYS_seccomp, libc::SECCOMP_SET_MODE_FILTER, ASKING, &raw const program, )": {
+        "files": {
+          "src/system_calls.rs": 1
+        },
+        "why": "Installs the filter that refuses system calls a build doesn't need, and asks about files opened to read, so each program can read its own memory map."
+      },
+      "libc::syscall(libc::SYS_io_uring_setup, 1, std::ptr::null::<u8>())": {
+        "files": {
+          "tests/confine.rs": 1
+        },
+        "why": "Test only: checks a confined program is refused io_uring."
+      },
+      "libc::syscall(libc::SYS_keyctl, 0, -4, 0)": {
+        "files": {
+          "tests/confine.rs": 1
+        },
+        "why": "Test only: checks a confined program is refused the kernel's keys."
+      },
+      "libc::syscall(libc::SYS_landlock_restrict_self, self.handle.as_raw_fd(), 0)": {
+        "files": {
+          "src/files.rs": 1
+        },
+        "why": "Holds this process, and all it starts, to the Landlock ruleset for good."
+      },
+      "libc::unshare": {
+        "files": {
+          "tests/confine.rs": 1
+        },
+        "why": "Test only: checks a confined program can't make a user namespace."
+      },
+      "libc::utimensat": {
+        "files": {
+          "tests/confine.rs": 1
+        },
+        "why": "Test only: checks a confined program can't change the times of a file it may not write."
+      }
+    },
+    "network": {
+      "files": {
+        "src/arguments.rs": 4,
+        "src/starting.rs": 1,
+        "src/system_calls.rs": 5
+      },
+      "why": "Opens nothing. Reads the --internet option, and names the internet's address families for the filter that refuses them without it."
+    },
+    "programs": {
+      "{}": {
+        "files": {
+          "src/starting.rs": 2
+        },
+        "why": "Becomes the program it is asked to confine, in a child process that can reach no more than its arguments allow."
+      }
+    }
+  },
+  "private": true,
+  "version": "0.0.0"
+}

@@ -1,0 +1,17 @@
+[package]
+name = "domicile-confine"
+description = "Runs a program that can reach only the files it is given, and no network unless asked: what builds a shell's code"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+libc.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

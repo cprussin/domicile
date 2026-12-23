@@ -1,6 +1,8 @@
 // The builder's progress output: one JSON line per step on stdout, which
 // `domicile` shows as a progress bar.
 
+import { shown } from "./said";
+
 /** The kind of step a line reports. */
 export enum StepKind {
   Resolving,
@@ -106,7 +108,10 @@ export const line = (step: Step): string => {
       return JSON.stringify({ step: "resolving" });
     }
     case StepKind.Installing: {
-      return JSON.stringify({ packages: step.packages, step: "installing" });
+      return JSON.stringify({
+        packages: step.packages.map(shown),
+        step: "installing",
+      });
     }
     case StepKind.Bundling: {
       return JSON.stringify({ step: "bundling" });
@@ -139,7 +144,12 @@ export const line = (step: Step): string => {
       });
     }
     case StepKind.Failed: {
-      return JSON.stringify({ step: "failed", why: step.why });
+      return JSON.stringify({ step: "failed", why: shown(step.why) });
     }
   }
+};
+
+/** Report `step` to what ran the builder. */
+export const say = (step: Step): void => {
+  process.stdout.write(`${line(step)}\n`);
 };

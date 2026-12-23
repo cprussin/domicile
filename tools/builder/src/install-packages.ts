@@ -1,0 +1,81 @@
+// Installs a shell's packages with bun, in a box that reaches the internet and
+// none of the user's files but the project's.
+
+import { existsSync, mkdirSync } from "node:fs";
+import path from "node:path";
+
+import { confined } from "./confined";
+import { readFile } from "./project-files";
+import type { Ground } from "./reach";
+import { installReach, packageCache, settingsFiles } from "./reach";
+import { withScratch } from "./scratch";
+import { variables } from "./variables";
+
+/** Domicile's install, the cache, and what makes a box. */
+export type Install = {
+  readonly cache: string;
+  readonly confine: string;
+  readonly domicile: string;
+};
+
+/** A project to install into, with the ground it stands on. */
+export type Project = {
+  readonly ground: Ground;
+  /** Where bun runs. Never a downloaded package's, whose settings it'd use. */
+  readonly project: string;
+};
+
+/** A project's own package manager settings. */
+const SETTINGS = [".npmrc", "bunfig.toml"];
+
+/** Run bun with `args` in `project`, where it may install `ground`'s packages. */
+export const runBun = async (
+  { ground, project }: Project,
+  { cache, confine }: Install,
+  args: readonly string[],
+): Promise<void> => {
+  const settings = new Map(
+    [
+      ...settingsFiles(variables),
+      ...[ground.installs, project].flatMap((directory) =>
+        SETTINGS.map((name) => path.join(directory, name)),
+      ),
+    ].flatMap((file) => {
+      const text = readFile(file);
+      return text === undefined ? [] : [[file, text]];
+    }),
+  );
+  const packages = packageCache(variables, cache, ground.installs);
+  mkdirSync(packages, { recursive: true });
+  try {
+    await withScratch(
+      cache,
+      (scratch) =>
+        confined(
+          {
+            command: [process.execPath, ...args],
+            confine,
+            cwd: project,
+            reach: installReach(
+              {
+                bun: process.execPath,
+                cache: packages,
+                installs: ground.installs,
+                read: ground.read,
+                scratch,
+              },
+              settings,
+              variables,
+              existsSync,
+            ),
+          },
+          { error: () => undefined, log: () => undefined },
+        ).done,
+    );
+  } catch (error) {
+    throw new Error(
+      `domicile-builder: \`bun ${args.join(" ")}\` in ${project} failed:\n${String(error)}`,
+      { cause: error },
+    );
+  }
+};
