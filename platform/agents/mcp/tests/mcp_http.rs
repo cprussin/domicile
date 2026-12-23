@@ -373,6 +373,22 @@ fn a_signed_in_client_talks_in_a_session_until_it_ends_it() {
     wait_until(|| desk.gone.load(Ordering::SeqCst) >= 1);
 }
 
+/// A client names its own redirect, and the server sends it back as a header.
+#[test]
+fn a_redirect_that_is_no_header_is_refused_and_the_server_goes_on() {
+    let desk = desk();
+    for back in ["https://site.example/é", "https://a.example/\r\nX-Other: 1"] {
+        let registered = desk.ask(
+            "POST",
+            "/register",
+            &[],
+            &json!({"redirect_uris": [back]}).to_string(),
+        );
+        assert_eq!(registered.status, 400, "{back}: {}", registered.body);
+    }
+    desk.signed_in();
+}
+
 #[test]
 fn an_idle_session_ends_and_lets_its_agent_go() {
     let desk = desk();
