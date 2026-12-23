@@ -5,7 +5,7 @@ import { AgentAsks } from "./AgentAsks";
 import { AppAsks } from "./AppAsks";
 import type { AppAnswer, AppRequest } from "./app-request";
 import { appRequestSchema } from "./app-request";
-import type { HearFolders, Send, SiteAnswer } from "./browser";
+import type { HearFolders, Send, SiteAnswer, SiteFilesAnswer } from "./browser";
 import { answer, answerApp, answerSite, drew, ready } from "./browser";
 import { browserFolders } from "./browser-folders";
 import { FileAsks, wantsOf } from "./FileAsks";
@@ -15,6 +15,8 @@ import { questionSchema } from "./question";
 import { Screen } from "./Screen";
 import { ShareAsks } from "./ShareAsks";
 import { SiteAsks, whySite } from "./SiteAsks";
+import { SiteFileAsks, whySiteFiles } from "./SiteFileAsks";
+import type { SiteRequest } from "./site-request";
 import { siteRequestSchema } from "./site-request";
 
 /** Shows a question, as the browser sent it. */
@@ -84,19 +86,17 @@ export const mountPage = (
     );
   });
   listenForSites((asked) => {
-    const { id, origin, permissions } = siteRequestSchema.parse(asked);
+    const site = siteRequestSchema.parse(asked);
     react.render(
       <Screen
-        about={whySite({ origin, permissions })}
-        key={`site ${id.toString()}`}
-        onAnswer={(given: SiteAnswer) => {
-          answerSite(send, id, given);
+        about={whyForSite(site)}
+        key={`site ${site.id.toString()}`}
+        onAnswer={(given: SiteAnswer | SiteFilesAnswer) => {
+          answerSite(send, site.id, given);
         }}
         onDrawn={drawn}
       >
-        {(settle) => (
-          <SiteAsks {...settle} origin={origin} permissions={permissions} />
-        )}
+        {(settle) => <SiteQuestion {...settle} folders={folders} site={site} />}
       </Screen>,
     );
   });
@@ -117,6 +117,48 @@ const whyFor = ({ asker, for_a_shell, request }: AppRequest): string => {
         : `because ${asker} wants to show your screen`;
     default:
       return `because ${asker} needs your OK`;
+  }
+};
+
+const whyForSite = (site: SiteRequest): string => {
+  switch (site.kind) {
+    case "files":
+      return whySiteFiles(site.origin, site.files);
+    case "permissions":
+      return whySite(site);
+  }
+};
+
+const SiteQuestion = ({
+  answered,
+  folders,
+  onAnswer,
+  site,
+}: {
+  answered: boolean;
+  folders: Folders;
+  onAnswer: (answer: SiteAnswer | SiteFilesAnswer) => void;
+  site: SiteRequest;
+}) => {
+  switch (site.kind) {
+    case "files":
+      return (
+        <SiteFileAsks
+          files={site.files}
+          folders={folders}
+          onAnswer={onAnswer}
+          origin={site.origin}
+        />
+      );
+    case "permissions":
+      return (
+        <SiteAsks
+          answered={answered}
+          onAnswer={onAnswer}
+          origin={site.origin}
+          permissions={site.permissions}
+        />
+      );
   }
 };
 

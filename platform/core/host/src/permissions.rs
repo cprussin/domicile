@@ -4,10 +4,12 @@
 //! [`needs`] names every message, with no wildcard, so a new one does not
 //! build until someone decides. See `docs/SHELL-PERMISSIONS.md`.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use domicile_protocol::{
-    ChromeMessage, ConfigKey, HostMessage, Permission, ShellPackage, SystemErrorKind, SystemRequest,
+    ChromeMessage, ConfigKey, HostMessage, Permission, PortalKind, ShellPackage, SystemErrorKind,
+    SystemRequest,
 };
 
 use crate::shell_questions::ShellPermissions;
@@ -69,9 +71,40 @@ impl Shell {
         }
     }
 
-    /// Whether the shell is told `message`.
-    pub fn hears(&self, message: &HostMessage) -> bool {
-        hearing_needs(message).is_none_or(|permission| self.allows(permission))
+    /// What the shell is told of `message`: all of it, less, or nothing.
+    pub fn told<'a>(&self, message: &'a HostMessage) -> Option<Cow<'a, HostMessage>> {
+        if !hearing_needs(message).is_none_or(|permission| self.allows(permission)) {
+            return None;
+        }
+        match message {
+            HostMessage::PortalRequests {
+                items,
+                capturing,
+                shortcuts,
+                wallpaper,
+                agents_full_control,
+            } if !items.iter().all(|item| self.answers_app(&item.kind)) => {
+                Some(Cow::Owned(HostMessage::PortalRequests {
+                    items: items
+                        .iter()
+                        .filter(|item| self.answers_app(&item.kind))
+                        .cloned()
+                        .collect(),
+                    capturing: capturing.clone(),
+                    shortcuts: shortcuts.clone(),
+                    wallpaper: wallpaper.clone(),
+                    agents_full_control: *agents_full_control,
+                }))
+            }
+            _ => Some(Cow::Borrowed(message)),
+        }
+    }
+
+    /// Whether the shell may show and answer an application's request of this
+    /// `kind`. A file dialog lists the user's files, and hands over any.
+    pub fn answers_app(&self, kind: &PortalKind) -> bool {
+        self.allows(Permission::AppRequests)
+            && (!matches!(kind, PortalKind::FileChooser(_)) || self.allows(Permission::Files))
     }
 
     /// Whether the shell may use `permission` now.

@@ -1,6 +1,7 @@
 //! State shared by the Wayland thread and the chrome connection threads, and
 //! the writer thread that sends every chrome what is bound for it.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::Write;
@@ -14,7 +15,7 @@ use domicile_host::idle_holds::IdleHolds;
 use domicile_host::idle_watches::IdleWatches;
 use domicile_host::ipc::{apply_chrome_message, to_line};
 use domicile_host::keymaps::Keymaps;
-use domicile_host::own_screen::{self, OwnScreen};
+use domicile_host::own_screen::{self, AsksForApps, OwnScreen};
 use domicile_host::permissions::Shell;
 use domicile_host::screen_keyboard::ScreenKeyboard;
 use domicile_host::shell_answers::ShellAnswers;
@@ -409,22 +410,41 @@ impl ChromeHub {
     /// shell that may is connected, or Domicile's own screen has a dialog for
     /// it. An application waits for good on one nobody can answer.
     pub fn can_answer(&self, kind: &PortalKind) -> bool {
-        match self.a_shell_answers_apps() {
-            Some(true) => true,
-            Some(false) => own_screen::draws(kind),
-            None => false,
-        }
+        let chromes = self.chromes.lock().unwrap();
+        !chromes.is_empty()
+            && (own_screen::draws(kind)
+                || chromes.iter().any(|chrome| chrome.shell.answers_app(kind)))
     }
 
-    /// Whether a connected shell may answer applications, or `None` when no
+    /// What Domicile's own screen asks for applications, or `None` when no
     /// shell is connected.
-    fn a_shell_answers_apps(&self) -> Option<bool> {
+    fn what_the_screen_asks_for_apps(&self) -> Option<AsksForApps> {
         let chromes = self.chromes.lock().unwrap();
+        let a_shell_may = |permissions: &[Permission]| {
+            chromes.iter().any(|chrome| {
+                permissions
+                    .iter()
+                    .all(|&permission| chrome.shell.allows(permission))
+            })
+        };
         (!chromes.is_empty()).then(|| {
-            chromes
-                .iter()
-                .any(|chrome| chrome.shell.allows(Permission::AppRequests))
+            if a_shell_may(&[Permission::AppRequests, Permission::Files]) {
+                AsksForApps::Nothing
+            } else if a_shell_may(&[Permission::AppRequests]) {
+                AsksForApps::Files
+            } else {
+                AsksForApps::Everything
+            }
         })
+    }
+
+    /// Whether the application's request `id` is one `shell` may not answer.
+    pub fn keeps_the_request_from(&self, shell: &Shell, id: u32) -> bool {
+        let desktop = &self.host.lock().unwrap().desktop;
+        desktop
+            .portal_requests()
+            .iter()
+            .any(|request| request.id == id && !shell.answers_app(&request.kind))
     }
 
     /// Settle whether a shell or Domicile's own screen answers applications,
@@ -433,11 +453,11 @@ impl ChromeHub {
     pub fn settle_who_answers_apps(&self) {
         // A page that reloads leaves no shell for a moment, and its requests
         // wait for it.
-        let Some(a_shell) = self.a_shell_answers_apps() else {
+        let Some(asks) = self.what_the_screen_asks_for_apps() else {
             return;
         };
-        self.on_own_screen(|screen| screen.answer_apps(!a_shell));
-        if a_shell {
+        self.on_own_screen(|screen| screen.ask_for_apps(asks));
+        if asks != AsksForApps::Everything {
             return;
         }
         for request in self.host.lock().unwrap().desktop.portal_requests() {
@@ -685,17 +705,21 @@ pub fn serve_outbound(hub: Arc<ChromeHub>, outbound: OutboundReceiver) {
             }
         };
         crate::protocol_trace::trace("every shell", &message);
-        // Encoded once; every chrome that hears it gets the same line.
+        // Encoded once; every chrome that hears all of it gets the same line.
         let line = to_line(&message);
         let mut chromes = hub.chromes.lock().unwrap();
         chromes.retain(|chrome| {
-            !chrome.shell.hears(&message) || {
+            chrome.shell.told(&message).is_none_or(|told| {
+                let line = match told {
+                    Cow::Borrowed(_) => Cow::Borrowed(&line),
+                    Cow::Owned(less) => Cow::Owned(to_line(&less)),
+                };
                 let mut stream = chrome.writer.lock().unwrap();
                 stream
                     .write_all(line.as_bytes())
                     .and_then(|_| stream.flush())
                     .is_ok()
-            }
+            })
         });
         drop(chromes);
         hub.watchers.tell(|topic| hub.watched(topic));
@@ -783,8 +807,9 @@ mod tests {
     use domicile_host::ipc::to_line;
     use domicile_host::permissions::Shell;
     use domicile_protocol::{
-        AccountDialog, ChromeMessage, HostMessage, Inhibited, Inhibition, Permission, PortalAnswer,
-        PortalKind, PortalRequest, ShellPackage, Theme, WatchTopic,
+        AccountDialog, ChromeMessage, FileChooserDialog, HostMessage, Inhibited, Inhibition,
+        Permission, PortalAnswer, PortalKind, PortalRequest, PortalWallpaper, ShellPackage, Theme,
+        WatchTopic,
     };
     use smithay::reexports::calloop::channel::channel;
 
@@ -805,6 +830,10 @@ mod tests {
             name: "Ada Lovelace".into(),
             image: None,
         })
+    }
+
+    fn picks_a_file() -> PortalKind {
+        PortalKind::FileChooser(FileChooserDialog::open("Attach".into(), "/home/ada".into()))
     }
 
     /// A request it has none for.
@@ -926,6 +955,57 @@ mod tests {
             .expect("the watcher hears the change");
         assert!(said.contains("mpv"), "{said}");
         drop(release);
+    }
+
+    #[test]
+    fn which_files_are_domiciles_to_ask_for_a_shell_without_them() {
+        let (hub, outbound, _) = hub_with_an_app();
+        let waiting = |id, kind| PortalRequest {
+            id,
+            app_id: "com.example.App".into(),
+            parent_app_id: None,
+            kind,
+        };
+        let items = vec![waiting(1, account()), waiting(2, picks_a_file())];
+        hub.on_own_screen(|screen| screen.requests(&items));
+        hub.host
+            .lock()
+            .unwrap()
+            .desktop
+            .set_portal_requests(items.clone(), vec![]);
+
+        let page = join(&hub, vec![Permission::AppRequests]);
+        hub.settle_who_answers_apps();
+        let asked = hub.own_screen.lock().unwrap().asking_for_app().cloned();
+        assert_eq!(asked.map(|request| request.id), Some(2));
+        let shell = hub.chromes.lock().unwrap()[0].shell.clone();
+        assert!(!hub.keeps_the_request_from(&shell, 1));
+        assert!(hub.keeps_the_request_from(&shell, 2));
+
+        std::thread::spawn({
+            let hub = hub.clone();
+            move || serve_outbound(hub, outbound)
+        });
+        let told = |items: &[PortalRequest]| HostMessage::PortalRequests {
+            items: items.to_vec(),
+            capturing: vec![],
+            shortcuts: vec![],
+            wallpaper: PortalWallpaper::default(),
+            agents_full_control: false,
+        };
+        hub.broadcast(told(&items));
+        let heard = page
+            .lines()
+            .map(|line| line.expect("a broadcast"))
+            .find(|line| line.contains("portal_requests"));
+        assert_eq!(
+            heard.as_deref(),
+            Some(to_line(&told(&items[..1])).trim_end())
+        );
+
+        let _reader = join(&hub, vec![Permission::AppRequests, Permission::Files]);
+        hub.settle_who_answers_apps();
+        assert!(hub.own_screen.lock().unwrap().asking_for_app().is_none());
     }
 
     #[test]

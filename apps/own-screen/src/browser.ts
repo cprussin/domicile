@@ -23,6 +23,9 @@ export type HearFolders = (id: number, reply: unknown) => void;
 /** The user's answer to a website. */
 export type SiteAnswer = "allow" | "deny";
 
+/** The absolute paths a website gets or saves to. */
+export type SiteFilesAnswer = "cancel" | readonly string[];
+
 /** Says the page can take a question. */
 export const ready = (send: Send): void => {
   send("ready");
@@ -51,7 +54,11 @@ export const askFolders = (send: Send, id: number, ask: FoldersAsk): void => {
 };
 
 /** Answers the website whose question `id` names. */
-export const answerSite = (send: Send, id: number, given: SiteAnswer): void => {
+export const answerSite = (
+  send: Send,
+  id: number,
+  given: SiteAnswer | SiteFilesAnswer,
+): void => {
   send("answer", [id, given]);
 };
 

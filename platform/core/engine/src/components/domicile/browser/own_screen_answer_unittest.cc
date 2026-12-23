@@ -4,7 +4,9 @@
 #include "components/domicile/browser/own_screen_answer.h"
 
 #include <optional>
+#include <string>
 #include <string_view>
+#include <vector>
 #include <utility>
 
 #include "base/json/json_reader.h"
@@ -162,6 +164,41 @@ TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswerForAWebsite) {
        {"[]", "[3]", "[3, true]", R"([2, "allow"])", R"([3, "agreed"])",
         R"([3, {"kind": "allow"}])"}) {
     EXPECT_EQ(Meet().read.Run(base::test::ParseJsonList(args)), std::nullopt)
+        << args;
+  }
+}
+
+OwnScreenQuestion Upload() {
+  return ForSiteFiles(3, "https://mail.example.com/",
+                      base::DictValue().Set("mode", "open-multiple"));
+}
+
+TEST(OwnScreenAnswerTest, ThePageReadsWhichFilesAWebsiteAsksFor) {
+  EXPECT_EQ(Upload().ask, kAskForSite);
+  EXPECT_TRUE(Upload().picks_files);
+  EXPECT_EQ(Upload().page, base::test::ParseJsonDict(R"({
+    "id": 3,
+    "origin": "https://mail.example.com/",
+    "files": {"mode": "open-multiple"}
+  })"));
+}
+
+TEST(OwnScreenAnswerTest, AWebsiteGetsOnlyTheFilesTheUserPicked) {
+  const OwnScreenQuestion question = Upload();
+  EXPECT_EQ(SiteFiles(*question.read.Run(
+                base::test::ParseJsonList(R"([3, ["/a", "/b"]])"))),
+            (std::vector<std::string>{"/a", "/b"}));
+  EXPECT_EQ(SiteFiles(*question.read.Run(
+                base::test::ParseJsonList(R"([3, "cancel"])"))),
+            std::nullopt);
+  EXPECT_EQ(SiteFiles(question.unanswered), std::nullopt);
+}
+
+TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswerAboutFiles) {
+  for (const std::string_view args :
+       {"[]", "[3]", "[3, []]", R"([3, "/a"])", R"([3, ["/a", 1]])",
+        R"([2, ["/a"]])", R"([3, "allow"])"}) {
+    EXPECT_EQ(Upload().read.Run(base::test::ParseJsonList(args)), std::nullopt)
         << args;
   }
 }

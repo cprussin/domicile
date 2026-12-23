@@ -77,17 +77,26 @@ enum Offers {
     Drawn(u32, Vec<CastOffer>),
 }
 
+/// Which applications' requests are asked on the screen, since no shell may
+/// answer them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AsksForApps {
+    Nothing,
+    /// File dialogs alone, which take a shell that may use `files`.
+    Files,
+    Everything,
+}
+
 /// What waits for the screen, and what is on it.
 pub struct OwnScreen {
     name_app: NameApp,
     question: Option<ShellQuestion>,
     /// The folder a shell asks for. Never with a `question`.
     folder: Option<FolderQuestion>,
-    /// The first unanswered request that [`draws`] takes.
-    request: Option<PortalRequest>,
+    /// The unanswered requests that [`draws`] takes, oldest first.
+    requests: Vec<PortalRequest>,
     offers: Offers,
-    /// Whether applications are asked here, since no shell may answer them.
-    answers_apps: bool,
+    asks_for_apps: AsksForApps,
     locked: bool,
 }
 
@@ -98,9 +107,9 @@ impl OwnScreen {
             name_app: Box::new(name_app),
             question: None,
             folder: None,
-            request: None,
+            requests: vec![],
             offers: Offers::Unwanted,
-            answers_apps: false,
+            asks_for_apps: AsksForApps::Nothing,
             locked: false,
         }
     }
@@ -127,13 +136,25 @@ impl OwnScreen {
 
     /// Every unanswered request, oldest first.
     pub fn requests(&mut self, requests: &[PortalRequest]) -> Vec<HostMessage> {
-        let first = requests.iter().find(|request| draws(&request.kind));
-        self.change(|screen| screen.request = first.cloned())
+        let drawn = requests.iter().filter(|request| draws(&request.kind));
+        let drawn = drawn.cloned().collect();
+        self.change(|screen| screen.requests = drawn)
     }
 
-    /// Whether no shell may answer applications, so this screen does.
-    pub fn answer_apps(&mut self, answers: bool) -> Vec<HostMessage> {
-        self.change(|screen| screen.answers_apps = answers)
+    /// Ask `asks` of what applications want, and leave the rest to a shell.
+    pub fn ask_for_apps(&mut self, asks: AsksForApps) -> Vec<HostMessage> {
+        self.change(|screen| screen.asks_for_apps = asks)
+    }
+
+    /// The first request to ask here, whatever else is on the screen.
+    fn request(&self) -> Option<&PortalRequest> {
+        self.requests
+            .iter()
+            .find(|request| match self.asks_for_apps {
+                AsksForApps::Nothing => false,
+                AsksForApps::Files => matches!(request.kind, PortalKind::FileChooser(_)),
+                AsksForApps::Everything => true,
+            })
     }
 
     /// The desktop locked or unlocked. No application is answered while it is
@@ -145,15 +166,16 @@ impl OwnScreen {
     /// The request to draw offers for now, asked once for each. They come back
     /// through [`OwnScreen::offer`].
     pub fn wants_offers(&mut self) -> Option<(u32, ScreenCastDialog)> {
-        let request = self.request.as_ref().filter(|_| self.answers_apps)?;
+        let request = self.request()?;
         let PortalKind::ScreenCast(dialog) = &request.kind else {
             return None;
         };
         match self.offers {
             Offers::Drawing(id) | Offers::Drawn(id, _) if id == request.id => None,
             _ => {
-                self.offers = Offers::Drawing(request.id);
-                Some((request.id, dialog.clone()))
+                let wanted = (request.id, dialog.clone());
+                self.offers = Offers::Drawing(wanted.0);
+                Some(wanted)
             }
         }
     }
@@ -208,10 +230,8 @@ impl OwnScreen {
 
     /// The application's request on the screen.
     pub fn asking_for_app(&self) -> Option<&PortalRequest> {
-        self.request
-            .as_ref()
-            .filter(|_| self.answers_apps && !self.locked)
-            .filter(|_| self.question.is_none() && self.folder.is_none())
+        self.request()
+            .filter(|_| !self.locked && self.question.is_none() && self.folder.is_none())
             .filter(|request| match (&request.kind, &self.offers) {
                 (PortalKind::ScreenCast(_), Offers::Drawn(id, _)) => *id == request.id,
                 (PortalKind::ScreenCast(_), _) => false,
@@ -255,8 +275,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use domicile_protocol::{
-        AccountDialog, AgentDialog, AgentWindow, CastPick, FileChooserDialog, FileChooserMode,
-        Inhibited, Inhibition,
+        AccountDialog, AgentDialog, AgentWindow, CastPick, FileChooserDialog, Inhibited, Inhibition,
     };
 
     use super::*;
@@ -271,6 +290,16 @@ mod tests {
                 name: "Ada Lovelace".into(),
                 image: None,
             }),
+        }
+    }
+
+    fn picks_files(id: u32) -> PortalRequest {
+        PortalRequest {
+            kind: PortalKind::FileChooser(FileChooserDialog::open(
+                "Attach".into(),
+                "/home/ada".into(),
+            )),
+            ..request(id)
         }
     }
 
@@ -307,7 +336,7 @@ mod tests {
     /// A screen that answers applications, asking request 1.
     fn asking() -> OwnScreen {
         let mut screen = screen();
-        assert_eq!(screen.answer_apps(true), vec![]);
+        assert_eq!(screen.ask_for_apps(AsksForApps::Everything), vec![]);
         assert_eq!(
             screen.requests(&[request(1), request(2)]),
             vec![asks(Some(request(1)))]
@@ -364,7 +393,7 @@ mod tests {
             ..request(1)
         };
         let mut screen = OwnScreen::new(|app| format!("the name of {app}"));
-        screen.answer_apps(true);
+        screen.ask_for_apps(AsksForApps::Everything);
         assert_eq!(
             screen.requests(std::slice::from_ref(&asks)),
             vec![HostMessage::AskForApp {
@@ -409,7 +438,7 @@ mod tests {
         let (request, offers) = cast(1);
         assert_eq!(screen.requests(std::slice::from_ref(&request)), vec![]);
         assert_eq!(screen.wants_offers(), None, "a shell may answer it");
-        assert_eq!(screen.answer_apps(true), vec![]);
+        assert_eq!(screen.ask_for_apps(AsksForApps::Everything), vec![]);
         assert_eq!(screen.wants_offers().map(|(id, _)| id), Some(1));
         assert_eq!(screen.wants_offers(), None, "they are being drawn");
         assert_eq!(screen.offer(2, vec![]), vec![], "not this request's");
@@ -429,7 +458,7 @@ mod tests {
     #[test]
     fn it_drops_pictures_drawn_for_a_request_that_is_gone() {
         let mut screen = screen();
-        screen.answer_apps(true);
+        screen.ask_for_apps(AsksForApps::Everything);
         screen.requests(&[cast(1).0]);
         screen.wants_offers();
         screen.requests(&[cast(2).0]);
@@ -439,37 +468,37 @@ mod tests {
     }
 
     #[test]
+    fn it_asks_only_which_files_when_a_shell_may_answer_the_rest() {
+        let mut screen = screen();
+        assert_eq!(screen.requests(&[request(1), picks_files(2)]), vec![]);
+        assert_eq!(
+            screen.ask_for_apps(AsksForApps::Files),
+            vec![asks(Some(picks_files(2)))]
+        );
+        assert_eq!(
+            screen.ask_for_apps(AsksForApps::Everything),
+            vec![asks(Some(request(1)))]
+        );
+    }
+
+    #[test]
     fn it_leaves_applications_to_a_shell_that_may_answer() {
         let mut screen = screen();
         assert_eq!(screen.requests(&[request(1)]), vec![]);
-        assert_eq!(screen.answer_apps(true), vec![asks(Some(request(1)))]);
-        assert_eq!(screen.answer_apps(false), vec![asks(None)]);
+        assert_eq!(
+            screen.ask_for_apps(AsksForApps::Everything),
+            vec![asks(Some(request(1)))]
+        );
+        assert_eq!(screen.ask_for_apps(AsksForApps::Nothing), vec![asks(None)]);
     }
 
     #[test]
     fn it_asks_which_files_an_application_may_use() {
         let mut screen = screen();
-        screen.answer_apps(true);
-        let picks = PortalRequest {
-            kind: PortalKind::FileChooser(FileChooserDialog {
-                mode: FileChooserMode::Open,
-                title: "Attach".into(),
-                accept_label: None,
-                multiple: false,
-                directory: false,
-                filters: vec![],
-                current_filter: None,
-                current_folder: None,
-                home: "/home/ada".into(),
-                current_name: None,
-                files: vec![],
-                choices: vec![],
-            }),
-            ..request(1)
-        };
+        screen.ask_for_apps(AsksForApps::Everything);
         assert_eq!(
-            screen.requests(std::slice::from_ref(&picks)),
-            vec![asks(Some(picks))]
+            screen.requests(&[picks_files(1)]),
+            vec![asks(Some(picks_files(1)))]
         );
     }
 
@@ -506,7 +535,7 @@ mod tests {
     #[test]
     fn it_skips_what_it_has_no_dialog_for() {
         let mut screen = screen();
-        screen.answer_apps(true);
+        screen.ask_for_apps(AsksForApps::Everything);
         let held = PortalRequest {
             kind: PortalKind::Inhibit(Inhibition {
                 what: vec![Inhibited::Suspend],

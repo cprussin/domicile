@@ -10,7 +10,8 @@ nothing either, since only this screen's answer reaches the compositor. The
 screen never asks for a password.
 
 It also asks what an application or a website wants of the user, such as a
-camera, when no shell may answer it (`app-requests`).
+camera, when no shell may answer it (`app-requests`), and which files it gets
+when no shell may see them (`files`).
 
 ## Design
 
@@ -43,7 +44,7 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 | `chrome.send("ready")` | it can take a question |
 | `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse`, `starting` and `permissions` |
 | `askForApp(request)` | the same for an application, with its name (`asker`), its `PortalRequest`, the names of the applications whose windows that offers (`apps`), and what it may share (`offers`). With `for_a_shell`, a shell asks for a folder |
-| `askForSite(request)` | the same for a website, with `id`, `origin` and `permissions` |
+| `askForSite(request)` | the same for a website, with `id`, `origin`, and `permissions` or what its file dialog needs (`files`) |
 | `chrome.send("folders", [n, ask])` | the file dialog asks for something in the user's folders |
 | `hearFolders(n, reply)` | what the browser found |
 | `chrome.send("drew")` | the question is drawn |
@@ -96,6 +97,8 @@ in line.
   locked.
 - It asks an application's request only while no connected shell may answer one.
   A page that reloads leaves no shell for a moment, which changes nothing.
+- A file dialog takes `files` as well. A shell with `app-requests` alone is not
+  told of one (`Shell::told`), and cannot answer it: the screen does.
 - `own_screen::draws` lists the kinds it has a dialog for. The rest are refused
   at once, as is one that waits when its shell loses `app-requests`.
 - A request to share the screen waits up to 1.5 seconds for a small picture of
@@ -121,6 +124,11 @@ the screen (`domicile_permissions.h`), by whether the shell may use
   site. A page that fails keeps nothing, so the site can ask again.
 - The site's question goes when its page does, or when its window is hidden, and
   is asked again once the window shows.
+- Which files a page gets or saves is asked here when the shell may not use
+  `files`, whatever it may answer (`WebViewGuest::AskForFiles`). The page
+  answers `[id, [path, …]]` or `[id, "cancel"]`. A page's newer request replaces
+  its last, and the question goes when its window closes. One an agent's input
+  set off still goes to the agent.
 - A shell that may not answer cannot allow a site ahead of time either:
   `setSitePermission` drops an `allow`.
 
@@ -159,4 +167,5 @@ told to run: a package's name and version, or a path.
 - [x] its dialog for files
 - [x] let a shell ask for a folder
 - [x] what websites ask permission for
+- [x] which files a website gets, or where it saves one
 - [ ] what else the browser asks, such as which certificate or device to use

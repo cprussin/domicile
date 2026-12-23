@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "base/functional/callback.h"
 #include "base/values.h"
@@ -68,9 +69,20 @@ OwnScreenQuestion ForSite(uint32_t id,
                           const std::string& origin,
                           base::ListValue permissions);
 
+// Which files the website at `origin` gets or saves to. `files` is what its
+// file dialog needs, as the page's `site-request.ts` has it. The page answers
+// `[id, [path, …]]` or `[id, "cancel"]`.
+OwnScreenQuestion ForSiteFiles(uint32_t id,
+                               const std::string& origin,
+                               base::DictValue files);
+
 // Whether the user allowed a website what it asked, from the line that answers
 // `ForSite`. Empty when they never saw the question.
 std::optional<bool> SiteAllowed(const base::DictValue& line);
+
+// The paths the user picked, from the line that answers `ForSiteFiles`. Empty
+// when they canceled, or never saw the question.
+std::optional<std::vector<std::string>> SiteFiles(const base::DictValue& line);
 
 }  // namespace domicile
 

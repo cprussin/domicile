@@ -38,7 +38,7 @@ A shell lists what it uses in its `package.json`:
 | `bluetooth` | see and connect Bluetooth devices |
 | `brightness` | set the screen's brightness, and read the room's light |
 | `casting` | find TVs and cast to them |
-| `browser` | show browser windows, web pages and picture-in-picture videos. An address can carry data to a site. It also answers what a page asks for, such as the camera; a file needs `files` |
+| `browser` | show browser windows, web pages and picture-in-picture videos. An address can carry data to a site. It also answers what a page asks for, such as the camera. Without `files`, Domicile asks which file a page gets or saves |
 | `commands` | run the programs the config's `commands` names |
 | `displays` | set up monitors, warm their colors, and turn them off and on |
 | `downloads` | see, cancel and clear the browser's downloads |
@@ -57,7 +57,7 @@ These reach what is private, or act for the user:
 | Permission | Lets the shell |
 |---|---|
 | `agents` | stop agents, answer them, and hand them windows |
-| `app-requests` | show and answer what apps and websites ask the user, such as which screen to share or whether to use the camera. Without it Domicile asks the user itself, and refuses what it has no dialog for, such as printing |
+| `app-requests` | show and answer what apps and websites ask the user, such as which screen to share or whether to use the camera. Without it Domicile asks the user itself, and refuses what it has no dialog for, such as printing. A file dialog needs `files` too |
 | `clipboard-history` | see what was copied, and copy it again |
 | `dictation` | hear the microphone, as the words said into it |
 | `fill-logins` | find where an app takes a login, and type one there |
@@ -76,7 +76,7 @@ These allow nearly everything. Use one only when no other covers the call:
 | Permission | Lets the shell |
 |---|---|
 | `dbus` | call any D-Bus service |
-| `files` | read and write any of the user's files, show them from `domicile://home/`, and give them to web pages |
+| `files` | read and write any of the user's files, show them from `domicile://home/`, and give them to apps and web pages. Without it Domicile shows their file dialogs itself, and the shell never sees them |
 | `programs` | start any program, and change settings, which can name one |
 
 ## Before your shell first runs

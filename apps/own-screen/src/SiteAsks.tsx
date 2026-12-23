@@ -15,12 +15,15 @@ import { css } from "../styled-system/css";
 import { Answers } from "./Answers";
 import type { SiteAnswer } from "./browser";
 import { Sheet } from "./Sheet";
-import type { SiteRequest } from "./site-request";
+import { siteKind, siteName } from "./site-name";
+import type { SitePermissions } from "./site-request";
 
-type Props = Pick<SiteRequest, "origin" | "permissions"> & {
+type Props = Asked & {
   answered: boolean;
   onAnswer: (answer: SiteAnswer) => void;
 };
+
+type Asked = { origin: string; permissions: SitePermissions };
 
 /** Asks whether a website may use what it asks for. */
 export const SiteAsks = ({
@@ -61,11 +64,8 @@ export const SiteAsks = ({
 };
 
 /** Why Domicile asks, after "Domicile is asking". */
-export const whySite = ({
-  origin,
-  permissions,
-}: Pick<SiteRequest, "origin" | "permissions">): string => {
-  const who = isExtension(origin) ? siteName(origin) : "a website";
+export const whySite = ({ origin, permissions }: Asked): string => {
+  const who = siteKind(origin);
   return permissions.every(isSeenOrHeard)
     ? `because ${who} wants your ${LIST.format(permissions)}`
     : `because ${who} needs your OK`;
@@ -151,25 +151,6 @@ const meaningOf = (permissions: readonly WebViewPermission[]): string =>
   isCall(permissions)
     ? "It could see and hear you whenever its page is open."
     : permissions.map((permission) => WORDS[permission].means).join(" ");
-
-const isExtension = (origin: string): boolean =>
-  new URL(origin).protocol === "chrome-extension:";
-
-/**
- * How the user knows the site: its name, or all of its address when the
- * connection does not prove the name.
- */
-const siteName = (origin: string): string => {
-  const { host, protocol } = new URL(origin);
-  switch (protocol) {
-    case "chrome-extension:":
-      return "an extension";
-    case "https:":
-      return host;
-    default:
-      return `${protocol}//${host}`;
-  }
-};
 
 const iconStyles = css({
   color: "accent",

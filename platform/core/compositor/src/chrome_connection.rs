@@ -1,6 +1,7 @@
 //! One chrome's connection: reading its messages, answering what it can
 //! without the Wayland thread, and forwarding the rest there.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -75,6 +76,16 @@ fn write_responses(
     writer: &Arc<Mutex<UnixStream>>,
     responses: Vec<HostMessage>,
 ) -> bool {
+    write_what_is_told(hub, writer, responses, Some)
+}
+
+/// Write `responses` as [`write_responses`] does, each as `told` leaves it.
+fn write_what_is_told(
+    hub: &ChromeHub,
+    writer: &Arc<Mutex<UnixStream>>,
+    responses: Vec<HostMessage>,
+    told: impl Fn(HostMessage) -> Option<HostMessage>,
+) -> bool {
     // Return before taking the writer lock. Most input messages have no
     // response, and taking the lock would block this reader behind
     // `serve_outbound` when a chrome is not reading. The compositor would then
@@ -86,7 +97,10 @@ fn write_responses(
     }
     let mut writer = writer.lock().unwrap();
     for message in responses {
-        let message = freshened(hub, message);
+        // Freshened first: that puts back what the shell is not told.
+        let Some(message) = told(freshened(hub, message)) else {
+            continue;
+        };
         crate::protocol_trace::trace("the shell that asked", &message);
         if writer.write_all(to_line(&message).as_bytes()).is_err() {
             return false;
@@ -659,11 +673,8 @@ fn read_chrome_messages(
                         "chrome took its protocol agreement back; it no longer gets the desktop"
                     );
                 }
-                let heard = responses
-                    .into_iter()
-                    .filter(|told| shell.hears(told))
-                    .collect();
-                if !write_responses(hub, writer, heard) {
+                let told = |message| shell.told(&message).map(Cow::into_owned);
+                if !write_what_is_told(hub, writer, responses, told) {
                     return;
                 }
                 if ready && shell.package().is_some() {
@@ -887,6 +898,13 @@ fn read_chrome_messages(
             // Sent to the Wayland thread so a locked desktop can refuse it:
             // an answer grants an application what it asked for.
             Ok(ChromeMessage::AnswerPortalRequest { id, answer }) => {
+                if hub.keeps_the_request_from(&shell, id) {
+                    error!(
+                        id,
+                        "a shell answered an application's request it may not see"
+                    );
+                    continue;
+                }
                 hub.send_request(ClientRequest::AnswerPortalRequest { id, answer });
                 Vec::new()
             }
@@ -2053,7 +2071,7 @@ mod tests {
 
     use super::{
         answer_on_the_connection, chrome_connection, freshened, screen_key_taps, write_responses,
-        ConnectionRequest,
+        write_what_is_told, ConnectionRequest,
     };
     use crate::chrome_hub::fixture::{hub_with_an_app, queued};
     use crate::chrome_hub::{Chrome, ChromeHub};
@@ -2154,6 +2172,27 @@ mod tests {
             ),
             "a write to a peer that is gone ends the connection rather than looping"
         );
+    }
+
+    #[test]
+    fn a_state_brought_up_to_date_is_still_only_what_the_shell_is_told() {
+        let (hub, _outbound, _) = hub_with_an_app();
+        let (page, compositor) = UnixStream::pair().expect("a socket pair");
+        let writer = Arc::new(Mutex::new(compositor));
+        let locked = HostMessage::Locked { locked: true };
+        let state = hub.host.lock().unwrap().desktop.describe_desktop();
+        let told = |message| (!matches!(message, HostMessage::Displays { .. })).then_some(message);
+
+        assert!(write_what_is_told(
+            &hub,
+            &writer,
+            vec![state, locked.clone()],
+            told
+        ));
+        drop(writer);
+
+        let heard: Vec<String> = BufReader::new(page).lines().map(Result::unwrap).collect();
+        assert_eq!(heard, [to_line(&locked).trim_end()]);
     }
 
     #[test]

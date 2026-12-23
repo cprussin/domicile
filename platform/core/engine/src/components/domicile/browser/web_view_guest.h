@@ -318,6 +318,20 @@ void StoreSitePermission(content::BrowserContext& context,
                          mojom::WebViewPermission permission,
                          mojom::WebViewPermissionSetting setting);
 
+// Asks the user, on Domicile's own screen, which files `origin`'s page gets or
+// saves to, as `AskForFiles` does the shell. `answered` runs with nothing if
+// they cancel or never see it. Asks until what this returns is destroyed.
+// Provided by //chrome: see //chrome/browser/domicile/domicile_own_screen.h.
+using AskOwnScreenForFilesCallback =
+    base::RepeatingCallback<base::ScopedClosureRunner(
+        const GURL& origin,
+        mojom::WebViewFileChooserMode mode,
+        const std::vector<std::string>& accept,
+        const std::string& suggested_name,
+        const std::string& folder,
+        base::OnceCallback<void(const std::optional<std::vector<std::string>>&)>
+            answered)>;
+
 // Answers a guest page's camera and microphone requests. Implemented in
 // //chrome (//chrome/browser/domicile/domicile_permissions.h), whose
 // MediaCaptureDevicesDispatcher asks through the guest's permission prompt.
@@ -543,6 +557,10 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // Set once by //chrome, before any guest exists. See UnseenChangedCallback.
   static void SetUnseenChanged(UnseenChangedCallback changed);
+
+  // Set once by //chrome, before any guest exists. Runs for files a page asks
+  // for when its shell may not read the user's.
+  static void SetAskOwnScreenForFiles(AskOwnScreenForFilesCallback ask);
 
   // Set once by //chrome, before any guest exists. See MediaAccess.
   static void SetMediaAccess(MediaAccess* access);
@@ -1581,9 +1599,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   content::GlobalRenderFrameHostId ShellPageFrame() const;
 
   // Asks for files for `origin`'s page as FileChooserRequested does: the shell,
-  // or the agent when its input set the request off (NoteAgentInput).
-  // `answered` runs once, with nothing if the request is canceled, replaced or
-  // never answered.
+  // Domicile's own screen when the shell may not read the user's files, or the
+  // agent when its input set the request off (NoteAgentInput). `answered` runs
+  // once, with nothing if the request is canceled, replaced or never answered.
   using FilesAnswered =
       base::OnceCallback<void(const std::optional<std::vector<std::string>>&)>;
   void AskForFiles(const url::Origin& origin,
@@ -1873,6 +1891,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   // nothing if it is dropped. See AskForFiles.
   std::optional<AgentFileRequest> agent_file_request_;
   FilesAnswered agent_files_answered_;
+
+  // Takes back the file request Domicile's own screen has, if any.
+  base::ScopedClosureRunner own_screen_files_;
 
   mojo::Receiver<mojom::WebViewGuest> receiver_;
 

@@ -56,6 +56,7 @@ export const Shell = mount(Desktop);
   |---|---|
   | No shell page connected | Refused at once |
   | Connected, not [allowed `app-requests`](SHELL-PERMISSIONS.md) | Asked on [Domicile's own screen](architecture/OWN-SCREEN.md#what-applications-ask), or refused at once |
+  | Connected, allowed `app-requests` but not `files` | As below, but Domicile's own screen asks for files, and the shell is not told |
   | Connected, ignores `domicile.portals` | Pending: the app waits until it gives up |
   | Mounts `PortalDialogs` | Drawn as a dialog, or refused |
 

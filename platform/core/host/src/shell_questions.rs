@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use domicile_protocol::{
-    AskedPermission, FileChooserAnswer, FileChooserDialog, FileChooserMode, KnownShell, Permission,
+    AskedPermission, FileChooserAnswer, FileChooserDialog, KnownShell, Permission,
     PermissionSwitch, PortalAnswer, PortalKind, PortalRequest, Settled, ShellAnswer, ShellPackage,
     ShellPermissionChange, ShellQuestion,
 };
@@ -388,18 +388,11 @@ impl ShellPermissions {
                 app_id: spec.clone(),
                 parent_app_id: None,
                 kind: PortalKind::FileChooser(FileChooserDialog {
-                    mode: FileChooserMode::Open,
-                    title: reason.unwrap_or_default(),
-                    accept_label: None,
-                    multiple: false,
                     directory: true,
-                    filters: vec![],
-                    current_filter: None,
-                    current_folder: None,
-                    home: home.to_string_lossy().into_owned(),
-                    current_name: None,
-                    files: vec![],
-                    choices: vec![],
+                    ..FileChooserDialog::open(
+                        reason.unwrap_or_default(),
+                        home.to_string_lossy().into_owned(),
+                    )
                 }),
             },
         });

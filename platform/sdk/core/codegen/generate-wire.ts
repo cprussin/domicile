@@ -529,6 +529,19 @@ const OUTPUTS: readonly Output[] = [
   },
   {
     about: [
+      "What an agent asks for and what a call may share, which `app-request.ts`",
+      "reads.",
+    ],
+    target: "apps/own-screen/src/own-screen-wire-schemas.ts",
+    write: (root, header) =>
+      jsonSchemaToZod(root, {
+        header,
+        only: ["AgentReach", "CastPick"],
+        reading: WIRE,
+      }),
+  },
+  {
+    about: [
       "The compositor's answers to a system call, which `system-message.ts`",
       "reads. Only these, as a page hears only them.",
     ],

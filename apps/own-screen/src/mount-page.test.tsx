@@ -47,12 +47,77 @@ const askForSite = async (origin: string, ...permissions: string[]) => {
   });
 };
 
+const heading = (name: string) => screen.getByRole("heading", { name });
+
 const press = async (name: string) => {
   await userEvent.click(screen.getByRole("button", { name }));
 };
 
 const flip = async (name: string) => {
   await userEvent.click(screen.getByRole("switch", { name }));
+};
+
+const HOME = "/home/user";
+const DISK: Readonly<Record<string, readonly string[]>> = {
+  [`${HOME}/Pictures`]: ["Lake weekend/", "boat.jpg"],
+  [HOME]: ["Pictures/", "notes.txt"],
+};
+
+const replyTo = ({ kind, path }: { kind: string; path: string }) => {
+  const names = DISK[path];
+  if (names === undefined || kind === "userDirs") {
+    return { error: "not_found", kind: "failed", message: "Gone" };
+  } else {
+    return kind === "find"
+      ? { kind: "found", path }
+      : { kind: "listed", names };
+  }
+};
+
+/** Answers what the page asks of folders, until it asks nothing more. */
+const answerFolders = async () => {
+  let answered = 0;
+  for (;;) {
+    const asked = sent.filter(([name]) => name === "folders");
+    if (answered === asked.length) {
+      return;
+    }
+    for (const [, args] of asked.slice(answered)) {
+      const [id, ask] = args as [number, { kind: string; path: string }];
+      await act(async () => {
+        hearFolders(id, replyTo(ask));
+        await Promise.resolve();
+      });
+    }
+    answered = asked.length;
+    await act(async () => {
+      await new Promise((done) => {
+        setTimeout(done, 0);
+      });
+    });
+  }
+};
+
+const askForSiteFiles = async (
+  origin: string,
+  files: Record<string, unknown> = {},
+) => {
+  await act(async () => {
+    showSite({
+      files: {
+        accept: [],
+        folder: "",
+        home: HOME,
+        mode: "open",
+        suggestedName: "",
+        ...files,
+      },
+      id: 3,
+      origin,
+    });
+    await Promise.resolve();
+  });
+  await answerFolders();
 };
 
 beforeEach(() => {
@@ -194,7 +259,6 @@ describe(mountPage, () => {
   });
 
   describe("for an application", () => {
-    const heading = (name: string) => screen.getByRole("heading", { name });
     const devices = { keyboard: true, pointer: true, touchscreen: false };
 
     it("says who wants something, and answers yes", async () => {
@@ -460,47 +524,6 @@ describe(mountPage, () => {
     });
 
     describe("that wants files", () => {
-      const HOME = "/home/user";
-      const DISK: Readonly<Record<string, readonly string[]>> = {
-        [`${HOME}/Pictures`]: ["Lake weekend/", "boat.jpg"],
-        [HOME]: ["Pictures/", "notes.txt"],
-      };
-
-      const replyTo = ({ kind, path }: { kind: string; path: string }) => {
-        const names = DISK[path];
-        if (names === undefined || kind === "userDirs") {
-          return { error: "not_found", kind: "failed", message: "Gone" };
-        } else {
-          return kind === "find"
-            ? { kind: "found", path }
-            : { kind: "listed", names };
-        }
-      };
-
-      /** Answers what the page asks of folders, until it asks nothing more. */
-      const answerFolders = async () => {
-        let answered = 0;
-        for (;;) {
-          const asked = sent.filter(([name]) => name === "folders");
-          if (answered === asked.length) {
-            return;
-          }
-          for (const [, args] of asked.slice(answered)) {
-            const [id, ask] = args as [number, { kind: string; path: string }];
-            await act(async () => {
-              hearFolders(id, replyTo(ask));
-              await Promise.resolve();
-            });
-          }
-          answered = asked.length;
-          await act(async () => {
-            await new Promise((done) => {
-              setTimeout(done, 0);
-            });
-          });
-        }
-      };
-
       const choose = async (body: Record<string, unknown> = {}) => {
         await askForApp("file_chooser", {
           choices: [],
@@ -719,6 +742,49 @@ describe(mountPage, () => {
           name: "Let an extension see what you copied?",
         }),
       ).toBeInTheDocument();
+    });
+
+    it("hands over the files the user picks", async () => {
+      await askForSiteFiles("https://mail.example.com/", {
+        mode: "open-multiple",
+      });
+      expect(
+        screen.getByText("because a website wants some files"),
+      ).toBeVisible();
+      expect(heading("Pick files for mail.example.com")).toBeVisible();
+      await userEvent.click(screen.getByRole("option", { name: /notes/ }));
+      await press("Open");
+      expect(sent.at(-1)).toEqual(["answer", [3, [`${HOME}/notes.txt`]]]);
+    });
+
+    it("saves a download where the user says", async () => {
+      await askForSiteFiles("https://example.com/", {
+        folder: `${HOME}/Pictures`,
+        mode: "save",
+        suggestedName: "lake.jpg",
+      });
+      expect(heading("Save a file from example.com")).toBeVisible();
+      await press("Save");
+      expect(sent.at(-1)).toEqual([
+        "answer",
+        [3, [`${HOME}/Pictures/lake.jpg`]],
+      ]);
+    });
+
+    it("gives it nothing when the user cancels", async () => {
+      await askForSiteFiles("", { mode: "open-folder" });
+      expect(heading("Pick a folder for a website")).toBeVisible();
+      await press("Cancel");
+      expect(sent.at(-1)).toEqual(["answer", [3, "cancel"]]);
+    });
+
+    it.each([
+      ["domicile://notes/", "an app"],
+      ["file:///", "a page on your computer"],
+    ])("says who %s is", async (origin, who) => {
+      await askForSiteFiles(origin);
+      expect(heading(`Pick a file for ${who}`)).toBeVisible();
+      expect(screen.getByText(`because ${who} wants a file`)).toBeVisible();
     });
 
     it("draws nothing for a permission it can't read", async () => {

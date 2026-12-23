@@ -2,6 +2,11 @@ import type { FileChooserBody } from "@domicile-desktop/sdk/portal";
 import { FileChooserMode } from "@domicile-desktop/sdk/portal";
 import { z } from "zod";
 
+import {
+  agentReachSchema,
+  agentWindowSchema,
+  castPickSchema,
+} from "./own-screen-wire-schemas";
 import { plainText } from "./plain-text";
 
 /** What an application wants, as the browser says it. */
@@ -56,27 +61,34 @@ const devicesSchema = z.object({
   touchscreen: z.boolean(),
 });
 
-const agentWindowSchema = z.object({
-  app: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  id: z.string(),
-  kind: z.enum(["native", "browser"]),
-  title: text,
+const shownWindow = (window: AgentWindow): AgentWindow => ({
+  ...window,
+  title: plainText(window.title),
+});
+
+const shownWindowsSchema = z
+  .array(agentWindowSchema)
+  .transform((windows) => windows.map(shownWindow));
+
+const shownReachSchema = agentReachSchema.transform((reach) =>
+  reach.type === "windows"
+    ? { ...reach, windows: reach.windows.map(shownWindow) }
+    : reach,
+);
+
+/** A region is drawn on the desktop, so none is offered here. */
+const offeredPickSchema = castPickSchema.transform((pick, context) => {
+  if (pick.type === "region") {
+    context.addIssue("a region is offered");
+    return z.NEVER;
+  } else {
+    return pick;
+  }
 });
 
 const offerSchema = z.object({
   app: optionalText,
-  pick: z.discriminatedUnion("type", [
-    z.object({
-      id: z.string(),
-      title: z.string(),
-      type: z.literal("browser_window"),
-    }),
-    z.object({ name: z.string(), type: z.literal("monitor") }),
-    z.object({ id: z.string(), type: z.literal("window") }),
-  ]),
+  pick: offeredPickSchema,
   // A `data:` URL.
   picture: z
     .string()
@@ -172,18 +184,9 @@ export const appRequestSchema = z.object({
       ...base,
       body: z.object({
         agent: text,
-        current: z
-          .discriminatedUnion("type", [
-            z.object({ type: z.literal("desk") }),
-            z.object({
-              type: z.literal("windows"),
-              windows: z.array(agentWindowSchema),
-            }),
-          ])
-          .nullish()
-          .transform((value) => value ?? undefined),
+        current: optional(shownReachSchema),
         remembered: z.boolean().default(false),
-        windows: z.array(agentWindowSchema),
+        windows: shownWindowsSchema,
       }),
       kind: z.literal("agent"),
     }),

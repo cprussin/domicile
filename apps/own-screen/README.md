@@ -8,10 +8,10 @@ design and what the page and the engine say to each other.
 - `FirstUse.tsx` asks about a shell that has not run before, `OneMore.tsx` about
   something a running shell wants.
 - `AppAsks.tsx`, `AgentAsks.tsx`, `ShareAsks.tsx` and `FileAsks.tsx` ask for an application,
-  and `SiteAsks.tsx` for a website.
+  and `SiteAsks.tsx` and `SiteFileAsks.tsx` for a website.
 - `FolderAsks.tsx` asks for a folder a shell may read.
 - `browser-folders.ts` has the browser look in the user's folders for
-  `FileAsks.tsx` and `FolderAsks.tsx`, which draw the component library's `FilePicker`.
+  `FileAsks.tsx`, `FolderAsks.tsx` and `SiteFileAsks.tsx`, which draw the component library's `FilePicker`.
 - The words, icons and switches are `ShellPermissionRow` in the
   [component library](/platform/sdk/component-library/README.md), which Settings
   draws too.

@@ -10,9 +10,12 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "base/check.h"
+#include "base/files/file_util.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/location.h"
 #include "base/logging.h"
 #include "base/memory/raw_ptr.h"
@@ -35,7 +38,9 @@
 #include "components/domicile/browser/own_screen_folders.h"
 #include "components/domicile/browser/own_screen_input.h"
 #include "components/domicile/browser/own_screen_queue.h"
+#include "components/domicile/browser/web_view_guest.h"
 #include "components/domicile/common/host_lines.h"
+#include "components/domicile/common/web_view_names.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/domicile_desk.h"
@@ -62,6 +67,7 @@
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/transform.h"
 #include "ui/ozone/public/ozone_platform.h"
+#include "url/gurl.h"
 
 namespace domicile {
 namespace {
@@ -393,6 +399,9 @@ class Asking : public OwnScreenPageListener,
   base::WeakPtrFactory<Asking> weak_factory_{this};
 };
 
+using SiteFilesPicked =
+    base::OnceCallback<void(const std::optional<std::vector<std::string>>&)>;
+
 // The screen: at most one question at a time.
 class OwnScreen {
  public:
@@ -418,6 +427,20 @@ class OwnScreen {
                             std::move(answered).Run(SiteAllowed(line));
                           },
                           std::move(answered)));
+    Show();
+    return id;
+  }
+
+  uint32_t AskForSiteFiles(const std::string& origin,
+                           base::DictValue files,
+                           SiteFilesPicked picked) {
+    const uint32_t id = next_site_++;
+    queue_.AskForSite(ForSiteFiles(id, origin, std::move(files)),
+                      base::BindOnce(
+                          [](SiteFilesPicked picked, base::DictValue line) {
+                            std::move(picked).Run(SiteFiles(line));
+                          },
+                          std::move(picked)));
     Show();
     return id;
   }
@@ -482,11 +505,34 @@ OwnScreen& Screen() {
   return *screen;
 }
 
+base::ScopedClosureRunner AskWhichFiles(const GURL& origin,
+                                        mojom::WebViewFileChooserMode mode,
+                                        const std::vector<std::string>& accept,
+                                        const std::string& suggested_name,
+                                        const std::string& folder,
+                                        SiteFilesPicked picked) {
+  base::ListValue extensions;
+  for (const std::string& extension : accept) {
+    extensions.Append(extension);
+  }
+  const uint32_t id = Screen().AskForSiteFiles(
+      origin.spec(),
+      base::DictValue()
+          .Set("mode", WebViewFileChooserModeName(mode))
+          .Set("accept", std::move(extensions))
+          .Set("suggestedName", suggested_name)
+          .Set("folder", folder)
+          .Set("home", base::GetHomeDir().AsUTF8Unsafe()),
+      std::move(picked));
+  return base::ScopedClosureRunner(base::BindOnce(&StopAskingForSite, id));
+}
+
 }  // namespace
 
 void StartOwnScreen() {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
   RegisterOwnScreenPage();
+  WebViewGuest::SetAskOwnScreenForFiles(base::BindRepeating(&AskWhichFiles));
   SetShellQuestionSink(base::BindPostTask(
       content::GetUIThreadTaskRunner({}),
       base::BindRepeating([](std::optional<wire::ShellQuestion> question,

@@ -361,6 +361,12 @@ UnseenChangedCallback& UnseenChangedSlot() {
   return *changed;
 }
 
+// Storage for SetAskOwnScreenForFiles's callback.
+AskOwnScreenForFilesCallback& AskOwnScreenForFilesSlot() {
+  static base::NoDestructor<AskOwnScreenForFilesCallback> ask;
+  return *ask;
+}
+
 // The guests' camera and microphone. See SetMediaAccess.
 MediaAccess* g_media_access = nullptr;
 
@@ -906,6 +912,23 @@ void FilesTheShellMayName(
                               : std::nullopt);
 }
 
+// Gives a page the files the user picked on Domicile's own screen, or none.
+// Checked here: what `answered` does with paths that don't fit is report a bad
+// message, and no message brought these.
+void FilesTheUserPicked(
+    mojom::WebViewFileChooserMode mode,
+    base::OnceCallback<void(const std::optional<std::vector<std::string>>&)>
+        answered,
+    const std::optional<std::vector<std::string>>& paths) {
+  if (paths.has_value() && !ChosenPaths(mode, *paths).has_value()) {
+    LOG(ERROR) << "domicile: Domicile's own screen picked files a page did not "
+                  "ask for; it gets none.";
+    std::move(answered).Run(std::nullopt);
+    return;
+  }
+  std::move(answered).Run(paths);
+}
+
 }  // namespace
 
 // static
@@ -1321,6 +1344,12 @@ void WebViewGuest::SetExtensionKeys(ExtensionKeysCallback keys) {
 }
 
 // static
+void WebViewGuest::SetAskOwnScreenForFiles(AskOwnScreenForFilesCallback ask) {
+  CHECK(AskOwnScreenForFilesSlot().is_null());
+  AskOwnScreenForFilesSlot() = std::move(ask);
+}
+
+// static
 void WebViewGuest::SetMediaAccess(MediaAccess* access) {
   CHECK(!g_media_access);
   g_media_access = access;
@@ -1479,6 +1508,16 @@ void WebViewGuest::AskForFiles(const url::Origin& origin,
       std::move(answered), std::nullopt);
   // A sandboxed frame's origin is opaque: named for the site it came from.
   const url::SchemeHostPort& site = origin.GetTupleOrPrecursorTupleIfOpaque();
+  if (!agent_drove_last_ && !may_.Run(wire::Permission::kFiles)) {
+    LOG(INFO) << "domicile: the shell may not read the user's files; asking "
+                 "for the page's on Domicile's own screen.";
+    // Takes back the last one, which is canceled, as a shell's picker does.
+    own_screen_files_ = AskOwnScreenForFilesSlot().Run(
+        site.GetURL(), mode, accept,
+        suggested_name, folder,
+        base::BindOnce(&FilesTheUserPicked, mode, std::move(once)));
+    return;
+  }
   if (!agent_drove_last_) {
     // Unretained, here and below: this owns what AskOnceShown holds.
     AskOnceShown(base::BindOnce(

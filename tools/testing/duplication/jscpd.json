@@ -48,6 +48,7 @@
     "platform/core/engine/src/components/domicile/common/command_replies.cc",
     "platform/app-runtimes/client/src/wire-schemas.ts",
     "platform/app-runtimes/client/src/wire-types.ts",
+    "apps/own-screen/src/own-screen-wire-schemas.ts",
     "apps/scanner/src/scanner-wire-schemas.ts",
     "apps/scanner/src/scanner-wire-types.ts",
     "apps/files/src/files-wire-schemas.ts",

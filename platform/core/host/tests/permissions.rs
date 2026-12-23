@@ -4,9 +4,9 @@
 use domicile_host::permissions::{needs, Needs, Refusal, Shell};
 use domicile_host::shell_questions::ShellPermissions;
 use domicile_protocol::{
-    ChromeMessage, ConfigKey, HostMessage, Permission, PortalAnswer, RecordedSource,
-    ScriptedRecording, ShellPackage, Signal, SystemError, SystemErrorKind, SystemReply,
-    SystemRequest,
+    AccountDialog, ChromeMessage, ConfigKey, FileChooserDialog, HostMessage, Permission,
+    PortalAnswer, PortalKind, PortalRequest, PortalWallpaper, RecordedSource, ScriptedRecording,
+    ShellPackage, Signal, SystemError, SystemErrorKind, SystemReply, SystemRequest,
 };
 
 /// What the libraries send, one call a line.
@@ -318,10 +318,51 @@ fn a_shell_is_told_only_what_it_may_know() {
     let clipboard = HostMessage::Clipboard { entries: vec![] };
     let notifications = HostMessage::Notifications { items: vec![] };
     let reader = shell(Some(vec![Permission::ClipboardHistory]));
-    assert!(reader.hears(&clipboard));
-    assert!(!reader.hears(&notifications));
-    assert!(reader.hears(&HostMessage::Locked { locked: true }));
-    assert!(shell(None).hears(&clipboard));
+    assert!(reader.told(&clipboard).is_some());
+    assert_eq!(reader.told(&notifications), None);
+    assert!(reader.told(&HostMessage::Locked { locked: true }).is_some());
+    assert!(shell(None).told(&clipboard).is_some());
+}
+
+/// A file dialog lists the user's files, so it takes `files` too.
+#[test]
+fn a_shell_without_the_users_files_hears_of_no_file_dialog() {
+    let request = |id, kind| PortalRequest {
+        id,
+        app_id: "com.example.App".into(),
+        parent_app_id: None,
+        kind,
+    };
+    let account = request(
+        1,
+        PortalKind::Account(AccountDialog {
+            reason: None,
+            name: "Ada".into(),
+            image: None,
+        }),
+    );
+    let files = request(
+        2,
+        PortalKind::FileChooser(FileChooserDialog::open("Attach".into(), "/home/ada".into())),
+    );
+    let asked = |items: &[&PortalRequest]| HostMessage::PortalRequests {
+        items: items.iter().copied().cloned().collect(),
+        capturing: vec![],
+        shortcuts: vec![],
+        wallpaper: PortalWallpaper::default(),
+        agents_full_control: false,
+    };
+    let both = asked(&[&account, &files]);
+
+    let answers = shell(Some(vec![Permission::AppRequests]));
+    assert_eq!(answers.told(&both).as_deref(), Some(&asked(&[&account])));
+    assert!(answers.answers_app(&account.kind));
+    assert!(!answers.answers_app(&files.kind));
+
+    let reads = shell(Some(vec![Permission::AppRequests, Permission::Files]));
+    assert_eq!(reads.told(&both).as_deref(), Some(&both));
+    assert!(reads.answers_app(&files.kind));
+    assert_eq!(shell(Some(vec![Permission::Files])).told(&both), None);
 }
 
 /// The log and the page say to ask, not to list it again.

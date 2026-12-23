@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "base/functional/bind.h"
 
@@ -29,6 +30,9 @@ constexpr char kFileChooser[] = "file_chooser";
 constexpr char kAllow[] = "allow";
 constexpr char kDeny[] = "deny";
 constexpr char kSiteAllowed[] = "allowed";
+
+constexpr char kCancel[] = "cancel";
+constexpr char kSitePaths[] = "paths";
 
 bool AsksFor(const wire::ShellQuestion& question,
              const std::string& permission) {
@@ -75,6 +79,21 @@ std::optional<base::DictValue> ReadSiteAnswer(int id,
     return std::nullopt;
   }
   return base::DictValue().Set(kSiteAllowed, args[kAnswer] == kAllow);
+}
+
+std::optional<base::DictValue> ReadSiteFiles(int id,
+                                             const base::ListValue& args) {
+  if (args.size() <= kAnswer || args[kId] != id) {
+    return std::nullopt;
+  }
+  if (args[kAnswer] == kCancel) {
+    return base::DictValue();
+  }
+  if (!args[kAnswer].is_list() || args[kAnswer].GetList().empty() ||
+      !std::ranges::all_of(args[kAnswer].GetList(), &base::Value::is_string)) {
+    return std::nullopt;
+  }
+  return base::DictValue().Set(kSitePaths, args[kAnswer].GetList().Clone());
 }
 
 }  // namespace
@@ -176,8 +195,36 @@ OwnScreenQuestion ForSite(uint32_t id,
           .unanswered = base::DictValue()};
 }
 
+OwnScreenQuestion ForSiteFiles(uint32_t id,
+                               const std::string& origin,
+                               base::DictValue files) {
+  const int page_id = static_cast<int>(id);
+  return {.ask = kAskForSite,
+          .id = id,
+          .about = origin,
+          .page = base::DictValue()
+                      .Set("id", page_id)
+                      .Set("origin", origin)
+                      .Set("files", std::move(files)),
+          .read = base::BindRepeating(&ReadSiteFiles, page_id),
+          .picks_files = true,
+          .unanswered = base::DictValue()};
+}
+
 std::optional<bool> SiteAllowed(const base::DictValue& line) {
   return line.FindBool(kSiteAllowed);
+}
+
+std::optional<std::vector<std::string>> SiteFiles(const base::DictValue& line) {
+  const base::ListValue* picked = line.FindList(kSitePaths);
+  if (picked == nullptr) {
+    return std::nullopt;
+  }
+  std::vector<std::string> paths;
+  for (const base::Value& path : *picked) {
+    paths.push_back(path.GetString());
+  }
+  return paths;
 }
 
 }  // namespace domicile

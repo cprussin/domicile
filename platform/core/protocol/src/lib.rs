@@ -2280,6 +2280,26 @@ pub struct FileChooserDialog {
     pub choices: Vec<FileChoice>,
 }
 
+impl FileChooserDialog {
+    /// A dialog that opens one file, and asks for nothing else.
+    pub fn open(title: String, home: String) -> Self {
+        Self {
+            mode: FileChooserMode::Open,
+            title,
+            accept_label: None,
+            multiple: false,
+            directory: false,
+            filters: vec![],
+            current_filter: None,
+            current_folder: None,
+            home,
+            current_name: None,
+            files: vec![],
+            choices: vec![],
+        }
+    }
+}
+
 /// Which `FileChooser` method asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
