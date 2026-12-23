@@ -87,23 +87,23 @@ impl Compositor {
         home: Option<&std::path::Path>,
         env: &[(&str, &str)],
     ) -> Compositor {
-        Compositor::started(config, home, env, true, None, None)
+        Compositor::started(Some(config), home, env, true, None, None, None)
     }
 
     /// The same, on a machine that declares no PAM service.
     pub fn started_where_pam_declares_nothing(config: &str) -> Compositor {
-        Compositor::started(config, None, &[], false, None, None)
+        Compositor::started(Some(config), None, &[], false, None, None, None)
     }
 
     /// The same, able to open only `open_files` files until it raises its own
     /// limit.
     pub fn started_with_open_files(config: &str, open_files: libc::rlim_t) -> Compositor {
-        Compositor::started(config, None, &[], true, Some(open_files), None)
+        Compositor::started(Some(config), None, &[], true, Some(open_files), None, None)
     }
 
     /// The same, started by a launcher that keeps the lock through a crash.
     pub fn started_by_a_launcher(config: &str, kept_lock: &mut KeptLock) -> Compositor {
-        Compositor::started(config, None, &[], true, None, Some(kept_lock))
+        Compositor::started(Some(config), None, &[], true, None, Some(kept_lock), None)
     }
 
     /// The same, on a machine that lost its PAM service.
@@ -111,7 +111,18 @@ impl Compositor {
         config: &str,
         kept_lock: &mut KeptLock,
     ) -> Compositor {
-        Compositor::started(config, None, &[], false, None, Some(kept_lock))
+        Compositor::started(Some(config), None, &[], false, None, Some(kept_lock), None)
+    }
+
+    /// The same, on a config that isn't there yet, as when Settings has yet to
+    /// create it. [`Compositor::reconfigure`] creates it.
+    pub fn started_before_its_config() -> Compositor {
+        Compositor::started(None, None, &[], true, None, None, None)
+    }
+
+    /// The same, started by a launcher that keeps the config through a crash.
+    pub fn started_keeping_its_config(config: &str, kept_config: &std::path::Path) -> Compositor {
+        Compositor::started(Some(config), None, &[], true, None, None, Some(kept_config))
     }
 
     /// Kill the compositor, as a crash would.
@@ -123,12 +134,13 @@ impl Compositor {
     /// runner's `/etc/pam.d`. When `declared`, it holds a `domicile` service
     /// that takes [`THE_PASSPHRASE`].
     fn started(
-        config: &str,
+        config: Option<&str>,
         home: Option<&std::path::Path>,
         env: &[(&str, &str)],
         declared: bool,
         open_files: Option<libc::rlim_t>,
         kept_lock: Option<&mut KeptLock>,
+        kept_config: Option<&std::path::Path>,
     ) -> Compositor {
         let directory = tempfile::tempdir().expect("a runtime directory");
         let pam_confdir = directory.path().join("pam.d");
@@ -137,7 +149,9 @@ impl Compositor {
             declare_the_service(directory.path(), &pam_confdir);
         }
         let config_file = directory.path().join("config.json");
-        std::fs::write(&config_file, config).expect("the config is written");
+        if let Some(config) = config {
+            std::fs::write(&config_file, config).expect("the config is written");
+        }
         let session_file = directory.path().join("session.json");
         let chrome_socket = directory.path().join("chrome.sock");
         let empty_home = directory.path().join("home");
@@ -152,6 +166,9 @@ impl Compositor {
                 .args(["--lock-on-stdin", "yes"])
                 .stdin(kept_lock.lend().expect("the lock is lent"));
         }
+        if let Some(kept_config) = kept_config {
+            command.arg("--kept-config").arg(kept_config);
+        }
         let child = command
             .arg("--chrome-socket")
             .arg(&chrome_socket)
@@ -159,6 +176,8 @@ impl Compositor {
             .arg(&session_file)
             .arg("--config")
             .arg(&config_file)
+            .arg("--config-may-come-later")
+            .arg(if config.is_some() { "no" } else { "yes" })
             .arg("--pam-confdir")
             .arg(&pam_confdir)
             // Its own, so its displays cannot collide with the runner's.
@@ -225,6 +244,20 @@ impl Compositor {
     /// The compositor process, as the bus names it.
     pub fn pid(&self) -> u32 {
         self.child.id()
+    }
+
+    /// Stop the process while `queue` runs, so it finds everything `queue`
+    /// sent at once.
+    pub fn paused(&self, queue: impl FnOnce()) {
+        self.signal(libc::SIGSTOP);
+        queue();
+        self.signal(libc::SIGCONT);
+    }
+
+    fn signal(&self, signal: libc::c_int) {
+        let pid = libc::pid_t::try_from(self.pid()).expect("a pid");
+        // SAFETY: signals this test's own child, which is not reaped yet.
+        assert_eq!(unsafe { libc::kill(pid, signal) }, 0, "the signal went out");
     }
 
     /// Where this run keeps its caches, which is where its file index goes.
@@ -371,6 +404,13 @@ impl Compositor {
         std::fs::rename(&staging, &self.config_file).expect("it replaces the old one");
     }
 
+    /// Renames the machine's `domicile` PAM service to `name`.
+    pub fn rename_the_pam_service(&self, name: &str) {
+        let services = self._directory.path().join("pam.d");
+        std::fs::rename(services.join("domicile"), services.join(name))
+            .expect("the service is renamed");
+    }
+
     /// Wait for the session document and parse it.
     ///
     /// It is published by rename, so it is safe to read once it exists.
@@ -497,7 +537,7 @@ fn limiting_open_files(command: &mut Command, soft: libc::rlim_t) {
 /// Real PAM, with the password check replaced by a script in `scripts`, as in
 /// `crate::pam`'s tests: `pam_unix` needs a real user's password, which no
 /// runner has.
-fn declare_the_service(scripts: &std::path::Path, confdir: &std::path::Path) {
+pub fn declare_the_service(scripts: &std::path::Path, confdir: &std::path::Path) {
     use std::os::unix::fs::PermissionsExt;
 
     let script = scripts.join("check-the-passphrase");

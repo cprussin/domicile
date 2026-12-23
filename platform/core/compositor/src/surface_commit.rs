@@ -5,13 +5,20 @@ use std::time::Instant;
 
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::Buffer as _;
+use smithay::reexports::wayland_protocols::wp::linux_dmabuf::zv1::server::{
+    zwp_linux_dmabuf_feedback_v1::ZwpLinuxDmabufFeedbackV1, zwp_linux_dmabuf_v1::ZwpLinuxDmabufV1,
+};
 use smithay::reexports::wayland_server::Resource as _;
 use smithay::reexports::wayland_server::{
     delegate_dispatch, delegate_global_dispatch,
     protocol::{
         wl_buffer,
+        wl_callback::WlCallback,
+        wl_compositor::WlCompositor,
+        wl_region::WlRegion,
         wl_shm::{self, WlShm},
         wl_shm_pool::{self, WlShmPool},
+        wl_subcompositor::WlSubcompositor,
         wl_surface::WlSurface,
     },
     Client, DataInit, Dispatch, DisplayHandle,
@@ -23,16 +30,18 @@ use smithay::wayland::{
     buffer::BufferHandler,
     compositor::{
         with_states, BufferAssignment, CompositorClientState, CompositorHandler, CompositorState,
-        SurfaceAttributes, SurfaceData,
+        RegionUserData, SurfaceAttributes, SurfaceData, SurfaceUserData,
     },
-    dmabuf::{get_dmabuf, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
+    dmabuf::{
+        get_dmabuf, DmabufData, DmabufFeedbackData, DmabufGlobal, DmabufGlobalData, DmabufHandler,
+        DmabufState, ImportNotifier,
+    },
     shell::xdg::{PopupSurface, SurfaceCachedState, ToplevelSurface, XdgToplevelSurfaceData},
     shm::with_buffer_contents,
     shm::{ShmBufferUserData, ShmHandler, ShmPoolUserData, ShmState},
 };
 use smithay::{
-    delegate_compositor, delegate_content_type, delegate_dmabuf, delegate_presentation,
-    delegate_single_pixel_buffer, delegate_viewporter,
+    delegate_content_type, delegate_presentation, delegate_single_pixel_buffer, delegate_viewporter,
 };
 use tracing::debug;
 
@@ -223,8 +232,7 @@ impl CompositorHandler for DomicileCompositor {
         if self.take_a_cursor_commit(surface) {
             return;
         }
-        self.apply_the_commit(surface);
-        self.tell_the_held_moves(surface);
+        self.apply_or_wait(surface);
     }
 
     /// A destroyed subsurface or candidate list goes at once: no commit will
@@ -232,12 +240,13 @@ impl CompositorHandler for DomicileCompositor {
     fn destroyed(&mut self, surface: &WlSurface) {
         self.candidates_destroyed(surface);
         self.subsurface_destroyed(surface);
+        self.shown_surface_destroyed(surface);
     }
 }
 
 impl DomicileCompositor {
     /// One surface's part of a commit transaction.
-    fn apply_the_commit(&mut self, surface: &WlSurface) {
+    pub fn apply_the_commit(&mut self, surface: &WlSurface) {
         self.announce_a_new_popup(surface);
         self.apply_the_early_children(surface);
         self.place_a_repositioned_popup(surface);
@@ -707,7 +716,14 @@ impl DmabufHandler for DomicileCompositor {
     }
 }
 
-delegate_compositor!(DomicileCompositor);
+// Smithay's `delegate_compositor!`, but with each subsurface through
+// [`crate::refused_requests`].
+delegate_global_dispatch!(DomicileCompositor: [WlCompositor: ()] => CompositorState);
+delegate_global_dispatch!(DomicileCompositor: [WlSubcompositor: ()] => CompositorState);
+delegate_dispatch!(DomicileCompositor: [WlCompositor: ()] => CompositorState);
+delegate_dispatch!(DomicileCompositor: [WlSurface: SurfaceUserData] => CompositorState);
+delegate_dispatch!(DomicileCompositor: [WlRegion: RegionUserData] => CompositorState);
+delegate_dispatch!(DomicileCompositor: [WlCallback: ()] => CompositorState);
 
 delegate_viewporter!(DomicileCompositor);
 
@@ -744,7 +760,12 @@ impl Dispatch<WlShmPool, ShmPoolUserData> for DomicileCompositor {
     }
 }
 
-delegate_dmabuf!(DomicileCompositor);
+// Smithay's `delegate_dmabuf!`, but with each buffer's parameters through
+// [`crate::refused_requests`].
+delegate_global_dispatch!(DomicileCompositor: [ZwpLinuxDmabufV1: DmabufGlobalData] => DmabufState);
+delegate_dispatch!(DomicileCompositor: [ZwpLinuxDmabufV1: DmabufData] => DmabufState);
+delegate_dispatch!(DomicileCompositor: [wl_buffer::WlBuffer: Dmabuf] => DmabufState);
+delegate_dispatch!(DomicileCompositor: [ZwpLinuxDmabufFeedbackV1: DmabufFeedbackData] => DmabufState);
 
 impl DomicileCompositor {
     /// Who committed `surface`, and in which role. Roles differ only in where
@@ -758,6 +779,13 @@ impl DomicileCompositor {
         self.by_surface
             .get(surface)
             .map(|(app_id, role)| (Committer::App(app_id.clone()), role.clone()))
+    }
+
+    /// Whether `surface` is an app's and its last commit left it a buffer.
+    pub fn shows_a_buffer(&self, surface: &WlSurface) -> bool {
+        self.by_surface
+            .get(surface)
+            .is_some_and(|(app_id, _)| self.last_buffers.contains_key(app_id))
     }
 
     /// Log the chrome frame's shape when it changes.

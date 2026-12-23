@@ -3,6 +3,8 @@ import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { useEffect, useState } from "react";
 
+import { useWatch } from "./use-watch";
+
 /** A lookup of icons by name, opened on a desktop. */
 export type NamedIcons<Icon extends NonNullable<unknown>> = (
   domicile: Domicile,
@@ -15,8 +17,9 @@ export type NamedIcons<Icon extends NonNullable<unknown>> = (
 
 /**
  * The icons for `names`, by name, read with `icons` again when the names
- * change. Empty names, names not read yet and names with no icon are left
- * out. A failed read is logged as `failure`, and what was found before stays.
+ * change and when the desktop unlocks, since it refuses reads while locked.
+ * Empty names, names not read yet and names with no icon are left out. A
+ * failed read is logged as `failure`, and what was found before stays.
  */
 export const useNamedIcons = <Icon extends NonNullable<unknown>>(
   domicile: Domicile,
@@ -30,8 +33,11 @@ export const useNamedIcons = <Icon extends NonNullable<unknown>>(
     .toSorted()
     .join("\n");
 
+  const { session } = domicile;
+  const locked = useWatch(session, "lockchange", () => session.locked) === true;
+
   useEffect(() => {
-    if (key === "") {
+    if (key === "" || locked) {
       return undefined;
     } else {
       let current = true;
@@ -49,7 +55,7 @@ export const useNamedIcons = <Icon extends NonNullable<unknown>>(
         current = false;
       };
     }
-  }, [domicile, failure, icons, key]);
+  }, [domicile, failure, icons, key, locked]);
 
   return found;
 };

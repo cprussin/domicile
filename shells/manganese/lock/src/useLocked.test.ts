@@ -1,37 +1,38 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop, fakeListening } from "@domicile-desktop/sdk/fake-desktop";
+import type { UnlockRefused } from "@domicile-desktop/sdk/system";
 import { UnlockRefusal } from "@domicile-desktop/sdk/system";
 import { act, renderHook } from "@testing-library/react";
 
 import { useLocked } from "./useLocked";
 
+/** Let the hook's promises settle. */
+const settled = () => new Promise((done) => setTimeout(done, 0));
+
 /** A fake host whose lock a test sets. Records submitted passphrases. */
 const client = () => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
+  const refusals = fakeListening<UnlockRefused>();
+  fake.answer("session.unlockRefusals", refusals.answer);
   return {
-    /** A line from the compositor to the page's system calls. */
-    answers: async (line: object) => {
-      await act(async () => {
-        fake.dispatch("system", { data: JSON.stringify(line) });
-        await Promise.resolve();
-      });
-    },
     domicile: fake.domicile,
     get offered() {
-      return fake.calls
-        .filter(([method]) => method === "unlock")
-        .map(([, passphrase]) => passphrase);
+      return fake.calls.flatMap((call) =>
+        call[0] === "session.unlock" ? [call[1]] : [],
+      );
+    },
+    refusals,
+    /** The compositor refuses a passphrase. */
+    refuses: async (refused: UnlockRefused) => {
+      await act(async () => {
+        refusals.say(refused);
+        await settled();
+      });
     },
     says: (locked: boolean) => {
       act(() => {
-        fake.set({ locked });
+        fake.set({ session: { locked } });
       });
-    },
-    /** The system calls the hook made, as the compositor reads them. */
-    get system() {
-      return fake.calls
-        .filter(([method]) => method === "callSystem")
-        .map(([, id, request]) => [id, JSON.parse(String(request))]);
     },
   };
 };
@@ -49,6 +50,18 @@ describe("useLocked", () => {
     const { result } = renderHook(() => useLocked(host.domicile));
 
     expect(result.current.locked).toBe(false);
+  });
+
+  it("is locked from the first render on a desk that is", () => {
+    const host = client();
+    host.says(true);
+    const rendered: boolean[] = [];
+
+    renderHook(() => {
+      rendered.push(useLocked(host.domicile).locked);
+    });
+
+    expect(rendered).not.toContain(false);
   });
 
   it("is whichever the compositor last said, both ways round", () => {
@@ -150,29 +163,19 @@ describe("useLocked", () => {
       const host = client();
       const hook = renderHook(() => useLocked(host.domicile, now));
       host.says(true);
-      await host.answers({
-        id: 1,
-        reply: { kind: "started" },
-        type: "system_reply",
-      });
+      await act(settled);
       return { hook, host };
     };
 
     it("says why, and when the compositor takes the next passphrase", async () => {
       const { host, hook } = await listening();
 
-      await host.answers({
-        event: {
-          failures: 3,
-          kind: "unlock_refused",
-          refusal: "wrong_passphrase",
-          retry_in_ms: 5000,
-        },
-        id: 1,
-        type: "system_event",
+      await host.refuses({
+        failures: 3,
+        refusal: UnlockRefusal.WrongPassphrase,
+        retryInMs: 5000,
       });
 
-      expect(host.system[0]).toStrictEqual([1, { call: "unlock_refusals" }]);
       expect(hook.result.current.refused).toStrictEqual({
         refusal: UnlockRefusal.WrongPassphrase,
         retryAt: NOW + 5000,
@@ -181,15 +184,10 @@ describe("useLocked", () => {
 
     it("is forgotten when the desk opens", async () => {
       const { host, hook } = await listening();
-      await host.answers({
-        event: {
-          failures: 1,
-          kind: "unlock_refused",
-          refusal: "unverifiable",
-          retry_in_ms: 0,
-        },
-        id: 1,
-        type: "system_event",
+      await host.refuses({
+        failures: 1,
+        refusal: UnlockRefusal.Unverifiable,
+        retryInMs: 0,
       });
 
       host.says(false);
@@ -202,7 +200,8 @@ describe("useLocked", () => {
 
       hook.unmount();
 
-      expect(host.system[1]).toStrictEqual([1, { call: "unwatch" }]);
+      await settled();
+      expect(host.refusals.stopped).toBe(true);
     });
   });
 });

@@ -1,6 +1,7 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import type { Point } from "@domicile-desktop/sdk-component-library/ContextMenu";
 import { ContextMenu } from "@domicile-desktop/sdk-component-library/ContextMenu";
+import { EmptyState } from "@domicile-desktop/sdk-component-library/EmptyState";
 import {
   createToastManager,
   TextToaster,
@@ -12,17 +13,15 @@ import { CookieIcon } from "@phosphor-icons/react/dist/ssr/Cookie";
 import { LinkIcon } from "@phosphor-icons/react/dist/ssr/Link";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
 import { TrashIcon } from "@phosphor-icons/react/dist/ssr/Trash";
-import { WarningCircleIcon } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { css } from "../styled-system/css";
-import { flex } from "../styled-system/patterns";
-import { Atmosphere } from "./Atmosphere";
+import { grid } from "../styled-system/patterns";
 import type { Browser } from "./browser";
 import { ClearDataDialog } from "./ClearDataDialog";
+import { startOfDay } from "./day";
 import { domain } from "./domain";
-import { EmptyState } from "./EmptyState";
 import { groupByDay } from "./entries";
 import type { Failure } from "./failure";
 import { FailedTask } from "./failure";
@@ -34,13 +33,19 @@ import { importedTitle } from "./import-source";
 import { ListFoot } from "./ListFoot";
 import { LoadingRows } from "./LoadingRows";
 import { RemoveDialog } from "./RemoveDialog";
+import { focusPastRow, focusRow } from "./row-focus";
 import { SelectionBar } from "./SelectionBar";
+import { Sidebar } from "./Sidebar";
 import { toggleSelection } from "./selection";
+import { topSites } from "./sites";
 import { useDebounced } from "./useDebounced";
 import { useHistory } from "./useHistory";
 
 /** How long typing must pause before the list searches. */
 const SEARCH_DELAY_MS = 150;
+
+/** How many sites the sidebar offers. */
+const SITES = 8;
 
 /** How long a toast stays. */
 const TOAST_MS = 4000;
@@ -50,12 +55,26 @@ type Props = {
   now?: (() => number) | undefined;
 };
 
-/** The History page: the list, its search, and the dialogs around it. */
+/** What the list is narrowed to. */
+type Filter = {
+  /** The newest day listed; the latest if `undefined`. */
+  day: number | undefined;
+  /** The one site listed; every site if `undefined`. */
+  site: string | undefined;
+};
+
+const NO_FILTER: Filter = { day: undefined, site: undefined };
+
+/**
+ * The History page: the list, beside its search, calendar and sites, and the
+ * dialogs around it. In a narrow window the search is over the list.
+ */
 export const App = ({ browser, now = Date.now }: Props) => {
   const [toasts] = useState(createToastManager);
   const [search, setSearch] = useState("");
   const text = useDebounced(search, SEARCH_DELAY_MS);
-  const history = useHistory({ browser, now, text });
+  const [filter, setFilter] = useState(NO_FILTER);
+  const history = useHistory({ ...filter, browser, now, text });
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   const [anchor, setAnchor] = useState<string | undefined>(undefined);
   const [menu, setMenu] = useState<{ at: Point; entry: Entry } | undefined>(
@@ -64,12 +83,26 @@ export const App = ({ browser, now = Date.now }: Props) => {
   const [removing, setRemoving] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [importing, setImporting] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
   const scroller = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   const { entries, failure, leaving, loadMore, remove, settle } = history;
   const days = useMemo(() => groupByDay(entries), [entries]);
   const order = useMemo(() => entries.map((entry) => entry.id), [entries]);
+  // The rows of every site, last seen, so picking one keeps the others offered.
+  const [everySite, setEverySite] = useState(entries);
+  if (
+    filter.site === undefined &&
+    everySite !== entries &&
+    (entries.length > 0 || !history.loading)
+  ) {
+    setEverySite(entries);
+  }
+  const sites = useMemo(() => topSites(everySite, SITES), [everySite]);
+  const visited = useMemo(
+    () => new Set(everySite.map((entry) => entry.day)),
+    [everySite],
+  );
   // Rows that were removed or reloaded away drop out of the selection.
   const selected = useMemo(
     () => checked.intersection(new Set(order)).difference(leaving),
@@ -128,9 +161,26 @@ export const App = ({ browser, now = Date.now }: Props) => {
     setAnchor(undefined);
   }, []);
 
+  const toTop = () => {
+    scroller.current?.scrollTo({ top: 0 });
+  };
   const searchFor = (value: string) => {
     setSearch(value);
-    scroller.current?.scrollTo({ top: 0 });
+    toTop();
+  };
+  const narrowTo = (change: Partial<Filter>) => {
+    setFilter((current) => ({ ...current, ...change }));
+    toTop();
+  };
+  // For a button that goes once pressed, which would drop focus.
+  const focusHeading = () => {
+    heading.current?.focus({ preventScroll: true });
+  };
+  const onDay = (day: number | undefined) => {
+    narrowTo({ day });
+  };
+  const onSite = (site: string | undefined) => {
+    narrowTo({ site });
   };
 
   useEffect(() => {
@@ -153,58 +203,87 @@ export const App = ({ browser, now = Date.now }: Props) => {
   return (
     <Toaster.Provider toastManager={toasts}>
       <div className={pageStyles}>
-        <Atmosphere />
-        <Header
-          onClearData={() => {
-            setClearing(true);
-          }}
-          onImport={() => {
-            setImporting(true);
-          }}
-          onSearch={searchFor}
-          scrolled={scrolled}
-          search={search}
-        />
-        <main
-          className={scrollerStyles}
-          onScroll={(event) => {
-            setScrolled(event.currentTarget.scrollTop > 0);
-          }}
-          ref={scroller}
-        >
-          <div className={columnStyles}>
-            <Content
-              history={history}
-              list={
-                <HistoryList
-                  days={days}
-                  leaving={leaving}
-                  menuFor={menu?.entry.id}
-                  now={now()}
-                  onLeft={settle}
-                  onMenu={(entry, at) => {
-                    setMenu({ at, entry });
-                  }}
-                  onOpenInNewWindow={openInNewWindow}
-                  onToggle={onToggle}
-                  search={text}
-                  selected={selected}
-                />
-              }
-              onClearSearch={() => {
-                searchFor("");
-              }}
-              onImport={() => {
-                setImporting(true);
-              }}
-              onLoadMore={loadMore}
-              search={text}
-            />
-          </div>
-        </main>
+        <div className={layoutStyles}>
+          <Sidebar
+            {...filter}
+            onDay={onDay}
+            onSearch={searchFor}
+            onSite={onSite}
+            search={search}
+            sites={sites}
+            today={startOfDay(now())}
+            visited={visited}
+          />
+          <main className={scrollerStyles} ref={scroller} tabIndex={-1}>
+            <div className={columnStyles}>
+              <Header
+                {...filter}
+                heading={heading}
+                onClearData={() => {
+                  setClearing(true);
+                }}
+                onImport={() => {
+                  setImporting(true);
+                }}
+                onDay={(day) => {
+                  onDay(day);
+                  focusHeading();
+                }}
+                onSite={(site) => {
+                  onSite(site);
+                  focusHeading();
+                }}
+              />
+              <Content
+                history={history}
+                list={
+                  <HistoryList
+                    days={days}
+                    leaving={leaving}
+                    menuFor={menu?.entry.id}
+                    now={now()}
+                    onLeft={(id) => {
+                      if (scroller.current !== null) {
+                        focusPastRow(scroller.current, id);
+                      }
+                      settle(id);
+                    }}
+                    onMenu={(entry, at) => {
+                      setMenu({ at, entry });
+                    }}
+                    onOpenInNewWindow={openInNewWindow}
+                    onToggle={onToggle}
+                    search={text}
+                    selected={selected}
+                  />
+                }
+                narrowed={
+                  text !== "" ||
+                  filter.day !== undefined ||
+                  filter.site !== undefined
+                }
+                onImport={() => {
+                  setImporting(true);
+                }}
+                onLoadMore={loadMore}
+                onShowAll={() => {
+                  searchFor("");
+                  setFilter(NO_FILTER);
+                  focusHeading();
+                }}
+              />
+            </div>
+          </main>
+        </div>
         <SelectionBar
           count={selected.size}
-          onCancel={clearSelection}
+          onCancel={() => {
+            // The bar goes, and its button with it.
+            if (scroller.current !== null && anchor !== undefined) {
+              focusRow(scroller.current, anchor);
+            }
+            clearSelection();
+          }}
           onDelete={() => {
             setRemoving(true);
           }}
@@ -245,7 +324,8 @@ export const App = ({ browser, now = Date.now }: Props) => {
             <ContextMenu.Item
               icon={<MagnifyingGlassIcon />}
               onClick={() => {
-                searchFor(domain(menu.entry.url));
+                searchFor("");
+                onSite(domain(menu.entry.url));
               }}
             >
               More from this site
@@ -334,22 +414,39 @@ export const App = ({ browser, now = Date.now }: Props) => {
 type ContentProps = {
   history: ReturnType<typeof useHistory>;
   list: ReactNode;
-  onClearSearch: () => void;
+  /** Whether a search, a day or a site narrows the list. */
+  narrowed: boolean;
   onImport: () => void;
   onLoadMore: () => void;
-  search: string;
+  /** Drops what narrows the list. */
+  onShowAll: () => void;
 };
 
 /** The list, or what stands in for it while loading, empty or failed. */
 const Content = ({
   history: { complete, entries, failure, loading, retry },
   list,
-  onClearSearch,
+  narrowed,
   onImport,
   onLoadMore,
-  search,
+  onShowAll,
 }: ContentProps) => {
-  if (entries.length > 0) {
+  if (entries.length === 0 && failure !== undefined) {
+    return (
+      <EmptyState
+        hint={
+          failure.error instanceof Error
+            ? failure.error.message
+            : String(failure.error)
+        }
+        title="Couldn't load your history"
+        tone="warning"
+      />
+    );
+  } else if (entries.length === 0 && loading) {
+    return <LoadingRows />;
+  } else if (entries.length > 0 || !complete) {
+    // A page of the history can hold no row for a site, with more to come.
     return (
       <>
         {list}
@@ -365,48 +462,30 @@ const Content = ({
         />
       </>
     );
-  } else if (failure !== undefined) {
-    return (
-      <EmptyState
-        icon={<WarningCircleIcon />}
-        title="Couldn't load your history"
-        tone="danger"
-      >
-        {failure.error instanceof Error
-          ? failure.error.message
-          : String(failure.error)}
-      </EmptyState>
-    );
-  } else if (loading) {
-    return <LoadingRows />;
-  } else if (search === "") {
+  } else if (narrowed) {
     return (
       <EmptyState
         action={
-          <Button onClick={onImport} rounded size="sm" variant="outline">
-            Import from another browser
+          <Button onClick={onShowAll} size="sm" variant="outline">
+            Show everything
           </Button>
         }
-        icon={<ClockCounterClockwiseIcon />}
-        title="Your history is empty"
-      >
-        Pages you visit show up here, newest first, so you can find your way
-        back to them.
-      </EmptyState>
+        icon={MagnifyingGlassIcon}
+        title="No pages found"
+      />
     );
   } else {
     return (
       <EmptyState
         action={
-          <Button onClick={onClearSearch} rounded size="sm" variant="outline">
-            Clear search
+          <Button onClick={onImport} size="sm" variant="outline">
+            Import from another browser
           </Button>
         }
-        icon={<MagnifyingGlassIcon />}
-        title="No search results found"
-      >
-        Nothing in your history matches “{search}”.
-      </EmptyState>
+        hint="Pages you visit show up here, newest first."
+        icon={ClockCounterClockwiseIcon}
+        title="Your history is empty"
+      />
     );
   }
 };
@@ -414,27 +493,38 @@ const Content = ({
 const isTextField = (target: EventTarget | null): boolean =>
   target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 
-const pageStyles = flex({
-  backgroundColor: "background",
+/** A window too narrow for the sidebar and the list beside it. */
+const NARROW = "@container (max-width: 42rem)";
+
+const pageStyles = css({
+  backgroundColor: "page",
   blockSize: "100dvh",
-  direction: "column",
-  isolation: "isolate",
+  color: "foreground",
+  containerType: "inline-size",
+});
+
+const layoutStyles = grid({
+  [NARROW]: {
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gridTemplateRows: "auto minmax(0, 1fr)",
+  },
+  blockSize: "100%",
+  gap: 0,
+  gridTemplateColumns: "{spacing.60} minmax(0, 1fr)",
   overflow: "hidden",
-  position: "relative",
 });
 
 const scrollerStyles = css({
-  flexGrow: 1,
+  [NARROW]: { paddingInline: 3 },
+  outline: "none",
   overflowY: "auto",
   paddingBlockEnd: 28,
-  paddingInline: 6,
-  position: "relative",
+  paddingInline: 8,
   scrollPaddingBlock: 14,
-  zIndex: 1,
 });
 
 const columnStyles = css({
   marginInline: "auto",
   maxInlineSize: 200,
-  paddingBlockStart: 2,
+  paddingBlockStart: 8,
 });

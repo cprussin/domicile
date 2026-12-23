@@ -3,8 +3,8 @@ name: Write back
 # Pushes the commit a pull request's run bundled for its branch
 # (.github/scripts/writeback-push.sh): retaken docs media, a Renovate fixup, an
 # engine repin. Runs main's code, in the `publish` environment where
-# DOMICILE_WRITEBACK_TOKEN is, so no pull request's own workflow holds the
-# token. The bundle is the pull request's data: writeback-apply.sh pushes only
+# the domicile-ci app's key is, so no pull request's own workflow holds the
+# key. The bundle is the pull request's data: writeback-apply.sh pushes only
 # one commit on top of the commit the run ran, while that is the branch's tip.
 #
 # Then the `stamp` job marks the pushed commit with a `domicile-writeback`
@@ -53,6 +53,14 @@ jobs:
           else
             echo "the run wrote nothing back"
           fi
+      # Contents alone, so GitHub refuses a write-back that changes a workflow.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: writeback
+        if: steps.find.outputs.found == 'true'
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
       - name: Push it
         id: apply
         if: steps.find.outputs.found == 'true'
@@ -60,7 +68,7 @@ jobs:
           # From GitHub, not from the bundle; never expanded into the script.
           BRANCH: ${{ github.event.workflow_run.head_branch }}
           RAN: ${{ github.event.workflow_run.head_sha }}
-          DOMICILE_WRITEBACK_TOKEN: ${{ secrets.DOMICILE_WRITEBACK_TOKEN }}
+          DOMICILE_WRITEBACK_TOKEN: ${{ steps.writeback.outputs.token }}
         run: .github/scripts/writeback-apply.sh "$RUNNER_TEMP/writeback" "$BRANCH" "$RAN"
 
   # In `gate`, whose app the security gate trusts for the stamp: no pull

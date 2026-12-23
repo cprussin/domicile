@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { css } from "../styled-system/css";
 import { NotificationCard } from "./NotificationCard";
 import { notification } from "./notification.fixture";
 
@@ -29,6 +30,18 @@ const card = (
 
 describe("NotificationCard", () => {
   describe("rendering", () => {
+    it("rings its summary button while the keyboard is on it", () => {
+      card({ clickable: true, summary: "New message" });
+
+      expect(
+        screen.getByRole("button", { name: "New message" }).className,
+      ).toContain(
+        css({
+          _focusVisible: { outline: "{spacing.0.5} solid {colors.accent}" },
+        }),
+      );
+    });
+
     it("says when it is compact, as in a list, so the stylesheet can tighten it", () => {
       const { container } = render(
         <NotificationCard
@@ -216,7 +229,9 @@ describe("NotificationCard", () => {
       const pressed: string[] = [];
       card({ clickable: true, summary: "New message" }, pressed);
 
-      fireEvent.pointerDown(screen.getByRole("button", { name: "Clear" }));
+      fireEvent.pointerDown(
+        screen.getByRole("button", { name: "Clear New message" }),
+      );
       fireEvent.click(screen.getByText("Firefox"));
 
       expect(pressed).toEqual([]);
@@ -224,9 +239,11 @@ describe("NotificationCard", () => {
 
     it("closes, and only closes", () => {
       const pressed: string[] = [];
-      card({ clickable: true }, pressed);
+      card({ clickable: true, summary: "New message" }, pressed);
 
-      fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Clear New message" }),
+      );
 
       expect(pressed).toEqual(["closed"]);
     });

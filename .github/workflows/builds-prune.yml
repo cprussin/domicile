@@ -21,14 +21,22 @@ permissions:
 jobs:
   builds:
     runs-on: ubuntu-latest
-    # DOMICILE_BUILDS_TOKEN is only in `publish`, which only main may use.
+    # domicile-ci's key is only in `publish`, which only main may use.
     environment: publish
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: builds
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: cprussin
+          repositories: domicile-builds
+          permission-contents: write
       - run: .github/scripts/builds-prune.sh cprussin/domicile-builds 7
         env:
-          GH_TOKEN: ${{ secrets.DOMICILE_BUILDS_TOKEN }}
+          GH_TOKEN: ${{ steps.builds.outputs.token }}
 
   # Builds published here before they moved. Once none are left, this finds
   # nothing.

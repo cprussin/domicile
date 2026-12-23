@@ -1714,6 +1714,7 @@
         "@domicile-desktop/manganese-bar-module-idle-inhibitor": "workspace:*",
         "@domicile-desktop/manganese-bar-module-keymap": "workspace:*",
         "@domicile-desktop/manganese-bar-module-launcher-button": "workspace:*",
+        "@domicile-desktop/manganese-bar-module-mode": "workspace:*",
         "@domicile-desktop/manganese-bar-module-network": "workspace:*",
         "@domicile-desktop/manganese-bar-module-notifications": "workspace:*",
         "@domicile-desktop/manganese-bar-module-sharing": "workspace:*",
@@ -1740,6 +1741,10 @@
         "@domicile-desktop/system-apps": "workspace:*",
         "@domicile-desktop/system-audio": "workspace:*",
         "@domicile-desktop/system-backlight": "workspace:*",
+        "@domicile-desktop/system-battery": "workspace:*",
+        "@domicile-desktop/system-bluetooth": "workspace:*",
+        "@domicile-desktop/system-media": "workspace:*",
+        "@domicile-desktop/system-network": "workspace:*",
         "@pandacss/dev": "catalog:",
         "@phosphor-icons/react": "catalog:",
         "react": "catalog:",
@@ -1884,6 +1889,7 @@
         "@domicile-desktop/sdk": "workspace:*",
         "@domicile-desktop/sdk-component-library": "workspace:*",
         "@domicile-desktop/sdk-react": "workspace:*",
+        "@domicile-desktop/site-kit": "workspace:*",
         "@phosphor-icons/react": "catalog:",
         "@tailwindcss/browser": "catalog:",
         "@vercel/analytics": "catalog:",
@@ -1910,6 +1916,28 @@
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
         "postcss": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "site/kit": {
+      "name": "@domicile-desktop/site-kit",
+      "version": "0.0.0",
+      "dependencies": {
+        "@domicile-desktop/sdk-component-library": "workspace:*",
+        "next": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "devDependencies": {
+        "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/test-support": "workspace:*",
+        "@pandacss/dev": "catalog:",
+        "@testing-library/react": "catalog:",
+        "@testing-library/user-event": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
         "typescript": "catalog:",
       },
     },
@@ -2036,6 +2064,10 @@
       "name": "@domicile-desktop/test-client",
       "version": "0.0.0",
     },
+    "tools/testing/client/noise": {
+      "name": "@domicile-desktop/test-noise",
+      "version": "0.0.0",
+    },
     "tools/testing/duplication": {
       "name": "@domicile-desktop/test-duplication",
       "version": "0.0.1",
@@ -2098,6 +2130,7 @@
         "@domicile-desktop/manganese-bar-module-notifications": "workspace:*",
         "@domicile-desktop/manganese-bar-module-tray": "workspace:*",
         "@domicile-desktop/manganese-notifications": "workspace:*",
+        "@domicile-desktop/manganese-portal-dialog-agent": "workspace:*",
         "@domicile-desktop/manganese-quick-settings": "workspace:*",
         "@domicile-desktop/manganese-window-management": "workspace:*",
         "@domicile-desktop/sdk": "workspace:*",
@@ -2178,6 +2211,28 @@
       },
       "peerDependencies": {
         "react": "catalog:",
+      },
+    },
+    "work": {
+      "name": "@domicile-desktop/work-site",
+      "version": "0.0.0",
+      "dependencies": {
+        "@domicile-desktop/sdk-component-library": "workspace:*",
+        "@domicile-desktop/site-kit": "workspace:*",
+        "next": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "devDependencies": {
+        "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/test-support": "workspace:*",
+        "@pandacss/dev": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "postcss": "catalog:",
+        "typescript": "catalog:",
       },
     },
   },
@@ -2556,6 +2611,8 @@
 
     "@domicile-desktop/site": ["@domicile-desktop/site@workspace:site"],
 
+    "@domicile-desktop/site-kit": ["@domicile-desktop/site-kit@workspace:site/kit"],
+
     "@domicile-desktop/system-apps": ["@domicile-desktop/system-apps@workspace:platform/system/installed-apps"],
 
     "@domicile-desktop/system-audio": ["@domicile-desktop/system-audio@workspace:platform/system/audio"],
@@ -2594,6 +2651,8 @@
 
     "@domicile-desktop/test-harness-stories": ["@domicile-desktop/test-harness-stories@workspace:tools/testing/harnesses/stories"],
 
+    "@domicile-desktop/test-noise": ["@domicile-desktop/test-noise@workspace:tools/testing/client/noise"],
+
     "@domicile-desktop/test-runner": ["@domicile-desktop/test-runner@workspace:tools/testing/runner"],
 
     "@domicile-desktop/test-security": ["@domicile-desktop/test-security@workspace:tools/security-gate"],
@@ -2601,6 +2660,8 @@
     "@domicile-desktop/test-spelling": ["@domicile-desktop/test-spelling@workspace:tools/testing/spelling"],
 
     "@domicile-desktop/test-support": ["@domicile-desktop/test-support@workspace:tools/testing/support"],
+
+    "@domicile-desktop/work-site": ["@domicile-desktop/work-site@workspace:work"],
 
     "@domicile-desktop/xdg": ["@domicile-desktop/xdg@workspace:platform/system/xdg"],
 

@@ -1,13 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import { PICTURE_IN_PICTURE_SHOWN_EVENT } from "@domicile-desktop/sdk/desktop/picture-in-picture";
 import type { DomicilePictureInPictureVideo } from "@domicile-desktop/sdk/domicile-host";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { loadEmittedStylesheet } from "@domicile-desktop/test-support/emitted-stylesheet";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { token } from "../../styled-system/tokens";
 import type { Rect } from "../rect";
+import type { ScreenBoxes } from "../screens/desk-place";
 import { PictureInPictureFloats } from "./PictureInPictureFloats";
 
 // Loads the real stylesheet so motion styles resolve.
@@ -17,6 +18,8 @@ loadEmittedStylesheet(
 );
 
 const WORKSPACE = { height: 1040, width: 1920, x: 0, y: 40 };
+
+const DESK = { laptop: WORKSPACE };
 
 const VIDEO: DomicilePictureInPictureVideo = {
   canNextTrack: false,
@@ -43,23 +46,33 @@ const floating = (
   pageFor: (window: string) => Rect | undefined = (window) =>
     window === "7" ? PAGE : undefined,
 ) => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   const asked: string[] = [];
-  const view = render(
+  const on = (workspaces: ScreenBoxes, home: string) => (
     <PictureInPictureFloats
       pageFor={pageFor}
       pictureInPicture={fake.domicile.pictureInPicture}
-      shown
-      workspaceFor={(window) => {
+      screenFor={(window) => {
         asked.push(window);
-        return WORKSPACE;
+        return home;
       }}
-    />,
+      shown
+      workspaces={workspaces}
+    />
   );
+  const view = render(on(DESK, "laptop"));
   act(() => {
-    fake.set({ pictureInPictureVideos: [video] });
+    fake.set({ pictureInPicture: { videos: [video] } });
   });
-  return { asked, fake, ...view };
+  return {
+    asked,
+    /** Lays the desk's screens out again, the video's window on `home`. */
+    describes: (workspaces: ScreenBoxes, home = "laptop") => {
+      view.rerender(on(workspaces, home));
+    },
+    fake,
+    ...view,
+  };
 };
 
 /** Says `container`'s video was drawn, as the engine does. */
@@ -88,13 +101,14 @@ const shown = (container: HTMLElement): Element => {
 
 describe("PictureInPictureFloats", () => {
   it("shows nothing before a video is listed", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     const { container } = render(
       <PictureInPictureFloats
         pageFor={() => PAGE}
         pictureInPicture={fake.domicile.pictureInPicture}
+        screenFor={() => "laptop"}
         shown
-        workspaceFor={() => WORKSPACE}
+        workspaces={DESK}
       />,
     );
 
@@ -119,7 +133,7 @@ describe("PictureInPictureFloats", () => {
   it("takes the video's shape once the page says its size", () => {
     const { container, fake } = floating({ ...VIDEO, height: 0, width: 0 });
     act(() => {
-      fake.set({ pictureInPictureVideos: [VIDEO] });
+      fake.set({ pictureInPicture: { videos: [VIDEO] } });
     });
     const float = shown(container).closest<HTMLElement>(
       "[data-picture-in-picture]",
@@ -167,11 +181,41 @@ describe("PictureInPictureFloats", () => {
     expect(float.style.insetBlockStart).toBe(`${(1080 - 270).toString()}px`);
   });
 
+  it("keeps its place on its screen as another display joins above", () => {
+    const { container, describes } = floating();
+
+    describes({ laptop: { ...WORKSPACE, y: 1120 }, tv: WORKSPACE });
+
+    expect(floatOf(container).style.insetBlockStart).toBe(
+      `${(1120 + 1040 - 24 - 270).toString()}px`,
+    );
+  });
+
+  it("moves onto its window's screen when its own leaves", () => {
+    const { container, describes } = floating();
+
+    describes({ tv: { ...WORKSPACE, width: 1280 } }, "tv");
+
+    expect(floatOf(container).style.insetInlineStart).toBe(
+      `${(1280 - 480).toString()}px`,
+    );
+  });
+
+  it("keeps its place while every display is off", () => {
+    const { container, describes } = floating();
+    const place = floatOf(container).style.cssText;
+
+    describes({});
+    describes(DESK);
+
+    expect(floatOf(container).style.cssText).toBe(place);
+  });
+
   it("tells the page how big its video is shown", () => {
     const { fake } = floating();
 
     expect(fake.calls).toContainEqual([
-      "resizePictureInPictureVideo",
+      "pictureInPicture.resize",
       "1",
       480,
       270,
@@ -179,14 +223,15 @@ describe("PictureInPictureFloats", () => {
   });
 
   it("shows nothing while hidden, such as on the lock screen", () => {
-    const fake = new FakeDomicileHost();
-    fake.set({ pictureInPictureVideos: [VIDEO] });
+    const fake = new FakeDesktop();
+    fake.set({ pictureInPicture: { videos: [VIDEO] } });
     const { container } = render(
       <PictureInPictureFloats
         pageFor={() => PAGE}
         pictureInPicture={fake.domicile.pictureInPicture}
+        screenFor={() => "laptop"}
         shown={false}
-        workspaceFor={() => WORKSPACE}
+        workspaces={DESK}
       />,
     );
 
@@ -196,7 +241,7 @@ describe("PictureInPictureFloats", () => {
   it("fades where it is when the video leaves picture-in-picture, then goes", () => {
     const { container, fake } = floating();
     act(() => {
-      fake.set({ pictureInPictureVideos: [] });
+      fake.set({ pictureInPicture: { videos: [] } });
     });
     const float = floatOf(container);
     expect(float.getAttribute("data-motion")).toBe("leaving");
@@ -211,35 +256,25 @@ describe("PictureInPictureFloats", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
     expect(fake.calls).toContainEqual([
-      "actOnPictureInPictureVideo",
+      "pictureInPicture.act",
       "1",
       "back-to-page",
     ]);
-    expect(fake.calls).toContainEqual([
-      "actOnPictureInPictureVideo",
-      "1",
-      "close",
-    ]);
+    expect(fake.calls).toContainEqual(["pictureInPicture.act", "1", "close"]);
   });
 
   it("pauses a playing video and plays a paused one", () => {
     const { fake } = floating();
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     act(() => {
-      fake.set({ pictureInPictureVideos: [{ ...VIDEO, playing: false }] });
+      fake.set({
+        pictureInPicture: { videos: [{ ...VIDEO, playing: false }] },
+      });
     });
     fireEvent.click(screen.getByRole("button", { name: "Play" }));
 
-    expect(fake.calls).toContainEqual([
-      "actOnPictureInPictureVideo",
-      "1",
-      "pause",
-    ]);
-    expect(fake.calls).toContainEqual([
-      "actOnPictureInPictureVideo",
-      "1",
-      "play",
-    ]);
+    expect(fake.calls).toContainEqual(["pictureInPicture.act", "1", "pause"]);
+    expect(fake.calls).toContainEqual(["pictureInPicture.act", "1", "play"]);
   });
 
   it("offers the tracks only when the site does", () => {
@@ -259,12 +294,12 @@ describe("PictureInPictureFloats", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next track" }));
 
     expect(fake.calls).toContainEqual([
-      "actOnPictureInPictureVideo",
+      "pictureInPicture.act",
       "1",
       "previous-track",
     ]);
     expect(fake.calls).toContainEqual([
-      "actOnPictureInPictureVideo",
+      "pictureInPicture.act",
       "1",
       "next-track",
     ]);
@@ -283,7 +318,7 @@ describe("PictureInPictureFloats", () => {
     });
     await userEvent.keyboard("{ArrowRight}");
 
-    expect(fake.calls).toContainEqual(["seekPictureInPictureVideo", "1", 103]);
+    expect(fake.calls).toContainEqual(["pictureInPicture.seek", "1", 103]);
   });
 
   it("does not move when its progress bar is pressed", () => {
@@ -400,7 +435,9 @@ describe("PictureInPictureFloats", () => {
     expect(container.querySelector("app")).toBeNull();
 
     act(() => {
-      fake.set({ pictureInPictureVideos: [{ ...VIDEO, source: SOURCE }] });
+      fake.set({
+        pictureInPicture: { videos: [{ ...VIDEO, source: SOURCE }] },
+      });
     });
     drawn(container);
 
@@ -420,17 +457,13 @@ describe("PictureInPictureFloats", () => {
       fireEvent.click(screen.getByRole("button", { name: button }));
       expect(float.getAttribute("data-motion")).toBe("returning");
       expect(fake.calls).not.toContainEqual([
-        "actOnPictureInPictureVideo",
+        "pictureInPicture.act",
         "1",
         action,
       ]);
 
       fireEvent.animationEnd(float);
-      expect(fake.calls).toContainEqual([
-        "actOnPictureInPictureVideo",
-        "1",
-        action,
-      ]);
+      expect(fake.calls).toContainEqual(["pictureInPicture.act", "1", action]);
     });
   }
 
@@ -443,7 +476,7 @@ describe("PictureInPictureFloats", () => {
     fireEvent.animationEnd(float);
 
     act(() => {
-      fake.set({ pictureInPictureVideos: [] });
+      fake.set({ pictureInPicture: { videos: [] } });
     });
 
     expect(floatOf(container)).toBe(float);
@@ -457,7 +490,7 @@ describe("PictureInPictureFloats", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back to tab" }));
 
     expect(fake.calls).toContainEqual([
-      "actOnPictureInPictureVideo",
+      "pictureInPicture.act",
       "1",
       "back-to-page",
     ]);

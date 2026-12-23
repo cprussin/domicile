@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use wayland_client::backend::protocol::{Argument, Message};
 use wayland_client::protocol::{
-    wl_buffer, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool,
+    wl_buffer, wl_callback, wl_compositor, wl_pointer, wl_registry, wl_seat, wl_shm, wl_shm_pool,
     wl_subcompositor, wl_subsurface, wl_surface,
 };
 use wayland_client::{
@@ -238,7 +238,11 @@ impl Raw {
     }
 
     /// Commits a blank buffer of `size` to `surface`.
-    pub fn draw(&mut self, surface: &wl_surface::WlSurface, size: (i32, i32)) {
+    pub fn draw(
+        &mut self,
+        surface: &wl_surface::WlSurface,
+        size: (i32, i32),
+    ) -> wl_buffer::WlBuffer {
         let (width, height) = size;
         let pool = self.pool(width * height * 4);
         let buffer = pool.create_buffer(
@@ -253,6 +257,17 @@ impl Raw {
         surface.attach(Some(&buffer), 0, 0);
         surface.damage_buffer(0, 0, width, height);
         surface.commit();
+        buffer
+    }
+
+    /// Asks for `surface`'s next frame, which its next commit carries.
+    pub fn ask_for_a_frame(&self, surface: &wl_surface::WlSurface) {
+        surface.frame(&self.queue.handle(), ());
+    }
+
+    /// Sends everything asked for so far.
+    pub fn flush(&self) {
+        self.connection.flush().expect("the requests are sent");
     }
 
     /// A pool of `length` bytes.
@@ -380,6 +395,36 @@ impl Dispatch<xdg_surface::XdgSurface, ()> for Heard {
     }
 }
 
+impl Dispatch<wl_buffer::WlBuffer, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &wl_buffer::WlBuffer,
+        event: wl_buffer::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_buffer::Event::Release = event {
+            heard.said.push("buffer released".to_string());
+        }
+    }
+}
+
+impl Dispatch<wl_callback::WlCallback, ()> for Heard {
+    fn event(
+        heard: &mut Self,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            heard.said.push("frame done".to_string());
+        }
+    }
+}
+
 impl Dispatch<wl_pointer::WlPointer, ()> for Heard {
     fn event(
         heard: &mut Self,
@@ -460,7 +505,6 @@ wayland_client::delegate_noop!(Heard: ignore wl_subsurface::WlSubsurface);
 wayland_client::delegate_noop!(Heard: ignore wl_surface::WlSurface);
 wayland_client::delegate_noop!(Heard: ignore wl_shm::WlShm);
 wayland_client::delegate_noop!(Heard: ignore wl_shm_pool::WlShmPool);
-wayland_client::delegate_noop!(Heard: ignore wl_buffer::WlBuffer);
 wayland_client::delegate_noop!(Heard: ignore wl_seat::WlSeat);
 wayland_client::delegate_noop!(Heard: ignore xdg_positioner::XdgPositioner);
 wayland_client::delegate_noop!(Heard: ignore xdg_toplevel::XdgToplevel);

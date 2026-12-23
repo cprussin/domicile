@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import type { MessagePortMain } from "./message-port-main.ts";
 import { MessageChannelMain } from "./message-port-main.ts";
@@ -164,6 +166,35 @@ describe("utilityProcess.fork", () => {
     await closed;
   });
 
+  it("drops a message to a module whose channel closed before it exited", async () => {
+    // As a module that crashes: its channel closes before the host hears it
+    // exit. An error the host threw would fail this test.
+    const child = utilityProcess.fork(
+      await worker(
+        "closes.js",
+        `process.parentPort.once("message", () => {
+          process.removeAllListeners("disconnect");
+          process.once("disconnect", () => console.log("closed"));
+          setInterval(() => undefined, 1000);
+          process.disconnect();
+        });`,
+      ),
+      [],
+      { stdio: "pipe" },
+    );
+    const closed = new Promise<void>((resolve) => {
+      child.stdout?.once("data", () => resolve());
+    });
+    child.postMessage("close");
+    await closed;
+
+    child.postMessage("too late");
+    const exited = next<[number]>(child, "exit");
+    child.kill();
+
+    assert.deepEqual(await exited, [143]);
+  });
+
   it("tells the app of a module that went with an error or was killed, not one that finished", async () => {
     gone.length = 0;
     const failed = utilityProcess.fork(
@@ -199,6 +230,39 @@ describe("utilityProcess.fork", () => {
         type: "Utility",
       },
     ]);
+  });
+
+  // As VSCodium's extension host does, to keep extensions from ending it.
+  it("goes with its app, even when the module took over process.exit", async () => {
+    const module = await worker(
+      "stays.js",
+      `// Goes by itself at last, so a failure leaves nothing running.
+      setTimeout(process.exit, 6000);
+      process.exit = () => undefined;
+      require("node:module").syncBuiltinESMExports();
+      process.parentPort.postMessage("up");`,
+    );
+    const app = await worker(
+      "app.ts",
+      `import { createUtilityProcess } from ${JSON.stringify(join(import.meta.dirname, "utility-process.ts"))};
+      const child = createUtilityProcess("/app/resources", () => undefined).fork(${JSON.stringify(module)});
+      child.once("message", () => {
+        // Killed, so it ends nothing itself.
+        process.kill(process.pid, "SIGKILL");
+      });`,
+    );
+    // A utility process stands in for the app: it forks as one does.
+    const { stdout } = utilityProcess.fork(app, [], { stdio: "pipe" });
+    assert.ok(stdout);
+    stdout.resume();
+
+    // The module holds the app's output too, so it ends once both are gone.
+    const left = await Promise.race([
+      once(stdout, "end").then(() => false),
+      delay(4000, true, { ref: false }),
+    ]);
+
+    assert.equal(left, false);
   });
 
   it("pipes the module's output when asked", async () => {

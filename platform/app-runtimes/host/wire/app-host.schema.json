@@ -336,6 +336,33 @@
           ]
         },
         {
+          "description": "The installed icon and cursor themes, by title.",
+          "type": "object",
+          "properties": {
+            "cursors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/InstalledTheme"
+              }
+            },
+            "icons": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/InstalledTheme"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "themes"
+            }
+          },
+          "required": [
+            "type",
+            "icons",
+            "cursors"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "extensions": {
@@ -881,6 +908,18 @@
             "type": {
               "type": "string",
               "const": "media_devices"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "themes"
             }
           },
           "required": [
@@ -1871,6 +1910,24 @@
         "last_import"
       ]
     },
+    "InstalledTheme": {
+      "description": "An installed icon or cursor theme.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "What the config sets it by.",
+          "type": "string"
+        },
+        "title": {
+          "description": "What it calls itself.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "title"
+      ]
+    },
     "KnownAgents": {
       "description": "The agents the desk knows: those let in now, and those let in for good.",
       "type": "object",
@@ -2004,6 +2061,17 @@
           "description": "Whether it is driven in HDR10.",
           "$ref": "#/$defs/DisplayHdr"
         },
+        "mode": {
+          "description": "Its mode in physical pixels, not turned.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
         "names": {
           "description": "Every name a profile's `display` matches it by: its output name first,\nthen its connector, and its EDID name with the maker as a three-letter\ncode and spelled out.",
           "type": "array",
@@ -2014,7 +2082,8 @@
       },
       "required": [
         "names",
-        "hdr"
+        "hdr",
+        "mode"
       ]
     },
     "Permission": {
@@ -2162,7 +2231,7 @@
           "minimum": 0
         },
         "name": {
-          "description": "What it calls itself.",
+          "description": "What the desk calls it: the name it registered, then its sites.",
           "type": "string"
         }
       },

@@ -53,7 +53,8 @@ impl Sink {
             Sink::Stderr => true,
         };
         if refused {
-            write_whole(stderr, line).expect("stderr takes a line");
+            // Nowhere is left to say a failed write.
+            let _ = write_whole(stderr, line);
         }
     }
 }

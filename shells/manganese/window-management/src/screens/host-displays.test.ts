@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import type { DomicileDisplay } from "@domicile-desktop/sdk/domicile-host";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import type { Display as DesktopDisplay } from "@domicile-desktop/sdk/desktop/displays";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { Display } from "@domicile-desktop/sdk-component-library/display-source";
 
 import { hostDisplays } from "./host-displays";
 
 /** One screen, as the engine describes it. */
-const LEFT: DomicileDisplay = {
+const LEFT: DesktopDisplay = {
   adaptiveSync: "unsupported",
   hdr: "unsupported",
   height: 1080,
@@ -22,7 +22,7 @@ const LEFT: DomicileDisplay = {
   x: 0,
   y: 0,
 };
-const RIGHT: DomicileDisplay = { ...LEFT, name: "right", x: 1920 };
+const RIGHT: DesktopDisplay = { ...LEFT, name: "right", x: 1920 };
 
 /** The same screen, as `<Screen>` expects it. */
 const LEFT_LAID_OUT: Display = {
@@ -39,12 +39,12 @@ const RIGHT_LAID_OUT: Display = {
 
 /** A fake host that only describes a desktop. */
 const connected = () => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   return [
     fake.domicile,
     {
-      describes: (displays: readonly DomicileDisplay[]) => {
-        fake.set({ displays });
+      describes: (displays: readonly DesktopDisplay[]) => {
+        fake.set({ displays: { list: displays } });
       },
     },
   ] as const;

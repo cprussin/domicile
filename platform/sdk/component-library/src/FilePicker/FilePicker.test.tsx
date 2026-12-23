@@ -502,6 +502,17 @@ describe("FilePicker", () => {
       ]);
     });
 
+    it("lets Shift+Tab out of the box", async () => {
+      const answered = picker(ChooserMode.OpenMultiple);
+      await rows();
+      await userEvent.type(box(), "notes");
+
+      await userEvent.tab({ shift: true });
+
+      expect(box()).not.toHaveFocus();
+      await cancel(answered);
+    });
+
     it("marks a file that is clicked, and unmarks it clicked again", async () => {
       const answered = picker(ChooserMode.OpenMultiple);
       await rows();

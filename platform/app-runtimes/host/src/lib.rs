@@ -24,6 +24,7 @@ mod history_import;
 mod shell_options;
 
 use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -53,7 +54,10 @@ use domicile_control::{
 };
 use domicile_mcp::web::WebStatus;
 use domicile_mcp::SignedIn;
-use domicile_protocol::{ConfigKey, ConfigOverride, KnownAgents, LogLevel, LogLevels, MonitorInfo};
+use domicile_protocol::{
+    ConfigKey, ConfigOverride, HostMessage, KnownAgents, LogLevel, LogLevels, MonitorInfo,
+};
+use domicile_xdg::icon_theme::{installed, Installed, Named};
 
 /// The largest message the host reads or writes. A page's file, or a page of
 /// history with its icons, is far smaller.
@@ -71,9 +75,11 @@ pub struct Host<'a> {
     /// Shows the desktop's folder picker: the folder, or `None` if canceled.
     /// [`crate::folder_chooser::choose_folder`] outside tests.
     pub choose_folder: &'a dyn Fn() -> Result<Option<PathBuf>, String>,
-    /// Whether this user may write the file, following links.
+    /// Whether this user may write the file, following links, or create it
+    /// when it is missing.
     pub writable: &'a dyn Fn(&Path) -> bool,
-    /// Replaces the file's contents in place, so a link stays a link.
+    /// Replaces the file's contents, so a link stays a link: [`replace`]
+    /// outside tests.
     pub write: &'a dyn Fn(&Path, &str) -> std::io::Result<()>,
     /// Where `domicile mcp --relay` says how it is doing
     /// ([`domicile_mcp::web::status_file`]), if anywhere.
@@ -85,6 +91,8 @@ pub struct Host<'a> {
     pub clock: &'a dyn Fn() -> u64,
     /// Where Save logs writes ([`downloads`]), if anywhere.
     pub downloads: Option<&'a Path>,
+    /// Where icon and cursor themes are installed, highest priority first.
+    pub icon_dirs: &'a [PathBuf],
     /// Opens a folder as `domicile open` does.
     pub open: &'a dyn Fn(&Path) -> Result<(), String>,
     /// Where History's import looks and writes, if there is a home.
@@ -139,6 +147,16 @@ pub fn answer(message: &Value, host: &Host) -> Value {
     message
 }
 
+/// Whether `message` asks for what may take minutes, which the host answers
+/// beside the requests after it: the folder picker, open until the user
+/// chooses, and a log export.
+pub fn takes_long(message: &Value) -> bool {
+    matches!(
+        serde_json::from_value(message.clone()),
+        Ok(AppRequest::ChooseFolder | AppRequest::ExportLogs { .. })
+    )
+}
+
 /// `event` as the message that tells the app.
 pub fn event_message(event: &AppEvent) -> Value {
     serde_json::to_value(event).expect("an event is JSON")
@@ -180,6 +198,21 @@ pub fn write_message(output: &mut impl Write, message: &Value) -> std::io::Resul
     output.flush()
 }
 
+/// An installed icon or cursor theme.
+#[derive(Serialize, JsonSchema)]
+struct InstalledTheme {
+    /// What the config sets it by.
+    name: String,
+    /// What it calls itself.
+    title: String,
+}
+
+impl From<Named> for InstalledTheme {
+    fn from(Named { name, title }: Named) -> Self {
+        Self { name, title }
+    }
+}
+
 /// A request from the app. Its `id`, which the reply carries, is the
 /// message's, beside it.
 #[derive(Deserialize, JsonSchema)]
@@ -216,6 +249,7 @@ enum AppRequest {
     ConfigExtensions,
     ChooseFolder,
     MediaDevices,
+    Themes,
     // `device`, since the message's own `id` is the request's.
     SetMediaDevice {
         kind: MediaKind,
@@ -328,6 +362,11 @@ enum AppReply {
         ids: Vec<String>,
     },
     MediaDevices(MediaDevices),
+    /// The installed icon and cursor themes, by title.
+    Themes {
+        icons: Vec<InstalledTheme>,
+        cursors: Vec<InstalledTheme>,
+    },
     Extensions {
         extensions: Vec<ShownExtension>,
     },
@@ -432,13 +471,21 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
         AppRequest::Read => {
             let files = settings_files(host)?;
             Ok(AppReply::Files {
-                config: file(files.config.as_deref(), host)?,
+                config: files
+                    .config
+                    .as_deref()
+                    .map(|path| config_file(path, host))
+                    .transpose()?,
                 evaluated: files
                     .evaluated
                     .as_deref()
                     .map(|path| read(path, host))
                     .transpose()?,
-                shell: file(files.shell.as_deref(), host)?,
+                shell: files
+                    .shell
+                    .as_deref()
+                    .map(|path| file(path, host))
+                    .transpose()?,
                 options: files
                     .options
                     .as_deref()
@@ -508,6 +555,13 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
             Response::MediaDevices(devices) => Ok(AppReply::MediaDevices(devices)),
             other => Err(refusal_or_surprise(other)),
         },
+        AppRequest::Themes => {
+            let Installed { icons, cursors } = installed(host.icon_dirs);
+            Ok(AppReply::Themes {
+                icons: icons.into_iter().map(InstalledTheme::from).collect(),
+                cursors: cursors.into_iter().map(InstalledTheme::from).collect(),
+            })
+        }
         AppRequest::SetMediaDevice { kind, device } => {
             match (host.ask)(&Request::SetMediaDevice { kind, id: device })? {
                 Response::Stored => Ok(AppReply::Stored),
@@ -633,10 +687,7 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
             Response::Done => Ok(AppReply::Done),
             other => Err(refusal_or_surprise(other)),
         },
-        AppRequest::ForgetAgent { agent } => match (host.ask)(&Request::ForgetAgent { agent })? {
-            Response::Done => Ok(AppReply::Done),
-            other => Err(refusal_or_surprise(other)),
-        },
+        AppRequest::ForgetAgent { agent } => forget(host, agent),
         AppRequest::WebAgents => Ok(AppReply::WebAgents {
             status: host.web_status.and_then(domicile_mcp::web::WebStatus::load),
             signed_in: host
@@ -687,9 +738,13 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
             let path = host
                 .signed_in
                 .ok_or("there is no state directory to sign agents out of")?;
-            domicile_mcp::sign_out(path, &client)
+            let name = domicile_mcp::sign_out(path, &client)
                 .map_err(|why| format!("could not sign {client} out: {why}"))?;
-            Ok(AppReply::Done)
+            match name {
+                Some(name) => forget(host, name)
+                    .map_err(|why| format!("signed it out, but could not forget it: {why}")),
+                None => Ok(AppReply::Done),
+            }
         }
         AppRequest::RetryWebAgents => {
             let path = host
@@ -699,6 +754,14 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                 .map_err(|why| format!("could not ask the desk to try again: {why}"))?;
             Ok(AppReply::Done)
         }
+    }
+}
+
+/// Has the desk ask before it lets `agent` in again.
+fn forget(host: &Host, agent: String) -> Result<AppReply, String> {
+    match (host.ask)(&Request::ForgetAgent { agent })? {
+        Response::Done => Ok(AppReply::Done),
+        other => Err(refusal_or_surprise(other)),
     }
 }
 
@@ -736,16 +799,30 @@ fn settings_files(host: &Host) -> Result<SettingsFiles, String> {
     }
 }
 
-/// A file's path, text and whether it can be written, or null for none.
-fn file(path: Option<&Path>, host: &Host) -> Result<Option<HostFile>, String> {
-    path.map(|path| {
+/// A file's path, text and whether it can be written.
+fn file(path: &Path, host: &Host) -> Result<HostFile, String> {
+    Ok(HostFile {
+        path: path.to_path_buf(),
+        text: read(path, host)?,
+        writable: (host.writable)(path),
+    })
+}
+
+/// What a config starts as, for a desktop with none: the defaults.
+const NEW_CONFIG: &str = "{}\n";
+
+/// The config at `path`, or [`NEW_CONFIG`] for a JSON one not created yet. The
+/// first write creates it.
+fn config_file(path: &Path, host: &Host) -> Result<HostFile, String> {
+    if is_module(path) {
+        file(path, host)
+    } else {
         Ok(HostFile {
             path: path.to_path_buf(),
-            text: read(path, host)?,
+            text: read_if_there(path, host)?.unwrap_or_else(|| NEW_CONFIG.to_string()),
             writable: (host.writable)(path),
         })
-    })
-    .transpose()
+    }
 }
 
 /// `extension` as the Settings app takes it: its icon as a `data:` URL in
@@ -858,14 +935,84 @@ fn refusal_or_surprise(response: Response) -> String {
     }
 }
 
-/// The directories to watch for edits to `files`: each file's own.
-pub fn watched(files: &SettingsFiles) -> Vec<PathBuf> {
-    let mut directories: Vec<PathBuf> = [files.config.as_deref(), files.shell.as_deref()]
+/// The paths an edit to `files` may change: each file, and each it leads to
+/// while it is a link.
+pub fn edited(files: &SettingsFiles) -> Vec<PathBuf> {
+    [files.config.as_deref(), files.shell.as_deref()]
         .into_iter()
         .flatten()
-        .filter_map(|file| file.parent().map(Path::to_path_buf))
+        .flat_map(domicile_config::linked_files)
+        .collect()
+}
+
+/// The directories to watch for edits to `paths`: each one's own.
+pub fn watched(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut directories: Vec<PathBuf> = paths
+        .iter()
+        .filter_map(|path| path.parent().map(Path::to_path_buf))
         .collect();
     directories.sort();
     directories.dedup();
     directories
+}
+
+/// Replaces the text of the file at `path`, keeping its mode and any link to
+/// it. A failure, such as a full disk, leaves the old text.
+///
+/// A file no other can be renamed over, such as a mount or one in a
+/// directory this user can't write, is written in place.
+pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem, ResourceBusy};
+    let file = path.canonicalize()?;
+    let partial = file.with_file_name(format!(".domicile-{}.partial", std::process::id()));
+    let replaced = write_as(&file, &partial, text).and_then(|()| std::fs::rename(&partial, &file));
+    let Err(why) = replaced else {
+        return Ok(());
+    };
+    // It may never have been made, and `why` is the failure to report.
+    let _ = std::fs::remove_file(&partial);
+    match why.kind() {
+        PermissionDenied | ReadOnlyFilesystem | ResourceBusy => std::fs::write(&file, text),
+        _ => Err(why),
+    }
+}
+
+/// Writes `text` to disk at `partial`, with the mode of `file`.
+fn write_as(file: &Path, partial: &Path, text: &str) -> std::io::Result<()> {
+    let mut written = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        // Readable by no one else until it has the file's own mode.
+        .mode(0o600)
+        .open(partial)?;
+    written.write_all(text.as_bytes())?;
+    written.set_permissions(std::fs::metadata(file)?.permissions())?;
+    written.sync_all()
+}
+
+/// Which of the desktop's messages mean the app should read its files again.
+#[derive(Default)]
+pub struct Rereads {
+    /// Whether the temporary changes as they stood were heard, which the app
+    /// asks for itself.
+    overrides_heard: bool,
+    locked: bool,
+}
+
+impl Rereads {
+    /// Whether `message`, from the `ConfigOverrides` and `Status` topics,
+    /// means so: the temporary changes changed, or the desk unlocked. What
+    /// the app asks while the desk is locked is dropped (`docs/LOCK.md`).
+    pub fn on(&mut self, message: &HostMessage) -> bool {
+        match message {
+            HostMessage::ConfigOverrides { .. } => {
+                std::mem::replace(&mut self.overrides_heard, true)
+            }
+            HostMessage::Status(status) => {
+                std::mem::replace(&mut self.locked, status.locked) && !status.locked
+            }
+            other => unreachable!("neither topic answers {other:?}"),
+        }
+    }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Err, Ok } from "@cprussin/option-result";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import type {
@@ -19,7 +19,7 @@ import { heldWifiActions } from "./held-wifi-actions.fixture";
 import { SavedNetworks } from "./SavedNetworks";
 
 /** A host the page never calls, since the library is injected. */
-const NO_HOST = new FakeDomicileHost().domicile;
+const NO_HOST = new FakeDesktop().domicile;
 
 const DEVICE = "/net/connman/iwd/0/4";
 
@@ -28,6 +28,7 @@ const NOW = new Date(2026, 10, 18, 16, 0);
 
 const network = (ssid: string, changes: Partial<WifiNetwork>): WifiNetwork => ({
   connected: false,
+  id: `/network/${ssid}`,
   path: `/network/${ssid}`,
   profile: `/known/${ssid}`,
   secured: true,

@@ -11,7 +11,7 @@ use domicile_launch::cli::MonitorMode;
 use domicile_launch::compositor_socket::{
     act_on_window, agent, agents, complete_shell, displays, forget_agent, inputs, launch, lock,
     monitors, power_displays, screen_record, screenshot, send_shell, set_log_levels,
-    shell_bindings, shell_commands, status, stop_agent, theme, virtual_monitor, windows,
+    shell_bindings, shell_commands, status, stop_agent, theme, virtual_monitor, windows, AgentTold,
     CompositorError,
 };
 use domicile_launch::control::Shot;
@@ -450,7 +450,7 @@ fn the_compositor_is_asked_its_monitors_and_says_them() {
         &path,
         "which_monitors",
         "{\"type\":\"monitors\",\"monitors\":[{\"names\":[\"drm-1\",\"DEL DELL U3219Q 2ZLS413\"],\
-         \"hdr\":\"on\"}]}\n",
+         \"hdr\":\"on\",\"mode\":[1920,1080]}]}\n",
     );
 
     assert_eq!(
@@ -458,6 +458,7 @@ fn the_compositor_is_asked_its_monitors_and_says_them() {
         Ok(vec![MonitorInfo {
             names: vec!["drm-1".to_string(), "DEL DELL U3219Q 2ZLS413".to_string()],
             hdr: DisplayHdr::On,
+            mode: [1920, 1080],
         }])
     );
     assert_eq!(
@@ -853,14 +854,19 @@ fn a_held_agent_hears_each_change_then_its_end() {
             )
             .expect("the compositor answers");
     });
-    let held = agent(&path, "Claude Code", Some(BRIEFLY)).expect("the user let it in");
+    let held = agent(&path, "Claude Code", None, Some(BRIEFLY)).expect("the user let it in");
     compositor.join().expect("the compositor answered");
 
     assert_eq!(held.reach(), &AgentReach::Desk);
     assert_eq!(held.session(), 12);
     assert_eq!(
         held.changed(),
-        Some(AgentReach::Windows { windows: vec![] })
+        AgentTold::Reach(AgentReach::Windows { windows: vec![] })
     );
-    assert_eq!(held.changed(), None);
+    assert_eq!(held.changed(), AgentTold::Stopped);
+    assert_eq!(
+        held.changed(),
+        AgentTold::Gone,
+        "the compositor hung up with no end"
+    );
 }

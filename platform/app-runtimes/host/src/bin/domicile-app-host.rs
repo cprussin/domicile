@@ -15,12 +15,14 @@ use std::io::Write;
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use domicile_app_host::folder_chooser::{choose_folder, connected};
 use domicile_app_host::{
-    answer, event_message, read_message, watched, write_message, AppEvent, Host, ImportPlaces,
+    answer, edited, event_message, read_message, replace, takes_long, watched, write_message,
+    AppEvent, Host, ImportPlaces, Rereads,
 };
 use domicile_control::history::CLEAR_WITHIN;
 use domicile_control::socket::{ask, listen, this_desktop, PATIENCE};
@@ -46,7 +48,8 @@ fn run() -> Result<(), String> {
     let socket = this_desktop().map_err(|why| why.to_string())?;
     // The desktop waits up to PATIENCE on the engine for most requests, and
     // up to CLEAR_WITHIN to clear browsing data or imported visits.
-    let asking = |request: &Request| {
+    let desktop = socket.clone();
+    let asking = move |request: &Request| {
         let patience = match request {
             Request::ClearBrowsingData(_) | Request::RemoveImportedVisits => {
                 CLEAR_WITHIN + PATIENCE
@@ -54,11 +57,11 @@ fn run() -> Result<(), String> {
             Request::ExportLogs { .. } => EXPORT_WITHIN,
             _ => PATIENCE * 2,
         };
-        ask(&socket, request, Some(patience)).map_err(|why| why.to_string())
+        ask(&desktop, request, Some(patience)).map_err(|why| why.to_string())
     };
     let output = Arc::new(Mutex::new(std::io::stdout()));
-    let _watching = watching(&asking, Arc::clone(&output))?;
-    following_the_changes(socket.clone(), Arc::clone(&output));
+    watching(&asking, Arc::clone(&output))?;
+    following_the_changes(socket, Arc::clone(&output));
 
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let env = process_env;
@@ -70,52 +73,70 @@ fn run() -> Result<(), String> {
         .and_then(|config| std::fs::read_to_string(config.join("user-dirs.dirs")).ok());
     let downloads = domicile_app_host::downloads(&env, user_dirs.as_deref(), home.as_deref());
     let imports = import_places(&env, home.as_deref());
-    let host = Host {
-        ask: &asking,
-        home: home.as_deref(),
-        choose_folder: &|| {
-            let bus = connected(zbus::connection::Builder::session())
-                .map_err(|why| format!("cannot reach the session bus: {why}"))?;
-            choose_folder(&bus, "Load an unpacked extension")
-        },
-        read: &|path| std::fs::read_to_string(path),
-        read_bytes: &|path| std::fs::read(path),
-        writable: &writable,
-        write: &|path, text| std::fs::write(path, text),
-        web_status: web_status.as_deref(),
-        signed_in: signed_in.as_deref(),
-        clock: &|| {
-            let since = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("the clock is past 1970");
-            u64::try_from(since.as_millis()).expect("the date fits")
-        },
-        downloads: downloads.as_deref(),
-        // `domicile open`, beside this binary, picks the folder's handler.
-        open: &|folder| {
-            let domicile = std::env::current_exe()
-                .map_err(|why| format!("cannot find myself: {why}"))?
-                .with_file_name("domicile");
-            let status = std::process::Command::new(&domicile)
-                .arg("open")
-                .arg(folder)
-                .status()
-                .map_err(|why| format!("cannot run {}: {why}", domicile.display()))?;
-            match status.success() {
-                true => Ok(()),
-                false => Err(format!("domicile open {} {status}", folder.display())),
-            }
-        },
-        imports: imports.as_ref(),
-        now: &SystemTime::now,
-        tell: &|event| say(&output, &event_message(event)),
+    let icon_dirs: Vec<PathBuf> = domicile_xdg::data_dirs::data_dirs(&env)
+        .into_iter()
+        .map(|dir| dir.join("icons"))
+        .collect();
+    let answering = move |message: &serde_json::Value| {
+        let host = Host {
+            ask: &asking,
+            home: home.as_deref(),
+            choose_folder: &|| {
+                let bus = connected(zbus::connection::Builder::session())
+                    .map_err(|why| format!("cannot reach the session bus: {why}"))?;
+                choose_folder(&bus, "Load an unpacked extension")
+            },
+            read: &|path| std::fs::read_to_string(path),
+            read_bytes: &|path| std::fs::read(path),
+            writable: &writable,
+            write: &replace,
+            web_status: web_status.as_deref(),
+            signed_in: signed_in.as_deref(),
+            clock: &|| {
+                let since = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .expect("the clock is past 1970");
+                u64::try_from(since.as_millis()).expect("the date fits")
+            },
+            downloads: downloads.as_deref(),
+            icon_dirs: &icon_dirs,
+            // `domicile open`, beside this binary, picks the folder's handler.
+            open: &|folder| {
+                let domicile = std::env::current_exe()
+                    .map_err(|why| format!("cannot find myself: {why}"))?
+                    .with_file_name("domicile");
+                let status = std::process::Command::new(&domicile)
+                    .arg("open")
+                    .arg(folder)
+                    .status()
+                    .map_err(|why| format!("cannot run {}: {why}", domicile.display()))?;
+                match status.success() {
+                    true => Ok(()),
+                    false => Err(format!("domicile open {} {status}", folder.display())),
+                }
+            },
+            imports: imports.as_ref(),
+            now: &SystemTime::now,
+            tell: &|event| say(&output, &event_message(event)),
+        };
+        say(&output, &answer(message, &host))
     };
+    let answering = Arc::new(answering);
     let mut input = std::io::stdin().lock();
     while let Some(message) =
         read_message(&mut input).map_err(|why| format!("cannot read the app: {why}"))?
     {
-        let reply = answer(&message, &host);
-        say(&output, &reply)?;
+        if takes_long(&message) {
+            let answering = Arc::clone(&answering);
+            // Left behind when the app closes stdin.
+            std::thread::spawn(move || {
+                if let Err(why) = answering(&message) {
+                    eprintln!("domicile-app-host: {why}");
+                }
+            });
+        } else {
+            answering(&message)?;
+        }
     }
     Ok(())
 }
@@ -134,63 +155,85 @@ fn import_places(
 }
 
 /// Tells the app `{"type":"changed"}` whenever a settings file changes on
-/// disk, so an edit elsewhere shows in the app.
+/// disk, so an edit elsewhere shows in the app. Runs until the process ends.
 ///
 /// Watches each file's directory without recursing: a file is often replaced
-/// by a rename, and its directory may be as large as the Nix store.
+/// by a rename, and its directory may be as large as the Nix store. A file
+/// that is a link is followed again on each change, as it may lead elsewhere.
 fn watching(
     asking: &dyn Fn(&Request) -> Result<Response, String>,
     output: Arc<Mutex<std::io::Stdout>>,
-) -> Result<notify::RecommendedWatcher, String> {
+) -> Result<(), String> {
     let files = match asking(&Request::SettingsFiles)? {
         Response::SettingsFiles { files } => files,
         other => return Err(format!("the desktop answered {other:?} for its files")),
     };
-    let edited: Vec<PathBuf> = [files.config.clone(), files.shell.clone()]
-        .into_iter()
-        .flatten()
-        .collect();
-    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        let event = match event {
-            Ok(event) => event,
-            // The app still answers; it just misses edits made elsewhere.
-            Err(why) => {
-                eprintln!("domicile-app-host: a watch failed: {why}");
-                return;
-            }
-        };
-        let changed = event.kind.is_create() || event.kind.is_modify() || event.kind.is_remove();
-        if changed && event.paths.iter().any(|path| edited.contains(path)) {
-            if let Err(why) = say(&output, &event_message(&AppEvent::Changed)) {
-                eprintln!("domicile-app-host: {why}");
+    let (told, heard) = channel();
+    let mut watcher = notify::recommended_watcher(told)
+        .map_err(|why| format!("cannot watch the settings files: {why}"))?;
+    let mut paths = edited(&files);
+    let mut directories = Vec::new();
+    watch_more(&mut watcher, &mut directories, &paths)?;
+    std::thread::spawn(move || {
+        for event in heard {
+            let event = match event {
+                Ok(event) => event,
+                // The app still answers; it just misses edits made elsewhere.
+                Err(why) => {
+                    eprintln!("domicile-app-host: a watch failed: {why}");
+                    continue;
+                }
+            };
+            let changed =
+                event.kind.is_create() || event.kind.is_modify() || event.kind.is_remove();
+            if changed && event.paths.iter().any(|path| paths.contains(path)) {
+                paths = edited(&files);
+                // Watched before the app reads the files again, so it misses
+                // no edit after that.
+                let told = watch_more(&mut watcher, &mut directories, &paths)
+                    .and(say(&output, &event_message(&AppEvent::Changed)));
+                if let Err(why) = told {
+                    eprintln!("domicile-app-host: {why}");
+                }
             }
         }
-    })
-    .map_err(|why| format!("cannot watch the settings files: {why}"))?;
-    for directory in watched(&files) {
-        watcher
-            .watch(&directory, notify::RecursiveMode::NonRecursive)
-            .map_err(|why| format!("cannot watch {}: {why}", directory.display()))?;
+    });
+    Ok(())
+}
+
+/// Watches the directory of each of `paths` that is not in `directories`, and
+/// adds it there.
+fn watch_more(
+    watcher: &mut notify::RecommendedWatcher,
+    directories: &mut Vec<PathBuf>,
+    paths: &[PathBuf],
+) -> Result<(), String> {
+    for directory in watched(paths) {
+        if !directories.contains(&directory) {
+            watcher
+                .watch(&directory, notify::RecursiveMode::NonRecursive)
+                .map_err(|why| format!("cannot watch {}: {why}", directory.display()))?;
+            directories.push(directory);
+        }
     }
-    Ok(watcher)
+    Ok(())
 }
 
 /// Tells the app `{"type":"changed"}` whenever the desktop's temporary
 /// changes to the config change, as when the shell's theme toggle or the tray
-/// makes one, so Settings shows it. Runs until the desktop hangs up.
+/// makes one, so Settings shows it, and whenever the desk unlocks. Runs until
+/// the desktop hangs up.
 fn following_the_changes(socket: PathBuf, output: Arc<Mutex<std::io::Stdout>>) {
     std::thread::spawn(move || {
-        // The first answer is the changes as they stand, which the app asks
-        // for itself.
-        let mut first = true;
+        let mut rereads = Rereads::default();
         let followed = listen(
             &socket,
             &Request::Subscribe {
-                topics: vec![WatchTopic::ConfigOverrides],
+                topics: vec![WatchTopic::ConfigOverrides, WatchTopic::Status],
             },
             |response| match response {
-                Response::Heard { .. } => {
-                    if !std::mem::take(&mut first) {
+                Response::Heard { message } => {
+                    if rereads.on(&message) {
                         if let Err(why) = say(&output, &event_message(&AppEvent::Changed)) {
                             eprintln!("domicile-app-host: {why}");
                         }
@@ -200,7 +243,7 @@ fn following_the_changes(socket: PathBuf, output: Arc<Mutex<std::io::Stdout>>) {
                 other => {
                     eprintln!(
                         "domicile-app-host: the desktop answered {other:?} to following its \
-                         temporary changes, so Settings misses those others make"
+                         temporary changes and lock, so Settings misses changes others make"
                     );
                     false
                 }
@@ -208,8 +251,8 @@ fn following_the_changes(socket: PathBuf, output: Arc<Mutex<std::io::Stdout>>) {
         );
         if let Err(why) = followed {
             eprintln!(
-                "domicile-app-host: stopped following the desktop's temporary changes, so \
-                 Settings misses those others make: {why}"
+                "domicile-app-host: stopped following the desktop's temporary changes and \
+                 lock, so Settings misses changes others make: {why}"
             );
         }
     });
@@ -224,8 +267,13 @@ fn say(output: &Mutex<std::io::Stdout>, message: &serde_json::Value) -> Result<(
 }
 
 /// Whether this user may write `path`, following links: a link into the Nix
-/// store is read-only.
+/// store is read-only. A missing file is written by creating it, so that asks
+/// about its directory.
 fn writable(path: &Path) -> bool {
+    let path = match path.exists() {
+        true => path,
+        false => path.parent().expect("a settings file is in a directory"),
+    };
     let path = CString::new(path.as_os_str().as_bytes()).expect("a path has no NUL byte");
     // SAFETY: `path` is a NUL-terminated string that outlives the call.
     unsafe { libc::access(path.as_ptr(), libc::W_OK) == 0 }

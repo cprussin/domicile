@@ -13,9 +13,12 @@ import type { DevicesDesktop } from "@domicile-desktop/sdk-react/follow-devices"
 
 import type { InterfaceDesktop } from "./interfaces";
 
-/** Each interface's files and their contents, as `cat` prints them; `null` is a directory or link. */
+/**
+ * Each interface's files and their contents, as `cat` prints them; `null` is a
+ * directory or link. A string in place of an interface is a plain file.
+ */
 export type Interfaces = Readonly<
-  Record<string, Readonly<Record<string, string | null>>>
+  Record<string, Readonly<Record<string, string | null>> | string>
 >;
 
 /** A wired port with a cable in at a gigabit. */
@@ -61,10 +64,15 @@ export const fakeSysfs = (interfaces: Interfaces) => {
   });
   const fileOf = (path: string) => {
     const [name, file] = path.replace(/^\/sys\/class\/net\//, "").split("/");
-    return name === undefined || file === undefined
+    const held = name === undefined ? undefined : now[name];
+    return held === undefined || typeof held === "string" || file === undefined
       ? undefined
-      : now[name]?.[file];
+      : held[file];
   };
+  const missing = (path: string): SystemError =>
+    typeof now[path.split("/")[4] ?? ""] === "string"
+      ? { kind: SystemErrorKind.NotADirectory, message: path }
+      : notFound(path);
   const domicile: InterfaceDesktop & DevicesDesktop = {
     files: {
       readDir: (path) =>
@@ -93,7 +101,7 @@ export const fakeSysfs = (interfaces: Interfaces) => {
       stat: (path) =>
         Promise.resolve(
           fileOf(path) === undefined
-            ? Err(notFound(path))
+            ? Err(missing(path))
             : Ok({
                 fileType: FileType.Directory,
                 modifiedMs: 0,

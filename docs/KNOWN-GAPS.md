@@ -60,6 +60,9 @@ the detail, when there is one. Remove a gap when it's fixed.
   the desktop's print dialog.
 - **Some extension calls are refused.**
   [EXTENSIONS.md](/docs/architecture/EXTENSIONS.md).
+- **Settings' Site permissions and Site data cover one browser profile,** the
+  shell's own. Another profile's site permissions change in its browser
+  windows' address bar. [SETTINGS.md](/docs/SETTINGS.md#how-it-works).
 - **Tab groups are not shown.** Extensions can group tabs, but the shell is
   not told, so no window shows its group.
   [EXTENSIONS.md](/docs/architecture/EXTENSIONS.md#tab-groups).

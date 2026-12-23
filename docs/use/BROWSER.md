@@ -271,7 +271,7 @@ or **Remove** undoes one.
 {
   "browser": {
     "profiles": {
-      "default": { "name": "Default", "color": "#0d9488" },
+      "default": { "name": "Default", "color": "#0f766e" },
       "work": {
         "name": "Work",
         "color": "#d97706",
@@ -330,8 +330,9 @@ Sites are told the browser is Google Chrome, as some sign-ins require.
 
 ## History and site data
 
-- **History**, in the launcher, lists the pages you visited by day, with
-  search and **Clear browsing data**.
+- **History**, in the launcher, lists the pages you visited by day. Search
+  them, pick a day in the calendar, or pick a site to see only its pages.
+  **Clear browsing data** removes them.
 - **Import** in History copies the last 90 days of history from Chrome,
   Chromium, Brave, Edge or Vivaldi, even while it's open. Import again to add
   what's new, or choose **Remove imported history** to take it out.

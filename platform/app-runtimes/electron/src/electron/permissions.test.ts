@@ -78,6 +78,29 @@ describe(createPermissions, () => {
     ]);
   });
 
+  it.each([
+    [undefined, false],
+    [null, false],
+    [{}, true],
+  ])(
+    "reads %p from the handler as a boolean, as Electron does",
+    (says, granted) => {
+      const { permissions, sent } = setUp();
+      permissions
+        .forSession("")
+        .setPermissionRequestHandler(
+          (_, __, callback: (says: never) => void) => {
+            callback(says as never);
+          },
+        );
+      sent.length = 0;
+
+      permissions.hear(incoming());
+
+      expect(sent).toEqual([{ ask: 3, granted, type: "permission_answer" }]);
+    },
+  );
+
   it("answers once, and later calls of the callback change nothing", () => {
     const { permissions, sent } = setUp();
     let later: ((granted: boolean) => void) | undefined;

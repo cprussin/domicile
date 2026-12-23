@@ -1,7 +1,14 @@
 // Extracts an Electron asar archive to a directory, unpacked files included.
 
-import { chmod, copyFile, mkdir, open, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  open,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import { z } from "zod";
@@ -18,7 +25,7 @@ export const extractAsar = async (
   try {
     const header = await readHeader(handle, archive);
     return await header.mapAsync(async ({ dataOffset, root }) => {
-      const { directories, packed, unpacked } = listed(root, archive);
+      const { directories, links, packed, unpacked } = listed(root, archive);
       for (const directory of directories) {
         await mkdir(join(destination, directory), { recursive: true });
       }
@@ -31,6 +38,9 @@ export const extractAsar = async (
       }
       for (const batch of batches(packed)) {
         await writeBatch(handle, dataOffset, batch, destination);
+      }
+      for (const { link, path } of links) {
+        await writeLink(link, archive, path, destination);
       }
       return destination;
     });
@@ -48,8 +58,13 @@ type FileEntry = {
   readonly unpacked?: boolean | undefined;
 };
 
+/** A symlink, whose target is a path from the archive's root. */
+type LinkEntry = { readonly link: string };
+
 type DirectoryEntry = {
-  readonly files: Readonly<Record<string, FileEntry | DirectoryEntry>>;
+  readonly files: Readonly<
+    Record<string, FileEntry | LinkEntry | DirectoryEntry>
+  >;
 };
 
 const fileEntry = z.object({
@@ -60,9 +75,14 @@ const fileEntry = z.object({
   unpacked: z.boolean().optional(),
 });
 
+const linkEntry = z.object({ link: z.string() });
+
 const directoryEntry: z.ZodType<DirectoryEntry> = z.lazy(() =>
   z.object({
-    files: z.record(z.string(), z.union([directoryEntry, fileEntry])),
+    files: z.record(
+      z.string(),
+      z.union([directoryEntry, linkEntry, fileEntry]),
+    ),
     unpacked: z.boolean().optional(),
   }),
 );
@@ -121,6 +141,7 @@ const listed = (root: DirectoryEntry, archive: string) => {
   const directories: string[] = [];
   const packed: PackedFile[] = [];
   const unpacked: UnpackedFile[] = [];
+  const links: { readonly link: string; readonly path: string }[] = [];
   const list = (directory: DirectoryEntry, within: string) => {
     directories.push(within);
     for (const [name, entry] of Object.entries(directory.files)) {
@@ -130,6 +151,8 @@ const listed = (root: DirectoryEntry, archive: string) => {
       const path = join(within, name);
       if ("files" in entry) {
         list(entry, path);
+      } else if ("link" in entry) {
+        links.push({ link: entry.link, path });
       } else {
         const executable = entry.executable === true;
         if (entry.unpacked === true) {
@@ -146,7 +169,21 @@ const listed = (root: DirectoryEntry, archive: string) => {
     }
   };
   list(root, "");
-  return { directories, packed, unpacked };
+  return { directories, links, packed, unpacked };
+};
+
+const writeLink = async (
+  link: string,
+  archive: string,
+  path: string,
+  destination: string,
+) => {
+  const target = normalize(link);
+  if (isAbsolute(target) || target.split(sep)[0] === "..") {
+    throw new Error(`${archive}: ${path} links out of the archive, to ${link}`);
+  } else {
+    await symlink(relative(dirname(path), target), join(destination, path));
+  }
 };
 
 /** The most of an archive read at once, but for a larger file. */

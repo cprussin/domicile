@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { Ok } from "@cprussin/option-result";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -13,7 +14,7 @@ const testNightLight = () =>
     now: () => new Date("2026-10-25T15:00"),
     store: () => undefined,
     stored: () => undefined,
-    tint: () => undefined,
+    tint: () => Promise.resolve(Ok("set")),
   });
 
 describe(BrightnessRow, () => {

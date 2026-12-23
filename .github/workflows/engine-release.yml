@@ -37,8 +37,8 @@ concurrency:
   group: engine-release-${{ github.ref }}
   cancel-in-progress: false
 
-# The release is DOMICILE_BUILDS_TOKEN's and the pull request that pins it
-# DOMICILE_WRITEBACK_TOKEN's, not this token's.
+# The release and the pull request that pins it are the domicile-ci app's, not
+# this token's.
 permissions:
   contents: read
   # The build posts its progress as a commit status.
@@ -337,8 +337,7 @@ jobs:
   publish:
     needs: [release, checks]
     runs-on: ubuntu-latest
-    # DOMICILE_BUILDS_TOKEN and DOMICILE_WRITEBACK_TOKEN are only in
-    # `publish`, which only main may use.
+    # domicile-ci's key is only in `publish`, which only main may use.
     environment: publish
     timeout-minutes: 60
     steps:
@@ -366,11 +365,19 @@ jobs:
           fi
           echo "$SHA256  $TARBALL" >"$STAGE/$TARBALL.sha256"
 
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: builds
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: cprussin
+          repositories: domicile-builds
+          permission-contents: write
       - name: Publish
         env:
           # Builds are published in cprussin/domicile-builds, so watchers
           # of this repository are not notified of each.
-          DOMICILE_BUILDS_TOKEN: ${{ secrets.DOMICILE_BUILDS_TOKEN }}
+          DOMICILE_BUILDS_TOKEN: ${{ steps.builds.outputs.token }}
           DOMICILE_ENGINE_BUILD: official
           STAGE: ${{ runner.temp }}/stage
           TARBALL: ${{ needs.release.outputs.tarball }}
@@ -380,6 +387,15 @@ jobs:
       - if: ${{ github.ref == 'refs/heads/main' }}
         uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
 
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: writeback
+        if: ${{ github.ref == 'refs/heads/main' }}
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
       # Only from main: a tag's release is pinned by hand, and a dispatch on a
       # branch is not what main runs.
       - name: Point main's flake at this engine
@@ -387,7 +403,7 @@ jobs:
         env:
           # GITHUB_TOKEN may not open the pull request, and one it opened would
           # run no checks. See platform/core/engine/docs/RELEASES.md.
-          DOMICILE_WRITEBACK_TOKEN: ${{ secrets.DOMICILE_WRITEBACK_TOKEN }}
+          DOMICILE_WRITEBACK_TOKEN: ${{ steps.writeback.outputs.token }}
           # update-engine-release.sh reads the published release with it:
           # unauthenticated, the API's shared per-address limit on hosted
           # runners refuses it (403) now and then.

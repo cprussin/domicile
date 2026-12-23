@@ -59,18 +59,21 @@ export type WebRequestDetails = {
   ip?: string;
 };
 
-/** What a waiting event's listener may answer with. */
+/**
+ * What a waiting event's listener may answer with. An app's JavaScript may
+ * give `null` for any of it, which Electron reads as not given.
+ */
 export type WebRequestResponse = {
-  cancel?: boolean;
-  redirectURL?: string;
-  requestHeaders?: Record<string, string | string[]>;
-  responseHeaders?: Record<string, string | string[]>;
-  statusLine?: string;
+  cancel?: boolean | null;
+  redirectURL?: string | null;
+  requestHeaders?: Record<string, string | string[]> | null;
+  responseHeaders?: Record<string, string | string[]> | null;
+  statusLine?: string | null;
 };
 
 type Waiting = (
   details: WebRequestDetails,
-  callback: (response?: WebRequestResponse) => void,
+  callback: (response?: WebRequestResponse | null) => void,
 ) => void;
 type Told = (details: WebRequestDetails) => void;
 
@@ -164,10 +167,10 @@ export const createWebRequests = (
       return;
     }
     let answered = false;
-    const callback = (response: WebRequestResponse = {}) => {
+    const callback = (response?: WebRequestResponse | null) => {
       if (!answered) {
         answered = true;
-        send(answerOf(ask, incoming.event, response));
+        send(answerOf(ask, incoming.event, response ?? {}));
       }
     };
     try {
@@ -251,24 +254,34 @@ const pairsOf = (headers: Record<string, string | string[]>) =>
 const answerOf = (
   ask: number,
   event: EventName,
-  response: WebRequestResponse,
+  {
+    cancel,
+    redirectURL,
+    requestHeaders,
+    responseHeaders,
+    statusLine,
+  }: WebRequestResponse,
 ): WebRequestMessage => ({
   ask,
   type: "web_request_answer",
-  ...(response.cancel === undefined ? {} : { cancel: response.cancel }),
-  ...(event === "before_request" && response.redirectURL !== undefined
-    ? { redirect_url: response.redirectURL }
+  ...(cancel === undefined ? {} : { cancel: Boolean(cancel) }),
+  // An empty one is no redirect, as in Electron.
+  ...(event === "before_request" && isGiven(redirectURL) && redirectURL !== ""
+    ? { redirect_url: redirectURL }
     : {}),
-  ...(event === "before_send_headers" && response.requestHeaders !== undefined
-    ? { request_headers: pairsOf(response.requestHeaders) }
+  ...(event === "before_send_headers" && isGiven(requestHeaders)
+    ? { request_headers: pairsOf(requestHeaders) }
     : {}),
-  ...(event === "headers_received" && response.responseHeaders !== undefined
-    ? { response_headers: pairsOf(response.responseHeaders) }
+  ...(event === "headers_received" && isGiven(responseHeaders)
+    ? { response_headers: pairsOf(responseHeaders) }
     : {}),
-  ...(event === "headers_received" && response.statusLine !== undefined
-    ? { status_line: response.statusLine }
+  ...(event === "headers_received" && isGiven(statusLine)
+    ? { status_line: statusLine }
     : {}),
 });
+
+const isGiven = <T>(value: T | null | undefined): value is T =>
+  value !== undefined && value !== null;
 
 const matchesFilter = (
   filter: WebRequestFilter,

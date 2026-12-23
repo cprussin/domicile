@@ -6,6 +6,34 @@ import type { MenuEntry } from "./menu.ts";
 import type { MessagePortMain } from "./message-port-main.ts";
 import { MessageChannelMain } from "./message-port-main.ts";
 
+/** Resolves once every promise already settled has been heard. */
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+/** A main-frame navigation within window 1's document. */
+const MOVE = {
+  frame: { process: 4, routing: 1 },
+  main_frame: true,
+  same_document: true,
+  url: "https://a.test/#b",
+  window: 1,
+} as const;
+
+/** What the engine says of window 1's page, loading or not. */
+const pageState = (loading: boolean): WindowEvent => ({
+  crashed: false,
+  entries: [],
+  focused: false,
+  frame_token: "f",
+  index: 0,
+  loading,
+  pid: 1,
+  process_id: 4,
+  routing_id: 1,
+  type: "page_state",
+  waiting: false,
+  window: 1,
+});
+
 describe(createBrowserWindow, () => {
   it("opens a window in the app's own session unless it names another", () => {
     const { BrowserWindow, sent, sessions } = setUp();
@@ -548,6 +576,96 @@ describe(createBrowserWindow, () => {
     expect(heard).toEqual(["dom-ready", "did-finish-load"]);
   });
 
+  it("finishes a load whose did-finish-load listener throws", async () => {
+    const { BrowserWindow, say } = setUp();
+    const window = new BrowserWindow();
+    const loaded = window.loadURL("https://a.test/");
+    const failure = new Error("the app's listener failed");
+    window.webContents.on("did-finish-load", () => {
+      throw failure;
+    });
+    let shown = false;
+    window.on("ready-to-show", () => {
+      shown = true;
+    });
+
+    expect(() => say({ type: "window_loaded", window: 1 })).toThrow(failure);
+
+    await loaded;
+    expect(shown).toBe(true);
+  });
+
+  it("resolves a load that only moves in its document, and makes the calls waiting on it", async () => {
+    const { BrowserWindow, say, sent } = setUp();
+    const window = new BrowserWindow();
+    const first = window.loadURL("https://a.test/");
+    say({ type: "window_loaded", window: 1 });
+    await first;
+
+    const moved = window.loadURL("https://a.test/#b");
+    window.webContents.insertCSS("a{}").catch(() => undefined);
+    sent.length = 0;
+    say({ ...MOVE, type: "navigation_started" });
+    say({
+      ...MOVE,
+      http_response_code: 200,
+      http_status_text: "OK",
+      origin: "https://a.test",
+      type: "navigation_committed",
+    });
+
+    await moved;
+    await settled();
+    expect(sent).toMatchObject([{ css: "a{}", type: "page_call" }]);
+  });
+
+  it("rejects a load that stops with no page, such as a download, and makes the calls waiting on it", async () => {
+    const { BrowserWindow, say, sent } = setUp();
+    const window = new BrowserWindow();
+    const load = window.loadURL("https://a.test/file.zip");
+    const failed = load.catch((error: unknown) => error);
+    window.webContents.insertCSS("a{}").catch(() => undefined);
+    sent.length = 0;
+    say({
+      ...MOVE,
+      same_document: false,
+      type: "navigation_started",
+      url: "https://a.test/file.zip",
+    });
+    say(pageState(true));
+    say(pageState(false));
+
+    expect(await failed).toMatchObject({
+      code: "ERR_FAILED",
+      errno: -2,
+      url: "https://a.test/file.zip",
+    });
+    await settled();
+    expect(sent).toMatchObject([{ css: "a{}", type: "page_call" }]);
+  });
+
+  it("keeps a load waiting while the one before it stops", async () => {
+    const { BrowserWindow, say, sent } = setUp();
+    const window = new BrowserWindow();
+    const first = window.loadURL("https://a.test/");
+    say({ ...MOVE, same_document: false, type: "navigation_started" });
+    say(pageState(true));
+    say({ type: "window_loaded", window: 1 });
+    await first;
+
+    const second = window.loadURL("https://a.test/b");
+    window.webContents.insertCSS("a{}").catch(() => undefined);
+    sent.length = 0;
+    say(pageState(false));
+    await settled();
+    expect(sent).toEqual([]);
+    say({ type: "window_loaded", window: 1 });
+
+    await second;
+    await settled();
+    expect(sent).toMatchObject([{ css: "a{}", type: "page_call" }]);
+  });
+
   it("rejects a load the engine refused, with why", async () => {
     const { BrowserWindow, say } = setUp();
     const window = new BrowserWindow();
@@ -740,6 +858,98 @@ describe(createBrowserWindow, () => {
     expect(heard).toBe(true);
     expect(window.isDestroyed()).toBe(true);
     expect(BrowserWindow.getAllWindows()).toEqual([]);
+    expect(exits).toEqual([0]);
+  });
+
+  it("quits once each window has heard its close and closed, without window-all-closed", () => {
+    const { BrowserWindow, app, exits, say, sent } = setUp();
+    const heard: string[] = [];
+    app.on("window-all-closed", () => heard.push("window-all-closed"));
+    app.on("will-quit", () => heard.push("will-quit"));
+    for (const window of [new BrowserWindow(), new BrowserWindow()]) {
+      void window.loadURL("https://a.test/").catch(() => undefined);
+      window.on("close", () => heard.push(`close ${window.id}`));
+    }
+    new BrowserWindow().on("close", () => heard.push("close unopened"));
+    sent.length = 0;
+
+    app.quit();
+    app.quit();
+
+    expect(sent).toEqual([
+      { type: "close_window", window: 1 },
+      { type: "close_window", window: 2 },
+    ]);
+    say({ type: "window_closed", window: 1 });
+    expect(exits).toEqual([]);
+    say({ type: "window_closed", window: 2 });
+
+    expect(exits).toEqual([0]);
+    expect(heard).toEqual([
+      "close 1",
+      "close 2",
+      "close unopened",
+      "will-quit",
+    ]);
+  });
+
+  it("stays up when a window's close is prevented, and quits when asked again", () => {
+    const { BrowserWindow, app, exits, say } = setUp();
+    const window = new BrowserWindow();
+    void window.loadURL("https://a.test/").catch(() => undefined);
+    window.once("close", (event: { preventDefault: () => void }) =>
+      event.preventDefault(),
+    );
+
+    app.quit();
+    app.quit();
+    say({ type: "window_closed", window: 1 });
+
+    expect(exits).toEqual([0]);
+  });
+
+  it("stays up when a page keeps itself, and quits when asked again", () => {
+    const { BrowserWindow, app, exits, say, sent } = setUp();
+    void new BrowserWindow().loadURL("https://a.test/").catch(() => undefined);
+
+    app.quit();
+    say({ ask: 1, type: "will_prevent_unload", window: 1 });
+    sent.length = 0;
+    app.quit();
+    say({ type: "window_closed", window: 1 });
+
+    expect(sent).toEqual([{ type: "close_window", window: 1 }]);
+    expect(exits).toEqual([0]);
+  });
+
+  it("closes, and quits, past a listener that throws", () => {
+    const { BrowserWindow, app, exits, say, sent, thrown } = setUp();
+    const failure = new Error("the app's listener failed");
+    const window = new BrowserWindow();
+    void window.loadURL("https://a.test/").catch(() => undefined);
+    for (const event of ["close", "closed"]) {
+      window.on(event, () => {
+        throw failure;
+      });
+    }
+    sent.length = 0;
+
+    app.quit();
+    expect(sent).toEqual([{ type: "close_window", window: 1 }]);
+    expect(thrown).toEqual([failure]);
+    expect(() => say({ type: "window_closed", window: 1 })).toThrow(failure);
+
+    expect(exits).toEqual([0]);
+  });
+
+  it("quits past a window the engine refused to open", () => {
+    const { BrowserWindow, app, exits, say } = setUp();
+    void new BrowserWindow().loadURL("https://a.test/").catch(() => undefined);
+    say({ type: "window_refused", why: "no such page", window: 1 });
+
+    app.quit();
+    say({ type: "window_refused", why: "window 1 is not open", window: 1 });
+
     expect(exits).toEqual([0]);
   });
 
@@ -1162,6 +1372,33 @@ describe(createBrowserWindow, () => {
     await Promise.resolve();
 
     expect(sent).toEqual([{ invoke: 4, result: 9, type: "ipc_reply" }]);
+  });
+
+  it("answers a call whose result can't be sent with why, so its page goes on", async () => {
+    const { BrowserWindow, ipcMain, say, sent } = setUp();
+    void new BrowserWindow().loadURL("https://a.test/").catch(() => undefined);
+    sent.length = 0;
+    ipcMain.handle("size", () => ({ size: 1n }));
+    ipcMain.on("size", (event: { returnValue: unknown }) => {
+      event.returnValue = 1n;
+    });
+
+    for (const [invoke, type] of [
+      [5, "ipc_invoke"],
+      [6, "ipc_send_sync"],
+    ] as const) {
+      say({ args: [], channel: "size", invoke, type, window: 1 });
+    }
+    await settled();
+
+    expect(sent).toHaveLength(2);
+    for (const invoke of [5, 6]) {
+      expect(sent).toContainEqual({
+        error: expect.stringContaining("BigInt"),
+        invoke,
+        type: "ipc_reply",
+      });
+    }
   });
 
   it("answers a page with Node's clipboard and shell itself, and no sandboxed page's", async () => {

@@ -32,7 +32,7 @@ use domicile_control::socket::{
     NotInADesktop, PATIENCE as ANSWER_WITHIN, VARIABLE,
 };
 use domicile_control::{ExportTo, Request, Response, SettingsFiles, EXPORT_WITHIN};
-use domicile_launch::agent_lending::{admit, forward_actions, DECIDING_WITHIN};
+use domicile_launch::agent_lending::{admit, forward_actions, DECIDING_WITHIN, STOPPED};
 use domicile_launch::app_entry::app_entry;
 use domicile_launch::build_progress::{bar, heard, Heard as BuilderHeard, Step};
 use domicile_launch::cli::{invocation, CliError, Invocation, Listing, MonitorMode};
@@ -50,7 +50,7 @@ use domicile_launch::completion::{complete, Completion, Sources};
 use domicile_launch::component_log::{self, Sink};
 use domicile_launch::components::{
     app_module, builder, components, electron_host, engine as engine_path, our_shell,
-    perfetto as perfetto_path, version_file, Components,
+    perfetto as perfetto_path, project_of, version_file, Components,
 };
 use domicile_launch::compositor_socket::{
     act_on_window, agents, ask_for_window, complete_shell, config_overrides, configure_display,
@@ -61,6 +61,7 @@ use domicile_launch::compositor_socket::{
 use domicile_launch::config_check::check;
 use domicile_launch::config_path::{config_file, ConfigFile};
 use domicile_launch::config_watch;
+use domicile_launch::console_lock::GuardedConsole;
 use domicile_launch::control::{answer, AgentLetIn, Desktop as ControlDesktop};
 use domicile_launch::control_socket::{serve_one, take, Control, Lenders};
 use domicile_launch::dev::{dev_socket, going_back, loading};
@@ -98,18 +99,20 @@ use domicile_launch::profile_claim::claim;
 use domicile_launch::profile_path::profile_directory;
 use domicile_launch::recent_log::{self, from_the_journal};
 use domicile_launch::restart::{
-    clear_the_last_compositor, clear_the_last_engine, clear_the_last_one, keep_a_desktop_up,
-    keep_the_parts_up, restarts, Attempt, Ending, PartAttempt, Policy, Started, CLEANLY,
+    both_down, clear_the_last_compositor, clear_the_last_engine, clear_the_last_one,
+    keep_a_desktop_up, keep_the_parts_up, restarts, Attempt, BothDown,
+    Ending, PartAttempt, Policy, Started, CLEANLY,
 };
-use domicile_launch::serving::serve;
+use domicile_launch::serving::{serve, serve_in_place_of, Replaced, Serving};
 use domicile_launch::session::Session;
 use domicile_launch::shell_manifest::origins_in;
 use domicile_launch::shell_path::{Shell, ShellFiles};
 use domicile_launch::shell_source::{shell_source, ShellSource};
 use domicile_launch::software_compositing::{self, on_the_cpu};
 use domicile_launch::spawn::{
-    composite_on_the_cpu, compositor, engine, give_agents_full_control, let_the_engine_open_links,
-    let_the_engine_take_input, send_frames_in_memory, the_engine_takes_input, Runtime,
+    composite_on_the_cpu, compositor, engine, give_agents_full_control, let_the_config_come_later,
+    let_the_engine_open_links, let_the_engine_take_input, send_frames_in_memory,
+    the_engine_takes_input, Runtime,
 };
 use domicile_launch::splash::{lay_out, tell, the_page_ends, Progress, ENDED};
 use domicile_launch::startup::{self, at_home, built_in, done, heading, row, up_line, Chosen};
@@ -333,7 +336,7 @@ fn run() -> Result<ExitCode, String> {
         Invocation::Mcp { http: None } => agents_served(),
         Invocation::Mcp { http: Some(http) } => agents_served_over_http(http),
         Invocation::McpRelay { relay } => agents_served_through_relay(relay),
-        Invocation::Agent { name } => admitted(name),
+        Invocation::Agent { name, sign_in } => admitted(name, sign_in),
         Invocation::Accessibility { window, agent } => {
             let (pid, title) = native_window(window.as_deref(), agent)?;
             let mut bus = AtSpi::connected()?;
@@ -452,8 +455,15 @@ fn logs_printed(follow: bool) -> Result<ExitCode, String> {
 fn traced_to(file: &Path, duration: Duration, categories: &[String]) -> Result<ExitCode, String> {
     let control = this_desktop().map_err(|why| why.to_string())?;
     let env = process_env;
-    let perfetto = perfetto_path(&myself()?, &env, &|path| path.exists())
-        .map_err(|missing| missing.to_string())?;
+    let perfetto = perfetto_path(&myself()?, &env, &|path| path.exists()).map_err(|missing| {
+        format!(
+            "recording a trace needs Perfetto, and there is none in {} or /usr. Install \
+             your distribution's perfetto package, or unpack a Perfetto release into a \
+             directory's bin and set {} to that directory.",
+            missing.looked.display(),
+            missing.variable
+        )
+    })?;
     let producer = producer_socket(&control);
     if producer.exists() {
         return Err(format!(
@@ -945,6 +955,14 @@ fn myself() -> Result<PathBuf, String> {
     std::env::current_exe().map_err(|why| format!("cannot find myself: {why}"))
 }
 
+/// The shell builder of the install `binary` is in, as an absolute path: it
+/// starts in the shell's project, where a relative one could name another file.
+fn our_builder(binary: &Path) -> Result<PathBuf, String> {
+    let found = builder(binary, &process_env, &|path| path.exists())
+        .map_err(|missing| missing.to_string())?;
+    std::path::absolute(&found).map_err(|why| format!("cannot find {}: {why}", found.display()))
+}
+
 /// Runs the shell builder and returns its final result, showing progress.
 ///
 /// On a terminal the bar redraws in place; otherwise each step is one line.
@@ -955,11 +973,23 @@ fn built(
     asked: &[std::ffi::OsString],
     stepped: &mut dyn FnMut(&Step),
 ) -> Result<BuilderHeard, String> {
-    let env = process_env;
-    let builder =
-        builder(binary, &env, &|path| path.exists()).map_err(|missing| missing.to_string())?;
-    let mut child = Command::new(&builder)
-        .args(asked)
+    let builder = our_builder(binary)?;
+    let mut command = Command::new(&builder);
+    match asked {
+        // A path as it was typed means nothing in the project.
+        [flag, file] if flag != "--package" => {
+            let file = std::path::absolute(file)
+                .map_err(|why| format!("cannot find {}: {why}", Path::new(file).display()))?;
+            command
+                .current_dir(project_of(&file, &|path| path.exists()))
+                .arg(flag)
+                .arg(file);
+        }
+        _ => {
+            command.args(asked);
+        }
+    }
+    let mut child = command
         .arg("--cache")
         .arg(shells_cache()?)
         .stdout(Stdio::piped())
@@ -1052,12 +1082,12 @@ fn developed(entry: &str) -> Result<ExitCode, String> {
          only you can open it",
     )?;
     let socket = dev_socket(Path::new(&runtime), std::process::id());
-    let builder = builder(&myself()?, &process_env, &|path| path.exists())
-        .map_err(|missing| missing.to_string())?;
+    let builder = our_builder(&myself()?)?;
     // Ctrl-C reaches only this process, which loads the old shell before it
     // stops the dev server, so the page never asks a server that is gone.
     catch_interrupts();
     let mut server = Command::new(&builder)
+        .current_dir(project_of(&entry, &|path| path.exists()))
         .arg("--serve")
         .arg(&entry)
         .arg("--socket")
@@ -1464,7 +1494,7 @@ fn agents_served() -> Result<ExitCode, String> {
                 stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
             })
         },
-        |name| let_in(&binary, name, admitting.lock().unwrap().as_deref()),
+        |name| let_in(&binary, name, None, admitting.lock().unwrap().as_deref()),
         following,
         mcp::LET_GO_AFTER,
     )
@@ -1637,8 +1667,9 @@ fn agents_served_at(listener: std::net::TcpListener, base: String) -> Result<Exi
             )
         }),
     };
-    mcp::serve_http(web, move || {
+    mcp::serve_http(web, move |sign_in: &str| {
         let binary = binary.clone();
+        let sign_in = sign_in.to_string();
         let admitting = binary.clone();
         mcp::Agent::new(
             move |args: &[String]| {
@@ -1649,7 +1680,7 @@ fn agents_served_at(listener: std::net::TcpListener, base: String) -> Result<Exi
                     stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
                 })
             },
-            move |name| let_in(&admitting, name, None),
+            move |name| let_in(&admitting, name, Some(&sign_in), None),
         )
     })
     .map_err(|why| format!("mcp: {why}"))?;
@@ -1719,7 +1750,8 @@ fn sign_in_dialog(
             "",
             format!(
                 "Only allow this if your browser shows {matching}. \
-                 It goes back to {site}, and still asks before it uses anything."
+                 It goes back to {site}, and still asks before it uses anything, unless \
+                 you chose Remember for it."
             ),
             options,
         ),
@@ -1753,15 +1785,25 @@ fn sign_in_dialog(
 }
 
 /// Runs `domicile agent name`, which asks the user to let it in, and holds
-/// the agent in for as long as this process runs. On the desktop at `socket`,
-/// or else the one [`VARIABLE`] names.
-fn let_in(binary: &Path, name: &str, socket: Option<&Path>) -> Result<mcp::Grant, String> {
+/// the agent in for as long as this process runs. `sign_in` is the sign-in it
+/// comes by, if it signed in. On the desktop at `socket`, or else the one
+/// [`VARIABLE`] names.
+fn let_in(
+    binary: &Path,
+    name: &str,
+    sign_in: Option<&str>,
+    socket: Option<&Path>,
+) -> Result<mcp::Grant, String> {
     let mut command = Command::new(binary);
     if let Some(socket) = socket {
         command.env(VARIABLE, socket);
     }
+    command.arg("agent");
+    if let Some(sign_in) = sign_in {
+        command.args(["--sign-in", sign_in]);
+    }
     let mut agent = command
-        .args(["agent", name])
+        .arg(name)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1781,15 +1823,17 @@ fn let_in(binary: &Path, name: &str, socket: Option<&Path>) -> Result<mcp::Grant
             return Err(why.trim().trim_start_matches("domicile: ").to_string());
         }
     };
-    // Each later line is a change the user made; its output ending is the
-    // user stopping it.
+    // Each later line is a change the user made. Its output ends as it exits,
+    // which says whether the user stopped it.
     let stopped = Arc::new(AtomicBool::new(false));
+    let gone = Arc::new(AtomicBool::new(false));
     let reach = Arc::new(Mutex::new(reach));
     // It runs until the grant is dropped, as this process or its session
     // ends, which closes its stdin and lets the agent go.
     let mut actions = agent.stdin.take().expect("stdin is piped");
     std::thread::spawn({
-        let (stopped, reach) = (Arc::clone(&stopped), Arc::clone(&reach));
+        let (stopped, gone) = (Arc::clone(&stopped), Arc::clone(&gone));
+        let reach = Arc::clone(&reach);
         move || {
             for line in said.lines() {
                 let Ok(changed) = line.map_err(|_| ()).and_then(|line| {
@@ -1800,17 +1844,24 @@ fn let_in(binary: &Path, name: &str, socket: Option<&Path>) -> Result<mcp::Grant
                 };
                 *reach.lock().unwrap() = changed;
             }
-            stopped.store(true, Ordering::SeqCst);
-            // `--http` outlives many agents; none is left a zombie.
-            let _ = agent.wait();
+            // Waited for also so `--http`, which outlives many agents, leaves
+            // none a zombie.
+            let code = agent.wait().ok().and_then(|exit| exit.code());
+            let ended = if code == Some(STOPPED.into()) {
+                stopped
+            } else {
+                gone
+            };
+            ended.store(true, Ordering::SeqCst);
         }
     });
     Ok(mcp::Grant {
         session,
         reach: Box::new(move || reach.lock().unwrap().clone()),
         stopped: Box::new(move || stopped.load(Ordering::SeqCst)),
+        gone: Box::new(move || gone.load(Ordering::SeqCst)),
         did: Box::new(move |said| {
-            // Gone once the user stopped it, which the next call says.
+            // Gone once it ended, which the next call finds.
             let _ = writeln!(actions, "{}", said.replace('\n', " "));
         }),
     })
@@ -1974,13 +2025,17 @@ fn monitored(name: String, mode: MonitorMode) -> Result<ExitCode, String> {
 
 /// Asks the user to let agent `name` in and prints what they allowed as a
 /// JSON line, then lists each line of stdin as what it did. Ends when stdin
-/// does, which lets it go; fails when the user refuses, or stops it first.
-fn admitted(name: String) -> Result<ExitCode, String> {
+/// does, which lets it go; fails when the user refuses, or the desktop goes
+/// away, and exits with [`STOPPED`] when the user stops it first.
+fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
     let socket = this_desktop().map_err(|why| why.to_string())?;
     // As long as the user may take to decide.
     let (answer, held) = hold(
         &socket,
-        &Request::Agent { agent: name },
+        &Request::Agent {
+            agent: name,
+            sign_in,
+        },
         Some(DECIDING_WITHIN + ANSWER_WITHIN),
     )
     .map_err(|why| why.to_string())?;
@@ -2003,14 +2058,20 @@ fn admitted(name: String) -> Result<ExitCode, String> {
         .try_clone()
         .map_err(|why| format!("cannot keep the agent in: {why}"))?;
     // Each change the user makes comes as another reach, printed as the
-    // first was; anything else, or a hang-up, is the user stopping it.
+    // first was, and the user stopping it as a refusal. Anything else, or a
+    // hang-up, is the desktop going away.
     std::thread::spawn(move || {
         for line in BufReader::new(told).lines() {
-            let Ok(Response::Agent { reach, session }) = line
+            let (reach, session) = match line
                 .map_err(|_| ())
                 .and_then(|line| serde_json::from_str(&line).map_err(|_| ()))
-            else {
-                break;
+            {
+                Ok(Response::Agent { reach, session }) => (reach, session),
+                Ok(Response::Refused { why }) => {
+                    eprint!("{}", error(err(), &why));
+                    std::process::exit(STOPPED.into());
+                }
+                _ => break,
             };
             let mut stdout = std::io::stdout().lock();
             let _ = writeln!(
@@ -2020,7 +2081,7 @@ fn admitted(name: String) -> Result<ExitCode, String> {
             )
             .and_then(|()| stdout.flush());
         }
-        eprint!("{}", error(err(), "the agent was stopped from the desktop"));
+        eprint!("{}", error(err(), "the desktop went away"));
         std::process::exit(1);
     });
     forward_actions(std::io::stdin().lock(), &held)
@@ -2173,11 +2234,30 @@ fn desktop(
         launcher_log::warn(FULL_CONTROL_WARNING);
     }
 
+    // With no config, the one Settings creates on the first change. The
+    // compositor watches its directory, so that is made now.
+    let to_create = match config.to_create() {
+        Some(path) => match std::fs::create_dir_all(beside(&path)) {
+            Ok(()) => Some(path),
+            Err(why) => {
+                launcher_log::error(&format!(
+                    "cannot make {}, so Settings cannot save: {why}",
+                    beside(&path).display()
+                ));
+                None
+            }
+        },
+        None => None,
+    };
+
     // What the Settings app edits. A module config is evaluated to
     // `config.json` in the runtime directory, below. The shell's options are
     // beside the module served when the app asks.
     let files = SettingsFiles {
-        config: config.path().map(Path::to_path_buf),
+        config: config
+            .path()
+            .map(Path::to_path_buf)
+            .or_else(|| to_create.clone()),
         evaluated: config
             .path()
             .is_some_and(is_module)
@@ -2204,6 +2284,7 @@ fn desktop(
         session: runtime.join("session.json"),
         electron_entries: runtime.join("share"),
         launches: runtime.join("launches.json"),
+        kept_config: runtime.join("kept-config.json"),
         agents_full_control_ended: runtime.join("agents-full-control-ended"),
     };
     shim(
@@ -2234,7 +2315,8 @@ fn desktop(
     // compositor, and it is keyed on the pid because no Wayland display exists
     // yet.
     let control = take(&places.control).map_err(|why| why.to_string())?;
-    let serving = Arc::new(Mutex::new(page));
+    let first = page.clone();
+    let serving = Arc::new(Serving::new(page));
     // The levels `domicile set-log-level` set, which a restarted part starts
     // at too. They reset with the run.
     let levels = Arc::new(Mutex::new(LogLevels::default()));
@@ -2255,6 +2337,7 @@ fn desktop(
         replacing_the_splash(
             building,
             splash,
+            first,
             Arc::clone(&serving),
             places.command.clone(),
         );
@@ -2314,10 +2397,21 @@ fn desktop(
     let said = SaidSession::new(&platform);
     let sink = Arc::new(Sink::here());
     let kept_lock = Mutex::new(KeptLock::open());
+    // Started from a login shell, whose console this one's end gives back. The
+    // guard runs however this function ends, and after it says why.
+    let _console =
+        (the_engine_takes_input(&platform) && std::io::stdin().is_terminal()).then(|| {
+            GuardedConsole::new(
+                &kept_lock,
+                &components.compositor,
+                compositor_config.as_deref(),
+            )
+        });
     let desktop = Desktop {
         browser: &browser,
         components: &components,
-        config: compositor_config.as_deref(),
+        config: compositor_config.as_deref().or(to_create.as_deref()),
+        config_may_come_later: to_create.is_some(),
         env: &env,
         places: &places,
         platform: &platform,
@@ -2389,6 +2483,8 @@ struct Desktop<'a> {
     browser: &'a Path,
     components: &'a Components,
     config: Option<&'a Path>,
+    /// Whether `config` is where Settings creates one, so may be missing.
+    config_may_come_later: bool,
     env: &'a dyn Fn(&str) -> Option<String>,
     places: &'a Runtime,
     platform: &'a str,
@@ -2404,7 +2500,7 @@ struct Desktop<'a> {
     /// The graphical session registration, renewed by each desktop.
     said: &'a SaidSession,
     /// The shell the engine serves, which a new engine starts on.
-    serving: &'a Mutex<Shell>,
+    serving: &'a Serving,
     /// The log levels set this run, which a new engine or compositor starts
     /// at.
     levels: &'a Mutex<LogLevels>,
@@ -2496,7 +2592,8 @@ fn up(desktop: &Desktop, heard: &Arc<Mutex<Heard>>) -> Result<(), Down> {
 /// Runs the desktop's parts until one exits.
 ///
 /// `replacing` names the part that died last time, which starts here after
-/// the backoff, under the part still serving. A part's death returns
+/// the backoff, under the part still serving. If that one is down too, the
+/// desktop ends as [`both_down`] says. A part's death returns
 /// [`PartAttempt::Failed`] and leaves it in `replacing`. An exit that ends the
 /// desktop returns [`PartAttempt::Ended`] and stores the result in `over` for
 /// [`up`].
@@ -2507,8 +2604,23 @@ fn one_part(
     replacing: &mut Option<Started>,
     over: &mut Option<Result<(), String>>,
 ) -> PartAttempt {
-    let started = Instant::now();
     if let Some(part) = replacing.take() {
+        // The part being replaced was let go of, so this is the other one.
+        if let Some(exit) = running.exited() {
+            let lived = running.lived(exit.what);
+            return match both_down(&exit, lived, desktop.platform, desktop.policy) {
+                BothDown::NewDesktop => {
+                    *over = Some(Err(exit.to_string()));
+                    PartAttempt::Ended
+                }
+                BothDown::Over => ended(&exit, over),
+                BothDown::RendererUnavailable => {
+                    launcher_log::error(&exit.to_string());
+                    PartAttempt::RendererUnavailable
+                }
+            };
+        }
+        let started = Instant::now();
         // Clear only the dead part's files; the other is still live. See
         // `clear_the_last_engine` and `clear_the_last_compositor`.
         let replaced = match part {
@@ -2566,25 +2678,26 @@ fn one_part(
             // Print here: no caller reports a part's exit while the desktop is
             // still up.
             launcher_log::error(&exit.to_string());
+            let lived = running.lived(exit.what);
             running.let_go_of(exit.what);
             *replacing = Some(part);
-            PartAttempt::Failed {
-                part,
-                lived: started.elapsed(),
-            }
+            PartAttempt::Failed { part, lived }
         }
-        None => {
-            *over = Some(match exit.how == CLEANLY {
-                // The up line's counterpart: a clean end says why on stdout.
-                true => {
-                    println!("domicile is down: {exit}");
-                    Ok(())
-                }
-                false => Err(exit.to_string()),
-            });
-            PartAttempt::Ended
-        }
+        None => ended(&exit, over),
     }
+}
+
+/// Ends the desktop on `exit`, recorded in `over` for [`up`].
+fn ended(exit: &Exit, over: &mut Option<Result<(), String>>) -> PartAttempt {
+    *over = Some(match exit.how == CLEANLY {
+        // The up line's counterpart: a clean end says why on stdout.
+        true => {
+            println!("domicile is down: {exit}");
+            Ok(())
+        }
+        false => Err(exit.to_string()),
+    });
+    PartAttempt::Ended
 }
 
 /// Starts a compositor under the running engine and waits for its session
@@ -2609,6 +2722,9 @@ fn start_a_compositor(
         desktop.said.scope_clients,
         desktop.env,
     );
+    if desktop.config_may_come_later {
+        let_the_config_come_later(&mut spawn);
+    }
     if desktop.on_the_cpu {
         send_frames_in_memory(&mut spawn);
     }
@@ -2737,7 +2853,7 @@ fn say_what_is_left_out(verdict: Verdict) {
 fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down> {
     let mut spawn = engine(
         &desktop.components.engine,
-        &served(desktop.serving),
+        &desktop.serving.shell(),
         desktop.platform,
         desktop.places,
         (desktop.env)("DOMICILE_ENGINE_ARGS").as_deref(),
@@ -2778,8 +2894,8 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
             &spawn,
             Stdio::inherit(),
             Box::new(move |line| {
-                if let Some(entry) = log.heard(line) {
-                    sink.say(&entry, line, &mut std::io::stderr());
+                for (entry, text) in log.heard(line) {
+                    sink.say(&entry, &text, &mut std::io::stderr());
                 }
             }),
         )
@@ -2852,7 +2968,7 @@ fn wait_or_notice_a_stop(wait: Duration) {
 #[allow(clippy::too_many_arguments)] // Each from a different part of the run.
 fn answering(
     control: &Control,
-    serving: Arc<Mutex<Shell>>,
+    serving: Arc<Serving>,
     levels: Arc<Mutex<LogLevels>>,
     starts: Arc<EngineStarts>,
     up: Arc<OnceLock<String>>,
@@ -2894,7 +3010,7 @@ fn answering(
 #[allow(clippy::too_many_arguments)] // Each from a different part of the run.
 fn answer_a_command(
     stream: UnixStream,
-    serving: &Mutex<Shell>,
+    serving: &Serving,
     levels: &Mutex<LogLevels>,
     starts: &EngineStarts,
     up: &OnceLock<String>,
@@ -2910,7 +3026,7 @@ fn answer_a_command(
         stream,
         ANSWER_WITHIN,
         &|line| {
-            let page = served(serving);
+            let page = serving.shell();
             answer(
                 line,
                 &ControlDesktop {
@@ -3187,7 +3303,7 @@ fn watching_the_config(
     binary: &Path,
     config: &Path,
     evaluated: PathBuf,
-    shell: Option<(Arc<Mutex<Shell>>, PathBuf)>,
+    shell: Option<(Arc<Serving>, PathBuf)>,
 ) -> Result<config_watch::Watching, String> {
     let binary = binary.to_path_buf();
     let module_config = config.to_path_buf();
@@ -3241,20 +3357,12 @@ fn reevaluated(binary: &Path, config: &Path, evaluated: &Path) -> Result<(), Str
         .map_err(|why| format!("cannot place the evaluated config: {why}"))
 }
 
-/// The shell the desktop is currently serving.
-fn served(serving: &Mutex<Shell>) -> Shell {
-    serving
-        .lock()
-        .expect("nothing panics holding which shell is served")
-        .clone()
-}
-
 /// Sends `load_shell` to the engine until `given_up` and records the new
 /// shell; see [`serve`].
 fn load_the_shell(
     engine: &Path,
     page: &Shell,
-    serving: &Mutex<Shell>,
+    serving: &Serving,
     given_up: &dyn Fn() -> bool,
 ) -> Result<(), String> {
     serve(
@@ -3322,7 +3430,9 @@ fn first_build(
     }
 }
 
-/// Loads the shell `building` makes in place of the splash, on a thread.
+/// Loads the shell `building` makes in place of `shown`, the splash in the
+/// directory `splash`, on a thread. A shell loaded over the splash meanwhile
+/// stays.
 ///
 /// The splash plays its ending first, which it says by writing [`ENDED`]. A
 /// failed build or load stays on the splash, which shows why and logs out on a
@@ -3330,7 +3440,8 @@ fn first_build(
 fn replacing_the_splash(
     building: Building,
     splash: PathBuf,
-    serving: Arc<Mutex<Shell>>,
+    shown: Shell,
+    serving: Arc<Serving>,
     engine: PathBuf,
 ) {
     std::thread::spawn(move || {
@@ -3338,6 +3449,10 @@ fn replacing_the_splash(
             .recv()
             .unwrap_or_else(|_| Err("the shell builder's thread ended without an answer".into()))
             .and_then(|page| {
+                let module = page.root.join(&page.module);
+                if serving.shell() != shown {
+                    return Ok((Replaced::No, module));
+                }
                 let ended = splash.join(ENDED);
                 if let Err(why) = tell(&splash, &Progress::Built { ended: &ended }) {
                     launcher_log::warn(&format!("the splash missed its ending: {why}"));
@@ -3347,13 +3462,28 @@ fn replacing_the_splash(
                 if !the_page_ends(&ended, PATIENCE) {
                     launcher_log::warn("the splash did not end, so the shell loads over it");
                 }
-                load_the_shell(&engine, &page, &serving, &while_the_engine_starts())
-                    .map(|()| page.root.join(&page.module))
+                serve_in_place_of(
+                    &shown,
+                    &page,
+                    &serving,
+                    &|page| load_shell(&engine, page, LOAD_WITHIN),
+                    &while_the_engine_starts(),
+                    &mut || std::thread::sleep(ASK_EVERY),
+                )
+                .map(|replaced| (replaced, module))
+                .map_err(|why| why.to_string())
             });
         match loaded {
-            Ok(module) => {
+            Ok((Replaced::Yes, module)) => {
                 launcher_log::info(&format!("the splash gave way to {}", module.display()))
             }
+            Ok((Replaced::No, module)) => launcher_log::info(&format!(
+                "another shell was loaded over the splash, so {} is not",
+                module.display()
+            )),
+            Err(why) if serving.shell() != shown => launcher_log::warn(&format!(
+                "the first build failed, and the shell loaded over the splash stays: {why}"
+            )),
             Err(why) => {
                 launcher_log::error(&format!("the desk stays on the splash: {why}"));
                 let failed = Progress::Failed {

@@ -115,6 +115,27 @@ fn an_agent_reaches_the_desk_through_the_relay_and_only_the_desk_decrypts() {
 }
 
 #[test]
+fn a_connection_ends_when_the_agent_closes_it_whatever_follows() {
+    // A server that takes what it is sent, then hangs up.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let local = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.read_to_end(&mut Vec::new()).unwrap();
+    });
+    let (mut tls, _) = connected(local);
+    tls.write_all(b"asked").unwrap();
+    tls.conn.send_close_notify();
+    let mut last = Vec::new();
+    while tls.conn.wants_write() {
+        tls.conn.write_tls(&mut last).unwrap();
+    }
+    last.extend([0; 12 * 1024]);
+    tls.sock.write_all(&last).unwrap();
+    assert_eq!(tls.read(&mut [0; 16]).unwrap(), 0);
+}
+
+#[test]
 fn an_exchange_in_pieces_is_not_held_back_for_an_acknowledgment() {
     // A server that answers each four bytes asked in two pieces, sending
     // each at once, as `domicile mcp --http` does.
@@ -273,6 +294,40 @@ fn a_desk_with_a_kept_certificate_is_ready_at_once_and_dials_again_when_the_rela
         0,
         "a certificate that is not due is not renewed"
     );
+}
+
+#[test]
+fn a_desk_whose_key_cannot_be_read_says_so_and_does_not_replace_it() {
+    let home = tempfile::tempdir().unwrap();
+    let relay = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (reaches, _asked) = reaching(home.path(), &relay);
+    let state = reaches.state.clone().unwrap();
+    let status = reaches.status.clone().unwrap();
+    // Reading a directory fails, as reading a file on a bad disk does.
+    std::fs::create_dir_all(&state).unwrap();
+
+    assert!(reach(reaches).is_err());
+
+    let problem = WebStatus::load(&status).unwrap().problem.unwrap();
+    assert!(
+        problem.starts_with("Can't read the desk's key: "),
+        "{problem}"
+    );
+    assert!(state.is_dir());
+}
+
+#[test]
+fn a_desk_whose_key_cannot_be_saved_is_reached_all_the_same() {
+    let home = tempfile::tempdir().unwrap();
+    let relay = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (mut reaches, _asked) = reaching(home.path(), &relay);
+    // Nothing can be made in `/proc`, as on a full disk.
+    reaches.state = Some("/proc/domicile/relay.json".into());
+
+    let desk = thread::spawn(move || reach(reaches).unwrap());
+    let _control = answered(&relay);
+
+    assert_eq!(desk.join().unwrap(), HOST);
 }
 
 #[test]

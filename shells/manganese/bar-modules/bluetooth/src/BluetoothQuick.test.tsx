@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Err, Ok } from "@cprussin/option-result";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -151,7 +151,7 @@ describe(BluetoothDetails, () => {
       <BluetoothDetails
         actions={heldActions().actions}
         bluetooth={bluetooth.bluetooth}
-        host={new FakeDomicileHost().domicile}
+        host={new FakeDesktop().domicile}
       />,
     );
     return bluetooth;

@@ -1,12 +1,14 @@
 // Builds a user's shell entry into a module against Domicile's install.
 
+import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { shellBuild } from "@domicile-desktop/sdk-vite";
 import type { Plugin } from "vite";
 import { build } from "vite";
 
-import { manganeseIn } from "./project";
+import { manganeseIn, projectOf } from "./project";
+import { stylesheets } from "./stylesheets";
 import { withViteConfig } from "./vite-config";
 
 /** Imports resolved from Domicile's install instead of the user's project. */
@@ -45,14 +47,15 @@ export const bundle = async (
   domicile: string,
   config?: string,
 ): Promise<void> => {
+  const project = projectOf(entry, existsSync);
   const shell = shellBuild({ entry, workspaces: [domicile] });
   await build(
     await withViteConfig(config, "build", {
       base: "./",
       build: { ...shell.build, emptyOutDir: true, outDir: out },
       logLevel: "error",
-      plugins: [fromDomicile(domicile), ...shell.plugins],
-      root: path.dirname(entry),
+      plugins: [fromDomicile(domicile), stylesheets(project), ...shell.plugins],
+      root: project,
     }),
   );
 };

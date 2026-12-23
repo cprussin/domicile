@@ -172,14 +172,17 @@ const hardwareOf = async (
   );
 };
 
-/** Whether `path` exists. */
+/** Whether `path` exists. Nothing does under a file, such as `bonding_masters`. */
 const exists = async (
   domicile: InterfaceDesktop,
   path: string,
 ): Promise<Result<boolean, SystemError>> =>
   (await domicile.files.stat(path)).match({
     Err: (error) =>
-      error.kind === SystemErrorKind.NotFound ? Ok(false) : Err(error),
+      error.kind === SystemErrorKind.NotFound ||
+      error.kind === SystemErrorKind.NotADirectory
+        ? Ok(false)
+        : Err(error),
     Ok: () => Ok(true),
   });
 
@@ -253,5 +256,9 @@ const lastingOf = (
     .map(({ local, prefixlen }) => `${local}/${prefixlen}`);
 
 const routesSchema = z.array(
-  z.object({ dev: z.string(), gateway: z.string().optional() }),
+  z.object({
+    // Left out for a route through several devices, or none.
+    dev: z.string().optional(),
+    gateway: z.string().optional(),
+  }),
 );

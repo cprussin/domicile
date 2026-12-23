@@ -227,22 +227,18 @@ pub fn cursor_shape(icon: CursorIcon) -> CursorShape {
     }
 }
 
+/// The keycode a Wayland keymap uses for evdev's `keycode`, which callers
+/// speak. One past the last is the last, which no keymap has.
+pub fn x_keycode(keycode: u32) -> Keycode {
+    keycode.saturating_add(8).into()
+}
+
 impl DomicileCompositor {
     /// The lowest evdev key that types `keysym`, from the keysym table the
     /// shell's keybindings resolve against.
     pub fn keycode_of(&self, keysym: u32) -> Option<u32> {
         let name = smithay::input::keyboard::xkb::keysym_get_name(keysym.into());
-        match self
-            .hub
-            .host
-            .lock()
-            .unwrap()
-            .desktop
-            .describe_shell_config()
-        {
-            Some(HostMessage::ShellConfig { keys, .. }) => keys.get(&name).map(|keys| keys[0]),
-            _ => None,
-        }
+        self.hub.host.lock().unwrap().desktop.key_typing(&name)
     }
 
     /// The displays and windows, as EIS sees them.
@@ -447,7 +443,7 @@ impl DomicileCompositor {
             KeyState::Released
         };
         // wl keymaps use X keycodes (evdev + 8); callers speak evdev.
-        let key: Keycode = (keycode + 8).into();
+        let key: Keycode = x_keycode(keycode);
         // Drop releases for keys the seat does not hold, and presses for keys
         // it does. With several monitors, every page forwards every release it
         // hears, since the release may reach a different page than the press.
@@ -549,9 +545,7 @@ impl DomicileCompositor {
             return;
         }
         debug!(buttons = ?self.pointer.held_buttons, "a press elsewhere -> releasing lost presses");
-        for button in std::mem::take(&mut self.pointer.held_buttons) {
-            self.pointer_button(button, ButtonState::Released);
-        }
+        self.release_held_buttons();
         // The grab kept the pointer on the holder, so enter the window the
         // press is over. The location is already local to it; see
         // `ClientRequest::PointerMotion`.
@@ -567,6 +561,13 @@ impl DomicileCompositor {
             },
         );
         pointer.frame(self);
+    }
+
+    /// Release every button a window holds. Its real release later is dropped.
+    pub fn release_held_buttons(&mut self) {
+        for button in std::mem::take(&mut self.pointer.held_buttons) {
+            self.pointer_button(button, ButtonState::Released);
+        }
     }
 
     /// Send one pointer button change to the seat.

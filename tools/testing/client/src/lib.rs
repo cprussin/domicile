@@ -29,6 +29,13 @@ pub use window::{
     TURNED_COLORS,
 };
 
+/// The requests and events of `domicile_anchor_v1`'s global, for a client that
+/// sends any of them.
+pub fn anchor_manager_interface() -> &'static wayland_client::backend::protocol::Interface {
+    use wayland_client::Proxy;
+    anchor_protocol::domicile_anchor_manager_v1::DomicileAnchorManagerV1::interface()
+}
+
 /// Run the client: open a window on `WAYLAND_DISPLAY` and draw until killed.
 ///
 /// See [`arguments`] for the accepted command line.

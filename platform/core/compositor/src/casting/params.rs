@@ -12,7 +12,9 @@ use spa::pod::{ChoiceValue, Object, Pod, Property, PropertyFlags, Value};
 use spa::utils::{Choice, ChoiceEnum, ChoiceFlags, Fraction, Id, Rectangle, SpaTypes};
 use thiserror::Error;
 
-use crate::casting::negotiation::{shm_layout, Offered, Picked, Pixel, BUFFERS, MAX_FRAMERATE};
+use crate::casting::negotiation::{
+    shm_layout, Offered, Picked, Pixel, BUFFERS, MAX_FRAMERATE, MOST_BUFFERS,
+};
 use crate::casting::pacing::MOST_RECTS;
 
 /// A format the consumer picked, and the frame rate it can take.
@@ -150,7 +152,17 @@ pub fn buffers(memory: Memory) -> Vec<u8> {
             ))),
         )
     };
-    let mut properties = vec![int(spa::sys::SPA_PARAM_BUFFERS_buffers, BUFFERS)];
+    let mut properties = vec![Property::new(
+        spa::sys::SPA_PARAM_BUFFERS_buffers,
+        Value::Choice(ChoiceValue::Int(Choice(
+            ChoiceFlags::empty(),
+            ChoiceEnum::Range {
+                default: BUFFERS as i32,
+                min: BUFFERS as i32,
+                max: MOST_BUFFERS as i32,
+            },
+        ))),
+    )];
     match memory {
         Memory::Shm { size } => {
             let (stride, bytes) = shm_layout(size);
@@ -586,6 +598,23 @@ mod tests {
             data_type(&pod),
             Some(1 << spa::sys::SPA_DATA_MemFd),
             "a flags choice of memfds"
+        );
+    }
+
+    #[test]
+    fn a_consumer_may_ask_for_more_buffers() {
+        let pod = object(&buffers(Memory::Shm { size: (320, 240) }));
+
+        assert_eq!(
+            property(&pod, spa::sys::SPA_PARAM_BUFFERS_buffers).map(|it| &it.value),
+            Some(&Value::Choice(ChoiceValue::Int(Choice(
+                ChoiceFlags::empty(),
+                ChoiceEnum::Range {
+                    default: 4,
+                    min: 4,
+                    max: 8,
+                },
+            ))))
         );
     }
 

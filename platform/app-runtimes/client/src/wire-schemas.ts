@@ -161,6 +161,12 @@ export const extensionCommandSchema = z.object({
   name: z.string(),
 });
 
+/** An installed icon or cursor theme. */
+export const installedThemeSchema = z.object({
+  name: z.string(),
+  title: z.string(),
+});
+
 /** [`SiteAccess`] other than a list of sites. */
 export const siteAccessModeSchema = z.enum(["on_click", "all_sites"]);
 
@@ -357,6 +363,7 @@ export const displayHdrSchema = z.enum(["unsupported", "off", "on"]);
  */
 export const monitorInfoSchema = z.object({
   hdr: displayHdrSchema,
+  mode: z.array(z.number().int().min(0).max(4_294_967_295)).min(2).max(2),
   names: z.array(z.string()),
 });
 
@@ -458,6 +465,11 @@ export const appReplySchema = z.union([
       type: z.literal("media_devices"),
     }).shape,
   ),
+  z.object({
+    cursors: z.array(installedThemeSchema),
+    icons: z.array(installedThemeSchema),
+    type: z.literal("themes"),
+  }),
   z.object({
     extensions: z.array(shownExtensionSchema),
     type: z.literal("extensions"),

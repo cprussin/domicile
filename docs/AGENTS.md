@@ -41,8 +41,9 @@ The user guide's [Agents](use/AGENTS.md) page is the short version of this.
    **Forget** makes it ask again.
 6. While any agent is in, apps are told to build accessibility trees (AT-SPI's
    `IsEnabled`), so Qt, Firefox and similar apps can be read as text. It goes
-   back off when the last agent leaves, unless it was on before. An app
-   started before may need a restart.
+   back off when the last agent leaves, unless it was on before, or when the
+   desktop next starts if it ended with an agent in. An app started before may
+   need a restart.
 
 Agents are refused while the desktop is locked.
 
@@ -88,7 +89,9 @@ window, such as `workspace 2`, is refused.
 `open` and `exec` open what they open on the agent's own workspace, one the
 user isn't on, unless the agent passes `show_to_user`: each sends the shell
 `workspace own` or `workspace with_user` first, so the rule holds for clients
-that never show the server's instructions.
+that never show the server's instructions. One that shows the user a window
+answers with its id once it opens, and sends `workspace own` then, so only that
+window opens beside the user's.
 The `browser_` and `app_` tools act by ref and run any time. The `browser_`
 tools reach a browser window through DevTools on its own page, which gives
 that page focus of its own: the user's focus stays where it is, and typed
@@ -154,7 +157,7 @@ Turning on **Connect from the web** in Settings › Agents (`agents.web`,
 the agent as a custom connector, and whether it is ready. When it can't get
 ready it says why, with **Try again**. Signing in and
 asking work as above. Each agent signed in is listed there too: **Sign out**
-drops its tokens, so it asks to sign in again.
+drops its tokens and forgets it, so it asks to sign in and to be let in again.
 
 ## Design
 
@@ -174,11 +177,14 @@ agent ── MCP (stdio) ── domicile mcp ── domicile agent <name> ──
 - **The desk holds the grant; `domicile mcp` enforces it.** `domicile mcp`
   runs `domicile agent <name>` on its first tool call and holds it for as long
   as it serves. That connection is the grant: while it's open the session is
-  listed, and when the shell stops the session the compositor hangs up, which
-  `domicile mcp` reads as stopped. Each tool call checks the grant first
+  listed. When the shell stops the session, `domicile agent` exits 3, which
+  `domicile mcp` reads as stopped until the user asks for the agent again. Any
+  other end, such as the compositor restarting, makes the next tool call ask
+  again. Each tool call checks the grant first
   (`mcp::guarded`). With only some windows, `list_windows` lists only those,
   `close_window` and the browser and app tools take only those, and every tool
-  that reaches the whole desk is refused.
+  that reaches the whole desk is refused. The app tools act only on elements
+  `app_snapshot` showed in that window.
 - **It guards consent, not a hostile process.** A local agent that can run
   `domicile` itself can bypass `domicile mcp`; so can anything else running as
   the user. The ask is about the user knowing and choosing what an agent they
@@ -194,16 +200,21 @@ agent ── MCP (stdio) ── domicile mcp ── domicile agent <name> ──
   agent's name, its reach and its last five actions, newest first. The shell
   stops it with the stop every session takes. `domicile mcp` reports each
   action as one line, such as `Clicked in Notes`, never what it typed.
-- **The name is the agent's own word.** It comes from the client's
-  `initialize` (`clientInfo.title`, else `name`) and is not checked.
+- **An agent on this computer names itself.** Its name comes from the
+  client's `initialize` (`clientInfo.title`, else `name`) and is not checked.
+- **An agent that signs in is named for its site.** Its name is the one it
+  registered, then every site its sign-in may go back to, such as "Claude
+  (claude.ai)" (`oauth::Auth::named`), whatever its `initialize` says. Both
+  are its own word, so it is remembered, and a stop holds, by its sign-in as
+  well (`AskingAgent`): another that signs in under the same name is asked
+  about.
 - **Only the whole desk is remembered.** A list of windows means nothing in
   the next session, so `PortalAnswer::Agent { remember }` is refused with
-  windows. The compositor keeps remembered agents, by name, with when each was
+  windows. The compositor keeps remembered agents, by name and sign-in, with when each was
   last let in, in `$XDG_STATE_HOME/domicile/agents.json` (`domicile-agents`).
-  A file it can't read remembers nobody, so each agent asks again. Since the
-  name is the agent's own word, any agent that calls itself a remembered name
-  is let in; remembering trusts the agents the user connects, as the rest of
-  this does.
+  A file it can't read remembers nobody, so each agent asks again. An agent
+  on this computer that calls itself a remembered name is let in: it already
+  runs as the user.
 - **A change asks again, from the session.** `PortalAnswer::Change` on an
   agent session puts the dialog up again, with its reach picked and
   `current` set. Its answer replaces the reach, and the holder of the grant
@@ -245,7 +256,8 @@ agent ── MCP (stdio) ── domicile mcp ── domicile agent <name> ──
   that one ask busy, but not get past it. A token only reaches `/mcp`;
   each session is an `Agent`, as on stdio, on a thread of its own, and asks
   at its first tool call. Access tokens last an hour and refresh tokens
-  rotate.
+  rotate: one works until its client uses either token it got for it, so an
+  answer lost on the way signs nobody out.
 - **A conversation is one agent, however many sessions it opens.** ChatGPT
   opens a session for each tool call, and names its chat in the call's
   `_meta["openai/session"]`. A tool call that names a conversation goes to

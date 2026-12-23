@@ -6,9 +6,10 @@
 // connection, so a shell reload lets go of the inhibitor. See docs/IDLE.md.
 
 import type { Result } from "@cprussin/option-result";
+import { Err, Ok } from "@cprussin/option-result";
 import type { Dbus } from "@domicile-desktop/sdk/desktop/dbus";
 import type { SystemError } from "@domicile-desktop/sdk/system";
-import { Bus } from "@domicile-desktop/sdk/system";
+import { Bus, SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { z } from "zod";
 
 /** The portal's flag for holding off the idle timer. */
@@ -16,7 +17,15 @@ const IDLE = 8;
 
 const PORTAL = "org.freedesktop.portal.Desktop";
 
-/** Lets go of a held inhibitor. */
+/** The D-Bus errors for a request, or a portal, that is not there. */
+const GONE = ["UnknownMethod", "UnknownObject", "ServiceUnknown"].map(
+  (name) => `org.freedesktop.DBus.Error.${name}`,
+);
+
+/**
+ * Lets go of a held inhibitor. One already gone, as a restart of the portal
+ * or the compositor leaves it, counts as released.
+ */
 export type Release = () => Promise<Result<"released", SystemError>>;
 
 /**
@@ -52,4 +61,16 @@ const releaseOf =
         member: "Close",
         path: handle,
       })
-    ).map(() => "released" as const);
+    ).match({
+      Err: (error) =>
+        isGone(error)
+          ? Ok<"released", SystemError>("released")
+          : Err<"released", SystemError>(error),
+      Ok: () => Ok<"released", SystemError>("released"),
+    });
+
+/** Whether closing a request failed because it no longer exists. */
+const isGone = ({ kind, message }: SystemError): boolean =>
+  kind === SystemErrorKind.CompositorGone ||
+  (kind === SystemErrorKind.Dbus &&
+    GONE.some((name) => message.startsWith(name)));

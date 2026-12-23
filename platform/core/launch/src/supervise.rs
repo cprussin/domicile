@@ -7,13 +7,13 @@
 //! Command lines come from `spawn`. This module makes sure no child outlives
 //! the run.
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::spawn::Spawn;
 
@@ -60,14 +60,20 @@ const LAST_WORDS: Duration = Duration::from_secs(3);
 ///
 /// A leftover engine would hold sockets the next desktop needs.
 pub struct Running {
-    components: Vec<(&'static str, Child)>,
+    components: Vec<Component>,
     listeners: Vec<JoinHandle<()>>,
+}
+
+struct Component {
+    what: &'static str,
+    child: Child,
+    started: Instant,
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        for (what, child) in &mut self.components {
-            end_the_group(what, child);
+        for component in &mut self.components {
+            end_the_group(component.what, &mut component.child);
         }
         // Join after the groups are gone: a listener's read ends only when
         // every writer to the pipe has exited, so the caller sees the last
@@ -78,12 +84,12 @@ impl Drop for Running {
         //
         // Ignore a panicked listener. Panicking in `Drop` during an unwind
         // would abort.
-        let deadline = std::time::Instant::now() + LAST_WORDS;
+        let deadline = Instant::now() + LAST_WORDS;
         while self
             .listeners
             .iter()
             .any(|listener| !listener.is_finished())
-            && std::time::Instant::now() < deadline
+            && Instant::now() < deadline
         {
             std::thread::sleep(ASK_EVERY);
         }
@@ -119,7 +125,7 @@ fn end_the_group(what: &str, child: &mut Child) {
         libc::kill(group, libc::SIGTERM);
     }
 
-    let asked = std::time::Instant::now();
+    let asked = Instant::now();
     let mut stopped = None;
     while stopped.is_none() && asked.elapsed() < TO_STOP {
         match child.try_wait() {
@@ -223,7 +229,8 @@ impl Running {
         }
     }
 
-    /// Starts a component that inherits our stderr.
+    /// Starts a component that inherits our stderr. Like every component, it is
+    /// stopped when the thread that calls this ends.
     pub fn start(&mut self, what: &'static str, spawn: &Spawn) -> Result<(), RunError> {
         let child = started(
             what,
@@ -232,7 +239,7 @@ impl Running {
             Stdio::inherit,
             Stdio::inherit,
         )?;
-        self.components.push((what, child));
+        self.hold(what, child);
         Ok(())
     }
 
@@ -251,7 +258,7 @@ impl Running {
         self.listeners.push(std::thread::spawn(move || {
             overhear(what, listening, listener)
         }));
-        self.components.push((what, child));
+        self.hold(what, child);
         Ok(())
     }
 
@@ -273,8 +280,29 @@ impl Running {
         }));
         self.listeners
             .push(std::thread::spawn(move || overhear(what, out, stdout)));
-        self.components.push((what, child));
+        self.hold(what, child);
         Ok(())
+    }
+
+    /// Keeps a component that started just now.
+    fn hold(&mut self, what: &'static str, child: Child) {
+        self.components.push(Component {
+            what,
+            child,
+            started: Instant::now(),
+        });
+    }
+
+    /// How long ago the named component started, exited or not.
+    ///
+    /// Panics for a component that was not started, or was let go of.
+    pub fn lived(&self, what: &str) -> Duration {
+        self.components
+            .iter()
+            .find(|component| component.what == what)
+            .expect("only a component this run holds is asked about")
+            .started
+            .elapsed()
     }
 
     /// Stops the named component's process group and forgets it.
@@ -284,29 +312,30 @@ impl Running {
     /// report the old exit forever. An unknown name is a no-op.
     pub fn let_go_of(&mut self, what: &str) {
         crate::launcher_log::debug(&format!("stopping the {what}'s processes"));
-        for (held, child) in self.components.iter_mut().filter(|(held, _)| *held == what) {
-            end_the_group(held, child);
+        for held in self.components.iter_mut().filter(|held| held.what == what) {
+            end_the_group(held.what, &mut held.child);
         }
-        self.components.retain(|(held, _)| *held != what);
+        self.components.retain(|held| held.what != what);
     }
 
     /// A handle on the named component, for another thread to stop it by.
     pub fn handle_on(&self, what: &str) -> Option<Handle> {
         self.components
             .iter()
-            .find(|(held, _)| *held == what)
-            .map(|(_, child)| Handle(pid_fd(child)))
+            .find(|component| component.what == what)
+            .map(|component| Handle(pid_fd(&component.child)))
     }
 
     /// Returns the first component that has exited, without blocking.
     ///
     /// Panics if `try_wait` fails, which cannot happen for our own child.
     pub fn exited(&mut self) -> Option<Exit> {
-        self.components.iter_mut().find_map(|(what, child)| {
-            child
+        self.components.iter_mut().find_map(|component| {
+            component
+                .child
                 .try_wait()
                 .expect("a child this process started can be waited on")
-                .map(|status| exit(what, status))
+                .map(|status| exit(component.what, status))
         })
     }
 
@@ -335,7 +364,7 @@ impl Running {
         let pid_fds: Vec<OwnedFd> = self
             .components
             .iter()
-            .map(|(_, child)| pid_fd(child))
+            .map(|component| pid_fd(&component.child))
             .collect();
         // `poll` skips a negative fd: no pipe before `catch_interrupts`.
         let mut polled: Vec<libc::pollfd> = pid_fds
@@ -423,6 +452,9 @@ impl Default for Running {
 /// signal handler may safely touch.
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
+/// Set with it by any signal but `SIGINT`, which a key sends.
+static SESSION_ENDS: AtomicBool = AtomicBool::new(false);
+
 /// The pipe the signal handler writes to, so [`Running::until_one_exits`]
 /// wakes for a stop. -1 until [`catch_interrupts`] opens it.
 static INTERRUPT_READ: AtomicI32 = AtomicI32::new(-1);
@@ -447,7 +479,10 @@ extern "C" fn note_the_hangup(signal: libc::c_int) {
     note_the_interrupt(signal);
 }
 
-extern "C" fn note_the_interrupt(_signal: libc::c_int) {
+extern "C" fn note_the_interrupt(signal: libc::c_int) {
+    if signal != libc::SIGINT {
+        SESSION_ENDS.store(true, Ordering::Relaxed);
+    }
     INTERRUPTED.store(true, Ordering::Relaxed);
     // SAFETY: `write` is async-signal-safe. The end is non-blocking, so a
     // full pipe, which is already readable, drops the byte. `errno` is put
@@ -514,11 +549,100 @@ pub fn interrupted() -> bool {
     INTERRUPTED.load(Ordering::Relaxed)
 }
 
+/// Whether something other than a key asked for the stop: a logout or a
+/// shutdown, which ends the shell behind this process too.
+pub fn session_ends() -> bool {
+    SESSION_ENDS.load(Ordering::Relaxed)
+}
+
+/// Keeps the keys that signal a console's foreground from leaving a desktop
+/// for the shell behind it, until the returned [`Front`] is dropped.
+///
+/// Ctrl+Z and Ctrl+\\ do nothing, and Ctrl+C is [`catch_interrupts`]'. This
+/// process moves to a group of its own, since a script that started it is in
+/// its group, and would be stopped or killed by them.
+pub fn stay_in_front() -> Front {
+    extern "C" fn nothing(_signal: libc::c_int) {}
+    // Handlers that do nothing rather than `SIG_IGN`, which every process
+    // started from here on would inherit.
+    for signal in [libc::SIGTSTP, libc::SIGQUIT] {
+        // SAFETY: the handler does nothing.
+        unsafe {
+            libc::signal(signal, nothing as *const () as libc::sighandler_t);
+        }
+    }
+    // SAFETY: these calls touch no memory of ours.
+    let (own, group, front) = unsafe {
+        (
+            libc::getpid(),
+            libc::getpgrp(),
+            libc::tcgetpgrp(libc::STDIN_FILENO),
+        )
+    };
+    // One started in the background is not in front, and does not push in.
+    if front != group || group == own {
+        return Front { before: None };
+    }
+    // SAFETY: as above.
+    let moved = unsafe { libc::setpgid(0, 0) } == 0;
+    if moved && !give_the_console_to(own) {
+        // SAFETY: as above. Back where it can read the console.
+        unsafe { libc::setpgid(0, group) };
+        return Front { before: None };
+    }
+    Front {
+        before: moved.then_some(group),
+    }
+}
+
+/// This process in front of its console: dropping it puts whoever started it
+/// back there.
+#[must_use]
+pub struct Front {
+    before: Option<libc::pid_t>,
+}
+
+impl Drop for Front {
+    fn drop(&mut self) {
+        if let Some(before) = self.before {
+            give_the_console_to(before);
+        }
+    }
+}
+
+/// Makes `group` the one in front of the console on stdin.
+fn give_the_console_to(group: libc::pid_t) -> bool {
+    // SAFETY: the sets are live. `SIGTTOU` is blocked, or the call would stop
+    // a process that is not in front.
+    unsafe {
+        let mut stops = std::mem::zeroed();
+        let mut before = std::mem::zeroed();
+        libc::sigemptyset(&mut stops);
+        libc::sigaddset(&mut stops, libc::SIGTTOU);
+        libc::pthread_sigmask(libc::SIG_BLOCK, &stops, &mut before);
+        let given = libc::tcsetpgrp(libc::STDIN_FILENO, group) == 0;
+        libc::pthread_sigmask(libc::SIG_SETMASK, &before, std::ptr::null_mut());
+        given
+    }
+}
+
 fn exit(what: &'static str, status: ExitStatus) -> Exit {
     Exit {
         how: status.to_string(),
         what,
     }
+}
+
+/// Runs `spawn` with `said` on its stdin, and returns its exit code, or `None`
+/// if a signal ended it.
+pub fn answered(spawn: &Spawn, said: &[u8]) -> std::io::Result<Option<i32>> {
+    let mut child = command(spawn).stdin(Stdio::piped()).spawn()?;
+    let mut stdin = child.stdin.take().expect("stdin was asked for a pipe");
+    let given = stdin.write_all(said);
+    // Its end tells the child there is no more.
+    drop(stdin);
+    let code = child.wait()?.code();
+    given.map(|()| code)
 }
 
 fn command(spawn: &Spawn) -> Command {
@@ -531,5 +655,24 @@ fn command(spawn: &Spawn) -> Command {
     // forks. This also removes it from the terminal's foreground group; see
     // `catch_interrupts`.
     command.process_group(0);
+    end_with_this_thread(&mut command);
     command
+}
+
+/// Has `command` sent `SIGTERM` when the thread that starts it ends, which
+/// for a killed process is every thread.
+///
+/// A killed launcher runs no destructor, and a leftover engine holds the
+/// profile, so no new desktop could start. The caller must be a thread that
+/// lasts as long as the child should.
+pub(crate) fn end_with_this_thread(command: &mut Command) {
+    // SAFETY: `prctl` is async-signal-safe and touches only the child.
+    unsafe {
+        command.pre_exec(
+            || match libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) {
+                -1 => Err(std::io::Error::last_os_error()),
+                _ => Ok(()),
+            },
+        );
+    }
 }

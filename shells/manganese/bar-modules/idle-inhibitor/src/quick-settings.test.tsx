@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { DomicileProvider } from "@domicile-desktop/sdk-react/domicile-provider";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -9,7 +9,7 @@ import { KeepAwake } from "./quick-settings";
 
 describe("KeepAwake", () => {
   it("shares the desk's inhibitor with the bar's pill", async () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     render(
       <DomicileProvider domicile={fake.domicile}>
         <KeptAwake />

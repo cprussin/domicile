@@ -50,6 +50,29 @@ fn a_config_is_read_when_given() {
     assert_eq!(parsed.config, Some(PathBuf::from("/run/config.json")));
 }
 
+/// A missing config is fatal unless the launcher says Settings may create it.
+#[test]
+fn a_config_may_come_later_only_when_said() {
+    let may = |said: &[&str]| {
+        arguments(
+            the_required_two()
+                .iter()
+                .chain(said)
+                .map(|argument| OsString::from(*argument)),
+        )
+        .expect("all of them are there")
+        .config_may_come_later
+    };
+
+    assert!(!may(&["--config", "/run/config.json"]));
+    assert!(may(&[
+        "--config",
+        "/run/config.json",
+        "--config-may-come-later",
+        "yes"
+    ]));
+}
+
 /// `--flag=value` and `--flag value` mean the same.
 #[test]
 fn a_value_may_be_joined_to_its_flag() {
@@ -351,6 +374,27 @@ fn emulated_input_goes_to_the_seat_unless_the_command_line_says_otherwise() {
     ])
     .expect("a command line for a headless desk parses");
     assert!(parsed.engine_takes_input);
+}
+
+/// Without the flag, a mistake in the config stops the compositor.
+#[test]
+fn the_config_is_kept_only_where_the_command_line_says() {
+    assert_eq!(parse(the_required_two()).unwrap().kept_config, None);
+
+    let parsed = parse([
+        "--chrome-socket",
+        "/run/chrome.sock",
+        "--session",
+        "/run/session.json",
+        "--kept-config",
+        "/run/kept-config.json",
+    ])
+    .expect("a command line that keeps the config parses");
+
+    assert_eq!(
+        parsed.kept_config,
+        Some(PathBuf::from("/run/kept-config.json"))
+    );
 }
 
 /// A real desk reads `/etc/pam.d`, which the compositor names.

@@ -137,6 +137,8 @@ pub struct Streams {
     engine_pointer: EnginePointer,
     /// The monitors, for monitor and region streams.
     screens: Vec<Screen>,
+    /// Those asleep by name. See [`Streams::sleeping`].
+    asleep: Vec<String>,
     captures: Captures,
     /// Shots waiting for their monitors' frames.
     shooting: Vec<Shooting>,
@@ -319,6 +321,7 @@ impl Streams {
             pointer: None,
             engine_pointer: EnginePointer::default(),
             screens: Vec::new(),
+            asleep: Vec::new(),
             captures: Captures::default(),
             shooting: Vec::new(),
             browser_shots: Vec::new(),
@@ -675,20 +678,31 @@ impl Streams {
 
     /// The browser windows the engine lists, for the views each holds. A
     /// cast window's views follow: a view it no longer holds stops being
-    /// captured, and one it now holds starts.
+    /// captured, and one it now holds starts. Returns when to call
+    /// [`Streams::tick`], if a filled frame waits.
     pub fn browser_windows(
         &mut self,
         windows: &[BrowserWindow],
+        mut renderer: Option<&mut GlesRenderer>,
         capturer: Option<&mut (dyn Capturer + 'static)>,
-    ) {
+        now: Instant,
+    ) -> Option<Instant> {
         self.views = windows
             .iter()
             .map(|window| (window.id.clone(), window.views.clone()))
             .collect();
         let Some(capturer) = capturer else {
-            return;
+            return self.next_due();
         };
-        for page in self.pages.values_mut() {
+        let mut changed = Vec::new();
+        for (&capture, page) in &mut self.pages {
+            let listed = |views: &[PageView]| -> Vec<(String, Rect)> {
+                views
+                    .iter()
+                    .map(|view| (view.id.clone(), view.place))
+                    .collect()
+            };
+            let shown = listed(&page.views);
             let held = self.views.get(&page.window).map_or(&[][..], Vec::as_slice);
             let mut before = std::mem::take(&mut page.views);
             for view in held {
@@ -712,7 +726,15 @@ impl Streams {
             for gone in before {
                 capturer.stop(gone.capture);
             }
+            // The engine lists the windows again for a title too.
+            if listed(&page.views) != shown {
+                changed.push(capture);
+            }
         }
+        for page in changed {
+            self.redraw_page(page, renderer.as_deref_mut(), now);
+        }
+        self.next_due()
     }
 
     /// Takes a shot of browser window `id` alone, from a capture of its page
@@ -830,7 +852,7 @@ impl Streams {
         desk: Rect,
         capturer: &mut (dyn Capturer + 'static),
     ) -> Result<(Rect, Layout), String> {
-        let layout = region::layout(desk, &self.screens, None).map_err(|why| why.to_string())?;
+        let layout = self.layout(desk, None)?;
         self.captures
             .show(stream, &self.capture_sizes(&layout), capturer)?;
         Ok((desk, layout))
@@ -887,6 +909,32 @@ impl Streams {
         }
     }
 
+    /// Lays each waiting shot out again on the monitors as they now are.
+    fn reframe_shots(&mut self, mut capturer: Option<&mut (dyn Capturer + 'static)>) {
+        let waiting: Vec<(StreamId, Rect)> = self
+            .shooting
+            .iter()
+            .map(|shooting| (shooting.stream, shooting.desk))
+            .collect();
+        for (stream, desk) in waiting {
+            let framed = match capturer.as_deref_mut() {
+                Some(capturer) => self.frame_the_desk(stream, desk, capturer),
+                None => Err("the engine is gone".into()),
+            };
+            match framed {
+                Ok((_, layout)) => {
+                    let shooting = self
+                        .shooting
+                        .iter_mut()
+                        .find(|shooting| shooting.stream == stream)
+                        .expect("listed above");
+                    shooting.layout = layout;
+                }
+                Err(why) => self.end_or_fail(stream, why, capturer.as_deref_mut()),
+            }
+        }
+    }
+
     /// Ends `stream`, a stream or a shot, from this side.
     fn end_or_fail(
         &mut self,
@@ -919,8 +967,8 @@ impl Streams {
         let Region { position, size } = region;
         let (x, y, width, height) = region::intersection(
             (
-                monitor.0 + position.0,
-                monitor.1 + position.1,
+                monitor.0.saturating_add(position.0),
+                monitor.1.saturating_add(position.1),
                 size.0,
                 size.1,
             ),
@@ -951,8 +999,7 @@ impl Streams {
         most_pixels: Option<u64>,
         capturer: Option<&mut (dyn Capturer + 'static)>,
     ) -> Result<Shows, String> {
-        let layout =
-            region::layout(target, &self.screens, most_pixels).map_err(|why| why.to_string())?;
+        let layout = self.layout(target, most_pixels)?;
         let capturer = capturer.ok_or("no engine is connected to capture the desktop")?;
         self.captures
             .show(stream, &self.capture_sizes(&layout), capturer)?;
@@ -979,6 +1026,40 @@ impl Streams {
             .collect()
     }
 
+    /// The monitors asleep by name, by `wl_output` name. Running streams keep
+    /// their captures until [`Streams::screens`]: a woken monitor can't be
+    /// captured until the engine has lit it, and a refused capture would end
+    /// them.
+    pub fn sleeping(&mut self, names: &[String]) {
+        self.asleep = names.to_vec();
+    }
+
+    /// The stream of `target`, its area on a sleeping monitor left blank: the
+    /// engine captures none. With no monitor of it awake it is whole, and the
+    /// engine refuses it.
+    fn layout(&self, target: Rect, most_pixels: Option<u64>) -> Result<Layout, String> {
+        let layout =
+            region::layout(target, &self.screens, most_pixels).map_err(|why| why.to_string())?;
+        let awake: Vec<_> = layout
+            .pieces
+            .iter()
+            .copied()
+            .filter(|piece| {
+                !self.screens.iter().any(|screen| {
+                    screen.display == piece.display && self.asleep.contains(&screen.name)
+                })
+            })
+            .collect();
+        Ok(if awake.is_empty() {
+            layout
+        } else {
+            Layout {
+                pieces: awake,
+                ..layout
+            }
+        })
+    }
+
     /// The monitors changed. Monitor and region streams follow: a gone
     /// monitor ends its streams, and a new size is negotiated again.
     pub fn screens(
@@ -987,6 +1068,7 @@ impl Streams {
         mut capturer: Option<&mut (dyn Capturer + 'static)>,
     ) {
         self.screens = screens;
+        self.reframe_shots(capturer.as_deref_mut());
         let desk: Vec<StreamId> = self
             .casts
             .iter()
@@ -1109,7 +1191,15 @@ impl Streams {
             ToWayland::Filling { stream, on } => {
                 if let Some(cast) = self.casts.get_mut(&stream) {
                     cast.filling = on;
+                    // A paused stream drops its source's damage, so its next
+                    // frame is owed whole.
+                    if let (false, Some(format), Some(pacing)) =
+                        (on, cast.format, cast.pacing.as_mut())
+                    {
+                        pacing.damaged(&[(0, 0, format.size.0 as i32, format.size.1 as i32)]);
+                    }
                 }
+                self.offer(stream, Vec::new(), renderer, now);
             }
             ToWayland::Ended { stream } => {
                 self.clients.remove(&stream);
@@ -1449,9 +1539,19 @@ impl Streams {
         if let Some(before) = std::mem::replace(&mut view.held, held) {
             capturer.release(capture, before);
         }
-        let Some(size) = shown.frame.as_ref().map(|frame| page_size(frame.content)) else {
+        self.redraw_page(page, renderer, now);
+    }
+
+    /// Draws the whole of the stream that shows `page`, once the page has
+    /// drawn.
+    fn redraw_page(&mut self, page: CaptureId, renderer: Option<&mut GlesRenderer>, now: Instant) {
+        let stream = self
+            .page_cast(page)
+            .expect("a page lives as long as its stream");
+        let Some(frame) = &self.pages[&page].frame else {
             return;
         };
+        let size = page_size(frame.content);
         self.offer(
             stream,
             vec![(0, 0, size.0 as i32, size.1 as i32)],
@@ -1527,13 +1627,17 @@ impl Streams {
         self.offer(stream, damage.into_iter().collect(), renderer, now);
     }
 
-    /// The engine stopped a capture. Its streams end.
+    /// The engine stopped a capture. Its streams end, but for a view that
+    /// closed, which leaves its window's. Returns when to call
+    /// [`Streams::tick`], if a filled frame waits.
     pub fn capture_ended(
         &mut self,
         capture: CaptureId,
         why: Option<String>,
+        renderer: Option<&mut GlesRenderer>,
         mut capturer: Option<&mut (dyn Capturer + 'static)>,
-    ) {
+        now: Instant,
+    ) -> Option<Instant> {
         let stopped = |what: &str| match &why {
             Some(why) => format!("the engine stopped capturing the {what}: {why}"),
             None => format!("the engine stopped capturing the {what}"),
@@ -1567,7 +1671,9 @@ impl Streams {
             shown.views.retain(|view| view.capture != capture);
             // A view closing ends its capture without a cause; it leaves the
             // window. One that failed fails the cast.
-            if why.is_some() {
+            if why.is_none() {
+                self.redraw_page(page, renderer, now);
+            } else {
                 let stream = self
                     .page_cast(page)
                     .expect("a page lives as long as its stream");
@@ -1578,6 +1684,7 @@ impl Streams {
                 );
             }
         }
+        self.next_due()
     }
 
     /// The engine was replaced, and its captures with it. Monitor and region
@@ -1957,6 +2064,9 @@ impl Streams {
             self.pointer.as_ref(),
             &self.engine_pointer,
         ) else {
+            if let Some(pacing) = cast.pacing.as_mut() {
+                pacing.put_back();
+            }
             return;
         };
         // Damage is in the whole window's pixels, as the view was.
@@ -2336,6 +2446,7 @@ fn step(
         return Outcome::Nothing;
     };
     if format.size != view.size {
+        pacing.put_back();
         if cast.asked == view.size {
             return Outcome::Nothing;
         }
@@ -2581,12 +2692,13 @@ mod tests {
         stream
     }
 
-    /// Agrees a 1x1 format at `framerate`, lends `mappings` as its buffers
-    /// and starts filling them.
+    /// Agrees a format of `size` at `framerate`, starts filling and lends
+    /// `mappings` as its buffers.
     fn lend_and_fill(
         streams: &mut Streams,
         engine: &mut Engine,
         stream: StreamId,
+        size: (u32, u32),
         framerate: u32,
         mappings: &[Arc<Mapping>],
         now: Instant,
@@ -2596,11 +2708,17 @@ mod tests {
                 stream,
                 format: StreamFormat {
                     pixel: Pixel::Bgrx,
-                    size: (1, 1),
+                    size,
                     modifier: None,
                 },
                 framerate,
             },
+            None,
+            Some(engine),
+            now,
+        );
+        streams.news(
+            ToWayland::Filling { stream, on: true },
             None,
             Some(engine),
             now,
@@ -2619,12 +2737,6 @@ mod tests {
                 streams.news(news, None, Some(engine), now);
             }
         }
-        streams.news(
-            ToWayland::Filling { stream, on: true },
-            None,
-            Some(engine),
-            now,
-        );
     }
 
     /// A shared memory frame of `size`, every pixel `[blue, 0, 0, 255]`.
@@ -2927,9 +3039,8 @@ mod tests {
             Instant::now(),
         );
 
-        let desk: Desk = heard.try_recv().expect("developed").expect("a desk");
-        let blue: Vec<u8> = desk.shot.bgra.chunks(4).map(|pixel| pixel[0]).collect();
-        assert_eq!(blue, [10, 10, 20, 20, 10, 10, 20, 20]);
+        let desk = heard.try_recv().expect("developed").expect("a desk");
+        assert_eq!(blue(&desk), [10, 10, 20, 20, 10, 10, 20, 20]);
         assert_eq!(
             desk.monitors
                 .iter()
@@ -2951,19 +3062,68 @@ mod tests {
         assert_eq!(engine.stopped, [1, 2]);
     }
 
+    /// The engine refuses a capture of a monitor that is off.
     #[test]
-    fn a_shot_of_part_of_the_desk_draws_from_its_monitors_capture_alone_at_its_density() {
+    fn a_shot_leaves_a_sleeping_monitor_blank() {
         let (mut streams, mut engine) = (streams(), Engine::default());
-        let (developed, heard) = mpsc::channel();
+        streams.sleeping(&["drm-2".into()]);
+        let heard = shoot(&mut streams, &mut engine, (0, 0, 2, 1));
+        assert_eq!(engine.started, [1]);
+        let shown = Ok(frame((1, 1), 10));
+        streams.captured(1, 1, shown, None, &mut engine, Instant::now());
+
+        let shot = heard.try_recv().expect("developed").expect("a desk").shot;
+        assert_eq!(
+            shot.bgra.iter().step_by(4).collect::<Vec<_>>(),
+            [&10, &10, &0, &0, &10, &10, &0, &0]
+        );
+    }
+
+    #[test]
+    fn a_shot_of_only_sleeping_monitors_is_left_to_the_engine_to_refuse() {
+        let (mut streams, mut engine) = (streams(), Engine::default());
+        streams.sleeping(&["drm-1".into(), "drm-2".into()]);
 
         streams.shoot(
             StreamId::numbered(9),
-            Ok((1, 0, 1, 1)),
+            Ok((0, 0, 2, 1)),
             Vec::new(),
-            Box::new(move |desk| developed.send(desk).expect("heard")),
+            Box::new(|_| {}),
             None,
             Some(&mut engine),
         );
+
+        assert_eq!(engine.started, [1, 2]);
+    }
+
+    /// Takes a shot of `desk` from `engine`, heard once it develops.
+    fn shoot(
+        streams: &mut Streams,
+        engine: &mut Engine,
+        desk: Rect,
+    ) -> mpsc::Receiver<Result<Desk, String>> {
+        let (developed, heard) = mpsc::channel();
+        streams.shoot(
+            StreamId::numbered(9),
+            Ok(desk),
+            Vec::new(),
+            Box::new(move |desk| developed.send(desk).expect("heard")),
+            None,
+            Some(engine),
+        );
+        heard
+    }
+
+    /// Each pixel of `desk`'s shot, by its blue.
+    fn blue(desk: &Desk) -> Vec<u8> {
+        desk.shot.bgra.chunks(4).map(|pixel| pixel[0]).collect()
+    }
+
+    #[test]
+    fn a_shot_of_part_of_the_desk_draws_from_its_monitors_capture_alone_at_its_density() {
+        let (mut streams, mut engine) = (streams(), Engine::default());
+
+        let heard = shoot(&mut streams, &mut engine, (1, 0, 1, 1));
         assert_eq!(engine.started, [2]);
         streams.captured(
             2,
@@ -2974,9 +3134,8 @@ mod tests {
             Instant::now(),
         );
 
-        let desk: Desk = heard.try_recv().expect("developed").expect("a desk");
-        let blue: Vec<u8> = desk.shot.bgra.chunks(4).map(|pixel| pixel[0]).collect();
-        assert_eq!(blue, [20, 20, 20, 20]);
+        let desk = heard.try_recv().expect("developed").expect("a desk");
+        assert_eq!(blue(&desk), [20, 20, 20, 20]);
         assert_eq!(desk.place, (1, 0, 1, 1));
         assert_eq!(engine.stopped, [2]);
     }
@@ -3017,10 +3176,9 @@ mod tests {
             Instant::now(),
         );
 
-        let desk: Desk = heard.try_recv().expect("developed").expect("a desk");
-        let blue: Vec<u8> = desk.shot.bgra.chunks(4).map(|pixel| pixel[0]).collect();
+        let desk = heard.try_recv().expect("developed").expect("a desk");
         assert_eq!((desk.shot.width, desk.shot.height), (1, 2));
-        assert_eq!(blue, [10, 20]);
+        assert_eq!(blue(&desk), [10, 20]);
     }
 
     #[test]
@@ -3038,6 +3196,12 @@ mod tests {
         );
         assert!(streams.monitor_region("drm-1", region(1, 0, 1, 1)).is_err());
         assert!(streams.monitor_region("drm-3", region(0, 0, 1, 1)).is_err());
+        assert!(
+            streams
+                .monitor_region("drm-2", region(i32::MAX, i32::MAX, 1, 1))
+                .is_err(),
+            "a client's region may start at the last coordinate"
+        );
     }
 
     #[test]
@@ -3337,7 +3501,11 @@ mod tests {
                 streams.news(news, None, None, now);
             }
         }
-        assert_eq!(told(&heard), [Told::Filled(vec![(0, 0, 100, 50)])]);
+        assert_eq!(
+            told(&heard),
+            [Told::Other, Told::Filled(vec![(0, 0, 100, 50)])],
+            "starved until a buffer is lent"
+        );
         (streams, heard, now + Duration::from_secs(1))
     }
 
@@ -3610,20 +3778,54 @@ mod tests {
         assert!(heard.try_recv().expect("developed").is_err());
     }
 
+    /// The frame shows the monitor at its new size, which the shot's old
+    /// layout read past the end of.
+    #[test]
+    fn a_shot_of_a_monitor_that_changes_draws_it_as_it_now_is() {
+        let (mut streams, mut engine) = (streams(), Engine::default());
+        let mut monitor = screens().remove(0);
+        monitor.desk = (0, 0, 2, 2);
+        streams.screens(vec![monitor.clone()], Some(&mut engine));
+        let heard = shoot(&mut streams, &mut engine, (0, 0, 2, 2));
+
+        monitor.desk = (0, 0, 1, 1);
+        streams.screens(vec![monitor], Some(&mut engine));
+        streams.captured(
+            1,
+            1,
+            Ok(frame((1, 1), 10)),
+            None,
+            &mut engine,
+            Instant::now(),
+        );
+
+        let desk = heard.try_recv().expect("developed").expect("a desk");
+        assert_eq!(blue(&desk), [10, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_shot_fails_when_its_monitor_leaves() {
+        let (mut streams, mut engine) = (streams(), Engine::default());
+        let heard = shoot(&mut streams, &mut engine, (1, 0, 1, 1));
+
+        streams.screens(screens().drain(..1).collect(), Some(&mut engine));
+
+        assert!(heard.try_recv().expect("developed").is_err());
+        assert_eq!(engine.stopped, [2]);
+    }
+
     #[test]
     fn a_shot_fails_when_the_engine_stops_a_capture_it_waits_on() {
         let (mut streams, mut engine) = (streams(), Engine::default());
-        let (developed, heard) = mpsc::channel();
-        streams.shoot(
-            StreamId::numbered(9),
-            Ok((0, 0, 2, 1)),
-            Vec::new(),
-            Box::new(move |desk| developed.send(desk).expect("heard")),
+        let heard = shoot(&mut streams, &mut engine, (0, 0, 2, 1));
+
+        streams.capture_ended(
+            2,
+            Some("viz ran out".into()),
             None,
             Some(&mut engine),
+            Instant::now(),
         );
-
-        streams.capture_ended(2, Some("viz ran out".into()), Some(&mut engine));
 
         assert_eq!(
             heard.try_recv().expect("developed"),
@@ -3710,7 +3912,7 @@ mod tests {
     fn a_browser_window_shot_draws_the_views_it_holds_over_its_page() {
         let (mut streams, mut engine) = (streams(), Engine::default());
         // A title bar page, with the whole chat a view under it.
-        streams.browser_windows(&holding(&[("6", (0, 1, 2, 1))]), None);
+        streams.browser_windows(&holding(&[("6", (0, 1, 2, 1))]), None, None, Instant::now());
         let heard = shoot_one(&mut streams, &mut engine);
         assert_eq!(engine.browser_windows, ["1", "6"]);
 
@@ -3744,7 +3946,12 @@ mod tests {
     #[test]
     fn a_browser_window_shot_fails_when_a_view_cannot_be_captured() {
         let (mut streams, mut engine) = (streams(), Engine::default());
-        streams.browser_windows(&holding(&[("closed", (0, 0, 1, 1))]), None);
+        streams.browser_windows(
+            &holding(&[("closed", (0, 0, 1, 1))]),
+            None,
+            None,
+            Instant::now(),
+        );
 
         let heard = shoot_one(&mut streams, &mut engine);
 
@@ -3758,10 +3965,16 @@ mod tests {
     #[test]
     fn a_browser_window_shot_fails_when_the_engine_stops_a_views_capture() {
         let (mut streams, mut engine) = (streams(), Engine::default());
-        streams.browser_windows(&holding(&[("6", (0, 0, 1, 1))]), None);
+        streams.browser_windows(&holding(&[("6", (0, 0, 1, 1))]), None, None, Instant::now());
         let heard = shoot_one(&mut streams, &mut engine);
 
-        streams.capture_ended(BROWSER_WINDOW + 1, None, Some(&mut engine));
+        streams.capture_ended(
+            BROWSER_WINDOW + 1,
+            None,
+            None,
+            Some(&mut engine),
+            Instant::now(),
+        );
 
         assert_eq!(
             heard.try_recv().expect("developed"),
@@ -3784,7 +3997,13 @@ mod tests {
             Some(&mut engine),
         );
 
-        streams.capture_ended(BROWSER_WINDOW, None, Some(&mut engine));
+        streams.capture_ended(
+            BROWSER_WINDOW,
+            None,
+            None,
+            Some(&mut engine),
+            Instant::now(),
+        );
 
         assert_eq!(
             heard.try_recv().expect("developed"),
@@ -4133,7 +4352,15 @@ mod tests {
         let stream = start_monitor_for_a_client(&mut streams, &mut engine, &heard);
         let mappings = [0, 1].map(|_| Arc::new(Mapping::new(c"test", 4).expect("a memfd")));
         let now = Instant::now();
-        lend_and_fill(&mut streams, &mut engine, stream, 10, &mappings, now);
+        lend_and_fill(
+            &mut streams,
+            &mut engine,
+            stream,
+            (1, 1),
+            10,
+            &mappings,
+            now,
+        );
         streams.captured(1, 1, Ok(frame((1, 1), 9)), None, &mut engine, now);
         let filled = |heard: &Channel<ToPipewire>| {
             std::iter::from_fn(|| heard.try_recv().ok())
@@ -4164,6 +4391,18 @@ mod tests {
         assert_eq!(unsafe { mappings[1].bytes() }[0], 7, "the newest frame");
     }
 
+    /// Lends `stream` two buffers at 60 frames a second and sends it a frame.
+    fn send_a_monitors_first_frame(
+        streams: &mut Streams,
+        engine: &mut Engine,
+        stream: StreamId,
+        now: Instant,
+    ) {
+        let mappings = [0, 1].map(|_| Arc::new(Mapping::new(c"test", 4).expect("a memfd")));
+        lend_and_fill(streams, engine, stream, (1, 1), 60, &mappings, now);
+        streams.captured(1, 1, Ok(frame((1, 1), 9)), None, engine, now);
+    }
+
     /// A cast of a monitor that refreshes 15 times a second captures and
     /// sends at most 15 frames a second, though its consumer takes 60.
     #[test]
@@ -4177,9 +4416,7 @@ mod tests {
         let stream = start_monitor_for_a_client(&mut streams, &mut engine, &heard);
         assert_eq!(engine.framerates, [15], "the capture");
         let now = Instant::now();
-        let mappings = [0, 1].map(|_| Arc::new(Mapping::new(c"test", 4).expect("a memfd")));
-        lend_and_fill(&mut streams, &mut engine, stream, 60, &mappings, now);
-        streams.captured(1, 1, Ok(frame((1, 1), 9)), None, &mut engine, now);
+        send_a_monitors_first_frame(&mut streams, &mut engine, stream, now);
 
         let soon = now + Duration::from_millis(20);
         let due = streams.captured(1, 2, Ok(frame((1, 1), 5)), None, &mut engine, soon);
@@ -4197,9 +4434,7 @@ mod tests {
         let mut engine = Engine::default();
         let stream = start_monitor_for_a_client(&mut streams, &mut engine, &heard);
         let now = Instant::now();
-        let mappings = [0, 1].map(|_| Arc::new(Mapping::new(c"test", 4).expect("a memfd")));
-        lend_and_fill(&mut streams, &mut engine, stream, 60, &mappings, now);
-        streams.captured(1, 1, Ok(frame((1, 1), 9)), None, &mut engine, now);
+        send_a_monitors_first_frame(&mut streams, &mut engine, stream, now);
 
         let mut slow = screens();
         slow[0].framerate = 15;
@@ -4272,7 +4507,7 @@ mod tests {
         let mut streams = Streams::new(channel().0, to_clients, None);
         let mut engine = Engine::default();
         // A view past the page's right edge is cut there.
-        streams.browser_windows(&holding(&[("6", (1, 1, 2, 1))]), None);
+        streams.browser_windows(&holding(&[("6", (1, 1, 2, 1))]), None, None, Instant::now());
         browser_window_cast(&mut streams, &mut engine);
         assert_eq!(engine.browser_windows, ["1", "6"]);
         let shows = Shows::BrowserWindow(BROWSER_WINDOW);
@@ -4323,10 +4558,15 @@ mod tests {
     fn a_browser_window_casts_views_follow_the_app() {
         let mut streams = Streams::new(channel().0, channel().0, None);
         let mut engine = Engine::default();
-        streams.browser_windows(&holding(&[("6", (0, 0, 1, 1))]), None);
+        streams.browser_windows(&holding(&[("6", (0, 0, 1, 1))]), None, None, Instant::now());
         browser_window_cast(&mut streams, &mut engine);
 
-        streams.browser_windows(&holding(&[("7", (0, 0, 1, 1))]), Some(&mut engine));
+        streams.browser_windows(
+            &holding(&[("7", (0, 0, 1, 1))]),
+            None,
+            Some(&mut engine),
+            Instant::now(),
+        );
 
         assert_eq!(engine.browser_windows, ["1", "6", "7"]);
         assert_eq!(engine.stopped, [BROWSER_WINDOW + 1]);
@@ -4347,17 +4587,30 @@ mod tests {
         let (to_clients, heard) = channel();
         let mut streams = Streams::new(channel().0, to_clients, None);
         let mut engine = Engine::default();
-        streams.browser_windows(&holding(&[("6", (0, 0, 1, 1)), ("7", (0, 0, 1, 1))]), None);
+        streams.browser_windows(
+            &holding(&[("6", (0, 0, 1, 1)), ("7", (0, 0, 1, 1))]),
+            None,
+            None,
+            Instant::now(),
+        );
         browser_window_cast(&mut streams, &mut engine);
 
-        streams.capture_ended(BROWSER_WINDOW + 1, None, Some(&mut engine));
+        streams.capture_ended(
+            BROWSER_WINDOW + 1,
+            None,
+            None,
+            Some(&mut engine),
+            Instant::now(),
+        );
         assert_eq!(streams.pages[&BROWSER_WINDOW].views.len(), 1);
         assert!(heard.try_recv().is_err(), "the cast goes on");
 
         streams.capture_ended(
             BROWSER_WINDOW + 2,
             Some("viz ran out".into()),
+            None,
             Some(&mut engine),
+            Instant::now(),
         );
         // Its consumer hears it start, then end.
         assert!(matches!(heard.try_recv(), Ok(ToPipewire::Start { .. })));
@@ -4368,6 +4621,135 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// A client's cast of browser window "1", a 2x2 page of 1s with `views`
+    /// drawn over it in 5s, sending 10 frames a second. It was sent its first
+    /// frame at the instant returned, and holds a buffer for the next.
+    fn a_filling_browser_window_cast(
+        views: &[(&str, Rect)],
+    ) -> (Streams, Engine, Channel<ToPipewire>, Instant) {
+        let (to_clients, heard) = channel();
+        let mut streams = Streams::new(channel().0, to_clients, None);
+        let mut engine = Engine::default();
+        let now = Instant::now();
+        streams.browser_windows(&holding(views), None, None, now);
+        let stream = browser_window_cast(&mut streams, &mut engine);
+        let page = painted((2, 2), &[1; 4]);
+        streams.captured(BROWSER_WINDOW, 1, Ok(page), None, &mut engine, now);
+        for at in 1..=views.len() as CaptureId {
+            let drawn = Ok(frame((1, 1), 5));
+            streams.captured(BROWSER_WINDOW + at, 1, drawn, None, &mut engine, now);
+        }
+        let mappings = [0, 1].map(|_| Arc::new(Mapping::new(c"test", 16).expect("a memfd")));
+        lend_and_fill(
+            &mut streams,
+            &mut engine,
+            stream,
+            (2, 2),
+            10,
+            &mappings,
+            now,
+        );
+        assert_eq!(told(&heard).last(), Some(&Told::Filled(vec![PAGE])));
+        (streams, engine, heard, now)
+    }
+
+    /// The whole of [`a_filling_browser_window_cast`]'s page.
+    const PAGE: Rect = (0, 0, 2, 2);
+
+    /// Until a new view draws, a waiting frame of its window cannot be drawn.
+    /// Waking for it would wake again at once.
+    #[test]
+    fn a_frame_a_new_view_holds_back_wakes_nothing_until_the_view_draws() {
+        let (mut streams, mut engine, heard, now) = a_filling_browser_window_cast(&[]);
+        let page = painted((2, 2), &[2; 4]);
+        let due = now + Duration::from_millis(100);
+        assert_eq!(
+            streams.captured(BROWSER_WINDOW, 2, Ok(page), None, &mut engine, now),
+            Some(due)
+        );
+
+        let views = holding(&[("6", (0, 0, 1, 1))]);
+        streams.browser_windows(&views, None, Some(&mut engine), now);
+
+        assert_eq!(streams.tick(None, due), None);
+        assert_eq!(told(&heard), []);
+        let view = frame((1, 1), 5);
+        streams.captured(BROWSER_WINDOW + 1, 1, Ok(view), None, &mut engine, due);
+        assert_eq!(told(&heard), [Told::Filled(vec![PAGE, PAGE])]);
+    }
+
+    /// Between asking for a resize and its new buffers, no frame can be drawn.
+    #[test]
+    fn a_frame_waiting_as_its_source_changes_size_wakes_nothing() {
+        let (mut streams, mut engine, heard, now) = a_filling_browser_window_cast(&[]);
+        let page = painted((2, 2), &[2; 4]);
+        streams.captured(BROWSER_WINDOW, 2, Ok(page), None, &mut engine, now);
+
+        for id in [3, 4] {
+            let grown = Ok(frame((3, 3), 2));
+            let due = streams.captured(BROWSER_WINDOW, id, grown, None, &mut engine, now);
+            assert_eq!(due, None);
+        }
+
+        assert_eq!(told(&heard), [Told::Other], "one resize");
+    }
+
+    /// The page is a capture of its own, which a view leaving or moving does
+    /// not damage.
+    #[test]
+    fn a_view_that_leaves_or_moves_is_drawn_so_in_its_windows_cast() {
+        let listed = |views: &[(&str, Rect)]| {
+            let (mut streams, mut engine, heard, now) =
+                a_filling_browser_window_cast(&[("6", (0, 0, 1, 1))]);
+            let later = now + Duration::from_secs(1);
+            streams.browser_windows(&holding(views), None, Some(&mut engine), later);
+            told(&heard)
+        };
+
+        assert_eq!(listed(&[]), [Told::Filled(vec![PAGE])], "gone");
+        assert_eq!(
+            listed(&[("6", (1, 0, 1, 1))]),
+            [Told::Filled(vec![PAGE])],
+            "moved"
+        );
+        assert_eq!(listed(&[("6", (0, 0, 1, 1))]), [], "listed again");
+    }
+
+    #[test]
+    fn a_view_that_closes_leaves_its_windows_cast() {
+        let (mut streams, mut engine, heard, now) =
+            a_filling_browser_window_cast(&[("6", (0, 0, 1, 1))]);
+        let later = now + Duration::from_secs(1);
+
+        streams.capture_ended(BROWSER_WINDOW + 1, None, None, Some(&mut engine), later);
+
+        assert_eq!(told(&heard), [Told::Filled(vec![PAGE])]);
+    }
+
+    /// Pauses [`a_filling_cast`], commits its window at `size`, and resumes
+    /// it. Returns what its client is told once it resumes.
+    fn told_after_a_pause(size: (i32, i32)) -> Vec<Told> {
+        let (mut streams, heard, now) = a_filling_cast();
+        let stream = StreamId::numbered(1);
+        streams.news(ToWayland::Filling { stream, on: false }, None, None, now);
+        let shot = shot_of((size.0 as u32, size.1 as u32), Transform::Normal);
+        streams.kept(commit("app-1", size), Ok(shot.snapshot), None, now);
+        assert_eq!(told(&heard), [], "paused");
+
+        streams.news(ToWayland::Filling { stream, on: true }, None, None, now);
+
+        told(&heard)
+    }
+
+    #[test]
+    fn a_cast_shows_what_changed_while_it_was_paused_when_it_resumes() {
+        assert_eq!(
+            told_after_a_pause((100, 50)),
+            [Told::Filled(vec![(0, 0, 100, 50)])]
+        );
+        assert_eq!(told_after_a_pause((60, 30)), [Told::Other], "a resize");
     }
 
     /// A browser window's cast stopped before its page drew still ends

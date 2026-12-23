@@ -73,6 +73,9 @@ pub struct Runtime {
     /// so the next one launches again those the crash took. See
     /// `domicile_compositor::launches`.
     pub launches: PathBuf,
+    /// The last config the compositor took up, kept across a restart of the
+    /// compositor or the desktop. See `domicile_compositor::kept_config`.
+    pub kept_config: PathBuf,
     /// Written when a stop ends `--agents-full-control`, so a compositor
     /// started after a crash asks too. See [`give_agents_full_control`].
     pub agents_full_control_ended: PathBuf,
@@ -243,6 +246,13 @@ pub fn composite_on_the_cpu(engine: &mut Spawn) {
     engine.args.push("--disable-gpu".into());
 }
 
+/// Makes a [`compositor`] run the defaults while its config is missing, and
+/// take the config up once Settings creates it.
+pub fn let_the_config_come_later(compositor: &mut Spawn) {
+    compositor.args.push("--config-may-come-later".into());
+    compositor.args.push("yes".into());
+}
+
 /// Makes a [`compositor`] hand the engine windows in shared memory, for an
 /// engine that composites on the CPU. See [`crate::software_compositing`].
 pub fn send_frames_in_memory(compositor: &mut Spawn) {
@@ -341,6 +351,8 @@ pub fn compositor(
         runtime.broker.clone().into(),
         "--launches".into(),
         runtime.launches.clone().into(),
+        "--kept-config".into(),
+        runtime.kept_config.clone().into(),
         "--electron-entries".into(),
         runtime.electron_entries.clone().into(),
         // `supervise::Running` gives it the socket; see `crate::kept_lock`.
@@ -357,9 +369,10 @@ pub fn compositor(
         args.push("--scope-clients".into());
         args.push("yes".into());
     }
-    Spawn {
+    compositor_with(
+        compositor,
         args,
-        env: vec![
+        vec![
             (VARIABLE.to_string(), runtime.control.clone().into()),
             (
                 ELECTRON_VARIABLE.to_string(),
@@ -381,6 +394,18 @@ pub fn compositor(
                     .into(),
             ),
         ],
+    )
+}
+
+/// The compositor's program, run with `args`.
+pub fn compositor_with(
+    compositor: &Path,
+    args: Vec<OsString>,
+    env: Vec<(String, OsString)>,
+) -> Spawn {
+    Spawn {
+        args,
+        env,
         program: compositor.to_path_buf(),
     }
 }

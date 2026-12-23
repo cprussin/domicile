@@ -447,6 +447,11 @@ export const domicilePreset = definePreset({
           danger: {
             value: { _light: "{colors.red.600}", base: "{colors.red.500}" },
           },
+          // A `danger` button's fill, dark enough for `onDanger` text in either
+          // theme; `danger` itself is lighter on dark, for red text.
+          dangerFill: {
+            value: "{colors.red.600}",
+          },
           dangerSoft: {
             value:
               "color-mix(in oklab, {colors.danger} 70%, {colors.background})",
@@ -520,8 +525,7 @@ export const domicilePreset = definePreset({
           onAgent: {
             value: "white",
           },
-          // Text on a `danger` fill. Theme-independent, so it reads the same
-          // on the red in either theme.
+          // Text on a `dangerFill`, one white as it is one red.
           onDanger: {
             value: "white",
           },
@@ -577,7 +581,7 @@ export const domicilePreset = definePreset({
             value: "color-mix(in oklab, currentcolor 75%, transparent)",
           },
           warning: {
-            value: { _light: "{colors.amber.700}", base: "{colors.amber.500}" },
+            value: { _light: "{colors.amber.800}", base: "{colors.amber.500}" },
           },
         }),
         shadows: {
@@ -713,13 +717,16 @@ export const domicilePreset = definePreset({
         spacing: quarterStepSpacing,
         zIndex: {
           // Above everything, so an open panel can't be used while locked and
-          // the veil blurs the whole desk. The highest z-index there is, since
-          // a shell stacks its windows at depths of its own.
-          lock: { value: "2147483647" },
+          // the veil blurs the whole desk. Near the highest z-index there is,
+          // since a shell stacks its windows at depths of its own.
+          //
+          // Six digits each, since a built shell's CSS keeps no more:
+          // 2147483647 and 2147483646 would both come out as 2147480000.
+          lock: { value: "2147480000" },
           // Popups and dialogs: over every window, a fullscreen one's
           // included, for the same reason.
-          modal: { value: "2147483646" },
-          modalBackdrop: { value: "2147483645" },
+          modal: { value: "2147470000" },
+          modalBackdrop: { value: "2147460000" },
           // Below windows a shell raises, such as a fullscreen one, and
           // below modals so it never covers a dialog.
           toast: { value: "199" },

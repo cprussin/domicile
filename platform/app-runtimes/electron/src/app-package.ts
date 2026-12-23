@@ -1,6 +1,6 @@
 // The app's package.json: what Electron reads to name and start an app.
 
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
@@ -38,18 +38,20 @@ export const readAppPackage = async (
 ): Promise<Result<AppPackage, string>> => {
   const path = join(app, "package.json");
   const parsed = manifest.safeParse(JSON.parse(await readFile(path, "utf8")));
-  return parsed.success
-    ? Ok({
-        appId:
-          parsed.data.desktopName?.replace(/\.desktop$/, "") ??
-          parsed.data.name,
-        esm: isEsm(parsed.data.main, parsed.data.type),
-        main: join(app, parsed.data.main),
-        name: parsed.data.name,
-        productName: parsed.data.productName ?? parsed.data.name,
-        version: parsed.data.version,
-      })
-    : Err(`${path} has no name or version`);
+  if (parsed.success) {
+    const main = await mainFile(join(app, parsed.data.main));
+    return Ok({
+      appId:
+        parsed.data.desktopName?.replace(/\.desktop$/, "") ?? parsed.data.name,
+      esm: isEsm(main, parsed.data.type),
+      main,
+      name: parsed.data.name,
+      productName: parsed.data.productName ?? parsed.data.name,
+      version: parsed.data.version,
+    });
+  } else {
+    return Err(`${path} has no name or version`);
+  }
 };
 
 const isEsm = (main: string, type: unknown) => {
@@ -62,6 +64,35 @@ const isEsm = (main: string, type: unknown) => {
     }
     default: {
       return type === "module";
+    }
+  }
+};
+
+/**
+ * The file `main` names, found as `require` finds it, which `import` doesn't.
+ * With none there, `main` itself, whose import then fails naming it.
+ */
+const mainFile = async (main: string) => {
+  for (const path of [main, `${main}.js`, join(main, "index.js")]) {
+    if (await isFile(path)) {
+      return path;
+    }
+  }
+  return main;
+};
+
+const isFile = async (path: string) => {
+  try {
+    return (await stat(path)).isFile();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      (error.code === "ENOENT" || error.code === "ENOTDIR")
+    ) {
+      return false;
+    } else {
+      throw error;
     }
   }
 };

@@ -28,7 +28,8 @@ await setPowered(domicile, "/org/bluez/hci0", false);
   `disconnect`, `pair` (then trusts the device) and `forget`.
 - `pair` registers no agent, so only devices that need no code pair.
 - An `Err` is a D-Bus failure, such as BlueZ not running or an adapter
-  blocked by rfkill.
+  blocked by rfkill. The watch goes on after one, and tries again, up to a
+  minute apart, while there is no system bus.
 - A bug or an unexpected reply shape throws, logged to the console.
 - **Lock:** `watchBluetooth` works while the desktop is locked, so a lock
   screen can show Bluetooth. Every request fails with `locked`

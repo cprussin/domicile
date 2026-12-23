@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { defineOptions, option } from "@domicile-desktop/sdk/options";
 import { act, renderHook } from "@testing-library/react";
 
@@ -11,7 +11,7 @@ const OPTIONS = defineOptions({
 
 describe("useShellOptions", () => {
   it("is the defaults while the config sets none", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
 
     const { result } = renderHook(() =>
       useShellOptions(fake.domicile, OPTIONS),
@@ -21,8 +21,8 @@ describe("useShellOptions", () => {
   });
 
   it("follows the config's values as they change", () => {
-    const fake = new FakeDomicileHost();
-    fake.set({ shellOptions: '{"clock":{"format":"12h"}}' });
+    const fake = new FakeDesktop();
+    fake.set({ shell: { options: { clock: { format: "12h" } } } });
 
     const { result } = renderHook(() =>
       useShellOptions(fake.domicile, OPTIONS),
@@ -30,7 +30,7 @@ describe("useShellOptions", () => {
     expect(result.current).toEqual({ clock: { format: "12h" } });
 
     act(() => {
-      fake.set({ shellOptions: "{}" });
+      fake.set({ shell: { options: {} } });
     });
     expect(result.current).toEqual({ clock: { format: "24h" } });
   });

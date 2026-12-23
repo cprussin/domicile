@@ -24,7 +24,8 @@ const bookmarkSchema = z.strictObject({
     .optional(),
   url: z
     .string()
-    .regex(/^https?:\/\/./i, "a bookmark's URL must be http or https"),
+    .regex(/^https?:\/\/./i, "a bookmark's URL must be http or https")
+    .refine((url) => URL.canParse(url), "a bookmark's URL must be valid"),
 });
 
 /** A shell's bookmarks, as its config gives them. */

@@ -2722,8 +2722,8 @@ pub struct FilledPassword {
     pub value: Passphrase,
 }
 
-/// A monitor's device pixels per logical pixel, such as 1.5. Always finite
-/// and above zero: a message with any other scale does not parse.
+/// A monitor's device pixels per logical pixel, such as 1.5. Always
+/// from 0.01 to 100: a message with any other does not parse.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "f64", into = "f64")]
 pub struct Scale(f64);
@@ -2750,12 +2750,11 @@ impl TryFrom<f64> for Scale {
     type Error = String;
 
     fn try_from(scale: f64) -> Result<Self, Self::Error> {
-        if scale.is_finite() && scale > 0.0 {
+        // Past any screen's, and what a size is still divided by safely.
+        if (0.01..=100.0).contains(&scale) {
             Ok(Scale(scale))
         } else {
-            Err(format!(
-                "a scale must be finite and above zero, not {scale}"
-            ))
+            Err(format!("a scale must be from 0.01 to 100, not {scale}"))
         }
     }
 }
@@ -2778,9 +2777,9 @@ pub enum SystemRequest {
     /// the file.
     ReadFile {
         path: String,
-        #[serde(default)]
+        #[serde(default, deserialize_with = "whole_number")]
         offset: u64,
-        #[serde(default)]
+        #[serde(default, deserialize_with = "optional_whole_number")]
         length: Option<u64>,
     },
     /// Write a whole file, creating it if needed. Answered with
@@ -2988,7 +2987,9 @@ pub enum SystemRequest {
     /// [`SystemEvent::Link`] per link. [`SystemRequest::Unwatch`] ends it.
     ///
     /// `schemes` are without the colon, such as `mailto`, in any case. A
-    /// link goes to the page that claimed its scheme last.
+    /// link goes to the page that claimed its scheme last. `http`, `https`,
+    /// `file` and `domicile` fail [`SystemErrorKind::InvalidInput`], since
+    /// `domicile open` opens those itself.
     ClaimLinks { schemes: Vec<String> },
     /// Hand `url` to the page that claimed its scheme with
     /// [`SystemRequest::ClaimLinks`]. `app_id` is the desktop file id of the
@@ -3081,7 +3082,16 @@ pub enum SystemRequest {
     /// [`CapturingKind::Agent`] until [`SystemRequest::Unwatch`] or the
     /// caller going away. When the shell stops it, ends with
     /// [`SystemEnd::Stopped`]. `domicile agent` sends this.
-    Agent { agent: String },
+    ///
+    /// `sign_in` names the one sign-in an agent that signs in comes by. Such
+    /// an agent is remembered by it as well as by name, so another that signs
+    /// in under the same name is asked about. An agent on this computer has
+    /// none.
+    Agent {
+        agent: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sign_in: Option<String>,
+    },
     /// Note that the agent this id let in did `said`, for the shell to list.
     /// No reply.
     AgentDid { said: String },
@@ -3626,13 +3636,24 @@ pub enum SystemErrorKind {
     Other,
 }
 
-/// A whole number the browser wrote. Its JSON numbers are doubles, which it
-/// writes with a `.0`, and which hold every integer up to 2^53 exactly: a
-/// serial, which is microseconds since the epoch, is far below that.
+/// A whole number the browser wrote. Its JSON numbers past 2^31 - 1 are
+/// doubles, which it writes with a `.0`, and which hold every integer up to
+/// 2^53 exactly: a serial, which is microseconds since the epoch, and a file's
+/// size are far below that.
 fn whole_number<'de, D: serde::Deserializer<'de>>(written: D) -> Result<u64, D::Error> {
-    let number = f64::deserialize(written)?;
+    whole(f64::deserialize(written)?)
+}
+
+/// [`whole_number`], or none.
+fn optional_whole_number<'de, D: serde::Deserializer<'de>>(
+    written: D,
+) -> Result<Option<u64>, D::Error> {
+    Option::<f64>::deserialize(written)?.map(whole).transpose()
+}
+
+fn whole<E: serde::de::Error>(number: f64) -> Result<u64, E> {
     if number < 0.0 || number.fract() != 0.0 || number > 9_007_199_254_740_992.0 {
-        return Err(serde::de::Error::custom(format!(
+        return Err(E::custom(format!(
             "{number} is not a whole number the browser writes exactly"
         )));
     }
@@ -3823,6 +3844,8 @@ pub struct MonitorInfo {
     pub names: Vec<String>,
     /// Whether it is driven in HDR10.
     pub hdr: DisplayHdr,
+    /// Its mode in physical pixels, not turned.
+    pub mode: [u32; 2],
 }
 
 /// A display as `domicile list-displays` prints it. See
@@ -4607,6 +4630,24 @@ mod wire_names {
             serde_json::from_str::<ChromeMessage>(sent).expect("the SDK's own wire form"),
             ChromeMessage::SetDesktopSize {
                 size: [1600.0, 1200.0]
+            }
+        );
+    }
+
+    /// The engine rewrites the SDK's request and writes a number past
+    /// 2^31 - 1 as a double.
+    #[test]
+    fn a_read_past_2_gib_as_the_engine_rewrites_it_parses() {
+        let sent = r#"{"type":"system_request","id":1,"request":{"call":"read_file","path":"/x","offset":4294967340.0,"length":2147483648.0}}"#;
+        assert_eq!(
+            serde_json::from_str::<ChromeMessage>(sent).expect("the engine's own wire form"),
+            ChromeMessage::SystemRequest {
+                id: 1,
+                request: SystemRequest::ReadFile {
+                    path: "/x".to_string(),
+                    offset: 4_294_967_340,
+                    length: Some(2_147_483_648),
+                },
             }
         );
     }

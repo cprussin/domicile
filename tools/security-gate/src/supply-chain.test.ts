@@ -79,6 +79,10 @@ describe("supplyChainFindings", () => {
           ({ path }) => path,
         ),
       ).toEqual(["patches/vite.patch"]);
+      // Signed by the change to the file, which its name doesn't say.
+      expect(
+        patchFileFindings(["patches/vite.patch"], named)[0]?.subject,
+      ).toBeUndefined();
       expect(
         patchFilesOf(
           patched({
@@ -261,6 +265,33 @@ describe("supplyChainFindings", () => {
           },
         ]),
       ).toEqual(["new-dependency Cargo.lock"]);
+    });
+
+    it("flags a crate from anywhere but crates.io, under any name, by where from", () => {
+      const from = (source: string) =>
+        supplyChainFindings([
+          {
+            after: crate("serde", "1.0.0", source),
+            before: crate("serde", "1.0.0", registry),
+            path: "Cargo.lock",
+          },
+        ]);
+      const git = from("git+https://x.test/serde#aaa");
+      expect(git.map(({ rule }) => rule)).toEqual(["new-dependency"]);
+      expect(from("git+https://x.test/serde#bbb")).not.toEqual(git);
+      expect(from("registry+https://x.test/index")).toHaveLength(1);
+      // TOML spelled another way, and text that isn't TOML.
+      const spelled = (entry: string) =>
+        supplyChainFindings([
+          { after: `[[package]]\n${entry}\n`, before: "", path: "Cargo.lock" },
+        ]);
+      const quoted = spelled(`"name" = 'a'\n"source" = 'git+https://x.test/a'`);
+      expect(quoted).toHaveLength(1);
+      expect(
+        spelled(`"name" = 'b'\n"source" = 'git+https://x.test/a'`),
+      ).not.toEqual(quoted);
+      expect(spelled("name = ")).toHaveLength(1);
+      expect(spelled("version = '1'")).toHaveLength(1);
     });
   });
 
@@ -484,6 +515,71 @@ describe("supplyChainFindings", () => {
           },
         ]),
       ).toEqual(["nix-fetch e.nix", "nix-fetch f.nix", "nix-fetch g.nix"]);
+    });
+
+    it("flags a fetcher that names another repository or package without a URL", () => {
+      const fetched = (owner: string, rev = "1") =>
+        `{ src = fetchFromGitHub { owner = "${owner}"; repo = "x"; rev = "${rev}"; }; }`;
+      const nix = (before: string, after: string) =>
+        supplyChainFindings([{ after, before, path: "a.nix" }]);
+      expect(nix(fetched("a"), `# note\n${fetched("a")}`)).toEqual([]);
+      expect(nix(fetched("a"), fetched("a", "2"))).toHaveLength(1);
+      expect(
+        nix(fetched("a"), fetched("a").replace('"a"', "''b''")),
+      ).toHaveLength(1);
+      // A value with a `;` in it, and one traded with a comment's.
+      expect(
+        nix(
+          fetched("a", "1").replace('"1"', "with pins; good"),
+          fetched("a", "1").replace('"1"', "with pins; evil"),
+        ),
+      ).toHaveLength(1);
+      const wrapped = (rev: string) =>
+        `fetchgit {\nowner = "a"; rev = # pin;\n"${rev}";\n}`;
+      expect(nix(wrapped("1"), wrapped("2"))).toHaveLength(1);
+      expect(
+        nix(fetched("a"), `${fetched("a")}\n{ inherit (pkgs) lib; }`),
+      ).toEqual([]);
+      for (const value of [
+        'with pins;\n"REV"',
+        'let x = 1;\nin "REV"',
+        'let # in\nx = "in";\nin "REV"',
+        '{\na = "REV";\nb = 1;\n}.a',
+        '{\nb = 1;\na = "REV"; }.a',
+      ]) {
+        const set = (rev: string) =>
+          `fetchgit {\nrev = ${value.replace("REV", rev)};\n}`;
+        expect(nix(set("1"), set("2"))).toHaveLength(1);
+      }
+      const inherited = (from: string) =>
+        `fetchgit {\ninherit (import ./${from}.nix { v = 1; })\nowner rev;\n}`;
+      expect(nix(inherited("a"), inherited("b"))).toHaveLength(1);
+      for (const comment of ["# v1", "/* v1 */"]) {
+        const after = (check: string) =>
+          `fetchgit {\nrev = "1"; ${comment}\ndoCheck = ${check};\n}`;
+        expect(nix(after("false"), after("true"))).toEqual([]);
+      }
+      const quoted = (rev: string) =>
+        `fetchgit {\n"rev" = "${rev}";\nowner /* its */ = "${rev}"; }`;
+      expect(nix(quoted("1"), quoted("2"))).toHaveLength(1);
+      const revs = (one: string, other: string) =>
+        `fetchgit {\n${one}rev = "1";\n${other}rev = "2";\n}`;
+      expect(nix(revs("", "# "), revs("# ", ""))).toHaveLength(1);
+      expect(
+        nix(fetched("a"), `${fetched("a")}\n{ fetchSubmodules = true; }`),
+      ).toEqual([]);
+      // Two repositories, each owner and name known, paired anew.
+      expect(
+        nix(
+          `${fetched("a")} ${fetched("b").replace('"x"', '"y"')}`,
+          `${fetched("b")} ${fetched("a").replace('"x"', '"y"')}`,
+        ),
+      ).toHaveLength(1);
+      expect(nix(fetched("a"), fetched("b"))).toHaveLength(1);
+      expect(nix("{ }", fetched("a"))).not.toEqual(nix("{ }", fetched("b")));
+      expect(nix('{ owner = "a"; }', '{ owner = "b"; pname = "c"; }')).toEqual(
+        [],
+      );
     });
   });
 });

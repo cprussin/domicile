@@ -308,7 +308,11 @@ pub const COMMANDS: &[Command] = &[
                     "With `--id`, bring app `<id>`'s open window to the front, \
                      or also load the address in it, instead of opening another",
                 ),
-                ("--which", "Print the app `open` would use, and open nothing"),
+                (
+                    "--which",
+                    "Print the app `open` would use, or nothing if Domicile \
+                     opens it itself, as it does a link. Opens nothing",
+                ),
                 (
                     "--agent <session>",
                     "Open a file's app held by that agent session's seat, \
@@ -888,6 +892,8 @@ pub const COMMANDS: &[Command] = &[
              frame production, the GPU, page flips and input. It waits for the \
              engine to attach first; do what is slow while it records. Open it at \
              https://ui.perfetto.dev.",
+            "Needs Perfetto, which the Nix package ships. Elsewhere, install your \
+             distribution's `perfetto` package.",
         ],
         sections: &[Section {
             title: "Options",
@@ -995,7 +1001,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "agent",
         group: Group::Agents,
-        takes: "<name>",
+        takes: "[--sign-in <id>] <name>",
         summary: "Ask to let an agent in",
         forms: &[],
         about: &[
@@ -1004,6 +1010,8 @@ pub const COMMANDS: &[Command] = &[
              stdin shows in the bar as what it did. It stays in until stdin ends.",
             "Each line's `session` is what `--agent` takes, for its own pointer \
              and keyboard.",
+            "`--sign-in` tells apart agents that signed in under one name, so \
+             each is remembered on its own.",
         ],
         sections: &[],
         examples: &[],

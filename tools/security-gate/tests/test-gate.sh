@@ -232,13 +232,13 @@ held_from() { # base head
     | jq -r '[.held[].subject] | join(" ")'
 }
 expect "a file renamed to package.json is held for its scripts and origins" \
-  '["scripts","bin","directories"] {"origins":["\"https://a.example\""]}' \
+  '[["scripts",null,{"build":"true"}]] {"origins":["\"https://a.example\""]}' \
   "$(held_from "$notes" "$manifest")"
 mkdir -p other && git mv pkg/package.json other/package.json
 elsewhere="$(commit "another shell's manifest")"
 # Its scripts count twice: removed at the old path and added at the new one.
 expect "one moved to another directory is held for its scripts and origins" \
-  '["scripts","bin","directories"] ["scripts","bin","directories"] {"origins":["\"https://a.example\""]}' \
+  '[["scripts",{"build":"true"},null]] [["scripts",null,{"build":"true"}]] {"origins":["\"https://a.example\""]}' \
   "$(held_from "$manifest" "$elsewhere")"
 
 mv "$WORK/keys.asc" "$WORK/gone.asc"

@@ -838,8 +838,8 @@ export const windowStateSchema = z.enum([
 ]);
 
 /**
- * A monitor's device pixels per logical pixel, such as 1.5. Always finite
- * and above zero: a message with any other scale does not parse.
+ * A monitor's device pixels per logical pixel, such as 1.5. Always
+ * from 0.01 to 100: a message with any other does not parse.
  */
 export const scaleSchema = z.number();
 
@@ -1114,6 +1114,10 @@ export const systemRequestSchema = z.union([
   z.object({
     agent: z.string(),
     call: z.literal("agent"),
+    sign_in: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
   }),
   z.object({
     call: z.literal("agent_did"),
@@ -2105,6 +2109,7 @@ export const surfaceRectSchema = z.object({
  */
 export const monitorInfoSchema = z.object({
   hdr: displayHdrSchema,
+  mode: z.array(z.number().int().min(0).max(4_294_967_295)).min(2).max(2),
   names: z.array(z.string()),
 });
 

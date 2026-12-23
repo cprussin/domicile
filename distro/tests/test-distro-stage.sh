@@ -231,6 +231,14 @@ echo "the builder runs the bundled bun against the bundled workspace, sandboxed"
 expect "the builder's command line" \
   "$(printf '%s\n%s' "$PRELOADED" "$LIBEXEC/workspace/tools/builder/src/main.ts --domicile $LIBEXEC/workspace --entry desk.tsx")" \
   "$("$LIBEXEC/builder" --entry desk.tsx 2>&1)"
+put "$WORK/desk/ahead.ts" 'console.log("ahead of the sandbox");'
+in_the_project() { (cd "$WORK/desk" && "$LIBEXEC/builder" 2>&1 | head -n 1); }
+put "$WORK/desk/bunfig.toml" 'preload = ["./ahead.ts"]'
+expect "the project's bunfig.toml loads nothing into it" "$PRELOADED" "$(in_the_project)"
+rm "$WORK/desk/bunfig.toml"
+put "$WORK/desk/tsconfig.json" '{ "compilerOptions": { "paths": { "*.ts": ["./ahead.ts"] } } }'
+expect "the project's tsconfig.json replaces none of it" "$PRELOADED" "$(in_the_project)"
+rm "$WORK/desk/tsconfig.json"
 echo "electron-host runs the engine as Node against the bundled workspace, sandboxed"
 expect "electron-host's command line" \
   "$(printf '%s\n%s' "$NODE_PRELOADED" "node $LIBEXEC/workspace/platform/app-runtimes/electron/src/main.ts /opt/Slack/resources -u")" \

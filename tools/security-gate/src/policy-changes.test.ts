@@ -272,6 +272,34 @@ describe("describePolicyChange", () => {
     expect(changes[0]?.where).toEqual([`pkg/a.ts:2  fetch("${endpoint}")`]);
   });
 
+  it("names the files a new any-host address may be built in", () => {
+    const title = (file: string) =>
+      describePolicyChange(
+        "pkg",
+        {
+          after: manifest({
+            endpoints: {
+              "https://{}": {
+                files: { [file]: 1 },
+                kind: "fetched",
+                why: "M.",
+              },
+            },
+          }),
+          before: manifest({}),
+          path: "pkg/package.json",
+        },
+        [],
+      ).map((change) => change.title);
+    expect(title("a.ts")).toEqual([
+      "May fetch, in the background, in a.ts (1)",
+    ]);
+    // One file by an odd name doesn't read as two.
+    expect(title("a.ts (1), b.ts")).toEqual([
+      'May fetch, in the background, in "a.ts (1), b.ts" (1)',
+    ]);
+  });
+
   it("says when the files that build an any-host address change", () => {
     const entry = (files: Record<string, number>) =>
       manifest({

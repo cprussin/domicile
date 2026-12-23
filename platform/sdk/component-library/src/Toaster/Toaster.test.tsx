@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   waitForElementToBeRemoved,
 } from "@testing-library/react";
 
@@ -12,9 +13,12 @@ import { springTransition } from "../__test__/spring-transition";
 import { createToastManager, TextToaster, Toaster } from "./Toaster";
 
 /** A toaster over `manager`, each toast drawn as its title and description. */
-const toaster = (manager: ReturnType<typeof createToastManager>) =>
+const toaster = (
+  manager: ReturnType<typeof createToastManager>,
+  limit?: number,
+) =>
   render(
-    <Toaster.Provider toastManager={manager}>
+    <Toaster.Provider limit={limit} toastManager={manager}>
       <Toaster label="Notifications">
         {() => (
           <>
@@ -104,6 +108,65 @@ describe(Toaster, () => {
       expect(
         container.ownerDocument.querySelector("[data-toast-countdown]"),
       ).toBeNull();
+    });
+  });
+
+  describe("over the provider's limit", () => {
+    const flood = (count: number) => {
+      const manager = createToastManager();
+      toaster(manager, 2);
+      act(() => {
+        for (const id of Array.from({ length: count }, (_, i) => String(i))) {
+          manager.add({ id, timeout: 0, title: `toast ${id}` });
+        }
+      });
+      return manager;
+    };
+    const drawn = () =>
+      screen.getAllByText(/^toast/).map(({ textContent }) => textContent);
+
+    it("draws only the shown toasts and the next one", () => {
+      flood(50);
+
+      expect(drawn()).toEqual(["toast 49", "toast 48", "toast 47"]);
+    });
+
+    it("draws an older toast as the ones over it close", async () => {
+      const manager = flood(4);
+
+      act(() => {
+        manager.close("3");
+      });
+
+      await waitFor(() => {
+        expect(drawn()).toEqual(["toast 2", "toast 1", "toast 0"]);
+      });
+      expect(
+        screen.getByText("toast 1").closest("[data-toast]"),
+      ).not.toHaveAttribute("data-limited");
+    });
+
+    it("forgets the toasts closed while they are not shown, without drawing them", async () => {
+      const manager = flood(10);
+
+      act(() => {
+        for (const id of ["0", "1", "2", "3", "4", "5"]) {
+          manager.close(id);
+        }
+      });
+      expect(drawn()).toEqual(["toast 9", "toast 8", "toast 7"]);
+
+      await waitFor(() => {
+        expect(document.querySelectorAll("[data-toast]")).toHaveLength(3);
+      });
+      act(() => {
+        for (const id of ["9", "8", "7"]) {
+          manager.close(id);
+        }
+      });
+      await waitFor(() => {
+        expect(drawn()).toEqual(["toast 6"]);
+      });
     });
   });
 

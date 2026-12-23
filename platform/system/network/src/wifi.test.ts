@@ -65,6 +65,24 @@ describe("watchWifi", () => {
     },
   );
 
+  it("watches a service that starts after it", async () => {
+    const owned: string[] = [];
+    const bus = busWith(owned);
+    const seen = reports<Option<Wifi>>();
+    const stop = watchWifi(bus.domicile, seen.on);
+    expect(await seen.next()).toStrictEqual(Ok(None()));
+    // Listening by then, and has found none again.
+    await Bun.sleep(0);
+
+    bus.owners.change(WPA_SUPPLICANT, ":1.4");
+    owned.push(IWD);
+    bus.owners.change(IWD, ":1.5");
+
+    expect(await seen.next()).toStrictEqual(Err(SERVICE_UNKNOWN));
+    expect(bus.matches.map(({ sender }) => sender)).toStrictEqual([IWD]);
+    stop();
+  });
+
   it("reports the error when it cannot ask the bus", async () => {
     const bus = fakeBus(() => Err(SERVICE_UNKNOWN));
     const seen = reports<Option<Wifi>>();
@@ -101,6 +119,7 @@ describe("Wi-Fi requests", () => {
 
   const network = {
     connected: false,
+    id: "ssid:Cafe",
     path: "/network",
     profile: "/profile",
     secured: true,

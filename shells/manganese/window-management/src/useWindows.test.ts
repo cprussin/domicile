@@ -1,6 +1,14 @@
 import { describe, expect, it } from "bun:test";
-import type { DomicileBrowserWindow } from "@domicile-desktop/sdk/domicile-host";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { Err, None, Ok, Some } from "@cprussin/option-result";
+import type { BrowserWindow } from "@domicile-desktop/sdk/desktop/browser";
+import {
+  FakeDesktop,
+  fakeBrowserWindow,
+  fakeListening,
+} from "@domicile-desktop/sdk/fake-desktop";
+import type { SystemError } from "@domicile-desktop/sdk/system";
+import { SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { ResizeEdge, WindowRequest } from "@domicile-desktop/sdk/window-state";
 import type { Display } from "@domicile-desktop/sdk-component-library/display-source";
 import { act, fireEvent, renderHook } from "@testing-library/react";
 
@@ -29,7 +37,7 @@ const RIGHT: Display = { ...LEFT, name: "right", position: [1920, 0] };
 
 /** A fake host that records calls and lets a test send window state. */
 const client = () => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   const called = (method: string) =>
     fake.calls.filter(([name]) => name === method).map(([, first]) => first);
   return {
@@ -39,58 +47,38 @@ const client = () => {
         fake.appear(appId, { title: appId });
       });
     },
-    /** Answers the system call the shell made of `call`. */
-    answers: (call: string, reply: object) =>
-      act(() => {
-        const id = fake.calls
-          .filter(([name]) => name === "callSystem")
-          .find(
-            ([, , request]) => JSON.parse(String(request)).call === call,
-          )?.[1];
-        if (id === undefined) {
-          throw new Error(`the shell made no ${call} call`);
-        } else {
-          fake.dispatch("system", {
-            data: JSON.stringify({ id, reply, type: "system_reply" }),
-          });
-          return Promise.resolve();
-        }
-      }),
     get closed() {
-      return called("closeBrowserWindow");
+      return called("browser.close");
     },
     domicile: fake.domicile,
     fake,
     /** The window the compositor says has the keyboard. */
-    focuses: (appId: string | null) => {
+    focuses: (appId: string | undefined) => {
       act(() => {
-        fake.set({ focusedWindow: appId });
+        fake.set({ windows: { focused: appId } });
       });
     },
     /** Sends the engine's list of the desk's browser windows. */
-    lists: (windows: readonly DomicileBrowserWindow[]) => {
+    lists: (windows: readonly BrowserWindow[]) => {
       act(() => {
-        fake.set({ browserWindows: windows });
+        fake.set({ browser: { windows } });
       });
     },
     get locks() {
-      return called("lock");
+      return called("session.lock");
     },
     get opened() {
-      return called("openBrowserWindow");
+      return called("browser.open");
     },
     get openedPrivately() {
-      return called("openPrivateBrowserWindow");
+      return called("browser.openPrivate");
     },
-    /** The system calls asking for a screenshot. */
+    /** The calls asking for a screenshot. */
     get screenshots() {
-      return fake.calls
-        .filter(([name]) => name === "callSystem")
-        .map(([, , request]) => JSON.parse(String(request)))
-        .filter((request) => request.call === "screenshot");
+      return fake.calls.filter(([name]) => name === "capture.screenshot");
     },
     get spawned() {
-      return called("spawn");
+      return called("processes.launch");
     },
   };
 };
@@ -109,7 +97,7 @@ describe("the desktop", () => {
   it("asks the compositor to sync frames, since its windows render them", () => {
     const { host } = desktop([LEFT]);
 
-    expect(host.fake.calls).toContainEqual(["syncFrames"]);
+    expect(host.fake.calls).toContainEqual(["windows.syncFrames"]);
   });
 
   it("shows each window at the synced frame the host lists", () => {
@@ -171,14 +159,14 @@ describe("the desktop", () => {
     host.focuses("kitty");
     expect(result.current.focusedId).toBe(appWindowId("kitty"));
 
-    host.focuses(null);
+    host.focuses(undefined);
     expect(result.current.focusedId).toBeUndefined();
   });
 
   it("stays on a workspace switched to after the compositor's first word gave the chrome the keyboard", () => {
     const { host, result } = desktop([LEFT, RIGHT]);
     host.announces("kitty");
-    host.focuses(null);
+    host.focuses(undefined);
     act(() => {
       result.current.act(WindowAction.WorkspaceSelected("2"));
     });
@@ -195,24 +183,24 @@ describe("the desktop", () => {
     host.announces("foot");
     act(() => {
       host.fake.set({
-        seats: [
-          {
-            askingFor: null,
-            askingWhy: null,
-            focused: "kitty",
-            holds: ["kitty"],
-            id: "agent-3",
-            name: "Claude Code",
-            pointerX: null,
-            pointerY: null,
-            taken: [],
-          },
-        ],
+        seats: {
+          list: [
+            {
+              asking: undefined,
+              focused: "kitty",
+              holds: ["kitty"],
+              id: "agent-3",
+              name: "Claude Code",
+              pointer: undefined,
+              taken: [],
+            },
+          ],
+        },
       });
     });
 
     act(() => {
-      host.fake.dispatch("focusrequested", { appId: "kitty" });
+      host.fake.emit("windows.focusrequest", "kitty");
     });
 
     expect(activeIdOf(result.current)).toBe(appWindowId("foot"));
@@ -231,58 +219,29 @@ describe("the desktop", () => {
 });
 
 describe("a client's window requests", () => {
-  /** Answer the page's `window_requests` call, and return its id. */
-  const listening = (host: ReturnType<typeof client>): number => {
-    const found = host.fake.calls.find(
-      ([name, , request]) =>
-        name === "callSystem" &&
-        JSON.parse(String(request)).call === "window_requests",
-    );
-    if (found === undefined) {
-      throw new Error("test: the desktop does not listen for window requests");
-    } else {
-      const id = Number(found[1]);
-      host.fake.dispatch("system", {
-        data: JSON.stringify({
-          id,
-          reply: { kind: "started" },
-          type: "system_reply",
-        }),
+  /** `host` with something listening, and what says a client's request. */
+  const listening = (host: ReturnType<typeof client>) => {
+    const requests = fakeListening<WindowRequest>();
+    host.fake.answer("windows.requests", requests.answer);
+    return async (request: WindowRequest) => {
+      await act(async () => {
+        requests.say(request);
+        await Bun.sleep(0);
       });
-      return id;
-    }
-  };
-
-  /** The compositor reports `request` from `appId`'s client. */
-  const asks = async (
-    host: ReturnType<typeof client>,
-    id: number,
-    appId: string,
-    request: object,
-  ) => {
-    await act(async () => {
-      host.fake.dispatch("system", {
-        data: JSON.stringify({
-          event: { app_id: appId, kind: "window_request", request },
-          id,
-          type: "system_event",
-        }),
-      });
-      await Bun.sleep(0);
-    });
+    };
   };
 
   it("fill the screen while the client asks for fullscreen", async () => {
     const { host, result } = desktop([LEFT]);
     host.announces("mpv");
-    const id = listening(host);
+    const asks = listening(host);
 
-    await asks(host, id, "mpv", { display: null, kind: "fullscreen" });
+    await asks(WindowRequest.Fullscreen("mpv", undefined));
     expect(workspaceOn(result.current, "left").fullscreen?.id).toBe(
       appWindowId("mpv"),
     );
 
-    await asks(host, id, "mpv", { kind: "unfullscreen" });
+    await asks(WindowRequest.Unfullscreen("mpv"));
     expect(workspaceOn(result.current, "left").fullscreen).toBeUndefined();
   });
 
@@ -290,9 +249,9 @@ describe("a client's window requests", () => {
     const { host, result } = desktop([LEFT, RIGHT]);
     host.announces("recorder");
     host.announces("witness");
-    const id = listening(host);
+    const asks = listening(host);
 
-    await asks(host, id, "recorder", { display: "right", kind: "fullscreen" });
+    await asks(WindowRequest.Fullscreen("recorder", "right"));
     expect(workspaceOn(result.current, "right").fullscreen?.id).toBe(
       appWindowId("recorder"),
     );
@@ -301,10 +260,10 @@ describe("a client's window requests", () => {
     ]);
 
     const tiling = workspaceOn(result.current, "right").tiling;
-    await asks(host, id, "recorder", { display: "right", kind: "fullscreen" });
+    await asks(WindowRequest.Fullscreen("recorder", "right"));
     expect(workspaceOn(result.current, "right").tiling).toBe(tiling);
 
-    await asks(host, id, "recorder", { kind: "unfullscreen" });
+    await asks(WindowRequest.Unfullscreen("recorder"));
     expect(workspaceOn(result.current, "right").fullscreen).toBeUndefined();
     expect(windowsOn(workspaceOn(result.current, "right"))).toEqual([
       appWindowId("recorder"),
@@ -314,9 +273,9 @@ describe("a client's window requests", () => {
   it("fullscreens a client where it is when its requested display is gone", async () => {
     const { host, result } = desktop([LEFT]);
     host.announces("recorder");
-    const id = listening(host);
+    const asks = listening(host);
 
-    await asks(host, id, "recorder", { display: "right", kind: "fullscreen" });
+    await asks(WindowRequest.Fullscreen("recorder", "right"));
     expect(workspaceOn(result.current, "left").fullscreen?.id).toBe(
       appWindowId("recorder"),
     );
@@ -325,10 +284,10 @@ describe("a client's window requests", () => {
   it("leave a tiled window as it is when the client asks to maximize", async () => {
     const { host, result } = desktop([LEFT]);
     host.announces("gedit");
-    const id = listening(host);
+    const asks = listening(host);
     const before = result.current;
 
-    await asks(host, id, "gedit", { kind: "maximize" });
+    await asks(WindowRequest.Maximize("gedit"));
 
     expect(result.current.workspaces).toBe(before.workspaces);
   });
@@ -338,10 +297,10 @@ describe("a client's window requests", () => {
   it("hand a move to the window's grab with the press still held", async () => {
     const { host, result } = desktop([LEFT]);
     host.announces("gedit");
-    const id = listening(host);
+    const asks = listening(host);
     fireEvent.pointerDown(document, PRESS);
 
-    await asks(host, id, "gedit", { kind: "move" });
+    await asks(WindowRequest.Move("gedit"));
     expect(result.current.handed).toEqual({
       press: PRESS,
       resizes: false,
@@ -357,10 +316,10 @@ describe("a client's window requests", () => {
   it("hand a resize as a resize", async () => {
     const { host, result } = desktop([LEFT]);
     host.announces("gedit");
-    const id = listening(host);
+    const asks = listening(host);
     fireEvent.pointerDown(document, PRESS);
 
-    await asks(host, id, "gedit", { edges: "bottom_right", kind: "resize" });
+    await asks(WindowRequest.Resize("gedit", ResizeEdge.BottomRight));
 
     expect(result.current.handed?.resizes).toBe(true);
   });
@@ -368,53 +327,20 @@ describe("a client's window requests", () => {
   it("drop a move asked for after the press ended", async () => {
     const { host, result } = desktop([LEFT]);
     host.announces("gedit");
-    const id = listening(host);
+    const asks = listening(host);
     fireEvent.pointerDown(document, PRESS);
     fireEvent.pointerUp(document, { pointerId: 3 });
 
-    await asks(host, id, "gedit", { kind: "move" });
+    await asks(WindowRequest.Move("gedit"));
 
     expect(result.current.handed).toBeUndefined();
   });
 });
 
 describe("the desk's browser windows", () => {
-  const EXAMPLE: DomicileBrowserWindow = {
-    agent: null,
-    appId: "",
-    extensionWindow: null,
-    height: 0,
-    id: "1",
-    ignoresPointer: false,
-    isApp: false,
-    isCaptured: false,
-    isDiscarded: false,
-    isHidden: false,
-    isPrivate: false,
-    isShared: false,
-    menu: null,
-    menuBarAutoHide: false,
-    menuBarVisible: true,
-    messageBox: null,
-    opener: null,
-    parent: null,
-    partition: "",
-    pid: null,
-    popupMenu: null,
-    popupWindow: null,
+  const EXAMPLE = fakeBrowserWindow("1", "https://example.com/", {
     profile: "default",
-    shape: null,
-    title: "",
-    toplevelId: null,
-    urgent: false,
-    url: "https://example.com/",
-    wantsFullscreen: false,
-    wantsMaximized: false,
-    wantsMinimized: false,
-    width: 0,
-    x: 0,
-    y: 0,
-  };
+  });
 
   it("runs the domicile command a tab strip's control names", () => {
     const { host, result } = desktop([LEFT]);
@@ -440,19 +366,19 @@ describe("the desk's browser windows", () => {
     host.announces("kitty");
     act(() => {
       host.fake.set({
-        seats: [
-          {
-            askingFor: null,
-            askingWhy: null,
-            focused: "1",
-            holds: ["1"],
-            id: "agent-3",
-            name: "Claude Code",
-            pointerX: null,
-            pointerY: null,
-            taken: [],
-          },
-        ],
+        seats: {
+          list: [
+            {
+              asking: undefined,
+              focused: "1",
+              holds: ["1"],
+              id: "agent-3",
+              name: "Claude Code",
+              pointer: undefined,
+              taken: [],
+            },
+          ],
+        },
       });
     });
 
@@ -470,18 +396,18 @@ describe("the desk's browser windows", () => {
       view.host.announces("kitty");
       act(() => {
         view.host.fake.set({
-          seats: [
-            {
-              askingFor: null,
-              askingWhy: null,
-              focused: null,
-              id: "agent-3",
-              name: "Claude Code",
-              pointerX: null,
-              pointerY: null,
-              ...seat,
-            },
-          ],
+          seats: {
+            list: [
+              {
+                asking: undefined,
+                focused: undefined,
+                id: "agent-3",
+                name: "Claude Code",
+                pointer: undefined,
+                ...seat,
+              },
+            ],
+          },
         });
       });
       view.host.lists([{ ...EXAMPLE, agent: "agent-3" }]);
@@ -568,7 +494,7 @@ describe("the desk's browser windows", () => {
       await Promise.resolve();
     });
 
-    expect(host.fake.calls).toContainEqual(["restoreClosedBrowserWindow", "2"]);
+    expect(host.fake.calls).toContainEqual(["browser.restoreClosed", "2"]);
     expect(currentHere(result.current)).toBe("1");
     expect(windowsOn(workspaceOn(result.current, "left"))).toEqual([
       browserWindowId("1"),
@@ -591,9 +517,9 @@ describe("the desk's browser windows", () => {
       host.fake.closeBrowser("1");
     });
     // Restored by another shell, so the engine keeps nothing of it now.
-    act(() => {
-      host.fake.restoreBrowser("1");
-    });
+    host.fake.answer("browser.restoreClosed", (id) =>
+      id === "1" ? undefined : "3",
+    );
 
     await act(async () => {
       result.current.act(WindowAction.WindowReopened());
@@ -603,10 +529,10 @@ describe("the desk's browser windows", () => {
     });
 
     expect(
-      host.fake.calls.filter(([name]) => name === "restoreClosedBrowserWindow"),
+      host.fake.calls.filter(([name]) => name === "browser.restoreClosed"),
     ).toEqual([
-      ["restoreClosedBrowserWindow", "1"],
-      ["restoreClosedBrowserWindow", "2"],
+      ["browser.restoreClosed", "1"],
+      ["browser.restoreClosed", "2"],
     ]);
     expect(result.current.closed).toEqual([]);
   });
@@ -631,10 +557,10 @@ describe("the desk's browser windows", () => {
     });
 
     expect(
-      host.fake.calls.filter(([name]) => name === "restoreClosedBrowserWindow"),
+      host.fake.calls.filter(([name]) => name === "browser.restoreClosed"),
     ).toEqual([
-      ["restoreClosedBrowserWindow", "1"],
-      ["restoreClosedBrowserWindow", "2"],
+      ["browser.restoreClosed", "1"],
+      ["browser.restoreClosed", "2"],
     ]);
     expect(result.current.closed).toEqual([]);
   });
@@ -686,7 +612,7 @@ describe("a command", () => {
 
     expect(
       host.fake.calls
-        .filter(([name]) => name === "closeApp")
+        .filter(([name]) => name === "windows.close")
         .map(([, appId]) => appId),
     ).toEqual(["foot"]);
   });
@@ -703,7 +629,9 @@ describe("a command", () => {
       result.current.act(WindowAction.WindowKilled());
     });
 
-    expect(host.fake.calls.filter(([name]) => name === "closeApp")).toEqual([]);
+    expect(
+      host.fake.calls.filter(([name]) => name === "windows.close"),
+    ).toEqual([]);
   });
 
   it("kills every window in the group `focus parent` selected", () => {
@@ -720,7 +648,7 @@ describe("a command", () => {
 
     expect(
       host.fake.calls
-        .filter(([name]) => name === "closeApp")
+        .filter(([name]) => name === "windows.close")
         .map(([, appId]) => appId),
     ).toEqual(["kitty", "foot"]);
   });
@@ -738,7 +666,7 @@ describe("a command", () => {
 
     expect(
       host.fake.calls
-        .filter(([name]) => name === "closeApp")
+        .filter(([name]) => name === "windows.close")
         .map(([, appId]) => appId),
     ).toEqual(["kitty", "foot"]);
   });
@@ -756,7 +684,7 @@ describe("a command", () => {
 
     expect(
       host.fake.calls
-        .filter(([name]) => name === "closeApp")
+        .filter(([name]) => name === "windows.close")
         .map(([, appId]) => appId),
     ).toEqual(["kitty"]);
   });
@@ -780,12 +708,17 @@ describe("a command", () => {
 
   describe("the terminal key", () => {
     /** Press it on a desk whose config names `argv`, if anything. */
-    const pressed = async (argv?: readonly string[]) => {
+    const pressed = async (argv?: string[]) => {
       const { host, result } = desktop([LEFT, RIGHT]);
       act(() => {
         result.current.act(WindowAction.TerminalOpened());
       });
-      await host.answers("desk_terminal", { argv, kind: "desk_terminal" });
+      await act(async () => {
+        host.fake.answer("apps.terminal", () =>
+          Ok(argv === undefined ? None() : Some(argv)),
+        );
+        await Bun.sleep(0);
+      });
       return host.spawned;
     };
 
@@ -817,7 +750,52 @@ describe("a command", () => {
       result.current.act(WindowAction.ScreenshotTaken());
     });
 
-    expect(host.screenshots).toEqual([{ call: "screenshot" }]);
+    expect(host.screenshots).toEqual([["capture.screenshot"]]);
+  });
+
+  describe("a screenshot that fails", () => {
+    /** The notifications sent once the screenshot answers `error`. */
+    const notified = async (error: SystemError) => {
+      const { host, result } = desktop([LEFT, RIGHT]);
+      host.fake.answer("capture.screenshot", () => Err(error));
+      await act(async () => {
+        result.current.act(WindowAction.ScreenshotTaken());
+        await Bun.sleep(0);
+      });
+      return host.fake.calls
+        .filter((call) => call[0] === "dbus.call")
+        .filter(([, request]) => request.member === "Notify")
+        .map(([, request]) => request.body);
+    };
+
+    it("says nothing when the user dismissed the dialog", async () => {
+      expect(
+        await notified({
+          kind: SystemErrorKind.Canceled,
+          message: "dismissed",
+        }),
+      ).toEqual([]);
+    });
+
+    it("tells the user why", async () => {
+      expect(
+        await notified({
+          kind: SystemErrorKind.Other,
+          message: "No space left on device",
+        }),
+      ).toEqual([
+        [
+          "Domicile",
+          0,
+          "dialog-error",
+          "Your screenshot wasn't saved",
+          "No space left on device",
+          [],
+          {},
+          -1,
+        ],
+      ]);
+    });
   });
 
   describe("searching the clipboard", () => {
@@ -825,13 +803,15 @@ describe("a command", () => {
       const { host, result } = desktop([LEFT, RIGHT]);
       act(() => {
         host.fake.set({
-          clipboard: copied.map((preview, at) => ({
-            current: onClipboard && at === 0,
-            id: at,
-            image: false,
-            preview,
-            thumbnail: "",
-          })),
+          clipboard: {
+            entries: copied.map((preview, at) => ({
+              current: onClipboard && at === 0,
+              id: at,
+              image: false,
+              preview,
+              thumbnail: undefined,
+            })),
+          },
         });
       });
 
@@ -865,54 +845,24 @@ describe("a command", () => {
     it("opens a private window from a private one", () => {
       const { host, result } = desktop([LEFT, RIGHT]);
       host.lists([
-        {
-          agent: null,
-          appId: "",
-          extensionWindow: null,
-          height: 0,
-          id: "1",
-          ignoresPointer: false,
-          isApp: false,
-          isCaptured: false,
-          isDiscarded: false,
-          isHidden: false,
+        fakeBrowserWindow("1", "https://example.com/", {
           isPrivate: true,
-          isShared: false,
-          menu: null,
-          menuBarAutoHide: false,
-          menuBarVisible: true,
-          messageBox: null,
-          opener: null,
-          parent: null,
-          partition: "",
-          pid: null,
-          popupMenu: null,
-          popupWindow: null,
           profile: "default",
-          shape: null,
-          title: "",
-          toplevelId: null,
-          urgent: false,
-          url: "https://example.com/",
-          wantsFullscreen: false,
-          wantsMaximized: false,
-          wantsMinimized: false,
-          width: 0,
-          x: 0,
-          y: 0,
-        },
+        }),
       ]);
       act(() => {
         host.fake.set({
-          clipboard: [
-            {
-              current: true,
-              id: 0,
-              image: false,
-              preview: "hello world",
-              thumbnail: "",
-            },
-          ],
+          clipboard: {
+            entries: [
+              {
+                current: true,
+                id: 0,
+                image: false,
+                preview: "hello world",
+                thumbnail: undefined,
+              },
+            ],
+          },
         });
       });
 
@@ -936,42 +886,11 @@ describe("a command", () => {
     const { result } = renderHook(() =>
       useWindows(host.domicile, DISPLAYS, rules, BACKGROUND),
     );
-    const window = {
-      agent: null,
+    const window = fakeBrowserWindow("1", "https://messages.example/", {
       appId: "messages",
-      extensionWindow: null,
-      height: 0,
-      id: "1",
-      ignoresPointer: false,
       isApp: true,
-      isCaptured: false,
-      isDiscarded: false,
-      isHidden: false,
-      isPrivate: false,
-      isShared: false,
-      menu: null,
-      menuBarAutoHide: false,
-      menuBarVisible: true,
-      messageBox: null,
-      opener: null,
-      parent: null,
-      partition: "",
-      pid: null,
-      popupMenu: null,
-      popupWindow: null,
       profile: "default",
-      shape: null,
-      title: "",
-      toplevelId: null,
-      urgent: false,
-      url: "https://messages.example/",
-      wantsFullscreen: false,
-      wantsMaximized: false,
-      wantsMinimized: false,
-      width: 0,
-      x: 0,
-      y: 0,
-    };
+    });
     host.lists([window, { ...window, appId: "", id: "2", isApp: false }]);
 
     act(() => {

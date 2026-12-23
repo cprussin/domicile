@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Option, Result } from "@cprussin/option-result";
 import { Err, None, Ok, Some } from "@cprussin/option-result";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { Listening, SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import type { Battery } from "./battery";
@@ -51,9 +51,18 @@ const watching = (
   };
   return {
     answer: Ok<Listening<Option<Battery>>, SystemError>(listening),
+    listening,
     stops,
   };
 };
+
+const MISSING: SystemError = {
+  kind: SystemErrorKind.Dbus,
+  message: "org.freedesktop.DBus.Error.ServiceUnknown",
+};
+
+/** Long enough that a stopped watch is seen to try no more. */
+const SOON = { retryMaxMs: 5, retryMs: 5 };
 
 const neverFails = (error: unknown) => {
   throw new Error(`test: the battery failed: ${String(error)}`);
@@ -70,7 +79,7 @@ describe("followBattery", () => {
 
     await new Promise<void>((resolve) => {
       followBattery(
-        new FakeDomicileHost().domicile,
+        new FakeDesktop().domicile,
         (reading) => {
           readings.push(reading);
           if (readings.length === 2) {
@@ -86,14 +95,10 @@ describe("followBattery", () => {
 
   it("stops the library's watch when stopped", async () => {
     const watch = watching([]);
-    const stop = followBattery(
-      new FakeDomicileHost().domicile,
-      () => undefined,
-      {
-        fail: neverFails,
-        watch: library(watch.answer).watch,
-      },
-    );
+    const stop = followBattery(new FakeDesktop().domicile, () => undefined, {
+      fail: neverFails,
+      watch: library(watch.answer).watch,
+    });
     await settle();
 
     stop();
@@ -104,7 +109,7 @@ describe("followBattery", () => {
   it("stops a watch that starts after it was stopped", async () => {
     const watch = watching([]);
 
-    followBattery(new FakeDomicileHost().domicile, () => undefined, {
+    followBattery(new FakeDesktop().domicile, () => undefined, {
       fail: neverFails,
       watch: library(watch.answer).watch,
     })();
@@ -113,25 +118,88 @@ describe("followBattery", () => {
     expect(watch.stops.count).toBe(1);
   });
 
-  it("reports a failure to start, and a watch that breaks", async () => {
-    const broken: SystemError = {
-      kind: SystemErrorKind.Dbus,
-      message: "org.freedesktop.DBus.Error.ServiceUnknown",
-    };
+  it("tries again until UPower answers, and says once that it is missing", async () => {
+    const half = Some({ charge: 0.5, charging: false });
     const failures: unknown[] = [];
-    const battery = library(
-      Err(broken),
-      watching([], Promise.resolve(Err(broken))).answer,
-    );
+    const { promise: read, resolve } = Promise.withResolvers<Option<Battery>>();
 
-    for (let started = 0; started < 2; started += 1) {
-      followBattery(new FakeDomicileHost().domicile, () => undefined, {
-        fail: (error) => failures.push(error),
-        watch: battery.watch,
-      });
-    }
+    const stop = followBattery(new FakeDesktop().domicile, resolve, {
+      fail: (error) => failures.push(error),
+      timing: SOON,
+      watch: library(Err(MISSING), Err(MISSING), watching([half]).answer).watch,
+    });
+
+    expect(await read).toStrictEqual(half);
+    expect(failures).toStrictEqual([MISSING]);
+    stop();
+  });
+
+  it("watches again after the watch or a reading breaks", async () => {
+    const half = Some({ charge: 0.5, charging: false });
+    const failures: unknown[] = [];
+    const { promise: read, resolve } = Promise.withResolvers<Option<Battery>>();
+    const unreadable = watching([]);
+    unreadable.listening.items = new ReadableStream({
+      start: (controller) => {
+        controller.error(MISSING);
+      },
+    });
+
+    const stop = followBattery(new FakeDesktop().domicile, resolve, {
+      fail: (error) => failures.push(error),
+      timing: SOON,
+      watch: library(
+        watching([], Promise.resolve(Err(MISSING))).answer,
+        unreadable.answer,
+        watching([half]).answer,
+      ).watch,
+    });
+
+    expect(await read).toStrictEqual(half);
+    expect(failures).toStrictEqual([MISSING]);
+    expect(unreadable.stops.count).toBe(1);
+    stop();
+  });
+
+  it("waits longer after each try, up to the longest wait", async () => {
+    const waits: number[] = [];
+    const tried = { at: performance.now() };
+    const { promise: enough, resolve } = Promise.withResolvers<undefined>();
+
+    const stop = followBattery(new FakeDesktop().domicile, () => undefined, {
+      fail: () => undefined,
+      timing: { retryMaxMs: 40, retryMs: 20 },
+      watch: () => {
+        const now = performance.now();
+        waits.push(now - tried.at);
+        tried.at = now;
+        if (waits.length === 4) {
+          resolve(undefined);
+        }
+        return Promise.resolve(Err(MISSING));
+      },
+    });
+    await enough;
+    stop();
+
+    // Timers fire late, never early, but for a millisecond's rounding.
+    expect(waits[1]).toBeGreaterThan(18);
+    expect(waits[2]).toBeGreaterThan(38);
+    expect(waits[3]).toBeGreaterThan(38);
+  });
+
+  it("tries no more once stopped", async () => {
+    const battery = library(Err(MISSING));
+    const stop = followBattery(new FakeDesktop().domicile, () => undefined, {
+      fail: () => undefined,
+      timing: SOON,
+      watch: battery.watch,
+    });
     await settle();
 
-    expect(failures).toStrictEqual([broken, broken]);
+    stop();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(battery.counts.started).toBe(1);
   });
 });

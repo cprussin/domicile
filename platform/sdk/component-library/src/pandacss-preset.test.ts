@@ -49,6 +49,19 @@ describe("the domicile preset", () => {
     expect(unreadableOn("base")).toStrictEqual([]);
   });
 
+  it("stacks the lock over dialogs over their backdrops in a built shell", () => {
+    // Its CSS minifier keeps six digits of a number.
+    const layers = at(
+      at(at(at(domicilePreset, "theme"), "extend"), "tokens"),
+      "zIndex",
+    );
+    const built = (layer: string) =>
+      Number(Number(at(at(layers, layer), "value")).toPrecision(6));
+
+    expect(built("modal")).toBeGreaterThan(built("modalBackdrop"));
+    expect(built("lock")).toBeGreaterThan(built("modal"));
+  });
+
   it("keeps a panel over the wallpaper dark in either theme", () => {
     // The panel is dark whatever the theme, so what is drawn on it takes the
     // dark theme's colors. Mixed colors are declared again so they mix the
@@ -64,6 +77,17 @@ describe("the domicile preset", () => {
   it("draws muted text legibly on a tile on a card, in either theme", () => {
     expect(mutedOnTile("_light")).toBeGreaterThanOrEqual(READABLE);
     expect(mutedOnTile("base")).toBeGreaterThanOrEqual(READABLE);
+  });
+
+  it("draws a warning legibly on a card, in either theme", () => {
+    expect(onCard("warning", "_light")).toBeGreaterThanOrEqual(READABLE);
+    expect(onCard("warning", "base")).toBeGreaterThanOrEqual(READABLE);
+  });
+
+  it("draws white text legibly on a danger button", () => {
+    // One red for both themes.
+    const fill = palette(String(defaultColor("dangerFill")));
+    expect(contrast("#ffffff", fill)).toBeGreaterThanOrEqual(READABLE);
   });
 
   it("draws the components as before until a theme changes their tokens", () => {
@@ -313,6 +337,13 @@ const mutedOnTile = (theme: Theme): number => {
     mixed(foreground, 0.06, card),
   );
 };
+
+/** The contrast of `name` on a `card` in `theme`. */
+const onCard = (name: string, theme: Theme): number =>
+  contrast(
+    colorFor(name, theme),
+    mixed(colorFor("foreground", theme), 0.06, colorFor("background", theme)),
+  );
 
 /**
  * The color tokens a panel over the wallpaper doesn't redeclare as the dark

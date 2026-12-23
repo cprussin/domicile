@@ -579,7 +579,12 @@ const moveFooterFocus = (event: KeyboardEvent<HTMLElement>) => {
   const targets: readonly EventTarget[] = buttons;
   const index = targets.indexOf(event.target);
   if (index !== -1) {
-    const target = footerKeyTarget(event.key, buttons, index);
+    const target = footerKeyTarget(
+      event.key,
+      buttons,
+      index,
+      getComputedStyle(event.currentTarget).direction === "rtl" ? -1 : 1,
+    );
     if (target !== undefined) {
       event.preventDefault();
       target.focus();
@@ -587,17 +592,21 @@ const moveFooterFocus = (event: KeyboardEvent<HTMLElement>) => {
   }
 };
 
-/** The button `key` moves to from `buttons[index]`, or `undefined` for other keys. */
+/**
+ * The button `key` moves to from `buttons[index]`, or `undefined` for other
+ * keys. `right` is what a step to the right adds to an index.
+ */
 const footerKeyTarget = (
   key: string,
   buttons: HTMLButtonElement[],
   index: number,
+  right: -1 | 1,
 ): HTMLButtonElement | undefined => {
   switch (key) {
     case "ArrowLeft":
-      return buttons.at(index - 1);
+      return buttons.at((index - right) % buttons.length);
     case "ArrowRight":
-      return buttons.at((index + 1) % buttons.length);
+      return buttons.at((index + right) % buttons.length);
     case "Home":
       return buttons.at(0);
     case "End":

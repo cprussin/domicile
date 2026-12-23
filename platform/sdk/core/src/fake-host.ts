@@ -19,6 +19,7 @@ import type {
   DomicileHostEventMap,
   DomicileWindow,
 } from "./domicile-host";
+import { routedSite } from "./routed-site";
 
 /** The attributes of the desktop a test sets. */
 export type DomicileState = {
@@ -141,17 +142,6 @@ export const describedWindow = (
   y: null,
   ...fields,
 });
-
-/** Whether rank `a` sorts after `b`, part by part. An empty `b` is none. */
-const moreSpecific = (a: readonly number[], b: readonly number[]): boolean => {
-  for (const [index, part] of a.entries()) {
-    const other = b[index];
-    if (other === undefined || part !== other) {
-      return other === undefined || part > other;
-    }
-  }
-  return false;
-};
 
 /** The methods that return a promise. The fake's never settle. */
 const ASKS = new Set([
@@ -623,46 +613,7 @@ export class FakeDomicileHost {
    * host over `*.host`. Empty for none.
    */
   siteFor(url: string): string {
-    let address: URL;
-    try {
-      address = new URL(url);
-    } catch {
-      return "";
-    }
-    if (address.protocol !== "http:" && address.protocol !== "https:") {
-      return "";
-    }
-    const sites = (this.#state.browserProfiles ?? []).flatMap((profile) => [
-      ...profile.pinnedSites,
-      ...profile.configSites,
-    ]);
-    const rank = (site: string): number[] | undefined => {
-      const slash = site.indexOf("/");
-      const host = slash === -1 ? site : site.slice(0, slash);
-      const path = slash === -1 ? "" : site.slice(slash);
-      const wildcard = host.startsWith("*.");
-      const parent = wildcard ? host.slice(2) : host;
-      const hostMatches = wildcard
-        ? address.hostname === parent || address.hostname.endsWith(`.${parent}`)
-        : address.hostname === host;
-      const pathMatches =
-        path === "" ||
-        address.pathname === path ||
-        address.pathname.startsWith(`${path}/`);
-      return hostMatches && pathMatches
-        ? [path.split("/").length, wildcard ? 0 : 1, host.length]
-        : undefined;
-    };
-    let best = "";
-    let bestRank: number[] = [];
-    for (const site of sites) {
-      const ranked = rank(site);
-      if (ranked !== undefined && moreSpecific(ranked, bestRank)) {
-        best = site;
-        bestRank = ranked;
-      }
-    }
-    return best;
+    return routedSite(url, this.#state.browserProfiles ?? []) ?? "";
   }
 
   /**

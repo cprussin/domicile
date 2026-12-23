@@ -5,7 +5,11 @@
 
 import type { Option, Result } from "@cprussin/option-result";
 import { Err, None, Ok, Some } from "@cprussin/option-result";
+import { logger } from "@domicile-desktop/sdk/logger";
+import { eachOf } from "@domicile-desktop/sdk/streams";
 import type { SystemError } from "@domicile-desktop/sdk/system";
+import { Bus, ListenedKind } from "@domicile-desktop/sdk/system";
+import { z } from "zod";
 
 import { hasOwner } from "./has-owner";
 import {
@@ -46,6 +50,8 @@ export type {
 } from "./wifi-state";
 export { WifiBackend, WifiSecurity } from "./wifi-state";
 
+const log = logger("network");
+
 /** Each backend's bus name, in the order they are tried. */
 const BACKENDS: readonly (readonly [string, WifiBackend])[] = [
   ["org.freedesktop.NetworkManager", WifiBackend.NetworkManager],
@@ -56,43 +62,91 @@ const BACKENDS: readonly (readonly [string, WifiBackend])[] = [
  * Calls `onWifi` with the Wi-Fi device now and after each change, and returns
  * a function that stops watching.
  *
- * Watches the first of NetworkManager and iwd on the system bus when called.
- * `None` is no Wi-Fi device, or neither service: wpa_supplicant alone is not
- * controlled. An `Err` is a D-Bus failure.
+ * Watches the first of NetworkManager and iwd on the system bus when called,
+ * or the first to start after. `None` is no Wi-Fi device, or neither service:
+ * wpa_supplicant alone is not controlled. An `Err` is a D-Bus failure.
  */
 export const watchWifi = (
   domicile: WifiDesktop,
   onWifi: (wifi: Result<Option<Wifi>, SystemError>) => void,
 ): (() => void) => {
   const watch: Watch = { stop: undefined, stopped: false };
-  detect(domicile, BACKENDS)
-    .then((found) => {
-      if (!watch.stopped) {
-        found.match({
-          Err: (error) => {
-            onWifi(Err(error));
-          },
-          Ok: (backend) => {
-            backend.match({
-              None: () => {
+  /** Watches the service found, or waits for one. */
+  const begin = async (waiting: boolean): Promise<void> => {
+    const found = await detect(domicile, BACKENDS);
+    if (!watch.stopped) {
+      await found.match({
+        Err: (error) => {
+          onWifi(Err(error));
+          return Promise.resolve();
+        },
+        Ok: (backend) =>
+          backend.match({
+            None: async () => {
+              if (!waiting) {
                 onWifi(Ok(None()));
-              },
-              Some: (chosen) => {
-                watch.stop = watchBackend(chosen)(domicile, onWifi);
-              },
-            });
-          },
-        });
-      }
-    })
-    .catch((error: unknown) => {
-      // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-      console.error("Failed to find a Wi-Fi service", error);
+                await wait();
+              }
+            },
+            Some: (chosen) => {
+              watch.stop?.();
+              watch.stop = watchBackend(chosen)(domicile, onWifi);
+              return Promise.resolve();
+            },
+          }),
+      });
+    }
+  };
+  /** Begins once a service starts, as at login or when the user starts it. */
+  const wait = async (): Promise<void> =>
+    (await domicile.dbus.match(NAME_OWNERS)).match({
+      Err: (error) => {
+        onWifi(Err(error));
+        return Promise.resolve();
+      },
+      Ok: async (owners) => {
+        if (watch.stopped) {
+          owners.stop();
+        } else {
+          watch.stop = owners.stop;
+          // One may have started before this listened.
+          await begin(true);
+          await eachOf(owners.items, (heard) => {
+            if (
+              watch.stop === owners.stop &&
+              (heard.kind === ListenedKind.Missed || started(heard.item.body))
+            ) {
+              begin(true).catch(logFailure);
+            }
+          });
+        }
+      },
     });
+  begin(false).catch(logFailure);
   return () => {
     watch.stopped = true;
     watch.stop?.();
   };
+};
+
+const logFailure = (error: unknown) => {
+  log.error("Failed to find a Wi-Fi service", error);
+};
+
+const NAME_OWNERS = {
+  bus: Bus.System,
+  interface: "org.freedesktop.DBus",
+  member: "NameOwnerChanged",
+  path: "/org/freedesktop/DBus",
+  sender: "org.freedesktop.DBus",
+};
+
+/** Whether a `NameOwnerChanged` says one of the backends started. */
+const started = (body: unknown): boolean => {
+  const [changed, , owner] = z
+    .tuple([z.string(), z.string(), z.string()])
+    .parse(body);
+  return owner !== "" && BACKENDS.some(([name]) => name === changed);
 };
 
 /** Turn the radio on or off. */

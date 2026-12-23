@@ -243,12 +243,22 @@ pub fn journal_args() -> Vec<String> {
         .collect()
 }
 
+/// `journalctl` arguments for this boot's newest [`EXPORTED`] lines, as JSON.
+///
+/// `--all` because `journalctl` writes a field over 4096 bytes as null without
+/// it.
+pub fn export_args() -> Vec<String> {
+    journal_args()
+        .into_iter()
+        .chain(["--output=json", "--all", "--no-pager", "--lines"].map(str::to_string))
+        .chain([EXPORTED.to_string()])
+        .collect()
+}
+
 /// This boot's newest [`EXPORTED`] lines from the journal, oldest first.
 pub fn from_the_journal() -> Result<Vec<Said>, String> {
     let read = std::process::Command::new("journalctl")
-        .args(journal_args())
-        .args(["--output=json", "--no-pager", "--lines"])
-        .arg(EXPORTED.to_string())
+        .args(export_args())
         .output()
         .map_err(|why| format!("cannot run journalctl: {why}"))?;
     if !read.status.success() {

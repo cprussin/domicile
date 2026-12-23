@@ -47,6 +47,42 @@ const desktop = (
   windows,
 });
 
+/** `shown` with a container's tab on it, named after its focused window. */
+const tabbed = (shown: Shown): Shown => ({
+  ...shown,
+  tabs: [
+    {
+      active: true,
+      depth: 0,
+      group: Layout.SplitH,
+      id: shown.activeId ?? "",
+      node: { id: shown.activeId ?? "", up: 1 },
+      rect: placementOf(TERMINAL.id).bar,
+      selected: false,
+      strip: {
+        area: placementOf(TERMINAL.id).bar,
+        at: 0,
+        box: placementOf(TERMINAL.id).bar,
+        divided: false,
+        end: undefined,
+        endDivided: false,
+        group: {
+          moves: { id: "", up: 2 },
+          node: { id: "", up: 2 },
+          wells: 0,
+          windows: [],
+        },
+        nested: false,
+        open: true,
+        tabs: 1,
+      },
+      tabbed: Layout.Tabbed,
+      well: undefined,
+      windows: [shown.activeId ?? ""],
+    },
+  ],
+});
+
 /** The screen most cases use. */
 const SCREEN = "screen";
 
@@ -1220,6 +1256,30 @@ describe("useWindowMotion", () => {
       ).toBe(true);
     });
 
+    // The stage names each tab after an open window on every render, the one
+    // the window closes in included.
+    it("stops drawing the tab of a group whose window closes meanwhile", () => {
+      const drawn: (readonly string[])[] = [];
+      const { rerender } = renderHook(
+        (next: Shown) => {
+          const { tabs } = useWindowMotion({ [SCREEN]: next });
+          drawn.push(tabs.map(({ tab }) => tab.id));
+        },
+        { initialProps: tabbed(desktop("1", [TERMINAL, EDITOR], [TERMINAL])) },
+      );
+      act(() => {
+        rerender(desktop("2", [TERMINAL, EDITOR], [EDITOR]));
+      });
+      expect(drawn.at(-1)).toStrictEqual([TERMINAL.id]);
+      drawn.length = 0;
+
+      act(() => {
+        rerender(desktop("2", [EDITOR]));
+      });
+
+      expect(drawn.flat()).toStrictEqual([]);
+    });
+
     it("is over when one of the windows says it has finished sliding", () => {
       const { rerender, result } = showing(
         desktop("1", [TERMINAL, EDITOR], [TERMINAL]),
@@ -1319,40 +1379,6 @@ describe("useWindowMotion", () => {
       });
 
       it("slides the tabs back with their windows", () => {
-        const tabbed = (shown: Shown): Shown => ({
-          ...shown,
-          tabs: [
-            {
-              active: true,
-              depth: 0,
-              group: Layout.SplitH,
-              id: shown.activeId ?? "",
-              node: { id: shown.activeId ?? "", up: 1 },
-              rect: placementOf(TERMINAL.id).bar,
-              selected: false,
-              strip: {
-                area: placementOf(TERMINAL.id).bar,
-                at: 0,
-                box: placementOf(TERMINAL.id).bar,
-                divided: false,
-                end: undefined,
-                endDivided: false,
-                group: {
-                  moves: { id: "", up: 2 },
-                  node: { id: "", up: 2 },
-                  wells: 0,
-                  windows: [],
-                },
-                nested: false,
-                open: true,
-                tabs: 1,
-              },
-              tabbed: Layout.Tabbed,
-              well: undefined,
-              windows: [shown.activeId ?? ""],
-            },
-          ],
-        });
         const { clock, rerender, result } = clocked(tabbed(ON_ONE));
         act(() => {
           rerender(tabbed(ON_TWO));

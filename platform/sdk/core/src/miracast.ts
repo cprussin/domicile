@@ -7,6 +7,9 @@ import { z } from "zod";
 
 import type { CastBackend, CastTarget, Sending } from "./cast";
 import type { Dbus } from "./desktop/dbus";
+import type { Session } from "./desktop/session";
+import { watchAcrossLocks } from "./desktop/session";
+import { eachOf } from "./streams";
 import type { DbusSignal, Listened, Listening, SystemError } from "./system";
 import { Bus, ListenedKind, WatchState } from "./system";
 
@@ -23,9 +26,14 @@ const MIRACAST_MODE = { height: 1080, refreshMhz: 30_000, width: 1920 };
 const SINKS = z.tuple([z.array(z.tuple([z.string(), z.string()]))]);
 const CAST = z.tuple([z.string()]);
 const ENDED = z.tuple([z.string(), z.string()]);
+/** The name, and its owner before and after. */
+const NAME_OWNER_CHANGED = z.tuple([z.string(), z.string(), z.string()]);
 
 /** What {@link miracastCast} needs of the desktop. */
-export type MiracastDesktop = { readonly dbus: Pick<Dbus, "call" | "match"> };
+export type MiracastDesktop = {
+  readonly dbus: Pick<Dbus, "call" | "match">;
+  readonly session: Pick<Session, "locked" | "on">;
+};
 
 /**
  * Miracast, as a backend: TVs over Wi-Fi Direct and the LAN. The service
@@ -49,14 +57,20 @@ const backends = new WeakMap<MiracastDesktop, CastBackend>();
 type Shared = {
   listeners: Set<(targets: readonly CastTarget[]) => void>;
   last: readonly CastTarget[] | undefined;
-  watch: WatchState<Listened<DbusSignal>> | undefined;
+  stop: (() => void) | undefined;
+};
+
+/** What one watch listens to: the TVs' changes, and the bus's names. */
+type SinksWatch = {
+  changes: WatchState<Listened<DbusSignal>>;
+  names: WatchState<Listened<DbusSignal>>;
 };
 
 const backend = (domicile: MiracastDesktop): CastBackend => {
   const shared: Shared = {
     last: undefined,
     listeners: new Set(),
-    watch: undefined,
+    stop: undefined,
   };
   return {
     // D-Bus starts the service outside any app's scope, so the portal names
@@ -71,10 +85,11 @@ const backend = (domicile: MiracastDesktop): CastBackend => {
         : send(domicile, targetId),
     watchTargets: (listener) => {
       shared.listeners.add(listener);
-      if (shared.watch === undefined) {
-        const watch = new WatchState<Listened<DbusSignal>>();
-        shared.watch = watch;
-        void watchSinks(domicile, watch, (targets) => {
+      if (shared.stop === undefined) {
+        shared.stop = watchAcrossLocks<readonly CastTarget[]>(
+          domicile,
+          (onTargets) => watchSinks(domicile, onTargets),
+        )((targets) => {
           shared.last = targets;
           for (const each of shared.listeners) {
             each(targets);
@@ -85,9 +100,9 @@ const backend = (domicile: MiracastDesktop): CastBackend => {
       }
       return () => {
         shared.listeners.delete(listener);
-        if (shared.listeners.size === 0 && shared.watch !== undefined) {
-          shared.watch.stop();
-          shared.watch = undefined;
+        if (shared.listeners.size === 0 && shared.stop !== undefined) {
+          shared.stop();
+          shared.stop = undefined;
           shared.last = undefined;
         }
       };
@@ -107,6 +122,16 @@ const call = (
     member,
     path: PATH,
     ...args,
+  });
+
+/** Names on the bus that come and go, the service's among them. */
+const listenForNames = (domicile: MiracastDesktop) =>
+  domicile.dbus.match({
+    bus: Bus.Session,
+    interface: "org.freedesktop.DBus",
+    member: "NameOwnerChanged",
+    path: "/org/freedesktop/DBus",
+    sender: "org.freedesktop.DBus",
   });
 
 const listen = (domicile: MiracastDesktop, member: string) =>
@@ -134,34 +159,82 @@ const sinks = async (domicile: MiracastDesktop): Promise<CastTarget[]> =>
     },
   });
 
-const watchSinks = async (
+/** Calls `listener` with the TVs now and on each change, until stopped. */
+const watchSinks = (
   domicile: MiracastDesktop,
-  watch: WatchState<Listened<DbusSignal>>,
+  listener: (targets: readonly CastTarget[]) => void,
+): (() => void) => {
+  const watch: SinksWatch = {
+    changes: new WatchState(),
+    names: new WatchState(),
+  };
+  followSinks(domicile, watch, listener).catch((error: unknown) => {
+    // biome-ignore lint/suspicious/noConsole: surfacing a background failure
+    console.error("Failed to watch the Miracast TVs", error);
+  });
+  return () => {
+    watch.changes.stop();
+    watch.names.stop();
+  };
+};
+
+/**
+ * Tells `listener` the TVs now, after each `SinksChanged`, and when the
+ * service stops or starts. Asking after it stopped starts it again.
+ */
+const followSinks = async (
+  domicile: MiracastDesktop,
+  watch: SinksWatch,
   listener: (targets: readonly CastTarget[]) => void,
 ): Promise<void> => {
+  const asked = { count: 0 };
   const tell = async () => {
+    asked.count += 1;
+    const mine = asked.count;
     const listed = await sinks(domicile);
-    if (!watch.stopped) {
+    // An answer that a later question overtook is out of date.
+    if (!watch.changes.stopped && mine === asked.count) {
       listener(listed);
     }
   };
-  const matched = await listen(domicile, "SinksChanged");
+  const [changes, names] = await Promise.all([
+    listen(domicile, "SinksChanged"),
+    listenForNames(domicile),
+  ]);
+  const heard = [
+    tellOnEach(changes, watch.changes, tell, () => true),
+    tellOnEach(names, watch.names, tell, isTheService),
+  ];
   await tell();
-  await matched.match({
+  await Promise.all(heard);
+};
+
+/** Calls `tell` after each signal `matters` picks, until `watch` stops. */
+const tellOnEach = (
+  matched: Result<Listening<Listened<DbusSignal>>, SystemError>,
+  watch: WatchState<Listened<DbusSignal>>,
+  tell: () => Promise<void>,
+  matters: (heard: Listened<DbusSignal>) => boolean,
+): Promise<void> =>
+  matched.match({
     Err: () => Promise.resolve(),
     Ok: async (listening) => {
       watch.listen(listening);
-      const reader = listening.items.getReader();
-      for (
-        let next = await reader.read();
-        !next.done;
-        next = await reader.read()
-      ) {
-        await tell();
-      }
+      await eachOf(listening.items, (heard) => {
+        if (matters(heard)) {
+          void tell();
+        }
+      });
     },
   });
-};
+
+/**
+ * Whether the service's own name changed hands. A compositor restart, which
+ * `SinksChanged`'s match hears of too, is left to that.
+ */
+const isTheService = (heard: Listened<DbusSignal>): boolean =>
+  heard.kind === ListenedKind.Heard &&
+  NAME_OWNER_CHANGED.parse(heard.item.body)[0] === SERVICE;
 
 /** The service's `Started` and `Ended`, heard for one cast. */
 type CastSignals = {
@@ -229,7 +302,15 @@ const playing = async (
   signals: CastSignals,
   id: string,
 ): Promise<Result<Sending, string>> => {
-  const ended = endOf(signals.ended, id).finally(() => {
+  const stop = () => {
+    call(domicile, "Stop", { body: [id], signature: "s" }).catch(
+      (error: unknown) => {
+        // biome-ignore lint/suspicious/noConsole: surfacing a background failure
+        console.error("Failed to stop a Miracast cast", error);
+      },
+    );
+  };
+  const ended = endOf(signals.ended, id, stop).finally(() => {
     signals.ended.stop();
   });
   const outcome = await Promise.race([
@@ -241,9 +322,7 @@ const playing = async (
   signals.started.stop();
   return outcome.map(() => ({
     ended: ended.then(() => undefined),
-    stop: () => {
-      void call(domicile, "Stop", { body: [id], signature: "s" });
-    },
+    stop,
   }));
 };
 
@@ -266,17 +345,30 @@ const startOf = async (
   });
 };
 
-/** The reason `Ended` gives for `id`; empty when it ended as asked. */
+/**
+ * The reason `Ended` gives for `id`; empty when it ended as asked.
+ *
+ * A compositor restart ends the cast with `stop`: its picture came from the
+ * compositor that exited, and an `Ended` sent in between was missed.
+ */
 const endOf = async (
   listening: Listening<Listened<DbusSignal>>,
   id: string,
+  stop: () => void,
 ): Promise<string> => {
   const reader = listening.items.getReader();
   for (let next = await reader.read(); !next.done; next = await reader.read()) {
-    if (next.value.kind === ListenedKind.Heard) {
-      const parsed = ENDED.safeParse(next.value.item.body);
-      if (parsed.data?.[0] === id) {
-        return parsed.data[1];
+    switch (next.value.kind) {
+      case ListenedKind.Heard: {
+        const parsed = ENDED.safeParse(next.value.item.body);
+        if (parsed.data?.[0] === id) {
+          return parsed.data[1];
+        }
+        break;
+      }
+      case ListenedKind.Missed: {
+        stop();
+        return "";
       }
     }
   }

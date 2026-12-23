@@ -55,8 +55,9 @@ Why some requests are allowed:
   while locked still hears them after unlock. `send_shell` itself is refused.
 - `unlock_refusals`: it only listens, and a lock screen needs it while locked.
 - `keymaps`, `select_keymap`: a lock screen shows and switches the keymap the
-  passphrase is typed on. The switch reaches the windows too, which take no
-  keys while locked.
+  passphrase is typed on, among the config file's keymaps as it locked, not a
+  page's temporary ones. An edit of the keymaps waits for the unlock. The switch
+  reaches the windows too, which take no keys while locked.
 - `screen_keyboard`, `screen_keyboard_input`, `screen_keyboard_key`: the
   on-screen keyboard keeps listening, but its text reaches no editor and its
   keys are refused while locked.
@@ -81,6 +82,10 @@ library sends; the libraries' tests and the allowlist's both check it.
 - System bus calls go to one named service each. Session bus calls go to the
   bus itself or to a name under `org.mpris.MediaPlayer2.`, a well-formed bus
   name of at most 255 bytes.
+- `system-battery`, `system-backlight` and `system-bluetooth` also match
+  `NameOwnerChanged` on the system bus, to see their service stop and start.
+  A locked shell so hears which programs join that bus, though not what they
+  say. It hears the same of the session bus, for `system-media`.
 - Any session client can own a player's name, so the player match names no
   sender. A player's track and status are what the lock screen shows anyway.
 - Left out of MPRIS: seeking, `OpenUri`, `Raise`, `Quit` and setting the
@@ -126,8 +131,10 @@ library sends; the libraries' tests and the allowlist's both check it.
 - **`loginctl lock-session`:** logind sends the session's `Lock` signal, and
   the compositor locks. `loginctl unlock-session` does nothing; only the
   passphrase unlocks.
-- **No logind**, or a compositor in no session: the log says so and the
-  desktop runs as usual, without that lock.
+- **No logind**: the log says so and the desktop runs as usual, without that
+  lock, asking again at least once a minute.
+- **A compositor in no session** still locks before sleep, not on
+  `loginctl lock-session`.
 
 ## Verifiers
 
@@ -143,7 +150,10 @@ The machine declares the service; a home-manager module cannot:
   distribution from `distro/pam/`. Each includes the distribution's password
   stack.
 
-Without the file the desktop does not lock: locked, nothing could unlock it.
+A service the config names and the machine lacks gives way to `domicile`, with
+an error in the log.
+
+Without either file the desktop does not lock: locked, nothing could unlock it.
 `Lock::shut` asks the verifier on every lock, so adding the file turns the
 lock on with no restart. The compositor says so at startup in an urgent
 notification from Domicile, "This screen won't lock", and logs each lock it
@@ -167,6 +177,8 @@ A reload that changes `lock.pam_service` swaps the verifier
   ([Refusals and the wait](#refusals-and-the-wait)).
 - **A machine without libpam** refuses the reload and logs it. The current lock
   stays.
+- **A config whose service the machine lacks**, with no `domicile` either, keeps
+  the current service if that one works.
 
 ## Checking a passphrase
 
@@ -184,7 +196,7 @@ A reload that changes `lock.pam_service` swaps the verifier
 
 ## Refusals and the wait
 
-`crate::unlock_backoff` counts refused passphrases and makes the compositor
+`domicile_host::unlock_backoff` counts refused passphrases and makes the compositor
 wait before checking the next. The shell cannot skip the wait: it never sees
 the verifier.
 
@@ -223,6 +235,29 @@ The compositor that replaces a crashed one starts as the last one was left.
 - The lock is made before the chrome socket is bound, and a page hears `locked`
   before any window.
 - A compositor started by hand has no launcher, and starts unlocked.
+- Killing the launcher ends the desktop, and its lock with it: a login screen
+  shows, or the tty's shell if `domicile` was typed there without `exec`. Any
+  process of the user's could do the same.
+
+### When the desktop ends locked
+
+A desktop started from a login shell on a console gives that console back when
+it ends. If it ends locked, because its parts kept crashing or somebody pressed
+Ctrl+C between two of them, `domicile` asks for the password there first
+(`domicile_launch::console_lock`).
+
+- The compositor's program checks each password, run with
+  `--check-console-passphrase`, against the config's `lock.pam_service`. If the
+  config no longer loads, it uses the default service.
+- A password that can't be checked is refused, a missing PAM service included.
+- Wrong passwords wait as they do on the lock screen.
+- No key ends the prompt. A logout or shutdown does, since both end the shell
+  too.
+- Until then, no key reaches a script that `domicile` was started from:
+  `domicile` moves itself to a process group of its own.
+- It guards only a `domicile` in the foreground of its console, with its stdin
+  there, and not one that is itself killed. A display manager, or `exec domicile` from the login shell,
+  leaves no shell behind.
 
 ## Failures fail closed
 
@@ -231,9 +266,10 @@ Only `PAM_AUTH_ERR` means a wrong passphrase. Any other PAM failure is
 
 | When | Missing | Result |
 |---|---|---|
-| Startup or reload | `/etc/pam.d/<service>` | An error names the file and what to declare, and a notification says the screen won't lock, unless it starts locked. The desktop starts |
-| Each lock | `/etc/pam.d/<service>` | The desktop stays unlocked (`warn` log). Adding the file lets the next lock happen |
-| Each attempt | `/etc/pam.d/<service>` | `Unverifiable`, naming the file: it went missing after the desktop locked. Adding the file fixes the next attempt, without a restart. Linux-PAM would otherwise fall back to its `other` service |
+| Startup or reload | `/etc/pam.d/<service>`, but not `domicile` | An error names the file. `domicile` checks passphrases until it is added |
+| Startup or reload | Both | An error names the file and what to declare, and a notification says the screen won't lock, unless it starts locked. The desktop starts |
+| Each lock | Both | The desktop stays unlocked (`warn` log). Adding the file lets the next lock happen |
+| Each attempt | Both | `Unverifiable`, naming the service's file: they went missing after the desktop locked. Adding the file fixes the next attempt, without a restart. Linux-PAM would otherwise fall back to its `other` service |
 | Startup | `libpam.so.0` or its `pam_start_confdir` | The compositor exits, naming the library |
 | Startup | a user for the uid | The compositor exits |
 
@@ -253,7 +289,7 @@ nothing holds this desktop awake now; it locks itself
 the machine is going to sleep, so this desktop locks
 this desktop is locked; the machine can sleep
 logind asked for this desktop to be locked
-this desktop does not hear logind, so it does not lock before the machine sleeps
+this desktop does not hear logind, so it does not lock before the machine sleeps until logind answers
 this desktop does not hear its logind session, so `loginctl lock-session` does not lock it
 this desktop is locked; what the shell forwarded reaches no client
 this desktop is locked; what the shell asked for is not done

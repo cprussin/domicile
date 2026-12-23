@@ -22,7 +22,7 @@ use zbus::message::Header;
 use zbus::object_server::{ObjectServer, SignalEmitter};
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant, Variant};
 
-use domicile_portal::queue::{ask, ask_noting, Queue};
+use domicile_portal::queue::{ask_in_session, ask_noting, Queue};
 use domicile_portal::{session, OBJECT_PATH};
 
 /// The `org.freedesktop.impl.portal.GlobalShortcuts` version implemented.
@@ -92,10 +92,11 @@ impl GlobalShortcuts {
             Ok(Binding::Restored(listed)) => (0, results(&listed)),
             Ok(Binding::Review { app_id, review }) => {
                 let kind = PortalKind::GlobalShortcuts(review);
-                let answer = ask(
+                let answer = ask_in_session(
                     &self.queue,
                     server,
                     &header,
+                    &session_handle,
                     handle,
                     app_id,
                     &parent_window,
@@ -214,7 +215,8 @@ pub struct Shortcuts {
 
 /// Where `Activated` and `Deactivated` go, and the clock they are stamped by.
 struct Signals {
-    connection: OnceLock<zbus::Connection>,
+    /// The portal's latest connection.
+    connection: Mutex<Option<zbus::Connection>>,
     started: Instant,
 }
 
@@ -235,7 +237,7 @@ impl Shortcuts {
             file,
             publish: OnceLock::new(),
             signals: Signals {
-                connection: OnceLock::new(),
+                connection: Mutex::default(),
                 started: Instant::now(),
             },
         }
@@ -250,9 +252,7 @@ impl Shortcuts {
 
     /// Signal on `connection` from here on.
     pub fn signal_on(&self, connection: zbus::Connection) {
-        if self.signals.connection.set(connection).is_err() {
-            panic!("the global shortcuts signal on one connection");
-        }
+        *self.signals.connection.lock().unwrap() = Some(connection);
     }
 
     /// The shell says the chord bound under `id` fired: `Activated` to the
@@ -366,11 +366,11 @@ impl Signals {
             debug!(%id, "a global shortcut fired after it was let go");
             return;
         };
-        let Some(connection) = self.connection.get() else {
+        let Some(connection) = self.connection.lock().unwrap().clone() else {
             debug!(%id, "a global shortcut fired before the portal was on the bus");
             return;
         };
-        let emitter = SignalEmitter::new(connection, OBJECT_PATH).expect("the portal's own path");
+        let emitter = SignalEmitter::new(&connection, OBJECT_PATH).expect("the portal's own path");
         let session = ObjectPath::try_from(session.as_str()).expect("a session's own handle");
         let timestamp = u64::try_from(self.started.elapsed().as_millis())
             .expect("a desk up for fewer than 584 million years");
@@ -562,6 +562,17 @@ mod tests {
         .deserialize()
         .expect("its reply");
         assert_eq!(response, 0);
+    }
+
+    fn close(client: &Connection) {
+        zbus::block_on(client.call_method(
+            None::<&str>,
+            SESSION,
+            Some("org.freedesktop.impl.portal.Session"),
+            "Close",
+            &(),
+        ))
+        .expect("closed");
     }
 
     /// Call `BindShortcuts` for one push-to-talk shortcut from another
@@ -766,6 +777,30 @@ mod tests {
     }
 
     #[test]
+    fn closing_a_session_takes_its_reviews_down() {
+        let served = served(None);
+        create_session(&served.client);
+        let binding = bind(&served.client);
+        assert_eq!(next(&served.dialogs).len(), 1);
+        close(&served.client);
+        assert_eq!(next(&served.dialogs), []);
+        assert_eq!(binding.join().expect("answered"), (2, Vec::new()));
+
+        create_session(&served.client);
+        bind_through_the_dialog(&served);
+        call(
+            &served.client,
+            OBJECT_PATH,
+            "ConfigureShortcuts",
+            &(path(SESSION), "", no_options()),
+        );
+        assert_eq!(next(&served.dialogs).len(), 1);
+        close(&served.client);
+        // The answered review is withdrawn first, which changes nothing.
+        assert!((0..2).any(|_| next(&served.dialogs).is_empty()));
+    }
+
+    #[test]
     fn a_session_lists_its_shortcuts_and_closing_it_lets_go_of_them() {
         let served = served(None);
         create_session(&served.client);
@@ -792,14 +827,7 @@ mod tests {
             [("talk".to_string(), "Ctrl+Alt+t".to_string())]
         );
 
-        zbus::block_on(served.client.call_method(
-            None::<&str>,
-            SESSION,
-            Some("org.freedesktop.impl.portal.Session"),
-            "Close",
-            &(),
-        ))
-        .expect("closed");
+        close(&served.client);
         assert_eq!(next(&served.bound), []);
     }
 

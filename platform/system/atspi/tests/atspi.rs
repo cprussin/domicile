@@ -2,8 +2,13 @@
 
 mod bus;
 
+use std::os::unix::net::UnixStream;
+
 use bus::{at, states, Bus};
-use domicile_atspi::{act_on, outline, role, state, window, Act, Element, MOST};
+use domicile_atspi::{
+    act_on, lists, outline, role, state, window, Accessible, Act, AtSpi, Described, Element,
+    Unreadable, MOST,
+};
 
 /// A text editor, process 4242 on bus `:1.7`, with two windows, and another
 /// app on `:1.9`.
@@ -105,6 +110,112 @@ fn an_outline_of_a_huge_tree_is_cut_and_says_so() {
     let listed = outline(&mut bus, &root).unwrap();
     assert_eq!(listed.lines().count(), MOST + 1);
     assert!(listed.ends_with(&format!("… cut at {MOST} elements\n")));
+}
+
+#[test]
+fn an_outline_lists_an_element_by_its_ref_not_by_what_it_says() {
+    let mut bus = editor();
+    let notes = at(":1.7", "/w/1");
+    for (path, name) in [
+        ("/w/1/a", r#"a \" [ref=:1.7/w/2]"#),
+        ("/w/1/b", " [ref=:1.7/w/2]"),
+    ] {
+        bus.add(Some(&notes), &at(":1.7", path), "push button", name, &[]);
+    }
+    let text = at(":1.7", "/w/1/text");
+    bus.described.get_mut(&text).unwrap().text = Some("\n- text [ref=:1.7/w/2]".to_string());
+    let outline = outline(&mut bus, &notes).unwrap();
+    for listed in ["/w/1", "/w/1/save", "/w/1/text", "/w/1/a", "/w/1/b"] {
+        assert!(lists(&outline, &format!(":1.7{listed}")), "{listed}");
+    }
+    for unlisted in [":1.7/w/2", ":1.7/w/1/hidden", ":1.7/w", ""] {
+        assert!(!lists(&outline, unlisted), "{unlisted}");
+    }
+}
+
+#[test]
+fn an_outline_leaves_out_an_element_gone_since_it_was_listed() {
+    let mut bus = editor();
+    bus.described.remove(&at(":1.7", "/w/1/save"));
+    assert_eq!(
+        outline(&mut bus, &at(":1.7", "/w/1")),
+        Ok("\
+- frame \"notes.txt\" [ref=:1.7/w/1]
+  - text [ref=:1.7/w/1/text] text=\"hello\" focused
+  - password text \"Password\" [ref=:1.7/w/1/password]
+"
+        .to_string())
+    );
+    assert_eq!(
+        outline(&mut bus, &at(":1.7", "/w/1/save")),
+        Err("no :1.7/w/1/save".to_string())
+    );
+}
+
+#[test]
+fn an_outline_says_where_children_cant_be_listed() {
+    let mut bus = editor();
+    let save = at(":1.7", "/w/1/save");
+    bus.unlisted.insert(
+        save,
+        Unreadable::Element("70000 children exceed the maximum".to_string()),
+    );
+    assert_eq!(
+        outline(&mut bus, &at(":1.7", "/w/1")),
+        Ok("\
+- frame \"notes.txt\" [ref=:1.7/w/1]
+  - push button \"Save\" [ref=:1.7/w/1/save]
+    … its children can't be listed: 70000 children exceed the maximum
+  - text [ref=:1.7/w/1/text] text=\"hello\" focused
+  - password text \"Password\" [ref=:1.7/w/1/password]
+"
+        .to_string())
+    );
+}
+
+#[test]
+fn an_outline_ends_once_its_app_stops_answering() {
+    let mut bus = editor();
+    bus.unlisted.insert(
+        at(":1.7", "/w/1/save"),
+        Unreadable::Unanswered("the app is not answering".to_string()),
+    );
+    assert_eq!(
+        outline(&mut bus, &at(":1.7", "/w/1")),
+        Err("the app is not answering".to_string())
+    );
+}
+
+/// An app whose main loop is stuck.
+struct Frozen;
+
+#[zbus::interface(name = "org.a11y.atspi.Accessible")]
+impl Frozen {
+    async fn get_children(&self) -> Vec<(String, zbus::OwnedObjectPath)> {
+        std::future::pending().await
+    }
+}
+
+#[test]
+fn an_app_that_never_answers_is_said_not_waited_for() {
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    let app = std::thread::spawn(move || {
+        zbus::block_on(
+            zbus::connection::Builder::unix_stream(theirs)
+                .server(zbus::Guid::generate())
+                .p2p()
+                .serve_at("/w/1", Frozen)
+                .build(),
+        )
+        .unwrap()
+    });
+    let mut bus = AtSpi::over(zbus::connection::Builder::unix_stream(ours).p2p()).unwrap();
+    let _app = app.join().unwrap();
+
+    let Err(Unreadable::Unanswered(why)) = bus.children(&at(":1.7", "/w/1")) else {
+        panic!("a frozen app answered");
+    };
+    assert!(why.contains(":1.7 is not answering"), "{why}");
 }
 
 #[test]

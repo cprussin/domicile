@@ -1791,7 +1791,12 @@ export class Membrane {
    * every object of that kind shares.
    */
   #member(host: object, key: Key, value: unknown): unknown {
-    if (typeof value === "function" && this.#intrinsics.has(value)) {
+    if (value === Array && this.#intrinsics.has(value)) {
+      // The one every compartment has as its own `Array`: what an array
+      // method makes with it (`map`) is the compartment's, not a host array
+      // that native code would find stand-ins in.
+      return value;
+    } else if (typeof value === "function" && this.#intrinsics.has(value)) {
       // As `Map.prototype.get`, which runs only on the host's map itself.
       return this.#method(value);
     } else if (

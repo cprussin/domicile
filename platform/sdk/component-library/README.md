@@ -41,7 +41,7 @@ Each export is `@domicile-desktop/sdk-component-library/<name>`.
 | `LevelToast` | Large toast showing a level, such as the volume, that fades after its last change. |
 | `ListFilter` | Search box that filters the list below it and moves its highlight. |
 | `list-walk` | Arrow-key movement of a highlight through a list while focus stays in an input. |
-| `LeavingRow` | List item that slides in as it arrives and out as it leaves, then the rows below rise over it, all by transform. `useLeavingRows` keeps removed items until they have left and gives each row its `motion`; `ListRow`'s `motion` takes it. |
+| `LeavingRow` | List item that slides in as it arrives and out as it leaves, then the rows below rise over it, all by transform. `useLeavingRows` keeps removed items until they have left, has at most four slide in at once, and gives each row its `motion`; `ListRow`'s `motion` takes it. |
 | `ListRow` | Row of a panel's `List`: icon, label over a detail, and something at the end. One button, or a `filled` tile holding its own buttons. `disclosure` folds what goes under it behind a toggle. |
 | `Loading` | What a panel waits for: a spinner over its words, what it searches for with rings spreading from it, or a spinner alone at a row's end. |
 | `MenuBar` | An app's menu bar. |
@@ -58,7 +58,7 @@ Each export is `@domicile-desktop/sdk-component-library/<name>`.
 | `Popover` | Non-modal panel anchored to the control that opened it. `tone="overPhoto"` is a see-through panel for the bar, dark in either theme. |
 | `PopupBoundary` | Keeps every popup inside it (tooltips, popovers, menus, lists) within a box, such as a window's frame, and closes them when the box moves. Outside one, popups stay on their `Screen`. `Popover` and `Tooltip` take `spansWindows` to leave it. |
 | `PopupScene` | Closes every popup inside it when its `scene` key changes. A shell keys it on what moves or covers its windows: an overview, a fullscreen window, a workspace switch. |
-| `Provider` | base-ui `DirectionProvider` wrapper. Every app roots its tree in it. |
+| `Provider` | Holds the theme and which way the page reads. Every app roots its tree in it. `direction="rtl"` mirrors every component; left out, the document's `dir` stands. |
 | `QuickTile` | Quick settings tile into the details of something nearly always on, such as Wi-Fi: one button with an arrow, or only its state without details. Its icon's circle is lit in the accent color while `lit`. |
 | `QuickToggle` | Quick settings switch for something turned on and off often: an icon in a circle, in the accent color while on, over its label. |
 | `ResultList` | Rows under a search box, with one highlight the keyboard and pointer move. `RowTile` frames a row's icon and `Marked` bolds what matched. |

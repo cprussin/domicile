@@ -32,7 +32,7 @@ pub use http::{serve_http, Web, IDLE_MS};
 pub use oauth::{sign_out, signed_in, Answer, Asks, Said, SignedIn, ASK_MS, SIGNED_IN_FILE};
 pub use said::{say_through, Say};
 
-use domicile_protocol::{named_window, AgentReach, DeskShot};
+use domicile_protocol::{named_window, AgentReach, DeskShot, WindowKind};
 use serde_json::{json, Map, Value};
 
 /// The protocol versions this server speaks, newest first.
@@ -59,12 +59,19 @@ pub struct Grant {
     pub reach: Box<dyn Fn() -> AgentReach>,
     /// Whether the user has stopped it since.
     pub stopped: Box<dyn Fn() -> bool>,
+    /// Whether it ended with no word from the user, as when the compositor
+    /// restarts. The next call asks again.
+    pub gone: Box<dyn Fn() -> bool>,
     /// Lists what it did, in the shell.
     pub did: Box<dyn FnMut(&str)>,
 }
 
 /// What an agent calls itself when its client gives no name.
 const UNNAMED: &str = "An agent";
+
+/// How long a program shown to the user is given to show its window. A slower
+/// one still opens beside the user's, unless the agent opens another first.
+const SHOWS_WITHIN: Duration = Duration::from_secs(5);
 
 /// The agent this server serves, and what the user let it do.
 struct Session {
@@ -80,6 +87,16 @@ struct Session {
     /// Each window's outline, by id, as the agent last read it, to answer
     /// an act with what it changed.
     read: HashMap<String, String>,
+}
+
+impl Session {
+    /// The grant, while the agent is in.
+    fn held(&self) -> Option<&Grant> {
+        match &self.grant {
+            Some(Ok(grant)) if !(grant.stopped)() && !(grant.gone)() => Some(grant),
+            _ => None,
+        }
+    }
 }
 
 /// Runs the `domicile` binary with the arguments it is given.
@@ -155,7 +172,7 @@ impl<'a> Agent<'a> {
     }
 
     /// The reply to one JSON-RPC message, or `None` for a notification.
-    pub fn answer(&mut self, message: &Value) -> io::Result<Option<Value>> {
+    pub fn answer(&mut self, message: &Value) -> Option<Value> {
         answer(
             message,
             &mut self.domicile,
@@ -179,10 +196,10 @@ impl<'a> Agent<'a> {
     }
 
     /// The reply to one line of JSON-RPC, which may not parse.
-    pub fn answer_line(&mut self, line: &str) -> io::Result<Option<Value>> {
+    pub fn answer_line(&mut self, line: &str) -> Option<Value> {
         match serde_json::from_str::<Value>(line) {
             Ok(message) => self.answer(&message),
-            Err(why) => Ok(Some(error(&Value::Null, PARSE_ERROR, &why.to_string()))),
+            Err(why) => Some(error(&Value::Null, PARSE_ERROR, &why.to_string())),
         }
     }
 }
@@ -228,7 +245,7 @@ pub fn serve_following(
         if line.trim().is_empty() {
             return Ok(());
         }
-        if let Some(reply) = agent.answer_line(&line)? {
+        if let Some(reply) = agent.answer_line(&line) {
             writeln!(output, "{reply}")?;
             output.flush()?;
         }
@@ -260,10 +277,8 @@ fn answer(
     admit: &mut impl FnMut(&str) -> Result<Grant, String>,
     desktops: &mut dyn Desktops,
     session: &mut Session,
-) -> io::Result<Option<Value>> {
-    let Some(id) = message.get("id") else {
-        return Ok(None);
-    };
+) -> Option<Value> {
+    let id = message.get("id")?;
     let params = &message["params"];
     let reply = match message["method"].as_str() {
         Some("initialize") => {
@@ -279,8 +294,8 @@ fn answer(
                     if moved.is_some() {
                         forget(session);
                     }
-                    let mut answered =
-                        guarded(tool, &params["arguments"], domicile, admit, session, false)?;
+                    let (mut answered, _) =
+                        tried(tool, &params["arguments"], domicile, admit, session, false);
                     if let (Some(moved), Some(content)) =
                         (moved, answered["content"].as_array_mut())
                     {
@@ -297,7 +312,7 @@ fn answer(
             &format!("no method {}", message["method"]),
         ),
     };
-    Ok(Some(reply))
+    Some(reply)
 }
 
 /// Whether the tools drive another desktop from this call on, and why, or why
@@ -316,8 +331,9 @@ fn moved(
     }
 }
 
-/// Drops what the agent had of a desktop it no longer drives: the grant,
-/// which ends its `domicile agent` there, and what it saw and read.
+/// Drops what the agent had of a desktop it no longer drives, or one that
+/// restarted: the grant, which ends its `domicile agent` there, and what it
+/// saw and read.
 fn forget(session: &mut Session) {
     session.grant = None;
     session.view = None;
@@ -465,7 +481,7 @@ struct View {
 const FIT: u32 = 1280;
 
 /// Each tool, by name, in the order `tools/list` gives them.
-const TOOLS: [(&str, Tool); 39] = [
+const TOOLS: [(&str, Tool); 40] = [
     ("list_windows", Tool::Listing("list-windows")),
     ("list_displays", Tool::Listing("list-displays")),
     ("list_inputs", Tool::Listing("list-inputs")),
@@ -490,6 +506,7 @@ const TOOLS: [(&str, Tool); 39] = [
     ("browser_text", Tool::Browser(Browser::Text)),
     ("browser_find", Tool::Browser(Browser::Find)),
     ("browser_click", Tool::Browser(Browser::Click)),
+    ("browser_hover", Tool::Browser(Browser::Hover)),
     ("browser_drag", Tool::Browser(Browser::Drag)),
     ("browser_scroll", Tool::Browser(Browser::Scroll)),
     ("browser_type", Tool::Browser(Browser::Type)),
@@ -728,9 +745,24 @@ fn described(tool: Tool) -> (&'static str, Value, Vec<&'static str>) {
     }
 }
 
+/// [`guarded`], answering why a tool could not run, such as with more text
+/// than an argument holds, so the server goes on and a batch says which step it was.
+fn tried(
+    tool: Tool,
+    arguments: &Value,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+    admit: &mut impl FnMut(&str) -> Result<Grant, String>,
+    session: &mut Session,
+    quiet: bool,
+) -> (Value, Option<String>) {
+    guarded(tool, arguments, domicile, admit, session, quiet)
+        .unwrap_or_else(|why| (said(false, why.to_string()), None))
+}
+
 /// `tools/call`'s result for `tool` with `arguments`, once the user lets the
 /// agent in and only within what they allowed. An act on a window answers
-/// what it changed, unless `quiet`.
+/// what it changed, unless `quiet`. With it, the window the tool named or
+/// was given, once it ran.
 fn guarded(
     tool: Tool,
     arguments: &Value,
@@ -738,27 +770,33 @@ fn guarded(
     admit: &mut impl FnMut(&str) -> Result<Grant, String>,
     session: &mut Session,
     quiet: bool,
-) -> io::Result<Value> {
+) -> io::Result<(Value, Option<String>)> {
+    let alone = |answer| Ok((answer, None));
     // A call with no arguments may leave them out.
     let none = Map::new();
     let arguments = match arguments {
         Value::Null => &none,
         Value::Object(arguments) => arguments,
-        other => return Ok(said(false, format!("arguments are an object, not {other}"))),
+        other => return alone(said(false, format!("arguments are an object, not {other}"))),
     };
+    if let Some(Ok(grant)) = &session.grant {
+        if (grant.gone)() {
+            forget(session);
+        }
+    }
     let name = session.name.clone();
     match tool {
-        Tool::AskToUse => return Ok(asked_again(admit, session)),
-        Tool::StopUsing => return Ok(let_go(session)),
-        Tool::Batch => return batched(arguments, domicile, admit, session),
+        Tool::AskToUse => return alone(asked_again(admit, session)),
+        Tool::StopUsing => return alone(let_go(session)),
+        Tool::Batch => return alone(batched(arguments, domicile, admit, session)?),
         _ => {}
     }
     let grant = match session.grant.get_or_insert_with(|| admitted(admit, &name)) {
         Ok(grant) => grant,
-        Err(why) => return Ok(said(false, why.clone())),
+        Err(why) => return alone(said(false, why.clone())),
     };
     if (grant.stopped)() {
-        return Ok(said(false, stopped(&name)));
+        return alone(said(false, stopped(&name)));
     }
     // Read once per call: a change the user makes applies from the next.
     let reach = (grant.reach)();
@@ -769,11 +807,11 @@ fn guarded(
             focused = filled;
             &focused
         }
-        Err(why) => return Ok(said(false, why)),
+        Err(why) => return alone(said(false, why)),
     };
     if let AgentReach::Windows { windows } = &reach {
         if let Err(why) = within(tool, arguments, windows, &name) {
-            return Ok(said(false, why));
+            return alone(said(false, why));
         }
         for window in windows {
             session
@@ -799,7 +837,8 @@ fn guarded(
         }
         (grant.did)(&what_it_did(tool, arguments, &session.titles));
     }
-    Ok(answered)
+    let window = arguments.get("window").and_then(Value::as_str);
+    Ok((answered, window.map(str::to_string)))
 }
 
 /// `arguments` with the window seat `seat`'s keyboard is in, for a tool that
@@ -868,7 +907,7 @@ fn batched(
             std::thread::sleep(changes::SETTLE);
             unsettled = false;
         }
-        let answer = guarded(*tool, arguments, domicile, admit, session, true)?;
+        let (answer, window) = tried(*tool, arguments, domicile, admit, session, true);
         // Each step's text numbered, with its images after it.
         for part in answer["content"].as_array().into_iter().flatten() {
             match part["text"].as_str() {
@@ -897,18 +936,15 @@ fn batched(
             _ => continue,
         };
         unsettled = true;
-        if let Some(window) = arguments["window"].as_str() {
-            match acted.iter_mut().find(|(seen, _, _)| seen == window) {
+        if let Some(window) = window {
+            match acted.iter_mut().find(|(seen, _, _)| *seen == window) {
                 Some((_, _, was)) => *was |= pressed,
-                None => acted.push((window.to_string(), browser, pressed)),
+                None => acted.push((window, browser, pressed)),
             }
         }
     }
     // Read again only what the user still lets the agent reach.
-    let reach = match &session.grant {
-        Some(Ok(grant)) if !(grant.stopped)() => Some((grant.reach)()),
-        _ => None,
-    };
+    let reach = session.held().map(|grant| (grant.reach)());
     acted.retain(|(window, _, _)| match &reach {
         Some(AgentReach::Desk) => true,
         Some(AgentReach::Windows { windows }) => windows.iter().any(|shared| shared.id == *window),
@@ -1012,19 +1048,17 @@ fn stopped(name: &str) -> String {
 }
 
 /// `ask_to_use_desktop`'s result: asks the user again unless the agent is in
-/// now, dropping a grant they stopped first.
+/// now, dropping a grant that ended first.
 fn asked_again(
     admit: &mut impl FnMut(&str) -> Result<Grant, String>,
     session: &mut Session,
 ) -> Value {
     let name = session.name.clone();
-    if let Some(Ok(grant)) = &session.grant {
-        if !(grant.stopped)() {
-            return said(
-                true,
-                format!("The user already lets {name} use this desktop."),
-            );
-        }
+    if session.held().is_some() {
+        return said(
+            true,
+            format!("The user already lets {name} use this desktop."),
+        );
     }
     session.grant = None;
     let grant = admitted(admit, &name);
@@ -1042,12 +1076,13 @@ fn let_go(session: &mut Session) -> Value {
     let name = &session.name;
     session.view = None;
     session.read.clear();
-    match session.grant.take() {
-        Some(Ok(grant)) if !(grant.stopped)() => {
-            said(true, format!("{name} no longer uses this desktop."))
-        }
-        _ => said(true, format!("{name} was not using this desktop.")),
-    }
+    let said = if session.held().is_some() {
+        said(true, format!("{name} no longer uses this desktop."))
+    } else {
+        said(true, format!("{name} was not using this desktop."))
+    };
+    session.grant = None;
+    said
 }
 
 fn tool_is_listing_windows(tool: Tool) -> bool {
@@ -1179,6 +1214,7 @@ fn what_it_did(
         Tool::Browser(Browser::Type) | Tool::AppAct("set-text") => {
             format!("Typed in {}", window("window"))
         }
+        Tool::Browser(Browser::Hover) => format!("Pointed in {}", window("window")),
         Tool::Browser(Browser::Drag) => format!("Dragged in {}", window("window")),
         Tool::Browser(Browser::Scroll) => format!("Scrolled in {}", window("window")),
         Tool::Browser(Browser::Key) => format!("Pressed a key in {}", window("window")),
@@ -1246,6 +1282,24 @@ fn called(
         }
         _ => {}
     }
+    // An app gives the elements of all its windows refs alike, so an agent
+    // the user shared only some windows with acts on those it read there.
+    if let (false, Tool::AppAct(_), Ok(Some(window)), Ok(Some(element))) = (
+        on_the_desk,
+        tool,
+        string(arguments, "window"),
+        string(arguments, "ref"),
+    ) {
+        let shown = read
+            .get(&window)
+            .is_some_and(|outline| domicile_atspi::lists(outline, &element));
+        if !shown {
+            return Ok(said(
+                false,
+                format!("app_snapshot of {window} showed no {element}: take another"),
+            ));
+        }
+    }
     let mut runs = match commands(tool, arguments, *view) {
         Ok(runs) => runs,
         Err(why) => return Ok(said(false, why)),
@@ -1269,12 +1323,14 @@ fn called(
     // A shell with no workspaces of an agent's own refuses to place its
     // windows: they open where the shell puts them, and the answer says so.
     let mut printed = String::new();
-    if let Some(placing) = placing(tool, arguments, seat) {
-        let placing = match placing {
-            Ok(placing) => placing,
+    let mut shown = false;
+    if let Some(shows) = shows_the_user(tool, arguments) {
+        let shows = match shows {
+            Ok(shows) => shows,
             Err(why) => return Ok(said(false, why)),
         };
-        let placed = domicile(&placing)?;
+        let placed = domicile(&placing(shows, seat))?;
+        shown = shows && placed.success;
         if !placed.success {
             printed.push_str(&format!(
                 "The shell opens it where it chooses: {}\n",
@@ -1282,8 +1338,11 @@ fn called(
             ));
         }
     }
-    // The windows before a page opens, to tell its own from them.
-    let before = match matches!(tool, Tool::Open) && opens_a_page(arguments) {
+    // The windows before one opens that is waited for, to tell it from them:
+    // a page's, or a native one shown to the user.
+    let opens = opens(tool, arguments);
+    let waited_for = opens.filter(|kind| shown || *kind == WindowKind::Browser);
+    let before = match waited_for.is_some() {
         true => match browser::listed(domicile)? {
             Ok(windows) => Some(
                 windows
@@ -1303,8 +1362,24 @@ fn called(
         }
         printed.push_str(&ran.stdout);
     }
-    if let Some(before) = before {
-        printed.push_str(&browser::opened(seat, &before, domicile)?);
+    if let (Some(kind), Some(before)) = (waited_for, before) {
+        let opened = match kind {
+            WindowKind::Browser => browser::opened(seat, &before, domicile)?,
+            WindowKind::Native => browser::showed(seat, kind, &before, SHOWS_WITHIN, domicile)?,
+        };
+        printed.push_str(&opened.said);
+        // Only this window is the user's to see: the next one the agent's
+        // programs open is on its own workspace again. One still to show keeps
+        // the user's until the next open.
+        if shown && opened.window.is_some() {
+            let placed = domicile(&placing(false, seat))?;
+            if !placed.success {
+                printed.push_str(&format!(
+                    "\nThe next window may open beside the user's too: {}",
+                    placed.stderr.trim_end()
+                ));
+            }
+        }
     }
     let window = string(arguments, "window").ok().flatten();
     match (tool, window) {
@@ -1338,30 +1413,29 @@ fn held_first(tool: Tool, arguments: &Map<String, Value>) -> Option<String> {
     }
 }
 
-/// The `domicile` run that tells the shell where the windows `tool` opens for
-/// agent `seat` go, before it opens them: beside the user's when `arguments`
-/// ask to show them to the user, else on the agent's own workspace. Sent with
-/// each open, so a window shown once never leaves the next one with the user.
-/// `None` for a tool that opens no window, or why `show_to_user` is wrong.
-fn placing(
-    tool: Tool,
-    arguments: &Map<String, Value>,
-    seat: u32,
-) -> Option<Result<Vec<String>, String>> {
+/// Whether what `tool` opens goes beside the user's windows, as `arguments`
+/// ask with `show_to_user`, rather than on the agent's own workspace. `None`
+/// for a tool that opens no window, or why `show_to_user` is wrong.
+fn shows_the_user(tool: Tool, arguments: &Map<String, Value>) -> Option<Result<bool, String>> {
     if !matches!(tool, Tool::Open | Tool::Exec) {
         return None;
     }
-    let shown = match arguments.get("show_to_user") {
-        None => false,
-        Some(Value::Bool(shown)) => *shown,
-        Some(other) => {
-            return Some(Err(format!(
-                "show_to_user is true or false, and was given {other}"
-            )))
-        }
-    };
+    Some(match arguments.get("show_to_user") {
+        None => Ok(false),
+        Some(Value::Bool(shown)) => Ok(*shown),
+        Some(other) => Err(format!(
+            "show_to_user is true or false, and was given {other}"
+        )),
+    })
+}
+
+/// The `domicile` run that tells the shell where the windows agent `seat`
+/// opens next go: beside the user's when `shown`, else on the agent's own
+/// workspace. Sent before each open, so one whose window never showed leaves
+/// the next one alone.
+fn placing(shown: bool, seat: u32) -> Vec<String> {
     let place = if shown { "with_user" } else { "own" };
-    Some(Ok([
+    [
         "send-shell",
         "--agent",
         &seat.to_string(),
@@ -1369,16 +1443,28 @@ fn placing(
         place,
     ]
     .map(str::to_string)
-    .to_vec()))
+    .to_vec()
 }
 
-/// Whether `open` with `arguments` opens a page in a new browser window of
-/// the agent's own: a web address, not as an app, which may reuse the user's.
-fn opens_a_page(arguments: &Map<String, Value>) -> bool {
-    // `commands` refused an open with no target.
-    let target = arguments["target"].as_str().expect("open has a target");
-    (target.starts_with("https://") || target.starts_with("http://"))
-        && arguments.get("app") != Some(&Value::Bool(true))
+/// The kind of window of the agent's own that `tool` opens: a browser window
+/// for a web address, else a program's. `None` for a tool that opens none, and
+/// for a site opened as an app, which may reuse the user's.
+fn opens(tool: Tool, arguments: &Map<String, Value>) -> Option<WindowKind> {
+    match tool {
+        Tool::Exec => Some(WindowKind::Native),
+        Tool::Open => {
+            // `commands` refused an open with no target.
+            let target = arguments["target"].as_str().expect("open has a target");
+            if !target.starts_with("https://") && !target.starts_with("http://") {
+                Some(WindowKind::Native)
+            } else if arguments.get("app") == Some(&Value::Bool(true)) {
+                None
+            } else {
+                Some(WindowKind::Browser)
+            }
+        }
+        _ => None,
+    }
 }
 
 /// `answer` to `tool`, after an act gives the window it acted on agent

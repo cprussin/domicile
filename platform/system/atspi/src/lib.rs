@@ -8,6 +8,7 @@
 //! which an act checks still belongs to the same process.
 
 use std::collections::HashSet;
+use std::time::Duration;
 
 pub mod login;
 
@@ -109,6 +110,24 @@ impl std::fmt::Debug for Act {
     }
 }
 
+/// Why an element could not be read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unreadable {
+    /// The element is gone, or its app refused to answer for it.
+    Element(String),
+    /// Its app or the bus stopped answering, so reading on would wait again
+    /// for each element left.
+    Unanswered(String),
+}
+
+impl From<Unreadable> for String {
+    fn from(unreadable: Unreadable) -> String {
+        match unreadable {
+            Unreadable::Element(why) | Unreadable::Unanswered(why) => why,
+        }
+    }
+}
+
 /// The accessibility bus, injected so the outline and matching can be tested
 /// without one. [`AtSpi`] in a desktop.
 pub trait Accessible {
@@ -116,8 +135,8 @@ pub trait Accessible {
     fn applications(&mut self) -> Result<Vec<Element>, String>;
     /// The process that owns `bus`.
     fn process(&mut self, bus: &str) -> Result<u32, String>;
-    fn children(&mut self, element: &Element) -> Result<Vec<Element>, String>;
-    fn describe(&mut self, element: &Element) -> Result<Described, String>;
+    fn children(&mut self, element: &Element) -> Result<Vec<Element>, Unreadable>;
+    fn describe(&mut self, element: &Element) -> Result<Described, Unreadable>;
     /// Where `element` is in its window.
     fn place(&mut self, element: &Element) -> Result<Place, String>;
     fn act(&mut self, element: &Element, act: &Act) -> Result<(), String>;
@@ -180,6 +199,8 @@ pub fn window(bus: &mut impl Accessible, pid: u32, title: &str) -> Result<Elemen
 /// ref, text and states. Unnamed grouping elements give their place to their
 /// children, invisible ones are left out with theirs, labels that repeat
 /// their parent's name are left out, and a password's text is never shown.
+/// An element that goes while it is read is left out, and one whose children
+/// can't be listed says so.
 pub fn outline(bus: &mut impl Accessible, root: &Element) -> Result<String, String> {
     let mut outline = Outline {
         lines: String::new(),
@@ -193,6 +214,38 @@ pub fn outline(bus: &mut impl Accessible, root: &Element) -> Result<String, Stri
             .push_str(&format!("… cut at {MOST} elements\n"));
     }
     Ok(outline.lines)
+}
+
+/// Whether `outline` lists the element `reference` names. A ref in an
+/// element's name or text, which the app or its user writes, is none.
+pub fn lists(outline: &str, reference: &str) -> bool {
+    outline.lines().any(|line| listed(line) == Some(reference))
+}
+
+/// The ref of the element an outline's `line` lists.
+fn listed(line: &str) -> Option<&str> {
+    let (named, unnamed) = (line.find('"'), line.find(" [ref="));
+    let after = match named.filter(|named| unnamed.is_none_or(|unnamed| *named < unnamed)) {
+        Some(named) => &line[quoted_until(line, named)?..],
+        None => &line[unnamed?..],
+    };
+    after
+        .strip_prefix(" [ref=")?
+        .split_once(']')
+        .map(|(reference, _)| reference)
+}
+
+/// Where the text quoted in `line` from `start` ends, past its last quote.
+fn quoted_until(line: &str, start: usize) -> Option<usize> {
+    let mut escaped = false;
+    line[start + 1..]
+        .char_indices()
+        .find(|(_, character)| {
+            let ends = *character == '"' && !escaped;
+            escaped = *character == '\\' && !escaped;
+            ends
+        })
+        .map(|(at, _)| start + 1 + at + 1)
 }
 
 struct Outline {
@@ -209,7 +262,7 @@ impl Outline {
         depth: usize,
         parent_name: &str,
         seen: &mut HashSet<Element>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Unreadable> {
         // An app whose tree loops back on itself would never end.
         if !seen.insert(element.clone()) {
             return Ok(());
@@ -261,8 +314,22 @@ impl Outline {
         } else {
             (depth, parent_name)
         };
-        for child in bus.children(element)? {
-            self.write(bus, &child, below, name_below, seen)?;
+        let children = match bus.children(element) {
+            Ok(children) => children,
+            Err(Unreadable::Element(why)) => {
+                self.lines.push_str(&"  ".repeat(below));
+                self.lines
+                    .push_str(&format!("… its children can't be listed: {why}\n"));
+                return Ok(());
+            }
+            Err(why) => return Err(why),
+        };
+        for child in children {
+            match self.write(bus, &child, below, name_below, seen) {
+                // Gone since it was listed, as a closed menu or tooltip is.
+                Ok(()) | Err(Unreadable::Element(_)) => {}
+                Err(why) => return Err(why),
+            }
         }
         Ok(())
     }
@@ -298,6 +365,10 @@ pub struct AtSpi {
     connection: zbus::Connection,
 }
 
+/// How long an app may take to answer a call. One whose main loop is stuck
+/// answers none.
+const ANSWER_WITHIN: Duration = Duration::from_secs(5);
+
 const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
 
 /// AT-SPI's `ATSPI_COORD_TYPE_WINDOW`.
@@ -307,8 +378,12 @@ impl AtSpi {
     /// Connects to the session's accessibility bus, which `org.a11y.Bus` on
     /// the session bus names.
     pub fn connected() -> Result<AtSpi, String> {
-        let session = zbus::block_on(zbus::Connection::session())
-            .map_err(|why| format!("no session bus: {why}"))?;
+        let session = zbus::block_on(
+            zbus::connection::Builder::session()
+                .method_timeout(ANSWER_WITHIN)
+                .build(),
+        )
+        .map_err(|why| format!("no session bus: {why}"))?;
         let address: String = zbus::block_on(session.call_method(
             Some("org.a11y.Bus"),
             "/org/a11y/bus",
@@ -327,11 +402,17 @@ impl AtSpi {
         let socket = address
             .strip_prefix("unix:")
             .ok_or_else(|| format!("the accessibility bus is not a unix socket: {address}"))?;
-        let connection = zbus::block_on(
-            zbus::connection::Builder::address(std::format!("unix:{socket}").as_str()).build(),
-        )
-        .map_err(|why| format!("could not reach the accessibility bus at {address}: {why}"))?;
-        Ok(AtSpi { connection })
+        AtSpi::over(zbus::connection::Builder::address(
+            std::format!("unix:{socket}").as_str(),
+        ))
+        .map_err(|why| format!("could not reach the accessibility bus at {address}: {why}"))
+    }
+
+    /// The accessibility bus `builder` connects to. A call on it that gets
+    /// no answer fails after a few seconds.
+    pub fn over(builder: zbus::connection::Builder<'_>) -> zbus::Result<AtSpi> {
+        zbus::block_on(builder.method_timeout(ANSWER_WITHIN).build())
+            .map(|connection| AtSpi { connection })
     }
 
     fn call<R>(
@@ -340,7 +421,7 @@ impl AtSpi {
         interface: &str,
         method: &str,
         body: &(impl serde::Serialize + zbus::DynamicType),
-    ) -> Result<R, String>
+    ) -> Result<R, Unreadable>
     where
         R: for<'d> zbus::wire::DynamicDeserialize<'d>,
     {
@@ -352,10 +433,20 @@ impl AtSpi {
             body,
         ))
         .and_then(|reply| reply.body().deserialize())
-        .map_err(|why| format!("{interface}.{method} on {}: {why}", element.reference()))
+        .map_err(|why| match why {
+            // No answer in time, or no bus.
+            zbus::Error::InputOutput(why) => Unreadable::Unanswered(format!(
+                "the app at {} is not answering: {interface}.{method}: {why}",
+                element.bus
+            )),
+            why => Unreadable::Element(format!(
+                "{interface}.{method} on {}: {why}",
+                element.reference()
+            )),
+        })
     }
 
-    fn property<R>(&self, element: &Element, interface: &str, name: &str) -> Result<R, String>
+    fn property<R>(&self, element: &Element, interface: &str, name: &str) -> Result<R, Unreadable>
     where
         R: TryFrom<zbus::OwnedVariant>,
     {
@@ -366,14 +457,14 @@ impl AtSpi {
             &(interface, name),
         )?;
         R::try_from(value).map_err(|_| {
-            format!(
+            Unreadable::Element(format!(
                 "{interface}.{name} on {} is not the type AT-SPI gives it",
                 element.reference()
-            )
+            ))
         })
     }
 
-    fn interfaces(&self, element: &Element) -> Result<Vec<String>, String> {
+    fn interfaces(&self, element: &Element) -> Result<Vec<String>, Unreadable> {
         self.call(element, ACCESSIBLE, "GetInterfaces", &())
     }
 }
@@ -394,7 +485,7 @@ impl Accessible for AtSpi {
             bus: "org.a11y.atspi.Registry".to_string(),
             path: "/org/a11y/atspi/accessible/root".to_string(),
         };
-        self.children(&registry)
+        Ok(self.children(&registry)?)
     }
 
     fn process(&mut self, bus: &str) -> Result<u32, String> {
@@ -409,7 +500,7 @@ impl Accessible for AtSpi {
         .map_err(|why| format!("which process owns {bus}: {why}"))
     }
 
-    fn children(&mut self, element: &Element) -> Result<Vec<Element>, String> {
+    fn children(&mut self, element: &Element) -> Result<Vec<Element>, Unreadable> {
         let children: Vec<Reference> = self.call(element, ACCESSIBLE, "GetChildren", &())?;
         Ok(children
             .into_iter()
@@ -420,7 +511,7 @@ impl Accessible for AtSpi {
             .collect())
     }
 
-    fn describe(&mut self, element: &Element) -> Result<Described, String> {
+    fn describe(&mut self, element: &Element) -> Result<Described, Unreadable> {
         let role = role(
             self.call(element, ACCESSIBLE, "GetRole", &())?,
             self.call(element, ACCESSIBLE, "GetRoleName", &())?,

@@ -34,6 +34,16 @@ describe("evaluate", () => {
       input: { keyboard: { xkb_variant: "dvp" } },
     });
   }, 60_000);
+
+  it("refuses a `shell`, which would be ignored", async () => {
+    const desk = mkdtempSync(path.join(tmpdir(), "domicile-evaluate-"));
+    const config = path.join(desk, "domicile.ts");
+    writeFileSync(config, `export const shell = "./shell.js";`);
+
+    await expect(
+      evaluate(config, path.join(desk, "config.json"), DOMICILE),
+    ).rejects.toThrow("Export the shell itself, as `Shell`.");
+  }, 60_000);
 });
 
 describe("extractOptions", () => {
@@ -76,6 +86,29 @@ describe("extractOptions", () => {
 
     expect(existsSync(out)).toBe(false);
   }, 60_000);
+
+  it.each(["css", "less", "pcss", "sass", "scss", "sss", "styl"])(
+    "reads the options of a shell that uses a .%s file's classes",
+    async (language) => {
+      const desk = mkdtempSync(path.join(tmpdir(), "domicile-options-"));
+      const entry = path.join(desk, "shell.ts");
+      writeFileSync(path.join(desk, `desk.module.${language}`), ".oak {}");
+      writeFileSync(
+        entry,
+        `import styles, { oak } from "./desk.module.${language}";
+         export const options = {};
+         export const Shell = () => [styles.oak, oak];`,
+      );
+      const built = path.join(desk, "shell.js");
+      writeFileSync(built, "const a = {}; export { a as options };");
+      const out = path.join(desk, "options.json");
+
+      await extractOptions(entry, built, out, DOMICILE);
+
+      expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({});
+    },
+    60_000,
+  );
 
   // It may need a page, or import what only its vite config can resolve.
   it("reads nothing of the source of a shell that declares none", async () => {

@@ -56,6 +56,7 @@ describe("bookmarksSchema", () => {
     ["not a web address", { name: "Calendar", url: "calendar.google.com" }],
     ["another scheme", { name: "Files", url: "file:///home" }],
     ["no host", { name: "Nowhere", url: "https://" }],
+    ["a host with a space", { name: "Typo", url: "https://foo bar" }],
     ["no URL", { name: "Calendar" }],
     [
       "more than a name and a URL",

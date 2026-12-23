@@ -365,14 +365,14 @@ describe("framesOf", () => {
       const crowded = strip(Layout.Tabbed, 8);
 
       expect(crowded.map(({ width }) => width)).toEqual(
-        Array.from({ length: 8 }, () => 116),
+        Array.from({ length: 8 }, () => 115),
       );
       expect(crowded.at(-1)?.strip).toEqual({
         area: AREA,
         at: 7,
         box: { height: TITLE_BAR, width: 1000, x: 0, y: 0 },
         divided: true,
-        end: { height: TITLE_BAR, width: 72, x: 928, y: 0 },
+        end: { height: TITLE_BAR, width: 80, x: 920, y: 0 },
         endDivided: true,
         group: groupOf(8),
         nested: false,
@@ -420,7 +420,7 @@ describe("framesOf", () => {
         box: { ...HELD.box, x: 10 },
       });
 
-      expect(elsewhere.map(({ width }) => width)).toEqual([232, 232, 232, 232]);
+      expect(elsewhere.map(({ width }) => width)).toEqual([230, 230, 230, 230]);
     });
 
     it("runs a stack's bars full width, each under a line but the first", () => {
@@ -775,8 +775,8 @@ describe("heldOnClose", () => {
     expect(closing(Layout.Tabbed, 8, "3")).toEqual({
       box: STRIP,
       tabs: 8,
-      widened: 116,
-      width: 116,
+      widened: 115,
+      width: 115,
     });
   });
 
@@ -785,8 +785,8 @@ describe("heldOnClose", () => {
     expect(closing(Layout.Tabbed, 5, "4")).toEqual({
       box: STRIP,
       tabs: 5,
-      widened: 232,
-      width: 928 / 5,
+      widened: 230,
+      width: 920 / 5,
     });
     // Never wider than a tab grows.
     expect(closing(Layout.Tabbed, 2, "1")?.widened).toBe(240);
@@ -837,8 +837,8 @@ describe("heldOnGroupClose", () => {
     expect(closing(Layout.Tabbed, 4, 1)).toEqual({
       box: STRIP,
       tabs: 4,
-      widened: 232,
-      width: 232,
+      widened: 230,
+      width: 230,
     });
     // After the last tab, never wider than a tab grows.
     expect(closing(Layout.Tabbed, 4, 3)?.widened).toBe(240);

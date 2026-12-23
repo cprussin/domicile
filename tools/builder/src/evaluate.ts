@@ -30,6 +30,11 @@ export const evaluate = async (
     options: _options,
     ...sections
   } = await exportsOf(config, domicile);
+  if ("shell" in sections) {
+    throw new Error(
+      `domicile-builder: ${config} exports \`shell\`, which only a JSON config has. Export the shell itself, as \`Shell\`.`,
+    );
+  }
   writeFileSync(out, `${JSON.stringify(sections)}\n`);
 };
 
@@ -131,10 +136,13 @@ const bundledInto = async (
         // Stylesheets as empty modules; only a page can use them.
         name: "domicile:no-styles",
         setup: (build) => {
-          build.onLoad({ filter: /\.css$/ }, () => ({
-            contents: "",
-            loader: "js",
-          }));
+          build.onLoad(
+            { filter: /\.(css|less|pcss|postcss|sass|scss|sss|styl|stylus)$/ },
+            () => ({
+              contents: "module.exports = {}",
+              loader: "js",
+            }),
+          );
         },
       },
     ],

@@ -1,0 +1,13 @@
+{
+  "description": "Random input for tests: a seeded source, and JSON that follows a schema until it doesn't",
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/test-noise",
+  "policy": {
+    "layer": "tool"
+  },
+  "private": true,
+  "version": "0.0.0"
+}

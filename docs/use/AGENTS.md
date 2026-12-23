@@ -60,6 +60,9 @@ let it in:
 - **Remember**, with full control, lets it in from then on without
   asking.
 
+An agent on the web goes by the name it signed in with and its site, such as
+"Claude (claude.ai)".
+
 Cancel to keep it out.
 
 On a machine you can't reach to answer, such as a remote one you develop on,
@@ -89,7 +92,7 @@ number in the bar shows an agent is working there.
 
 **Settings › Agents** lists every agent connected or remembered. **Stop** ends
 it, **Forget** makes it ask again, and **Sign out** makes an agent on the web
-ask to sign in again.
+sign in and ask again.
 
 ## Good to know
 

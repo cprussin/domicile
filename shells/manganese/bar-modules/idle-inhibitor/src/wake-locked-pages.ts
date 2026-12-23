@@ -12,7 +12,7 @@ export const BROWSER = "domicile-browser";
 export type WakeLockedPage = {
   /** The page's icon URL, or `undefined` for none. */
   readonly icon: string | undefined;
-  /** The page's site as a person reads it: its host without `www.`. */
+  /** The page's site as a person reads it; see {@link siteOf}. */
   readonly site: string;
 };
 
@@ -36,8 +36,20 @@ export const useWakeLockedPages = (
     .filter((view) => view.wakeLock)
     .map((view) => ({
       icon: view.favicon === "" ? undefined : view.favicon,
-      site: new URL(view.url).hostname.replace(/^www\./u, ""),
+      site: siteOf(view.url),
     }));
+};
+
+/** A page with no site to name. */
+const A_WEB_PAGE = "a web page";
+
+/**
+ * The host of `url` without `www.`, or {@link A_WEB_PAGE} for a page with none,
+ * such as a popup its opener writes into, whose address stays empty.
+ */
+const siteOf = (url: string): string => {
+  const host = URL.canParse(url) ? new URL(url).hostname : "";
+  return host === "" ? A_WEB_PAGE : host.replace(/^www\./u, "");
 };
 
 /**
@@ -58,5 +70,5 @@ const sitesOf = (
   pages: readonly WakeLockedPage[],
 ): readonly WakeLockedPage[] =>
   pages.length === 0
-    ? [{ icon: undefined, site: "a web page" }]
+    ? [{ icon: undefined, site: A_WEB_PAGE }]
     : [...new Map(pages.map((page) => [page.site, page])).values()];

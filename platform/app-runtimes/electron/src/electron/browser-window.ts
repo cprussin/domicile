@@ -36,6 +36,7 @@ import type { NativeImage } from "./native-image.ts";
 import {
   ASKS_BEFORE_NAVIGATING,
   asksBeforeNavigating,
+  loadError,
   takeNavigation,
 } from "./navigation.ts";
 import type {
@@ -270,6 +271,17 @@ const DEFAULT_SIZE = { height: 600, width: 800 };
 
 /** What a BaseWindow's own page shows: nothing. */
 const BLANK_PAGE = "about:blank";
+
+/** ERR_FAILED: what Electron rejects a load with that stopped with no page. */
+const FAILED = -2;
+
+/** A load the app started, and whether the engine started its navigation. */
+type PendingLoad = {
+  readonly url: string;
+  started: boolean;
+  readonly resolve: () => void;
+  readonly reject: (why: Error) => void;
+};
 
 /** Chromium's longest address (`url::kMaxURLChars`). */
 const MAX_URL_LENGTH = 2 * 1024 * 1024;
@@ -1148,7 +1160,12 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     /** Whether the engine has its page: whether a load has started. */
     readonly isOpen = () => this.opened;
     protected destroyed = false;
-    #loads: { resolve: () => void; reject: (why: Error) => void }[] = [];
+    /** The app's loads that haven't settled. */
+    #loads: PendingLoad[] = [];
+    /** Whether the engine said it has the page. */
+    #onEngine = false;
+    /** Whether the engine was asked to close the page. */
+    #ending = false;
     /** Whether a load has started that hasn't finished. */
     #loading = false;
     /** The app's scripts that wait for the page to load. */
@@ -1358,7 +1375,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       this.url = url;
       this.#loading = true;
       return new Promise<void>((resolve, reject) => {
-        this.#loads.push({ reject, resolve });
+        this.#loads.push({ reject, resolve, started: false, url });
       });
     };
 
@@ -1512,6 +1529,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         }
         case "window_opened": {
           // Its first page is loading; `window_loaded` says when it's done.
+          this.#onEngine = true;
           break;
         }
         case "window_dom_ready": {
@@ -1519,21 +1537,22 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           break;
         }
         case "window_loaded": {
-          this.#loading = false;
-          for (const run of this.#toRun.splice(0)) {
-            run();
-          }
-          this.webContents.emit(
-            "did-frame-finish-load",
-            eventObject(),
-            true,
-            this.webContents.mainFrame.processId,
-            this.webContents.mainFrame.routingId,
-          );
-          this.webContents.emit("did-finish-load");
-          this.wasLoaded();
           for (const load of this.#loads.splice(0)) {
             load.resolve();
+          }
+          this.#stoppedLoading();
+          // A listener that throws doesn't keep the window from showing.
+          try {
+            this.webContents.emit(
+              "did-frame-finish-load",
+              eventObject(),
+              true,
+              this.webContents.mainFrame.processId,
+              this.webContents.mainFrame.routingId,
+            );
+            this.webContents.emit("did-finish-load");
+          } finally {
+            this.wasLoaded();
           }
           break;
         }
@@ -1619,6 +1638,14 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         }
         case "page_state": {
           const { type: _type, window: _window, ...state } = event;
+          const wasLoading = this.webContents.pageState()?.loading === true;
+          if (wasLoading && !state.loading) {
+            // What is left gave no page: a download, or a stopped load.
+            for (const { reject, url } of this.#takeStarted()) {
+              reject(loadError(FAILED, "ERR_FAILED", url));
+            }
+            this.#stoppedLoading();
+          }
           this.webContents.takeState(state);
           break;
         }
@@ -1638,13 +1665,20 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         case "frame_loaded":
         case "frame_created":
         case "will_prevent_unload": {
+          if (event.type === "navigation_started" && event.main_frame) {
+            for (const load of this.#loads) {
+              load.started = true;
+            }
+          }
           takeNavigation(
             {
               committed: (frame, main, url, origin, sameDocument) => {
                 if (main) {
                   this.url = url;
                   this.origin = origin;
-                  if (!sameDocument) {
+                  if (sameDocument) {
+                    this.#moved();
+                  } else {
                     this.webContents.frames.clear();
                   }
                 } else if (frame instanceof SubFrame) {
@@ -1658,6 +1692,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
                 }
               },
               frame: this.webContents.frames.frame,
+              stayed: app.quitCanceled,
               toEngine,
             },
             event,
@@ -1695,6 +1730,34 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           }
           break;
         }
+      }
+    };
+
+    /** The loads whose navigation started, which are settled now. */
+    readonly #takeStarted = () => {
+      const started = this.#loads.filter((load) => load.started);
+      this.#loads = this.#loads.filter((load) => !load.started);
+      return started;
+    };
+
+    /** Runs the scripts that wait for the page, unless a load is to come. */
+    readonly #stoppedLoading = () => {
+      if (this.#loads.length === 0) {
+        this.#loading = false;
+        for (const run of this.#toRun.splice(0)) {
+          run();
+        }
+      }
+    };
+
+    /** A load that moved within the document, such as to a `#fragment`. */
+    readonly #moved = () => {
+      for (const load of this.#takeStarted()) {
+        load.resolve();
+      }
+      // A page may move while it loads: it still says when it's done.
+      if (this.webContents.pageState()?.loading !== true) {
+        this.#stoppedLoading();
       }
     };
 
@@ -1773,6 +1836,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     /** Ends a page that was never opened at once; asks the engine otherwise. */
     protected readonly end = (ask: () => void) => {
       if (this.opened) {
+        this.#ending = true;
         ask();
       } else {
         this.#closed();
@@ -1802,12 +1866,12 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           );
         })
         .catch((error: unknown) => {
-          // Only the engine's connection failing gets here, and losing it
-          // ends the app on its own.
+          // A result the page can't be sent, such as one holding a BigInt.
           say(
             Priority.Error,
             `electron-host: couldn't answer an invoke: ${error instanceof Error ? error.stack : String(error)}`,
           );
+          toEngine({ error: String(error), invoke, type: "ipc_reply" });
         });
     };
 
@@ -1823,7 +1887,11 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         for (const load of loads) {
           load.reject(new Error(why));
         }
-      } else if (!this.destroyed) {
+      }
+      if (this.#ending && !this.#onEngine) {
+        // It has no page to close, so nothing else says it closed.
+        this.#closed();
+      } else if (loads.length === 0 && !this.destroyed) {
         throw new Error(`the engine refused window ${this.id}: ${why}`);
       }
     };
@@ -2461,11 +2529,17 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     readonly close = () => {
       if (!this.destroyed) {
         const event = eventObject();
-        this.emit("close", event);
-        if (!event.defaultPrevented) {
-          this.end(() => {
-            toEngine({ type: "close_window", window: this.id });
-          });
+        // A listener that throws doesn't keep the window, as in Electron.
+        try {
+          this.emit("close", event);
+        } finally {
+          if (event.defaultPrevented) {
+            app.quitCanceled();
+          } else {
+            this.end(() => {
+              toEngine({ type: "close_window", window: this.id });
+            });
+          }
         }
       }
     };
@@ -2980,9 +3054,13 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       // The engine lets go of the window's views; they live on unheld.
       this.viewHeld(this.#contentView, false);
       this.#contentView.beContentOf(undefined);
-      this.emit("closed");
-      if (windows.size === 0) {
-        allClosed();
+      // A listener that throws doesn't keep the app from quitting.
+      try {
+        this.emit("closed");
+      } finally {
+        if (windows.size === 0) {
+          app.allWindowsClosed();
+        }
       }
     }
   }
@@ -3109,15 +3187,6 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       return parent;
     } else {
       throw new TypeError("a window's parent is one of the app's open windows");
-    }
-  };
-
-  /** Electron quits when the last window closes, unless the app listens. */
-  const allClosed = () => {
-    if (app.listenerCount("window-all-closed") > 0) {
-      app.emit("window-all-closed");
-    } else {
-      app.quit();
     }
   };
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Extension } from "@domicile-desktop/sdk/extension";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { act, renderHook } from "@testing-library/react";
 
 import { useOpenedPopup } from "./useOpenedPopup";
@@ -23,10 +23,11 @@ const wallet: Extension = {
 
 /** The hook over a fake host, on a desk whose focused screen is `DP-1`. */
 const opening = (extensions: readonly Extension[] = [wallet]) => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   const hook = renderHook(
-    ({ shown }) => useOpenedPopup(fake.domicile, shown, "DP-1"),
-    { initialProps: { shown: extensions } },
+    ({ screens, shown }) =>
+      useOpenedPopup(fake.domicile, shown, screens, "DP-1"),
+    { initialProps: { screens: ["DP-1", "HDMI-1"], shown: extensions } },
   );
   return { fake, hook };
 };
@@ -78,8 +79,8 @@ describe("useOpenedPopup", () => {
     const { fake, hook } = opening();
 
     act(() => {
-      fake.dispatch("extensionpopuprequested", {
-        extensionId: ID,
+      fake.emit("extensions.popup", {
+        id: ID,
         popup: POPUP,
         profile: "default",
       });
@@ -101,8 +102,8 @@ describe("useOpenedPopup", () => {
       hook.result.current.clicked("HDMI-1", ID);
     });
     act(() => {
-      fake.dispatch("extensionpopuprequested", {
-        extensionId: ID,
+      fake.emit("extensions.popup", {
+        id: ID,
         popup: POPUP,
         profile: "default",
       });
@@ -118,8 +119,8 @@ describe("useOpenedPopup", () => {
       hook.result.current.clicked("HDMI-1", "ponmlkjihgfedcbaponmlkjihgfedcba");
     });
     act(() => {
-      fake.dispatch("extensionpopuprequested", {
-        extensionId: ID,
+      fake.emit("extensions.popup", {
+        id: ID,
         popup: POPUP,
         profile: "default",
       });
@@ -138,8 +139,44 @@ describe("useOpenedPopup", () => {
       });
     });
 
-    hook.rerender({ shown: [{ ...wallet, enabled: false }] });
+    hook.rerender({
+      screens: ["DP-1"],
+      shown: [{ ...wallet, enabled: false }],
+    });
 
     expect(hook.result.current.opened).toBeUndefined();
+  });
+
+  it("closes the popup when its screen is unplugged", () => {
+    const { hook } = opening();
+    act(() => {
+      hook.result.current.open("HDMI-1", {
+        id: ID,
+        popup: POPUP,
+        profile: "default",
+      });
+    });
+
+    hook.rerender({ screens: ["DP-1"], shown: [wallet] });
+
+    expect(hook.result.current.opened).toBeUndefined();
+  });
+
+  it("opens a popup asked for after its clicked screen is unplugged on the focused screen", () => {
+    const { fake, hook } = opening();
+    act(() => {
+      hook.result.current.clicked("HDMI-1", ID);
+    });
+    hook.rerender({ screens: ["DP-1"], shown: [wallet] });
+
+    act(() => {
+      fake.emit("extensions.popup", {
+        id: ID,
+        popup: POPUP,
+        profile: "default",
+      });
+    });
+
+    expect(hook.result.current.opened?.screen).toBe("DP-1");
   });
 });

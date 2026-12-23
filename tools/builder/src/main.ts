@@ -19,6 +19,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -28,6 +29,7 @@ import {
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { reasonFor } from "./failure";
 import { importGraph, mergedGraph } from "./graph";
 import {
   installedName,
@@ -39,11 +41,13 @@ import { line, Step } from "./progress";
 import type { Manifest } from "./project";
 import {
   cacheKey,
+  listedPackages,
   manganeseIn,
   missingPackages,
-  neededPackages,
   parseManifest,
   projectOf,
+  settingsOf,
+  uninstalledPackages,
   viteConfigOf,
 } from "./project";
 
@@ -106,35 +110,66 @@ const originsFor = (
 /**
  * Read the import graphs of the entry and its project's vite config, and add
  * any packages the project lacks. Builds and evaluations both start here.
+ *
+ * A package's packages are in `installer`, the project that installs it. Its
+ * own `package.json` also lists what only its author needs.
  */
-const prepared = (entry: string) => {
+const prepared = (entry: string, installer?: string) => {
   say(Step.Resolving());
   const project = projectOf(entry, existsSync);
   const config = viteConfigOf(project, existsSync);
   const graph = mergedGraph(
     [entry, ...(config === undefined ? [] : [config])].map((file) =>
-      importGraph(file, readFile),
+      importGraph(file, readFile, project),
     ),
   );
-  const missing = missingPackages(graph.packages, manifestOf(project));
+  const manifest = manifestOf(project);
+  const missing =
+    installer === undefined
+      ? missingPackages(graph.packages, manifest)
+      : uninstalledPackages(graph.packages, project, manifest, existsSync);
   if (missing.length > 0) {
     say(Step.Installing(missing));
-    runBun(project, ["add", "--ignore-scripts", ...missing]);
+    runBun(installer ?? project, [
+      "add",
+      // The packages `installedName` doesn't count.
+      ...(installer === undefined ? [] : ["--dev"]),
+      "--ignore-scripts",
+      ...missing,
+    ]);
   }
-  return { config, graph, project };
+  return { config, graph, installer, project };
 };
 
 /** The cache key for what `prepared` read. */
 const keyOf = (
-  { graph, project }: ReturnType<typeof prepared>,
+  { graph, installer, project }: ReturnType<typeof prepared>,
   domicile: string,
 ): string =>
   cacheKey(
-    graph.files,
-    readFile(path.join(project, "bun.lock")) ?? "",
+    new Map([
+      ...graph.files,
+      ...settingsOf(project, readdirSync(project)).map(
+        (file) => [file, readFile(file) ?? ""] as const,
+      ),
+      ...assetsOf(project),
+    ]),
+    readFile(path.join(installer ?? project, "bun.lock")) ?? "",
     domicile,
     readFile(versionFileOf(domicile)) ?? "",
   );
+
+/** The files of `project` that a build copies as they are, with their bytes. */
+const assetsOf = (project: string): readonly (readonly [string, string])[] => {
+  const assets = path.join(project, "public");
+  return existsSync(assets)
+    ? readdirSync(assets, { encoding: "utf8", recursive: true })
+        .map((name) => path.join(assets, name))
+        .filter((file) => statSync(file).isFile())
+        // A character for each byte, so any change to one reads as a change.
+        .map((file) => [file, readFileSync(file, "latin1")])
+    : [];
+};
 
 /**
  * What names the commit an install was built from, beside its workspace
@@ -143,12 +178,12 @@ const keyOf = (
 const versionFileOf = (domicile: string): string =>
   path.join(domicile, "..", "version");
 
-/** Install what the project lists, if it has dependencies or a file needs one. */
-const installed = ({ graph, project }: ReturnType<typeof prepared>): void => {
-  if (
-    manifestOf(project)?.dependencies !== undefined ||
-    neededPackages(graph.packages).length > 0
-  ) {
+/** Install what the project lists, if anything. A package's is installed with it. */
+const installed = ({
+  installer,
+  project,
+}: ReturnType<typeof prepared>): void => {
+  if (installer === undefined && listedPackages(manifestOf(project)).size > 0) {
     runBun(project, ["install", "--ignore-scripts", "--frozen-lockfile"]);
   }
 };
@@ -193,8 +228,9 @@ const build = async (
   entry: string,
   domicile: string,
   cache: string,
+  installer?: string,
 ): Promise<void> => {
-  const read = prepared(entry);
+  const read = prepared(entry, installer);
   const root = path.join(cache, keyOf(read, domicile));
   const cached = readFile(path.join(root, MODULE)) !== undefined;
   if (!cached) {
@@ -292,7 +328,7 @@ const buildPackage = async (
     readFile(path.join(installed, "package.json")) ?? "{}",
   );
   if (prebuilt === undefined) {
-    await build(Bun.resolveSync(name, project), domicile, cache);
+    await build(Bun.resolveSync(name, project), domicile, cache, project);
   } else {
     const module = path.join(installed, prebuilt);
     say(
@@ -376,8 +412,6 @@ if (building === undefined) {
 }
 // Not awaited at the top level, which the sandbox's compartments can't run.
 building.catch((failure: unknown) => {
-  say(
-    Step.Failed(failure instanceof Error ? failure.message : String(failure)),
-  );
+  say(Step.Failed(reasonFor(failure)));
   process.exit(1);
 });

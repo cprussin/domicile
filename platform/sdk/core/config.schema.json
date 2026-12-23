@@ -111,7 +111,7 @@
           },
           "default": {
             "default": {
-              "color": "#0d9488",
+              "color": "#0f766e",
               "extensions": null,
               "name": "Default",
               "private": false,
@@ -701,7 +701,7 @@
     },
     "LockConfig": {
       "additionalProperties": false,
-      "description": "What unlocks this desk: the user's password, checked by PAM.\n\nIf `/etc/pam.d` lacks the service, the desk does not lock, since nothing\ncould unlock it, until the file is added. See `docs/LOCK.md#verifiers`.",
+      "description": "What unlocks this desk: the user's password, checked by PAM.\n\nIf `/etc/pam.d` lacks the service, `domicile` is used. If it lacks that too,\nthe desk does not lock, since nothing could unlock it, until a file is\nadded. See `docs/LOCK.md#verifiers`.",
       "properties": {
         "pam_service": {
           "default": null,
@@ -1220,7 +1220,7 @@
         "order": [],
         "profiles": {
           "default": {
-            "color": "#0d9488",
+            "color": "#0f766e",
             "extensions": null,
             "name": "Default",
             "private": false,

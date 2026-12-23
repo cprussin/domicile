@@ -8,9 +8,10 @@ type Props = {
   disabled: boolean;
   /**
    * Called with the text when the field is left or Enter is pressed, if it
-   * changed. Returns false to refuse it, which puts the old value back.
+   * changed. A change it makes shows as the new `value` at once; without
+   * one the old value goes back.
    */
-  onCommit: (text: string) => boolean;
+  onCommit: (text: string) => void;
   placeholder?: string | undefined;
   width?: number | undefined;
 };
@@ -35,7 +36,8 @@ export const TextSetting = ({
     setDraft(value);
   }
   const commit = () => {
-    if (draft !== value && !onCommit(draft)) {
+    if (draft !== value) {
+      onCommit(draft);
       setDraft(value);
     }
   };

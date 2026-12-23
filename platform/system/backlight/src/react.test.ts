@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 
 import { deskBacklight, deskBacklightHardware } from "./react";
 
 describe("the desk's backlight watches", () => {
   it("are one per desktop", () => {
-    const { domicile } = new FakeDomicileHost();
+    const { domicile } = new FakeDesktop();
 
     expect(deskBacklight(domicile)).toBe(deskBacklight(domicile));
     expect(deskBacklightHardware(domicile)).toBe(

@@ -530,6 +530,7 @@ dependencies = [
  "domicile-host",
  "domicile-portal",
  "domicile-protocol",
+ "domicile-xdg",
  "serde",
  "serde_json",
  "tempfile",
@@ -631,12 +632,14 @@ dependencies = [
  "pipewire",
  "png",
  "reis",
+ "schemars",
  "serde",
  "serde_json",
  "smithay",
  "tempfile",
  "test-chrome",
  "test-client",
+ "test-noise",
  "thiserror",
  "tracing",
  "tracing-journald",
@@ -660,6 +663,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "test-noise",
  "thiserror",
 ]
 
@@ -762,6 +766,7 @@ dependencies = [
  "domicile-host",
  "domicile-protocol",
  "domicile-relay",
+ "domicile-xdg",
  "ed25519-dalek",
  "libc",
  "rcgen",
@@ -793,6 +798,7 @@ dependencies = [
  "domicile-host",
  "domicile-portal-settings",
  "domicile-protocol",
+ "domicile-xdg",
  "libc",
  "serde_json",
  "tempfile",
@@ -3072,6 +3078,13 @@ dependencies = [
  "wayland-protocols-misc",
  "wayland-scanner",
  "zbus",
+]
+
+[[package]]
+name = "test-noise"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

@@ -607,8 +607,12 @@ mod media {
         };
         assert_eq!(reach(&names()), Reach::Readout);
         assert_eq!(reach(&players()), Reach::Readout);
-        let misses: [Miss<Match>; 3] = [
-            ("system bus", |watch| watch.bus = Bus::System),
+        // The system bus's names too, for a service that stops and starts.
+        assert_eq!(
+            reach(&matching(names(), |watch| watch.bus = Bus::System)),
+            Reach::Readout
+        );
+        let misses: [Miss<Match>; 2] = [
             ("any sender", |watch| watch.sender = None),
             ("any member", |watch| watch.member = None),
         ];

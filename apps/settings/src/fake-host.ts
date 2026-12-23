@@ -9,6 +9,7 @@ import type {
   EngineFlags,
   ExtensionSettings,
   InstalledExtension,
+  InstalledThemes,
   KnownAgents,
   MediaDevices,
   Monitor,
@@ -39,6 +40,8 @@ export type FakeHostState = {
   /** The hosts that store data, which clearing one removes. */
   siteData: SiteData[];
   media: MediaDevices;
+  /** The installed icon and cursor themes; none by default. */
+  themes?: InstalledThemes | undefined;
   /** The lit monitors; none by default. */
   monitors?: Monitor[] | undefined;
   /** The agents in now and remembered; none by default. */
@@ -396,6 +399,10 @@ export const fakeHost = (initial: FakeHostState) => {
       }
       return Promise.resolve();
     },
+    themes: () =>
+      Promise.resolve(
+        structuredClone(state.themes ?? { cursors: [], icons: [] }),
+      ),
     uninstallExtension: (id) => {
       uninstalled.push(id);
       return Promise.resolve();

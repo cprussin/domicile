@@ -4,6 +4,7 @@
 //! Frames are premultiplied `Bgra`, rows packed, as the compositor composes
 //! them. See `docs/PORTALS.md`.
 
+use std::fs::File;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -205,11 +206,21 @@ pub fn file_name(taken: Taken) -> String {
 }
 
 /// Writes `bytes` to `<name>.png` in `dir`, made if missing. A taken name gets
-/// ` (2)`, ` (3)` and so on. Returns the path written.
+/// ` (2)`, ` (3)` and so on. Returns the path written; a write that fails, as
+/// on a full disk, leaves no file.
 pub fn save(dir: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
-    let (path, mut file) = fresh_file(dir, name, "png")?;
-    file.write_all(bytes)?;
-    Ok(path)
+    let (path, file) = fresh_file(dir, name, "png")?;
+    written(path, file, bytes)
+}
+
+/// Writes `bytes` to `file`, just made at `path`, or removes it.
+fn written(path: PathBuf, mut file: File, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    file.write_all(bytes)
+        .inspect_err(|_| {
+            // The error told is the write's.
+            let _ = std::fs::remove_file(&path);
+        })
+        .map(|()| path)
 }
 
 #[cfg(test)]
@@ -231,6 +242,19 @@ mod tests {
             ]
             .concat(),
         }
+    }
+
+    #[test]
+    fn a_shot_that_cannot_be_written_leaves_no_file() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let (path, made) = fresh_file(dir.path(), "shot", "png").expect("made");
+        drop(made);
+        // One open for reading fails to be written, as one on a full disk does.
+        let file = File::open(&path).expect("opened");
+
+        assert!(written(path.clone(), file, b"png").is_err());
+
+        assert!(!path.exists());
     }
 
     #[test]

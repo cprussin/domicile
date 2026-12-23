@@ -11,8 +11,11 @@
 //!
 //! Exits zero after `FRAMES` frames.
 //!
-//! It asks for its buffers as OBS does: every data type it reads as one plain
-//! int, which a cast's `Buffers` pod must meet by its bits (#3129).
+//! It asks for its buffers in the two ways a cast has failed to meet:
+//!
+//! - As OBS does: every data type it reads as one plain int, which a cast's
+//!   `Buffers` pod must meet by its bits (#3129).
+//! - As `pipewiresrc` of PipeWire 1.0 does: 16 of them, and no fewer than 8.
 
 #![allow(
     clippy::print_stderr,
@@ -206,16 +209,29 @@ fn shm_formats() -> Vec<u8> {
         .into_inner()
 }
 
-/// A `Buffers` pod as OBS's: the data types it reads, mapped memory of
-/// either kind, as one plain int rather than a flags choice.
+/// A `Buffers` pod with `pipewiresrc`'s count, and OBS's data types: mapped
+/// memory of either kind, as one plain int rather than a flags choice.
 fn buffers() -> Vec<u8> {
     let object = Object {
         type_: SpaTypes::ObjectParamBuffers.as_raw(),
         id: spa::param::ParamType::Buffers.as_raw(),
-        properties: vec![Property::new(
-            spa::sys::SPA_PARAM_BUFFERS_dataType,
-            Value::Int((1 << spa::sys::SPA_DATA_MemPtr) | (1 << spa::sys::SPA_DATA_MemFd)),
-        )],
+        properties: vec![
+            Property::new(
+                spa::sys::SPA_PARAM_BUFFERS_buffers,
+                Value::Choice(ChoiceValue::Int(Choice(
+                    ChoiceFlags::empty(),
+                    ChoiceEnum::Range {
+                        default: 16,
+                        min: 8,
+                        max: i32::MAX,
+                    },
+                ))),
+            ),
+            Property::new(
+                spa::sys::SPA_PARAM_BUFFERS_dataType,
+                Value::Int((1 << spa::sys::SPA_DATA_MemPtr) | (1 << spa::sys::SPA_DATA_MemFd)),
+            ),
+        ],
     };
     PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &Value::Object(object))
         .expect("serializes")

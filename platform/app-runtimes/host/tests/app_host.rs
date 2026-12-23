@@ -2,9 +2,13 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::fs;
+use std::os::unix::fs::{symlink, MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use domicile_app_host::{answer, downloads, read_message, watched, write_message, Host};
+use domicile_app_host::{
+    answer, downloads, edited, read_message, replace, watched, write_message, Host, Rereads,
+};
 use domicile_config::AdBlocking;
 use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
@@ -19,7 +23,9 @@ use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
 use domicile_control::site_privacy::{HiddenElement, SitePrivacy, SitePrivacyChange};
 use domicile_control::{ExportTo, Request, Response, SettingsFiles};
-use domicile_protocol::{DisplayHdr, LogLevel, LogLevels, MonitorInfo};
+use domicile_protocol::{
+    DesktopStatus, DisplayHdr, HostMessage, LogLevel, LogLevels, MonitorInfo, Theme,
+};
 use serde_json::{json, Value};
 
 #[test]
@@ -70,6 +76,58 @@ fn reading_gives_each_file_with_whether_it_can_be_written() {
             "options": DECLARED,
         })
     );
+}
+
+/// A desktop that found no config, so names the one Settings creates.
+fn with_no_config_yet() -> SettingsFiles {
+    SettingsFiles {
+        config: Some(PathBuf::from("/home/new/.config/domicile/domicile.json")),
+        evaluated: None,
+        shell: None,
+        options: None,
+    }
+}
+
+#[test]
+fn a_config_not_created_yet_reads_as_one_with_no_settings() {
+    let host = a_host(with_no_config_yet());
+    assert_eq!(
+        host.answer(&json!({"id": 8, "type": "read"}))["config"],
+        json!({
+            "path": "/home/new/.config/domicile/domicile.json",
+            "text": "{}\n",
+            "writable": true,
+        })
+    );
+}
+
+#[test]
+fn the_first_write_creates_the_config() {
+    let host = a_host(with_no_config_yet());
+    let text = r#"{"theme":{"mode":"light"}}"#;
+    assert_eq!(
+        host.answer(&json!({"id": 9, "type": "write", "file": "config", "text": text})),
+        json!({"id": 9, "type": "written"})
+    );
+    assert_eq!(
+        host.written.take(),
+        [(
+            PathBuf::from("/home/new/.config/domicile/domicile.json"),
+            text.to_string()
+        )]
+    );
+}
+
+/// Unlike a JSON config, a module is never created here, so one that is gone
+/// is an error.
+#[test]
+fn a_config_module_that_is_missing_is_refused() {
+    let host = a_host(SettingsFiles {
+        config: Some(PathBuf::from("/home/new/.config/domicile/domicile.ts")),
+        ..with_no_config_yet()
+    });
+    let answered = host.answer(&json!({"id": 10, "type": "read"}));
+    assert_eq!(answered["type"], json!("refused"), "{answered}");
 }
 
 #[test]
@@ -273,6 +331,31 @@ fn media_devices_are_the_desktops() {
 }
 
 #[test]
+fn themes_are_those_installed() {
+    let icons = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(icons.path().join("Bibata/cursors")).unwrap();
+    std::fs::create_dir(icons.path().join("Papirus")).unwrap();
+    std::fs::write(
+        icons.path().join("Papirus/index.theme"),
+        "[Icon Theme]\nName=Papirus icons\nDirectories=16x16/apps\n",
+    )
+    .unwrap();
+    let host = Fake {
+        icon_dirs: vec![icons.path().to_path_buf()],
+        ..a_host(FILES.clone())
+    };
+    assert_eq!(
+        host.answer(&json!({"id": 9, "type": "themes"})),
+        json!({
+            "id": 9,
+            "type": "themes",
+            "icons": [{"name": "Papirus", "title": "Papirus icons"}],
+            "cursors": [{"name": "Bibata", "title": "Bibata"}],
+        })
+    );
+}
+
+#[test]
 fn the_monitors_are_the_desktops() {
     let host = a_host(FILES.clone());
     assert_eq!(
@@ -280,7 +363,7 @@ fn the_monitors_are_the_desktops() {
         json!({
             "id": 19,
             "type": "monitors",
-            "monitors": [{"names": ["drm-1", "DEL DELL U3219Q 2ZLS413"], "hdr": "unsupported"}],
+            "monitors": [{"names": ["drm-1", "DEL DELL U3219Q 2ZLS413"], "hdr": "unsupported", "mode": [1920, 1080]}],
         })
     );
 }
@@ -362,7 +445,7 @@ fn agents_on_the_web_are_read_and_signed_out_from_mcps_files() {
     .unwrap();
     std::fs::write(
         dir.path().join("signed-in-agents.json"),
-        r#"{"clients":[{"id":"c1","name":"claude.ai","redirect_uris":[]}],"refresh":[{"hash":"h","client":"c1","used_ms":5}]}"#,
+        r#"{"clients":[{"id":"c1","name":"Claude","redirect_uris":["https://claude.ai/back"]}],"refresh":[{"hash":"h","client":"c1","used_ms":5}]}"#,
     )
     .unwrap();
     assert_eq!(
@@ -371,7 +454,7 @@ fn agents_on_the_web_are_read_and_signed_out_from_mcps_files() {
             "id": 23,
             "type": "web_agents",
             "status": {"address": "https://desk.relay.example/mcp", "ready": true, "problem": null},
-            "signed_in": [{"client": "c1", "name": "claude.ai", "last_used_ms": 5}],
+            "signed_in": [{"client": "c1", "name": "Claude (claude.ai)", "last_used_ms": 5}],
         })
     );
     assert_eq!(
@@ -382,6 +465,15 @@ fn agents_on_the_web_are_read_and_signed_out_from_mcps_files() {
         host.answer(&json!({"id": 25, "type": "web_agents"}))["signed_in"],
         json!([])
     );
+    assert_eq!(
+        host.asked.take(),
+        [Request::ForgetAgent {
+            agent: "Claude (claude.ai)".to_string()
+        }],
+        "signed out, it asks again"
+    );
+    host.answer(&json!({"id": 26, "type": "sign_out_web_agent", "client": "unknown"}));
+    assert_eq!(host.asked.take(), []);
 }
 
 #[test]
@@ -743,14 +835,114 @@ fn the_host_watches_the_directory_of_each_file_once() {
     // Editors replace a file by renaming over it, which a watch on the file
     // itself would lose.
     assert_eq!(
-        watched(&SettingsFiles {
-            config: Some(PathBuf::from("/home/me/.config/domicile/domicile.json")),
-            evaluated: None,
-            shell: Some(PathBuf::from("/home/me/.config/domicile/shell.ts")),
-            options: None,
-        }),
+        watched(&[
+            PathBuf::from("/home/me/.config/domicile/domicile.json"),
+            PathBuf::from("/home/me/.config/domicile/shell.ts"),
+        ]),
         vec![PathBuf::from("/home/me/.config/domicile")]
     );
+}
+
+#[test]
+fn an_edit_to_a_linked_file_may_change_each_file_it_leads_to() {
+    let directory = tempfile::tempdir().unwrap();
+    let at = |name: &str| directory.path().canonicalize().unwrap().join(name);
+    std::fs::create_dir(at("config")).unwrap();
+    std::fs::write(at("real.json"), "{}").unwrap();
+    // The second spells its own folder another way.
+    symlink("../config/second.json", at("config/domicile.json")).unwrap();
+    symlink(at("real.json"), at("config/second.json")).unwrap();
+    symlink("loop.ts", at("config/loop.ts")).unwrap();
+    assert_eq!(
+        edited(&SettingsFiles {
+            config: Some(at("config/domicile.json")),
+            shell: Some(at("config/loop.ts")),
+            ..SettingsFiles::default()
+        }),
+        vec![
+            at("config/domicile.json"),
+            at("config/second.json"),
+            at("real.json"),
+            at("config/loop.ts"),
+        ]
+    );
+}
+
+#[test]
+fn a_linked_file_is_replaced_whole_and_its_link_and_mode_kept() {
+    let home = tempfile::tempdir().expect("a directory");
+    let dotfiles = home.path().join("dotfiles");
+    fs::create_dir(&dotfiles).expect("a directory");
+    let file = dotfiles.join("domicile.json");
+    fs::write(&file, "old").expect("the file is written");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o640)).expect("its mode is set");
+    let link = home.path().join("domicile.json");
+    symlink(&file, &link).expect("a link");
+    let before = fs::metadata(&file).expect("the file").ino();
+
+    replace(&link, "new").expect("it is replaced");
+
+    assert_eq!(fs::read_link(&link).expect("still a link"), file);
+    assert_eq!(fs::read_to_string(&file).expect("the file"), "new");
+    let after = fs::metadata(&file).expect("the file");
+    assert_eq!(after.permissions().mode() & 0o777, 0o640);
+    // A new inode: the old text was whole until the new text was.
+    assert_ne!(after.ino(), before);
+    assert_eq!(
+        fs::read_dir(&dotfiles).expect("the directory").count(),
+        1,
+        "nothing is left beside it"
+    );
+}
+
+#[test]
+fn a_file_in_a_directory_that_takes_no_new_file_is_still_written() {
+    let home = tempfile::tempdir().expect("a directory");
+    let file = home.path().join("domicile.json");
+    fs::write(&file, "old").expect("the file is written");
+    // Root may write there all the same, and replaces the file.
+    fs::set_permissions(home.path(), fs::Permissions::from_mode(0o555)).expect("its mode is set");
+
+    let written = replace(&file, "new");
+
+    fs::set_permissions(home.path(), fs::Permissions::from_mode(0o755)).expect("its mode is set");
+    written.expect("it is written");
+    assert_eq!(fs::read_to_string(&file).expect("the file"), "new");
+}
+
+#[test]
+fn the_app_reads_again_once_the_desk_unlocks() {
+    // What it asks while the desk is locked is dropped.
+    let mut rereads = Rereads::default();
+    let told = [false, false, true, true, false, false].map(|locked| rereads.on(&status(locked)));
+    assert_eq!(told, [false, false, false, false, true, false]);
+}
+
+#[test]
+fn the_app_reads_again_when_temporary_changes_change_after_the_first() {
+    // The first are the changes as they stand, which the app asks for itself.
+    let mut rereads = Rereads::default();
+    let told = [status(false), overrides(), status(false), overrides()]
+        .map(|message| rereads.on(&message));
+    assert_eq!(told, [false, false, false, true]);
+}
+
+fn overrides() -> HostMessage {
+    HostMessage::ConfigOverrides {
+        overrides: vec![],
+        refused: None,
+    }
+}
+
+fn status(locked: bool) -> HostMessage {
+    HostMessage::Status(DesktopStatus {
+        theme: Theme::Dark,
+        locked,
+        keymap: None,
+        screens_off: false,
+        held_awake_by: vec![],
+        capturing: vec![],
+    })
 }
 
 /// An extension id.
@@ -781,6 +973,7 @@ struct Fake {
     web_status: Option<PathBuf>,
     signed_in: Option<PathBuf>,
     downloads: Option<PathBuf>,
+    icon_dirs: Vec<PathBuf>,
     opened: RefCell<Vec<PathBuf>>,
 }
 
@@ -799,6 +992,7 @@ impl Fake {
             web_status: None,
             signed_in: None,
             downloads: None,
+            icon_dirs: Vec::new(),
             opened: RefCell::new(Vec::new()),
         }
     }
@@ -945,6 +1139,7 @@ impl Fake {
                                     "DEL DELL U3219Q 2ZLS413".to_string(),
                                 ],
                                 hdr: DisplayHdr::Unsupported,
+                                mode: [1920, 1080],
                             }],
                         },
                         Request::Agents => Response::Agents {
@@ -1004,6 +1199,7 @@ impl Fake {
                 signed_in: self.signed_in.as_deref(),
                 clock: &|| 10,
                 downloads: self.downloads.as_deref(),
+                icon_dirs: &self.icon_dirs,
                 open: &|folder| {
                     self.opened.borrow_mut().push(folder.to_path_buf());
                     Ok(())

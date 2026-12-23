@@ -36,12 +36,18 @@ A `.ts`, `.tsx`, `.js` or `.mjs` config is evaluated to JSON.
 
 - The `Shell` export is the shell to run when none is given.
 - In a JSON config, name the shell with `"shell"`, relative to the config
-  file: `{ "shell": "@domicile-desktop/manganese" }`.
+  file: `{ "shell": "@domicile-desktop/manganese" }`. A module that exports
+  `shell` is refused.
 - An `options` export is the shell's declared options
   ([WRITING-A-SHELL.md](WRITING-A-SHELL.md#options)), not a section.
 - Every other export is a top-level section of the schema. Keybindings are
   shell props, so a `keybindings` or `modes` export is an unknown section and is
   rejected.
+- The module is also the shell's entry, so its top-level code runs in the
+  shell's page too, which has no Node or Bun APIs.
+- The JSON and the built shell are cached until one of their files changes. A
+  value the module reads from elsewhere, such as the time or an environment
+  variable, stays as it was.
 
 ```tsx
 // ~/.config/domicile/domicile.tsx
@@ -163,8 +169,9 @@ An edit applies to the running desktop, and windows stay open:
   stays.
 - A keyboard xkb cannot compile, any of its keymaps included, is rejected
   and logged. The current layout stays.
-- A `lock.pam_service` the machine does not declare is taken, and logged:
-  the desktop does not lock until the file is added
+- Changed keymaps wait until a locked desktop is unlocked.
+- A `lock.pam_service` the machine does not declare is logged. `domicile` is
+  used, or the current service when the machine lacks that too
   ([LOCK.md](LOCK.md#failures-fail-closed)).
 
 ## Other sections
@@ -404,8 +411,8 @@ password unlocks it, checked by PAM. There is no other way to unlock it.
 - `lock.pam_service`: the PAM service that checks it. Unset is `domicile`,
   which the NixOS module and the distribution packages declare. Empty, or a
   name that is not a file name in `/etc/pam.d`, is an error.
-- Without `/etc/pam.d/<service>`, the desktop does not lock, since nothing
-  could unlock it. [LOCK.md](LOCK.md#verifiers) says which file to add.
+- Without `/etc/pam.d/<service>`, `domicile` is used. Without that too, the
+  desktop does not lock, since nothing could unlock it. [LOCK.md](LOCK.md#verifiers) says which file to add.
 
 Shell side: [SHELL-IDLE-AND-LOCK.md](SHELL-IDLE-AND-LOCK.md#locking).
 Implementation: [LOCK.md](LOCK.md).

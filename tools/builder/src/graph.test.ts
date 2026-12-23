@@ -126,6 +126,36 @@ describe("importGraph", () => {
     expect([...packages]).toEqual(["zod"]);
   });
 
+  // As Vite's dev server resolves one.
+  it("follows an import from the project's root, which a plugin may make up instead", () => {
+    const { files, packages } = importGraph(
+      "/desk/src/shell.ts",
+      disk({
+        "/desk/src/note.ts": "",
+        "/desk/src/shell.ts": `import "/src/note"; import "/@fonts/sans";`,
+      }),
+      "/desk",
+    );
+
+    expect([...files.keys()]).toEqual([
+      "/desk/src/shell.ts",
+      "/desk/src/note.ts",
+    ]);
+    expect([...packages]).toEqual([]);
+  });
+
+  it("says where a file doesn't parse", () => {
+    expect(() =>
+      importGraph(
+        "/desk/domicile.ts",
+        disk({
+          "/desk/bar.ts": `const bar = 1;\nexport const items = [;`,
+          "/desk/domicile.ts": `import "./bar";`,
+        }),
+      ),
+    ).toThrow("/desk/bar.ts:2: Unexpected ;");
+  });
+
   it("refuses a relative import that names no file", () => {
     expect(() =>
       importGraph(
@@ -133,6 +163,46 @@ describe("importGraph", () => {
         disk({ "/desk/domicile.ts": `import "./gone";` }),
       ),
     ).toThrow("./gone");
+  });
+
+  it("reaches what Sass, Less and Stylus files import", () => {
+    const graph = importGraph(
+      "/desk/domicile.ts",
+      disk({
+        "/desk/_colors.scss": "",
+        "/desk/bar.less": `@import (reference) "mixins";`,
+        "/desk/desk.scss": `@use "colors" as c;
+          @import 'reset', "theme";
+          .desk { background: url("wall.png"); content: "no file"; }`,
+        "/desk/dock.sass": "@import gaps, sizes",
+        "/desk/domicile.ts": `import "./desk.scss"; import "./bar.less";
+          import "./dock.sass"; import "./menu.styl";`,
+        "/desk/gaps.sass": "",
+        "/desk/menu.styl": "@require nib/menu",
+        "/desk/mixins.less": "",
+        "/desk/nib/menu.styl": "",
+        "/desk/reset.css": "",
+        "/desk/sizes.sass": "",
+        "/desk/theme/_index.scss": "",
+        "/desk/unused.scss": "",
+        "/desk/wall.png": "",
+      }),
+    );
+    expect([...graph.files.keys()].sort()).toEqual([
+      "/desk/_colors.scss",
+      "/desk/bar.less",
+      "/desk/desk.scss",
+      "/desk/dock.sass",
+      "/desk/domicile.ts",
+      "/desk/gaps.sass",
+      "/desk/menu.styl",
+      "/desk/mixins.less",
+      "/desk/nib/menu.styl",
+      "/desk/reset.css",
+      "/desk/sizes.sass",
+      "/desk/theme/_index.scss",
+      "/desk/wall.png",
+    ]);
   });
 });
 

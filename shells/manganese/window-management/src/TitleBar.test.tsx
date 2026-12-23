@@ -175,6 +175,25 @@ const drawsPicture = () =>
 // The bar and the contents are separate elements, so they must animate
 // identically or the window splits apart.
 // An agent's screenshot blacks out what the shell marks private.
+describe("TitleBar's name", () => {
+  it("names its buttons' group after the window", () => {
+    render(<TitleBar {...barProps} />);
+
+    expect(screen.getByRole("group", { name: "kitty" })).not.toHaveAttribute(
+      "aria-current",
+    );
+  });
+
+  it("marks the tab its strip shows", () => {
+    render(<TitleBar {...barProps} strip={{ ...MIDDLE_TAB, open: true }} />);
+
+    expect(screen.getByRole("group", { name: "kitty" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+});
+
 describe("TitleBar's private mark", () => {
   it("marks a private window's title", () => {
     const { container } = render(<TitleBar {...barProps} isPrivate />);

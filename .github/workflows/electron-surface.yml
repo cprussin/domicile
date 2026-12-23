@@ -19,7 +19,7 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    # DOMICILE_WRITEBACK_TOKEN is only in `publish`, which only main may use.
+    # domicile-ci's key is only in `publish`, which only main may use.
     environment: publish
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,9 +31,17 @@ jobs:
         with:
           no-cache: true
       - run: bun install --frozen-lockfile
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: writeback
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
       - name: Open a pull request for any new Electron
         env:
           # GITHUB_TOKEN may not open the pull request, and one it opened would
           # run no checks. See platform/core/engine/docs/RELEASES.md.
-          DOMICILE_WRITEBACK_TOKEN: ${{ secrets.DOMICILE_WRITEBACK_TOKEN }}
+          DOMICILE_WRITEBACK_TOKEN: ${{ steps.writeback.outputs.token }}
         run: .github/scripts/electron-surface-refresh.sh

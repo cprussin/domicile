@@ -48,6 +48,8 @@ import type { Rect } from "./rect";
 import type { Restack } from "./restacking";
 import { SelectionTint } from "./SelectionTint";
 import { SettleHandoffs } from "./SettleHandoffs";
+import type { ScreenBoxes } from "./screens/desk-place";
+import { OnScreen, ScreenBoxesContext } from "./screens/desk-place";
 import type { StageScreen } from "./screens/stage-screens";
 import { useShared } from "./screens/useShared";
 import type { Point } from "./settle";
@@ -161,8 +163,8 @@ type Props = {
   onMove: (id: string, x: number, y: number) => void;
   /** The new-tab button past the last tab of the strip holding tab `id`. */
   onNewTab: (id: string) => void;
-  /** A control on the strip holding tab `id` ran `domicile <args>`. */
-  onNewTabRun: (id: string, args: readonly string[]) => void;
+  /** A control on the strip holding tab `id` ran `command`. */
+  onNewTabRun: (id: string, command: string) => void;
   /** Browser window `id`'s page entered or left fullscreen. */
   onPageFullscreen: (id: string, fullscreen: boolean) => void;
   /** A page's text, link or image dropped on a tab strip. See `useTabDrop`. */
@@ -183,6 +185,8 @@ type Props = {
   overview: OverviewSight | undefined;
   /** Client popups, drawn over their parent windows. */
   popups: readonly Popup[];
+  /** Each screen's box. See `ScreenBoxesContext`. */
+  screenBoxes: ScreenBoxes;
   /** Every screen and what it shows. */
   screens: readonly StageScreen[];
   /**
@@ -253,6 +257,7 @@ export const Stage = memo(
     overview,
     popups,
     scratchpad,
+    screenBoxes,
     screens,
     shut,
     tabPictures,
@@ -418,599 +423,606 @@ export const Stage = memo(
       <main {...tabDrop}>
         {/* Moving from one tab's card to the next opens it at once. */}
         <TooltipGroup>
-          <SettleHandoffs>
-            {/*
+          <ScreenBoxesContext value={screenBoxes}>
+            <SettleHandoffs>
+              {/*
           Before every window, so each float covers its own shadow by document
           order. See `FloatShadow`. Skipped for fullscreen floats, whose shadow
           would spill onto the next display.
         */}
-            {drawn.map(
-              ({
-                motion,
-                placement,
-                restack,
-                rewound,
-                screen,
-                seen,
-                window,
-              }) => {
-                const float = desk.floats.get(window.id);
-                return placement !== undefined &&
-                  !desk.fullscreen.has(window.id) &&
-                  float !== undefined ? (
-                  <Sliding
-                    depth={placement.depth}
-                    frame={placement.frame}
-                    key={window.id}
-                    motion={motion}
-                    on={screenNamed(desk, screen)}
-                    rewound={rewound}
-                    seen={seen}
-                    travel={travels.get(window.id)}
-                  >
-                    <FloatShadow
+              {drawn.map(
+                ({
+                  motion,
+                  placement,
+                  restack,
+                  rewound,
+                  screen,
+                  seen,
+                  window,
+                }) => {
+                  const float = desk.floats.get(window.id);
+                  return placement !== undefined &&
+                    !desk.fullscreen.has(window.id) &&
+                    float !== undefined ? (
+                    <Sliding
                       depth={placement.depth}
-                      dragging={stretching || held.has(window.id)}
                       frame={placement.frame}
-                      hanging={float.scratchpad}
+                      key={window.id}
                       motion={motion}
-                      restack={restack}
-                    />
-                  </Sliding>
-                ) : undefined;
-              },
-            )}
-            {/*
+                      on={screenNamed(desk, screen)}
+                      rewound={rewound}
+                      seen={seen}
+                      travel={travels.get(window.id)}
+                    >
+                      <FloatShadow
+                        depth={placement.depth}
+                        dragging={stretching || held.has(window.id)}
+                        frame={placement.frame}
+                        hanging={float.scratchpad}
+                        motion={motion}
+                        restack={restack}
+                      />
+                    </Sliding>
+                  ) : undefined;
+                },
+              )}
+              {/*
           Before every window and glow, so the windows of each group shown in
           a tab, and their glows, lie on its well.
         */}
-            {motions.tabs.map(({ motion, restack, rewound, screen, tab }) =>
-              tab.well === undefined ? undefined : (
-                <Sliding
-                  depth={wellDepthOf(tab.depth)}
-                  frame={tab.well}
-                  key={`well-${tabKeyOf(tab)}`}
-                  motion={motion}
-                  on={screenNamed(desk, screen)}
-                  rewound={rewound}
-                  seen={overview?.shown.get(screen)}
-                  travel={tabTravel(tab)}
-                >
-                  <GroupWell
-                    // None for fullscreen floats, as for `FloatShadow`.
-                    castsShadow={
-                      !desk.fullscreen.has(tab.id) &&
-                      castsFloatShadow(desk.floats.get(tab.id), tab, tabsShown)
-                    }
+              {motions.tabs.map(({ motion, restack, rewound, screen, tab }) =>
+                tab.well === undefined ? undefined : (
+                  <Sliding
                     depth={wellDepthOf(tab.depth)}
-                    dragging={stretching || held.has(tab.id)}
+                    frame={tab.well}
+                    key={`well-${tabKeyOf(tab)}`}
                     motion={motion}
-                    nested={tab.strip.nested}
-                    rect={tab.well}
-                    restack={restack}
-                  />
-                </Sliding>
-              ),
-            )}
-            {/*
+                    on={screenNamed(desk, screen)}
+                    rewound={rewound}
+                    seen={overview?.shown.get(screen)}
+                    travel={tabTravel(tab)}
+                  >
+                    <GroupWell
+                      // None for fullscreen floats, as for `FloatShadow`.
+                      castsShadow={
+                        !desk.fullscreen.has(tab.id) &&
+                        castsFloatShadow(
+                          desk.floats.get(tab.id),
+                          tab,
+                          tabsShown,
+                        )
+                      }
+                      depth={wellDepthOf(tab.depth)}
+                      dragging={stretching || held.has(tab.id)}
+                      motion={motion}
+                      nested={tab.strip.nested}
+                      rect={tab.well}
+                      restack={restack}
+                    />
+                  </Sliding>
+                ),
+              )}
+              {/*
           Before every window too, so the windows at its depth cover all but
           its glow. Only the glow fading in follows the focused window's
           motion.
         */}
-            {working &&
-              glows.map(({ box, leaving }) => {
-                const following = leaving ? undefined : active;
-                const motion =
-                  following === undefined
-                    ? "resting"
-                    : barMotion(following.motion);
-                return (
-                  <Sliding
-                    depth={box.depth}
-                    frame={following?.placement?.frame}
-                    key={keyOf(box)}
-                    motion={motion}
-                    on={screenNamed(desk, following?.screen)}
-                    rewound={following?.rewound ?? 0}
-                    seen={undefined}
-                    travel={
-                      following === undefined
-                        ? undefined
-                        : travels.get(following.window.id)
-                    }
-                  >
-                    <FocusGlow
+              {working &&
+                glows.map(({ box, leaving }) => {
+                  const following = leaving ? undefined : active;
+                  const motion =
+                    following === undefined
+                      ? "resting"
+                      : barMotion(following.motion);
+                  return (
+                    <Sliding
                       depth={box.depth}
-                      dragging={
-                        following !== undefined &&
-                        (stretching ||
-                          (activeId !== undefined && held.has(activeId)))
-                      }
-                      leaving={leaving}
+                      frame={following?.placement?.frame}
+                      key={keyOf(box)}
                       motion={motion}
-                      onFaded={() => {
-                        onFaded(box);
-                      }}
-                      rect={box.rect}
-                      restack={following?.restack}
-                      windows={box.windows}
-                    />
-                  </Sliding>
-                );
-              })}
-            {drawn.map(
-              ({
-                crossing,
-                focused,
-                motion,
-                placement,
-                restack,
-                revealedFrom,
-                screen,
-                seen,
-                shownRewound,
-                window,
-              }) => (
-                <WindowContents
-                  behindPanel={behindPanel}
-                  // With the modifier held, the shell takes the pointer over every
-                  // grabbable window so it can catch a drag. During a drag it takes
-                  // it over every window: one that kept the pointer would swallow
-                  // the moves and the release, leaving the dragged window stuck.
-                  // An edge drag leaves windows taking the pointer: the edge holds
-                  // it, and a window takes it back only at the engine's next
-                  // frame, so the moves and clicks just after the release would
-                  // reach the desktop instead of the page under them.
-                  clickThrough={
-                    draggingId !== undefined ||
-                    (meta &&
-                      (desk.floats.has(window.id) ||
-                        desk.targeted.has(window.id)))
-                  }
-                  crossing={crossing}
-                  domicile={domicile}
-                  dragging={stretching || held.has(window.id)}
-                  fillsScreen={desk.fullscreen.has(window.id)}
-                  floating={desk.floats.has(window.id)}
-                  focused={focused && !lending.lent(window.id)}
-                  fullscreen={desk.fullscreen.get(window.id) === false}
-                  hasKeyboard={window.id === focusedId}
-                  key={window.id}
-                  motion={motion}
-                  onDescription={onDescription}
-                  onFocusRequest={onFocusRequest}
-                  onHover={onHover}
-                  onIcon={onIcon}
-                  // The windows that take a modifier grab. See `WindowFrame`.
-                  onModifierPress={
-                    working &&
-                    !desk.fullscreen.has(window.id) &&
-                    (desk.targeted.has(window.id) ||
-                      desk.floatsFocusing.has(window.id))
-                      ? pressedWithMeta
-                      : undefined
-                  }
-                  onPageFullscreen={onPageFullscreen}
-                  onPlayedOut={onPlayedOut}
-                  onSelect={selected}
-                  placement={placement}
-                  popups={
-                    window.kind === WindowKind.App
-                      ? (popupsByApp.get(window.appId) ?? NO_POPUPS)
-                      : NO_POPUPS
-                  }
-                  // Every window, since a tiled edge resizes the windows on
-                  // both sides of it. A window whose box stays put is unaffected.
-                  resizing={stretching}
-                  restack={restack}
-                  revealedFrom={revealedFrom}
-                  rewound={shownRewound}
-                  screen={screen}
-                  screenBox={screenNamed(desk, screen)?.geometry.screen}
-                  seen={seen}
-                  travel={travels.get(window.id)}
-                  window={window}
-                />
-              ),
-            )}
-            {/*
+                      on={screenNamed(desk, following?.screen)}
+                      rewound={following?.rewound ?? 0}
+                      seen={undefined}
+                      travel={
+                        following === undefined
+                          ? undefined
+                          : travels.get(following.window.id)
+                      }
+                    >
+                      <FocusGlow
+                        depth={box.depth}
+                        dragging={
+                          following !== undefined &&
+                          (stretching ||
+                            (activeId !== undefined && held.has(activeId)))
+                        }
+                        leaving={leaving}
+                        motion={motion}
+                        onFaded={() => {
+                          onFaded(box);
+                        }}
+                        rect={box.rect}
+                        restack={following?.restack}
+                        windows={box.windows}
+                      />
+                    </Sliding>
+                  );
+                })}
+              {drawn.map(
+                ({
+                  crossing,
+                  focused,
+                  motion,
+                  placement,
+                  restack,
+                  revealedFrom,
+                  screen,
+                  seen,
+                  shownRewound,
+                  window,
+                }) => (
+                  <WindowContents
+                    behindPanel={behindPanel}
+                    // With the modifier held, the shell takes the pointer over every
+                    // grabbable window so it can catch a drag. During a drag it takes
+                    // it over every window: one that kept the pointer would swallow
+                    // the moves and the release, leaving the dragged window stuck.
+                    // An edge drag leaves windows taking the pointer: the edge holds
+                    // it, and a window takes it back only at the engine's next
+                    // frame, so the moves and clicks just after the release would
+                    // reach the desktop instead of the page under them.
+                    clickThrough={
+                      draggingId !== undefined ||
+                      (meta &&
+                        (desk.floats.has(window.id) ||
+                          desk.targeted.has(window.id)))
+                    }
+                    crossing={crossing}
+                    domicile={domicile}
+                    dragging={stretching || held.has(window.id)}
+                    fillsScreen={desk.fullscreen.has(window.id)}
+                    floating={desk.floats.has(window.id)}
+                    focused={focused && !lending.lent(window.id)}
+                    fullscreen={desk.fullscreen.get(window.id) === false}
+                    hasKeyboard={window.id === focusedId}
+                    key={window.id}
+                    motion={motion}
+                    onDescription={onDescription}
+                    onFocusRequest={onFocusRequest}
+                    onHover={onHover}
+                    onIcon={onIcon}
+                    // The windows that take a modifier grab. See `WindowFrame`.
+                    onModifierPress={
+                      working &&
+                      !desk.fullscreen.has(window.id) &&
+                      (desk.targeted.has(window.id) ||
+                        desk.floatsFocusing.has(window.id))
+                        ? pressedWithMeta
+                        : undefined
+                    }
+                    onPageFullscreen={onPageFullscreen}
+                    onPlayedOut={onPlayedOut}
+                    onSelect={selected}
+                    placement={placement}
+                    popups={
+                      window.kind === WindowKind.App
+                        ? (popupsByApp.get(window.appId) ?? NO_POPUPS)
+                        : NO_POPUPS
+                    }
+                    // Every window, since a tiled edge resizes the windows on
+                    // both sides of it. A window whose box stays put is unaffected.
+                    resizing={stretching}
+                    restack={restack}
+                    revealedFrom={revealedFrom}
+                    rewound={shownRewound}
+                    screen={screen}
+                    screenBox={screenNamed(desk, screen)?.geometry.screen}
+                    seen={seen}
+                    travel={travels.get(window.id)}
+                    window={window}
+                  />
+                ),
+              )}
+              {/*
           Tab strips, each drawn by its group's open tab, after every window's
           contents and before every bar, so the contents tuck under the strip
           and the tabs lie on it by document order. See `TabStrip`.
         */}
-            {drawn.map(
-              ({
-                motion,
-                placement,
-                restack,
-                screen,
-                seen,
-                shownRewound,
-                window,
-              }) =>
-                placement?.strip?.open === true &&
-                placement.tabbed !== undefined &&
-                !leavesStrip(motion) ? (
+              {drawn.map(
+                ({
+                  motion,
+                  placement,
+                  restack,
+                  screen,
+                  seen,
+                  shownRewound,
+                  window,
+                }) =>
+                  placement?.strip?.open === true &&
+                  placement.tabbed !== undefined &&
+                  !leavesStrip(motion) ? (
+                    <GroupStrip
+                      depth={placement.depth}
+                      dragging={stretching || held.has(window.id)}
+                      float={desk.floats.get(window.id)}
+                      frame={placement.frame}
+                      fullscreen={groupFills(
+                        screens,
+                        placement.strip.group.windows,
+                      )}
+                      id={window.id}
+                      key={window.id}
+                      motion={motion}
+                      on={screenNamed(desk, screen)}
+                      {...stripActions}
+                      restack={restack}
+                      rewound={shownRewound}
+                      seen={seen}
+                      strip={placement.strip}
+                      travel={travels.get(window.id)}
+                    />
+                  ) : undefined,
+              )}
+              {motions.tabs.map(({ motion, restack, rewound, screen, tab }) =>
+                tab.active && tab.strip.open ? (
                   <GroupStrip
-                    depth={placement.depth}
-                    dragging={stretching || held.has(window.id)}
-                    float={desk.floats.get(window.id)}
-                    frame={placement.frame}
-                    fullscreen={groupFills(
-                      screens,
-                      placement.strip.group.windows,
-                    )}
-                    id={window.id}
-                    key={window.id}
+                    depth={tab.depth}
+                    dragging={stretching || held.has(tab.id)}
+                    float={desk.floats.get(tab.id)}
+                    frame={tab.strip.box}
+                    fullscreen={groupFills(screens, tab.strip.group.windows)}
+                    id={tab.id}
+                    key={`tab-${tabKeyOf(tab)}`}
                     motion={motion}
                     on={screenNamed(desk, screen)}
                     {...stripActions}
                     restack={restack}
-                    rewound={shownRewound}
-                    seen={seen}
-                    strip={placement.strip}
-                    travel={travels.get(window.id)}
+                    rewound={rewound}
+                    seen={overview?.shown.get(screen)}
+                    strip={tab.strip}
+                    travel={tabTravel(tab)}
                   />
                 ) : undefined,
-            )}
-            {motions.tabs.map(({ motion, restack, rewound, screen, tab }) =>
-              tab.active && tab.strip.open ? (
-                <GroupStrip
-                  depth={tab.depth}
-                  dragging={stretching || held.has(tab.id)}
-                  float={desk.floats.get(tab.id)}
-                  frame={tab.strip.box}
-                  fullscreen={groupFills(screens, tab.strip.group.windows)}
-                  id={tab.id}
-                  key={`tab-${tabKeyOf(tab)}`}
-                  motion={motion}
-                  on={screenNamed(desk, screen)}
-                  {...stripActions}
-                  restack={restack}
-                  rewound={rewound}
-                  seen={overview?.shown.get(screen)}
-                  strip={tab.strip}
-                  travel={tabTravel(tab)}
-                />
-              ) : undefined,
-            )}
-            {/*
+              )}
+              {/*
           Every bar after every window's contents, so bars win the `z-index`
           tie by document order. A shown tab's contents tuck under its whole
           strip (see `SURFACE_TUCK`), including other windows' tabs. One
           component for tiled and floating, so the bar is not remounted when
           the window floats. See `WindowTitleBar`. A bare float has none.
         */}
-            {drawn.map(
-              ({
-                crossing,
-                focused,
-                motion,
-                placement,
-                restack,
-                rewound,
-                screen,
-                seen,
-                window,
-              }) =>
-                placement === undefined || placement.bare ? undefined : (
-                  <WindowBar
-                    crossing={crossing}
-                    description={descriptionOf(window)}
-                    domicile={domicile}
-                    dragging={stretching || held.has(window.id)}
-                    float={desk.floats.get(window.id)}
-                    focused={focused}
-                    fullscreen={desk.fullscreen.get(window.id) === false}
-                    icon={iconOf(window, clientIcons)}
-                    isPrivate={isPrivateWindow(window)}
-                    isShared={shared.has(window.id)}
-                    key={window.id}
-                    motion={motion}
-                    onAim={setAim}
-                    onClose={onClose}
-                    onDrop={onDrop}
-                    onDropOn={onDropOn}
-                    onFloat={onFloat}
-                    onFullscreen={onFullscreen}
-                    onGrab={grabbed}
-                    onHover={onHover}
-                    onMove={onMove}
-                    onPlayedOut={onPlayedOut}
-                    onPress={onBarPress}
-                    onPull={pull}
-                    placement={placement}
-                    restack={restack}
-                    rewound={rewound}
-                    screen={screen}
-                    screenBox={screenNamed(desk, screen)?.geometry.screen}
-                    seen={seen}
-                    tabPictures={tabPictures}
-                    targets={targets}
-                    travel={travels.get(window.id)}
-                    window={window}
-                  />
-                ),
-            )}
-            {/*
+              {drawn.map(
+                ({
+                  crossing,
+                  focused,
+                  motion,
+                  placement,
+                  restack,
+                  rewound,
+                  screen,
+                  seen,
+                  window,
+                }) =>
+                  placement === undefined || placement.bare ? undefined : (
+                    <WindowBar
+                      crossing={crossing}
+                      description={descriptionOf(window)}
+                      domicile={domicile}
+                      dragging={stretching || held.has(window.id)}
+                      float={desk.floats.get(window.id)}
+                      focused={focused}
+                      fullscreen={desk.fullscreen.get(window.id) === false}
+                      icon={iconOf(window, clientIcons)}
+                      isPrivate={isPrivateWindow(window)}
+                      isShared={shared.has(window.id)}
+                      key={window.id}
+                      motion={motion}
+                      onAim={setAim}
+                      onClose={onClose}
+                      onDrop={onDrop}
+                      onDropOn={onDropOn}
+                      onFloat={onFloat}
+                      onFullscreen={onFullscreen}
+                      onGrab={grabbed}
+                      onHover={onHover}
+                      onMove={onMove}
+                      onPlayedOut={onPlayedOut}
+                      onPress={onBarPress}
+                      onPull={pull}
+                      placement={placement}
+                      restack={restack}
+                      rewound={rewound}
+                      screen={screen}
+                      screenBox={screenNamed(desk, screen)?.geometry.screen}
+                      seen={seen}
+                      tabPictures={tabPictures}
+                      targets={targets}
+                      travel={travels.get(window.id)}
+                      window={window}
+                    />
+                  ),
+              )}
+              {/*
           After every bar, so it covers the bars at its depth by document
           order.
         */}
-            {screens.flatMap((on) => {
-              const hanging = working
-                ? hangingOn(motions.drawn, on)
-                : undefined;
-              return hanging?.placement === undefined
-                ? []
-                : [
-                    <ScratchpadBackdrop
-                      depth={hanging.placement.depth - 1}
-                      key={on.geometry.name}
-                      motion={hanging.motion}
-                      onDismiss={() => {
-                        onDismiss(hanging.window.id);
-                      }}
-                      rewound={hanging.rewound}
-                      screen={on.geometry.screen}
-                    />,
-                  ];
-            })}
-            {/*
+              {screens.flatMap((on) => {
+                const hanging = working
+                  ? hangingOn(motions.drawn, on)
+                  : undefined;
+                return hanging?.placement === undefined
+                  ? []
+                  : [
+                      <ScratchpadBackdrop
+                        depth={hanging.placement.depth - 1}
+                        key={on.geometry.name}
+                        motion={hanging.motion}
+                        onDismiss={() => {
+                          onDismiss(hanging.window.id);
+                        }}
+                        rewound={hanging.rewound}
+                        screen={on.geometry.screen}
+                      />,
+                    ];
+              })}
+              {/*
           Tiled window borders, which resize without a modifier. After the
           windows, so a border wins the pointer over the edge it overlaps;
           before the grabs, so a modifier grab covers everything but the gaps.
         */}
-            {screens.flatMap((on) =>
-              bordersOf(working ? targetsOn(on) : []).map(
-                ({ edge, id, rect }) => (
-                  <TileBorder
-                    edge={edge}
-                    id={id}
-                    key={`${id}-${edge.toString()}`}
-                    onDrop={() => {
-                      setStretching(false);
-                    }}
-                    onGrab={() => {
-                      setStretching(true);
-                      onSelect(id);
-                    }}
-                    onStretch={(stretched, by) => {
-                      onStretch(id, stretched, by, on.geometry);
-                    }}
-                    rect={rect}
-                  />
-                ),
-              ),
-            )}
-            {/*
-          Floating window borders, at each float's depth so windows above cover
-          them. None for fullscreen floats, alone or in a group. One set per
-          float, since a floating group is one box.
-        */}
-            {motions.drawn.map(({ placement, screen, window }) => {
-              const on = screenNamed(desk, screen);
-              const floating = desk.floatsFocusing.get(window.id);
-              return !working ||
-                placement === undefined ||
-                on === undefined ||
-                floating === undefined ||
-                desk.fullscreen.has(window.id)
-                ? undefined
-                : floatBordersOf(floating).map(({ cursor, grip, rect }) => (
-                    <FloatBorder
-                      cursor={cursor}
-                      depth={placement.depth}
-                      float={floating}
-                      grip={grip}
-                      key={`${window.id}-${grip.horizontal?.toString() ?? ""}-${grip.vertical?.toString() ?? ""}`}
+              {screens.flatMap((on) =>
+                bordersOf(working ? targetsOn(on) : []).map(
+                  ({ edge, id, rect }) => (
+                    <TileBorder
+                      edge={edge}
+                      id={id}
+                      key={`${id}-${edge.toString()}`}
                       onDrop={() => {
                         setStretching(false);
                       }}
                       onGrab={() => {
                         setStretching(true);
-                        onSelect(window.id);
+                        onSelect(id);
                       }}
-                      onResize={(box) => {
-                        onResize(window.id, box, on.geometry);
+                      onStretch={(stretched, by) => {
+                        onStretch(id, stretched, by, on.geometry);
                       }}
                       rect={rect}
-                      window={window.id}
                     />
-                  ));
-            })}
-            {/*
+                  ),
+                ),
+              )}
+              {/*
+          Floating window borders, at each float's depth so windows above cover
+          them. None for fullscreen floats, alone or in a group. One set per
+          float, since a floating group is one box.
+        */}
+              {motions.drawn.map(({ placement, screen, window }) => {
+                const on = screenNamed(desk, screen);
+                const floating = desk.floatsFocusing.get(window.id);
+                return !working ||
+                  placement === undefined ||
+                  on === undefined ||
+                  floating === undefined ||
+                  desk.fullscreen.has(window.id)
+                  ? undefined
+                  : floatBordersOf(floating).map(({ cursor, grip, rect }) => (
+                      <FloatBorder
+                        cursor={cursor}
+                        depth={placement.depth}
+                        float={floating}
+                        grip={grip}
+                        key={`${window.id}-${grip.horizontal?.toString() ?? ""}-${grip.vertical?.toString() ?? ""}`}
+                        onDrop={() => {
+                          setStretching(false);
+                        }}
+                        onGrab={() => {
+                          setStretching(true);
+                          onSelect(window.id);
+                        }}
+                        onResize={(box) => {
+                          onResize(window.id, box, on.geometry);
+                        }}
+                        rect={rect}
+                        window={window.id}
+                      />
+                    ));
+              })}
+              {/*
           Modifier grabs, after every window and border so they cover both.
 
           In window order, not stacking order: stacking uses `z-index` (see
           `placedAt`), and reordering would move the capturing element when a
           grab raises its window, which makes the browser drop pointer capture.
         */}
-            {motions.drawn.map(({ placement, screen, window }) => {
-              const on = screenNamed(desk, screen);
-              const floating = desk.floats.get(window.id);
-              const onGrabThis = () => {
-                grabbed(window.id);
-              };
-              const handedHere =
-                handing?.window === window.id ? handing : undefined;
-              const resizes = handedHere?.resizes ?? shift;
-              const onHoverThis = (at: Spot) => {
-                onHover(window.id, at);
-              };
-              if (!working || placement === undefined || on === undefined) {
-                return undefined;
-              } else {
-                return (
-                  <Fragment key={window.id}>
-                    {floating === undefined &&
-                      desk.targeted.has(window.id) &&
-                      (meta ||
-                        window.id === draggingId ||
-                        handedHere !== undefined) && (
-                        <TileGrab
-                          frame={placement.frame}
-                          handed={handedHere?.press}
-                          id={window.id}
-                          onAim={setAim}
-                          onDrop={() => {
-                            setStretching(false);
-                            onDrop();
-                          }}
-                          onDropOn={(aim) => {
-                            onDropOn(window.id, aim);
-                          }}
-                          onGrab={(resizing) => {
-                            setStretching(resizing);
-                            onGrabThis();
-                          }}
-                          onHover={onHoverThis}
-                          onPull={pull}
-                          onStretch={(edge, by) => {
-                            onStretch(window.id, edge, by, on.geometry);
-                          }}
-                          resizes={resizes}
-                          targets={targets}
-                        />
-                      )}
-                    {/*
+              {motions.drawn.map(({ placement, screen, window }) => {
+                const on = screenNamed(desk, screen);
+                const floating = desk.floats.get(window.id);
+                const onGrabThis = () => {
+                  grabbed(window.id);
+                };
+                const handedHere =
+                  handing?.window === window.id ? handing : undefined;
+                const resizes = handedHere?.resizes ?? shift;
+                const onHoverThis = (at: Spot) => {
+                  onHover(window.id, at);
+                };
+                if (!working || placement === undefined || on === undefined) {
+                  return undefined;
+                } else {
+                  return (
+                    <Fragment key={window.id}>
+                      {floating === undefined &&
+                        desk.targeted.has(window.id) &&
+                        (meta ||
+                          window.id === draggingId ||
+                          handedHere !== undefined) && (
+                          <TileGrab
+                            frame={placement.frame}
+                            handed={handedHere?.press}
+                            id={window.id}
+                            onAim={setAim}
+                            onDrop={() => {
+                              setStretching(false);
+                              onDrop();
+                            }}
+                            onDropOn={(aim) => {
+                              onDropOn(window.id, aim);
+                            }}
+                            onGrab={(resizing) => {
+                              setStretching(resizing);
+                              onGrabThis();
+                            }}
+                            onHover={onHoverThis}
+                            onPull={pull}
+                            onStretch={(edge, by) => {
+                              onStretch(window.id, edge, by, on.geometry);
+                            }}
+                            resizes={resizes}
+                            targets={targets}
+                          />
+                        )}
+                      {/*
                   One grab per float, like its borders.
                 */}
-                    {floating !== undefined &&
-                      focusedWindowIn(floating.root) === window.id &&
-                      (meta ||
-                        window.id === draggingId ||
-                        handedHere !== undefined) && (
-                        <FloatGrab
-                          depth={placement.depth}
-                          float={floating}
-                          handed={handedHere?.press}
-                          onDrop={() => {
-                            setStretching(false);
-                            onDrop();
-                          }}
-                          onGrab={(resizing) => {
-                            setStretching(resizing);
-                            onGrabThis();
-                          }}
-                          onHover={onHoverThis}
-                          onMove={(x, y) => {
-                            onMove(window.id, x, y);
-                          }}
-                          onPull={pull}
-                          onResize={(box) => {
-                            onResize(window.id, box, on.geometry);
-                          }}
-                          resizes={resizes}
-                          window={window.id}
-                        />
-                      )}
-                  </Fragment>
-                );
-              }
-            })}
-            {/*
+                      {floating !== undefined &&
+                        focusedWindowIn(floating.root) === window.id &&
+                        (meta ||
+                          window.id === draggingId ||
+                          handedHere !== undefined) && (
+                          <FloatGrab
+                            depth={placement.depth}
+                            float={floating}
+                            handed={handedHere?.press}
+                            onDrop={() => {
+                              setStretching(false);
+                              onDrop();
+                            }}
+                            onGrab={(resizing) => {
+                              setStretching(resizing);
+                              onGrabThis();
+                            }}
+                            onHover={onHoverThis}
+                            onMove={(x, y) => {
+                              onMove(window.id, x, y);
+                            }}
+                            onPull={pull}
+                            onResize={(box) => {
+                              onResize(window.id, box, on.geometry);
+                            }}
+                            resizes={resizes}
+                            window={window.id}
+                          />
+                        )}
+                    </Fragment>
+                  );
+                }
+              })}
+              {/*
           Tabs of tabbed and stacking containers. Each tab is titled after, and
           selects, the window its container last focused.
         */}
-            {motions.tabs.map(
-              ({ focused, motion, restack, rewound, screen, tab }) => {
-                const tabbed = windowNamed(named, tab.id);
-                return (
-                  <ContainerTab
-                    description={descriptionOf(tabbed)}
-                    dragging={stretching || held.has(tab.id)}
-                    floating={desk.floats.has(tab.id)}
-                    focused={focused}
-                    // Always false: a fullscreen workspace draws no tabs. See
-                    // `placement.ts`.
-                    fullscreen={desk.fullscreen.get(tab.id) === false}
-                    icon={iconOf(tabbed, clientIcons)}
-                    isPrivate={isPrivateWindow(tabbed)}
-                    isShared={tab.windows.some((id) => shared.has(id))}
-                    key={tabKeyOf(tab)}
-                    motion={motion}
-                    on={screenNamed(desk, screen)}
-                    onAim={setAim}
-                    onClose={onGroupClose}
-                    onDrop={onDrop}
-                    onDropOn={onGroupDropOn}
-                    onFloat={onFloat}
-                    onFullscreen={onFullscreen}
-                    onGrab={groupGrabbed}
-                    onPlayedOut={onPlayedOut}
-                    onPull={pull}
-                    onSelect={selected}
-                    restack={restack}
-                    rewound={rewound}
-                    screen={screen}
-                    seen={overview?.shown.get(screen)}
-                    tab={tab}
-                    targets={targets}
-                    title={tabbed.title}
-                    travel={tabTravel(tab)}
-                  />
-                );
-              },
-            )}
-            {/*
+              {motions.tabs.map(
+                ({ focused, motion, restack, rewound, screen, tab }) => {
+                  const tabbed = windowNamed(named, tab.id);
+                  return (
+                    <ContainerTab
+                      description={descriptionOf(tabbed)}
+                      dragging={stretching || held.has(tab.id)}
+                      floating={desk.floats.has(tab.id)}
+                      focused={focused}
+                      // Always false: a fullscreen workspace draws no tabs. See
+                      // `placement.ts`.
+                      fullscreen={desk.fullscreen.get(tab.id) === false}
+                      icon={iconOf(tabbed, clientIcons)}
+                      isPrivate={isPrivateWindow(tabbed)}
+                      isShared={tab.windows.some((id) => shared.has(id))}
+                      key={tabKeyOf(tab)}
+                      motion={motion}
+                      on={screenNamed(desk, screen)}
+                      onAim={setAim}
+                      onClose={onGroupClose}
+                      onDrop={onDrop}
+                      onDropOn={onGroupDropOn}
+                      onFloat={onFloat}
+                      onFullscreen={onFullscreen}
+                      onGrab={groupGrabbed}
+                      onPlayedOut={onPlayedOut}
+                      onPull={pull}
+                      onSelect={selected}
+                      restack={restack}
+                      rewound={rewound}
+                      screen={screen}
+                      seen={overview?.shown.get(screen)}
+                      tab={tab}
+                      targets={targets}
+                      title={tabbed.title}
+                      travel={tabTravel(tab)}
+                    />
+                  );
+                },
+              )}
+              {/*
           After every window and tab, at the open tab's raised depth, so it
           covers the selected container's windows and every tab. It follows
           the focused window as its glow does.
         */}
-            {working && lit?.selection !== undefined && (
-              <Sliding
-                depth={raised(lit.depth)}
-                frame={active?.placement?.frame}
-                motion={activeMotion}
-                on={screenNamed(desk, active?.screen)}
-                rewound={active?.rewound ?? 0}
-                seen={undefined}
-                travel={
-                  active === undefined
-                    ? undefined
-                    : travels.get(active.window.id)
-                }
-              >
-                <SelectionTint
+              {working && lit?.selection !== undefined && (
+                <Sliding
                   depth={raised(lit.depth)}
-                  dragging={
-                    stretching || (activeId !== undefined && held.has(activeId))
-                  }
+                  frame={active?.placement?.frame}
                   motion={activeMotion}
-                  rect={lit.selection}
-                  restack={active?.restack}
-                />
-              </Sliding>
-            )}
-            {/*
+                  on={screenNamed(desk, active?.screen)}
+                  rewound={active?.rewound ?? 0}
+                  seen={undefined}
+                  travel={
+                    active === undefined
+                      ? undefined
+                      : travels.get(active.window.id)
+                  }
+                >
+                  <SelectionTint
+                    depth={raised(lit.depth)}
+                    dragging={
+                      stretching ||
+                      (activeId !== undefined && held.has(activeId))
+                    }
+                    motion={activeMotion}
+                    rect={lit.selection}
+                    restack={active?.restack}
+                  />
+                </Sliding>
+              )}
+              {/*
           After every window and tab, each at its window's raised depth, so
           it covers its window and the windows above stay above.
         */}
-            <WindowMarks
-              fillsScreen={(id) => desk.fullscreen.has(id)}
-              onStop={stopAgent}
-              onStopSharing={(id) => {
-                stopSharing(domicile, id);
-              }}
-              onTakeOver={({ appId, id }) => {
-                domicile.seats.takeOver(appId);
-                // As their click in the window does.
-                selected(id);
-              }}
-              seats={seats ?? NO_SEATS}
-              shared={shared}
-              windows={holdable}
-            />
-            <AgentSeats
-              onAnswer={lending.answer}
-              onGiveBack={domicile.seats.giveBack}
-              onStop={stopAgent}
-              seats={seats ?? NO_SEATS}
-              windows={holdable}
-            />
-            {working && aim !== undefined && <DropIndicator aim={aim} />}
-            {movingId !== undefined && pulled && <GrabbingSheet />}
-          </SettleHandoffs>
+              <WindowMarks
+                fillsScreen={(id) => desk.fullscreen.has(id)}
+                onStop={stopAgent}
+                onStopSharing={(id) => {
+                  stopSharing(domicile, id);
+                }}
+                onTakeOver={({ appId, id }) => {
+                  domicile.seats.takeOver(appId);
+                  // As their click in the window does.
+                  selected(id);
+                }}
+                seats={seats ?? NO_SEATS}
+                shared={shared}
+                windows={holdable}
+              />
+              <AgentSeats
+                onAnswer={lending.answer}
+                onGiveBack={domicile.seats.giveBack}
+                onStop={stopAgent}
+                seats={seats ?? NO_SEATS}
+                windows={holdable}
+              />
+              {working && aim !== undefined && <DropIndicator aim={aim} />}
+              {movingId !== undefined && pulled && <GrabbingSheet />}
+            </SettleHandoffs>
+          </ScreenBoxesContext>
         </TooltipGroup>
       </main>
     );
@@ -1218,87 +1230,89 @@ const WindowContents = memo(
       [id, onPageFullscreen],
     );
     return (
-      <WindowFrame
-        depth={contents?.depth ?? 0}
-        fillsScreen={fillsScreen}
-        frame={placement?.frame}
-        motion={motion}
-        onHover={hovered}
-        onModifierPress={pressedWithMeta}
-        onReach={reached}
-        revealedFrom={revealedFrom}
-        rewound={rewound}
-        screen={screenBox}
-        seen={seen}
-        travel={travel}
-      >
-        {(motion === "opening-tab" || motion === "closing-tab") &&
-          contents !== undefined &&
-          placement !== undefined && (
-            <TabEdge
-              depth={contents.depth}
-              frame={placement.frame}
+      <OnScreen value={screen}>
+        <WindowFrame
+          depth={contents?.depth ?? 0}
+          fillsScreen={fillsScreen}
+          frame={placement?.frame}
+          motion={motion}
+          onHover={hovered}
+          onModifierPress={pressedWithMeta}
+          onReach={reached}
+          revealedFrom={revealedFrom}
+          rewound={rewound}
+          screen={screenBox}
+          seen={seen}
+          travel={travel}
+        >
+          {(motion === "opening-tab" || motion === "closing-tab") &&
+            contents !== undefined &&
+            placement !== undefined && (
+              <TabEdge
+                depth={contents.depth}
+                frame={placement.frame}
+                motion={motion}
+                rect={contents.rect}
+                tab={placement.bar}
+              />
+            )}
+          {window.kind === WindowKind.App ? (
+            <AppWindow
+              appId={window.appId}
+              behindPanel={behindPanel}
+              clickThrough={clickThrough}
+              crossing={crossing}
+              cursor={window.cursorImage ?? window.cursor}
+              depth={contents?.depth ?? 0}
+              domicile={domicile}
+              dragging={dragging}
+              floating={floating}
+              focused={focused}
+              frame={placement?.frame}
+              fullscreen={fullscreen}
+              hasKeyboard={hasKeyboard}
               motion={motion}
-              rect={contents.rect}
-              tab={placement.bar}
+              onMotionEnded={ended}
+              popups={popups}
+              rect={contents?.rect}
+              resizing={unheld}
+              restack={restack}
+              syncedFrame={window.syncedFrame}
+              tab={placement?.bar}
+            />
+          ) : (
+            <BrowserWindow
+              barHiddenAt={window.barHiddenAt}
+              behindPanel={behindPanel}
+              clickThrough={clickThrough}
+              covered={placement?.behind !== undefined}
+              crossing={crossing}
+              depth={contents?.depth ?? 0}
+              domicile={domicile}
+              dragging={dragging}
+              focused={focused}
+              frame={placement?.frame}
+              fullscreen={fullscreen}
+              isPrivate={window.isPrivate}
+              motion={motion}
+              onDescription={onDescription}
+              onFocusRequest={asked}
+              onIcon={onIcon}
+              onMotionEnded={ended}
+              onPageFullscreen={pageFilled}
+              onReach={reached}
+              popupWindow={window.popupWindow}
+              rect={contents?.rect}
+              resizing={unheld}
+              restack={restack}
+              tab={placement?.bar}
+              unseen={pageUnseen(placement, seen)}
+              url={window.url}
+              window={engineWindowOf(id)}
             />
           )}
-        {window.kind === WindowKind.App ? (
-          <AppWindow
-            appId={window.appId}
-            behindPanel={behindPanel}
-            clickThrough={clickThrough}
-            crossing={crossing}
-            cursor={window.cursorImage ?? window.cursor}
-            depth={contents?.depth ?? 0}
-            domicile={domicile}
-            dragging={dragging}
-            floating={floating}
-            focused={focused}
-            frame={placement?.frame}
-            fullscreen={fullscreen}
-            hasKeyboard={hasKeyboard}
-            motion={motion}
-            onMotionEnded={ended}
-            popups={popups}
-            rect={contents?.rect}
-            resizing={unheld}
-            restack={restack}
-            syncedFrame={window.syncedFrame}
-            tab={placement?.bar}
-          />
-        ) : (
-          <BrowserWindow
-            barHiddenAt={window.barHiddenAt}
-            behindPanel={behindPanel}
-            clickThrough={clickThrough}
-            covered={placement?.behind !== undefined}
-            crossing={crossing}
-            depth={contents?.depth ?? 0}
-            domicile={domicile}
-            dragging={dragging}
-            focused={focused}
-            frame={placement?.frame}
-            fullscreen={fullscreen}
-            isPrivate={window.isPrivate}
-            motion={motion}
-            onDescription={onDescription}
-            onFocusRequest={asked}
-            onIcon={onIcon}
-            onMotionEnded={ended}
-            onPageFullscreen={pageFilled}
-            onReach={reached}
-            popupWindow={window.popupWindow}
-            rect={contents?.rect}
-            resizing={unheld}
-            restack={restack}
-            tab={placement?.bar}
-            unseen={pageUnseen(placement, seen)}
-            url={window.url}
-            window={engineWindowOf(id)}
-          />
-        )}
-      </WindowFrame>
+        </WindowFrame>
+      </OnScreen>
     );
   },
 );
@@ -1436,63 +1450,66 @@ const WindowBar = memo(
       [id, onMove],
     );
     return (
-      <WindowFrame
-        depth={placement.depth}
-        fillsScreen={fullscreen}
-        frame={placement.frame}
-        motion={motion}
-        onHover={hovered}
-        // The bar takes no modifier press: its own drag moves the window.
-        onModifierPress={undefined}
-        onReach={reached}
-        revealedFrom={undefined}
-        rewound={rewound}
-        screen={screenBox}
-        seen={seen}
-        travel={travel}
-      >
-        <WindowTitleBar
-          crossing={crossing}
+      <OnScreen value={screen}>
+        <WindowFrame
           depth={placement.depth}
-          description={description}
-          dragging={dragging}
-          float={float}
-          // A hidden tab is not highlighted with its `focus parent` group, or
-          // it would look open beside the shown tab. Container tabs are
-          // handled in `ContainerTab`.
-          focus={titleFocus({
-            hasKeyboard: focused,
-            inSelection: placement.selected && placement.surface !== undefined,
-            isTab: placement.tabbed !== undefined,
-            shownByContainer: false,
-          })}
+          fillsScreen={fullscreen}
           frame={placement.frame}
-          fullscreen={fullscreen}
-          icon={icon}
-          isPrivate={isPrivate}
-          isShared={isShared}
-          mark={mark}
-          motion={barMotion(motion)}
-          onAim={onAim}
-          onClose={closed}
-          onDrop={onDrop}
-          onDropOn={droppedOn}
-          onFloat={floated}
-          onFullscreen={filled}
-          onGrab={grabbed}
-          onMotionEnded={ended}
-          onMove={moved}
-          onPull={onPull}
-          preview={preview}
-          rect={placement.bar}
-          restack={restack}
-          strip={placement.strip}
-          tabbed={placement.tabbed}
-          targets={targets}
-          title={window.title}
-          window={id}
-        />
-      </WindowFrame>
+          motion={motion}
+          onHover={hovered}
+          // The bar takes no modifier press: its own drag moves the window.
+          onModifierPress={undefined}
+          onReach={reached}
+          revealedFrom={undefined}
+          rewound={rewound}
+          screen={screenBox}
+          seen={seen}
+          travel={travel}
+        >
+          <WindowTitleBar
+            crossing={crossing}
+            depth={placement.depth}
+            description={description}
+            dragging={dragging}
+            float={float}
+            // A hidden tab is not highlighted with its `focus parent` group, or
+            // it would look open beside the shown tab. Container tabs are
+            // handled in `ContainerTab`.
+            focus={titleFocus({
+              hasKeyboard: focused,
+              inSelection:
+                placement.selected && placement.surface !== undefined,
+              isTab: placement.tabbed !== undefined,
+              shownByContainer: false,
+            })}
+            frame={placement.frame}
+            fullscreen={fullscreen}
+            icon={icon}
+            isPrivate={isPrivate}
+            isShared={isShared}
+            mark={mark}
+            motion={barMotion(motion)}
+            onAim={onAim}
+            onClose={closed}
+            onDrop={onDrop}
+            onDropOn={droppedOn}
+            onFloat={floated}
+            onFullscreen={filled}
+            onGrab={grabbed}
+            onMotionEnded={ended}
+            onMove={moved}
+            onPull={onPull}
+            preview={preview}
+            rect={placement.bar}
+            restack={restack}
+            strip={placement.strip}
+            tabbed={placement.tabbed}
+            targets={targets}
+            title={window.title}
+            window={id}
+          />
+        </WindowFrame>
+      </OnScreen>
     );
   },
 );
@@ -1706,7 +1723,7 @@ const Sliding = ({
             : slidingAcross(on.geometry.screen, motion)
         }
       >
-        {children}
+        <OnScreen value={on?.geometry.name}>{children}</OnScreen>
       </SlidingScreen>
     </div>
   </div>
@@ -1750,7 +1767,7 @@ type GroupStripProps = {
   onHover: (id: string, at: Spot) => void;
   onMove: (id: string, x: number, y: number) => void;
   onNewTab: (id: string) => void;
-  onNewTabRun: (id: string, args: readonly string[]) => void;
+  onNewTabRun: (id: string, command: string) => void;
   onPull: () => void;
   restack: Restack | undefined;
   rewound: number;
@@ -1834,8 +1851,8 @@ const GroupStrip = memo(
       onNewTab(id);
     }, [id, onNewTab]);
     const ran = useCallback(
-      (args: readonly string[]) => {
-        onNewTabRun(id, args);
+      (command: string) => {
+        onNewTabRun(id, command);
       },
       [id, onNewTabRun],
     );

@@ -21,7 +21,8 @@ pub struct Recording {
     held: Held,
 }
 
-/// The last video frame left out while paused, which shows from the resume.
+/// The last video frame left out while paused, which shows from the resume, or
+/// the last one recorded, which shows to the end.
 type Held = Arc<Mutex<Option<gst::Buffer>>>;
 
 /// Why a recording failed.
@@ -61,7 +62,14 @@ impl Recording {
     fn launched(pipeline: gst::Element) -> Result<Recording, Failed> {
         let timeline = Arc::new(Mutex::new(Timeline::default()));
         let held = Held::default();
-        place_frames(&pipeline, Arc::clone(&timeline), Arc::clone(&held));
+        let shown = Held::default();
+        place_frames(
+            &pipeline,
+            Arc::clone(&timeline),
+            Arc::clone(&held),
+            Arc::clone(&shown),
+        );
+        show_to_the_end(&pipeline, Arc::clone(&timeline), shown);
         place_sound(&pipeline, SOUND, Arc::clone(&timeline));
         place_sound(&pipeline, MICROPHONE, Arc::clone(&timeline));
         let recording = Recording {
@@ -198,12 +206,12 @@ impl Recording {
 
 /// Places each video frame on `timeline` on the way out of [`FRAMES`], and
 /// moves its timestamp after the last one's. See [`crate::stamps`]. The last
-/// one left out while paused is `held`.
+/// one left out while paused is `held`, and the last one recorded `shown`.
 #[expect(
     clippy::print_stderr,
     reason = "domicile-recorder has no log levels; a frame out of order is a pipeline error"
 )]
-fn place_frames(pipeline: &gst::Element, timeline: Arc<Mutex<Timeline>>, held: Held) {
+fn place_frames(pipeline: &gst::Element, timeline: Arc<Mutex<Timeline>>, held: Held, shown: Held) {
     let stamps = Mutex::new(Stamps::default());
     on_each_buffer(pipeline, FRAMES, move |buffer| {
         // An unstamped frame takes its place by the muxer's rules.
@@ -220,6 +228,9 @@ fn place_frames(pipeline: &gst::Element, timeline: Arc<Mutex<Timeline>>, held: H
                 .expect("resuming does not panic holding the frame") = Some(buffer.clone());
             return gst::PadProbeReturn::Drop;
         };
+        *shown
+            .lock()
+            .expect("a probe does not panic holding the frame") = Some(buffer.clone());
         let next = stamps
             .lock()
             .expect("a probe does not panic holding the stamps")
@@ -231,6 +242,52 @@ fn place_frames(pipeline: &gst::Element, timeline: Arc<Mutex<Timeline>>, held: H
         }
         if next != pts.nseconds() {
             restamp(buffer, next);
+        }
+        gst::PadProbeReturn::Ok
+    });
+}
+
+/// How long the picture may be still at the end of a recording before its last
+/// frame is recorded again there.
+const STILL: Duration = Duration::from_millis(100);
+
+/// Records the last frame again at the end of the stream. A cast sends a frame
+/// only when its source changes, and a file without sound ends at its last
+/// frame, so a recording of something still would end when it last changed.
+#[expect(
+    clippy::print_stderr,
+    reason = "domicile-recorder has no log levels; the pipeline refused a frame"
+)]
+fn show_to_the_end(pipeline: &gst::Element, timeline: Arc<Mutex<Timeline>>, shown: Held) {
+    let frames = element(pipeline, FRAMES);
+    let src = src(&frames);
+    let pipeline = pipeline.downgrade();
+    let sink = frames.static_pad("sink").expect("an identity has a sink");
+    sink.add_probe(gst::PadProbeType::EVENT_DOWNSTREAM, move |_, info| {
+        let Some(gst::PadProbeData::Event(event)) = &info.data else {
+            unreachable!("an event probe sees events");
+        };
+        if event.type_() == gst::EventType::Eos {
+            let last = shown
+                .lock()
+                .expect("a probe does not panic holding the frame")
+                .take();
+            let now = pipeline
+                .upgrade()
+                .and_then(|pipeline| pipeline.current_running_time());
+            if let (Some(mut frame), Some(now)) = (last, now) {
+                let end = timeline
+                    .lock()
+                    .expect("a probe does not panic holding the timeline")
+                    .last(now.nseconds());
+                let at = frame.pts().expect("a frame placed is stamped").nseconds();
+                if u128::from(end.saturating_sub(at)) > STILL.as_nanos() {
+                    restamp(&mut frame, end);
+                    if let Err(why) = src.push(frame) {
+                        eprintln!("domicile-recorder: the last frame was not recorded: {why}");
+                    }
+                }
+            }
         }
         gst::PadProbeReturn::Ok
     });

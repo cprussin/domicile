@@ -8,15 +8,15 @@ does `domicile open domicile://settings/<page>`. It is an app module
 not in the Extensions page or any extension list.
 
 - **Pages:** the sidebar groups the desktop's (Appearance, Displays, Keyboard,
-  Power & lock, Apps), the browser's (Profiles, Privacy, Extensions), then
-  Agents and Advanced. Appearance opens Desktop options, and Privacy opens Site
+  Touchpad & mouse, Power & lock, Apps), the browser's (Profiles, Privacy,
+  Extensions), then Agents and Advanced. Appearance opens Desktop options, and Privacy opens Site
   permissions and Site data. In a narrow window the list and the page take
   turns.
 - **Search:** `/` or Ctrl+F finds a page, a setting or an option the shell
   declares, by its name or a related word, and opens it with its row marked.
   Each setting is listed in `apps/settings/src/search.ts`.
-- **Config pages:** Appearance, Displays, Keyboard, Power & lock, Apps, Privacy
-  and Desktop options change the config
+- **Config pages:** Appearance, Displays, Keyboard, Touchpad & mouse,
+  Power & lock, Apps, Privacy and Desktop options change the config
   ([SHELL-CONFIG.md](SHELL-CONFIG.md)). A change is written to the file as soon
   as it is made, and the desktop reloads it. A config Settings cannot write
   takes [temporary changes](#temporary-changes).
@@ -76,7 +76,8 @@ not in the Extensions page or any extension list.
   addresses and window titles are hidden unless that switch is off
   ([LOGGING.md](LOGGING.md#reading-them)).
 - **Advanced, Edit as code:** the config file and the shell's source in a plain text editor
-  (line numbers, Tab indents, Enter keeps indentation, Ctrl+S saves).
+  (line numbers, Tab indents, Enter keeps indentation, Ctrl+S saves). Unsaved
+  text stays while the window is open, whichever page is shown.
 - **Advanced, Browser experiments:** opens Chromium flags
   ([Flags](#flags)).
 - Source and design: [`apps/settings`](/apps/settings/README.md).
@@ -96,7 +97,8 @@ not in the Extensions page or any extension list.
   but for a writable JSON config: they run only as the desktop starts.
 - The host refuses a JSON config the compositor would refuse, with the
   compositor's reason. The file is not written.
-- An edit made elsewhere shows at once: the host watches both files.
+- An edit made elsewhere shows at once: the host watches both files. One made
+  while the desktop is locked shows once it unlocks.
 - `startup` is read only at startup.
 - **Desktop options:** a control for each option the shell declares
   ([WRITING-A-SHELL.md](WRITING-A-SHELL.md#options)), a card per group. The
@@ -227,7 +229,9 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
 | Site data | The engine's `site_data` and `clear_site_data` commands. They read and remove the shell profile's data through Chrome's `BrowsingDataModel`, as `chrome://settings/content/all` does. |
 | Flags | The engine's `engine_flags`, `set_engine_flag` and `reset_engine_flags` commands, on Chromium's `about_flags`. The control socket's `restart_engine` restarts the engine. |
 | Camera and microphone | The engine's `media_devices` and `set_media_device` commands. They read and write Chrome's device ranking in the shell profile's prefs, which Chrome uses for a site that names no device. |
-| HDR per monitor | The host's `monitors` asks the compositor `which_monitors`: each lit monitor's names (output name, connector, and its EDID name with either maker spelling) and HDR state. A profile monitor whose `display` names a plugged-in monitor that can't show HDR says "Not supported" in place of its switch. A monitor that isn't plugged in keeps its switch. |
+| Icon and pointer themes | The host's `themes` lists the themes under each XDG data directory's `icons` (`domicile_xdg::icon_theme::installed`): an icon theme lists `Directories`, a pointer theme has `cursors`. |
+| Arranging monitors | A profile's map (`apps/settings/src/arrangement.ts`) draws each monitor that is on at its mode, turned and scaled, or 1920x1080 if it isn't plugged in. A drop lands against the nearest free edge, and writes a position for every monitor on the map. |
+| Monitors | The host's `monitors` asks the compositor `which_monitors`: each lit monitor's names (output name, connector, and its EDID name with either maker spelling), HDR state and mode. A profile monitor whose `display` names a plugged-in monitor that can't show HDR says "Not supported" in place of its switch. A monitor that isn't plugged in keeps its switch. |
 | Opening it | `domicile-settings` runs `domicile open --app` on `settings.js`, and `domicile-settings privacy` on `settings.js#privacy`. `domicile open domicile://settings/privacy` does the same. The app opens on the page its address's fragment names, or else the one its path names (`/privacy`), and turns to the one a later `hashchange` names. |
 
 ## Key decisions
@@ -238,8 +242,10 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
   ([APP-MODULES.md](architecture/APP-MODULES.md#domiciles-own-state)).
 - **The host asks the desktop for paths.** Only `domicile` knows which config
   and shell it runs. A page that named a path could write anywhere.
-- **Writes in place.** A link stays a link, so a config linked from a dotfiles
-  repository keeps its link.
+- **Writes beside the file, then renames over it.** A write that fails, as on a
+  full disk, leaves the old text. Links are followed first, so a config linked
+  from a dotfiles repository keeps its link. A file that can't be renamed over,
+  such as a mount, is written in place.
 - **The form edits the JSON, not a model of it.** Each change sets one key and
   keeps every other, so keys the app does not know survive. Setting a value
   back to its default removes the key.

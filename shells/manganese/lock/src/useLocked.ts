@@ -38,9 +38,9 @@ type LockState = {
  * There is no local setter, so a page reload or engine restart cannot unlock
  * the desktop. See docs/LOCK.md.
  *
- * Starts `false`. The compositor sends the state during the handshake, and
- * starting `true` would flash the lock screen on every connect, including on
- * desktops with no passphrase configured.
+ * Starts `false` until the compositor has said. It sends the state during the
+ * handshake, and starting `true` would flash the lock screen on every connect,
+ * including on desktops with no passphrase configured.
  *
  * A refusal arrives as `locked: true` while a passphrase is pending. That is
  * how it is told apart from the message that locked the desktop. Why it was
@@ -50,12 +50,14 @@ export const useLocked = (
   domicile: Pick<Domicile, "session">,
   now: typeof uptime = uptime,
 ): LockState & { unlock: (passphrase: string) => void } => {
-  const [state, setState] = useState<LockState>({
+  // Read now rather than in the effect below, which runs after a first frame
+  // that would show a locked desk's windows.
+  const [state, setState] = useState<LockState>(() => ({
     checking: false,
-    locked: false,
+    locked: domicile.session.locked ?? false,
     refusals: 0,
     refused: undefined,
-  });
+  }));
 
   // The engine sends `lockedchanged` on every answer, not only on a change: a
   // refusal leaves the desk locked.

@@ -558,6 +558,15 @@ pub fn somebody_is_here(
     }
 }
 
+/// Whether a report of `displays`, after one of `before`, may bring a lit
+/// monitor.
+///
+/// Turning a connector off makes the engine report its monitors again,
+/// unchanged.
+pub fn arrives_lit(before: &[Display], displays: &[Display]) -> bool {
+    before != displays
+}
+
 /// The connector list that turns every display off.
 ///
 /// - Built from the engine's `displays`, not `scanout`, which omits monitors no
@@ -619,7 +628,8 @@ mod tests {
     };
 
     use super::{
-        announced, darkened, from_this_computer, somebody_is_here, Blanking, Idle, StillThere,
+        announced, arrives_lit, darkened, from_this_computer, somebody_is_here, Blanking, Idle,
+        StillThere,
     };
     use crate::client_requests::ClientRequest;
     use crate::engine::{AdaptiveSync, Clipboard, Connector, Display};
@@ -1242,6 +1252,17 @@ mod tests {
         let mut idle = desk(start);
         idle.inhibited_by(Inhibitor::on(1), start, &showing(1));
         assert_eq!(idle.next_check(start + AFTER * 2), AFTER);
+    }
+
+    /// Darkening a connector makes the engine report its monitors again.
+    /// Darkening them for that report too would never end.
+    #[test]
+    fn only_a_changed_report_brings_a_monitor_that_is_lit() {
+        let panel = monitor(1, (0, 0));
+        let docked = [panel.clone(), monitor(2, (1920, 0))];
+
+        assert!(arrives_lit(std::slice::from_ref(&panel), &docked));
+        assert!(!arrives_lit(&docked, &docked));
     }
 
     #[test]

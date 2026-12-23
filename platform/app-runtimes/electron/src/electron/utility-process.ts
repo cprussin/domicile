@@ -126,7 +126,7 @@ export class UtilityProcess extends EventEmitter {
           const waiting = this.#waiting ?? [];
           this.#waiting = undefined;
           for (const queued of waiting) {
-            this.#child.send(queued);
+            this.#deliver(queued);
           }
           break;
         }
@@ -188,10 +188,18 @@ export class UtilityProcess extends EventEmitter {
     if (this.#exited) {
       return;
     } else if (this.#waiting === undefined) {
-      this.#child.send(message);
+      this.#deliver(message);
     } else {
       this.#waiting.push(message);
     }
+  }
+
+  #deliver(message: UtilityMessage) {
+    this.#child.send(message, () => {
+      // A child that dies closes its channel before it exits. Without this
+      // callback, Node emits the failed send as the child's `error`. The
+      // message is lost, as Electron loses it, and `exit` tells the app.
+    });
   }
 }
 

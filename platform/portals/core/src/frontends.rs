@@ -50,6 +50,18 @@ impl Frontends {
         }
         Ok(())
     }
+
+    /// The bus `server` was on closed, and every frontend with it: end what
+    /// they hold.
+    pub async fn all_left(&self, server: &ObjectServer) {
+        let held: Vec<OwnedObjectPath> = self.0.lock().unwrap().keys().cloned().collect();
+        for handle in held {
+            // An error is a signal with no bus left to go out on, sent once
+            // what the handle held has ended.
+            let _ = session::end(server, &handle).await;
+            let _ = request::end(server, &handle).await;
+        }
+    }
 }
 
 #[cfg(test)]

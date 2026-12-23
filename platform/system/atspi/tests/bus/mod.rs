@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use domicile_atspi::login::Place;
-use domicile_atspi::{state, Accessible, Act, Described, Element};
+use domicile_atspi::{state, Accessible, Act, Described, Element, Unreadable};
 
 /// An accessibility bus held in memory.
 #[derive(Default)]
@@ -14,6 +14,8 @@ pub struct Bus {
     pub described: HashMap<Element, Described>,
     /// Where each element is. The top left for one left out.
     pub places: HashMap<Element, Place>,
+    /// Elements whose children can't be listed, and why.
+    pub unlisted: HashMap<Element, Unreadable>,
     pub acted: Vec<(Element, Act)>,
 }
 
@@ -27,14 +29,17 @@ impl Accessible for Bus {
             .copied()
             .ok_or_else(|| format!("no {bus}"))
     }
-    fn children(&mut self, element: &Element) -> Result<Vec<Element>, String> {
-        Ok(self.children.get(element).cloned().unwrap_or_default())
+    fn children(&mut self, element: &Element) -> Result<Vec<Element>, Unreadable> {
+        match self.unlisted.get(element) {
+            Some(why) => Err(why.clone()),
+            None => Ok(self.children.get(element).cloned().unwrap_or_default()),
+        }
     }
-    fn describe(&mut self, element: &Element) -> Result<Described, String> {
+    fn describe(&mut self, element: &Element) -> Result<Described, Unreadable> {
         self.described
             .get(element)
             .cloned()
-            .ok_or_else(|| format!("no {}", element.reference()))
+            .ok_or_else(|| Unreadable::Element(format!("no {}", element.reference())))
     }
     fn place(&mut self, element: &Element) -> Result<Place, String> {
         Ok(self.places.get(element).copied().unwrap_or_default())

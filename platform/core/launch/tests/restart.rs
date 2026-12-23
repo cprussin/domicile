@@ -9,9 +9,9 @@ use std::cell::Cell;
 use std::time::Duration;
 
 use domicile_launch::restart::{
-    clear_the_last_compositor, clear_the_last_engine, clear_the_last_one, keep_a_desktop_up,
-    keep_the_parts_up, renderer_unavailable, restarts, Attempt, Ending, PartAttempt, Policy,
-    Started, CLEANLY, NO_USABLE_GPU,
+    both_down, clear_the_last_compositor, clear_the_last_engine, clear_the_last_one,
+    keep_a_desktop_up, keep_the_parts_up, renderer_unavailable, restarts, Attempt, BothDown,
+    Ending, PartAttempt, Policy, Started, CLEANLY, NO_USABLE_GPU,
 };
 use domicile_launch::spawn::Runtime;
 use domicile_launch::supervise::Exit;
@@ -210,6 +210,7 @@ fn nothing_the_last_desktop_bound_or_published_outlives_it() {
         &runtime.command,
         &runtime.session,
         &runtime.launches,
+        &runtime.kept_config,
     ] {
         std::fs::write(path, "the last desktop's").expect("it is written");
     }
@@ -218,6 +219,12 @@ fn nothing_the_last_desktop_bound_or_published_outlives_it() {
     std::fs::write(&runtime.control, "this process's own").expect("it is written");
 
     clear_the_last_one(&runtime).expect("it clears");
+
+    // A mistake in the config does not stop the next desktop.
+    assert!(
+        runtime.kept_config.exists(),
+        "the next desktop needs the last config that parsed"
+    );
 
     // A new desktop launches none of the last one's clients again.
     assert!(
@@ -512,6 +519,50 @@ fn a_compositor_that_exits_0_ends_the_run() {
 }
 
 #[test]
+fn a_failure_while_the_other_part_is_replaced_takes_a_new_desktop() {
+    let policy = Policy::default();
+    for (exit, platform) in [
+        (exited("compositor", "signal: 9 (SIGKILL)"), "wayland"),
+        (exited("engine", "exit status: 3"), "wayland"),
+        // A tty engine has no window to close.
+        (exited("engine", CLEANLY), "drm"),
+    ] {
+        assert_eq!(
+            both_down(&exit, Duration::ZERO, platform, &policy),
+            BothDown::NewDesktop,
+            "{exit}"
+        );
+    }
+}
+
+#[test]
+fn a_desktop_closed_while_the_other_part_is_replaced_is_over() {
+    let policy = Policy::default();
+    for part in ["compositor", "engine"] {
+        assert_eq!(
+            both_down(&exited(part, CLEANLY), Duration::ZERO, "wayland", &policy),
+            BothDown::Over,
+            "{part}"
+        );
+    }
+}
+
+#[test]
+fn an_engine_that_cannot_draw_while_the_compositor_is_replaced_ends_the_run() {
+    let policy = Policy::default();
+    let exit = exited("engine", NO_USABLE_GPU);
+
+    assert_eq!(
+        both_down(&exit, Duration::ZERO, "drm", &policy),
+        BothDown::RendererUnavailable
+    );
+    assert_eq!(
+        both_down(&exit, policy.long_enough, "drm", &policy),
+        BothDown::NewDesktop
+    );
+}
+
+#[test]
 fn what_the_last_engine_left_goes_and_what_the_compositor_bound_stays() {
     // The engine restarts under a compositor that is still serving. The
     // engine's paths go so the next engine can bind them. The compositor's
@@ -606,6 +657,7 @@ fn runtime(directory: &std::path::Path) -> Runtime {
         session: directory.join("session.json"),
         electron_entries: directory.join("share"),
         launches: directory.join("launches.json"),
+        kept_config: directory.join("kept-config.json"),
         agents_full_control_ended: directory.join("agents-full-control-ended"),
     }
 }

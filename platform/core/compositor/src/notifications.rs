@@ -33,7 +33,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use domicile_host::notifications::{
     file_read_in, picture_file, Application, Hints, Image, Notifications, Notified, Notify,
@@ -52,6 +52,8 @@ use zbus::object_server::InterfaceRef;
 use zbus::object_server::SignalEmitter;
 use zbus::Connection;
 use zbus::OwnedVariant;
+
+use crate::bus_names::{Closing, Retry};
 
 /// The name a notification server answers on.
 const SERVER_NAME: &str = "org.freedesktop.Notifications";
@@ -107,13 +109,16 @@ enum Event {
     Reply { id: u32, text: String },
     /// A portal notification pushed this one out of the history.
     Expired { id: u32 },
+    /// A connection to the session bus closed, though perhaps one already
+    /// replaced.
+    BusClosed,
 }
 
 /// A handle for passing user actions on to the applications, and portal
 /// notifications into the history.
 ///
-/// As with [`crate::tray::Tray`], user actions do nothing if the server never
-/// started.
+/// While the server is off the bus, no application hears what the user does,
+/// but a press still starts one, as if it had quit.
 #[derive(Clone)]
 pub struct NotificationServer {
     told: Sender<Event>,
@@ -148,7 +153,7 @@ impl NotificationServer {
 
     /// The user cleared `ids`.
     pub fn dismiss(&self, ids: Vec<u32>) {
-        // Fails only once the worker has stopped and logged why.
+        // Fails only as the desktop exits.
         let _ = self.told.send(Event::Dismiss { ids });
     }
 
@@ -344,14 +349,13 @@ impl NotificationServer {
     }
 
     /// Call `invoked` with each action the user takes on a portal
-    /// notification, and the token its application raises its window with.
+    /// notification, and the token its application raises its window with, in
+    /// place of what was called before.
     pub fn on_portal_action(
         &self,
         invoked: impl Fn(Invoked<OwnedVariant>, String) + Send + Sync + 'static,
     ) {
-        if self.store.portal_actions.set(Box::new(invoked)).is_err() {
-            panic!("portal notifications have one listener");
-        }
+        *self.store.portal_actions.lock().unwrap() = Some(Box::new(invoked));
     }
 }
 
@@ -423,18 +427,20 @@ pub fn serve(
     let applications = application_dirs(&data_dirs);
     let store = Arc::new(Store::new(data_dirs, theme));
     let serving = Arc::clone(&store);
+    let heard = told.clone();
     thread::spawn(move || {
         let starting = Starting {
             applications,
             launch,
             in_a_window,
         };
-        if let Err(why) = answer(serving, &events, &starting) {
-            tracing::error!(
-                %why,
-                "this desktop is not the notification server; its applications' \
-                 notifications will not be shown"
-            );
+        let mut retry = Retry::new(
+            "this desktop is not the notification server; its applications' notifications will \
+             not be shown",
+        );
+        loop {
+            let stopped = answer(&serving, &heard, &events, &starting, &mut retry);
+            pass_over(&events, retry.after(stopped), &serving, &starting);
         }
     });
     NotificationServer { told, store }
@@ -449,7 +455,7 @@ struct Store {
     applications: Vec<PathBuf>,
     held: Mutex<Held>,
     publish: OnceLock<Box<dyn Fn(Vec<Notification>) + Send + Sync>>,
-    portal_actions: OnceLock<PortalAction>,
+    portal_actions: Mutex<Option<PortalAction>>,
     /// Set once the checked engine's warning was posted.
     warned_of_a_checked_engine: OnceLock<()>,
     read_picture: ReadPicture,
@@ -513,7 +519,7 @@ impl Store {
                 portal: PortalNotifications::default(),
             }),
             publish: OnceLock::new(),
-            portal_actions: OnceLock::new(),
+            portal_actions: Mutex::default(),
             warned_of_a_checked_engine: OnceLock::new(),
             read_picture: Arc::new(picture_file_in_time),
         }
@@ -637,23 +643,67 @@ impl Store {
     }
 }
 
-/// Serve the name and handle user events in order. Returns on failure or
-/// when the compositor exits.
-fn answer(store: Arc<Store>, events: &Receiver<Event>, starting: &Starting) -> zbus::Result<()> {
+/// Handle user events for as long as `wait`, with no bus to tell the
+/// applications on.
+fn pass_over(events: &Receiver<Event>, wait: Duration, store: &Store, starting: &Starting) {
+    let until = Instant::now() + wait;
+    while let Ok(event) = events.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        match event {
+            Event::Dismiss { ids } => {
+                store.dismiss(&ids);
+            }
+            Event::Invoke {
+                id, action, token, ..
+            } => match store.press(id, &action) {
+                Pressed::Launches(command) => (starting.launch)(&command, &token),
+                Pressed::Bus {
+                    application: Some(application),
+                    ..
+                } => starting.start(&application.desktop_entry, &token),
+                Pressed::Bus {
+                    application: None, ..
+                }
+                | Pressed::Portal(_) => {
+                    warn!(%id, "a notification was pressed with no session bus to tell its \
+                                application on")
+                }
+                Pressed::NotOffered => {
+                    debug!(%id, %action, "an action on a notification that does not offer it")
+                }
+            },
+            Event::Reply { id, .. } => {
+                warn!(%id, "a reply was lost, with no session bus to send it on")
+            }
+            Event::Expired { .. } | Event::BusClosed => {}
+        }
+    }
+}
+
+/// Serve the name and handle user events in order. Returns once the bus
+/// closes, or on failure.
+fn answer(
+    store: &Arc<Store>,
+    told: &Sender<Event>,
+    events: &Receiver<Event>,
+    starting: &Starting,
+    retry: &mut Retry,
+) -> zbus::Result<()> {
     let connection = zbus::block_on(Connection::session())?;
+    let _closing = Closing::after(&connection);
     zbus::block_on(connection.object_server().at(
         SERVER_PATH,
         Server {
-            store: Arc::clone(&store),
+            store: Arc::clone(store),
         },
     ))?;
     zbus::block_on(connection.object_server().at(
         SERVER_PATH,
         Reading {
-            store: Arc::clone(&store),
+            store: Arc::clone(store),
         },
     ))?;
     crate::bus_names::take(&connection, SERVER_NAME, starting.in_a_window)?;
+    retry.joined();
     debug!("this desktop is the notification server");
 
     let server = zbus::block_on(
@@ -661,9 +711,15 @@ fn answer(store: Arc<Store>, events: &Receiver<Event>, starting: &Starting) -> z
             .object_server()
             .interface::<_, Server>(SERVER_PATH),
     )?;
-    // Ends when the compositor exits and drops every sender.
+    let closing = told.clone();
+    crate::bus_names::when_closed(&connection, move || {
+        let _ = closing.send(Event::BusClosed);
+    });
     for event in events {
         match event {
+            Event::BusClosed if connection.is_closed() => break,
+            // An earlier connection.
+            Event::BusClosed => {}
             Event::Dismiss { ids } => {
                 for id in store.dismiss(&ids) {
                     closed(&server, id, Reason::Dismissed);
@@ -688,7 +744,7 @@ fn answer(store: Arc<Store>, events: &Receiver<Event>, starting: &Starting) -> z
                         starting.start(desktop_entry, &token);
                     }
                 },
-                Pressed::Portal(pressed) => match store.portal_actions.get() {
+                Pressed::Portal(pressed) => match &*store.portal_actions.lock().unwrap() {
                     Some(portal) => portal(pressed, token),
                     None => warn!(%id, "a portal notification's action has no portal to go to"),
                 },
@@ -1112,6 +1168,55 @@ mod tests {
         );
         // Nothing to start.
         assert_eq!(reach(None, false, |_| false), Reached::Heard);
+    }
+
+    #[test]
+    fn with_no_bus_a_press_still_opens_domiciles_own_pages_and_a_notification_clears() {
+        let (server, published) = unserved();
+        server.warn_that_the_engine_is_checked();
+        server.warn_that_graphics_failed();
+        let held = published.try_iter().last().expect("both are listed");
+        let id = |title: &str| {
+            held.iter()
+                .find(|notification| notification.summary == title)
+                .expect("it is listed")
+                .id
+        };
+        let (told, events) = channel();
+        let (launched, launches) = channel();
+        let starting = Starting {
+            applications: Vec::new(),
+            launch: Box::new(move |command, token| {
+                launched
+                    .send((command.to_vec(), token.to_string()))
+                    .expect("the test is listening");
+            }),
+            in_a_window: false,
+        };
+        told.send(Event::Invoke {
+            id: id("Graphics aren't working"),
+            action: "0".into(),
+            token: "t0k".into(),
+            windowed: false,
+        })
+        .expect("sent");
+        told.send(Event::Dismiss {
+            ids: vec![id("This is a development build")],
+        })
+        .expect("sent");
+        drop(told);
+
+        pass_over(&events, Duration::from_secs(60), &server.store, &starting);
+
+        let (command, token) = launches.try_recv().expect("the page is opened");
+        assert_eq!(Some(command), own_command(REPORT_A_BUG));
+        assert_eq!(token, "t0k");
+        assert!(published
+            .try_iter()
+            .last()
+            .expect("the change is published")
+            .iter()
+            .all(|notification| notification.summary != "This is a development build"));
     }
 
     #[test]

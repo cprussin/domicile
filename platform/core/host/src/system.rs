@@ -42,6 +42,7 @@ use domicile_protocol::{
 use domicile_xdg::base_dirs::process_env;
 use domicile_xdg::opening::Places;
 use notify::{EventKindMask, RecursiveMode, Watcher};
+use serde::Deserialize;
 use zbus::export::ordered_stream::OrderedStreamExt;
 use zbus::{Connection, DBusError, MessageStream, Signature, Structure};
 
@@ -53,7 +54,7 @@ use crate::fanout::Listener;
 use crate::idle_holds::{self, IdleHolds};
 use crate::idle_watches::{IdleWatches, Mark};
 use crate::keymaps::Keymaps;
-use crate::links::Links;
+use crate::links::{claimable, Links};
 use crate::lock_screen_readouts::is_a_readout;
 use crate::open_files;
 use crate::priority;
@@ -160,6 +161,20 @@ pub struct System {
     power_displays: Option<PowerDisplays>,
 }
 
+/// The most pixels a virtual monitor has across or down: past any real one,
+/// and as many as a GPU draws. The desk's coordinates hold many this wide.
+const WIDEST_MONITOR: u32 = 16_384;
+
+/// The most a virtual monitor refreshes, in thousandths of a hertz: past any
+/// real one.
+const FASTEST_MONITOR: u32 = 1_000_000;
+
+/// Whether a monitor can have `size` in pixels and refresh at `refresh_mhz`.
+fn is_a_monitors(size: (u32, u32), refresh_mhz: u32) -> bool {
+    let measures = 1..=WIDEST_MONITOR;
+    measures.contains(&size.0) && measures.contains(&size.1) && refresh_mhz <= FASTEST_MONITOR
+}
+
 /// Adds a virtual monitor. See [`SystemRequest::VirtualMonitor`].
 pub type AddVirtualMonitor =
     Arc<dyn Fn(VirtualMonitor) -> Result<AddedMonitor, SystemError> + Send + Sync>;
@@ -204,12 +219,29 @@ fn no_agents() -> SystemError {
     }
 }
 
+/// An agent asking to be let in, as [`SystemRequest::Agent`] says.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AskingAgent {
+    pub name: String,
+    pub sign_in: Option<String>,
+}
+
+impl From<&str> for AskingAgent {
+    /// One on this computer, which never signs in.
+    fn from(name: &str) -> AskingAgent {
+        AskingAgent {
+            name: name.to_string(),
+            sign_in: None,
+        }
+    }
+}
+
 /// The agents the desk lets in. See `docs/AGENTS.md`.
 pub trait Agents: Send + Sync {
-    /// Asks the user whether agent `agent` may see and use the desk, unless
+    /// Asks the user whether `agent` may see and use the desk, unless
     /// it is remembered, and lists it while it may. Blocks while the user
     /// decides. See [`SystemRequest::Agent`].
-    fn let_in(&self, agent: String, told: AgentTold) -> Result<LetIn, SystemError>;
+    fn let_in(&self, agent: AskingAgent, told: AgentTold) -> Result<LetIn, SystemError>;
     /// The agents let in now and those remembered. See
     /// [`SystemRequest::Agents`].
     fn known(&self) -> KnownAgents;
@@ -844,6 +876,20 @@ impl System {
         self
     }
 
+    /// What to tell a page whose message `line` did not parse, for `why`: that
+    /// its call failed, or nothing when the line is no call or drives one
+    /// already running, which hears only events and its end.
+    pub fn refuse_unreadable(&self, line: &str, why: &serde_json::Error) -> Option<HostMessage> {
+        let SystemCall::SystemRequest { id } = serde_json::from_str(line).ok()?;
+        (!self.running.lock().unwrap().contains_key(&id)).then(|| HostMessage::SystemReply {
+            id,
+            reply: failed(SystemError {
+                kind: SystemErrorKind::InvalidInput,
+                message: why.to_string(),
+            }),
+        })
+    }
+
     /// Run `request` under the page's `id`.
     pub fn handle(&self, id: u32, request: SystemRequest) -> Handled {
         self.handle_after(id, request, || {})
@@ -1141,6 +1187,11 @@ impl System {
                 refresh_mhz,
                 scale,
             } => match self.running.lock().unwrap().get(&id) {
+                Some(Running::VirtualMonitor(_))
+                    if !is_a_monitors((width, height), refresh_mhz) =>
+                {
+                    Handled::Malformed
+                }
                 Some(Running::VirtualMonitor(lease)) => {
                     lease.resize((width, height), refresh_mhz, scale);
                     Handled::Done
@@ -1294,6 +1345,12 @@ impl System {
                 Handled::Done
             }
             SystemRequest::ClaimLinks { schemes } => self.starting(id, |system| {
+                if let Some(scheme) = schemes.iter().find(|scheme| !claimable(scheme)) {
+                    return Err(Failure::Io(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("no page can claim the links of scheme {scheme:?}"),
+                    )));
+                }
                 let (tell, running) = (system.tell.clone(), Arc::downgrade(&system.running));
                 let listener = system.links.listen(
                     schemes,
@@ -1407,6 +1464,16 @@ impl System {
                         kind: SystemErrorKind::InvalidInput,
                         message: "a monitor's name holds a NUL".into(),
                     }),
+                    (Entry::Vacant(_), _) if !is_a_monitors((width, height), refresh_mhz) => {
+                        failed(SystemError {
+                            kind: SystemErrorKind::InvalidInput,
+                            message: format!(
+                                "a monitor is from 1 to {WIDEST_MONITOR} pixels across and \
+                                 down and refreshes at {FASTEST_MONITOR} mHz at most, not \
+                                 {width}x{height} at {refresh_mhz} mHz"
+                            ),
+                        })
+                    }
                     (Entry::Vacant(_), None) => failed(SystemError {
                         kind: SystemErrorKind::Other,
                         message: "this desktop adds no virtual monitors".into(),
@@ -1429,7 +1496,13 @@ impl System {
                 (self.tell)(HostMessage::SystemReply { id, reply });
                 Handled::Done
             }
-            SystemRequest::Agent { agent } => self.letting_in(id, agent),
+            SystemRequest::Agent { agent, sign_in } => self.letting_in(
+                id,
+                AskingAgent {
+                    name: agent,
+                    sign_in,
+                },
+            ),
             SystemRequest::Agents => {
                 let reply = match &self.agents {
                     Some(agents) => SystemReply::Agents(agents.known()),
@@ -1817,7 +1890,7 @@ impl System {
 
     /// Ask the user to let agent `agent` in, on a thread, and hold it under
     /// `id` while it is in.
-    fn letting_in(&self, id: u32, agent: String) -> Handled {
+    fn letting_in(&self, id: u32, agent: AskingAgent) -> Handled {
         let fail = |message: String, kind| {
             (self.tell)(HostMessage::SystemReply {
                 id,
@@ -2246,6 +2319,13 @@ fn failed(error: SystemError) -> SystemReply {
     SystemReply::Failed { error }
 }
 
+/// A system call's id, read from one whose request does not parse.
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum SystemCall {
+    SystemRequest { id: u32 },
+}
+
 /// Why a call failed, before it is told to the page.
 enum Failure {
     Io(io::Error),
@@ -2323,7 +2403,8 @@ impl From<Failure> for SystemError {
     }
 }
 
-/// The connection `bus`'s calls share, made on the first call.
+/// The connection `bus`'s calls share, made on the first call and again after
+/// the bus closed it.
 fn shared(
     connect: &Connect,
     buses: &Mutex<HashMap<Bus, Connection>>,
@@ -2331,8 +2412,8 @@ fn shared(
 ) -> zbus::Result<Connection> {
     let mut buses = buses.lock().unwrap();
     match buses.get(&bus) {
-        Some(connection) => Ok(connection.clone()),
-        None => {
+        Some(connection) if !connection.is_closed() => Ok(connection.clone()),
+        _ => {
             let connection = connect(bus)?;
             buses.insert(bus, connection.clone());
             Ok(connection)

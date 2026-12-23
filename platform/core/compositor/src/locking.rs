@@ -27,6 +27,11 @@ pub struct Locking {
     /// Where PAM services are read from: [`pam::SERVICES`] unless the command
     /// line names another. Kept for the verifier a reload builds.
     pub pam_confdir: PathBuf,
+    /// The names of the keymaps a locked desktop switches between: the config
+    /// file's as it locked, without a page's temporary ones.
+    pub keymaps: Vec<String>,
+    /// Whether the config's keymaps changed since the desktop locked.
+    pub keymaps_wait: bool,
 }
 
 /// Log a request the lock refused.
@@ -54,6 +59,7 @@ impl DomicileCompositor {
     pub fn shut_the_desk(&mut self, why: &str) {
         if self.locking.lock.shut() {
             info!("{why}");
+            self.locking.keymaps = self.keymaps_of_the_file();
             // Release held keys. Input is dropped while locked, including
             // releases, so a key pressed before locking would stay down. With
             // `Caps_Lock`, xkb clears the lock only on that release. Held
@@ -78,6 +84,24 @@ impl DomicileCompositor {
                  its PAM service (see docs/LOCK.md)"
             );
         }
+    }
+
+    /// Hold a desk that starts locked to the config file's keymaps, as one that
+    /// locks is.
+    pub fn start_on_the_files_keymaps(&mut self) {
+        if self.locking.lock.locked() {
+            self.locking.keymaps = self.keymaps_of_the_file();
+        }
+    }
+
+    /// The names of the desktop's keymaps that are the config file's.
+    fn keymaps_of_the_file(&self) -> Vec<String> {
+        let written = self.config.written().input.keyboard.keymaps();
+        self.keymaps
+            .iter()
+            .filter(|keymap| written.contains(keymap))
+            .map(|keymap| keymap.name.clone())
+            .collect()
     }
 
     /// A passphrase typed at the lock screen.
@@ -122,6 +146,7 @@ impl DomicileCompositor {
             Unlocking::Opened => {
                 info!("the passphrase opened this desktop");
                 self.tell_the_chromes_whether_the_desk_is_locked();
+                self.take_up_the_waiting_keymaps();
             }
             Unlocking::Refused(refused) => {
                 warn!(

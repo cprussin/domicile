@@ -375,8 +375,14 @@ pub enum Request {
     /// Let agent `agent` see and use the desk for as long as the connection
     /// is open, as the user allows in the shell's dialog. Answered with
     /// [`Response::Agent`]; each later line is a [`Request::AgentDid`]. The
-    /// desktop hangs up when the shell stops it. See `domicile agent`.
-    Agent { agent: String },
+    /// desktop answers [`Response::Refused`] and hangs up when the shell stops
+    /// it. See `domicile agent`.
+    /// `sign_in` is as in [`domicile_protocol::SystemRequest::Agent`].
+    Agent {
+        agent: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sign_in: Option<String>,
+    },
     /// Note what the agent this connection holds did, for the shell to list.
     /// Not answered.
     AgentDid { said: String },
@@ -441,7 +447,8 @@ pub enum ThemeChange {
 /// The files the Settings app edits, as the desktop found them at startup.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsFiles {
-    /// The config file, or none when the desktop runs the defaults.
+    /// The config file, which is missing until Settings creates it when the
+    /// desktop found none. None when there is nowhere to create one.
     pub config: Option<PathBuf>,
     /// The JSON a module config evaluated to, which the compositor reads.
     pub evaluated: Option<PathBuf>,

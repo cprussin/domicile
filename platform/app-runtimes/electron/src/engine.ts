@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import type { z } from "zod";
+import { apart, throwApart } from "./apart.ts";
 import type {
   IncomingDownloadUpdate,
   IncomingWillDownload,
@@ -30,6 +31,7 @@ import type {
   Rect,
   ViewPlacement,
 } from "./engine-wire-types.ts";
+import { createLineFramer } from "./line-framer.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -152,22 +154,24 @@ export type Engine = {
 /**
  * Connects to the engine at `path` and says `hello`: the app's id, the
  * partition its pages keep their data in, and what its pages are told of their
- * Electron. Ready once the engine answers.
+ * Electron. Ready once the engine answers. A listener that throws on one line
+ * loses none of the lines read with it: `rethrow` throws it apart.
  */
 export const connectEngine = (
   path: string,
   hello: EngineHello,
+  rethrow: typeof throwApart = throwApart,
 ): Promise<Result<Engine, string>> =>
   new Promise((resolve) => {
     const socket = createConnection(path);
     const events: Engine["events"] = new EventEmitter();
+    const frame = createLineFramer();
     let ready = false;
-    let pending = "";
 
     const engine: Omit<Engine, "schemes" | "browser"> = {
       events,
       send: (request) => {
-        socket.write(`${JSON.stringify(request)}\n`);
+        socket.write(`${wellFormed(JSON.stringify(request))}\n`);
       },
     };
 
@@ -244,10 +248,8 @@ export const connectEngine = (
 
     socket.setEncoding("utf8");
     socket.on("data", (chunk: string) => {
-      const lines = (pending + chunk).split("\n");
-      pending = lines.pop() ?? "";
-      for (const line of lines) {
-        take(line);
+      for (const line of frame(chunk)) {
+        apart(() => take(line), rethrow);
       }
     });
     socket.on("error", (error) => {
@@ -268,6 +270,15 @@ export const connectEngine = (
     });
     engine.send({ ...hello, type: "hello", version: PROTOCOL_VERSION });
   });
+
+/**
+ * `json`, as JSON.stringify writes it, with U+FFFD for each half of a
+ * surrogate pair on its own. JSON.stringify escapes those, and Chromium's JSON
+ * reader refuses the escape.
+ */
+const wellFormed = (json: string) =>
+  // Past an even run of backslashes, so an escaped backslash's text stays.
+  json.replace(/(?<!\\)((?:\\\\)*)\\ud[89a-f][0-9a-f]{2}/g, "$1\ufffd");
 
 const parseJson = (text: string): unknown => {
   try {

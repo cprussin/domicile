@@ -8,7 +8,8 @@
 //!   windows and the shell stay, and the shell's control channel dials the
 //!   new compositor.
 //! - A part that keeps failing ends its desktop, and a new desktop starts
-//!   ([`keep_a_desktop_up`]).
+//!   ([`keep_a_desktop_up`]). So does one that fails while the other is being
+//!   replaced ([`both_down`]).
 //! - An engine that finds no usable GPU soon after it starts
 //!   ([`renderer_unavailable`]) ends the run. Chromium has already tried every
 //!   GPU mode, and a new engine would try them again on the same card.
@@ -91,6 +92,29 @@ pub fn restarts(exit: &Exit, platform: &str) -> Option<Started> {
         "engine" if exit.how != CLEANLY || platform == "drm" => Some(Started::Engine),
         "compositor" if exit.how != CLEANLY => Some(Started::Compositor),
         _ => None,
+    }
+}
+
+/// What follows when the part still serving exits while the other is replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BothDown {
+    /// Nothing is left running to keep, so a new desktop starts.
+    NewDesktop,
+    /// The exit ends the run, as it would with the other part up.
+    Over,
+    /// See [`renderer_unavailable`].
+    RendererUnavailable,
+}
+
+/// What `exit`, of a part that ran for `lived`, does to a desktop whose other
+/// part is already down.
+pub fn both_down(exit: &Exit, lived: Duration, platform: &str, policy: &Policy) -> BothDown {
+    if renderer_unavailable(exit, lived, policy) {
+        return BothDown::RendererUnavailable;
+    }
+    match restarts(exit, platform) {
+        Some(_) => BothDown::NewDesktop,
+        None => BothDown::Over,
     }
 }
 
@@ -296,8 +320,9 @@ fn next(policy: &Policy, started: Started, failures: u32, lived: Duration) -> Ne
 /// - The launched clients' record goes, so a new desktop launches none of the
 ///   last one's again.
 ///
-/// The profile is kept so the user stays signed in. Chromium recovers its own
-/// stale singleton lock. The control socket belongs to this process and stays.
+/// The kept config stays, so a mistake in the config does not stop the next
+/// desktop. The profile is kept so the user stays signed in. Chromium recovers
+/// its own stale singleton lock. The control socket belongs to this process and stays.
 ///
 /// A missing path is success. Any other error is returned.
 pub fn clear_the_last_one(runtime: &Runtime) -> Result<(), Leftover> {

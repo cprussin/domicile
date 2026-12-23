@@ -10,6 +10,7 @@ import type { Leaving } from "./leaving-rows";
 const STAYING: RowMotion = {
   arriving: false,
   leaving: undefined,
+  onArrived: () => undefined,
   onClosed: () => undefined,
   onSlid: () => undefined,
   rise: 0,
@@ -76,6 +77,14 @@ describe(LeavingRow, () => {
     rows({ arriving: true });
 
     expect(first()).toHaveAttribute("data-arriving");
+  });
+
+  it("has arrived once it has slid in", async () => {
+    await new Promise<void>((resolve) => {
+      rows({ arriving: true, onArrived: resolve });
+
+      transitionEnd(body(), "transform");
+    });
   });
 
   it("is out of reach while it leaves", () => {

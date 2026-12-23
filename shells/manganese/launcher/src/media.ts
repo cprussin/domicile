@@ -13,37 +13,37 @@ export enum MediaKind {
   Pdf,
 }
 
-const BY_EXTENSION: Readonly<Record<string, MediaKind>> = {
-  avif: MediaKind.Image,
-  bmp: MediaKind.Image,
-  flac: MediaKind.Audio,
-  gif: MediaKind.Image,
-  ico: MediaKind.Image,
-  jpeg: MediaKind.Image,
-  jpg: MediaKind.Image,
-  m4a: MediaKind.Audio,
-  mkv: MediaKind.Video,
-  mov: MediaKind.Video,
-  mp3: MediaKind.Audio,
-  mp4: MediaKind.Video,
-  oga: MediaKind.Audio,
-  ogg: MediaKind.Audio,
-  ogv: MediaKind.Video,
-  opus: MediaKind.Audio,
-  pdf: MediaKind.Pdf,
-  png: MediaKind.Image,
-  svg: MediaKind.Image,
-  wav: MediaKind.Audio,
-  webm: MediaKind.Video,
-  webp: MediaKind.Image,
-};
+const BY_EXTENSION: ReadonlyMap<string, MediaKind> = new Map([
+  ["avif", MediaKind.Image],
+  ["bmp", MediaKind.Image],
+  ["flac", MediaKind.Audio],
+  ["gif", MediaKind.Image],
+  ["ico", MediaKind.Image],
+  ["jpeg", MediaKind.Image],
+  ["jpg", MediaKind.Image],
+  ["m4a", MediaKind.Audio],
+  ["mkv", MediaKind.Video],
+  ["mov", MediaKind.Video],
+  ["mp3", MediaKind.Audio],
+  ["mp4", MediaKind.Video],
+  ["oga", MediaKind.Audio],
+  ["ogg", MediaKind.Audio],
+  ["ogv", MediaKind.Video],
+  ["opus", MediaKind.Audio],
+  ["pdf", MediaKind.Pdf],
+  ["png", MediaKind.Image],
+  ["svg", MediaKind.Image],
+  ["wav", MediaKind.Audio],
+  ["webm", MediaKind.Video],
+  ["webp", MediaKind.Image],
+]);
 
 /** The media kind of `path`, or `undefined` if the host previews it. */
 export const mediaOf = (path: string): MediaKind | undefined => {
   const dot = path.lastIndexOf(".");
   return dot === -1
     ? undefined
-    : BY_EXTENSION[path.slice(dot + 1).toLowerCase()];
+    : BY_EXTENSION.get(path.slice(dot + 1).toLowerCase());
 };
 
 /** The engine URL for `path`, relative to home. */

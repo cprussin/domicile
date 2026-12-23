@@ -99,7 +99,9 @@ The config file's `theme` goes over the module's, color by color.
 
 ## Pointer and fonts
 
-These are in the config file only:
+In Settings, the pointer's theme and size are under **Touchpad & mouse**, and
+the fonts under **Appearance**. The config file also takes a pointer theme for
+each mode, and `cursor_hide_after_ms`:
 
 ```json
 {

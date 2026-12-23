@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { Notification } from "@domicile-desktop/sdk/notification";
 import type { ToastManager } from "@domicile-desktop/sdk-component-library/Toaster";
 import { act, renderHook } from "@testing-library/react";
@@ -10,20 +10,13 @@ import { useNotifications } from "./useNotifications";
 
 /** A fake host whose notifications a test sets. Records the hook's requests. */
 const client = () => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   return {
     asked: fake.calls,
     domicile: fake.domicile,
     says: (items: readonly Notification[]) => {
       act(() => {
-        fake.set({
-          notifications: items.map((item) => ({
-            ...item,
-            browserWindow: item.browserWindow ?? "",
-            icon: item.icon ?? "",
-            timeoutMs: item.timeoutMs ?? -1,
-          })),
-        });
+        fake.set({ notifications: { list: items } });
       });
     },
   };
@@ -51,6 +44,7 @@ const NOW = 1_000_000;
 const mounted = (
   uncounted: readonly string[] = [],
   replaced: readonly string[] = [],
+  clock = { now: NOW },
 ) => {
   const host = client();
   const shown = toasts();
@@ -60,7 +54,7 @@ const mounted = (
       shown.manager,
       uncounted,
       replaced,
-      () => NOW,
+      () => clock.now,
     ),
   );
   return { host, result, shown, unmount };
@@ -84,6 +78,19 @@ describe("useNotifications", () => {
       host.says([older, newer]);
 
       expect(result.current.items).toEqual([newer, older]);
+    });
+
+    it("keeps the objects of those already there as one arrives", () => {
+      const { host, result } = mounted();
+      host.says([notification({ id: 1, time: 1 })]);
+      const [older] = result.current.items;
+
+      host.says([
+        notification({ id: 1, time: 1 }),
+        notification({ id: 2, time: 2 }),
+      ]);
+
+      expect(result.current.items[1]).toBe(older);
     });
   });
 
@@ -180,7 +187,7 @@ describe("useNotifications", () => {
         notification({ appName: "Work", id: 9 }),
       ]);
 
-      expect(host.asked).toEqual([["dismissNotifications", [7]]]);
+      expect(host.asked).toEqual([["notifications.dismiss", [7]]]);
       expect(shown.added.map((toast) => (toast as { id: string }).id)).toEqual([
         "8",
         "9",
@@ -249,16 +256,23 @@ describe("useNotifications", () => {
       expect(result.current.pause).toBeUndefined();
     });
 
-    it("resumes by itself when a timed pause ends, and toasts again", () => {
+    it("resumes by itself when a timed pause ends, even in a sleep, and toasts again", () => {
       jest.useFakeTimers();
-      const { host, result, shown } = mounted();
+      const clock = { now: NOW };
+      const { host, result, shown } = mounted([], [], clock);
       host.says([]);
       act(() => {
         result.current.pauseFor(PauseLength.Hour);
       });
 
       act(() => {
-        jest.advanceTimersByTime(3_600_000);
+        jest.advanceTimersByTime(5000);
+      });
+      expect(result.current.pause).toBeDefined();
+      // A sleep moves the wall clock on and leaves the timers where they were.
+      clock.now = NOW + 3_600_000;
+      act(() => {
+        jest.advanceTimersByTime(5000);
       });
       host.says([notification({ id: 9 })]);
 
@@ -286,9 +300,9 @@ describe("useNotifications", () => {
       result.current.reply(7, "On my way");
 
       expect(host.asked).toEqual([
-        ["dismissNotifications", [7, 8]],
-        ["invokeNotificationAction", 7, "reply"],
-        ["replyToNotification", 7, "On my way"],
+        ["notifications.dismiss", [7, 8]],
+        ["notifications.invoke", 7, "reply"],
+        ["notifications.reply", 7, "On my way"],
       ]);
     });
   });

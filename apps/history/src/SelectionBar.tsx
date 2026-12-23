@@ -21,39 +21,47 @@ export const SelectionBar = ({ count, onCancel, onDelete }: Props) => {
   }
   const open = count > 0;
   return (
-    <div
-      aria-hidden={!open}
-      aria-label="Selection"
-      className={barStyles}
-      data-open={open ? "" : undefined}
-      inert={!open}
-      role="toolbar"
-    >
-      <span className={countStyles}>
-        <span className={badgeStyles}>{shown}</span> selected
+    <>
+      <span className={announcedStyles} role="status">
+        {open ? `${String(count)} selected` : ""}
       </span>
-      <span className={dividerStyles} />
-      <Button
-        beforeIcon={<XIcon />}
-        onClick={onCancel}
-        rounded
-        size="sm"
-        variant="ghost"
+      <div
+        aria-hidden={!open}
+        aria-label="Selection"
+        className={barStyles}
+        data-open={open ? "" : undefined}
+        inert={!open}
+        role="toolbar"
       >
-        Cancel
-      </Button>
-      <Button
-        beforeIcon={<TrashIcon />}
-        onClick={onDelete}
-        rounded
-        size="sm"
-        variant="danger"
-      >
-        Delete
-      </Button>
-    </div>
+        <span className={countStyles}>
+          <span className={badgeStyles}>{shown}</span> selected
+        </span>
+        <span className={dividerStyles} />
+        <Button
+          beforeIcon={<XIcon />}
+          onClick={onCancel}
+          rounded
+          size="sm"
+          variant="ghost"
+        >
+          Cancel
+        </Button>
+        <Button
+          beforeIcon={<TrashIcon />}
+          onClick={onDelete}
+          rounded
+          size="sm"
+          variant="danger"
+        >
+          Delete
+        </Button>
+      </div>
+    </>
   );
 };
+
+// Said as the count changes; the bar itself comes and goes.
+const announcedStyles = css({ srOnly: true });
 
 const barStyles = hstack({
   "&[data-open]": {

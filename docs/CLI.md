@@ -107,7 +107,8 @@ window ([LAUNCHER.md](LAUNCHER.md#opening-files)).
   ([APP-MODULES.md](architecture/APP-MODULES.md#own-addresses)).
 - A link of a scheme the shell claims, such as manganese's `mailto:`, goes to
   the shell instead of an app ([Links](WRITING-A-SHELL.md#links)).
-- `domicile open --which <file|url>` prints the app `open` would use.
+- `domicile open --which <file|url>` prints the app `open` would use. It
+  prints nothing for what Domicile opens itself, such as a link.
 - `domicile open --agent <session> <file|folder|url>` opens a file or folder
   for that agent session, as [`exec --agent`](#domicile-exec---agent-session-program-arg)
   does: its app's windows open held by the agent's seat and never take the
@@ -325,9 +326,10 @@ at `file`. Open it at [ui.perfetto.dev](https://ui.perfetto.dev).
 - Waits 31 seconds first for the engine's processes to attach, then records.
   Do what is slow while it records.
 - Runs Perfetto's `traced` as you on a socket beside the control socket, where
-  every engine reports. It ships in `libexec/domicile/perfetto`;
-  `DOMICILE_PERFETTO` names another install (holding `bin/traced` and
-  `bin/perfetto`).
+  every engine reports. The Nix package ships it. Elsewhere, install your
+  distribution's `perfetto` package, or unpack a [Perfetto
+  release](https://github.com/google/perfetto/releases) into a directory's
+  `bin` and set `DOMICILE_PERFETTO` to that directory.
 
 ```sh
 domicile trace switch.pftrace
@@ -816,16 +818,17 @@ Each tool runs a verb and answers what it printed, or its error:
 | `drag` | `drag`, with both points scaled the same way |
 | `scroll` | `pointer`, then `scroll` |
 | `key`, `type_text` | `key [--window <window>] <chord>`, `type [--window <window>] <text>` |
-| `browser_snapshot` | `agent-pipe --window <window> Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, then the same for each view the window holds, answered as an outline of the page and each view, one element a line with its ref. A view's refs are `<view>:<element>`. Past 1,500 elements or 40,000 bytes a tree is cut; `from` skips that many elements, `ref` reads one element and what it holds, and `view` one view. For `shell`, then `DOMSnapshot.captureSnapshot` and `list-windows --json`: what the shell marks `data-domicile-private`, and any name or value holding a private window's title or address, reads "(hidden: private window)" |
-| `browser_text` | `agent-pipe --window <window> [--view <view>] Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, then `DOMSnapshot.captureSnapshot` for each element's CSS display, answered as plain text: a line for each paragraph, list item and table row, a heading's level in #s, a list item after "- ", and cells split by " \| ", with no refs. An element laid out inline runs on within its line whatever its role. Past 40,000 characters it is cut at a line; `from` skips that many characters. Refused for `shell` |
-| `browser_find` | `agent-pipe --window <window> [--view <view>] Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, answered as up to 20 lines, one for each element whose name or value holds any of `query`'s words, whatever their case: its role, up to 200 characters of its text around the words, and its ref. Those holding the most words come first, then those holding the whole query, then in the page's order. Words under 3 characters are left out when the query has a longer one. A text is found as the element it is in. Nothing of a private window is found in `shell` |
+| `browser_snapshot` | `agent-pipe --window <window> Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, then the same for each view the window holds, answered as an outline of the page and each view, one element a line with its ref. A view's refs are `<view>:<element>`. Past 1,500 elements or 40,000 bytes a tree is cut; `from` skips that many elements, `ref` reads one element and what it holds, and `view` one view. `interactive` lists only links, buttons, fields and whatever else takes the focus, one with no name by the words it holds; `depth` lists that many levels, an element that holds more ending in …; `limit` lowers the 1,500. For `shell`, then `DOMSnapshot.captureSnapshot` and `list-windows --json`: what the shell marks `data-domicile-private`, and any name or value holding a private window's title or address, reads "(hidden: private window)" |
+| `browser_text` | `agent-pipe --window <window> [--view <view>] Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, then `DOMSnapshot.captureSnapshot` for each element's CSS display, answered as plain text: a line for each paragraph, list item and table row, a heading's level in #s, a list item after "- ", and cells split by " \| ", with no refs. An element laid out inline runs on within its line whatever its role. Past 40,000 characters it is cut at a line; `from` skips that many characters, and `ref` reads only what one element holds. Refused for `shell` |
+| `browser_find` | `agent-pipe --window <window> [--view <view>] Accessibility.getFullAXTree` once `Domicile.loading` answers the page loaded, answered as up to 20 lines, one for each element whose name or value holds any of `query`'s words, whatever their case: its role, up to 200 characters of its text around the words, and its ref. Those holding the most words come first, then those holding the whole query, then in the page's order. Words under 3 characters are left out when the query has a longer one. A text is found as the element it is in. `role` finds only elements of that role, by the words they or what they hold say, or all of them with no `query`. Nothing of a private window is found in `shell` |
 | `browser_click` | `agent-pipe` scrolling the element into view, finding its box, and clicking its middle; or, given `at`, pressing at that point of the page, in `browser_screenshot`'s pixels. Either presses `button`, `count` times, 3 for a triple click, and holds `modifiers`, any of `alt`, `ctrl`, `meta` and `shift`, during the click, as `Input.dispatchMouseEvent`'s `modifiers`, so a Shift-click selects a range. Then `focus-window --agent` on the window, unless it clicked in a view, so `key` and `type_text` type there; when the window can't have the agent's keyboard, the answer says why |
+| `browser_hover` | `agent-pipe` moving the pointer over the element's middle, scrolled into view, or point `at`, as `browser_click` does, and pressing nothing: one `Input.dispatchMouseEvent` |
 | `browser_drag` | `agent-pipe` pressing at `from`, moving to `to` in steps, and letting go, holding `modifiers` as `browser_click` does |
 | `browser_scroll` | `agent-pipe` turning the wheel at `at` by `by`, holding `modifiers` as `browser_click` does, so Ctrl zooms |
 | `browser_type` | `agent-pipe` focusing the element, if given a ref, then `Input.insertText`; into a date or time field, which takes no inserted text, a key for each character |
 | `browser_key` | `agent-pipe` pressing and releasing Enter, Tab, Escape, an arrow, another named key, a letter or a digit. Given `modifiers`, each is pressed before the key and released after it, and the key holds them all, as `Input.dispatchKeyEvent`'s `modifiers`, so `a` with `ctrl` selects all. A letter is upper case with Shift held; with Alt, Ctrl or Meta held the key types nothing |
-| `browser_navigate` | `agent-pipe --window <window> Page.navigate`, then `Domicile.loading` until the page loads |
-| `browser_screenshot` | `agent-pipe --window <window> [--view <view>] Page.captureScreenshot`, answered as a WebP. The engine refuses `shell` while it shows a private window |
+| `browser_navigate` | `agent-pipe --window <window> Page.navigate`, then `Domicile.loading` until the page loads. Given `go` instead of `url`: `Page.reload` for `reload`, or `Page.navigateToHistoryEntry` to the entry before or after the one `Page.getNavigationHistory` says is current, for `back` and `forward` |
+| `browser_screenshot` | `agent-pipe --window <window> [--view <view>] Page.captureScreenshot`, answered as a WebP. `area`, in the pixels of the whole screenshot, takes only that part, as the method's `clip`. The engine refuses `shell` while it shows a private window |
 | `browser_choose_files` | `agent-pipe --window <window> [--view <view>] Domicile.chooseFiles` with `paths` or `cancel`: answers the file chooser the agent's press or key opened, which never reaches the shell. `browser_click`, `browser_drag` and `browser_key` ask `Domicile.fileChooser` after and say when the page waits on one |
 | `browser_eval` | `agent-pipe --window <window> [--view <view>] Runtime.evaluate` with `returnByValue` and `awaitPromise`, answered as the value's JSON, or what the script threw. Past 40,000 characters it is cut. With only some windows, only in those; `shell` only with the whole desktop, and refused there while a private window is open |
 | `app_snapshot` | `accessibility --window <window>` |
@@ -835,7 +838,7 @@ Each tool runs a verb and answers what it printed, or its error:
 | `stop_using_desktop` | nothing: ends the agent's session, as **Stop** does, so its next call asks again |
 | `batch` | each of up to 20 `steps`, `{tool, arguments}`, in order, up to the first that fails; then reads each window they acted on once |
 
-Every `browser_` and `app_` act of an agent let reach the whole desk runs `hold-window --agent` on its window first, so the shell marks the window as the agent's while it acts, until it leaves. Every tool that acts on a window takes `window`, by its `list_windows` id. Left out, it acts on the window the agent's own keyboard is in, never the user's; an agent shared only some windows names one. The browser and app tools work on a window the desk hides and need no screenshot, so prefer them for browser windows and for native apps that support accessibility. The browser tools reach the shell's own bars, panels and dialogs as window `shell`, with the entire desktop. `initialize`'s instructions tell the agent so. Each browser and app act answers what it changed in the window since the agent last read it, or all of it, read a quarter second after. A `batch` waits that quarter second once, after its last step, and answers what changed in each window its steps acted on. An Electron app such as Claude or Slack draws its page in views: `browser_click` acts in the view its ref names, and `browser_type`, `browser_key`, `browser_screenshot`, `browser_drag`, `browser_scroll` and a `browser_click` at a point take a `view`. Points are for what has no ref, such as a canvas. Tools the lock refuses are refused while the desktop is locked.
+Every `browser_` and `app_` act of an agent let reach the whole desk runs `hold-window --agent` on its window first, so the shell marks the window as the agent's while it acts, until it leaves. Every tool that acts on a window takes `window`, by its `list_windows` id. Left out, it acts on the window the agent's own keyboard is in, never the user's; an agent shared only some windows names one. The browser and app tools work on a window the desk hides and need no screenshot, so prefer them for browser windows and for native apps that support accessibility. The browser tools reach the shell's own bars, panels and dialogs as window `shell`, with the entire desktop. `initialize`'s instructions tell the agent so. Each browser and app act answers what it changed in the window since the agent last read it, or all of it, read a quarter second after. A `batch` waits that quarter second once, after its last step, and answers what changed in each window its steps acted on. An Electron app such as Claude or Slack draws its page in views: `browser_click` and `browser_hover` act in the view their ref names, and `browser_type`, `browser_key`, `browser_screenshot`, `browser_drag`, `browser_scroll`, and a `browser_click` or `browser_hover` at a point take a `view`. Points are for what has no ref, such as a canvas. Tools the lock refuses are refused while the desktop is locked.
 
 ### Over HTTP
 
@@ -872,7 +875,7 @@ takes a minute or so. It writes how it is doing to
 desktop runs it while `agents.web` is set, so this is for running it by hand.
 See [AGENTS.md](AGENTS.md#agents-on-the-web).
 
-## `domicile agent <name>`
+## `domicile agent [--sign-in <id>] <name>`
 
 Ask, in Domicile's dialog, to let the agent `name` see and use the desktop,
 and print what you allowed as a JSON line: `{"session":12,"type":"desk"}`, or
@@ -880,8 +883,10 @@ and print what you allowed as a JSON line: `{"session":12,"type":"desk"}`, or
 `kind`, `title` and `app`. `session` is what `--agent` and `stop-agent` take. A remembered agent is let in without asking. Each time you change
 what it reaches from the bar, another such line follows. Each line read from
 stdin is listed in the bar as what the agent did last. The agent stays in
-until stdin ends. Exits 1 if you cancel, don't answer within a minute, or stop
-it from the bar. `domicile mcp` runs this on its first tool call.
+until stdin ends. Exits 1 if you cancel, don't answer within a minute, or the
+desktop goes away, and 3 if you stop it from the bar. `domicile mcp` runs this
+on its first tool call, with the sign-in the agent came by, if it signed in:
+agents that signed in under one name are remembered each on its own.
 
 ## `domicile list-agents [--json]`
 

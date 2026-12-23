@@ -10,9 +10,10 @@
 //! hashes, so a client stays signed in when the server restarts. See
 //! `docs/AGENTS.md`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -21,6 +22,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use domicile_host::uri::{percent_encoded, UNRESERVED};
 use domicile_protocol::{LogLevel, Subsystem};
+use domicile_xdg::whole_file;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -50,6 +52,8 @@ const MOST_UNSIGNED: usize = 100;
 const MOST_REDIRECT_BYTES: usize = 8 * 1024;
 /// The longest name a client may give itself.
 const MOST_NAME_CHARS: usize = 40;
+/// The longest host name DNS allows.
+const MOST_HOST_BYTES: usize = 253;
 
 /// What the server keeps between runs.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -71,6 +75,10 @@ struct Refresh {
     hash: String,
     client: String,
     used_ms: u64,
+    /// The hash of the token this one replaced, which works until the client
+    /// uses what it got for it: the answer may have been lost on the way.
+    #[serde(default)]
+    replaced: Option<String>,
 }
 
 impl Refresh {
@@ -132,6 +140,8 @@ struct Code {
 struct Access {
     token: String,
     client: String,
+    /// The hash of the refresh token issued with it.
+    refresh: String,
     expires_ms: u64,
 }
 
@@ -139,7 +149,7 @@ struct Access {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct SignedIn {
     pub client: String,
-    /// What it calls itself.
+    /// What the desk calls it: the name it registered, then its sites.
     pub name: String,
     /// When it last got tokens.
     pub last_used_ms: u64,
@@ -148,7 +158,7 @@ pub struct SignedIn {
 /// The clients signed in at `now_ms`, as kept at `path`, most recently used
 /// first.
 pub fn signed_in(path: &Path, now_ms: u64) -> Vec<SignedIn> {
-    let saved = load(path);
+    let saved = load_or_none(path);
     let mut signed_in: Vec<SignedIn> = saved
         .clients
         .iter()
@@ -161,7 +171,7 @@ pub fn signed_in(path: &Path, now_ms: u64) -> Vec<SignedIn> {
                 .max()?;
             Some(SignedIn {
                 client: client.id.clone(),
-                name: client.name.clone(),
+                name: named(client),
                 last_used_ms,
             })
         })
@@ -172,11 +182,18 @@ pub fn signed_in(path: &Path, now_ms: u64) -> Vec<SignedIn> {
 
 /// Signs `client` out, as kept at `path`: its refresh tokens are dropped, and
 /// a running server drops its access tokens when it sees the file change. It
-/// signs in again only once the user allows it on the desk.
-pub fn sign_out(path: &Path, client: &str) -> io::Result<()> {
-    let mut saved = load(path);
+/// signs in again only once the user allows it on the desk. Gives the name
+/// the desk remembers it by, if it knows `client`.
+pub fn sign_out(path: &Path, client: &str) -> io::Result<Option<String>> {
+    let _held = held(path)?;
+    let mut saved = load(path)?;
     saved.refresh.retain(|refresh| refresh.client != client);
-    write(path, &saved)
+    write(path, &saved)?;
+    Ok(saved
+        .clients
+        .iter()
+        .find(|kept| kept.id == client)
+        .map(named))
 }
 
 /// What `/authorize` answers.
@@ -206,6 +223,15 @@ pub(super) enum Authorized {
 /// gives `Answer` what they say. Returns at once.
 pub type Asks = dyn Fn(&str, &str, &str, Answer) + Send;
 
+/// What the server knows of its kept file.
+enum KeptFile {
+    /// Read or written when it was last changed then, to see another process
+    /// change it. `None` when there was none.
+    Seen(Option<Seen>),
+    /// The disk didn't give it, so writing it would lose what it holds.
+    Unread,
+}
+
 /// The authorization server.
 pub(super) struct Auth {
     issuer: String,
@@ -216,9 +242,7 @@ pub(super) struct Auth {
     codes: Vec<Code>,
     access: Vec<Access>,
     asked: Vec<Asked>,
-    /// When the kept file was last read or written, to see another process
-    /// change it.
-    seen: Option<(SystemTime, u64)>,
+    file: KeptFile,
     clock: Box<dyn Fn() -> u64 + Send>,
     random: Box<dyn FnMut() -> [u8; 32] + Send>,
     ask: Box<Asks>,
@@ -235,21 +259,21 @@ impl Auth {
         random: impl FnMut() -> [u8; 32] + Send + 'static,
         ask: impl Fn(&str, &str, &str, Answer) + Send + 'static,
     ) -> Auth {
-        let saved = path.as_deref().map(load).unwrap_or_default();
-        let seen = path.as_deref().and_then(modified);
-        Auth {
+        let mut auth = Auth {
             issuer,
             path,
-            saved,
+            saved: Saved::default(),
             unsigned: Vec::new(),
             codes: Vec::new(),
             access: Vec::new(),
             asked: Vec::new(),
-            seen,
+            file: KeptFile::Seen(None),
             clock: Box::new(clock),
             random: Box::new(random),
             ask: Box::new(ask),
-        }
+        };
+        auth.reread();
+        auth
     }
 
     /// The MCP endpoint, which tokens are for.
@@ -295,7 +319,7 @@ impl Auth {
         if let Some(uri) = redirect_uris.iter().find(|uri| !redirectable(uri)) {
             return Err(refusal(
                 "invalid_redirect_uri",
-                &format!("{uri} is neither https nor on this computer"),
+                &format!("{uri} is not a plain address, https or on this computer"),
             ));
         }
         if redirect_uris.iter().map(String::len).sum::<usize>() > MOST_REDIRECT_BYTES {
@@ -311,11 +335,11 @@ impl Auth {
             .unwrap_or("An agent")
             .to_string();
         // The desk's dialog names it in its title.
-        if name.chars().count() > MOST_NAME_CHARS || name.chars().any(char::is_control) {
+        if name.chars().count() > MOST_NAME_CHARS || name.chars().any(reorders) {
             return Err(refusal(
                 "invalid_client_metadata",
                 &format!(
-                    "client_name is over {MOST_NAME_CHARS} characters or holds a control character"
+                    "client_name is over {MOST_NAME_CHARS} characters or holds a control or text direction character"
                 ),
             ));
         }
@@ -356,7 +380,10 @@ impl Auth {
         let redirect_uri = field("redirect_uri");
         // Kept clients are checked too, not only new registrations.
         if !redirectable(redirect_uri)
-            || !client.redirect_uris.iter().any(|uri| uri == redirect_uri)
+            || !client
+                .redirect_uris
+                .iter()
+                .any(|uri| same_place(uri, redirect_uri))
         {
             return Authorized::Refused(format!(
                 "{} asked to go back to an address it didn't register.",
@@ -392,7 +419,8 @@ impl Auth {
                 .any(|asked| asked.answer.given().is_none())
             {
                 return Authorized::Failed(
-                    "Your desktop is already asking about another sign-in. Answer it there, then try again."
+                    "Your desktop is already asking about another sign-in. If you didn't start that one, \
+                     don't allow it. Cancel it there, then try again."
                         .into(),
                 );
             }
@@ -480,7 +508,7 @@ impl Auth {
         }
         let client = field("client_id").to_string();
         let now = (self.clock)();
-        self.reread();
+        let _held = self.held();
         match field("grant_type") {
             "authorization_code" => {
                 let at = self
@@ -502,7 +530,7 @@ impl Auth {
                 if let Some(at) = self.unsigned.iter().position(|kept| kept.id == client) {
                     self.saved.clients.push(self.unsigned.remove(at));
                 }
-                Ok(self.tokens(client, now))
+                Ok(self.tokens(client, None, now))
             }
             "refresh_token" => {
                 let hash = hashed(field("refresh_token"));
@@ -511,11 +539,17 @@ impl Auth {
                     .saved
                     .refresh
                     .iter()
-                    .position(|refresh| refresh.hash == hash && refresh.client == client)
+                    .position(|refresh| {
+                        refresh.client == client
+                            && (refresh.hash == hash || refresh.replaced.as_ref() == Some(&hash))
+                    })
                     .ok_or_else(|| refusal("invalid_grant", "the refresh token is unknown"))?;
-                // Each refresh token is used once.
-                self.saved.refresh.remove(at);
-                Ok(self.tokens(client, now))
+                let standing = self.saved.refresh.remove(at);
+                if standing.hash != hash {
+                    // Its answer was lost, so nobody should hold these.
+                    self.access.retain(|access| access.refresh != standing.hash);
+                }
+                Ok(self.tokens(client, Some(hash), now))
             }
             _ => Err(refusal(
                 "unsupported_grant_type",
@@ -530,24 +564,41 @@ impl Auth {
         self.reread();
         let now = (self.clock)();
         self.access.retain(|access| access.expires_ms > now);
-        self.access
-            .iter()
-            .find(|access| access.token == token)
-            .map(|access| access.client.clone())
+        let access = self.access.iter().find(|access| access.token == token)?;
+        let (client, refresh) = (access.client.clone(), access.refresh.clone());
+        self.arrived(&refresh);
+        Some(client)
     }
 
-    fn tokens(&mut self, client: String, now: u64) -> Value {
+    /// Ends the token that the one hashed `refresh` replaced: the client has
+    /// used what it got for it.
+    fn arrived(&mut self, refresh: &str) {
+        let waits = |kept: &Refresh| kept.hash == refresh && kept.replaced.is_some();
+        if self.saved.refresh.iter().any(waits) {
+            let _held = self.held();
+            for kept in self.saved.refresh.iter_mut().filter(|kept| waits(kept)) {
+                kept.replaced = None;
+            }
+            self.save();
+        }
+    }
+
+    /// New tokens for `client`, in place of the refresh token hashed
+    /// `replaced`.
+    fn tokens(&mut self, client: String, replaced: Option<String>, now: u64) -> Value {
         let access = self.secret();
         let refresh = self.secret();
         self.access.push(Access {
             token: access.clone(),
             client: client.clone(),
+            refresh: hashed(&refresh),
             expires_ms: now + ACCESS_LIFETIME_MS,
         });
         self.saved.refresh.push(Refresh {
             hash: hashed(&refresh),
             client,
             used_ms: now,
+            replaced,
         });
         self.save();
         json!({
@@ -556,6 +607,13 @@ impl Auth {
             "expires_in": ACCESS_LIFETIME_MS / 1000,
             "refresh_token": refresh,
         })
+    }
+
+    /// What the desk calls the agent `client` signed in as: the name it
+    /// registered, then every site it may go back to. `None` when `client`
+    /// is no longer kept.
+    pub(super) fn named(&self, client: &str) -> Option<String> {
+        self.client(client).map(named)
     }
 
     fn client(&self, id: &str) -> Option<&Client> {
@@ -585,11 +643,29 @@ impl Auth {
     fn reread(&mut self) {
         let Some(path) = &self.path else { return };
         let modified = modified(path);
-        if modified == self.seen {
+        if matches!(self.file, KeptFile::Seen(seen) if seen == modified) {
             return;
         }
-        self.seen = modified;
-        self.saved = load(path);
+        // Kept as it was when unreadable: one bad read signs nobody out.
+        let bytes = match whole_file::read(path) {
+            Ok(bytes) => bytes,
+            Err(why) => {
+                // Said once, as every request reads it again until it can.
+                if !matches!(self.file, KeptFile::Unread) {
+                    unreadable(path, &why);
+                }
+                self.file = KeptFile::Unread;
+                return;
+            }
+        };
+        self.file = KeptFile::Seen(modified);
+        match parsed(bytes) {
+            Ok(saved) => self.saved = saved,
+            Err(why) => {
+                unreadable(path, &why);
+                return;
+            }
+        }
         let saved = &self.saved;
         self.access.retain(|access| {
             saved
@@ -599,10 +675,36 @@ impl Auth {
         });
     }
 
+    /// Holds the kept file, as last written, until what this answers is
+    /// dropped, so a sign-out in another process is never written over. One
+    /// that can't be held is said, and used as it is.
+    fn held(&mut self) -> Option<fs::File> {
+        let path = self.path.clone()?;
+        let held = held(&path);
+        self.reread();
+        match held {
+            Ok(held) => Some(held),
+            Err(why) => {
+                crate::said::say(
+                    Subsystem::Agents,
+                    LogLevel::Error,
+                    &format!("could not lock {}: {why}", path.display()),
+                );
+                None
+            }
+        }
+    }
+
     fn save(&mut self) {
         let Some(path) = &self.path else { return };
-        let written = write(path, &self.saved);
-        self.seen = modified(path);
+        let written = match self.file {
+            KeptFile::Unread => Err(io::Error::other("what it holds can't be read")),
+            KeptFile::Seen(_) => {
+                let written = write(path, &self.saved);
+                self.file = KeptFile::Seen(modified(path));
+                written
+            }
+        };
         if let Err(why) = written {
             crate::said::say(
                 Subsystem::Agents,
@@ -616,40 +718,77 @@ impl Auth {
     }
 }
 
-/// When `path` changed, and its length, which tells two writes apart within
-/// one tick of a coarse clock.
-fn modified(path: &Path) -> Option<(SystemTime, u64)> {
+/// A file's time, length and inode: each write makes a new file, so they
+/// tell two apart within one tick of a coarse clock.
+type Seen = (SystemTime, u64, u64);
+
+fn modified(path: &Path) -> Option<Seen> {
     let metadata = fs::metadata(path).ok()?;
-    Some((metadata.modified().ok()?, metadata.len()))
+    Some((metadata.modified().ok()?, metadata.len(), metadata.ino()))
 }
 
-fn write(path: &Path, saved: &Saved) -> io::Result<()> {
+/// Waits until no other process writes the kept file at `path`, and keeps
+/// others from it until the answer is dropped.
+fn held(path: &Path) -> io::Result<fs::File> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let fresh = path.with_extension("json.new");
-    fs::write(
-        &fresh,
-        serde_json::to_vec_pretty(saved).expect("it serializes"),
-    )?;
-    fs::rename(&fresh, path)
+    let lock = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path.with_extension("lock"))?;
+    lock.lock()?;
+    Ok(lock)
 }
 
-fn load(path: &Path) -> Saved {
-    match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|why| {
-            crate::said::say(
-                Subsystem::Agents,
-                LogLevel::Error,
-                &format!(
-                    "{} is unreadable, so every agent signs in again: {why}",
-                    path.display()
-                ),
-            );
-            Saved::default()
-        }),
-        Err(_) => Saved::default(),
+/// Writes `saved` to `path`, which the caller holds ([`held`]).
+fn write(path: &Path, saved: &Saved) -> io::Result<()> {
+    whole_file::write(
+        path,
+        &serde_json::to_vec_pretty(saved).expect("it serializes"),
+    )
+}
+
+/// What `path` keeps: nothing when there is no such file.
+fn load(path: &Path) -> io::Result<Saved> {
+    parsed(whole_file::read(path)?)
+}
+
+fn parsed(bytes: Option<Vec<u8>>) -> io::Result<Saved> {
+    match bytes {
+        Some(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::from),
+        None => Ok(Saved::default()),
     }
+}
+
+/// Whether `character` can break a line or change the order of the text
+/// around it, so the dialog would read as something else.
+fn reorders(character: char) -> bool {
+    character.is_control()
+        || matches!(
+            character,
+            '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+        )
+}
+
+/// [`load`], with a file it can't read logged and read as nothing.
+fn load_or_none(path: &Path) -> Saved {
+    load(path).unwrap_or_else(|why| {
+        unreadable(path, &why);
+        Saved::default()
+    })
+}
+
+fn unreadable(path: &Path, why: &io::Error) {
+    crate::said::say(
+        Subsystem::Agents,
+        LogLevel::Error,
+        &format!(
+            "could not read the signed-in agents in {}: {why}",
+            path.display()
+        ),
+    );
 }
 
 fn refusal(error: &str, description: &str) -> Value {
@@ -657,18 +796,55 @@ fn refusal(error: &str, description: &str) -> Value {
 }
 
 /// Whether a client may be sent back to `uri`: over https, or to this
-/// computer, with no user or backslash in its address, which would make the
-/// site the dialog names misleading, and in the characters a header holds.
+/// computer, at a plain host and port, so the site the dialog names is where
+/// a browser goes. It goes back in a header, so it is printable ASCII.
 fn redirectable(uri: &str) -> bool {
-    let loopback = ["http://localhost", "http://127.0.0.1", "http://[::1]"];
-    uri.bytes()
-        .all(|byte| byte.is_ascii_graphic() && byte != b'\\')
-        && !authority(uri).contains('@')
-        && (uri.starts_with("https://")
-            || loopback.iter().any(|base| {
-                uri.strip_prefix(base)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/']))
-            }))
+    uri.bytes().all(|byte| byte.is_ascii_graphic())
+        && plain(authority(uri))
+        && (uri.starts_with("https://") || on_this_computer(uri))
+}
+
+/// Whether `uri` goes to this computer over http.
+fn on_this_computer(uri: &str) -> bool {
+    ["http://localhost", "http://127.0.0.1", "http://[::1]"]
+        .iter()
+        .any(|base| {
+            uri.strip_prefix(base)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/']))
+        })
+}
+
+/// Whether a client that registered `registered` may go back to `asked`: the
+/// same address, but for the port of one on this computer, which an agent
+/// picks as it runs (RFC 8252, 7.3).
+fn same_place(registered: &str, asked: &str) -> bool {
+    let portless = |uri: &str| uri.replacen(authority(uri), site(uri), 1);
+    if on_this_computer(registered) && on_this_computer(asked) {
+        portless(registered) == portless(asked)
+    } else {
+        registered == asked
+    }
+}
+
+/// Whether `authority` is a host name or address and maybe a port, with
+/// nothing browsers may read otherwise: no user, backslash or empty host.
+fn plain(authority: &str) -> bool {
+    let (named, port) = match authority.strip_prefix("[::1]") {
+        Some(rest) => (true, rest),
+        None => {
+            let (host, port) = authority.split_at(authority.find(':').unwrap_or(authority.len()));
+            let named = (1..=MOST_HOST_BYTES).contains(&host.len())
+                && host
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'));
+            (named, port)
+        }
+    };
+    let ported = match port.strip_prefix(':') {
+        Some(port) => port.bytes().all(|byte| byte.is_ascii_digit()) && port.parse::<u16>().is_ok(),
+        None => port.is_empty(),
+    };
+    named && ported
 }
 
 /// `uri` with `fields` added to its query.
@@ -692,6 +868,33 @@ fn authority(uri: &str) -> &str {
         .expect("a split has a first piece")
 }
 
+/// `client`'s name, then every site it may go back to.
+fn named(client: &Client) -> String {
+    let sites: BTreeSet<String> = client
+        .redirect_uris
+        .iter()
+        .map(|uri| site(uri).to_ascii_lowercase())
+        .collect();
+    let sites = sites.into_iter().collect::<Vec<_>>().join(", ");
+    format!("{} ({sites})", client.name)
+}
+
+/// The site `uri` goes to: its [`authority`] with no port, which an agent on
+/// the user's computer picks anew each time.
+fn site(uri: &str) -> &str {
+    let authority = authority(uri);
+    match authority.rsplit_once(':') {
+        Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => host,
+        _ => authority,
+    }
+}
+
+/// What the desk remembers `client` by: not its id, which its sign-in page
+/// goes by.
+pub(super) fn sign_in(client: &str) -> String {
+    hashed(client)
+}
+
 /// PKCE's S256 challenge for `verifier`.
 fn challenge(verifier: &str) -> String {
     base64url(&Sha256::digest(verifier.as_bytes()))
@@ -710,8 +913,9 @@ pub(super) fn base64url(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
+    use std::thread;
 
     use super::*;
 
@@ -733,7 +937,7 @@ mod tests {
     fn desk(path: Option<PathBuf>) -> Desk {
         let now = Arc::new(AtomicU64::new(1_000));
         let asked = Arc::new(Mutex::new(Vec::new()));
-        let counter = Arc::new(AtomicU8::new(0));
+        let counter = Arc::new(AtomicU64::new(0));
         let auth = Auth::new(
             ISSUER.to_string(),
             path,
@@ -741,7 +945,11 @@ mod tests {
                 let now = Arc::clone(&now);
                 move || now.load(Ordering::SeqCst)
             },
-            move || [counter.fetch_add(1, Ordering::SeqCst); 32],
+            move || {
+                // Never the same twice, as secrets are.
+                let next = counter.fetch_add(1, Ordering::SeqCst).to_le_bytes();
+                std::array::from_fn(|at| next[at % next.len()])
+            },
             {
                 let asked = Arc::clone(&asked);
                 move |client: &str, site: &str, matching: &str, answer: Answer| {
@@ -800,6 +1008,14 @@ mod tests {
                 ("redirect_uri", "https://claude.ai/api/mcp/auth_callback"),
                 ("code_verifier", VERIFIER),
             ]))
+        }
+
+        /// Registers a client and gets its tokens.
+        fn signs_in(&mut self) -> (String, Value) {
+            let client = self.registered();
+            let code = self.code(&client);
+            let tokens = self.exchanged(&client, &code).unwrap();
+            (client, tokens)
         }
     }
 
@@ -1092,9 +1308,7 @@ mod tests {
     #[test]
     fn an_access_token_lasts_an_hour() {
         let mut desk = desk(None);
-        let client = desk.registered();
-        let code = desk.code(&client);
-        let tokens = desk.exchanged(&client, &code).unwrap();
+        let (_, tokens) = desk.signs_in();
         desk.now.fetch_add(ACCESS_LIFETIME_MS, Ordering::SeqCst);
         assert!(desk
             .auth
@@ -1107,12 +1321,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("signed-in.json");
         let mut first = desk(Some(path.clone()));
-        let client = first.registered();
-        let code = first.code(&client);
-        let refresh = first.exchanged(&client, &code).unwrap()["refresh_token"]
-            .as_str()
-            .unwrap()
-            .to_string();
+        let (client, tokens) = first.signs_in();
+        let refresh = tokens["refresh_token"].as_str().unwrap().to_string();
         assert!(!fs::read_to_string(&path).unwrap().contains(&refresh));
 
         let mut second = desk(Some(path));
@@ -1132,20 +1342,112 @@ mod tests {
         );
     }
 
+    /// Trades `refresh` for tokens, as `client`.
+    fn refreshed(desk: &mut Desk, client: &str, refresh: &Value) -> Result<Value, Value> {
+        desk.auth.token(&params(&[
+            ("grant_type", "refresh_token"),
+            ("client_id", client),
+            ("refresh_token", refresh.as_str().unwrap()),
+        ]))
+    }
+
     #[test]
-    fn signing_a_client_out_ends_its_tokens_in_a_running_server() {
+    fn a_client_whose_refresh_answer_was_lost_asks_again() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("signed-in.json");
         let mut desk = desk(Some(path.clone()));
         let client = desk.registered();
         let code = desk.code(&client);
-        let tokens = desk.exchanged(&client, &code).unwrap();
+        let first = desk.exchanged(&client, &code).unwrap();
+
+        let lost = refreshed(&mut desk, &client, &first["refresh_token"]).unwrap();
+        let mut desk = self::desk(Some(path));
+        let again = refreshed(&mut desk, &client, &first["refresh_token"]).unwrap();
+        assert_eq!(
+            refreshed(&mut desk, &client, &lost["refresh_token"]).unwrap_err()["error"],
+            "invalid_grant",
+            "one answer stands at a time"
+        );
+
+        let next = refreshed(&mut desk, &client, &again["refresh_token"]).unwrap();
+        assert_eq!(
+            refreshed(&mut desk, &client, &first["refresh_token"]).unwrap_err()["error"],
+            "invalid_grant",
+            "the client used what replaced it"
+        );
+        assert!(refreshed(&mut desk, &client, &next["refresh_token"]).is_ok());
+    }
+
+    #[test]
+    fn a_lost_answer_s_access_token_stops_once_the_client_asks_again() {
+        let mut desk = desk(None);
+        let client = desk.registered();
+        let code = desk.code(&client);
+        let first = desk.exchanged(&client, &code).unwrap();
+        let lost = refreshed(&mut desk, &client, &first["refresh_token"]).unwrap();
+        refreshed(&mut desk, &client, &first["refresh_token"]).unwrap();
+
+        assert!(desk
+            .auth
+            .client_of(lost["access_token"].as_str().unwrap())
+            .is_none());
+        assert!(
+            desk.auth
+                .client_of(first["access_token"].as_str().unwrap())
+                .is_some(),
+            "a request still under way with the last one goes on"
+        );
+    }
+
+    #[test]
+    fn a_file_that_turns_unreadable_signs_nobody_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("signed-in.json");
+        let mut desk = desk(Some(path.clone()));
+        let (_, tokens) = desk.signs_in();
+
+        fs::write(&path, "{\"clients\": [").unwrap();
+
+        assert!(sign_out(&path, "another").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{\"clients\": [");
+        let access = tokens["access_token"].as_str().unwrap();
+        assert!(desk.auth.client_of(access).is_some());
+    }
+
+    #[test]
+    fn a_file_the_disk_fails_to_give_is_not_written_over_and_is_read_once_it_can_be() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("signed-in.json");
+        let mut first = desk(Some(path.clone()));
+        let (client, _) = first.signs_in();
+        let held = fs::read(&path).unwrap();
+        // Reading a directory fails, as reading a file on a bad disk does.
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+
+        let mut second = desk(Some(path.clone()));
+        second.signs_in();
+        fs::remove_dir(&path).unwrap();
+        fs::write(&path, &held).unwrap();
+        second.auth.save();
+        assert_eq!(fs::read(&path).unwrap(), held);
+
+        second.auth.reread();
+        assert!(second.auth.client(&client).is_some());
+    }
+
+    #[test]
+    fn signing_a_client_out_ends_its_tokens_in_a_running_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("signed-in.json");
+        let mut desk = desk(Some(path.clone()));
+        let (client, tokens) = desk.signs_in();
         let access = tokens["access_token"].as_str().unwrap().to_string();
         assert_eq!(
             signed_in(&path, 1_000 + REFRESH_IDLE_MS),
             vec![SignedIn {
                 client: client.clone(),
-                name: "Claude".into(),
+                name: "Claude (claude.ai)".into(),
                 last_used_ms: 1_000,
             }]
         );
@@ -1174,9 +1476,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("signed-in.json");
         let mut desk = desk(Some(path.clone()));
-        let client = desk.registered();
-        let code = desk.code(&client);
-        desk.exchanged(&client, &code).unwrap();
+        let (client, _) = desk.signs_in();
 
         sign_out(&path, &client).unwrap();
         desk.registered();
@@ -1192,15 +1492,13 @@ mod tests {
         assert!(!path.exists());
         let code = desk.code(&client);
         desk.exchanged(&client, &code).unwrap();
-        assert_eq!(load(&path).clients.len(), 1);
+        assert_eq!(load(&path).unwrap().clients.len(), 1);
     }
 
     #[test]
     fn the_oldest_clients_that_never_signed_in_are_dropped_past_the_most() {
         let mut desk = desk(None);
-        let signed_in = desk.registered();
-        let code = desk.code(&signed_in);
-        desk.exchanged(&signed_in, &code).unwrap();
+        let (signed_in, _) = desk.signs_in();
         let oldest = desk.registered();
         let answering = desk.registered();
         let ask = desk.started(&asking(&answering));
@@ -1220,6 +1518,161 @@ mod tests {
         let code = query_of(&to)["code"].clone();
         desk.exchanged(&answering, &code).unwrap();
         desk.started(&asking(&signed_in));
+    }
+
+    /// Every token refreshed writes the kept file, as a sign-out does.
+    #[test]
+    fn a_sign_out_holds_while_another_client_refreshes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("signed-in.json");
+        let mut desk = desk(Some(path.clone()));
+        let other = desk.registered();
+        let code = desk.code(&other);
+        let mut tokens = desk.exchanged(&other, &code).unwrap();
+        for _ in 0..20 {
+            let client = desk.registered();
+            let code = desk.code(&client);
+            desk.exchanged(&client, &code).unwrap();
+            thread::scope(|scope| {
+                let signing_out = scope.spawn(|| sign_out(&path, &client));
+                while !signing_out.is_finished() {
+                    let refreshing = params(&[
+                        ("grant_type", "refresh_token"),
+                        ("client_id", &other),
+                        ("refresh_token", tokens["refresh_token"].as_str().unwrap()),
+                    ]);
+                    tokens = desk.auth.token(&refreshing).unwrap();
+                }
+                signing_out.join().unwrap().unwrap();
+            });
+            let left = signed_in(&path, 1_000);
+            assert!(left.iter().all(|kept| kept.client == other), "{left:?}");
+        }
+    }
+
+    #[test]
+    fn a_redirect_names_the_host_a_browser_goes_to() {
+        for good in [
+            "https://site.example/api/mcp/auth_callback",
+            "https://site.example",
+            "https://desk.example:8443/back?a=b",
+            "http://localhost:8123/callback",
+            "http://127.0.0.1/",
+            "http://[::1]:80/back",
+            "http://[::1]/back",
+        ] {
+            assert!(redirectable(good), "{good}");
+        }
+        for bad in [
+            "https:///other.example/back",
+            "https://site.example@other.example/back",
+            "https://site.example).other.example/back",
+            "https://site.example\\.other.example/back",
+            "https://site.example/é",
+            "https://a.example/ b",
+            "http://other.example/back",
+        ] {
+            assert!(!redirectable(bad), "{bad}");
+        }
+        for port in [":", ":+80", ":80:90", ":65536"] {
+            assert!(!plain(&format!("site.example{port}")), "{port}");
+        }
+    }
+
+    #[test]
+    fn a_client_on_this_computer_goes_back_to_any_port() {
+        let mut desk = desk(None);
+        let mut goes_back = |registered: &str, asked: &str| {
+            let client = desk
+                .auth
+                .register(&json!({"redirect_uris": [registered]}))
+                .unwrap()["client_id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let mut asking = asking(&client);
+            asking.insert("redirect_uri".into(), asked.into());
+            asking.insert("response_type".into(), "none".into());
+            // Sent back for its response type, once its address passes.
+            match desk.auth.authorize(&asking) {
+                Authorized::Redirect(to) => to.starts_with(asked),
+                _ => false,
+            }
+        };
+        for (registered, asked) in [
+            ("http://127.0.0.1/back", "http://127.0.0.1:4567/back"),
+            ("http://127.0.0.1:80/back", "http://127.0.0.1:4567/back"),
+            ("http://localhost:1/back?a=b", "http://localhost/back?a=b"),
+            ("http://[::1]:1/back", "http://[::1]:4567/back"),
+        ] {
+            assert!(goes_back(registered, asked), "{registered} {asked}");
+        }
+        for (registered, asked) in [
+            ("http://127.0.0.1:1/back", "http://127.0.0.1:1/other"),
+            ("http://127.0.0.1:1/back", "http://localhost:1/back"),
+            ("http://127.0.0.1:1/back", "https://127.0.0.1:1/back"),
+            ("https://127.0.0.1:1/back", "https://127.0.0.1:2/back"),
+            ("https://a.example/back", "https://a.example:2/back"),
+            ("https://a.example/back", "http://127.0.0.1:2/back"),
+        ] {
+            assert!(!goes_back(registered, asked), "{registered} {asked}");
+        }
+    }
+
+    #[test]
+    fn a_name_that_reorders_the_dialog_is_refused() {
+        let mut desk = desk(None);
+        let refused = desk.auth.register(
+            &json!({"client_name": "Claude\u{202e}", "redirect_uris": ["https://site.example/back"]}),
+        );
+        assert_eq!(refused.unwrap_err()["error"], "invalid_client_metadata");
+    }
+
+    /// Someone else may have started the one the desk asks about, so the page
+    /// never sends the user to allow it.
+    #[test]
+    fn a_sign_in_that_finds_another_waiting_says_not_to_allow_that_one() {
+        let mut desk = desk(None);
+        let client = desk.registered();
+        desk.started(&asking(&client));
+        let Authorized::Failed(why) = desk.auth.authorize(&asking(&client)) else {
+            panic!("it asked about two");
+        };
+        assert!(why.contains("Cancel it there"), "{why}");
+    }
+
+    #[test]
+    fn an_agent_is_named_for_every_site_it_may_go_back_to() {
+        let mut desk = desk(None);
+        let mut named = |name: &str, redirects: &[&str]| {
+            let registered = desk
+                .auth
+                .register(&json!({"client_name": name, "redirect_uris": redirects}))
+                .unwrap();
+            desk.auth
+                .named(registered["client_id"].as_str().unwrap())
+                .unwrap()
+        };
+        assert_eq!(
+            named("Claude", &["https://Site.example/api/back"]),
+            "Claude (site.example)"
+        );
+        assert_eq!(
+            named(
+                "Claude",
+                &["https://site.example/back", "https://other.example/back"]
+            ),
+            "Claude (other.example, site.example)"
+        );
+        assert_eq!(
+            named(
+                "Claude Code",
+                &["http://localhost:8123/back", "http://localhost:9/back"]
+            ),
+            "Claude Code (localhost)"
+        );
+        assert_eq!(named("Editor", &["http://[::1]:80/back"]), "Editor ([::1])");
+        assert_eq!(named("Editor", &["http://[::1]/back"]), "Editor ([::1])");
     }
 
     #[test]

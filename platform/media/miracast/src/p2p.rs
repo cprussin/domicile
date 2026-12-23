@@ -2,14 +2,17 @@
 //! the peers that are displays, and connecting to one.
 //!
 //! NetworkManager does Wi-Fi Direct only through `wpa_supplicant`; under
-//! `iwd` it has no P2P device, and [`P2p::find`] says so.
+//! `iwd` it has no P2P device, and [`keep_finding`] says so.
 
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::net::Ipv4Addr;
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use zbus::export::ordered_stream::OrderedStreamExt;
-use zbus::{Connection, Proxy};
+use zbus::{Connection, MatchRule, MessageStream, Proxy};
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use crate::wfd;
@@ -40,6 +43,8 @@ pub enum P2pError {
         "this computer's Wi-Fi can't cast to TVs directly: it needs Wi-Fi Direct, which NetworkManager runs only with wpa_supplicant"
     )]
     NoDevice,
+    #[error("the system bus hung up")]
+    BusGone,
     #[error("the TV didn't accept the connection")]
     NotAccepted,
     #[error("the connection to the TV got no address")]
@@ -128,12 +133,14 @@ impl P2p {
             .collect())
     }
 
-    /// Searches until the process ends, calling `changed` with the displays
-    /// each time a peer comes or goes.
-    pub fn find(&self, changed: impl Fn(Vec<Peer>)) -> Result<(), P2pError> {
+    /// Searches until a search fails, calling `changed` with the displays
+    /// each time `woken` hears that a peer came or went.
+    fn find(
+        &self,
+        woken: &Receiver<()>,
+        changed: impl Fn(Vec<Peer>),
+    ) -> Result<Infallible, P2pError> {
         let proxy = self.proxy()?;
-        let added = zbus::block_on(proxy.receive_signal("PeerAdded"))?;
-        let removed = zbus::block_on(proxy.receive_signal("PeerRemoved"))?;
         let search = || {
             let options = HashMap::from([("timeout", Variant::from(FIND_FOR))]);
             zbus::block_on(proxy.call_method("StartFind", &(options,))).map(drop)
@@ -141,23 +148,12 @@ impl P2p {
         search()?;
         changed(self.peers()?);
         let mut last_search = Instant::now();
-        // Added and removed peers arrive on their own streams; either wakes
-        // a look at the whole list.
-        let (wake, woken) = std::sync::mpsc::channel();
-        for mut stream in [added, removed] {
-            let wake = wake.clone();
-            std::thread::spawn(move || {
-                while zbus::block_on(stream.next()).is_some() {
-                    if wake.send(()).is_err() {
-                        break;
-                    }
-                }
-            });
-        }
         loop {
             let wait = Duration::from_secs(FIND_FOR as u64).saturating_sub(last_search.elapsed());
-            if woken.recv_timeout(wait).is_ok() {
-                changed(self.peers()?);
+            match woken.recv_timeout(wait) {
+                Ok(()) => changed(self.peers()?),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return Err(P2pError::BusGone),
             }
             if last_search.elapsed() >= Duration::from_secs(FIND_FOR as u64) {
                 search()?;
@@ -212,6 +208,59 @@ impl P2p {
         let address = link.address()?;
         Ok((link, address))
     }
+}
+
+/// Finds displays until the process ends, calling `changed` with the ones
+/// seen each time one comes or goes. A search that fails, as it does while
+/// Wi-Fi is off, starts again `retry_after` later on the device there is then;
+/// `failed` hears why, once for as long as it keeps failing the same way. Returns
+/// only when it can't listen on the bus.
+pub fn keep_finding(
+    connection: &Connection,
+    retry_after: Duration,
+    changed: impl Fn(Vec<Peer>),
+    failed: impl Fn(&P2pError),
+) -> Result<Infallible, P2pError> {
+    let woken = peers_moving(connection)?;
+    let listed = Cell::new(false);
+    let mut last = None;
+    loop {
+        let Err(why) = P2p::open(connection).and_then(|p2p| {
+            p2p.find(&woken, |peers| {
+                listed.set(true);
+                changed(peers);
+            })
+        });
+        let worked = listed.replace(false);
+        if worked {
+            changed(Vec::new());
+        }
+        let said = why.to_string();
+        if worked || last.as_ref() != Some(&said) {
+            failed(&why);
+            last = Some(said);
+        }
+        std::thread::sleep(retry_after);
+    }
+}
+
+/// Hears each peer that comes to or goes from any Wi-Fi Direct device, so it
+/// outlasts the device a search runs on.
+fn peers_moving(connection: &Connection) -> Result<Receiver<()>, P2pError> {
+    let rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(WIFI_P2P)
+        .build()?;
+    let mut signals = zbus::block_on(MessageStream::for_match_rule(rule, connection, None))?;
+    let (wake, woken) = channel();
+    std::thread::spawn(move || {
+        while zbus::block_on(signals.next()).is_some_and(|signal| signal.is_ok()) {
+            if wake.send(()).is_err() {
+                break;
+            }
+        }
+    });
+    Ok(woken)
 }
 
 /// A connection to a TV, deactivated when dropped.
@@ -273,7 +322,140 @@ impl Drop for Link {
 
 #[cfg(test)]
 mod tests {
-    use super::P2pError;
+    use std::collections::HashMap;
+    use std::os::unix::net::UnixStream;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::channel;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use zbus::{connection::Builder, OwnedObjectPath, OwnedVariant};
+
+    use super::{keep_finding, P2pError, Peer, NM_PATH, WIFI_P2P, WIFI_P2P_TYPE};
+
+    const DEVICE_PATH: &str = "/org/freedesktop/NetworkManager/Devices/1";
+    const PEER_PATH: &str = "/org/freedesktop/NetworkManager/WifiP2PPeer/1";
+
+    fn path(path: &str) -> OwnedObjectPath {
+        OwnedObjectPath::try_from(path.to_string()).expect("a path")
+    }
+
+    struct Manager;
+
+    #[zbus::interface(name = "org.freedesktop.NetworkManager")]
+    impl Manager {
+        fn get_devices(&self) -> Vec<OwnedObjectPath> {
+            vec![path(DEVICE_PATH)]
+        }
+    }
+
+    struct Device;
+
+    #[zbus::interface(name = "org.freedesktop.NetworkManager.Device")]
+    impl Device {
+        #[zbus(property)]
+        fn device_type(&self) -> u32 {
+            WIFI_P2P_TYPE
+        }
+    }
+
+    /// A Wi-Fi Direct device that sees one TV, and answers as NetworkManager
+    /// does while Wi-Fi is `off`.
+    struct WifiP2p {
+        off: Arc<AtomicBool>,
+    }
+
+    impl WifiP2p {
+        fn on(&self) -> zbus::fdo::Result<()> {
+            match self.off.load(Ordering::SeqCst) {
+                true => Err(zbus::fdo::Error::Failed("Wi-Fi is off".into())),
+                false => Ok(()),
+            }
+        }
+    }
+
+    #[zbus::interface(name = "org.freedesktop.NetworkManager.Device.WifiP2P")]
+    impl WifiP2p {
+        fn start_find(&self, _options: HashMap<String, OwnedVariant>) -> zbus::fdo::Result<()> {
+            self.on()
+        }
+
+        #[zbus(property)]
+        fn peers(&self) -> zbus::fdo::Result<Vec<OwnedObjectPath>> {
+            self.on().map(|()| vec![path(PEER_PATH)])
+        }
+    }
+
+    struct Tv;
+
+    #[zbus::interface(name = "org.freedesktop.NetworkManager.WifiP2PPeer")]
+    impl Tv {
+        #[zbus(property)]
+        fn name(&self) -> String {
+            "Fire TV".into()
+        }
+
+        #[zbus(property, name = "WfdIEs")]
+        fn wfd_ies(&self) -> Vec<u8> {
+            vec![0x00, 0x00, 0x06, 0x01, 0x11, 0x1c, 0x44, 0x00, 0x32]
+        }
+    }
+
+    #[test]
+    fn tvs_go_while_the_search_fails_and_come_back_once_it_works() {
+        const SOON: Duration = Duration::from_secs(20);
+        let off = Arc::new(AtomicBool::new(true));
+        let device = WifiP2p { off: off.clone() };
+        let (ours, theirs) = UnixStream::pair().expect("a connection");
+        let network_manager = std::thread::spawn(move || {
+            zbus::block_on(
+                Builder::unix_stream(theirs)
+                    .server(zbus::Guid::generate())
+                    .p2p()
+                    .serve_at(NM_PATH, Manager)
+                    .serve_at(DEVICE_PATH, Device)
+                    .serve_at(DEVICE_PATH, device)
+                    .serve_at(PEER_PATH, Tv)
+                    .build(),
+            )
+            .expect("NetworkManager serves")
+        });
+        let connection =
+            zbus::block_on(Builder::unix_stream(ours).p2p().build()).expect("the finder connects");
+        let network_manager = network_manager.join().expect("NetworkManager serves");
+        let (found, peers) = channel();
+        let (failing, failures) = channel();
+        std::thread::spawn(move || {
+            keep_finding(
+                &connection,
+                Duration::ZERO,
+                |peers| found.send(peers).expect("the test listens"),
+                |why| failing.send(why.to_string()).expect("the test listens"),
+            )
+        });
+        let tv = vec![Peer {
+            path: PEER_PATH.into(),
+            name: "Fire TV".into(),
+        }];
+
+        let why = failures.recv_timeout(SOON).expect("it says why");
+        assert!(why.contains("Wi-Fi is off"), "{why}");
+        off.store(false, Ordering::SeqCst);
+        assert_eq!(peers.recv_timeout(SOON), Ok(tv.clone()));
+
+        off.store(true, Ordering::SeqCst);
+        zbus::block_on(network_manager.emit_signal(
+            None::<()>,
+            DEVICE_PATH,
+            WIFI_P2P,
+            "PeerRemoved",
+            &(path(PEER_PATH),),
+        ))
+        .expect("the TV goes");
+        assert_eq!(peers.recv_timeout(SOON), Ok(vec![]));
+        off.store(false, Ordering::SeqCst);
+        assert_eq!(peers.recv_timeout(SOON), Ok(tv));
+    }
 
     #[test]
     fn wifi_direct_missing_from_the_computer_is_unavailable() {

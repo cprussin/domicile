@@ -41,6 +41,13 @@ describe(isOnline, () => {
     ).toBe(false);
   });
 
+  it("doesn't count what it can't read as a link: a file, or a link that just went", () => {
+    const root = links({ eth0: {}, lo: LOOPBACK });
+    writeFileSync(join(root, "bonding_masters"), "");
+
+    expect(isOnline(root)).toBe(false);
+  });
+
   it("doesn't count a tunnel, as Chromium doesn't", () => {
     expect(
       isOnline(

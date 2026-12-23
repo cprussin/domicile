@@ -21,15 +21,45 @@ const INTERFACE_VERSION: u32 = 1;
 /// write lock on either side deadlocked the two, and the whole object server
 /// with them.
 pub struct Session {
-    closed: Mutex<Option<Closed>>,
+    closing: Closing,
 }
+
+/// What ends with a session, until it closes.
+#[derive(Clone)]
+pub struct Closing(Arc<Mutex<Option<Closed>>>);
 
 type Closed = Box<dyn FnOnce() + Send + Sync>;
 
 impl Session {
     fn take_closed(&self) -> Option<Closed> {
-        self.closed.lock().unwrap().take()
+        self.closing.0.lock().unwrap().take()
     }
+}
+
+impl Closing {
+    /// Run `then` too when the session closes, or at once if it has.
+    pub fn also(&self, then: impl FnOnce() + Send + Sync + 'static) {
+        let mut closed = self.0.lock().unwrap();
+        match closed.take() {
+            Some(first) => {
+                *closed = Some(Box::new(move || {
+                    first();
+                    then();
+                }));
+            }
+            None => {
+                drop(closed);
+                then();
+            }
+        }
+    }
+}
+
+/// The [`Closing`] of the session at `handle`. An error once it is gone.
+pub async fn closing(server: &ObjectServer, handle: &OwnedObjectPath) -> zbus::Result<Closing> {
+    let session = server.interface::<_, Session>(handle).await?;
+    let closing = session.get().await.closing.clone();
+    Ok(closing)
 }
 
 /// Export a session at `handle`, which the call `header` heads opened, for as
@@ -54,7 +84,7 @@ pub async fn open(
         .at(
             handle,
             Session {
-                closed: Mutex::new(Some(Box::new(closed))),
+                closing: Closing(Arc::new(Mutex::new(Some(Box::new(closed))))),
             },
         )
         .await

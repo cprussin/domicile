@@ -1,42 +1,48 @@
 // The loop each watch runs: listen, read, then read again on each signal that
-// can change what was read, and after a compositor restart.
+// can change what was read, and after the service or the compositor restarts.
 
 import type { Result } from "@cprussin/option-result";
 import { Err } from "@cprussin/option-result";
 import type {
-  DbusMatch,
-  DbusSignal,
-  Listened,
-  Listening,
-  SystemError,
-} from "@domicile-desktop/sdk/system";
-import { ListenedKind, WatchState } from "@domicile-desktop/sdk/system";
+  Reading,
+  ServiceHeard,
+} from "@domicile-desktop/sdk/desktop/dbus-properties";
+import {
+  matchService,
+  rereadService,
+} from "@domicile-desktop/sdk/desktop/dbus-properties";
+import type { Logger } from "@domicile-desktop/sdk/logger";
+import { logger } from "@domicile-desktop/sdk/logger";
+import type { DbusMatch, SystemError } from "@domicile-desktop/sdk/system";
+import { WatchState } from "@domicile-desktop/sdk/system";
 
 import type { NetworkDesktop } from "./network-state";
 
-/** What one read found, and which signals can change it. */
-export type Reading<T extends NonNullable<unknown>> = {
-  value: Result<T, SystemError>;
-  matters: (signal: DbusSignal) => boolean;
-};
+/** Where a read that throws is logged. */
+type ReadLog = Pick<Logger, "error">;
+
+/** One service's signals. */
+type ServiceMatch = DbusMatch & { sender: string };
 
 /**
  * Calls `onValue` with what `read` finds now and after each signal that
- * matters, and returns a function that stops watching.
+ * matters, or the error when the service stops, and returns a function that
+ * stops watching.
  */
 export const followBus = <T extends NonNullable<unknown>>(
   domicile: NetworkDesktop,
-  match: DbusMatch,
+  match: ServiceMatch,
   read: () => Promise<Reading<T>>,
   onValue: (value: Result<T, SystemError>) => void,
+  log: ReadLog = logger("network"),
 ): (() => void) => {
-  const watch = new WatchState<Listened<DbusSignal>>();
+  const watch = new WatchState<ServiceHeard>();
   const report = (value: Result<T, SystemError>) => {
     if (!watch.stopped) {
       onValue(value);
     }
   };
-  follow(domicile, match, read, watch, report).catch((error: unknown) => {
+  follow(domicile, match, read, watch, report, log).catch((error: unknown) => {
     // biome-ignore lint/suspicious/noConsole: surfacing a background failure
     console.error("Failed to watch the network", error);
   });
@@ -47,12 +53,13 @@ export const followBus = <T extends NonNullable<unknown>>(
 
 const follow = async <T extends NonNullable<unknown>>(
   domicile: NetworkDesktop,
-  match: DbusMatch,
+  match: ServiceMatch,
   read: () => Promise<Reading<T>>,
-  watch: WatchState<Listened<DbusSignal>>,
+  watch: WatchState<ServiceHeard>,
   report: (value: Result<T, SystemError>) => void,
+  log: ReadLog,
 ): Promise<void> => {
-  const matched = await domicile.dbus.match(match);
+  const matched = await matchService(domicile.dbus, match);
   await matched.match({
     Err: (error) => {
       report(Err(error));
@@ -60,7 +67,9 @@ const follow = async <T extends NonNullable<unknown>>(
     },
     Ok: async (listening) => {
       watch.listen(listening);
-      await changes(listening, read, report);
+      await rereadService(listening, read, report, (error) => {
+        log.error("Failed to read the network", error);
+      });
       const ended = await listening.ended;
       ended.match({
         Err: (error) => {
@@ -72,26 +81,4 @@ const follow = async <T extends NonNullable<unknown>>(
       });
     },
   });
-};
-
-/**
- * Read now, and again on each signal that matters to the last read and after
- * a compositor restart.
- */
-const changes = async <T extends NonNullable<unknown>>(
-  listening: Listening<Listened<DbusSignal>>,
-  read: () => Promise<Reading<T>>,
-  report: (value: Result<T, SystemError>) => void,
-): Promise<void> => {
-  const reader = listening.items.getReader();
-  const first = await read();
-  report(first.value);
-  let matters = first.matters;
-  for (let next = await reader.read(); !next.done; next = await reader.read()) {
-    if (next.value.kind === ListenedKind.Missed || matters(next.value.item)) {
-      const again = await read();
-      report(again.value);
-      matters = again.matters;
-    }
-  }
 };

@@ -1,54 +1,50 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 
-import { answerSystemCalls, THINKPAD_BACKLIGHT } from "./fixture";
+import { answerBacklight, THINKPAD_BACKLIGHT } from "./fixture";
 import { hostBacklight } from "./host-backlight";
 
-/** The system calls the shell made, as the compositor reads them. */
-const requests = (fake: FakeDomicileHost): unknown[] =>
-  fake.calls
-    .filter(([method]) => method === "callSystem")
-    .map(([, , request]) => JSON.parse(String(request)));
+/** Let every answered call settle. */
+const settle = () => new Promise((settled) => setTimeout(settled, 0));
 
 describe("hostBacklight", () => {
   it("watches the backlight through the kernel's changes and /sys", async () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
+    answerBacklight(fake, THINKPAD_BACKLIGHT);
 
-    const level = new Promise((resolve) => {
+    const level = await new Promise((resolve) => {
       hostBacklight(fake.domicile).watch(resolve);
     });
-    await answerSystemCalls(fake, THINKPAD_BACKLIGHT);
 
-    expect(await level).toBe(0.6);
-    expect(requests(fake)).toContainEqual({
-      call: "watch_devices",
-      subsystems: ["backlight"],
-    });
+    expect(level).toBe(0.6);
+    expect(fake.calls).toContainEqual(["files.watchDevices", ["backlight"]]);
   });
 
   it("stops the watch when it stops", async () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
+    const changes = answerBacklight(fake, THINKPAD_BACKLIGHT);
     const stop = hostBacklight(fake.domicile).watch(() => undefined);
-    await answerSystemCalls(fake, THINKPAD_BACKLIGHT);
+    await settle();
 
     stop();
-    await answerSystemCalls(fake, THINKPAD_BACKLIGHT);
+    await settle();
 
-    expect(requests(fake)).toContainEqual({ call: "unwatch" });
+    expect(changes.stopped).toBe(true);
   });
 
   it("sets the level through logind", async () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
+    answerBacklight(fake, THINKPAD_BACKLIGHT);
 
     hostBacklight(fake.domicile).set(0.5);
-    await answerSystemCalls(fake, THINKPAD_BACKLIGHT);
+    await settle();
 
-    expect(requests(fake)).toContainEqual(
+    expect(fake.calls).toContainEqual([
+      "dbus.call",
       expect.objectContaining({
-        body: JSON.stringify(["backlight", "acpi_video0", 8]),
-        call: "dbus_call",
+        body: ["backlight", "acpi_video0", 8],
         member: "SetBrightness",
       }),
-    );
+    ]);
   });
 });

@@ -1,12 +1,13 @@
 // The desktop for a component's tests.
 //
 // ```tsx
-// const fake = new FakeDomicileHost();
+// const fake = new FakeDesktop();
 // render(<FakeDomicile fake={fake}><Taskbar /></FakeDomicile>);
 // act(() => fake.appear("term", { title: "Terminal" }));
 // ```
 
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
+import type { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
@@ -21,9 +22,9 @@ export const FakeDomicile = ({
   fake,
 }: {
   children: ReactNode;
-  fake?: FakeDomicileHost | undefined;
+  fake?: FakeDesktop | FakeDomicileHost | undefined;
 }) => {
-  const [own] = useState(() => new FakeDomicileHost());
+  const [own] = useState(() => new FakeDesktop());
   return (
     <DomicileProvider domicile={(fake ?? own).domicile}>
       {children}

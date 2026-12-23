@@ -85,6 +85,10 @@ import { popupSceneOf } from "@domicile-desktop/manganese-window-management/scre
 import { shownWindowsOf } from "@domicile-desktop/manganese-window-management/screens/shown-windows";
 import type { StageScreen } from "@domicile-desktop/manganese-window-management/screens/stage-screens";
 import {
+  screenBoxesOf,
+  workspaceBoxesOf,
+} from "@domicile-desktop/manganese-window-management/screens/stage-screens";
+import {
   screenUnder,
   useScreenFollowsPointer,
 } from "@domicile-desktop/manganese-window-management/screens/useScreenFollowsPointer";
@@ -182,14 +186,12 @@ import { useShaderEffects } from "./shader-effects/useShaderEffects";
 import { showsSharing } from "./shows-sharing";
 import type { ManganeseTheme } from "./theme/shell-theme";
 import { applyShellTheme } from "./theme/shell-theme";
+import { useLauncherPicks } from "./useLauncherPicks";
 import { Overlay, useOverlays } from "./useOverlays";
 import { deskVirtualMonitors } from "./virtual-monitors";
 
 /** No photographs, while the config's folders are listed. */
 const NO_WALLPAPERS: Wallpapers = { dark: [], light: [] };
-
-/** A workspace with no screen, which never shows: see `shown` below. */
-const NOWHERE: Rect = { height: 0, width: 0, x: 0, y: 0 };
 
 type Props = {
   /** What the launcher offers beside files. */
@@ -293,9 +295,6 @@ export const Desktop = ({
   const opening = useOpeningApps(apps.opening, windows.launcherOpen);
   // The file the launcher asked what to open with, while that is asked.
   const [openingWith, setOpeningWith] = useState<string | undefined>();
-  // The launcher's pick, held until it has closed and the screen shows it
-  // gone, so nothing it opens sees it. A screenshot app would shoot it.
-  const [picked, setPicked] = useState<Launch | undefined>();
   // The bar button that opened the launcher, for it to spring from; none
   // from a key.
   const [launcherOrigin, setLauncherOrigin] = useState<Element | undefined>();
@@ -426,6 +425,9 @@ export const Desktop = ({
   const casting = useCastHolds(domicile);
 
   const screens = useStageScreens(windows, displays);
+  // Shared, so it changes only when a display moves, joins or leaves.
+  const boxes = useMemo(() => screenBoxesOf(screens), [screens]);
+  const screenBoxes = useShared(boxes);
 
   // Each screen's workspaces at once, while open, while a pinch moves it and
   // while it closes.
@@ -495,16 +497,23 @@ export const Desktop = ({
     domicile,
     focus,
     pressed: windows.pressed,
+    screens: screenBoxes,
     shown,
     windows: open,
   });
+
+  // Memoized so a change that moves no screen keeps the popup's listener.
+  const screenNames = useMemo(
+    () => windows.screens.map(({ name }) => name),
+    [windows.screens],
+  );
 
   // The open extension popup and the bar it belongs to.
   const {
     clicked: clickedExtension,
     open: openExtension,
     opened,
-  } = useOpenedPopup(domicile, extensions, windows.focused);
+  } = useOpenedPopup(domicile, extensions, screenNames, windows.focused);
 
   const volumeKeys = useVolumeKeys(deskSound(domicile));
   const audio = useAudio();
@@ -711,34 +720,43 @@ export const Desktop = ({
     [act, displays, follow, pointing],
   );
 
+  // A pick waits until the launcher has closed and the screen shows it gone,
+  // so nothing it opens sees it. A screenshot app would shoot it.
+  const { asks, launchPicks, picked } = useLauncherPicks(
+    windows.launcherOpen,
+    useCallback(
+      (pick: Launch) => {
+        if (pick.kind === LaunchKind.OpenedWith) {
+          // At once, so no window takes the keyboard before the dialog.
+          launch(pick, act, setOpeningWith);
+        } else {
+          afterAFramePainted(() => {
+            launch(pick, act, setOpeningWith);
+          });
+        }
+      },
+      [act],
+    ),
+  );
+
   // The panels' callbacks and the lock screen's bar, memoized so a panel
   // redraws only when what it shows changes.
   const launcherClosed = useCallback(() => {
     setLauncherOrigin(undefined);
-    if (picked !== undefined) {
-      setPicked(undefined);
-      if (picked.kind === LaunchKind.OpenedWith) {
-        // At once, so no window takes the keyboard before the dialog.
-        launch(picked, act, setOpeningWith);
-      } else {
-        afterAFramePainted(() => {
-          launch(picked, act, setOpeningWith);
-        });
-      }
-    }
-  }, [act, picked]);
+    launchPicks();
+  }, [launchPicks]);
   const launcherDismissed = useCallback(() => {
     resume();
     act(WindowAction.LauncherDismissed());
   }, [act, resume]);
   const launched = useCallback(
     (pick: Launch) => {
-      setPicked(pick);
+      picked(pick);
       // It opens on the launcher's screen.
       stay();
       act(WindowAction.LauncherDismissed());
     },
-    [act, stay],
+    [act, picked, stay],
   );
   const overviewAimed = useCallback(
     (workspace: string) => {
@@ -798,16 +816,12 @@ export const Desktop = ({
       workspaceHolding({ workspaces }, id)?.name,
     [workspaces],
   );
-  const pictureInPictureWorkspace = useCallback(
-    (window: string): Rect => {
-      const name =
-        screenHolding(windows, browserWindowId(window)) ?? windows.focused;
-      const screen =
-        screens.find(({ geometry }) => geometry.name === name) ?? screens[0];
-      return screen?.geometry.workspace ?? NOWHERE;
-    },
-    [screens, windows],
+  const pictureInPictureScreen = useCallback(
+    (window: string): string =>
+      screenHolding(windows, browserWindowId(window)) ?? windows.focused,
+    [windows],
   );
+  const workspaceBoxes = useMemo(() => workspaceBoxesOf(screens), [screens]);
   // Frames with their bars; the page's own boxes leave those out and still
   // count a hidden tab.
   const shownWindows = useCallback(() => shownWindowsOf(screens), [screens]);
@@ -1012,7 +1026,7 @@ export const Desktop = ({
               windows.launcherOpen ||
               windows.overviewOpen ||
               windows.clipboardOpen ||
-              picked?.kind === LaunchKind.OpenedWith ||
+              asks ||
               openingWith !== undefined ||
               opened !== undefined ||
               notificationsOpen ||
@@ -1032,6 +1046,7 @@ export const Desktop = ({
             overview={sight}
             popups={windows.popups}
             scratchpad={windows.scratchpad}
+            screenBoxes={screenBoxes}
             screens={screens}
             shut={shut}
             tabPictures={shellOptions.windows.tabPictures}
@@ -1047,8 +1062,9 @@ export const Desktop = ({
         <PictureInPictureFloats
           pageFor={pageOfThisDocument}
           pictureInPicture={domicile.pictureInPicture}
+          screenFor={pictureInPictureScreen}
           shown={screens.length > 0 && !lock.locked}
-          workspaceFor={pictureInPictureWorkspace}
+          workspaces={workspaceBoxes}
         />
         {/*
         Over every window, while the overview is open. Not while a pinch is

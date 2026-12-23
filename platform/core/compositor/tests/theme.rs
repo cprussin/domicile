@@ -290,3 +290,24 @@ fn the_browser_draws_each_modes_pointer_when_the_theme_flips() {
 fn appearance(wanted: Appearance) -> impl Fn(&HostMessage) -> bool {
     move |message| *message == HostMessage::Appearance(wanted.clone())
 }
+
+/// As on a new desktop, where the first change in Settings creates the config.
+#[test]
+fn a_config_created_as_the_desktop_runs_takes_effect() {
+    let compositor = Compositor::started_before_its_config();
+    let mut chrome = compositor.chrome();
+    chrome
+        .wait_for(windows_theme(Theme::Dark))
+        .expect("the defaults are dark");
+
+    compositor.reconfigure(r#"{ "theme": { "mode": "light" } }"#);
+
+    chrome
+        .wait_for(|message| {
+            *message
+                == HostMessage::Theme {
+                    theme: Theme::Light,
+                }
+        })
+        .expect("the new config's theme is taken up");
+}

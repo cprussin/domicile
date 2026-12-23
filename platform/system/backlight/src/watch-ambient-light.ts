@@ -11,8 +11,17 @@ import {
   variant,
   watchProperties,
 } from "@domicile-desktop/sdk/desktop/dbus-properties";
-import type { Listening, SystemError } from "@domicile-desktop/sdk/system";
-import { Bus, SystemErrorKind } from "@domicile-desktop/sdk/system";
+import type {
+  DbusSignal,
+  Listening,
+  SystemError,
+} from "@domicile-desktop/sdk/system";
+import {
+  Bus,
+  Listened,
+  ListenedKind,
+  SystemErrorKind,
+} from "@domicile-desktop/sdk/system";
 import { z } from "zod";
 
 const PROXY = "net.hadess.SensorProxy";
@@ -34,7 +43,8 @@ export type SensorBus = { readonly dbus: Pick<Dbus, "call" | "match"> };
  *
  * The level is in lux, or in the sensor's own units on a sensor that reports
  * no lux. Claims the sensor, which keeps it reading, until `stop`. Claims it
- * again after a compositor restart, whose bus connection held the claim.
+ * again after a compositor restart, whose bus connection held the claim, and
+ * after iio-sensor-proxy restarts, which forgets its claims.
  */
 export const watchAmbientLight = async (
   bus: SensorBus,
@@ -49,19 +59,68 @@ export const watchAmbientLight = async (
       ),
     Ok: async (read) =>
       read.HasAmbientLight
-        ? (await watchProperties(bus.dbus, SENSORS, () => claimed(bus))).map(
-            (watch) =>
-              Some({
-                ended: watch.ended,
-                items: watch.items.pipeThrough(levels()),
-                stop: () => {
-                  watch.stop();
-                  release(bus);
-                },
-              }),
+        ? (
+            await watchProperties(sensorsMissed(bus.dbus), SENSORS, () =>
+              claimed(bus),
+            )
+          ).map((watch) =>
+            Some({
+              ended: watch.ended,
+              items: watch.items.pipeThrough(levels()),
+              stop: () => {
+                watch.stop();
+                release(bus);
+              },
+            }),
           )
         : Ok(None()),
   });
+
+/**
+ * `dbus`, whose matches count a light sensor being plugged in as missed
+ * signals, so a watch claims it.
+ */
+const sensorsMissed = (dbus: SensorBus["dbus"]): SensorBus["dbus"] => ({
+  call: dbus.call,
+  match: async (match) =>
+    (await dbus.match(match)).map((heard) => ({
+      ...heard,
+      items: heard.items.pipeThrough(
+        new TransformStream<Listened<DbusSignal>, Listened<DbusSignal>>({
+          transform: (item, controller) => {
+            controller.enqueue(announcesLight(item) ? Listened.Missed() : item);
+          },
+        }),
+      ),
+    })),
+});
+
+/**
+ * Whether iio-sensor-proxy says it has a light sensor, which it does when one
+ * is plugged in and when it starts. A new level leaves `HasAmbientLight` out.
+ */
+const announcesLight = (item: Listened<DbusSignal>): boolean => {
+  switch (item.kind) {
+    case ListenedKind.Heard: {
+      // The watch also matches the bus's own signals.
+      if (item.item.member === "PropertiesChanged") {
+        const [, changed] = propertiesChangedSchema.parse(item.item.body);
+        return changed.HasAmbientLight === true;
+      } else {
+        return false;
+      }
+    }
+    case ListenedKind.Missed: {
+      return false;
+    }
+  }
+};
+
+const propertiesChangedSchema = z.tuple([
+  z.string(),
+  z.object({ HasAmbientLight: variant(z.boolean()).optional() }),
+  z.array(z.string()),
+]);
 
 const sensorsSchema = z.looseObject({
   HasAmbientLight: variant(z.boolean()),

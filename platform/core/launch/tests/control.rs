@@ -1019,6 +1019,7 @@ fn a_desktop_asked_its_monitors_asks_the_compositor() {
     let lit = MonitorInfo {
         names: vec!["drm-1".to_string()],
         hdr: DisplayHdr::On,
+        mode: [1920, 1080],
     };
     assert_eq!(
         reply_to(

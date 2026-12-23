@@ -8,14 +8,24 @@ import { css } from "../styled-system/css";
 import { flex, hstack } from "../styled-system/patterns";
 import type { Edit } from "./editing";
 import { indent, newline, outdent } from "./editing";
-import type { HostFile } from "./host";
+import type { HostFile, Target } from "./host";
 import { Notice } from "./Notice";
+
+/** An edit not saved yet. */
+export type Draft = {
+  /** The file's text as the edit started, to tell an edit elsewhere. */
+  base: string;
+  text: string;
+};
+
+/** Each file's edit. */
+export type Drafts = Readonly<Partial<Record<Target, Draft>>>;
 
 type Props = {
   file: HostFile;
-  /** The text being edited, or `undefined` while it matches the file. */
-  draft: string | undefined;
-  onDraft: (draft: string | undefined) => void;
+  /** The edit, or `undefined` while there is none. */
+  draft: Draft | undefined;
+  onDraft: (draft: Draft | undefined) => void;
   onSave: (text: string) => void;
 };
 
@@ -32,11 +42,9 @@ export const CodeEditor = ({ draft, file, onDraft, onSave }: Props) => {
   // Whether Escape was the last key, so Tab moves on rather than indents.
   const leaving = useRef(false);
   const leaveId = useId();
-  // The file's text when the draft started, to tell an edit elsewhere.
-  const [base, setBase] = useState(file.text);
-  const text = draft ?? file.text;
-  const dirty = draft !== undefined && draft !== file.text;
-  const changedOnDisk = dirty && base !== file.text;
+  const text = draft?.text ?? file.text;
+  const dirty = text !== file.text;
+  const changedOnDisk = dirty && draft?.base !== file.text;
 
   useLayoutEffect(() => {
     if (selection !== undefined && area.current !== null) {
@@ -44,8 +52,12 @@ export const CodeEditor = ({ draft, file, onDraft, onSave }: Props) => {
     }
   }, [selection]);
 
+  const change = (next: string) => {
+    onDraft({ base: draft?.base ?? file.text, text: next });
+  };
+
   const apply = (edit: Edit) => {
-    onDraft(edit.text);
+    change(edit.text);
     setSelection({ end: edit.end, start: edit.start });
   };
 
@@ -82,7 +94,6 @@ export const CodeEditor = ({ draft, file, onDraft, onSave }: Props) => {
               disabled={!dirty}
               onClick={() => {
                 onDraft(undefined);
-                setBase(file.text);
               }}
               size="sm"
               variant="ghost"
@@ -125,10 +136,7 @@ export const CodeEditor = ({ draft, file, onDraft, onSave }: Props) => {
           autoComplete="off"
           className={areaStyles}
           onChange={(event) => {
-            if (draft === undefined) {
-              setBase(file.text);
-            }
-            onDraft(event.target.value);
+            change(event.target.value);
           }}
           onKeyDown={onKeyDown}
           readOnly={!file.writable}

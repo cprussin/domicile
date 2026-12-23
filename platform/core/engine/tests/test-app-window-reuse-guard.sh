@@ -130,6 +130,22 @@ expect "a focus request is a failure" "fail" "$(verdict 1 MAIL_FOCUSED=1)"
 expect "one chat window is a failure" "fail" "$(verdict 1 CHAT_WINDOWS=1)"
 
 echo
+echo "the chat page — titled once its items are in it"
+# The shell counts the items when the title arrives, which can be before the
+# parser reaches the rest of the page.
+SERVER="$ROOT/platform/core/engine/scripts/guard-app-window-reuse-server.py"
+expect "nothing titles it before its last item" "yes" "$(
+  python3 - "$SERVER" <<'READ'
+import runpy
+import sys
+
+page = runpy.run_path(sys.argv[1])["CHAT"]
+before = page[: page.rindex('class="item"')]
+print("yes" if "title" in page and "title" not in before else "no")
+READ
+)"
+
+echo
 if [ "$FAILED" -eq 0 ]; then
   echo "the app window reuse guard's verdict names the right end in every case"
   exit 0

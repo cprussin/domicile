@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Err, Ok } from "@cprussin/option-result";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { restOn } from "@domicile-desktop/test-support/rest-on";
 import { render, screen } from "@testing-library/react";
@@ -14,7 +14,7 @@ import { heldBluetooth, heldHardware, reading } from "./held-bluetooth.fixture";
 const UNCHECKED = heldHardware().hardware;
 
 /** A host the component never calls, since the library is injected. */
-const NO_HOST = new FakeDomicileHost().domicile;
+const NO_HOST = new FakeDesktop().domicile;
 
 /** Asks nothing: these tests do not open the panel. */
 const NO_ACTIONS = heldActions().actions;

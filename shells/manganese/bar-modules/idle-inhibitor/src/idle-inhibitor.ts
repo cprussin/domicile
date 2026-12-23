@@ -22,6 +22,11 @@ export type IdleInhibitor = {
    * has not answered the last toggle.
    */
   toggle: () => void;
+  /**
+   * Takes the inhibitor again if on. Call it when the compositor is replaced,
+   * which closes the page's portal requests.
+   */
+  holdAgain: () => void;
 };
 
 /** Reports a request the portal failed. */
@@ -43,8 +48,31 @@ export const idleInhibitor = (
       onChange();
     }
   };
+  const take = () => {
+    move(State.Taking());
+    inhibit()
+      .then((held) => {
+        held.match({
+          Err: (error) => {
+            move(State.Off());
+            log("hold", error);
+          },
+          Ok: (release) => {
+            move(State.On(release));
+          },
+        });
+      })
+      .catch((error: unknown) => {
+        log("hold", error);
+      });
+  };
   return {
     current: () => current.state.at,
+    holdAgain: () => {
+      if (current.state.at === Inhibiting.On) {
+        take();
+      }
+    },
     subscribe: (onChange) => {
       listeners.add(onChange);
       return () => {
@@ -55,22 +83,7 @@ export const idleInhibitor = (
       const { state } = current;
       switch (state.at) {
         case Inhibiting.Off: {
-          move(State.Taking());
-          inhibit()
-            .then((held) => {
-              held.match({
-                Err: (error) => {
-                  move(State.Off());
-                  log("hold", error);
-                },
-                Ok: (release) => {
-                  move(State.On(release));
-                },
-              });
-            })
-            .catch((error: unknown) => {
-              log("hold", error);
-            });
+          take();
           break;
         }
         case Inhibiting.On: {

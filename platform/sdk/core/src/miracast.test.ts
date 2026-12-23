@@ -3,6 +3,7 @@ import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 
 import type { CastTarget, Sending } from "./cast";
+import { FakeDomicileHost } from "./fake-host";
 import { miracastCast } from "./miracast";
 import type {
   DbusBody,
@@ -24,8 +25,18 @@ const TV: CastTarget = {
   unreachable: undefined,
 };
 
-/** The service on the session bus, whose signals the test sends. */
+const LOCKED: SystemError = {
+  kind: SystemErrorKind.Locked,
+  message: "the desktop is locked",
+};
+
+/**
+ * The service on the session bus, whose signals the test sends. The desktop
+ * refuses to reach it while `host` is locked.
+ */
 class FakeService {
+  readonly host = new FakeDomicileHost();
+  readonly session = this.host.domicile.session;
   calls: DbusCall[] = [];
   sinks: [string, string][] = [];
   castReply: Result<DbusBody, SystemError> = Ok({
@@ -33,6 +44,8 @@ class FakeService {
     signature: "s",
   });
   missing = false;
+  /** Holds back each answer to `Sinks` until its turn, when given. */
+  answers: PromiseWithResolvers<undefined>[] = [];
   readonly listeners = new Map<
     string,
     Set<ReadableStreamDefaultController<Listened<DbusSignal>>>
@@ -41,7 +54,9 @@ class FakeService {
   readonly dbus = {
     call: (call: DbusCall): Promise<Result<DbusBody, SystemError>> => {
       this.calls.push(call);
-      if (this.missing) {
+      if (this.session.locked === true) {
+        return Promise.resolve(Err(LOCKED));
+      } else if (this.missing) {
         return Promise.resolve(
           Err({
             kind: SystemErrorKind.Dbus,
@@ -52,9 +67,7 @@ class FakeService {
       }
       switch (call.member) {
         case "Sinks":
-          return Promise.resolve(
-            Ok({ body: [this.sinks], signature: "a(ss)" }),
-          );
+          return this.answer(this.sinks);
         case "Cast":
           return Promise.resolve(this.castReply);
         default:
@@ -63,31 +76,49 @@ class FakeService {
     },
     match: (
       match: DbusMatch,
-    ): Promise<Result<Listening<Listened<DbusSignal>>, SystemError>> => {
-      const member = match.member ?? "";
-      const held = this.listeners.get(member) ?? new Set();
-      this.listeners.set(member, held);
-      const state: {
-        controller?: ReadableStreamDefaultController<Listened<DbusSignal>>;
-      } = {};
-      const items = new ReadableStream<Listened<DbusSignal>>({
-        start: (controller) => {
-          state.controller = controller;
-          held.add(controller);
-        },
-      });
-      const listening: Listening<Listened<DbusSignal>> = {
-        ended: Promise.resolve(Ok("stopped" as const)),
-        items,
-        stop: () => {
-          if (state.controller !== undefined && held.delete(state.controller)) {
-            state.controller.close();
-          }
-        },
-      };
-      return Promise.resolve(Ok(listening));
-    },
+    ): Promise<Result<Listening<Listened<DbusSignal>>, SystemError>> =>
+      Promise.resolve(
+        this.session.locked === true ? Err(LOCKED) : Ok(this.#listen(match)),
+      ),
   };
+
+  #listen(match: DbusMatch): Listening<Listened<DbusSignal>> {
+    const member = match.member ?? "";
+    const held = this.listeners.get(member) ?? new Set();
+    this.listeners.set(member, held);
+    const state: {
+      controller?: ReadableStreamDefaultController<Listened<DbusSignal>>;
+    } = {};
+    const items = new ReadableStream<Listened<DbusSignal>>({
+      start: (controller) => {
+        state.controller = controller;
+        held.add(controller);
+      },
+    });
+    return {
+      ended: Promise.resolve(Ok("stopped" as const)),
+      items,
+      stop: () => {
+        if (state.controller !== undefined && held.delete(state.controller)) {
+          state.controller.close();
+        }
+      },
+    };
+  }
+
+  /** Says the compositor restarted under every match of `member`. */
+  miss(member: string) {
+    for (const controller of this.listeners.get(member) ?? []) {
+      controller.enqueue(Heard.Missed());
+    }
+  }
+
+  async answer(
+    sinks: [string, string][],
+  ): Promise<Result<DbusBody, SystemError>> {
+    await this.answers.shift()?.promise;
+    return Ok({ body: [sinks], signature: "a(ss)" });
+  }
 
   emit(member: string, body: unknown[]) {
     for (const controller of this.listeners.get(member) ?? []) {
@@ -107,6 +138,18 @@ class FakeService {
 
 const LOUD = { silent: false };
 
+/** The lists `watchTargets` reports, read one at a time. */
+const lists = (service: FakeService) => {
+  const reader = new ReadableStream<readonly CastTarget[]>({
+    start: (controller) => {
+      miracastCast(service).watchTargets((targets) => {
+        controller.enqueue(targets);
+      });
+    },
+  }).getReader();
+  return async () => (await reader.read()).value;
+};
+
 describe("miracastCast", () => {
   it("lists the service's TVs, at 1080p30, as they change", async () => {
     const service = new FakeService();
@@ -117,6 +160,58 @@ describe("miracastCast", () => {
     await settle();
     service.sinks = [["p2p:/peer/1", "Fire TV"]];
     service.emit("SinksChanged", []);
+    await settle();
+
+    expect(heard).toEqual([[], [TV]]);
+  });
+
+  it("asks again when the service stops, which starts it, and when it is back", async () => {
+    const service = new FakeService();
+    service.sinks = [["p2p:/peer/1", "Fire TV"]];
+    const heard: (readonly CastTarget[])[] = [];
+    const stop = miracastCast(service).watchTargets((targets) => {
+      heard.push(targets);
+    });
+    await settle();
+    service.sinks = [];
+    service.emit("NameOwnerChanged", [
+      "com.domicile_desktop.Miracast",
+      ":1.2",
+      "",
+    ]);
+    await settle();
+    service.emit("NameOwnerChanged", ["org.example.Other", "", ":1.3"]);
+    await settle();
+    service.sinks = [["p2p:/peer/1", "Fire TV"]];
+    service.emit("NameOwnerChanged", [
+      "com.domicile_desktop.Miracast",
+      "",
+      ":1.4",
+    ]);
+    await settle();
+    stop();
+
+    expect(heard).toEqual([[TV], [], [TV]]);
+    expect(service.listeners.get("NameOwnerChanged")?.size).toBe(0);
+  });
+
+  it("drops an answer that comes after a later one", async () => {
+    const service = new FakeService();
+    const heard: (readonly CastTarget[])[] = [];
+    miracastCast(service).watchTargets((targets) => {
+      heard.push(targets);
+    });
+    await settle();
+    const slow = Promise.withResolvers<undefined>();
+    const quick = Promise.withResolvers<undefined>();
+    service.answers = [slow, quick];
+    service.emit("SinksChanged", []);
+    await settle();
+    service.sinks = [["p2p:/peer/1", "Fire TV"]];
+    service.emit("SinksChanged", []);
+    quick.resolve(undefined);
+    await settle();
+    slow.resolve(undefined);
     await settle();
 
     expect(heard).toEqual([[], [TV]]);
@@ -135,6 +230,32 @@ describe("miracastCast", () => {
     expect(miracastCast(service)).toBe(miracastCast(service));
     expect(service.calls.map(({ member }) => member)).toEqual(["Sinks"]);
     expect(heard).toEqual([[TV]]);
+  });
+
+  it("lists the TVs once a desktop the page started locked on unlocks", async () => {
+    const service = new FakeService();
+    service.sinks = [["p2p:/peer/1", "Fire TV"]];
+    service.host.set({ locked: true });
+    const next = lists(service);
+    expect(await next()).toEqual([]);
+
+    service.host.set({ locked: false });
+
+    expect(await next()).toEqual([TV]);
+  });
+
+  it("lists the TVs again on unlock when they changed while locked", async () => {
+    const service = new FakeService();
+    service.sinks = [["p2p:/peer/1", "Fire TV"]];
+    const next = lists(service);
+    expect(await next()).toEqual([TV]);
+    service.host.set({ locked: true });
+    service.emit("SinksChanged", []);
+    expect(await next()).toEqual([]);
+
+    service.host.set({ locked: false });
+
+    expect(await next()).toEqual([TV]);
   });
 
   it("lists nothing where the service is not installed", async () => {
@@ -212,6 +333,25 @@ describe("miracastCast", () => {
     service.emit("Ended", ["cast-0", ""]);
     await settle();
     expect(heard).toEqual(["ended"]);
+  });
+
+  it("ends and stops a cast whose compositor restarted", async () => {
+    const service = new FakeService();
+    const sending = miracastCast(service).send("p2p:/peer/1", LOUD);
+    await settle();
+    service.emit("Started", ["cast-0"]);
+    const ended = (await sending).match({
+      Err: (why) => Promise.reject(new Error(why)),
+      Ok: (sent) => sent.ended,
+    });
+
+    service.miss("Ended");
+    await ended;
+
+    expect(service.calls.map(({ member, body }) => [member, body])).toEqual([
+      ["Cast", ["p2p:/peer/1"]],
+      ["Stop", ["cast-0"]],
+    ]);
   });
 
   it("says Miracast is missing when the service is not installed", async () => {

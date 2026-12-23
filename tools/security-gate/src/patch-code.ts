@@ -25,7 +25,10 @@ import { runCommand } from "./run-command";
 import { GRIT_CONDITION } from "./unreadable-code";
 import { CPP, GN, RUST, SCRIPT } from "./use";
 import { readerOf } from "./uses";
-import { UNBALANCED_PLAIN as UNBALANCED_PLAIN_ENTRY } from "./uses-cpp";
+import {
+  namesUncounted,
+  UNBALANCED_PLAIN as UNBALANCED_PLAIN_ENTRY,
+} from "./uses-cpp";
 
 /** The languages the gate parses in a Chromium file. */
 const KNOWN_LANGUAGE = [SCRIPT, RUST, CPP, GN];
@@ -75,7 +78,7 @@ export const mailedPatch = async (text: string): Promise<string> => {
     // its own (skipping some, and guessing -p afresh), so a file of several
     // isn't read as one text: it is held.
     if (messages.length !== 1) {
-      return UNREADABLE;
+      return unreadable(text);
     }
     const patch = join(directory, "patch");
     // `git am --keep-non-patch` runs mailinfo with -b; -u re-encodes to UTF-8.
@@ -89,7 +92,7 @@ export const mailedPatch = async (text: string): Promise<string> => {
     // patch has a control character but a tab, so one is held.
     // biome-ignore lint/suspicious/noControlCharactersInRegex: the point.
     return /[\u0000-\u0008\u000b-\u001f\u007f\uFFFD]/u.test(decoded)
-      ? UNREADABLE
+      ? unreadable(text)
       : decoded;
   } finally {
     await rm(directory, { force: true, recursive: true });
@@ -118,12 +121,12 @@ export const decodedSeries = async (
           // git am picks the mail format from the first patch's first line:
           // only an mbox (a column-0 `From `) is decoded as mailinfo
           // decodes it here. StGit or HG would read the body another way.
-          return UNREADABLE;
+          return unreadable(text);
         }
         try {
           return await mailedPatch(text);
         } catch {
-          return UNREADABLE;
+          return unreadable(text);
         }
       };
       const [was, is] = await Promise.all([decode(before), decode(after)]);
@@ -135,8 +138,12 @@ export const decodedSeries = async (
     }),
   );
 
-/** What a side of a patch git can't read as mail reads as: one unparsed file. */
-const UNREADABLE = "diff --git ?\n";
+/**
+ * What a side of a patch git can't read as mail reads as: one unparsed file,
+ * named by `text`'s hash, so any other text is another change.
+ */
+const unreadable = (text: string): string =>
+  `diff --git ?${new Bun.CryptoHasher("sha256").update(text).digest("hex")}\n`;
 
 /** One file a patch edits, as `git apply` reads it. */
 /**
@@ -189,6 +196,9 @@ export type PatchedFile = {
  */
 const RISKY_HEADER =
   /^(?:(?:new file |new )mode (?!100644\s*$)|rename |copy |GIT binary patch|(?:Binary )?[Ff]iles )/u;
+
+/** A header that only makes a file executable. */
+const EXECUTABLE = /^new (?:file )?mode 100755\s*$/u;
 
 /** The lines git's apply.c reads in a `diff --git` header (with `---`/`+++`). */
 const GIT_HEADER =
@@ -550,14 +560,101 @@ const gnRunUses = (
       }
     }
   }
+  const known = knownTests(run);
   return [
-    ...usesOf(read, target, run.lines),
-    ...joined,
+    ...minus(usesOf(read, target, run.lines), known),
+    ...minus(joined, known),
     ...(unseen.length > 0
       ? [`native: added inside a list or expression: ${unseen.join("\n")}`]
       : []),
+    ...(isBalanced(run.lines)
+      ? []
+      : [
+          `native: closes or leaves open what holds the lines around it: ${run.lines.join("\n")}`,
+        ]),
   ];
 };
+
+/** GN `line` without its strings and comment. */
+const gnBare = (line: string): string =>
+  line.replace(/"(?:[^"\\\n]|\\.)*"/gu, "").replace(/#.*/u, "");
+
+/**
+ * Whether GN `lines` close just the brackets they open: others move the lines
+ * around them into another list or target, maybe a test's into what ships.
+ */
+const isBalanced = (lines: readonly string[]): boolean => {
+  let depth = 0;
+  for (const char of lines.map(gnBare).join("")) {
+    if ("([{".includes(char)) {
+      depth += 1;
+    } else if (")]}".includes(char)) {
+      depth -= 1;
+      if (depth < 0) {
+        return false;
+      }
+    }
+  }
+  return depth === 0;
+};
+
+/** A GN list's line that is one string, and that string's text. */
+const GN_STRING_LINE = /^\s*"((?:[^"\\\n]|\\.)*)",?\s*$/u;
+
+/**
+ * The uses (as `usesOf` writes them) a GN run's lines have only by naming a
+ * test's code in a list whose lines above it, in the hunk, already do: a test
+ * target's `sources`, which its `testonly = true`, out of the hunk's view,
+ * keeps out of what ships. What could change that is held itself
+ * (`isBalanced`, `shipsTests`).
+ */
+const knownTests = ({ before, lines }: Run): string[] => {
+  // Whether each open bracket's lines above the run name a test's code,
+  // innermost last; first, what no shown bracket opens.
+  const tests: boolean[] = [false];
+  return [...before, ...lines].flatMap((line, index) => {
+    const name = GN_STRING_LINE.exec(line)?.[1];
+    const isTest = name !== undefined && namesUncounted(name);
+    if (isTest && index < before.length) {
+      tests[tests.length - 1] = true;
+    }
+    const isKnown = isTest && index >= before.length && tests.at(-1) === true;
+    for (const char of gnBare(line)) {
+      if ("([{".includes(char)) {
+        tests.push(false);
+      } else if (")]}".includes(char)) {
+        tests.pop();
+        if (tests.length === 0) {
+          tests.push(false);
+        }
+      }
+    }
+    const use = `native "${name}" @ ${line.trim()}`;
+    return isKnown ? [use] : [];
+  });
+};
+
+/**
+ * The lines by which a change to a Chromium GN file could let what ships
+ * depend on a test's target: any naming `testonly` it removes, or adds other
+ * than as `testonly = true`, and any it removes that opens a `test`, or a
+ * template's named as one.
+ */
+const shipsTests = (
+  removed: readonly string[],
+  added: readonly string[],
+): string[] => [
+  ...removed.filter((line) =>
+    /(?<!\w)testonly(?!\w)|(?<!\w)\w*test\w*\s*\(/u.test(
+      line.replace(/#.*/u, ""),
+    ),
+  ),
+  ...added.filter(
+    (line) =>
+      /(?<!\w)testonly(?!\w)/u.test(line.replace(/#.*/u, "")) &&
+      !/^\s*testonly\s*=\s*true\s*(?:#.*)?$/u.test(line),
+  ),
+];
 
 /**
  * The uses a run of added lines has, read from each state the lines its hunk
@@ -1195,34 +1292,23 @@ export const removesWrappers = (files: readonly ChangedContent[]): boolean => {
   );
 };
 
+/** What a series does to one Chromium file, from every patch that names it. */
+type Edits = {
+  added: string[];
+  removed: string[];
+  spliced: string[];
+  runs: Run[];
+  hunks: Hunk[];
+  headers: string[];
+  patches: Set<string>;
+};
+
 /** What the changed patches add to each Chromium file, before or after. */
 const byTarget = (
   files: readonly ChangedContent[],
   side: "after" | "before",
-): Map<
-  string,
-  {
-    added: string[];
-    removed: string[];
-    spliced: string[];
-    runs: Run[];
-    hunks: Hunk[];
-    headers: string[];
-    patches: Set<string>;
-  }
-> => {
-  const targets = new Map<
-    string,
-    {
-      added: string[];
-      removed: string[];
-      spliced: string[];
-      runs: Run[];
-      hunks: Hunk[];
-      headers: string[];
-      patches: Set<string>;
-    }
-  >();
+): Map<string, Edits> => {
+  const targets = new Map<string, Edits>();
   for (const file of files) {
     for (const edit of patchedFiles(file[side] ?? "")) {
       const entry = targets.get(edit.target) ?? {
@@ -1315,8 +1401,32 @@ export const patchCodeFindings = (
           },
         ];
   });
+  const shipping = targets.flatMap(([target, after]): Finding[] => {
+    if (!GN.test(target)) {
+      return [];
+    }
+    const was = before.get(target);
+    const changed = shipsTests(
+      [
+        ...minus(after.removed, was?.removed ?? []),
+        ...minus(was?.added ?? [], after.added),
+      ],
+      minus(after.added, was?.added ?? []),
+    );
+    return changed.length === 0
+      ? []
+      : [
+          {
+            path: [...after.patches].sort()[0] ?? "",
+            rule: "engine-patch-code",
+            subject: JSON.stringify({ changed, target }),
+            why: "It changes which of Chromium's test targets what ships can depend on, whose code the gate doesn't count.",
+          },
+        ];
+  });
   return [
     ...unwrapping,
+    ...shipping,
     ...targets.flatMap(([target, after]) => {
       const was = before.get(target);
       const lines = minus(after.added, was?.added ?? []);
@@ -1352,99 +1462,184 @@ export const patchCodeFindings = (
           why,
         },
       ];
-      if (headers.length > 0) {
-        return held(
-          "It changes a Chromium file's mode, name or binary content, or names it two ways or in quotes.",
-          { headers, target },
-        );
-      }
-      // Only a language the gate parses: `readerOf` reads a repository file of
-      // any other name as a script bun could load, but a Chromium file such as
-      // DEPS, a Makefile or a shell script is no script, so its lines are held.
-      const read = KNOWN_LANGUAGE.some((language) => language.test(target))
-        ? readerOf(target)
-        : undefined;
-      if (read === undefined || target === ROOT_GN) {
-        if (lines.length > 0) {
-          return held(
-            "It adds lines to a Chromium file the gate can't read, which may run at build time on crux.",
-            { lines, target },
-          );
-        }
-        const removed = dropped.filter((line) => unwraps(target, line));
-        return removed.length === 0 ? [] : held(UNWRAPS, { removed, target });
-      }
-      const conditions = lines.filter((line) => GRIT_CONDITION.test(line));
-      if (conditions.length > 0) {
-        return held(
-          "It adds a grit `<if expr=…>` to a Chromium file, which grit runs as Python on the build host.",
-          { conditions, target },
-        );
-      }
-      let uses: string[];
-      try {
-        // The added lines are read joined, as one file, and each run on its
-        // own, from every state the unseen lines before it can leave: hunks
-        // out of order, or two patches to one file, can put a `/*` the joined
-        // lines open before an include git places above it, and a context
-        // line can end in a splice or inside a comment.
-        const all = (edits: typeof after | undefined): string[] => {
-          if (edits === undefined) {
-            return [];
-          }
-          if (!CPP.test(target)) {
-            const joined = usesOf(read, target, edits.added);
-            const runs = edits.runs.flatMap((run) =>
-              runUses(read, target, run),
-            );
-            return [...joined, ...minus(runs, joined)];
-          }
-          // A run is a piece of its file, whose brackets seldom balance on
-          // their own: they are judged by hunk, with its context, instead.
-          // One with a word a rule reads stays held: the grammar may give up
-          // on it, where only the fallback reads.
-          const pieces = (found: string[]) =>
-            found.filter((use) => !use.startsWith(UNBALANCED_PLAIN));
-          const joined = pieces(usesOf(read, target, edits.added));
-          const runs = pieces(
-            edits.runs.flatMap((run) => runUses(read, target, run)),
-          );
-          // Whether calling a name is a use, by name.
-          const gatedNames = new Map<string, boolean>();
-          const scopes = edits.hunks.flatMap((hunk) =>
-            movesBrackets(hunk, (name) => {
-              if (!/^[A-Za-z_]\w*$/u.test(name)) {
-                return false;
-              }
-              let found = gatedNames.get(name);
-              if (found === undefined) {
-                found =
-                  read(target, `void f() { ${name}(0); }`, new Set()).length >
-                  0;
-                gatedNames.set(name, found);
-              }
-              return found;
-            })
-              ? [`${UNBALANCED}${changedText(hunk)}`]
-              : [],
-          );
-          return [...joined, ...minus(runs, joined), ...scopes];
-        };
-        uses = minus(all(after), all(was));
-      } catch {
-        return held("It adds code to a Chromium file the gate can't parse.", {
-          lines,
-          target,
-        });
-      }
-      return uses.length > 0
-        ? held(
-            "It adds code to Chromium that reads the environment, starts a program, runs code from a string or uses the network.",
-            { target, uses },
-          )
-        : [];
+      // A file git may write under another name, or as a link, is read by the
+      // wrong reader or by none, so what it adds is part of what is held.
+      const misread = after.headers.some((header) => !EXECUTABLE.test(header));
+      const misreads =
+        misread && (lines.length > 0 || dropped.length > 0)
+          ? { dropped, lines }
+          : {};
+      // Each on its own: a signature of one covers none of the others.
+      return [
+        ...(headers.length > 0 || "lines" in misreads
+          ? held(
+              "It changes a Chromium file's mode, name or binary content, or names it two ways or in quotes.",
+              { headers, target, ...misreads },
+            )
+          : []),
+        ...codeFindings({ after, dropped, held, lines, target, was }),
+      ];
     }),
   ];
+};
+
+/** A change to the code a series adds to Chromium's `target`. */
+type CodeChange = {
+  readonly after: Edits;
+  /** The lines it no longer adds. */
+  readonly dropped: readonly string[];
+  readonly held: (why: string, subject: unknown) => Finding[];
+  /** The lines it adds that it didn't. */
+  readonly lines: readonly string[];
+  readonly target: string;
+  readonly was: Edits | undefined;
+};
+
+/** What a change to the lines a series adds to Chromium's `target` holds. */
+const codeFindings = ({
+  after,
+  dropped,
+  held,
+  lines,
+  target,
+  was,
+}: CodeChange): Finding[] => {
+  // Only a language the gate parses: `readerOf` reads a repository file of
+  // any other name as a script bun could load, but a Chromium file such as
+  // DEPS, a Makefile or a shell script is no script, so its lines are held.
+  const read = KNOWN_LANGUAGE.some((language) => language.test(target))
+    ? readerOf(target)
+    : undefined;
+  if (read === undefined || target === ROOT_GN) {
+    const removed = dropped.filter((line) => unwraps(target, line));
+    return [
+      ...(lines.length > 0
+        ? held(
+            "It adds lines to a Chromium file the gate can't read, which may run at build time on crux.",
+            { lines, target },
+          )
+        : []),
+      ...(removed.length > 0 ? held(UNWRAPS, { removed, target }) : []),
+    ];
+  }
+  const conditions = minus(
+    conditionsIn(after.added),
+    conditionsIn(was?.added ?? []),
+  );
+  return [
+    ...(conditions.length > 0
+      ? held(
+          "It adds a grit `<if expr=…>` to a Chromium file, which grit runs as Python on the build host.",
+          { conditions, target },
+        )
+      : []),
+    ...newUseFindings({ after, dropped, held, lines, read, target, was }),
+  ];
+};
+
+/**
+ * The lines in `lines` that hold a grit condition's tag, whole, with those
+ * after it up to a `>` outside quotes. An odd quote, such as an apostrophe in
+ * a comment, reads on.
+ */
+const conditionsIn = (lines: readonly string[]): string[] => {
+  const found: string[] = [];
+  let reading = false;
+  let quotes = { double: 0, single: 0 };
+  for (const line of lines.flatMap((each) => each.split("\n"))) {
+    if (reading || GRIT_CONDITION.test(line)) {
+      found.push(line);
+      quotes = {
+        double: quotes.double + line.split('"').length - 1,
+        single: quotes.single + line.split("'").length - 1,
+      };
+      reading =
+        !line.includes(">") ||
+        quotes.double % 2 !== 0 ||
+        quotes.single % 2 !== 0;
+      if (!reading) {
+        quotes = { double: 0, single: 0 };
+      }
+    }
+  }
+  return found;
+};
+
+/** The uses the lines a series adds to `target` have that it didn't add before. */
+const newUseFindings = ({
+  after,
+  dropped,
+  held,
+  lines,
+  read,
+  target,
+  was,
+}: CodeChange & {
+  readonly read: NonNullable<ReturnType<typeof readerOf>>;
+}): Finding[] => {
+  let uses: string[];
+  try {
+    // The added lines are read joined, as one file, and each run on its
+    // own, from every state the unseen lines before it can leave: hunks
+    // out of order, or two patches to one file, can put a `/*` the joined
+    // lines open before an include git places above it, and a context
+    // line can end in a splice or inside a comment.
+    const all = (edits: Edits | undefined): string[] => {
+      if (edits === undefined) {
+        return [];
+      }
+      if (!CPP.test(target)) {
+        const joined = minus(
+          usesOf(read, target, edits.added),
+          GN.test(target) ? edits.runs.flatMap(knownTests) : [],
+        );
+        const runs = edits.runs.flatMap((run) => runUses(read, target, run));
+        return [...joined, ...minus(runs, joined)];
+      }
+      // A run is a piece of its file, whose brackets seldom balance on
+      // their own: they are judged by hunk, with its context, instead.
+      // One with a word a rule reads stays held: the grammar may give up
+      // on it, where only the fallback reads.
+      const pieces = (found: string[]) =>
+        found.filter((use) => !use.startsWith(UNBALANCED_PLAIN));
+      const joined = pieces(usesOf(read, target, edits.added));
+      const runs = pieces(
+        edits.runs.flatMap((run) => runUses(read, target, run)),
+      );
+      // Whether calling a name is a use, by name.
+      const gatedNames = new Map<string, boolean>();
+      const scopes = edits.hunks.flatMap((hunk) =>
+        movesBrackets(hunk, (name) => {
+          if (!/^[A-Za-z_]\w*$/u.test(name)) {
+            return false;
+          }
+          let found = gatedNames.get(name);
+          if (found === undefined) {
+            found =
+              read(target, `void f() { ${name}(0); }`, new Set()).length > 0;
+            gatedNames.set(name, found);
+          }
+          return found;
+        })
+          ? [`${UNBALANCED}${changedText(hunk)}`]
+          : [],
+      );
+      return [...joined, ...minus(runs, joined), ...scopes];
+    };
+    uses = minus(all(after), all(was));
+  } catch {
+    return held("It adds code to a Chromium file the gate can't parse.", {
+      dropped,
+      lines,
+      target,
+    });
+  }
+  return uses.length > 0
+    ? held(
+        "It adds code to Chromium that reads the environment, starts a program, runs code from a string, uses the network or builds code the gate doesn't count (a test's).",
+        { target, uses },
+      )
+    : [];
 };
 
 /** Each use `read` finds in `lines`, as its key, entry and line's text. */

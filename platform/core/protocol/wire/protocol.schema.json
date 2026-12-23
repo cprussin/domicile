@@ -6547,6 +6547,17 @@
           "description": "Whether it is driven in HDR10.",
           "$ref": "#/$defs/DisplayHdr"
         },
+        "mode": {
+          "description": "Its mode in physical pixels, not turned.",
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0
+          },
+          "maxItems": 2,
+          "minItems": 2
+        },
         "names": {
           "description": "Every name a profile's `display` matches it by: its output name first,\nthen its connector, and its EDID name with the maker as a three-letter\ncode and spelled out.",
           "type": "array",
@@ -6557,7 +6568,8 @@
       },
       "required": [
         "names",
-        "hdr"
+        "hdr",
+        "mode"
       ]
     },
     "Notification": {
@@ -8080,7 +8092,7 @@
       }
     },
     "Scale": {
-      "description": "A monitor's device pixels per logical pixel, such as 1.5. Always finite\nand above zero: a message with any other scale does not parse.",
+      "description": "A monitor's device pixels per logical pixel, such as 1.5. Always\nfrom 0.01 to 100: a message with any other does not parse.",
       "type": "number",
       "format": "double"
     },
@@ -9985,7 +9997,7 @@
           ]
         },
         {
-          "description": "Open links of `schemes` for the desktop: report each one\n[`SystemRequest::OpenLink`] hands over. `domicile open`, and so\n`xdg-open` and applications' links, and the Email portal hand them\nover. Answered with [`SystemReply::Started`], then a\n[`SystemEvent::Link`] per link. [`SystemRequest::Unwatch`] ends it.\n\n`schemes` are without the colon, such as `mailto`, in any case. A\nlink goes to the page that claimed its scheme last.",
+          "description": "Open links of `schemes` for the desktop: report each one\n[`SystemRequest::OpenLink`] hands over. `domicile open`, and so\n`xdg-open` and applications' links, and the Email portal hand them\nover. Answered with [`SystemReply::Started`], then a\n[`SystemEvent::Link`] per link. [`SystemRequest::Unwatch`] ends it.\n\n`schemes` are without the colon, such as `mailto`, in any case. A\nlink goes to the page that claimed its scheme last. `http`, `https`,\n`file` and `domicile` fail [`SystemErrorKind::InvalidInput`], since\n`domicile open` opens those itself.",
           "type": "object",
           "properties": {
             "call": {
@@ -10238,7 +10250,7 @@
           ]
         },
         {
-          "description": "Let the agent `agent` see and use the desk, as the user allows in a\n[`PortalKind::Agent`] dialog. Answered with [`SystemReply::Agent`]\nonce allowed, or [`SystemErrorKind::Canceled`] when the user cancels\nor does not answer within a minute. Listed as a\n[`CapturingKind::Agent`] until [`SystemRequest::Unwatch`] or the\ncaller going away. When the shell stops it, ends with\n[`SystemEnd::Stopped`]. `domicile agent` sends this.",
+          "description": "Let the agent `agent` see and use the desk, as the user allows in a\n[`PortalKind::Agent`] dialog. Answered with [`SystemReply::Agent`]\nonce allowed, or [`SystemErrorKind::Canceled`] when the user cancels\nor does not answer within a minute. Listed as a\n[`CapturingKind::Agent`] until [`SystemRequest::Unwatch`] or the\ncaller going away. When the shell stops it, ends with\n[`SystemEnd::Stopped`]. `domicile agent` sends this.\n\n`sign_in` names the one sign-in an agent that signs in comes by. Such\nan agent is remembered by it as well as by name, so another that signs\nin under the same name is asked about. An agent on this computer has\nnone.",
           "type": "object",
           "properties": {
             "agent": {
@@ -10247,6 +10259,12 @@
             "call": {
               "type": "string",
               "const": "agent"
+            },
+            "sign_in": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [

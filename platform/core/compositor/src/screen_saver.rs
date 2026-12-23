@@ -23,6 +23,8 @@ use zbus::message::{Header, Type};
 use zbus::MatchRule;
 use zbus::MessageStream;
 
+use crate::bus_names::{Closing, Retry};
+
 const NAME: &str = "org.freedesktop.ScreenSaver";
 
 /// Firefox and VLC use the short path; Chromium the long one.
@@ -79,6 +81,11 @@ impl Holds {
         self.held.len() != before
     }
 
+    /// Ends every hold. Returns whether one ended.
+    fn all_gone(&mut self) -> bool {
+        !std::mem::take(&mut self.held).is_empty()
+    }
+
     fn holds(&self) -> Vec<Hold> {
         self.held.iter().map(|(_, _, hold)| hold.clone()).collect()
     }
@@ -117,6 +124,15 @@ impl Shared {
             self.changed(&holds, Change::Gone);
         }
     }
+
+    /// Ends what every application held, as the bus that would say it left is
+    /// gone.
+    fn let_go_of_all(&self) {
+        let mut holds = self.holds.lock().unwrap();
+        if holds.all_gone() {
+            self.changed(&holds, Change::Gone);
+        }
+    }
 }
 
 /// Serves the screen saver, calling `tell` with every hold each time one
@@ -130,20 +146,23 @@ pub fn serve(in_a_window: bool, tell: impl Fn(Vec<Hold>, Change) + Send + Sync +
         tell: Box::new(tell),
     });
     thread::spawn(move || {
-        if let Err(why) = answer(&shared, in_a_window) {
-            tracing::error!(
-                %why,
-                "the screen saver is not being served; a browser's video call will \
-                 not keep this desktop's screens on"
-            );
+        let mut retry = Retry::new(
+            "the screen saver is not being served; a browser's video call will not keep this \
+             desktop's screens on",
+        );
+        loop {
+            let stopped = answer(&shared, in_a_window, &mut retry);
+            shared.let_go_of_all();
+            thread::sleep(retry.after(stopped));
         }
     });
 }
 
 /// Serves the object, then drops the holds of applications that leave the
-/// bus. Returns only on failure.
-fn answer(shared: &Arc<Shared>, in_a_window: bool) -> zbus::Result<()> {
+/// bus. Returns once the bus closes, or on failure.
+fn answer(shared: &Arc<Shared>, in_a_window: bool, retry: &mut Retry) -> zbus::Result<()> {
     let connection = zbus::block_on(Builder::session().build())?;
+    let _closing = Closing::after(&connection);
     for path in PATHS {
         zbus::block_on(connection.object_server().at(
             path,
@@ -165,6 +184,7 @@ fn answer(shared: &Arc<Shared>, in_a_window: bool) -> zbus::Result<()> {
         None,
     ))?;
     crate::bus_names::take(&connection, NAME, in_a_window)?;
+    retry.joined();
     debug!("this desktop serves the screen saver");
 
     let (told, gone) = channel::<String>();
@@ -229,11 +249,13 @@ impl ScreenSaver {
             cookie
         };
         // `answer` hears an application leave, but one that left before the
-        // hold was listed had none to drop.
-        if !bus.name_has_owner(sender.clone().into()).await? {
+        // hold was listed had none to drop. A bus that can't say is gone, and
+        // the application with it.
+        let here = bus.name_has_owner(sender.clone().into()).await;
+        if !matches!(here, Ok(true)) {
             self.shared.let_go_of(&sender);
         }
-        Ok(cookie)
+        here.map(|_| cookie)
     }
 
     fn un_inhibit(&self, cookie: u32, #[zbus(header)] header: Header<'_>) {
@@ -290,6 +312,16 @@ mod tests {
         assert!(holds.gone(":1.1"));
         assert!(!holds.gone(":1.1"));
         assert_eq!(holds.holds(), vec![hold("mpv")]);
+    }
+
+    #[test]
+    fn the_bus_closing_ends_every_hold() {
+        let mut holds = Holds::default();
+        holds.inhibit(":1.1".into(), hold("Chromium"));
+        holds.inhibit(":1.2".into(), hold("mpv"));
+        assert!(holds.all_gone());
+        assert!(!holds.all_gone());
+        assert_eq!(holds.holds(), vec![]);
     }
 
     #[test]

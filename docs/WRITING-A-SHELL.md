@@ -254,7 +254,7 @@ export const Shell: ShellModule = mount(Taskbar);
   context that must be set.
 - **Tests:** render under `<FakeDomicile fake={fake}>`
   (`@domicile-desktop/sdk-react/fake-domicile`) and drive `fake`, a
-  `FakeDomicileHost`.
+  [`FakeDesktop`](#tests).
 
 See [the package's README](/platform/sdk/react/README.md).
 
@@ -287,7 +287,7 @@ A shell can be Rust, or any language that compiles to WebAssembly.
 
 - `Domicile` (the type of the desktop `Shell` is handed) and `Shell`
 - `bindKeys`
-- `FakeDomicileHost` (`./fake-host`), a desktop for your tests
+- `FakeDesktop` (`./fake-desktop`), a desktop for your [tests](#tests)
 - types and event names for `<app>` and `<webview>`
 
 Each Domicile release publishes a semver version, under the `latest`
@@ -316,23 +316,40 @@ page never pans or zooms under a window. A shell can take a finger by
 canceling its pointer events, or bind a swipe in from a screen's edge
 (`edge:left`) with `bindKeys`, as it binds touchpad gestures.
 
-**Tests:** hand `FakeDomicileHost`'s `domicile` to your shell. `set` changes
-attributes and says they changed, `appear`, `change` and `close` edit the
-windows, `dispatch` fires a moment, and `calls` records every call the shell
-made of the host underneath. Calls that return a promise, such as
-`apps.installed()` and `files.readText()`, never settle on the fake. Give your
-shell answers of your own:
-
-```ts
-const fake = new FakeDomicileHost();
-const domicile = {
-  ...fake.domicile,
-  apps: { ...fake.domicile.apps, installed: async () => Ok([terminal]) },
-};
-```
-
 `@domicile-desktop/sdk-component-library` is the React and Panda CSS design
 system this repo's shells use. Shells do not need it.
+
+## Tests
+
+`FakeDesktop` is a desktop your tests drive, with every name as it is on
+`domicile`:
+
+```ts
+import { Ok } from "@cprussin/option-result";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
+
+const fake = new FakeDesktop();
+Shell(document.body, fake.domicile);
+
+fake.appear("term", { title: "Terminal" });
+fake.set({ windows: { focused: "term" } });
+fake.emit("windows.focusrequest", "term");
+fake.answer("files.readText", (path) => Ok(`the text of ${path}`));
+
+expect(fake.calls).toContainEqual(["windows.focus", "term"]);
+```
+
+- `set` changes attributes, by namespace, and fires their events. `appear`,
+  `change` and `close` edit `windows.list`; `openBrowser`, `changeBrowser` and
+  `closeBrowser` edit the browser windows.
+- `press("Meta+Return")` presses a chord, and `emit` fires any other event.
+- `answer` says what a call resolves, given its arguments; one that throws
+  rejects. A call waits until it is answered.
+- For a call that listens, such as `windows.bells()`, make a
+  `fakeListening()`, pass its `answer`, and `say` each item.
+- `calls` lists every call the shell made: its name, then its arguments.
+- `browser.open`, `browser.close` and the like act on the browser windows, as
+  the desk does. `answer` replaces what they do.
 
 ## The smallest shell
 
@@ -663,8 +680,8 @@ import { APP_FOCUS_REQUESTED_EVENT } from "@domicile-desktop/sdk/app-element";
 const useFocusPolicy = () => {
   const domicile = useDomicile();
   useEffect(() => {
-    const asked = (event: Event) => {
-      const { appId } = (event as CustomEvent<AppFocusRequest>).detail;
+    const asked = (event: CustomEvent<AppFocusRequest>) => {
+      const { appId } = event.detail;
       event.preventDefault();
       if (myPolicySays(appId)) {
         domicile.windows.focus(appId);
@@ -725,9 +742,8 @@ import type { AppFocusReleaseRequest } from "@domicile-desktop/sdk/app-element";
 import { APP_FOCUS_RELEASE_REQUESTED_EVENT } from "@domicile-desktop/sdk/app-element";
 
 useEffect(() => {
-  const asked = (event: Event) => {
-    const { appId, pressed } = (event as CustomEvent<AppFocusReleaseRequest>)
-      .detail;
+  const asked = (event: CustomEvent<AppFocusReleaseRequest>) => {
+    const { appId, pressed } = event.detail;
     if (isChromeFor(appId, pressed)) {
       event.preventDefault();
     }
@@ -999,7 +1015,8 @@ bindKeys(
   alone; a window whose `agent` or `heldBy` names that seat then opens on it.
   An agent that chose none gets a workspace no screen shows. The MCP's `open`
   and `exec` send `workspace with_user` before opening a window the agent
-  shows the user, and `workspace own` before any other.
+  shows the user and `workspace own` once it shows, and `workspace own` before
+  any other.
 - `commands` describes what `onCommand` runs: `domicile list-shell-commands`
   (and `send-shell --help`) prints it. `window: true` marks a command that
   acts on a window, which then takes `--window <id>` after its first word.
@@ -1052,8 +1069,8 @@ claimed.match({
   page's listener. Handle claimed schemes there too.
 - The page that claimed a scheme last gets its links. `stop()` gives them
   back to the apps.
-- `http`, `https` and `file` can't be claimed: `domicile open` browses or
-  opens them first.
+- `http`, `https`, `file` and `domicile` can't be claimed, since `domicile
+  open` opens them itself: `links` fails `SystemErrorKind.InvalidInput`.
 
 ## The configuration
 

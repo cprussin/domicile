@@ -10,8 +10,9 @@ import type {
   SystemError,
 } from "@domicile-desktop/sdk/system";
 import { Bus, Listened, SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { nameOwners } from "@domicile-desktop/test-support/recorded-requests";
 
-import type { Bluetooth } from "./bluetooth";
+import type { Bluetooth, BluetoothDesktop } from "./bluetooth";
 import {
   connect,
   disconnect,
@@ -114,6 +115,7 @@ const fakeBus = (
 ) => {
   const calls: DbusCall[] = [];
   const matches: DbusMatch[] = [];
+  const owners = nameOwners(Listened.Heard<DbusSignal>);
   const signals =
     Promise.withResolvers<
       ReadableStreamDefaultController<Listened<DbusSignal>>
@@ -143,6 +145,13 @@ const fakeBus = (
           }
         },
         match: (match: DbusMatch) => {
+          if (owners.is(match)) {
+            return Promise.resolve(
+              Ok<Listening<Listened<DbusSignal>>, SystemError>(
+                owners.listening,
+              ),
+            );
+          }
           matches.push(match);
           return Promise.resolve(
             refused === undefined
@@ -171,11 +180,44 @@ const fakeBus = (
     miss: async () => {
       (await signals.promise).enqueue(Listened.Missed());
     },
+    owners,
     send: async (signal: DbusSignal) => {
       (await signals.promise).enqueue(Listened.Heard(signal));
     },
     get stopped() {
       return state.stopped;
+    },
+  };
+};
+
+/** Short enough to wait for. */
+const SOON = { retryMaxMs: 5, retryMs: 5 };
+
+/**
+ * A bus that is the next of `buses` from each listen on, which first matches
+ * who owns the service's name.
+ */
+const inTurn = (
+  buses: readonly ReturnType<typeof fakeBus>[],
+): BluetoothDesktop => {
+  const state = { listens: 0 };
+  const now = () => {
+    const bus = buses[state.listens - 1];
+    if (bus === undefined) {
+      throw new Error("test: listened more often than expected");
+    } else {
+      return bus.domicile.dbus;
+    }
+  };
+  return {
+    dbus: {
+      call: (call) => now().call(call),
+      match: (match) => {
+        if (match.member === "NameOwnerChanged") {
+          state.listens += 1;
+        }
+        return now().match(match);
+      },
     },
   };
 };
@@ -393,20 +435,54 @@ describe("watchBluetooth", () => {
       const bus = fakeBus([Ok(recorded(true, false))], SERVICE_UNKNOWN);
       const seen = reports();
 
-      watchBluetooth(bus.domicile, seen.on);
+      const stop = watchBluetooth(bus.domicile, seen.on);
 
       expect(await seen.next()).toStrictEqual(Err(SERVICE_UNKNOWN));
+      stop();
     });
 
     it("reports the error when the match breaks", async () => {
       const bus = fakeBus([Ok(recorded(true, false))]);
       const seen = reports();
-      watchBluetooth(bus.domicile, seen.on);
+      const stop = watchBluetooth(bus.domicile, seen.on);
       await seen.next();
 
       await bus.break(SERVICE_UNKNOWN);
 
       expect(await seen.next()).toStrictEqual(Err(SERVICE_UNKNOWN));
+      stop();
+    });
+
+    it("listens again until the bus is there, and after a match breaks", async () => {
+      const late = [
+        fakeBus([], SERVICE_UNKNOWN),
+        fakeBus([], SERVICE_UNKNOWN),
+        fakeBus([Ok(recorded(true, false))]),
+        fakeBus([Ok(recorded(true, true))]),
+      ] as const;
+      const [, , first] = late;
+      const seen = reports();
+      const stop = watchBluetooth(inTurn(late), seen.on, SOON);
+
+      expect(await seen.next()).toStrictEqual(Err(SERVICE_UNKNOWN));
+      expect(await seen.next()).toStrictEqual(Err(SERVICE_UNKNOWN));
+      expect(await seen.next()).toStrictEqual(Ok(MOUSE_AWAY));
+      await first.break(SERVICE_UNKNOWN);
+      expect(await seen.next()).toStrictEqual(Err(SERVICE_UNKNOWN));
+      expect((await seen.next()).isOk()).toBe(true);
+      stop();
+    });
+
+    it("listens no more once stopped", async () => {
+      const bus = fakeBus([], SERVICE_UNKNOWN);
+      const seen = reports();
+      const stop = watchBluetooth(bus.domicile, seen.on, SOON);
+      await seen.next();
+
+      stop();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+
+      expect(bus.matches).toHaveLength(1);
     });
   });
 
@@ -502,6 +578,23 @@ const FAILED: SystemError = {
   kind: SystemErrorKind.Dbus,
   message: "org.bluez.Error.Failed: Page Timeout",
 };
+
+describe("BlueZ stopping", () => {
+  it("reports it gone without calling it, then reads it once it is back", async () => {
+    const bus = fakeBus([Ok(recorded(true, true)), Ok(recorded(true, false))]);
+    const seen = reports();
+    const stop = watchBluetooth(bus.domicile, seen.on);
+    expect((await seen.next()).isOk()).toBe(true);
+
+    await bus.owners.change("org.bluez", "");
+    expect((await seen.next()).isErr()).toBe(true);
+    expect(bus.calls).toHaveLength(1);
+
+    await bus.owners.change("org.bluez", ":1.9");
+    expect((await seen.next()).isOk()).toBe(true);
+    stop();
+  });
+});
 
 describe.each([
   [

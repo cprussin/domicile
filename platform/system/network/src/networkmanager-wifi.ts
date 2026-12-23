@@ -3,17 +3,16 @@
 // docs/SHELL-SYSTEM-ACCESS.md.
 
 import type { Option } from "@cprussin/option-result";
-import { None, Ok, Result, Some } from "@cprussin/option-result";
+import { Err, None, Ok, Result, Some } from "@cprussin/option-result";
+import type { Reading } from "@domicile-desktop/sdk/desktop/dbus-properties";
 import { variant } from "@domicile-desktop/sdk/desktop/dbus-properties";
 import type {
   DbusCall,
   DbusSignal,
   SystemError,
 } from "@domicile-desktop/sdk/system";
-import { Bus } from "@domicile-desktop/sdk/system";
+import { Bus, SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { z } from "zod";
-
-import type { Reading } from "./follow";
 import { followBus } from "./follow";
 import type { NetworkDesktop } from "./network-state";
 import { propertiesOn } from "./properties";
@@ -197,7 +196,8 @@ const newProfile = (
   } else {
     return {
       "802-11-wireless-security": {
-        "key-mgmt": { signature: "s", value: "wpa-psk" },
+        // No `key-mgmt`: NetworkManager picks it from the access point, WPA2's
+        // or WPA3's.
         psk: { signature: "s", value: passphrase },
       },
     };
@@ -255,12 +255,12 @@ const readWifi = async (
           const devices = Result.collect(
             await Promise.all(
               listed.map(async (path) =>
-                (await properties(domicile, path, DEVICE, deviceSchema)).map(
-                  (device) => ({ device, path }),
-                ),
+                unlessGone(
+                  await properties(domicile, path, DEVICE, deviceSchema),
+                ).map((read) => read.map((device) => ({ device, path }))),
               ),
             ),
-          );
+          ).map(present);
           return devices.andThenAsync(async (read) => {
             const found = read.find(
               ({ device }) => device.DeviceType === WIFI_DEVICE,
@@ -334,17 +334,17 @@ const accessPoints = async (
   Result.collect(
     await Promise.all(
       listed.map(async (path) =>
-        (
+        unlessGone(
           await properties(
             domicile,
             path,
             `${SERVICE}.AccessPoint`,
             accessPointSchema,
-          )
-        ).map((point) => ({ ...point, path })),
+          ),
+        ).map((read) => read.map((point) => ({ ...point, path }))),
       ),
     ),
-  );
+  ).map(present);
 
 /** Every saved Wi-Fi profile, leaving out hotspots this machine serves. */
 const savedProfiles = async (
@@ -358,12 +358,15 @@ const savedProfiles = async (
         pathsSchema
           .parse(body)[0]
           .map(async (path) =>
-            (await call(domicile, path, PROFILE, "GetSettings")).map(
-              ({ body: read }) => savedOf(path, settingsSchema.parse(read)[0]),
+            unlessGone(await call(domicile, path, PROFILE, "GetSettings")).map(
+              (found) =>
+                found.map(({ body: read }) =>
+                  savedOf(path, settingsSchema.parse(read)[0]),
+                ),
             ),
           ),
       ),
-    ).map((saved) => saved.flatMap((found) => found)),
+    ).map((saved) => present(saved).flat()),
   );
 
 /** A profile as a saved network, or nothing for one that isn't Wi-Fi. */
@@ -427,15 +430,43 @@ const ipOf = async (
   domicile: NetworkDesktop,
   path: string,
 ): Promise<Result<Option<Ip>, SystemError>> =>
-  (await properties(domicile, path, `${SERVICE}.IP4Config`, ip4Schema)).map(
-    (config) =>
-      Some({
-        addresses: config.AddressData.map(
-          ({ address, prefix }) => `${address}/${prefix}`,
-        ),
-        dns: config.NameserverData.map(({ address }) => address),
-        gateway: config.Gateway === "" ? undefined : config.Gateway,
-      }),
+  unlessGone(
+    await properties(domicile, path, `${SERVICE}.IP4Config`, ip4Schema),
+  ).map((read) =>
+    read.map((config) => ({
+      addresses: config.AddressData.map(
+        ({ address, prefix }) => `${address}/${prefix}`,
+      ),
+      dns: config.NameserverData.map(({ address }) => address),
+      gateway: config.Gateway === "" ? undefined : config.Gateway,
+    })),
+  );
+
+/** The errors of a call to an object NetworkManager removed after listing it. */
+const GONE: readonly string[] = [
+  "org.freedesktop.DBus.Error.UnknownInterface",
+  "org.freedesktop.DBus.Error.UnknownMethod",
+  "org.freedesktop.DBus.Error.UnknownObject",
+];
+
+/** `read`, or `None` when its object is gone: the signal saying so reads again. */
+const unlessGone = <T extends NonNullable<unknown>>(
+  read: Result<T, SystemError>,
+): Result<Option<T>, SystemError> =>
+  read.match<Result<Option<T>, SystemError>>({
+    Err: (error) =>
+      error.kind === SystemErrorKind.Dbus &&
+      GONE.some((name) => error.message.startsWith(name))
+        ? Ok(None())
+        : Err(error),
+    Ok: (found) => Ok(Some(found)),
+  });
+
+const present = <T extends NonNullable<unknown>>(
+  found: readonly Option<T>[],
+): T[] =>
+  found.flatMap((each) =>
+    each.match<T[]>({ None: () => [], Some: (one) => [one] }),
   );
 
 /** The named networks, one per name: its strongest access point. */
@@ -456,6 +487,7 @@ const networksOf = (
       } else {
         return {
           connected: named.some(({ path }) => path === active),
+          id: `ssid:${strongest.Ssid}`,
           path: strongest.path,
           profile: profiles.get(strongest.Ssid),
           secured: isSecured(strongest),
@@ -484,9 +516,22 @@ const connectionOf = (
       };
 };
 
-/** `NM_802_11_AP_FLAGS_PRIVACY`, or any WPA or RSN flag. */
-const isSecured = (point: AccessPoint): boolean =>
-  (point.Flags & 1) !== 0 || point.WpaFlags !== 0 || point.RsnFlags !== 0;
+/** Every `NM_802_11_AP_SEC_KEY_MGMT_*` flag. */
+const KEY_MANAGEMENT = 0x3f_00;
+/** `NM_802_11_AP_SEC_KEY_MGMT_OWE` and `_OWE_TM`: encrypted, with no password. */
+const ENHANCED_OPEN = 0x18_00;
+
+/**
+ * Whether an access point asks for a password or a sign-in. One that names no
+ * key management does when `NM_802_11_AP_FLAGS_PRIVACY` or a WPA or RSN flag
+ * is set.
+ */
+const isSecured = (point: AccessPoint): boolean => {
+  const keys = (point.WpaFlags | point.RsnFlags) & KEY_MANAGEMENT;
+  return keys === 0
+    ? (point.Flags & 1) !== 0 || point.WpaFlags !== 0 || point.RsnFlags !== 0
+    : (keys & ~ENHANCED_OPEN) !== 0;
+};
 
 const call = (
   domicile: NetworkDesktop,

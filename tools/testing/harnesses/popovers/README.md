@@ -22,7 +22,9 @@ opens dialogs whose contents change height, and fails on any they run out of.
   as rows leave. A crowd with `grow` buttons has them pressed, the
   last growing the panel to a height that fits, such as a short page of
   details, and fails when any part of it shows a scrollbar on the way.
-  Every crowd fails when its page reports an error, such as a
+  Every crowd fails when its panel or a control in it has no accessible name,
+  when it opens without the focus, when tabbing to one of its controls shows
+  nothing, and when its page reports an error, such as a
   ResizeObserver loop, which the engine logs as an error from the shell.
 - **The `Dialog` stories** draw a dialog whose contents change height. The
   harness presses its choices and fails it when text is cut off, a button is

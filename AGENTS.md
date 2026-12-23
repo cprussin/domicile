@@ -301,7 +301,7 @@ How to use, configure and debug Domicile. No authority level.
 | [/platform/sdk/core/docs/ELEMENTS.md](/platform/sdk/core/docs/ELEMENTS.md) | `<app>` and `<webview>` for shells: sizing, the engine's pointer and keyboard forwarding, focus, context menu, popups, held modifiers. |
 | [/platform/core/engine/docs/BUILDING-CHROMIUM.md](/platform/core/engine/docs/BUILDING-CHROMIUM.md) | A Chromium checkout from scratch, the gn args, pitfalls, and rolling the pin. |
 | [/platform/core/engine/docs/BUILD-MACHINE.md](/platform/core/engine/docs/BUILD-MACHINE.md) | `crux`: the shared checkout and tree lock, the toolchain shell, moving the pin, the tree pool, build cost. |
-| [/platform/core/engine/docs/RELEASES.md](/platform/core/engine/docs/RELEASES.md) | The pinned engines, release names, the write-back flow, `DOMICILE_WRITEBACK_TOKEN`. |
+| [/platform/core/engine/docs/RELEASES.md](/platform/core/engine/docs/RELEASES.md) | The pinned engines, release names, the write-back flow, the official repin. |
 | [/platform/core/engine/docs/CONTROL-CHANNEL.md](/platform/core/engine/docs/CONTROL-CHANNEL.md) | `DomicileHost` members, typed values, adding a message or event, the command socket and dev reload. |
 | [/platform/core/engine/docs/GUARDS.md](/platform/core/engine/docs/GUARDS.md) | One line per guard, helper and spike script in the engine package's `scripts/`, by area. |
 | [/platform/core/engine/docs/SOURCE-MAP.md](/platform/core/engine/docs/SOURCE-MAP.md) | Where the surface-embedding code lives under `src/`. |

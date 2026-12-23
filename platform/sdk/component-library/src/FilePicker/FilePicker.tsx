@@ -441,7 +441,7 @@ export const FilePicker = ({ ref, request }: Props) => {
                 } else {
                   open(current);
                 }
-              } else if (event.key === "Tab" && multiple) {
+              } else if (event.key === "Tab" && !event.shiftKey && multiple) {
                 // fzf's mark: this file, and on to the next.
                 event.preventDefault();
                 if (
@@ -825,6 +825,7 @@ const crumbStyles = hstack({
 });
 
 const crumbSeparatorStyles = css({
+  _rtl: { transform: "scaleX(-1)" },
   color: "textTertiary",
   display: "inline-flex",
   marginInline: 0.5,

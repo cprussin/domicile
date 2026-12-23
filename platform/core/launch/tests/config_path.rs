@@ -195,3 +195,23 @@ fn a_toml_config_is_not_one() {
         ConfigFile::Absent(PathBuf::from(HOME_DIR))
     );
 }
+
+#[test]
+fn settings_creates_a_json_config_where_a_run_found_none() {
+    let absent = config_file(None, &env(None, Some("/home/somebody")), &nothing);
+    assert_eq!(absent.to_create(), Some(PathBuf::from(DEFAULT)));
+}
+
+#[test]
+fn settings_creates_no_config_beside_one_or_with_nowhere_to_look() {
+    let named = config_file(
+        Some(Path::new("/tmp/desk.json")),
+        &env(None, None),
+        &nothing,
+    );
+    let found = config_file(None, &env(None, Some("/home/somebody")), &tree(&[DEFAULT]));
+    let nowhere = config_file(None, &env(None, None), &nothing);
+    for config in [named, found, nowhere] {
+        assert_eq!(config.to_create(), None, "{config}");
+    }
+}

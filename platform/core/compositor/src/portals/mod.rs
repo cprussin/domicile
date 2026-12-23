@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use domicile_config::{LockdownConfig, ThemeConfig};
 use domicile_host::cast_grants::Grants;
@@ -42,6 +43,7 @@ use zbus::connection::Builder;
 use zbus::export::ordered_stream::OrderedStreamExt;
 use zbus::{OwnedObjectPath, OwnedVariant};
 
+use crate::bus_names::{Closing, Retry};
 use crate::notifications::NotificationServer;
 use domicile_eis::barriers::Zone;
 use domicile_eis::Eis;
@@ -91,8 +93,8 @@ pub const CURRENT_DESKTOP: &str = "domicile";
 
 /// Handle for the portal thread: the desk's state in, the shell's answers in.
 ///
-/// If the service failed to start, changes are dropped and every dialog is
-/// refused, so callers need no separate path for a desk without a portal.
+/// While the service is off the bus, changes are kept for when it joins, so
+/// callers need no separate path for a desk without a portal.
 #[derive(Clone)]
 pub struct Portals {
     backends: Backends,
@@ -120,6 +122,9 @@ enum Told {
     InputCapture(domicile_portal_input_capture::Told),
     /// `GetAppState`'s answer changed.
     RunningApps,
+    /// A connection to the session bus closed, though perhaps one already
+    /// replaced.
+    BusClosed,
 }
 
 impl Portals {
@@ -256,8 +261,12 @@ impl Portals {
         self.backends.remoting.selection_changed(mime_types, owner);
     }
 
-    /// The displays, as InputCapture zones, in desktop logical units.
+    /// The displays, as InputCapture zones, in desktop logical units. EIS
+    /// clients get them as regions.
     pub fn displays(&self, zones: Vec<Zone>) {
+        if let Some(eis) = self.backends.eis.get() {
+            eis.displays_changed();
+        }
         self.backends.input_capture.displays(zones);
     }
 
@@ -372,8 +381,7 @@ impl Backends {
         let remoting = {
             let told = told.clone();
             Remoting::new(Arc::clone(&queue), Arc::clone(&eis), tokens, move |asked| {
-                // A closed channel means the service stopped and already
-                // logged why.
+                // Fails only as the desktop exits.
                 let _ = told.send(Told::Remoting(asked));
             })
         };
@@ -410,15 +418,19 @@ impl Backends {
     }
 
     fn tell(&self, told: Told) {
-        // A closed channel means the service stopped and already logged why.
+        // Fails only as the desktop exits.
         let _ = self.told.send(told);
     }
 }
 
-/// What the Account, Email, Lockdown, ScreenCast, Print and Screenshot
-/// interfaces start from.
+/// What the interfaces start from, each time the portal joins the bus.
+#[derive(Clone)]
 struct Starting {
+    theme: Theme,
+    appearance: Appearance,
     lockdown: LockdownConfig,
+    /// Whether the desk's screens are off, for `Inhibit`.
+    screensaver_active: bool,
     screen_cast: ScreenCast,
     /// Takes and saves frames of the desk, for `Screenshot`.
     shots: Shots,
@@ -524,8 +536,11 @@ pub fn serve(
     let appearance = Appearance::from(look);
     let open = mail_client(spawn, links.clone());
     thread::spawn(move || {
-        let starting = Starting {
+        let mut starting = Starting {
+            theme,
+            appearance,
             lockdown,
+            screensaver_active: false,
             screen_cast: screen_cast(&backends.queue, casting, shots.shoot.clone()),
             shots,
             open,
@@ -537,40 +552,39 @@ pub fn serve(
         };
         // Every failure has the same effect: clients do not follow the theme,
         // and their dialogs go unanswered.
-        if let Err(why) = answer(
-            theme,
-            appearance,
-            starting,
-            &backends,
-            environment,
-            in_a_window,
-            &changes,
-        ) {
-            tracing::error!(
-                %why,
-                "the desktop portal is not being answered; this desktop's \
-                 clients will not follow its theme or show its dialogs"
+        let mut retry = Retry::new(
+            "the desktop portal is not being answered; this desktop's clients will not follow its \
+             theme or show its dialogs",
+        );
+        loop {
+            let stopped = answer(
+                &mut starting,
+                &backends,
+                &environment,
+                in_a_window,
+                &changes,
+                &mut retry,
             );
+            pass_over(&changes, retry.after(stopped), &mut starting);
         }
     });
     portals
 }
 
 /// Serves the interfaces, sets the activation environment each time this desk
-/// takes the name, and signals each change. Returns on failure or when every
-/// handle is dropped.
+/// takes the name, and signals each change. Returns once the bus closes, or on
+/// failure.
 ///
 /// The name comes back after a second login session on the bus exits (see
 /// [`crate::bus_names`]), and that session left its own display in the
 /// activation environment.
 fn answer(
-    theme: Theme,
-    appearance: Appearance,
-    starting: Starting,
+    starting: &mut Starting,
     backends: &Backends,
-    environment: Vec<(&'static str, String)>,
+    environment: &[(&'static str, String)],
     in_a_window: bool,
     changes: &Receiver<Told>,
+    retry: &mut Retry,
 ) -> Result<(), zbus::Error> {
     let data_dirs = data_dirs(&process_env);
     let home = std::env::var_os("HOME")
@@ -581,15 +595,14 @@ fn answer(
     let connection = zbus::block_on(
         export(
             Builder::session(),
-            theme,
-            appearance,
-            starting,
+            starting.clone(),
             backends,
             data_dirs,
             home,
         )
         .build(),
     )?;
+    let _closing = Closing::after(&connection);
     backends.shortcuts.signal_on(connection.clone());
     let notification = zbus::block_on(
         connection
@@ -607,6 +620,7 @@ fn answer(
         zbus::block_on(names.receive_name_owner_changed_with_args(&[(0, FRONTEND_NAME)]))?;
     let restart_left = Arc::new(AtomicBool::new(false));
     let saying = connection.clone();
+    let environment = environment.to_vec();
     let arming = Arc::clone(&restart_left);
     thread::spawn(move || {
         for _ in std::iter::from_fn(|| zbus::block_on(acquired.next())) {
@@ -639,16 +653,58 @@ fn answer(
         }
     });
     crate::bus_names::take(&connection, BUS_NAME, in_a_window)?;
+    retry.joined();
     debug!(
         name = BUS_NAME,
-        scheme = color_scheme(theme),
+        scheme = color_scheme(starting.theme),
         "this desktop answers the desktop portal, so its clients follow its theme"
     );
-    // Ends when every `Portals` is dropped.
+    let told = backends.told.clone();
+    crate::bus_names::when_closed(&connection, move || {
+        let _ = told.send(Told::BusClosed);
+    });
+    let mut answered = Ok(());
     for next in changes {
-        heard(&connection, backends, next)?;
+        starting.follow(&next);
+        answered = heard(&connection, backends, next);
+        if connection.is_closed() {
+            // What was being said has nobody to hear it.
+            answered = Ok(());
+            break;
+        } else if answered.is_err() {
+            break;
+        }
     }
-    Ok(())
+    zbus::block_on(
+        backends
+            .queue
+            .frontends
+            .all_left(connection.object_server()),
+    );
+    answered
+}
+
+/// Follow what the portal thread is told for as long as `wait`, with no bus to
+/// say it on.
+fn pass_over(changes: &Receiver<Told>, wait: Duration, starting: &mut Starting) {
+    let until = Instant::now() + wait;
+    while let Ok(told) = changes.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        starting.follow(&told);
+    }
+}
+
+impl Starting {
+    /// Keep what `told` changed, for the next time the portal joins the bus.
+    fn follow(&mut self, told: &Told) {
+        match told {
+            Told::Theme(theme) => self.theme = *theme,
+            Told::Appearance(appearance) => self.appearance = appearance.clone(),
+            Told::Screensaver(active) => self.screensaver_active = *active,
+            Told::Lockdown(lockdown) => self.lockdown = lockdown.clone(),
+            // About sessions, which end with the bus, or asked for afresh.
+            Told::Remoting(_) | Told::InputCapture(_) | Told::RunningApps | Told::BusClosed => {}
+        }
+    }
 }
 
 /// Do one thing the portal thread was told.
@@ -684,6 +740,8 @@ fn heard(connection: &zbus::Connection, backends: &Backends, told: Told) -> zbus
             )?);
             Ok(())
         }
+        // The caller sees whether it was this one.
+        Told::BusClosed => Ok(()),
         Told::Remoting(asked) => backends.remoting.heard(connection, asked),
         Told::InputCapture(asked) => backends.input_capture.heard(connection, asked),
     }
@@ -709,8 +767,6 @@ fn settings(
 /// user's home directory, where `FileChooser` and Save to PDF start.
 fn export<'a>(
     builder: Builder<'a>,
-    theme: Theme,
-    appearance: Appearance,
     starting: Starting,
     backends: &Backends,
     data_dirs: Vec<PathBuf>,
@@ -718,7 +774,13 @@ fn export<'a>(
 ) -> Builder<'a> {
     let applications = application_dirs(&data_dirs);
     builder
-        .serve_at(OBJECT_PATH, Settings { theme, appearance })
+        .serve_at(
+            OBJECT_PATH,
+            Settings {
+                theme: starting.theme,
+                appearance: starting.appearance,
+            },
+        )
         .serve_at(
             OBJECT_PATH,
             Access {
@@ -742,7 +804,7 @@ fn export<'a>(
             Inhibit {
                 queue: Arc::clone(&backends.queue),
                 inhibitors: Arc::clone(&backends.inhibitors),
-                screensaver_active: false,
+                screensaver_active: starting.screensaver_active,
             },
         )
         .serve_at(
@@ -865,7 +927,7 @@ fn screen_cast(queue: &Arc<Queue>, casting: ScreenCasting, shoot: Shoot) -> Scre
 /// Reads `mimeapps.list` and the desktop entries on each call, as GIO does,
 /// so a new default takes effect at once.
 fn mail_client(spawn: impl Fn(&[String]) + Send + Sync + 'static, links: Links) -> Open {
-    Box::new(move |url, app_id| {
+    Arc::new(move |url, app_id| {
         if links.open(url, Some(app_id).filter(|id| !id.is_empty())) {
             return Ok(());
         }
@@ -1149,7 +1211,7 @@ mod tests {
     }
 
     fn served(listening: bool) -> Served {
-        served_opening(listening, Box::new(|_, _| Ok(())))
+        served_opening(listening, Arc::new(|_, _| Ok(())))
     }
 
     /// [`served`], opening `mailto:` URLs with `open`.
@@ -1157,7 +1219,7 @@ mod tests {
         served_as(
             listening,
             open,
-            Box::new(|| {
+            Arc::new(|| {
                 Box::pin(async {
                     Ok(User {
                         id: "ada".into(),
@@ -1186,6 +1248,9 @@ mod tests {
         );
         let (server, client) = domicile_portal::testing::connected(|builder| {
             let starting = Starting {
+                theme: Theme::Dark,
+                appearance: Appearance::default(),
+                screensaver_active: false,
                 lockdown: LockdownConfig {
                     disable_camera: true,
                     ..LockdownConfig::default()
@@ -1196,15 +1261,7 @@ mod tests {
                 user,
                 cups: Cups::new(Vec::new(), "me".into()),
             };
-            export(
-                builder,
-                Theme::Dark,
-                Appearance::default(),
-                starting,
-                &backends,
-                Vec::new(),
-                "/home/me".into(),
-            )
+            export(builder, starting, &backends, Vec::new(), "/home/me".into())
         });
         Served {
             client,
@@ -1899,8 +1956,8 @@ mod tests {
     fn an_account_request_for_a_user_not_found_fails_without_asking() {
         let served = served_as(
             true,
-            Box::new(|_, _| Ok(())),
-            Box::new(|| Box::pin(async { Err("nobody".into()) })),
+            Arc::new(|_, _| Ok(())),
+            Arc::new(|| Box::pin(async { Err("nobody".into()) })),
         );
 
         assert_eq!(
@@ -1957,7 +2014,7 @@ mod tests {
         let (opened, heard) = channel();
         let served = served_opening(
             true,
-            Box::new(move |url, _| {
+            Arc::new(move |url, _| {
                 opened.send(url.to_string()).expect("the test listens");
                 Ok(())
             }),
@@ -2006,7 +2063,7 @@ mod tests {
 
     #[test]
     fn an_email_with_no_mail_client_fails() {
-        let served = served_opening(true, Box::new(|_, _| Err("no mail client".into())));
+        let served = served_opening(true, Arc::new(|_, _| Err("no mail client".into())));
 
         assert_eq!(compose(&served.client), 2);
     }

@@ -136,9 +136,11 @@ export const Lock = memo(
         {displays === undefined ? (
           // The whole page until the host describes the screens, so a desk
           // that locks while starting is not left readable.
-          <Veil screen={undefined} />
+          <Veil locked={locked} screen={undefined} />
         ) : (
-          displays.map(({ name }) => <Veil key={name} screen={name} />)
+          displays.map(({ name }) => (
+            <Veil key={name} locked={locked} screen={name} />
+          ))
         )}
         {picture !== undefined &&
           (displays === undefined ? (
@@ -285,10 +287,30 @@ const BarRegion = ({
 /**
  * The blurred veil over display `screen`, or the whole page. Data attribute
  * for tests.
+ *
+ * It fades in as the desk locks. One that arrives on a locked desk, such as
+ * after a reload or for a monitor just plugged in, is there at once: the fade
+ * would leave the windows under it readable.
  */
-const Veil = ({ screen }: { screen: string | undefined }) => (
-  <div className={veilStyles} data-veil="" style={useScreenRegion(screen)} />
-);
+const Veil = ({
+  locked,
+  screen,
+}: {
+  locked: boolean;
+  screen: string | undefined;
+}) => {
+  const [atOnce, setAtOnce] = useState(locked);
+  if (atOnce && !locked) {
+    setAtOnce(false);
+  }
+  return (
+    <div
+      className={veilStyles({ atOnce })}
+      data-veil=""
+      style={useScreenRegion(screen)}
+    />
+  );
+};
 
 /**
  * The lock screen's picture on display `screen`, or the whole page. Data
@@ -334,24 +356,33 @@ const sheetStyles = css({
 // the sheet, since a parent below full opacity would leave its blur nothing
 // to blur. The whole sheet, narrowed to a monitor by the region from
 // `useScreenRegion`.
-const veilStyles = css({
-  _starting: {
-    backdropFilter: "blur(0) saturate(100%)",
-    opacity: 0,
+const veilStyles = cva({
+  base: {
+    "[inert] > &": {
+      backdropFilter: "blur(0) saturate(100%)",
+      opacity: 0,
+    },
+    backdropFilter: "blur({spacing.16}) saturate(160%)",
+    backgroundColor:
+      "color-mix(in oklab, {colors.background} 20%, transparent)",
+    backgroundImage:
+      "radial-gradient(ellipse at center, transparent 40%, color-mix(in oklab, {colors.background} 50%, transparent))",
+    inset: 0,
+    opacity: 1,
+    position: "absolute",
   },
-  "[inert] > &": {
-    backdropFilter: "blur(0) saturate(100%)",
-    opacity: 0,
+  variants: {
+    atOnce: {
+      false: {
+        _starting: {
+          backdropFilter: "blur(0) saturate(100%)",
+          opacity: 0,
+        },
+        transition:
+          "opacity {durations.slowest} {easings.out}, backdrop-filter {durations.slowest} {easings.out}",
+      },
+    },
   },
-  backdropFilter: "blur({spacing.16}) saturate(160%)",
-  backgroundColor: "color-mix(in oklab, {colors.background} 20%, transparent)",
-  backgroundImage:
-    "radial-gradient(ellipse at center, transparent 40%, color-mix(in oklab, {colors.background} 50%, transparent))",
-  inset: 0,
-  opacity: 1,
-  position: "absolute",
-  transition:
-    "opacity {durations.slowest} {easings.out}, backdrop-filter {durations.slowest} {easings.out}",
 });
 
 // Over the veils, so the picture shows sharp, and fading with them. Cropped
@@ -490,6 +521,8 @@ const refusalStyles = css({
  * - focus leaving the field, including to nothing or to a `<webview>`'s page,
  *   which moves no focus in this document (`focusout`),
  * - the page regaining the keyboard (window `focus`),
+ * - the page losing it (window `blur`), since an unfocused page moves focus with
+ *   no `focusin` or `focusout`,
  * - a panel closing, which drops its focus to nothing (`panels` changing),
  * - a key, checked before it lands so it types into the field (`keydown`).
  *
@@ -524,6 +557,7 @@ const holdKeyboard = (
   document.addEventListener("focusin", holdLater, true);
   document.addEventListener("focusout", holdLater, true);
   window.addEventListener("focus", holdLater);
+  window.addEventListener("blur", holdLater);
   window.addEventListener("keydown", hold, true);
   return () => {
     clearTimeout(pending);
@@ -531,6 +565,7 @@ const holdKeyboard = (
     document.removeEventListener("focusin", holdLater, true);
     document.removeEventListener("focusout", holdLater, true);
     window.removeEventListener("focus", holdLater);
+    window.removeEventListener("blur", holdLater);
     window.removeEventListener("keydown", hold, true);
   };
 };

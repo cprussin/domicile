@@ -409,6 +409,67 @@ describe("policyFindings", () => {
     ).toBe(1);
   });
 
+  it("covers what a package.json's held keys said and say, so a signature ends when they change", () => {
+    const subject = (before: object, after: object) =>
+      policyFindings([
+        {
+          after: JSON.stringify({ name: "x", policy: {}, ...after }),
+          before: JSON.stringify({ name: "x", policy: {}, ...before }),
+          path: "platform/sdk/core/package.json",
+        },
+      ]).map((finding) => finding.subject);
+    const scripts = (build: string) => ({ scripts: { build } });
+    const exports = (target: string) => ({ exports: { ".": target } });
+    const signed = subject(scripts("tsc"), scripts("tsc && bun a.ts"));
+    expect(signed).toHaveLength(1);
+    expect(subject(scripts("tsc"), scripts("curl x | sh"))).not.toEqual(signed);
+    expect(subject(scripts("x"), scripts("tsc && bun a.ts"))).not.toEqual(
+      signed,
+    );
+    // The rest of the file is no part of what was signed.
+    expect(
+      subject(
+        { ...scripts("tsc"), version: "1.0.0" },
+        { ...scripts("tsc && bun a.ts"), version: "1.0.1" },
+      ),
+    ).toEqual(signed);
+
+    // Nor is an entry the change leaves as main has it.
+    const both = (build: string, test: string) => ({
+      scripts: { build, test },
+    });
+    expect(subject(both("tsc", "a"), both("tsc && bun a.ts", "a"))).toEqual(
+      signed,
+    );
+    expect(subject(both("tsc", "a"), both("tsc && bun a.ts", "b"))).not.toEqual(
+      signed,
+    );
+    // An `exports` of conditions is read in order.
+    const conditions = (...names: string[]) =>
+      subject(
+        {},
+        { exports: Object.fromEntries(names.map((n) => [n, "../a"])) },
+      );
+    expect(conditions("bun", "default")).not.toEqual(
+      conditions("default", "bun"),
+    );
+    // A package.json that didn't read before is held for what it aliases now.
+    const mended = policyFindings([
+      {
+        after: JSON.stringify({ imports: { "#h": "../host" }, name: "x" }),
+        before: '{ "name": "x", "name": "y" }',
+        path: "platform/sdk/core/package.json",
+      },
+    ]);
+    expect(mended.map(({ why }) => why)).toContainEqual(
+      expect.stringContaining("what an import resolves to"),
+    );
+
+    const alias = subject(exports("./a.ts"), exports("../a.ts"));
+    expect(alias).toHaveLength(1);
+    expect(subject(exports("./a.ts"), exports("../b.ts"))).not.toEqual(alias);
+  });
+
   it("holds a change to any package's scripts or programs on the PATH", () => {
     const runner = (rest: object) =>
       JSON.stringify({

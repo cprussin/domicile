@@ -2,7 +2,13 @@ import { useCallback, useState } from "react";
 
 import type { RowMotion } from "./LeavingRow";
 import type { Row } from "./leaving-rows";
-import { closedOver, nextRows, slidOut, withRises } from "./leaving-rows";
+import {
+  arrived,
+  closedOver,
+  nextRows,
+  slidOut,
+  withRises,
+} from "./leaving-rows";
 
 /** A row to draw, and how its `LeavingRow` moves. */
 export type MovingRow<T> = Row<T> & { motion: RowMotion };
@@ -42,6 +48,15 @@ export const useLeavingRows = <T, K>(
     },
     [keyOf],
   );
+  const onArrived = useCallback(
+    (key: K) => {
+      setDrawn((current) => ({
+        ...current,
+        rows: arrived(current.rows, key, keyOf),
+      }));
+    },
+    [keyOf],
+  );
   const onSlid = useCallback(
     (key: K, room: number) => {
       setDrawn((current) => ({
@@ -67,6 +82,9 @@ export const useLeavingRows = <T, K>(
       motion: {
         arriving: row.arriving,
         leaving: row.leaving,
+        onArrived: () => {
+          onArrived(keyOf(row.item));
+        },
         onClosed: () => {
           onClosed(keyOf(row.item));
         },

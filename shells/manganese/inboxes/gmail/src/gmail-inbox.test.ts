@@ -3,7 +3,8 @@ import {
   InboxKind,
   InboxReading,
 } from "@domicile-desktop/manganese-notifications/inbox";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { AppReuse } from "@domicile-desktop/sdk/desktop/browser";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 
 import { gmailInbox } from "./gmail-inbox";
 
@@ -34,7 +35,7 @@ describe(gmailInbox, () => {
   });
 
   it("reads signed out before the account signs in", async () => {
-    const watch = inbox().read(new FakeDomicileHost().domicile);
+    const watch = inbox().read(new FakeDesktop().domicile);
 
     const reading = await new Promise((resolve) => {
       const stop = watch.subscribe(() => {
@@ -47,54 +48,50 @@ describe(gmailInbox, () => {
   });
 
   it("is one watch per desktop", () => {
-    const { domicile } = new FakeDomicileHost();
+    const { domicile } = new FakeDesktop();
     const gmail = inbox();
 
     expect(gmail.read(domicile)).toBe(gmail.read(domicile));
   });
 
   it("signs a signed-out account in", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     const gmail = inbox();
     const stop = gmail.read(fake.domicile).subscribe(() => undefined);
 
     gmail.open(fake.domicile, InboxReading.SignedOut());
     stop();
 
-    expect(fake.calls[0]?.[0]).toBe("openBrowserWindow");
+    expect(fake.calls[0]?.[0]).toBe("browser.open");
     expect(String(fake.calls[0]?.[1])).toStartWith(
       "https://accounts.google.com/",
     );
   });
 
   it("opens the account's inbox in its own Gmail window, or brings it up", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
 
     inbox().open(fake.domicile, InboxReading.Counted(12, 3));
 
     expect(fake.calls).toEqual([
       [
-        "openAppWindow",
+        "browser.openApp",
         "https://mail.google.com/mail/?authuser=me%40example.com",
-        "gmail:me@example.com",
-        "focus",
-        "",
+        { id: "gmail:me@example.com", reuse: AppReuse.Focus },
       ],
     ]);
   });
 
   it("writes email in the account's Gmail window, with a new message from the link", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
 
     inbox().write?.(fake.domicile, "mailto:a@example.com", EMAIL);
 
     expect(fake.calls).toEqual([
       [
-        "openAppWindow",
+        "browser.openApp",
         "https://mail.google.com/mail/?authuser=me%40example.com&extsrc=mailto&url=mailto%3Aa%40example.com",
-        "gmail:me@example.com",
-        "navigate",
-        "",
+        { id: "gmail:me@example.com", reuse: AppReuse.Navigate },
       ],
     ]);
   });

@@ -179,10 +179,11 @@ describe(modulePolicies, () => {
     });
   });
 
-  it("fails on a module id that is not a file", () => {
-    expect(() => modulePolicies(["virtual:x"], tree({}), "/w")).toThrow(
-      "virtual:x is neither a file nor the bundler's own",
-    );
+  it("gives a module that is no file nothing, as the bundler's own", () => {
+    const ids = ["/@virtual/x", "virtual:x"];
+    expect(
+      modulePolicies(ids, tree({}), "/w", undefined, undefined, () => false),
+    ).toEqual({ generated: ids, packages: {} });
   });
 
   // A desk config's files may be links into the nix store or a dotfiles

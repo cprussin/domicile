@@ -34,6 +34,18 @@ fn a_desk_that_configured_no_keyboard_gets_nobodys_layout() {
 }
 
 #[test]
+fn a_nul_in_a_setting_is_refused_where_it_is() {
+    // It would end up in a C string, which can't hold one.
+    let refused = |text: &str| Config::parse(text).unwrap_err().to_string();
+    let why = refused(r#"{ "input": { "keyboard": { "xkb_options": ["a", "b\u0000"] } } }"#);
+    assert!(why.contains("input.keyboard.xkb_options[1]"), "{why}");
+    let why = refused(r#"{ "output": { "displays": [{ "name": "a\u0000b", "size": [1, 1] }] } }"#);
+    assert!(why.contains("output.displays[0].name"), "{why}");
+    // What a shell keeps of its own is its business.
+    assert!(Config::parse(r#"{ "shell_options": { "a": "\u0000" } }"#).is_ok());
+}
+
+#[test]
 fn a_desk_that_states_a_keyboard_gets_that_one() {
     // A layout other than `us` comes only from the config.
     let text = r#"
@@ -755,6 +767,11 @@ fn a_desk_that_says_nothing_about_profiles_has_a_default_and_a_private_one() {
     assert_eq!(browser.default_private_profile, "private");
     assert!(!browser.profiles["default"].private);
     assert!(browser.profiles["private"].private);
+    // Dark enough for the 14px white name the address bar draws on it.
+    assert_eq!(
+        browser.profiles["default"].color,
+        AccentColor([0x0f, 0x76, 0x6e])
+    );
     assert!(browser.sites.is_empty());
 }
 
@@ -1731,6 +1748,41 @@ fn a_write_to_another_file_beside_the_config_does_not_reload() {
         watcher.rx.recv_timeout(Duration::from_millis(500)).is_err(),
         "reloaded for another file"
     );
+}
+
+#[test]
+fn an_edit_of_the_file_a_config_links_to_reloads_even_after_the_link_moves() {
+    let dir = tempfile::tempdir().unwrap();
+    let at = |name: &str| dir.path().join(name);
+    for folder in ["desk", "dotfiles", "other"] {
+        std::fs::create_dir(at(folder)).unwrap();
+        std::fs::write(at(folder).join("mine.json"), "{}").unwrap();
+    }
+    let link = at("desk/domicile.json");
+    std::os::unix::fs::symlink("../dotfiles/mine.json", &link).unwrap();
+    let watcher = domicile_config::watch(&link).unwrap();
+    // The last reload, once none has come for a while.
+    let reloaded = || {
+        let mut last = watcher.rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        while let Ok(next) = watcher.rx.recv_timeout(Duration::from_millis(300)) {
+            last = next;
+        }
+        last.unwrap().config().output.max_scale
+    };
+
+    std::fs::write(
+        at("dotfiles/mine.json"),
+        r#"{ "output": { "max_scale": 3 } }"#,
+    )
+    .unwrap();
+    assert_eq!(reloaded(), 3);
+
+    // Replaced whole, as home-manager does.
+    std::os::unix::fs::symlink(at("other/mine.json"), at("desk/new")).unwrap();
+    std::fs::rename(at("desk/new"), &link).unwrap();
+    assert_eq!(reloaded(), 2);
+    std::fs::write(at("other/mine.json"), r#"{ "output": { "max_scale": 4 } }"#).unwrap();
+    assert_eq!(reloaded(), 4);
 }
 
 // ---- output ---------------------------------------------------------------

@@ -9,24 +9,21 @@ shows both.
 ## The Settings app
 
 Open **Settings** from the launcher. A change applies at once and is saved to
-your config file.
+your config file, which the first change creates.
 
 | Page | What's there |
 |---|---|
-| Appearance | [Theme, accent color, contrast, motion, icons](APPEARANCE.md) |
-| Keyboard | [Layouts](#keyboard-layout) |
+| Appearance | [Theme, accent color, contrast, motion, icons, fonts](APPEARANCE.md), and **Desktop options**, Manganese's own: the [clock](TOP-BAR.md#the-clock), [night light and brightness](MONITORS.md#night-light) |
 | Displays | [Monitor profiles](MONITORS.md) |
+| Keyboard | [Layouts](#keyboard-layout) |
+| Touchpad & mouse | [Speed, scrolling, clicks and the pointer](#touchpad-and-mouse) |
 | Power & lock | [Blank and lock when away](LOCK-AND-IDLE.md) |
-| Privacy | [What sites can learn about you](BROWSER.md#privacy), and [what apps are asked not to do](#privacy) |
-| Launcher | [Files left out of the search](LAUNCHER.md#leave-files-out) |
-| Startup | [Apps to start when you log in](#start-apps-when-you-log-in) |
-| Shell | Manganese's own options: the [clock](TOP-BAR.md#the-clock), [night light and brightness](MONITORS.md#night-light) |
-| Extensions | [Browser extensions](BROWSER.md#extensions) |
+| Apps | [Apps to start when you log in](#start-apps-when-you-log-in), [files left out of the search](LAUNCHER.md#leave-files-out), and [what apps are asked not to do](#privacy) |
 | Profiles | [Browser profiles](BROWSER.md#profiles) |
+| Privacy | [What sites can learn about you](BROWSER.md#privacy), and [what they may do and store](BROWSER.md#history-and-site-data) |
+| Extensions | [Browser extensions](BROWSER.md#extensions) |
 | Agents | [Agents](AGENTS.md) that can use the desktop |
-| Site permissions, Site data | [What sites may do and store](BROWSER.md#history-and-site-data) |
-| Code | The config file, in a text editor |
-| Troubleshooting | [Logs to send with a bug report](TROUBLESHOOTING.md#still-stuck) |
+| Advanced | The config file, in a text editor, and [logs to send with a bug report](TROUBLESHOOTING.md#still-stuck) |
 
 ### Chromium flags
 
@@ -125,6 +122,28 @@ first:
 
 With more than one keymap, the [top bar](TOP-BAR.md) shows which you are on.
 Click it to pick another.
+
+## Touchpad and mouse
+
+<!-- tab: Settings app -->
+
+Open **Settings**, then **Touchpad & mouse**. A change applies to every
+touchpad or mouse you have, at once.
+
+<!-- tab: Config file -->
+
+```json
+{
+  "input": {
+    "touchpad": { "natural_scroll": true, "speed": 0.3, "click_method": "clickfinger" },
+    "mouse": { "accel_profile": "flat" }
+  }
+}
+```
+
+Every key: [touchpads and mice](../SHELL-CONFIG.md#touchpads-and-mice).
+
+<!-- /tabs -->
 
 ## Start apps when you log in
 

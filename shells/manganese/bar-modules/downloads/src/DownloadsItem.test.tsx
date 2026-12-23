@@ -190,7 +190,7 @@ describe("DownloadsItem", () => {
       });
       await open("Downloading 1 file, 23%");
       await userEvent.click(
-        row("photos.zip").getByRole("button", { name: "Cancel" }),
+        row("photos.zip").getByRole("button", { name: "Cancel photos.zip" }),
       );
 
       expect(await canceled).toBe(PHOTOS.id);
@@ -207,7 +207,7 @@ describe("DownloadsItem", () => {
       });
       await open();
       await userEvent.click(
-        row("invoice.pdf").getByRole("button", { name: "Open" }),
+        row("invoice.pdf").getByRole("button", { name: "Open invoice.pdf" }),
       );
 
       expect(await opened).toBe(INVOICE.path);
@@ -219,7 +219,9 @@ describe("DownloadsItem", () => {
       });
       await open();
       await userEvent.click(
-        row("invoice.pdf").getByRole("button", { name: "Show in folder" }),
+        row("invoice.pdf").getByRole("button", {
+          name: "Show invoice.pdf in folder",
+        }),
       );
 
       expect(await shown).toBe(INVOICE.path);
@@ -231,7 +233,9 @@ describe("DownloadsItem", () => {
       });
       await open();
       await userEvent.click(
-        row("broken.iso").getByRole("button", { name: "Remove from list" }),
+        row("broken.iso").getByRole("button", {
+          name: "Remove broken.iso from list",
+        }),
       );
 
       expect(await removed).toBe(BROKEN.id);
@@ -361,7 +365,7 @@ describe("DownloadsItem", () => {
       item([INVOICE], { onOpen: () => Promise.resolve(OpenResult.NoApp) });
       await open();
       await userEvent.click(
-        row("invoice.pdf").getByRole("button", { name: "Open" }),
+        row("invoice.pdf").getByRole("button", { name: "Open invoice.pdf" }),
       );
 
       expect(
@@ -373,7 +377,9 @@ describe("DownloadsItem", () => {
       const notes = download({ id: "NOTES" });
       item([notes], { onOpen: () => Promise.resolve(OpenResult.NoApp) });
       await open();
-      await userEvent.click(row("NOTES").getByRole("button", { name: "Open" }));
+      await userEvent.click(
+        row("NOTES").getByRole("button", { name: "Open NOTES" }),
+      );
 
       expect(
         await screen.findByText("No app on this computer can open this file."),

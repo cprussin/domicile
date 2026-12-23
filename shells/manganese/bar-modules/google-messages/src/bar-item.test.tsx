@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { BarContext } from "@domicile-desktop/manganese-bar/bar-context";
 import { PanelKeyboardContext } from "@domicile-desktop/manganese-bar/panel-keyboard";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import {
   WEBVIEW_FOCUS_REQUEST_EVENT,
   WEBVIEW_LOADING_CHANGE_EVENT,
@@ -26,7 +26,7 @@ const ignoreKeyboard = () => () => undefined;
 
 /** The item on a bar for each of `screens`, on one desktop. */
 const onBars = (
-  fake: FakeDomicileHost,
+  fake: FakeDesktop,
   screens: readonly string[],
   hold: () => () => void = ignoreKeyboard,
 ) => (
@@ -73,7 +73,7 @@ const loadWith = (unread: number) => {
 describe("GoogleMessages", () => {
   it("loads Messages in the user's storage before it is opened, hidden", () => {
     // The engine denies notifications to a page in a partition.
-    render(onBars(new FakeDomicileHost(), ["left"]));
+    render(onBars(new FakeDesktop(), ["left"]));
 
     expect(page()).toHaveAttribute("src", "https://messages.google.com/web/");
     expect(page()).not.toHaveAttribute("partition");
@@ -81,7 +81,7 @@ describe("GoogleMessages", () => {
   });
 
   it("counts Messages' unread conversations, read from its page", async () => {
-    render(onBars(new FakeDomicileHost(), ["left", "right"]));
+    render(onBars(new FakeDesktop(), ["left", "right"]));
 
     loadWith(2);
 
@@ -93,7 +93,7 @@ describe("GoogleMessages", () => {
   });
 
   it("is round, like the bar's other icon buttons, with or without a count", async () => {
-    render(onBars(new FakeDomicileHost(), ["left"]));
+    render(onBars(new FakeDesktop(), ["left"]));
     const isRound = (button: HTMLElement) => {
       expect(button.className).toContain(css({ inlineSize: 7 }));
       expect(button.className).toContain(css({ padding: 0 }));
@@ -105,17 +105,18 @@ describe("GoogleMessages", () => {
   });
 
   it("shows the page when pressed", async () => {
-    render(onBars(new FakeDomicileHost(), ["left"]));
+    render(onBars(new FakeDesktop(), ["left"]));
 
     await userEvent.click(screen.getByRole("button", { name: "Messages" }));
 
     expect(page()).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "Messages" })).toBeVisible();
   });
 
   it("keeps the keyboard while open", async () => {
     const held = new Promise<void>((resolve) => {
       render(
-        onBars(new FakeDomicileHost(), ["left"], () => {
+        onBars(new FakeDesktop(), ["left"], () => {
           resolve();
           return () => undefined;
         }),
@@ -128,7 +129,7 @@ describe("GoogleMessages", () => {
   });
 
   it("draws one page for every bar, and shows it from any of them", async () => {
-    render(onBars(new FakeDomicileHost(), ["left", "right"]));
+    render(onBars(new FakeDesktop(), ["left", "right"]));
 
     const [, right] = screen.getAllByRole("button", { name: "Messages" });
     await userEvent.click(right as HTMLElement);
@@ -137,7 +138,7 @@ describe("GoogleMessages", () => {
   });
 
   it("keeps a page when the bar that drew it goes", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     const { rerender } = render(onBars(fake, ["left", "right"]));
 
     rerender(onBars(fake, ["right"]));
@@ -146,7 +147,7 @@ describe("GoogleMessages", () => {
   });
 
   it("shows the page when it asks to be shown, as on a press of its notification", async () => {
-    render(onBars(new FakeDomicileHost(), ["left"]));
+    render(onBars(new FakeDesktop(), ["left"]));
 
     act(() => {
       page().dispatchEvent(new Event(WEBVIEW_FOCUS_REQUEST_EVENT));
@@ -158,7 +159,7 @@ describe("GoogleMessages", () => {
   });
 
   it("reloads the page when the network comes back, as it may have loaded offline", () => {
-    render(onBars(new FakeDomicileHost(), ["left"]));
+    render(onBars(new FakeDesktop(), ["left"]));
     let reloads = 0;
     Object.assign(page(), {
       reload: () => {
@@ -174,7 +175,7 @@ describe("GoogleMessages", () => {
   });
 
   it("asks the page's permission requests above it", async () => {
-    render(onBars(new FakeDomicileHost(), ["left"]));
+    render(onBars(new FakeDesktop(), ["left"]));
     await userEvent.click(screen.getByRole("button", { name: "Messages" }));
 
     fireEvent(

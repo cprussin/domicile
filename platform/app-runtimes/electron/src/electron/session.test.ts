@@ -16,17 +16,19 @@ import { createSessionCalls } from "./session-calls.ts";
 import type { WebRequestMessage } from "./web-request.ts";
 import { createWebRequests } from "./web-request.ts";
 
-const setUp = () => {
+const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
   const sent: (
     | ProtocolRequest
     | WebRequestMessage
     | SessionCallMessage
     | PermissionMessage
   )[] = [];
-  const calls = createSessionCalls(
-    (m) => sent.push(m),
-    () => "Notes/1 Electron/45",
-  );
+  const calls =
+    given ??
+    createSessionCalls(
+      (m) => sent.push(m),
+      () => "Notes/1 Electron/45",
+    );
   const created: unknown[] = [];
   const sessions = createSessions(
     createProtocols((r) => sent.push(r), NETWORK),
@@ -471,5 +473,66 @@ describe(createSessions, () => {
     expect(sessions.defaultSession.getUserAgent()).toBe("Claude/1");
     expect(await cleared).toBeUndefined();
     expect(await cookies).toEqual([]);
+  });
+
+  describe("fetch", () => {
+    /** Sessions whose engine keeps a cookie only for the site of its URL. */
+    const keeping = (site: string) => {
+      const kept: unknown[] = [];
+      const calls: ReturnType<typeof createSessionCalls> = createSessionCalls(
+        (message) => {
+          const { call } = message;
+          if (message.method === "cookies_get") {
+            calls.hear({ call, result: [], type: "session_result" });
+          } else if (message.method === "cookies_set") {
+            const { domain, name, url } = message.details;
+            if (domain === undefined || domain === site) {
+              kept.push([name, url]);
+              calls.hear({ call, result: null, type: "session_result" });
+            } else {
+              calls.hear({ call, error: "refused", type: "session_result" });
+            }
+          }
+        },
+        () => "",
+      );
+      const { sessions } = setUp(calls);
+      return { kept, session: sessions.defaultSession };
+    };
+
+    it("answers with the response when the engine refuses one of its cookies, and keeps the rest", async () => {
+      using server = Bun.serve({
+        fetch: () =>
+          new Response("hi", {
+            headers: [
+              ["set-cookie", "a=1; Domain=elsewhere.test"],
+              ["set-cookie", "b=2"],
+            ],
+          }),
+        port: 0,
+      });
+      const url = `http://localhost:${server.port}/`;
+      const { kept, session } = keeping("localhost");
+
+      const response = await session.fetch(url);
+
+      expect(await response.text()).toBe("hi");
+      expect(kept).toEqual([["b", url]]);
+    });
+
+    it("keeps a cookie for the site a redirect led to", async () => {
+      using server = Bun.serve({
+        fetch: ({ url }) =>
+          new URL(url).hostname === "localhost"
+            ? Response.redirect(`http://127.0.0.1:${new URL(url).port}/end`)
+            : new Response("hi", { headers: { "set-cookie": "a=1" } }),
+        port: 0,
+      });
+      const { kept, session } = keeping("127.0.0.1");
+
+      await session.fetch(`http://localhost:${server.port}/`);
+
+      expect(kept).toEqual([["a", `http://127.0.0.1:${server.port}/end`]]);
+    });
   });
 });

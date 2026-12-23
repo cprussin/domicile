@@ -6,6 +6,7 @@ import { HandPalmIcon } from "@phosphor-icons/react/dist/ssr/HandPalm";
 import { KeyboardIcon } from "@phosphor-icons/react/dist/ssr/Keyboard";
 import { LockIcon } from "@phosphor-icons/react/dist/ssr/Lock";
 import { MonitorIcon } from "@phosphor-icons/react/dist/ssr/Monitor";
+import { MouseIcon } from "@phosphor-icons/react/dist/ssr/Mouse";
 import { PaletteIcon } from "@phosphor-icons/react/dist/ssr/Palette";
 import { PuzzlePieceIcon } from "@phosphor-icons/react/dist/ssr/PuzzlePiece";
 import { RobotIcon } from "@phosphor-icons/react/dist/ssr/Robot";
@@ -24,6 +25,8 @@ export const PageIcon = ({ page }: { page: PageId }) => {
       return <MonitorIcon size={18} />;
     case PageId.Keyboard:
       return <KeyboardIcon size={18} />;
+    case PageId.Pointer:
+      return <MouseIcon size={18} />;
     case PageId.Power:
       return <LockIcon size={18} />;
     case PageId.Apps:

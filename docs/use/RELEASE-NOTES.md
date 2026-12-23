@@ -12,7 +12,8 @@ _Unreleased_
 The repositories are signed with a new key. Download it again before updating, or your package manager refuses the update:
 
 - Debian and Ubuntu: `sudo curl -fsSL -o /etc/apt/keyrings/domicile.asc https://packages.domicile-desktop.com/domicile.asc`
-- Fedora and openSUSE: `sudo rpm --import https://packages.domicile-desktop.com/domicile.asc`
+- Fedora: `sudo rpm --import https://packages.domicile-desktop.com/domicile.asc`, then answer yes when `sudo dnf upgrade` asks to import it
+- openSUSE: `sudo rpm --import https://packages.domicile-desktop.com/domicile.asc`
 - Arch: `curl -fsSL -o domicile.asc https://packages.domicile-desktop.com/domicile.asc`, then `sudo pacman-key --add domicile.asc` and `sudo pacman-key --lsign-key "$(gpg --show-keys --with-colons domicile.asc | awk -F: '/^fpr/ {print $10; exit}')"`
 
 Installs through Nix need nothing.
@@ -35,9 +36,9 @@ Keep working while an AI agent uses your desktop. Each agent gets its own pointe
 
 [Agents](AGENTS.md)
 
-### Ads, trackers and popups blocked
+### Privacy and ad blocking
 
-Browser windows now block ads, trackers, cookie banners and unwanted popups out of the box, using uBlock Origin's lists, so pages load faster and nothing needs installing. When a site breaks, the shield in the address field shows what was blocked and turns blocking off for that site. Choose how strict each profile is in Settings, under Privacy.
+Browser windows now block ads, trackers, cookie banners and unwanted popups out of the box, using uBlock Origin's lists, so pages load faster and nothing needs installing. Sites also can't follow you with other sites' cookies, tracking links or the details of your device. When a site breaks, the shield in the address field shows what was blocked and turns blocking off for that site. Choose how strict each profile is in Settings, under Privacy.
 
 [Privacy](BROWSER.md#privacy)
 
@@ -72,6 +73,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 #### Browser
 
+- Browser windows run Chromium 162, up from 160.
 - Spotify, Netflix and other DRM-protected media now play.
 - Meta+Shift+T reopens the last window you closed, where it was and with its history. Meta+T opens the launcher. [Keys](KEYS.md)
 - Ctrl+L and Alt+D jump to the address field, as in Chrome. [Keys](KEYS.md#in-a-browser-window)
@@ -94,16 +96,22 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 #### Desktop
 
+- The screen still locks when `lock.pam_service` names a service this computer lacks. [Locking and sleep](LOCK-AND-IDLE.md)
 - Resting the pointer on a background tab shows a picture of its page, and on a workspace number in the bar, the names of its windows. [Windows and workspaces](WINDOWS.md)
 - Choose your own buttons on tabs and tab rails in your config, such as a **+** that opens a terminal. [Windows](WINDOWS.md#change-a-tabs-buttons)
 - Settings has fewer pages, in groups, and a search: press / and type what you want to change. [Configure](CONFIGURE.md)
+- Settings has a Touchpad & mouse page: speed, scrolling, clicks and the pointer. [Touchpad and mouse](CONFIGURE.md#touchpad-and-mouse)
 - Turn Chromium's flags on and off in Settings › Advanced. If one stops the browser from starting, the desktop starts without your flags. [Chromium flags](CONFIGURE.md#chromium-flags) · [#3338](https://github.com/cprussin/domicile/issues/3338)
+- Settings lists the icon and pointer themes you have installed, and sets the fonts apps follow. [Appearance](APPEARANCE.md)
+- Drag your monitors into place in Settings, or move them with the arrow keys. [Monitors](MONITORS.md)
 - Settings can change a config file it can't write, such as home-manager's, until the desktop restarts. [Configure](CONFIGURE.md)
 - The tray's menu groups icons into shown, hidden and turned off.
 - Enter in the launcher on a file no app opens asks which of your apps to open it with. [The launcher](LAUNCHER.md)
+- History has a calendar to go to a day, and a list of sites to see one at a time. [Browser](BROWSER.md#history-and-site-data)
 - Closing tabs one after another keeps the next close button under the pointer, as in Chrome.
 - Codex can connect as a local server, which answers about 40 times faster than a ChatGPT connector. [Agents](AGENTS.md#codex)
 - Agents can't see your private windows, even in screenshots.
+- Giving an agent the entire desktop is now called Full control, and warns you first. [Agents](AGENTS.md)
 
 ### Fixes
 
@@ -120,6 +128,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Claude desktop 18.19841.1 and later open again.
 - Apps made for an older Node.js no longer stop as they start.
 - VSCodium picks up your login shell's environment.
+- An app started from a terminal, such as `slack`, runs on the desktop's browser too, instead of as a second copy.
 - After a download from Claude, the next Save dialog opens in the folder you last saved to.
 
 #### Browser
@@ -134,6 +143,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Typing `@prussin.net` or `what is example.com` in the launcher or an address bar searches for it, instead of opening a site.
 - Password managers such as Bitwarden offer a site's logins as soon as you click its login field.
 - Hidden tabs no longer flash the old theme when you show them.
+- History shows the pages you visit while it's open.
 - Wi-Fi sign-in pages, as at a hotel, open even on slow networks.
 - A web app or extension window asks before a site uses your camera, microphone or location, instead of leaving the page waiting forever.
 - Sites that notify often, such as Google Messages, keep their permission to show notifications.
@@ -146,12 +156,14 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Google Chrome and similar apps no longer freeze. [#2458](https://github.com/cprussin/domicile/issues/2458)
 - Windows no longer tear or show their popups a frame early.
 - After a graphics crash, app windows and every screen come back instead of staying blank.
-- Many ways for a misbehaving web page, app or extension to take the desktop down are fixed.
+- A video player in a huge window no longer uses all your memory on a computer with no graphics card.
+- Many ways for a misbehaving web page, app or extension to crash or freeze the desktop are fixed.
 - `domicile open --profile private` works right after the desktop starts.
 - A window that draws faster than your screen, such as a game, no longer keeps stale patches where it skipped a frame.
 - App popups that resize, such as Chrome's address bar suggestions, no longer look stretched.
 - Press Escape while dragging a tab or tiled window to put it back. A tab drag the system cancels goes back too, and tab groups stay solid while merging.
 - Dragging a group of one tab by its tab rail moves just the tab, so dropping it in another group adds a tab rather than a group inside a tab.
+- Windows stay put when you connect or disconnect a monitor, or start or end an Extend desktop cast, instead of sliding around. Picture-in-picture videos keep their place too.
 - A program asking for a password on the console can no longer freeze the desktop.
 - A menu an agent opens in a window you can't see, such as a dropdown on another workspace, no longer shows on your screen.
 - A window an agent's page opens works for the agent straight away, even on a workspace nobody is on. It used to have no size until you went there, so the agent couldn't click in it.
@@ -164,8 +176,11 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Sharing an app's window or a monitor in a browser call no longer adds a "Screen cast sound" microphone, which the call could switch to and mute you.
 - Starting a new share no longer hangs every dialog.
 - Closing a browser window while you pick what to share or screenshot no longer picks a different window.
+- Sharing part of a window shares the part you picked.
+- A screenshot taken while a monitor changes size no longer crashes the desktop.
 - Sharing a background tab keeps a steady 60 frames a second without loading the computer.
 - Sharing a monitor sends no more frames a second than the monitor refreshes.
+- Sharing a screen on a computer without graphics acceleration no longer slows down the desktop.
 - Paused recordings keep everything after you resume, and the file plays to the end.
 - Casting to a Miracast TV starts on Debian, Ubuntu, Fedora, openSUSE and Arch, whose packages left out the file that starts it.
 - Casting to a TV with the engine flag `--enable-native-gpu-memory-buffers` no longer restarts every 16 seconds.
@@ -179,6 +194,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Try again in Settings reconnects right away when the relay can't be reached, and a certificate problem stays on show after the relay comes back.
 - A relay that takes the connection but never answers no longer leaves your desktop unreachable until it restarts.
 - An agent you sign out stays signed out when another one connects.
+- An agent on the web stays signed in when your connection drops as it renews its sign-in.
 - Agents' broken connections close, instead of piling up as you move between networks.
 - Settings lists an agent only while it's signed in, not after 30 days unused.
 - The relay and your desktop limit how many connections and agents that never sign in they hold, and an agent's session is only its own.
@@ -187,42 +203,60 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 - `domicile inhibit-idle` stops its command when it's stopped, instead of leaving the command running.
 - Intel Haswell graphics, such as a Surface Pro 3, show the desk instead of a black screen.
+- Notifications clear when you switch to the window they came from, Claude Desktop's included.
+- Running out of memory closes a page, not the whole desktop.
 - Notifications clear when you switch to the window they came from.
+- Dozens of notifications arriving at once with the drawer open hold up the desktop for less time.
 - Claude Desktop's notifications clear when you switch to its window.
+- Many notifications waiting at once no longer freeze the desktop.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
 - The lock screen's passphrase field keeps focus, also after you close the lid or switch monitors.
 - Switching workspaces right after login sticks.
 - The overview opens without a hitch the first time, also with an empty bar.
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
+- Settings keeps your changes on a desktop with no config file: the first one creates it. [Configure](CONFIGURE.md#the-settings-app)
 - The launcher finds files you just saved, and previews sites signed in to the row's profile.
 - Bar panels stay on their own screen and resize smoothly.
+- After you unplug a monitor you changed with `domicile configure-display`, the monitors you plug in next work again.
 - The launcher, clipboard and dialogs stay on the monitor they opened on, instead of jumping between monitors with your pointer, and your other monitors stay usable. The screenshot picker covers every monitor. [Windows](WINDOWS.md#tiling)
 - A bar panel you open right after clicking in a browser window no longer shuts as it opens.
+- With a keyboard, focus follows you into a panel's details and back out, and a notification you can open shows when it has focus.
+- Screen readers and agents hear each bar panel's name, which window a title bar's buttons belong to, and which download or notification a button acts on.
+- Shift+Tab leaves the filter box when you pick several files.
 - Text files no app claims open in your text editor.
 - Printing some of an app's pages prints those pages, instead of the wrong ones or none, and a document with a very long title prints.
+- Offline, the screenshot and screen sharing pickers show a plain icon for a site whose icon can't load, instead of a broken image.
 - File dialogs keep an app's "All files (*.*)" filter, start its options at their first choice, and save files whose names aren't UTF-8 under their own names.
 - Sandboxed apps' notifications show formatted text instead of an empty body, and can carry their own icons.
 - The screen blanks and locks again after the desktop portal service restarts while an app, such as a video player, kept it awake.
+- Plugging in a monitor while the screens are off no longer keeps your computer busy until they wake.
 - Dialogs, screen shares, remote control and app shortcuts end when the desktop portal service stops, instead of staying up until you log out.
 - One printer that doesn't answer no longer empties the print dialog's list.
 - An app's print, account or shortcuts dialog no longer appears or stays up after the app gave up on it.
 - An app can change your wallpaper after the last picture's copy was deleted.
+- Settings keeps every change when you make several quickly, and puts back a field whose change the desktop refused.
+- The desktop and Settings pick up edits to a config that is a link, as in a dotfiles folder. Settings also keeps working while its folder picker is open or logs are being saved.
+- Adding `localhost:3000` in Settings, under Site permissions, adds it as http.
+- Settings names a site served over `http` by its whole address, under Site permissions, so it reads apart from the `https` one.
+- Removing a site in Settings, under Site permissions, also removes what you allowed it while the page was open.
+- The code editor in Settings keeps what you type while it saves and while you visit other pages, and still warns that the file changed elsewhere after you switch tabs.
+- The cast panel lists your TVs again after the Miracast service restarts.
 - The desktop uses less CPU when no sound server is running.
+- In light mode, warnings in the bar, such as Bluetooth being unavailable, are easy to see.
+- The battery and Bluetooth appear in the bar when their system services start after you log in.
 - After an update from your package manager, a desktop with its own config runs the new manganese at the next start, instead of keeping the old one until you edit the config.
 - After you edit a stylesheet, font or image that your config's CSS names, the desktop runs your change at the next start, instead of keeping the old build.
+- Red buttons in dark mode, the default profile's name and warnings in light mode are easier to read, and the buttons at the end of a tab strip are easier to press.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
+- After a crash with a mistake in your config, the desktop comes back on the last config that worked instead of not starting.
 - If the browser crashes and its restart fails too, the desktop starts the browser again instead of restarting itself and closing your apps.
 - After you pick a date or time on a page, typing goes to the page again.
 - In a page's time picker, the arrow keys, Home and End change the hour and minute, and Tab goes straight to the next column.
 - Screen readers hear how many matches a page search has, and a locked desktop's wait once instead of every second.
-- `domicile logs` no longer fills with two harmless engine messages, one of them logged many times a second during video calls.
-- `domicile logs` no longer shows a few more harmless engine messages, such as a site whose secure connection failed.
-- `domicile logs` no longer shows an error when you cancel a screenshot, or when your computer has no Wi-Fi Direct for casting.
 - Ads, players and other parts of a page that come from another site flash white less often as they change or close.
-- `domicile set-log-level debug` no longer floods `domicile logs` with Chromium's own debug lines, and a screenshot copied by a key binding no longer adds a line.
-- `domicile logs` no longer shows errors from a video call's connection dropping after a resume, or from a thread priority request for a thread that already ended.
+- `domicile logs` no longer fills with harmless messages, such as those from video calls and resumes, a canceled screenshot or a computer without Wi-Fi Direct, and `domicile set-log-level debug` no longer adds Chromium's own debug lines.
 
-Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf) & [Lillecarl](https://github.com/Lillecarl)
+Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
 
 ## 1.3.0
 

@@ -89,6 +89,17 @@ pub fn builder(
     )
 }
 
+/// The project `file`, an absolute path, is in, as the builder finds it
+/// (`tools/builder/src/project.ts`). The builder runs there: tools a vite
+/// config adds, such as Tailwind, look for their own config in the working
+/// directory.
+pub fn project_of<'a>(file: &'a Path, exists: &dyn Fn(&Path) -> bool) -> &'a Path {
+    let own = file.parent().unwrap_or_else(|| Path::new("/"));
+    own.ancestors()
+        .find(|directory| exists(&directory.join("package.json")))
+        .unwrap_or(own)
+}
+
 /// What runs an Electron app's main process: `DOMICILE_ELECTRON_HOST`, or
 /// `libexec/domicile/electron-host`. See `docs/architecture/ELECTRON-APPS.md`.
 pub fn electron_host(
@@ -106,7 +117,8 @@ pub fn electron_host(
 }
 
 /// The Perfetto install `domicile trace` records with, holding `bin/traced`
-/// and `bin/perfetto`: `DOMICILE_PERFETTO`, or `libexec/domicile/perfetto`.
+/// and `bin/perfetto`: `DOMICILE_PERFETTO`, or `libexec/domicile/perfetto`,
+/// which only the Nix package ships, or the machine's own, in `/usr`.
 pub fn perfetto(
     binary: &Path,
     env: &dyn Fn(&str) -> Option<String>,
@@ -119,6 +131,13 @@ pub fn perfetto(
         env,
         exists,
     )
+    .or_else(|missing| {
+        if exists(Path::new("/usr/bin/traced")) && exists(Path::new("/usr/bin/perfetto")) {
+            Ok(PathBuf::from("/usr"))
+        } else {
+            Err(missing)
+        }
+    })
 }
 
 /// The directory of Domicile's prebuilt shell `name`, under
@@ -168,13 +187,21 @@ pub fn app_module(
 
 /// Runs `domicile open --app` on Domicile's own app `name`, at `#<page>` when
 /// a page is given, in place of this process: what `domicile-history` and
-/// `domicile-settings` do. Returns only on failure, having said why on stderr
-/// as `command`.
+/// `domicile-settings` do. Given `--help`, prints `help` instead. Otherwise
+/// returns only on failure, having said why on stderr as `command`.
 #[allow(
     clippy::print_stderr,
-    reason = "a command: what it says on stderr is for the person or program that ran it"
+    clippy::print_stdout,
+    reason = "a command: what it says is for the person or program that ran it"
 )]
-pub fn open_own_app(command: &str, name: &str, page: Option<OsString>) -> ExitCode {
+pub fn open_own_app(command: &str, name: &str, help: &str, page: Option<OsString>) -> ExitCode {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|word| word == "--help" || word == "-h")
+    {
+        println!("{help}");
+        return ExitCode::SUCCESS;
+    }
     let binary = match std::env::current_exe() {
         Ok(binary) => binary,
         Err(why) => {

@@ -5,8 +5,8 @@ Every desktop has a History app: Chrome's history page for browser windows.
 It is an app module ([APP-MODULES.md](architecture/APP-MODULES.md)), not an
 extension.
 
-- Lists visits by day, newest first, with search, "More from this site",
-  removing entries and **Clear browsing data** (history, cookies, cached files
+- Lists visits by day, newest first, with search, a calendar that moves the
+  list to a day, a filter for one site, removing entries and **Clear browsing data** (history, cookies, cached files
   and more, over a time range).
 - Clicking a row opens its page in a new window, which the shell places beside
   History, in its group.

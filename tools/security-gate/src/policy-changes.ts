@@ -403,9 +403,13 @@ const filesDiff = (
   return { files, unchangedFiles: names.length - files.length };
 };
 
+/** `files` with their counts. A name with anything odd in it is quoted, so no name reads as two. */
 const filesText = (files: Readonly<Record<string, number>> | undefined) =>
   Object.entries(files ?? {})
-    .map(([file, count]) => `${file} (${count})`)
+    .map(
+      ([file, count]) =>
+        `${/^[\w./@+-]+$/u.test(file) ? file : JSON.stringify(file)} (${count})`,
+    )
     .join(", ");
 
 const endpoints: Describer = (before, after, context) =>
@@ -418,7 +422,7 @@ const endpoints: Describer = (before, after, context) =>
             ...base,
             check: KIND_CHECKS[is.kind] ?? "",
             op: "added",
-            title: KIND_TITLES[is.kind] ?? is.kind,
+            title: `${KIND_TITLES[is.kind] ?? is.kind}${is.files === undefined ? "" : `, in ${filesText(is.files)}`}`,
             where: whereIn(context, ({ line, path }) =>
               endpointsOnLine(path, line).includes(key),
             ),

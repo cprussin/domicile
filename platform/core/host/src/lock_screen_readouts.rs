@@ -95,6 +95,16 @@ const READOUTS: &[Readout] = &[
         interface: Some(PROPERTIES),
         member: Some("PropertiesChanged"),
     },
+    // The system bus's names that come and go, so a service that stops or starts
+    // again is seen. Hears every program that joins or leaves, and nothing they
+    // say.
+    Readout::Match {
+        bus: Bus::System,
+        sender: Some(BUS_DAEMON),
+        path: Some(BUS_PATH),
+        interface: Some(BUS_DAEMON),
+        member: Some("NameOwnerChanged"),
+    },
     // Sets a backlight, as the keyboard's brightness keys may. logind allows
     // only the session's own seat, and only a device that exists.
     Readout::Call {

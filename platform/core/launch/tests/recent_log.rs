@@ -1,7 +1,7 @@
 //! The lines a desktop said lately, kept for `domicile logs` and
 //! `domicile export-logs` when they did not go to the journal.
 
-use domicile_launch::recent_log::{compositor_line, from_journal, Recent, Said};
+use domicile_launch::recent_log::{compositor_line, export_args, from_journal, Recent, Said};
 use domicile_log::journal::{Entry, Priority};
 
 fn said(message: &str) -> Said {
@@ -133,4 +133,11 @@ fn the_journal_is_read_for_every_part_this_boot() {
             "--identifier=domicile-cli",
         ]
     );
+}
+
+#[test]
+fn an_export_asks_for_long_messages_whole() {
+    // Without `--all`, `journalctl -o json` writes a message over 4096 bytes as
+    // null, and `from_journal` refuses it.
+    assert!(export_args().contains(&"--all".to_string()));
 }

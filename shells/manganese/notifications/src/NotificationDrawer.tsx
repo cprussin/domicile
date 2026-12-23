@@ -122,7 +122,7 @@ export const NotificationDrawer = memo(
         tone="overPhoto"
         triggerId={screen === undefined ? null : bellId(screen)}
       >
-        <section aria-labelledby={TITLE_ID} className={drawerStyles}>
+        <div className={drawerStyles}>
           <PanelHeader
             action={
               pause === undefined ? (
@@ -143,7 +143,6 @@ export const NotificationDrawer = memo(
             reserveStatus
             status={pause === undefined ? undefined : pausedFor(pause, now)}
             title="Notifications"
-            titleId={TITLE_ID}
           />
           <div className={paneStyles}>
             {inboxes !== undefined && (
@@ -178,7 +177,7 @@ export const NotificationDrawer = memo(
               {notifications}
             </PanelSection>
           </div>
-        </section>
+        </div>
       </Popover>
     );
   },
@@ -224,9 +223,6 @@ const PAUSE_LENGTHS = [
 /** Tells one notification from another. */
 const idOf = ({ id }: Notification): number => id;
 
-/** Names the drawer for assistive tech. One drawer per page. */
-const TITLE_ID = "notification-drawer-title";
-
 type NotificationsProps = Pick<
   Props,
   "now" | "onAction" | "onClose" | "onDismiss" | "onReply"
@@ -251,29 +247,57 @@ const Notifications = ({
     <ul className={listStyles}>
       {rows.map(({ item: notification, motion }) => (
         <LeavingRow key={notification.id} motion={motion}>
-          <div className={cardBoxStyles}>
-            <NotificationCard
-              closeLabel="Clear"
-              density="compact"
-              notification={notification}
-              now={now}
-              onAction={(key) => {
-                onAction(notification.id, key);
-                // Out of the way of the window the action raises.
-                onClose();
-              }}
-              onClose={() => {
-                onDismiss([notification.id]);
-              }}
-              onReply={(text) => {
-                onReply(notification.id, text);
-              }}
-            />
-          </div>
+          <DrawerCard
+            notification={notification}
+            now={now}
+            onAction={onAction}
+            onClose={onClose}
+            onDismiss={onDismiss}
+            onReply={onReply}
+          />
         </LeavingRow>
       ))}
     </ul>
   );
+
+type DrawerCardProps = Omit<NotificationsProps, "rows"> & {
+  notification: Notification;
+};
+
+/**
+ * One notification's card, on its tile. Memoized, so one arriving doesn't draw
+ * every other again.
+ */
+const DrawerCard = memo(
+  ({
+    notification,
+    now,
+    onAction,
+    onClose,
+    onDismiss,
+    onReply,
+  }: DrawerCardProps) => (
+    <div className={cardBoxStyles}>
+      <NotificationCard
+        closeLabel="Clear"
+        density="compact"
+        notification={notification}
+        now={now}
+        onAction={(key) => {
+          onAction(notification.id, key);
+          // Out of the way of the window the action raises.
+          onClose();
+        }}
+        onClose={() => {
+          onDismiss([notification.id]);
+        }}
+        onReply={(text) => {
+          onReply(notification.id, text);
+        }}
+      />
+    </div>
+  ),
+);
 
 // The usual popover's width. Shrinks to the panel's height, so the list
 // scrolls under the header. The padding evens out the panel's, which is

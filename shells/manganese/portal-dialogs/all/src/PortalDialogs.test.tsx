@@ -8,11 +8,41 @@ import type {
 import { ShownWindow } from "@domicile-desktop/manganese-portal-dialog/shown-windows";
 import type { CastBackend, CastTarget } from "@domicile-desktop/sdk/cast";
 import { CastMode, casting } from "@domicile-desktop/sdk/cast";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import type { BrowserWindow } from "@domicile-desktop/sdk/desktop/browser";
 import {
+  FakeDesktop,
+  fakeBrowserWindow,
+} from "@domicile-desktop/sdk/fake-desktop";
+import type {
+  AccessBody,
+  AccountBody,
+  AgentWindow,
+  AppChooserBody,
+  BoundShortcut,
+  FileChooserBody,
+  FrozenDesk,
+  LauncherBody,
+  PortalRequestBase,
+  Printer,
+  PrintOptions,
+  RecordingBody,
+  ScreenCastBody,
+} from "@domicile-desktop/sdk/portal";
+import {
+  Captured,
+  Capturing,
+  CastSource,
+  ColorMode,
+  FileChooserMode,
+  Inhibited,
+  LauncherType,
+  Orientation,
   PortalAnswer,
   PortalKind,
+  PortalRequest,
   SHELL_APP_ID,
+  Sides,
+  WallpaperTarget,
 } from "@domicile-desktop/sdk/portal";
 import type { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
 import type {
@@ -32,7 +62,7 @@ import {
   springEasing,
 } from "@domicile-desktop/sdk-component-library/springs";
 import type {
-  FakeDesktop,
+  FakeDesktop as DialogsFakeDesktop,
   Node,
 } from "@domicile-desktop/system-apps/fake-desktop";
 import {
@@ -81,7 +111,7 @@ afterEach(async () => {
 });
 
 /** `fake` with captures that never draw, for dialogs that preview nothing. */
-const dialogDesktop = (fake: FakeDesktop): DialogDesktop => ({
+const dialogDesktop = (fake: DialogsFakeDesktop): DialogDesktop => ({
   ...fake,
   capture: {
     preview: () =>
@@ -93,11 +123,11 @@ const dialogDesktop = (fake: FakeDesktop): DialogDesktop => ({
 });
 
 /**
- * A desktop that pushes `portal_requests` lines and records answers. Its
+ * A desktop that pushes portal requests and records answers. Its
  * calls go to the `fakeDesktop` each test passes to `with`.
  */
 class FakeHost {
-  readonly fake = new FakeDomicileHost();
+  readonly fake = new FakeDesktop();
   readonly domicile = this.fake.domicile;
 
   /** The desktop, its files and previews from `dialogs`. */
@@ -105,25 +135,27 @@ class FakeHost {
     return { ...this.domicile, ...dialogs() };
   }
 
-  get answers(): [id: unknown, answer: unknown][] {
-    return this.fake.calls
-      .filter(([name]) => name === "answerPortalRequest")
-      .map(([, id, answer]) => [id, JSON.parse(String(answer))]);
+  /** Every answer the dialogs gave, after its request's id. */
+  get answers(): [id: number, answer: PortalAnswer][] {
+    return this.fake.calls.flatMap((call) =>
+      call[0] === "portals.answer" ? [[call[1], call[2]]] : [],
+    );
+  }
+
+  /** The other calls made of portals, on sessions and held chords. */
+  get sessionCalls() {
+    return this.fake.calls.filter(
+      ([name]) => name.startsWith("portals.") && name !== "portals.answer",
+    );
   }
 
   push(
-    items: readonly object[],
-    capturing?: readonly object[],
-    shortcuts?: readonly object[],
+    requests: readonly PortalRequest[],
+    capturing: readonly Capturing[] = [],
+    boundShortcuts: readonly BoundShortcut[] = [],
   ): void {
-    const data = JSON.stringify({
-      capturing,
-      items,
-      shortcuts,
-      type: "portal_requests",
-    });
     act(() => {
-      this.fake.dispatch("portalrequests", { data });
+      this.fake.set({ portals: { boundShortcuts, capturing, requests } });
     });
   }
 }
@@ -136,18 +168,23 @@ const askingWindow = (appId: string): Element => {
   return app;
 };
 
-const access = (id: number, body: object = {}) => ({
-  app_id: "org.example.App",
-  body: {
+/** What every request `id` from `appId` carries. */
+const from = (appId: string, id: number): PortalRequestBase => ({
+  appId,
+  id,
+  parentAppId: undefined,
+});
+
+const access = (id: number, body: Partial<AccessBody> = {}) =>
+  PortalRequest.Access(from("org.example.App", id), {
     body: "It will see you.",
+    denyLabel: undefined,
     destructive: false,
+    grantLabel: undefined,
     subtitle: "Example wants the camera",
     title: "Use the camera?",
     ...body,
-  },
-  id,
-  kind: "access",
-});
+  });
 
 /** An application that runs and is drawn by `icon`. */
 const entry = (id: string, name: string, icon: string) =>
@@ -187,17 +224,15 @@ const previewing = () => () => ({
   },
 });
 
-const chooser = (id: number, body: object = {}) => ({
-  app_id: "org.example.App",
-  body: {
+const chooser = (id: number, body: Partial<AppChooserBody> = {}) =>
+  PortalRequest.AppChooser(from("org.example.App", id), {
     choices: ["org.gnome.Evince", "firefox"],
-    content_type: "application/pdf",
+    contentType: "application/pdf",
     filename: "report.pdf",
+    lastChoice: undefined,
+    uri: undefined,
     ...body,
-  },
-  id,
-  kind: "app_chooser",
-});
+  });
 
 /** A desktop with a small home for the file chooser to list. */
 const home = () =>
@@ -207,22 +242,22 @@ const home = () =>
     "/home/me/photo.png": "",
   });
 
-const fileChooser = (id: number, body: object = {}) => ({
-  app_id: "org.example.Editor",
-  body: {
+const fileChooser = (id: number, body: Partial<FileChooserBody> = {}) =>
+  PortalRequest.FileChooser(from("org.example.Editor", id), {
+    acceptLabel: undefined,
     choices: [],
+    currentFilter: undefined,
+    currentFolder: undefined,
+    currentName: undefined,
     directory: false,
     files: [],
     filters: [],
     home: "/home/me",
-    mode: "open",
+    mode: FileChooserMode.Open,
     multiple: false,
     title: "Open Notes",
     ...body,
-  },
-  id,
-  kind: "file_chooser",
-});
+  });
 
 /** Lets the picker's listings resolve. */
 const listed = () => act(() => Promise.resolve());
@@ -236,124 +271,125 @@ const named = () =>
       }),
   );
 
-const remoteDesktop = (id: number, clipboard: boolean) => ({
-  app_id: "org.example.Remote",
-  body: {
+const POINTING = { keyboard: true, pointer: true, touchscreen: false };
+
+const remoteDesktop = (id: number, clipboard: boolean) =>
+  PortalRequest.RemoteDesktop(from("org.example.Remote", id), {
     clipboard,
-    devices: { keyboard: true, pointer: true, touchscreen: false },
-  },
-  id,
-  kind: "remote_desktop",
-});
+    devices: POINTING,
+  });
 
-const inputCapture = (id: number) => ({
-  app_id: "org.example.Barrier",
-  body: { devices: { keyboard: true, pointer: true, touchscreen: false } },
-  id,
-  kind: "input_capture",
-});
+/** The session a {@link remoteDesktop} starts. */
+const controlling = (id: number, clipboard: boolean) =>
+  Capturing.RemoteDesktop(
+    { appId: "org.example.Remote", id },
+    { clipboard, devices: POINTING },
+  );
 
-const account = (
-  id: number,
-  body: object = { name: "Ada Lovelace", reason: "To sign you in" },
-) => ({
-  app_id: "org.example.Mail",
-  body,
-  id,
-  kind: "account",
-});
+const inputCapture = (id: number) =>
+  PortalRequest.InputCapture(from("org.example.Barrier", id), {
+    devices: POINTING,
+  });
 
-const shortcuts = (id: number) => ({
-  app_id: "org.example.App",
-  body: {
+/** The session an {@link inputCapture} starts. */
+const takingInput = (id: number, appId = "org.example.Barrier") =>
+  Capturing.InputCapture({ appId, id }, { devices: POINTING });
+
+const account = (id: number, body: Partial<AccountBody> = {}) =>
+  PortalRequest.Account(from("org.example.Mail", id), {
+    image: undefined,
+    name: "Ada Lovelace",
+    reason: "To sign you in",
+    ...body,
+  });
+
+const shortcuts = (id: number) =>
+  PortalRequest.GlobalShortcuts(from("org.example.App", id), {
     shortcuts: [
       { description: "Push to talk", id: "talk", trigger: "CTRL+ALT+t" },
-      { description: "Mute", id: "mute" },
+      { description: "Mute", id: "mute", trigger: undefined },
       { description: "Deafen", id: "deafen", trigger: "Alt+Meta+d" },
     ],
-    taken: [{ app_id: "org.example.Other", chord: "Ctrl+Alt+t" }],
-  },
-  id,
-  kind: "global_shortcuts",
-});
+    taken: [{ appId: "org.example.Other", chord: "Ctrl+Alt+t" }],
+  });
 
-const wallpaper = (id: number) => ({
-  app_id: "org.example.Photos",
-  body: { path: "/home/u/sky.jpg", set_on: "both" },
-  id,
-  kind: "wallpaper",
-});
+const wallpaper = (id: number) =>
+  PortalRequest.Wallpaper(from("org.example.Photos", id), {
+    path: "/home/u/sky.jpg",
+    setOn: WallpaperTarget.Both,
+  });
 
 /** A desktop holding the picture `wallpaper` names. */
 const withPicture = desktop({ "/home/u/sky.jpg": "sky" });
-const printer = (name: string, initial: object = {}) => ({
-  color_modes: ["color", "monochrome"],
-  copies_max: 9,
+const A4 = { label: "A4 (210 × 297 mm)", name: "iso_a4_210x297mm" };
+const LETTER = { label: "Letter (8.5 × 11 in)", name: "na_letter_8.5x11in" };
+
+/** One copy of every page, as the printer prints by default. */
+const ONE_COPY: PrintOptions = {
+  colorMode: undefined,
+  copies: 1,
+  media: undefined,
+  orientation: undefined,
+  pages: [],
+  quality: undefined,
+  sides: undefined,
+};
+
+const printer = (
+  name: string,
+  initial: Partial<PrintOptions> = {},
+): Printer => ({
+  colorModes: [ColorMode.Color, ColorMode.Monochrome],
+  copiesMax: 9,
   description: `${name} printer`,
-  initial: { copies: 1, media: "iso_a4_210x297mm", pages: [], ...initial },
-  media: [
-    { label: "A4 (210 × 297 mm)", name: "iso_a4_210x297mm" },
-    { label: "Letter (8.5 × 11 in)", name: "na_letter_8.5x11in" },
-  ],
+  initial: { ...ONE_COPY, media: A4.name, ...initial },
+  media: [A4, LETTER],
   name,
-  orientations: ["portrait", "landscape"],
-  page_ranges: true,
+  orientations: [Orientation.Portrait, Orientation.Landscape],
+  pageRanges: true,
   qualities: [],
-  sides: ["one_sided", "two_sided_long_edge"],
+  sides: [Sides.OneSided, Sides.TwoSidedLongEdge],
 });
 
-const pdf = {
-  color_modes: [],
-  copies_max: 1,
+const pdf: Printer = {
+  colorModes: [],
+  copiesMax: 1,
   description: "Save to PDF",
   initial: {
-    copies: 1,
-    media: "na_letter_8.5x11in",
-    orientation: "portrait",
-    pages: [],
+    ...ONE_COPY,
+    media: LETTER.name,
+    orientation: Orientation.Portrait,
   },
-  media: [
-    { label: "Letter (8.5 × 11 in)", name: "na_letter_8.5x11in" },
-    { label: "A4 (210 × 297 mm)", name: "iso_a4_210x297mm" },
-  ],
+  media: [LETTER, A4],
   name: "pdf",
-  orientations: ["portrait", "landscape"],
-  page_ranges: true,
+  orientations: [Orientation.Portrait, Orientation.Landscape],
+  pageRanges: true,
   qualities: [],
   sides: [],
 };
 
-const print = (id: number, printers: readonly object[], start = "office") => ({
-  app_id: "org.example.Editor",
-  body: {
-    accept_label: "Print it",
+const print = (id: number, printers: readonly Printer[], start = "office") =>
+  PortalRequest.Print(from("org.example.Editor", id), {
+    acceptLabel: "Print it",
     home: "/home/me",
     pdf,
     printer: start,
     printers,
     title: "Report",
-  },
-  id,
-  kind: "print",
-});
+  });
 
-const launcher = (id: number, body: object = {}) => ({
-  app_id: "org.example.Browser",
-  body: {
-    editable_name: true,
+const launcher = (id: number, body: Partial<LauncherBody> = {}) =>
+  PortalRequest.DynamicLauncher(from("org.example.Browser", id), {
+    editableName: true,
     icon: "data:image/png;base64,iVBORw==",
-    launcher_type: "webapp",
+    launcherType: LauncherType.Webapp,
     name: "Mail",
     target: "https://mail.example.com",
     ...body,
-  },
-  id,
-  kind: "dynamic_launcher",
-});
+  });
 
-const usb = (id: number) => ({
-  app_id: "org.example.Keys",
-  body: {
+const usb = (id: number) =>
+  PortalRequest.Usb(from("org.example.Keys", id), {
     devices: [
       {
         id: "dev-1",
@@ -361,68 +397,76 @@ const usb = (id: number) => ({
         vendor: "Yubico.com",
         writable: true,
       },
-      { id: "dev-2", writable: false },
+      { id: "dev-2", product: undefined, vendor: undefined, writable: false },
     ],
-  },
-  id,
-  kind: "usb",
+  });
+
+const NOTES = CastSource.Window({
+  appId: "firefox",
+  id: "app-3",
+  title: "Notes",
 });
+const UNTITLED = CastSource.Window({ appId: "", id: "app-4", title: "" });
+const WINDOWS = [NOTES, UNTITLED];
 
-const WINDOWS = [
-  { app_id: "firefox", id: "app-3", title: "Notes", type: "window" },
-  { app_id: "", id: "app-4", title: "", type: "window" },
-];
-
+const SECOND_SCREEN = CastSource.Monitor({
+  description: "",
+  name: "drm-2",
+  size: [1280, 800],
+});
 const MONITORS = [
-  {
+  CastSource.Monitor({
     description: "Dell Inc. DELL U3219Q",
     name: "drm-1",
     size: [1920, 1080],
-    type: "monitor",
-  },
-  { description: "", name: "drm-2", size: [1280, 800], type: "monitor" },
+  }),
+  SECOND_SCREEN,
 ];
 
 const screenCast = (
   multiple = false,
-  sources: readonly object[] = WINDOWS,
+  sources: readonly CastSource[] = WINDOWS,
   region = false,
-  more: { browser_windows?: boolean; desk?: object } = {},
-) => ({
-  app_id: "us.zoom.Zoom",
-  body: { browser_windows: false, multiple, region, sources, ...more },
-  id: 5,
-  kind: "screen_cast",
-});
+  more: Partial<ScreenCastBody> = {},
+) =>
+  PortalRequest.ScreenCast(from("us.zoom.Zoom", 5), {
+    browserWindows: false,
+    desk: undefined,
+    multiple,
+    region,
+    sources,
+    ...more,
+  });
 
 /**
  * A 300x100 frozen desk with two monitors and one window: the desktop from
  * (-10, 0) to (140, 50), at two frame pixels a CSS pixel.
  */
-const frozen = (id: number, kind: "screenshot" | "pick_color") => ({
-  app_id: "org.example.Shooter",
-  body: {
-    desk: { position: [-10, 0], size: [150, 50] },
-    frame: "data:image/png;base64,AA==",
-    height: 100,
-    monitors: [
-      {
-        area: { height: 100, width: 200, x: 0, y: 0 },
-        description: "BOE NE135A1M-NY1",
-        name: "drm-2785430483108608",
-      },
-      {
-        area: { height: 100, width: 100, x: 200, y: 0 },
-        description: "",
-        name: "HDMI-A-1",
-      },
-    ],
-    width: 300,
-    windows: [{ app_id: "kitty", id: "app-3", title: "~/src" }],
-  },
-  id,
-  kind,
-});
+const FROZEN: FrozenDesk = {
+  desk: { position: [-10, 0], size: [150, 50] },
+  frame: "data:image/png;base64,AA==",
+  height: 100,
+  monitors: [
+    {
+      area: { height: 100, width: 200, x: 0, y: 0 },
+      description: "BOE NE135A1M-NY1",
+      name: "drm-2785430483108608",
+    },
+    {
+      area: { height: 100, width: 100, x: 200, y: 0 },
+      description: "",
+      name: "HDMI-A-1",
+    },
+  ],
+  width: 300,
+  windows: [{ appId: "kitty", id: "app-3", title: "~/src" }],
+};
+
+const screenshot = (id: number) =>
+  PortalRequest.Screenshot(from("org.example.Shooter", id), FROZEN);
+
+const pickColor = (id: number) =>
+  PortalRequest.PickColor(from("org.example.Shooter", id), FROZEN);
 
 /**
  * An element of `tag` named by `attribute`, drawn at `box` in the page, as
@@ -460,42 +504,8 @@ const iconed = (id: string, favicon: string): HTMLElement => {
 };
 
 /** Browser window `id`, titled `title`, as the engine lists it. */
-const browserWindow = (id: string, title: string) => ({
-  agent: null,
-  appId: "",
-  extensionWindow: null,
-  height: 0,
-  id,
-  ignoresPointer: false,
-  isApp: false,
-  isCaptured: false,
-  isDiscarded: false,
-  isHidden: false,
-  isPrivate: false,
-  isShared: false,
-  menu: null,
-  menuBarAutoHide: false,
-  menuBarVisible: true,
-  messageBox: null,
-  opener: null,
-  parent: null,
-  partition: "",
-  pid: null,
-  popupMenu: null,
-  popupWindow: null,
-  profile: "default",
-  shape: null,
-  title,
-  toplevelId: null,
-  urgent: false,
-  url: "https://example.com",
-  wantsFullscreen: false,
-  wantsMaximized: false,
-  wantsMinimized: false,
-  width: 0,
-  x: 0,
-  y: 0,
-});
+const browserWindow = (id: string, title: string): BrowserWindow =>
+  fakeBrowserWindow(id, "https://example.com", { profile: "default", title });
 
 /** Draws `element` 150x50 at (10, 20), as layout would. */
 /** The radios in the group named `group`, which `names` name in order. */
@@ -592,7 +602,7 @@ describe("PortalDialogs", () => {
       const asking = askingWindow("app-3");
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([{ ...access(1), parent_app_id: "app-3" }]);
+      host.push([{ ...access(1), parentAppId: "app-3" }]);
 
       expect(screen.getByRole("dialog")).toHaveAttribute("data-origin");
       asking.remove();
@@ -601,7 +611,7 @@ describe("PortalDialogs", () => {
     it("grows in place when no window it can see asked", () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([{ ...access(1), parent_app_id: "app-3" }]);
+      host.push([{ ...access(1), parentAppId: "app-3" }]);
 
       expect(screen.getByRole("dialog")).not.toHaveAttribute("data-origin");
     });
@@ -630,7 +640,7 @@ describe("PortalDialogs", () => {
     it("uses the labels the application offers", () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([access(1, { deny_label: "Never", grant_label: "Sure" })]);
+      host.push([access(1, { denyLabel: "Never", grantLabel: "Sure" })]);
 
       expect(screen.getByRole("button", { name: "Sure" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Never" })).toBeInTheDocument();
@@ -642,7 +652,7 @@ describe("PortalDialogs", () => {
       danger.unmount();
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([access(1, { destructive: true, grant_label: "Shut down" })]);
+      host.push([access(1, { destructive: true, grantLabel: "Shut down" })]);
 
       expect(screen.getByRole("button", { name: "Shut down" }).className).toBe(
         dangerous,
@@ -652,7 +662,7 @@ describe("PortalDialogs", () => {
     it("asks the shell's own question without naming an asker", () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([{ ...access(1), app_id: SHELL_APP_ID }]);
+      host.push([{ ...access(1), appId: SHELL_APP_ID }]);
 
       expect(screen.queryByText(/asks$/)).not.toBeInTheDocument();
     });
@@ -700,7 +710,7 @@ describe("PortalDialogs", () => {
     it("names an application it cannot identify", () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([{ ...access(1), app_id: "" }]);
+      host.push([{ ...access(1), appId: "" }]);
 
       expect(screen.getByText("An application asks")).toBeInTheDocument();
     });
@@ -708,7 +718,7 @@ describe("PortalDialogs", () => {
     it("names the application by its desktop entry", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.with(desktop())} />);
-      host.push([{ ...access(1), app_id: "firefox" }]);
+      host.push([{ ...access(1), appId: "firefox" }]);
 
       expect(await screen.findByText("Firefox asks")).toBeInTheDocument();
     });
@@ -750,7 +760,7 @@ describe("PortalDialogs", () => {
     it("picks the last choice over the default", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.with(desktop())} />);
-      host.push([chooser(1, { last_choice: "org.gnome.Evince" })]);
+      host.push([chooser(1, { lastChoice: "org.gnome.Evince" })]);
 
       expect(
         await screen.findByRole("option", { name: "Document Viewer" }),
@@ -763,7 +773,7 @@ describe("PortalDialogs", () => {
       host.push([
         chooser(1, {
           choices: ["org.example.Gone"],
-          content_type: undefined,
+          contentType: undefined,
           filename: undefined,
           uri: "https://example.com/",
         }),
@@ -874,7 +884,7 @@ describe("PortalDialogs", () => {
     it("keeps a launcher's name when it may not be changed", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.with(desktop())} />);
-      host.push([launcher(1, { editable_name: false })]);
+      host.push([launcher(1, { editableName: false })]);
       await named();
 
       expect(screen.getByLabelText("Name")).toHaveAttribute("readonly");
@@ -900,7 +910,7 @@ describe("PortalDialogs", () => {
       render(<PortalDialogs domicile={host.with(desktop())} />);
       host.push([chooser(1)]);
       await named();
-      host.push([chooser(1), frozen(2, "screenshot")]);
+      host.push([chooser(1), screenshot(2)]);
       await named();
 
       expect(
@@ -915,11 +925,10 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           2,
-          {
-            area: { height: 100, width: 300, x: 0, y: 0 },
-            copy: false,
-            kind: "screenshot",
-          },
+          PortalAnswer.Screenshot(
+            { height: 100, width: 300, x: 0, y: 0 },
+            false,
+          ),
         ],
       ]);
       host.push([chooser(1)]);
@@ -929,7 +938,7 @@ describe("PortalDialogs", () => {
     });
 
     it.each([
-      ["color pick", frozen(2, "pick_color")],
+      ["color pick", pickColor(2)],
       ["screen cast", { ...screenCast(), id: 2 }],
     ])("stacks a %s over the dialog before it", async (_, capture) => {
       const host = new FakeHost();
@@ -946,7 +955,7 @@ describe("PortalDialogs", () => {
     it("holds a dialog asked for after a screenshot until it is answered", () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "screenshot"), access(2)]);
+      host.push([screenshot(1), access(2)]);
 
       expect(
         screen.getAllByRole("dialog").map((dialog) => dialog.textContent),
@@ -1056,7 +1065,7 @@ describe("PortalDialogs", () => {
     it("dims them all to pick what to screenshot", () => {
       const host = new FakeHost();
       render(<TwoScreens host={host} screen="right" />);
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
 
       expect(screen.getByRole("dialog").parentElement?.style.left).toBe(
         "1920px",
@@ -1071,8 +1080,8 @@ describe("PortalDialogs", () => {
       render(<PortalDialogs domicile={host.with(home())} />);
       host.push([
         fileChooser(1, {
-          accept_label: "Attach",
-          current_folder: "/home/me/Documents",
+          acceptLabel: "Attach",
+          currentFolder: "/home/me/Documents",
         }),
       ]);
       await listed();
@@ -1091,7 +1100,12 @@ describe("PortalDialogs", () => {
     it("gives the keyboard to the name when saving", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.with(home())} />);
-      host.push([fileChooser(1, { current_name: "notes.txt", mode: "save" })]);
+      host.push([
+        fileChooser(1, {
+          currentName: "notes.txt",
+          mode: FileChooserMode.Save,
+        }),
+      ]);
       await listed();
 
       expect(screen.getByRole("combobox", { name: "Name" })).toHaveFocus();
@@ -1119,7 +1133,7 @@ describe("PortalDialogs", () => {
               options: [],
             },
           ],
-          current_filter: 1,
+          currentFilter: 1,
           filters: [
             { extensions: ["png"], name: "Images" },
             { extensions: ["txt"], name: "Text" },
@@ -1136,12 +1150,14 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           1,
-          {
-            choices: { encoding: "latin1", readonly: "true" },
-            current_filter: 1,
-            kind: "file_chooser",
+          PortalAnswer.FileChooser({
+            choices: new Map([
+              ["encoding", "latin1"],
+              ["readonly", "true"],
+            ]),
+            currentFilter: 1,
             paths: ["/home/me/notes.txt"],
-          },
+          }),
         ],
       ]);
     });
@@ -1165,21 +1181,37 @@ describe("PortalDialogs", () => {
       await userEvent.click(screen.getByRole("button", { name: "Choose" }));
 
       expect(host.answers).toEqual([
-        [1, { choices: {}, kind: "file_chooser", paths: ["/home/me"] }],
+        [
+          1,
+          PortalAnswer.FileChooser({
+            choices: new Map(),
+            currentFilter: undefined,
+            paths: ["/home/me"],
+          }),
+        ],
       ]);
     });
 
     it("saves under the name suggested", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.with(home())} />);
-      host.push([fileChooser(1, { current_name: "draft.txt", mode: "save" })]);
+      host.push([
+        fileChooser(1, {
+          currentName: "draft.txt",
+          mode: FileChooserMode.Save,
+        }),
+      ]);
       await listed();
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
       expect(host.answers).toEqual([
         [
           1,
-          { choices: {}, kind: "file_chooser", paths: ["/home/me/draft.txt"] },
+          PortalAnswer.FileChooser({
+            choices: new Map(),
+            currentFilter: undefined,
+            paths: ["/home/me/draft.txt"],
+          }),
         ],
       ]);
     });
@@ -1188,14 +1220,24 @@ describe("PortalDialogs", () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.with(home())} />);
       host.push([
-        fileChooser(1, { files: ["a.txt", "b.txt"], mode: "save_files" }),
+        fileChooser(1, {
+          files: ["a.txt", "b.txt"],
+          mode: FileChooserMode.SaveFiles,
+        }),
       ]);
       await listed();
 
       expect(screen.getByText("Saves a.txt, b.txt")).toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(host.answers).toEqual([
-        [1, { choices: {}, kind: "file_chooser", paths: ["/home/me"] }],
+        [
+          1,
+          PortalAnswer.FileChooser({
+            choices: new Map(),
+            currentFilter: undefined,
+            paths: ["/home/me"],
+          }),
+        ],
       ]);
     });
 
@@ -1210,7 +1252,7 @@ describe("PortalDialogs", () => {
         }),
       );
 
-      expect(host.answers).toEqual([[1, { kind: "canceled" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Canceled()]]);
     });
 
     it("goes over the screen of the window that asked", async () => {
@@ -1224,7 +1266,7 @@ describe("PortalDialogs", () => {
           />
         </DisplayProvider>,
       );
-      host.push([{ ...fileChooser(1), parent_app_id: "app-3" }]);
+      host.push([{ ...fileChooser(1), parentAppId: "app-3" }]);
       await listed();
 
       expect(screen.getByRole("dialog").parentElement?.style.left).toBe(
@@ -1236,7 +1278,7 @@ describe("PortalDialogs", () => {
       const asking = askingWindow("app-3");
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.with(home())} />);
-      host.push([{ ...fileChooser(1), parent_app_id: "app-3" }]);
+      host.push([{ ...fileChooser(1), parentAppId: "app-3" }]);
       await listed();
 
       expect(screen.getByRole("dialog").parentElement).toHaveAttribute(
@@ -1297,7 +1339,7 @@ describe("PortalDialogs", () => {
       host.push([access(1)]);
       await userEvent.click(screen.getByRole("button", { name: "Allow" }));
 
-      expect(host.answers).toEqual([[1, { kind: "access" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Access()]]);
     });
 
     it("denies", async () => {
@@ -1306,7 +1348,7 @@ describe("PortalDialogs", () => {
       host.push([access(1)]);
       await userEvent.click(screen.getByRole("button", { name: "Deny" }));
 
-      expect(host.answers).toEqual([[1, { kind: "canceled" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Canceled()]]);
     });
 
     it("starts on Deny, and the arrow keys move focus without answering", async () => {
@@ -1329,7 +1371,7 @@ describe("PortalDialogs", () => {
       host.push([account(1)]);
       await userEvent.click(screen.getByRole("button", { name: "Share" }));
 
-      expect(host.answers).toEqual([[1, { kind: "access" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Access()]]);
     });
 
     it("keeps the user's name", async () => {
@@ -1340,7 +1382,7 @@ describe("PortalDialogs", () => {
         screen.getByRole("button", { name: "Don't share" }),
       );
 
-      expect(host.answers).toEqual([[1, { kind: "canceled" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Canceled()]]);
     });
 
     it("cancels on Escape", async () => {
@@ -1349,7 +1391,7 @@ describe("PortalDialogs", () => {
       host.push([access(1)]);
       await userEvent.keyboard("{Escape}");
 
-      expect(host.answers).toEqual([[1, { kind: "canceled" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Canceled()]]);
     });
 
     it("opens the picked application", async () => {
@@ -1359,9 +1401,7 @@ describe("PortalDialogs", () => {
       await screen.findByRole("option", { name: "Firefox" });
       await userEvent.click(screen.getByRole("button", { name: "Open" }));
 
-      expect(host.answers).toEqual([
-        [1, { choice: "firefox", kind: "app_chooser" }],
-      ]);
+      expect(host.answers).toEqual([[1, PortalAnswer.AppChooser("firefox")]]);
     });
 
     it("moves the pick a page with Page Up", async () => {
@@ -1372,7 +1412,7 @@ describe("PortalDialogs", () => {
       await userEvent.keyboard("{PageUp}{Enter}");
 
       expect(host.answers).toEqual([
-        [1, { choice: "org.gnome.Evince", kind: "app_chooser" }],
+        [1, PortalAnswer.AppChooser("org.gnome.Evince")],
       ]);
     });
 
@@ -1384,7 +1424,7 @@ describe("PortalDialogs", () => {
       await userEvent.keyboard("{ArrowUp}{Enter}");
 
       expect(host.answers).toEqual([
-        [1, { choice: "org.gnome.Evince", kind: "app_chooser" }],
+        [1, PortalAnswer.AppChooser("org.gnome.Evince")],
       ]);
     });
 
@@ -1397,7 +1437,7 @@ describe("PortalDialogs", () => {
       );
 
       expect(host.answers).toEqual([
-        [1, { choice: "org.gnome.Evince", kind: "app_chooser" }],
+        [1, PortalAnswer.AppChooser("org.gnome.Evince")],
       ]);
     });
 
@@ -1408,19 +1448,17 @@ describe("PortalDialogs", () => {
       await screen.findByRole("option", { name: "Firefox" });
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-      expect(host.answers).toEqual([[1, { kind: "canceled" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Canceled()]]);
     });
 
     it("leaves an inhibitor alone and asks what comes after it", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.with(desktop())} />);
       host.push([
-        {
-          app_id: "org.example.Editor",
-          body: { what: ["logout"] },
-          id: 5,
-          kind: "inhibit",
-        },
+        PortalRequest.Inhibit(from("org.example.Editor", 5), {
+          reason: undefined,
+          what: [Inhibited.Logout],
+        }),
         access(6),
       ]);
       await named();
@@ -1444,14 +1482,11 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           5,
-          {
-            kind: "global_shortcuts",
-            triggers: [
-              { id: "talk", trigger: "Ctrl+Alt+t" },
-              { id: "mute", trigger: "Ctrl+Shift+m" },
-              { id: "deafen" },
-            ],
-          },
+          PortalAnswer.GlobalShortcuts([
+            { id: "talk", trigger: "Ctrl+Alt+t" },
+            { id: "mute", trigger: "Ctrl+Shift+m" },
+            { id: "deafen", trigger: undefined },
+          ]),
         ],
       ]);
     });
@@ -1465,10 +1500,11 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           5,
-          {
-            kind: "global_shortcuts",
-            triggers: [{ id: "talk" }, { id: "mute" }, { id: "deafen" }],
-          },
+          PortalAnswer.GlobalShortcuts([
+            { id: "talk", trigger: undefined },
+            { id: "mute", trigger: undefined },
+            { id: "deafen", trigger: undefined },
+          ]),
         ],
       ]);
     });
@@ -1479,20 +1515,24 @@ describe("PortalDialogs", () => {
       host.push([shortcuts(5)]);
       await userEvent.keyboard("{Escape}");
 
-      expect(host.answers).toEqual([[5, { kind: "canceled" }]]);
+      expect(host.answers).toEqual([[5, PortalAnswer.Canceled()]]);
     });
 
     it("reports a press of a chord an application holds", () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([], undefined, [
-        { app_id: "org.example.App", chord: "Ctrl+Alt+t", id: 3 },
-      ]);
+      host.push(
+        [],
+        [],
+        [{ appId: "org.example.App", chord: "Ctrl+Alt+t", id: 3 }],
+      );
       act(() => {
-        host.fake.dispatch("shortcut", { chord: "Ctrl+Alt+t" });
+        host.fake.press("Ctrl+Alt+t");
       });
 
-      expect(host.answers).toEqual([[3, { kind: "pressed" }]]);
+      expect(host.sessionCalls).toEqual([
+        ["portals.fireShortcut", 3, "pressed"],
+      ]);
     });
 
     it("sets a wallpaper", async () => {
@@ -1501,7 +1541,7 @@ describe("PortalDialogs", () => {
       host.push([wallpaper(1)]);
       await userEvent.click(screen.getByRole("button", { name: "Set" }));
 
-      expect(host.answers).toEqual([[1, { kind: "access" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Access()]]);
     });
 
     it("keeps the wallpaper", async () => {
@@ -1510,7 +1550,7 @@ describe("PortalDialogs", () => {
       host.push([wallpaper(1)]);
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-      expect(host.answers).toEqual([[1, { kind: "canceled" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Canceled()]]);
     });
 
     it("installs a launcher under the name typed", async () => {
@@ -1522,7 +1562,7 @@ describe("PortalDialogs", () => {
       await userEvent.click(screen.getByRole("button", { name: "Add" }));
 
       expect(host.answers).toEqual([
-        [1, { kind: "dynamic_launcher", name: "Work mail" }],
+        [1, PortalAnswer.DynamicLauncher("Work mail")],
       ]);
     });
 
@@ -1541,15 +1581,15 @@ describe("PortalDialogs", () => {
       host.push([usb(1)]);
       await userEvent.click(screen.getByRole("button", { name: "Allow" }));
 
-      expect(host.answers).toEqual([[1, { kind: "access" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Access()]]);
     });
 
     it("refuses a kind it has no dialog for", () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([{ app_id: "", body: {}, id: 4, kind: "wobble" }]);
+      host.push([PortalRequest.Unknown(from("", 4), "wobble")]);
 
-      expect(host.answers).toEqual([[4, { kind: "refused" }]]);
+      expect(host.answers).toEqual([[4, PortalAnswer.Refused()]]);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
   });
@@ -1578,7 +1618,7 @@ describe("PortalDialogs", () => {
       );
 
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-      expect(host.answers).toEqual([[1, { kind: "access" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Access()]]);
     });
 
     it("draws manganese's dialog for a kind the shell leaves out", async () => {
@@ -1637,11 +1677,10 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           1,
-          {
-            clipboard: false,
-            devices: { keyboard: false, pointer: true, touchscreen: false },
-            kind: "remote_desktop",
-          },
+          PortalAnswer.RemoteDesktop(
+            { keyboard: false, pointer: true, touchscreen: false },
+            false,
+          ),
         ],
       ]);
     });
@@ -1652,24 +1691,29 @@ describe("PortalDialogs", () => {
       host.push([remoteDesktop(1, true)]);
       await userEvent.click(screen.getByRole("button", { name: "Deny" }));
 
-      expect(host.answers).toEqual([[1, { kind: "canceled" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Canceled()]]);
     });
   });
 
   describe("agent", () => {
-    const agent = (id: number) => ({
-      app_id: "",
-      body: {
-        agent: "Claude Code",
-        windows: [
-          { id: "n1", kind: "native", title: "Notes" },
-          { id: "w1", kind: "browser", title: "Pull requests" },
-          { id: "n2", kind: "native", title: "" },
-        ],
-      },
+    const window = (
+      id: string,
+      title: string,
+      browser = false,
+    ): AgentWindow => ({
+      app: undefined,
+      browser,
       id,
-      kind: "agent",
+      title,
     });
+    const PULL_REQUESTS = window("w1", "Pull requests", true);
+    const agent = (id: number) =>
+      PortalRequest.Agent(from("", id), {
+        agent: "Claude Code",
+        current: undefined,
+        remembered: false,
+        windows: [window("n1", "Notes"), PULL_REQUESTS, window("n2", "")],
+      });
 
     it("asks in the agent's own name, offering the entire desktop first", () => {
       const host = new FakeHost();
@@ -1726,9 +1770,7 @@ describe("PortalDialogs", () => {
         screen.getByRole("button", { name: "Give full control" }),
       );
 
-      expect(host.answers).toEqual([
-        [1, { kind: "agent", reach: { type: "desk" } }],
-      ]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Agent({ kind: "desk" })]]);
     });
 
     it("lists the windows, none checked, under only these windows", async () => {
@@ -1767,16 +1809,7 @@ describe("PortalDialogs", () => {
       await userEvent.click(screen.getByRole("button", { name: "Allow" }));
 
       expect(host.answers).toEqual([
-        [
-          1,
-          {
-            kind: "agent",
-            reach: {
-              type: "windows",
-              windows: [{ id: "w1", kind: "browser", title: "Pull requests" }],
-            },
-          },
-        ],
+        [1, PortalAnswer.Agent({ kind: "windows", windows: [PULL_REQUESTS] })],
       ]);
     });
 
@@ -1786,7 +1819,7 @@ describe("PortalDialogs", () => {
       host.push([agent(1)]);
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-      expect(host.answers).toEqual([[1, { kind: "canceled" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Canceled()]]);
     });
 
     it("remembers an agent given full control, when asked to", async () => {
@@ -1803,7 +1836,7 @@ describe("PortalDialogs", () => {
       );
 
       expect(host.answers).toEqual([
-        [1, { kind: "agent", reach: { type: "desk" }, remember: true }],
+        [1, PortalAnswer.Agent({ kind: "desk" }, true)],
       ]);
     });
 
@@ -1827,10 +1860,7 @@ describe("PortalDialogs", () => {
           ...asked,
           body: {
             ...asked.body,
-            current: {
-              type: "windows",
-              windows: [{ id: "n1", kind: "native", title: "Notes" }],
-            },
+            current: { kind: "windows", windows: [window("n1", "Notes")] },
           },
         },
       ]);
@@ -1852,9 +1882,7 @@ describe("PortalDialogs", () => {
         screen.getByRole("button", { name: "Give full control" }),
       );
 
-      expect(host.answers).toEqual([
-        [1, { kind: "agent", reach: { type: "desk" } }],
-      ]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Agent({ kind: "desk" })]]);
     });
 
     it("starts a remembered agent's change with Remember on", () => {
@@ -1864,7 +1892,7 @@ describe("PortalDialogs", () => {
       host.push([
         {
           ...asked,
-          body: { ...asked.body, current: { type: "desk" }, remembered: true },
+          body: { ...asked.body, current: { kind: "desk" }, remembered: true },
         },
       ]);
 
@@ -1874,12 +1902,10 @@ describe("PortalDialogs", () => {
     });
 
     it("is listed while in control, unless the shell shows agents itself", async () => {
-      const session = {
-        app_id: "",
-        body: { actions: [], agent: "Claude Code", reach: { type: "desk" } },
-        id: 9,
-        kind: "agent",
-      };
+      const session = Capturing.Agent(
+        { appId: "", id: 9 },
+        { actions: [], agent: "Claude Code", reach: { kind: "desk" } },
+      );
       const host = new FakeHost();
       const { rerender } = render(<PortalDialogs domicile={host.domicile} />);
       host.push([], [session]);
@@ -1887,7 +1913,7 @@ describe("PortalDialogs", () => {
         "In control: Claude Code — full control",
       );
       await userEvent.click(screen.getByRole("button", { name: "Change" }));
-      expect(host.answers).toEqual([[9, { kind: "change" }]]);
+      expect(host.sessionCalls).toEqual([["portals.changeAgent", 9]]);
 
       rerender(<PortalDialogs domicile={host.domicile} omitAgents />);
       expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
@@ -1911,7 +1937,7 @@ describe("PortalDialogs", () => {
       host.push([inputCapture(1)]);
       await userEvent.click(screen.getByRole("button", { name: "Allow" }));
 
-      expect(host.answers).toEqual([[1, { kind: "input_capture" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.InputCapture()]]);
     });
 
     it("denies", async () => {
@@ -1920,13 +1946,16 @@ describe("PortalDialogs", () => {
       host.push([inputCapture(1)]);
       await userEvent.click(screen.getByRole("button", { name: "Deny" }));
 
-      expect(host.answers).toEqual([[1, { kind: "canceled" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Canceled()]]);
     });
   });
 
   describe("print", () => {
     const twoPrinters = [
-      printer("office", { color_mode: "monochrome", sides: "one_sided" }),
+      printer("office", {
+        colorMode: ColorMode.Monochrome,
+        sides: Sides.OneSided,
+      }),
       printer("lab", { media: "na_letter_8.5x11in" }),
     ];
 
@@ -1950,17 +1979,15 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           1,
-          {
-            kind: "print",
-            options: {
-              color_mode: "monochrome",
-              copies: 1,
-              media: "iso_a4_210x297mm",
-              pages: [],
-              sides: "one_sided",
-            },
-            printer: "office",
-          },
+          PortalAnswer.Print("office", {
+            colorMode: ColorMode.Monochrome,
+            copies: 1,
+            media: "iso_a4_210x297mm",
+            orientation: undefined,
+            pages: [],
+            quality: undefined,
+            sides: Sides.OneSided,
+          }),
         ],
       ]);
     });
@@ -1977,15 +2004,15 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           1,
-          {
-            kind: "print",
-            options: {
-              copies: 1,
-              media: "na_letter_8.5x11in",
-              pages: [],
-            },
-            printer: "lab",
-          },
+          PortalAnswer.Print("lab", {
+            colorMode: undefined,
+            copies: 1,
+            media: "na_letter_8.5x11in",
+            orientation: undefined,
+            pages: [],
+            quality: undefined,
+            sides: undefined,
+          }),
         ],
       ]);
     });
@@ -2002,18 +2029,15 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           1,
-          {
-            kind: "print",
-            options: {
-              color_mode: "monochrome",
-              copies: 1,
-              media: "iso_a4_210x297mm",
-              orientation: "landscape",
-              pages: [],
-              sides: "one_sided",
-            },
-            printer: "office",
-          },
+          PortalAnswer.Print("office", {
+            colorMode: ColorMode.Monochrome,
+            copies: 1,
+            media: "iso_a4_210x297mm",
+            orientation: Orientation.Landscape,
+            pages: [],
+            quality: undefined,
+            sides: Sides.OneSided,
+          }),
         ],
       ]);
     });
@@ -2031,17 +2055,15 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           1,
-          {
-            kind: "print",
-            options: {
-              color_mode: "monochrome",
-              copies: 3,
-              media: "iso_a4_210x297mm",
-              pages: [],
-              sides: "one_sided",
-            },
-            printer: "office",
-          },
+          PortalAnswer.Print("office", {
+            colorMode: ColorMode.Monochrome,
+            copies: 3,
+            media: "iso_a4_210x297mm",
+            orientation: undefined,
+            pages: [],
+            quality: undefined,
+            sides: Sides.OneSided,
+          }),
         ],
       ]);
     });
@@ -2063,20 +2085,18 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           1,
-          {
-            kind: "print",
-            options: {
-              color_mode: "monochrome",
-              copies: 1,
-              media: "iso_a4_210x297mm",
-              pages: [
-                { first: 1, last: 2 },
-                { first: 5, last: 5 },
-              ],
-              sides: "one_sided",
-            },
-            printer: "office",
-          },
+          PortalAnswer.Print("office", {
+            colorMode: ColorMode.Monochrome,
+            copies: 1,
+            media: "iso_a4_210x297mm",
+            orientation: undefined,
+            pages: [
+              { first: 1, last: 2 },
+              { first: 5, last: 5 },
+            ],
+            quality: undefined,
+            sides: Sides.OneSided,
+          }),
         ],
       ]);
     });
@@ -2132,16 +2152,15 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           1,
-          {
-            kind: "save_to_pdf",
-            options: {
-              copies: 1,
-              media: "na_letter_8.5x11in",
-              orientation: "portrait",
-              pages: [{ first: 2, last: 2 }],
-            },
-            path: "/home/me/Report.pdf",
-          },
+          PortalAnswer.SaveToPdf("/home/me/Report.pdf", {
+            colorMode: undefined,
+            copies: 1,
+            media: "na_letter_8.5x11in",
+            orientation: Orientation.Portrait,
+            pages: [{ first: 2, last: 2 }],
+            quality: undefined,
+            sides: undefined,
+          }),
         ],
       ]);
     });
@@ -2181,7 +2200,7 @@ describe("PortalDialogs", () => {
       host.push([print(1, twoPrinters)]);
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-      expect(host.answers).toEqual([[1, { kind: "canceled" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Canceled()]]);
     });
   });
 
@@ -2189,7 +2208,7 @@ describe("PortalDialogs", () => {
     it("lists the whole desk, each screen and each window beside the frozen desk", () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
 
       expect(screen.getByRole("img", { name: "The desk" })).toHaveAttribute(
         "src",
@@ -2207,7 +2226,7 @@ describe("PortalDialogs", () => {
     it("outlines the pick on the desk, with its size", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       expect(screen.getByRole("dialog")).toHaveTextContent("300 × 100");
       await userEvent.click(screen.getByRole("radio", { name: "HDMI-A-1" }));
 
@@ -2217,7 +2236,7 @@ describe("PortalDialogs", () => {
     it("moves the pick with the arrow keys", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       screen.getByRole("radio", { name: "Everything" }).focus();
       await userEvent.keyboard("{ArrowDown}{ArrowDown}");
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -2225,11 +2244,10 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           1,
-          {
-            area: { height: 100, width: 100, x: 200, y: 0 },
-            copy: false,
-            kind: "screenshot",
-          },
+          PortalAnswer.Screenshot(
+            { height: 100, width: 100, x: 200, y: 0 },
+            false,
+          ),
         ],
       ]);
     });
@@ -2237,15 +2255,15 @@ describe("PortalDialogs", () => {
     it("names each window by its application, with its icon", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.with(desktop())} />);
-      const shot = frozen(1, "screenshot");
+      const shot = screenshot(1);
       host.push([
         {
           ...shot,
           body: {
             ...shot.body,
             windows: [
-              { app_id: "firefox", id: "app-1", title: "Notes" },
-              { app_id: "", id: "app-2", title: "" },
+              { appId: "firefox", id: "app-1", title: "Notes" },
+              { appId: "", id: "app-2", title: "" },
             ],
           },
         },
@@ -2268,17 +2286,19 @@ describe("PortalDialogs", () => {
     it("shows each browser window's page icon", () => {
       const host = new FakeHost();
       host.fake.set({
-        browserWindows: [
-          browserWindow("1", "Settings"),
-          browserWindow("2", "Blank"),
-        ],
+        browser: {
+          windows: [
+            browserWindow("1", "Settings"),
+            browserWindow("2", "Blank"),
+          ],
+        },
       });
       const elements = [
         iconed("1", "data:image/svg+xml,settings"),
         iconed("2", ""),
       ];
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       const settings = screen.getByRole("radio", { name: "Browser: Settings" });
       const blank = screen.getByRole("radio", { name: "Browser: Blank" });
       for (const element of elements) {
@@ -2294,13 +2314,15 @@ describe("PortalDialogs", () => {
     it("names an app window by its app, with the app's icon over its page's", async () => {
       const host = new FakeHost();
       host.fake.set({
-        browserWindows: [
-          { ...browserWindow("1", "Notes"), appId: "firefox", isApp: true },
-        ],
+        browser: {
+          windows: [
+            { ...browserWindow("1", "Notes"), appId: "firefox", isApp: true },
+          ],
+        },
       });
       const element = iconed("1", "data:image/png;base64,page");
       render(<PortalDialogs domicile={host.with(desktop())} />);
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
 
       const notes = await screen.findByRole("radio", {
         name: "Firefox: Notes",
@@ -2325,7 +2347,7 @@ describe("PortalDialogs", () => {
           ]}
         />,
       );
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       await userEvent.click(
         screen.getByRole("radio", { name: "Kitty: ~/src" }),
       );
@@ -2333,7 +2355,7 @@ describe("PortalDialogs", () => {
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
       expect(host.answers).toEqual([
-        [1, { copy: false, id: "app-3", kind: "screenshot_window" }],
+        [1, PortalAnswer.ScreenshotWindow("app-3", false)],
       ]);
     });
 
@@ -2343,7 +2365,7 @@ describe("PortalDialogs", () => {
       render(
         <PortalDialogs domicile={host.domicile} shownWindows={() => []} />,
       );
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       await userEvent.click(
         screen.getByRole("radio", { name: "Kitty: ~/src" }),
       );
@@ -2353,7 +2375,7 @@ describe("PortalDialogs", () => {
       );
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(host.answers).toEqual([
-        [1, { copy: false, id: "app-3", kind: "screenshot_window" }],
+        [1, PortalAnswer.ScreenshotWindow("app-3", false)],
       ]);
     });
 
@@ -2365,7 +2387,7 @@ describe("PortalDialogs", () => {
           shownWindows={() => []}
         />,
       );
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       await userEvent.click(
         screen.getByRole("radio", { name: "Kitty: ~/src" }),
       );
@@ -2387,26 +2409,26 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           1,
-          {
-            area: { height: 31, width: 54, x: 13, y: 20 },
-            copy: false,
-            id: "app-3",
-            kind: "screenshot_window",
-          },
+          PortalAnswer.ScreenshotWindow("app-3", false, {
+            height: 31,
+            width: 54,
+            x: 13,
+            y: 20,
+          }),
         ],
       ]);
     });
 
     it("previews a window that is not on screen as it last drew itself", async () => {
       const host = new FakeHost();
-      host.fake.set({ browserWindows: [browserWindow("2", "Hidden")] });
+      host.fake.set({ browser: { windows: [browserWindow("2", "Hidden")] } });
       render(
         <PortalDialogs
           domicile={host.with(previewing())}
           shownWindows={() => []}
         />,
       );
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       await userEvent.click(
         screen.getByRole("radio", { name: "Kitty: ~/src" }),
       );
@@ -2433,7 +2455,7 @@ describe("PortalDialogs", () => {
           shownWindows={() => []}
         />,
       );
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       const box = (element: HTMLElement) => element.parentElement?.style;
       const desk = box(screen.getByRole("img", { name: "The desk" }));
 
@@ -2450,14 +2472,14 @@ describe("PortalDialogs", () => {
 
     it("says when a window's preview cannot be drawn", async () => {
       const host = new FakeHost();
-      host.fake.set({ browserWindows: [browserWindow("9", "Gone")] });
+      host.fake.set({ browser: { windows: [browserWindow("9", "Gone")] } });
       render(
         <PortalDialogs
           domicile={host.with(previewing())}
           shownWindows={() => []}
         />,
       );
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       await userEvent.click(
         screen.getByRole("radio", { name: "Browser: Gone" }),
       );
@@ -2469,10 +2491,12 @@ describe("PortalDialogs", () => {
       // "Hidden" is a tab behind another in a stack.
       const host = new FakeHost();
       host.fake.set({
-        browserWindows: [
-          browserWindow("1", "Pull requests"),
-          browserWindow("2", "Hidden"),
-        ],
+        browser: {
+          windows: [
+            browserWindow("1", "Pull requests"),
+            browserWindow("2", "Hidden"),
+          ],
+        },
       });
       render(
         <PortalDialogs
@@ -2483,7 +2507,7 @@ describe("PortalDialogs", () => {
           ]}
         />,
       );
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       const listed = radiosNamed("Windows", [
         "Kitty: ~/src",
         "Browser: Pull requests",
@@ -2497,13 +2521,15 @@ describe("PortalDialogs", () => {
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
       expect(host.answers).toEqual([
-        [1, { copy: false, id: "2", kind: "screenshot_browser_window" }],
+        [1, PortalAnswer.ScreenshotBrowserWindow("2", false)],
       ]);
     });
 
     it("finds the windows the page draws when the shell does not say", async () => {
       const host = new FakeHost();
-      host.fake.set({ browserWindows: [browserWindow("1", "Pull requests")] });
+      host.fake.set({
+        browser: { windows: [browserWindow("1", "Pull requests")] },
+      });
       const elements = [
         drawn("app", ["app-id", "app-3"], {
           height: 10,
@@ -2516,7 +2542,7 @@ describe("PortalDialogs", () => {
         drawn("webview", undefined, { height: 40, width: 100, x: 0, y: 0 }),
       ];
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       const windows = within(screen.getByRole("group", { name: "Windows" }));
       const listed = radiosNamed("Windows", [
         "Kitty: ~/src",
@@ -2536,14 +2562,14 @@ describe("PortalDialogs", () => {
       }
 
       expect(host.answers).toEqual([
-        [1, { copy: false, id: "1", kind: "screenshot_browser_window" }],
+        [1, PortalAnswer.ScreenshotBrowserWindow("1", false)],
       ]);
     });
 
     it("names no asker when the shell asked for it", () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([{ ...frozen(1, "screenshot"), app_id: SHELL_APP_ID }]);
+      host.push([{ ...screenshot(1), appId: SHELL_APP_ID }]);
 
       expect(screen.getByRole("dialog")).toHaveTextContent("Take a screenshot");
       expect(screen.getByRole("dialog")).not.toHaveTextContent("asks");
@@ -2552,18 +2578,17 @@ describe("PortalDialogs", () => {
     it("saves the whole desk, picked again", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       await userEvent.click(screen.getByRole("radio", { name: "Everything" }));
       await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
       expect(host.answers).toEqual([
         [
           1,
-          {
-            area: { height: 100, width: 300, x: 0, y: 0 },
-            copy: false,
-            kind: "screenshot",
-          },
+          PortalAnswer.Screenshot(
+            { height: 100, width: 300, x: 0, y: 0 },
+            false,
+          ),
         ],
       ]);
     });
@@ -2571,7 +2596,7 @@ describe("PortalDialogs", () => {
     it("saves an area dragged on the desk", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       const desk = drawnAtHalfSize(
         screen.getByRole("group", { name: "Drag to pick an area" }),
       );
@@ -2583,11 +2608,10 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           1,
-          {
-            area: { height: 31, width: 81, x: 20, y: 20 },
-            copy: false,
-            kind: "screenshot",
-          },
+          PortalAnswer.Screenshot(
+            { height: 31, width: 81, x: 20, y: 20 },
+            false,
+          ),
         ],
       ]);
     });
@@ -2597,21 +2621,21 @@ describe("PortalDialogs", () => {
       render(
         <PortalDialogs domicile={host.domicile} shownWindows={() => []} />,
       );
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       await userEvent.click(
         screen.getByRole("radio", { name: "Kitty: ~/src" }),
       );
       await userEvent.keyboard("{Control>}c{/Control}");
 
       expect(host.answers).toEqual([
-        [1, { copy: true, id: "app-3", kind: "screenshot_window" }],
+        [1, PortalAnswer.ScreenshotWindow("app-3", true)],
       ]);
     });
 
     it("copies nothing more with Ctrl+C as it animates out", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       await userEvent.keyboard("{Control>}c{/Control}");
       host.push([]);
       fireEvent.keyDown(document, { ctrlKey: true, key: "c" });
@@ -2622,7 +2646,7 @@ describe("PortalDialogs", () => {
     it("copies an area dragged on the desk with Ctrl+C", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       const desk = drawnAtHalfSize(
         screen.getByRole("group", { name: "Drag to pick an area" }),
       );
@@ -2634,11 +2658,10 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [
           1,
-          {
-            area: { height: 31, width: 81, x: 20, y: 20 },
-            copy: true,
-            kind: "screenshot",
-          },
+          PortalAnswer.Screenshot(
+            { height: 31, width: 81, x: 20, y: 20 },
+            true,
+          ),
         ],
       ]);
     });
@@ -2648,14 +2671,14 @@ describe("PortalDialogs", () => {
       render(
         <PortalDialogs domicile={host.domicile} shownWindows={() => []} />,
       );
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       await userEvent.click(
         screen.getByRole("radio", { name: "Kitty: ~/src" }),
       );
       await userEvent.click(screen.getByRole("button", { name: "Copy" }));
 
       expect(host.answers).toEqual([
-        [1, { copy: true, id: "app-3", kind: "screenshot_window" }],
+        [1, PortalAnswer.ScreenshotWindow("app-3", true)],
       ]);
     });
 
@@ -2663,7 +2686,7 @@ describe("PortalDialogs", () => {
       it("draws the frozen desk under the selection", async () => {
         const host = new FakeHost();
         render(<PortalDialogs domicile={host.domicile} />);
-        host.push([frozen(1, "screenshot")]);
+        host.push([screenshot(1)]);
         await userEvent.click(
           screen.getByRole("button", { name: "Select on screen" }),
         );
@@ -2679,7 +2702,7 @@ describe("PortalDialogs", () => {
       it("saves the area in the frame's pixels", async () => {
         const host = new FakeHost();
         render(<PortalDialogs domicile={host.domicile} />);
-        host.push([frozen(1, "screenshot")]);
+        host.push([screenshot(1)]);
         await userEvent.click(
           screen.getByRole("button", { name: "Select on screen" }),
         );
@@ -2689,11 +2712,10 @@ describe("PortalDialogs", () => {
         expect(host.answers).toEqual([
           [
             1,
-            {
-              area: { height: 40, width: 80, x: 20, y: 20 },
-              copy: false,
-              kind: "screenshot",
-            },
+            PortalAnswer.Screenshot(
+              { height: 40, width: 80, x: 20, y: 20 },
+              false,
+            ),
           ],
         ]);
       });
@@ -2701,7 +2723,7 @@ describe("PortalDialogs", () => {
       it("copies the area", async () => {
         const host = new FakeHost();
         render(<PortalDialogs domicile={host.domicile} />);
-        host.push([frozen(1, "screenshot")]);
+        host.push([screenshot(1)]);
         await userEvent.click(
           screen.getByRole("button", { name: "Select on screen" }),
         );
@@ -2711,11 +2733,10 @@ describe("PortalDialogs", () => {
         expect(host.answers).toEqual([
           [
             1,
-            {
-              area: { height: 40, width: 80, x: 20, y: 20 },
-              copy: true,
-              kind: "screenshot",
-            },
+            PortalAnswer.Screenshot(
+              { height: 40, width: 80, x: 20, y: 20 },
+              true,
+            ),
           ],
         ]);
       });
@@ -2723,7 +2744,7 @@ describe("PortalDialogs", () => {
       it("copies the area with Ctrl+C, once one is selected", async () => {
         const host = new FakeHost();
         render(<PortalDialogs domicile={host.domicile} />);
-        host.push([frozen(1, "screenshot")]);
+        host.push([screenshot(1)]);
         await userEvent.click(
           screen.getByRole("button", { name: "Select on screen" }),
         );
@@ -2735,11 +2756,10 @@ describe("PortalDialogs", () => {
         expect(host.answers).toEqual([
           [
             1,
-            {
-              area: { height: 40, width: 80, x: 20, y: 20 },
-              copy: true,
-              kind: "screenshot",
-            },
+            PortalAnswer.Screenshot(
+              { height: 40, width: 80, x: 20, y: 20 },
+              true,
+            ),
           ],
         ]);
       });
@@ -2748,7 +2768,7 @@ describe("PortalDialogs", () => {
         const host = new FakeHost();
         const page = focusedPage();
         render(<PortalDialogs domicile={host.domicile} />);
-        host.push([frozen(1, "screenshot")]);
+        host.push([screenshot(1)]);
         await userEvent.click(
           screen.getByRole("button", { name: "Select on screen" }),
         );
@@ -2763,7 +2783,7 @@ describe("PortalDialogs", () => {
         const host = new FakeHost();
         const page = focusedPage();
         render(<PortalDialogs domicile={host.domicile} />);
-        host.push([frozen(1, "screenshot")]);
+        host.push([screenshot(1)]);
         await userEvent.click(
           screen.getByRole("button", { name: "Select on screen" }),
         );
@@ -2778,7 +2798,7 @@ describe("PortalDialogs", () => {
       it("fades the dialog out as the picker comes up", () => {
         const host = new FakeHost();
         render(<PortalDialogs domicile={host.domicile} />);
-        host.push([frozen(1, "screenshot")]);
+        host.push([screenshot(1)]);
         fireEvent.click(
           screen.getByRole("button", { name: "Select on screen" }),
         );
@@ -2801,7 +2821,7 @@ describe("PortalDialogs", () => {
             <PortalDialogs domicile={host.domicile} />
           </>,
         );
-        host.push([frozen(1, "screenshot")]);
+        host.push([screenshot(1)]);
         await userEvent.click(
           await screen.findByRole("button", { name: "Select on screen" }),
         );
@@ -2824,7 +2844,7 @@ describe("PortalDialogs", () => {
       it("fades out on Escape, then shows the dialog", async () => {
         const host = new FakeHost();
         render(<PortalDialogs domicile={host.domicile} />);
-        host.push([frozen(1, "screenshot")]);
+        host.push([screenshot(1)]);
         await userEvent.click(
           screen.getByRole("button", { name: "Select on screen" }),
         );
@@ -2845,7 +2865,7 @@ describe("PortalDialogs", () => {
       it("fades out once answered", async () => {
         const host = new FakeHost();
         render(<PortalDialogs domicile={host.domicile} />);
-        host.push([frozen(1, "screenshot")]);
+        host.push([screenshot(1)]);
         await userEvent.click(
           screen.getByRole("button", { name: "Select on screen" }),
         );
@@ -2866,7 +2886,7 @@ describe("PortalDialogs", () => {
       it("copies nothing more with Ctrl+C as it fades out", async () => {
         const host = new FakeHost();
         render(<PortalDialogs domicile={host.domicile} />);
-        host.push([frozen(1, "screenshot")]);
+        host.push([screenshot(1)]);
         await userEvent.click(
           screen.getByRole("button", { name: "Select on screen" }),
         );
@@ -2882,7 +2902,7 @@ describe("PortalDialogs", () => {
         const host = new FakeHost();
         const page = focusedPage();
         render(<PortalDialogs domicile={host.domicile} />);
-        host.push([frozen(1, "screenshot")]);
+        host.push([screenshot(1)]);
         await userEvent.click(
           screen.getByRole("button", { name: "Select on screen" }),
         );
@@ -2901,7 +2921,7 @@ describe("PortalDialogs", () => {
             <PortalDialogs domicile={host.domicile} />
           </>,
         );
-        host.push([frozen(1, "screenshot")]);
+        host.push([screenshot(1)]);
         await userEvent.click(
           screen.getByRole("button", { name: "Select on screen" }),
         );
@@ -2916,10 +2936,10 @@ describe("PortalDialogs", () => {
     it("cancels", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "screenshot")]);
+      host.push([screenshot(1)]);
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-      expect(host.answers).toEqual([[1, { kind: "canceled" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Canceled()]]);
     });
   });
 
@@ -2927,7 +2947,7 @@ describe("PortalDialogs", () => {
     it("starts at the middle of the frozen desk", () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "pick_color")]);
+      host.push([pickColor(1)]);
 
       expect(
         screen.getByRole("button", { name: "Pick the pixel at 150, 50" }),
@@ -2938,19 +2958,19 @@ describe("PortalDialogs", () => {
     it("picks the pixel the arrow keys move to", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "pick_color")]);
+      host.push([pickColor(1)]);
       screen.getByRole("button", { name: /^Pick the pixel/ }).focus();
       await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowUp}{Enter}");
 
       expect(host.answers).toEqual([
-        [1, { kind: "pick_color", x: 152, y: 49 }],
+        [1, PortalAnswer.PickColor({ x: 152, y: 49 })],
       ]);
     });
 
     it("picks the pixel clicked", () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "pick_color")]);
+      host.push([pickColor(1)]);
       const desk = drawnAtHalfSize(
         screen.getByRole("button", { name: /^Pick the pixel/ }),
       );
@@ -2958,16 +2978,18 @@ describe("PortalDialogs", () => {
 
       expect(desk).toHaveAccessibleName("Pick the pixel at 10, 98");
       fireEvent.click(desk, { clientX: 15, clientY: 69 });
-      expect(host.answers).toEqual([[1, { kind: "pick_color", x: 10, y: 98 }]]);
+      expect(host.answers).toEqual([
+        [1, PortalAnswer.PickColor({ x: 10, y: 98 })],
+      ]);
     });
 
     it("cancels", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([frozen(1, "pick_color")]);
+      host.push([pickColor(1)]);
       await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-      expect(host.answers).toEqual([[1, { kind: "canceled" }]]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Canceled()]]);
     });
   });
 
@@ -2986,34 +3008,34 @@ describe("PortalDialogs", () => {
       host.push(
         [],
         [
-          remoteDesktop(5, true),
-          inputCapture(6),
-          {
-            app_id: "us.zoom.Zoom",
-            body: {
+          controlling(5, true),
+          takingInput(6),
+          Capturing.ScreenCast(
+            { appId: "us.zoom.Zoom", id: 7 },
+            {
               sources: [
-                { app_id: "", id: "app-3", title: "Notes", type: "window" },
-                { app_id: "", id: "app-4", title: "", type: "window" },
-                { description: "", name: "drm-1", type: "monitor" },
-                {
+                Captured.Window({ appId: "", id: "app-3", title: "Notes" }),
+                Captured.Window({ appId: "", id: "app-4", title: "" }),
+                Captured.Monitor({ description: "", name: "drm-1" }),
+                Captured.Monitor({
                   description: "Dell Inc. DELL U2720Q",
                   name: "DP-1",
-                  type: "monitor",
-                },
-                { type: "desk" },
-                {
+                }),
+                Captured.Desk(),
+                Captured.Region({
                   monitor: { description: "", name: "drm-1" },
                   position: [0, 0],
                   size: [10, 10],
-                  type: "region",
-                },
-                { position: [-50, 0], size: [10, 10], type: "region" },
+                }),
+                Captured.Region({
+                  monitor: undefined,
+                  position: [-50, 0],
+                  size: [10, 10],
+                }),
               ],
             },
-            id: 7,
-            kind: "screen_cast",
-          },
-          { app_id: "", body: {}, id: 8, kind: "screenshot" },
+          ),
+          Capturing.Unknown({ appId: "", id: 8 }, "screenshot"),
         ],
       );
 
@@ -3032,7 +3054,7 @@ describe("PortalDialogs", () => {
     it("names a session's application by its desktop entry, with its icon", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.with(desktop())} />);
-      host.push([], [{ ...inputCapture(6), app_id: "firefox" }]);
+      host.push([], [takingInput(6, "firefox")]);
 
       expect(
         await screen.findByText("Input capture: Firefox — keyboard, pointer"),
@@ -3052,13 +3074,11 @@ describe("PortalDialogs", () => {
       host.push(
         [],
         [
-          inputCapture(6),
-          {
-            app_id: "us.zoom.Zoom",
-            body: { sources: [] },
-            id: 7,
-            kind: "screen_cast",
-          },
+          takingInput(6),
+          Capturing.ScreenCast(
+            { appId: "us.zoom.Zoom", id: 7 },
+            { sources: [] },
+          ),
         ],
       );
 
@@ -3070,7 +3090,7 @@ describe("PortalDialogs", () => {
     it("stops a session", async () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([], [remoteDesktop(5, false), inputCapture(6)]);
+      host.push([], [controlling(5, false), takingInput(6)]);
       const [, capture] = screen.getAllByRole("listitem");
       if (capture === undefined) {
         throw new Error("no second session");
@@ -3079,23 +3099,25 @@ describe("PortalDialogs", () => {
         within(capture).getByRole("button", { name: "Stop" }),
       );
 
-      expect(host.answers).toEqual([[6, { kind: "stop" }]]);
+      expect(host.sessionCalls).toEqual([["portals.stopCapturing", 6]]);
     });
   });
 });
 
 describe("screen recording", () => {
-  const recording = (id: number, more: object = {}) => ({
-    app_id: SHELL_APP_ID,
-    body: {
-      file: "/home/me/Videos/Screen recordings/a.webm",
-      recorded_ms: 65_000,
-      sources: [{ description: "Dell U3219Q", name: "drm-1", type: "monitor" }],
-      ...more,
-    },
-    id,
-    kind: "recording",
-  });
+  const recording = (id: number, more: Partial<RecordingBody> = {}) =>
+    Capturing.Recording(
+      { appId: SHELL_APP_ID, id },
+      {
+        file: "/home/me/Videos/Screen recordings/a.webm",
+        recordedMs: 65_000,
+        runningSinceMs: undefined,
+        sources: [
+          Captured.Monitor({ description: "Dell U3219Q", name: "drm-1" }),
+        ],
+        ...more,
+      },
+    );
 
   afterEach(() => {
     setSystemTime();
@@ -3105,7 +3127,7 @@ describe("screen recording", () => {
   it("asks the shell what to record in the screen cast picker", async () => {
     const host = new FakeHost();
     render(<PortalDialogs domicile={host.domicile} />);
-    host.push([{ ...screenCast(false, MONITORS, true), app_id: SHELL_APP_ID }]);
+    host.push([{ ...screenCast(false, MONITORS, true), appId: SHELL_APP_ID }]);
 
     expect(screen.getByRole("dialog")).toHaveTextContent("Record your screen");
     expect(screen.queryByText(/wants to record/)).not.toBeInTheDocument();
@@ -3113,10 +3135,7 @@ describe("screen recording", () => {
     await userEvent.click(screen.getByRole("button", { name: "Record" }));
 
     expect(host.answers).toEqual([
-      [
-        5,
-        { kind: "screen_cast", sources: [{ name: "drm-2", type: "monitor" }] },
-      ],
+      [5, PortalAnswer.ScreenCast([SECOND_SCREEN])],
     ]);
   });
 
@@ -3135,7 +3154,7 @@ describe("screen recording", () => {
     ];
     const recordScreen = {
       ...screenCast(false, MONITORS),
-      app_id: SHELL_APP_ID,
+      appId: SHELL_APP_ID,
     };
 
     afterEach(() => {
@@ -3173,15 +3192,7 @@ describe("screen recording", () => {
         ).not.toBeInTheDocument();
       });
 
-      expect(answers).toEqual([
-        [
-          5,
-          {
-            kind: "screen_cast",
-            sources: [{ name: "drm-2", type: "monitor" }],
-          },
-        ],
-      ]);
+      expect(answers).toEqual([[5, PortalAnswer.ScreenCast([SECOND_SCREEN])]]);
     });
 
     it("records the default microphone, mixed in, or one by name on its own track", async () => {
@@ -3196,16 +3207,12 @@ describe("screen recording", () => {
       });
 
       expect([mixed[0]?.[1], own[0]?.[1]]).toEqual([
-        {
-          kind: "screen_cast",
-          microphone: { own_track: false },
-          sources: [{ name: "drm-2", type: "monitor" }],
-        },
-        {
-          kind: "screen_cast",
-          microphone: { node: "alsa_input.pci", own_track: true },
-          sources: [{ name: "drm-2", type: "monitor" }],
-        },
+        PortalAnswer.ScreenCast([SECOND_SCREEN], {
+          microphone: { node: undefined, ownTrack: false },
+        }),
+        PortalAnswer.ScreenCast([SECOND_SCREEN], {
+          microphone: { node: "alsa_input.pci", ownTrack: true },
+        }),
       ]);
     });
 
@@ -3220,7 +3227,7 @@ describe("screen recording", () => {
       const again = await record();
 
       expect(again[0]?.[1]).toMatchObject({
-        microphone: { node: "alsa_input.pci", own_track: true },
+        microphone: { node: "alsa_input.pci", ownTrack: true },
       });
     });
 
@@ -3234,12 +3241,10 @@ describe("screen recording", () => {
       const unreadable = await record();
 
       expect([gone[0]?.[1], unreadable[0]?.[1]]).toEqual([
-        {
-          kind: "screen_cast",
-          microphone: { own_track: true },
-          sources: [{ name: "drm-2", type: "monitor" }],
-        },
-        { kind: "screen_cast", sources: [{ name: "drm-2", type: "monitor" }] },
+        PortalAnswer.ScreenCast([SECOND_SCREEN], {
+          microphone: { node: undefined, ownTrack: true },
+        }),
+        PortalAnswer.ScreenCast([SECOND_SCREEN]),
       ]);
     });
 
@@ -3260,7 +3265,7 @@ describe("screen recording", () => {
       await userEvent.click(screen.getByRole("button", { name: "Record" }));
 
       expect(host.answers[0]?.[1]).toMatchObject({
-        microphone: { node: "alsa_input.pci", own_track: false },
+        microphone: { node: "alsa_input.pci", ownTrack: false },
       });
     });
 
@@ -3280,7 +3285,7 @@ describe("screen recording", () => {
   describe("stop recording", () => {
     const recordScreen = {
       ...screenCast(false, MONITORS),
-      app_id: SHELL_APP_ID,
+      appId: SHELL_APP_ID,
     };
 
     /** Record the second screen, after `pick`. */
@@ -3311,15 +3316,8 @@ describe("screen recording", () => {
       });
 
       expect([timed[0]?.[1], again[0]?.[1]]).toEqual([
-        {
-          kind: "screen_cast",
-          seconds: 300,
-          sources: [{ name: "drm-2", type: "monitor" }],
-        },
-        {
-          kind: "screen_cast",
-          sources: [{ name: "drm-2", type: "monitor" }],
-        },
+        PortalAnswer.ScreenCast([SECOND_SCREEN], { seconds: 300 }),
+        PortalAnswer.ScreenCast([SECOND_SCREEN]),
       ]);
     });
 
@@ -3338,7 +3336,7 @@ describe("screen recording", () => {
     setSystemTime(new Date(100_000));
     const host = new FakeHost();
     render(<PortalDialogs domicile={host.domicile} />);
-    host.push([], [recording(7, { running_since_ms: 95_000 })]);
+    host.push([], [recording(7, { runningSinceMs: 95_000 })]);
 
     const toolbar = screen.getByRole("toolbar", { name: "Screen recording" });
     expect(within(toolbar).getByRole("timer")).toHaveTextContent("1:10");
@@ -3348,7 +3346,7 @@ describe("screen recording", () => {
   it("says whether it is recording or paused", () => {
     const host = new FakeHost();
     render(<PortalDialogs domicile={host.domicile} />);
-    host.push([], [recording(7, { running_since_ms: 95_000 })]);
+    host.push([], [recording(7, { runningSinceMs: 95_000 })]);
     const toolbar = screen.getByRole("toolbar", { name: "Screen recording" });
     expect(toolbar).toHaveTextContent(/^Recording/);
 
@@ -3362,7 +3360,7 @@ describe("screen recording", () => {
     it("springs its toolbar in from the screen's edge", () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
-      host.push([], [recording(7, { running_since_ms: 95_000 })]);
+      host.push([], [recording(7, { runningSinceMs: 95_000 })]);
 
       expect(
         globalThis.getComputedStyle(
@@ -3382,7 +3380,7 @@ describe("screen recording", () => {
     };
     const host = new FakeHost();
     render(<PortalDialogs domicile={host.domicile} />);
-    host.push([], [recording(7, { running_since_ms: 95_000 })]);
+    host.push([], [recording(7, { runningSinceMs: 95_000 })]);
 
     await waitFor(() => {
       expect(hidden).toEqual([screen.getByRole("toolbar")]);
@@ -3392,15 +3390,15 @@ describe("screen recording", () => {
   it("pauses, stops and discards the recording", async () => {
     const host = new FakeHost();
     render(<PortalDialogs domicile={host.domicile} />);
-    host.push([], [recording(7, { running_since_ms: 95_000 })]);
+    host.push([], [recording(7, { runningSinceMs: 95_000 })]);
     await userEvent.click(screen.getByRole("button", { name: "Pause" }));
     await userEvent.click(screen.getByRole("button", { name: "Stop" }));
     await userEvent.click(screen.getByRole("button", { name: "Discard" }));
 
-    expect(host.answers).toEqual([
-      [7, { kind: "pause" }],
-      [7, { kind: "stop" }],
-      [7, { kind: "discard" }],
+    expect(host.sessionCalls).toEqual([
+      ["portals.pauseRecording", 7],
+      ["portals.stopCapturing", 7],
+      ["portals.discardRecording", 7],
     ]);
   });
 
@@ -3413,7 +3411,7 @@ describe("screen recording", () => {
     expect(screen.getByRole("timer")).toHaveTextContent("1:05");
     await userEvent.click(screen.getByRole("button", { name: "Resume" }));
 
-    expect(host.answers).toEqual([[7, { kind: "resume" }]]);
+    expect(host.sessionCalls).toEqual([["portals.resumeRecording", 7]]);
   });
 });
 
@@ -3423,7 +3421,7 @@ describe("screen cast", () => {
     render(<PortalDialogs domicile={host.with(desktop())} />);
     host.push([
       screenCast(false, WINDOWS, false, {
-        desk: frozen(1, "screenshot").body,
+        desk: FROZEN,
       }),
     ]);
 
@@ -3464,9 +3462,7 @@ describe("screen cast", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Share" }));
 
-    expect(host.answers).toEqual([
-      [5, { kind: "screen_cast", sources: [{ id: "app-3", type: "window" }] }],
-    ]);
+    expect(host.answers).toEqual([[5, PortalAnswer.ScreenCast([NOTES])]]);
   });
 
   it("shares several windows when the application asks for more", async () => {
@@ -3482,16 +3478,7 @@ describe("screen cast", () => {
     await userEvent.click(screen.getByRole("button", { name: "Share" }));
 
     expect(host.answers).toEqual([
-      [
-        5,
-        {
-          kind: "screen_cast",
-          sources: [
-            { id: "app-3", type: "window" },
-            { id: "app-4", type: "window" },
-          ],
-        },
-      ],
+      [5, PortalAnswer.ScreenCast([NOTES, UNTITLED])],
     ]);
   });
 
@@ -3501,7 +3488,7 @@ describe("screen cast", () => {
     host.push([screenCast()]);
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-    expect(host.answers).toEqual([[5, { kind: "canceled" }]]);
+    expect(host.answers).toEqual([[5, PortalAnswer.Canceled()]]);
   });
 
   describe("browser windows", () => {
@@ -3514,12 +3501,12 @@ describe("screen cast", () => {
       const dialogs = () => (
         <PortalDialogs closedBrowsers={[]} domicile={host.domicile} />
       );
-      host.fake.set({ browserWindows: windows });
+      host.fake.set({ browser: { windows: windows } });
       const { rerender } = render(dialogs());
       return {
         host,
         list: (listed: ReturnType<typeof browserWindow>[]) => {
-          host.fake.set({ browserWindows: listed });
+          host.fake.set({ browser: { windows: listed } });
           rerender(dialogs());
         },
       };
@@ -3528,16 +3515,15 @@ describe("screen cast", () => {
     it("offers each browser window's page alone, shown or not, with its icon, and shares it", async () => {
       const host = new FakeHost();
       host.fake.set({
-        browserWindows: [
-          browserWindow("7", "Meet"),
-          browserWindow("8", "Docs"),
-        ],
+        browser: {
+          windows: [browserWindow("7", "Meet"), browserWindow("8", "Docs")],
+        },
       });
       const meet = iconed("7", "https://meet.example/icon.png");
       render(
         <PortalDialogs domicile={host.domicile} shownWindows={() => []} />,
       );
-      host.push([screenCast(false, WINDOWS, false, { browser_windows: true })]);
+      host.push([screenCast(false, WINDOWS, false, { browserWindows: true })]);
       expect(
         within(screen.getByRole("radio", { name: "Browser: Meet" }))
           .getByRole("presentation")
@@ -3559,10 +3545,9 @@ describe("screen cast", () => {
       expect(host.answers).toEqual([
         [
           5,
-          {
-            kind: "screen_cast",
-            sources: [{ id: "8", title: "Docs", type: "browser_window" }],
-          },
+          PortalAnswer.ScreenCast([
+            CastSource.BrowserWindow({ id: "8", title: "Docs" }),
+          ]),
         ],
       ]);
     });
@@ -3571,7 +3556,7 @@ describe("screen cast", () => {
       const docs = browserWindow("8", "Docs");
       const bank = browserWindow("9", "Bank");
       const { host, list } = listing([browserWindow("7", "Meet"), docs, bank]);
-      host.push([screenCast(false, WINDOWS, false, { browser_windows: true })]);
+      host.push([screenCast(false, WINDOWS, false, { browserWindows: true })]);
       await userEvent.click(
         screen.getByRole("radio", { name: "Browser: Docs" }),
       );
@@ -3581,10 +3566,9 @@ describe("screen cast", () => {
       expect(host.answers).toEqual([
         [
           5,
-          {
-            kind: "screen_cast",
-            sources: [{ id: "8", title: "Docs", type: "browser_window" }],
-          },
+          PortalAnswer.ScreenCast([
+            CastSource.BrowserWindow({ id: "8", title: "Docs" }),
+          ]),
         ],
       ]);
     });
@@ -3592,7 +3576,7 @@ describe("screen cast", () => {
     it("shares nothing once the window picked closes", async () => {
       const bank = browserWindow("9", "Bank");
       const { host, list } = listing([browserWindow("8", "Docs"), bank]);
-      host.push([screenCast(false, WINDOWS, false, { browser_windows: true })]);
+      host.push([screenCast(false, WINDOWS, false, { browserWindows: true })]);
       await userEvent.click(
         screen.getByRole("radio", { name: "Browser: Docs" }),
       );
@@ -3608,7 +3592,7 @@ describe("screen cast", () => {
       const docs = browserWindow("8", "Docs");
       const bank = browserWindow("9", "Bank");
       const { host, list } = listing([browserWindow("7", "Meet"), docs, bank]);
-      host.push([screenCast(true, WINDOWS, false, { browser_windows: true })]);
+      host.push([screenCast(true, WINDOWS, false, { browserWindows: true })]);
       await userEvent.click(
         screen.getByRole("checkbox", { name: "Browser: Docs" }),
       );
@@ -3624,13 +3608,10 @@ describe("screen cast", () => {
       expect(host.answers).toEqual([
         [
           5,
-          {
-            kind: "screen_cast",
-            sources: [
-              { id: "app-3", type: "window" },
-              { id: "8", title: "Docs", type: "browser_window" },
-            ],
-          },
+          PortalAnswer.ScreenCast([
+            NOTES,
+            CastSource.BrowserWindow({ id: "8", title: "Docs" }),
+          ]),
         ],
       ]);
     });
@@ -3639,10 +3620,9 @@ describe("screen cast", () => {
       // "Messages" is an inbox's, kept running for its notifications.
       const host = new FakeHost();
       host.fake.set({
-        browserWindows: [
-          browserWindow("7", "Meet"),
-          browserWindow("8", "Messages"),
-        ],
+        browser: {
+          windows: [browserWindow("7", "Meet"), browserWindow("8", "Messages")],
+        },
       });
       render(
         <PortalDialogs
@@ -3651,7 +3631,7 @@ describe("screen cast", () => {
           shownWindows={() => []}
         />,
       );
-      host.push([screenCast(false, WINDOWS, false, { browser_windows: true })]);
+      host.push([screenCast(false, WINDOWS, false, { browserWindows: true })]);
 
       const windows = radiosNamed("Windows", [
         "Firefox: Notes",
@@ -3663,7 +3643,7 @@ describe("screen cast", () => {
 
     it("are not offered to an application that cannot take windows", () => {
       const host = new FakeHost();
-      host.fake.set({ browserWindows: [browserWindow("7", "Meet")] });
+      host.fake.set({ browser: { windows: [browserWindow("7", "Meet")] } });
       render(<PortalDialogs domicile={host.domicile} />);
       host.push([screenCast(false, MONITORS)]);
 
@@ -3683,20 +3663,19 @@ describe("screen cast", () => {
         true,
         [
           ...WINDOWS,
-          {
+          CastSource.Monitor({
             description: "",
             name: "HDMI-A-1",
             size: [100, 50],
-            type: "monitor",
-          },
+          }),
         ],
         false,
-        { browser_windows: true, desk: frozen(1, "screenshot").body },
+        { browserWindows: true, desk: FROZEN },
       );
 
     it("outlines each source picked on the desk, with its size", async () => {
       const host = new FakeHost();
-      host.fake.set({ browserWindows: [browserWindow("7", "Meet")] });
+      host.fake.set({ browser: { windows: [browserWindow("7", "Meet")] } });
       render(<PortalDialogs domicile={host.domicile} shownWindows={shown} />);
       host.push([withDesk()]);
       await userEvent.click(
@@ -3715,7 +3694,7 @@ describe("screen cast", () => {
 
     it("previews the source picked last when it is not on screen", async () => {
       const host = new FakeHost();
-      host.fake.set({ browserWindows: [browserWindow("2", "Docs")] });
+      host.fake.set({ browser: { windows: [browserWindow("2", "Docs")] } });
       render(
         <PortalDialogs
           domicile={host.with(previewing())}
@@ -3736,7 +3715,7 @@ describe("screen cast", () => {
 
     it("shares a part dragged over a window that is not on screen", async () => {
       const host = new FakeHost();
-      host.fake.set({ browserWindows: [browserWindow("2", "Docs")] });
+      host.fake.set({ browser: { windows: [browserWindow("2", "Docs")] } });
       render(
         <PortalDialogs
           domicile={host.with(previewing())}
@@ -3761,17 +3740,13 @@ describe("screen cast", () => {
       expect(host.answers).toEqual([
         [
           5,
-          {
-            kind: "screen_cast",
-            sources: [
-              {
-                area: { height: 31, width: 54, x: 13, y: 20 },
-                id: "2",
-                title: "Docs",
-                type: "browser_window",
-              },
-            ],
-          },
+          PortalAnswer.ScreenCast([
+            CastSource.BrowserWindow({
+              area: { height: 31, width: 54, x: 13, y: 20 },
+              id: "2",
+              title: "Docs",
+            }),
+          ]),
         ],
       ]);
     });
@@ -3779,10 +3754,9 @@ describe("screen cast", () => {
     it("forgets a part dragged over a window that closes", async () => {
       const host = new FakeHost();
       host.fake.set({
-        browserWindows: [
-          browserWindow("1", "Meet"),
-          browserWindow("2", "Docs"),
-        ],
+        browser: {
+          windows: [browserWindow("1", "Meet"), browserWindow("2", "Docs")],
+        },
       });
       const domicile = host.with(previewing());
       const dialogs = () => (
@@ -3809,7 +3783,7 @@ describe("screen cast", () => {
       fireEvent.pointerDown(preview, { clientX: 60, clientY: 30 });
       fireEvent.pointerUp(preview, { clientX: 20, clientY: 45 });
       expect(screen.getByRole("figure")).toHaveTextContent("A part of");
-      host.fake.set({ browserWindows: [browserWindow("1", "Meet")] });
+      host.fake.set({ browser: { windows: [browserWindow("1", "Meet")] } });
       rerender(dialogs());
 
       expect(screen.getByRole("figure")).toHaveTextContent("Not on screen");
@@ -3817,7 +3791,7 @@ describe("screen cast", () => {
 
     it("says when the source picked is not on screen", async () => {
       const host = new FakeHost();
-      host.fake.set({ browserWindows: [browserWindow("7", "Meet")] });
+      host.fake.set({ browser: { windows: [browserWindow("7", "Meet")] } });
       render(<PortalDialogs domicile={host.domicile} shownWindows={shown} />);
       host.push([withDesk()]);
       await userEvent.click(
@@ -3856,16 +3830,7 @@ describe("screen cast", () => {
       await userEvent.click(screen.getByRole("button", { name: "Share" }));
 
       expect(host.answers).toEqual([
-        [
-          5,
-          {
-            kind: "screen_cast",
-            sources: [
-              { name: "drm-2", type: "monitor" },
-              { id: "app-3", type: "window" },
-            ],
-          },
-        ],
+        [5, PortalAnswer.ScreenCast([SECOND_SCREEN, NOTES])],
       ]);
     });
 
@@ -3880,13 +3845,7 @@ describe("screen cast", () => {
       await userEvent.click(screen.getByRole("button", { name: "Share" }));
 
       expect(host.answers).toEqual([
-        [
-          5,
-          {
-            kind: "screen_cast",
-            sources: [{ name: "drm-2", type: "monitor" }],
-          },
-        ],
+        [5, PortalAnswer.ScreenCast([SECOND_SCREEN])],
       ]);
     });
   });
@@ -3907,7 +3866,7 @@ describe("screen cast", () => {
       render(<PortalDialogs domicile={host.domicile} />);
       host.push([
         screenCast(false, MONITORS, true, {
-          desk: frozen(1, "screenshot").body,
+          desk: FROZEN,
         }),
       ]);
       const desk = drawnAtHalfSize(
@@ -3921,10 +3880,9 @@ describe("screen cast", () => {
       expect(host.answers).toEqual([
         [
           5,
-          {
-            kind: "screen_cast",
-            sources: [{ position: [0, 10], size: [41, 16], type: "region" }],
-          },
+          PortalAnswer.ScreenCast([
+            CastSource.Region({ position: [0, 10], size: [41, 16] }),
+          ]),
         ],
       ]);
     });
@@ -3934,7 +3892,7 @@ describe("screen cast", () => {
       render(<PortalDialogs domicile={host.domicile} />);
       host.push([
         screenCast(false, MONITORS, true, {
-          desk: frozen(1, "screenshot").body,
+          desk: FROZEN,
         }),
       ]);
 
@@ -3943,10 +3901,9 @@ describe("screen cast", () => {
       expect(host.answers).toEqual([
         [
           5,
-          {
-            kind: "screen_cast",
-            sources: [{ position: [-10, 0], size: [150, 50], type: "region" }],
-          },
+          PortalAnswer.ScreenCast([
+            CastSource.Region({ position: [-10, 0], size: [150, 50] }),
+          ]),
         ],
       ]);
     });
@@ -3956,7 +3913,7 @@ describe("screen cast", () => {
       render(<PortalDialogs domicile={host.domicile} />);
       host.push([
         screenCast(false, MONITORS, false, {
-          desk: frozen(1, "screenshot").body,
+          desk: FROZEN,
         }),
       ]);
 
@@ -3970,7 +3927,7 @@ describe("screen cast", () => {
       render(<PortalDialogs domicile={host.domicile} />);
       host.push([
         screenCast(false, MONITORS, true, {
-          desk: frozen(1, "screenshot").body,
+          desk: FROZEN,
         }),
       ]);
       const desk = drawnAtHalfSize(
@@ -3982,13 +3939,7 @@ describe("screen cast", () => {
       await userEvent.click(screen.getByRole("button", { name: "Share" }));
 
       expect(host.answers).toEqual([
-        [
-          5,
-          {
-            kind: "screen_cast",
-            sources: [{ name: "drm-2", type: "monitor" }],
-          },
-        ],
+        [5, PortalAnswer.ScreenCast([SECOND_SCREEN])],
       ]);
     });
 
@@ -3997,7 +3948,7 @@ describe("screen cast", () => {
       render(<PortalDialogs domicile={host.domicile} />);
       host.push([
         screenCast(false, MONITORS, false, {
-          desk: frozen(1, "screenshot").body,
+          desk: FROZEN,
         }),
       ]);
 
@@ -4012,7 +3963,7 @@ describe("screen cast", () => {
         render(<PortalDialogs domicile={host.domicile} />);
         host.push([
           screenCast(false, MONITORS, true, {
-            desk: frozen(1, "screenshot").body,
+            desk: FROZEN,
           }),
         ]);
 
@@ -4034,12 +3985,9 @@ describe("screen cast", () => {
         expect(host.answers).toEqual([
           [
             5,
-            {
-              kind: "screen_cast",
-              sources: [
-                { position: [100, 50], size: [200, 150], type: "region" },
-              ],
-            },
+            PortalAnswer.ScreenCast([
+              CastSource.Region({ position: [100, 50], size: [200, 150] }),
+            ]),
           ],
         ]);
       });
@@ -4061,12 +4009,9 @@ describe("screen cast", () => {
         expect(host.answers).toEqual([
           [
             5,
-            {
-              kind: "screen_cast",
-              sources: [
-                { position: [120, 40], size: [180, 160], type: "region" },
-              ],
-            },
+            PortalAnswer.ScreenCast([
+              CastSource.Region({ position: [120, 40], size: [180, 160] }),
+            ]),
           ],
         ]);
       });
@@ -4088,12 +4033,9 @@ describe("screen cast", () => {
         expect(host.answers).toEqual([
           [
             5,
-            {
-              kind: "screen_cast",
-              sources: [
-                { position: [110, 80], size: [200, 150], type: "region" },
-              ],
-            },
+            PortalAnswer.ScreenCast([
+              CastSource.Region({ position: [110, 80], size: [200, 150] }),
+            ]),
           ],
         ]);
       });
@@ -4153,7 +4095,7 @@ describe("screen cast", () => {
         dragOnScreen([300, 200], [100, 50]);
         await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-        expect(host.answers).toEqual([[5, { kind: "canceled" }]]);
+        expect(host.answers).toEqual([[5, PortalAnswer.Canceled()]]);
       });
 
       it("selects nothing with a click", async () => {
@@ -4188,9 +4130,9 @@ describe("screen cast", () => {
       watchTargets: () => () => undefined,
     };
 
-    const castRequest = (sources: readonly object[]) => ({
+    const castRequest = (sources: readonly CastSource[]) => ({
       ...screenCast(false, sources),
-      app_id: "",
+      appId: "",
     });
 
     it("titles the picker for the TV a cast picks for", async () => {
@@ -4209,24 +4151,26 @@ describe("screen cast", () => {
     it("answers an extended desk's request with its monitor, showing nothing", async () => {
       const host = new FakeHost();
       host.fake.set({
-        displays: [
-          {
-            adaptiveSync: "unsupported",
-            hdr: "unsupported",
-            height: 1080,
-            modeHeight: 1080,
-            modeWidth: 1920,
-            name: "drm-2",
-            peakLuminance: 0,
-            refreshMhz: 60_000,
-            scale: 1,
-            sdrWhite: 0,
-            transform: "normal",
-            width: 1920,
-            x: 0,
-            y: 0,
-          },
-        ],
+        displays: {
+          list: [
+            {
+              adaptiveSync: "unsupported",
+              hdr: "unsupported",
+              height: 1080,
+              modeHeight: 1080,
+              modeWidth: 1920,
+              name: "drm-2",
+              peakLuminance: 0,
+              refreshMhz: 60_000,
+              scale: 1,
+              sdrWhite: 0,
+              transform: "normal",
+              width: 1920,
+              x: 0,
+              y: 0,
+            },
+          ],
+        },
       });
       const monitor = {
         addVirtual: () =>
@@ -4256,13 +4200,7 @@ describe("screen cast", () => {
       host.push([castRequest(MONITORS)]);
 
       expect(host.answers).toEqual([
-        [
-          5,
-          {
-            kind: "screen_cast",
-            sources: [{ name: "drm-2", type: "monitor" }],
-          },
-        ],
+        [5, PortalAnswer.ScreenCast([SECOND_SCREEN])],
       ]);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });

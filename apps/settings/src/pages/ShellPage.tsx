@@ -109,11 +109,12 @@ const OptionRow = ({ editor, option, path }: OptionRowProps) => {
           onChange={(on) => {
             set(path, on === option.default ? undefined : on);
           }}
+          path={path}
         />
       );
     case "choice":
       return (
-        <SettingRow title={option.label}>
+        <SettingRow path={path} title={option.label}>
           <Select
             aria-label={option.label}
             disabled={disabled}
@@ -132,7 +133,7 @@ const OptionRow = ({ editor, option, path }: OptionRowProps) => {
       );
     case "number":
       return (
-        <SettingRow title={option.label}>
+        <SettingRow path={path} title={option.label}>
           <TextSetting
             disabled={disabled}
             label={option.label}
@@ -159,7 +160,7 @@ const OptionRow = ({ editor, option, path }: OptionRowProps) => {
       );
     case "text":
       return (
-        <SettingRow title={option.label}>
+        <SettingRow path={path} title={option.label}>
           <TextSetting
             disabled={disabled}
             label={option.label}
@@ -173,7 +174,7 @@ const OptionRow = ({ editor, option, path }: OptionRowProps) => {
       );
     case "list":
       return (
-        <SettingRow title={option.label}>
+        <SettingRow path={path} title={option.label}>
           <ListSetting
             addButton="Add"
             addLabel={`Add to ${option.label}`}
@@ -194,7 +195,7 @@ const OptionRow = ({ editor, option, path }: OptionRowProps) => {
       // Token overrides have no form; see "Theming" in
       // docs/guidelines/STYLING.md.
       return (
-        <SettingRow title={option.label}>
+        <SettingRow path={path} title={option.label}>
           <span className={hintStyles}>Set in the config file</span>
         </SettingRow>
       );

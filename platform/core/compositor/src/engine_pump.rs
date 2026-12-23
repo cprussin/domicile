@@ -16,7 +16,6 @@ use smithay::wayland::{
 };
 use tracing::{debug, error, warn};
 
-use crate::compositor_casts::capturer;
 use crate::configure_answers::{ConfigureAnswers, Resize, Resized};
 use crate::dmabuf_descriptor::descriptor_from;
 use crate::engine::Clipboard;
@@ -24,6 +23,7 @@ use crate::engine_buffers::Returned;
 use crate::engine_session::{Dispatched, EngineSession, Release, Submitted};
 use crate::frame_descriptor::FrameDescriptor;
 use crate::frame_publishing::Upload;
+use crate::idle::arrives_lit;
 use crate::selections::Holder;
 use crate::surface_commit::{committed_buffer, CommittedBuffer};
 use crate::which_engine::another_engine;
@@ -54,8 +54,9 @@ impl DomicileCompositor {
     /// Lay the desk out again from the engine's last display report and the
     /// virtual monitors' scales. `replugged_into` decides whether the engine
     /// defines the desktop. `adopt_the_desktop` does nothing for an unchanged
-    /// list, which a modeset-triggered hotplug reports.
-    pub fn lay_out_the_engines_displays(&mut self) {
+    /// list, which a modeset-triggered hotplug reports. `arrives_lit` is
+    /// whether a monitor may have come up lit on dark screens.
+    pub fn lay_out_the_engines_displays(&mut self, arrives_lit: bool) {
         let laid_out = self.output_settings().and_then(|output| {
             self.screens.replugged_into(
                 &self.engine_displays,
@@ -68,7 +69,11 @@ impl DomicileCompositor {
             // The desktop stays: the config describes it, or the engine is
             // mid-update. A monitor that arrives while the screens are dark
             // comes up lit, so darken it again.
-            Ok(None) => self.keep_the_screens_dark(),
+            Ok(None) => {
+                if arrives_lit {
+                    self.keep_the_screens_dark();
+                }
+            }
             // `adopt_the_desktop` sets every connector's power, dark ones
             // included.
             Ok(Some(screens)) => {
@@ -85,7 +90,9 @@ impl DomicileCompositor {
                      keeping the desktop that is up"
                 );
                 // Keep it dark too; the unplaced monitor came up lit.
-                self.keep_the_screens_dark();
+                if arrives_lit {
+                    self.keep_the_screens_dark();
+                }
             }
         }
     }
@@ -349,9 +356,7 @@ impl DomicileCompositor {
                             })
                             .collect(),
                     );
-                    let capturer =
-                        capturer(&mut self.engine, &mut self.compositor_casts.test_pattern);
-                    self.casting.browser_windows(&windows, capturer);
+                    self.cast_browser_windows(&windows);
                     let listed = self.foreign_toplevels.browser_windows(&windows);
                     self.browser_toplevels_listed(listed);
                     let open: Vec<String> =
@@ -376,16 +381,15 @@ impl DomicileCompositor {
                         .unwrap()
                         .windows
                         .browser_windows(Vec::new());
-                    self.casting.browser_windows(&[], None);
+                    self.casting
+                        .browser_windows(&[], None, None, Instant::now());
                     let listed = self.foreign_toplevels.browser_windows(&[]);
                     self.browser_toplevels_listed(listed);
                     self.agents_browser_windows(&[]);
                 }
                 engine::Event::CaptureEnded { capture, why } => {
                     tracing::debug!(target: "domicile::engine::cast", ?capture, ?why, "the engine ended a capture");
-                    let capturer =
-                        capturer(&mut self.engine, &mut self.compositor_casts.test_pattern);
-                    self.casting.capture_ended(capture, why, capturer);
+                    self.cast_capture_ended(capture, why);
                 }
                 // A copy in a page or browser window. The browser is not our
                 // Wayland client, so this is how its copies reach the seat and
@@ -441,12 +445,13 @@ impl DomicileCompositor {
                             .collect::<Vec<_>>(),
                         "the engine's monitors (id, connector, position, size, refresh in mHz)"
                     );
+                    let arrives_lit = arrives_lit(&self.engine_displays, &displays);
                     self.engine_displays = displays.clone();
                     self.bind_the_pointers();
                     self.hub
                         .virtual_monitors
                         .set_extendable(self.config.current().output.desktop().is_none());
-                    self.lay_out_the_engines_displays();
+                    self.lay_out_the_engines_displays(arrives_lit);
                     self.gamma_displays_reported();
                     // After the layout, which names the monitors the night
                     // light is set for.

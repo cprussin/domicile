@@ -41,7 +41,7 @@ export const Shell = mount(Focused);
 - `./use-requests`: `useRequests()` runs requests to a system service by key
   and says which are pending and which were refused.
 - `./use-named-icons`: `useNamedIcons(domicile, names, icons, failure)`, the
-  icons a lookup finds for `names`.
+  icons a lookup finds for `names`, looked up again on unlock.
 - `./superseded`: `superseded(error)`, whether a host request such as
   `searchFiles` failed only because a newer one replaced it.
 - Hooks over the desktop's core state, each rerendering on change:
@@ -73,12 +73,12 @@ export const Shell = mount(Focused);
   - The `system-*` packages' `/react` use these: `useBattery`,
     `useBluetooth`, `useNetwork`, `useAudio` and more.
 - `./fake-domicile`: `<FakeDomicile fake>` for tests. `fake` is a
-  `FakeDomicileHost` (`@domicile-desktop/sdk/fake-host`) the test drives;
+  `FakeDesktop` (`@domicile-desktop/sdk/fake-desktop`) the test drives;
   without it, a desktop no test drives.
 
 ## Dependencies
 
-- `@domicile-desktop/sdk` for the desktop's types and `FakeDomicileHost`.
+- `@domicile-desktop/sdk` for the desktop's types and `FakeDesktop`.
 - `@cprussin/option-result` for the `Result`s of `followDevices`,
   `useRequests` and `useNamedIcons`.
 - `react` and `react-dom` are peers: the shell's own copies.

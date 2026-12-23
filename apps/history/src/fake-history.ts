@@ -14,7 +14,7 @@ export type FakePage = {
 
 /**
  * A {@link HistorySource} over `pages`. `search` returns the pages with a
- * visit before `endTime` whose title or URL holds `text`, ordered by their
+ * visit before `endTime` whose title and URL hold each word of `text`, ordered by their
  * latest such visit, newest first, at most `maxResults` of them.
  */
 export const fakeHistory = (pages: FakePage[]): HistorySource => ({
@@ -27,7 +27,9 @@ export const fakeHistory = (pages: FakePage[]): HistorySource => ({
             ...page.visits.filter((visit) => visit < endTime),
           );
           return latest === Number.NEGATIVE_INFINITY ||
-            !`${page.title} ${page.url}`.includes(text)
+            !text
+              .split(" ")
+              .every((word) => `${page.title} ${page.url}`.includes(word))
             ? []
             : [{ latest, page }];
         })

@@ -214,6 +214,12 @@ export type { MediaKind };
  */
 export type SettingsFiles = Omit<Reply<"files">, "type">;
 
+/** The installed icon and cursor themes, by title. */
+export type InstalledThemes = Omit<Reply<"themes">, "type">;
+
+/** A theme: the name the config sets it by, and what it calls itself. */
+export type InstalledTheme = InstalledThemes["icons"][number];
+
 /** What the app asks of the desktop. */
 export type SettingsHost = {
   read: () => Promise<SettingsFiles>;
@@ -281,6 +287,7 @@ export type SettingsHost = {
   /** Opens `url` in a browser window. */
   openUrl: (url: string) => Promise<void>;
   mediaDevices: () => Promise<MediaDevices>;
+  themes: () => Promise<InstalledThemes>;
   /** The lit monitors. */
   monitors: () => Promise<Monitor[]>;
   /** The temporary changes to the config, in the order they were made. */
@@ -544,6 +551,10 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
     },
     stopAgent: async (session) => {
       await ask({ session, type: "stop_agent" }, "done");
+    },
+    themes: async () => {
+      const { cursors, icons } = await ask({ type: "themes" }, "themes");
+      return { cursors, icons };
     },
     uninstallExtension: async (extension) => {
       await ask({ extension, type: "uninstall_extension" }, "uninstalled");

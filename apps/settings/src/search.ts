@@ -18,6 +18,12 @@ export const SETTINGS: readonly Setting[] = [
   { page: PageId.Appearance, title: "Accent color", words: "highlight" },
   { page: PageId.Appearance, title: "Contrast", words: "accessibility high" },
   { page: PageId.Appearance, title: "Icon theme", words: "icons" },
+  { page: PageId.Appearance, title: "Font", words: "text typeface size" },
+  {
+    page: PageId.Appearance,
+    title: "Fixed-width font",
+    words: "monospace code terminal",
+  },
   {
     page: PageId.Appearance,
     title: "Reduce motion",
@@ -29,6 +35,72 @@ export const SETTINGS: readonly Setting[] = [
   { page: PageId.Keyboard, title: "Variant", words: "dvorak colemak" },
   { page: PageId.Keyboard, title: "Options", words: "caps lock escape xkb" },
   { page: PageId.Keyboard, title: "New keymap", words: "layout switch" },
+  {
+    page: PageId.Pointer,
+    title: "Pointer speed",
+    words: "touchpad trackpad acceleration",
+  },
+  {
+    page: PageId.Pointer,
+    title: "Scroll speed",
+    words: "touchpad two fingers",
+  },
+  {
+    page: PageId.Pointer,
+    title: "Speed up long scrolls",
+    words: "acceleration momentum",
+  },
+  {
+    page: PageId.Pointer,
+    title: "Natural scrolling",
+    words: "reverse direction invert",
+  },
+  { page: PageId.Pointer, title: "Pause while typing", words: "palm disable" },
+  { page: PageId.Pointer, title: "Tap to click", words: "touchpad tapping" },
+  {
+    page: PageId.Pointer,
+    title: "Tap twice and hold to drag",
+    words: "touchpad",
+  },
+  {
+    page: PageId.Pointer,
+    title: "Keep dragging when a finger lifts",
+    words: "drag lock",
+  },
+  {
+    page: PageId.Pointer,
+    title: "Right-click with",
+    words: "two fingers corner secondary",
+  },
+  {
+    page: PageId.Pointer,
+    title: "Middle-click with both buttons",
+    words: "paste",
+  },
+  { page: PageId.Pointer, title: "Mouse speed", words: "pointer sensitivity" },
+  { page: PageId.Pointer, title: "Wheel speed", words: "mouse scroll" },
+  { page: PageId.Pointer, title: "Mouse acceleration", words: "flat gaming" },
+  {
+    page: PageId.Pointer,
+    title: "Natural scrolling with a mouse",
+    words: "reverse direction wheel",
+  },
+  {
+    page: PageId.Pointer,
+    title: "Middle-click with both mouse buttons",
+    words: "paste",
+  },
+  { page: PageId.Pointer, title: "Pointer theme", words: "cursor" },
+  {
+    page: PageId.Pointer,
+    title: "Pointer size",
+    words: "cursor large accessibility",
+  },
+  {
+    page: PageId.Pointer,
+    title: "Hide the pointer while typing",
+    words: "cursor",
+  },
   {
     page: PageId.Power,
     title: "Blank the screens after",

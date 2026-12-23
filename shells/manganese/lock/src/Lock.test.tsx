@@ -1,10 +1,11 @@
-import { describe, expect, it, jest } from "bun:test";
+import { describe, expect, it, jest, onTestFinished } from "bun:test";
 import {
   OnOneScreen,
   SCREEN,
 } from "@domicile-desktop/manganese-window-management/screens/fixture";
 import { UnlockRefusal } from "@domicile-desktop/sdk/system";
 import { DisplayProvider } from "@domicile-desktop/sdk-component-library/DisplayProvider";
+import type { Display } from "@domicile-desktop/sdk-component-library/display-source";
 import { Popover } from "@domicile-desktop/sdk-component-library/Popover";
 import { Slider } from "@domicile-desktop/sdk-component-library/Slider";
 import { act, render, screen } from "@testing-library/react";
@@ -52,6 +53,12 @@ const lock = (locked = true) => {
     user: userEvent.setup(),
   };
 };
+
+/** Whether each screen's veil fades in. */
+const veilsFade = () =>
+  [...document.querySelectorAll("[data-veil]")].map((veil) =>
+    veil.className.includes(css({ _starting: { opacity: 0 } })),
+  );
 
 describe("Lock", () => {
   it("is out of reach while the desk is open", () => {
@@ -111,6 +118,44 @@ describe("Lock", () => {
       "aria-modal",
       "true",
     );
+  });
+
+  it("blurs the desk at once when the page opens on a locked one", () => {
+    // Faded in, the veil would leave the windows readable until it is there.
+    const { says } = lock();
+    expect(veilsFade()).toEqual([false]);
+
+    says({ locked: false });
+    expect(veilsFade()).toEqual([true]);
+    says({ locked: true });
+    expect(veilsFade()).toEqual([true]);
+  });
+
+  it("blurs a monitor plugged in while locked at once", () => {
+    const at = (name: string, x: number): Display => ({
+      name,
+      position: [x, 0],
+      scale: 1,
+      size: [1920, 1080],
+    });
+    const left = at("left", 0);
+    const right = at("right", 1920);
+    const drawn = (locked: boolean, displays: readonly Display[]) => (
+      <DisplayProvider source={{ displays, onDisplays: () => () => undefined }}>
+        <Lock
+          checking={false}
+          locked={locked}
+          onUnlock={() => undefined}
+          refusals={0}
+          screen="left"
+        />
+      </DisplayProvider>
+    );
+    const { rerender } = render(drawn(false, [left]));
+    rerender(drawn(true, [left]));
+    rerender(drawn(true, [left, right]));
+
+    expect(veilsFade()).toEqual([true, false]);
   });
 
   it("covers the desktop and asks for the passphrase", () => {
@@ -398,6 +443,28 @@ describe("Lock", () => {
       const { field } = lock();
 
       field().blur();
+      await nextTask();
+
+      expect(document.activeElement).toBe(field());
+    });
+
+    it("is taken back when the page loses focus", async () => {
+      // An unfocused document moves focus without `focusin` or `focusout`.
+      // Only the window's `blur` says so.
+      const unseen = (event: Event) => {
+        event.stopImmediatePropagation();
+      };
+      window.addEventListener("focusin", unseen, true);
+      window.addEventListener("focusout", unseen, true);
+      onTestFinished(() => {
+        window.removeEventListener("focusin", unseen, true);
+        window.removeEventListener("focusout", unseen, true);
+      });
+      const { field } = lock();
+      await nextTask();
+
+      field().blur();
+      window.dispatchEvent(new Event("blur"));
       await nextTask();
 
       expect(document.activeElement).toBe(field());

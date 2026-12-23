@@ -85,6 +85,7 @@ mod config_adoption;
 mod config_overrides;
 mod configure_answers;
 mod configured_displays;
+mod console_check;
 mod cursor_surface;
 mod decorations;
 mod dev_switches;
@@ -118,6 +119,7 @@ mod held_frames;
 mod idle;
 mod input_trace;
 mod keyboard_place;
+mod kept_config;
 mod keymap;
 mod latency;
 mod latency_run;
@@ -145,6 +147,7 @@ mod portals;
 mod presentations;
 mod primary_node;
 mod protocol_trace;
+mod refused_requests;
 mod relative_pointer;
 mod restatement;
 mod scale;
@@ -170,10 +173,10 @@ mod thread_priority;
 mod timing_window;
 mod touch;
 mod tray;
-mod unlock_backoff;
 mod uploads;
 mod viewport;
 mod virtual_monitors;
+mod waiting_commits;
 mod watchers;
 mod web_agents;
 mod which_engine;
@@ -469,6 +472,7 @@ struct DomicileCompositor {
     /// Popup moves of the commit transaction being applied, held so each
     /// names the frames it shows with. See `surface_commit`.
     synced_moves: crate::synced_moves::SyncedMoves,
+    waiting_commits: crate::waiting_commits::WaitingCommits,
     /// Each agent session's own pointer and keyboard.
     agent_seats: agent_seats::AgentSeats,
     pinch: Option<pinch::ActivePinch>,
@@ -664,6 +668,10 @@ fn shm_allocator(importer: &DmabufImporter) -> Option<Gbm> {
     reason = "why the compositor could not start, before its tracing is up"
 )]
 fn main() -> ExitCode {
+    // Before logging starts: this process only answers the launcher.
+    if let Some(asked) = console_check::asked_for(std::env::args_os().skip(1)) {
+        return console_check::check(&asked);
+    }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
@@ -731,11 +739,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     // A config that will not load is fatal. Shells generate it, so a bad one
-    // means a broken shell, and falling back to defaults would hide that.
+    // means a broken shell, and falling back to defaults would hide that. Only
+    // a file Settings has yet to create may be missing. After a crash, the
+    // last config that parsed stands in for one that will not load.
+    let kept = arguments.kept_config.as_deref();
     let written = match &arguments.config {
-        Some(path) => Written::load(path)?,
+        Some(path) if arguments.config_may_come_later => {
+            kept_config::or_kept(Written::load_if_there(path), kept)?
+        }
+        Some(path) => kept_config::or_kept(Written::load(path), kept)?,
         None => Written::default(),
     };
+    if let Some(kept) = kept {
+        kept_config::keep(kept, &written);
+    }
     let config = written.config().clone();
     // Every process started from here on is told it; see `desk_terminal`.
     domicile_xdg::desk_terminal::set(config.terminal.clone());
@@ -1382,6 +1399,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         subsurfaces: Vec::new(),
         next_subsurface: 0,
         synced_moves: Default::default(),
+        waiting_commits: Default::default(),
         pointer: Default::default(),
         agent_seats: Default::default(),
         pinch: None,
@@ -1468,6 +1486,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             // Taken by `logind::listen`, below.
             sleep_inhibitor: None,
             pam_confdir,
+            // Set as it locks, or below if it starts locked.
+            keymaps: Vec::new(),
+            keymaps_wait: false,
         },
         theme_turnover: Default::default(),
         casting: {
@@ -1514,6 +1535,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Generic::new(poll_fd, Interest::READ, Mode::Level),
         |_, _, data: &mut CalloopData| {
             data.display.dispatch_clients(&mut data.state).unwrap();
+            data.state.apply_the_waiting_commits();
             // After the dispatch, when dead clients' objects stop being alive.
             // See `let_go_of_what_the_dead_were_holding`.
             data.state.let_go_of_what_the_dead_were_holding();
@@ -1579,6 +1601,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // comes from `Idle::next_check`. Shares `arm_the_idle_clock` with reloads,
     // but a failure here is fatal since nothing is running yet.
     data.state.arm_the_idle_clock()?;
+    data.state.start_on_the_files_keymaps();
     // A desk that starts locked, before any application asks.
     data.state.tell_the_portal_about_the_screensaver();
 
@@ -1681,13 +1704,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                 });
-                handle.insert_source(reload_rx, |event, _, data: &mut CalloopData| {
+                let kept_config = arguments.kept_config.clone();
+                handle.insert_source(reload_rx, move |event, _, data: &mut CalloopData| {
                     let ChannelEvent::Msg(parsed) = event else {
                         return;
                     };
                     // The outgoing config, to compute what changed; see
                     // `Restatement`.
                     let was = data.state.config.current().clone();
+                    if let (Some(kept), Ok(written)) = (&kept_config, &parsed) {
+                        kept_config::keep(kept, written);
+                    }
                     // A config that fails to parse keeps the live one and is
                     // recorded as the last error.
                     if let Err(err) = data.state.config.apply_watch(parsed) {

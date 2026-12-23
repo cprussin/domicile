@@ -144,6 +144,8 @@ features = [
 [dev-dependencies]
 # A libei client, in the portal tests.
 reis = "0.7"
+# Random messages for what a program can send the desk. Adds no crates.
+test-noise = { path = "../../../tools/testing/client/noise" }
 # Drives the EIS server with real clients in tests.
 domicile-eis = { path = "../eis", features = ["testing"] }
 # Names streams by number in tests.
@@ -155,6 +157,8 @@ domicile-portal = { path = "../../portals/core", features = ["testing"] }
 # `p2p` serves the portal interfaces over a socket pair in tests, without a
 # bus daemon. Adds no crates.
 zbus = { workspace = true, features = ["p2p"] }
+# The config's schema, for the random configs of `tests/misbehaving_programs.rs`.
+schemars.workspace = true
 # The fixture reads the published session file to find the compositor's
 # display.
 serde_json.workspace = true
@@ -162,7 +166,7 @@ tempfile.workspace = true
 # The capture client in `tests/screencopy.rs`. Adds no crates: Smithay and
 # the test client already pull these in.
 wayland-client = "0.31"
-wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 # The input method and virtual keyboard in `tests/text_input.rs`. Adds no
 # crates: the test client already pulls it in.

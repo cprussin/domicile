@@ -125,6 +125,15 @@ describe("watch", () => {
     expect(heard).toHaveLength(1);
   });
 
+  it("ends a subscription that starts after the watch was stopped", async () => {
+    const { sound, system } = server();
+
+    sound.watch(() => undefined)();
+    await settle();
+
+    expect(system.spawned[0]?.killed).toStrictEqual([undefined]);
+  });
+
   it("subscribes again when the subscription ends", async () => {
     const { sound, system } = server();
     const heard: Audio[] = [];

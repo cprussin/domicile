@@ -4,6 +4,8 @@ import { useRef } from "react";
 import { recordedSettles } from "./recorded-settles.fixture";
 import type { Rect } from "./rect";
 import { SettleHandoffs } from "./SettleHandoffs";
+import type { ScreenBoxes } from "./screens/desk-place";
+import { OnScreen, ScreenBoxesContext } from "./screens/desk-place";
 import type { Offset, Point } from "./settle";
 import type { Settler } from "./useSettling";
 import { settleTiming, useSettling } from "./useSettling";
@@ -165,6 +167,24 @@ describe("useSettling", () => {
     });
 
     rerender({ origin: CORNER, rect: NOW, still: true });
+
+    expect(played).toStrictEqual([undefined]);
+  });
+
+  // The layout clamps a group dragged to a sliver at no height, and no scale
+  // draws one box over another without any.
+  it.each([
+    ["into", 400, 0],
+    ["out of", 0, 400],
+    ["out of a sliver of", 0.5, 400],
+  ])("takes a new box at once %s no height", (_, before, after) => {
+    const { played, rerender } = settling({
+      origin: CORNER,
+      rect: { ...WAS, height: before },
+      still: false,
+    });
+
+    rerender({ origin: CORNER, rect: { ...WAS, height: after }, still: false });
 
     expect(played).toStrictEqual([undefined]);
   });
@@ -374,6 +394,134 @@ describe("useSettling", () => {
         ]),
       ).toStrictEqual([]);
     });
+  });
+});
+
+// A display added above or left of the others shifts each one's place on the
+// desk, so a window that stays where it is on its screen has a new box.
+describe("useSettling on a screen that moves on the desk", () => {
+  const SCREEN = { height: 1080, width: 1920, x: 0, y: 0 };
+  const LAPTOP: ScreenBoxes = { laptop: SCREEN };
+  const DOCKED: ScreenBoxes = {
+    laptop: { ...SCREEN, y: 1080 },
+    tv: SCREEN,
+  };
+
+  type Part = {
+    inStrip?: boolean;
+    on?: string;
+    rect: Rect;
+    screens: ScreenBoxes;
+    shared?: readonly string[];
+  };
+
+  const lowered = (rect: Rect, by: number) => ({ ...rect, y: rect.y + by });
+
+  const Settled = ({
+    inStrip = false,
+    rect,
+    settler,
+    shared,
+  }: Part & { settler: Settler }) => {
+    const element = useRef<HTMLDivElement | null>(null);
+    useSettling({
+      element,
+      inStrip,
+      origin: CORNER,
+      rect,
+      settler,
+      shared,
+      still: false,
+    });
+    return <div ref={element} />;
+  };
+
+  /** What eases as each of `parts` is drawn in turn, by its `key`. */
+  const moved = (parts: readonly (Part & { name?: string })[]) => {
+    const { played, settler } = recordedSettles();
+    const drawn = ({
+      name,
+      on = "laptop",
+      ...part
+    }: Part & { name?: string }) => (
+      <ScreenBoxesContext value={part.screens}>
+        <SettleHandoffs>
+          <OnScreen value={on}>
+            <Settled key={name} settler={settler} {...part} />
+          </OnScreen>
+        </SettleHandoffs>
+      </ScreenBoxesContext>
+    );
+    const [first, ...rest] = parts;
+    if (first === undefined) {
+      throw new Error("test: no part to draw");
+    }
+    const { rerender } = render(drawn(first));
+    for (const part of rest) {
+      rerender(drawn(part));
+    }
+    return played;
+  };
+
+  it("eases nothing that keeps its place on its screen", () => {
+    expect(
+      moved([
+        { rect: WAS, screens: LAPTOP },
+        { rect: lowered(WAS, 1080), screens: DOCKED },
+        { rect: WAS, screens: LAPTOP },
+      ]),
+    ).toStrictEqual([]);
+  });
+
+  it("eases a box that changes on its screen too from its old place there", () => {
+    expect(
+      moved([
+        { rect: WAS, screens: LAPTOP },
+        { rect: lowered(NOW, 1080), screens: DOCKED },
+      ]),
+    ).toStrictEqual([{ scaleX: 0.5, scaleY: 0.5, x: 100, y: 20 }]);
+  });
+
+  it("eases one moved to another screen from where its old one is now", () => {
+    expect(
+      moved([
+        { rect: WAS, screens: LAPTOP },
+        { on: "tv", rect: WAS, screens: DOCKED },
+      ]),
+    ).toStrictEqual([{ scaleX: 1, scaleY: 1, x: 0, y: 1080 }]);
+  });
+
+  it("eases one off a screen that left from where that was beside its new one", () => {
+    expect(
+      moved([
+        { on: "tv", rect: WAS, screens: DOCKED },
+        { rect: WAS, screens: LAPTOP },
+      ]),
+    ).toStrictEqual([{ scaleX: 1, scaleY: 1, x: 0, y: -1080 }]);
+  });
+
+  it("eases nothing taken over in place from a part drawn before", () => {
+    expect(
+      moved([
+        { name: "one", rect: WAS, screens: LAPTOP, shared: ["a"] },
+        {
+          name: "two",
+          rect: lowered(WAS, 1080),
+          screens: DOCKED,
+          shared: ["a"],
+        },
+      ]),
+    ).toStrictEqual([{ scaleX: 1, scaleY: 1, x: 0, y: 0 }]);
+  });
+
+  // The controls after a strip's tabs are placed in the strip.
+  it("eases a box placed in its strip by its move there alone", () => {
+    expect(
+      moved([
+        { inStrip: true, rect: WAS, screens: LAPTOP },
+        { inStrip: true, rect: WAS, screens: DOCKED },
+      ]),
+    ).toStrictEqual([]);
   });
 });
 

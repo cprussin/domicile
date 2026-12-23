@@ -107,6 +107,66 @@ const lastStep = async (args: readonly string[], scratch = tmpdir()) => {
   return JSON.parse(steps.trim().split("\n").at(-1) ?? "");
 };
 
+/** An import of a served module, by its address. */
+const IMPORTED = /(?:from|import)\s*\(?"(\/[^"]+)"/g;
+
+/**
+ * Serves `entry` in the sandbox, and reads the module at `address` and each
+ * one it imports, as a page does.
+ */
+const servedModules = async (entry: string, address: string) => {
+  const directory = dirname(entry);
+  const socket = join(directory, "socket");
+  const child = Bun.spawn(
+    [
+      "bun",
+      join(ROOT, MAIN),
+      "--serve",
+      entry,
+      "--socket",
+      socket,
+      "--domicile",
+      ROOT,
+      "--cache",
+      join(directory, "cache"),
+    ],
+    {
+      cwd: ROOT,
+      env: { ...env, NODE_ENV: undefined, ...(await SANDBOX) },
+      stdout: "pipe",
+    },
+  );
+  try {
+    expect(await until(child.stdout.getReader(), '"serving"')).toContain(
+      '"serving"',
+    );
+    return await fetchedModules(socket, address);
+  } finally {
+    child.kill();
+    await child.exited;
+  }
+};
+
+/** The text of the module at `address`, and of each one it imports, by address. */
+const fetchedModules = async (socket: string, address: string) => {
+  const modules = new Map<string, string>();
+  const waiting = [address];
+  for (const next of waiting) {
+    const answer = await fetch(`http://shell${next}`, { unix: socket });
+    const text = await answer.text();
+    expect({ next, status: answer.status, text }).toMatchObject({
+      status: 200,
+    });
+    modules.set(next, text);
+    waiting.push(
+      ...[...text.matchAll(IMPORTED)]
+        .map(([, imported = ""]) => imported)
+        .filter((imported) => !waiting.includes(imported)),
+    );
+  }
+  return modules;
+};
+
 /** Builds `entry` into `cache`, and returns the last step the builder reports. */
 const built = (entry: string, cache: string, scratch?: string) =>
   lastStep(["--entry", entry, "--domicile", ROOT, "--cache", cache], scratch);
@@ -245,41 +305,172 @@ describe("domicile-builder", () => {
     60_000,
   );
 
+  it("builds Sass and Less in the sandbox with the shell's own compilers", async () => {
+    const { code, files, stderr, steps } = await build(
+      await viteShell({
+        "a.module.scss": `@import "parts/oak";`,
+        "b.less": `@import "parts/ash";`,
+        "node_modules/less/index.js": `
+          export default {
+            FileManager: class {
+              loadFile() {}
+            },
+            render: async (text, { filename, plugins }) => {
+              const files = [];
+              for (const { install } of plugins) {
+                install(undefined, { addFileManager: (it) => files.push(it) });
+              }
+              const [, name] = /"(.+)"/.exec(text);
+              const { contents: css, filename: used } =
+                await files[0].loadFile(name, filename.replace(/[^/]+$/, ""));
+              return { css, imports: [used] };
+            },
+          };`,
+        "node_modules/less/package.json": `{ "type": "module" }`,
+        "node_modules/sass-embedded/index.js": `
+          export const compileStringAsync = async (text, { importer, url }) => {
+            const [, name] = /"(.+)"/.exec(text);
+            const used = await importer.canonicalize(name, { containingUrl: url });
+            const { contents: css } = await importer.load(used);
+            return { css, loadedUrls: [url, used] };
+          };`,
+        "node_modules/sass-embedded/package.json": `{ "type": "module" }`,
+        "package.json": "{}",
+        "parts/_oak.scss": ".oak { background: url('oak.svg') }",
+        "parts/ash.less": ".ash { color: tan }",
+        "parts/oak.svg": "<svg/>",
+        "shell.ts": `
+          import styles from "./a.module.scss";
+          import "./b.less";
+          export const Shell = () => styles.oak;`,
+      }),
+      true,
+    );
+    expect({ code, stderr, steps }).toMatchObject({ code: 0, stderr: "" });
+    expect(Object.values(files).join("\n")).toMatch(
+      /\._oak_\w+{background:url\(.*data:image\/svg.*\.ash{color:tan}/,
+    );
+  }, 60_000);
+
   it("serves a shell with a vite config in the sandbox", async () => {
+    const modules = await servedModules(
+      await viteShell({
+        "package.json": "{}",
+        "vite.config.ts": `
+          import { oak } from "./oak.js";
+          export default () => ({ plugins: [oak()] });`,
+      }),
+      "/shell.ts",
+    );
+    expect(modules.get("/shell.ts")).toContain("oak");
+  }, 60_000);
+
+  it("serves every module of a React shell in the sandbox", async () => {
+    const modules = await servedModules(
+      await viteShell({
+        "bar.tsx": `
+          import { useState } from "react";
+          export const Bar = () => <b>{useState("a bar")[0]}</b>;`,
+        "package.json": "{}",
+        "shell.ts": `export { Shell } from "./view";`,
+        "view.tsx": `
+          import { Bar } from "./bar";
+          export const Shell = () => <Bar />;`,
+      }),
+      "/shell.ts",
+    );
+    expect(modules.get("/bar.tsx")).toContain("a bar");
+    expect([...modules.keys()].join("\n")).toContain("react");
+  }, 60_000);
+
+  it("builds from the project's root, with the tools only its devDependencies list", async () => {
+    const entry = await viteShell({
+      ".env": "VITE_NAME=desk",
+      "package.json": JSON.stringify({
+        devDependencies: { tool: "file:./tool" },
+      }),
+      "src/note.txt": "a note",
+      "src/shell.ts": `
+        import note from "/src/note.txt?raw";
+        export const Shell = () => [note, TOOL, import.meta.env.VITE_NAME];`,
+      "tool/index.js": `export const tool = "a tool";`,
+      "tool/package.json": `{ "name": "tool", "type": "module", "version": "1.0.0" }`,
+      "vite.config.js": `
+        const tool = "tool";
+        export default async () => ({
+          define: { TOOL: JSON.stringify((await import(tool)).tool) },
+        });`,
+    });
+
+    const step = await built(
+      join(dirname(entry), "src/shell.ts"),
+      await mkdtemp(join(tmpdir(), "builder-cache-")),
+    );
+
+    expect(step).toMatchObject({ step: "built" });
+    const module = await readFile(join(step.root, "shell.js"), "utf8");
+    expect(module).toMatch(/a note.*a tool.*desk/);
+  }, 60_000);
+
+  it("builds again after an edit in `public/`", async () => {
     const entry = await viteShell({
       "package.json": "{}",
-      "vite.config.ts": `
-        import { oak } from "./oak.js";
-        export default () => ({ plugins: [oak()] });`,
+      "public/pictures/wood.svg": "<svg/>",
     });
-    const directory = dirname(entry);
-    const socket = join(directory, "socket");
-    const child = Bun.spawn(
-      [
-        "bun",
-        join(ROOT, MAIN),
-        "--serve",
-        entry,
-        "--socket",
-        socket,
-        "--domicile",
-        ROOT,
-        "--cache",
-        join(directory, "cache"),
-      ],
-      {
-        cwd: ROOT,
-        env: { ...env, NODE_ENV: undefined, ...(await SANDBOX) },
-        stdout: "pipe",
-      },
+    const cache = await mkdtemp(join(tmpdir(), "builder-cache-"));
+    const picture = async () => {
+      const { cached, root } = await built(entry, cache);
+      const text = await readFile(join(root, "pictures/wood.svg"), "utf8");
+      return { cached, text };
+    };
+
+    expect(await picture()).toEqual({ cached: false, text: "<svg/>" });
+    await writeFile(
+      join(dirname(entry), "public/pictures/wood.svg"),
+      "<svg></svg>",
     );
-    const output = child.stdout.getReader();
-    const steps = await until(output, '"serving"');
-    expect(steps).toContain('"serving"');
-    const answer = await fetch("http://shell/shell.ts", { unix: socket });
-    expect(await answer.text()).toContain("oak");
-    child.kill();
-    await child.exited;
+    expect(await picture()).toEqual({ cached: false, text: "<svg></svg>" });
+    expect(await picture()).toMatchObject({ cached: true });
+  }, 60_000);
+
+  it("says which .env file sets NODE_ENV", async () => {
+    const entry = await viteShell({
+      ".env": "NODE_ENV=production",
+      "package.json": "{}",
+    });
+
+    expect(
+      await built(entry, await mkdtemp(join(tmpdir(), "builder-cache-"))),
+    ).toMatchObject({
+      step: "failed",
+      why: expect.stringContaining(".env sets NODE_ENV"),
+    });
+  }, 60_000);
+
+  it("builds a package with what it ships, not its own devDependencies", async () => {
+    const shell = await viteShell({
+      "package/main.js": `export const Shell = () => "a package";`,
+      "package/package.json": JSON.stringify({
+        dependencies: {},
+        devDependencies: { "not-published": "workspace:*" },
+        main: "main.js",
+        name: "a-shell",
+        version: "1.0.0",
+      }),
+    });
+    const packed = join(dirname(shell), "a-shell.tgz");
+    await Bun.$`tar -czf ${packed} -C ${dirname(shell)} package`;
+
+    const step = await lastStep([
+      "--package",
+      packed,
+      "--domicile",
+      ROOT,
+      "--cache",
+      await mkdtemp(join(tmpdir(), "builder-cache-")),
+    ]);
+
+    expect(step).toMatchObject({ step: "built" });
   }, 60_000);
 
   it("builds again after an upgrade in place", async () => {

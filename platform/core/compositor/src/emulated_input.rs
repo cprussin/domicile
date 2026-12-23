@@ -1,6 +1,8 @@
 //! `ChromeMessage::Emulate`: input `domicile pointer`, `key` and `type` send
 //! to the desk, as the events [`domicile_eis`] emulates.
 
+use std::collections::hash_map::Entry;
+use std::collections::HashMap;
 use std::time::Duration;
 
 use domicile_protocol::{EmulatedInput, PointerButton};
@@ -29,11 +31,29 @@ pub enum Step {
     },
 }
 
+/// The longest that input may wait in all. The thread that reads what its
+/// sender says next sends it, so it answers nothing until the last wait ends.
+const LONGEST_WAIT: Duration = Duration::from_secs(10);
+
 /// The events that send `input` on `keyboard`, or why one cannot be sent.
 pub fn steps(input: &[EmulatedInput], keyboard: &Keyboard) -> Result<Vec<Step>, String> {
-    input.iter().try_fold(Vec::new(), |steps, event| {
-        Ok([steps, steps_of(event, keyboard)?].concat())
-    })
+    let mut steps = Vec::new();
+    for event in input {
+        steps.append(&mut steps_of(event, keyboard)?);
+    }
+    let waits: Duration = steps
+        .iter()
+        .filter_map(|step| match step {
+            Step::Wait(time) => Some(*time),
+            _ => None,
+        })
+        .sum();
+    if waits > LONGEST_WAIT {
+        return Err(format!(
+            "it waits {waits:?} in all, and input may wait no more than {LONGEST_WAIT:?}"
+        ));
+    }
+    Ok(steps)
 }
 
 fn steps_of(event: &EmulatedInput, keyboard: &Keyboard) -> Result<Vec<Step>, String> {
@@ -52,9 +72,20 @@ fn steps_of(event: &EmulatedInput, keyboard: &Keyboard) -> Result<Vec<Step>, Str
             keysym: named(key)?,
             pressed: *pressed,
         }]),
-        EmulatedInput::Text { text } => text.chars().try_fold(Vec::new(), |steps, character| {
-            Ok([steps, typed(character, keyboard)?].concat())
-        }),
+        EmulatedInput::Text { text } => {
+            // Finding a character's key reads the whole keymap.
+            let mut found: HashMap<char, Vec<Step>> = HashMap::new();
+            let mut steps = Vec::new();
+            for character in text.chars() {
+                match found.entry(character) {
+                    Entry::Occupied(known) => steps.extend_from_slice(known.get()),
+                    Entry::Vacant(new) => {
+                        steps.extend_from_slice(&*new.insert(typed(character, keyboard)?));
+                    }
+                }
+            }
+            Ok(steps)
+        }
         EmulatedInput::Wait { ms } => Ok(vec![Step::Wait(Duration::from_millis(u64::from(*ms)))]),
         EmulatedInput::Focus { window } => Ok(vec![Step::Focus {
             window: window.clone(),
@@ -125,9 +156,11 @@ fn code(button: PointerButton) -> u32 {
 
 /// The keysym XKB names `key`, ignoring case when no name matches exactly.
 fn named(key: &str) -> Result<u32, String> {
-    let exact = xkb::keysym_from_name(key, xkb::KEYSYM_NO_FLAGS);
+    // XKB takes a C string, and its bindings panic on a NUL.
+    let key = key.replace('\0', "\u{fffd}");
+    let exact = xkb::keysym_from_name(&key, xkb::KEYSYM_NO_FLAGS);
     let keysym = if exact.raw() == xkb::keysyms::KEY_NoSymbol {
-        xkb::keysym_from_name(key, xkb::KEYSYM_CASE_INSENSITIVE)
+        xkb::keysym_from_name(&key, xkb::KEYSYM_CASE_INSENSITIVE)
     } else {
         exact
     };
@@ -148,6 +181,31 @@ mod tests {
 
     fn us() -> Keyboard {
         Keyboard::compiled(&Keymap::default()).unwrap()
+    }
+
+    #[test]
+    fn a_key_named_with_a_nul_is_no_key() {
+        let key = "a\0b".to_string();
+        assert!(steps(&[EmulatedInput::Key { key, pressed: true }], &us()).is_err());
+    }
+
+    #[test]
+    fn input_waits_no_longer_than_its_sender_can() {
+        let wait = |ms| EmulatedInput::Wait { ms };
+        assert!(steps(&[wait(5_000), wait(5_000)], &us()).is_ok());
+        assert!(steps(&[wait(5_000), wait(5_001)], &us()).is_err());
+        assert!(steps(&vec![wait(u32::MAX); 3], &us()).is_err());
+    }
+
+    /// Copying what came before for each character, or finding its key again,
+    /// would take minutes.
+    #[test]
+    fn a_long_text_is_typed_in_no_time() {
+        let text = "a".repeat(200_000);
+        let since = std::time::Instant::now();
+        let typed = steps(&[EmulatedInput::Text { text }], &us()).unwrap();
+        assert_eq!(typed.len(), 400_000);
+        assert!(since.elapsed() < Duration::from_secs(20));
     }
 
     #[test]

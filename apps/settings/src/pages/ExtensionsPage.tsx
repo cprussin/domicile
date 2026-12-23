@@ -229,17 +229,19 @@ export const ExtensionsPage = ({
           }}
           onInstall={(chosen) => {
             setAsking(undefined);
+            // Listed again once every profile answered, as one may refuse.
             Promise.all(
               chosen.map((profile) =>
-                host.setExtensionEnabled(asking.id, true, profile),
+                host
+                  .setExtensionEnabled(asking.id, true, profile)
+                  .catch(report(`Couldn't turn ${asking.name} on`)),
               ),
-            ).then(
-              () => {
+            )
+              .then(() => {
                 profiles.reload();
                 reload();
-              },
-              report(`Couldn't turn ${asking.name} on`),
-            );
+              })
+              .catch(report("Couldn't list extensions"));
           }}
           profiles={profiles.listed?.profiles ?? []}
         />

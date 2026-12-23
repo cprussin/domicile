@@ -451,7 +451,11 @@ pub enum Invocation {
     /// Ask the user to let agent `name` in, print what they allowed, then
     /// list each line of stdin as what it did, until either side ends it;
     /// see [`crate::agent_lending`].
-    Agent { name: String },
+    /// `sign_in` is the sign-in it comes by, if it signed in.
+    Agent {
+        name: String,
+        sign_in: Option<String>,
+    },
     /// Print native window `window`'s accessibility tree, or that of the
     /// window agent session `agent`'s keyboard is in, or the user's; see
     /// [`crate::accessibility`].
@@ -536,7 +540,25 @@ impl Listing {
 ///   would be silently ignored.
 /// - `--config` may come before or after the shell. Any other flag in a run is
 ///   refused, rather than taken as the shell.
+/// - A verb that can't take what follows it shows its help if that has
+///   `--help`. One that can, such as `exec`, passes it on.
 pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError> {
+    let args: Vec<String> = args.into_iter().collect();
+    let command = args
+        .first()
+        .filter(|first| verb(first).is_some())
+        .filter(|_| args.iter().any(|word| HELP_FLAGS.contains(&word.as_str())))
+        .cloned();
+    match (parsed(args), command) {
+        (Err(_), Some(command)) => Ok(Invocation::Help {
+            command: Some(command),
+        }),
+        (parsed, _) => parsed,
+    }
+}
+
+/// [`invocation`], with an error for any argument the verb doesn't take.
+fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError> {
     let mut args = args.into_iter();
     let Some(first) = args.next() else {
         return Ok(Invocation::Run {
@@ -569,6 +591,9 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
                     extra,
                 }),
             },
+            ("help", Some(flag)) if HELP_FLAGS.contains(&flag.as_str()) => {
+                Ok(Invocation::Help { command: None })
+            }
             ("help", Some(command)) => match (commands::command(&command), args.next()) {
                 (None, _) => Err(CliError::UnknownCommand {
                     meant: commands::meant(&command),
@@ -622,7 +647,7 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
                 // Collected, so the call is to this same function, not a new one
                 // for each nested iterator type.
                 let rest: Vec<String> = std::iter::once(first).chain(args).collect();
-                match invocation(rest)? {
+                match parsed(rest)? {
                     Invocation::Open {
                         target, profile, ..
                     } => Ok(Invocation::Open {
@@ -1031,11 +1056,23 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
                     Some(extra) => Err(CliError::Extra { extra, verb: first }),
                 }
             }
-            Verb::Admitting => match (args.next(), args.next()) {
-                (Some(name), None) if !name.trim().is_empty() => Ok(Invocation::Agent { name }),
-                (Some(_), None) | (None, _) => Err(one(&first, "agent name", None)),
-                (said, Some(_)) => Err(one(&first, "agent name", said)),
-            },
+            Verb::Admitting => {
+                let mut args = args.peekable();
+                let sign_in = match args.next_if(|said| said == "--sign-in") {
+                    Some(_) => match args.next() {
+                        Some(sign_in) => Some(sign_in),
+                        None => return Err(one(&first, "agent name", None)),
+                    },
+                    None => None,
+                };
+                match (args.next(), args.next()) {
+                    (Some(name), None) if !name.trim().is_empty() => {
+                        Ok(Invocation::Agent { name, sign_in })
+                    }
+                    (Some(_), None) | (None, _) => Err(one(&first, "agent name", None)),
+                    (said, Some(_)) => Err(one(&first, "agent name", said)),
+                }
+            }
             Verb::StoppingAgent => match (args.next(), args.next()) {
                 (Some(session), None) => match session.parse() {
                     Ok(session) => Ok(Invocation::Ask {
@@ -1281,6 +1318,9 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
 
 /// The words that ask for help, first or right after a verb.
 const HELP: [&str; 3] = ["help", "--help", "-h"];
+
+/// Those that no argument of a verb is spelled as.
+const HELP_FLAGS: [&str; 2] = ["--help", "-h"];
 
 /// `completions`' flag naming the word to complete, with it after the `=`
 /// so an empty word survives every shell's argument passing.

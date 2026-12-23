@@ -9,6 +9,7 @@ import type {
   SystemError,
 } from "@domicile-desktop/sdk/system";
 import { Bus, Listened, SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { nameOwners } from "@domicile-desktop/test-support/recorded-requests";
 
 import { watchAmbientLight } from "./watch-ambient-light";
 
@@ -50,6 +51,7 @@ const CLAIMED: Reply = { body: [], signature: "" };
 const proxy = (...replies: Reply[]) => {
   const asked: (DbusCall | DbusMatch)[] = [];
   const stops = { count: 0 };
+  const owners = nameOwners(Listened.Heard<DbusSignal>);
   const { promise: listening, resolve: listen } =
     Promise.withResolvers<
       ReadableStreamDefaultController<Listened<DbusSignal>>
@@ -71,6 +73,11 @@ const proxy = (...replies: Reply[]) => {
         }
       },
       match: (match: DbusMatch) => {
+        if (owners.is(match)) {
+          return Promise.resolve(
+            Ok<Listening<Listened<DbusSignal>>, SystemError>(owners.listening),
+          );
+        }
         asked.push(match);
         const items = new ReadableStream<Listened<DbusSignal>>({
           start: listen,
@@ -89,6 +96,7 @@ const proxy = (...replies: Reply[]) => {
     miss: async () => {
       (await listening).enqueue(Listened.Missed());
     },
+    owners,
     replies,
     signal: async (signal: DbusSignal) => {
       (await listening).enqueue(Listened.Heard(signal));
@@ -132,6 +140,25 @@ const call = (member: string) => ({
 });
 
 describe("watchAmbientLight", () => {
+  it("claims the sensor again once iio-sensor-proxy is back, whatever else joins the bus", async () => {
+    const bus = proxy(
+      sensors(true, 0),
+      CLAIMED,
+      sensors(true, 10),
+      CLAIMED,
+      sensors(true, 20),
+    );
+    const reader = watching(await watchAmbientLight(bus)).items.getReader();
+    expect((await reader.read()).value).toBe(10);
+
+    await bus.owners.change("org.example.Other", ":1.8");
+    await bus.owners.change(PROXY, "");
+    await bus.owners.change(PROXY, ":1.9");
+
+    expect((await reader.read()).value).toBe(20);
+    expect(bus.asked.slice(-2)).toStrictEqual([call("ClaimLight"), GET_ALL]);
+  });
+
   it("listens, claims the sensor, then reads its level after the claim", async () => {
     const bus = proxy(sensors(true, 0), CLAIMED, sensors(true, 312.5));
 
@@ -198,6 +225,22 @@ describe("watchAmbientLight", () => {
     bus.replies.push(CLAIMED, sensors(true, 55));
 
     await bus.miss();
+
+    expect((await reader.read()).value).toBe(55);
+    expect(bus.asked.slice(-2)).toStrictEqual([call("ClaimLight"), GET_ALL]);
+  });
+
+  it("claims the sensor again from an iio-sensor-proxy that restarted", async () => {
+    const bus = proxy(sensors(true, 0), CLAIMED, sensors(true, 40));
+    const reader = watching(await watchAmbientLight(bus)).items.getReader();
+    await reader.read();
+    bus.replies.push(CLAIMED, sensors(true, 55));
+
+    // What it sends as it starts, before it has measured.
+    await bus.signal({
+      ...changed(0),
+      body: [PROXY, sensors(true, 0).body[0], []],
+    });
 
     expect((await reader.read()).value).toBe(55);
     expect(bus.asked.slice(-2)).toStrictEqual([call("ClaimLight"), GET_ALL]);

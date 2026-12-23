@@ -58,6 +58,12 @@ const finishLeaving = async () => {
   }
 };
 
+/** The titles of the rows, in order. */
+const rows = () =>
+  screen
+    .queryAllByRole("checkbox")
+    .map((box) => box.getAttribute("aria-label")?.replace("Select ", ""));
+
 const row = (name: string) =>
   screen.getByRole("link", { name: new RegExp(name) }).closest("li") ??
   document.body;
@@ -118,7 +124,7 @@ describe(App, () => {
     it("says when the history is empty", async () => {
       renderApp([]);
       expect(
-        await screen.findByRole("heading", { name: "Your history is empty" }),
+        await screen.findByText("Your history is empty"),
       ).toBeInTheDocument();
     });
 
@@ -127,9 +133,7 @@ describe(App, () => {
         search: () => Promise.reject(new Error("no history service")),
       });
       expect(
-        await screen.findByRole("heading", {
-          name: "Couldn't load your history",
-        }),
+        await screen.findByText("Couldn't load your history"),
       ).toBeInTheDocument();
       expect(screen.getByText("no history service")).toBeInTheDocument();
     });
@@ -156,8 +160,11 @@ describe(App, () => {
         screen.getByRole("searchbox", { name: "Search history" }),
         "zebras",
       );
+      expect(await screen.findByText("No pages found")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Show everything" }));
+      expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
       expect(
-        await screen.findByRole("heading", { name: "No search results found" }),
+        await screen.findByRole("link", { name: /Cats/ }),
       ).toBeInTheDocument();
     });
 
@@ -169,6 +176,64 @@ describe(App, () => {
       expect(box).toHaveFocus();
       await user.keyboard("cats{Escape}");
       expect(box).toHaveValue("");
+    });
+  });
+
+  describe("sites", () => {
+    it("lists one site's pages, and every site's again", async () => {
+      const { user } = renderApp([
+        ...HISTORY,
+        {
+          title: "About cats.test",
+          url: "https://news.test/",
+          visits: [at(9, 10, 0)],
+        },
+      ]);
+      const cats = await screen.findByRole("button", { name: "cats.test" });
+      await user.click(cats);
+      await waitFor(() => {
+        expect(rows()).toEqual(["Cats"]);
+      });
+      expect(cats).toHaveAttribute("aria-pressed", "true");
+      expect(
+        screen.getByRole("button", { name: "dogs.test" }),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Show every site" }));
+      expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+      expect(
+        await screen.findByRole("link", { name: /Dogs/ }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("names the panel of days and sites", async () => {
+    const { user } = renderApp();
+    await user.click(screen.getByRole("button", { name: "Days and sites" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Days and sites" }),
+    ).toBeInTheDocument();
+  });
+
+  describe("days", () => {
+    it("lists a picked day and earlier, and the newest again", async () => {
+      const { user } = renderApp();
+      await screen.findByRole("link", { name: /Cats/ });
+      await user.click(
+        screen.getByRole("button", {
+          name: "Thursday, October 8, 2026, visited",
+        }),
+      );
+      await waitFor(() => {
+        expect(rows()).toEqual(["Dogs", "Birds"]);
+      });
+      expect(
+        screen.getByText("Thursday, October 8, 2026 and earlier"),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Show newest" }));
+      expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+      expect(
+        await screen.findByRole("link", { name: /Cats/ }),
+      ).toBeInTheDocument();
     });
   });
 
@@ -196,6 +261,7 @@ describe(App, () => {
       expect(
         screen.getAllByRole("link").map((link) => link.textContent),
       ).toEqual(["Birdshttps://birds.test/"]);
+      expect(screen.getByRole("link", { name: /Birds/ })).toHaveFocus();
       expect(history.map((page) => page.visits.length)).toEqual([0, 0, 0, 1]);
     });
 
@@ -214,7 +280,12 @@ describe(App, () => {
       const { user } = renderApp();
       await screen.findByRole("link", { name: /Cats/ });
       await user.click(screen.getByRole("checkbox", { name: "Select Cats" }));
+      expect(
+        screen.getByRole("link", { name: /Cats.*selected/ }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("1 selected")).toHaveAttribute("role", "status");
       await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.getByRole("link", { name: /Cats/ })).toHaveFocus();
       expect(
         screen.getByRole("checkbox", { name: "Select Cats" }),
       ).not.toBeChecked();
@@ -319,7 +390,7 @@ describe(App, () => {
       ).not.toBeInTheDocument();
     });
 
-    it("searches the row's site", async () => {
+    it("lists only the row's site", async () => {
       const { user } = renderApp();
       await screen.findByRole("link", { name: /Cats/ });
       await user.click(
@@ -329,8 +400,11 @@ describe(App, () => {
         await screen.findByRole("menuitem", { name: "More from this site" }),
       );
       expect(
-        screen.getByRole("searchbox", { name: "Search history" }),
-      ).toHaveValue("dogs.test");
+        await screen.findByRole("heading", { level: 1, name: "dogs.test" }),
+      ).toBeInTheDocument();
+      await waitFor(() => {
+        expect(rows()).toEqual(["Dogs"]);
+      });
     });
 
     it("clears the row's site's cookies", async () => {

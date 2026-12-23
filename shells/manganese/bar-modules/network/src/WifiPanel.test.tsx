@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Option, Result } from "@cprussin/option-result";
 import { Err, None, Ok, Some } from "@cprussin/option-result";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { Drilldown } from "@domicile-desktop/sdk-component-library/Drilldown";
@@ -22,12 +22,13 @@ import { heldWifiActions } from "./held-wifi-actions.fixture";
 import { WifiPanel } from "./WifiPanel";
 
 /** A host the panel never calls, since the library is injected. */
-const NO_HOST = new FakeDomicileHost().domicile;
+const NO_HOST = new FakeDesktop().domicile;
 
 const DEVICE = "/org/freedesktop/NetworkManager/Devices/3";
 
 const network = (ssid: string, changes: Partial<WifiNetwork>): WifiNetwork => ({
   connected: false,
+  id: ssid,
   path: `/ap/${ssid}`,
   profile: undefined,
   secured: true,
@@ -541,6 +542,35 @@ describe("WifiPanel", () => {
       expect(panel.asked.slice(1)).toStrictEqual([
         ["connect", DEVICE, "Neighbor", "hunter22"],
       ]);
+    });
+
+    it("keeps the passphrase being typed when the network's strongest access point changes", async () => {
+      const panel = await shown(Ok(Some(WIFI)));
+      await userEvent.click(row("Neighbor").getByRole("button"));
+      await userEvent.type(
+        screen.getByLabelText("Passphrase for Neighbor"),
+        "hunter",
+      );
+
+      panel.rerender(
+        <Drilldown>
+          <WifiPanel
+            actions={panel.actions}
+            addresses={ADDRESSES}
+            host={NO_HOST}
+            wifi={Ok(
+              Some({
+                ...WIFI,
+                networks: [home, { ...neighbor, path: "/ap/Neighbor-5GHz" }],
+              }),
+            )}
+          />
+        </Drilldown>,
+      );
+
+      expect(screen.getByLabelText("Passphrase for Neighbor")).toHaveValue(
+        "hunter",
+      );
     });
 
     it("says a network is connecting until the service answers", async () => {

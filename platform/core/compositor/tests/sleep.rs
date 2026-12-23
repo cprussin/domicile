@@ -8,7 +8,9 @@ mod running;
 
 use std::io::{ErrorKind, Read};
 use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 use std::time::Duration;
 
 use domicile_protocol::HostMessage;
@@ -94,19 +96,90 @@ fn the_desk_locks_when_logind_locks_the_session() {
         });
 }
 
+#[test]
+fn the_desk_holds_off_sleep_once_a_logind_that_was_missing_starts() {
+    let bus = Bus::started();
+    let compositor = Compositor::started_on_a_system_bus(A_DESK, &bus.address);
+    let mut chrome = compositor.chrome();
+    chrome
+        .wait_for(|message| matches!(message, HostMessage::Locked { locked: false }))
+        .expect("a page that says hello hears the desk is open");
+
+    let logind = Logind::serving(&bus);
+
+    logind.inhibitor(&compositor);
+}
+
+#[test]
+fn a_logind_that_refuses_the_desk_on_waking_does_not_leave_the_next_sleep_unlocked() {
+    let bus = Bus::started();
+    let logind = Logind::serving(&bus);
+    let compositor = Compositor::started_on_a_system_bus(A_DESK, &bus.address);
+    let mut chrome = compositor.chrome();
+    logind.inhibitor(&compositor);
+
+    logind.refuse_the_next();
+    logind.prepare_for_sleep(false);
+    logind.inhibitor(&compositor);
+
+    logind.prepare_for_sleep(true);
+    chrome
+        .wait_for(|message| matches!(message, HostMessage::Locked { locked: true }))
+        .unwrap_or_else(|why| {
+            panic!(
+                "the desk did not lock before sleep: {why}\nthe compositor said:\n{}",
+                compositor.complaint()
+            )
+        });
+}
+
+#[test]
+fn a_logind_that_leaves_one_question_unanswered_still_locks_the_session() {
+    let bus = Bus::started();
+    let logind = Logind::serving(&bus);
+    let compositor = Compositor::started_on_a_system_bus(A_DESK, &bus.address);
+    let mut chrome = compositor.chrome();
+    logind.inhibitor(&compositor);
+
+    // The desk asks both again after the refused inhibitor.
+    logind.miss_the_next_session();
+    logind.refuse_the_next();
+    logind.prepare_for_sleep(false);
+    logind.inhibitor(&compositor);
+    logind.lock_the_session();
+
+    chrome
+        .wait_for(|message| matches!(message, HostMessage::Locked { locked: true }))
+        .unwrap_or_else(|why| {
+            panic!(
+                "the desk did not lock when logind asked: {why}\nthe compositor said:\n{}",
+                compositor.complaint()
+            )
+        });
+}
+
 /// The test's logind, serving a manager and one session.
 struct Logind {
     connection: Connection,
     inhibitors: Receiver<Inhibitor>,
+    refusing: Arc<AtomicBool>,
+    unanswering: Arc<AtomicBool>,
 }
 
 impl Logind {
     fn serving(bus: &Bus) -> Logind {
         let (taken, inhibitors) = channel();
+        let refusing = Arc::new(AtomicBool::new(false));
+        let unanswering = Arc::new(AtomicBool::new(false));
+        let manager = Manager {
+            taken,
+            refusing: Arc::clone(&refusing),
+            unanswering: Arc::clone(&unanswering),
+        };
         let connection = zbus::block_on(
             zbus::connection::Builder::address(bus.address.as_str())
                 .name(LOGIND)
-                .serve_at(MANAGER, Manager { taken })
+                .serve_at(MANAGER, manager)
                 .serve_at(SESSION, Session)
                 .build(),
         )
@@ -114,6 +187,8 @@ impl Logind {
         Logind {
             connection,
             inhibitors,
+            refusing,
+            unanswering,
         }
     }
 
@@ -127,6 +202,16 @@ impl Logind {
                     compositor.complaint()
                 )
             })
+    }
+
+    /// Refuse the next inhibitor asked for.
+    fn refuse_the_next(&self) {
+        self.refusing.store(true, Ordering::SeqCst);
+    }
+
+    /// Leave the next question of which session this is unanswered.
+    fn miss_the_next_session(&self) {
+        self.unanswering.store(true, Ordering::SeqCst);
     }
 
     fn prepare_for_sleep(&self, start: bool) {
@@ -175,21 +260,37 @@ impl Inhibitor {
 
 struct Manager {
     taken: Sender<Inhibitor>,
+    refusing: Arc<AtomicBool>,
+    unanswering: Arc<AtomicBool>,
 }
 
 #[zbus::interface(name = "org.freedesktop.login1.Manager")]
 impl Manager {
-    fn inhibit(&self, what: String, _who: String, _why: String, mode: String) -> OwnedFd {
+    fn inhibit(
+        &self,
+        what: String,
+        _who: String,
+        _why: String,
+        mode: String,
+    ) -> zbus::fdo::Result<OwnedFd> {
+        if self.refusing.swap(false, Ordering::SeqCst) {
+            return Err(zbus::fdo::Error::LimitsExceeded(
+                "too many inhibitors".into(),
+            ));
+        }
         let (kept, handed) = UnixStream::pair().expect("a socket pair");
         self.taken
             .send(Inhibitor { what, mode, kept })
             .expect("the test is listening");
-        OwnedFd::from(std::os::fd::OwnedFd::from(handed))
+        Ok(OwnedFd::from(std::os::fd::OwnedFd::from(handed)))
     }
 
     #[zbus(name = "GetSessionByPID")]
-    fn get_session_by_pid(&self, _pid: u32) -> OwnedObjectPath {
-        OwnedObjectPath::try_from(SESSION).expect("a path")
+    fn get_session_by_pid(&self, _pid: u32) -> zbus::fdo::Result<OwnedObjectPath> {
+        if self.unanswering.swap(false, Ordering::SeqCst) {
+            return Err(zbus::fdo::Error::NoReply("logind is busy".into()));
+        }
+        Ok(OwnedObjectPath::try_from(SESSION).expect("a path"))
     }
 
     #[zbus(signal)]

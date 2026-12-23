@@ -1,9 +1,14 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { EventEmitter } from "node:events";
+import { mkdtemp } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import type { FakeEngine } from "./engine.fixture.ts";
-import { startFakeEngine } from "./engine.fixture.ts";
+import { READY, startFakeEngine } from "./engine.fixture.ts";
 import type { Engine } from "./engine.ts";
 import { connectEngine, connectEngineWhenUp } from "./engine.ts";
 
@@ -337,6 +342,70 @@ describe(connectEngine, () => {
       { call: 1, result: null, type: "session_result" },
       { call: 2, error: "no", type: "session_result" },
     ]);
+  });
+
+  it("takes every line it read when a listener throws on one, and says the throw apart", async () => {
+    fake = await startFakeEngine();
+    const thrown: unknown[] = [];
+    const engine = (
+      await connectEngine(fake.path, NOTES, (error) => thrown.push(error))
+    ).match({
+      Err: (why): Engine => {
+        throw new Error(why);
+      },
+      Ok: (value) => value,
+    });
+    const failure = new Error("the app's listener failed");
+    const heard = new Promise((resolve) =>
+      engine.events.on("window", (event) => {
+        if (event.window === 1) {
+          throw failure;
+        } else {
+          resolve(event);
+        }
+      }),
+    );
+
+    fake.sayTogether([
+      { type: "window_loaded", window: 1 },
+      { type: "window_loaded", window: 2 },
+    ]);
+
+    expect(await heard).toEqual({ type: "window_loaded", window: 2 });
+    expect(thrown).toEqual([failure]);
+  });
+
+  it("sends half an emoji as U+FFFD, which the engine can read", async () => {
+    const lines: string[] = [];
+    const dir = await mkdtemp(join(tmpdir(), "electron-host-engine-"));
+    const path = join(dir, "electron.sock");
+    const server = createServer((socket) => {
+      createInterface({ input: socket }).on("line", (line) => {
+        lines.push(line);
+        socket.write(`${JSON.stringify(READY)}\n`);
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(path, resolve));
+    const titles = {
+      escaped: "\\ud83d",
+      half: "a\ud83d",
+      halfAfterBackslash: "\\\ud83d",
+      halves: "\udc00\ud83d",
+      whole: "🎉",
+    };
+
+    const connecting = connectEngine(path, { ...NOTES, ...titles });
+    await connecting;
+    server.close();
+
+    expect(lines[0]).not.toMatch(/(?<!\\)(?:\\\\)*\\ud8/);
+    expect(JSON.parse(lines[0] ?? "")).toMatchObject({
+      escaped: "\\ud83d",
+      half: "a\ufffd",
+      halfAfterBackslash: "\\\ufffd",
+      halves: "\ufffd\ufffd",
+      whole: "🎉",
+    });
   });
 
   it("says when the engine goes", async () => {

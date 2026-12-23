@@ -188,7 +188,7 @@ Stick to the **semantic** color tokens defined by the domicile preset:
 | `accent` | Primary brand / focus / selection |
 | `accentTint` | A selected or focused item's wash: `accent` at 16% |
 | `danger` / `warning` / `success` | Status colors |
-| `onDanger` | Text on a `danger` fill |
+| `dangerFill` / `onDanger` | A destructive button's fill / text on it |
 | `agent` / `onAgent` | An agent driving the desktop beside the user: its pill, ring, name and pointer / text on them |
 | `private` | Marks a private browser window |
 | `backdrop` | Modal/popover backdrop overlay |
@@ -247,7 +247,8 @@ tokens** — let the math follow.
 ### Panels over the wallpaper
 
 A panel over the wallpaper (`tone="overPhoto"` on `Popover` and `Tooltip`,
-which set `data-tone="overPhoto"`) is dark in either theme. The preset's
+which set `data-tone="overPhoto"`) is dark in either theme, as is the bar,
+which sets it too. The preset's
 `_onPhoto` condition gives everything inside it the dark theme's colors, so
 components drawn in one, such as buttons, fields and cards, need nothing of
 their own. `darkOverPhoto` in the preset adds it to every color token, and

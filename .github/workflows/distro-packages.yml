@@ -44,7 +44,7 @@ on:
         type: boolean
         default: false
   # No `workflow_dispatch`: a dispatch from main passes `publish`'s branch rule
-  # and would then run any commit's scripts with DOMICILE_BUILDS_TOKEN. To
+  # and would then run any commit's scripts with domicile-ci's key. To
   # publish again after a failure, re-run stable.yml's failed jobs.
 
 # A call's group is its caller's run's: a release and a dry run of one commit
@@ -163,7 +163,7 @@ jobs:
     needs: installs
     if: github.event_name != 'pull_request' && inputs.publish
     runs-on: ubuntu-latest
-    # DOMICILE_BUILDS_TOKEN is only in `publish`, which only main may use.
+    # domicile-ci's key is only in `publish`, which only main may use.
     environment: publish
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -173,8 +173,16 @@ jobs:
         with:
           name: packages
           path: distro-out/
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: builds
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: cprussin
+          repositories: domicile-builds
+          permission-contents: write
       # Into cprussin/domicile-builds, so watchers of this repository are not
       # notified of each promotion.
       - run: .github/scripts/distro-packages-publish.sh distro-out
         env:
-          GH_TOKEN: ${{ secrets.DOMICILE_BUILDS_TOKEN }}
+          GH_TOKEN: ${{ steps.builds.outputs.token }}

@@ -160,6 +160,40 @@ describe(createIpcMain, () => {
 
     expect(heard).toEqual([3, [port1], "hi"]);
   });
+
+  it("hears a page's message on the channel named error", async () => {
+    const { ipcMain, post, receive, sendSync } = createIpcMain();
+    const sender = { ...page().sender, ipc: createIpcMain().ipcMain };
+
+    expect(outcome(await sendSync(sender, "error", []))).toEqual({
+      error: "Nothing listens for 'error' to set its returnValue",
+    });
+    const heard: unknown[] = [];
+    ipcMain.on("error", (event: { returnValue: unknown }, ...args) => {
+      heard.push(...args);
+      event.returnValue = "heard";
+    });
+    receive(sender, "error", ["sent"]);
+    post(sender, "error", "posted", []);
+    const answer = await sendSync(sender, "error", ["asked"]);
+
+    expect(heard).toEqual(["sent", "posted", "asked"]);
+    expect(outcome(answer)).toEqual({ value: "heard" });
+  });
+
+  it("fails a sendSync whose listener throws, and says the throw apart", async () => {
+    const thrown: unknown[] = [];
+    const { ipcMain, sendSync } = createIpcMain((error) => thrown.push(error));
+    const failure = new Error("the app's listener failed");
+    ipcMain.on("read", () => {
+      throw failure;
+    });
+
+    expect(outcome(await sendSync(page().sender, "read", []))).toEqual({
+      error: "Error: the app's listener failed",
+    });
+    expect(thrown).toEqual([failure]);
+  });
 });
 
 describe("the page's webContents", () => {

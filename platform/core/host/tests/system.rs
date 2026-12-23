@@ -1599,6 +1599,68 @@ mod shell_commands {
 }
 
 /// Pages hearing when nobody has been at the desktop for a time each chose.
+mod unreadable_calls {
+    use domicile_host::ipc::parse_chrome;
+
+    use super::*;
+
+    /// What a page that sent `line`, which doesn't parse, is told.
+    fn told(system: &System, line: &str) -> Option<HostMessage> {
+        let why = parse_chrome(line).expect_err("the line doesn't parse");
+        system.refuse_unreadable(line, &why)
+    }
+
+    #[test]
+    fn a_call_that_does_not_parse_fails_with_what_is_wrong() {
+        let (system, _heard) = system_in(&std::env::temp_dir());
+
+        let told = told(
+            &system,
+            r#"{"type":"system_request","id":7,"request":{"call":"spawn","argv":"ls"}}"#,
+        );
+
+        let Some(HostMessage::SystemReply {
+            id: 7,
+            reply: SystemReply::Failed { error },
+        }) = told
+        else {
+            panic!("expected call 7 to fail, was told {told:?}");
+        };
+        assert_eq!(error.kind, SystemErrorKind::InvalidInput);
+        assert!(error.message.contains("expected a sequence"), "{error:?}");
+    }
+
+    #[test]
+    fn what_names_no_call_is_told_nothing() {
+        let (system, _heard) = system_in(&std::env::temp_dir());
+
+        for line in [
+            "not json",
+            r#"{"type":"focus_app"}"#,
+            r#"{"type":"system_request","id":"seven","request":{}}"#,
+        ] {
+            assert_eq!(told(&system, line), None, "{line}");
+        }
+    }
+
+    /// Only events and the end may follow a start, so the SDK would take a
+    /// failure for the process's own.
+    #[test]
+    fn a_running_call_is_not_failed_by_a_bad_request_to_it() {
+        let (system, heard) = system_in(&std::env::temp_dir());
+        system.handle(7, spawn(&["sleep", "10"]));
+        assert_eq!(reply(&heard, 7), SystemReply::Started);
+
+        assert_eq!(
+            told(
+                &system,
+                r#"{"type":"system_request","id":7,"request":{"call":"kill","signal":"loud"}}"#,
+            ),
+            None
+        );
+    }
+}
+
 /// The compositor says how long the desk has been still; these tests stand in
 /// for its clock.
 mod links {
@@ -1663,6 +1725,27 @@ mod links {
 
         assert!(links.open("MAILTO:a@example.com", None));
         assert_eq!(heard_link(&page_heard, 7).0, "MAILTO:a@example.com");
+    }
+
+    #[test]
+    fn a_scheme_no_page_can_be_handed_is_refused() {
+        // `domicile open` keeps the first four; the others are no scheme, so
+        // no link would ever match them.
+        for scheme in [
+            "http", "HTTPS", "file", "domicile", "mailto:", "mail to", "",
+        ] {
+            let links = Links::default();
+            let (page, page_heard) = a_page(&links);
+
+            page.handle(7, claiming(&["mailto", scheme]));
+
+            assert_eq!(
+                failure(reply(&page_heard, 7)),
+                SystemErrorKind::InvalidInput,
+                "{scheme:?}"
+            );
+            assert!(!links.claims(LINK), "{scheme:?}");
+        }
     }
 
     #[test]
@@ -2991,6 +3074,26 @@ mod dbus {
     }
 
     #[test]
+    fn a_call_after_the_bus_closed_goes_to_the_one_that_replaced_it() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard, services) = connected(home.path());
+        system.handle(1, call("Greet", "su", r#"["ada", 1]"#));
+        reply(&heard, 1);
+
+        let bus = services.lock().unwrap().remove(0);
+        zbus::block_on(bus.close()).expect("the bus closes");
+
+        // A call that is made before the system has heard of it fails.
+        let until = Instant::now() + Duration::from_secs(10);
+        let returned = (2..).any(|id| {
+            assert!(Instant::now() < until, "every call failed");
+            system.handle(id, call("Greet", "su", r#"["bob", 1]"#));
+            matches!(reply(&heard, id), SystemReply::Returned { .. })
+        });
+        assert!(returned);
+    }
+
+    #[test]
     fn a_method_error_is_named() {
         let home = tempfile::tempdir().unwrap();
         let (system, heard, _services) = connected(home.path());
@@ -3272,6 +3375,46 @@ mod virtual_monitors {
     }
 
     #[test]
+    fn a_monitor_of_no_size_or_past_any_is_refused() {
+        let (system, heard) = system_in(&std::env::temp_dir());
+        let (system, asked) = adding(system);
+        for (width, height, refresh_mhz) in [
+            (0, 1080, 60_000),
+            (1920, 0, 60_000),
+            (1, u32::MAX, 60_000),
+            (16_385, 1080, 60_000),
+            (1920, 1080, u32::MAX),
+        ] {
+            system.handle(
+                1,
+                SystemRequest::VirtualMonitor {
+                    name: "Pane".into(),
+                    width,
+                    height,
+                    refresh_mhz,
+                    scale: Scale::ONE,
+                },
+            );
+            assert!(matches!(
+                reply(&heard, 1),
+                SystemReply::Failed { error } if error.kind == SystemErrorKind::InvalidInput
+            ));
+        }
+        assert!(asked.added.try_recv().is_err());
+
+        system.handle(1, a_tv());
+        reply(&heard, 1);
+        let resize = SystemRequest::ResizeVirtualMonitor {
+            width: 0,
+            height: 720,
+            refresh_mhz: 30_000,
+            scale: Scale::ONE,
+        };
+        assert_eq!(system.handle(1, resize), Handled::Malformed);
+        assert!(asked.resized.try_recv().is_err());
+    }
+
+    #[test]
     fn a_page_resizes_its_monitor_in_place() {
         let (system, heard) = system_in(&std::env::temp_dir());
         let (system, asked) = adding(system);
@@ -3381,7 +3524,9 @@ mod agents {
     use std::sync::mpsc::Sender;
     use std::sync::{Arc, Mutex};
 
-    use domicile_host::system::{AgentChanged, AgentLease, AgentStopped, AgentTold, Agents, LetIn};
+    use domicile_host::system::{
+        AgentChanged, AgentLease, AgentStopped, AgentTold, Agents, AskingAgent, LetIn,
+    };
     use domicile_protocol::{
         AgentReach, ConnectedAgent, KnownAgents, RememberedAgent, SystemError, SystemEvent,
     };
@@ -3391,6 +3536,7 @@ mod agents {
     fn claude() -> SystemRequest {
         SystemRequest::Agent {
             agent: "Claude Code".into(),
+            sign_in: None,
         }
     }
 
@@ -3429,8 +3575,8 @@ mod agents {
     }
 
     impl Agents for Door {
-        fn let_in(&self, agent: String, told: AgentTold) -> Result<LetIn, SystemError> {
-            self.named.send(agent).unwrap();
+        fn let_in(&self, agent: AskingAgent, told: AgentTold) -> Result<LetIn, SystemError> {
+            self.named.send(agent.name).unwrap();
             *self.stop.lock().unwrap() = Some(told.stopped);
             *self.change.lock().unwrap() = Some(told.changed);
             Ok(LetIn {

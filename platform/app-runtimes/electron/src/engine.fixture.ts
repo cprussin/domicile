@@ -22,6 +22,8 @@ export type FakeEngine = {
   readonly heard: unknown[];
   /** Sends `event` to the connected app. */
   readonly say: (event: unknown) => void;
+  /** Sends `events` in one write, so the app reads them together. */
+  readonly sayTogether: (events: readonly unknown[]) => void;
   /** Ends the app's connection. */
   readonly drop: () => void;
   /** Resolves once `count` requests have arrived. */
@@ -31,13 +33,15 @@ export type FakeEngine = {
 
 /**
  * The fake engine's answers by default: `hello` gets `ready`, a session's
- * storage path is under /fake-storage, and nothing else gets anything.
+ * storage path is under /fake-storage, a window asked to close does, and
+ * nothing else gets anything.
  */
 export const answerAsDefault = (request: {
   type: string;
   call?: unknown;
   method?: unknown;
   session?: unknown;
+  window?: unknown;
 }): unknown[] => {
   if (request.type === "hello") {
     return [READY];
@@ -52,6 +56,8 @@ export const answerAsDefault = (request: {
         type: "session_result",
       },
     ];
+  } else if (request.type === "close_window") {
+    return [{ type: "window_closed", window: request.window }];
   } else {
     return [];
   }
@@ -106,5 +112,10 @@ export const startFakeEngine = async (
         : new Promise((done) => waiting.push({ count, done })),
     path,
     say,
+    sayTogether: (events) => {
+      connection?.write(
+        events.map((event) => `${JSON.stringify(event)}\n`).join(""),
+      );
+    },
   };
 };

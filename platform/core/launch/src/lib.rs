@@ -54,6 +54,7 @@ pub mod compositor_socket;
 pub mod config_check;
 pub mod config_path;
 pub mod config_watch;
+pub mod console_lock;
 pub mod control;
 pub mod control_socket;
 pub mod desktop_entry;

@@ -36,6 +36,8 @@ export type NavigatingPage<Frame> = {
   ) => void;
   /** The main frame failed to load `url`, as did-fail-load says. */
   readonly failed: (error: LoadError) => void;
+  /** The page stays, though it was asked to close or leave. */
+  readonly stayed: () => void;
   readonly toEngine: (request: EngineRequest) => void;
 };
 
@@ -100,6 +102,9 @@ export const takeNavigation = <Frame>(
           type: "unload_answer",
           unload: prevented.defaultPrevented,
         });
+        if (!prevented.defaultPrevented) {
+          page.stayed();
+        }
       }
       break;
     }
