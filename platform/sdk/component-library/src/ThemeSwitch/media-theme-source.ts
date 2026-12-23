@@ -1,6 +1,6 @@
-// The page follows the desktop's theme and motion setting through media
-// queries: Domicile sets `prefers-color-scheme` from its theme, and the page
-// has no `DomicileHost` to read it from.
+// The page follows the desktop's theme through a media query: Domicile sets
+// `prefers-color-scheme` from its theme, and the page has no `DomicileHost` to
+// read it from. `portal-appearance.ts` follows the rest of its look.
 
 import type { Theme } from "./theme-core";
 import type { ThemeSource } from "./theme-source";
@@ -38,23 +38,5 @@ export const mediaThemeSource = (
   // No other windows belong to this page.
   turnWindows: () => Promise.resolve(),
 });
-
-/**
- * Sets `data-reduced-motion` on `root` while `reduce` matches, which the
- * preset reads to shorten every animation. Returns a function that stops.
- */
-export const followReducedMotion = (
-  reduce: MediaQuery = matchMedia("(prefers-reduced-motion: reduce)"),
-  root: HTMLElement = document.documentElement,
-): (() => void) => {
-  const changed = (event: { matches: boolean }) => {
-    root.toggleAttribute("data-reduced-motion", event.matches);
-  };
-  changed(reduce);
-  reduce.addEventListener("change", changed);
-  return () => {
-    reduce.removeEventListener("change", changed);
-  };
-};
 
 const themeOf = (light: boolean): Theme => (light ? "light" : "dark");
