@@ -57,26 +57,37 @@ export type BluetoothDesktop = { readonly dbus: Pick<Dbus, "call" | "match"> };
  * each change, and returns a function that stops watching.
  *
  * An `Err` is a D-Bus failure, such as BlueZ not running. The watch keeps
- * listening after one, so a later change reads again.
+ * listening after one, so a later change reads again, and tries again while
+ * the system bus can't be listened to.
  */
 export const watchBluetooth = (
   domicile: BluetoothDesktop,
   onBluetooth: (bluetooth: Result<Bluetooth, SystemError>) => void,
+  timing: Timing = TIMING,
 ): (() => void) => {
   const watch = new WatchState<Listened<DbusSignal>>();
+  const stopping = new AbortController();
   const report = (bluetooth: Result<Bluetooth, SystemError>) => {
     if (!watch.stopped) {
       onBluetooth(bluetooth);
     }
   };
-  follow(domicile, watch, report).catch((error: unknown) => {
-    // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-    console.error("Failed to watch Bluetooth", error);
-  });
+  keepFollowing(domicile, watch, report, timing, stopping.signal).catch(
+    (error: unknown) => {
+      // biome-ignore lint/suspicious/noConsole: surfacing a background failure
+      console.error("Failed to watch Bluetooth", error);
+    },
+  );
   return () => {
+    stopping.abort();
     watch.stop();
   };
 };
+
+/** How long after a failed listen to try again: doubling, from one to the other. */
+type Timing = { retryMs: number; retryMaxMs: number };
+
+const TIMING: Timing = { retryMaxMs: 60_000, retryMs: 2000 };
 
 /** Turn the adapter at `adapter` on or off. */
 export const setPowered = async (
@@ -178,20 +189,50 @@ const call = async (
     })
   ).map(() => "done");
 
-/** Listen, read, then read again on each change until the match ends. */
+/** Follows until stopped, waiting longer after each listen that fails. */
+const keepFollowing = async (
+  domicile: BluetoothDesktop,
+  watch: WatchState<Listened<DbusSignal>>,
+  report: (bluetooth: Result<Bluetooth, SystemError>) => void,
+  timing: Timing,
+  signal: AbortSignal,
+): Promise<void> => {
+  let retryMs = timing.retryMs;
+  while (!signal.aborted) {
+    const heard = await follow(domicile, watch, report);
+    const waitMs = heard ? timing.retryMs : retryMs;
+    retryMs = Math.min(waitMs * 2, timing.retryMaxMs);
+    await sleep(waitMs, signal);
+  }
+};
+
+/** Resolves after `ms`, or at once when `signal` aborts. */
+const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+
+/**
+ * Listen, read, then read again on each change until the match ends. Resolves
+ * whether it could listen at all.
+ */
 const follow = async (
   domicile: BluetoothDesktop,
   watch: WatchState<Listened<DbusSignal>>,
   report: (bluetooth: Result<Bluetooth, SystemError>) => void,
-): Promise<void> => {
+): Promise<boolean> => {
   const matched = await domicile.dbus.match({
     bus: Bus.System,
     sender: SERVICE,
   });
-  await matched.match({
+  return matched.match({
     Err: (error) => {
       report(Err(error));
-      return Promise.resolve();
+      return Promise.resolve(false);
     },
     Ok: async (listening) => {
       watch.listen(listening);
@@ -205,6 +246,7 @@ const follow = async (
           /* stopped by the caller */
         },
       });
+      return true;
     },
   });
 };

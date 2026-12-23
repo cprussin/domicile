@@ -5,68 +5,114 @@ import type { Listening } from "@domicile-desktop/sdk/system";
 import type { Battery } from "./battery";
 import { watchBattery as watchUPower } from "./battery";
 
-/** Injectable so tests can drive their own library and see failures. */
+/** Injectable so tests can drive their own library, wait less and see failures. */
 type Dependencies = {
   fail?: (error: unknown) => void;
+  timing?: Timing;
   watch?: typeof watchUPower;
 };
+
+/** How long after a failed watch to try again: doubling, from one to the other. */
+type Timing = { retryMs: number; retryMaxMs: number };
+
+const TIMING: Timing = { retryMaxMs: 60_000, retryMs: 2000 };
 
 /**
  * Watches the battery through UPower: calls `onReading` with the current
  * reading and each change, and returns a function that stops watching.
+ *
+ * Tries again while UPower or the system bus isn't there, so the battery
+ * appears once they start. Calls `fail` once each time they go missing.
  */
 export const followBattery = (
   domicile: Domicile,
   onReading: (reading: Option<Battery>) => void,
-  { fail = logFailure, watch = watchUPower }: Dependencies = {},
+  {
+    fail = logFailure,
+    timing = TIMING,
+    watch = watchUPower,
+  }: Dependencies = {},
 ): (() => void) => {
-  const now: { stop: () => void; stopped: boolean } = {
-    stop: () => undefined,
-    stopped: false,
+  const stopping = new AbortController();
+  const { signal } = stopping;
+  const state = { failing: false, retryMs: timing.retryMs };
+
+  const told = (reading: Option<Battery>) => {
+    if (!signal.aborted) {
+      state.failing = false;
+      state.retryMs = timing.retryMs;
+      onReading(reading);
+    }
   };
-  watch(domicile)
-    .then((result) => {
-      if (now.stopped) {
-        result.map(stopNow);
-      } else {
-        now.stop = result.match({
-          Err: (error) => failed(fail, error),
-          Ok: (battery) => follow(battery, onReading, fail),
+
+  const keepWatching = async (): Promise<void> => {
+    while (!signal.aborted) {
+      try {
+        await (await watch(domicile)).match({
+          Err: (error) => Promise.reject(error),
+          Ok: (battery) => follow(battery, told, signal),
         });
+        return;
+      } catch (error) {
+        if (!signal.aborted && !state.failing) {
+          state.failing = true;
+          fail(error);
+        }
       }
-    })
-    .catch(fail);
+      const waitMs = state.retryMs;
+      state.retryMs = Math.min(waitMs * 2, timing.retryMaxMs);
+      await sleep(waitMs, signal);
+    }
+  };
+
+  void keepWatching();
   return () => {
-    now.stopped = true;
-    now.stop();
+    stopping.abort();
   };
 };
 
-/** Hand each reading to `onReading`; returns what stops it. */
-const follow = (
+/**
+ * Hands each reading to `onReading` until `signal` stops it. Rejects with why
+ * the watch broke, if it does.
+ */
+const follow = async (
   battery: Listening<Option<Battery>>,
   onReading: (reading: Option<Battery>) => void,
-  fail: (error: unknown) => void,
-): (() => void) => {
-  eachOf(battery.items, onReading).catch(fail);
-  battery.ended
-    .then((ended) => {
-      ended.match({ Err: fail, Ok: () => undefined });
-    })
-    .catch(fail);
-  return battery.stop;
+  signal: AbortSignal,
+): Promise<void> => {
+  if (signal.aborted) {
+    battery.stop();
+  } else {
+    signal.addEventListener("abort", battery.stop);
+    try {
+      await Promise.all([
+        battery.ended.then((ended) =>
+          ended.match({
+            Err: (error) => Promise.reject(error),
+            Ok: () => Promise.resolve(),
+          }),
+        ),
+        eachOf(battery.items, onReading),
+      ]);
+    } catch (error) {
+      // A read that failed leaves the signals still heard.
+      battery.stop();
+      throw error;
+    } finally {
+      signal.removeEventListener("abort", battery.stop);
+    }
+  }
 };
 
-const stopNow = (battery: Listening<Option<Battery>>) => {
-  battery.stop();
-  return battery;
-};
-
-/** Report `error`; there is nothing to stop. */
-const failed = (fail: (error: unknown) => void, error: unknown) => {
-  fail(error);
-  return () => undefined;
-};
+/** Resolves after `ms`, or at once when `signal` aborts. */
+const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
 
 const logFailure = (error: unknown) => {
   // biome-ignore lint/suspicious/noConsole: the bar shows no battery, and this says why
