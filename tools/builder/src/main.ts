@@ -29,6 +29,7 @@ import {
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { reasonFor } from "./failure";
 import { importGraph, mergedGraph } from "./graph";
 import { installedName, packageProject, prebuiltOf } from "./package";
 import { line, Step } from "./progress";
@@ -357,8 +358,6 @@ if (building === undefined) {
 }
 // Not awaited at the top level, which the sandbox's compartments can't run.
 building.catch((failure: unknown) => {
-  say(
-    Step.Failed(failure instanceof Error ? failure.message : String(failure)),
-  );
+  say(Step.Failed(reasonFor(failure)));
   process.exit(1);
 });

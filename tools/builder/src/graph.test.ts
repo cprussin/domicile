@@ -144,6 +144,18 @@ describe("importGraph", () => {
     expect([...packages]).toEqual([]);
   });
 
+  it("says where a file doesn't parse", () => {
+    expect(() =>
+      importGraph(
+        "/desk/domicile.ts",
+        disk({
+          "/desk/bar.ts": `const bar = 1;\nexport const items = [;`,
+          "/desk/domicile.ts": `import "./bar";`,
+        }),
+      ),
+    ).toThrow("/desk/bar.ts:2: Unexpected ;");
+  });
+
   it("refuses a relative import that names no file", () => {
     expect(() =>
       importGraph(
