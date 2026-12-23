@@ -469,6 +469,41 @@ export const write = (reflect, target) => reflect.set(target, "viaReflect", 1);
     expect(stderr).toContain("patchesShared URL.prototype.viaReflect");
   });
 
+  it("gives a host array the Array every package has, which none can change", async () => {
+    const root = await tree({
+      "app/main.ts": `
+        const run = async () => {
+          const { list } = await import(process.argv[2]!);
+          const Kind = list.constructor;
+          const thrown = [
+            () => { Kind.added = 1; },
+            () => { Object.defineProperty(Kind, Symbol.species, { value: Object }); },
+            () => { Object.setPrototypeOf(Kind, null); },
+          ].map((change) => {
+            try { change(); return "changed"; } catch (error) { return error instanceof TypeError; }
+          });
+          console.log(JSON.stringify({
+            made: list.map((item: string) => item + "!"),
+            same: Kind === Array,
+            species: Kind[Symbol.species] === Array,
+            thrown,
+          }));
+        };
+        run();`,
+      "app/package.json": `{"name": "app", "type": "module"}`,
+      "outside.mjs": `export const list = ["a"];`,
+    });
+    const { stdout } = await runSandboxed(root, "app/main.ts", [
+      join(root, "outside.mjs"),
+    ]);
+    expect(JSON.parse(stdout)).toEqual({
+      made: ["a!"],
+      same: true,
+      species: true,
+      thrown: [true, true, true],
+    });
+  });
+
   it("fails as Bun would when the entry fails", async () => {
     const root = await tree({
       ...APP,

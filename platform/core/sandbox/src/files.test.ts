@@ -494,6 +494,59 @@ describe("fileCall", () => {
     expect(fs.readFileSync(file, "utf8")).toBe("abc");
   });
 
+  it("tells an async call its file is missing as fs does, not by throwing", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "call-"));
+    const file = join(folder, "missing");
+    const missing = expect.objectContaining({ code: "ENOENT" });
+    const heard: unknown[] = [];
+    const answered = new Promise<void>((resolve) => {
+      call("readFile", fs.readFile, [
+        file,
+        "utf8",
+        (error: unknown) => {
+          heard.push(error);
+          resolve();
+        },
+      ]);
+    });
+    // Later, never while the call runs.
+    expect(heard).toEqual([]);
+    await answered;
+    expect(heard).toEqual([missing]);
+    const { result } = call(
+      "readFile",
+      fsPromises.readFile,
+      [file, "utf8"],
+      true,
+    );
+    await expect(result).rejects.toEqual(missing);
+    expect(() => call("readFileSync", fs.readFileSync, [file])).toThrow(
+      missing,
+    );
+  });
+
+  it("throws to an async call what is no file's error: a refusal, a wrong argument", () => {
+    const refused = filePinner(() => {
+      throw new Error("refused");
+    });
+    const heard: unknown[] = [];
+    const callback = (error: unknown) => heard.push(error);
+    expect(() =>
+      fileCall(
+        refused,
+        "readFile",
+        fs.readFile as never,
+        undefined,
+        ["/proc/self/environ", callback],
+        false,
+      ),
+    ).toThrow("refused");
+    expect(() => call("readFile", fs.readFile, [{}, callback])).toThrow(
+      expect.objectContaining({ code: "ERR_INVALID_ARG_TYPE" }),
+    );
+    expect(heard).toEqual([]);
+  });
+
   it("keeps its files pinned until the callback Bun calls, past any later argument", async () => {
     const folder = await mkdtemp(join(tmpdir(), "call-"));
     const file = join(folder, "a");

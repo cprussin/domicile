@@ -735,10 +735,17 @@ const pinning = (
   }
 };
 
+/** Whether `error` is the kernel's for a file, not a refusal or a wrong argument. */
+const isFileError = (error: unknown) =>
+  error instanceof Error && "errno" in error;
+
 /**
  * Calls `real`, `fs`'s (or `fs/promises`'s, with `promise`) `member`, with
  * each file it names pinned: a process file is given to the pin's check, and
  * the call reaches only the file checked.
+ *
+ * A file that can't be pinned (a missing one) fails the call as `fs` would:
+ * an async call answers later with the error, and doesn't throw it.
  */
 export const fileCall = (
   pin: Pin,
@@ -759,11 +766,29 @@ export const fileCall = (
   const first = args.findIndex(
     (arg, index) => index > 0 && typeof arg === "function",
   );
-  const given = pinning(
-    pin,
-    member,
-    answersLater && first !== -1 ? args.slice(0, first + 1) : args,
-  );
+  let given: Pinning;
+  try {
+    given = pinning(
+      pin,
+      member,
+      answersLater && first !== -1 ? args.slice(0, first + 1) : args,
+    );
+  } catch (error) {
+    const answer = args[first];
+    if (promise) {
+      return Promise.reject(error);
+    } else if (
+      answersLater &&
+      typeof answer === "function" &&
+      isFileError(error)
+    ) {
+      setImmediate(() => {
+        Reflect.apply(answer, undefined, [error]);
+      });
+      return undefined;
+    }
+    throw error;
+  }
   const callback = given.args.at(-1);
   const calledBack = answersLater && typeof callback === "function";
   const called = calledBack
