@@ -93,7 +93,8 @@ not in the Extensions page or any extension list.
   but for a writable JSON config: they run only as the desktop starts.
 - The host refuses a JSON config the compositor would refuse, with the
   compositor's reason. The file is not written.
-- An edit made elsewhere shows at once: the host watches both files.
+- An edit made elsewhere shows at once: the host watches both files. One made
+  while the desktop is locked shows once it unlocks.
 - `startup` is read only at startup.
 - **Desktop options:** a control for each option the shell declares
   ([WRITING-A-SHELL.md](WRITING-A-SHELL.md#options)), a card per group. The
@@ -201,8 +202,10 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
   ([APP-MODULES.md](architecture/APP-MODULES.md#domiciles-own-state)).
 - **The host asks the desktop for paths.** Only `domicile` knows which config
   and shell it runs. A page that named a path could write anywhere.
-- **Writes in place.** A link stays a link, so a config linked from a dotfiles
-  repository keeps its link.
+- **Writes beside the file, then renames over it.** A write that fails, as on a
+  full disk, leaves the old text. Links are followed first, so a config linked
+  from a dotfiles repository keeps its link. A file that can't be renamed over,
+  such as a mount, is written in place.
 - **The form edits the JSON, not a model of it.** Each change sets one key and
   keeps every other, so keys the app does not know survive. Setting a value
   back to its default removes the key.

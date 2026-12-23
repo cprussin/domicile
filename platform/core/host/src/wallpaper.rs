@@ -75,22 +75,23 @@ impl Wallpapers {
         }
         let record = serde_json::to_vec(&chosen)?;
         write_atomically(&self.dir.join(RECORD), &record)?;
-        let replaced = [&self.chosen.background, &self.chosen.lockscreen];
-        for old in replaced.into_iter().flatten() {
-            let kept = [&chosen.background, &chosen.lockscreen]
-                .into_iter()
-                .flatten()
-                .any(|kept| kept == old);
-            if !kept {
-                match fs::remove_file(old) {
-                    // Cleaned away by something else.
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                    removed => removed?,
-                }
+        let replaced = std::mem::replace(&mut self.chosen, chosen);
+        for old in [replaced.background, replaced.lockscreen] {
+            let kept = old == self.chosen.background || old == self.chosen.lockscreen;
+            if let (Some(old), false) = (old, kept) {
+                removed(&old)?;
             }
         }
-        self.chosen = chosen;
         Ok(&self.chosen)
+    }
+}
+
+/// Removes the copy at `path`. One already gone is removed: both targets may
+/// name it, or the user deleted it.
+fn removed(path: &str) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
     }
 }
 
@@ -216,6 +217,32 @@ mod tests {
             chosen.background,
             Some(dir.join("both-2.jpg").to_string_lossy().into_owned())
         );
+    }
+
+    #[test]
+    fn a_picture_set_for_both_replaces_one_set_for_both() {
+        let state = tempfile::tempdir().expect("a directory");
+        let dir = state.path().join("wallpaper");
+        let mut store = Wallpapers::load(dir.clone()).expect("it loads");
+        let sky = picture(state.path(), "sky.jpg", b"sky");
+        let sea = picture(state.path(), "sea.jpg", b"sea");
+        store
+            .set(WallpaperTarget::Both, &sky, 1)
+            .expect("it is set");
+
+        let chosen = store
+            .set(WallpaperTarget::Both, &sea, 2)
+            .expect("it is replaced");
+
+        let copy = Some(dir.join("both-2.jpg").to_string_lossy().into_owned());
+        assert_eq!(
+            chosen,
+            &PortalWallpaper {
+                background: copy.clone(),
+                lockscreen: copy,
+            }
+        );
+        assert!(!dir.join("both-1.jpg").exists());
     }
 
     #[test]

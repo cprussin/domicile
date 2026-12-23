@@ -22,6 +22,7 @@ pub mod folder_chooser;
 mod shell_options;
 
 use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use base64::engine::general_purpose::STANDARD;
@@ -45,7 +46,9 @@ use domicile_control::{
 };
 use domicile_mcp::web::WebStatus;
 use domicile_mcp::SignedIn;
-use domicile_protocol::{ConfigKey, ConfigOverride, KnownAgents, LogLevel, LogLevels, MonitorInfo};
+use domicile_protocol::{
+    ConfigKey, ConfigOverride, HostMessage, KnownAgents, LogLevel, LogLevels, MonitorInfo,
+};
 use domicile_xdg::icon_theme::{installed, Installed, Named};
 
 /// The largest message the host reads or writes. A page's file, or a page of
@@ -67,7 +70,8 @@ pub struct Host<'a> {
     /// Whether this user may write the file, following links, or create it
     /// when it is missing.
     pub writable: &'a dyn Fn(&Path) -> bool,
-    /// Replaces the file's contents in place, so a link stays a link.
+    /// Replaces the file's contents, so a link stays a link: [`replace`]
+    /// outside tests.
     pub write: &'a dyn Fn(&Path, &str) -> std::io::Result<()>,
     /// Where `domicile mcp --relay` says how it is doing
     /// ([`domicile_mcp::web::status_file`]), if anywhere.
@@ -883,4 +887,65 @@ pub fn watched(paths: &[PathBuf]) -> Vec<PathBuf> {
     directories.sort();
     directories.dedup();
     directories
+}
+
+/// Replaces the text of the file at `path`, keeping its mode and any link to
+/// it. A failure, such as a full disk, leaves the old text.
+///
+/// A file no other can be renamed over, such as a mount or one in a
+/// directory this user can't write, is written in place.
+pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem, ResourceBusy};
+    let file = path.canonicalize()?;
+    let partial = file.with_file_name(format!(".domicile-{}.partial", std::process::id()));
+    let replaced = write_as(&file, &partial, text).and_then(|()| std::fs::rename(&partial, &file));
+    let Err(why) = replaced else {
+        return Ok(());
+    };
+    // It may never have been made, and `why` is the failure to report.
+    let _ = std::fs::remove_file(&partial);
+    match why.kind() {
+        PermissionDenied | ReadOnlyFilesystem | ResourceBusy => std::fs::write(&file, text),
+        _ => Err(why),
+    }
+}
+
+/// Writes `text` to disk at `partial`, with the mode of `file`.
+fn write_as(file: &Path, partial: &Path, text: &str) -> std::io::Result<()> {
+    let mut written = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        // Readable by no one else until it has the file's own mode.
+        .mode(0o600)
+        .open(partial)?;
+    written.write_all(text.as_bytes())?;
+    written.set_permissions(std::fs::metadata(file)?.permissions())?;
+    written.sync_all()
+}
+
+/// Which of the desktop's messages mean the app should read its files again.
+#[derive(Default)]
+pub struct Rereads {
+    /// Whether the temporary changes as they stood were heard, which the app
+    /// asks for itself.
+    overrides_heard: bool,
+    locked: bool,
+}
+
+impl Rereads {
+    /// Whether `message`, from the `ConfigOverrides` and `Status` topics,
+    /// means so: the temporary changes changed, or the desk unlocked. What
+    /// the app asks while the desk is locked is dropped (`docs/LOCK.md`).
+    pub fn on(&mut self, message: &HostMessage) -> bool {
+        match message {
+            HostMessage::ConfigOverrides { .. } => {
+                std::mem::replace(&mut self.overrides_heard, true)
+            }
+            HostMessage::Status(status) => {
+                std::mem::replace(&mut self.locked, status.locked) && !status.locked
+            }
+            other => unreachable!("neither topic answers {other:?}"),
+        }
+    }
 }

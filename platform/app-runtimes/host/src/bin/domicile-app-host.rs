@@ -20,7 +20,8 @@ use std::sync::{Arc, Mutex};
 
 use domicile_app_host::folder_chooser::{choose_folder, connected};
 use domicile_app_host::{
-    answer, edited, event_message, read_message, takes_long, watched, write_message, AppEvent, Host,
+    answer, edited, event_message, read_message, replace, takes_long, watched, write_message,
+    AppEvent, Host, Rereads,
 };
 use domicile_control::history::CLEAR_WITHIN;
 use domicile_control::socket::{ask, listen, this_desktop, PATIENCE};
@@ -83,7 +84,7 @@ fn run() -> Result<(), String> {
             read: &|path| std::fs::read_to_string(path),
             read_bytes: &|path| std::fs::read(path),
             writable: &writable,
-            write: &|path, text| std::fs::write(path, text),
+            write: &replace,
             web_status: web_status.as_deref(),
             signed_in: signed_in.as_deref(),
             clock: &|| {
@@ -199,20 +200,19 @@ fn watch_more(
 
 /// Tells the app `{"type":"changed"}` whenever the desktop's temporary
 /// changes to the config change, as when the shell's theme toggle or the tray
-/// makes one, so Settings shows it. Runs until the desktop hangs up.
+/// makes one, so Settings shows it, and whenever the desk unlocks. Runs until
+/// the desktop hangs up.
 fn following_the_changes(socket: PathBuf, output: Arc<Mutex<std::io::Stdout>>) {
     std::thread::spawn(move || {
-        // The first answer is the changes as they stand, which the app asks
-        // for itself.
-        let mut first = true;
+        let mut rereads = Rereads::default();
         let followed = listen(
             &socket,
             &Request::Subscribe {
-                topics: vec![WatchTopic::ConfigOverrides],
+                topics: vec![WatchTopic::ConfigOverrides, WatchTopic::Status],
             },
             |response| match response {
-                Response::Heard { .. } => {
-                    if !std::mem::take(&mut first) {
+                Response::Heard { message } => {
+                    if rereads.on(&message) {
                         if let Err(why) = say(&output, &event_message(&AppEvent::Changed)) {
                             eprintln!("domicile-app-host: {why}");
                         }
@@ -222,7 +222,7 @@ fn following_the_changes(socket: PathBuf, output: Arc<Mutex<std::io::Stdout>>) {
                 other => {
                     eprintln!(
                         "domicile-app-host: the desktop answered {other:?} to following its \
-                         temporary changes, so Settings misses those others make"
+                         temporary changes and lock, so Settings misses changes others make"
                     );
                     false
                 }
@@ -230,8 +230,8 @@ fn following_the_changes(socket: PathBuf, output: Arc<Mutex<std::io::Stdout>>) {
         );
         if let Err(why) = followed {
             eprintln!(
-                "domicile-app-host: stopped following the desktop's temporary changes, so \
-                 Settings misses those others make: {why}"
+                "domicile-app-host: stopped following the desktop's temporary changes and \
+                 lock, so Settings misses changes others make: {why}"
             );
         }
     });
