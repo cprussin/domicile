@@ -236,7 +236,7 @@ class Desk {
   /** The engine lists browser window `id` as shared by a page. */
   engineShares(id: string): void {
     act(() => {
-      this.fake.shareBrowser(id);
+      this.fake.changeBrowser(id, { isCaptured: true, isShared: true });
     });
   }
 
@@ -1672,7 +1672,7 @@ describe("Shell", () => {
         ),
       );
 
-      expect(domicile.calls).toContainEqual(["stopSharingBrowserWindow", "1"]);
+      expect(domicile.calls).toContainEqual(["browser.stopSharing", "1"]);
     });
 
     it("is marked on its tab while another tab hides it", async () => {
@@ -1693,19 +1693,19 @@ describe("Shell", () => {
     clientAppears("two");
     motionsPlayOut(container);
     domicile.set({
-      seats: [
-        {
-          askingFor: null,
-          askingWhy: null,
-          focused: "one",
-          holds: ["one"],
-          id: "agent-3",
-          name: "Claude Code",
-          pointerX: null,
-          pointerY: null,
-          taken: [],
-        },
-      ],
+      seats: {
+        list: [
+          {
+            asking: undefined,
+            focused: "one",
+            holds: ["one"],
+            id: "agent-3",
+            name: "Claude Code",
+            pointer: undefined,
+            taken: [],
+          },
+        ],
+      },
     });
     press("h");
     motionsPlayOut(container);
@@ -1714,7 +1714,7 @@ describe("Shell", () => {
       screen.getByRole("button", { name: "Take over from Claude Code" }),
     );
 
-    expect(domicile.calls).toContainEqual(["takeOver", "one"]);
+    expect(domicile.calls).toContainEqual(["seats.takeOver", "one"]);
   });
 
   describe("an application's dialog", () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
+import { Captured, Capturing } from "@domicile-desktop/sdk/portal";
 import { act, renderHook } from "@testing-library/react";
 
 import {
@@ -10,27 +11,26 @@ import {
 import { appWindowId, browserWindowId } from "./window";
 import { NO_WINDOWS, reduceWindows, WindowAction } from "./window-state";
 
-const cast = (id: number, ...sources: readonly object[]) => ({
-  app_id: "us.zoom.Zoom",
-  body: { sources },
-  id,
-  kind: "screen_cast",
-});
+const cast = (id: number, ...sources: readonly Captured[]) =>
+  Capturing.ScreenCast({ appId: "us.zoom.Zoom", id }, { sources });
 
-const NOTES = { app_id: "", id: "app-3", title: "Notes", type: "window" };
-const MEET = { id: "1", title: "Meet", type: "browser_window" };
-const SCREEN = { description: "", name: "DP-1", type: "monitor" };
+const NOTES = Captured.Window({ appId: "", id: "app-3", title: "Notes" });
+const MEET = Captured.BrowserWindow({ id: "1", title: "Meet" });
+const SCREEN = Captured.Monitor({ description: "", name: "DP-1" });
 
-const capture = (fake: FakeDomicileHost, ...capturing: readonly object[]) => {
-  fake.dispatch("portalrequests", {
-    data: JSON.stringify({ capturing, items: [], type: "portal_requests" }),
-  });
+const capture = (fake: FakeDesktop, ...capturing: readonly Capturing[]) => {
+  fake.set({ portals: { capturing } });
 };
 
-/** A desk with browser window 1 open, whose portals are listened to. */
-const desk = (): FakeDomicileHost => {
-  const fake = new FakeDomicileHost();
-  fake.domicile.browser.open("https://example.com");
+/** A page shares browser window `id`, as on a call. */
+const share = (fake: FakeDesktop, id: string) => {
+  fake.changeBrowser(id, { isCaptured: true, isShared: true });
+};
+
+/** A desk with browser window 1 open. */
+const desk = (): FakeDesktop => {
+  const fake = new FakeDesktop();
+  fake.openBrowser("https://example.com");
   return fake;
 };
 
@@ -59,12 +59,18 @@ describe("useSharedWindows", () => {
     const { result } = renderHook(() => useSharedWindows(fake.domicile));
 
     act(() => {
-      capture(fake, {
-        app_id: "",
-        body: { file: "/a.webm", recorded_ms: 0, sources: [NOTES] },
-        id: 7,
-        kind: "recording",
-      });
+      capture(
+        fake,
+        Capturing.Recording(
+          { appId: "", id: 7 },
+          {
+            file: "/a.webm",
+            recordedMs: 0,
+            runningSinceMs: undefined,
+            sources: [NOTES],
+          },
+        ),
+      );
     });
 
     expect([...result.current]).toStrictEqual([]);
@@ -75,12 +81,12 @@ describe("useSharedWindows", () => {
     const { result } = renderHook(() => useSharedWindows(fake.domicile));
 
     act(() => {
-      fake.captureBrowser("1");
+      fake.changeBrowser("1", { isCaptured: true });
     });
     expect([...result.current]).toStrictEqual([]);
 
     act(() => {
-      fake.shareBrowser("1");
+      share(fake, "1");
     });
     expect([...result.current]).toStrictEqual([browserWindowId("1")]);
   });
@@ -89,28 +95,25 @@ describe("useSharedWindows", () => {
 describe("stopSharing", () => {
   it("ends every cast of a window, and no other", () => {
     const fake = desk();
-    const { domicile } = fake;
-    // Read first: the compositor's push is only kept once listened for.
-    expect(domicile.portals.capturing).toBeUndefined();
     capture(fake, cast(5, NOTES), cast(6, MEET), cast(7, SCREEN, NOTES));
 
-    stopSharing(domicile, appWindowId("app-3"));
+    stopSharing(fake.domicile, appWindowId("app-3"));
 
     expect(
-      fake.calls.filter(([name]) => name === "answerPortalRequest"),
+      fake.calls.filter(([name]) => name === "portals.stopCapturing"),
     ).toStrictEqual([
-      ["answerPortalRequest", 5, JSON.stringify({ kind: "stop" })],
-      ["answerPortalRequest", 7, JSON.stringify({ kind: "stop" })],
+      ["portals.stopCapturing", 5],
+      ["portals.stopCapturing", 7],
     ]);
   });
 
   it("ends the shares of a browser window a page shares", () => {
     const fake = desk();
-    fake.shareBrowser("1");
+    share(fake, "1");
 
     stopSharing(fake.domicile, browserWindowId("1"));
 
-    expect(fake.calls.at(-1)).toStrictEqual(["stopSharingBrowserWindow", "1"]);
+    expect(fake.calls.at(-1)).toStrictEqual(["browser.stopSharing", "1"]);
   });
 });
 

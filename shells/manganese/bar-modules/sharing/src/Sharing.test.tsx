@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { PortalsHost } from "@domicile-desktop/sdk/desktop/portals";
 import { portals } from "@domicile-desktop/sdk/desktop/portals";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import {
   fakeDesktop,
   installedApp,
@@ -61,7 +61,7 @@ class FakeHost {
  * The desktop the indicator reads: `host`'s captures, `engine`'s browser
  * windows and `DOMICILE`'s entries.
  */
-const sharing = (host: FakeHost, engine = new FakeDomicileHost()) => ({
+const sharing = (host: FakeHost, engine = new FakeDesktop()) => ({
   ...DOMICILE,
   browser: engine.domicile.browser,
   portals: portals(host as unknown as PortalsHost, {
@@ -261,9 +261,9 @@ describe("Sharing", () => {
     /** The indicator over a desk whose browser window 1 is shared. */
     const planShared = () => {
       const host = new FakeHost();
-      const engine = new FakeDomicileHost();
+      const engine = new FakeDesktop();
       engine.openBrowser("https://example.com");
-      engine.shareBrowser("1");
+      engine.changeBrowser("1", { isCaptured: true, isShared: true });
       render(<Sharing domicile={sharing(host, engine)} />);
       return { engine, host };
     };
@@ -294,16 +294,13 @@ describe("Sharing", () => {
       await userEvent.click(
         screen.getByRole("button", { name: "Stop sharing" }),
       );
-      expect(engine.calls.at(-1)).toStrictEqual([
-        "stopSharingBrowserWindow",
-        "1",
-      ]);
+      expect(engine.calls.at(-1)).toStrictEqual(["browser.stopSharing", "1"]);
     });
 
     it("goes away when the share ends", () => {
       const { engine } = planShared();
       act(() => {
-        engine.shareBrowser("1", false);
+        engine.changeBrowser("1", { isCaptured: false, isShared: false });
       });
 
       expect(screen.queryByRole("button")).not.toBeInTheDocument();
