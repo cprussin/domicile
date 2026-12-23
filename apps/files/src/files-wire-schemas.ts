@@ -128,6 +128,11 @@ export const filesReplySchema = z.union([
     type: z.literal("openers"),
   }),
   z.object({
+    free: z.number().int().min(0),
+    total: z.number().int().min(0),
+    type: z.literal("space"),
+  }),
+  z.object({
     picture: z
       .string()
       .nullish()

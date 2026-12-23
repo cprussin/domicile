@@ -69,6 +69,10 @@ export type FilesRequest =
     }
   | {
       path: string;
+      type: "space";
+    }
+  | {
+      path: string;
       type: "thumbnail";
     }
   | {

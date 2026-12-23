@@ -252,6 +252,32 @@
           ]
         },
         {
+          "description": "In bytes.",
+          "type": "object",
+          "properties": {
+            "free": {
+              "description": "What this user can still fill.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "total": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "space"
+            }
+          },
+          "required": [
+            "type",
+            "free",
+            "total"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "picture": {
@@ -602,6 +628,23 @@
             "type": {
               "type": "string",
               "const": "openers"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "description": "How much room the drive that `path` is on has.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "space"
             }
           },
           "required": [

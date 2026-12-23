@@ -12,6 +12,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use domicile_control::framed_json::{read_message, write_message};
 use domicile_xdg::opening::{openers, Places};
+use rustix::fs::statvfs;
 use rustix::process::getuid;
 use serde_json::Value;
 
@@ -189,6 +190,13 @@ impl<Output: Write> Service<'_, Output> {
                         .collect(),
                 })
             }
+            FilesRequest::Space { path } => {
+                let drive = statvfs(&path).map_err(std::io::Error::from)?;
+                Ok(FilesReply::Space {
+                    free: drive.f_bavail * drive.f_frsize,
+                    total: drive.f_blocks * drive.f_frsize,
+                })
+            }
             FilesRequest::Thumbnail { path } => Ok(FilesReply::Thumbnail {
                 picture: self
                     .thumbnails()
@@ -349,6 +357,15 @@ mod tests {
                 "known": true,
             })]
         );
+    }
+
+    #[test]
+    fn a_drives_room_is_told_for_any_path_on_it() {
+        let folder = tempdir().expect("a folder");
+        let replies = replies(&[json!({"id": 1, "type": "space", "path": folder.path()})]);
+        let bytes = |field: &str| replies[0][field].as_u64().expect("a size");
+        assert!(bytes("total") > 0);
+        assert!(bytes("free") <= bytes("total"));
     }
 
     #[test]

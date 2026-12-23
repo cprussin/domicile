@@ -46,6 +46,8 @@ pub enum FilesRequest {
     ListTrash,
     /// The apps that open the item at `path`.
     Openers { path: PathBuf },
+    /// How much room the drive that `path` is on has.
+    Space { path: PathBuf },
     /// The kept thumbnail of the file at `path`.
     Thumbnail { path: PathBuf },
     /// Keeps `picture`, a PNG of at most 256 pixels a side in base64, as the
@@ -114,6 +116,12 @@ pub enum FilesReply {
         apps: Vec<Opener>,
         /// Whether any is for its type.
         known: bool,
+    },
+    /// In bytes.
+    Space {
+        /// What this user can still fill.
+        free: u64,
+        total: u64,
     },
     Thumbnail {
         /// A PNG in base64, if one is kept that is newer than the file.
