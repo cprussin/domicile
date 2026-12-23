@@ -100,6 +100,66 @@ const lastStep = async (args: readonly string[], scratch = tmpdir()) => {
   return JSON.parse(steps.trim().split("\n").at(-1) ?? "");
 };
 
+/** An import of a served module, by its address. */
+const IMPORTED = /(?:from|import)\s*\(?"(\/[^"]+)"/g;
+
+/**
+ * Serves `entry` in the sandbox, and reads the module at `address` and each
+ * one it imports, as a page does.
+ */
+const servedModules = async (entry: string, address: string) => {
+  const directory = dirname(entry);
+  const socket = join(directory, "socket");
+  const child = Bun.spawn(
+    [
+      "bun",
+      join(ROOT, MAIN),
+      "--serve",
+      entry,
+      "--socket",
+      socket,
+      "--domicile",
+      ROOT,
+      "--cache",
+      join(directory, "cache"),
+    ],
+    {
+      cwd: ROOT,
+      env: { ...env, NODE_ENV: undefined, ...(await SANDBOX) },
+      stdout: "pipe",
+    },
+  );
+  try {
+    expect(await until(child.stdout.getReader(), '"serving"')).toContain(
+      '"serving"',
+    );
+    return await fetchedModules(socket, address);
+  } finally {
+    child.kill();
+    await child.exited;
+  }
+};
+
+/** The text of the module at `address`, and of each one it imports, by address. */
+const fetchedModules = async (socket: string, address: string) => {
+  const modules = new Map<string, string>();
+  const waiting = [address];
+  for (const next of waiting) {
+    const answer = await fetch(`http://shell${next}`, { unix: socket });
+    const text = await answer.text();
+    expect({ next, status: answer.status, text }).toMatchObject({
+      status: 200,
+    });
+    modules.set(next, text);
+    waiting.push(
+      ...[...text.matchAll(IMPORTED)]
+        .map(([, imported = ""]) => imported)
+        .filter((imported) => !waiting.includes(imported)),
+    );
+  }
+  return modules;
+};
+
 /** Builds `entry` into `cache`, and returns the last step the builder reports. */
 const built = (entry: string, cache: string, scratch?: string) =>
   lastStep(["--entry", entry, "--domicile", ROOT, "--cache", cache], scratch);
@@ -252,40 +312,34 @@ describe("domicile-builder", () => {
   }, 60_000);
 
   it("serves a shell with a vite config in the sandbox", async () => {
-    const entry = await viteShell({
-      "package.json": "{}",
-      "vite.config.ts": `
-        import { oak } from "./oak.js";
-        export default () => ({ plugins: [oak()] });`,
-    });
-    const directory = dirname(entry);
-    const socket = join(directory, "socket");
-    const child = Bun.spawn(
-      [
-        "bun",
-        join(ROOT, MAIN),
-        "--serve",
-        entry,
-        "--socket",
-        socket,
-        "--domicile",
-        ROOT,
-        "--cache",
-        join(directory, "cache"),
-      ],
-      {
-        cwd: ROOT,
-        env: { ...env, NODE_ENV: undefined, ...(await SANDBOX) },
-        stdout: "pipe",
-      },
+    const modules = await servedModules(
+      await viteShell({
+        "package.json": "{}",
+        "vite.config.ts": `
+          import { oak } from "./oak.js";
+          export default () => ({ plugins: [oak()] });`,
+      }),
+      "/shell.ts",
     );
-    const output = child.stdout.getReader();
-    const steps = await until(output, '"serving"');
-    expect(steps).toContain('"serving"');
-    const answer = await fetch("http://shell/shell.ts", { unix: socket });
-    expect(await answer.text()).toContain("oak");
-    child.kill();
-    await child.exited;
+    expect(modules.get("/shell.ts")).toContain("oak");
+  }, 60_000);
+
+  it("serves every module of a React shell in the sandbox", async () => {
+    const modules = await servedModules(
+      await viteShell({
+        "bar.tsx": `
+          import { useState } from "react";
+          export const Bar = () => <b>{useState("a bar")[0]}</b>;`,
+        "package.json": "{}",
+        "shell.ts": `export { Shell } from "./view";`,
+        "view.tsx": `
+          import { Bar } from "./bar";
+          export const Shell = () => <Bar />;`,
+      }),
+      "/shell.ts",
+    );
+    expect(modules.get("/bar.tsx")).toContain("a bar");
+    expect([...modules.keys()].join("\n")).toContain("react");
   }, 60_000);
 
   it("builds from the project's root, with the tools only its devDependencies list", async () => {
