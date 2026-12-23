@@ -14,11 +14,11 @@ import type { Manifest } from "./project";
  * second start installs nothing.
  */
 export const packageProject = (cache: string, spec: string): string =>
-  path.join(
-    cache,
-    "packages",
-    new Bun.CryptoHasher("sha256").update(spec).digest("hex"),
-  );
+  path.join(cache, "packages", packageHash(spec));
+
+/** What names `spec` in a file name. */
+export const packageHash = (spec: string): string =>
+  new Bun.CryptoHasher("sha256").update(spec).digest("hex");
 
 /**
  * The installed package's name.

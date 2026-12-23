@@ -16,6 +16,11 @@ export type Install = {
   readonly cache: string;
   readonly confine: string;
   readonly domicile: string;
+  /**
+   * The project whose downloads to use, for one that is installed elsewhere
+   * first. Unset, each uses its own.
+   */
+  readonly downloadsOf?: string;
 };
 
 /** A project to install into, with the ground it stands on. */
@@ -31,7 +36,7 @@ const SETTINGS = [".npmrc", "bunfig.toml"];
 /** Run bun with `args` in `project`, where it may install `ground`'s packages. */
 export const runBun = async (
   { ground, project }: Project,
-  { cache, confine }: Install,
+  { cache, confine, downloadsOf }: Install,
   args: readonly string[],
 ): Promise<void> => {
   const settings = new Map(
@@ -45,7 +50,11 @@ export const runBun = async (
       return text === undefined ? [] : [[file, text]];
     }),
   );
-  const packages = packageCache(variables, cache, ground.installs);
+  const packages = packageCache(
+    variables,
+    cache,
+    downloadsOf ?? ground.installs,
+  );
   mkdirSync(packages, { recursive: true });
   try {
     await withScratch(

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// `domicile-builder (--entry <file> | --package <spec> | --evaluate <config>)
+// `domicile-builder (--entry <file> | --package <spec> --pins <dir> | --evaluate <config>)
 // --domicile <install> --cache <dir> --confine <domicile-confine>`
 // `domicile-builder --serve <file> --socket <path> --domicile <install>
 // --cache <dir> --confine <domicile-confine>`
@@ -30,7 +30,6 @@ import {
   renameSync,
   rmSync,
   statSync,
-  writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -60,12 +59,12 @@ import {
   nameOf,
   noModule,
   originsOf,
-  packageProject,
   permissionsOf,
   prebuiltOf,
   reasonsOf,
   unpublished,
 } from "./package";
+import { withPinnedPackage } from "./pinned-package";
 import { Step, say } from "./progress";
 import {
   cacheKey,
@@ -268,12 +267,18 @@ const assetsOf = (project: string): readonly (readonly [string, string])[] => {
 const versionFileOf = (domicile: string): string =>
   path.join(domicile, "..", "version");
 
-/** Install the dependencies the project lists, if any. */
+/**
+ * Install the dependencies the user's project lists, if any. An installed
+ * package's came with it.
+ */
 const installDependencies = async (
   read: Prepared,
   install: Install,
 ): Promise<void> => {
-  if (listedPackages(manifestOf(read.project)).size > 0) {
+  if (
+    read.root === read.project &&
+    listedPackages(manifestOf(read.project)).size > 0
+  ) {
     await runBun(read, install, [
       "install",
       "--ignore-scripts",
@@ -614,22 +619,14 @@ const entryOf = (name: string, project: string): string => {
 };
 
 /**
- * Install `spec` into its own project, then use its prebuilt module or build
- * its entry.
+ * Use the prebuilt module of the package in `project`, or build its entry. The
+ * user ran it as `spec`.
  */
-const buildPackage = async (spec: string, install: Install): Promise<void> => {
-  say(Step.Resolving());
-  const project = packageProject(install.cache, spec);
-  if (manifestOf(project)?.dependencies === undefined) {
-    say(Step.Installing([spec]));
-    mkdirSync(project, { recursive: true });
-    writeFileSync(path.join(project, "package.json"), "{}\n");
-    await runBun(
-      { ground: packageGround(project, existsSync), project },
-      install,
-      ["add", "--ignore-scripts", "--", spec],
-    );
-  }
+const buildInstalled = async (
+  project: string,
+  install: Install,
+  spec: string,
+): Promise<void> => {
   const name = installedName(manifestOf(project) ?? {});
   const installed = path.join(project, "node_modules", name);
   const prebuilt = prebuiltOf(
@@ -690,6 +687,7 @@ const { values } = parseArgs({
     entry: { type: "string" },
     evaluate: { type: "string" },
     package: { type: "string" },
+    pins: { type: "string" },
     serve: { type: "string" },
     socket: { type: "string" },
   },
@@ -705,6 +703,7 @@ const scratch = pathOf(values.confined);
 const domicile = pathOf(values.domicile);
 const entry = pathOf(values.entry);
 const config = pathOf(values.evaluate);
+const pins = pathOf(values.pins);
 const spec = values.package;
 const served = pathOf(values.serve);
 const socket = pathOf(values.socket);
@@ -737,10 +736,13 @@ const askedOf = (install: Install): Promise<void> | undefined => {
     return evaluateConfig(config, install);
   } else if (entry !== undefined) {
     return build(entry, install);
-  } else if (spec === undefined) {
+  } else if (spec === undefined || pins === undefined) {
     return undefined;
   } else {
-    return buildPackage(spec, install);
+    say(Step.Resolving());
+    return withPinnedPackage(spec, pins, install, (project) =>
+      buildInstalled(project, install, spec),
+    );
   }
 };
 
@@ -764,7 +766,7 @@ const building = asked();
 if (building === undefined) {
   say(
     Step.Failed(
-      "usage: domicile-builder (--entry <file> | --package <spec> | --evaluate <config> | --serve <file> --socket <path>) --domicile <install> --cache <dir> --confine <domicile-confine>",
+      "usage: domicile-builder (--entry <file> | --package <spec> --pins <dir> | --evaluate <config> | --serve <file> --socket <path>) --domicile <install> --cache <dir> --confine <domicile-confine>",
     ),
   );
   process.exit(2);

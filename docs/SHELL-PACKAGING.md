@@ -392,6 +392,11 @@ domicile @domicile-desktop/manganese     # Domicile's own, prebuilt
   hit builds nothing.
 - A new file that matches an `import.meta.glob` builds again when the project
   has another match beside it. Otherwise, edit the entry.
+- A package's version, and the version of every package it is built with, are
+  kept from the first time it runs, in `$XDG_STATE_HOME/domicile/shells`. Later
+  starts run the same versions, also after the cache is cleared.
+- A package's build may import packages its `package.json` doesn't list. They
+  are installed at the versions its `devDependencies` name, or else the newest.
 - On first start, a build that takes over 500 ms runs behind a splash
   ([`shell-splash`](/shells/splash/README.md)).
 - When the first build of the shell your usual config names fails, the desktop

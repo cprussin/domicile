@@ -23,7 +23,8 @@
   },
   "files": [
     "src/**",
-    "!src/**/*.test.ts"
+    "!src/**/*.test.ts",
+    "!src/__integration__"
   ],
   "license": "MIT",
   "name": "@domicile-desktop/builder",

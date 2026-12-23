@@ -8,7 +8,8 @@ can be configured without a project or build step. See
 ## Usage
 
 ```sh
-domicile-builder (--entry <file> | --package <spec> | --evaluate <config>) \
+domicile-builder \
+  (--entry <file> | --package <spec> --pins <dir> | --evaluate <config>) \
   --domicile <install> --cache <dir> --confine <domicile-confine>
 domicile-builder --serve <file> --socket <path> --domicile <install> --cache <dir> \
   --confine <domicile-confine>
@@ -18,6 +19,8 @@ domicile-builder --serve <file> --socket <path> --domicile <install> --cache <di
 - **`--package`**: install an npm or `github:` package into its own project
   under the cache. Use the module its `package.json` names in
   `"domicile": { "shell": "…" }`, or build its entry.
+- **`--pins`**: where the `package.json` and `bun.lock` of each package that
+  has run are kept. A package with a pin installs exactly that.
 - **`--evaluate`**: run a config module and write every export except `Shell`
   and `options` as the compositor's JSON config.
 - **`--serve`**: serve a local file with Vite's dev server on the unix socket

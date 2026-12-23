@@ -116,6 +116,7 @@ pub mod session;
 pub mod settings_files;
 pub mod shell_manifest;
 pub mod shell_path;
+pub mod shell_pins;
 pub mod shell_source;
 pub mod shell_usage;
 pub mod shims;

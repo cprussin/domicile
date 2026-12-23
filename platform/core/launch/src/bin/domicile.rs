@@ -136,6 +136,7 @@ use domicile_launch::session::Session;
 use domicile_launch::settings_files::settings_files;
 use domicile_launch::shell_manifest::{allowed_in, Allowed};
 use domicile_launch::shell_path::{Shell, ShellFiles};
+use domicile_launch::shell_pins::pins_directory;
 use domicile_launch::shell_source::{shell_source, ShellSource, DEFAULT_SHELL};
 use domicile_launch::shims;
 use domicile_launch::software_compositing::{self, on_the_cpu};
@@ -1124,7 +1125,12 @@ fn wanted(shell: &str, handed_in: Option<&str>, from: Option<&Path>) -> Result<W
             "--entry".into(),
             entry.into_os_string(),
         ])),
-        ShellSource::Package(spec) => Ok(Wanted::Built(vec!["--package".into(), spec.into()])),
+        ShellSource::Package(spec) => Ok(Wanted::Built(vec![
+            "--pins".into(),
+            shell_pins()?.into_os_string(),
+            "--package".into(),
+            spec.into(),
+        ])),
     }
 }
 
@@ -1217,6 +1223,13 @@ fn built(
             log.join("\n")
         )),
     }
+}
+
+/// Where the versions of shell packages are remembered.
+fn shell_pins() -> Result<PathBuf, String> {
+    pins_directory(&process_env).ok_or_else(|| {
+        "nowhere to remember a shell's version -- neither XDG_STATE_HOME nor HOME is set".into()
+    })
 }
 
 /// Where the builder keeps built shells and dev servers' dependencies.

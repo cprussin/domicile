@@ -63,6 +63,8 @@ const started = (
       ROOT,
       "--cache",
       path.join(home, "cache"),
+      "--pins",
+      path.join(home, "pins"),
       "--confine",
       CONFINE,
     ],

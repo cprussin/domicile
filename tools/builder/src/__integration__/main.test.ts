@@ -226,6 +226,8 @@ const packaged = async (manifest: object) => {
     ROOT,
     "--cache",
     cache,
+    "--pins",
+    join(cache, "pins"),
   ]);
 };
 
@@ -778,6 +780,8 @@ describe("domicile-builder", () => {
     const step = await lastStep([
       "--package",
       packed,
+      "--pins",
+      join(dirname(shell), "pins"),
       "--domicile",
       ROOT,
       "--cache",
