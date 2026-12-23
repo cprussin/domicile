@@ -109,6 +109,7 @@ const PrefixStack = ({ lineMetrics, multiline, prefixIcon }: StackProps) => (
 );
 
 const invalidIndicatorStyles = center({
+  _rtl: { transform: "translateX(100%)" },
   color: "danger",
   inline: true,
   minInlineSize: 0,

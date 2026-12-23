@@ -50,7 +50,12 @@ export const PanelHeader = ({
     <div className={headerStyles}>
       {onBack !== undefined && (
         <IconButton label="Back" onClick={onBack}>
-          <CaretLeftIcon aria-hidden size={14} weight="bold" />
+          <CaretLeftIcon
+            aria-hidden
+            className={backIconStyles}
+            size={14}
+            weight="bold"
+          />
         </IconButton>
       )}
       <div
@@ -70,6 +75,9 @@ export const PanelHeader = ({
     </div>
   );
 };
+
+// Points back, whichever way the page reads.
+const backIconStyles = css({ _rtl: { transform: "scaleX(-1)" } });
 
 const headerStyles = hstack({ gap: 1, minBlockSize: 7 });
 

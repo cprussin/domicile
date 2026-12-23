@@ -1,11 +1,52 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it } from "bun:test";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
+import { Slider } from "../Slider/Slider";
 import { standaloneThemeSource } from "../ThemeSwitch/standalone-theme-source";
 import { ThemeSwitch } from "../ThemeSwitch/ThemeSwitch";
 import { Provider } from "./Provider";
 
 describe(Provider, () => {
+  afterEach(() => {
+    document.documentElement.removeAttribute("dir");
+  });
+
+  it.each([
+    ["ltr", 51],
+    ["rtl", 49],
+  ] as const)(
+    "reads %s: Right moves a slider to %i",
+    async (direction, moved) => {
+      const values: number[] = [];
+      render(
+        <Provider direction={direction} theme={standaloneThemeSource()}>
+          <Slider
+            label="Volume"
+            max={100}
+            min={0}
+            onValueChange={(value) => values.push(value)}
+            value={50}
+          />
+        </Provider>,
+      );
+      expect(document.documentElement.dir).toBe(direction);
+      screen.getByRole("slider").focus();
+      await userEvent.keyboard("{ArrowRight}");
+      expect(values).toEqual([moved]);
+    },
+  );
+
+  it("keeps the direction the document has", () => {
+    document.documentElement.dir = "rtl";
+    render(
+      <Provider theme={standaloneThemeSource()}>
+        <span />
+      </Provider>,
+    );
+    expect(document.documentElement.dir).toBe("rtl");
+  });
+
   it("renders its children", () => {
     render(
       <Provider theme={standaloneThemeSource()}>
