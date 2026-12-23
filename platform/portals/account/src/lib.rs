@@ -38,7 +38,7 @@ pub struct User {
 
 /// Looks the user up. `Err` says why nobody could be found.
 pub type LookUp =
-    Box<dyn Fn() -> Pin<Box<dyn Future<Output = Result<User, String>> + Send>> + Send + Sync>;
+    Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Result<User, String>> + Send>> + Send + Sync>;
 
 /// The `Account` backend object.
 pub struct Account {
@@ -87,7 +87,7 @@ impl Account {
 
 /// The running user, from AccountsService or else their passwd entry.
 pub fn the_user() -> LookUp {
-    Box::new(|| {
+    Arc::new(|| {
         Box::pin(async {
             // SAFETY: `getuid` cannot fail.
             let uid = unsafe { libc::getuid() };
@@ -344,7 +344,7 @@ mod tests {
                 OBJECT_PATH,
                 Account {
                     queue,
-                    user: Box::new(move || {
+                    user: Arc::new(move || {
                         look.send(()).expect("the test listens");
                         let looking = looking.lock().unwrap().take().expect("one call");
                         Box::pin(async { looking.await.ok_or("nobody".into()) })

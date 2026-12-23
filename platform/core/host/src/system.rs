@@ -2338,7 +2338,8 @@ impl From<Failure> for SystemError {
     }
 }
 
-/// The connection `bus`'s calls share, made on the first call.
+/// The connection `bus`'s calls share, made on the first call and again after
+/// the bus closed it.
 fn shared(
     connect: &Connect,
     buses: &Mutex<HashMap<Bus, Connection>>,
@@ -2346,8 +2347,8 @@ fn shared(
 ) -> zbus::Result<Connection> {
     let mut buses = buses.lock().unwrap();
     match buses.get(&bus) {
-        Some(connection) => Ok(connection.clone()),
-        None => {
+        Some(connection) if !connection.is_closed() => Ok(connection.clone()),
+        _ => {
             let connection = connect(bus)?;
             buses.insert(bus, connection.clone());
             Ok(connection)

@@ -3,6 +3,7 @@
 //! the user reviews it.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use zbus::{OwnedObjectPath, OwnedVariant};
 
@@ -10,7 +11,7 @@ use domicile_host::uri::{percent_encoded, ADDRESS};
 
 /// Opens a `mailto:` URL, asked for by the application with this desktop
 /// file id, with the desk's mail client. `Err` names why none opened.
-pub type Open = Box<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>;
+pub type Open = Arc<dyn Fn(&str, &str) -> Result<(), String> + Send + Sync>;
 
 /// The `Email` backend object.
 pub struct Email {
