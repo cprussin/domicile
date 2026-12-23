@@ -72,6 +72,9 @@ pub struct Runtime {
     /// so the next one launches again those the crash took. See
     /// `domicile_compositor::launches`.
     pub launches: PathBuf,
+    /// The last config the compositor took up, kept across a restart of the
+    /// compositor or the desktop. See `domicile_compositor::kept_config`.
+    pub kept_config: PathBuf,
     /// Written when a stop ends `--agents-full-control`, so a compositor
     /// started after a crash asks too. See [`give_agents_full_control`].
     pub agents_full_control_ended: PathBuf,
@@ -343,6 +346,8 @@ pub fn compositor(
         runtime.broker.clone().into(),
         "--launches".into(),
         runtime.launches.clone().into(),
+        "--kept-config".into(),
+        runtime.kept_config.clone().into(),
         "--electron-entries".into(),
         runtime.electron_entries.clone().into(),
         // `supervise::Running` gives it the socket; see `crate::kept_lock`.

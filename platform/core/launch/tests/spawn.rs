@@ -36,6 +36,7 @@ fn runtime() -> Runtime {
         session: PathBuf::from("/run/d/session.json"),
         electron_entries: PathBuf::from("/run/d/share"),
         launches: PathBuf::from("/run/d/launches.json"),
+        kept_config: PathBuf::from("/run/d/kept-config.json"),
         agents_full_control_ended: PathBuf::from("/run/d/agents-full-control-ended"),
     }
 }
@@ -463,6 +464,8 @@ fn the_compositor_is_a_producer_to_the_engine() {
             "/run/d/broker",
             "--launches",
             "/run/d/launches.json",
+            "--kept-config",
+            "/run/d/kept-config.json",
             "--electron-entries",
             "/run/d/share",
             "--lock-on-stdin",
@@ -952,6 +955,8 @@ fn the_compositor_is_given_the_config_it_was_started_with() {
             "/run/d/broker",
             "--launches",
             "/run/d/launches.json",
+            "--kept-config",
+            "/run/d/kept-config.json",
             "--electron-entries",
             "/run/d/share",
             "--lock-on-stdin",

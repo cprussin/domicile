@@ -2231,6 +2231,7 @@ fn desktop(
         session: runtime.join("session.json"),
         electron_entries: runtime.join("share"),
         launches: runtime.join("launches.json"),
+        kept_config: runtime.join("kept-config.json"),
         agents_full_control_ended: runtime.join("agents-full-control-ended"),
     };
     shim(

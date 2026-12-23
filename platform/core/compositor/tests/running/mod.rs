@@ -87,23 +87,23 @@ impl Compositor {
         home: Option<&std::path::Path>,
         env: &[(&str, &str)],
     ) -> Compositor {
-        Compositor::started(Some(config), home, env, true, None, None)
+        Compositor::started(Some(config), home, env, true, None, None, None)
     }
 
     /// The same, on a machine that declares no PAM service.
     pub fn started_where_pam_declares_nothing(config: &str) -> Compositor {
-        Compositor::started(Some(config), None, &[], false, None, None)
+        Compositor::started(Some(config), None, &[], false, None, None, None)
     }
 
     /// The same, able to open only `open_files` files until it raises its own
     /// limit.
     pub fn started_with_open_files(config: &str, open_files: libc::rlim_t) -> Compositor {
-        Compositor::started(Some(config), None, &[], true, Some(open_files), None)
+        Compositor::started(Some(config), None, &[], true, Some(open_files), None, None)
     }
 
     /// The same, started by a launcher that keeps the lock through a crash.
     pub fn started_by_a_launcher(config: &str, kept_lock: &mut KeptLock) -> Compositor {
-        Compositor::started(Some(config), None, &[], true, None, Some(kept_lock))
+        Compositor::started(Some(config), None, &[], true, None, Some(kept_lock), None)
     }
 
     /// The same, on a machine that lost its PAM service.
@@ -111,13 +111,18 @@ impl Compositor {
         config: &str,
         kept_lock: &mut KeptLock,
     ) -> Compositor {
-        Compositor::started(Some(config), None, &[], false, None, Some(kept_lock))
+        Compositor::started(Some(config), None, &[], false, None, Some(kept_lock), None)
     }
 
     /// The same, on a config that isn't there yet, as when Settings has yet to
     /// create it. [`Compositor::reconfigure`] creates it.
     pub fn started_before_its_config() -> Compositor {
-        Compositor::started(None, None, &[], true, None, None)
+        Compositor::started(None, None, &[], true, None, None, None)
+    }
+
+    /// The same, started by a launcher that keeps the config through a crash.
+    pub fn started_keeping_its_config(config: &str, kept_config: &std::path::Path) -> Compositor {
+        Compositor::started(Some(config), None, &[], true, None, None, Some(kept_config))
     }
 
     /// Kill the compositor, as a crash would.
@@ -135,6 +140,7 @@ impl Compositor {
         declared: bool,
         open_files: Option<libc::rlim_t>,
         kept_lock: Option<&mut KeptLock>,
+        kept_config: Option<&std::path::Path>,
     ) -> Compositor {
         let directory = tempfile::tempdir().expect("a runtime directory");
         let pam_confdir = directory.path().join("pam.d");
@@ -159,6 +165,9 @@ impl Compositor {
             command
                 .args(["--lock-on-stdin", "yes"])
                 .stdin(kept_lock.lend().expect("the lock is lent"));
+        }
+        if let Some(kept_config) = kept_config {
+            command.arg("--kept-config").arg(kept_config);
         }
         let child = command
             .arg("--chrome-socket")

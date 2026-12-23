@@ -50,6 +50,9 @@ pub struct Arguments {
     /// Where the clients this desktop launched are kept, for the compositor
     /// that replaces this one after a crash. `None` keeps no record.
     pub launches: Option<PathBuf>,
+    /// Where the last config the desktop took up is kept, for the compositor
+    /// that replaces this one after a crash. `None` keeps none.
+    pub kept_config: Option<PathBuf>,
     /// The data directory, first on the clients' `XDG_DATA_DIRS`, where the
     /// config's `electron.apps` get the desktop entries that run them on the
     /// engine. `None` writes none. See `domicile_host::electron_entries`.
@@ -101,6 +104,7 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
     let mut engine_takes_input = None;
     let mut pam_confdir = None;
     let mut launches = None;
+    let mut kept_config = None;
     let mut electron_entries = None;
     let mut agents_full_control = None;
     let mut lock_on_stdin = None;
@@ -129,6 +133,7 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
             ENGINE_TAKES_INPUT => &mut engine_takes_input,
             PAM_CONFDIR => &mut pam_confdir,
             LAUNCHES => &mut launches,
+            KEPT_CONFIG => &mut kept_config,
             ELECTRON_ENTRIES => &mut electron_entries,
             AGENTS_FULL_CONTROL => &mut agents_full_control,
             LOCK_ON_STDIN => &mut lock_on_stdin,
@@ -179,6 +184,7 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
         },
         pam_confdir: pam_confdir.map(PathBuf::from),
         launches: launches.map(PathBuf::from),
+        kept_config: kept_config.map(PathBuf::from),
         electron_entries: electron_entries.map(PathBuf::from),
         agents_full_control: agents_full_control.map(PathBuf::from),
         lock_on_stdin: match lock_on_stdin {
@@ -199,6 +205,7 @@ const SOFTWARE_COMPOSITING: &str = "--software-compositing";
 const ENGINE_TAKES_INPUT: &str = "--engine-takes-input";
 const PAM_CONFDIR: &str = "--pam-confdir";
 const LAUNCHES: &str = "--launches";
+const KEPT_CONFIG: &str = "--kept-config";
 const ELECTRON_ENTRIES: &str = "--electron-entries";
 const AGENTS_FULL_CONTROL: &str = "--agents-full-control";
 const LOCK_ON_STDIN: &str = "--lock-on-stdin";
