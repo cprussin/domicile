@@ -12,6 +12,7 @@
 #include "base/logging.h"
 #include "base/task/single_thread_task_runner.h"
 #include "components/domicile/common/web_view_names.h"
+#include "components/domicile/mojom/page_login.mojom-blink.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
 #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
