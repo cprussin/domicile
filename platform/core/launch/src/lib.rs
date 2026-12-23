@@ -4,8 +4,9 @@
 //!   ([`shell_path`]), config ([`config_path`]), profile ([`profile_path`],
 //!   [`profile_claim`]), platform ([`platform`]) and components
 //!   ([`components`]), then start ([`spawn`]), order ([`supervise`]) and
-//!   restart ([`restart`]) them. A slow first build of the shell runs behind
-//!   the [`splash`]. The engine loads each shell through [`serving`].
+//!   restart ([`restart`], [`freeze`]) them. A slow first build of the shell
+//!   runs behind the [`splash`]. The engine loads each shell through
+//!   [`serving`].
 //! - `domicile which-shell`: query a running desktop ([`control`],
 //!   [`control_socket`]).
 //! - `domicile open`: a file, folder or link, opened with what opens its type
@@ -67,6 +68,7 @@ pub mod email;
 pub mod engine_log;
 pub mod engine_log_levels;
 pub mod environment;
+pub mod freeze;
 pub mod graphical_session;
 pub mod handshake;
 pub mod heard;
