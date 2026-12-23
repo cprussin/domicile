@@ -173,6 +173,7 @@ mod tray;
 mod uploads;
 mod viewport;
 mod virtual_monitors;
+mod waiting_commits;
 mod watchers;
 mod web_agents;
 mod which_engine;
@@ -466,6 +467,7 @@ struct DomicileCompositor {
     /// Popup moves of the commit transaction being applied, held so each
     /// names the frames it shows with. See `surface_commit`.
     synced_moves: crate::synced_moves::SyncedMoves,
+    waiting_commits: crate::waiting_commits::WaitingCommits,
     /// Each agent session's own pointer and keyboard.
     agent_seats: agent_seats::AgentSeats,
     pinch: Option<pinch::ActivePinch>,
@@ -1391,6 +1393,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         subsurfaces: Vec::new(),
         next_subsurface: 0,
         synced_moves: Default::default(),
+        waiting_commits: Default::default(),
         pointer: Default::default(),
         agent_seats: Default::default(),
         pinch: None,
@@ -1526,6 +1529,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Generic::new(poll_fd, Interest::READ, Mode::Level),
         |_, _, data: &mut CalloopData| {
             data.display.dispatch_clients(&mut data.state).unwrap();
+            data.state.apply_the_waiting_commits();
             // After the dispatch, when dead clients' objects stop being alive.
             // See `let_go_of_what_the_dead_were_holding`.
             data.state.let_go_of_what_the_dead_were_holding();

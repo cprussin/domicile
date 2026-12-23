@@ -385,6 +385,18 @@ Translucent chrome above an `<app>` should blur the window beneath it.
   viz declines promotion needs a lit CRTC
   ([ENGINE-FORK.md](ENGINE-FORK.md#plan)).
 
+### Waiting `wl_shm` commits
+
+A `wl_shm` commit to a window already shown waits until every client's requests
+are read (`waiting_commits.rs`), so only the newest frame is copied and the
+other buffers go straight back. A client that ignores its frame callbacks, such
+as `mpv --vo=wlshm`, makes a new buffer whenever none is free: if every frame
+were copied, a window whose copy takes longer than a frame would fill memory.
+
+- A commit with no buffer waits behind its client's earlier ones. Any other
+  commit of that client applies them first.
+- Dmabuf commits never wait: they cost no copy.
+
 ### `wl_shm` clients on a GPU
 
 A `wl_shm` client has no dmabuf. The compositor copies each frame into its own

@@ -232,8 +232,7 @@ impl CompositorHandler for DomicileCompositor {
         if self.take_a_cursor_commit(surface) {
             return;
         }
-        self.apply_the_commit(surface);
-        self.tell_the_held_moves(surface);
+        self.apply_or_wait(surface);
     }
 
     /// A destroyed subsurface or candidate list goes at once: no commit will
@@ -247,7 +246,7 @@ impl CompositorHandler for DomicileCompositor {
 
 impl DomicileCompositor {
     /// One surface's part of a commit transaction.
-    fn apply_the_commit(&mut self, surface: &WlSurface) {
+    pub fn apply_the_commit(&mut self, surface: &WlSurface) {
         self.announce_a_new_popup(surface);
         self.apply_the_early_children(surface);
         self.place_a_repositioned_popup(surface);
@@ -780,6 +779,13 @@ impl DomicileCompositor {
         self.by_surface
             .get(surface)
             .map(|(app_id, role)| (Committer::App(app_id.clone()), role.clone()))
+    }
+
+    /// Whether `surface` is an app's and its last commit left it a buffer.
+    pub fn shows_a_buffer(&self, surface: &WlSurface) -> bool {
+        self.by_surface
+            .get(surface)
+            .is_some_and(|(app_id, _)| self.last_buffers.contains_key(app_id))
     }
 
     /// Log the chrome frame's shape when it changes.
