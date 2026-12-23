@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import {
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -94,6 +97,27 @@ describe(createSchemeRegistration, () => {
     expect(kept()).toEqual({
       claude: [{ privileges: ["standard", "secure"], scheme: "app" }],
     });
+  });
+
+  it("never cuts short the record it replaces", () => {
+    const { kept, recordPath, register } = setUp();
+    const before = JSON.stringify({ element: [] });
+    writeFileSync(recordPath, before);
+    linkSync(recordPath, `${recordPath}.before`);
+    expect(() => register([{ scheme: "app" }])).toThrow(Refused);
+
+    expect(kept()).toHaveProperty("claude");
+    expect(readFileSync(`${recordPath}.before`, "utf8")).toBe(before);
+  });
+
+  it("keeps a link to the record", () => {
+    const { kept, recordPath, register } = setUp();
+    writeFileSync(`${recordPath}.real`, "{}");
+    symlinkSync(`${recordPath}.real`, recordPath);
+    expect(() => register([{ scheme: "app" }])).toThrow(Refused);
+
+    expect(kept()).toHaveProperty("claude");
+    expect(readlinkSync(recordPath)).toBe(`${recordPath}.real`);
   });
 
   it("keeps other apps' schemes", () => {

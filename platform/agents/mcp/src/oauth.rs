@@ -22,6 +22,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use domicile_host::uri::{percent_encoded, UNRESERVED};
 use domicile_protocol::{LogLevel, Subsystem};
+use domicile_xdg::whole_file;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -157,7 +158,7 @@ pub struct SignedIn {
 /// The clients signed in at `now_ms`, as kept at `path`, most recently used
 /// first.
 pub fn signed_in(path: &Path, now_ms: u64) -> Vec<SignedIn> {
-    let saved = load(path);
+    let saved = load_or_none(path);
     let mut signed_in: Vec<SignedIn> = saved
         .clients
         .iter()
@@ -184,7 +185,7 @@ pub fn signed_in(path: &Path, now_ms: u64) -> Vec<SignedIn> {
 /// signs in again only once the user allows it on the desk.
 pub fn sign_out(path: &Path, client: &str) -> io::Result<()> {
     let _held = held(path)?;
-    let mut saved = load(path);
+    let mut saved = load(path)?;
     saved.refresh.retain(|refresh| refresh.client != client);
     write(path, &saved)
 }
@@ -216,6 +217,15 @@ pub(super) enum Authorized {
 /// gives `Answer` what they say. Returns at once.
 pub type Asks = dyn Fn(&str, &str, &str, Answer) + Send;
 
+/// What the server knows of its kept file.
+enum KeptFile {
+    /// Read or written when it was last changed then, to see another process
+    /// change it. `None` when there was none.
+    Seen(Option<Seen>),
+    /// The disk didn't give it, so writing it would lose what it holds.
+    Unread,
+}
+
 /// The authorization server.
 pub(super) struct Auth {
     issuer: String,
@@ -226,9 +236,7 @@ pub(super) struct Auth {
     codes: Vec<Code>,
     access: Vec<Access>,
     asked: Vec<Asked>,
-    /// When the kept file was last read or written, to see another process
-    /// change it.
-    seen: Option<Seen>,
+    file: KeptFile,
     clock: Box<dyn Fn() -> u64 + Send>,
     random: Box<dyn FnMut() -> [u8; 32] + Send>,
     ask: Box<Asks>,
@@ -245,22 +253,21 @@ impl Auth {
         random: impl FnMut() -> [u8; 32] + Send + 'static,
         ask: impl Fn(&str, &str, &str, Answer) + Send + 'static,
     ) -> Auth {
-        // First, so a write between the two is read later.
-        let seen = path.as_deref().and_then(modified);
-        let saved = path.as_deref().map(load).unwrap_or_default();
-        Auth {
+        let mut auth = Auth {
             issuer,
             path,
-            saved,
+            saved: Saved::default(),
             unsigned: Vec::new(),
             codes: Vec::new(),
             access: Vec::new(),
             asked: Vec::new(),
-            seen,
+            file: KeptFile::Seen(None),
             clock: Box::new(clock),
             random: Box::new(random),
             ask: Box::new(ask),
-        }
+        };
+        auth.reread();
+        auth
     }
 
     /// The MCP endpoint, which tokens are for.
@@ -627,11 +634,29 @@ impl Auth {
     fn reread(&mut self) {
         let Some(path) = &self.path else { return };
         let modified = modified(path);
-        if modified == self.seen {
+        if matches!(self.file, KeptFile::Seen(seen) if seen == modified) {
             return;
         }
-        self.seen = modified;
-        self.saved = load(path);
+        // Kept as it was when unreadable: one bad read signs nobody out.
+        let bytes = match whole_file::read(path) {
+            Ok(bytes) => bytes,
+            Err(why) => {
+                // Said once, as every request reads it again until it can.
+                if !matches!(self.file, KeptFile::Unread) {
+                    unreadable(path, &why);
+                }
+                self.file = KeptFile::Unread;
+                return;
+            }
+        };
+        self.file = KeptFile::Seen(modified);
+        match parsed(bytes) {
+            Ok(saved) => self.saved = saved,
+            Err(why) => {
+                unreadable(path, &why);
+                return;
+            }
+        }
         let saved = &self.saved;
         self.access.retain(|access| {
             saved
@@ -663,8 +688,14 @@ impl Auth {
 
     fn save(&mut self) {
         let Some(path) = &self.path else { return };
-        let written = write(path, &self.saved);
-        self.seen = modified(path);
+        let written = match self.file {
+            KeptFile::Unread => Err(io::Error::other("what it holds can't be read")),
+            KeptFile::Seen(_) => {
+                let written = write(path, &self.saved);
+                self.file = KeptFile::Seen(modified(path));
+                written
+            }
+        };
         if let Err(why) = written {
             crate::said::say(
                 Subsystem::Agents,
@@ -704,31 +735,21 @@ fn held(path: &Path) -> io::Result<fs::File> {
 
 /// Writes `saved` to `path`, which the caller holds ([`held`]).
 fn write(path: &Path, saved: &Saved) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let fresh = path.with_extension("json.new");
-    fs::write(
-        &fresh,
-        serde_json::to_vec_pretty(saved).expect("it serializes"),
-    )?;
-    fs::rename(&fresh, path)
+    whole_file::write(
+        path,
+        &serde_json::to_vec_pretty(saved).expect("it serializes"),
+    )
 }
 
-fn load(path: &Path) -> Saved {
-    match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|why| {
-            crate::said::say(
-                Subsystem::Agents,
-                LogLevel::Error,
-                &format!(
-                    "{} is unreadable, so every agent signs in again: {why}",
-                    path.display()
-                ),
-            );
-            Saved::default()
-        }),
-        Err(_) => Saved::default(),
+/// What `path` keeps: nothing when there is no such file.
+fn load(path: &Path) -> io::Result<Saved> {
+    parsed(whole_file::read(path)?)
+}
+
+fn parsed(bytes: Option<Vec<u8>>) -> io::Result<Saved> {
+    match bytes {
+        Some(bytes) => serde_json::from_slice(&bytes).map_err(io::Error::from),
+        None => Ok(Saved::default()),
     }
 }
 
@@ -740,6 +761,25 @@ fn reorders(character: char) -> bool {
             character,
             '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
         )
+}
+
+/// [`load`], with a file it can't read logged and read as nothing.
+fn load_or_none(path: &Path) -> Saved {
+    load(path).unwrap_or_else(|why| {
+        unreadable(path, &why);
+        Saved::default()
+    })
+}
+
+fn unreadable(path: &Path, why: &io::Error) {
+    crate::said::say(
+        Subsystem::Agents,
+        LogLevel::Error,
+        &format!(
+            "could not read the signed-in agents in {}: {why}",
+            path.display()
+        ),
+    );
 }
 
 fn refusal(error: &str, description: &str) -> Value {
@@ -847,7 +887,7 @@ pub(super) fn base64url(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
     use std::thread;
 
@@ -871,7 +911,7 @@ mod tests {
     fn desk(path: Option<PathBuf>) -> Desk {
         let now = Arc::new(AtomicU64::new(1_000));
         let asked = Arc::new(Mutex::new(Vec::new()));
-        let counter = Arc::new(AtomicU8::new(0));
+        let counter = Arc::new(AtomicU64::new(0));
         let auth = Auth::new(
             ISSUER.to_string(),
             path,
@@ -879,7 +919,11 @@ mod tests {
                 let now = Arc::clone(&now);
                 move || now.load(Ordering::SeqCst)
             },
-            move || [counter.fetch_add(1, Ordering::SeqCst); 32],
+            move || {
+                // Never the same twice, as secrets are.
+                let next = counter.fetch_add(1, Ordering::SeqCst).to_le_bytes();
+                std::array::from_fn(|at| next[at % next.len()])
+            },
             {
                 let asked = Arc::clone(&asked);
                 move |client: &str, site: &str, matching: &str, answer: Answer| {
@@ -938,6 +982,14 @@ mod tests {
                 ("redirect_uri", "https://claude.ai/api/mcp/auth_callback"),
                 ("code_verifier", VERIFIER),
             ]))
+        }
+
+        /// Registers a client and gets its tokens.
+        fn signs_in(&mut self) -> (String, Value) {
+            let client = self.registered();
+            let code = self.code(&client);
+            let tokens = self.exchanged(&client, &code).unwrap();
+            (client, tokens)
         }
     }
 
@@ -1230,9 +1282,7 @@ mod tests {
     #[test]
     fn an_access_token_lasts_an_hour() {
         let mut desk = desk(None);
-        let client = desk.registered();
-        let code = desk.code(&client);
-        let tokens = desk.exchanged(&client, &code).unwrap();
+        let (_, tokens) = desk.signs_in();
         desk.now.fetch_add(ACCESS_LIFETIME_MS, Ordering::SeqCst);
         assert!(desk
             .auth
@@ -1245,12 +1295,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("signed-in.json");
         let mut first = desk(Some(path.clone()));
-        let client = first.registered();
-        let code = first.code(&client);
-        let refresh = first.exchanged(&client, &code).unwrap()["refresh_token"]
-            .as_str()
-            .unwrap()
-            .to_string();
+        let (client, tokens) = first.signs_in();
+        let refresh = tokens["refresh_token"].as_str().unwrap().to_string();
         assert!(!fs::read_to_string(&path).unwrap().contains(&refresh));
 
         let mut second = desk(Some(path));
@@ -1328,13 +1374,48 @@ mod tests {
     }
 
     #[test]
+    fn a_file_that_turns_unreadable_signs_nobody_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("signed-in.json");
+        let mut desk = desk(Some(path.clone()));
+        let (_, tokens) = desk.signs_in();
+
+        fs::write(&path, "{\"clients\": [").unwrap();
+
+        assert!(sign_out(&path, "another").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{\"clients\": [");
+        let access = tokens["access_token"].as_str().unwrap();
+        assert!(desk.auth.client_of(access).is_some());
+    }
+
+    #[test]
+    fn a_file_the_disk_fails_to_give_is_not_written_over_and_is_read_once_it_can_be() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("signed-in.json");
+        let mut first = desk(Some(path.clone()));
+        let (client, _) = first.signs_in();
+        let held = fs::read(&path).unwrap();
+        // Reading a directory fails, as reading a file on a bad disk does.
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+
+        let mut second = desk(Some(path.clone()));
+        second.signs_in();
+        fs::remove_dir(&path).unwrap();
+        fs::write(&path, &held).unwrap();
+        second.auth.save();
+        assert_eq!(fs::read(&path).unwrap(), held);
+
+        second.auth.reread();
+        assert!(second.auth.client(&client).is_some());
+    }
+
+    #[test]
     fn signing_a_client_out_ends_its_tokens_in_a_running_server() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("signed-in.json");
         let mut desk = desk(Some(path.clone()));
-        let client = desk.registered();
-        let code = desk.code(&client);
-        let tokens = desk.exchanged(&client, &code).unwrap();
+        let (client, tokens) = desk.signs_in();
         let access = tokens["access_token"].as_str().unwrap().to_string();
         assert_eq!(
             signed_in(&path, 1_000 + REFRESH_IDLE_MS),
@@ -1369,9 +1450,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("signed-in.json");
         let mut desk = desk(Some(path.clone()));
-        let client = desk.registered();
-        let code = desk.code(&client);
-        desk.exchanged(&client, &code).unwrap();
+        let (client, _) = desk.signs_in();
 
         sign_out(&path, &client).unwrap();
         desk.registered();
@@ -1387,15 +1466,13 @@ mod tests {
         assert!(!path.exists());
         let code = desk.code(&client);
         desk.exchanged(&client, &code).unwrap();
-        assert_eq!(load(&path).clients.len(), 1);
+        assert_eq!(load(&path).unwrap().clients.len(), 1);
     }
 
     #[test]
     fn the_oldest_clients_that_never_signed_in_are_dropped_past_the_most() {
         let mut desk = desk(None);
-        let signed_in = desk.registered();
-        let code = desk.code(&signed_in);
-        desk.exchanged(&signed_in, &code).unwrap();
+        let (signed_in, _) = desk.signs_in();
         let oldest = desk.registered();
         let answering = desk.registered();
         let ask = desk.started(&asking(&answering));

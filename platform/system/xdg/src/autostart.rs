@@ -8,6 +8,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use crate::whole_file;
+
 /// Write or remove `app_id`'s autostart entry under `config_home`. Returns
 /// whether it now starts with the session.
 ///
@@ -22,8 +24,10 @@ pub fn set(
 ) -> io::Result<bool> {
     let path = entry_path(config_home, app_id)?;
     if enable {
-        fs::create_dir_all(path.parent().expect("the entry is in a directory"))?;
-        fs::write(&path, entry(app_id, commandline, dbus_activatable))?;
+        whole_file::write(
+            &path,
+            entry(app_id, commandline, dbus_activatable).as_bytes(),
+        )?;
         Ok(true)
     } else {
         match fs::remove_file(&path) {

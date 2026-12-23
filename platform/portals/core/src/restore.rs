@@ -6,11 +6,11 @@
 //! Each token restores once, and the restored session gets a new one.
 
 use std::collections::HashMap;
-use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use domicile_protocol::Devices;
+use domicile_xdg::whole_file;
 use serde_json::{json, Map, Value};
 
 /// What a token restores.
@@ -37,9 +37,10 @@ pub fn path(domicile_state: Option<PathBuf>) -> Option<PathBuf> {
 
 impl Tokens {
     /// The grants saved at `path`. A file that cannot be read is logged and
-    /// read as none, so the user is asked again.
+    /// read as none, so the user is asked again. One the disk failed to give
+    /// is left alone too: it may read well next time.
     pub fn load(path: Option<PathBuf>) -> Tokens {
-        let saved = path.as_ref().map(read).unwrap_or_default();
+        let (path, saved) = path.map(read).unwrap_or_default();
         Tokens {
             path,
             transient: HashMap::new(),
@@ -90,24 +91,28 @@ impl Tokens {
     }
 }
 
-fn read(path: &PathBuf) -> HashMap<String, Grant> {
-    let parsed = fs::read(path)
-        .map_err(|why| why.to_string())
-        .and_then(|bytes| {
-            serde_json::from_slice::<Map<String, Value>>(&bytes).map_err(|why| why.to_string())
-        });
-    match parsed {
+/// The grants at `path`, and where to save them: nowhere once the disk failed
+/// to give them.
+fn read(path: PathBuf) -> (Option<PathBuf>, HashMap<String, Grant>) {
+    let bytes = match whole_file::read(&path) {
+        Ok(None) => return (Some(path), HashMap::new()),
+        Ok(Some(bytes)) => bytes,
+        Err(why) => {
+            tracing::error!(%why, path = %path.display(), "remote desktop grants unreadable; asking again, and new ones last only until the desktop restarts");
+            return (None, HashMap::new());
+        }
+    };
+    let grants = match serde_json::from_slice::<Map<String, Value>>(&bytes) {
         Ok(kept) => kept
             .into_iter()
             .filter_map(|(token, grant)| parsed_grant(grant).map(|grant| (token, grant)))
             .collect(),
         Err(why) => {
-            if path.exists() {
-                tracing::error!(%why, path = %path.display(), "remote desktop grants unreadable; asking again");
-            }
+            tracing::error!(%why, path = %path.display(), "remote desktop grants unreadable; asking again");
             HashMap::new()
         }
-    }
+    };
+    (Some(path), grants)
 }
 
 fn parsed_grant(value: Value) -> Option<Grant> {
@@ -118,7 +123,7 @@ fn parsed_grant(value: Value) -> Option<Grant> {
     })
 }
 
-fn write(path: &PathBuf, saved: &HashMap<String, Grant>) -> io::Result<()> {
+fn write(path: &Path, saved: &HashMap<String, Grant>) -> io::Result<()> {
     let kept: Map<String, Value> = saved
         .iter()
         .map(|(token, grant)| {
@@ -132,10 +137,7 @@ fn write(path: &PathBuf, saved: &HashMap<String, Grant>) -> io::Result<()> {
             )
         })
         .collect();
-    if let Some(directory) = path.parent() {
-        fs::create_dir_all(directory)?;
-    }
-    fs::write(path, serde_json::to_vec(&kept)?)
+    whole_file::write(path, &serde_json::to_vec(&kept)?)
 }
 
 /// 128 random bits, as hex.
@@ -155,6 +157,7 @@ fn token() -> String {
 mod tests {
     use super::*;
     use domicile_protocol::Devices;
+    use std::fs;
 
     fn grant(app_id: &str) -> Grant {
         Grant {
@@ -208,6 +211,22 @@ mod tests {
             None,
             "taking it rewrote the file"
         );
+    }
+
+    #[test]
+    fn a_file_the_disk_fails_to_give_is_not_written_over() {
+        let state = tempfile::tempdir().expect("a directory");
+        let path = state.path().join("remote-desktop.json");
+        // Reading a directory fails, as reading a file on a bad disk does.
+        fs::create_dir(&path).expect("made");
+        let mut tokens = Tokens::load(Some(path.clone()));
+        fs::remove_dir(&path).expect("removed");
+        fs::write(&path, "readable again").expect("written");
+
+        let token = tokens.keep(grant("org.example.App"), 2).expect("kept");
+
+        assert_eq!(fs::read(&path).expect("read"), b"readable again");
+        assert!(tokens.take("org.example.App", &token).is_some());
     }
 
     #[test]
