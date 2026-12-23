@@ -70,6 +70,10 @@ const meta = {
       control: "object",
       table: { category: "Contents" },
     },
+    scrim: {
+      control: "boolean",
+      table: { category: "Appearance" },
+    },
   },
   component: FilePickerComponent,
   decorators: [

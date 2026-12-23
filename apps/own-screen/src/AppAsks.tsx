@@ -6,7 +6,7 @@ import { Sheet } from "./Sheet";
 /** What a yes or a no answers. */
 type YesOrNo = Exclude<
   AppRequest["request"],
-  { kind: "agent" | "screen_cast" }
+  { kind: "agent" | "file_chooser" | "screen_cast" }
 >;
 
 type Props = {

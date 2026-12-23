@@ -23,6 +23,9 @@ constexpr size_t kAnswer = 1;
 constexpr char kAgreed[] = "agreed";
 constexpr char kDeclined[] = "declined";
 
+// The `PortalKind` that asks for files.
+constexpr char kFileChooser[] = "file_chooser";
+
 constexpr char kAllow[] = "allow";
 constexpr char kDeny[] = "deny";
 constexpr char kSiteAllowed[] = "allowed";
@@ -82,6 +85,7 @@ OwnScreenQuestion OwnScreenQuestion::Clone() const {
           .about = about,
           .page = page.Clone(),
           .read = read,
+          .picks_files = picks_files,
           .unanswered = unanswered.Clone()};
 }
 
@@ -145,12 +149,15 @@ std::optional<OwnScreenQuestion> ForApp(base::DictValue line) {
     return std::nullopt;
   }
   const std::string* app = line.FindStringByDottedPath("request.app_id");
+  const std::string* kind = line.FindStringByDottedPath("request.kind");
+  const bool picks_files = kind != nullptr && *kind == kFileChooser;
   return OwnScreenQuestion{
       .ask = kAskForApp,
       .id = static_cast<uint32_t>(*id),
       .about = app == nullptr ? std::string() : *app,
       .page = std::move(line),
       .read = base::BindRepeating(&ReadAppAnswer, *id),
+      .picks_files = picks_files,
       .unanswered = AppLine(*id, base::DictValue().Set("kind", "refused"))};
 }
 

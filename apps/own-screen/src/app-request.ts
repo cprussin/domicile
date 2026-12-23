@@ -1,3 +1,5 @@
+import type { FileChooserBody } from "@domicile-desktop/sdk/portal";
+import { FileChooserMode } from "@domicile-desktop/sdk/portal";
 import { z } from "zod";
 
 import { plainText } from "./plain-text";
@@ -27,6 +29,12 @@ export type AppAnswer =
       remember: boolean;
     }
   | { kind: "canceled" }
+  | {
+      kind: "file_chooser";
+      choices: Readonly<Record<string, string>>;
+      current_filter?: number | undefined;
+      paths: readonly string[];
+    }
   | { kind: "input_capture" }
   | { kind: "screen_cast"; sources: readonly Offer["pick"][] }
   | { kind: "remote_desktop"; clipboard: boolean; devices: Devices };
@@ -38,6 +46,9 @@ const text = z.string().transform(plainText);
 const optionalText = text
   .nullish()
   .transform((value) => (value === "" || value === null ? undefined : value));
+
+const optional = <Schema extends z.ZodType>(schema: Schema) =>
+  schema.nullish().transform((value) => value ?? undefined);
 
 const devicesSchema = z.object({
   keyboard: z.boolean(),
@@ -73,6 +84,58 @@ const offerSchema = z.object({
     .transform((value) => value ?? undefined),
   title: text,
 });
+
+/** An application's file dialog, as `useFileChooser` takes it. */
+const fileChooserSchema = z
+  .object({
+    accept_label: optionalText,
+    choices: z.array(
+      z.object({
+        id: z.string(),
+        initial: z.string(),
+        label: text,
+        options: z.array(z.object({ id: z.string(), label: text })),
+      }),
+    ),
+    current_filter: optional(z.int()),
+    current_folder: optional(z.string()),
+    current_name: optional(z.string()),
+    directory: z.boolean(),
+    files: z.array(z.string()),
+    filters: z.array(z.object({ extensions: z.array(z.string()), name: text })),
+    home: z.string(),
+    mode: z.enum(["open", "save", "save_files"]),
+    multiple: z.boolean(),
+    title: text,
+  })
+  .transform(
+    ({
+      accept_label,
+      current_filter,
+      current_folder,
+      current_name,
+      mode,
+      ...body
+    }): FileChooserBody => ({
+      ...body,
+      acceptLabel: accept_label,
+      currentFilter: current_filter,
+      currentFolder: current_folder,
+      currentName: current_name,
+      mode: modeNamed(mode),
+    }),
+  );
+
+const modeNamed = (mode: "open" | "save" | "save_files"): FileChooserMode => {
+  switch (mode) {
+    case "open":
+      return FileChooserMode.Open;
+    case "save":
+      return FileChooserMode.Save;
+    case "save_files":
+      return FileChooserMode.SaveFiles;
+  }
+};
 
 const base = { app_id: z.string().default(""), id: z.int() };
 
@@ -122,6 +185,11 @@ export const appRequestSchema = z.object({
         windows: z.array(agentWindowSchema),
       }),
       kind: z.literal("agent"),
+    }),
+    z.object({
+      ...base,
+      body: fileChooserSchema,
+      kind: z.literal("file_chooser"),
     }),
     z.object({
       ...base,

@@ -2,26 +2,13 @@ import { ModalFilePicker } from "@domicile-desktop/manganese-portal-dialog/Modal
 import type { PortalDialogProps } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
 import type { Presence } from "@domicile-desktop/manganese-portal-dialog/presence";
 import type {
-  FileChoice,
   FileChooserBody,
   PortalAnswer,
   PortalKind,
 } from "@domicile-desktop/sdk/portal";
-import {
-  PortalAnswer as Answer,
-  FileChooserMode,
-} from "@domicile-desktop/sdk/portal";
-import { ChooserMode } from "@domicile-desktop/sdk-component-library/file-request";
+import { PortalAnswer as Answer } from "@domicile-desktop/sdk/portal";
 import type { Folders } from "@domicile-desktop/sdk-component-library/folders";
-import { Select } from "@domicile-desktop/sdk-component-library/Select";
-import { useState } from "react";
-import { css } from "../styled-system/css";
-
-/** A boolean choice's answers, as the portal spells them. */
-const YES_NO = [
-  { label: "No", value: "false" },
-  { label: "Yes", value: "true" },
-] as const;
+import { useFileChooser } from "@domicile-desktop/sdk-component-library/useFileChooser";
 
 /** {@link FileChooserDialog}, drawn for a {@link PortalKind.FileChooser} request. */
 export const FileChooserPortalDialog = ({
@@ -65,107 +52,23 @@ export const FileChooserDialog = ({
   folders,
   presence,
   screen,
-}: Props) => {
-  const [choices, setChoices] = useState<ReadonlyMap<string, string>>(
-    () => new Map(body.choices.map((choice) => [choice.id, choice.initial])),
-  );
-  return (
-    <ModalFilePicker
-      presence={presence}
-      request={{
-        accept: [],
-        acceptLabel: body.acceptLabel ?? acceptOf(body.mode),
-        cancel: () => {
+}: Props) => (
+  <ModalFilePicker
+    presence={presence}
+    request={{
+      ...useFileChooser({
+        body,
+        folders,
+        onCancel: () => {
           answer(Answer.Canceled());
         },
-        choose: (paths, filter) => {
-          answer(Answer.FileChooser({ choices, currentFilter: filter, paths }));
+        onChoose: (chosen) => {
+          answer(Answer.FileChooser(chosen));
         },
-        controls: (
-          <>
-            <span className={noteStyles}>{`${asker} asks`}</span>
-            {body.mode === FileChooserMode.SaveFiles && (
-              <span
-                className={noteStyles}
-              >{`Saves ${body.files.join(", ")}`}</span>
-            )}
-            {body.choices.map((choice) => (
-              <Choice
-                choice={choice}
-                key={choice.id}
-                onChange={(value) => {
-                  setChoices(new Map(choices).set(choice.id, value));
-                }}
-                value={choices.get(choice.id)}
-              />
-            ))}
-          </>
-        ),
-        currentFilter: body.currentFilter,
-        currentFolder: body.currentFolder,
-        filters: body.filters.length === 0 ? undefined : body.filters,
-        folders,
-        home: body.home,
-        mode: chooserModeOf(body),
-        suggestedName: body.currentName ?? "",
-        title: body.title,
-      }}
-      screen={screen}
-    />
-  );
-};
-
-/** One of the application's questions: a select of its options, or yes/no. */
-const Choice = ({
-  choice,
-  onChange,
-  value,
-}: {
-  choice: FileChoice;
-  onChange: (value: string) => void;
-  value: string | undefined;
-}) => (
-  <Select
-    aria-label={choice.label}
-    onValueChange={(picked) => {
-      if (picked !== null) {
-        onChange(picked);
-      }
+      }),
+      // The application words the title.
+      subtitle: `${asker} asks`,
     }}
-    options={
-      choice.options.length === 0
-        ? YES_NO
-        : choice.options.map((option) => ({
-            label: option.label,
-            value: option.id,
-          }))
-    }
-    value={value}
+    screen={screen}
   />
 );
-
-const noteStyles = css({ color: "muted", fontSize: "sm" });
-
-/** The picker's mode for what the application asked. */
-const chooserModeOf = (body: FileChooserBody): ChooserMode => {
-  switch (body.mode) {
-    case FileChooserMode.Open:
-      return openModeOf(body);
-    case FileChooserMode.Save:
-      return ChooserMode.Save;
-    case FileChooserMode.SaveFiles:
-      return ChooserMode.OpenFolder;
-  }
-};
-
-const openModeOf = (body: FileChooserBody): ChooserMode => {
-  if (body.directory) {
-    return ChooserMode.OpenFolder;
-  } else {
-    return body.multiple ? ChooserMode.OpenMultiple : ChooserMode.Open;
-  }
-};
-
-/** `SaveFiles` picks a folder, but the user is saving. */
-const acceptOf = (mode: FileChooserMode): string | undefined =>
-  mode === FileChooserMode.SaveFiles ? "Save" : undefined;

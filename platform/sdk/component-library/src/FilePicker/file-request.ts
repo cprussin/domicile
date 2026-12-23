@@ -52,6 +52,8 @@ export type FileRequest = {
   mode: ChooserMode;
   /** Who an `UploadFolder` goes to, such as `example.com`, if it is known. */
   site?: string | undefined;
+  /** A line under the title, such as an application's own words. */
+  subtitle?: string | undefined;
   /** The suggested file name for a save; `""` otherwise. */
   suggestedName: string;
   /** The dialog's title; one for `mode` if unset. */

@@ -149,6 +149,7 @@
     "./theme-core": "./src/ThemeSwitch/theme-core.ts",
     "./theme-source": "./src/ThemeSwitch/theme-source.ts",
     "./useApps": "./src/useApps/useApps.ts",
+    "./useFileChooser": "./src/FilePicker/useFileChooser.tsx",
     "./useLeavingRows": "./src/LeavingRows/useLeavingRows.ts",
     "./usePictureUrl": "./src/usePictureUrl/usePictureUrl.ts",
     "./usePortalWallpaper": "./src/usePortalWallpaper/usePortalWallpaper.ts",

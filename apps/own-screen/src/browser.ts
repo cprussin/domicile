@@ -11,6 +11,15 @@ export type Send = (message: string, args?: readonly unknown[]) => void;
 export type Answer =
   { kind: "agreed"; allowed: readonly Permission[] } | { kind: "declined" };
 
+/** What the page asks of the user's folders, by absolute path. */
+export type FoldersAsk = {
+  kind: "create" | "find" | "list" | "userDirs";
+  path: string;
+};
+
+/** Hears the reply to the {@link FoldersAsk} sent under `id`. */
+export type HearFolders = (id: number, reply: unknown) => void;
+
 /** The user's answer to a website. */
 export type SiteAnswer = "allow" | "deny";
 
@@ -34,6 +43,11 @@ export const answer = (send: Send, id: number, given: Answer): void => {
       send("answer", [id, given.kind]);
       break;
   }
+};
+
+/** Asks something of the user's folders; the reply comes under `id`. */
+export const askFolders = (send: Send, id: number, ask: FoldersAsk): void => {
+  send("folders", [id, ask]);
 };
 
 /** Answers the website whose question `id` names. */

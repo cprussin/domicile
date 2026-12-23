@@ -51,6 +51,8 @@ Each export is `@domicile-desktop/sdk-component-library/<name>`.
 | `Loading` | What a panel waits for: a spinner over its words, what it searches for with rings spreading from it, or a spinner alone at a row's end. |
 | `MenuBar` | An app's menu bar. |
 | `ModalDialog` | Modal dialog with `title`, `footer` and `trigger` props. `screen` centers it on a display and dims only that one; `wide` dims and blocks every display. The same module's `PinnedDialog` around one keeps it on the display it opened on and leaves the others usable. |
+| `useFileChooser` | Hook: the `FileRequest` for an application that asks through the FileChooser portal. |
+| `user-folders` | `userFoldersIn`: the user's standard folders, for `Folders`. |
 | `useSpringFrom` | Hook: a ref for a popup that springs from an element, as `ModalDialog`'s does. |
 | `NavItem` | A place to go in an app's sidebar, marked while the window shows it. |
 | `Notice` | Pill that briefly shows a change, such as a zoom level or volume, with an optional level meter. Key it per change. |

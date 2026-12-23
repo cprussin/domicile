@@ -16,6 +16,7 @@ pub fn draws(kind: &PortalKind) -> bool {
         PortalKind::Access(_)
         | PortalKind::Account(_)
         | PortalKind::Agent(_)
+        | PortalKind::FileChooser(_)
         | PortalKind::InputCapture(_)
         | PortalKind::RemoteDesktop(_)
         | PortalKind::ScreenCast(_)
@@ -23,7 +24,6 @@ pub fn draws(kind: &PortalKind) -> bool {
         | PortalKind::Wallpaper(_) => true,
         PortalKind::AppChooser(_)
         | PortalKind::DynamicLauncher(_)
-        | PortalKind::FileChooser(_)
         | PortalKind::GlobalShortcuts(_)
         | PortalKind::Inhibit(_)
         | PortalKind::PickColor(_)
@@ -217,7 +217,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use domicile_protocol::{
-        AccountDialog, AgentDialog, AgentWindow, CastPick, Inhibited, Inhibition,
+        AccountDialog, AgentDialog, AgentWindow, CastPick, FileChooserDialog, FileChooserMode,
+        Inhibited, Inhibition,
     };
 
     use super::*;
@@ -401,6 +402,33 @@ mod tests {
         assert_eq!(screen.requests(&[request(1)]), vec![]);
         assert_eq!(screen.answer_apps(true), vec![asks(Some(request(1)))]);
         assert_eq!(screen.answer_apps(false), vec![asks(None)]);
+    }
+
+    #[test]
+    fn it_asks_which_files_an_application_may_use() {
+        let mut screen = screen();
+        screen.answer_apps(true);
+        let picks = PortalRequest {
+            kind: PortalKind::FileChooser(FileChooserDialog {
+                mode: FileChooserMode::Open,
+                title: "Attach".into(),
+                accept_label: None,
+                multiple: false,
+                directory: false,
+                filters: vec![],
+                current_filter: None,
+                current_folder: None,
+                home: "/home/ada".into(),
+                current_name: None,
+                files: vec![],
+                choices: vec![],
+            }),
+            ..request(1)
+        };
+        assert_eq!(
+            screen.requests(std::slice::from_ref(&picks)),
+            vec![asks(Some(picks))]
+        );
     }
 
     #[test]

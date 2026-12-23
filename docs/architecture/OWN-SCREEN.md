@@ -44,6 +44,8 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 | `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse`, `starting` and `permissions` |
 | `askForApp(request)` | the same for an application, with its name (`asker`), its `PortalRequest`, the names of the applications whose windows that offers (`apps`), and what it may share (`offers`) |
 | `askForSite(request)` | the same for a website, with `id`, `origin` and `permissions` |
+| `chrome.send("folders", [n, ask])` | the file dialog asks for something in the user's folders |
+| `hearFolders(n, reply)` | what the browser found |
 | `chrome.send("drew")` | the question is drawn |
 | `chrome.send("answer", [id, "agreed", […]])` | the user allowed these permissions, all of them asked for |
 | `chrome.send("answer", [id, "declined"])` | the user said no |
@@ -95,6 +97,10 @@ in line.
 - A request to share the screen waits up to 1.5 seconds for a small picture of
   each window (`pictured_offers.rs`): the browser reads a request once. What is
   not drawn by then gets an icon.
+- The page has no way to files but the browser process, which answers
+  `folders` only while the question up picks files (`own_screen_folders.h`). It
+  lists a folder, makes one, and says where the user's own are. It never says
+  what is in a file, but for the one that names those folders.
 - The page answers `[id, answer]`, a `PortalAnswer`. One that does not fit, or a
   page that fails, refuses the application, which would wait for good.
 
@@ -146,6 +152,6 @@ told to run: a package's name and version, or a path.
 - [x] the page's yes-or-no dialogs for them
 - [x] its dialog for an agent
 - [x] its dialog for sharing the screen
-- [ ] its dialog for files
+- [x] its dialog for files
 - [x] what websites ask permission for
 - [ ] what else the browser asks, such as which certificate or device to use

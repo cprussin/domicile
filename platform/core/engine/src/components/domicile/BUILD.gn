@@ -2729,6 +2729,16 @@ source_set("own_screen_answer") {
   ]
 }
 
+# What the file dialog on Domicile's own screen asks of the user's folders.
+source_set("own_screen_folders") {
+  sources = [
+    "browser/own_screen_folders.cc",
+    "browser/own_screen_folders.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
 # Which question Domicile's own screen shows.
 source_set("own_screen_queue") {
   sources = [
@@ -2959,6 +2969,7 @@ source_set("unit_tests") {
     "browser/desk_focus_unittest.cc",
     "browser/window_keys_unittest.cc",
     "browser/own_screen_answer_unittest.cc",
+    "browser/own_screen_folders_unittest.cc",
     "browser/own_screen_input_unittest.cc",
     "browser/own_screen_queue_unittest.cc",
     "browser/desk_geometry_unittest.cc",
@@ -3130,6 +3141,7 @@ source_set("unit_tests") {
     ":desk_passphrase",
     ":desk_pointer",
     ":own_screen_answer",
+    ":own_screen_folders",
     ":own_screen_input",
     ":own_screen_queue",
     ":desk_pointer_hiding",

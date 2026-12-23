@@ -25,6 +25,8 @@ class OwnScreenPageListener {
   virtual void PageDrewQuestion() = 0;
   // The user answered. See `OwnScreenQuestion::Read`.
   virtual void PageAnswered(const base::ListValue& answer) = 0;
+  // The page wants something of the user's folders. See `AnswerFolders`.
+  virtual void PageAskedFolders(int id, base::DictValue ask) = 0;
 
  protected:
   virtual ~OwnScreenPageListener() = default;
@@ -48,6 +50,11 @@ void LoadOwnScreenPage(content::WebContents& contents,
 void AskOwnScreenPage(content::WebContents& contents,
                       std::string_view ask,
                       const base::DictValue& question);
+
+// Gives the page the reply to what it asked of the user's folders as `id`.
+void TellOwnScreenPageFolders(content::WebContents& contents,
+                              int id,
+                              const base::DictValue& reply);
 
 }  // namespace domicile
 

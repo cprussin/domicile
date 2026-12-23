@@ -44,6 +44,9 @@ struct OwnScreenQuestion {
   std::string about;
   base::DictValue page;
   Read read;
+  // Whether the user picks files to answer it, so the page may look through
+  // their folders. See own_screen_folders.h.
+  bool picks_files = false;
   // The line for when the user never saw it, which allows nothing.
   base::DictValue unanswered;
 };

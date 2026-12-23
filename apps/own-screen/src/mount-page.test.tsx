@@ -3,11 +3,13 @@ import { WEBVIEW_PERMISSIONS } from "@domicile-desktop/sdk/webview-element";
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import type { HearFolders } from "./browser";
 import type { Ask } from "./mount-page";
 import { mountPage } from "./mount-page";
 
 let root: HTMLElement;
 let sent: unknown[][];
+let hearFolders: HearFolders;
 let show: Ask;
 let showApp: Ask;
 let showSite: Ask;
@@ -61,6 +63,9 @@ beforeEach(() => {
     mountPage(root, {
       listenForApps: (each) => {
         showApp = each;
+      },
+      listenForFolders: (hear) => {
+        hearFolders = hear;
       },
       listenForShells: (each) => {
         show = each;
@@ -451,6 +456,147 @@ describe(mountPage, () => {
       it("says so when nothing is open", async () => {
         await share([]);
         expect(screen.getByText("Nothing is open to pick.")).toBeVisible();
+      });
+    });
+
+    describe("that wants files", () => {
+      const HOME = "/home/user";
+      const DISK: Readonly<Record<string, readonly string[]>> = {
+        [`${HOME}/Pictures`]: ["Lake weekend/", "boat.jpg"],
+        [HOME]: ["Pictures/", "notes.txt"],
+      };
+
+      const replyTo = ({ kind, path }: { kind: string; path: string }) => {
+        const names = DISK[path];
+        if (names === undefined || kind === "userDirs") {
+          return { error: "not_found", kind: "failed", message: "Gone" };
+        } else {
+          return kind === "find"
+            ? { kind: "found", path }
+            : { kind: "listed", names };
+        }
+      };
+
+      /** Answers what the page asks of folders, until it asks nothing more. */
+      const answerFolders = async () => {
+        let answered = 0;
+        for (;;) {
+          const asked = sent.filter(([name]) => name === "folders");
+          if (answered === asked.length) {
+            return;
+          }
+          for (const [, args] of asked.slice(answered)) {
+            const [id, ask] = args as [number, { kind: string; path: string }];
+            await act(async () => {
+              hearFolders(id, replyTo(ask));
+              await Promise.resolve();
+            });
+          }
+          answered = asked.length;
+          await act(async () => {
+            await new Promise((done) => {
+              setTimeout(done, 0);
+            });
+          });
+        }
+      };
+
+      const choose = async (body: Record<string, unknown> = {}) => {
+        await askForApp("file_chooser", {
+          choices: [],
+          directory: false,
+          files: [],
+          filters: [],
+          home: HOME,
+          mode: "open",
+          multiple: false,
+          title: "",
+          ...body,
+        });
+        await answerFolders();
+      };
+
+      it("says who wants a file, and hands over the one picked", async () => {
+        await choose({ title: "Attach something" });
+        expect(
+          screen.getByText("because Call wants to open a file"),
+        ).toBeVisible();
+        expect(heading("Pick a file for Call")).toBeVisible();
+        expect(
+          screen.getByText("In its own words: “Attach something”"),
+        ).toBeVisible();
+        await userEvent.click(screen.getByRole("option", { name: /notes/ }));
+        await press("Open");
+        expect(sent.at(-1)).toEqual([
+          "answer",
+          [
+            5,
+            { choices: {}, kind: "file_chooser", paths: [`${HOME}/notes.txt`] },
+          ],
+        ]);
+      });
+
+      it("takes the keyboard", async () => {
+        await choose();
+        expect(screen.getByRole("combobox")).toHaveFocus();
+      });
+
+      it("lists the user's own folders", async () => {
+        await choose();
+        await press("Pictures");
+        await answerFolders();
+        expect(screen.getByRole("option", { name: /boat/ })).toBeVisible();
+      });
+
+      it("picks a folder", async () => {
+        await choose({ current_folder: `${HOME}/Pictures`, directory: true });
+        expect(heading("Pick a folder for Call")).toBeVisible();
+        await press("Choose");
+        expect(sent.at(-1)).toEqual([
+          "answer",
+          [
+            5,
+            { choices: {}, kind: "file_chooser", paths: [`${HOME}/Pictures`] },
+          ],
+        ]);
+      });
+
+      it("saves under a name, with the application's own questions", async () => {
+        await choose({
+          choices: [
+            {
+              id: "copy",
+              initial: "false",
+              label: "Keep a copy",
+              options: [],
+            },
+          ],
+          current_name: "trip.txt",
+          mode: "save",
+        });
+        expect(heading("Save a file from Call")).toBeVisible();
+        expect(
+          screen.getByRole("combobox", { name: "Keep a copy" }),
+        ).toBeVisible();
+        await press("Save");
+        expect(sent.at(-1)).toEqual([
+          "answer",
+          [
+            5,
+            {
+              choices: { copy: "false" },
+              kind: "file_chooser",
+              paths: [`${HOME}/trip.txt`],
+            },
+          ],
+        ]);
+      });
+
+      it("says when a folder can't be read", async () => {
+        await choose({ current_folder: "/root" });
+        expect(screen.queryByRole("option", { name: /notes/ })).toBeNull();
+        await press("Cancel");
+        expect(sent.at(-1)).toEqual(["answer", [5, { kind: "canceled" }]]);
       });
     });
 

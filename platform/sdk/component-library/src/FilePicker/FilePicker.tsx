@@ -20,7 +20,7 @@ import { WarningIcon } from "@phosphor-icons/react/dist/ssr/Warning";
 import type { FocusEvent, KeyboardEvent, ReactNode, Ref } from "react";
 import { useId, useMemo, useRef, useState } from "react";
 
-import { css } from "../../styled-system/css";
+import { css, cx } from "../../styled-system/css";
 import { flex, grid, hstack, vstack } from "../../styled-system/patterns";
 import { focusOnAttach } from "../_control/focusOnAttach";
 import { useStableRef } from "../_control/useStableRef";
@@ -73,6 +73,8 @@ type Props = {
   ref?: Ref<HTMLInputElement> | undefined;
   /** What to pick and how to answer. */
   request: FileRequest;
+  /** Whether it dims what is behind it. It does unless this is `false`. */
+  scrim?: boolean | undefined;
 };
 
 /** A sidebar entry. */
@@ -100,7 +102,7 @@ type NewFolder = { failure: string | undefined; name: string };
  * Keys: arrows move, Enter opens, Backspace in an empty box goes up,
  * Ctrl+Enter confirms, Ctrl+H shows hidden files, Escape cancels, and Tab marks a file in multi-select, as in fzf.
  */
-export const FilePicker = ({ ref, request }: Props) => {
+export const FilePicker = ({ ref, request, scrim = true }: Props) => {
   const titleId = useId();
   const listId = useId();
   const results = useRef<HTMLDivElement>(null);
@@ -289,7 +291,7 @@ export const FilePicker = ({ ref, request }: Props) => {
   return (
     <dialog
       aria-labelledby={titleId}
-      className={scrimStyles}
+      className={cx(coverStyles, scrim ? scrimStyles : clearStyles)}
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -309,9 +311,14 @@ export const FilePicker = ({ ref, request }: Props) => {
           <span className={modeGlyphStyles}>
             <ModeGlyph mode={request.mode} />
           </span>
-          <h2 className={titleStyles} id={titleId}>
-            {request.title ?? titleOf(request)}
-          </h2>
+          <div className={titlesStyles}>
+            <h2 className={titleStyles} id={titleId}>
+              {request.title ?? titleOf(request)}
+            </h2>
+            {request.subtitle !== undefined && (
+              <span className={subtitleStyles}>{request.subtitle}</span>
+            )}
+          </div>
         </header>
         <aside className={sidebarStyles}>
           <nav aria-label="Places" className={placesStyles}>
@@ -665,9 +672,15 @@ export const FilePicker = ({ ref, request }: Props) => {
 // the library's glass scrim (see `ModalDialog`) and resets the native
 // `dialog` box.
 const scrimStyles = css({
-  _starting: { opacity: 0 },
   backdropFilter: "blur({spacing.2.5}) saturate(140%)",
   backgroundColor: "color-mix(in oklab, {colors.backdrop} 55%, transparent)",
+});
+
+// The browser gives a <dialog> a background of its own.
+const clearStyles = css({ backgroundColor: "transparent" });
+
+const coverStyles = css({
+  _starting: { opacity: 0 },
   blockSize: "auto",
   border: "none",
   color: "foreground",
@@ -723,6 +736,7 @@ const panelStyles = grid({
   gridTemplateColumns: "{spacing.52} minmax(0, 1fr)",
   gridTemplateRows: "auto minmax(0, 1fr) auto",
   inlineSize: "100%",
+  maxBlockSize: "100%",
   maxInlineSize: 240,
   overflow: "hidden",
   position: "relative",
@@ -741,6 +755,16 @@ const headerStyles = hstack({
 const modeGlyphStyles = css({
   color: "accent",
   display: "inline-flex",
+});
+
+const titlesStyles = css({ minInlineSize: 0 });
+
+const subtitleStyles = css({
+  color: "muted",
+  display: "block",
+  fontSize: "sm",
+  marginBlockStart: 0.5,
+  truncate: true,
 });
 
 const titleStyles = css({

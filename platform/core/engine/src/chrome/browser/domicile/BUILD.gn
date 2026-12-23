@@ -259,6 +259,7 @@ source_set("domicile") {
     # Domicile's own screen, where it asks what a shell may do.
     "//components/domicile:host_lines",
     "//components/domicile:own_screen_answer",
+    "//components/domicile:own_screen_folders",
     "//components/domicile:own_screen_input",
     "//components/domicile:own_screen_queue",
     "//components/domicile:written_lines",

@@ -42,6 +42,10 @@ constexpr char kIndex[] = "index.html";
 constexpr char kReady[] = "ready";
 constexpr char kDrew[] = "drew";
 constexpr char kAnswer[] = "answer";
+constexpr char kFolders[] = "folders";
+
+// The function the page defines to hear of the user's folders.
+constexpr char kHearFolders[] = "hearFolders";
 
 // The listener of the contents the screen made. A page in any other has none.
 class Listener : public base::SupportsUserData::Data {
@@ -77,6 +81,9 @@ class Handler : public content::WebUIMessageHandler {
     web_ui()->RegisterMessageCallback(
         kAnswer,
         base::BindRepeating(&Handler::Answer, base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        kFolders,
+        base::BindRepeating(&Handler::Folders, base::Unretained(this)));
   }
 
  private:
@@ -96,6 +103,19 @@ class Handler : public content::WebUIMessageHandler {
     if (OwnScreenPageListener* listener = Heard()) {
       listener->PageAnswered(answer);
     }
+  }
+
+  void Folders(const base::ListValue& args) {
+    OwnScreenPageListener* listener = Heard();
+    if (listener == nullptr) {
+      return;
+    }
+    if (args.size() < 2 || !args[0].is_int() || !args[1].is_dict()) {
+      LOG(ERROR) << "domicile: Domicile's own screen asked for folders in a way "
+                    "that can't be read; dropped.";
+      return;
+    }
+    listener->PageAskedFolders(args[0].GetInt(), args[1].GetDict().Clone());
   }
 
   OwnScreenPageListener* Heard() {
@@ -181,6 +201,15 @@ void AskOwnScreenPage(content::WebContents& contents,
   content::WebUI* web_ui = contents.GetWebUI();
   CHECK(web_ui) << "Domicile's own screen asked before its page was ready";
   web_ui->CallJavascriptFunctionUnsafe(ask, question);
+}
+
+void TellOwnScreenPageFolders(content::WebContents& contents,
+                              int id,
+                              const base::DictValue& reply) {
+  // Gone when the page crashed meanwhile.
+  if (content::WebUI* web_ui = contents.GetWebUI()) {
+    web_ui->CallJavascriptFunctionUnsafe(kHearFolders, base::Value(id), reply);
+  }
 }
 
 }  // namespace domicile

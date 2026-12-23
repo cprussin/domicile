@@ -120,6 +120,16 @@ TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswerForAnApplication) {
   EXPECT_FALSE(ForApp(base::test::ParseJsonDict(R"({"request": {"kind": "usb"}})")));
 }
 
+TEST(OwnScreenAnswerTest, OnlyAFileDialogLooksThroughFolders) {
+  EXPECT_TRUE(ForApp(base::test::ParseJsonDict(
+                         R"({"request": {"id": 3, "kind": "file_chooser"}})"))
+                  ->picks_files);
+  EXPECT_FALSE(ForApp(base::test::ParseJsonDict(
+                          R"({"request": {"id": 3, "kind": "usb"}})"))
+                   ->picks_files);
+  EXPECT_FALSE(AboutShell(Harbor()).picks_files);
+}
+
 OwnScreenQuestion Meet() {
   base::ListValue permissions;
   permissions.Append("camera");

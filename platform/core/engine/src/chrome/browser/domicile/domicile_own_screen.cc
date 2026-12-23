@@ -22,6 +22,7 @@
 #include "base/scoped_multi_source_observation.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
+#include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
@@ -31,6 +32,7 @@
 #include "components/domicile/browser/control_channel.h"
 #include "components/domicile/browser/desk_lock.h"
 #include "components/domicile/browser/own_screen_answer.h"
+#include "components/domicile/browser/own_screen_folders.h"
 #include "components/domicile/browser/own_screen_input.h"
 #include "components/domicile/browser/own_screen_queue.h"
 #include "components/domicile/common/host_lines.h"
@@ -139,6 +141,16 @@ class Asking : public OwnScreenPageListener,
       return;
     }
     Finish(*std::move(answered));
+  }
+  void PageAskedFolders(int id, base::DictValue ask) override {
+    if (!question_.picks_files) {
+      GiveUp("its page looked through folders the question is not about");
+      return;
+    }
+    base::ThreadPool::PostTaskAndReplyWithResult(
+        FROM_HERE, {base::MayBlock(), base::TaskPriority::USER_BLOCKING},
+        base::BindOnce(&AnswerFolders, std::move(ask)),
+        base::BindOnce(&Asking::TellFolders, weak_factory_.GetWeakPtr(), id));
   }
 
   // content::WebContentsDelegate:
@@ -338,6 +350,10 @@ class Asking : public OwnScreenPageListener,
       patience_.Stop();
       input_.Drawn(base::TimeTicks::Now());
     }
+  }
+
+  void TellFolders(int id, base::DictValue reply) {
+    TellOwnScreenPageFolders(*contents_, id, reply);
   }
 
   void GiveUp(const std::string& why) {

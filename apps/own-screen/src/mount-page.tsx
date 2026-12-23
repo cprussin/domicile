@@ -1,11 +1,14 @@
 import { SHELL_APP_ID } from "@domicile-desktop/sdk/portal";
+import type { Folders } from "@domicile-desktop/sdk-component-library/folders";
 import { createRoot } from "react-dom/client";
 import { AgentAsks } from "./AgentAsks";
 import { AppAsks } from "./AppAsks";
 import type { AppAnswer, AppRequest } from "./app-request";
 import { appRequestSchema } from "./app-request";
-import type { Send, SiteAnswer } from "./browser";
+import type { HearFolders, Send, SiteAnswer } from "./browser";
 import { answer, answerApp, answerSite, drew, ready } from "./browser";
+import { browserFolders } from "./browser-folders";
+import { FileAsks, wantsOf } from "./FileAsks";
 import { QuestionScreen } from "./QuestionScreen";
 import { questionSchema } from "./question";
 import { Screen } from "./Screen";
@@ -20,6 +23,8 @@ export type Ask = (question: unknown) => void;
 export type Browser = {
   /** Has the browser call `ask` for each thing an application wants. */
   listenForApps: (ask: Ask) => void;
+  /** Has the browser call `hear` with what it finds in the user's folders. */
+  listenForFolders: (hear: HearFolders) => void;
   /** Has the browser call `ask` for each question about a shell. */
   listenForShells: (ask: Ask) => void;
   /** Has the browser call `ask` for each thing a website wants. */
@@ -33,9 +38,17 @@ export type Browser = {
  */
 export const mountPage = (
   root: HTMLElement,
-  { listenForApps, listenForShells, listenForSites, send }: Browser,
+  {
+    listenForApps,
+    listenForFolders,
+    listenForShells,
+    listenForSites,
+    send,
+  }: Browser,
 ): void => {
   const react = createRoot(root);
+  const { folders, hear } = browserFolders(send);
+  listenForFolders(hear);
   const drawn = () => {
     drew(send);
   };
@@ -65,7 +78,7 @@ export const mountPage = (
         }}
         onDrawn={drawn}
       >
-        {(settle) => <AppQuestion {...settle} {...app} />}
+        {(settle) => <AppQuestion {...settle} {...app} folders={folders} />}
       </Screen>,
     );
   });
@@ -93,6 +106,8 @@ const whyFor = ({ asker, request }: AppRequest): string => {
   switch (request.kind) {
     case "agent":
       return `because ${request.body.agent} wants to use your desktop`;
+    case "file_chooser":
+      return `because ${asker} ${wantsOf(request.body)}`;
     case "screen_cast":
       return request.app_id === SHELL_APP_ID
         ? "because your shell wants to record your screen"
@@ -104,11 +119,13 @@ const whyFor = ({ asker, request }: AppRequest): string => {
 
 const AppQuestion = ({
   apps,
+  folders,
   offers,
   request,
   ...props
 }: AppRequest & {
   answered: boolean;
+  folders: Folders;
   onAnswer: (answer: AppAnswer) => void;
 }) => {
   switch (request.kind) {
@@ -118,6 +135,15 @@ const AppQuestion = ({
           answered={props.answered}
           apps={apps}
           body={request.body}
+          onAnswer={props.onAnswer}
+        />
+      );
+    case "file_chooser":
+      return (
+        <FileAsks
+          asker={props.asker}
+          body={request.body}
+          folders={folders}
           onAnswer={props.onAnswer}
         />
       );
