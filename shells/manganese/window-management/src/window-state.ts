@@ -568,6 +568,8 @@ export enum WindowActionKind {
   AppMinSize,
   AppTitled,
   AppLaunched,
+  AssistantPressed,
+  AssistantReleased,
   BrowserDescribed,
   BrowserIconChanged,
   BrowserOpened,
@@ -813,6 +815,20 @@ export const WindowAction = {
     appId,
     kind: WindowActionKind.AppTitled as const,
     title,
+  }),
+
+  /**
+   * `assistant start`, the assistant chord's press. The shell opens it, and
+   * listens once the chord is held; see
+   * `@domicile-desktop/manganese-assistant`.
+   */
+  AssistantPressed: () => ({
+    kind: WindowActionKind.AssistantPressed as const,
+  }),
+
+  /** `assistant stop`, the assistant chord's release. */
+  AssistantReleased: () => ({
+    kind: WindowActionKind.AssistantReleased as const,
   }),
 
   /**
@@ -2146,6 +2162,11 @@ const reduceAction = (
     }
     case WindowActionKind.DeskLocked: {
       // The compositor locks it and the host says so.
+      return state;
+    }
+    case WindowActionKind.AssistantPressed:
+    case WindowActionKind.AssistantReleased: {
+      // The shell opens it and listens; no window changes.
       return state;
     }
     case WindowActionKind.DictationStarted:

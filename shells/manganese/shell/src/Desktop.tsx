@@ -1,3 +1,7 @@
+import { Assistant } from "@domicile-desktop/manganese-assistant/Assistant";
+import type { DeskWindow } from "@domicile-desktop/manganese-assistant/desk-window";
+import { useAssistant } from "@domicile-desktop/manganese-assistant/useAssistant";
+import { useWorkWindow } from "@domicile-desktop/manganese-assistant/useWorkWindow";
 import type { BarLayout } from "@domicile-desktop/manganese-bar/bar-layout";
 import type { HoldKeyboard } from "@domicile-desktop/manganese-bar/panel-keyboard";
 import { PanelKeyboardContext } from "@domicile-desktop/manganese-bar/panel-keyboard";
@@ -186,6 +190,7 @@ import {
 import { flushSync } from "react-dom";
 import { useCastHolds } from "./cast-holds";
 import { LOCK_BAR } from "./default-bars";
+import { deskWindowOf, shellIdOf } from "./desk-window";
 import { filesOnceUnlocked } from "./files-once-unlocked";
 import { HintLayer } from "./hints/HintLayer";
 import {
@@ -643,11 +648,43 @@ export const Desktop = ({
   // Once for the desk, so a portal's sign-in page opens once, not per bar.
   const portal = useCaptivePortal(domicile);
 
+  const { assisting, typing: assistantTyping } = useAssistant(domicile, {
+    downloadSpeech: () => {
+      dictation.download();
+    },
+    locked: lock.locked,
+    model: modelOf(shellOptions.assistant.model),
+    openPage: (url) => {
+      act(WindowAction.BrowserOpened(url, false));
+    },
+    programs: shellOptions.assistant.programs,
+    sharesWindow: shellOptions.assistant.shareWindow,
+  });
+  const ownAgents = useMemo(
+    () => ({ onLetIn: assisting.letIn, vouches: assisting.vouches }),
+    [assisting],
+  );
+
   const dictation = useDictation(domicile, {
     locked: lock.locked,
     modifierHeld: anyHeld,
     program: shellOptions.speech,
   });
+  const deskWindows = useMemo(
+    () => windows.windows.flatMap((window) => deskWindowOf(window) ?? []),
+    [windows.windows],
+  );
+  const userWindow = useMemo(
+    () => deskWindows.find((window) => shellIdOf(window) === windows.activeId),
+    [deskWindows, windows.activeId],
+  );
+  const workWindow = useWorkWindow(deskWindows, seats);
+  const showWorkWindow = useCallback(
+    (window: DeskWindow) => {
+      act(WindowAction.FocusRequested(shellIdOf(window)));
+    },
+    [act],
+  );
 
   // Shift is spent whether or not a window was floated: the user pressed it
   // for the chord, so it should not carry over to the next window. Both the
@@ -707,6 +744,14 @@ export const Desktop = ({
         }
         case WindowActionKind.IdleInhibitorToggled: {
           deskIdleInhibitor(domicile).toggle();
+          break;
+        }
+        case WindowActionKind.AssistantPressed: {
+          assisting.press(userWindow);
+          break;
+        }
+        case WindowActionKind.AssistantReleased: {
+          assisting.release();
           break;
         }
         case WindowActionKind.DictationStarted: {
@@ -788,6 +833,7 @@ export const Desktop = ({
     },
     [
       act,
+      assisting,
       brightnessKeys,
       dictation,
       dismissNotifications,
@@ -804,6 +850,7 @@ export const Desktop = ({
       spendShift,
       startTour,
       toggleLogin,
+      userWindow,
       volumeKeys,
       windows.clipboardOpen,
       windows.focused,
@@ -859,9 +906,10 @@ export const Desktop = ({
   );
 
   // While a desktop panel is open the page keeps the keyboard; see
-  // `AppWindow`. Extension popups, dialogs, the labels to press from the
-  // keyboard and the lock screen count.
+  // `AppWindow`. Extension popups, dialogs, the assistant's text box, the
+  // labels to press from the keyboard and the lock screen count.
   const behindPanel =
+    assistantTyping ||
     windows.launcherOpen ||
     windows.overviewOpen ||
     windows.clipboardOpen ||
@@ -1320,6 +1368,17 @@ export const Desktop = ({
         {!lock.locked && (
           <Dictation dictation={dictation} screen={windows.focused} />
         )}
+        {/* Nor this, which shows what was asked and done. */}
+        {!lock.locked && (
+          <Assistant
+            assisting={assisting}
+            draw={domicile.capture.preview}
+            onShow={showWorkWindow}
+            screen={windows.focused}
+            userWindow={userWindow}
+            workWindow={workWindow}
+          />
+        )}
         {/*
         Over the windows and the overview, and under every panel, so a toast
         never covers the launcher. On the screen with the keyboard. Hidden while locked or
@@ -1379,6 +1438,7 @@ export const Desktop = ({
           microphones={microphones}
           omitAgents={showsSharing(bar)}
           omitScreenCasts={showsSharing(bar)}
+          ownAgents={ownAgents}
           screen={windows.focused}
           screenOf={screenOf}
           shellChords={shellChords}
@@ -1474,6 +1534,10 @@ export const Desktop = ({
     </PopupScene>
   );
 };
+
+/** The assistant's model; one left empty is its own pick. */
+const modelOf = (model: string): string | undefined =>
+  model === "" ? undefined : model;
 
 const logKeymapFailure = (error: unknown): void => {
   log.error("could not switch the keymap", error);

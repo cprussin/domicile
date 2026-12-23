@@ -16,21 +16,8 @@ Browse your folders with a preview beside them, search what is in your files, an
 ### Other desktops, safely
 - Domicile asks before a desktop you installed first runs, with a switch for each private thing it wants.
 - Change those answers in Settings › Privacy › What shells can do. [What shells can do](CONFIGURE.md#what-shells-can-do)
-- A floating window you reopen floats again when it closed on another workspace.
-- The tray menu's warning about an extension is gone the next time you open the menu.
-- With `keymap.hideDefault`, the keymap list no longer opens by itself when you switch keymaps.
-- Asking for another file's apps from the launcher shows that file's apps, not the last one's.
-- Escape in the launcher stops a file that was about to open.
-- The brightness keys work on screens with ten steps or fewer.
-- A dialog bigger than your screen opens small enough to fit it, so its buttons are in reach.
-- Dialogs are sharp: they open at the size their app drew, not two pixels narrower.
-- Dialogs have an even edge and round corners on every side.
-- The launcher's hint no longer has its letters cut off at the bottom.
-- Notifications show over the overview, and you can press them there.
-- A long label on a notification's button is cut short instead of running over the next one.
-- Typing in a site's prompt replaces the text it starts with.
-- The time picker counts hours the way the site's field does, and no longer scrolls sideways.
-- Settings says so when you open a page it doesn't have, such as `domicile-settings nope`. [Settings](../SETTINGS.md)
+### An assistant that uses your apps
+Press Meta+I and say what you want done, or hold it and talk. The assistant does it with your apps, in windows of its own, on your ChatGPT plan. It asks before it sends, pays, deletes or publishes. [The assistant](ASSISTANT.md)
 ### Browser
 - What an extension downloads shows in the downloads list.
 - See a page before you print it: the print dialog shows its pages beside the options and redraws them as you change the paper or layout. Other apps' print dialogs get a Preview button.
@@ -59,6 +46,21 @@ Browse your folders with a preview beside them, search what is in your files, an
 - An agent you share only some windows with can't take a page to another site, or open a window from it. [Agents](../AGENTS.md)
 - **Night light on DisplayLink and HDR monitors:** the launcher, dialogs and the volume pop-up are as warm as the rest of the screen, not orange.
 - **Sharper apps on a second monitor:** an app's text is as sharp on a monitor with a lower scale than the one beside it as on its own.
+- A floating window you reopen floats again when it closed on another workspace.
+- The tray menu's warning about an extension is gone the next time you open the menu.
+- With `keymap.hideDefault`, the keymap list no longer opens by itself when you switch keymaps.
+- Asking for another file's apps from the launcher shows that file's apps, not the last one's.
+- Escape in the launcher stops a file that was about to open.
+- The brightness keys work on screens with ten steps or fewer.
+- A dialog bigger than your screen opens small enough to fit it, so its buttons are in reach.
+- Dialogs are sharp: they open at the size their app drew, not two pixels narrower.
+- Dialogs have an even edge and round corners on every side.
+- The launcher's hint no longer has its letters cut off at the bottom.
+- Notifications show over the overview, and you can press them there.
+- A long label on a notification's button is cut short instead of running over the next one.
+- Typing in a site's prompt replaces the text it starts with.
+- The time picker counts hours the way the site's field does, and no longer scrolls sideways.
+- Settings says so when you open a page it doesn't have, such as `domicile-settings nope`. [Settings](../SETTINGS.md)
 - Taking a failed download off the list deletes the part of it left in your folder.
 - A site's question whether to open an app closes when the page goes to another site.
 - After the desktop falls back to drawing without your graphics card and its browser then restarts, app windows come back instead of staying blank until they draw again.

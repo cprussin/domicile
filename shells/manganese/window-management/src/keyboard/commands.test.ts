@@ -4,6 +4,7 @@ import { KeyActionKind } from "@domicile-desktop/sdk/key-action";
 import { parseCommand } from "./command";
 import {
   addressBar,
+  assistant,
   brightness,
   clearNotifications,
   DEFAULT_KEYBINDINGS,
@@ -125,6 +126,15 @@ describe("manganese's default keys", () => {
     expect(screenshot()).toEqual({
       args: ["screenshot"],
       kind: KeyActionKind.SendShell,
+    });
+  });
+
+  it("open the assistant on Meta+I, and talk to it while it is held", () => {
+    expect(DEFAULT_KEYBINDINGS["Meta+i"]).toEqual(assistant());
+    expect(assistant()).toEqual({
+      kind: KeyActionKind.Hold,
+      press: { args: ["assistant", "start"], kind: KeyActionKind.SendShell },
+      release: { args: ["assistant", "stop"], kind: KeyActionKind.SendShell },
     });
   });
 

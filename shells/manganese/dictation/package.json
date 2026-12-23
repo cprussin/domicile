@@ -27,6 +27,7 @@
   },
   "exports": {
     "./Dictation": "./src/Dictation.tsx",
+    "./programs": "./src/programs.ts",
     "./useDictation": "./src/useDictation.ts"
   },
   "files": [

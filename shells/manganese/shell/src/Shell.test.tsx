@@ -15,6 +15,7 @@ import {
 import { useNotificationsDrawer } from "@domicile-desktop/manganese-notifications/notifications-context";
 import { grabCursorStyles } from "@domicile-desktop/manganese-window-management/grab-cursor-styles";
 import {
+  assistant,
   DEFAULT_KEYBINDINGS,
   dictation,
 } from "@domicile-desktop/manganese-window-management/keyboard/commands";
@@ -3666,6 +3667,65 @@ describe("Shell", () => {
       expect(await screen.findByRole("status", { name: "" })).toHaveTextContent(
         "Brightness65%",
       );
+    });
+
+    it("opens the assistant on Meta+I, which asks its service on D-Bus", async () => {
+      const service = "com.domicile_desktop.Assistant";
+      const toService = () =>
+        domicile.calls.flatMap((call) =>
+          call[0] === "dbus.call" && call[1].destination === service
+            ? [call[1]]
+            : [],
+        );
+      const state = JSON.stringify({
+        account: { email: null, kind: "signed-in" },
+        ask: null,
+        entries: [],
+        failure: null,
+        phase: "idle",
+      });
+      await renderingShell([LEFT], undefined, {
+        ...MANGANESE_KEYS,
+        keybindings: { "Meta+i": assistant() },
+      });
+      domicile.fake.answer("dbus.match", fakeListening<never>().answer);
+      domicile.fake.answer("dbus.call", ({ destination, member }) =>
+        destination === service && member === "State"
+          ? Ok({ body: [state], signature: "s" })
+          : new Promise<never>(() => undefined),
+      );
+      // Nothing starts the service before it is opened.
+      expect(toService()).toEqual([]);
+
+      await act(async () => {
+        press("i");
+        domicile.fake.emit("keyboard.shortcutrelease", {
+          altKey: false,
+          chord: "Meta+i",
+          ctrlKey: false,
+          keycode: 0,
+          metaKey: true,
+          shiftKey: false,
+        });
+        await settled();
+      });
+      expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
+      await userEvent.keyboard("Move it{Enter}");
+
+      const asked = toService().at(-1);
+      expect(asked?.member).toBe("Ask");
+      expect(JSON.parse(String(asked?.body?.[0]))).toEqual({
+        pass: expect.any(String),
+        programs: true,
+        text: "Move it",
+        withheld: [],
+      });
+
+      await act(async () => {
+        domicile.fake.set({ session: { locked: true } });
+        await settled();
+      });
+      expect(screen.queryByRole("region", { name: "Assistant" })).toBeNull();
     });
 
     it("listens only while Meta+M is held, and never when locked", async () => {

@@ -1,0 +1,58 @@
+# The assistant's card
+
+Draws the [`domicile-assistant`](/docs/ASSISTANT.md) service, through
+`@domicile-desktop/sdk/assistant`. `create-assisting.ts` holds what the card
+knows, `card.ts` picks the card, and `Assistant.tsx` draws it.
+
+## The chord
+
+`assistant()` holds one chord, Meta+I by default:
+
+- A tap opens the text box. A tap while it has the keyboard puts it away, words
+  kept.
+- Held 250 ms, it turns the microphone on through
+  [`domicile-speech`](/docs/SPEECH.md), and letting go sends what was said. So
+  a tap never turns the microphone on.
+
+The service starts on the first press, not with the desktop: it may ask for the
+keyring.
+
+## Which card shows
+
+| When | Card |
+|---|---|
+| Signed out | Sign in |
+| Nothing asked yet | The text box |
+| The chord is held, or Talk is pressed | Listening, then Writing |
+| A turn is under way | Working, with its steps and a picture of its window |
+| A risky step waits | The question, with what the assistant wrote |
+| The turn is over | What it said, or why it could not |
+
+A turn under way shows even once the card was put away. Close forgets the
+conversation; Escape and a press outside only put it away.
+
+## Being let in
+
+Signing in is where the user gives it the desktop, so `ownAgents` answers its
+dialog for them, by the [pass](/docs/ASSISTANT.md#being-let-in) each ask makes.
+`stored-narrowing.ts` remembers a user who gave it only windows.
+
+## The keyboard
+
+- The card has it only while its text box is called for (`typing`), which counts
+  as an open panel.
+- A question never takes it, so a key meant for a window can't answer. Meta+I
+  then moves to **Don't**. Speech never answers either: it changes the
+  assistant's course.
+- **Allow** can't be pressed for its first half second, so a click meant for
+  what was there can't answer.
+- An agent with full control of the desktop could press **Allow**, as it could
+  run anything the assistant would. The assistant itself can't: it waits for
+  the answer.
+
+## Windows
+
+The window the user is in goes along, unless they or the `shareWindow` option
+say no; then its id goes as `withheld`. A private window is never named.
+
+The card is left out of recordings and casts, and hidden while locked.

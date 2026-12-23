@@ -30,6 +30,7 @@ your own.
 | [`manganese-launcher`](../launcher/README.md) | The launcher |
 | [`manganese-notifications`](../notifications/README.md) | Toasts and the drawer |
 | [`manganese-clipboard`](../clipboard/README.md) | Clipboard history |
+| [`manganese-assistant`](../assistant/README.md) | The assistant: what the user wants done, typed or said |
 | [`manganese-dictation`](../dictation/README.md) | Speech typed into the focused window |
 | [`manganese-logins`](../logins/README.md) | Apps' logins, from the password manager |
 | [`manganese-lock`](../lock/README.md) | The lock screen |

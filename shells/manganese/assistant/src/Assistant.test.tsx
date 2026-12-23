@@ -1,0 +1,328 @@
+import { describe, expect, it } from "bun:test";
+import { Ok } from "@cprussin/option-result";
+import type { AssistantState } from "@domicile-desktop/sdk/assistant";
+import {
+  AssistantAccount,
+  AssistantAnswer,
+  AssistantEntry,
+  AssistantFailureKind,
+  AssistantPhase,
+  AssistantStepStatus,
+} from "@domicile-desktop/sdk/assistant";
+import { DisplayProvider } from "@domicile-desktop/sdk-component-library/DisplayProvider";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { Assistant } from "./Assistant";
+import type { Assisting } from "./create-assisting";
+import { DeskWindowKind } from "./desk-window";
+import type { AssistingState } from "./state";
+import { ListensUntil, Notice, Service, Talk } from "./state";
+
+const MAIL = { id: "7", kind: DeskWindowKind.Browser, title: "Mail" };
+const CALENDAR = { id: "9", kind: DeskWindowKind.Browser, title: "Calendar" };
+
+const said = (state: Partial<AssistantState>): Service =>
+  Service.Running({
+    account: AssistantAccount.SignedIn(undefined),
+    ask: undefined,
+    entries: [],
+    failure: undefined,
+    phase: AssistantPhase.Idle,
+    ...state,
+  });
+
+/** Draws the assistant in `first`, and records what it is told to do. */
+const drawn = (first: Partial<AssistingState>) => {
+  const asked: string[] = [];
+  const listeners = new Set<() => void>();
+  const at: { state: AssistingState } = {
+    state: {
+      draft: "",
+      notice: undefined,
+      open: true,
+      sending: undefined,
+      service: said({}),
+      shares: true,
+      talk: Talk.Off(),
+      typing: true,
+      window: MAIL,
+      ...first,
+    },
+  };
+  const enter = (change: Partial<AssistingState>) => {
+    act(() => {
+      at.state = { ...at.state, ...change };
+      for (const onChange of listeners) {
+        onChange();
+      }
+    });
+  };
+  const ask = (what: string) => () => {
+    asked.push(what);
+  };
+  const assisting: Assisting = {
+    allow: () => undefined,
+    answer: (id, answer) => {
+      asked.push(`${AssistantAnswer[answer]} to ${id}`);
+    },
+    back: ask("back"),
+    cancelSignIn: ask("cancel sign-in"),
+    close: ask("close"),
+    downloadSpeech: ask("download"),
+    draft: (draft) => {
+      enter({ draft });
+    },
+    end: () => undefined,
+    finishTalking: ask("finish talking"),
+    leave: ask("leave"),
+    letIn: () => undefined,
+    narrow: () => undefined,
+    press: () => undefined,
+    release: () => undefined,
+    send: ask("send"),
+    share: (shares) => {
+      enter({ shares });
+    },
+    signIn: ask("sign in"),
+    state: () => at.state,
+    stop: ask("stop"),
+    subscribe: (onChange) => {
+      listeners.add(onChange);
+      return () => listeners.delete(onChange);
+    },
+    talk: ask("talk"),
+    type: (window) => {
+      asked.push(`type in ${window?.title ?? "nothing"}`);
+      enter({ typing: true });
+    },
+    vouches: () => false,
+  };
+  render(
+    <DisplayProvider
+      source={{ displays: undefined, onDisplays: () => () => undefined }}
+    >
+      <Assistant
+        assisting={assisting}
+        draw={() => Promise.resolve(Ok("data:image/png;base64,AA=="))}
+        onShow={(window) => asked.push(`show ${window.title}`)}
+        screen="DP-1"
+        userWindow={MAIL}
+        workWindow={CALENDAR}
+      />
+    </DisplayProvider>,
+  );
+  return { asked, enter };
+};
+
+const press = (name: string) =>
+  userEvent.setup().click(screen.getByRole("button", { name }));
+
+const message = () => screen.getByRole("textbox", { name: "Message" });
+
+describe(Assistant, () => {
+  it("shows nothing until it is opened", () => {
+    drawn({ open: false });
+    expect(screen.queryByRole("region")).toBeNull();
+  });
+
+  it("takes what is typed, with the keyboard already in the box", async () => {
+    const { asked } = drawn({});
+    expect(message()).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    await userEvent.setup().keyboard("Move it{Enter}");
+    expect(message()).toHaveValue("Move it");
+    expect(asked).toEqual(["send"]);
+  });
+
+  it("says which window it sees, and lets the user say no", async () => {
+    drawn({});
+    expect(screen.getByText("Can see: Mail")).toBeInTheDocument();
+    await press("Don’t share");
+    expect(screen.getByText("Can’t see: Mail")).toBeInTheDocument();
+    await press("Share");
+    expect(screen.getByText("Can see: Mail")).toBeInTheDocument();
+  });
+
+  it("goes back on Escape, only while it has the keyboard", async () => {
+    const { asked, enter } = drawn({});
+    await userEvent.setup().keyboard("{Escape}");
+    expect(asked).toEqual(["back"]);
+    enter({ typing: false });
+    await userEvent.setup().keyboard("{Escape}");
+    expect(asked).toEqual(["back"]);
+  });
+
+  it("asks a new user to sign in, saying what OpenAI gets", async () => {
+    const { asked, enter } = drawn({
+      service: said({ account: AssistantAccount.SignedOut() }),
+    });
+    expect(
+      screen.getByText(/OpenAI gets what you ask and the windows it uses/),
+    ).toBeInTheDocument();
+    await press("Sign in with ChatGPT");
+    enter({ service: said({ account: AssistantAccount.SigningIn() }) });
+    await press("Cancel");
+    expect(asked).toEqual(["sign in", "cancel sign-in"]);
+  });
+
+  it("listens until the chord is let go, or Send", async () => {
+    const { asked, enter } = drawn({
+      talk: Talk.Listening(ListensUntil.Release, [0.5]),
+    });
+    expect(
+      screen.getByRole("heading", { name: "Listening" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    enter({ talk: Talk.Listening(ListensUntil.Press, []) });
+    await press("Send");
+    await press("Cancel");
+    expect(asked).toEqual(["finish talking", "back"]);
+  });
+
+  it("shows what it does and where, and stops", async () => {
+    const { asked, enter } = drawn({
+      service: said({
+        entries: [
+          AssistantEntry.You("Move it"),
+          ...["a", "b", "c", "d"].map((step) =>
+            AssistantEntry.Did(step, AssistantStepStatus.Done),
+          ),
+          AssistantEntry.Did("Moving it", AssistantStepStatus.Running),
+        ],
+        phase: AssistantPhase.Working,
+      }),
+      typing: false,
+    });
+    expect(screen.getByText("You: Move it")).toBeInTheDocument();
+    expect(screen.getByText("1 earlier step")).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(4);
+    expect(
+      await screen.findByRole("img", { name: "Calendar, where it works" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await press("Watch it work");
+    await press("Stop");
+    expect(asked).toEqual(["show Calendar", "stop"]);
+    enter({ typing: true });
+    expect(message()).toHaveFocus();
+  });
+
+  it("asks before a risky step, showing what it wrote", async () => {
+    const service = said({
+      ask: {
+        again: undefined,
+        id: "3",
+        what: "Click “Send” in Mail",
+        wrote: ["See you!"],
+      },
+      phase: AssistantPhase.Asking,
+    });
+    const { asked, enter } = drawn({ service, typing: false });
+    expect(
+      screen.getByRole("heading", { name: "Click “Send” in Mail?" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("See you!")).toBeInTheDocument();
+    // It leaves the keyboard until it is called for, and then says no first.
+    expect(document.body).toHaveFocus();
+    enter({ typing: true });
+    expect(screen.getByRole("button", { name: "Don’t" })).toHaveFocus();
+    // Not to a step that sends: the next could send anything.
+    expect(screen.queryByRole("switch")).toBeNull();
+    // Too soon to have been read.
+    await press("Allow");
+    expect(asked).toEqual([]);
+    await press("Don’t");
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Allow" })).toBeEnabled();
+    });
+    await press("Allow");
+    await press("Stop");
+    expect(asked).toEqual(["No to 3", "Yes to 3", "stop"]);
+  });
+
+  it("offers not to ask again where a yes can stand", async () => {
+    const service = said({
+      ask: {
+        again: "typing and addresses on mail.example",
+        id: "3",
+        what: "Type “hi” on mail.example",
+        wrote: [],
+      },
+      phase: AssistantPhase.Asking,
+    });
+    const { asked } = drawn({ service, typing: false });
+    await userEvent.setup().click(
+      screen.getByRole("switch", {
+        name: "Don’t ask again for typing and addresses on mail.example",
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Allow" })).toBeEnabled();
+    });
+    await press("Allow");
+    expect(asked).toEqual(["YesFromNowOn to 3"]);
+  });
+
+  it("can't be answered by what was being typed when it came up", async () => {
+    const { asked, enter } = drawn({});
+    enter({
+      service: said({
+        ask: { again: undefined, id: "3", what: "Click “Send”", wrote: [] },
+        phase: AssistantPhase.Asking,
+      }),
+    });
+    await userEvent.setup().keyboard("ok {Enter}");
+    expect(asked).toEqual([]);
+  });
+
+  it("says what it did, and takes another ask once the box is pressed", async () => {
+    const { asked } = drawn({
+      service: said({
+        entries: [
+          AssistantEntry.You("Move it"),
+          AssistantEntry.Did("Moved it", AssistantStepStatus.Done),
+          AssistantEntry.Said("It is moved."),
+        ],
+      }),
+      typing: false,
+    });
+    expect(screen.getByRole("heading", { name: "Done" })).toBeInTheDocument();
+    expect(screen.getByText("It is moved.")).toBeInTheDocument();
+    expect(message()).not.toHaveFocus();
+    await press("Show the window");
+    await userEvent.setup().click(message());
+    expect(message()).toHaveFocus();
+    await press("Close");
+    expect(asked).toEqual(["show Calendar", "type in Mail", "close"]);
+  });
+
+  it("says why it could not, in plain words", async () => {
+    const { asked, enter } = drawn({
+      service: said({
+        entries: [AssistantEntry.You("Hi")],
+        failure: { detail: "", kind: AssistantFailureKind.LimitReached },
+      }),
+    });
+    expect(
+      screen.getByRole("heading", {
+        name: "Your ChatGPT plan is used up for now",
+      }),
+    ).toBeInTheDocument();
+    enter({
+      service: said({
+        failure: { detail: "locked", kind: AssistantFailureKind.Keyring },
+      }),
+    });
+    await press("Sign in with ChatGPT");
+    expect(asked).toEqual(["sign in"]);
+  });
+
+  it("offers what talking needs", async () => {
+    const { asked } = drawn({
+      notice: Notice.SpeechNotDownloaded(661_288_775),
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("661 MB");
+    await press("Download");
+    expect(asked).toEqual(["download"]);
+  });
+});

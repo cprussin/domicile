@@ -1,6 +1,7 @@
 {
   "dependencies": {
     "@cprussin/option-result": "catalog:",
+    "@domicile-desktop/manganese-assistant": "workspace:*",
     "@domicile-desktop/manganese-bar": "workspace:*",
     "@domicile-desktop/manganese-bar-module-agents": "workspace:*",
     "@domicile-desktop/manganese-bar-module-battery": "workspace:*",

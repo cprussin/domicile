@@ -322,6 +322,7 @@ How to use, configure and debug Domicile. No authority level.
 | [/shells/manganese/shell/docs/CUSTOM-BAR-ITEMS.md](/shells/manganese/shell/docs/CUSTOM-BAR-ITEMS.md) | Styling custom bar items. |
 | [/shells/manganese/launcher/docs/LAUNCHER.md](/shells/manganese/launcher/docs/LAUNCHER.md) | Launcher row order, sources and previews. |
 | [/shells/manganese/clipboard/docs/CLIPBOARD.md](/shells/manganese/clipboard/docs/CLIPBOARD.md) | Clipboard history and the browser-window clipboard on tty vs nested. |
+| [/shells/manganese/assistant/docs/ASSISTANT.md](/shells/manganese/assistant/docs/ASSISTANT.md) | The assistant's card: which one shows when, the chord, and who has the keyboard. |
 | [/shells/manganese/dictation/docs/DICTATION.md](/shells/manganese/dictation/docs/DICTATION.md) | Dictation while a chord is held: its states, which window gets the text, and how it is typed. |
 | [/shells/manganese/wallpaper/docs/WALLPAPER.md](/shells/manganese/wallpaper/docs/WALLPAPER.md) | Wallpaper rotation, per-theme photos, crossfade, sources. |
 | [/shells/manganese/shell/docs/SOURCE.md](/shells/manganese/shell/docs/SOURCE.md) | How the root composes manganese's packages, and its source map. |

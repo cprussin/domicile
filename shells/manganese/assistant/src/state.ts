@@ -1,0 +1,107 @@
+// What the assistant's card knows, for the desk to show.
+
+import type { AssistantState } from "@domicile-desktop/sdk/assistant";
+import { AssistantAccountKind } from "@domicile-desktop/sdk/assistant";
+import type { DeskWindow } from "./desk-window";
+
+/** How many of the newest levels the card draws. */
+export const LEVELS_KEPT = 18;
+
+export enum ServiceKind {
+  /** It has not answered yet. */
+  Starting,
+  /** It is not installed. */
+  Missing,
+  Running,
+}
+
+/** The `domicile-assistant` service. */
+export const Service = {
+  Missing: () => ({ kind: ServiceKind.Missing as const }),
+  Running: (state: AssistantState) => ({
+    kind: ServiceKind.Running as const,
+    state,
+  }),
+  Starting: () => ({ kind: ServiceKind.Starting as const }),
+};
+
+export type Service = ReturnType<(typeof Service)[keyof typeof Service]>;
+
+export enum TalkKind {
+  Off,
+  /** The microphone is being turned on. */
+  Starting,
+  Listening,
+  /** The microphone is off, and what it heard is being written. */
+  Writing,
+}
+
+/** What ends listening. */
+export enum ListensUntil {
+  /** The chord is let go. */
+  Release,
+  /** A press on the card. */
+  Press,
+}
+
+/** Talking to it. */
+export const Talk = {
+  /** The microphone is on. `levels` run from 0 to 1, oldest first. */
+  Listening: (until: ListensUntil, levels: readonly number[]) => ({
+    kind: TalkKind.Listening as const,
+    levels,
+    until,
+  }),
+  Off: () => ({ kind: TalkKind.Off as const }),
+  Starting: () => ({ kind: TalkKind.Starting as const }),
+  Writing: () => ({ kind: TalkKind.Writing as const }),
+};
+
+export type Talk = ReturnType<(typeof Talk)[keyof typeof Talk]>;
+
+export enum NoticeKind {
+  NotSent,
+  NotHeard,
+  NotSignedIn,
+  SpeechNotDownloaded,
+}
+
+/** Something that did not work, said above the text box. */
+export const Notice = {
+  /** The microphone could not be heard. */
+  NotHeard: () => ({ kind: NoticeKind.NotHeard as const }),
+  /** The service refused what was asked. */
+  NotSent: () => ({ kind: NoticeKind.NotSent as const }),
+  /** The sign-in page could not be opened. */
+  NotSignedIn: () => ({ kind: NoticeKind.NotSignedIn as const }),
+  /** The speech model is not here, and is `bytes` big. */
+  SpeechNotDownloaded: (bytes: number) => ({
+    bytes,
+    kind: NoticeKind.SpeechNotDownloaded as const,
+  }),
+};
+
+export type Notice = ReturnType<(typeof Notice)[keyof typeof Notice]>;
+
+export type AssistingState = {
+  readonly service: Service;
+  /** Whether the user has it up. A turn under way shows without it. */
+  readonly open: boolean;
+  /** Whether it has the keyboard. */
+  readonly typing: boolean;
+  /** What is in the text box, kept while it is closed. */
+  readonly draft: string;
+  /** What was sent, until the service says it has it. */
+  readonly sending: string | undefined;
+  readonly talk: Talk;
+  readonly notice: Notice | undefined;
+  /** The window the user was in when they called it, if it may be shared. */
+  readonly window: DeskWindow | undefined;
+  /** Whether it is told of {@link AssistingState.window}. */
+  readonly shares: boolean;
+};
+
+/** Whether the user can ask it something. */
+export const signedIn = (service: Service): boolean =>
+  service.kind === ServiceKind.Running &&
+  service.state.account.kind === AssistantAccountKind.SignedIn;

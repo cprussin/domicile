@@ -85,6 +85,12 @@ export const tour = () => command("tour");
 /** Take a screenshot, picking the area in a dialog. */
 export const screenshot = () => command("screenshot");
 /**
+ * The assistant: a tap opens it to type to, and holding the chord talks to it.
+ * Bind it to a chord with Ctrl, Alt or Meta, or its key types too.
+ */
+export const assistant = () =>
+  KeyAction.Hold(command("assistant", "start"), command("assistant", "stop"));
+/**
  * Dictate into the focused window while the chord is held. Bind it to a chord
  * with Ctrl, Alt or Meta, or its key types into the window too.
  */
@@ -197,6 +203,7 @@ export const DEFAULT_KEYBINDINGS: ModeKeybindings = {
   "Meta+e": layout("toggle split"),
   "Meta+f": fullscreen(),
   "Meta+g": group(),
+  "Meta+i": assistant(),
   "Meta+m": dictation(),
   "Meta+minus": scratchpad(),
   "Meta+o": overview(),
