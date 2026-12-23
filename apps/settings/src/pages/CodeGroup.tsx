@@ -44,6 +44,7 @@ export const CodeGroup = ({ files, onWrite, report }: Props) => {
       </h2>
       <Tabs
         defaultValue="config"
+        label="File"
         tabs={[
           {
             content: editor(

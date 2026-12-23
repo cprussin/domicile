@@ -143,9 +143,8 @@ export const AppearancePage = ({ editor, onPage, title }: Props) => {
       <RowGroup>
         <OpenRow
           hint="What this desktop lets you choose, such as its clock and wallpaper."
-          onOpen={() => {
-            onPage(PageId.Shell);
-          }}
+          onOpen={onPage}
+          page={PageId.Shell}
           title={PAGES[PageId.Shell].title}
         />
       </RowGroup>

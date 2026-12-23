@@ -1,6 +1,7 @@
 # A relative mouse the test moves through `/run/pointer`, one `dx dy` per
-# line, or `meta pinch` for a two-finger spread on a multitouch pad with
-# Meta held. QEMU's PS/2 mouse reached the kernel with no events.
+# line, `click` for its left button, or `meta pinch` for a two-finger spread
+# on a multitouch pad with Meta held. QEMU's PS/2 mouse reached the kernel
+# with no events.
 import os
 import time
 
@@ -22,9 +23,20 @@ pointer = UInput(
     },
     name="test pointer",
 )
+# A whole keyboard's first keys, as udev and the engine count a keyboard, so
+# libinput reads it with the pad, as it reads a real one, and hands out Meta
+# before the pinch that follows it.
 keyboard = UInput(
-    {ecodes.EV_KEY: [ecodes.KEY_LEFTMETA]},
+    {
+        ecodes.EV_KEY: [
+            *range(ecodes.KEY_ESC, ecodes.KEY_D + 1), ecodes.KEY_LEFTMETA,
+        ],
+    },
     name="test keyboard",
+    # Its own product, as a real keyboard has: a keyboard and a mouse that
+    # share one are taken for a single device posing as both.
+    vendor=0x1234,
+    product=0x0002,
 )
 pad = UInput(
     {
@@ -98,6 +110,11 @@ with open("/run/pointer") as moves:
     for move in moves:
         if move.split() == ["meta", "pinch"]:
             meta_pinch()
+            continue
+        if move.split() == ["click"]:
+            for pressed in [1, 0]:
+                pointer.write(ecodes.EV_KEY, ecodes.BTN_LEFT, pressed)
+                pointer.syn()
             continue
         dx, dy = (int(each) for each in move.split())
         pointer.write(ecodes.EV_REL, ecodes.REL_X, dx)

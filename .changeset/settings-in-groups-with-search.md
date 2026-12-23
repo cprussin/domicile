@@ -16,3 +16,5 @@ marked.
 - In a narrow window the list and the page take turns.
 - The component library adds `RowGroup`, a raised group of rows under a
   heading, and the color tokens `page` and `raised`.
+- Focus stays in the window as pages open and close, and Escape then Tab
+  leaves the code editor. `Tabs` takes a `label`, its tab bar's name.

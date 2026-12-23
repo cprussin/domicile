@@ -106,7 +106,8 @@ domicile dev ./my-desktop/src/shell.tsx
 - An edit nothing accepts, such as one to the entry itself, reloads the shell.
   Windows stay open.
 - Ctrl-C goes back to the shell you had.
-- Your `vite.config` applies, as in a build. `import.meta.hot` works as in
+- Your `vite.config` applies, as in a build. After you change it, run
+  `domicile dev` again. `import.meta.hot` works as in
   any Vite app, including `import.meta.hot.send` and custom events.
 - No port opens: the engine reaches the dev server over a socket only you can
   open
@@ -956,6 +957,9 @@ bindKeys(
 
 <!-- /tabs -->
 
+- Move the keyboard before `onCommand` returns, as the next key goes to
+  whichever window has it then. In React, change state in `flushSync`, which
+  also runs the effects that focus.
 - A chord is modifiers (`Meta`, `Shift`, `Ctrl`, `Alt`) plus an xkb keysym
   name, joined by `+`.
 - The engine finds the key each keysym is on in the configured layout, so

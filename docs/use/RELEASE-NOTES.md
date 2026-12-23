@@ -75,6 +75,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Spotify, Netflix and other DRM-protected media now play.
 - Meta+Shift+T reopens the last window you closed, where it was and with its history. Meta+T opens the launcher. [Keys](KEYS.md)
 - Ctrl+L and Alt+D jump to the address field, as in Chrome. [Keys](KEYS.md#in-a-browser-window)
+- Show a web app's address bar, or hide a browser window's, without reloading the page: bind a key to `address-bar toggle`. A window you reopen keeps its bar as it was. [Keys](KEYS.md) · [Web apps](BROWSER.md#web-apps)
 - Type a profile's tag, such as `!work`, in the launcher to open a site in that profile. [The launcher](LAUNCHER.md)
 - Extensions are turned on per profile, and their keyboard shortcuts and right-click menu items work. [Extensions](BROWSER.md#extensions)
 - Extensions such as Vimium and Detach Tab can move a tab into a window of its own, which opens as a tab group beside the one it left. [Extensions](BROWSER.md#extensions)
@@ -99,6 +100,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Turn Chromium's flags on and off in Settings › Advanced. If one stops the browser from starting, the desktop starts without your flags. [Chromium flags](CONFIGURE.md#chromium-flags) · [#3338](https://github.com/cprussin/domicile/issues/3338)
 - Settings can change a config file it can't write, such as home-manager's, until the desktop restarts. [Configure](CONFIGURE.md)
 - The tray's menu groups icons into shown, hidden and turned off.
+- Enter in the launcher on a file no app opens asks which of your apps to open it with. [The launcher](LAUNCHER.md)
 - Closing tabs one after another keeps the next close button under the pointer, as in Chrome.
 - Codex can connect as a local server, which answers about 40 times faster than a ChatGPT connector. [Agents](AGENTS.md#codex)
 - Agents can't see your private windows, even in screenshots.
@@ -140,6 +142,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 #### Windows
 
 - Meta+drag and Meta+right-drag move and resize windows reliably, including floating windows that hang onto another monitor.
+- Shift and other keys no longer stay held in an app after an input method opens.
 - Google Chrome and similar apps no longer freeze. [#2458](https://github.com/cprussin/domicile/issues/2458)
 - Windows no longer tear or show their popups a frame early.
 - After a graphics crash, app windows and every screen come back instead of staying blank.
@@ -151,6 +154,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Dragging a group of one tab by its tab rail moves just the tab, so dropping it in another group adds a tab rather than a group inside a tab.
 - A program asking for a password on the console can no longer freeze the desktop.
 - A menu an agent opens in a window you can't see, such as a dropdown on another workspace, no longer shows on your screen.
+- A window an agent's page opens works for the agent straight away, even on a workspace nobody is on. It used to have no size until you went there, so the agent couldn't click in it.
+- What you type right after a shortcut that switches windows goes to the new window.
 
 #### Sharing and recording
 
@@ -165,6 +170,18 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Casting to a Miracast TV starts on Debian, Ubuntu, Fedora, openSUSE and Arch, whose packages left out the file that starts it.
 - Casting to a TV with the engine flag `--enable-native-gpu-memory-buffers` no longer restarts every 16 seconds.
 - On NixOS, the browser decodes video on your graphics card, and can encode casts there where the card's driver supports it.
+- Remote desktop apps can share the clipboard when you allow it.
+- Keyboard and mouse sharing apps, such as Input Leap, can cross the right and bottom edges of your screen, and a key or button held as you cross no longer sticks.
+
+#### Agents on the web
+
+- Your desktop stays reachable when it restarts while its certificate is due renewal, and Settings says so if the certificate runs out.
+- Try again in Settings reconnects right away when the relay can't be reached, and a certificate problem stays on show after the relay comes back.
+- A relay that takes the connection but never answers no longer leaves your desktop unreachable until it restarts.
+- An agent you sign out stays signed out when another one connects.
+- Agents' broken connections close, instead of piling up as you move between networks.
+- Settings lists an agent only while it's signed in, not after 30 days unused.
+- The relay and your desktop limit how many connections and agents that never sign in they hold, and an agent's session is only its own.
 
 #### Desktop
 
@@ -179,12 +196,25 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
 - The launcher finds files you just saved, and previews sites signed in to the row's profile.
 - Bar panels stay on their own screen and resize smoothly.
+- The launcher, clipboard and dialogs stay on the monitor they opened on, instead of jumping between monitors with your pointer, and your other monitors stay usable. The screenshot picker covers every monitor. [Windows](WINDOWS.md#tiling)
 - A bar panel you open right after clicking in a browser window no longer shuts as it opens.
 - Text files no app claims open in your text editor.
+- Printing some of an app's pages prints those pages, instead of the wrong ones or none, and a document with a very long title prints.
+- File dialogs keep an app's "All files (*.*)" filter, start its options at their first choice, and save files whose names aren't UTF-8 under their own names.
+- Sandboxed apps' notifications show formatted text instead of an empty body, and can carry their own icons.
+- The screen blanks and locks again after the desktop portal service restarts while an app, such as a video player, kept it awake.
+- Dialogs, screen shares, remote control and app shortcuts end when the desktop portal service stops, instead of staying up until you log out.
+- One printer that doesn't answer no longer empties the print dialog's list.
+- An app's print, account or shortcuts dialog no longer appears or stays up after the app gave up on it.
+- An app can change your wallpaper after the last picture's copy was deleted.
 - The desktop uses less CPU when no sound server is running.
 - After an update from your package manager, a desktop with its own config runs the new manganese at the next start, instead of keeping the old one until you edit the config.
+- After you edit a stylesheet, font or image that your config's CSS names, the desktop runs your change at the next start, instead of keeping the old build.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - If the browser crashes and its restart fails too, the desktop starts the browser again instead of restarting itself and closing your apps.
+- After you pick a date or time on a page, typing goes to the page again.
+- In a page's time picker, the arrow keys, Home and End change the hour and minute, and Tab goes straight to the next column.
+- Screen readers hear how many matches a page search has, and a locked desktop's wait once instead of every second.
 - `domicile logs` no longer fills with two harmless engine messages, one of them logged many times a second during video calls.
 - `domicile logs` no longer shows a few more harmless engine messages, such as a site whose secure connection failed.
 - `domicile logs` no longer shows an error when you cancel a screenshot, or when your computer has no Wi-Fi Direct for casting.

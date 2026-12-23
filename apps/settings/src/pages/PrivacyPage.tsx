@@ -202,16 +202,14 @@ export const PrivacyPage = ({ editor, host, onPage, report, title }: Props) => {
       <RowGroup title="What sites have">
         <OpenRow
           hint="What each site may use, such as the camera or your location."
-          onOpen={() => {
-            onPage(PageId.Permissions);
-          }}
+          onOpen={onPage}
+          page={PageId.Permissions}
           title={PAGES[PageId.Permissions].title}
         />
         <OpenRow
           hint="What each site stores on this computer, such as cookies."
-          onOpen={() => {
-            onPage(PageId.SiteData);
-          }}
+          onOpen={onPage}
+          page={PageId.SiteData}
           title={PAGES[PageId.SiteData].title}
         />
       </RowGroup>

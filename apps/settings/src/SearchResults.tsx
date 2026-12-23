@@ -20,19 +20,20 @@ type Props = {
 /** The pages and settings that match a search, each opening its page. */
 export const SearchResults = ({ onOpen, options, query }: Props) => {
   const { pages, settings } = found(query, options);
+  const count = pages.length + settings.length;
   return (
     <Page title="Search">
-      {pages.length + settings.length === 0 ? (
-        <p className={noneStyles}>No setting matches “{query}”.</p>
-      ) : (
+      <p className={countStyles} role="status">
+        {countText(count, query)}
+      </p>
+      {count > 0 && (
         <RowGroup>
           {pages.map((page) => (
             <OpenRow
               icon={<PageIcon page={page} />}
               key={page}
-              onOpen={() => {
-                onOpen(page);
-              }}
+              onOpen={onOpen}
+              page={page}
               title={PAGES[page].title}
             />
           ))}
@@ -44,6 +45,7 @@ export const SearchResults = ({ onOpen, options, query }: Props) => {
               onOpen={() => {
                 onOpen(page, title);
               }}
+              page={page}
               title={title}
             />
           ))}
@@ -53,4 +55,16 @@ export const SearchResults = ({ onOpen, options, query }: Props) => {
   );
 };
 
-const noneStyles = css({ color: "muted", fontSize: "sm", margin: 0 });
+/** How many match, which a screen reader says as it changes. */
+const countText = (count: number, query: string): string => {
+  switch (count) {
+    case 0:
+      return `No setting matches “${query}”.`;
+    case 1:
+      return "1 match";
+    default:
+      return `${String(count)} matches`;
+  }
+};
+
+const countStyles = css({ color: "muted", fontSize: "sm", margin: 0 });

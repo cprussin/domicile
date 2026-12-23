@@ -1,4 +1,4 @@
-//! RemoteDesktop and its Clipboard over a real session bus.
+//! RemoteDesktop and its Clipboard, and Inhibit, over a real session bus.
 //!
 //! A private `dbus-daemon` stands in for the session bus and the test for
 //! `xdg-desktop-portal`. The test chrome answers the dialog, a `reis` client
@@ -32,6 +32,11 @@ const ONE_DISPLAY: &str = r#"
 
 const BACKEND: &str = "org.freedesktop.impl.portal.desktop.domicile";
 const OBJECT_PATH: &str = "/org/freedesktop/portal/desktop";
+/// The name `xdg-desktop-portal` owns.
+const FRONTEND: &str = "org.freedesktop.portal.Desktop";
+const ACCESS: &str = "org.freedesktop.impl.portal.Access";
+/// The Inhibit portal's logout flag.
+const LOGOUT: u32 = 1;
 const REMOTE_DESKTOP: &str = "org.freedesktop.impl.portal.RemoteDesktop";
 const CLIPBOARD: &str = "org.freedesktop.impl.portal.Clipboard";
 const SESSION: &str = "/org/freedesktop/portal/desktop/session/1_9/remote";
@@ -195,6 +200,38 @@ fn type_over_eis(socket: OwnedFd, key: u32) {
     }
 }
 
+/// Writes `copy` into every paste of the session's offer, as its application.
+fn write_each_paste(bus: &Bus, connection: &Connection, copy: &'static [u8]) {
+    let mut transfers = signals(connection, "SelectionTransfer");
+    let address = bus.address.clone();
+    std::thread::spawn(move || {
+        // Until the bus goes, at the end of the test.
+        while let Some(Ok(transfer)) = zbus::block_on(transfers.next()) {
+            let (_, _, serial): (zbus::OwnedObjectPath, String, u32) =
+                transfer.body().deserialize().expect("its arguments");
+            // Its own connection, dropped after: a connection keeps a copy of
+            // every fd it is sent, and a paste is read until the pipe closes.
+            let writing =
+                zbus::block_on(zbus::connection::Builder::address(address.as_str()).build())
+                    .expect("the bus takes a client");
+            std::fs::File::from(fd(call(
+                &writing,
+                CLIPBOARD,
+                "SelectionWrite",
+                &(path(SESSION), serial),
+            )))
+            .write_all(copy)
+            .expect("the paste is written");
+            call(
+                &writing,
+                CLIPBOARD,
+                "SelectionWriteDone",
+                &(path(SESSION), serial, true),
+            );
+        }
+    });
+}
+
 /// Give the keyboard to the window with this title, and wait until it has it.
 fn focus(chrome: &mut test_chrome::Chrome, title: &str) {
     let named = chrome
@@ -251,8 +288,9 @@ fn a_remote_desktop_session_shares_the_clipboard_both_ways() {
     let connection = bus.client_once(BACKEND);
     granted(&connection, &mut chrome);
 
-    // The application's copy, pasted by `wl-paste`.
-    let mut transfers = signals(&connection, "SelectionTransfer");
+    // The application's copy, read into the history, which the browser pastes
+    // with, and pasted by `wl-paste`.
+    write_each_paste(&bus, &connection, b"from afar");
     let offer = HashMap::from([("mime_types", Variant::from(vec![TEXT]))]);
     call(
         &connection,
@@ -260,6 +298,12 @@ fn a_remote_desktop_session_shares_the_clipboard_both_ways() {
         "SetSelection",
         &(path(SESSION), offer),
     );
+    chrome
+        .wait_for(|message| {
+            matches!(message, HostMessage::Clipboard { entries }
+                if entries.first().is_some_and(|entry| entry.preview == "from afar"))
+        })
+        .expect("the application's copy reaches the shell's history");
     let pasting = compositor
         .command("wl-paste")
         .args(["--no-newline", "--type", TEXT])
@@ -267,32 +311,6 @@ fn a_remote_desktop_session_shares_the_clipboard_both_ways() {
         .stderr(Stdio::piped())
         .spawn()
         .expect("wl-paste starts; it is in `nix develop .#full`");
-    let transfer = std::iter::from_fn(|| zbus::block_on(transfers.next()))
-        .next()
-        .expect("a signal")
-        .expect("read");
-    let (_, _, serial): (zbus::OwnedObjectPath, String, u32) =
-        transfer.body().deserialize().expect("its arguments");
-    {
-        // Its own connection, dropped after: a connection keeps a copy of
-        // every fd it is sent, and `wl-paste` reads until the pipe closes.
-        let writing = bus.client_once(BACKEND);
-        let pipe = fd(call(
-            &writing,
-            CLIPBOARD,
-            "SelectionWrite",
-            &(path(SESSION), serial),
-        ));
-        std::fs::File::from(pipe)
-            .write_all(b"from afar")
-            .expect("the paste is written");
-    }
-    call(
-        &connection,
-        CLIPBOARD,
-        "SelectionWriteDone",
-        &(path(SESSION), serial, true),
-    );
     let pasted = pasting.wait_with_output().expect("wl-paste finishes");
     assert_eq!(String::from_utf8_lossy(&pasted.stdout), "from afar");
 
@@ -326,4 +344,87 @@ fn a_remote_desktop_session_shares_the_clipboard_both_ways() {
     copying.wait().expect("wl-copy is reaped");
 
     assert_eq!(read, "copied here");
+}
+
+#[test]
+fn an_inhibitor_ends_when_the_frontend_that_took_it_leaves_the_bus() {
+    let bus = Bus::started();
+    let compositor = Compositor::started_on_a_bus(ONE_DISPLAY, &bus.address);
+    let mut chrome = compositor.chrome();
+    let frontend = bus.client_once(BACKEND);
+    zbus::block_on(frontend.request_name(FRONTEND)).expect("the name is free");
+    call(
+        &frontend,
+        "org.freedesktop.impl.portal.Inhibit",
+        "Inhibit",
+        &(
+            path("/org/freedesktop/portal/desktop/request/1_9/i"),
+            "org.example.Editor",
+            "",
+            LOGOUT,
+            Options::new(),
+        ),
+    );
+    chrome
+        .wait_for(|message| {
+            matches!(message, HostMessage::PortalRequests { items, .. } if !items.is_empty())
+        })
+        .expect("the inhibitor reaches the chrome");
+    // The empty list from before it.
+    chrome.pass_over_heard();
+
+    zbus::block_on(frontend.close()).expect("the frontend goes");
+
+    chrome
+        .wait_for(|message| {
+            matches!(message, HostMessage::PortalRequests { items, .. } if items.is_empty())
+        })
+        .expect("the inhibitor goes with it");
+}
+
+#[test]
+fn a_session_and_a_dialog_end_when_their_frontend_leaves_the_bus() {
+    let bus = Bus::started();
+    let compositor = Compositor::started_on_a_bus(ONE_DISPLAY, &bus.address);
+    let mut chrome = compositor.chrome();
+    let frontend = bus.client_once(BACKEND);
+    zbus::block_on(frontend.request_name(FRONTEND)).expect("the name is free");
+    granted(&frontend, &mut chrome);
+    // Never answered, so sent without waiting.
+    let access = zbus::Message::method_call(OBJECT_PATH, "AccessDialog")
+        .destination(BACKEND)
+        .interface(ACCESS)
+        .build(&(
+            path("/org/freedesktop/portal/desktop/request/1_9/a"),
+            "org.example.Camera",
+            "",
+            "Use the camera?",
+            "",
+            "",
+            Options::new(),
+        ))
+        .expect("a call");
+    zbus::block_on(frontend.send(&access)).expect("sent");
+    chrome
+        .wait_for(|message| {
+            matches!(
+                message,
+                HostMessage::PortalRequests { items, capturing, .. }
+                    if !items.is_empty() && !capturing.is_empty()
+            )
+        })
+        .expect("both reach the chrome");
+    chrome.pass_over_heard();
+
+    zbus::block_on(frontend.close()).expect("the frontend goes");
+
+    chrome
+        .wait_for(|message| {
+            matches!(
+                message,
+                HostMessage::PortalRequests { items, capturing, .. }
+                    if items.is_empty() && capturing.is_empty()
+            )
+        })
+        .expect("both go with it");
 }

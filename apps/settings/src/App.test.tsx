@@ -431,6 +431,28 @@ describe(App, () => {
         await screen.findByRole("heading", { level: 1, name: "Privacy" }),
       ).toBeVisible();
     });
+
+    it("keeps focus as a page opens another, and gives it back", async () => {
+      const { user } = await renderApp("Privacy");
+      screen.getByRole("button", { name: "Site data" }).focus();
+      await user.keyboard("{Enter}");
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Site data" }),
+      ).toHaveFocus();
+      screen.getByRole("button", { name: "Back" }).focus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByRole("button", { name: "Site data" })).toHaveFocus();
+    });
+
+    it("lets the keyboard out of the code editor after Escape", async () => {
+      const { user } = await renderApp("Advanced");
+      const editor = await screen.findByRole("textbox", { name: /config/u });
+      editor.focus();
+      await user.keyboard("{Tab}");
+      expect(editor).toHaveFocus();
+      await user.keyboard("{Escape}{Shift>}{Tab}{/Shift}");
+      expect(editor).not.toHaveFocus();
+    });
   });
 
   describe("search", () => {
@@ -446,11 +468,14 @@ describe(App, () => {
 
     it("opens a setting on its page and marks its row", async () => {
       const { user } = await search("caps lock blank");
-      expect(screen.getByText(/No setting matches/u)).toBeVisible();
+      expect(
+        screen.getByText(/No setting matches/u).closest("[role=status]"),
+      ).toBeVisible();
       await user.clear(
         screen.getByRole("searchbox", { name: "Search settings" }),
       );
       await user.keyboard("screens off");
+      expect(screen.getByText("1 match")).toBeVisible();
       await user.click(
         screen.getByRole("button", { name: /Blank the screens after/u }),
       );

@@ -26,6 +26,7 @@ import type { BrowserConfig } from "../browser-profiles";
 import {
   asWritten,
   isProfileSite,
+  PROFILE_COLOR_NAMES,
   PROFILE_COLORS,
   withDefault,
   withNewProfile,
@@ -378,7 +379,7 @@ const ProfileCard = ({
             {PROFILE_COLORS.map((color) => (
               <button
                 aria-checked={color === profileColor}
-                aria-label={color}
+                aria-label={PROFILE_COLOR_NAMES[color]}
                 className={swatchStyles}
                 disabled={change === undefined}
                 key={color}

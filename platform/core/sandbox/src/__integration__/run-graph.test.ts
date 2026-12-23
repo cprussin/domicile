@@ -447,6 +447,28 @@ void Promise.all([
     ).toEqual(RUNTIME === "node" ? [] : ["outside:c"]);
   });
 
+  it("checks what a Reflect handed to the host writes once an Electron app's realm has a Reflect of its own", async () => {
+    const root = await tree({
+      "app/main.ts": `
+const outside = String(process.argv[2]);
+import(outside).then(({ write }) => {
+  write(Reflect, URL.prototype);
+  console.log("written");
+});
+`,
+      "app/package.json": JSON.stringify({ name: "app", type: "module" }),
+      "outside.mjs": `
+globalThis.Reflect = Object.defineProperties({}, Object.getOwnPropertyDescriptors(Reflect));
+export const write = (reflect, target) => reflect.set(target, "viaReflect", 1);
+`,
+    });
+    const { stderr, stdout } = await runSandboxed(root, "app/main.ts", [
+      join(root, "outside.mjs"),
+    ]);
+    expect(stdout.trim()).toBe("written");
+    expect(stderr).toContain("patchesShared URL.prototype.viaReflect");
+  });
+
   it("fails as Bun would when the entry fails", async () => {
     const root = await tree({
       ...APP,
@@ -455,6 +477,50 @@ void Promise.all([
     const { code, stderr } = await runSandboxed(root, "app/main.ts");
     expect(code).toBe(1);
     expect(stderr).toContain("absent");
+  });
+
+  it("checks the files a package's fs opens whoever calls it", async () => {
+    const root = await tree({
+      ...APP,
+      "app/main.ts": `
+import { readFileSync } from "node:fs";
+import * as files from "node:fs/promises";
+const run = async () => {
+  const { later } = await import(process.argv[2] as string);
+  const read = async (call: () => unknown) => {
+    try {
+      return String(await call()).length > 0;
+    } catch (error) {
+      return (error as Error).message;
+    }
+  };
+  console.log(JSON.stringify([
+    await read(() => later(readFileSync, "/proc/version")),
+    await read(() => later(readFileSync, "/proc/self/environ")),
+    await read(() => later(files.readFile, "/proc/self/environ")),
+  ]));
+};
+run();
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {
+          loadsCode: { "{}": { files: { "main.ts": 1 }, why: "" } },
+        },
+        type: "module",
+      }),
+      "outside.mjs": `export const later = (fn, path) => Promise.resolve(path).then((given) => fn(given));`,
+    });
+    const { stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [join(root, "outside.mjs")],
+      true,
+      { DOMICILE_SANDBOX_REPORT_ONLY: "0" },
+    );
+    const refused =
+      "domicile-sandbox: refused: a file outside the graph uses native /proc/self/environ, which its policy doesn't grant";
+    expect(JSON.parse(stdout)).toEqual([true, refused, refused]);
   });
 
   it("makes an ES module once when several loads ask for it at the same time, or again after one failed", async () => {
@@ -3450,6 +3516,69 @@ console.log(JSON.stringify({ dot: pattern.test("a.b"), other: pattern.test("axb"
     expect(JSON.parse(stdout)).toEqual({ dot: true, other: false });
   });
 
+  it("adds no symbol to Object, whose keys Node's bundled streams read as text", async () => {
+    // readable-stream's primordials, in YouTube Music's main and Feishin's.
+    const root = await tree({
+      "app/main.ts": `
+console.log(JSON.stringify(Object.getOwnPropertySymbols(Object).map(String)));
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {},
+        type: "module",
+      }),
+    });
+    const { code, stderr, stdout } = await runSandboxed(root, "app/main.ts");
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    expect(JSON.parse(stdout)).toEqual([]);
+  });
+
+  it("makes each value with the constructor its global names", async () => {
+    // ast-types, in Bruno's main, finds a value's type by its constructor.
+    const root = await tree({
+      "app/main.ts": `
+console.log(JSON.stringify([
+  /./.constructor === RegExp,
+  new Date().constructor === Date,
+  Symbol("x").constructor === Symbol,
+]));
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {},
+        type: "module",
+      }),
+    });
+    const { code, stderr, stdout } = await runSandboxed(root, "app/main.ts");
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    expect(JSON.parse(stdout)).toEqual([true, true, true]);
+  });
+
+  it("lets a copy of a string method be replaced, as node-inspect-extracted does", async () => {
+    // In Feishin's main and YouTube Music's, through their Discord client.
+    const root = await tree({
+      "app/main.ts": `
+const copied: Record<string, unknown> = {};
+const found = Reflect.getOwnPropertyDescriptor(String.prototype, "replaceAll");
+Reflect.defineProperty(
+  copied,
+  "get" in (found ?? {}) ? "getReplaceAll" : "replaceAll",
+  found ?? {},
+);
+copied.replaceAll = copied.replaceAll || "mine";
+console.log("a-b-c".replaceAll("-", "+"));
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {},
+        type: "module",
+      }),
+    });
+    const { code, stderr, stdout } = await runSandboxed(root, "app/main.ts");
+    expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+    expect(stdout.trim()).toBe("a+b+c");
+  });
+
   it("makes a host global when it's first read or set, then as the globals option would", async () => {
     const root = await tree({
       "app/frozen.ts": `
@@ -3634,6 +3763,62 @@ parentPort?.postMessage("file");
         name: "node:worker_threads.Worker",
         who: "app/launch.ts",
       },
+    ]);
+  });
+
+  it("reports the global Worker as programs, env and eval, not eval alone", async () => {
+    // The global `Worker` is Bun's; Node starts workers through
+    // `node:worker_threads` alone, so it has no global to check.
+    if (RUNTIME !== "bun") {
+      return;
+    }
+    const root = await tree({
+      "app/main.ts": `
+const ran = (worker: Worker) =>
+  new Promise((resolve) => {
+    worker.addEventListener("message", (event: MessageEvent) => {
+      resolve(event.data);
+      worker.terminate();
+    });
+  });
+const run = async () =>
+  console.log(JSON.stringify({
+    message: await ran(new Worker(\`\${import.meta.dir}/worker.js\`)),
+  }));
+run();
+`,
+      "app/package.json": JSON.stringify({
+        name: "app",
+        policy: {},
+        type: "module",
+      }),
+      "app/worker.js": `postMessage("ran");`,
+    });
+    const reports = join(root, "reports.jsonl");
+    const { code, stderr, stdout } = await runSandboxed(
+      root,
+      "app/main.ts",
+      [],
+      true,
+      { DOMICILE_SANDBOX_REPORT: reports },
+    );
+    expect({ code, stderr: code === 0 ? "" : stderr }).toEqual({
+      code: 0,
+      stderr: "",
+    });
+    // Reported, not refused: the worker ran outside the sandbox.
+    expect(JSON.parse(stdout)).toEqual({ message: "ran" });
+    // A global Worker starts a program, copies every variable into its
+    // `process.env`, and runs a file the sandbox never compiled.
+    expect(
+      (await Bun.file(reports).text())
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as unknown),
+    ).toEqual([
+      { kind: "programs", name: "{}", who: "app/main.ts" },
+      { kind: "env", name: "{}", who: "app/main.ts" },
+      { kind: "eval", name: "Worker", who: "app/main.ts" },
     ]);
   });
 

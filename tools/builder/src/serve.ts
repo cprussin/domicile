@@ -21,6 +21,7 @@ import { z } from "zod";
 
 import { fromDomicile } from "./bundle";
 import { manganeseIn } from "./project";
+import { withViteConfig } from "./vite-config";
 
 /**
  * The module the engine's shell document imports. Only unreserved characters:
@@ -39,12 +40,18 @@ const VITE_CLIENT = /\/vite\/dist\/client\/client\.mjs$/;
 
 type Listener = (data: unknown, client: HotChannelClient) => void;
 
-/** A message from the page: Vite's client sends only custom events. */
-const pageMessage = z.object({
-  data: z.unknown(),
-  event: z.string(),
-  type: z.literal("custom"),
-});
+/** The listeners for each event. */
+type Listeners = Map<string, Set<Listener>>;
+
+/** A message from the page: a custom event, or the client's keep-alive. */
+const pageMessage = z.discriminatedUnion("type", [
+  z.object({
+    data: z.unknown().optional(),
+    event: z.string(),
+    type: z.literal("custom"),
+  }),
+  z.object({ type: z.literal("ping") }),
+]);
 
 /** One page connected for updates: a response that never ends. */
 type Connection = {
@@ -59,10 +66,14 @@ type Connection = {
  * line, and sends its messages (`import.meta.hot.send`, invalidations) as
  * POSTs naming its connection. The shell page cannot open a WebSocket to its
  * own origin: `domicile://` is not a network scheme.
+ *
+ * `channel` makes a channel for one of Vite's environments. Vite replaces its
+ * environment when the project's config changes, and the page's connection
+ * outlives the one it closes.
  */
-const requestChannel = () => {
+const requestChannels = () => {
   const connections = new Map<string, Connection>();
-  const listeners = new Map<string, Set<Listener>>();
+  const channels = new Set<Listeners>();
   let opened = 0;
   // Vite buffers an error or reload sent while no page is connected, so a
   // page that connects late still hears it. This does the same.
@@ -73,8 +84,10 @@ const requestChannel = () => {
   };
 
   const emit = (event: string, data: unknown, client: HotChannelClient) => {
-    for (const listener of listeners.get(event) ?? []) {
-      listener(data, client);
+    for (const listeners of channels) {
+      for (const listener of listeners.get(event) ?? []) {
+        listener(data, client);
+      }
     }
   };
 
@@ -111,40 +124,57 @@ const requestChannel = () => {
       return false;
     }
     const message = pageMessage.parse(JSON.parse(body));
-    emit(message.event, message.data, connection.client);
+    if (message.type === "custom") {
+      emit(message.event, message.data, connection.client);
+    }
     return true;
   };
 
-  const channel = {
-    close: () => {
-      for (const { response } of connections.values()) {
-        response.end();
-      }
-      connections.clear();
-    },
-    off: (event: string, listener: Listener) => {
-      listeners.get(event)?.delete(listener);
-    },
-    on: (event: string, listener: Listener) => {
-      const set = listeners.get(event) ?? new Set();
-      set.add(listener);
-      listeners.set(event, set);
-    },
-    send: (payload: HotPayload) => {
-      if (
-        connections.size === 0 &&
-        (payload.type === "error" || payload.type === "full-reload")
-      ) {
-        buffered = payload;
-        return;
-      }
-      for (const { response } of connections.values()) {
-        write(response, payload);
-      }
-    },
-  } satisfies HotChannel;
+  const channel = (): HotChannel => {
+    const listeners: Listeners = new Map();
+    channels.add(listeners);
+    return {
+      close: () => {
+        channels.delete(listeners);
+      },
+      // A page connected by now loaded its modules from the environment this
+      // one replaces, whose updates have ended.
+      listen: () => {
+        for (const { response } of connections.values()) {
+          write(response, { type: "full-reload" });
+        }
+      },
+      off: (event: string, listener: Listener) => {
+        listeners.get(event)?.delete(listener);
+      },
+      on: (event: string, listener: Listener) => {
+        const set = listeners.get(event) ?? new Set();
+        set.add(listener);
+        listeners.set(event, set);
+      },
+      send: (payload: HotPayload) => {
+        if (
+          connections.size === 0 &&
+          (payload.type === "error" || payload.type === "full-reload")
+        ) {
+          buffered = payload;
+        } else {
+          for (const { response } of connections.values()) {
+            write(response, payload);
+          }
+        }
+      },
+    };
+  };
 
-  return { channel, connect, receive };
+  const disconnect = (): void => {
+    for (const { response } of connections.values()) {
+      response.end();
+    }
+    connections.clear();
+  };
+
+  return { channel, connect, disconnect, receive };
 };
 
 /**
@@ -290,8 +320,11 @@ export const documentScripts = (document: string): string => {
 
 /**
  * The module the shell document imports: the scripts a document would have
- * (see {@link documentScripts}), then the entry's exports. An edit the entry
- * does not accept reloads the page.
+ * (see {@link documentScripts}), then the exports the engine runs. An edit the
+ * entry does not accept reloads the page.
+ *
+ * The entry is imported once Vite's client runs, so one that fails to load
+ * still gets the error overlay and the reload that follows its fix.
  */
 const devModule = (entry: string): Plugin => {
   const id = `/${DEV_MODULE}`;
@@ -306,7 +339,7 @@ const devModule = (entry: string): Plugin => {
       if (source === id) {
         return [
           `import ${JSON.stringify(preamble)};`,
-          `export * from ${JSON.stringify(`/@fs${entry}`)};`,
+          `export const { HostShell, Shell } = await import(${JSON.stringify(`/@fs${entry}`)});`,
         ].join("\n");
       } else if (source === preamble) {
         if (server === undefined) {
@@ -330,7 +363,7 @@ const devModule = (entry: string): Plugin => {
 
 /** Answer the page's HMR requests; anything else goes to Vite. */
 const hmrRoutes =
-  (hmr: ReturnType<typeof requestChannel>) =>
+  (hmr: ReturnType<typeof requestChannels>) =>
   (
     request: IncomingMessage,
     response: ServerResponse,
@@ -456,37 +489,40 @@ export const serve = async ({
   project,
   socket,
 }: Served): Promise<Serving> => {
-  const hmr = requestChannel();
-  const vite = await createServer({
-    appType: "custom",
-    base: "/",
-    cacheDir: cache,
-    configFile: config ?? false,
-    environments: {
-      client: {
-        dev: {
-          createEnvironment: (name, resolved) =>
-            shellEnvironment(name, resolved, hmr.channel),
+  const hmr = requestChannels();
+  const vite = await createServer(
+    await withViteConfig(config, "serve", {
+      appType: "custom",
+      base: "/",
+      cacheDir: cache,
+      environments: {
+        client: {
+          dev: {
+            createEnvironment: (name, resolved) =>
+              shellEnvironment(name, resolved, hmr.channel()),
+          },
         },
       },
-    },
-    // Scanned up front, so the first load does not stop to bundle a
-    // dependency it finds late.
-    optimizeDeps: { entries: [entry], holdUntilCrawlEnd: false },
-    plugins: [devModule(entry), fromDomicile(domicile), hmrOverRequests()],
-    // Plugins ask Vite to prebundle React by name, which it looks up from the
-    // project, where it may not be installed. It is Domicile's, as in a build.
-    resolve: { alias: reactFrom(domicile) },
-    root: project,
-    server: {
-      // Vite's host check stops DNS rebinding over TCP. Only this user can
-      // reach the socket, and the engine names the host `shell`.
-      allowedHosts: true,
-      fs: { allow: [project, path.dirname(entry), domicile] },
-      middlewareMode: true,
-      ws: false,
-    },
-  });
+      // Scanned up front, so the first load does not stop to bundle a
+      // dependency it finds late.
+      optimizeDeps: { entries: [entry], holdUntilCrawlEnd: false },
+      plugins: [devModule(entry), fromDomicile(domicile), hmrOverRequests()],
+      // Plugins ask Vite to prebundle React by name, which it looks up from the
+      // project, where it may not be installed. It is Domicile's, as in a build.
+      resolve: { alias: reactFrom(domicile) },
+      root: project,
+      server: {
+        // Vite's host check stops DNS rebinding over TCP. Only this user can
+        // reach the socket, and the engine names the host `shell`.
+        allowedHosts: true,
+        fs: { allow: [project, path.dirname(entry), domicile] },
+        // No port is opened, but Vite looks `localhost` up unless told a host.
+        host: "127.0.0.1",
+        middlewareMode: true,
+        ws: false,
+      },
+    }),
+  );
   const routes = hmrRoutes(hmr);
   const http = createHttpServer((request, response) => {
     routes(request, response, () => {
@@ -504,7 +540,7 @@ export const serve = async ({
   chmodSync(socket, 0o600);
   return {
     close: async () => {
-      hmr.channel.close();
+      hmr.disconnect();
       const closed = new Promise<void>((resolve) => {
         http.close(() => {
           resolve();

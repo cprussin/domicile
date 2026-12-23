@@ -10,6 +10,7 @@ import type { ElectronRequest } from "../engine-wire-types.ts";
 import type { BodyFlow } from "./body-flow.ts";
 import { createBodyFlow } from "./body-flow.ts";
 import { fileOf, fileResponse } from "./file-fetch.ts";
+import type { Network } from "./network.ts";
 
 /** What the host asks the engine about a session's protocols. */
 export type ProtocolRequest = Extract<
@@ -66,7 +67,10 @@ export type ProtocolSource = {
  * app's own). Every session serves `file:` from the file system, as Electron
  * does, until the app handles `file:` itself. `send` asks the engine.
  */
-export const createProtocols = (send: (request: ProtocolRequest) => void) => {
+export const createProtocols = (
+  send: (request: ProtocolRequest) => void,
+  network: Network,
+) => {
   const sessions = new Map<string, SessionHandlers>();
   /** The flow of each request a handler is answering, by its number. */
   const flows = new Map<number, BodyFlow>();
@@ -146,7 +150,7 @@ export const createProtocols = (send: (request: ProtocolRequest) => void) => {
       },
       unintercept: (scheme) => remove(interceptors, scheme),
     };
-    return withLegacyProtocols(protocol);
+    return withLegacyProtocols(protocol, network);
   };
 
   /** Answers `incoming` with its session's handler, or why there is none. */
@@ -424,6 +428,7 @@ const statusOfError = (error: number) =>
 
 /** The `Response` a legacy handler's answer of `kind` stands for. */
 export const legacyResponse = async (
+  network: Network,
   kind: LegacyKind,
   answer: LegacyAnswer,
 ): Promise<Response> => {
@@ -470,7 +475,7 @@ export const legacyResponse = async (
     if (options.url === undefined) {
       return new Response(null, { status: 500 });
     }
-    return fetch(options.url, { method: options.method ?? "GET" });
+    return network.fetch(options.url, { method: options.method ?? "GET" });
   } else if (isStream(data)) {
     const { Readable } = await import("node:stream");
     return new Response(
@@ -487,20 +492,23 @@ export const legacyResponse = async (
  * asking, which apps written before `protocol.handle` call, on top of
  * `protocol`'s `handle` and `intercept`.
  */
-export const withLegacyProtocols = <P extends Protocol>(protocol: P) => {
+export const withLegacyProtocols = <P extends Protocol>(
+  protocol: P,
+  network: Network,
+) => {
   const legacy = new Set<string>();
   const register =
     (kind: LegacyKind) => (scheme: string, handler: LegacyHandler) => {
       if (protocol.isProtocolHandled(scheme) && scheme !== "file") {
         return false;
       }
-      protocol.handle(scheme, fromLegacy(kind, handler));
+      protocol.handle(scheme, fromLegacy(network, kind, handler));
       legacy.add(scheme);
       return true;
     };
   const intercept =
     (kind: LegacyKind) => (scheme: string, handler: LegacyHandler) =>
-      protocol.intercept(scheme, fromLegacy(kind, handler));
+      protocol.intercept(scheme, fromLegacy(network, kind, handler));
   return {
     ...protocol,
     interceptBufferProtocol: intercept("buffer"),
@@ -534,11 +542,15 @@ type LegacyHandler = (
 
 /** `protocol.handle`'s handler for a legacy handler answering `kind`. */
 const fromLegacy =
-  (kind: LegacyKind, handler: LegacyHandler): ProtocolHandler =>
+  (
+    network: Network,
+    kind: LegacyKind,
+    handler: LegacyHandler,
+  ): ProtocolHandler =>
   async (request) => {
     const asked = await legacyRequest(request);
     const answer = await new Promise<LegacyAnswer>((resolve) => {
       handler(asked, resolve);
     });
-    return legacyResponse(kind, answer);
+    return legacyResponse(network, kind, answer);
   };

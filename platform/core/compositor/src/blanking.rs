@@ -25,7 +25,7 @@ use tracing::{debug, info};
 use domicile_host::system::DisplayPower;
 
 use crate::client_requests::ClientRequest;
-use crate::display_sleep::asleep_in;
+use crate::display_sleep::{asleep_in, in_use};
 use crate::held_frames::HeldFrames;
 use crate::idle::{
     announced, darkened, from_this_computer, somebody_is_here, Blanking, StillThere,
@@ -112,7 +112,10 @@ impl DomicileCompositor {
         else {
             return;
         };
-        if self.blanking.display_sleep.stirred(Instant::now()) {
+        if self.blanking.display_sleep.stirred(
+            Instant::now(),
+            in_use(&self.engine_displays, self.screens.scanout()),
+        ) {
             info!(input, "somebody is at this desktop again; its screens wake");
             self.state_the_connectors();
         }
@@ -171,16 +174,30 @@ impl DomicileCompositor {
     }
 
     /// Lock the desktop, logging `why`, if `idle.lock_after_seconds` has
-    /// passed with nobody here. See [`Idle::lock_due`].
-    fn lock_if_nobody_is_here(&mut self, why: &str) {
+    /// passed with nobody here. Returns whether it locked. See
+    /// [`Idle::lock_due`].
+    fn lock_if_nobody_is_here(&mut self, why: &str) -> bool {
         let toplevels = &self.toplevels;
         let held_frames = &self.held_frames;
-        if self
+        let due = self
             .blanking
             .idle
-            .lock_due(Instant::now(), || desktop_surfaces(toplevels, held_frames))
-        {
+            .lock_due(Instant::now(), || desktop_surfaces(toplevels, held_frames));
+        if due {
             self.shut_the_desk(why);
+        }
+        due
+    }
+
+    /// Lock a desktop whose lock timeout passed while something held it awake.
+    ///
+    /// Arms the idle timer again, since the screens go dark
+    /// [`LOCK_SCREEN_DRAWS_WITHIN`](crate::lock::LOCK_SCREEN_DRAWS_WITHIN)
+    /// after the lock and the timer may be a whole timeout away.
+    fn lock_if_nothing_holds_it_now(&mut self) {
+        if self.lock_if_nobody_is_here("nothing holds this desktop awake now; it locks itself") {
+            self.arm_the_idle_clock()
+                .expect("the event loop takes a timer");
         }
     }
 
@@ -215,7 +232,9 @@ impl DomicileCompositor {
         let changed = match (power, output) {
             (DisplayPower::Asleep, None) => self.blanking.display_sleep.sleep(Instant::now()),
             (DisplayPower::Awake, None) => self.blanking.display_sleep.wake(),
-            (DisplayPower::Asleep, Some(name)) => self.blanking.display_sleep.sleep_one(name),
+            (DisplayPower::Asleep, Some(name)) => {
+                self.blanking.display_sleep.sleep_one(name, Instant::now())
+            }
             (DisplayPower::Awake, Some(name)) => self.blanking.display_sleep.wake_one(name),
         };
         if changed {
@@ -280,7 +299,7 @@ impl DomicileCompositor {
             || self
                 .blanking
                 .display_sleep
-                .sleeps_every(self.engine_displays.iter().map(name_of));
+                .sleeps_every(in_use(&self.engine_displays, self.screens.scanout()));
         let released = self.held_frames.set_dark(dark);
         self.send_frames(released);
         if dark && self.held_frames.start_trickling() {
@@ -429,7 +448,7 @@ impl DomicileCompositor {
                         .client()
                         .and_then(|client| client.get_credentials(&self.display_handle).ok())
                         .and_then(|credentials| u32::try_from(credentials.pid).ok());
-                    (pid, !self.held_frames.is_hidden(id))
+                    (pid, is_shown(id, toplevel, &self.held_frames))
                 })
                 .collect()
         };
@@ -494,7 +513,7 @@ impl DomicileCompositor {
             self.the_inhibitors_changed(edge, "the client holding this desktop awake is gone");
             self.tell_the_shells_what_holds_the_desktop_awake();
         } else {
-            self.lock_if_nobody_is_here("nothing holds this desktop awake now; it locks itself");
+            self.lock_if_nothing_holds_it_now();
         }
     }
 
@@ -531,13 +550,14 @@ impl DomicileCompositor {
 
     /// Act on an inhibitor state change, logging `why`.
     ///
-    /// Settles the shell's idle watches, which the inhibitors hold too. Sets
-    /// the connectors only when the screens go dark or come back.
+    /// Settles the shell's idle watches, which the inhibitors hold too. Tells
+    /// the chromes and sets the connectors only when the screens go dark or
+    /// come back.
     ///
     /// Also locks a desktop whose lock timeout passed while an inhibitor held
     /// it.
     fn the_inhibitors_changed(&mut self, edge: Option<Blanking>, why: &str) {
-        self.lock_if_nobody_is_here("nothing holds this desktop awake now; it locks itself");
+        self.lock_if_nothing_holds_it_now();
         self.settle_the_idle_watches();
         let Some(edge) = edge else {
             return;
@@ -545,10 +565,12 @@ impl DomicileCompositor {
         match edge {
             Blanking::GoDark => {
                 info!("{why}; this desktop's screens go dark");
+                self.tell_the_chromes_whether_anybody_is_here();
                 self.state_the_connectors();
             }
             Blanking::ComeBack => {
                 info!("{why}; this desktop's screens come back on");
+                self.tell_the_chromes_whether_anybody_is_here();
                 self.state_the_connectors();
             }
         }
@@ -576,7 +598,13 @@ fn window_name(toplevels: &[(String, ToplevelSurface)], surface: &WlSurface) -> 
     .unwrap_or_else(|| id.clone())
 }
 
-/// Every surface of `toplevels` the page shows.
+/// Whether the page shows the window `id`. Not one it hides, nor one whose
+/// client has asked for no configure, as after the client hid it.
+fn is_shown(id: &str, toplevel: &ToplevelSurface, held_frames: &HeldFrames<WlCallback>) -> bool {
+    !held_frames.is_hidden(id) && toplevel.is_initial_configure_sent()
+}
+
+/// Every surface of `toplevels` the page shows. See [`is_shown`].
 ///
 /// The idle clock needs it because an inhibitor on any other surface holds
 /// nothing. A window the page hides, on another workspace or behind a tab, is
@@ -590,7 +618,7 @@ fn desktop_surfaces(
 ) -> Vec<WlSurface> {
     toplevels
         .iter()
-        .filter(|(id, _)| !held_frames.is_hidden(id))
+        .filter(|(id, toplevel)| is_shown(id, toplevel, held_frames))
         .map(|(_, toplevel)| toplevel.wl_surface().clone())
         .collect()
 }

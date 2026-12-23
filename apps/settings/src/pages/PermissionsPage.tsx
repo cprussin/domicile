@@ -72,6 +72,7 @@ export const PermissionsPage = ({
       {settings !== undefined && (
         <Tabs
           defaultValue="permission"
+          label="Show by"
           tabs={[
             {
               content: (

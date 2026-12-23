@@ -769,6 +769,7 @@ describe("BrowserWindow", () => {
     const renderApp = (url: string, fullscreen = false) =>
       render(
         <BrowserWindow
+          barHiddenAt={url}
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -778,7 +779,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={fullscreen}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -851,13 +851,14 @@ describe("BrowserWindow", () => {
     });
 
     // The engine lists the page's current address, so the origin is the one
-    // the window opened at.
-    it("keeps the origin it opened at as the engine lists the page elsewhere", () => {
+    // the window record says its bar was hidden at, not the listed one.
+    it("keeps the origin its bar was hidden at as the engine lists the page elsewhere", () => {
       const { container, rerender } = renderApp("https://music.example/");
       shows(view(container), "https://login.example/sign-in", "secure");
 
       rerender(
         <BrowserWindow
+          barHiddenAt="https://music.example/"
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -867,7 +868,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={false}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -885,6 +885,119 @@ describe("BrowserWindow", () => {
       expect(
         screen.getByRole("status", { name: "Address" }),
       ).toBeInTheDocument();
+    });
+
+    // `address-bar show`. See docs/architecture/WEB-APPS.md.
+    it("draws the full address bar once its bar is shown", () => {
+      const { container } = render(
+        <BrowserWindow
+          behindPanel={false}
+          clickThrough={false}
+          covered={false}
+          depth={0}
+          domicile={silentDomicile}
+          dragging={false}
+          focused
+          frame={FRAME}
+          fullscreen={false}
+          motion="resting"
+          onDescription={noDescription}
+          onFocusRequest={() => undefined}
+          onIcon={noIcon}
+          onMotionEnded={nothingEnded}
+          onPageFullscreen={noFullscreen}
+          onReach={() => undefined}
+          rect={ON_SCREEN}
+          resizing={false}
+          url="https://music.example/"
+          window="1"
+        />,
+      );
+
+      shows(view(container), "https://music.example/album/7", "secure");
+
+      expect(
+        screen.getByRole("combobox", { name: "Address" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("status", { name: "Address" }),
+      ).not.toBeInTheDocument();
+    });
+
+    // `address-bar hide` on a browser window, which then reads as an app's.
+    it("shows the site, read-only, once a hidden bar's page leaves the origin it was hidden at", () => {
+      const { container } = render(
+        <BrowserWindow
+          barHiddenAt="https://docs.rs/"
+          behindPanel={false}
+          clickThrough={false}
+          covered={false}
+          depth={0}
+          domicile={silentDomicile}
+          dragging={false}
+          focused
+          frame={FRAME}
+          fullscreen={false}
+          motion="resting"
+          onDescription={noDescription}
+          onFocusRequest={() => undefined}
+          onIcon={noIcon}
+          onMotionEnded={nothingEnded}
+          onPageFullscreen={noFullscreen}
+          onReach={() => undefined}
+          rect={ON_SCREEN}
+          resizing={false}
+          url="https://docs.rs/std"
+          window="1"
+        />,
+      );
+
+      shows(view(container), "https://github.com/", "secure");
+
+      expect(screen.getByRole("status", { name: "Address" })).toHaveTextContent(
+        "github.com",
+      );
+      expect(
+        screen.queryByRole("combobox", { name: "Address" }),
+      ).not.toBeInTheDocument();
+    });
+
+    // An agent's screenshot and snapshot leave out what is marked.
+    it("marks a private window's read-only address", () => {
+      const { container } = render(
+        <BrowserWindow
+          barHiddenAt="https://docs.rs/"
+          behindPanel={false}
+          clickThrough={false}
+          covered={false}
+          depth={0}
+          domicile={silentDomicile}
+          dragging={false}
+          focused
+          frame={FRAME}
+          fullscreen={false}
+          isPrivate
+          motion="resting"
+          onDescription={noDescription}
+          onFocusRequest={() => undefined}
+          onIcon={noIcon}
+          onMotionEnded={nothingEnded}
+          onPageFullscreen={noFullscreen}
+          onReach={() => undefined}
+          rect={ON_SCREEN}
+          resizing={false}
+          url="https://docs.rs/std"
+          window="1"
+        />,
+      );
+
+      shows(view(container), "https://github.com/", "secure");
+
+      expect(
+        screen
+          .getByRole("status", { name: "Address" })
+          .closest("[data-domicile-private]"),
+      ).not.toBeNull();
     });
   });
 
@@ -1930,15 +2043,16 @@ describe("BrowserWindow", () => {
 
   describe("a browser's keys", () => {
     const keysWindow = ({
+      barHiddenAt,
       covered = false,
       focused = true,
-      isApp = false,
     }: {
+      barHiddenAt?: string;
       covered?: boolean;
       focused?: boolean;
-      isApp?: boolean;
     }) => (
       <BrowserWindow
+        barHiddenAt={barHiddenAt}
         behindPanel={false}
         clickThrough={false}
         covered={covered}
@@ -1948,7 +2062,6 @@ describe("BrowserWindow", () => {
         focused={focused}
         frame={FRAME}
         fullscreen={false}
-        isApp={isApp}
         motion="resting"
         onDescription={noDescription}
         onFocusRequest={() => undefined}
@@ -2033,9 +2146,26 @@ describe("BrowserWindow", () => {
       expect(view(container)).toHaveFocus();
     });
 
+    // Hiding the bar drops the focused field, which must not leave the window
+    // with no keyboard or load its page again.
+    it("keeps its page, and gives it the keyboard, as its bar is hidden from the address", async () => {
+      const { container, rerender } = renderWindow();
+      const page = view(container);
+      guestPresses(page, { ctrlKey: true, key: "l" });
+
+      rerender(keysWindow({ barHiddenAt: "https://example.com" }));
+
+      await waitFor(() => {
+        expect(page).toHaveFocus();
+      });
+      expect(view(container)).toBe(page);
+    });
+
     // As in Chrome, a window with no address bar has nowhere to go.
     it("leaves the keyboard in the page of a window with no address bar", () => {
-      const { container } = render(keysWindow({ isApp: true }));
+      const { container } = render(
+        keysWindow({ barHiddenAt: "https://example.com" }),
+      );
       act(() => {
         view(container).focus();
       });
@@ -2122,37 +2252,38 @@ describe("BrowserWindow", () => {
 
   // The engine sends what was under a right click; the window draws the menu.
   describe("site permissions", () => {
-    const renderWindow = (
-      kind: Pick<
-        ComponentProps<typeof BrowserWindow>,
-        "isApp" | "isPrivate" | "popupWindow"
-      > = {},
-    ) =>
-      render(
-        <BrowserWindow
-          {...kind}
-          behindPanel={false}
-          clickThrough={false}
-          covered={false}
-          depth={0}
-          domicile={silentDomicile}
-          dragging={false}
-          focused
-          frame={FRAME}
-          fullscreen={false}
-          motion="resting"
-          onDescription={noDescription}
-          onFocusRequest={() => undefined}
-          onIcon={noIcon}
-          onMotionEnded={nothingEnded}
-          onPageFullscreen={noFullscreen}
-          onReach={() => undefined}
-          rect={ON_SCREEN}
-          resizing={false}
-          url="https://example.com"
-          window="1"
-        />,
-      );
+    type Kind = Pick<
+      ComponentProps<typeof BrowserWindow>,
+      "barHiddenAt" | "isPrivate" | "popupWindow"
+    >;
+
+    const permissionsWindow = (kind: Kind = {}) => (
+      <BrowserWindow
+        {...kind}
+        behindPanel={false}
+        clickThrough={false}
+        covered={false}
+        depth={0}
+        domicile={silentDomicile}
+        dragging={false}
+        focused
+        frame={FRAME}
+        fullscreen={false}
+        motion="resting"
+        onDescription={noDescription}
+        onFocusRequest={() => undefined}
+        onIcon={noIcon}
+        onMotionEnded={nothingEnded}
+        onPageFullscreen={noFullscreen}
+        onReach={() => undefined}
+        rect={ON_SCREEN}
+        resizing={false}
+        url="https://example.com"
+        window="1"
+      />
+    );
+
+    const renderWindow = (kind: Kind = {}) => render(permissionsWindow(kind));
 
     /** Fires a camera request from the page, recording its answers. */
     const asksForTheCamera = (
@@ -2191,7 +2322,7 @@ describe("BrowserWindow", () => {
 
     // With no address bar there is no panel, and the page waited forever.
     it.each([
-      ["an app window", { isApp: true }],
+      ["a window with its bar hidden", { barHiddenAt: "https://example.com" }],
       ["an extension's popup window", { popupWindow: 7 }],
     ])("answers the page's request over the page in %s", async (_, kind) => {
       const answers: string[] = [];
@@ -2219,6 +2350,22 @@ describe("BrowserWindow", () => {
       asksForTheCamera(view(container), answers);
 
       await userEvent.click(screen.getByRole("button", { name: "Allow" }));
+
+      expect(answers).toStrictEqual(["allow"]);
+    });
+
+    it("keeps asking as the bar is hidden", async () => {
+      const answers: string[] = [];
+      const { container, rerender } = renderWindow();
+      asksForTheCamera(view(container), answers);
+      rerender(permissionsWindow({ barHiddenAt: "https://example.com" }));
+
+      await userEvent.click(
+        within(screen.getByRole("region", { name: "Request" })).getByRole(
+          "button",
+          { name: "Allow" },
+        ),
+      );
 
       expect(answers).toStrictEqual(["allow"]);
     });
@@ -2263,6 +2410,7 @@ describe("BrowserWindow", () => {
       const answers: string[] = [];
       const { container } = render(
         <BrowserWindow
+          barHiddenAt="https://example.com"
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -2272,7 +2420,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={false}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -2324,6 +2471,7 @@ describe("BrowserWindow", () => {
       );
       const { container } = render(
         <BrowserWindow
+          barHiddenAt="https://zoom.us"
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -2339,7 +2487,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={false}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -2389,6 +2536,7 @@ describe("BrowserWindow", () => {
       const answers: string[] = [];
       const { container } = render(
         <BrowserWindow
+          barHiddenAt="http://router.home"
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -2398,7 +2546,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={false}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -2574,6 +2721,7 @@ describe("BrowserWindow", () => {
       const reloads: string[] = [];
       const { container } = render(
         <BrowserWindow
+          barHiddenAt="https://example.invalid"
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -2583,7 +2731,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={false}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -2639,6 +2786,7 @@ describe("BrowserWindow", () => {
       const answers: string[] = [];
       const { container } = render(
         <BrowserWindow
+          barHiddenAt="https://vscode.dev"
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -2648,7 +2796,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={false}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -2699,6 +2846,7 @@ describe("BrowserWindow", () => {
       const answers: string[] = [];
       const { container } = render(
         <BrowserWindow
+          barHiddenAt="https://example.com"
           behindPanel={false}
           clickThrough={false}
           covered={false}
@@ -2708,7 +2856,6 @@ describe("BrowserWindow", () => {
           focused
           frame={FRAME}
           fullscreen={false}
-          isApp
           motion="resting"
           onDescription={noDescription}
           onFocusRequest={() => undefined}
@@ -2769,6 +2916,7 @@ describe("BrowserWindow", () => {
       try {
         const { container } = render(
           <BrowserWindow
+            barHiddenAt="https://example.com"
             behindPanel={false}
             clickThrough={false}
             covered={false}
@@ -2778,7 +2926,6 @@ describe("BrowserWindow", () => {
             focused
             frame={FRAME}
             fullscreen={false}
-            isApp
             motion="arriving-from-end"
             onDescription={noDescription}
             onFocusRequest={() => undefined}
@@ -3252,6 +3399,23 @@ describe("BrowserWindow", () => {
       expect(view(container)).toHaveFocus();
     });
 
+    it("says the count as it changes", async () => {
+      const { container } = renderWindow();
+      findable(view(container));
+      guestPresses(view(container), { ctrlKey: true, key: "f" });
+      // The testing library knows no role for `<search>`.
+      const status = within(
+        findBox().closest("search") as HTMLElement,
+      ).getByRole("status");
+      expect(status.textContent).toBe("");
+
+      await userEvent.type(findBox(), "a");
+      expect(status.textContent).toBe("No matches");
+      finds(view(container), 3, 2);
+
+      expect(status.textContent).toBe("2 of 3 matches");
+    });
+
     it("stops from its close button", async () => {
       const { container } = renderWindow();
       const calls = findable(view(container));
@@ -3562,6 +3726,7 @@ describe("an Electron app's menu bar", () => {
     };
     const rendered = render(
       <BrowserWindow
+        barHiddenAt="https://claude.test/"
         behindPanel={false}
         clickThrough={false}
         covered={false}
@@ -3571,7 +3736,6 @@ describe("an Electron app's menu bar", () => {
         focused
         frame={FRAME}
         fullscreen={false}
-        isApp
         motion="resting"
         onDescription={noDescription}
         onFocusRequest={() => undefined}
@@ -3753,6 +3917,7 @@ describe("an Electron app's views and the keyboard", () => {
     host.openBrowser("https://claude.test/chat", { parent: "1" });
     const requests: string[] = [];
     const props = {
+      barHiddenAt: "https://claude.test/",
       behindPanel: false,
       clickThrough: false,
       covered: false,
@@ -3768,7 +3933,6 @@ describe("an Electron app's views and the keyboard", () => {
       dragging: false,
       frame: FRAME,
       fullscreen: false,
-      isApp: true,
       motion: "resting",
       onDescription: noDescription,
       onFocusRequest: () => {
@@ -3919,6 +4083,7 @@ describe("an Electron app's message box", () => {
     };
     render(
       <BrowserWindow
+        barHiddenAt="https://claude.test/"
         behindPanel={false}
         clickThrough={false}
         covered={false}
@@ -3928,7 +4093,6 @@ describe("an Electron app's message box", () => {
         focused
         frame={FRAME}
         fullscreen={false}
-        isApp
         motion="resting"
         onDescription={noDescription}
         onFocusRequest={() => undefined}
@@ -4030,6 +4194,7 @@ describe("an Electron app's popup menu", () => {
     };
     render(
       <BrowserWindow
+        barHiddenAt="https://claude.test/"
         behindPanel={false}
         clickThrough={false}
         covered={false}
@@ -4039,7 +4204,6 @@ describe("an Electron app's popup menu", () => {
         focused
         frame={FRAME}
         fullscreen={false}
-        isApp
         motion="resting"
         onDescription={noDescription}
         onFocusRequest={() => undefined}
@@ -4105,6 +4269,7 @@ describe("an Electron app's window looks and input", () => {
     host.openBrowser("https://claude.test/");
     const { container } = render(
       <BrowserWindow
+        barHiddenAt="https://claude.test/"
         behindPanel={false}
         clickThrough={false}
         covered={false}
@@ -4114,7 +4279,6 @@ describe("an Electron app's window looks and input", () => {
         focused={false}
         frame={FRAME}
         fullscreen={false}
-        isApp
         motion="resting"
         onDescription={noDescription}
         onFocusRequest={() => undefined}
@@ -4519,6 +4683,35 @@ describe("the address bar's controls and the page behind them", () => {
 
     expect(answers).toStrictEqual(["Gecko"]);
     expect(screen.queryByRole("option", { name: "Gecko" })).toBeNull();
+  });
+
+  // The page gets the keyboard back, not the picker that is gone.
+  it("gives the page the keyboard after its date picker closes", async () => {
+    const { element } = onDesk();
+    fireEvent(
+      element,
+      Object.assign(new Event(WEBVIEW_PICKER_EVENT, { cancelable: true }), {
+        anchorHeight: 20,
+        anchorWidth: 80,
+        anchorX: 10,
+        anchorY: 40,
+        cancel: () => undefined,
+        choose: () => undefined,
+        kind: "date",
+        labels: [],
+        max: "",
+        min: "",
+        options: [],
+        step: "",
+        value: "2026-11-06",
+      }),
+    );
+    const day = await screen.findByRole("button", { name: "November 6, 2026" });
+    expect(day).toHaveFocus();
+
+    await userEvent.click(day);
+
+    expect(element).toHaveFocus();
   });
 
   // The page can leave its site while the panel is open.

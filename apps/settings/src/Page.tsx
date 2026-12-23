@@ -31,7 +31,10 @@ export const Page = ({ children, end, onBack, readOnly, title }: Props) => (
           <ArrowLeftIcon size={16} />
         </IconButton>
       )}
-      <h1 className={titleStyles}>{title}</h1>
+      {/* Takes focus when the control that opened the page is gone. */}
+      <h1 className={titleStyles} tabIndex={-1}>
+        {title}
+      </h1>
       {end}
     </header>
     {readOnly === undefined ? (
@@ -109,6 +112,7 @@ const titleStyles = css({
   letterSpacing: "tight",
   margin: 0,
   minInlineSize: 0,
+  outline: "none",
 });
 
 const temporaryStyles = flex({

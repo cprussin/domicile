@@ -23,6 +23,7 @@ export const Sidebar = ({ onPage, onQuery, page, query }: Props) => (
             <button
               aria-current={isIn(page, id) ? "page" : undefined}
               className={itemStyles}
+              data-lists={id}
               onClick={() => {
                 onPage(id);
               }}

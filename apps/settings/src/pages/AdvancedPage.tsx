@@ -33,9 +33,8 @@ export const AdvancedPage = ({
     <RowGroup title="Browser experiments">
       <OpenRow
         hint="Unfinished features of the browser, which can break sites or the browser itself."
-        onOpen={() => {
-          onPage(PageId.Flags);
-        }}
+        onOpen={onPage}
+        page={PageId.Flags}
         title={PAGES[PageId.Flags].title}
       />
     </RowGroup>

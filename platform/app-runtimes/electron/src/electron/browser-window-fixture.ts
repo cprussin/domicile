@@ -8,6 +8,7 @@ import { createBrowserWindow } from "./browser-window.ts";
 import type { ContextMenuAsked } from "./context-menu.ts";
 import { createIpcMain } from "./ipc-main.ts";
 import { createMenu } from "./menu.ts";
+import type { Network } from "./network.ts";
 import { createPermissions } from "./permissions.ts";
 import { createProtocols } from "./protocol.ts";
 import { createRendererModules } from "./renderer-modules.ts";
@@ -32,6 +33,7 @@ export const setUp = ({ refuse }: { refuse?: (why: string) => never } = {}) => {
     }),
     pkg: {
       appId: "com.example.Notes",
+      esm: false,
       main: "/cache/x/resources/app.asar/main.js",
       name: "notes",
       productName: "Notes",
@@ -39,8 +41,12 @@ export const setUp = ({ refuse }: { refuse?: (why: string) => never } = {}) => {
     },
   });
   const { ipcMain, ...ipc } = createIpcMain();
+  const refused = () => {
+    throw new Error("no test here sends a request");
+  };
+  const network: Network = { connect: refused, fetch: refused };
   const sessions = createSessions(
-    createProtocols((request) => sent.push(request)),
+    createProtocols((request) => sent.push(request), network),
     createWebRequests(
       (message) => sent.push(message),
       () => undefined,
@@ -55,6 +61,7 @@ export const setUp = ({ refuse }: { refuse?: (why: string) => never } = {}) => {
       () => undefined,
     ),
     sessionCreated,
+    network,
   );
   // The default session's file: handler, which every test would start with.
   sent.length = 0;

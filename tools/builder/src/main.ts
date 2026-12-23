@@ -18,7 +18,10 @@ import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
+  renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -38,6 +41,7 @@ import {
   cacheKey,
   manganeseIn,
   missingPackages,
+  neededPackages,
   parseManifest,
   projectOf,
   viteConfigOf,
@@ -139,10 +143,49 @@ const keyOf = (
 const versionFileOf = (domicile: string): string =>
   path.join(domicile, "..", "version");
 
-/** Install the dependencies `project` lists, if any. */
-const installed = (project: string): void => {
-  if (manifestOf(project)?.dependencies !== undefined) {
+/** Install what the project lists, if it has dependencies or a file needs one. */
+const installed = ({ graph, project }: ReturnType<typeof prepared>): void => {
+  if (
+    manifestOf(project)?.dependencies !== undefined ||
+    neededPackages(graph.packages).length > 0
+  ) {
     runBun(project, ["install", "--ignore-scripts", "--frozen-lockfile"]);
+  }
+};
+
+/**
+ * Build `entry` into a directory of its own, and move it to `root` once it is
+ * whole: a build that fails or is killed partway is never taken for a cached
+ * one, and two at once never write over each other.
+ */
+const buildInto = async (
+  root: string,
+  entry: string,
+  domicile: string,
+  config: string | undefined,
+): Promise<void> => {
+  const cache = path.dirname(root);
+  mkdirSync(cache, { recursive: true });
+  const building = mkdtempSync(path.join(cache, "building-"));
+  try {
+    // Imported lazily: vite takes most of a second to load, and a cached
+    // build needs none of it.
+    const { bundle } = await import("./bundle");
+    await bundle(entry, building, domicile, config);
+    const { extractOptions } = await import("./evaluate");
+    await extractOptions(
+      entry,
+      path.join(building, MODULE),
+      path.join(building, OPTIONS),
+      domicile,
+    );
+    // Another build of the same files may have finished first.
+    if (readFile(path.join(root, MODULE)) === undefined) {
+      rmSync(root, { force: true, recursive: true });
+      renameSync(building, root);
+    }
+  } finally {
+    rmSync(building, { force: true, recursive: true });
   }
 };
 
@@ -155,14 +198,9 @@ const build = async (
   const root = path.join(cache, keyOf(read, domicile));
   const cached = readFile(path.join(root, MODULE)) !== undefined;
   if (!cached) {
-    installed(read.project);
+    installed(read);
     say(Step.Bundling());
-    // Imported lazily: vite takes most of a second to load, and a cached
-    // build needs none of it.
-    const { bundle } = await import("./bundle");
-    await bundle(entry, root, domicile, read.config);
-    const { extractOptions } = await import("./evaluate");
-    await extractOptions(entry, path.join(root, OPTIONS), domicile);
+    await buildInto(root, entry, domicile, read.config);
   }
   say(
     Step.Built({
@@ -184,8 +222,9 @@ const serveEntry = async (
   domicile: string,
   cache: string,
 ): Promise<void> => {
-  const { config, graph, project } = prepared(entry);
-  installed(project);
+  const read = prepared(entry);
+  const { config, graph, project } = read;
+  installed(read);
   const { DEV_MODULE, serve } = await import("./serve");
   const serving = await serve({
     cache: path.join(
@@ -220,7 +259,7 @@ const evaluateConfig = async (
   const read = prepared(config);
   const out = path.join(cache, "configs", `${keyOf(read, domicile)}.json`);
   if (readFile(out) === undefined) {
-    installed(read.project);
+    installed(read);
     mkdirSync(path.dirname(out), { recursive: true });
     const { evaluate } = await import("./evaluate");
     await evaluate(config, out, domicile);

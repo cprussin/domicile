@@ -7,6 +7,7 @@ import type { Plugin } from "vite";
 import { build } from "vite";
 
 import { manganeseIn } from "./project";
+import { withViteConfig } from "./vite-config";
 
 /** Imports resolved from Domicile's install instead of the user's project. */
 const FROM_DOMICILE = /^(@domicile-desktop\/[^/]+|react|react-dom)(\/.*)?$/;
@@ -45,14 +46,15 @@ export const bundle = async (
   config?: string,
 ): Promise<void> => {
   const shell = shellBuild({ entry, workspaces: [domicile] });
-  await build({
-    base: "./",
-    build: { ...shell.build, emptyOutDir: true, outDir: out },
-    configFile: config ?? false,
-    logLevel: "error",
-    plugins: [fromDomicile(domicile), ...shell.plugins],
-    root: path.dirname(entry),
-  });
+  await build(
+    await withViteConfig(config, "build", {
+      base: "./",
+      build: { ...shell.build, emptyOutDir: true, outDir: out },
+      logLevel: "error",
+      plugins: [fromDomicile(domicile), ...shell.plugins],
+      root: path.dirname(entry),
+    }),
+  );
 };
 
 /**

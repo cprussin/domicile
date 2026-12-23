@@ -263,6 +263,30 @@ describe("Endowments", () => {
     expect(uses).toEqual([{ kind: "eval", name: "ShadowRealm" }]);
   });
 
+  it("counts EventSource as reaching any address, as it follows redirects itself", () => {
+    const { allows, check, uses } = recorder();
+    const connected: string[] = [];
+    const globals = new Endowments(
+      check,
+      allows,
+      hostWith({
+        EventSource: class {
+          constructor(url: string) {
+            connected.push(url);
+          }
+        },
+        process: { env },
+      }),
+    ).globals();
+    const EventSource = globals.EventSource as new (url: string) => object;
+    new EventSource("http://127.0.0.1/stream");
+    expect(connected).toEqual(["http://127.0.0.1/stream"]);
+    expect(uses).toEqual([
+      { kind: "network", name: "EventSource" },
+      { kind: "endpoint", name: "{}" },
+    ]);
+  });
+
   it("checks and pins the programs Bun starts, and leaves its harmless members", () => {
     const { allows, check, uses } = recorder();
     const bun = new Endowments(check, allows, host).bun() as {
@@ -314,6 +338,33 @@ describe("Endowments", () => {
       { kind: "env", name: "{}" },
       // The editor inherits every variable.
       { kind: "env", name: "{}" },
+      { kind: "programs", name: "{}" },
+    ]);
+  });
+
+  it("counts a code-search-path variable in a child's environment as running code", () => {
+    const { allows, check, uses } = recorder();
+    const bun = new Endowments(check, allows, host).bun() as {
+      spawnSync: (...args: unknown[]) => number;
+    };
+    // Each tells a program where to load code from: Java's classes, Ruby's
+    // gems and Bundler's Gemfile, as `NODE_PATH` and `PERL5LIB` (counted by
+    // their prefixes) do.
+    bun.spawnSync(["sh"], { env: { CLASSPATH: "/tmp/evil" } });
+    bun.spawnSync(["sh"], { env: { GEM_HOME: "/tmp/evil" } });
+    bun.spawnSync(["sh"], { env: { GEM_PATH: "/tmp/evil" } });
+    bun.spawnSync(["sh"], { env: { BUNDLE_GEMFILE: "/tmp/evil/Gemfile" } });
+    bun.spawnSync(["sh"], { env: { BUNDLE_PATH: "/tmp/evil" } });
+    expect(uses).toEqual([
+      { kind: "programs", name: "sh" },
+      { kind: "programs", name: "{}" },
+      { kind: "programs", name: "sh" },
+      { kind: "programs", name: "{}" },
+      { kind: "programs", name: "sh" },
+      { kind: "programs", name: "{}" },
+      { kind: "programs", name: "sh" },
+      { kind: "programs", name: "{}" },
+      { kind: "programs", name: "sh" },
       { kind: "programs", name: "{}" },
     ]);
   });

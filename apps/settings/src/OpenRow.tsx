@@ -4,6 +4,7 @@ import { useId } from "react";
 
 import { css } from "../styled-system/css";
 import { flex } from "../styled-system/patterns";
+import type { PageId } from "./pages";
 
 type Props = {
   icon?: ReactNode;
@@ -11,19 +12,24 @@ type Props = {
   hint?: string | undefined;
   /** What it says at its end, such as how many it opens onto. */
   detail?: string | undefined;
-  onOpen: () => void;
+  /** The page it opens. */
+  page: PageId;
+  onOpen: (page: PageId) => void;
 };
 
 /** A row that opens another page. */
-export const OpenRow = ({ detail, hint, icon, onOpen, title }: Props) => {
+export const OpenRow = ({ detail, hint, icon, onOpen, page, title }: Props) => {
   const id = useId();
   return (
     <button
       aria-describedby={`${id}-hint ${id}-detail`}
       aria-labelledby={`${id}-title`}
       className={rowStyles}
+      data-opens={page}
       data-row=""
-      onClick={onOpen}
+      onClick={() => {
+        onOpen(page);
+      }}
       type="button"
     >
       {icon}

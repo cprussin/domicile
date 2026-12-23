@@ -68,6 +68,21 @@ describe("endpointsIn", () => {
     expect(endpointsIn("a.rs", 'const A: &str = "wss://a.org/s";')).toEqual([
       "wss://a.org/s",
     ]);
+    expect(endpointsIn("a.mts", '"https://a.org/m"')).toEqual([
+      "https://a.org/m",
+    ]);
+  });
+
+  it("reads JSON code can import, but not a manifest or a schema's name", () => {
+    const line = '  "collector": "https://a.org/c",';
+    expect(endpointsIn("src/a.json", line)).toEqual(["https://a.org/c"]);
+    expect(endpointsIn("x/package.json", line)).toEqual([]);
+    expect(endpointsIn("a.json", '  "$schema": "https://a.org/s",')).toEqual(
+      [],
+    );
+    expect(
+      endpointsIn("a.json", '{ "$schema": "https://a.org/s", "x": 1 }'),
+    ).toEqual(["https://a.org/s"]);
   });
 
   it("reads an address with no scheme, and a style sheet's escaped one", () => {
@@ -90,6 +105,8 @@ describe("endpointsIn", () => {
     expect(endpointsIn("a.test.ts", '"https://a.org"')).toEqual([]);
     expect(endpointsIn("tests/a.rs", '"https://a.org"')).toEqual([]);
     expect(endpointsIn("site/a.tsx", '"https://a.org"')).toEqual([]);
+    expect(endpointsIn("work/a.tsx", '"https://a.org"')).toEqual([]);
+    expect(endpointsIn("workspace/a.tsx", '"https://a.org"')).not.toEqual([]);
     expect(endpointsIn("a.md", "https://a.org")).toEqual([]);
     expect(endpointsIn("a.ts", "// https://a.org")).toEqual([]);
     expect(endpointsIn("a.ts", 'f("x"); // see https://a.org')).toEqual([]);

@@ -50,6 +50,7 @@ import {
   useConfigOverrides,
   withOverrides,
 } from "./temporary-changes";
+import { useFocusAcrossPages } from "./useFocusAcrossPages";
 import { useSettingsFiles } from "./useSettingsFiles";
 import { writtenOver } from "./written-over";
 
@@ -64,7 +65,7 @@ type Props = {
 };
 
 /** What is open: a place, and the setting on it that a search found. */
-type Opened = Place & {
+export type Opened = Place & {
   setting: string | undefined;
 };
 
@@ -84,6 +85,7 @@ export const App = ({ clock = Date.now, extensions, host }: Props) => {
     return place === undefined ? undefined : { ...place, setting: undefined };
   });
   const page = opened?.page ?? PageId.Appearance;
+  const layout = useFocusAcrossPages(opened);
   const [query, setQuery] = useState("");
   const searching = query.trim() !== "";
   const openPlace = useCallback((place: Place, setting?: string) => {
@@ -162,7 +164,7 @@ export const App = ({ clock = Date.now, extensions, host }: Props) => {
   return (
     <Toaster.Provider toastManager={toasts}>
       <div className={windowStyles}>
-        <div className={layoutStyles}>
+        <div className={layoutStyles} ref={layout}>
           <div
             className={paneStyles}
             data-away={opened === undefined ? undefined : ""}

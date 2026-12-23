@@ -31,9 +31,13 @@ export const Shell = mount(Desktop);
   puts around `Desktop`. Outside it, it throws.
 - It shows one dialog at a time, oldest first, over the app that asked.
 - Pass `holdKeyboard` to take the keyboard off your windows while a dialog is
-  up. It is called when one appears; call the function it returns when the
-  last goes. Without it, the app that asked keeps the keyboard and gets every
+  up. It is called with the dialog's screen, and the function it returns when
+  the dialog goes or lets go of the keyboard. Without it, the app that asked keeps the keyboard and gets every
   key a dialog does not take, such as typing into a file chooser.
+- A dialog stays on the screen it opened on. Pass `visit`, a new
+  `{ screen, takesDialogs: false }` each time the user presses or moves the
+  focus to another screen, so the dialog lets go of the keyboard until they
+  come back. The screenshot dialog covers every screen.
 - It refuses every request kind it has no dialog for. The app gets response
   `2` and stops waiting.
 - What each request becomes depends on the shell:
@@ -227,7 +231,7 @@ One request channel carries all dialogs. Each interface's backend builds on it.
 - **File filters become extensions.** The picker matches extensions, so the
   compositor turns each glob (`*.[pP][nN][gG]` is `png`) and MIME type (through
   shared-mime-info's `globs2`) into a list. A filter with no extension, such as
-  `Makefile`, is left out. The shell answers with paths and a filter index; the
+  `Makefile`, is left out; `*` and `*.*` match any file. The shell answers with paths and a filter index; the
   compositor answers the portal with `file://` URIs and the original filter.
 - **Dialogs name the app.** The frontend's `app_id`, and a ScreenCast
   window's Wayland `app_id`, resolve in the shell through
@@ -239,6 +243,12 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   app").
 - **Account shows what is shared.** The compositor looks the user up before
   asking; the dialog shows the name and picture.
+- **Notification bodies are plain text.** A `markup-body` is shown without its
+  tags when there is no `body`.
+- **What a frontend holds ends with it.** One that leaves the bus closes none
+  of its requests and sessions, so the compositor ends them: dialogs,
+  inhibitors, casts, remote control, captures and shortcuts
+  (`domicile_portal::frontends`).
 - **AppChooser offers the frontend's `choices`.** The shell names them from
   their desktop entries and picks `last_choice`, else the first default
   `mimeapps.list` gives the type (`domicile-mimeapps.list` first). The
@@ -315,8 +325,10 @@ One request channel carries all dialogs. Each interface's backend builds on it.
     captured motion is the change between reported points, which stops at
     the screen's edge. Relative motion past the edge needs an engine change.
     No touchscreen capture.
-  - A Clipboard paste hands the application the pasting client's pipe, so the
-    data never passes through the compositor.
+  - A Clipboard paste hands the application the pasting client's pipe.
+  - The compositor also reads the text and image of an application's offer, as
+    it reads a client's copy, for the clipboard history and for pastes into
+    browser windows.
 - **Grants live in the frontend's `PermissionStore`.** Domicile stores only
   ScreenCast and RemoteDesktop restore tokens and the global shortcut choices,
   under `$XDG_STATE_HOME/domicile/`.
@@ -408,7 +420,9 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   closes, so there is nothing to preview. Gtk's backend has none either.
 - **Print speaks IPP itself.** `domicile_portal_print::ipp` encodes the few message
   shapes CUPS needs, rather than adding the `ipp` crate and its HTTP stack. A
-  token's choice lives in memory until `Print` takes it.
+  token's choice lives in memory until `Print` takes it. Page ranges go to
+  CUPS only without a token: with one, the application has already printed
+  just those pages into its document, as GTK does.
 - **Save to PDF is a destination.** The dialog lists it after CUPS's
   printers, and alone when there are none. The shell's file picker chooses
   the file. GTK's settings say "Print to File" with that `output-uri`, and
