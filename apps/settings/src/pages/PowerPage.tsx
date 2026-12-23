@@ -18,7 +18,7 @@ export const PowerPage = ({
     <Page readOnly={readOnly} title={title}>
       <RowGroup>
         <SettingRow
-          hint="With no input for this long, the screens go dark. Empty is never."
+          hint="The screens go dark after this long untouched. Empty keeps them on."
           path={["idle", "blank_after_seconds"]}
           title="Blank the screens after"
         >
@@ -34,7 +34,7 @@ export const PowerPage = ({
       </RowGroup>
       <RowGroup title="Lock">
         <SettingRow
-          hint="With no input for this long, the desktop locks, on its own clock from blanking. Empty is only when the shell asks."
+          hint="The desktop locks after this long untouched. Empty locks it only when you do."
           path={["idle", "lock_after_seconds"]}
           title="Lock after"
         >
@@ -50,8 +50,8 @@ export const PowerPage = ({
         <SettingRow
           hint={
             temporary
-              ? "Your password unlocks the desktop, checked by this PAM service in /etc/pam.d. Empty is domicile. It changes only in your config, so nothing here can loosen the lock."
-              : "Your password unlocks the desktop, checked by this PAM service in /etc/pam.d. Empty is domicile. Applies when saved; saving never unlocks a locked desktop."
+              ? "What checks your password, a file in /etc/pam.d. Empty uses domicile. It changes only in your config, so nothing here can loosen the lock."
+              : "What checks your password, a file in /etc/pam.d. Empty uses domicile. Applies as you save it, and never unlocks a locked desktop."
           }
           path={["lock", "pam_service"]}
           title="PAM service"

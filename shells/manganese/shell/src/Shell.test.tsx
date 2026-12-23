@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { Err, Ok } from "@cprussin/option-result";
 import { useBar } from "@domicile-desktop/manganese-bar/bar-context";
 import type { BarLayout } from "@domicile-desktop/manganese-bar/bar-layout";
 import { useKeepsKeyboard } from "@domicile-desktop/manganese-bar/panel-keyboard";
@@ -23,18 +24,29 @@ import type { TabRailControls } from "@domicile-desktop/manganese-window-managem
 import { GrabCursor } from "@domicile-desktop/manganese-window-management/useGrabCursor";
 import { movingStyles } from "@domicile-desktop/manganese-window-management/window-styles";
 import { APP_TAG_NAME } from "@domicile-desktop/sdk/app-element";
+import { AppReuse } from "@domicile-desktop/sdk/desktop/browser";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import type { Display } from "@domicile-desktop/sdk/desktop/displays";
 import type { FileSearch } from "@domicile-desktop/sdk/desktop/files";
-import type {
-  DomicileDisplay,
-  DomicileHostEventMap,
-  DomicileWindow,
-} from "@domicile-desktop/sdk/domicile-host";
-import type { DomicileState } from "@domicile-desktop/sdk/fake-host";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import type { Gesture } from "@domicile-desktop/sdk/desktop/gestures";
+import type { ClientWindow } from "@domicile-desktop/sdk/desktop/windows";
+import type { DesktopState } from "@domicile-desktop/sdk/fake-desktop";
+import { FakeDesktop, fakeListening } from "@domicile-desktop/sdk/fake-desktop";
+import { InhibitorAction } from "@domicile-desktop/sdk/inhibitor-action";
 import { KeyAction } from "@domicile-desktop/sdk/key-action";
+import type { Keymaps } from "@domicile-desktop/sdk/keymap-choice";
+import { KeymapChoice } from "@domicile-desktop/sdk/keymap-choice";
+import type { Notification } from "@domicile-desktop/sdk/notification";
 import type { ShellKeybindings } from "@domicile-desktop/sdk/own-keybindings";
-import { SystemErrorKind } from "@domicile-desktop/sdk/system";
+import type { PortalRequest as PortalRequestType } from "@domicile-desktop/sdk/portal";
+import {
+  PortalAnswer,
+  PortalAnswerKind,
+  PortalRequest,
+} from "@domicile-desktop/sdk/portal";
+import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
+import type { InstalledApp, UnlockRefused } from "@domicile-desktop/sdk/system";
+import { SystemErrorKind, UnlockRefusal } from "@domicile-desktop/sdk/system";
 import {
   WEBVIEW_CONTEXT_MENU_EVENT,
   WEBVIEW_DESCRIPTION_CHANGE_EVENT,
@@ -46,7 +58,7 @@ import { standaloneThemeSource } from "@domicile-desktop/sdk-component-library/s
 import { DomicileProvider } from "@domicile-desktop/sdk-react/domicile-provider";
 import { sharedWatch } from "@domicile-desktop/sdk-react/shared-watch";
 import {
-  answerSystemCalls,
+  answerBacklight,
   THINKPAD_BACKLIGHT,
 } from "@domicile-desktop/system-backlight/fixture";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
@@ -73,7 +85,7 @@ import { Shell } from "./Shell";
 
 // Displays in the engine's shape, so every render exercises the mapping in
 // `screens/host-displays.ts`. Two landscape monitors side by side.
-const LEFT: DomicileDisplay = {
+const LEFT: Display = {
   adaptiveSync: "unsupported",
   hdr: "unsupported",
   height: 1080,
@@ -90,7 +102,7 @@ const LEFT: DomicileDisplay = {
   y: 0,
 };
 
-const RIGHT: DomicileDisplay = {
+const RIGHT: Display = {
   adaptiveSync: "unsupported",
   hdr: "unsupported",
   height: 1024,
@@ -141,8 +153,8 @@ const dialogBox = (): { left: string; width: string } => {
  * {@link holds} sets the index contents.
  */
 class Desk {
-  readonly fake = new FakeDomicileHost();
-  readonly domicile: Domicile;
+  readonly fake = new FakeDesktop();
+  readonly domicile: Domicile = this.fake.domicile;
 
   /** The files the host's index holds, or `undefined` until a test sets it. */
   #home: readonly string[] | undefined;
@@ -157,19 +169,14 @@ class Desk {
   }[] = [];
 
   constructor() {
-    const asked = this.#asked;
-    const searchFiles = (query: string) => {
-      this.fake.calls.push(["searchFiles", query]);
-      return new Promise<FileSearch>((settle) => {
-        asked.push({ query, settle });
-        this.#answer();
-      });
-    };
-    const { domicile } = this.fake;
-    this.domicile = {
-      ...domicile,
-      files: { ...domicile.files, search: searchFiles },
-    };
+    this.fake.answer(
+      "files.search",
+      (query) =>
+        new Promise<FileSearch>((settle) => {
+          this.#asked.push({ query, settle });
+          this.#answer();
+        }),
+    );
   }
 
   get calls() {
@@ -177,23 +184,23 @@ class Desk {
   }
 
   /** The host describes the desktop. */
-  describes(displays: readonly DomicileDisplay[]): void {
-    this.set({ displays });
+  describes(displays: readonly Display[]): void {
+    this.set({ displays: { list: displays } });
   }
 
-  set(changes: Partial<DomicileState>): void {
+  set(changes: DesktopState): void {
     act(() => {
       this.fake.set(changes);
     });
   }
 
-  appear(appId: string, fields: Partial<DomicileWindow> = {}): void {
+  appear(appId: string, fields: Partial<ClientWindow> = {}): void {
     act(() => {
       this.fake.appear(appId, fields);
     });
   }
 
-  change(appId: string, fields: Partial<DomicileWindow>): void {
+  change(appId: string, fields: Partial<ClientWindow>): void {
     act(() => {
       this.fake.change(appId, fields);
     });
@@ -212,7 +219,7 @@ class Desk {
    */
   engineOpens(
     url: string,
-    options: Parameters<FakeDomicileHost["openBrowser"]>[1] = {},
+    options: Parameters<FakeDesktop["openBrowser"]>[1] = {},
   ): void {
     act(() => {
       this.fake.openBrowser(url, options);
@@ -222,7 +229,7 @@ class Desk {
   /** Starts or ends a capture of browser window `id`'s page, as the engine does. */
   engineCaptures(id: string, captured = true): void {
     act(() => {
-      this.fake.captureBrowser(id, captured);
+      this.fake.changeBrowser(id, { isCaptured: captured });
     });
   }
 
@@ -240,13 +247,16 @@ class Desk {
     });
   }
 
-  dispatch<T extends keyof DomicileHostEventMap>(
-    type: T,
-    fields: Partial<Omit<DomicileHostEventMap[T], keyof Event>>,
-  ): void {
+  /** The user presses `chord`, which the shell grabbed. */
+  press(chord: string): void {
     act(() => {
-      this.fake.dispatch(type, fields);
+      this.fake.press(chord);
     });
+  }
+
+  /** Applications' dialogs, waiting on the user. */
+  requests(...requests: PortalRequestType[]): void {
+    this.set({ portals: { capturing: [], requests } });
   }
 
   /** Sets the index contents and answers every pending search. */
@@ -302,7 +312,7 @@ let domicile: Desk;
  * completed handshake. Pass `undefined` to test the gap.
  */
 const renderingShell = async (
-  desktop: readonly DomicileDisplay[] | undefined,
+  desktop: readonly Display[] | undefined,
   bar?: BarLayout,
   keybindings: ShellKeybindings = MANGANESE_KEYS,
   inboxes?: readonly Inbox[],
@@ -311,7 +321,7 @@ const renderingShell = async (
 ) => {
   domicile = new Desk();
   if (desktop !== undefined) {
-    domicile.fake.set({ displays: desktop });
+    domicile.fake.set({ displays: { list: desktop } });
   }
   const client = domicile.domicile;
   // A standalone theme, so these tests do not depend on the host theme
@@ -335,14 +345,14 @@ const renderingShell = async (
 };
 
 /** The chrome on an already described desktop. */
-const renderShell = (desktop: readonly DomicileDisplay[] = [LEFT]) =>
+const renderShell = (desktop: readonly Display[] = [LEFT]) =>
   renderingShell(desktop);
 
 /**
  * The chrome on `desktop`, outside strict mode, for tests that count what it
  * asks the desktop for. Strict mode runs every effect twice in development.
  */
-const renderCountedShell = (desktop: readonly DomicileDisplay[] = [LEFT]) =>
+const renderCountedShell = (desktop: readonly Display[] = [LEFT]) =>
   renderingShell(desktop, undefined, MANGANESE_KEYS, undefined, false);
 
 /** The chrome before any desktop is described, or with no host at all. */
@@ -370,7 +380,7 @@ const clientAppears = (appId: string, title = appId): void => {
 };
 
 /** A notification as the engine holds one. */
-const arrived = (id: number, summary: string) => ({
+const arrived = (id: number, summary: string): Notification => ({
   actions: [],
   appName: "chat.example.com",
   body: "",
@@ -420,6 +430,22 @@ const WORKSPACE_KEYS = [
   "equal",
   "asterisk",
 ] as const;
+
+/** An application that opens text files. */
+const EDITOR: InstalledApp = {
+  command: ["editor"],
+  comment: undefined,
+  genericName: undefined,
+  icon: undefined,
+  id: "editor.desktop",
+  keywords: [],
+  mimeTypes: ["text/plain"],
+  name: "Editor",
+  noDisplay: false,
+  preview: undefined,
+  terminal: false,
+  windowClass: undefined,
+};
 
 /** A desk with no omitted applications and no bookmarks. */
 const NO_APPLICATIONS: ApplicationsConfig = { bookmarks: [], omit: [] };
@@ -480,9 +506,7 @@ const MANGANESE_KEYS: ShellKeybindings = {
  * as a `shortcut` naming the chord as it was grabbed.
  */
 const press = (keysym: string, shift = false): void => {
-  domicile.dispatch("shortcut", {
-    chord: `${shift ? "Shift+" : ""}Meta+${keysym}`,
-  });
+  domicile.press(`${shift ? "Shift+" : ""}Meta+${keysym}`);
 };
 
 /** Moves the pointer on the page; crossings are judged against it. */
@@ -508,7 +532,7 @@ const crossInto = (element: HTMLElement, x: number, y: number): void => {
 const warpedTo = (): readonly [x: number, y: number] => {
   const asked = [...domicile.calls]
     .reverse()
-    .find(([kind]) => kind === "warpPointer");
+    .find(([kind]) => kind === "pointer.warp");
   const x = asked?.[1];
   const y = asked?.[2];
   if (typeof x !== "number" || typeof y !== "number") {
@@ -529,22 +553,8 @@ const pageHolds = (held: { meta?: boolean; shift?: boolean }): void => {
   });
 };
 
-/** Answers the last system call that was `call`, as the compositor would. */
-const answer = (call: object, ...lines: object[]): void => {
-  const asked = domicile.calls.findLast(
-    ([method, , request]) =>
-      method === "callSystem" && request === JSON.stringify(call),
-  );
-  if (asked === undefined) {
-    throw new Error(`test: the shell never asked ${JSON.stringify(call)}`);
-  } else {
-    for (const line of lines) {
-      domicile.fake.dispatch("system", {
-        data: JSON.stringify({ id: asked[1], ...line }),
-      });
-    }
-  }
-};
+/** Lets the calls just answered reach the shell. */
+const settled = () => new Promise((done) => setTimeout(done, 0));
 
 /** The visible windows, by app ID or window label. */
 const windowsOnScreen = (container: HTMLElement): string[] =>
@@ -601,12 +611,17 @@ const faceOf = (bar: HTMLElement): HTMLElement => {
 /** A tab's longest wait before its card opens: a full-width tab's. */
 const TAB_CARD_REST_MS = 800;
 
-/** Every request the shell sent the system, parsed. */
-const systemCalls = (): unknown[] =>
-  domicile.calls.flatMap(([method, , request]) =>
-    method === "callSystem" && typeof request === "string"
-      ? [JSON.parse(request)]
-      : [],
+/** Answers the backlight, and lets the shell read it. */
+const answersBacklight = () =>
+  act(async () => {
+    answerBacklight(domicile.fake, THINKPAD_BACKLIGHT);
+    await settled();
+  });
+
+/** The windows the shell asked for a picture of. */
+const previewed = () =>
+  domicile.calls.flatMap((call) =>
+    call[0] === "capture.preview" ? [call[1]] : [],
   );
 
 /** Every title bar's window, from the start of the strip. */
@@ -841,6 +856,19 @@ const browserWindow = (container: HTMLElement): HTMLElement => {
   }
 };
 
+/** An application asking to use the camera. */
+const CAMERA = PortalRequest.Access(
+  { appId: "org.example.App", id: 1, parentAppId: undefined },
+  {
+    body: "",
+    denyLabel: undefined,
+    destructive: false,
+    grantLabel: undefined,
+    subtitle: "",
+    title: "Use the camera?",
+  },
+);
+
 /** The compositor reports the clipboard history, newest first. */
 const copied = (
   entries: readonly {
@@ -851,7 +879,7 @@ const copied = (
     thumbnail: string;
   }[],
 ): void => {
-  domicile.set({ clipboard: entries });
+  domicile.set({ clipboard: { entries } });
 };
 
 /** An extension whose click fires `action.onClicked`. */
@@ -866,30 +894,32 @@ const POPPED = "ponmlkjihgfedcbaponmlkjihgfedcba";
  */
 const extensionsInstalled = (popped = true): void => {
   domicile.set({
-    extensions: [
-      {
-        badgeColor: "#00000000",
-        badgeText: "",
-        enabled: true,
-        icon: "data:image/png;base64,iVBORw0KGgo=",
-        id: CLICKED,
-        name: "Clicked",
-        popup: null,
-        profile: "default",
-        title: "Clicked",
-      },
-      {
-        badgeColor: "#00000000",
-        badgeText: "",
-        enabled: popped,
-        icon: "data:image/png;base64,iVBORw0KGgo=",
-        id: POPPED,
-        name: "Popped",
-        popup: `chrome-extension://${POPPED}/popup.html`,
-        profile: "default",
-        title: "Popped",
-      },
-    ],
+    extensions: {
+      list: [
+        {
+          badgeColor: "#00000000",
+          badgeText: "",
+          enabled: true,
+          icon: "data:image/png;base64,iVBORw0KGgo=",
+          id: CLICKED,
+          name: "Clicked",
+          popup: undefined,
+          profile: "default",
+          title: "Clicked",
+        },
+        {
+          badgeColor: "#00000000",
+          badgeText: "",
+          enabled: popped,
+          icon: "data:image/png;base64,iVBORw0KGgo=",
+          id: POPPED,
+          name: "Popped",
+          popup: `chrome-extension://${POPPED}/popup.html`,
+          profile: "default",
+          title: "Popped",
+        },
+      ],
+    },
   });
 };
 
@@ -1101,7 +1131,7 @@ describe("Shell", () => {
 
       act(() => {
         domicile.fake.set({
-          shellOptions: '{"clock":{"format":"12h","seconds":false}}',
+          shell: { options: { clock: { format: "12h", seconds: false } } },
         });
       });
 
@@ -1114,7 +1144,7 @@ describe("Shell", () => {
       await renderShell();
 
       act(() => {
-        domicile.fake.set({ shellOptions: '{"font":"DejaVu Sans"}' });
+        domicile.fake.set({ shell: { options: { font: "DejaVu Sans" } } });
       });
 
       expect(
@@ -1128,7 +1158,7 @@ describe("Shell", () => {
 
       act(() => {
         domicile.fake.set({
-          shellOptions: '{"theme":{"colors":{"background":"#000000"}}}',
+          shell: { options: { theme: { colors: { background: "#000000" } } } },
         });
       });
 
@@ -1140,7 +1170,7 @@ describe("Shell", () => {
         "#000000",
       );
       act(() => {
-        domicile.fake.set({ shellOptions: "{}" });
+        domicile.fake.set({ shell: { options: {} } });
       });
       expect(overrides?.sheet?.cssRules).toHaveLength(0);
     });
@@ -1172,13 +1202,13 @@ describe("Shell", () => {
         right: [],
       });
       clientAppears("term");
-      domicile.set({ notifications: [] });
+      domicile.set({ notifications: { list: [] } });
       const before = { ...drawn };
 
       domicile.change("term", { title: "vim" });
       expect(drawn).toEqual(before);
 
-      domicile.set({ notifications: [arrived(7, "New message")] });
+      domicile.set({ notifications: { list: [arrived(7, "New message")] } });
       // The unread count changes; the bar's screen does not.
       await waitFor(() => {
         expect(drawn.unread).toBeGreaterThan(before.unread);
@@ -1243,7 +1273,7 @@ describe("Shell", () => {
     it("shows the brightness /sys says in quick settings", async () => {
       await renderShell();
 
-      await act(() => answerSystemCalls(domicile.fake, THINKPAD_BACKLIGHT));
+      await answersBacklight();
       await userEvent.click(
         screen.getByRole("button", { name: "Quick settings" }),
       );
@@ -1258,17 +1288,11 @@ describe("Shell", () => {
 
       await waitFor(() => {
         expect(
-          domicile.calls.flatMap(([method, , request]) =>
-            method === "callSystem" && typeof request === "string"
-              ? [JSON.parse(request)]
-              : [],
-          ),
-        ).toContainEqual(
-          expect.objectContaining({
-            argv: ["pactl", "-f", "json", "subscribe"],
-            call: "spawn",
-          }),
-        );
+          domicile.calls.map(([call, argv]) => [call, argv]),
+        ).toContainEqual([
+          "processes.spawn",
+          ["pactl", "-f", "json", "subscribe"],
+        ]);
       });
     });
 
@@ -1280,16 +1304,18 @@ describe("Shell", () => {
 
       // Each service's watch hears the bus's names for itself, to see the
       // service stop and start.
-      const requests = domicile.calls.flatMap(([method, , request]) =>
-        method === "callSystem" &&
-        typeof request === "string" &&
-        !request.includes("NameOwnerChanged")
-          ? [request]
-          : [],
-      );
+      const listened = domicile.calls
+        .filter(
+          ([call]) =>
+            call === "processes.spawn" ||
+            call === "files.watchDevices" ||
+            call === "dbus.match",
+        )
+        .map((call) => JSON.stringify(call))
+        .filter((call) => !call.includes("NameOwnerChanged"));
 
-      expect(requests).toContainEqual(expect.stringContaining('"pactl"'));
-      expect(requests).toEqual([...new Set(requests)]);
+      expect(listened).toContainEqual(expect.stringContaining('"pactl"'));
+      expect(listened).toEqual([...new Set(listened)]);
     });
 
     it("draws no meter until UPower answers", async () => {
@@ -1375,7 +1401,7 @@ describe("Shell", () => {
 
       expect(
         domicile.calls.flatMap(([method, name]) =>
-          method === "registerShaderEffect" ? [name] : [],
+          method === "effects.register" ? [name] : [],
         ),
       ).toStrictEqual(["depth-of-field", "slide-blur", "frost", "theme-wipe"]);
     });
@@ -1384,33 +1410,26 @@ describe("Shell", () => {
   describe("virtual monitors", () => {
     it("are added by `virtual-monitor add` and removed by `virtual-monitor remove`", async () => {
       await renderShell();
-      press("m");
-      const [, id] =
-        domicile.calls.find(
-          ([method, , request]) =>
-            method === "callSystem" &&
-            typeof request === "string" &&
-            request.includes('"virtual_monitor"'),
-        ) ?? [];
-      expect(id).toBeDefined();
+      const removed: string[] = [];
+      domicile.fake.answer("displays.addVirtual", () =>
+        Ok({
+          ended: new Promise(() => undefined),
+          output: "virtual-1",
+          remove: () => {
+            removed.push("virtual-1");
+          },
+          resize: () => undefined,
+        }),
+      );
       await act(async () => {
-        domicile.fake.dispatch("system", {
-          data: JSON.stringify({
-            id,
-            reply: { kind: "virtual_monitor", output: "virtual-1" },
-            type: "system_reply",
-          }),
-        });
-        await Promise.resolve();
+        domicile.fake.press("Meta+m");
+        await settled();
       });
+      expect(removed).toEqual([]);
 
       press("m", true);
 
-      expect(domicile.calls).toContainEqual([
-        "callSystem",
-        id,
-        JSON.stringify({ call: "unwatch" }),
-      ]);
+      expect(removed).toEqual(["virtual-1"]);
     });
   });
 
@@ -1433,7 +1452,7 @@ describe("Shell", () => {
     it("floats a page's video over the windows, but not on the lock screen", async () => {
       const { container } = await renderShell();
       act(() => {
-        domicile.fake.set({ pictureInPictureVideos: [VIDEO] });
+        domicile.fake.set({ pictureInPicture: { videos: [VIDEO] } });
       });
 
       expect(
@@ -1441,7 +1460,7 @@ describe("Shell", () => {
       ).not.toBeNull();
 
       act(() => {
-        domicile.fake.set({ locked: true });
+        domicile.fake.set({ session: { locked: true } });
       });
 
       expect(container.querySelector("app[picture-in-picture]")).toBeNull();
@@ -1452,33 +1471,18 @@ describe("Shell", () => {
     it("says why the compositor refused a passphrase, and how long to wait", async () => {
       await renderShell();
       act(() => {
-        domicile.fake.set({ locked: true });
+        domicile.fake.set({ session: { locked: true } });
       });
-      const [, id] =
-        domicile.calls.find(
-          ([method, , request]) =>
-            method === "callSystem" &&
-            request === JSON.stringify({ call: "unlock_refusals" }),
-        ) ?? [];
-      const say = (line: object) => {
-        domicile.fake.dispatch("system", {
-          data: JSON.stringify({ id, ...line }),
-        });
-      };
+      const refusals = fakeListening<UnlockRefused>();
+      domicile.fake.answer("session.unlockRefusals", refusals.answer);
 
       await act(async () => {
-        say({ reply: { kind: "started" }, type: "system_reply" });
-        await Promise.resolve();
-        say({
-          event: {
-            failures: 3,
-            kind: "unlock_refused",
-            refusal: "too_soon",
-            retry_in_ms: 20_000,
-          },
-          type: "system_event",
+        refusals.say({
+          failures: 3,
+          refusal: UnlockRefusal.TooSoon,
+          retryInMs: 20_000,
         });
-        await new Promise((settled) => setTimeout(settled, 0));
+        await settled();
       });
 
       // The wait is read off a ticking clock, so allow the second it may lag.
@@ -1563,7 +1567,7 @@ describe("Shell", () => {
         screen.getByRole("option", { name: "ssh-rsa AAAA" }).click();
       });
 
-      expect(domicile.calls).toContainEqual(["copyClipboardEntry", 7]);
+      expect(domicile.calls).toContainEqual(["clipboard.copy", 7]);
     });
 
     it("removes the row Delete was pressed on", async () => {
@@ -1588,7 +1592,7 @@ describe("Shell", () => {
 
       fireEvent.keyDown(screen.getByRole("combobox"), { key: "Delete" });
 
-      expect(domicile.calls).toContainEqual(["removeClipboardEntry", 7]);
+      expect(domicile.calls).toContainEqual(["clipboard.remove", 7]);
     });
   });
 
@@ -1596,22 +1600,24 @@ describe("Shell", () => {
     it("is on the bar, and a click activates the icon", async () => {
       await renderShell();
       domicile.set({
-        tray: [
-          {
-            bus: ":1.9",
-            icon: "",
-            id: ":1.9/StatusNotifierItem",
-            itemIsMenu: false,
-            menu: "",
-            title: "Sync",
-          },
-        ],
+        tray: {
+          items: [
+            {
+              bus: ":1.9",
+              icon: "",
+              id: ":1.9/StatusNotifierItem",
+              itemIsMenu: false,
+              menu: "",
+              title: "Sync",
+            },
+          ],
+        },
       });
 
       await userEvent.click(screen.getByRole("button", { name: "Sync" }));
 
       expect(domicile.calls).toContainEqual([
-        "activateTrayItem",
+        "tray.activate",
         ":1.9/StatusNotifierItem",
         "primary",
       ]);
@@ -1620,16 +1626,18 @@ describe("Shell", () => {
     it("is left of the extensions, which are left of the workspaces", async () => {
       await renderShell();
       domicile.set({
-        tray: [
-          {
-            bus: ":1.9",
-            icon: "",
-            id: ":1.9/StatusNotifierItem",
-            itemIsMenu: false,
-            menu: "",
-            title: "Sync",
-          },
-        ],
+        tray: {
+          items: [
+            {
+              bus: ":1.9",
+              icon: "",
+              id: ":1.9/StatusNotifierItem",
+              itemIsMenu: false,
+              menu: "",
+              title: "Sync",
+            },
+          ],
+        },
       });
       extensionsInstalled();
 
@@ -1712,34 +1720,16 @@ describe("Shell", () => {
   describe("an application's dialog", () => {
     it("is asked over the desktop, and answered", async () => {
       await renderShell();
-      domicile.dispatch("portalrequests", {
-        data: JSON.stringify({
-          capturing: [],
-          items: [
-            {
-              app_id: "org.example.App",
-              body: {
-                body: "",
-                destructive: false,
-                subtitle: "",
-                title: "Use the camera?",
-              },
-              id: 1,
-              kind: "access",
-            },
-          ],
-          type: "portal_requests",
-        }),
-      });
+      domicile.requests(CAMERA);
 
       await userEvent.click(
         await screen.findByRole("button", { name: "Allow" }),
       );
 
       expect(domicile.calls).toContainEqual([
-        "answerPortalRequest",
+        "portals.answer",
         1,
-        '{"kind":"access"}',
+        PortalAnswer.Access(),
       ]);
     });
 
@@ -1747,76 +1737,47 @@ describe("Shell", () => {
       // Or the window gets every key typed into a file chooser's box.
       await renderShell();
       clientAppears("one");
-      domicile.set({ focusedWindow: "one" });
+      domicile.set({ windows: { focused: "one" } });
       domicile.calls.length = 0;
-      const requests = (items: readonly object[]) => {
-        domicile.dispatch("portalrequests", {
-          data: JSON.stringify({
-            capturing: [],
-            items,
-            type: "portal_requests",
-          }),
-        });
-      };
-
-      requests([
-        {
-          app_id: "org.example.App",
-          body: {
-            body: "",
-            destructive: false,
-            subtitle: "",
-            title: "Use the camera?",
-          },
-          id: 1,
-          kind: "access",
-        },
-      ]);
+      domicile.requests(CAMERA);
       await screen.findByRole("button", { name: "Allow" });
 
-      expect(domicile.calls).toContainEqual(["focusChrome"]);
+      expect(domicile.calls).toContainEqual(["windows.focusShell"]);
 
-      domicile.set({ focusedWindow: null });
+      domicile.set({ windows: { focused: undefined } });
       domicile.calls.length = 0;
-      requests([]);
+      domicile.requests();
 
       await waitFor(() => {
-        expect(domicile.calls).toContainEqual(["focusApp", "one"]);
+        expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
       });
     });
 
     describe("a screenshot", () => {
       /** Asks to pick from a 1:1 frame of the one screen, with two windows. */
       const asked = () => {
-        domicile.dispatch("portalrequests", {
-          data: JSON.stringify({
-            items: [
-              {
-                app_id: "org.example.Shooter",
-                body: {
-                  desk: { position: [0, 0], size: [1920, 1080] },
-                  frame: "data:image/png;base64,AA==",
-                  height: 1080,
-                  monitors: [
-                    {
-                      area: { height: 1080, width: 1920, x: 0, y: 0 },
-                      description: "",
-                      name: "left",
-                    },
-                  ],
-                  width: 1920,
-                  windows: [
-                    { app_id: "", id: "one", title: "one" },
-                    { app_id: "", id: "two", title: "two" },
-                  ],
+        domicile.requests(
+          PortalRequest.Screenshot(
+            { appId: "org.example.Shooter", id: 3, parentAppId: undefined },
+            {
+              desk: { position: [0, 0], size: [1920, 1080] },
+              frame: "data:image/png;base64,AA==",
+              height: 1080,
+              monitors: [
+                {
+                  area: { height: 1080, width: 1920, x: 0, y: 0 },
+                  description: "",
+                  name: "left",
                 },
-                id: 3,
-                kind: "screenshot",
-              },
-            ],
-            type: "portal_requests",
-          }),
-        });
+              ],
+              width: 1920,
+              windows: [
+                { appId: "", id: "one", title: "one" },
+                { appId: "", id: "two", title: "two" },
+              ],
+            },
+          ),
+        );
       };
 
       it("saves a browser window from its page alone", async () => {
@@ -1832,10 +1793,12 @@ describe("Shell", () => {
         await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
         expect(
-          domicile.calls
-            .filter(([call]) => call === "answerPortalRequest")
-            .map(([, , answer]) => JSON.parse(String(answer))),
-        ).toMatchObject([{ copy: false, kind: "screenshot_browser_window" }]);
+          domicile.calls.flatMap((call) =>
+            call[0] === "portals.answer" ? [call[2]] : [],
+          ),
+        ).toMatchObject([
+          { copy: false, kind: PortalAnswerKind.ScreenshotBrowserWindow },
+        ]);
       });
 
       it("saves a hidden tab from its own frame", async () => {
@@ -1851,33 +1814,26 @@ describe("Shell", () => {
         await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
         expect(domicile.calls).toContainEqual([
-          "answerPortalRequest",
+          "portals.answer",
           3,
-          '{"copy":false,"id":"one","kind":"screenshot_window"}',
+          PortalAnswer.ScreenshotWindow("one", false),
         ]);
       });
     });
 
     it("flags a global shortcut that takes one of the shell's chords", async () => {
       await renderShell();
-      domicile.dispatch("portalrequests", {
-        data: JSON.stringify({
-          items: [
-            {
-              app_id: "org.example.App",
-              body: {
-                shortcuts: [
-                  { description: "Talk", id: "talk", trigger: "Meta+Return" },
-                ],
-                taken: [],
-              },
-              id: 2,
-              kind: "global_shortcuts",
-            },
-          ],
-          type: "portal_requests",
-        }),
-      });
+      domicile.requests(
+        PortalRequest.GlobalShortcuts(
+          { appId: "org.example.App", id: 2, parentAppId: undefined },
+          {
+            shortcuts: [
+              { description: "Talk", id: "talk", trigger: "Meta+Return" },
+            ],
+            taken: [],
+          },
+        ),
+      );
 
       expect(
         await screen.findByText("The desktop uses this chord"),
@@ -1888,9 +1844,9 @@ describe("Shell", () => {
   describe("the notifications", () => {
     it("toasts what arrives, and the bell counts it", async () => {
       await renderShell();
-      domicile.set({ notifications: [] });
+      domicile.set({ notifications: { list: [] } });
 
-      domicile.set({ notifications: [arrived(7, "New message")] });
+      domicile.set({ notifications: { list: [arrived(7, "New message")] } });
 
       expect(
         await screen.findByRole("button", { name: "New message" }),
@@ -1902,15 +1858,15 @@ describe("Shell", () => {
 
     it("tells the app its notification was pressed", async () => {
       await renderShell();
-      domicile.set({ notifications: [] });
-      domicile.set({ notifications: [arrived(7, "New message")] });
+      domicile.set({ notifications: { list: [] } });
+      domicile.set({ notifications: { list: [arrived(7, "New message")] } });
 
       await userEvent.click(
         await screen.findByRole("button", { name: "New message" }),
       );
 
       expect(domicile.calls).toContainEqual([
-        "invokeNotificationAction",
+        "notifications.invoke",
         7,
         "default",
       ]);
@@ -1919,7 +1875,7 @@ describe("Shell", () => {
     it("lists them in the drawer the bell opens, and clears them all", async () => {
       await renderShell();
       domicile.set({
-        notifications: [arrived(1, "Older"), arrived(2, "Newer")],
+        notifications: { list: [arrived(1, "Older"), arrived(2, "Newer")] },
       });
 
       await userEvent.click(
@@ -1929,7 +1885,7 @@ describe("Shell", () => {
         await screen.findByRole("button", { name: "Clear all" }),
       );
 
-      expect(domicile.calls).toContainEqual(["dismissNotifications", [2, 1]]);
+      expect(domicile.calls).toContainEqual(["notifications.dismiss", [2, 1]]);
     });
 
     it("opens the drawer from `notifications`, under the bell on the screen with the keyboard", async () => {
@@ -1961,12 +1917,12 @@ describe("Shell", () => {
     it("clears them all from `notifications clear`", async () => {
       await renderShell();
       domicile.set({
-        notifications: [arrived(1, "Older"), arrived(2, "Newer")],
+        notifications: { list: [arrived(1, "Older"), arrived(2, "Newer")] },
       });
 
       press("n", true);
 
-      expect(domicile.calls).toContainEqual(["dismissNotifications", [2, 1]]);
+      expect(domicile.calls).toContainEqual(["notifications.dismiss", [2, 1]]);
     });
 
     it("opens the drawer under the bell pressed", async () => {
@@ -1988,15 +1944,17 @@ describe("Shell", () => {
     it("reads what a browser window's page notified when the window comes up", async () => {
       await renderShell();
       domicile.set({
-        notifications: [
-          { ...arrived(7, "New message"), browserWindow: "1" },
-          arrived(8, "Other"),
-        ],
+        notifications: {
+          list: [
+            { ...arrived(7, "New message"), browserWindow: "1" },
+            arrived(8, "Other"),
+          ],
+        },
       });
 
       domicile.engineOpens("https://chat.example.com");
 
-      expect(domicile.calls).toContainEqual(["dismissNotifications", [7]]);
+      expect(domicile.calls).toContainEqual(["notifications.dismiss", [7]]);
     });
 
     it("adds the inboxes' unread conversations to the bell", async () => {
@@ -2009,14 +1967,16 @@ describe("Shell", () => {
 
     it("leaves the inboxes' own notifications out of the bell, which counts their conversations already", async () => {
       await renderingShell([LEFT], undefined, MANGANESE_KEYS, FAKE_INBOXES);
-      domicile.set({ notifications: [] });
+      domicile.set({ notifications: { list: [] } });
 
       domicile.set({
-        notifications: [
-          { ...arrived(1, "New mail"), appName: "Work" },
-          { ...arrived(2, "New text"), appName: "inbox.example.com" },
-          arrived(3, "New message"),
-        ],
+        notifications: {
+          list: [
+            { ...arrived(1, "New mail"), appName: "Work" },
+            { ...arrived(2, "New text"), appName: "inbox.example.com" },
+            arrived(3, "New message"),
+          ],
+        },
       });
 
       expect(
@@ -2035,11 +1995,9 @@ describe("Shell", () => {
       );
 
       expect(domicile.calls).toContainEqual([
-        "openAppWindow",
+        "browser.openApp",
         "https://inbox.example.com/",
-        "fake-chat",
-        "focus",
-        "",
+        { id: "fake-chat", reuse: AppReuse.Focus },
       ]);
       await waitFor(() => {
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -2081,18 +2039,18 @@ describe("Shell", () => {
         right: [],
       });
       clientAppears("one");
-      domicile.set({ focusedWindow: "one" });
+      domicile.set({ windows: { focused: "one" } });
       domicile.calls.length = 0;
 
       await userEvent.click(screen.getByRole("button", { name: "Panel" }));
 
-      expect(domicile.calls).toContainEqual(["focusChrome"]);
+      expect(domicile.calls).toContainEqual(["windows.focusShell"]);
 
-      domicile.set({ focusedWindow: null });
+      domicile.set({ windows: { focused: undefined } });
       domicile.calls.length = 0;
       await userEvent.click(screen.getByRole("button", { name: "Panel" }));
 
-      expect(domicile.calls).toContainEqual(["focusApp", "one"]);
+      expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
     });
   });
 
@@ -2103,7 +2061,7 @@ describe("Shell", () => {
 
       await userEvent.click(screen.getByRole("button", { name: "Clicked" }));
 
-      expect(domicile.calls).toContainEqual(["activateExtension", CLICKED]);
+      expect(domicile.calls).toContainEqual(["extensions.activate", CLICKED]);
     });
 
     it("takes the keyboard off the window while a popup is up, and gives it back", async () => {
@@ -2112,18 +2070,18 @@ describe("Shell", () => {
       await renderShell();
       extensionsInstalled();
       clientAppears("one");
-      domicile.set({ focusedWindow: "one" });
+      domicile.set({ windows: { focused: "one" } });
       domicile.calls.length = 0;
 
       await userEvent.click(screen.getByRole("button", { name: "Popped" }));
 
-      expect(domicile.calls).toContainEqual(["focusChrome"]);
+      expect(domicile.calls).toContainEqual(["windows.focusShell"]);
 
-      domicile.set({ focusedWindow: null });
+      domicile.set({ windows: { focused: undefined } });
       domicile.calls.length = 0;
       await userEvent.keyboard("{Escape}");
 
-      expect(domicile.calls).toContainEqual(["focusApp", "one"]);
+      expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
     });
 
     it("forgets a popup whose action was disabled while it was open", async () => {
@@ -2315,7 +2273,7 @@ describe("Shell", () => {
       });
       fireEvent.pointerMove(document, { clientX: GAP + 600, clientY: y });
       expect(tabOrder(container)).toEqual(["app:two", "app:three", "app:one"]);
-      domicile.dispatch("shortcut", { chord: "Escape" });
+      domicile.press("Escape");
       fireEvent.pointerUp(document, { clientX: GAP + 600, clientY: y });
 
       expect(tabOrder(container)).toEqual(["app:one", "app:two", "app:three"]);
@@ -2503,7 +2461,7 @@ describe("Shell", () => {
 
       await user.click(screen.getByRole("button", { name: "Close" }));
 
-      expect(domicile.calls).toContainEqual(["closeApp", "term"]);
+      expect(domicile.calls).toContainEqual(["windows.close", "term"]);
       expect(windowsOnScreen(container)).toEqual(["term"]);
     });
 
@@ -2641,7 +2599,7 @@ describe("Shell", () => {
 
       expect(
         domicile.calls.flatMap(([kind, argv]) =>
-          kind === "spawn" ? [argv] : [],
+          kind === "processes.launch" ? [argv] : [],
         ),
       ).toEqual([["domicile", "open", "file:///start.html"]]);
       expect(
@@ -2804,27 +2762,27 @@ describe("Shell", () => {
       expect(browser("1")).toHaveAttribute("hidden");
 
       const seat = {
-        askingFor: null,
-        askingWhy: null,
-        focused: null,
+        asking: undefined,
+        focused: undefined,
         holds: [],
         id: "agent-3",
         name: "Claude Code",
-        pointerX: null,
-        pointerY: null,
+        pointer: undefined,
         taken: [],
       };
-      domicile.set({ seats: [seat] });
+      domicile.set({ seats: { list: [seat] } });
       // The one it opened, though it holds none yet; not the user's.
       expect(browser("1")).not.toHaveAttribute("hidden");
       expect(browser("2")).toHaveAttribute("hidden");
 
-      domicile.set({ seats: [{ ...seat, focused: "2", holds: ["2"] }] });
+      domicile.set({
+        seats: { list: [{ ...seat, focused: "2", holds: ["2"] }] },
+      });
       expect(browser("1")).not.toHaveAttribute("hidden");
       expect(browser("2")).not.toHaveAttribute("hidden");
       expect(browser("3")).toHaveAttribute("hidden");
 
-      domicile.set({ seats: [] });
+      domicile.set({ seats: { list: [] } });
       expect(browser("1")).toHaveAttribute("hidden");
       expect(browser("2")).toHaveAttribute("hidden");
     });
@@ -2974,10 +2932,8 @@ describe("Shell", () => {
       await launched();
 
       expect(domicile.calls).toContainEqual([
-        "openBrowserWindow",
+        "browser.open",
         "https://example.com",
-        "",
-        "",
       ]);
     });
 
@@ -2990,7 +2946,7 @@ describe("Shell", () => {
       await launched();
 
       expect(domicile.calls).toContainEqual([
-        "openPrivateBrowserWindow",
+        "browser.openPrivate",
         "https://example.com",
       ]);
     });
@@ -3103,19 +3059,14 @@ describe("Shell", () => {
       await restOn(faceOf(barFor(container, "browser:1")), TAB_CARD_REST_MS);
 
       screen.getByRole("tooltip");
-      expect(systemCalls()).toContainEqual(
-        expect.objectContaining({
-          call: "preview_window",
-          window: { id: "1", type: "browser" },
-        }),
-      );
+      expect(previewed()).toContainEqual(PreviewedWindow.Browser("1"));
     });
 
     it("draws no picture of a hidden tab while the shell's option turns pictures off", async () => {
       const { container } = await renderShell();
       act(() => {
         domicile.fake.set({
-          shellOptions: '{"windows":{"tabPictures":false}}',
+          shell: { options: { windows: { tabPictures: false } } },
         });
       });
       domicile.engineOpens("https://example.com");
@@ -3125,9 +3076,7 @@ describe("Shell", () => {
       await restOn(faceOf(barFor(container, "browser:1")), TAB_CARD_REST_MS);
 
       screen.getByRole("tooltip");
-      expect(systemCalls()).not.toContainEqual(
-        expect.objectContaining({ call: "preview_window" }),
-      );
+      expect(previewed()).toEqual([]);
     });
 
     // Drawing a page the engine unloaded to free memory would load it again.
@@ -3137,16 +3086,14 @@ describe("Shell", () => {
       clientAppears("two");
       press("w");
       act(() => {
-        domicile.fake.discardBrowser("1");
+        domicile.fake.changeBrowser("1", { isDiscarded: true });
       });
 
       await restOn(faceOf(barFor(container, "browser:1")), TAB_CARD_REST_MS);
 
       const tooltip = screen.getByRole("tooltip");
       expect(within(tooltip).queryByRole("img")).toBeNull();
-      expect(systemCalls()).not.toContainEqual(
-        expect.objectContaining({ call: "preview_window" }),
-      );
+      expect(previewed()).toEqual([]);
     });
 
     // A video's fullscreen button: the page fills its window, and the window
@@ -3271,7 +3218,7 @@ describe("Shell", () => {
         .type(screen.getByRole("combobox"), "example.com{Enter}");
       await launched();
       act(() => {
-        domicile.set({ locked: true });
+        domicile.set({ session: { locked: true } });
       });
       const field = document.createElement("input");
       document.body.append(field);
@@ -3343,7 +3290,11 @@ describe("Shell", () => {
       // So presses reach the shell while a `<webview>` has the keyboard.
       await renderShell();
 
-      expect(domicile.calls).toContainEqual(["grabShortcut", "Meta+Return"]);
+      expect(domicile.calls).toContainEqual([
+        "keyboard.grab",
+        "Meta+Return",
+        { whileInhibited: false },
+      ]);
     });
 
     it("binds sway's keys when it is given none", async () => {
@@ -3354,7 +3305,7 @@ describe("Shell", () => {
 
       press("q", true);
 
-      expect(domicile.calls).toContainEqual(["closeApp", "term"]);
+      expect(domicile.calls).toContainEqual(["windows.close", "term"]);
     });
 
     it("runs what `exec` names on the chord the config names", async () => {
@@ -3362,44 +3313,33 @@ describe("Shell", () => {
 
       press("Return");
 
-      expect(domicile.calls).toContainEqual(["spawn", ["kitty"]]);
+      expect(domicile.calls).toContainEqual(["processes.launch", ["kitty"]]);
     });
 
     it("switches the keymap with `keymap`, and says which it switched to", async () => {
       await renderShell();
-      const keymaps = (active: string) => ({
-        event: {
-          active,
-          keymaps: [
-            { description: "English (programmer Dvorak)", name: "dvp" },
-            { description: "English (US)", name: "us" },
-          ],
-          kind: "keymaps",
-        },
-        type: "system_event",
+      const typing = (active: string) => ({
+        active,
+        keymaps: [
+          { description: "English (programmer Dvorak)", name: "dvp" },
+          { description: "English (US)", name: "us" },
+        ],
       });
-      const settled = () => new Promise((done) => setTimeout(done, 0));
+      const keymaps = fakeListening<Keymaps>();
+      domicile.fake.answer("keyboard.keymaps", keymaps.answer);
+      domicile.fake.answer("keyboard.selectKeymap", (choice) => {
+        expect(choice).toEqual(KeymapChoice.Next());
+        return Ok("set");
+      });
       await act(async () => {
-        answer(
-          { call: "keymaps" },
-          {
-            reply: { kind: "started" },
-            type: "system_reply",
-          },
-        );
-        await settled();
-        answer({ call: "keymaps" }, keymaps("dvp"));
+        keymaps.say(typing("dvp"));
         await settled();
       });
 
       await act(async () => {
-        press("t");
+        domicile.fake.press("Meta+t");
         await settled();
-        answer(
-          { call: "select_keymap", keymap: { kind: "next" } },
-          { reply: { kind: "set" }, type: "system_reply" },
-        );
-        answer({ call: "keymaps" }, keymaps("us"));
+        keymaps.say(typing("us"));
         await settled();
       });
 
@@ -3415,9 +3355,9 @@ describe("Shell", () => {
           XF86MonBrightnessUp: KeyAction.SendShell(["brightness", "up"]),
         },
       });
-      await act(() => answerSystemCalls(domicile.fake, THINKPAD_BACKLIGHT));
+      await answersBacklight();
 
-      domicile.dispatch("shortcut", { chord: "XF86MonBrightnessUp" });
+      domicile.press("XF86MonBrightnessUp");
 
       expect(await screen.findByRole("status")).toHaveTextContent(
         "Brightness65%",
@@ -3433,19 +3373,13 @@ describe("Shell", () => {
       });
       const errors = spyOnConsoleError();
       try {
-        press("Escape");
+        domicile.fake.answer("keyboard.switchShortcutsInhibitor", (action) => {
+          expect(action).toBe(InhibitorAction.Toggle);
+          return Err({ kind: SystemErrorKind.Other, message: "no seat" });
+        });
         await act(async () => {
-          answer(
-            { action: "toggle", call: "shortcuts_inhibitor" },
-            {
-              reply: {
-                error: { kind: "other", message: "no seat" },
-                kind: "failed",
-              },
-              type: "system_reply",
-            },
-          );
-          await Promise.resolve();
+          domicile.fake.press("Meta+Escape");
+          await settled();
         });
 
         expect(errors.mock.calls).toStrictEqual([
@@ -3468,7 +3402,7 @@ describe("Shell", () => {
       press("h");
 
       // The focused look on the bar is the only on-screen focus indicator.
-      expect(domicile.calls).toContainEqual(["focusApp", "one"]);
+      expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
       expect(faceOf(barFor(container, "app:one")).className).not.toBe(
         faceOf(barFor(container, "app:two")).className,
       );
@@ -3753,7 +3687,7 @@ describe("Shell", () => {
       press("h", true);
 
       crossInto(appElement(container, "one"), 1700, 500);
-      expect(domicile.calls).toContainEqual(["focusApp", "one"]);
+      expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
       expect(pointedAtGroup(container)).toBe(false);
     });
 
@@ -3843,7 +3777,7 @@ describe("Shell", () => {
 
       press("q", true);
 
-      expect(domicile.calls).toContainEqual(["closeApp", "term"]);
+      expect(domicile.calls).toContainEqual(["windows.close", "term"]);
     });
   });
 
@@ -3952,7 +3886,7 @@ describe("Shell", () => {
       domicile.calls.length = 0;
       press("Tab");
 
-      expect(domicile.calls).toContainEqual(["focusApp", "one"]);
+      expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
     });
 
     it("puts a sheet over a float to catch a drag while the modifier is held", async () => {
@@ -4243,7 +4177,7 @@ describe("Shell", () => {
       domicile.calls.length = 0;
       fireEvent.pointerMove(sheet, { clientX: LEFT.width + 10, clientY: 100 });
 
-      expect(domicile.calls).not.toContainEqual(["focusApp", "other"]);
+      expect(domicile.calls).not.toContainEqual(["windows.focus", "other"]);
       expect(
         Number(barFor(container, "app:term").style.zIndex),
       ).toBeGreaterThan(Number(barFor(container, "app:other").style.zIndex));
@@ -4620,7 +4554,7 @@ describe("Shell", () => {
 
       press("h");
 
-      expect(domicile.calls).toContainEqual(["focusApp", "one"]);
+      expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
       expect(warpedTo()).toStrictEqual([485, 566]);
       expect(boxOf(appBox(container, "one"))).toMatchObject({
         height: "989px",
@@ -4655,7 +4589,7 @@ describe("Shell", () => {
         );
       });
 
-      expect(domicile.calls).toContainEqual(["focusApp", "one"]);
+      expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
     });
 
     describe("while Meta is held", () => {
@@ -4688,7 +4622,7 @@ describe("Shell", () => {
 
         crossInto(sheetOver(container, "app:one"), 300, 300);
 
-        expect(domicile.calls).toContainEqual(["focusApp", "one"]);
+        expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
       });
 
       it("gives the keyboard to the floating window the pointer moves into", async () => {
@@ -4698,7 +4632,7 @@ describe("Shell", () => {
 
         crossInto(sheetOver(container, "app:two"), 900, 500);
 
-        expect(domicile.calls).toContainEqual(["focusApp", "two"]);
+        expect(domicile.calls).toContainEqual(["windows.focus", "two"]);
       });
     });
 
@@ -4725,10 +4659,12 @@ describe("Shell", () => {
       press("parenright");
       domicile.calls.length = 0;
 
-      domicile.dispatch("focusrequested", { appId: "one" });
+      act(() => {
+        domicile.fake.emit("windows.focusrequest", "one");
+      });
 
       // Granted, and its workspace is switched to.
-      expect(domicile.calls).toContainEqual(["focusApp", "one"]);
+      expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
       expect(screen.getByRole("button", { name: "1" })).toHaveAttribute(
         "aria-current",
         "true",
@@ -4756,7 +4692,7 @@ describe("Shell", () => {
       clientAppears("one");
       clientAppears("two");
 
-      domicile.set({ focusedWindow: "one" });
+      domicile.set({ windows: { focused: "one" } });
 
       expect(faceOf(barFor(container, "app:one")).className).not.toBe(
         faceOf(barFor(container, "app:two")).className,
@@ -4875,17 +4811,19 @@ describe("the overview", () => {
   });
 
   describe("under a four-finger pinch", () => {
-    const pinch = (phase: "begin" | "end" | "update", scale: number) => {
-      domicile.dispatch("gesture", {
-        canceled: false,
-        dx: 0,
-        dy: 0,
-        edge: "",
-        fingers: 4,
-        kind: "pinch",
-        phase,
-        rotation: 0,
-        scale,
+    const pinch = (phase: Gesture["phase"], scale: number) => {
+      act(() => {
+        domicile.fake.emit("gestures.gesture", {
+          canceled: false,
+          dx: 0,
+          dy: 0,
+          edge: undefined,
+          fingers: 4,
+          kind: "pinch",
+          phase,
+          rotation: 0,
+          scale,
+        });
       });
     };
     const grid = (container: HTMLElement) =>
@@ -4933,7 +4871,7 @@ describe("the overview", () => {
       clientAppears("one");
       press("o");
       act(() => {
-        domicile.fake.set({ locked: true });
+        domicile.fake.set({ session: { locked: true } });
       });
       const sheet =
         container.querySelector("[data-veil]")?.parentElement ?? undefined;
@@ -4971,7 +4909,7 @@ describe("an overlay on one of two monitors", () => {
   /** The windows the desk last gave the keyboard to. */
   const focusedApps = () =>
     domicile.calls.flatMap(([call, appId]) =>
-      call === "focusApp" ? [appId] : [],
+      call === "windows.focus" ? [appId] : [],
     );
 
   /** Moves the pointer into the window on the right monitor. */
@@ -4989,25 +4927,7 @@ describe("an overlay on one of two monitors", () => {
 
   /** Has an app without a window on the desk ask for the camera. */
   const appAsks = async () => {
-    domicile.dispatch("portalrequests", {
-      data: JSON.stringify({
-        capturing: [],
-        items: [
-          {
-            app_id: "org.example.App",
-            body: {
-              body: "",
-              destructive: false,
-              subtitle: "",
-              title: "Use the camera?",
-            },
-            id: 1,
-            kind: "access",
-          },
-        ],
-        type: "portal_requests",
-      }),
-    });
+    domicile.requests(CAMERA);
     await screen.findByRole("button", { name: "Allow" });
   };
 
@@ -5136,14 +5056,14 @@ describe("an overlay on one of two monitors", () => {
     expect(dialogBox()).toStrictEqual(ON_LEFT);
 
     // Back over its monitor, the dialog has the keyboard again.
-    domicile.set({ focusedWindow: "away" });
+    domicile.set({ windows: { focused: "away" } });
     domicile.calls.length = 0;
     pointerAt(100, 10);
     expect(
       domicile.calls.findLast(
-        ([call]) => call === "focusApp" || call === "focusChrome",
+        ([call]) => call === "windows.focus" || call === "windows.focusShell",
       ),
-    ).toEqual(["focusChrome"]);
+    ).toEqual(["windows.focusShell"]);
   });
 });
 
@@ -5170,7 +5090,7 @@ describe("the launcher", () => {
   /** Each URL the desktop asked the engine to open. */
   const browsing = (): string[] =>
     domicile.calls.flatMap(([kind, url]) =>
-      kind === "openBrowserWindow" ? [String(url)] : [],
+      kind === "browser.open" ? [String(url)] : [],
     );
 
   /** Sets the files the host's index holds. */
@@ -5225,7 +5145,7 @@ describe("the launcher", () => {
     press("space");
 
     expect(launcherBox()).toBeVisible();
-    expect(domicile.calls).toContainEqual(["searchFiles", ""]);
+    expect(domicile.calls).toContainEqual(["files.search", ""]);
   });
 
   it("reads the installed applications before it is opened", async () => {
@@ -5233,12 +5153,7 @@ describe("the launcher", () => {
     // down. See `launcher/useOpeningApps.ts`.
     await renderCountedShell();
     const reads = () =>
-      domicile.calls.filter(
-        ([call, , request]) =>
-          call === "callSystem" &&
-          typeof request === "string" &&
-          request.includes('"call":"apps"'),
-      );
+      domicile.calls.filter(([call]) => call === "apps.installed");
 
     expect(reads()).toHaveLength(1);
 
@@ -5267,18 +5182,18 @@ describe("the launcher", () => {
     // The compositor starts it in the home, which the path is relative to.
     // See window management's `open-command.ts`.
     await renderShell();
+    answerOpening(domicile.fake);
     press("space");
     await homeHolds("Notes/today.org");
 
     await userEvent.setup().click(screen.getByRole("option"));
     // First asks `domicile open --which`, then opens it once the panel has
     // gone.
-    await act(() => answerOpening(domicile.fake));
     await launched();
-    await act(() => answerOpening(domicile.fake));
+    await act(settled);
 
     expect(domicile.calls).toContainEqual([
-      "spawn",
+      "processes.launch",
       ["xdg-open", "./Notes/today.org"],
     ]);
     expect(launcherBox()).toBeNull();
@@ -5286,71 +5201,30 @@ describe("the launcher", () => {
 
   it("opens a file with the app picked for it on Shift+Enter", async () => {
     await renderShell();
+    answerOpening(domicile.fake);
+    domicile.fake.answer("apps.openers", () =>
+      Ok({
+        contentType: "text/plain",
+        openers: [{ app: EDITOR, command: ["editor", "/home/me/todo.txt"] }],
+      }),
+    );
+    domicile.fake.answer("apps.defaults", () => Ok([EDITOR.id]));
+    // The icon theme, which this desk doesn't say.
+    domicile.fake.answer("dbus.call", ({ member }) =>
+      member === "ReadAll"
+        ? Ok({ body: [{}], signature: "a{sa{sv}}" })
+        : new Promise<never>(() => undefined),
+    );
     press("space");
     await homeHolds("todo.txt");
     await typeIntoLauncher("todo{Shift>}{Enter}{/Shift}");
     await launched();
-    await act(async () => {
-      answer(
-        { call: "openers", path: "todo.txt" },
-        {
-          reply: {
-            content_type: "text/plain",
-            kind: "openers",
-            openers: [
-              {
-                app: {
-                  command: ["editor"],
-                  id: "editor.desktop",
-                  keywords: [],
-                  mime_types: ["text/plain"],
-                  name: "Editor",
-                  no_display: false,
-                  terminal: false,
-                },
-                command: ["editor", "/home/me/todo.txt"],
-              },
-            ],
-          },
-          type: "system_reply",
-        },
-      );
-      // What `domicile open --which` names, which the dialog asks too.
-      await answerOpening(domicile.fake);
-    });
-    await act(async () => {
-      answer(
-        { call: "default_apps", content_type: "text/plain" },
-        {
-          reply: { ids: ["editor.desktop"], kind: "default_apps" },
-          type: "system_reply",
-        },
-      );
-      // The icon theme, which this desk doesn't say.
-      answer(
-        {
-          body: '[["org.gnome.desktop.interface"]]',
-          bus: "session",
-          call: "dbus_call",
-          destination: "org.freedesktop.impl.portal.desktop.domicile",
-          interface: "org.freedesktop.impl.portal.Settings",
-          member: "ReadAll",
-          path: "/org/freedesktop/portal/desktop",
-          signature: "as",
-        },
-        {
-          reply: { body: "[{}]", kind: "returned", signature: "a{sa{sv}}" },
-          type: "system_reply",
-        },
-      );
-      // The app's name, which is its id here.
-      await answerOpening(domicile.fake);
-    });
+    await act(settled);
 
     await userEvent.click(await screen.findByRole("button", { name: "Open" }));
 
     expect(domicile.calls).toContainEqual([
-      "spawn",
+      "processes.launch",
       ["editor", "/home/me/todo.txt"],
     ]);
     expect(screen.queryByRole("dialog", { name: /todo\.txt/u })).toBeNull();
@@ -5434,12 +5308,12 @@ describe("the launcher", () => {
     // the focused client would keep receiving the typed text.
     await renderShell();
     clientAppears("one");
-    domicile.set({ focusedWindow: "one" });
+    domicile.set({ windows: { focused: "one" } });
     domicile.calls.length = 0;
 
     press("space");
 
-    expect(domicile.calls).toContainEqual(["focusChrome"]);
+    expect(domicile.calls).toContainEqual(["windows.focusShell"]);
   });
 
   it("hands the keyboard back to the window when it is put away", async () => {
@@ -5447,23 +5321,23 @@ describe("the launcher", () => {
     // pointer.
     await renderShell();
     clientAppears("one");
-    domicile.set({ focusedWindow: "one" });
+    domicile.set({ windows: { focused: "one" } });
     press("space");
     // The compositor confirms the focus change.
-    domicile.set({ focusedWindow: null });
+    domicile.set({ windows: { focused: undefined } });
     domicile.calls.length = 0;
 
     press("space");
 
-    expect(domicile.calls).toContainEqual(["focusApp", "one"]);
+    expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
   });
 
   it("keeps the keyboard off the window while it asks what to open a file with", async () => {
     await renderShell();
     clientAppears("one");
-    domicile.set({ focusedWindow: "one" });
+    domicile.set({ windows: { focused: "one" } });
     press("space");
-    domicile.set({ focusedWindow: null });
+    domicile.set({ windows: { focused: undefined } });
     await homeHolds("Art/drawing.kra");
     domicile.calls.length = 0;
 
@@ -5472,7 +5346,7 @@ describe("the launcher", () => {
     await launched();
 
     expect(launcherBox()).toBeNull();
-    expect(domicile.calls).not.toContainEqual(["focusApp", "one"]);
+    expect(domicile.calls).not.toContainEqual(["windows.focus", "one"]);
   });
 
   it("keeps the box focused over a browser window", async () => {

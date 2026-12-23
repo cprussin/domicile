@@ -7,7 +7,6 @@
 // ```
 
 import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
-import type { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
@@ -22,7 +21,7 @@ export const FakeDomicile = ({
   fake,
 }: {
   children: ReactNode;
-  fake?: FakeDesktop | FakeDomicileHost | undefined;
+  fake?: FakeDesktop | undefined;
 }) => {
   const [own] = useState(() => new FakeDesktop());
   return (
