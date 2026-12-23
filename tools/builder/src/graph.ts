@@ -3,6 +3,8 @@
 
 import path from "node:path";
 
+import { reasonFor } from "./failure";
+
 /** Read a file's text, or `undefined` if there is none. */
 export type ReadFile = (file: string) => string | undefined;
 
@@ -115,13 +117,7 @@ export const importGraph = (
     }
     files.set(file, text);
     const directory = path.dirname(file);
-    const loader = SCRIPTS.get(path.extname(file));
-    const imports =
-      loader === undefined
-        ? []
-        : new Bun.Transpiler({ loader })
-            .scanImports(text)
-            .map(({ path: specifier }) => specifier);
+    const imports = importsOf(file, text);
     for (const specifier of imports.filter(
       (one) => !(isRelative(one) || one.startsWith("/")),
     )) {
@@ -145,6 +141,22 @@ export const importGraph = (
     );
   }
   return { files, packages };
+};
+
+/** What the script `file` imports. Throws, saying where, if it doesn't parse. */
+const importsOf = (file: string, text: string): readonly string[] => {
+  const loader = SCRIPTS.get(path.extname(file));
+  if (loader === undefined) {
+    return [];
+  } else {
+    try {
+      return new Bun.Transpiler({ loader })
+        .scanImports(text)
+        .map(({ path: specifier }) => specifier);
+    } catch (failure) {
+      throw new Error(reasonFor(failure, file));
+    }
+  }
 };
 
 /**
