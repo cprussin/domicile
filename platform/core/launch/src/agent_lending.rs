@@ -26,11 +26,12 @@ pub const DECIDING_WITHIN: Duration = Duration::from_secs(75);
 pub fn admit(admission: Admission, chrome: &Path, patience: Duration) {
     let Admission {
         agent: name,
+        sign_in,
         lines,
         client,
     } = admission;
     lending::serve(
-        agent(chrome, &name, Some(patience)),
+        agent(chrome, &name, sign_in, Some(patience)),
         client,
         lines,
         |line| format!("an agent's client sent '{line}', so it was let go"),

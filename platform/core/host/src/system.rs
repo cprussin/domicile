@@ -209,12 +209,29 @@ fn no_agents() -> SystemError {
     }
 }
 
+/// An agent asking to be let in, as [`SystemRequest::Agent`] says.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AskingAgent {
+    pub name: String,
+    pub sign_in: Option<String>,
+}
+
+impl From<&str> for AskingAgent {
+    /// One on this computer, which never signs in.
+    fn from(name: &str) -> AskingAgent {
+        AskingAgent {
+            name: name.to_string(),
+            sign_in: None,
+        }
+    }
+}
+
 /// The agents the desk lets in. See `docs/AGENTS.md`.
 pub trait Agents: Send + Sync {
-    /// Asks the user whether agent `agent` may see and use the desk, unless
+    /// Asks the user whether `agent` may see and use the desk, unless
     /// it is remembered, and lists it while it may. Blocks while the user
     /// decides. See [`SystemRequest::Agent`].
-    fn let_in(&self, agent: String, told: AgentTold) -> Result<LetIn, SystemError>;
+    fn let_in(&self, agent: AskingAgent, told: AgentTold) -> Result<LetIn, SystemError>;
     /// The agents let in now and those remembered. See
     /// [`SystemRequest::Agents`].
     fn known(&self) -> KnownAgents;
@@ -1414,7 +1431,13 @@ impl System {
                 (self.tell)(HostMessage::SystemReply { id, reply });
                 Handled::Done
             }
-            SystemRequest::Agent { agent } => self.letting_in(id, agent),
+            SystemRequest::Agent { agent, sign_in } => self.letting_in(
+                id,
+                AskingAgent {
+                    name: agent,
+                    sign_in,
+                },
+            ),
             SystemRequest::Agents => {
                 let reply = match &self.agents {
                     Some(agents) => SystemReply::Agents(agents.known()),
@@ -1802,7 +1825,7 @@ impl System {
 
     /// Ask the user to let agent `agent` in, on a thread, and hold it under
     /// `id` while it is in.
-    fn letting_in(&self, id: u32, agent: String) -> Handled {
+    fn letting_in(&self, id: u32, agent: AskingAgent) -> Handled {
         let fail = |message: String, kind| {
             (self.tell)(HostMessage::SystemReply {
                 id,

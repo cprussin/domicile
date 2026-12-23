@@ -1705,7 +1705,7 @@
           "minimum": 0
         },
         "name": {
-          "description": "What it calls itself.",
+          "description": "What the desk calls it: the name it registered, then its sites.",
           "type": "string"
         }
       },

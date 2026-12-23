@@ -358,7 +358,12 @@ pub enum Request {
     /// is open, as the user allows in the shell's dialog. Answered with
     /// [`Response::Agent`]; each later line is a [`Request::AgentDid`]. The
     /// desktop hangs up when the shell stops it. See `domicile agent`.
-    Agent { agent: String },
+    /// `sign_in` is as in [`domicile_protocol::SystemRequest::Agent`].
+    Agent {
+        agent: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sign_in: Option<String>,
+    },
     /// Note what the agent this connection holds did, for the shell to list.
     /// Not answered.
     AgentDid { said: String },

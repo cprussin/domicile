@@ -194,16 +194,21 @@ agent ── MCP (stdio) ── domicile mcp ── domicile agent <name> ──
   agent's name, its reach and its last five actions, newest first. The shell
   stops it with the stop every session takes. `domicile mcp` reports each
   action as one line, such as `Clicked in Notes`, never what it typed.
-- **The name is the agent's own word.** It comes from the client's
-  `initialize` (`clientInfo.title`, else `name`) and is not checked.
+- **An agent on this computer names itself.** Its name comes from the
+  client's `initialize` (`clientInfo.title`, else `name`) and is not checked.
+- **An agent that signs in is named for its site.** Its name is the one it
+  registered, then every site its sign-in may go back to, such as "Claude
+  (claude.ai)" (`oauth::Auth::named`), whatever its `initialize` says. Both
+  are its own word, so it is remembered, and a stop holds, by its sign-in as
+  well (`AskingAgent`): another that signs in under the same name is asked
+  about.
 - **Only the whole desk is remembered.** A list of windows means nothing in
   the next session, so `PortalAnswer::Agent { remember }` is refused with
-  windows. The compositor keeps remembered agents, by name, with when each was
+  windows. The compositor keeps remembered agents, by name and sign-in, with when each was
   last let in, in `$XDG_STATE_HOME/domicile/agents.json` (`domicile-agents`).
-  A file it can't read remembers nobody, so each agent asks again. Since the
-  name is the agent's own word, any agent that calls itself a remembered name
-  is let in; remembering trusts the agents the user connects, as the rest of
-  this does.
+  A file it can't read remembers nobody, so each agent asks again. An agent
+  on this computer that calls itself a remembered name is let in: it already
+  runs as the user.
 - **A change asks again, from the session.** `PortalAnswer::Change` on an
   agent session puts the dialog up again, with its reach picked and
   `current` set. Its answer replaces the reach, and the holder of the grant
