@@ -233,6 +233,9 @@ export type AppRequest =
   | {
       name: string;
       type: "open_made_desktop";
+    }
+  | {
+      type: "use_manganese";
     };
 
 /** Which browsing data to clear. */

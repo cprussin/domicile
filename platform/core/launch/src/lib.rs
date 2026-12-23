@@ -8,7 +8,8 @@
 //!   runs behind the [`splash`]. The engine loads each shell through
 //!   [`serving`].
 //! - `domicile try-shell`: a shell served until the user keeps it
-//!   ([`kept_shell`]) or goes back ([`trial`]).
+//!   ([`kept_shell`]) or goes back ([`trial`]). One taken out of the gallery
+//!   is told of ([`takedown`]).
 //! - `domicile take-changes`: what they ask to change in it ([`trial_changes`]).
 //! - `domicile which-shell`: query a running desktop ([`control`],
 //!   [`control_socket`]).
@@ -124,6 +125,7 @@ pub mod splash;
 pub mod startup;
 pub mod subscription;
 pub mod supervise;
+pub mod takedown;
 pub mod trace;
 pub mod trial;
 pub mod trial_changes;

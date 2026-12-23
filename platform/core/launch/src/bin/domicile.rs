@@ -161,6 +161,7 @@ use domicile_launch::subscription::follow;
 use domicile_launch::supervise::{
     catch_interrupts, interrupted, Exit, Listener, Running, ASK_EVERY,
 };
+use domicile_launch::takedown::{self, Takedowns};
 use domicile_launch::trace::{self, producer_socket};
 use domicile_launch::trial::{follow_card, Own, Trials};
 use domicile_launch::trial_changes::Changes;
@@ -2891,6 +2892,8 @@ fn desktop(
         );
     }
 
+    telling_of_takedowns(Arc::clone(&switching), places.control.clone());
+
     // Watch the config's directory. On an edit to a module config, re-evaluate
     // it into the JSON the compositor watches, and if the config is also the
     // shell, rebuild and load it. A failure is reported and changes nothing.
@@ -4642,6 +4645,43 @@ fn replacing_the_splash(
                 std::thread::sleep(ASK_EVERY);
             }
             say_on_the_desk(&notice.summary, &notice.body);
+        }
+    });
+}
+
+/// Opens Settings on why the desktop's shell was taken out of the gallery, if
+/// it was, on a thread that looks for as long as the desktop runs.
+fn telling_of_takedowns(switching: Arc<Switching>, desktop: PathBuf) {
+    std::thread::spawn(move || {
+        let mut takedowns = Takedowns::default();
+        // Once the desktop is up and has a network.
+        std::thread::sleep(Duration::from_secs(60));
+        loop {
+            let checked = takedowns.check(
+                &switching.serving.shell().package.spec,
+                &|| curl(takedown::INDEX).map(|fetched| fetched.body),
+                &|address| {
+                    let open = Request::Launch {
+                        command: ["domicile", "open", address].map(str::to_string).to_vec(),
+                        agent: None,
+                    };
+                    match ask(&desktop, &open, Some(ANSWER_WITHIN * 3))
+                        .map_err(|why| why.to_string())?
+                    {
+                        Response::Opened => Ok(()),
+                        Response::Refused { why } => Err(why),
+                        other => Err(format!(
+                            "the desktop answered {other:?} to opening {address}"
+                        )),
+                    }
+                },
+            );
+            if let Err(why) = checked {
+                launcher_log::warn(&format!(
+                    "cannot tell whether your shell was taken down: {why}"
+                ));
+            }
+            std::thread::sleep(takedown::EVERY);
         }
     });
 }

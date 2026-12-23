@@ -10,7 +10,11 @@ accounts and collects no telemetry.
 
 - Everything the desktop keeps, such as settings, clipboard history and
   sign-ins, stays on your computer.
-- Nothing is sent to the Domicile project or the people who make it.
+- Nothing about you is sent to the Domicile project or the people who make it.
+- Settings loads the shell gallery from this website when you open it. While
+  you use a shell from npm, the desktop also checks here once an hour whether
+  it was taken down. Neither says which shell you use, but this website sees
+  your computer's address.
 - Websites and services you use, such as Gmail, get what you send them under
   their own privacy policies.
 - Manganese's built-in wallpapers load from Wikimedia Commons, which sees your

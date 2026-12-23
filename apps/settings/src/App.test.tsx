@@ -3030,7 +3030,11 @@ describe(App, () => {
   });
 
   describe("shells", () => {
-    const renderAt = async (hash: string, heading: string) => {
+    const renderAt = async (
+      hash: string,
+      heading: string,
+      trial?: ShellTrial,
+    ) => {
       location.hash = hash;
       const { host } = fakeHost({
         chosen: undefined,
@@ -3040,6 +3044,7 @@ describe(App, () => {
         media: structuredClone(MEDIA),
         siteData: [],
         sites: structuredClone(SITES),
+        trial,
       });
       render(
         <App
@@ -3213,6 +3218,25 @@ describe(App, () => {
       expect(
         screen.getByText(/It sent what people copied to its maker\./),
       ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Switch to Manganese" }),
+      ).toBeNull();
+    });
+
+    it("offers a way off a shell that was taken down", async () => {
+      await renderAt("#shells/magpie", "Magpie", {
+        backTo: "Manganese",
+        shell: "Magpie",
+        state: "kept",
+      });
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Switch to Manganese" }),
+      );
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("button", { name: "Switch to Manganese" }),
+        ).toBeNull();
+      });
     });
 
     it("says when the shell its address names isn't there", async () => {

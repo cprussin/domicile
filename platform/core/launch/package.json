@@ -21,6 +21,10 @@
         "kind": "not-fetched",
         "why": "`domicile mcp`: the base address of the agent server on the user's relay host, handed to the server to give to agents. Domicile never fetches or opens it."
       },
+      "https://domicile-desktop.com/v1/shells.json": {
+        "kind": "fetched",
+        "why": "takedown.rs reads the shell gallery's index once an hour while the desktop runs a shell from npm, to say when that shell was taken down. It sends nothing about the user, the shell's name included."
+      },
       "https://ui.perfetto.dev": {
         "kind": "not-fetched",
         "why": "Help text telling the user where to open a trace file. Never fetched."
@@ -290,7 +294,7 @@
         "files": {
           "src/bin/domicile-xdg-email.rs": 1,
           "src/bin/domicile-xdg-open.rs": 1,
-          "src/bin/domicile.rs": 26,
+          "src/bin/domicile.rs": 27,
           "src/cli.rs": 1,
           "src/components.rs": 1,
           "src/compositor_socket.rs": 1,
@@ -306,7 +310,7 @@
         "files": {
           "src/bin/domicile.rs": 1
         },
-        "why": "Fetches a site's page to install it as an app, for domicile install. Only http and https, redirects included; the page may name any http host for its icons, loopback and the LAN included, fetched as a GET and saved only as the app's icon."
+        "why": "Fetches a site's page to install it as an app, for domicile install. Only http and https, redirects included; the page may name any http host for its icons, loopback and the LAN included, fetched as a GET and saved only as the app's icon. Also reads the shell gallery's index, from one fixed address."
       },
       "journalctl": {
         "files": {

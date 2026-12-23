@@ -512,6 +512,8 @@ export const fakeHost = (initial: FakeHostState) => {
       uninstalled.push(id);
       return Promise.resolve();
     },
+    useManganese: () =>
+      onTrial({ backTo: undefined, shell: "Manganese", state: "configured" }),
     webAgents: () =>
       Promise.resolve(
         structuredClone(state.webAgents ?? { signedIn: [], status: undefined }),

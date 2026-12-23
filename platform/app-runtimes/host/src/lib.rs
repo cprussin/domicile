@@ -64,6 +64,9 @@ use domicile_protocol::{
 };
 use domicile_xdg::icon_theme::{installed, Named};
 
+/// Domicile's own shell, as `domicile` runs it.
+const MANGANESE: &str = "@domicile-desktop/manganese";
+
 /// What the host reaches outside itself, injected for tests.
 pub struct Host<'a> {
     /// Asks the running desktop over its control socket.
@@ -341,6 +344,8 @@ enum AppRequest {
     OpenMadeDesktop {
         name: String,
     },
+    /// Run Domicile's own shell from now on, in place of any other.
+    UseManganese,
 }
 
 /// Which file a write replaces.
@@ -879,6 +884,10 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
         AppRequest::OpenMadeDesktop { name } => {
             (host.open)(&made_desktop(host, &name)?)?;
             Ok(AppReply::Opened)
+        }
+        AppRequest::UseManganese => {
+            (host.try_shell)(MANGANESE)?;
+            trial(host, &Request::KeepShell)
         }
     }
 }

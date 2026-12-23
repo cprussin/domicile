@@ -603,6 +603,7 @@ describe(spawnedHost, () => {
         [
           [host.leaveShell, "leave_shell"],
           [host.shellTrial, "shell_trial"],
+          [host.useManganese, "use_manganese"],
         ] as const
       ).entries()) {
         const next = ask();

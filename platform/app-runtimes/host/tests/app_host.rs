@@ -1622,6 +1622,17 @@ fn a_shell_is_tried_and_left() {
 }
 
 #[test]
+fn manganese_takes_over_from_any_shell_and_stays() {
+    let host = a_host(FILES.clone());
+    assert_eq!(
+        host.answer(&json!({"id": 36, "type": "use_manganese"}))["state"],
+        "kept"
+    );
+    assert_eq!(host.tried.take(), ["@domicile-desktop/manganese"]);
+    assert_eq!(host.asked.take(), [Request::KeepShell]);
+}
+
+#[test]
 fn a_shell_that_does_not_run_says_why() {
     let mut host = a_host(FILES.clone());
     host.broken = Some("harbor-shell has no entry".to_string());

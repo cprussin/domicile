@@ -1737,6 +1737,19 @@
             "type",
             "name"
           ]
+        },
+        {
+          "description": "Run Domicile's own shell from now on, in place of any other.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "use_manganese"
+            }
+          },
+          "required": [
+            "type"
+          ]
         }
       ]
     },

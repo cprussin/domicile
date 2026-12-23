@@ -423,6 +423,8 @@ export type SettingsHost = {
   tryMadeDesktop: (name: string) => Promise<ShellTrial>;
   /** Opens the folder one of them is in. */
   openMadeDesktop: (name: string) => Promise<void>;
+  /** Runs Domicile's own shell from now on, in place of any other. */
+  useManganese: () => Promise<ShellTrial>;
   /** Calls `listener` when a file changes on disk. Returns an unsubscribe. */
   onChange: (listener: () => void) => () => void;
 };
@@ -720,6 +722,8 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
     uninstallExtension: async (extension) => {
       await ask({ extension, type: "uninstall_extension" }, "uninstalled");
     },
+    useManganese: async () =>
+      trialOf(await ask({ type: "use_manganese" }, "shell_trial")),
     webAgents: async () => {
       const { signed_in, status } = await ask(
         { type: "web_agents" },

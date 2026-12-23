@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Report } from "./config-editor";
 import type { SettingsHost, ShellTrial } from "./host";
 
-type Asked = "back" | "try" | { made: string };
+type Asked = "back" | "manganese" | "try" | { made: string };
 
 /**
  * The desktop's shell and what changes it. `busy` is the change under way:
@@ -55,6 +55,9 @@ export const useShellTrial = (host: SettingsHost, report: Report) => {
       change("try", "Couldn't try this shell", () =>
         host.tryShell(name, version),
       );
+    },
+    useManganese: () => {
+      change("manganese", "Couldn't switch to Manganese", host.useManganese);
     },
   };
 };

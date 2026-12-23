@@ -1,6 +1,7 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { EmptyState } from "@domicile-desktop/sdk-component-library/EmptyState";
 import { Loading } from "@domicile-desktop/sdk-component-library/Loading";
+import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
 import { SearchField } from "@domicile-desktop/sdk-component-library/SearchField";
 import { ToggleGroup } from "@domicile-desktop/sdk-component-library/ToggleGroup";
 import type {
@@ -18,6 +19,7 @@ import type { Gallery } from "../gallery";
 import type { SettingsHost } from "../host";
 import { Notice } from "../Notice";
 import { Page } from "../Page";
+import { SettingRow } from "../SettingRow";
 import { useGallery } from "../useGallery";
 import { useShellTrial } from "../useShellTrial";
 import { MadeDesktops } from "./MadeDesktops";
@@ -86,6 +88,22 @@ export const ShellsPage = ({
         <Notice tone="danger">
           Domicile took this shell down. {takenDown.why}
         </Notice>
+        {trying.trial !== undefined && trying.trial.shell !== MANGANESE && (
+          <RowGroup title="Your desktop">
+            <SettingRow
+              hint={`If you use ${takenDown.name}, leave it. Your windows stay open.`}
+              title={trying.trial.shell}
+            >
+              <Button
+                loading={trying.busy === "manganese"}
+                onClick={trying.useManganese}
+                size="sm"
+              >
+                Switch to Manganese
+              </Button>
+            </SettingRow>
+          </RowGroup>
+        )}
       </Page>
     );
   }
@@ -122,6 +140,9 @@ const GalleryShells = ({
     return <Shells index={index} onShell={onShell} />;
   }
 };
+
+/** What the desktop calls Domicile's own shell. */
+const MANGANESE = "Manganese";
 
 const LAYOUTS = [
   { label: "Tiling", value: "tiling" },
