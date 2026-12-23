@@ -348,7 +348,7 @@ const CFG_TEST = /^#\[\s*cfg\s*\(\s*test\s*\)/u;
  * `#[macro_use]` (in this file or a parent) can replace with one that keeps
  * the function in every build.
  */
-const isTestOnly = (node: Node): boolean => {
+export const isTestOnly = (node: Node): boolean => {
   let previous = node.previousNamedSibling;
   while (
     previous !== null &&
@@ -368,7 +368,7 @@ const isTestOnly = (node: Node): boolean => {
  * `text` as a path, without comments, whitespace, a leading `::`, generics or the `r#`
  * of a raw identifier (`std::env::r#var` is `std::env::var`).
  */
-const pathText = (text: string): string => {
+export const pathText = (text: string): string => {
   let path = qualifiedSelf(
     unparenthesized(blanked(text).code).replace(/^::\s*/u, ""),
   )
@@ -504,7 +504,7 @@ const importedPaths = (
 };
 
 /** The facts about the file `root` the walk reads. */
-const factsOf = (root: Node): Facts => {
+export const factsOf = (root: Node): Facts => {
   // Every path a name is bound to anywhere in the file, in any module: one
   // module's `use core::fmt as env` doesn't hide another's `use std::env`.
   const aliases = new Map<string, string[]>();
@@ -1338,7 +1338,7 @@ const selfType = (node: Node): string | undefined => {
 };
 
 /** A call's arguments, comments left out. */
-const argumentsOf = (call: Node): Node[] =>
+export const argumentsOf = (call: Node): Node[] =>
   call
     .childForFieldName("arguments")
     ?.namedChildren.filter(

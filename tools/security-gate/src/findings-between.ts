@@ -17,6 +17,7 @@ import { endpointFindings } from "./endpoints";
 import { engineFootprintFindings } from "./engine-footprint";
 import { enginePinFindings, PIN, VERSION } from "./engine-pin";
 import { fileModes } from "./file-modes";
+import { fileWriteFindings, mayWriteFiles } from "./file-writes";
 import type { Finding, Findings } from "./finding";
 import { generatedFindings } from "./generated";
 import { hiddenTextFindings } from "./hidden-text";
@@ -90,12 +91,32 @@ const PINNABLE = new Set([
  */
 const HELD_CONTENT = new Set(["dynamic-code"]);
 
-/** Every finding in the change from commit `from` to commit `to`. */
+/**
+ * Throws below the repository's root: git takes the paths the gate names as
+ * relative to the folder it runs in, so it would find no files there and pass
+ * a change unread.
+ */
+const requireRepositoryRoot = async (): Promise<void> => {
+  const below = (
+    await runCommand(["git", "rev-parse", "--show-prefix"])
+  ).trim();
+  if (below !== "") {
+    throw new Error(
+      `run the security gate from the repository's root, not from ${below}`,
+    );
+  }
+};
+
+/**
+ * Every finding in the change from commit `from` to commit `to`, in the
+ * repository whose root it is run from.
+ */
 export const findingsBetween = async (
   from: string,
   to: string,
   trusted: Trusted,
 ): Promise<Findings> => {
+  await requireRepositoryRoot();
   const files = await changedFiles(from, to);
   const added = await addedLines(from, to);
   const roots = await packageRoots([from, to]);
@@ -164,6 +185,13 @@ export const findingsBetween = async (
         ),
       ),
       ...engineLineFindings(added),
+      ...fileWriteFindings(
+        await changedContents(
+          from,
+          to,
+          files.filter(({ path }) => mayWriteFiles(path)),
+        ),
+      ),
       ...exposureFindings(
         await changedContents(
           from,

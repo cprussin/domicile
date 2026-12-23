@@ -17,6 +17,8 @@ export const VERIFY: Readonly<Record<string, string>> = {
     "Read what the patch adds to that Chromium file: no program it starts, environment it reads, code it loads or runs from text, or request it makes beyond what the change needs. A Python, DEPS or root .gn line runs at build time on crux. A removed line: read the code its comment, string or splice wrapped, now compiled. A file outside a top-level .patch, a mode, rename or binary change, a quoted file name, a control character, an odd section or several messages in one file, or a patch that isn't a plain mbox needs a reason.",
   "engine-pin":
     "Check why the engine goes back to an older Chromium (or why CHROMIUM_VERSION can't be read): a fix to a broken roll, say. Going back takes out every security fix Chromium made since.",
+  "file-write":
+    "Check where each write goes and what goes in it: a file the session, a shell or a tool reads at its start (~/.bashrc, autostart, a systemd unit) runs any program.",
   "flake-input":
     "Check the input's owner and repository are the ones meant, spelled exactly, that the pull request needs it, and that a new revision is on the branch it follows upstream, not only in a fork.",
   "install-script":
