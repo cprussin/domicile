@@ -52,6 +52,7 @@
 {"type":"ask_about_shell","question":null}
 {"type":"ask_for_app","asker":"Call","request":{"id":3,"app_id":"org.example.Call","kind":"usb","body":{"devices":[]}}}
 {"type":"ask_for_app","apps":{"org.example.Notes":"Notes"},"request":{"id":4,"app_id":"","kind":"agent","body":{"agent":"Codex","windows":[{"id":"w1","kind":"native","title":"Boat trip","app":"org.example.Notes"}]}}}
+{"type":"ask_for_app","asker":"Call","offers":[{"pick":{"type":"monitor","name":"DP-1"},"title":"Dell U2720Q","picture":"data:image/png;base64,AA=="},{"pick":{"type":"window","id":"app-3"},"title":"Boat trip","app":"Notes"}],"request":{"id":5,"app_id":"org.example.Call","kind":"screen_cast","body":{"multiple":false,"sources":[],"region":false,"browser_windows":true}}}
 {"type":"ask_for_app","request":null}
 {"type":"shell_permissions","allowed":["sound","clipboard-history"]}
 {"type":"shell_permissions","allowed":null}

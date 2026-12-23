@@ -5,7 +5,8 @@
 //! a shell come first. See `docs/architecture/OWN-SCREEN.md`.
 
 use domicile_protocol::{
-    HostMessage, PortalAnswer, PortalKind, PortalRequest, ShellQuestion, WindowKind,
+    CastOffer, HostMessage, PortalAnswer, PortalKind, PortalRequest, ScreenCastDialog,
+    ShellQuestion, WindowKind,
 };
 
 /// Whether Domicile has a dialog of its own for `kind`. An application is
@@ -17,6 +18,7 @@ pub fn draws(kind: &PortalKind) -> bool {
         | PortalKind::Agent(_)
         | PortalKind::InputCapture(_)
         | PortalKind::RemoteDesktop(_)
+        | PortalKind::ScreenCast(_)
         | PortalKind::Usb(_)
         | PortalKind::Wallpaper(_) => true,
         PortalKind::AppChooser(_)
@@ -26,7 +28,6 @@ pub fn draws(kind: &PortalKind) -> bool {
         | PortalKind::Inhibit(_)
         | PortalKind::PickColor(_)
         | PortalKind::Print(_)
-        | PortalKind::ScreenCast(_)
         | PortalKind::Screenshot(_) => false,
     }
 }
@@ -44,8 +45,32 @@ fn offered_apps(kind: &PortalKind) -> Vec<&str> {
     }
 }
 
+/// `request` with no frame of the desk, which the offers' pictures replace.
+fn without_the_desk(request: PortalRequest) -> PortalRequest {
+    match request.kind {
+        PortalKind::ScreenCast(dialog) => PortalRequest {
+            kind: PortalKind::ScreenCast(ScreenCastDialog {
+                desk: None,
+                ..dialog
+            }),
+            ..request
+        },
+        _ => request,
+    }
+}
+
 /// Names an application by its desktop file's id.
 type NameApp = Box<dyn Fn(&str) -> String + Send>;
+
+/// What the screen offers to share. Drawing the pictures takes a moment, and
+/// the browser reads a request once, so a request waits for them.
+enum Offers {
+    /// No request has needed them.
+    Unwanted,
+    /// Being drawn for the request with this id.
+    Drawing(u32),
+    Drawn(u32, Vec<CastOffer>),
+}
 
 /// What waits for the screen, and what is on it.
 pub struct OwnScreen {
@@ -53,6 +78,7 @@ pub struct OwnScreen {
     question: Option<ShellQuestion>,
     /// The first unanswered request that [`draws`] takes.
     request: Option<PortalRequest>,
+    offers: Offers,
     /// Whether applications are asked here, since no shell may answer them.
     answers_apps: bool,
     locked: bool,
@@ -65,6 +91,7 @@ impl OwnScreen {
             name_app: Box::new(name_app),
             question: None,
             request: None,
+            offers: Offers::Unwanted,
             answers_apps: false,
             locked: false,
         }
@@ -99,6 +126,31 @@ impl OwnScreen {
         self.change(|screen| screen.locked = locked)
     }
 
+    /// The request to draw offers for now, asked once for each. They come back
+    /// through [`OwnScreen::offer`].
+    pub fn wants_offers(&mut self) -> Option<(u32, ScreenCastDialog)> {
+        let request = self.request.as_ref().filter(|_| self.answers_apps)?;
+        let PortalKind::ScreenCast(dialog) = &request.kind else {
+            return None;
+        };
+        match self.offers {
+            Offers::Drawing(id) | Offers::Drawn(id, _) if id == request.id => None,
+            _ => {
+                self.offers = Offers::Drawing(request.id);
+                Some((request.id, dialog.clone()))
+            }
+        }
+    }
+
+    /// What request `id` may share. Dropped when it no longer waits for them.
+    pub fn offer(&mut self, id: u32, offers: Vec<CastOffer>) -> Vec<HostMessage> {
+        self.change(|screen| {
+            if matches!(screen.offers, Offers::Drawing(drawing) if drawing == id) {
+                screen.offers = Offers::Drawn(id, offers);
+            }
+        })
+    }
+
     /// What asks the application's request on the screen, or takes it down.
     pub fn ask_for_app(&self) -> HostMessage {
         let request = self.asking_for_app();
@@ -113,7 +165,13 @@ impl OwnScreen {
                 .into_iter()
                 .map(|app| (app.to_owned(), (self.name_app)(app)))
                 .collect(),
-            request: request.cloned().map(Box::new),
+            offers: match &self.offers {
+                Offers::Drawn(id, offers) if request.is_some_and(|request| request.id == *id) => {
+                    offers.clone()
+                }
+                _ => vec![],
+            },
+            request: request.cloned().map(without_the_desk).map(Box::new),
         }
     }
 
@@ -122,6 +180,11 @@ impl OwnScreen {
         self.request
             .as_ref()
             .filter(|_| self.answers_apps && !self.locked && self.question.is_none())
+            .filter(|request| match (&request.kind, &self.offers) {
+                (PortalKind::ScreenCast(_), Offers::Drawn(id, _)) => *id == request.id,
+                (PortalKind::ScreenCast(_), _) => false,
+                _ => true,
+            })
     }
 
     /// The answer the application gets when the screen gives `answer` to
@@ -153,7 +216,9 @@ impl OwnScreen {
 mod tests {
     use std::collections::BTreeMap;
 
-    use domicile_protocol::{AccountDialog, AgentDialog, AgentWindow, Inhibited, Inhibition};
+    use domicile_protocol::{
+        AccountDialog, AgentDialog, AgentWindow, CastPick, Inhibited, Inhibition,
+    };
 
     use super::*;
 
@@ -185,6 +250,7 @@ mod tests {
         HostMessage::AskForApp {
             asker: request.iter().map(|_| "Call").collect(),
             apps: BTreeMap::new(),
+            offers: vec![],
             request: request.map(Box::new),
         }
     }
@@ -229,6 +295,7 @@ mod tests {
             vec![HostMessage::AskForApp {
                 asker: String::new(),
                 apps: BTreeMap::new(),
+                offers: vec![],
                 request: Some(Box::new(nameless)),
             }]
         );
@@ -265,9 +332,67 @@ mod tests {
                     "com.example.Notes".into(),
                     "the name of com.example.Notes".into(),
                 )]),
+                offers: vec![],
                 request: Some(Box::new(asks)),
             }]
         );
+    }
+
+    /// A request to record the desktop, and what it may share.
+    fn cast(id: u32) -> (PortalRequest, Vec<CastOffer>) {
+        let request = PortalRequest {
+            kind: PortalKind::ScreenCast(ScreenCastDialog {
+                multiple: false,
+                sources: vec![],
+                region: false,
+                browser_windows: true,
+                desk: None,
+            }),
+            ..request(id)
+        };
+        let offer = CastOffer {
+            pick: CastPick::Monitor {
+                name: "DP-1".into(),
+            },
+            title: "Dell U2720Q".into(),
+            app: None,
+            picture: None,
+        };
+        (request, vec![offer])
+    }
+
+    #[test]
+    fn it_asks_what_to_share_once_the_pictures_are_drawn() {
+        let mut screen = screen();
+        let (request, offers) = cast(1);
+        assert_eq!(screen.requests(std::slice::from_ref(&request)), vec![]);
+        assert_eq!(screen.wants_offers(), None, "a shell may answer it");
+        assert_eq!(screen.answer_apps(true), vec![]);
+        assert_eq!(screen.wants_offers().map(|(id, _)| id), Some(1));
+        assert_eq!(screen.wants_offers(), None, "they are being drawn");
+        assert_eq!(screen.offer(2, vec![]), vec![], "not this request's");
+        assert_eq!(
+            screen.offer(1, offers.clone()),
+            vec![HostMessage::AskForApp {
+                asker: "Call".into(),
+                apps: BTreeMap::new(),
+                offers,
+                request: Some(Box::new(request)),
+            }]
+        );
+        assert_eq!(screen.wants_offers(), None);
+    }
+
+    #[test]
+    fn it_drops_pictures_drawn_for_a_request_that_is_gone() {
+        let mut screen = screen();
+        screen.answer_apps(true);
+        screen.requests(&[cast(1).0]);
+        screen.wants_offers();
+        screen.requests(&[cast(2).0]);
+        assert_eq!(screen.wants_offers().map(|(id, _)| id), Some(2));
+        assert_eq!(screen.offer(1, cast(1).1), vec![]);
+        assert_eq!(screen.offer(2, cast(2).1).len(), 1);
     }
 
     #[test]

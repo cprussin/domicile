@@ -21,6 +21,7 @@ use domicile_protocol::{
 
 pub mod bells;
 pub mod cast_grants;
+pub mod cast_offers;
 pub mod clipboard;
 pub mod data_url;
 pub mod dbus_json;

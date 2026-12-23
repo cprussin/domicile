@@ -1502,6 +1502,10 @@ pub enum HostMessage {
         /// the id it gives each.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         apps: BTreeMap<String, String>,
+        /// What a [`PortalKind::ScreenCast`] may share. Its `desk` is left
+        /// out, since these have the pictures.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        offers: Vec<CastOffer>,
         request: Option<Box<PortalRequest>>,
     },
 
@@ -2613,6 +2617,24 @@ pub enum RecordedSource {
         position: (i32, i32),
         size: (i32, i32),
     },
+}
+
+/// Something Domicile's own screen offers to share. See
+/// [`HostMessage::AskForApp`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CastOffer {
+    /// What picks it.
+    pub pick: CastPick,
+    /// A window's title, empty until the client names it, or what a monitor
+    /// is called.
+    pub title: String,
+    /// The name of the application a window belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// A small picture of it, as a `data:` URL. `None` when it could not be
+    /// drawn in time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
 }
 
 /// A source the user picked in a [`ScreenCastDialog`].

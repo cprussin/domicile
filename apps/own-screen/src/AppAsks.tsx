@@ -4,7 +4,10 @@ import type { AppAnswer, AppRequest, Devices } from "./app-request";
 import { Sheet } from "./Sheet";
 
 /** What a yes or a no answers. */
-type YesOrNo = Exclude<AppRequest["request"], { kind: "agent" }>;
+type YesOrNo = Exclude<
+  AppRequest["request"],
+  { kind: "agent" | "screen_cast" }
+>;
 
 type Props = {
   answered: boolean;

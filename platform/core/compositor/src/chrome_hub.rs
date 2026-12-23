@@ -24,8 +24,8 @@ use domicile_host::unlock_refusals::UnlockRefusals;
 use domicile_host::window_requests::WindowRequests;
 use domicile_host::Host;
 use domicile_protocol::{
-    ChromeMessage, HostMessage, KnownShell, Permission, PortalAnswer, PortalKind, ShellAnswer,
-    ShellPackage, ShellPermissionChange, Theme, WatchTopic,
+    ChromeMessage, HostMessage, KnownShell, Permission, PortalAnswer, PortalKind, ScreenCastDialog,
+    ShellAnswer, ShellPackage, ShellPermissionChange, Theme, WatchTopic,
 };
 use domicile_xdg::app_names::{app, application_dirs};
 use domicile_xdg::base_dirs::process_env;
@@ -40,6 +40,7 @@ use crate::keyboard_place::KeyboardPlace;
 use crate::lock::Seen;
 use crate::log_levels::LogFilter;
 use crate::outbound::{outbound, Outbound, OutboundReceiver, OutboundSender};
+use crate::pictured_offers::pictured_offers;
 use crate::portals::Portals;
 use crate::theme_turnover::chrome_key;
 use crate::virtual_monitors::VirtualMonitors;
@@ -55,6 +56,11 @@ pub struct Chrome {
     pub syncs_frames: bool,
     /// Decides which broadcasts the page hears.
     pub shell: Shell,
+}
+
+/// The name of the application whose desktop file's id is `app_id`.
+fn name_of(app_id: &str) -> String {
+    app(app_id, &application_dirs(&data_dirs(&process_env))).name
 }
 
 /// State shared by the Wayland thread and the chrome connection threads.
@@ -238,9 +244,7 @@ impl ChromeHub {
                 let _ = request_tx.lock().unwrap().send(ClientRequest::IdleWatched);
             }
         });
-        let own_screen = Arc::new(Mutex::new(OwnScreen::new(|app_id| {
-            app(app_id, &application_dirs(&data_dirs(&process_env))).name
-        })));
+        let own_screen = Arc::new(Mutex::new(OwnScreen::new(name_of)));
         let shell_permissions = ShellPermissions::new(ShellAnswers::default(), {
             let outbound = outbound.clone();
             let own_screen = Arc::clone(&own_screen);
@@ -367,6 +371,38 @@ impl ChromeHub {
         for message in change(&mut screen) {
             self.outbound.message(message);
         }
+        let wanted = screen.wants_offers();
+        drop(screen);
+        if let Some((id, dialog)) = wanted {
+            self.draw_offers(id, dialog);
+        }
+    }
+
+    /// Draw what request `id` may share, off this thread: the Wayland thread
+    /// draws the pictures, and may be the one here.
+    fn draw_offers(&self, id: u32, dialog: ScreenCastDialog) {
+        let browser_windows = self
+            .host
+            .lock()
+            .unwrap()
+            .windows
+            .all_browser_windows()
+            .to_vec();
+        let (portals, own_screen, outbound) = (
+            self.portals.clone(),
+            Arc::clone(&self.own_screen),
+            self.outbound.clone(),
+        );
+        std::thread::spawn(move || {
+            let offers = pictured_offers(&dialog, &browser_windows, name_of, move |window| {
+                portals.thumbnail(window)
+            });
+            // Queued under the lock, so changes stay in order.
+            let mut screen = own_screen.lock().unwrap();
+            for message in screen.offer(id, offers) {
+                outbound.message(message);
+            }
+        });
     }
 
     /// Whether the user can answer an application's request of this `kind`: a

@@ -674,6 +674,7 @@ fn read_chrome_messages(
                         HostMessage::AskForApp {
                             asker: String::new(),
                             apps: BTreeMap::new(),
+                            offers: vec![],
                             request: None,
                         },
                     ]

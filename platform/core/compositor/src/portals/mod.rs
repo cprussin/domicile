@@ -364,6 +364,12 @@ impl Portals {
         Arc::clone(&self.backends.prints)
     }
 
+    /// A small picture of a window, for Domicile's own screen. Blocks until it
+    /// is drawn. See [`domicile_portal_screenshot::thumbnail`].
+    pub fn thumbnail(&self, window: PreviewedWindow) -> Result<String, String> {
+        zbus::block_on(domicile_portal_screenshot::thumbnail(&self.shots, window))
+    }
+
     fn tell(&self, told: Told) {
         self.backends.tell(told);
     }

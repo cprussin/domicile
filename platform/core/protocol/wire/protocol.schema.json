@@ -1152,6 +1152,38 @@
         "app_id"
       ]
     },
+    "CastOffer": {
+      "description": "Something Domicile's own screen offers to share. See\n[`HostMessage::AskForApp`].",
+      "type": "object",
+      "properties": {
+        "app": {
+          "description": "The name of the application a window belongs to.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pick": {
+          "description": "What picks it.",
+          "$ref": "#/$defs/CastPick"
+        },
+        "picture": {
+          "description": "A small picture of it, as a `data:` URL. `None` when it could not be\ndrawn in time.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "A window's title, empty until the client names it, or what a monitor\nis called.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pick",
+        "title"
+      ]
+    },
     "CastPick": {
       "description": "A source the user picked in a [`ScreenCastDialog`].",
       "oneOf": [
@@ -5760,6 +5792,13 @@
             "asker": {
               "description": "The application's name, from its desktop file. Empty when unknown.",
               "type": "string"
+            },
+            "offers": {
+              "description": "What a [`PortalKind::ScreenCast`] may share. Its `desk` is left\nout, since these have the pictures.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CastOffer"
+              }
             },
             "request": {
               "anyOf": [

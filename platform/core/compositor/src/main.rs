@@ -150,6 +150,7 @@ mod page_drag;
 mod pam;
 mod passphrase_check;
 mod peer_process;
+mod pictured_offers;
 mod pinch;
 mod pnp_ids;
 mod pointer_constraints;

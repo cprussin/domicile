@@ -443,6 +443,23 @@ export const castPickSchema = z.union([
   }),
 ]);
 
+/**
+ * Something Domicile's own screen offers to share. See
+ * [`HostMessage::AskForApp`].
+ */
+export const castOfferSchema = z.object({
+  app: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  pick: castPickSchema,
+  picture: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  title: z.string(),
+});
+
 /** One source a [`ScreenCastDialog`] offers. */
 export const castSourceSchema = z.union([
   z.object({
@@ -3693,6 +3710,7 @@ export const hostMessageSchema = z.union([
   z.object({
     apps: z.record(z.string(), z.string()).optional(),
     asker: z.string().optional(),
+    offers: z.array(castOfferSchema).optional(),
     request: portalRequestSchema
       .nullish()
       .transform((value) => value ?? undefined),

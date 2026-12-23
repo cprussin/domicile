@@ -1,6 +1,7 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 
 import { grid } from "../styled-system/patterns";
+import { shortened } from "./plain-text";
 
 type Props = {
   /** Whether the user answered, which holds both buttons. */
@@ -16,7 +17,7 @@ type Props = {
 export const Answers = ({ answered, no, onNo, onYes, yes }: Props) => (
   <div className={answersStyles}>
     <Button disabled={answered} onClick={onNo} size="lg" variant="primary">
-      {no}
+      {shortened(no)}
     </Button>
     <Button
       disabled={answered || onYes === undefined}
@@ -24,7 +25,7 @@ export const Answers = ({ answered, no, onNo, onYes, yes }: Props) => (
       size="lg"
       variant="primary"
     >
-      {yes}
+      {shortened(yes)}
     </Button>
   </div>
 );

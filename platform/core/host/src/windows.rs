@@ -126,6 +126,11 @@ impl Windows {
         self.browser_windows = windows;
     }
 
+    /// The browser windows, as the engine reports them.
+    pub fn all_browser_windows(&self) -> &[BrowserWindow] {
+        &self.browser_windows
+    }
+
     /// Whether the engine listed a browser window with engine id `id`.
     pub fn is_browser_window(&self, id: &str) -> bool {
         self.browser_windows.iter().any(|window| window.id == id)

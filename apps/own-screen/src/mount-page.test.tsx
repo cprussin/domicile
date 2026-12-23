@@ -342,6 +342,106 @@ describe(mountPage, () => {
       });
     });
 
+    describe("that records the screen", () => {
+      const monitor = {
+        pick: { name: "DP-1", type: "monitor" },
+        picture: "data:image/png;base64,AA==",
+        title: "Dell U2720Q",
+      };
+      const notes = {
+        app: "Notes",
+        pick: { id: "app-3", type: "window" },
+        title: "Boat trip",
+      };
+      const page = {
+        pick: { id: "7", title: "", type: "browser_window" },
+        title: "",
+      };
+      const share = async (
+        offers: unknown[],
+        { appId = "org.example.Call", multiple = false } = {},
+      ) => {
+        await act(async () => {
+          showApp({
+            asker: "Call",
+            offers,
+            request: {
+              app_id: appId,
+              body: { multiple },
+              id: 5,
+              kind: "screen_cast",
+            },
+          });
+          await Promise.resolve();
+        });
+      };
+
+      it("shares the one the user picks, with none picked at first", async () => {
+        await share([monitor, notes, page]);
+        expect(
+          screen.getByText("because Call wants to show your screen"),
+        ).toBeVisible();
+        expect(heading("What should Call see?")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Share" })).toBeDisabled();
+        await userEvent.click(
+          screen.getByRole("radio", { name: /Whole screen/ }),
+        );
+        expect(
+          screen.getByRole("button", { name: "Share whole screen" }),
+        ).toBeEnabled();
+        await userEvent.click(screen.getByRole("radio", { name: /Boat trip/ }));
+        await press("Share Boat trip");
+        expect(sent.at(-1)).toEqual([
+          "answer",
+          [5, { kind: "screen_cast", sources: [notes.pick] }],
+        ]);
+      });
+
+      it("shares several when the application takes them", async () => {
+        await share([monitor, notes, page], { multiple: true });
+        for (const name of [/Whole screen/, /Boat trip/, /Untitled window/]) {
+          await userEvent.click(screen.getByRole("checkbox", { name }));
+        }
+        await userEvent.click(
+          screen.getByRole("checkbox", { name: /Whole screen/ }),
+        );
+        await press("Share 2 of these");
+        expect(sent.at(-1)).toEqual([
+          "answer",
+          [5, { kind: "screen_cast", sources: [notes.pick, page.pick] }],
+        ]);
+      });
+
+      it("tells two screens apart by name", async () => {
+        await share([
+          monitor,
+          { pick: { name: "DP-2", type: "monitor" }, title: "DP-2" },
+        ]);
+        expect(screen.getByRole("radio", { name: /Dell/ })).toBeVisible();
+        expect(screen.getByRole("radio", { name: /DP-2/ })).toBeVisible();
+      });
+
+      it("cuts a long name to fit the button", async () => {
+        await share([{ ...notes, title: "A boat trip around the lake" }]);
+        await userEvent.click(screen.getByRole("radio", { name: /A boat/ }));
+        expect(
+          screen.getByRole("button", { name: "Share A boat trip aro…" }),
+        ).toBeEnabled();
+      });
+
+      it("asks what the shell's own recording shows", async () => {
+        await share([monitor], { appId: "domicile:shell" });
+        expect(heading("What should the recording show?")).toBeVisible();
+        await press("Don't record");
+        expect(sent.at(-1)).toEqual(["answer", [5, { kind: "canceled" }]]);
+      });
+
+      it("says so when nothing is open", async () => {
+        await share([]);
+        expect(screen.getByText("Nothing is open to pick.")).toBeVisible();
+      });
+    });
+
     it("draws nothing for what it has no dialog for", async () => {
       await expect(askForApp("print", {})).rejects.toThrow();
       expect(sent).toEqual([["ready"]]);

@@ -1,3 +1,4 @@
+import { SHELL_APP_ID } from "@domicile-desktop/sdk/portal";
 import { createRoot } from "react-dom/client";
 import { AgentAsks } from "./AgentAsks";
 import { AppAsks } from "./AppAsks";
@@ -8,6 +9,7 @@ import { answer, answerApp, drew, ready } from "./browser";
 import { QuestionScreen } from "./QuestionScreen";
 import { questionSchema } from "./question";
 import { Screen } from "./Screen";
+import { ShareAsks } from "./ShareAsks";
 
 /** Shows a question, as the browser sent it. */
 export type Ask = (question: unknown) => void;
@@ -70,6 +72,10 @@ const whyFor = ({ asker, request }: AppRequest): string => {
   switch (request.kind) {
     case "agent":
       return `because ${request.body.agent} wants to use your desktop`;
+    case "screen_cast":
+      return request.app_id === SHELL_APP_ID
+        ? "because your shell wants to record your screen"
+        : `because ${asker} wants to show your screen`;
     default:
       return `because ${asker} needs your OK`;
   }
@@ -77,6 +83,7 @@ const whyFor = ({ asker, request }: AppRequest): string => {
 
 const AppQuestion = ({
   apps,
+  offers,
   request,
   ...props
 }: AppRequest & {
@@ -91,6 +98,15 @@ const AppQuestion = ({
           apps={apps}
           body={request.body}
           onAnswer={props.onAnswer}
+        />
+      );
+    case "screen_cast":
+      return (
+        <ShareAsks
+          {...props}
+          multiple={request.body.multiple}
+          offers={offers}
+          records={request.app_id === SHELL_APP_ID}
         />
       );
     default:

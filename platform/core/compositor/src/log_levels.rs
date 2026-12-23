@@ -128,7 +128,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
     ),
     (
         Subsystem::Portals,
-        &["portals", "bus_names", "file_manager"],
+        &["portals", "bus_names", "pictured_offers", "file_manager"],
     ),
     (
         Subsystem::Idle,

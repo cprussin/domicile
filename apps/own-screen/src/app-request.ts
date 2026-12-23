@@ -11,6 +11,9 @@ export type OfKind<Kind extends AppRequest["request"]["kind"]> = Extract<
   { kind: Kind }
 >;
 
+/** Something an application may record. */
+export type Offer = z.infer<typeof offerSchema>;
+
 export type AgentWindow = z.infer<typeof agentWindowSchema>;
 
 /** The user's answer to an application, as the compositor reads it. */
@@ -25,6 +28,7 @@ export type AppAnswer =
     }
   | { kind: "canceled" }
   | { kind: "input_capture" }
+  | { kind: "screen_cast"; sources: readonly Offer["pick"][] }
   | { kind: "remote_desktop"; clipboard: boolean; devices: Devices };
 
 export type Devices = z.infer<typeof devicesSchema>;
@@ -51,7 +55,26 @@ const agentWindowSchema = z.object({
   title: text,
 });
 
-const base = { id: z.int() };
+const offerSchema = z.object({
+  app: optionalText,
+  pick: z.discriminatedUnion("type", [
+    z.object({
+      id: z.string(),
+      title: z.string(),
+      type: z.literal("browser_window"),
+    }),
+    z.object({ name: z.string(), type: z.literal("monitor") }),
+    z.object({ id: z.string(), type: z.literal("window") }),
+  ]),
+  // A `data:` URL.
+  picture: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  title: text,
+});
+
+const base = { app_id: z.string().default(""), id: z.int() };
 
 /**
  * What the browser calls `askForApp` with: the compositor's `ask_for_app` line.
@@ -63,6 +86,7 @@ export const appRequestSchema = z.object({
     .default({})
     .transform((names) => new Map(Object.entries(names))),
   asker: optionalText.transform((name) => name ?? "an app"),
+  offers: z.array(offerSchema).default([]),
   request: z.discriminatedUnion("kind", [
     z.object({
       ...base,
@@ -108,6 +132,11 @@ export const appRequestSchema = z.object({
       ...base,
       body: z.object({ clipboard: z.boolean(), devices: devicesSchema }),
       kind: z.literal("remote_desktop"),
+    }),
+    z.object({
+      ...base,
+      body: z.object({ multiple: z.boolean() }),
+      kind: z.literal("screen_cast"),
     }),
     z.object({
       ...base,

@@ -42,7 +42,7 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 |---|---|
 | `chrome.send("ready")` | it can take a question |
 | `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse`, `starting` and `permissions` |
-| `askForApp(request)` | the same for an application, with its name (`asker`), its `PortalRequest`, and the names of the applications whose windows that offers (`apps`) |
+| `askForApp(request)` | the same for an application, with its name (`asker`), its `PortalRequest`, the names of the applications whose windows that offers (`apps`), and what it may share (`offers`) |
 | `chrome.send("drew")` | the question is drawn |
 | `chrome.send("answer", [id, "agreed", […]])` | the user allowed these permissions, all of them asked for |
 | `chrome.send("answer", [id, "declined"])` | the user said no |
@@ -91,6 +91,9 @@ in line.
   A page that reloads leaves no shell for a moment, which changes nothing.
 - `own_screen::draws` lists the kinds it has a dialog for. The rest are refused
   at once, as is one that waits when its shell loses `app-requests`.
+- A request to share the screen waits up to 1.5 seconds for a small picture of
+  each window (`pictured_offers.rs`): the browser reads a request once. What is
+  not drawn by then gets an icon.
 - The page answers `[id, answer]`, a `PortalAnswer`. One that does not fit, or a
   page that fails, refuses the application, which would wait for good.
 
@@ -125,4 +128,6 @@ told to run: a package's name and version, or a path.
 - [x] take applications' requests that no shell may answer
 - [x] the page's yes-or-no dialogs for them
 - [x] its dialog for an agent
-- [ ] its dialogs for sharing the screen and files
+- [x] its dialog for sharing the screen
+- [ ] its dialog for files
+- [ ] what websites ask
