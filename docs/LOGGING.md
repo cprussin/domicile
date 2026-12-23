@@ -81,9 +81,9 @@ The compositor's also carry `TARGET`, the Rust module that said it.
 | `debug` (7) | `TRACE` | `VERBOSE` |
 
 A line without Chromium's prefix continues the line before it, and takes its
-priority, when it is indented, as in a stack, or is the rest of a `console`
-message. Any other is a warning: a library writing to stderr itself, such as
-V8 or Mesa.
+priority, when it is indented. Any other is a warning: a library writing to
+stderr itself, such as V8 or Mesa. A `console` message of several lines, such
+as one with a stack, is one entry.
 
 ## Levels
 

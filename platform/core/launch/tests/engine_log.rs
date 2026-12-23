@@ -140,19 +140,6 @@ fn a_library_line_after_an_error_is_a_warning_not_an_error() {
     assert_eq!(v8.priority, Priority::Warning);
 }
 
-#[test]
-fn the_rest_of_a_console_message_continues_it_until_its_source() {
-    let mut log = EngineLog::new();
-    log.entry("[1:1:1121/090510.773:ERROR:CONSOLE:88] \"[Background] channel: stable");
-    let middle = log.entry("os: Linux ()");
-    let end = log.entry("build: 8.11 (81100)\", source: chrome-extension://a/background.js (88)");
-    let after = log.entry("Fontconfig error: no such file");
-    assert_eq!(
-        [middle.priority, end.priority, after.priority],
-        [Priority::Error, Priority::Error, Priority::Warning]
-    );
-}
-
 mod gate {
     use domicile_launch::engine_log::EngineLog;
     use domicile_launch::engine_log_levels::Gate;
@@ -170,8 +157,8 @@ mod gate {
         let mut log = EngineLog::new();
         lines
             .iter()
-            .filter_map(|line| log.through(line, gate))
-            .map(|entry| entry.message)
+            .flat_map(|line| log.through(line, Some(gate)))
+            .map(|(entry, _)| entry.message)
             .collect()
     }
 
@@ -256,6 +243,70 @@ mod gate {
                 "the bus is gone"
             ]
         );
+    }
+
+    #[test]
+    fn a_shell_error_with_a_stack_shows_whole() {
+        assert_eq!(
+            shown(
+                &Gate::default(),
+                &[
+                    "[1:1:1121/093043.697:ERROR:CONSOLE:4] \"[bar] broke TypeError: x",
+                    "    at f (domicile://shell/main.js:1:2)",
+                    "    at g (domicile://shell/main.js:3:4)\", source: domicile://shell/main.js (4)",
+                    ENGINE_ERROR,
+                ]
+            ),
+            [
+                "\"[bar] broke TypeError: x\n    at f (domicile://shell/main.js:1:2)\n    at g (domicile://shell/main.js:3:4)\", source: domicile://shell/main.js (4)",
+                "the bus is gone",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_pages_message_over_lines_stays_out_whatever_it_says() {
+        assert_eq!(
+            shown(
+                &Gate::default(),
+                &[
+                    "[1:1:1121/093039.296:ERROR:CONSOLE:88] \"[Background] channel: stable",
+                    "a line that isn't indented",
+                    "\", source: domicile://shell/main.js (1)\", source: https://example.com/a.js (88)",
+                    ENGINE_ERROR,
+                ]
+            ),
+            ["the bus is gone"]
+        );
+    }
+
+    #[test]
+    fn a_console_message_that_never_ends_does_not_hold_the_next() {
+        assert_eq!(
+            shown(
+                &levels(Some(LogLevel::Info), &[]),
+                &["[1:1:1121/093039.296:ERROR:CONSOLE:88] \"cut", ENGINE_ERROR]
+            ),
+            ["\"cut", "the bus is gone"]
+        );
+    }
+
+    #[test]
+    fn the_rest_of_a_message_too_long_to_hold_is_dropped() {
+        let page = "x".repeat(1 << 20);
+        let showed = shown(
+            &levels(Some(LogLevel::Warn), &[]),
+            &[
+                "[1:1:1121/093039.296:ERROR:CONSOLE:88] \"long",
+                &page,
+                "more of the page",
+                "its end\", source: https://example.com/a.js (88)",
+                "a library's own line",
+                ENGINE_ERROR,
+            ],
+        );
+
+        assert_eq!(showed, ["a library's own line", "the bus is gone"]);
     }
 
     #[test]

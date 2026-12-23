@@ -23,22 +23,36 @@ pub const ENGINE: &str = "domicile-engine";
 pub const SHELL: &str = "domicile-shell";
 
 /// Where the shell is served from. See `docs/architecture/DOMICILE-SCHEME.md`.
-const SHELL_SOURCE: &str = ", source: domicile://shell/";
+const SHELL_SOURCE: &str = "domicile://shell/";
+
+/// How long a `console` message may grow, in bytes, waiting for its end. The
+/// rest of one past it is dropped.
+const LONGEST: usize = 1 << 20;
 
 /// Reads the engine's stderr one line at a time.
 ///
-/// Holds the last prefixed line's name and priority: a line without a prefix
-/// continues it, as a stack under a `console.error` does.
+/// Holds the last prefixed line's name and priority: an indented line without
+/// a prefix continues it.
 pub struct EngineLog {
     last: Option<(&'static str, Priority)>,
     /// Whether the last prefixed line showed, which a line it continues
     /// follows.
     showed: bool,
-    /// Whether a `console` message spread over lines has yet to end: Chromium
-    /// ends one with its `", source: …`.
-    open: bool,
+    messages: Messages,
     /// Whether the last line continued the one before it.
     continued: bool,
+}
+
+/// Joins the lines of a `console` message spread over several, as one with a
+/// stack is. Chromium ends it with its `", source: …`, which says whether the
+/// shell or a page wrote it.
+enum Messages {
+    /// No message has yet to end.
+    Between,
+    /// The lines so far of one that has.
+    Open(String),
+    /// The rest of one past [`LONGEST`] is still coming.
+    Dropping,
 }
 
 /// The engine's lines that show at the levels set now, or none to show every
@@ -68,34 +82,41 @@ pub fn raises_logging(extra: Option<&str>) -> bool {
 }
 
 impl EngineLog {
-    /// Whether `line`, which has no prefix, continues the line before it: an
-    /// indented line, as in a stack, or the rest of a `console` message.
-    fn continues(&self, line: &str) -> bool {
-        self.open || line.starts_with(char::is_whitespace)
-    }
-
     pub fn new() -> Self {
         EngineLog {
             last: None,
             showed: true,
-            open: false,
+            messages: Messages::Between,
             continued: false,
         }
     }
 
-    /// The entry for one line of the engine's stderr, if it shows at the
-    /// levels [`set`]: Chromium logs more than was asked for when one
-    /// subsystem is turned up. See [`Gate`].
-    pub fn heard(&mut self, line: &str) -> Option<Entry> {
+    /// The entries one line of the engine's stderr completes, each with the
+    /// text it came from, that show at the levels [`set`]: Chromium logs more
+    /// than was asked for when one subsystem is turned up. See [`Gate`].
+    pub fn heard(&mut self, line: &str) -> Vec<(Entry, String)> {
         let gate = GATE.read().expect("nothing panics holding the gate");
-        match gate.as_ref() {
-            Some(gate) => self.through(line, gate),
-            None => Some(self.entry(line)),
-        }
+        self.through(line, gate.as_ref())
+    }
+
+    /// The entries `line` completes, each with the text it came from, that
+    /// show through `gate`, or all of them without one.
+    pub fn through(&mut self, line: &str, gate: Option<&Gate>) -> Vec<(Entry, String)> {
+        self.messages
+            .completed(line)
+            .into_iter()
+            .filter_map(|text| {
+                let entry = match gate {
+                    Some(gate) => self.shown(&text, gate),
+                    None => Some(self.entry(&text)),
+                };
+                entry.map(|entry| (entry, text))
+            })
+            .collect()
     }
 
     /// The entry for `line`, if it shows through `gate`.
-    pub fn through(&mut self, line: &str, gate: &Gate) -> Option<Entry> {
+    fn shown(&mut self, line: &str, gate: &Gate) -> Option<Entry> {
         let entry = self.entry(line);
         match prefixed(line) {
             Some(said) => {
@@ -109,17 +130,21 @@ impl EngineLog {
         self.showed.then_some(entry)
     }
 
-    /// The entry for one line of the engine's stderr.
+    /// The entry for one line of the engine's stderr, or a `console` message's
+    /// lines.
     pub fn entry(&mut self, line: &str) -> Entry {
         match prefixed(line) {
             Some(said) => {
-                let shell = said.file == "CONSOLE" && said.message.contains(SHELL_SOURCE);
+                let shell = said.file == CONSOLE
+                    && said
+                        .message
+                        .rsplit_once(SOURCE)
+                        .is_some_and(|(_, source)| source.starts_with(SHELL_SOURCE));
                 let identifier = match shell {
                     true => SHELL,
                     false => ENGINE,
                 };
                 self.last = Some((identifier, said.priority));
-                self.open = said.file == "CONSOLE" && !said.message.contains(SOURCE);
                 self.continued = false;
                 let subsystem = shell
                     .then(|| subsystem(said.message))
@@ -132,17 +157,12 @@ impl EngineLog {
                     fields: said.fields().into_iter().chain(subsystem).collect(),
                 }
             }
-            // An indented line continues the one before, as a stack under a
-            // `console.error` does, and so does the rest of a `console`
-            // message spread over lines. Any other line is a library writing to
-            // stderr itself, such as V8 or Mesa, with no level: a warning,
-            // not whatever the line before it was.
+            // An indented line continues the one before. Any other line is a
+            // library writing to stderr itself, such as V8 or Mesa, with no
+            // level: a warning, not whatever the line before it was.
             None => {
-                let continued = self.continues(line);
+                let continued = line.starts_with(char::is_whitespace);
                 self.continued = continued;
-                if continued && line.contains(SOURCE) {
-                    self.open = false;
-                }
                 let (identifier, priority) = match continued {
                     true => self.last.unwrap_or(UNLEVELED),
                     false => UNLEVELED,
@@ -158,8 +178,57 @@ impl EngineLog {
     }
 }
 
+impl Messages {
+    /// The messages `line` completes: itself, or a `console` message whose
+    /// last line it is, or none while one has yet to end.
+    fn completed(&mut self, line: &str) -> Vec<String> {
+        let ends = line.contains(SOURCE);
+        match (std::mem::replace(self, Messages::Between), prefixed(line)) {
+            (Messages::Dropping, None) => {
+                if !ends {
+                    *self = Messages::Dropping;
+                }
+                Vec::new()
+            }
+            (Messages::Open(mut open), None) => {
+                open.push('\n');
+                open.push_str(line);
+                if ends {
+                    vec![open]
+                } else if open.len() > LONGEST {
+                    *self = Messages::Dropping;
+                    vec![open]
+                } else {
+                    *self = Messages::Open(open);
+                    Vec::new()
+                }
+            }
+            // Another message starting means this one never ends.
+            (Messages::Open(cut), Some(said)) => std::iter::once(cut)
+                .chain(self.started(line, &said))
+                .collect(),
+            (_, Some(said)) => self.started(line, &said).into_iter().collect(),
+            (Messages::Between, None) => vec![line.to_string()],
+        }
+    }
+
+    /// `line`, which starts a message, if it is the whole of it. Holds it
+    /// otherwise.
+    fn started(&mut self, line: &str, said: &Prefixed) -> Option<String> {
+        if said.file == CONSOLE && !said.message.contains(SOURCE) {
+            *self = Messages::Open(line.to_string());
+            None
+        } else {
+            Some(line.to_string())
+        }
+    }
+}
+
 /// A line without a level, and not continuing one.
 const UNLEVELED: (&str, Priority) = (ENGINE, Priority::Warning);
+
+/// What Chromium names as the file of a `console` message.
+const CONSOLE: &str = "CONSOLE";
 
 /// How Chromium ends a `console` message, before saying where it came from.
 const SOURCE: &str = "\", source: ";

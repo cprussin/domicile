@@ -2699,8 +2699,8 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
             &spawn,
             Stdio::inherit(),
             Box::new(move |line| {
-                if let Some(entry) = log.heard(line) {
-                    sink.say(&entry, line, &mut std::io::stderr());
+                for (entry, text) in log.heard(line) {
+                    sink.say(&entry, &text, &mut std::io::stderr());
                 }
             }),
         )
