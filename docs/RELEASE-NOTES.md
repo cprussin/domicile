@@ -116,7 +116,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - `useWorkspaces()` returns `titles`; a shell that provides `WorkspacesContext` itself must fill it with `titlesByWorkspace`. [The top bar](/shells/manganese/shell/docs/TOP-BAR.md#workspaces)
 - `@domicile-desktop/react` is now `@domicile-desktop/sdk-react`, and `@domicile-desktop/component-library` is `@domicile-desktop/sdk-component-library`. [Writing a shell](WRITING-A-SHELL.md)
 - Moved: `shellBuild` to `@domicile-desktop/sdk-vite`, `PortalDialogs` to `@domicile-desktop/manganese-portal-dialogs`, manganese's browser UI to `@domicile-desktop/manganese-browser`, agents bar item to `@domicile-desktop/manganese-bar-module-agents`.
-- `perDesktop` moved from the React package to `@domicile-desktop/sdk/per-desktop`, and `usePointerLock` from `@domicile-desktop/manganese-window-management` to `@domicile-desktop/sdk-react/pointer-lock`.
+- `perDesktop` and the followed icon theme moved from the React package to `@domicile-desktop/sdk/per-desktop` and `@domicile-desktop/sdk/followed-icon-theme`, and `usePointerLock` from `@domicile-desktop/manganese-window-management` to `@domicile-desktop/sdk-react/pointer-lock`.
 - `SysfsDesktop` moved from `@domicile-desktop/system-audio`, `system-battery` and `system-bluetooth` to `@domicile-desktop/sdk/sysfs`.
 - In `@domicile-desktop/sdk/config`, `ThemeMode` is now `Theme` and `Transform` is `DisplayTransform`.
 - `@domicile-desktop/system-apps` no longer reads desktop entries, file types or icon themes itself: use `domicile.apps` in place of its `data-dirs`, `desktop-entry`, `mime-apps`, `openers` and `terminal`. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md)
@@ -124,7 +124,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - `@domicile-desktop/manganese-host` is gone: its helpers are in `@domicile-desktop/sdk-react`. [`@domicile-desktop/sdk-react`](/platform/sdk/react/README.md)
 - `PortalDialogs` takes `dialogs` to replace individual dialogs, and `usePortalRequests` now takes the desktop as an argument. [Choosing dialogs](PORTALS.md#choosing-dialogs)
 - Shells using the component library's preset or manganese's Panda config need Panda CSS 2. [Shell packaging](SHELL-PACKAGING.md#panda-with-manganeses-tokens)
-- `close-window`, `kill-window`, `accessibility` and `accessibility-act` take `--window <id>` instead of a positional argument, and MCP `close_window` takes `window`. An agent's `send_shell` now refuses commands that act on the whole desk. [The domicile command](CLI.md#a-window-by-its-id-or-the-focus)
+- `close-window`, `kill-window`, `accessibility` and `accessibility-act` take `--window <id>` instead of a positional argument, and MCP `close_window` takes `window`. An agent's `send_shell` now refuses commands that act on the whole desk, except those your shell marks `agent: true`. [The domicile command](CLI.md#a-window-by-its-id-or-the-focus)
 - The engine now handles extensions' keyboard shortcuts; reserve your shell's with `extensions.reserveKeys()`. [Commands](SHELL-EXTENSIONS.md#commands)
 - `domicile.extensions.setEnabled` is gone: use `domicile.browser.setExtensionEnabled(profile, id, on)`. [Settings](SETTINGS.md#temporary-changes)
 - `domicile.pointer.warp` requires an `onlyOver` list of boxes. [Writing a shell](WRITING-A-SHELL.md#focus-follows-the-mouse)
