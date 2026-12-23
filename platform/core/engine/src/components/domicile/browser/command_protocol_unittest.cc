@@ -110,11 +110,10 @@ struct Told {
   std::optional<DebugPipe> debug_pipe;
   std::optional<int> min_log_level;
   std::string vmodule;
-  std::string trying;
-  std::string back_to;
+  TrialCard shown_card;
   // Set while a trial's card is up.
-  TrialCardGone card;
-  bool hid_card = false;
+  TrialCardAnswered card;
+  std::optional<uint32_t> hid_card;
 };
 
 // The id the recording `load_unpacked` gives what it loads, and the one the
@@ -580,16 +579,17 @@ std::string Answer(std::string_view line,
   };
   // A card stays up until the test takes it down.
   auto show_trial_card = [told, has_window](const TrialCard& card,
-                                            TrialCardGone gone) {
-    told->trying = card.trying;
-    told->back_to = card.back_to;
+                                            TrialCardAnswered answered) {
+    told->shown_card = card;
     if (!has_window) {
-      std::move(gone).Run(base::unexpected("no shell is up"));
+      std::move(answered).Run(base::unexpected("no shell is up"));
       return;
     }
-    told->card = std::move(gone);
+    told->card = std::move(answered);
   };
-  auto hide_trial_card = [told]() { told->hid_card = true; };
+  auto hide_trial_card = [told](uint32_t revision) {
+    told->hid_card = revision;
+  };
   told->reply.clear();
   AnswerCommand(line,
                 {.load_shell = load_shell,
@@ -2492,24 +2492,41 @@ TEST(CommandProtocolTest, RefusesToOpenDevToolsOnNothingSayingWhy) {
 }
 
 constexpr char kTryingHarbor[] =
-    R"({"type":"show_trial_card","version":1,"trying":"Harbor",)"
-    R"("back_to":"Manganese"})";
+    R"({"type":"show_trial_card","version":1,"revision":7,"trying":"Harbor",)"
+    R"("back_to":"Manganese","changes":{"made":2,"changing":true,)"
+    R"("note":null}})";
 
-TEST(CommandProtocolTest, SaysHowATrialsCardClosedOnceItHas) {
-  for (const auto& [closed, name] :
-       {std::pair(command_wire::TrialCardClosed::kKeep, "keep"),
-        std::pair(command_wire::TrialCardClosed::kBack, "back"),
-        std::pair(command_wire::TrialCardClosed::kHidden, "hidden")}) {
+TEST(CommandProtocolTest, SaysWhatWasPickedOnATrialsCardOnceItIs) {
+  using command_wire::TrialCardPick;
+  for (const auto& [picked, name] :
+       {std::pair(TrialCardPick::kKeep, "keep"),
+        std::pair(TrialCardPick::kBack, "back"),
+        std::pair(TrialCardPick::kUndo, "undo"),
+        std::pair(TrialCardPick::kStop, "stop"),
+        std::pair(TrialCardPick::kHidden, "hidden")}) {
     Told told;
     EXPECT_EQ(Answer(kTryingHarbor, &told), "") << name;
-    EXPECT_EQ(told.trying, "Harbor");
-    EXPECT_EQ(told.back_to, "Manganese");
+    EXPECT_EQ(told.shown_card.revision, 7u);
+    EXPECT_EQ(told.shown_card.trying, "Harbor");
+    EXPECT_EQ(told.shown_card.back_to, "Manganese");
+    EXPECT_EQ(told.shown_card.changes,
+              (command_wire::TrialChanges{.changing = true, .made = 2}));
 
-    std::move(told.card).Run(closed);
+    std::move(told.card).Run(command_wire::ReplyTrialCard{.picked = picked});
     EXPECT_EQ(TypeOf(told.reply), "trial_card") << name;
     EXPECT_THAT(told.reply,
-                HasSubstr(base::StrCat({R"("closed":")", name, R"(")"})));
+                HasSubstr(base::StrCat({R"("picked":")", name, R"(")"})));
   }
+}
+
+TEST(CommandProtocolTest, SaysTheChangeAskedForOnATrialsCard) {
+  Told told;
+  Answer(kTryingHarbor, &told);
+  std::move(told.card).Run(command_wire::ReplyTrialCard{
+      .change = "A bigger bar",
+      .picked = command_wire::TrialCardPick::kChange});
+  EXPECT_THAT(told.reply, HasSubstr(R"("change":"A bigger bar")"));
+  EXPECT_THAT(told.reply, HasSubstr(R"("picked":"change")"));
 }
 
 TEST(CommandProtocolTest, RefusesATrialsCardItCannotShow) {
@@ -2533,9 +2550,11 @@ TEST(CommandProtocolTest, OnlyATrialsCardAwaitsTheUser) {
 
 TEST(CommandProtocolTest, HidesATrialsCard) {
   Told told;
-  EXPECT_EQ(TypeOf(Answer(R"({"type":"hide_trial_card","version":1})", &told)),
-            "set");
-  EXPECT_TRUE(told.hid_card);
+  EXPECT_EQ(
+      TypeOf(Answer(R"({"type":"hide_trial_card","version":1,"revision":8})",
+                    &told)),
+      "set");
+  EXPECT_EQ(told.hid_card, 8u);
 }
 
 }  // namespace

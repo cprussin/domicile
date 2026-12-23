@@ -191,12 +191,29 @@
           ]
         },
         {
-          "description": "Shows a card over the shell being tried, with a way to keep it and one\nback. Answered once the card is gone.",
+          "description": "Shows a card over the shell being tried, with a way to keep it and one\nback. Answered once the user picks something or the card is gone.",
           "type": "object",
           "properties": {
             "back_to": {
               "description": "The name of the one going back serves.",
               "type": "string"
+            },
+            "changes": {
+              "description": "What the card says of the changes made to the shell. Without it,\nthe card takes none.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TrialChanges"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "revision": {
+              "description": "A card older than the last one shown or hidden is not shown.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
             },
             "trying": {
               "description": "The tried shell's name, for a person to read.",
@@ -215,14 +232,21 @@
           "required": [
             "type",
             "version",
+            "revision",
             "trying",
-            "back_to"
+            "back_to",
+            "changes"
           ]
         },
         {
-          "description": "Takes that card down, if one is up.",
+          "description": "Takes down any card older than `revision`.",
           "type": "object",
           "properties": {
+            "revision": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
             "type": {
               "type": "string",
               "const": "hide_trial_card"
@@ -235,7 +259,8 @@
           },
           "required": [
             "type",
-            "version"
+            "version",
+            "revision"
           ]
         },
         {
@@ -1984,11 +2009,18 @@
           ]
         },
         {
-          "description": "The trial's card is gone, and why.",
+          "description": "The user picked something on the trial's card, or it is gone.",
           "type": "object",
           "properties": {
-            "closed": {
-              "$ref": "#/$defs/TrialCardClosed"
+            "change": {
+              "description": "What to change, in the user's words, for `change`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "picked": {
+              "$ref": "#/$defs/TrialCardPick"
             },
             "type": {
               "type": "string",
@@ -1997,7 +2029,7 @@
           },
           "required": [
             "type",
-            "closed"
+            "picked"
           ]
         },
         {
@@ -2280,9 +2312,16 @@
         "sites"
       ]
     },
-    "TrialCardClosed": {
-      "description": "Why the card over a shell the user is trying is gone.",
+    "TrialCardPick": {
+      "description": "What the user picked on the card over a shell they are trying.",
       "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "undo",
+            "stop"
+          ]
+        },
         {
           "description": "The user keeps the shell.",
           "type": "string",
@@ -2294,10 +2333,46 @@
           "const": "back"
         },
         {
-          "description": "`hide_trial_card` took it down, or another took its place.",
+          "description": "The user asks for a change, takes the last one back or gives up the one\nbeing made. The card stays up until the next `show_trial_card` or\n`hide_trial_card`.",
+          "type": "string",
+          "const": "change"
+        },
+        {
+          "description": "`hide_trial_card` took it down, or a newer one took its place.",
           "type": "string",
           "const": "hidden"
         }
+      ]
+    },
+    "TrialChanges": {
+      "description": "What the card over a tried shell says of the changes made to it.",
+      "type": "object",
+      "properties": {
+        "changing": {
+          "description": "Whether one is being made.",
+          "type": "boolean",
+          "default": false
+        },
+        "made": {
+          "description": "How many changes Undo can take back.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "note": {
+          "description": "What to say of the last thing asked for, when it made no change.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "made",
+        "changing",
+        "note"
       ]
     }
   }

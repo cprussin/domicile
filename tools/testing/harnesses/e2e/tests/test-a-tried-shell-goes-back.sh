@@ -56,34 +56,44 @@ cat >"$WORK/engine/chrome" <<ENGINE
 import json, os, socket, sys, threading, time
 
 switches = dict(arg.split("=", 1) for arg in sys.argv[1:] if "=" in arg)
-hidden = threading.Event()
+# The newest card shown or hidden, by its revision.
+newest = 0
+showing = threading.Lock()
 
 def serve(root):
     with open("$WORK/serving.next", "w") as saying:
         saying.write(root)
     os.rename("$WORK/serving.next", "$WORK/serving")
 
-def card():
-    hidden.clear()
-    open("$WORK/card", "w").close()
-    while not hidden.is_set() and not os.path.exists("$WORK/picked"):
+def card(revision, changes):
+    if newest > revision:
+        return "hidden"
+    with open("$WORK/card.next", "w") as saying:
+        json.dump(changes, saying)
+    os.rename("$WORK/card.next", "$WORK/card")
+    while newest <= revision and not os.path.exists("$WORK/picked"):
         time.sleep(0.02)
     os.remove("$WORK/card")
-    if hidden.is_set():
+    if newest > revision:
         return "hidden"
     picked = open("$WORK/picked").read().strip()
     os.remove("$WORK/picked")
     return picked
 
 def answer(connection):
+    global newest
     asked = json.loads(connection.makefile("rb").readline())
     if asked["type"] == "load_shell":
         serve(asked["root"])
         reply = {"type": "loaded"}
     elif asked["type"] == "show_trial_card":
-        reply = {"type": "trial_card", "closed": card()}
+        newest = max(newest, asked["revision"])
+        with showing:
+            picked, _, change = card(
+                asked["revision"], asked["changes"]).partition(" ")
+        reply = {"type": "trial_card", "picked": picked, "change": change or None}
     elif asked["type"] == "hide_trial_card":
-        hidden.set()
+        newest = max(newest, asked["revision"])
         reply = {"type": "set"}
     else:
         reply = {"type": "refused", "why": asked["type"]}
@@ -153,6 +163,7 @@ until_true() {
 
 serves() { [ "$(cat "$WORK/serving")" = "$WORK/$1" ]; }
 no_card() { [ ! -e "$WORK/card" ]; }
+card_says() { grep -qF "$1" "$WORK/card"; }
 ask() { env DOMICILE_SOCK="$SOCK" "$DOMICILE" "$@"; }
 
 echo "== a shell the user turns down is not tried =="
@@ -177,6 +188,27 @@ echo "== picking the way back on the card goes back =="
 echo back >"$WORK/picked"
 until_true "the engine serves the first shell" serves mine
 echo "PASS"
+
+echo "== a program makes the changes asked for on the card =="
+ask try-shell "$WORK/harbor/shell.js" >/dev/null
+until_true "the card takes no changes" card_says null
+mkfifo "$WORK/says"
+ask take-changes <"$WORK/says" >"$WORK/asked" 2>&1 &
+TAKER=$!
+exec 9>"$WORK/says"
+until_true "the card takes changes" card_says '"made": 0, "changing": false'
+echo "change a bigger bar" >"$WORK/picked"
+until_true "the program hears the change" grep -qF \
+  '{"asked":"change","text":"a bigger bar"}' "$WORK/asked"
+until_true "the card says it is being made" card_says '"changing": true'
+ask try-shell "$WORK/harbor/shell.js" >/dev/null
+echo '{"made":1}' >&9
+until_true "the card says it was made" card_says '"made": 1, "changing": false'
+ask leave-shell >/dev/null
+until_true "the card is gone" no_card
+wait "$TAKER" || { echo "FAIL: the program did not end well: $(cat "$WORK/asked")"; exit 1; }
+exec 9>&-
+echo "PASS: $(cat "$WORK/asked")"
 
 echo "== leave-shell goes back too, and takes the card down =="
 ask try-shell "$WORK/harbor/shell.js" >/dev/null

@@ -87,6 +87,18 @@ the same forms as `domicile [shell]`.
   nothing changes.
 - Trying a second shell still goes back to the one before the first.
 
+## `domicile take-changes`
+
+Make the changes you ask for on the card over the shell you're trying. For a
+program that wrote the shell, such as the desk's assistant: while this runs, the
+card takes changes. It ends with the trial. See
+[TRYING-A-SHELL.md](architecture/TRYING-A-SHELL.md#changing-the-shell).
+
+- It prints a JSON line for each thing you ask: `{"asked":"change","text":"…"}`,
+  `{"asked":"undo"}` or `{"asked":"stop"}`.
+- Each JSON line on its stdin is what the card says from then on, such as
+  `{"made":2,"changing":false,"note":null}`.
+
 ## `domicile keep-shell`
 
 Run the shell you're trying from now on, in place of the one your config names.

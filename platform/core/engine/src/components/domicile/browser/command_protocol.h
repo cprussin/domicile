@@ -703,24 +703,21 @@ using PrivateAreasFound = base::OnceCallback<void(
 // window's title. Runs `found` once, possibly after returning.
 using FindPrivateAreas = base::FunctionRef<void(PrivateAreasFound found)>;
 
-// The card over a shell the user is trying, for `show_trial_card`.
-struct TrialCard {
-  // The shell's name, and the one going back serves.
-  std::string trying;
-  std::string back_to;
-};
+// The card over a shell the user is trying.
+using TrialCard = command_wire::CommandShowTrialCard;
 
-// Runs once with what took the card down, or why the engine can't show it.
-using TrialCardGone = base::OnceCallback<void(
-    base::expected<command_wire::TrialCardClosed, std::string> closed)>;
+// Runs once with what the user picked or that the card is gone, or why the
+// engine can't show it.
+using TrialCardAnswered = base::OnceCallback<void(
+    base::expected<command_wire::ReplyTrialCard, std::string> answer)>;
 
-// Carries out `show_trial_card`, in place of any card that is up. Runs `gone`
-// once the card is, which is as late as the user likes.
+// Carries out `show_trial_card`, in place of any older card that is up. Runs
+// `answered` as late as the user likes.
 using ShowTrialCardOver =
-    base::FunctionRef<void(const TrialCard& card, TrialCardGone gone)>;
+    base::FunctionRef<void(const TrialCard& card, TrialCardAnswered answered)>;
 
-// Carries out `hide_trial_card`. Does nothing while no card is up.
-using HideTrialCardNow = base::FunctionRef<void()>;
+// Carries out `hide_trial_card`, for any card older than `revision`.
+using HideTrialCardNow = base::FunctionRef<void(uint32_t revision)>;
 
 // Carries out `set_log_levels`: logs at `min_level` and VLOGs at `vmodule` in
 // every engine process, and in those started later.
@@ -778,7 +775,8 @@ using CommandReply = base::OnceCallback<void(std::string)>;
 // `delete_history`, `import_visits`, `remove_imported_visits`,
 // `clear_browsing_data`, `site_data`, `clear_site_data`, `devtools`,
 // `open_devtools` and `private_areas`, which answer once their action is done,
-// and `show_trial_card`, which answers once the card is gone.
+// and `show_trial_card`, which answers once the user
+// picks something on the card or it is gone.
 //
 // AwaitsTheUser says which lines are the last kind.
 void AnswerCommand(std::string_view line,

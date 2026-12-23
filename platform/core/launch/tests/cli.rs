@@ -224,6 +224,8 @@ fn try_shell_takes_one_shell_and_ends_with_a_verb_of_its_own() {
     ] {
         assert_eq!(run(&[verb]).unwrap(), Invocation::Ask { request });
     }
+    assert_eq!(run(&["take-changes"]).unwrap(), Invocation::TakeChanges);
+    assert!(run(&["take-changes", "harbor-shell"]).is_err());
 }
 
 #[test]
@@ -1154,6 +1156,7 @@ fn every_command_in_the_help_parses_as_a_verb() {
         "which-shell",
         "load-shell",
         "try-shell",
+        "take-changes",
         "keep-shell",
         "leave-shell",
         "load-extension",

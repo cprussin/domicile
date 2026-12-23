@@ -12,7 +12,8 @@ design and what the page and the engine say to each other.
 - `FolderAsks.tsx` asks for a folder a shell may read.
 - `browser-folders.ts` has the browser look in the user's folders for
   `FileAsks.tsx`, `FolderAsks.tsx` and `SiteFileAsks.tsx`, which draw the component library's `FilePicker`.
-- `trial.html` is the card: `TrialCard.tsx` keeps the shell or goes back
+- `trial.html` is the card: `TrialCard.tsx` keeps the shell, goes back or asks
+  for a change to it
   ([TRYING-A-SHELL.md](/docs/architecture/TRYING-A-SHELL.md#the-card)).
 - The words, icons and switches are `ShellPermissionRow` in the
   [component library](/platform/sdk/component-library/README.md), which Settings

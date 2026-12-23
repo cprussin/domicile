@@ -48,7 +48,8 @@ Reading the clipboard's history, recording the screen or starting any program no
 - Settings › Privacy › **What shells can do** changes a choice later, for each shell the user has agreed to run. It holds at once, so check `allows` each time. [What the user changes later](SHELL-PERMISSIONS.md#what-the-user-changes-later)
 ### Try a shell before you keep it
 `domicile try-shell <shell>` switches to another shell with every window still open. Keep it with `domicile keep-shell`, or go back with `domicile leave-shell` or by logging out. A shell that breaks takes you back by itself.
-- A small card over the shell you are trying keeps it or goes back. No shell can cover it or press its buttons. [Trying a shell](architecture/TRYING-A-SHELL.md)
+- A small card over the shell you are trying keeps it or goes back. No shell can cover it or press its buttons.
+- The card takes changes too, from a program that makes them: type what should be different, stop it, or undo the last one. [Trying a shell](architecture/TRYING-A-SHELL.md)
 [Commands](CLI.md) · [Design](architecture/TRYING-A-SHELL.md)
 ### Lock screens
 - **Breaking:** a lock screen no longer gets the keys that type the passphrase; Domicile takes them. Draw it from `session.passphraseLength` and `session.checkingPassphrase`, or `usePassphrase()` in React, and call `session.unlock()` to offer it. [Drawing the lock screen](SHELL-IDLE-AND-LOCK.md#drawing-the-lock-screen)

@@ -1230,25 +1230,21 @@ void Answer(const command_wire::CommandShowTrialCard& command,
             const CommandActions& actions,
             CommandReply reply) {
   actions.show_trial_card(
-      {.trying = command.trying, .back_to = command.back_to},
+      command,
       base::BindOnce(
           [](CommandReply reply,
-             base::expected<command_wire::TrialCardClosed, std::string>
-                 closed) {
-            if (!closed.has_value()) {
-              std::move(reply).Run(RefusedCommand(closed.error()));
-              return;
-            }
-            std::move(reply).Run(
-                Line(command_wire::ReplyTrialCard{.closed = closed.value()}));
+             base::expected<command_wire::ReplyTrialCard, std::string> answer) {
+            std::move(reply).Run(answer.has_value()
+                                     ? Line(answer.value())
+                                     : RefusedCommand(answer.error()));
           },
           std::move(reply)));
 }
 
-void Answer(const command_wire::CommandHideTrialCard&,
+void Answer(const command_wire::CommandHideTrialCard& command,
             const CommandActions& actions,
             CommandReply reply) {
-  actions.hide_trial_card();
+  actions.hide_trial_card(command.revision);
   std::move(reply).Run(Line(command_wire::ReplySet()));
 }
 

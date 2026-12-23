@@ -12,7 +12,7 @@ use std::time::Duration;
 use crate::cli::MonitorMode;
 use domicile_control::Request;
 
-use crate::control::{Admission, Driving, Lent, Subscription};
+use crate::control::{Admission, Changer, Driving, Lent, Subscription};
 
 /// A bound control socket, unlinked on drop so it does not go stale.
 #[derive(Debug)]
@@ -96,8 +96,9 @@ pub fn answer_one(
 }
 
 /// [`answer_one`], lending the connection of a [`Request::VirtualMonitor`],
-/// a [`Request::Subscribe`], a [`Request::Agent`] or a [`Request::DebugPipe`]
-/// to `lenders`, which hold it as long as the client keeps it open.
+/// a [`Request::Subscribe`], a [`Request::TakeChanges`], a [`Request::Agent`]
+/// or a [`Request::DebugPipe`] to `lenders`, which hold it as long as the
+/// client keeps it open.
 pub fn serve_one(
     stream: UnixStream,
     patience: Duration,
@@ -110,13 +111,15 @@ pub fn serve_one(
 /// What [`serve_one`] lends held connections to. In a desktop, `monitor` is
 /// [`crate::monitor_lending::lend`], `subscribe`
 /// [`crate::subscription::follow`], `agent` [`crate::agent_lending::admit`]
-/// and `debug` [`crate::debug_lending::drive`].
+/// `debug` [`crate::debug_lending::drive`] and `changes`
+/// [`crate::trial_changes::Changes::take`].
 #[derive(Clone, Copy)]
 pub struct Lenders<'a> {
     pub monitor: &'a dyn Fn(Lent),
     pub subscribe: &'a dyn Fn(Subscription),
     pub agent: &'a dyn Fn(Admission),
     pub debug: &'a dyn Fn(Driving),
+    pub changes: &'a dyn Fn(Changer),
 }
 
 /// [`serve_one`]; with no lenders, `answer` refuses a monitor, a
@@ -164,6 +167,15 @@ fn serve(
                     refresh_mhz,
                     scale,
                 },
+                lines: asking,
+                client: stream,
+            });
+            Ok(())
+        }
+        Ok(Request::TakeChanges) => {
+            // The client says how a change goes whenever it likes.
+            stream.set_read_timeout(None)?;
+            (lenders.changes)(Changer {
                 lines: asking,
                 client: stream,
             });

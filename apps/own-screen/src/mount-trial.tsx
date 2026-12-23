@@ -28,8 +28,11 @@ export const mountTrial = (
         onDrawn={(width, height) => {
           send("drew", [width, height]);
         }}
-        onPick={(pick) => {
-          send("answer", [pick]);
+        onPick={(...pick) => {
+          send("answer", pick);
+        }}
+        onTyped={() => {
+          send("typed");
         }}
         trial={trialSchema.parse(asked)}
       />,

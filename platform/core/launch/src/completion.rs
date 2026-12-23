@@ -251,8 +251,8 @@ fn takes(verb: &str) -> Option<Takes> {
         rest: None,
     };
     Some(match verb {
-        "which-shell" | "keep-shell" | "leave-shell" | "lock" | "power-off" | "reboot"
-        | "log-out" => NOTHING,
+        "which-shell" | "take-changes" | "keep-shell" | "leave-shell" | "lock" | "power-off"
+        | "reboot" | "log-out" => NOTHING,
         "screen-record" => Takes {
             flags: &[
                 Flag {

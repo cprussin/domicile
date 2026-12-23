@@ -22,7 +22,7 @@ use crate::command::{
     set_engine_flag_line, set_extension_enabled_line, set_log_levels_line, set_media_device_line,
     set_site_permission_line, set_site_privacy_line, show_trial_card_line, site_data_line,
     site_permissions_line, site_privacy_line, uninstall_extension_line, visits_line,
-    BrowserWindowLayout, PrivateArea, Reply, TrialCardClosed, NO_SHELL_WINDOW,
+    BrowserWindowLayout, PrivateArea, Reply, TrialCard, TrialCardPick, NO_SHELL_WINDOW,
 };
 use crate::shell_path::Shell;
 use domicile_control::{
@@ -34,7 +34,7 @@ use domicile_control::{
     site_data::SiteData,
     site_permissions::{SitePermission, SiteSettings},
     site_privacy::{SitePrivacy, SitePrivacyChange},
-    AppReuse,
+    AppReuse, TrialAsk,
 };
 
 /// Why the engine did not carry out a command.
@@ -99,24 +99,46 @@ pub fn load_shell(socket: &Path, shell: &Shell, patience: Duration) -> Result<()
     })
 }
 
-/// Shows the user a card over the shell they are trying, `trying`, and waits
-/// for it to go, however long the user takes. `back_to` is what going back
-/// serves.
-pub fn show_trial_card(
-    socket: &Path,
-    trying: &str,
-    back_to: &str,
-) -> Result<TrialCardClosed, CommandError> {
-    let (said, _) = exchange(socket, &show_trial_card_line(trying, back_to), None)?;
+/// Shows the user `card` over the shell they are trying, and waits for them to
+/// pick something or for it to go, however long they take.
+pub fn show_trial_card(socket: &Path, card: &TrialCard) -> Result<CardPick, CommandError> {
+    let (said, _) = exchange(socket, &show_trial_card_line(card), None)?;
     match understood(socket, &said)? {
-        Reply::TrialCard { closed } => Ok(closed),
+        Reply::TrialCard { picked, change } => match (picked, change) {
+            (TrialCardPick::Keep, None) => Ok(CardPick::Keep),
+            (TrialCardPick::Back, None) => Ok(CardPick::Back),
+            (TrialCardPick::Hidden, None) => Ok(CardPick::Hidden),
+            (TrialCardPick::Undo, None) => Ok(CardPick::Asks(TrialAsk::Undo)),
+            (TrialCardPick::Stop, None) => Ok(CardPick::Asks(TrialAsk::Stop)),
+            (TrialCardPick::Change, Some(text)) => Ok(CardPick::Asks(TrialAsk::Change { text })),
+            (picked, change) => Err(unexpected(socket, &Reply::TrialCard { picked, change })),
+        },
         other => Err(unexpected(socket, &other)),
     }
 }
 
-/// Takes that card down, if one is up.
-pub fn hide_trial_card(socket: &Path, patience: Duration) -> Result<(), CommandError> {
-    carry_out(socket, &hide_trial_card_line(), Reply::Set, patience)
+/// How the card over a tried shell ended, or what the user asked on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CardPick {
+    Keep,
+    Back,
+    /// The card stays up, and takes nothing until it is shown or hidden again.
+    Asks(TrialAsk),
+    Hidden,
+}
+
+/// Takes down any card older than `revision`.
+pub fn hide_trial_card(
+    socket: &Path,
+    revision: u32,
+    patience: Duration,
+) -> Result<(), CommandError> {
+    carry_out(
+        socket,
+        &hide_trial_card_line(revision),
+        Reply::Set,
+        patience,
+    )
 }
 
 /// Tells the engine at `socket` to open `url` in the shell, for agent session

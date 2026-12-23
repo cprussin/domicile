@@ -621,7 +621,10 @@ base::DictValue FieldsOf(const ReplyDisableWhileTyping& value) {
 
 base::DictValue FieldsOf(const ReplyTrialCard& value) {
   base::DictValue dict;
-  dict.Set("closed", ValueOf(value.closed));
+  if (value.change) {
+    dict.Set("change", ValueOf(*value.change));
+  }
+  dict.Set("picked", ValueOf(value.picked));
   return dict;
 }
 
@@ -856,13 +859,19 @@ std::string_view NameOf(FlagReason value) {
   NOTREACHED();
 }
 
-std::string_view NameOf(TrialCardClosed value) {
+std::string_view NameOf(TrialCardPick value) {
   switch (value) {
-    case TrialCardClosed::kKeep:
+    case TrialCardPick::kUndo:
+      return "undo";
+    case TrialCardPick::kStop:
+      return "stop";
+    case TrialCardPick::kKeep:
       return "keep";
-    case TrialCardClosed::kBack:
+    case TrialCardPick::kBack:
       return "back";
-    case TrialCardClosed::kHidden:
+    case TrialCardPick::kChange:
+      return "change";
+    case TrialCardPick::kHidden:
       return "hidden";
   }
   NOTREACHED();

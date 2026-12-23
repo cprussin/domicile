@@ -23,5 +23,5 @@ pub mod wire_schema;
 
 pub use wire::{
     parse_response, to_line, AppReuse, ExportTo, Request, Response, SettingsFiles, ShellTrial,
-    Switch, ThemeChange, TrialState, EXPORT_WITHIN,
+    Switch, ThemeChange, TrialAsk, TrialChanges, TrialState, EXPORT_WITHIN,
 };

@@ -111,6 +111,8 @@ bool Read(const base::Value& value, bool& out, Path& at) {
 bool ReadFields(const base::DictValue& dict, Package& out, Path& at);
 bool Read(const base::Value& value, Package& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandLoadShell& out, Path& at);
+bool ReadFields(const base::DictValue& dict, TrialChanges& out, Path& at);
+bool Read(const base::Value& value, TrialChanges& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandShowTrialCard& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandHideTrialCard& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandRunApp& out, Path& at);
@@ -383,14 +385,31 @@ bool ReadFields(const base::DictValue& dict, CommandLoadShell& out, Path& at) {
          Required(dict, "version", out.version, at);
 }
 
+bool Read(const base::Value& value, TrialChanges& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, TrialChanges& out, Path& at) {
+  return Required(dict, "changing", out.changing, at) &&
+         Required(dict, "made", out.made, at) &&
+         Optional(dict, "note", out.note, at);
+}
+
 bool ReadFields(const base::DictValue& dict, CommandShowTrialCard& out, Path& at) {
   return Required(dict, "back_to", out.back_to, at) &&
+         Optional(dict, "changes", out.changes, at) &&
+         Required(dict, "revision", out.revision, at) &&
          Required(dict, "trying", out.trying, at) &&
          Required(dict, "version", out.version, at);
 }
 
 bool ReadFields(const base::DictValue& dict, CommandHideTrialCard& out, Path& at) {
-  return Required(dict, "version", out.version, at);
+  return Required(dict, "revision", out.revision, at) &&
+         Required(dict, "version", out.version, at);
 }
 
 bool ReadFields(const base::DictValue& dict, CommandRunApp& out, Path& at) {

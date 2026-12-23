@@ -10,6 +10,7 @@ use domicile_protocol::{
     LogLevel, LogLevels, MonitorInfo, Scale, ScriptedRecording, ShellBinding, ShellCommandHelp,
     ShellPackage, ShellPermissionChange, Subsystem, Theme, WatchTopic, WindowAct,
 };
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::browser_profiles::BrowserProfileList;
@@ -65,6 +66,11 @@ pub enum Request {
     LeaveShell,
     /// Report whether a shell is being tried or was kept.
     ShellTrial,
+    /// Make the changes the user asks for on the card over the shell being
+    /// tried. The connection stays open until the trial ends: the desktop says
+    /// each [`Response::TrialAsked`], and the client a [`TrialChanges`]
+    /// whenever the card should say something else.
+    TakeChanges,
     /// Open this URL in a browser window: in browser profile `profile`, or
     /// with none in the one its site opens in. The client converts paths
     /// with `domicile_launch::address`.
@@ -511,6 +517,32 @@ pub struct ShellTrial {
     pub back_to: Option<String>,
 }
 
+/// What the card over a tried shell says of the changes made to it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TrialChanges {
+    /// How many changes Undo can take back.
+    pub made: u32,
+    /// Whether one is being made.
+    #[serde(default)]
+    pub changing: bool,
+    /// What to say of the last thing asked for, when it made no change.
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+/// What the user asks for on that card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "asked", rename_all = "snake_case")]
+pub enum TrialAsk {
+    /// A change, in their words.
+    Change { text: String },
+    /// To take the last change back.
+    Undo,
+    /// To give up the change being made.
+    Stop,
+}
+
 /// The files the Settings app edits, as the desktop found them at startup.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsFiles {
@@ -550,6 +582,10 @@ pub enum Response {
     /// Answers `try_shell`, `keep_shell`, `leave_shell` and `shell_trial`: as
     /// it is after the request.
     ShellTrial(ShellTrial),
+
+    /// What the user asked for on the card over a tried shell; see
+    /// [`Request::TakeChanges`].
+    TrialAsked(TrialAsk),
 
     /// The engine passed the address to the shell.
     ///

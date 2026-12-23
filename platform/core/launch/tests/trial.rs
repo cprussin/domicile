@@ -3,9 +3,8 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-use domicile_control::{ShellTrial, TrialState};
-use domicile_launch::command::TrialCardClosed;
-use domicile_launch::command_socket::CommandError;
+use domicile_control::{ShellTrial, TrialAsk, TrialState};
+use domicile_launch::command_socket::{CardPick, CommandError};
 use domicile_launch::kept_shell::KeptShells;
 use domicile_launch::shell_path::{Shell, ShellFiles};
 use domicile_launch::trial::{follow_card, Own, Trials};
@@ -95,6 +94,14 @@ fn trial(state: TrialState, shell: &str, back_to: Option<&str>) -> ShellTrial {
         shell: shell.to_string(),
         back_to: back_to.map(str::to_string),
     }
+}
+
+#[test]
+fn the_tried_shell_is_known_by_what_it_runs_as() {
+    let desk = Desk::new();
+    assert_eq!(desk.trials.trying(), None);
+    desk.try_shell(HARBOR);
+    assert_eq!(desk.trials.trying().as_deref(), Some(HARBOR));
 }
 
 #[test]
@@ -317,12 +324,18 @@ fn a_shell_is_shown_by_a_name_a_person_reads() {
 
 /// What [`follow_card`] did with cards that closed as `closed`, in order, while
 /// the trial is `on`.
-fn followed(closed: &[TrialCardClosed], kept: Result<(), String>, on: bool) -> Vec<String> {
+fn followed(closed: &[CardPick], kept: Result<(), String>, on: bool) -> Vec<String> {
     let did = RefCell::new(Vec::new());
     let mut cards = closed.iter();
     let cards = RefCell::new(&mut cards);
     follow_card(
-        &|| Ok(*cards.borrow_mut().next().expect("no more cards are shown")),
+        &|| {
+            Ok(cards
+                .borrow_mut()
+                .next()
+                .expect("no more cards are shown")
+                .clone())
+        },
         &|| {
             did.borrow_mut().push("keep".to_string());
             kept.clone()
@@ -331,6 +344,7 @@ fn followed(closed: &[TrialCardClosed], kept: Result<(), String>, on: bool) -> V
             did.borrow_mut().push("back".to_string());
             Ok(())
         },
+        &|what| did.borrow_mut().push(format!("{what:?}")),
         &|| on,
         &|why| did.borrow_mut().push(why.to_string()),
     )
@@ -340,16 +354,16 @@ fn followed(closed: &[TrialCardClosed], kept: Result<(), String>, on: bool) -> V
 
 #[test]
 fn the_card_keeps_the_shell_or_goes_back_as_the_user_picks() {
-    assert_eq!(followed(&[TrialCardClosed::Keep], Ok(()), true), ["keep"]);
-    assert_eq!(followed(&[TrialCardClosed::Back], Ok(()), true), ["back"]);
-    assert!(followed(&[TrialCardClosed::Hidden], Ok(()), true).is_empty());
+    assert_eq!(followed(&[CardPick::Keep], Ok(()), true), ["keep"]);
+    assert_eq!(followed(&[CardPick::Back], Ok(()), true), ["back"]);
+    assert!(followed(&[CardPick::Hidden], Ok(()), true).is_empty());
 }
 
 #[test]
 fn a_pick_that_fails_says_why_and_shows_the_card_again() {
     assert_eq!(
         followed(
-            &[TrialCardClosed::Keep, TrialCardClosed::Back],
+            &[CardPick::Keep, CardPick::Back],
             Err("the disk is full".to_string()),
             true
         ),
@@ -360,7 +374,28 @@ fn a_pick_that_fails_says_why_and_shows_the_card_again() {
 #[test]
 fn a_pick_on_a_trial_that_just_ended_does_nothing_more() {
     let over = Err("no shell is being tried".to_string());
-    assert_eq!(followed(&[TrialCardClosed::Keep], over, false), ["keep"]);
+    assert_eq!(followed(&[CardPick::Keep], over, false), ["keep"]);
+}
+
+#[test]
+fn the_card_comes_back_after_a_change_while_the_trial_is_on() {
+    let bigger = CardPick::Asks(TrialAsk::Change {
+        text: "Make the bar bigger".to_string(),
+    });
+    let asked = r#"Change { text: "Make the bar bigger" }"#;
+    assert_eq!(
+        followed(
+            &[
+                bigger.clone(),
+                CardPick::Asks(TrialAsk::Undo),
+                CardPick::Back
+            ],
+            Ok(()),
+            true
+        ),
+        [asked, "Undo", "back"]
+    );
+    assert_eq!(followed(&[bigger], Ok(()), false), [asked]);
 }
 
 #[test]
@@ -372,6 +407,7 @@ fn an_engine_that_shows_no_card_says_so() {
         &|| Err(gone.clone()),
         &|| panic!("nothing was picked"),
         &|| panic!("nothing was picked"),
+        &|_| panic!("nothing was picked"),
         &|| panic!("nothing was picked"),
         &|_| panic!("nothing was picked"),
     );

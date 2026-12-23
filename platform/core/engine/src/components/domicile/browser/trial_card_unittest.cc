@@ -5,9 +5,12 @@
 
 #include <optional>
 #include <string_view>
+#include <utility>
 
 #include "base/test/values_test_util.h"
+#include "components/domicile/common/command_lines.h"
 #include "components/domicile/common/command_replies.h"
+#include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
@@ -22,8 +25,8 @@ std::optional<gfx::Rect> BoundsOf(std::string_view drew,
   return TrialCardBounds(base::test::ParseJsonList(drew), desk);
 }
 
-std::optional<command_wire::TrialCardClosed> PickOf(std::string_view args) {
-  return TrialCardPick(base::test::ParseJsonList(args));
+std::optional<command_wire::ReplyTrialCard> AnswerOf(std::string_view args) {
+  return TrialCardAnswer(base::test::ParseJsonList(args));
 }
 
 TEST(TrialCardTest, IsAtTheBottomInTheMiddle) {
@@ -43,12 +46,52 @@ TEST(TrialCardTest, APageThatSaysNoSizeHasNoPlace) {
   }
 }
 
-TEST(TrialCardTest, OnlyItsTwoButtonsAreAPick) {
-  EXPECT_EQ(PickOf(R"(["keep"])"), command_wire::TrialCardClosed::kKeep);
-  EXPECT_EQ(PickOf(R"(["back"])"), command_wire::TrialCardClosed::kBack);
-  for (const char* args : {"[]", R"(["hidden"])", R"(["keep", 1])", "[1]"}) {
-    EXPECT_EQ(PickOf(args), std::nullopt) << args;
+TEST(TrialCardTest, OnlyItsButtonsAreAPick) {
+  using command_wire::TrialCardPick;
+  for (const auto& [args, picked] :
+       {std::pair(R"(["keep"])", TrialCardPick::kKeep),
+        std::pair(R"(["back"])", TrialCardPick::kBack),
+        std::pair(R"(["undo"])", TrialCardPick::kUndo),
+        std::pair(R"(["stop"])", TrialCardPick::kStop)}) {
+    EXPECT_EQ(AnswerOf(args), command_wire::ReplyTrialCard{.picked = picked})
+        << args;
   }
+  EXPECT_EQ(AnswerOf(R"(["change", "A bigger bar"])"),
+            (command_wire::ReplyTrialCard{.change = "A bigger bar",
+                                          .picked = TrialCardPick::kChange}));
+  for (const char* args :
+       {"[]", R"(["hidden"])", R"(["keep", 1])", "[1]", R"(["change"])",
+        R"(["change", ""])", R"(["change", 1])", R"(["undo", "it"])"}) {
+    EXPECT_EQ(AnswerOf(args), std::nullopt) << args;
+  }
+}
+
+TEST(TrialCardTest, StaysWhileTheShellIsChanged) {
+  using command_wire::TrialCardPick;
+  EXPECT_TRUE(TrialCardStays(TrialCardPick::kChange));
+  EXPECT_TRUE(TrialCardStays(TrialCardPick::kUndo));
+  EXPECT_TRUE(TrialCardStays(TrialCardPick::kStop));
+  EXPECT_FALSE(TrialCardStays(TrialCardPick::kKeep));
+  EXPECT_FALSE(TrialCardStays(TrialCardPick::kBack));
+  EXPECT_FALSE(TrialCardStays(TrialCardPick::kHidden));
+}
+
+TEST(TrialCardTest, ThePageHearsTheNamesAndTheChanges) {
+  command_wire::CommandShowTrialCard card{.back_to = "Manganese",
+                                          .trying = "Harbor"};
+  EXPECT_THAT(TrialCardForPage(card), base::test::IsJson(R"({
+    "trying": "Harbor", "backTo": "Manganese", "changes": null})"));
+
+  card.changes = command_wire::TrialChanges{.made = 2};
+  EXPECT_THAT(TrialCardForPage(card), base::test::IsJson(R"({
+    "trying": "Harbor", "backTo": "Manganese",
+    "changes": {"made": 2, "changing": false, "note": null}})"));
+
+  card.changes->note = "It is as big as it gets.";
+  EXPECT_THAT(TrialCardForPage(card), base::test::IsJson(R"({
+    "trying": "Harbor", "backTo": "Manganese",
+    "changes": {"made": 2, "changing": false,
+                "note": "It is as big as it gets."}})"));
 }
 
 }  // namespace

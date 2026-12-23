@@ -56,11 +56,28 @@ struct CommandLoadShell {
                          const CommandLoadShell&) = default;
 };
 
+// What the card over a tried shell says of the changes made to it.
+struct TrialChanges {
+  // Whether one is being made.
+  bool changing = false;
+  // How many changes Undo can take back.
+  uint32_t made = 0;
+  // What to say of the last thing asked for, when it made no change.
+  std::optional<std::string> note;
+
+  friend bool operator==(const TrialChanges&, const TrialChanges&) = default;
+};
+
 // Shows a card over the shell being tried, with a way to keep it and one
-// back. Answered once the card is gone.
+// back. Answered once the user picks something or the card is gone.
 struct CommandShowTrialCard {
   // The name of the one going back serves.
   std::string back_to;
+  // What the card says of the changes made to the shell. Without it,
+  // the card takes none.
+  std::optional<TrialChanges> changes;
+  // A card older than the last one shown or hidden is not shown.
+  uint32_t revision = 0;
   // The tried shell's name, for a person to read.
   std::string trying;
   uint32_t version = 0;
@@ -69,8 +86,9 @@ struct CommandShowTrialCard {
                          const CommandShowTrialCard&) = default;
 };
 
-// Takes that card down, if one is up.
+// Takes down any card older than `revision`.
 struct CommandHideTrialCard {
+  uint32_t revision = 0;
   uint32_t version = 0;
 
   friend bool operator==(const CommandHideTrialCard&,

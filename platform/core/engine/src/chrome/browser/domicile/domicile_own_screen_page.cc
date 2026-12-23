@@ -44,6 +44,7 @@ constexpr char kTrial[] = "trial.html";
 constexpr char kReady[] = "ready";
 constexpr char kDrew[] = "drew";
 constexpr char kAnswer[] = "answer";
+constexpr char kTyped[] = "typed";
 constexpr char kFolders[] = "folders";
 
 // The function the page defines to hear of the user's folders.
@@ -86,6 +87,8 @@ class Handler : public content::WebUIMessageHandler {
     web_ui()->RegisterMessageCallback(
         kFolders,
         base::BindRepeating(&Handler::Folders, base::Unretained(this)));
+    web_ui()->RegisterMessageCallback(
+        kTyped, base::BindRepeating(&Handler::Typed, base::Unretained(this)));
   }
 
  private:
@@ -118,6 +121,12 @@ class Handler : public content::WebUIMessageHandler {
       return;
     }
     listener->PageAskedFolders(args[0].GetInt(), args[1].GetDict().Clone());
+  }
+
+  void Typed(const base::ListValue&) {
+    if (OwnScreenPageListener* listener = Heard()) {
+      listener->PageTyped();
+    }
   }
 
   OwnScreenPageListener* Heard() {

@@ -2,7 +2,8 @@
 //!
 //! One JSON request line in, one response line out, per connection. This uses
 //! the same newline-delimited JSON framing as the host protocol. The one
-//! exceptions are [`Request::VirtualMonitor`], [`Request::Subscribe`] and
+//! exceptions are [`Request::VirtualMonitor`], [`Request::Subscribe`],
+//! [`Request::TakeChanges`] and
 //! [`Request::Agent`], whose connections are held: see
 //! [`crate::monitor_lending`], [`crate::subscription`] and
 //! [`crate::agent_lending`].
@@ -644,6 +645,16 @@ pub struct Subscription {
     pub client: std::os::unix::net::UnixStream,
 }
 
+/// A [`Request::TakeChanges`] and the connection it came on, which
+/// [`crate::control_socket::serve_one`] lends to
+/// [`crate::trial_changes::Changes::take`].
+pub struct Changer {
+    /// The client's lines after the request.
+    pub lines: std::io::BufReader<std::os::unix::net::UnixStream>,
+    /// Where the client hears back.
+    pub client: std::os::unix::net::UnixStream,
+}
+
 /// How a screenshot the compositor took ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Shot {
@@ -1132,6 +1143,12 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
         // Lent the connection by `serve_one` too.
         Ok(Request::Subscribe { .. }) => to_line(&Response::Refused {
             why: "a subscription lasts as long as its connection, which this desktop \
+                  was not lent"
+                .to_string(),
+        }),
+        // Lent the connection by `serve_one` too.
+        Ok(Request::TakeChanges) => to_line(&Response::Refused {
+            why: "changes are taken for as long as a connection lasts, which this desktop \
                   was not lent"
                 .to_string(),
         }),

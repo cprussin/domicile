@@ -436,10 +436,10 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 {"type":"private_areas","version":1}
 {"type":"private_areas","areas":[{"x":100,"y":50,"width":1280,"height":720}]}   |   {"type":"refused","why":"…"}
 
-{"type":"show_trial_card","version":1,"trying":"Harbor","back_to":"Manganese"}
-{"type":"trial_card","closed":"keep"}   |   {"type":"refused","why":"…"}
+{"type":"show_trial_card","version":1,"revision":1,"trying":"Harbor","back_to":"Manganese","changes":null}
+{"type":"trial_card","picked":"keep","change":null}   |   {"type":"refused","why":"…"}
 
-{"type":"hide_trial_card","version":1}
+{"type":"hide_trial_card","version":1,"revision":2}
 {"type":"set"}
 ```
 
@@ -654,9 +654,13 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   nothing under `opacity: 0` or `visibility: hidden`. Refused when the shell's page goes
   before it answers. None without a shell.
 - `show_trial_card` puts a card over the shell the user is trying
-  ([TRYING-A-SHELL.md](/docs/architecture/TRYING-A-SHELL.md)). It answers once
-  the card is gone: `keep` or `back` for the button the user pressed, or `hidden`
-  for one that `hide_trial_card` or another `show_trial_card` took down.
+  ([TRYING-A-SHELL.md](/docs/architecture/TRYING-A-SHELL.md)), or changes what
+  the one that is up says. It answers the first thing the user presses: `keep`,
+  `back`, `change` with their words in `change`, `undo` or `stop`. It answers
+  `hidden` once `hide_trial_card` or a newer `show_trial_card` takes its place.
+  After `change`, `undo` and `stop` the card stays up for the next
+  `show_trial_card`. `revision` says which request is newer, since two can
+  arrive out of order.
 - It is its own socket because the compositor has no part in choosing the
   shell. The supervisor also passes it at
   launch as `--domicile-shell-root` and `--domicile-shell-module`. See

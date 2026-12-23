@@ -17,6 +17,7 @@ use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
 use domicile_control::site_privacy::{SitePrivacy, SiteProtection};
+use domicile_control::{TrialAsk, TrialChanges};
 use domicile_launch::command::{
     browser_profiles_line, browser_windows_line, clear_browsing_data_line, clear_site_data_line,
     config_extensions_line, configure_extension_line, delete_history_line, devtools_line,
@@ -26,7 +27,7 @@ use domicile_launch::command::{
     remove_imported_visits_line, reset_engine_flags_line, set_engine_flag_line,
     set_extension_enabled_line, set_log_levels_line, set_media_device_line,
     set_site_permission_line, site_data_line, site_permissions_line, site_privacy_line,
-    uninstall_extension_line, visits_line, BrowserWindowLayout, PrivateArea, TrialCardClosed,
+    uninstall_extension_line, visits_line, BrowserWindowLayout, PrivateArea, TrialCard,
 };
 use domicile_launch::command_socket::{
     browser_profiles, browser_windows, clear_browsing_data, clear_site_data, config_extensions,
@@ -35,7 +36,7 @@ use domicile_launch::command_socket::{
     open_devtools, open_url, pin_browser_site, private_areas, remove_imported_visits,
     reset_engine_flags, set_engine_flag, set_extension_enabled, set_log_levels, set_media_device,
     set_site_permission, show_trial_card, site_data, site_permissions, site_privacy,
-    uninstall_extension, visits, CommandError,
+    uninstall_extension, visits, CardPick, CommandError,
 };
 use domicile_launch::shell_path::{Shell, ShellFiles};
 use domicile_protocol::ShellPackage;
@@ -247,20 +248,59 @@ fn an_engine_that_takes_the_command_and_says_nothing_is_not_a_shell_that_loaded(
 
 #[test]
 fn the_card_over_a_tried_shell_says_what_the_user_picked() {
-    let (_scratch, path) = scratch();
-    let heard = an_engine(
-        &path,
-        Some("{\"type\":\"trial_card\",\"closed\":\"keep\"}\n"),
-    );
+    for (answer, pick) in [
+        (
+            r#"{"type":"trial_card","picked":"keep","change":null}"#,
+            CardPick::Keep,
+        ),
+        (
+            r#"{"type":"trial_card","picked":"back","change":null}"#,
+            CardPick::Back,
+        ),
+        (
+            r#"{"type":"trial_card","picked":"hidden","change":null}"#,
+            CardPick::Hidden,
+        ),
+        (
+            r#"{"type":"trial_card","picked":"undo","change":null}"#,
+            CardPick::Asks(TrialAsk::Undo),
+        ),
+        (
+            r#"{"type":"trial_card","picked":"stop","change":null}"#,
+            CardPick::Asks(TrialAsk::Stop),
+        ),
+        (
+            r#"{"type":"trial_card","picked":"change","change":"A bigger bar"}"#,
+            CardPick::Asks(TrialAsk::Change {
+                text: "A bigger bar".to_string(),
+            }),
+        ),
+    ] {
+        let (_scratch, path) = scratch();
+        let heard = an_engine(&path, Some(format!("{answer}\n").leak()));
 
-    assert_eq!(
-        show_trial_card(&path, "Harbor", "Manganese"),
-        Ok(TrialCardClosed::Keep)
-    );
-    assert_eq!(
-        heard.join().expect("the engine was listening"),
-        "{\"type\":\"show_trial_card\",\"version\":1,\"trying\":\"Harbor\",\"back_to\":\"Manganese\"}\n"
-    );
+        assert_eq!(show_trial_card(&path, &card()), Ok(pick));
+        assert_eq!(
+            heard.join().expect("the engine was listening"),
+            concat!(
+                r#"{"type":"show_trial_card","version":1,"revision":7,"trying":"Harbor","#,
+                r#""back_to":"Manganese","changes":{"made":1,"changing":false,"note":null}}"#,
+                "\n"
+            )
+        );
+    }
+}
+
+#[test]
+fn a_change_the_engine_says_without_its_words_is_no_pick() {
+    for answer in [
+        r#"{"type":"trial_card","picked":"change","change":null}"#,
+        r#"{"type":"trial_card","picked":"keep","change":"A bigger bar"}"#,
+    ] {
+        let (_scratch, path) = scratch();
+        let _heard = an_engine(&path, Some(format!("{answer}\n").leak()));
+        assert!(show_trial_card(&path, &card()).is_err(), "{answer}");
+    }
 }
 
 #[test]
@@ -268,11 +308,23 @@ fn a_trial_that_ends_elsewhere_takes_its_card_down() {
     let (_scratch, path) = scratch();
     let heard = an_engine(&path, Some("{\"type\":\"set\"}\n"));
 
-    assert_eq!(hide_trial_card(&path, BRIEFLY), Ok(()));
+    assert_eq!(hide_trial_card(&path, 8, BRIEFLY), Ok(()));
     assert_eq!(
         heard.join().expect("the engine was listening"),
-        "{\"type\":\"hide_trial_card\",\"version\":1}\n"
+        "{\"type\":\"hide_trial_card\",\"version\":1,\"revision\":8}\n"
     );
+}
+
+fn card() -> TrialCard {
+    TrialCard {
+        revision: 7,
+        trying: "Harbor".to_string(),
+        back_to: "Manganese".to_string(),
+        changes: Some(TrialChanges {
+            made: 1,
+            ..TrialChanges::default()
+        }),
+    }
 }
 
 /// A fake engine at `path` that reads one line and replies `with`, or hangs up

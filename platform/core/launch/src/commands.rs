@@ -207,6 +207,22 @@ pub const COMMANDS: &[Command] = &[
         see_also: &["keep-shell", "leave-shell", "load-shell"],
     },
     Command {
+        name: "take-changes",
+        group: Group::Shell,
+        takes: "",
+        summary: "Make changes to a tried shell",
+        forms: &[],
+        about: &[
+            "For a program that changes the shell being tried, such as the desk's assistant. \
+             While it runs, the card takes changes, and has Undo and Stop.",
+            "Prints a JSON line for each thing you ask on the card, and shows each JSON line of \
+             its stdin there, until the trial ends.",
+        ],
+        sections: &[],
+        examples: &[],
+        see_also: &["try-shell"],
+    },
+    Command {
         name: "keep-shell",
         group: Group::Shell,
         takes: "",

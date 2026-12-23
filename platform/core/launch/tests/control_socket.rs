@@ -599,6 +599,7 @@ fn a_virtual_monitor_is_lent_the_connection_it_came_on() {
             subscribe: &|_| unreachable!("a monitor is not a subscription"),
             agent: &|_| unreachable!("a monitor is not an agent"),
             debug: &|_| unreachable!("a monitor is not a script"),
+            changes: &|_| panic!("nobody takes changes here"),
         },
     )
     .expect("the desktop lent it");
@@ -631,6 +632,7 @@ fn an_agent_is_lent_the_connection_it_came_on() {
         Lenders {
             monitor: &|_| unreachable!("an agent is not a monitor"),
             subscribe: &|_| unreachable!("an agent is not a subscription"),
+            changes: &|_| panic!("nobody takes changes here"),
             agent: &|mut admission| {
                 assert_eq!(admission.agent, "Claude Code");
                 let mut next = String::new();
@@ -678,6 +680,7 @@ fn a_script_is_lent_the_connection_it_came_on() {
             monitor: &|_| unreachable!("a script is not a monitor"),
             subscribe: &|_| unreachable!("a script is not a subscription"),
             agent: &|_| unreachable!("a script is not an agent"),
+            changes: &|_| unreachable!("a script changes no desktop"),
             debug: &|mut driving| {
                 assert_eq!(driving.agent, "Playwright");
                 assert!(driving.shell);
@@ -775,6 +778,7 @@ fn a_subscription_is_lent_the_connection_it_came_on() {
             },
             agent: &|_| unreachable!("a subscription is not an agent"),
             debug: &|_| unreachable!("a subscription is not a script"),
+            changes: &|_| panic!("nobody takes changes here"),
         },
     )
     .expect("the desktop lent it");

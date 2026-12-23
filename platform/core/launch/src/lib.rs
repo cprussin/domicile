@@ -9,6 +9,7 @@
 //!   [`serving`].
 //! - `domicile try-shell`: a shell served until the user keeps it
 //!   ([`kept_shell`]) or goes back ([`trial`]).
+//! - `domicile take-changes`: what they ask to change in it ([`trial_changes`]).
 //! - `domicile which-shell`: query a running desktop ([`control`],
 //!   [`control_socket`]).
 //! - `domicile open`: a file, folder or link, opened with what opens its type
@@ -125,6 +126,7 @@ pub mod subscription;
 pub mod supervise;
 pub mod trace;
 pub mod trial;
+pub mod trial_changes;
 pub mod uninstall_app;
 pub mod unsaved_capture;
 pub mod version;

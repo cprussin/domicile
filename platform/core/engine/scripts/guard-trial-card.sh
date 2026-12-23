@@ -13,6 +13,8 @@
 #   warp the pointer onto the card. Taken down, that card must say `hidden`.
 # - A click on a second card, and a key after it, must keep the shell. The shell
 #   must hear the key and not the click.
+# - A click on a third card, which takes changes, must give it the keyboard: the
+#   card must hear the key after it, and the shell must not.
 #
 # See docs/architecture/TRYING-A-SHELL.md.
 set -u
@@ -86,7 +88,7 @@ touch "$PROBE_LOG"
 
 supervisor() {
   timeout "$FOR_SECONDS" python3 "$SCRIPTS/guard-trial-card-supervisor.py" \
-    --socket "$COMMAND" "$1"
+    --socket "$COMMAND" "$1" "$2"
 }
 
 # Clicks desk point $1 and types A, once $2 cards have been drawn and take
@@ -118,16 +120,21 @@ for _ in $(seq 1 $((FOR_SECONDS * 4))); do
 done
 [ -S "$BROKER" ] && [ -S "$COMMAND" ] || fail "the engine never opened its sockets"
 
-supervisor show >"$WORK/first" 2>&1 &
+supervisor show 1 >"$WORK/first" 2>&1 &
 FIRST=$!
 click_once_drawn 512,300 1 || fail "the click beside the card was not sent"
-supervisor hide >"$WORK/hidden" 2>&1
+supervisor hide 2 >"$WORK/hidden" 2>&1
 wait "$FIRST"
 
-supervisor show >"$WORK/second" 2>&1 &
+supervisor show 3 >"$WORK/second" 2>&1 &
 SECOND=$!
 click_once_drawn 512,708 2 || fail "the click on the card was not sent"
 wait "$SECOND"
+
+supervisor show-changes 4 >"$WORK/third" 2>&1 &
+THIRD=$!
+click_once_drawn 512,708 3 || fail "the click on the card that takes changes was not sent"
+wait "$THIRD"
 
 HEARD="$(grep -oE 'GUARD (pointerdown|keydown) [^"]*' "$ENGINE_LOG")"
 WANTED="GUARD pointerdown 512,300
@@ -136,11 +143,13 @@ GUARD keydown KeyA"
 
 [ "$(cat "$WORK/hidden")" = '{"type": "set"}' ] ||
   fail "taking the card down answered [$(cat "$WORK/hidden")]"
-[ "$(cat "$WORK/first")" = '{"closed": "hidden", "type": "trial_card"}' ] ||
+[ "$(cat "$WORK/first")" = '{"change": null, "picked": "hidden", "type": "trial_card"}' ] ||
   fail "the card that was taken down answered [$(cat "$WORK/first")]"
-[ "$(cat "$WORK/second")" = '{"closed": "keep", "type": "trial_card"}' ] ||
+[ "$(cat "$WORK/second")" = '{"change": null, "picked": "keep", "type": "trial_card"}' ] ||
   fail "the card whose button was clicked answered [$(cat "$WORK/second")]: the shell covered it, or its page did not hear the click"
+[ "$(cat "$WORK/third")" = '{"change": "KeyA", "picked": "change", "type": "trial_card"}' ] ||
+  fail "the card that takes changes answered [$(cat "$WORK/third")]: it did not hear the key"
 [ "$HEARD" = "$WANTED" ] ||
-  fail "the shell heard [$HEARD] where [$WANTED] was owed: the click beside the card and both keys"
+  fail "the shell heard [$HEARD] where [$WANTED] was owed: the click beside the card and the first two keys"
 
 echo "PASS: the shell could not cover or press the card, and kept the rest of the desk"

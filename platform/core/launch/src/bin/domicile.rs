@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::{Arc, Mutex, Once, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, Once, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use domicile_atspi::{self as accessibility, AtSpi, Element};
@@ -34,7 +34,8 @@ use domicile_control::socket::{
     NotInADesktop, PATIENCE as ANSWER_WITHIN, VARIABLE,
 };
 use domicile_control::{
-    ExportTo, Request, Response, SettingsFiles, ShellTrial, TrialState, EXPORT_WITHIN,
+    parse_response, to_line, ExportTo, Request, Response, SettingsFiles, ShellTrial, TrialState,
+    EXPORT_WITHIN,
 };
 use domicile_host::open_files;
 use domicile_host::shell_answers::{saved_file, ShellAnswers};
@@ -43,6 +44,8 @@ use domicile_launch::app_entry::{app_entry, at_a_kept_address, AppEntry};
 use domicile_launch::author_lines::AuthorLines;
 use domicile_launch::build_progress::{bar, heard, Heard as BuilderHeard, Step};
 use domicile_launch::cli::{invocation, CliError, Invocation, Listing, MonitorMode};
+use domicile_launch::command::TrialCard;
+use domicile_launch::command_socket::CardPick;
 use domicile_launch::command_socket::{
     browser_profiles, browser_windows, clear_browsing_data, clear_site_data, config_extensions,
     configure_extension, delete_history, devtools, disable_while_typing, engine_flags, extensions,
@@ -160,6 +163,7 @@ use domicile_launch::supervise::{
 };
 use domicile_launch::trace::{self, producer_socket};
 use domicile_launch::trial::{follow_card, Own, Trials};
+use domicile_launch::trial_changes::Changes;
 use domicile_launch::uninstall_app::uninstall_app;
 use domicile_launch::unsaved_capture::unsaved;
 use domicile_launch::version::engine as engine_version;
@@ -423,6 +427,7 @@ fn run() -> Result<ExitCode, String> {
         Invocation::Monitor { name, mode } => monitored(name, mode),
         Invocation::List { listing, json } => listed(listing, json),
         Invocation::Subscribe { topics } => subscribed(topics),
+        Invocation::TakeChanges => changes_taken(),
         Invocation::InhibitIdle { command } => {
             let status = inhibit_idle(&command, |said| eprintln!("domicile: {said}"))?;
             Ok(ExitCode::from(exit_code(status)))
@@ -1566,6 +1571,8 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         | Response::NotAsked { .. }
         // `subscribed` asks for these.
         | Response::Heard { .. }
+        // `changes_taken` asks for these.
+        | Response::TrialAsked(_)
         // Only `link_taken` asks for this.
         | Response::Unclaimed
         // Only `domicile-app-host` asks for these.
@@ -2438,6 +2445,51 @@ fn ours_instead(
     }
 }
 
+/// Makes the changes the user asks for on the card over the shell they are
+/// trying: prints each thing they ask as a JSON line, and shows each JSON line
+/// of stdin on the card, until the trial or stdin ends.
+fn changes_taken() -> Result<ExitCode, String> {
+    let socket = this_desktop().map_err(|why| why.to_string())?;
+    let mut desktop = UnixStream::connect(&socket)
+        .and_then(|mut desktop| {
+            desktop.write_all(to_line(&Request::TakeChanges).as_bytes())?;
+            Ok(desktop)
+        })
+        .map_err(|why| format!("cannot ask the desktop: {why}"))?;
+    let says = desktop
+        .try_clone()
+        .map_err(|why| format!("cannot hear the desktop: {why}"))?;
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines() {
+            let sent = line.and_then(|line| writeln!(desktop, "{line}"));
+            if sent.is_err() {
+                break;
+            }
+        }
+        // Stdin or the desktop is gone, which ends the command.
+        let _ = desktop.shutdown(std::net::Shutdown::Both);
+    });
+    let mut stdout = std::io::stdout().lock();
+    for line in BufReader::new(says).lines() {
+        let line = line.map_err(|why| format!("the desktop went away: {why}"))?;
+        match parse_response(&line) {
+            Ok(Response::TrialAsked(what)) => {
+                let said = serde_json::to_string(&what).expect("what was asked serializes");
+                // A closed stdout ends it.
+                if writeln!(stdout, "{said}")
+                    .and_then(|()| stdout.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            Ok(Response::Refused { why }) => return Ok(fail(&why)),
+            answer => return Err(format!("the desktop said {answer:?} instead of a change")),
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 /// Runs desktops on `shell`, restarting them while [`Policy`] allows.
 ///
 /// The config path is passed to the compositor without being read here, so
@@ -2783,6 +2835,8 @@ fn desktop(
     let first = page.clone();
     let serving = Arc::new(Serving::new(page));
     let switching = Arc::new(Switching {
+        changes: Changes::default(),
+        revision: Mutex::default(),
         trials,
         serving: Arc::clone(&serving),
         engine: places.command.clone(),
@@ -3671,6 +3725,13 @@ fn answer_a_command(
     let journal = stderr_is_the_journal();
     let lending = |lent| lend(lent, chrome, ANSWER_WITHIN);
     let following = |subscription| follow(subscription, chrome);
+    let changing = |changer| {
+        switching
+            .changes
+            .take(changer, &|| switching.trials.on(), &|| {
+                switching.show_the_card()
+            })
+    };
     let admitting = |admission| admit(admission, chrome, DECIDING_WITHIN);
     let driving = |script| {
         drive(
@@ -3969,6 +4030,7 @@ fn answer_a_command(
             subscribe: &following,
             agent: &admitting,
             debug: &driving,
+            changes: &changing,
         },
     ) {
         launcher_log::error(&format!("a command went unanswered: {why}"));
@@ -4065,6 +4127,10 @@ fn reevaluated(binary: &Path, config: &Path, evaluated: &Path) -> Result<bool, S
 /// and the card over a shell the user is trying.
 struct Switching {
     trials: Arc<Trials>,
+    /// What the user asks to change in the shell they are trying.
+    changes: Changes,
+    /// The last [`TrialCard::revision`] given out.
+    revision: Mutex<u32>,
     serving: Arc<Serving>,
     /// The engine's command socket.
     engine: PathBuf,
@@ -4128,11 +4194,16 @@ impl Switching {
 
     fn try_shell(self: &Arc<Self>, page: &Shell, named: &str) -> Result<(), NotTried> {
         let page = self.agreed(page.clone())?;
+        let before = self.trials.trying();
         self.trials
             .try_shell(&page, named, &|| self.serving.shell(), &|page| {
                 self.load_once(page).map_err(|why| why.to_string())
             })
             .map_err(|why| NotTried::Failed { why })?;
+        // A new build of the same shell is a change to it.
+        if before.as_deref() != Some(named) {
+            self.changes.end();
+        }
         self.show_the_card();
         Ok(())
     }
@@ -4200,6 +4271,7 @@ impl Switching {
     /// Ends a trial before the engine starts again, on the shell before it.
     fn crashed(&self) {
         if let Some(before) = self.trials.crashed() {
+            self.changes.end();
             launcher_log::info("the engine starts again on the shell from before the one tried");
             self.serving.start_again_on(before);
         }
@@ -4216,20 +4288,44 @@ impl Switching {
         Ok(())
     }
 
-    /// Shows the card on a thread, which waits for the user's pick.
+    /// The card as it should be now, or `None` with no trial on.
+    fn card(&self) -> Option<TrialCard> {
+        // Held while reading, so a newer card never says less.
+        let mut revision = self.revision();
+        let ShellTrial {
+            state: TrialState::Trying,
+            shell,
+            back_to: Some(back_to),
+        } = self.trials.state(&self.serving.shell())
+        else {
+            return None;
+        };
+        *revision += 1;
+        Some(TrialCard {
+            revision: *revision,
+            trying: shell,
+            back_to,
+            changes: self.changes.says(),
+        })
+    }
+
+    /// Shows the card, in place of any that is up, on a thread, which waits
+    /// for the user's pick.
     fn show_the_card(self: &Arc<Self>) {
-        let trial = self.trials.state(&self.serving.shell());
-        let back_to = trial.back_to.expect("a trial has a shell to go back to");
         let switching = Arc::clone(self);
         std::thread::spawn(move || {
             let shown = follow_card(
-                &|| show_trial_card(&switching.engine, &trial.shell, &back_to),
+                &|| match switching.card() {
+                    Some(card) => show_trial_card(&switching.engine, &card),
+                    None => Ok(CardPick::Hidden),
+                },
                 &|| switching.keep(),
                 &|| switching.go_back(),
+                &|what| switching.changes.ask(what),
                 &|| switching.trials.on(),
                 &|why| {
                     launcher_log::error(why);
-                    say_on_the_desk(&format!("{} did not change", trial.shell), why);
+                    say_on_the_desk("Your desktop did not change", why);
                 },
             );
             match shown {
@@ -4245,9 +4341,21 @@ impl Switching {
 
     /// An engine that shows no card has none to take down.
     fn take_the_card_down(&self) {
-        if let Err(why) = hide_trial_card(&self.engine, ANSWER_WITHIN) {
+        self.changes.end();
+        let revision = {
+            let mut revision = self.revision();
+            *revision += 1;
+            *revision
+        };
+        if let Err(why) = hide_trial_card(&self.engine, revision, ANSWER_WITHIN) {
             launcher_log::info(&format!("no card was taken down: {why}"));
         }
+    }
+
+    fn revision(&self) -> MutexGuard<'_, u32> {
+        self.revision
+            .lock()
+            .expect("nothing panics counting the cards")
     }
 }
 

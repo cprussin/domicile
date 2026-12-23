@@ -7,11 +7,10 @@
 
 use std::sync::{Mutex, MutexGuard};
 
-use domicile_control::{ShellTrial, TrialState};
+use domicile_control::{ShellTrial, TrialAsk, TrialState};
 use domicile_protocol::ShellPackage;
 
-use crate::command::TrialCardClosed;
-use crate::command_socket::CommandError;
+use crate::command_socket::{CardPick, CommandError};
 use crate::kept_shell::{same_shell, KeptShells};
 use crate::shell_path::Shell;
 
@@ -19,26 +18,35 @@ use crate::shell_path::Shell;
 pub type Load<'a> = &'a dyn Fn(&Shell) -> Result<(), String>;
 
 /// Shows the user the card over the shell they are trying with `show`, and
-/// carries out what they pick. One that fails is told to `failed`, and the card
-/// comes back while the trial is still `on`.
+/// carries out what they pick. One that fails is told to `failed`. The card
+/// comes back after that, and after a change they `ask` for, while the trial is
+/// still `on`.
 ///
 /// Returns once the card is gone, or why the engine could not show one.
 pub fn follow_card(
-    show: &dyn Fn() -> Result<TrialCardClosed, CommandError>,
+    show: &dyn Fn() -> Result<CardPick, CommandError>,
     keep: &dyn Fn() -> Result<(), String>,
     go_back: &dyn Fn() -> Result<(), String>,
+    ask: &dyn Fn(&TrialAsk),
     on: &dyn Fn() -> bool,
     failed: &dyn Fn(&str),
 ) -> Result<(), CommandError> {
     loop {
         let done = match show()? {
-            TrialCardClosed::Keep => keep(),
-            TrialCardClosed::Back => go_back(),
-            TrialCardClosed::Hidden => Ok(()),
+            CardPick::Keep => keep().err(),
+            CardPick::Back => go_back().err(),
+            CardPick::Hidden => None,
+            CardPick::Asks(what) => {
+                ask(&what);
+                match on() {
+                    true => continue,
+                    false => None,
+                }
+            }
         };
         match done {
-            Err(why) if on() => failed(&why),
-            Ok(()) | Err(_) => return Ok(()),
+            Some(why) if on() => failed(&why),
+            Some(_) | None => return Ok(()),
         }
     }
 }
@@ -207,6 +215,14 @@ impl Trials {
     /// Whether a shell is being tried.
     pub fn on(&self) -> bool {
         self.now().trying.is_some()
+    }
+
+    /// What the tried shell runs as, if one is on.
+    pub fn trying(&self) -> Option<String> {
+        self.now()
+            .trying
+            .as_ref()
+            .map(|trying| trying.named.clone())
     }
 
     /// What the desktop is on, while it serves `served`.

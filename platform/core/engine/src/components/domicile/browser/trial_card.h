@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "base/values.h"
+#include "components/domicile/common/command_lines.h"
 #include "components/domicile/common/command_replies.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
@@ -26,10 +27,17 @@ gfx::Size TrialCardRoom(const gfx::Size& desk);
 std::optional<gfx::Rect> TrialCardBounds(const base::ListValue& drew,
                                          const gfx::Size& desk);
 
-// What the user picked, from what the card's page sent: `["keep"]` or
-// `["back"]`. Empty for anything else.
-std::optional<command_wire::TrialCardClosed> TrialCardPick(
+// What the card's page shows, as `askAboutTrial` takes it.
+base::DictValue TrialCardForPage(
+    const command_wire::CommandShowTrialCard& card);
+
+// What the user picked, from what the card's page sent: `["keep"]`, `["back"]`,
+// `["undo"]`, `["stop"]`, or `["change", text]`. Empty for anything else.
+std::optional<command_wire::ReplyTrialCard> TrialCardAnswer(
     const base::ListValue& args);
+
+// Whether the card stays up after `picked`, for the next `show_trial_card`.
+bool TrialCardStays(command_wire::TrialCardPick picked);
 
 }  // namespace domicile
 

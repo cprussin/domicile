@@ -3,6 +3,8 @@
 
 #include "chrome/browser/domicile/domicile_trial_card.h"
 
+#include <stdint.h>
+
 #include <memory>
 #include <optional>
 #include <string>
@@ -16,7 +18,6 @@
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
 #include "base/process/kill.h"
-#include "base/scoped_multi_source_observation.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/time/time.h"
@@ -26,6 +27,7 @@
 #include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "chrome/browser/domicile/domicile_own_screen.h"
 #include "chrome/browser/domicile/domicile_own_screen_page.h"
+#include "chrome/browser/domicile/domicile_root_watch.h"
 #include "components/domicile/browser/desk_lock.h"
 #include "components/domicile/browser/own_screen_input.h"
 #include "components/domicile/browser/trial_card.h"
@@ -39,7 +41,6 @@
 #include "ui/aura/client/focus_client.h"
 #include "ui/aura/client/window_types.h"
 #include "ui/aura/window.h"
-#include "ui/aura/window_observer.h"
 #include "ui/aura/window_tracker.h"
 #include "ui/compositor/layer_type.h"
 #include "ui/events/event.h"
@@ -64,14 +65,16 @@ class Showing : public OwnScreenPageListener,
                 public OwnScreenPageDelegate,
                 public content::WebContentsObserver,
                 public ui::EventHandler,
-                public aura::WindowObserver,
+                public RootWatchOwner,
                 public aura::client::FocusChangeObserver {
  public:
-  // Shows `card` above `shell`'s page. `gone` runs at most once, from a posted
-  // task.
-  Showing(TrialCard card, content::WebContents& shell, TrialCardGone gone)
-      : card_(std::move(card)),
-        gone_(std::move(gone)),
+  // Shows `card` above `shell`'s page. `answered` runs at most once, from a
+  // posted task.
+  Showing(const TrialCard& card,
+          content::WebContents& shell,
+          TrialCardAnswered answered)
+      : card_(card),
+        answered_(std::move(answered)),
         contents_(content::WebContents::Create(
             content::WebContents::CreateParams(shell.GetBrowserContext()))) {
     contents_->SetDelegate(this);
@@ -94,6 +97,24 @@ class Showing : public OwnScreenPageListener,
     contents_->SetDelegate(nullptr);
   }
 
+  // Shows `card` in place of the last one, with what the user is typing kept.
+  void ShowInstead(const TrialCard& card, TrialCardAnswered answered) {
+    const bool other =
+        card.trying != card_.trying || card.back_to != card_.back_to;
+    card_ = card;
+    answered_ = std::move(answered);
+    if (ready_) {
+      PageReady();
+    }
+    // The buttons mean something else now.
+    if (other && drew_) {
+      input_.Drawn(base::TimeTicks::Now());
+    }
+  }
+
+  // Whether its page is gone, so it shows nothing more.
+  bool failed() const { return failed_; }
+
   bool Covers(const aura::Window& root, const gfx::Point& point) const {
     return window_ != nullptr && root_ == &root && window_->IsVisible() &&
            window_->bounds().Contains(point);
@@ -114,11 +135,10 @@ class Showing : public OwnScreenPageListener,
 
   // OwnScreenPageListener:
   void PageReady() override {
-    AskOwnScreenPage(*contents_, kAskAboutTrial,
-                     base::DictValue()
-                         .Set("trying", card_.trying)
-                         .Set("backTo", card_.back_to));
+    ready_ = true;
+    AskOwnScreenPage(*contents_, kAskAboutTrial, TrialCardForPage(card_));
   }
+  void PageTyped() override { GiveKeyboardBackSoon(); }
   void PageDrew(const base::ListValue& drew) override {
     if (!TrialCardBounds(drew, gfx::Size())) {
       GiveUp("its page asked for no size: " + drew.DebugString());
@@ -133,8 +153,8 @@ class Showing : public OwnScreenPageListener,
     }
   }
   void PageAnswered(const base::ListValue& answer) override {
-    const std::optional<command_wire::TrialCardClosed> pick =
-        TrialCardPick(answer);
+    const std::optional<command_wire::ReplyTrialCard> pick =
+        TrialCardAnswer(answer);
     if (!pick) {
       GiveUp("its page sent something that is no pick: " +
              answer.DebugString());
@@ -168,42 +188,47 @@ class Showing : public OwnScreenPageListener,
     if (gained == nullptr || !window_->Contains(gained)) {
       return;
     }
-    // A click on the card took the keyboard, which is the shell's. It waits
-    // because focus cannot move while it is moving.
+    // A click on the card took the keyboard, which is the shell's.
     if (lost != nullptr && !window_->Contains(lost)) {
       had_keyboard_.Add(lost);
     }
-    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE,
-        base::BindOnce(&Showing::GiveKeyboardBack, weak_factory_.GetWeakPtr()));
+    // A page that takes changes says when the user is done typing one.
+    if (!card_.changes) {
+      GiveKeyboardBackSoon();
+    }
   }
 
-  // aura::WindowObserver, on the host's root window and its other children:
-  void OnWindowAdded(aura::Window* window) override {
-    if (window != window_.get()) {
-      others_.AddObservation(window);
-      Raise();
+  // RootWatchOwner:
+  // Above everything but Domicile's own screen, which keeps itself on top: the
+  // two would raise themselves over each other forever.
+  void Raise() override {
+    if (window_ == nullptr) {
+      return;
+    }
+    aura::Window* top = nullptr;
+    for (aura::Window* child : root_->children()) {
+      if (child != OwnScreenWindow()) {
+        top = child;
+      }
+    }
+    if (top != window_.get()) {
+      root_->StackChildAbove(window_.get(), top);
     }
   }
-  void OnWillRemoveWindow(aura::Window* window) override {
-    if (others_.IsObservingSource(window)) {
-      others_.RemoveObservation(window);
+  void Fit() override {
+    if (window_ == nullptr) {
+      return;
     }
+    const gfx::Size desk = root_->bounds().size();
+    // Until the page says its size, it lays out in all the room there is.
+    const gfx::Rect bounds =
+        drew_ ? *TrialCardBounds(*drew_, desk) : gfx::Rect(TrialCardRoom(desk));
+    window_->SetBounds(bounds);
+    contents_->GetNativeView()->SetBounds(gfx::Rect(bounds.size()));
   }
-  void OnWindowStackingChanged(aura::Window*) override { Raise(); }
-  void OnWindowBoundsChanged(aura::Window* window,
-                             const gfx::Rect&,
-                             const gfx::Rect&,
-                             ui::PropertyChangeReason) override {
-    if (window == root_) {
-      Fit();
-    }
-  }
-  void OnWindowDestroying(aura::Window* window) override {
-    if (window == root_) {
-      TakeDown();
-      AwaitWindow();
-    }
+  void RootClosing() override {
+    TakeDown();
+    AwaitWindow();
   }
 
  private:
@@ -228,10 +253,7 @@ class Showing : public OwnScreenPageListener,
     window_->AddChild(contents_->GetNativeView());
     contents_->GetNativeView()->Show();
 
-    for (aura::Window* other : root_->children()) {
-      others_.AddObservation(other);
-    }
-    others_.AddObservation(root_);
+    root_watch_.Start(root_, window_.get());
     root_->AddChild(window_.get());
     aura::client::GetFocusClient(root_)->AddObserver(this);
     Fit();
@@ -249,7 +271,7 @@ class Showing : public OwnScreenPageListener,
     if (window_ == nullptr) {
       return;
     }
-    others_.RemoveAllObservations();
+    root_watch_.Stop();
     // Gone before a root window that closes.
     if (auto* focus = aura::client::GetFocusClient(root_)) {
       focus->RemoveObserver(this);
@@ -261,33 +283,11 @@ class Showing : public OwnScreenPageListener,
     root_ = nullptr;
   }
 
-  void Fit() {
-    if (window_ == nullptr) {
-      return;
-    }
-    const gfx::Size desk = root_->bounds().size();
-    // Until the page says its size, it lays out in all the room there is.
-    const gfx::Rect bounds =
-        drew_ ? *TrialCardBounds(*drew_, desk) : gfx::Rect(TrialCardRoom(desk));
-    window_->SetBounds(bounds);
-    contents_->GetNativeView()->SetBounds(gfx::Rect(bounds.size()));
-  }
-
-  // Above everything but Domicile's own screen, which keeps itself on top: the
-  // two would raise themselves over each other forever.
-  void Raise() {
-    if (window_ == nullptr) {
-      return;
-    }
-    aura::Window* top = nullptr;
-    for (aura::Window* child : root_->children()) {
-      if (child != OwnScreenWindow()) {
-        top = child;
-      }
-    }
-    if (top != window_.get()) {
-      root_->StackChildAbove(window_.get(), top);
-    }
+  // Posted because focus cannot move while it is moving.
+  void GiveKeyboardBackSoon() {
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE,
+        base::BindOnce(&Showing::GiveKeyboardBack, weak_factory_.GetWeakPtr()));
   }
 
   void GiveKeyboardBack() {
@@ -308,18 +308,22 @@ class Showing : public OwnScreenPageListener,
     Finish(base::unexpected("the card is gone: " + why));
   }
 
-  // Posted: this runs inside calls from what `gone_` deletes.
+  // Posted: this runs inside calls from what `answered_` deletes. Does nothing
+  // after a pick, until the next card.
   void Finish(
-      base::expected<command_wire::TrialCardClosed, std::string> closed) {
-    if (!gone_.is_null()) {
+      base::expected<command_wire::ReplyTrialCard, std::string> answer) {
+    if (!answered_.is_null()) {
       patience_.Stop();
       base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-          FROM_HERE, base::BindOnce(std::move(gone_), std::move(closed)));
+          FROM_HERE, base::BindOnce(std::move(answered_), std::move(answer)));
     }
   }
 
-  const TrialCard card_;
-  TrialCardGone gone_;
+  TrialCard card_;
+  TrialCardAnswered answered_;
+  // Whether the page takes a card.
+  bool ready_ = false;
+  bool failed_ = false;
   std::unique_ptr<content::WebContents> contents_;
   base::OneShotTimer patience_;
   base::OneShotTimer next_window_;
@@ -332,11 +336,15 @@ class Showing : public OwnScreenPageListener,
   std::unique_ptr<aura::Window> window_;
   // The window that gets the keyboard back.
   aura::WindowTracker had_keyboard_;
-  base::ScopedMultiSourceObservation<aura::Window, aura::WindowObserver>
-      others_{this};
+  // Declared after the window, so it lets go of it first.
+  RootWatch root_watch_{this};
 
   base::WeakPtrFactory<Showing> weak_factory_{this};
 };
+
+command_wire::ReplyTrialCard Hidden() {
+  return {.picked = command_wire::TrialCardPick::kHidden};
+}
 
 // The card: at most one at a time.
 class Card {
@@ -348,23 +356,40 @@ class Card {
         base::BindRepeating(&Card::LockChanged, base::Unretained(this))));
   }
 
-  void Show(const TrialCard& card, TrialCardGone gone) {
-    Hide();
+  void Show(const TrialCard& card, TrialCardAnswered answered) {
+    if (card.revision < newest_) {
+      std::move(answered).Run(base::ok(Hidden()));
+      return;
+    }
+    newest_ = card.revision;
+    if (!answered_.is_null()) {
+      std::move(answered_).Run(base::ok(Hidden()));
+    }
     content::WebContents* shell = DeskShellContents();
     if (shell == nullptr) {
-      std::move(gone).Run(
+      showing_.reset();
+      std::move(answered).Run(
           base::unexpected("no shell is up to show a card over"));
       return;
     }
-    gone_ = std::move(gone);
-    const int id = ++shown_;
-    showing_ = std::make_unique<Showing>(
-        card, *shell, base::BindOnce(&Card::Gone, base::Unretained(this), id));
+    answered_ = std::move(answered);
+    TrialCardAnswered heard =
+        base::BindOnce(&Card::Answered, base::Unretained(this), card.revision);
+    if (showing_ != nullptr && !showing_->failed()) {
+      showing_->ShowInstead(card, std::move(heard));
+    } else {
+      showing_ = std::make_unique<Showing>(card, *shell, std::move(heard));
+    }
   }
 
-  void Hide() {
-    if (showing_ != nullptr) {
-      Gone(shown_, base::ok(command_wire::TrialCardClosed::kHidden));
+  void Hide(uint32_t revision) {
+    if (revision < newest_) {
+      return;
+    }
+    newest_ = revision;
+    showing_.reset();
+    if (!answered_.is_null()) {
+      std::move(answered_).Run(base::ok(Hidden()));
     }
   }
 
@@ -373,14 +398,17 @@ class Card {
   }
 
  private:
-  // A pick can be posted just before the card is taken down for something else.
-  void Gone(int id,
-            base::expected<command_wire::TrialCardClosed, std::string> closed) {
-    if (showing_ == nullptr || id != shown_) {
+  // A pick can be posted just before the card is taken down or replaced.
+  void Answered(
+      uint32_t revision,
+      base::expected<command_wire::ReplyTrialCard, std::string> answer) {
+    if (showing_ == nullptr || revision != newest_) {
       return;
     }
-    showing_.reset();
-    std::move(gone_).Run(std::move(closed));
+    if (!answer.has_value() || !TrialCardStays(answer->picked)) {
+      showing_.reset();
+    }
+    std::move(answered_).Run(std::move(answer));
   }
 
   void LockChanged() {
@@ -390,8 +418,10 @@ class Card {
   }
 
   std::unique_ptr<Showing> showing_;
-  TrialCardGone gone_;
-  int shown_ = 0;
+  // Null once the user picked something, until the next card.
+  TrialCardAnswered answered_;
+  // The newest revision shown or hidden.
+  uint32_t newest_ = 0;
 };
 
 Card& TheCard() {
@@ -402,12 +432,12 @@ Card& TheCard() {
 
 }  // namespace
 
-void ShowTrialCard(const TrialCard& card, TrialCardGone gone) {
-  TheCard().Show(card, std::move(gone));
+void ShowTrialCard(const TrialCard& card, TrialCardAnswered answered) {
+  TheCard().Show(card, std::move(answered));
 }
 
-void HideTrialCard() {
-  TheCard().Hide();
+void HideTrialCard(uint32_t revision) {
+  TheCard().Hide(revision);
 }
 
 bool TrialCardCovers(const aura::Window& root, const gfx::Point& point) {

@@ -36,17 +36,41 @@ the desk is locked. Its page is `trial.html` in
 | The page | |
 |---|---|
 | `chrome.send("ready")` | it can be asked |
-| `askAboutTrial({trying, backTo})` | what the browser calls, with both shells' names |
+| `askAboutTrial({trying, backTo, changes})` | what the browser calls, with both shells' names and [what the card says of changes](#changing-the-shell), or `null` while it takes none. Called again, it replaces the last |
 | `chrome.send("drew", [width, height])` | the card is drawn at this size. The window hides until then, so it is said without waiting for a frame. Said again, it resizes the card |
-| `chrome.send("answer", ["keep"])`, or `["back"]` | the button the user pressed |
+| `chrome.send("answer", ["keep"])`, or `["back"]`, `["undo"]`, `["stop"]` | the button the user pressed |
+| `chrome.send("answer", ["change", text])` | the change the user typed |
+| `chrome.send("typed")` | the user is done typing, so the shell gets the keyboard back |
 
 - The shell cannot cover the card, warp the pointer onto it, or get a button
   pressed by a double click it asked for: a press in its first 700 ms is
   dropped, as on Domicile's own screen.
 - The rest of the desk stays the shell's. A click on the card gives the keyboard
-  back to what had it.
+  back to what had it, unless it is in the field for a change.
+- Each card has a `revision`, and the engine shows none older than one it was
+  told to show or hide, since requests can arrive out of order.
 - A page that crashes, hangs or does not draw in 10 seconds takes the card down.
   The trial goes on, and `domicile leave-shell` ends it.
+
+## Changing the shell
+
+While a program holds `take_changes` (`domicile take-changes`), the card has a
+field for what to change, Undo and Stop. The desk's assistant is one.
+
+```
+card ── change | undo | stop ──► launcher ── trial_asked ──► the program
+     ◄─ show_trial_card ────────         ◄─ TrialChanges ──
+                                         ◄─ try_shell ─────  each new build
+```
+
+- `TrialChanges` is `made`, how many changes Undo can take back; `changing`,
+  whether one is being made; and `note`, what to say of the last thing asked for
+  when it made no change.
+- Once the user asks for something, the card says it is being done until the
+  program says otherwise.
+- Trying a new build of the same shell keeps the program. Trying another shell,
+  or the end of the trial, hangs up on it.
+- A program that hangs up leaves a card with Keep and Back alone.
 
 ## When it ends
 
@@ -64,7 +88,8 @@ the desk is locked. Its page is `trial.html` in
 
 - A shell can hold the pointer inside a window, as games do, so the card can be
   out of its reach. `domicile leave-shell` and logging out still go back.
-- The card's buttons take a pointer or a finger, not the keyboard.
+- The card's buttons take a pointer or a finger, not the keyboard. Its field
+  takes the keyboard once pressed.
 
 ## Which start runs the kept shell
 
@@ -85,6 +110,7 @@ One JSON line each way on the desktop's control socket (`DOMICILE_SOCK`), as
 | `try_shell` | the built shell, as `load_shell` takes it, and `named`: what to run if it is kept, such as `harbor-shell@2.4.0` or an absolute path |
 | `keep_shell`, `leave_shell` | what the card's buttons do |
 | `shell_trial` | changes nothing |
+| `take_changes` | holds the connection for [the changes](#changing-the-shell) |
 
 Each answers `{"type":"shell_trial","state":"trying","shell":"Harbor","back_to":"Manganese"}`,
 where `state` is `configured`, `trying` or `kept`, or `refused` with why.

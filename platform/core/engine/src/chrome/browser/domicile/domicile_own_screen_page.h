@@ -32,10 +32,12 @@ class OwnScreenPageListener {
   virtual void PageReady() = 0;
   // The page drew it. The trial's card says its size: see `TrialCardBounds`.
   virtual void PageDrew(const base::ListValue& drew) = 0;
-  // The user answered. See `OwnScreenQuestion::Read` and `TrialCardPick`.
+  // The user answered. See `OwnScreenQuestion::Read` and `TrialCardAnswer`.
   virtual void PageAnswered(const base::ListValue& answer) = 0;
   // The page wants something of the user's folders. See `AnswerFolders`.
   virtual void PageAskedFolders(int id, base::DictValue ask) {}
+  // The user is done typing in the trial's card.
+  virtual void PageTyped() {}
 
  protected:
   virtual ~OwnScreenPageListener() = default;
@@ -68,8 +70,8 @@ void LoadOwnScreenPage(content::WebContents& contents,
                        OwnScreenPageListener& listener);
 
 // Calls the function `ask` that the page in `contents` defines, with what to
-// show: an `OwnScreenQuestion`, or `kAskAboutTrial` with the names in a
-// `TrialCard`.
+// show: an `OwnScreenQuestion`, or `kAskAboutTrial` with a `TrialCardForPage`.
+// The trial's page takes a new one in place of the last.
 void AskOwnScreenPage(content::WebContents& contents,
                       std::string_view ask,
                       const base::DictValue& asked);

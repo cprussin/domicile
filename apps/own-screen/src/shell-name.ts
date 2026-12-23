@@ -5,14 +5,15 @@ import { plainText } from "./plain-text";
 /** The longest name the buttons fit, in characters. */
 const NAME_FITS = 24;
 
-const shortened = (name: string): string => {
-  const characters = [...name];
-  return characters.length > NAME_FITS
-    ? `${characters.slice(0, NAME_FITS).join("").trimEnd()}…`
-    : name;
+/** `text`, cut to what `fits`, in characters. */
+export const shortened = (text: string, fits: number): string => {
+  const characters = [...text];
+  return characters.length > fits
+    ? `${characters.slice(0, fits).join("").trimEnd()}…`
+    : text;
 };
 
 /** A shell's name, which its author chose, as a page here shows it. */
 export const shellNameSchema = z
   .string()
-  .transform((name) => shortened(plainText(name)));
+  .transform((name) => shortened(plainText(name), NAME_FITS));

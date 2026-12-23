@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
+#include <utility>
 
 #include "base/values.h"
 #include "ui/gfx/geometry/rect.h"
@@ -42,18 +44,63 @@ std::optional<gfx::Rect> TrialCardBounds(const base::ListValue& drew,
                    size.height());
 }
 
-std::optional<command_wire::TrialCardClosed> TrialCardPick(
+base::DictValue TrialCardForPage(
+    const command_wire::CommandShowTrialCard& card) {
+  base::Value changes;
+  if (card.changes) {
+    changes = base::Value(
+        base::DictValue()
+            .Set("made", static_cast<int>(card.changes->made))
+            .Set("changing", card.changes->changing)
+            .Set("note", card.changes->note ? base::Value(*card.changes->note)
+                                            : base::Value()));
+  }
+  return base::DictValue()
+      .Set("trying", card.trying)
+      .Set("backTo", card.back_to)
+      .Set("changes", std::move(changes));
+}
+
+std::optional<command_wire::ReplyTrialCard> TrialCardAnswer(
     const base::ListValue& args) {
-  if (args.size() != 1 || !args[0].is_string()) {
+  using command_wire::TrialCardPick;
+  if (args.empty() || !args[0].is_string()) {
     return std::nullopt;
   }
-  if (args[0].GetString() == "keep") {
-    return command_wire::TrialCardClosed::kKeep;
+  const std::string& picked = args[0].GetString();
+  if (picked == "change") {
+    if (args.size() != 2 || !args[1].is_string() ||
+        args[1].GetString().empty()) {
+      return std::nullopt;
+    }
+    return command_wire::ReplyTrialCard{.change = args[1].GetString(),
+                                        .picked = TrialCardPick::kChange};
   }
-  if (args[0].GetString() == "back") {
-    return command_wire::TrialCardClosed::kBack;
+  if (args.size() != 1) {
+    return std::nullopt;
+  }
+  for (const auto& [name, pick] : {std::pair("keep", TrialCardPick::kKeep),
+                                   std::pair("back", TrialCardPick::kBack),
+                                   std::pair("undo", TrialCardPick::kUndo),
+                                   std::pair("stop", TrialCardPick::kStop)}) {
+    if (picked == name) {
+      return command_wire::ReplyTrialCard{.picked = pick};
+    }
   }
   return std::nullopt;
+}
+
+bool TrialCardStays(command_wire::TrialCardPick picked) {
+  switch (picked) {
+    case command_wire::TrialCardPick::kChange:
+    case command_wire::TrialCardPick::kUndo:
+    case command_wire::TrialCardPick::kStop:
+      return true;
+    case command_wire::TrialCardPick::kKeep:
+    case command_wire::TrialCardPick::kBack:
+    case command_wire::TrialCardPick::kHidden:
+      return false;
+  }
 }
 
 }  // namespace domicile

@@ -447,6 +447,9 @@ pub enum Invocation {
     /// Print the desktop's answer for each of `topics`, every topic when
     /// empty, as a JSON line, then again whenever one changes.
     Subscribe { topics: Vec<WatchTopic> },
+    /// Print what the user asks to change in the shell they are trying, a JSON
+    /// line each, and show each JSON line of stdin on the card over it.
+    TakeChanges,
     /// Ask the running desktop for a listing and print it as a table, or
     /// with `json` as the JSON array it answered with.
     List { listing: Listing, json: bool },
@@ -652,6 +655,10 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
         return match verb {
             Verb::Asking(request) => match args.next() {
                 None => Ok(Invocation::Ask { request }),
+                Some(extra) => Err(CliError::Extra { extra, verb: first }),
+            },
+            Verb::TakingChanges => match args.next() {
+                None => Ok(Invocation::TakeChanges),
                 Some(extra) => Err(CliError::Extra { extra, verb: first }),
             },
             Verb::Powering(power) => match args.next() {
@@ -1493,6 +1500,8 @@ enum Verb {
     Loading,
     /// `try-shell`, which takes a shell.
     Trying,
+    /// `take-changes`, which takes nothing.
+    TakingChanges,
     /// `load-extension`, which takes a directory.
     LoadingExtension,
     /// `dev`, which takes an entry.
@@ -1821,6 +1830,7 @@ fn verb(word: &str) -> Option<Verb> {
         "which-shell" => Some(Verb::Asking(Request::WhichShell)),
         "load-shell" => Some(Verb::Loading),
         "try-shell" => Some(Verb::Trying),
+        "take-changes" => Some(Verb::TakingChanges),
         "keep-shell" => Some(Verb::Asking(Request::KeepShell)),
         "leave-shell" => Some(Verb::Asking(Request::LeaveShell)),
         "load-extension" => Some(Verb::LoadingExtension),
