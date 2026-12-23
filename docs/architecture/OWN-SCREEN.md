@@ -66,7 +66,8 @@ in line.
 - It asks a running shell's question once. A no is kept as a yes is, and only
   Settings changes either.
 - It tells the browser of a yes (`shell_permissions`) before the page, so what
-  the page does next is not refused.
+  the page does next is not refused. The browser keeps it for that page alone
+  (`WhatTheUserAllows` in `domicile_shell_package.h`).
 - Emulated input, from the RemoteDesktop portal or an agent, goes to windows
   through the seat on a desk with real devices, so it never reaches the screen.
   On a headless desk it does, so an agent there can answer.

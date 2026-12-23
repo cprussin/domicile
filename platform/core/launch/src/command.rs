@@ -249,6 +249,8 @@ pub fn load_shell_line(shell: &Shell) -> String {
         origins: &shell.origins,
         package: Package {
             spec: &shell.package.spec,
+            name: shell.package.name.as_deref(),
+            bundled: shell.package.bundled,
             permissions: shell.package.permissions.as_deref(),
         },
         version: VERSION,
@@ -611,6 +613,12 @@ pub fn reply(line: &str) -> Result<Reply, serde_json::Error> {
 #[derive(Serialize, JsonSchema)]
 struct Package<'a> {
     spec: &'a str,
+    /// Its name for itself. Left out when it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<&'a str>,
+    /// Left out unless it came with Domicile.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    bundled: bool,
     /// Left out for a package with no list, which allows everything.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<Vec<String>>")]

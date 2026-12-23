@@ -112,6 +112,12 @@ TEST(ShellSourceTest, StartsWithThePackageTheCommandLineNamed) {
   EXPECT_EQ(ShellSource(command_line).Package(),
             std::make_optional(wire::ShellPackage{.spec = "my-shell,1"}));
 
+  command_line.AppendSwitchUTF8(kDomicileShellNameSwitch, "My shell");
+  command_line.AppendSwitch(kDomicileShellBundledSwitch);
+  EXPECT_EQ(ShellSource(command_line).Package(),
+            std::make_optional(wire::ShellPackage{
+                .bundled = true, .name = "My shell", .spec = "my-shell,1"}));
+
   // An empty list is not no list: it allows nothing.
   command_line.AppendSwitchASCII(kDomicileShellPermissionsSwitch, "");
   EXPECT_THAT(ShellSource(command_line).Package()->permissions,

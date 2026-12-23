@@ -217,6 +217,37 @@ fn an_engine_is_told_the_package_its_shell_is_and_what_it_lists() {
 }
 
 #[test]
+fn an_engine_is_told_its_shells_name_and_whether_it_came_with_domicile() {
+    let told = |name: Option<&str>, bundled: bool| {
+        args_of(&engine(
+            Path::new("/l/engine"),
+            &Shell {
+                package: ShellPackage {
+                    spec: "/desktops/mine".to_string(),
+                    name: name.map(str::to_string),
+                    bundled,
+                    permissions: None,
+                },
+                ..shell()
+            },
+            "wayland",
+            &runtime(),
+            None,
+        ))
+        .into_iter()
+        .filter(|arg| {
+            arg.starts_with("--domicile-shell-name") || arg.starts_with("--domicile-shell-bundled")
+        })
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        told(Some("My shell"), true),
+        ["--domicile-shell-name=My shell", "--domicile-shell-bundled"]
+    );
+    assert!(told(None, false).is_empty());
+}
+
+#[test]
 fn an_engine_restarted_under_domicile_dev_reads_the_shell_from_the_dev_server() {
     // The supervisor restarts a crashed engine with the shell it was serving;
     // without the switch it would read the socket's path as a directory.

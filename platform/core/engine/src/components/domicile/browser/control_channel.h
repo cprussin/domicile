@@ -29,6 +29,7 @@
 #include "components/domicile/browser/desk_pointer.h"
 #include "components/domicile/browser/extension_installer.h"
 #include "components/domicile/browser/line_framer.h"
+#include "components/domicile/browser/shell_package.h"
 #include "components/domicile/browser/shortcut_registry.h"
 #include "components/domicile/browser/spellcheck_settings.h"
 #include "components/domicile/browser/system_call.h"
@@ -220,6 +221,12 @@ using ShellQuestionSink =
                                  ShellAnswerTell)>;
 void SetShellQuestionSink(ShellQuestionSink sink);
 
+// How what the shell on this channel may use (`shell_permissions`) reaches the
+// page the channel was bound for. A callback for KeymapSink's reason: what a
+// page is allowed belongs to the UI thread. See
+// chrome/browser/domicile/domicile_shell_package.h.
+using ShellPermissionsSink = base::RepeatingCallback<void(AllowedPermissions)>;
+
 // The shell's control channel, in the browser process.
 //
 // Speaks newline-delimited JSON over the compositor's unix control socket --
@@ -239,7 +246,8 @@ class ControlChannel : public mojom::ControlChannel {
   // written to it.
   // `page` is the frame the channel was bound for, which is what a chord
   // pressed in one of its `<webview>`s is delivered by -- see ShortcutRegistry.
-  // `shell` is the package that page runs, which the compositor holds it to.
+  // `shell` is the package that page runs, which the compositor holds it to,
+  // and `shell_permissions_sink` hears what of it the user allows.
   ControlChannel(const std::string& socket_path,
                  mojo::PendingReceiver<mojom::ControlChannel> receiver,
                  KeymapSink keymap_sink,
@@ -250,7 +258,8 @@ class ControlChannel : public mojom::ControlChannel {
                  CursorThemeSink cursor_theme_sink,
                  ForceDarkSink force_dark_sink,
                  const Page& page,
-                 std::optional<wire::ShellPackage> shell);
+                 std::optional<wire::ShellPackage> shell,
+                 ShellPermissionsSink shell_permissions_sink);
 
   ControlChannel(const ControlChannel&) = delete;
   ControlChannel& operator=(const ControlChannel&) = delete;
@@ -531,6 +540,7 @@ class ControlChannel : public mojom::ControlChannel {
   const Page page_;
   // The package the page runs, for each compositor's `hello`.
   const std::optional<wire::ShellPackage> shell_;
+  const ShellPermissionsSink shell_permissions_sink_;
   mojo::Receiver<mojom::ControlChannel> receiver_;
   mojo::Remote<mojom::ControlChannelClient> client_;
 
@@ -630,7 +640,8 @@ void BindControlChannel(mojo::PendingReceiver<mojom::ControlChannel> receiver,
                         CursorThemeSink cursor_theme_sink,
                         ForceDarkSink force_dark_sink,
                         const Page& page,
-                        std::optional<wire::ShellPackage> shell);
+                        std::optional<wire::ShellPackage> shell,
+                        ShellPermissionsSink shell_permissions_sink);
 
 }  // namespace domicile
 

@@ -1523,6 +1523,17 @@
       "description": "The package a shell is. The names are text here because a site's\npermissions already have the name `Permission` on this socket.",
       "type": "object",
       "properties": {
+        "bundled": {
+          "description": "Left out unless it came with Domicile.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Its name for itself. Left out when it has none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "permissions": {
           "description": "Left out for a package with no list, which allows everything.",
           "type": [

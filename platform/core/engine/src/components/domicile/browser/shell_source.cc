@@ -33,7 +33,15 @@ std::optional<wire::ShellPackage> PackageOn(
     return std::nullopt;
   }
   base::expected<wire::ShellPackage, std::string> package = ShellPackageListing(
-      command_line.GetSwitchValueUTF8(kDomicileShellPackageSwitch),
+      wire::ShellPackage{
+          .bundled = command_line.HasSwitch(kDomicileShellBundledSwitch)
+                         ? std::make_optional(true)
+                         : std::nullopt,
+          .name = command_line.HasSwitch(kDomicileShellNameSwitch)
+                      ? std::make_optional(command_line.GetSwitchValueUTF8(
+                            kDomicileShellNameSwitch))
+                      : std::nullopt,
+          .spec = command_line.GetSwitchValueUTF8(kDomicileShellPackageSwitch)},
       command_line.HasSwitch(kDomicileShellPermissionsSwitch)
           ? std::make_optional(
                 ListOf(command_line, kDomicileShellPermissionsSwitch))

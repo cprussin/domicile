@@ -13,17 +13,27 @@
 
 namespace domicile {
 
-// The package at `spec`, whose package.json lists `permissions`, or which name
-// of theirs is no permission. nullopt when it has no list, which allows
-// everything; an empty one allows nothing. See docs/SHELL-PERMISSIONS.md.
+// `package`, whose package.json lists `permissions`, or which name of theirs is
+// no permission. nullopt when it has no list, which allows everything; an empty
+// one allows nothing. See docs/SHELL-PERMISSIONS.md.
 base::expected<wire::ShellPackage, std::string> ShellPackageListing(
-    const std::string& spec,
+    wire::ShellPackage package,
     const std::optional<std::vector<std::string>>& permissions);
 
-// Why `package` may not do what `permission` allows, for the log, or nullopt
-// when it may.
+// What a shell may use, or nullopt for everything: the compositor's
+// `shell_permissions`.
+using AllowedPermissions = std::optional<std::vector<wire::Permission>>;
+
+// What `package` may use before the compositor says what the user allowed:
+// what needs no answer of theirs.
+AllowedPermissions AllowedUnasked(
+    const std::optional<wire::ShellPackage>& package);
+
+// Why `package`, which may use `allowed`, may not do what `permission` allows,
+// or nullopt when it may.
 std::optional<std::string> ShellRefusal(
     const std::optional<wire::ShellPackage>& package,
+    const AllowedPermissions& allowed,
     wire::Permission permission);
 
 }  // namespace domicile

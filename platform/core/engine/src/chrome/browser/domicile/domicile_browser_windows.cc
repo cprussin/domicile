@@ -2235,9 +2235,10 @@ class BrowserWindowsService final
                            const std::string& id,
                            bool enabled,
                            SetExtensionEnabledCallback callback) override {
-    if (!ShellMay(render_frame_host(), wire::Permission::kExtensions)) {
-      std::move(callback).Run(
-          "the shell's package.json lists no \"extensions\"");
+    const std::optional<std::string> refusal =
+        WhyTheShellMayNot(render_frame_host(), wire::Permission::kExtensions);
+    if (refusal.has_value()) {
+      std::move(callback).Run(*refusal);
       return;
     }
     LOG(INFO) << "domicile: the shell switches " << id

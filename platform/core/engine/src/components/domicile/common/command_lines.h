@@ -30,6 +30,10 @@ namespace domicile::command_wire {
 // The package a shell is. The names are text here because a site's
 // permissions already have the name `Permission` on this socket.
 struct Package {
+  // Left out unless it came with Domicile.
+  std::optional<bool> bundled;
+  // Its name for itself. Left out when it has none.
+  std::optional<std::string> name;
   // Left out for a package with no list, which allows everything.
   std::optional<std::vector<std::string>> permissions;
   std::string spec;

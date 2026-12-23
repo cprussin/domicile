@@ -321,23 +321,23 @@ class ControlChannelTest : public testing::Test {
   void MakeChannel(const Page& page) {
     const std::string path = dir_.GetPath().Append("control").value();
     // Self-owned, like every channel: dropping `control_` deletes it.
-    new ControlChannel(path, control_.BindNewPipeAndPassReceiver(),
-                       keymap_.GetRepeatingCallback<const std::string&>(),
-                       base::DoNothing(),
-                       base::BindLambdaForTesting(
-                           [this](const std::vector<gfx::RectF>& boxes,
-                                  base::OnceCallback<void(bool)> confined) {
-                             confined_to_ = boxes;
-                             std::move(confined).Run(true);
-                           }),
-                       base::DoNothing(), base::DoNothing(),
-                       cursor_theme_.GetRepeatingCallback(),
-                       force_dark_.GetRepeatingCallback(), page,
-                       wire::ShellPackage{
-                           .permissions =
-                               std::vector<wire::Permission>{
-                                   wire::Permission::kSound},
-                           .spec = "my-shell"});
+    new ControlChannel(
+        path, control_.BindNewPipeAndPassReceiver(),
+        keymap_.GetRepeatingCallback<const std::string&>(), base::DoNothing(),
+        base::BindLambdaForTesting(
+            [this](const std::vector<gfx::RectF>& boxes,
+                   base::OnceCallback<void(bool)> confined) {
+              confined_to_ = boxes;
+              std::move(confined).Run(true);
+            }),
+        base::DoNothing(), base::DoNothing(),
+        cursor_theme_.GetRepeatingCallback(),
+        force_dark_.GetRepeatingCallback(), page,
+        wire::ShellPackage{
+            .permissions =
+                std::vector<wire::Permission>{wire::Permission::kSound},
+            .spec = "my-shell"},
+        allowed_.GetRepeatingCallback());
 
     compositor_.Accept(server_);
   }
@@ -362,6 +362,7 @@ class ControlChannelTest : public testing::Test {
   base::test::TestFuture<std::string> keymap_;
   base::test::TestFuture<std::optional<ui::DeskCursorTheme>> cursor_theme_;
   base::test::TestFuture<std::vector<std::string>> force_dark_;
+  base::test::TestFuture<AllowedPermissions> allowed_;
   std::vector<gfx::RectF> confined_to_;
   FakeClient client_;
 };
@@ -777,6 +778,21 @@ TEST_F(ControlChannelTest, WhenToHideThePointerReachesTheBrowser) {
   EXPECT_EQ(hiding.Take(), PointerHidingSettings());
   EXPECT_EQ(cursor_theme_.Take(), std::nullopt);
   DeskPointerHiding::Get().RemoveListener(listener);
+}
+
+// What the shell may use is for this process, so it reaches it before the page
+// has a client, and never the page.
+TEST_F(ControlChannelTest, WhatTheShellMayUseReachesTheBrowser) {
+  Say("{\"type\":\"shell_permissions\",\"allowed\":[\"sound\"]}\n");
+  EXPECT_EQ(allowed_.Take(), std::make_optional(std::vector<wire::Permission>{
+                                 wire::Permission::kSound}));
+
+  // None is everything, and an empty list nothing.
+  Say("{\"type\":\"shell_permissions\",\"allowed\":[]}\n");
+  EXPECT_EQ(allowed_.Take(),
+            std::make_optional(std::vector<wire::Permission>()));
+  Say("{\"type\":\"shell_permissions\",\"allowed\":null}\n");
+  EXPECT_EQ(allowed_.Take(), std::nullopt);
 }
 
 // The sites to draw dark are for this process, so they reach it before the

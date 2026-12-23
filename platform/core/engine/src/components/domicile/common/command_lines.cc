@@ -366,7 +366,9 @@ bool Read(const base::Value& value, Package& out, Path& at) {
 }
 
 bool ReadFields(const base::DictValue& dict, Package& out, Path& at) {
-  return Optional(dict, "permissions", out.permissions, at) &&
+  return Optional(dict, "bundled", out.bundled, at) &&
+         Optional(dict, "name", out.name, at) &&
+         Optional(dict, "permissions", out.permissions, at) &&
          Required(dict, "spec", out.spec, at);
 }
 

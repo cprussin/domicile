@@ -281,7 +281,6 @@ source_set("domicile") {
     "//components/domicile:shell_death",
     "//components/domicile:shell_package",
     "//components/domicile:shell_source",
-    "//components/domicile:written_lines",
     "//components/domicile:shell_swap",
     "//components/domicile:shell_window_wait",
     "//components/domicile:shell_windows",

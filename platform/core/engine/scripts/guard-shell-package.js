@@ -1,11 +1,14 @@
 // The shell guard-shell-package.sh serves, twice. Listening binds the channel,
-// whose `hello` the guard reads. Its package lists nothing the two calls need.
+// whose `hello` the guard reads. The fetch goes on, since the user may allow it
+// later.
 export const HostShell = (_root, desktop) => {
   desktop.addEventListener("idlechanged", () => undefined);
-  void said(
-    "fetch",
-    desktop.fetchWithCookies("https://localhost/", "GET", [], null, null),
-  );
+  setInterval(() => {
+    void said(
+      "fetch",
+      desktop.fetchWithCookies("https://localhost/", "GET", [], null, null),
+    );
+  }, 500);
   void said("site", desktop.browserSiteFor("https://localhost/"));
 };
 

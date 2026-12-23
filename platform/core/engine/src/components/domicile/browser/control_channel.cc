@@ -319,7 +319,8 @@ ControlChannel::ControlChannel(
     CursorThemeSink cursor_theme_sink,
     ForceDarkSink force_dark_sink,
     const Page& page,
-    std::optional<wire::ShellPackage> shell)
+    std::optional<wire::ShellPackage> shell,
+    ShellPermissionsSink shell_permissions_sink)
     : socket_path_(socket_path),
       keymap_sink_(std::move(keymap_sink)),
       warp_sink_(std::move(warp_sink)),
@@ -330,6 +331,7 @@ ControlChannel::ControlChannel(
       force_dark_sink_(std::move(force_dark_sink)),
       page_(page),
       shell_(std::move(shell)),
+      shell_permissions_sink_(std::move(shell_permissions_sink)),
       receiver_(this, std::move(receiver)),
       read_buffer_(
           base::MakeRefCounted<net::IOBufferWithSize>(kReadBufferSize)) {
@@ -966,7 +968,8 @@ void ControlChannel::GrabShortcut(mojom::ShortcutPtr shortcut,
   const Chord chord{shortcut->keycode, shortcut->alt, shortcut->ctrl,
                     shortcut->shift, shortcut->meta};
   const std::optional<std::string> refusal =
-      TypesText(chord) ? ShellRefusal(shell_, wire::Permission::kPlainKeys)
+      TypesText(chord) ? ShellRefusal(shell_, AllowedUnasked(shell_),
+                                      wire::Permission::kPlainKeys)
                        : std::nullopt;
   if (refusal.has_value()) {
     LOG(ERROR) << "domicile: refused a shortcut on a key that types text: "
@@ -1566,9 +1569,11 @@ void ControlChannel::Handle(wire::HostLineAskAboutShell line) {
 }
 
 // What the shell may use, for this process like the question that changed it.
-// The page asks with `permissions` instead. Nothing here goes by it yet.
+// The page asks with `permissions` instead.
 template <>
-void ControlChannel::Handle(wire::HostLineShellPermissions line) {}
+void ControlChannel::Handle(wire::HostLineShellPermissions line) {
+  shell_permissions_sink_.Run(std::move(line.allowed));
+}
 
 // The input method's too: what was composed in the field focused on the desk's
 // input method. Every page's channel hears these, and the desk's input method
@@ -2283,7 +2288,8 @@ void BindControlChannel(mojo::PendingReceiver<mojom::ControlChannel> receiver,
                         CursorThemeSink cursor_theme_sink,
                         ForceDarkSink force_dark_sink,
                         const Page& page,
-                        std::optional<wire::ShellPackage> shell) {
+                        std::optional<wire::ShellPackage> shell,
+                        ShellPermissionsSink shell_permissions_sink) {
   const std::string socket_path =
       base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
           kDomicileControlSocketSwitch);
@@ -2302,7 +2308,7 @@ void BindControlChannel(mojo::PendingReceiver<mojom::ControlChannel> receiver,
                      std::move(warp_sink), std::move(confine_sink),
                      std::move(theme_sink), std::move(extensions_sink),
                      std::move(cursor_theme_sink), std::move(force_dark_sink),
-                     page, std::move(shell));
+                     page, std::move(shell), std::move(shell_permissions_sink));
 }
 
 }  // namespace domicile

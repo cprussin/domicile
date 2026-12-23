@@ -319,7 +319,10 @@ void Answer(const command_wire::CommandLoadShell& command,
   }
 
   const base::expected<wire::ShellPackage, std::string> package =
-      ShellPackageListing(command.package.spec, command.package.permissions);
+      ShellPackageListing(wire::ShellPackage{.bundled = command.package.bundled,
+                                             .name = command.package.name,
+                                             .spec = command.package.spec},
+                          command.package.permissions);
   if (!package.has_value()) {
     std::move(reply).Run(RefusedCommand(package.error()));
     return;

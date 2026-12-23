@@ -2897,6 +2897,7 @@ source_set("control_channel") {
     ":line_framer",
     ":page_drag",
     ":portal_request",
+    ":shell_package",
     ":shell_swap",
     ":shortcut_registry",
     ":spellcheck_settings",
@@ -2915,8 +2916,6 @@ source_set("control_channel") {
     # DRM platform's cursor factory reads.
     "//ui/base/cursor/domicile:desk_cursor_theme",
   ]
-
-  deps = [ ":shell_package" ]
 }
 
 source_set("unit_tests") {

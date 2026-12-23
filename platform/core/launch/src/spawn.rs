@@ -183,6 +183,12 @@ pub fn engine(
         args.push(format!("--domicile-shell-origins={}", origins.join(",")).into());
     }
     args.push(format!("--domicile-shell-package={}", shell.package.spec).into());
+    if let Some(name) = &shell.package.name {
+        args.push(format!("--domicile-shell-name={name}").into());
+    }
+    if shell.package.bundled {
+        args.push("--domicile-shell-bundled".into());
+    }
     if let Some(permissions) = &shell.package.permissions {
         let names: Vec<String> = permissions.iter().map(Permission::to_string).collect();
         args.push(format!("--domicile-shell-permissions={}", names.join(",")).into());

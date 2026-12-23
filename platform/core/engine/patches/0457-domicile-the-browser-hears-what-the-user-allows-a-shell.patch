@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: the browser hears what the user allows a shell
+
+The shell's control channel is bound with what takes up the compositor's
+`shell_permissions`, so the browser refuses what the user has not allowed
+(docs/SHELL-PERMISSIONS.md, domicile_shell_package.h).
+---
+ chrome/browser/chrome_browser_interface_binders.cc | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/chrome_browser_interface_binders.cc b/chrome/browser/chrome_browser_interface_binders.cc
+index 5688e9b..14737c7 100644
+--- a/chrome/browser/chrome_browser_interface_binders.cc
++++ b/chrome/browser/chrome_browser_interface_binders.cc
+@@ -699,7 +699,12 @@ void PopulateChromeFrameBinders(
+                                frame->GetGlobalId().frame_routing_id},
+                 // AND WHICH SHELL IT RUNS, which the compositor holds it to.
+                 // Taken here, on the UI thread, before another shell is served.
+-                domicile::ShellPackageOf(*frame)));
++                domicile::ShellPackageOf(*frame),
++                // AND WHAT THE USER ALLOWS IT, which the browser goes by for
++                // the calls it answers itself. Bound here for the keymap's
++                // reason above: the page belongs to the UI thread.
++                base::BindPostTask(content::GetUIThreadTaskRunner({}),
++                                   domicile::WhatTheUserAllows(*frame))));
+       }));
+ 
+   // Domicile's engine fork: a <webview> asking for a guest to put behind it.

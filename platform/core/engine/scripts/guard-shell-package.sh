@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# The compositor hears what the running shell's package lists: from the command
-# line for the first shell, and from `load_shell` for one loaded over it. And the
-# engine refuses the calls it answers itself.
+# The compositor hears which package the running shell is and what it lists: from
+# the command line for the first shell, and from `load_shell` for one loaded over
+# it. And the engine refuses the calls it answers itself, until the compositor
+# says the user allowed them.
 #
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-shell-package.sh /build/chromium/src
@@ -33,6 +34,8 @@ COMMAND="${COMMAND:-/tmp/domicile-shell-package-command}"
 PROFILE="${PROFILE:-/tmp/domicile-shell-package-profile}"
 ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-shell-package-engine.log}"
 SOCKET_LOG="${SOCKET_LOG:-/tmp/domicile-shell-package-socket.log}"
+# The second shell's channel is told the user allowed it once this is there.
+ALLOW="${ALLOW:-/tmp/domicile-shell-package-allow}"
 FOR_SECONDS="${FOR_SECONDS:-60}"
 
 STARTED=()
@@ -54,7 +57,7 @@ command -v python3 >/dev/null || {
 }
 
 fresh_broker
-rm -f "$CONTROL" "$COMMAND"; rm -rf "$PROFILE"; mkdir -p "$PROFILE"
+rm -f "$CONTROL" "$COMMAND" "$ALLOW"; rm -rf "$PROFILE"; mkdir -p "$PROFILE"
 
 wait_for_line() { # $1 tries, $2 pattern, $3 file
   for _ in $(seq 1 "$1"); do
@@ -65,18 +68,28 @@ wait_for_line() { # $1 tries, $2 pattern, $3 file
 }
 
 rm -f "$SOCKET_LOG"
-python3 - "$CONTROL" >"$SOCKET_LOG" 2>&1 <<'EOF' &
-import json, socket, sys, threading
+python3 - "$CONTROL" "$ALLOW" >"$SOCKET_LOG" 2>&1 <<'EOF' &
+import json, os, socket, sys, threading, time
 
-path = sys.argv[1]
+path, allow = sys.argv[1], sys.argv[2]
+
+
+def permit(connection):
+    while not os.path.exists(allow):
+        time.sleep(0.25)
+    line = {"type": "shell_permissions", "allowed": ["signed-in-pages"]}
+    connection.sendall((json.dumps(line) + "\n").encode())
 
 
 def read(connection):
     for line in connection.makefile():
         said = json.loads(line)
         if said["type"] == "hello":
-            print("hello %s" % json.dumps(said.get("shell"), sort_keys=True), flush=True)
+            shell = said.get("shell")
+            print("hello %s" % json.dumps(shell, sort_keys=True), flush=True)
             connection.sendall(b'{"type":"welcome","protocol_version":1}\n')
+            if shell is not None and shell["spec"] == "guard-second":
+                threading.Thread(target=permit, args=(connection,), daemon=True).start()
 
 
 listener = socket.socket(socket.AF_UNIX)
@@ -101,6 +114,8 @@ rm -f "$ENGINE_LOG"
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-shell-package.js" \
   --domicile-shell-package="guard-first" \
+  --domicile-shell-name="First guard" \
+  --domicile-shell-bundled \
   --domicile-shell-permissions="sound,keep-awake" \
   --domicile-control-socket="$CONTROL" \
   --domicile-command-socket="$COMMAND" \
@@ -124,31 +139,32 @@ heard() {
   }
 }
 
-heard '{"permissions": ["sound", "keep-awake"], "spec": "guard-first"}' \
-  "the compositor never heard what the first shell's package lists"
+heard '{"bundled": true, "name": "First guard", "permissions": ["sound", "keep-awake"], "spec": "guard-first"}' \
+  "the compositor never heard which package the first shell is"
 
 # What the page's console says, in the engine's log: call `$1`, refused with `$2`.
 refused() {
   wait_for_line "$TRIES" "guard: $1 was refused: $2" "$ENGINE_LOG" || {
-    annotate_from "guard-shell-package: a shell that lists neither was not refused $3" "$ENGINE_LOG"
+    annotate_from "guard-shell-package: a shell that may not was not refused $3" "$ENGINE_LOG"
     grep "guard: " "$ENGINE_LOG" >&2
     exit 1
   }
 }
 
-refused "fetch" "the shell's package.json lists no \"signed-in-pages\"" \
+refused "fetch" "guard-first needs \"signed-in-pages\"" \
   "a request with the user's cookies"
-refused "site" "The browser refused: the shell's package.json lists no permission" \
+refused "site" "The browser refused: the shell may not use the permission" \
   "the browser's windows"
 
-# As `domicile load-shell` sends it. An empty list allows nothing.
+# As `domicile load-shell` sends it. The user is asked for what this one lists.
 ANSWER="$(python3 - "$COMMAND" "$SCRIPTS" <<'EOF' 2>&1
 import json, socket, sys
 
 path, root = sys.argv[1], sys.argv[2]
 line = json.dumps({"type": "load_shell", "version": 1, "root": root,
                    "module": "guard-shell-package.js",
-                   "package": {"spec": "guard-second", "permissions": []}})
+                   "package": {"spec": "guard-second", "name": "Second guard",
+                               "permissions": ["signed-in-pages"]}})
 try:
     connection = socket.socket(socket.AF_UNIX)
     connection.settimeout(10)
@@ -161,7 +177,21 @@ EOF
 )"
 echo "the engine answered: $ANSWER"
 
-heard '{"permissions": [], "spec": "guard-second"}' \
-  "the compositor never heard what the second shell's package lists"
+heard '{"name": "Second guard", "permissions": ["signed-in-pages"], "spec": "guard-second"}' \
+  "the compositor never heard which package the second shell is"
 
-echo "PASS: the compositor hears each shell's own list, and the engine holds it to that"
+refused "fetch" "guard-second has not been allowed \"signed-in-pages\"" \
+  "a request with the user's cookies, before the user allowed one"
+
+# The request then fails for want of a server, and no longer for the shell.
+touch "$ALLOW"
+for _ in $(seq 1 "$TRIES"); do
+  grep "guard: fetch was" "$ENGINE_LOG" | grep -qv "signed-in-pages" && {
+    echo "PASS: the compositor hears which shell runs, and the engine holds it to its list and the user's answers"
+    exit 0
+  }
+  sleep 0.25
+done
+annotate_from "guard-shell-package: the engine never took up what the user allowed" "$ENGINE_LOG"
+grep "guard: " "$ENGINE_LOG" | tail -5 >&2
+exit 1

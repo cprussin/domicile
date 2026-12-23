@@ -410,6 +410,14 @@ fn a_module_has_the_permissions_the_nearest_package_json_lists() {
             ..of_the_desk(None)
         }
     );
+    // The engine is started with the name, and an argument can't hold a NUL.
+    assert_eq!(
+        package(&[module, listing(r#"{"name":"har\u0000bor\n"}"#)]),
+        ShellPackage {
+            name: Some("harbor".to_string()),
+            ..of_the_desk(None)
+        }
+    );
     // With no package.json, the shell is its own folder.
     assert_eq!(
         package(&[module]),

@@ -90,7 +90,7 @@ namespace blink {
 namespace {
 
 // `answer`, or a rejection when the browser drops the ask: it answers nothing
-// that the shell's package lists no permission for.
+// that the shell may not use.
 template <typename Answer>
 Answer OrRefused(ScriptPromiseResolverBase* resolver, Answer answer) {
   return mojo::WrapCallbackWithDropHandler(
@@ -101,8 +101,8 @@ Answer OrRefused(ScriptPromiseResolverBase* resolver, Answer answer) {
             if (resolver->GetScriptState()->ContextIsValid()) {
               resolver->RejectWithDOMException(
                   DOMExceptionCode::kNotAllowedError,
-                  "The browser refused: the shell's package.json lists no "
-                  "permission for this. Its log says which.");
+                  "The browser refused: the shell may not use the permission "
+                  "this needs. Its log says which.");
             }
           },
           WrapPersistent(resolver)));

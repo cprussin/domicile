@@ -101,6 +101,27 @@ fn a_load_shell_names_the_permissions_its_package_lists() {
 }
 
 #[test]
+fn a_load_shell_names_its_shell_and_says_when_it_came_with_domicile() {
+    assert_eq!(
+        load_shell_line(&Shell {
+            files: ShellFiles::Directory,
+            origins: Vec::new(),
+            package: ShellPackage {
+                spec: "/opt/domicile/manganese".to_string(),
+                name: Some("manganese".to_string()),
+                bundled: true,
+                permissions: None,
+            },
+            module: PathBuf::from("shell.js"),
+            root: PathBuf::from("/x/dist"),
+        }),
+        "{\"type\":\"load_shell\",\"version\":1,\"root\":\"/x/dist\",\
+         \"module\":\"shell.js\",\"package\":{\"spec\":\"/opt/domicile/manganese\",\
+         \"name\":\"manganese\",\"bundled\":true}}\n"
+    );
+}
+
+#[test]
 fn a_load_shell_names_the_origins_it_may_load_from() {
     assert_eq!(
         load_shell_line(&Shell {

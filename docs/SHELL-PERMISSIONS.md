@@ -114,5 +114,8 @@ const record = async (domicile: Domicile) => {
 
 `domicile_host::permissions` decides, for every message a shell can send. The
 engine decides for what it does itself: `browser`, `casting`, `downloads`,
-`extensions`, `files` for `domicile://home/` and web pages, `fill-logins` in web pages, `plain-keys`, `read-pages` and
-`signed-in-pages` (`ShellMay` in `domicile_shell_package.h`).
+`extensions`, `files` for `domicile://home/` and web pages, `fill-logins` in
+web pages, `plain-keys`, `read-pages` and `signed-in-pages` (`ShellMay` in
+`domicile_shell_package.h`). It goes by what the compositor says the user
+allowed. Until it hears that, as a page loads, it refuses what the user is asked
+about, so use those once the desktop has connected.

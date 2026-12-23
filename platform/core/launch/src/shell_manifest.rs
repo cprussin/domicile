@@ -133,7 +133,8 @@ pub fn allowed_in(
         origins,
         package: ShellPackage {
             spec: directory.display().to_string(),
-            name,
+            // The name is an argument of the engine's, which can't hold a NUL.
+            name: name.map(|name| name.replace(char::is_control, "")),
             bundled: false,
             permissions,
         },

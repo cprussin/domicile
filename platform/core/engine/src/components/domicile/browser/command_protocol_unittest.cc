@@ -714,6 +714,21 @@ TEST(CommandProtocolTest, LoadsAShellWithThePermissionsItsPackageLists) {
                                 .spec = "my-shell"}));
 }
 
+TEST(CommandProtocolTest, LoadsAShellWithItsNameAndWhetherItCameWithDomicile) {
+  Told told;
+  const std::string reply =
+      Answer(R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+             R"("module":"shell.js",)"
+             R"("package":{"spec":"/opt/manganese","name":"manganese",)"
+             R"("bundled":true}})",
+             &told);
+
+  EXPECT_EQ(TypeOf(reply), "loaded");
+  EXPECT_EQ(told.package, (wire::ShellPackage{.bundled = true,
+                                              .name = "manganese",
+                                              .spec = "/opt/manganese"}));
+}
+
 TEST(CommandProtocolTest, RefusesAShellListingWhatIsNotAPermission) {
   Told told;
   const std::string reply = Answer(

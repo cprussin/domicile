@@ -232,10 +232,8 @@ class ShellFetchService final
              const std::optional<std::string>& sapisid_hash_origin,
              const std::string& profile,
              FetchCallback callback) override {
-    std::optional<std::string> refusal;
-    if (!ShellMay(render_frame_host(), wire::Permission::kSignedInPages)) {
-      refusal = "the shell's package.json lists no \"signed-in-pages\"";
-    }
+    std::optional<std::string> refusal = WhyTheShellMayNot(
+        render_frame_host(), wire::Permission::kSignedInPages);
     if (!refusal.has_value()) {
       refusal = ShellFetchRefusal(url, headers, sapisid_hash_origin,
                                   DeskLock::IsLocked());

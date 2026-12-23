@@ -4,13 +4,13 @@
 #include "chrome/browser/domicile/domicile_shell_package.h"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "components/domicile/browser/shell_origin.h"
-#include "components/domicile/browser/shell_package.h"
 #include "components/domicile/browser/shell_source.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/document_user_data.h"
@@ -21,23 +21,27 @@
 namespace domicile {
 namespace {
 
-// The package ShellSource had when it was made, for the life of a shell
-// page's document.
+// The package ShellSource had when it was made, and what of its list it may
+// use, for the life of a shell page's document.
 class PinnedShellPackage final
     : public content::DocumentUserData<PinnedShellPackage> {
  public:
   ~PinnedShellPackage() override = default;
 
   const std::optional<wire::ShellPackage>& package() const { return package_; }
+  const AllowedPermissions& allowed() const { return allowed_; }
+  void Allow(AllowedPermissions allowed) { allowed_ = std::move(allowed); }
 
  private:
   friend class content::DocumentUserData<PinnedShellPackage>;
 
   explicit PinnedShellPackage(content::RenderFrameHost* page)
       : content::DocumentUserData<PinnedShellPackage>(page),
-        package_(ShellSource::Get().Package()) {}
+        package_(ShellSource::Get().Package()),
+        allowed_(AllowedUnasked(package_)) {}
 
   const std::optional<wire::ShellPackage> package_;
+  AllowedPermissions allowed_;
 
   DOCUMENT_USER_DATA_KEY_DECL();
 };
@@ -63,6 +67,20 @@ wire::ShellPackage OpenedWindow() {
   return nothing;
 }
 
+// Why the shell whose page `frame` is in may not do what `permission` allows.
+std::optional<std::string> RefusalOf(content::RenderFrameHost& frame,
+                                     wire::Permission permission) {
+  CHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  content::RenderFrameHost* page = frame.GetOutermostMainFrame();
+  if (!IsTheDesktop(*page)) {
+    const wire::ShellPackage opened = OpenedWindow();
+    return ShellRefusal(opened, AllowedUnasked(opened), permission);
+  }
+  const PinnedShellPackage* pinned =
+      PinnedShellPackage::GetOrCreateForCurrentDocument(page);
+  return ShellRefusal(pinned->package(), pinned->allowed(), permission);
+}
+
 bool MayFrameReadFiles(content::RenderFrameHost& frame) {
   return IsShellPage(*frame.GetOutermostMainFrame()) &&
          ShellMay(frame, wire::Permission::kFiles);
@@ -80,13 +98,30 @@ std::optional<wire::ShellPackage> ShellPackageOf(
              : OpenedWindow();
 }
 
-bool ShellMay(content::RenderFrameHost& frame, wire::Permission permission) {
-  const std::optional<std::string> refusal =
-      ShellRefusal(ShellPackageOf(frame), permission);
+base::RepeatingCallback<void(AllowedPermissions)> WhatTheUserAllows(
+    content::RenderFrameHost& frame) {
+  return base::BindRepeating(
+      [](const content::WeakDocumentPtr& shell, AllowedPermissions allowed) {
+        content::RenderFrameHost* page = shell.AsRenderFrameHostIfValid();
+        if (page != nullptr && IsTheDesktop(*page)) {
+          PinnedShellPackage::GetOrCreateForCurrentDocument(page)->Allow(
+              std::move(allowed));
+        }
+      },
+      frame.GetOutermostMainFrame()->GetWeakDocumentPtr());
+}
+
+std::optional<std::string> WhyTheShellMayNot(content::RenderFrameHost& frame,
+                                             wire::Permission permission) {
+  std::optional<std::string> refusal = RefusalOf(frame, permission);
   if (refusal.has_value()) {
     LOG(ERROR) << "domicile: refused what a shell asked: " << *refusal << ".";
   }
-  return !refusal.has_value();
+  return refusal;
+}
+
+bool ShellMay(content::RenderFrameHost& frame, wire::Permission permission) {
+  return !WhyTheShellMayNot(frame, permission).has_value();
 }
 
 base::RepeatingCallback<bool(wire::Permission)> WhatTheShellMayDo(
@@ -100,8 +135,7 @@ base::RepeatingCallback<bool(wire::Permission)> WhatTheShellMayDo(
 }
 
 bool ShellIsTold(content::RenderFrameHost& frame, wire::Permission permission) {
-  const std::optional<std::string> refusal =
-      ShellRefusal(ShellPackageOf(frame), permission);
+  const std::optional<std::string> refusal = RefusalOf(frame, permission);
   if (refusal.has_value()) {
     LOG(INFO) << "domicile: a shell is told less: " << *refusal
               << " to hear more.";

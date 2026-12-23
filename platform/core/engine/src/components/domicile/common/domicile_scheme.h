@@ -81,6 +81,13 @@ inline constexpr char kDomicileShellOriginsSwitch[] =
 // the browser is started without the launcher.
 inline constexpr char kDomicileShellPackageSwitch[] = "domicile-shell-package";
 
+// That package's name for itself. Absent when it has none.
+inline constexpr char kDomicileShellNameSwitch[] = "domicile-shell-name";
+
+// Present when that package came with Domicile: the user is never asked about
+// it.
+inline constexpr char kDomicileShellBundledSwitch[] = "domicile-shell-bundled";
+
 // The permissions that package lists, separated by commas. Absent when it has
 // no list, which allows everything; empty when it lists none.
 inline constexpr char kDomicileShellPermissionsSwitch[] =

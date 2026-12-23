@@ -18,9 +18,13 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Optional;
 
+wire::ShellPackage MyShell() {
+  return {.spec = "my-shell"};
+}
+
 TEST(ShellPackageTest, HoldsWhatThePackageLists) {
   const auto package = ShellPackageListing(
-      "my-shell", std::vector<std::string>{"sound", "keep-awake"});
+      MyShell(), std::vector<std::string>{"sound", "keep-awake"});
   ASSERT_TRUE(package.has_value());
   EXPECT_EQ(package->spec, "my-shell");
   EXPECT_THAT(package->permissions,
@@ -31,33 +35,75 @@ TEST(ShellPackageTest, HoldsWhatThePackageLists) {
 TEST(ShellPackageTest, TellsAnEmptyListFromNone) {
   // None allows everything, and an empty one nothing.
   EXPECT_THAT(
-      ShellPackageListing("my-shell", std::vector<std::string>())->permissions,
+      ShellPackageListing(MyShell(), std::vector<std::string>())->permissions,
       Optional(IsEmpty()));
-  EXPECT_EQ(ShellPackageListing("my-shell", std::nullopt)->permissions,
+  EXPECT_EQ(ShellPackageListing(MyShell(), std::nullopt)->permissions,
             std::nullopt);
 }
 
 TEST(ShellPackageTest, SaysWhichNameIsNoPermission) {
   const auto package = ShellPackageListing(
-      "my-shell", std::vector<std::string>{"sound", "everything"});
+      MyShell(), std::vector<std::string>{"sound", "everything"});
   ASSERT_FALSE(package.has_value());
   EXPECT_THAT(package.error(), HasSubstr("my-shell lists \"everything\""));
 }
 
-TEST(ShellPackageTest, RefusesOnlyWhatAListLeavesOut) {
+TEST(ShellPackageTest, KeepsTheNameAndWhetherItCameWithDomicile) {
+  const wire::ShellPackage manganese{
+      .bundled = true, .name = "manganese", .spec = "/opt/manganese"};
+  const auto package =
+      ShellPackageListing(manganese, std::vector<std::string>{"sound"});
+  ASSERT_TRUE(package.has_value());
+  EXPECT_EQ(package->bundled, true);
+  EXPECT_EQ(package->name, "manganese");
+}
+
+TEST(ShellPackageTest, WaitsForTheUserBeforeMoreThanTheEveryday) {
+  const std::vector<std::string> names{"sound", "read-pages"};
+  EXPECT_THAT(AllowedUnasked(*ShellPackageListing(MyShell(), names)),
+              Optional(ElementsAre(wire::Permission::kSound)));
+
+  // The user is not asked about a shell that came with Domicile, and one with
+  // no list may use everything.
+  EXPECT_THAT(
+      AllowedUnasked(*ShellPackageListing(
+          wire::ShellPackage{.bundled = true, .spec = "manganese"}, names)),
+      Optional(
+          ElementsAre(wire::Permission::kSound, wire::Permission::kReadPages)));
+  EXPECT_EQ(AllowedUnasked(MyShell()), std::nullopt);
+  EXPECT_EQ(AllowedUnasked(std::nullopt), std::nullopt);
+}
+
+TEST(ShellPackageTest, RefusesWhatIsNotListedOrNotAllowed) {
   const auto listed = ShellPackageListing(
-      "my-shell", std::vector<std::string>{"downloads"});
-  EXPECT_EQ(ShellRefusal(*listed, wire::Permission::kDownloads), std::nullopt);
-  EXPECT_THAT(ShellRefusal(*listed, wire::Permission::kReadPages),
+      MyShell(), std::vector<std::string>{"downloads", "read-pages"});
+  const AllowedPermissions allowed = AllowedUnasked(*listed);
+  EXPECT_EQ(ShellRefusal(*listed, allowed, wire::Permission::kDownloads),
+            std::nullopt);
+  EXPECT_THAT(ShellRefusal(*listed, allowed, wire::Permission::kReadPages),
+              Optional(HasSubstr("has not been allowed \"read-pages\"")));
+  EXPECT_THAT(ShellRefusal(*listed, allowed, wire::Permission::kFiles),
+              Optional(HasSubstr("my-shell needs \"files\"")));
+  EXPECT_EQ(
+      ShellRefusal(*listed, listed->permissions, wire::Permission::kReadPages),
+      std::nullopt);
+}
+
+TEST(ShellPackageTest, NeverAllowsWhatAListLeavesOut) {
+  const auto listed =
+      ShellPackageListing(MyShell(), std::vector<std::string>{"sound"});
+  EXPECT_THAT(ShellRefusal(*listed, /*allowed=*/std::nullopt,
+                           wire::Permission::kReadPages),
               Optional(HasSubstr("my-shell needs \"read-pages\"")));
 }
 
 TEST(ShellPackageTest, RefusesNothingToAShellWithNoList) {
-  EXPECT_EQ(ShellRefusal(*ShellPackageListing("my-shell", std::nullopt),
+  EXPECT_EQ(ShellRefusal(MyShell(), AllowedUnasked(MyShell()),
                          wire::Permission::kReadPages),
             std::nullopt);
-  EXPECT_EQ(ShellRefusal(std::nullopt, wire::Permission::kReadPages),
-            std::nullopt);
+  EXPECT_EQ(
+      ShellRefusal(std::nullopt, std::nullopt, wire::Permission::kReadPages),
+      std::nullopt);
 }
 
 }  // namespace
