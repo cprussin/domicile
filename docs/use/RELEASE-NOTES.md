@@ -255,6 +255,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - After an update from your package manager, a desktop with its own config runs the new manganese at the next start, instead of keeping the old one until you edit the config.
 - After you edit a stylesheet, font or image that your config's CSS names, the desktop runs your change at the next start, instead of keeping the old build.
 - Red buttons in dark mode, the default profile's name and warnings in light mode are easier to read, and the buttons at the end of a tab strip are easier to press.
+- A crashed page still says so when you come back to its workspace, instead of turning blank.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - If the desktop freezes for about 30 seconds, it restarts the part that froze by itself, instead of staying frozen.
 - After a crash with a mistake in your config, the desktop comes back on the last config that worked instead of not starting.

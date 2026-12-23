@@ -379,6 +379,7 @@
         "scripts/guard-webview-content-script.js": 1,
         "scripts/guard-webview-context-menu.js": 1,
         "scripts/guard-webview-count-matches.js": 1,
+        "scripts/guard-webview-crash-redrawn.js": 2,
         "scripts/guard-webview-crash.js": 2,
         "scripts/guard-webview-device-request.js": 1,
         "scripts/guard-webview-dialog.js": 1,
