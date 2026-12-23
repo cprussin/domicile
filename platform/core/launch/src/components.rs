@@ -117,7 +117,8 @@ pub fn electron_host(
 }
 
 /// The Perfetto install `domicile trace` records with, holding `bin/traced`
-/// and `bin/perfetto`: `DOMICILE_PERFETTO`, or `libexec/domicile/perfetto`.
+/// and `bin/perfetto`: `DOMICILE_PERFETTO`, or `libexec/domicile/perfetto`,
+/// which only the Nix package ships, or the machine's own, in `/usr`.
 pub fn perfetto(
     binary: &Path,
     env: &dyn Fn(&str) -> Option<String>,
@@ -130,6 +131,13 @@ pub fn perfetto(
         env,
         exists,
     )
+    .or_else(|missing| {
+        if exists(Path::new("/usr/bin/traced")) && exists(Path::new("/usr/bin/perfetto")) {
+            Ok(PathBuf::from("/usr"))
+        } else {
+            Err(missing)
+        }
+    })
 }
 
 /// The directory of Domicile's prebuilt shell `name`, under

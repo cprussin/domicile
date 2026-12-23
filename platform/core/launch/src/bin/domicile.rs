@@ -440,8 +440,15 @@ fn logs_printed(follow: bool) -> Result<ExitCode, String> {
 fn traced_to(file: &Path, duration: Duration, categories: &[String]) -> Result<ExitCode, String> {
     let control = this_desktop().map_err(|why| why.to_string())?;
     let env = process_env;
-    let perfetto = perfetto_path(&myself()?, &env, &|path| path.exists())
-        .map_err(|missing| missing.to_string())?;
+    let perfetto = perfetto_path(&myself()?, &env, &|path| path.exists()).map_err(|missing| {
+        format!(
+            "recording a trace needs Perfetto, and there is none in {} or /usr. Install \
+             your distribution's perfetto package, or unpack a Perfetto release into a \
+             directory's bin and set {} to that directory.",
+            missing.looked.display(),
+            missing.variable
+        )
+    })?;
     let producer = producer_socket(&control);
     if producer.exists() {
         return Err(format!(
