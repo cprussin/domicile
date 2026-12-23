@@ -861,7 +861,9 @@ with `claude mcp add --transport http domicile http://127.0.0.1:7465/mcp`.
 
 `domicile mcp --relay [<relay>]` serves the same, signed in the same way, to
 agents on the web, such as claude.ai, through Domicile's relay at
-`mcp.domicile-desktop.com:7444`, or the one at `<relay>`. It prints the
+`mcp.domicile-desktop.com:7445`, or the one at `<relay>`: `<host>:<port>` over
+TLS, with a certificate for `<host>` from an authority browsers trust, or
+`tcp://<host>:<port>` for one in plain TCP. It prints the
 address to add as a connector, `https://<label>.mcp.domicile-desktop.com/mcp`,
 which stays the same as long as `$XDG_STATE_HOME/domicile/relay.json` is
 kept. The desk gets its own certificate for that address, so the relay

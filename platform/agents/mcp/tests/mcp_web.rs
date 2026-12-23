@@ -2,27 +2,24 @@
 //! desk's address reaches the HTTP server on the desk, through the relay.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use domicile_mcp::web::{
-    dial, reach, retry_now, serve, server_config, Certificates, Reach, WebStatus,
+    bridged, dial, reach, retry_now, serve, server_config, Certificates, DeskPort, Reach, WebStatus,
 };
 use domicile_relay::{Relay, RelaySays};
 use rustls::pki_types::ServerName;
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 
-/// A relay for `relay.example`: (public port, desk address).
-fn relay() -> (u16, String) {
+/// A relay for `relay.example`: (public port, desk port).
+fn relay() -> (u16, DeskPort) {
     let public = TcpListener::bind("127.0.0.1:0").unwrap();
     let desks = TcpListener::bind("127.0.0.1:0").unwrap();
-    let ports = (
-        public.local_addr().unwrap().port(),
-        desks.local_addr().unwrap().to_string(),
-    );
+    let ports = (public.local_addr().unwrap().port(), plainly(&desks));
     let counter = AtomicU8::new(0);
     let relay = Relay::new("relay.example", move || {
         [counter.fetch_add(1, Ordering::SeqCst); 32]
@@ -31,8 +28,13 @@ fn relay() -> (u16, String) {
     ports
 }
 
+/// How a desk dials the relay listening on `desks` in plain TCP.
+fn plainly(desks: &TcpListener) -> DeskPort {
+    DeskPort::at(&format!("tcp://{}", desks.local_addr().unwrap())).unwrap()
+}
+
 /// An HTTP server that answers every request "hello".
-fn local() -> std::net::SocketAddr {
+fn local() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     thread::spawn(move || {
@@ -54,43 +56,98 @@ fn local() -> std::net::SocketAddr {
     address
 }
 
-/// An agent's TLS connection to a desk dialed in to a relay, whose
-/// plaintext goes to the HTTP server at `local`, and the desk's host.
-fn connected(local: std::net::SocketAddr) -> (StreamOwned<ClientConnection, TcpStream>, String) {
+/// A certificate authority.
+struct Authority {
+    certificate: rcgen::Certificate,
+    params: rcgen::CertificateParams,
+    key: rcgen::KeyPair,
+}
+
+impl Authority {
+    fn new() -> Authority {
+        let key = rcgen::KeyPair::generate().unwrap();
+        let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+        params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        Authority {
+            certificate: params.self_signed(&key).unwrap(),
+            params,
+            key,
+        }
+    }
+
+    /// A certificate for `host` and its key, as PEM.
+    fn certified(&self, host: &str) -> (String, String) {
+        let key = rcgen::KeyPair::generate().unwrap();
+        let certificate = rcgen::CertificateParams::new(vec![host.to_string()])
+            .unwrap()
+            .signed_by(&key, &rcgen::Issuer::from_params(&self.params, &self.key))
+            .unwrap();
+        (certificate.pem(), key.serialize_pem())
+    }
+
+    /// Trust in this authority alone.
+    fn roots(&self) -> RootCertStore {
+        let mut roots = RootCertStore::empty();
+        roots.add(self.certificate.der().clone()).unwrap();
+        roots
+    }
+}
+
+/// Listens for desks over TLS in front of the relay at `desks`, as the host
+/// that runs Domicile's does, with a certificate for `host`. Returns its
+/// address.
+fn in_front_of(desks: SocketAddr, authority: &Authority, host: &str) -> SocketAddr {
+    let (chain, key) = authority.certified(host);
+    let certificates = Arc::new(Certificates::default());
+    certificates.set(&chain, &key).unwrap();
+    let config = server_config(certificates);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    thread::spawn(move || {
+        for tls in listener.incoming() {
+            let config = Arc::clone(&config);
+            thread::spawn(move || {
+                let _ = bridged(tls.unwrap(), &config, desks);
+            });
+        }
+    });
+    address
+}
+
+/// An agent's TLS connection to a desk dialed in to a relay in plain TCP;
+/// see [`connected_at`].
+fn connected(local: SocketAddr) -> (StreamOwned<ClientConnection, TcpStream>, String) {
     let (public, desks) = relay();
+    connected_at(public, desks, local)
+}
+
+/// An agent's TLS connection to a desk dialed in to the relay at `desks`,
+/// whose plaintext goes to the HTTP server at `local`, and the desk's host.
+fn connected_at(
+    public: u16,
+    desks: DeskPort,
+    local: SocketAddr,
+) -> (StreamOwned<ClientConnection, TcpStream>, String) {
     let dialed = dial(&desks, &[9; 32]).unwrap();
     let host = dialed.host.clone();
     assert!(host.ends_with(".relay.example"), "{host}");
 
-    // A certificate authority the agent trusts, and the desk's certificate.
-    let authority_key = rcgen::KeyPair::generate().unwrap();
-    let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
-    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-    let authority = params.self_signed(&authority_key).unwrap();
-    let issuer = rcgen::Issuer::from_params(&params, &authority_key);
-    let desk_key = rcgen::KeyPair::generate().unwrap();
-    let desk = rcgen::CertificateParams::new(vec![host.clone()])
-        .unwrap()
-        .signed_by(&desk_key, &issuer)
-        .unwrap();
+    let authority = Authority::new();
+    let (chain, key) = authority.certified(&host);
     let certificates = Arc::new(Certificates::default());
     assert!(!certificates.ready());
-    certificates
-        .set(&desk.pem(), &desk_key.serialize_pem())
-        .unwrap();
+    certificates.set(&chain, &key).unwrap();
     assert!(certificates.ready());
 
     let config = server_config(Arc::clone(&certificates));
     thread::spawn(move || serve(dialed, &desks, &config, local));
 
-    let mut roots = RootCertStore::empty();
-    roots.add(authority.der().clone()).unwrap();
     let mut client_config = ClientConfig::builder_with_provider(Arc::new(
         rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .unwrap()
-    .with_root_certificates(roots)
+    .with_root_certificates(authority.roots())
     .with_no_client_auth();
     client_config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
     let connection = ClientConnection::new(
@@ -112,6 +169,119 @@ fn an_agent_reaches_the_desk_through_the_relay_and_only_the_desk_decrypts() {
     let mut answer = String::new();
     let _ = tls.read_to_string(&mut answer);
     assert!(answer.ends_with("\r\n\r\nhello"), "{answer}");
+}
+
+/// A relay reached over TLS as `localhost`, by a certificate from
+/// `authority` for `host`: (public port, its address for desks).
+fn relay_over_tls(authority: &Authority, host: &str) -> (u16, String) {
+    let public = TcpListener::bind("127.0.0.1:0").unwrap();
+    let desks = TcpListener::bind("127.0.0.1:0").unwrap();
+    let ports = (
+        public.local_addr().unwrap().port(),
+        format!(
+            "localhost:{}",
+            in_front_of(desks.local_addr().unwrap(), authority, host).port()
+        ),
+    );
+    let counter = AtomicU8::new(0);
+    let relay = Relay::new("relay.example", move || {
+        [counter.fetch_add(1, Ordering::SeqCst); 32]
+    });
+    thread::spawn(move || relay.serve(public, desks));
+    ports
+}
+
+#[test]
+fn an_agent_reaches_a_desk_that_dials_the_relay_over_tls() {
+    let authority = Authority::new();
+    let (public, desks) = relay_over_tls(&authority, "localhost");
+    let desks = DeskPort::trusting(&desks, authority.roots()).unwrap();
+    let (mut tls, host) = connected_at(public, desks, local());
+    tls.write_all(format!("GET /mcp HTTP/1.1\r\nHost: {host}\r\n\r\n").as_bytes())
+        .unwrap();
+    let mut answer = String::new();
+    let _ = tls.read_to_string(&mut answer);
+    assert!(answer.ends_with("\r\n\r\nhello"), "{answer}");
+}
+
+#[test]
+fn a_desk_dials_no_relay_whose_certificate_it_cannot_check() {
+    let authority = Authority::new();
+    let (_, unknown) = relay_over_tls(&authority, "localhost");
+    let (_, misnamed) = relay_over_tls(&authority, "elsewhere.example");
+    for (relay, refused) in [
+        (DeskPort::at(&unknown), "UnknownIssuer"),
+        (
+            DeskPort::trusting(&misnamed, authority.roots()),
+            "not valid for name",
+        ),
+    ] {
+        let why = dial(&relay.unwrap(), &[9; 32]).err().unwrap().to_string();
+        assert!(why.contains(refused), "{why}");
+    }
+}
+
+#[test]
+fn a_desk_speaks_tls_first_to_a_relay_not_said_to_be_plain() {
+    let relay = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = DeskPort::at(&relay.local_addr().unwrap().to_string()).unwrap();
+    let desk = thread::spawn(move || dial(&port, &[9; 32]).is_err());
+    let mut first = [0];
+    relay.accept().unwrap().0.read_exact(&mut first).unwrap();
+    // A TLS handshake record.
+    assert_eq!(first, [22]);
+    assert!(desk.join().unwrap());
+}
+
+/// What an agent sends and is sent keeps its order and its end, TLS inside
+/// TLS.
+#[test]
+fn a_long_exchange_comes_through_a_relay_over_tls_whole() {
+    let echo = TcpListener::bind("127.0.0.1:0").unwrap();
+    let local = echo.local_addr().unwrap();
+    thread::spawn(move || {
+        let (mut stream, _) = echo.accept().unwrap();
+        let mut sent = Vec::new();
+        stream.read_to_end(&mut sent).unwrap();
+        stream.write_all(&sent).unwrap();
+    });
+    let authority = Authority::new();
+    let (public, desks) = relay_over_tls(&authority, "localhost");
+    let desks = DeskPort::trusting(&desks, authority.roots()).unwrap();
+    let (mut tls, _) = connected_at(public, desks, local);
+    let sent: Vec<u8> = (0..1_000_000u32).map(|at| (at % 251) as u8).collect();
+    tls.write_all(&sent).unwrap();
+    tls.conn.send_close_notify();
+    tls.flush().unwrap();
+    let mut answer = Vec::new();
+    tls.read_to_end(&mut answer).unwrap();
+    assert!(answer == sent, "{} bytes came back", answer.len());
+}
+
+#[test]
+fn a_desk_hears_when_a_relay_over_tls_hangs_up() {
+    let authority = Authority::new();
+    let relay = TcpListener::bind("127.0.0.1:0").unwrap();
+    let front = in_front_of(relay.local_addr().unwrap(), &authority, "localhost");
+    let desks =
+        DeskPort::trusting(&format!("localhost:{}", front.port()), authority.roots()).unwrap();
+    let (said, heard) = mpsc::channel();
+    let desk = thread::spawn(move || {
+        let dialed = dial(&desks, &[9; 32]).unwrap();
+        let config = server_config(Arc::new(Certificates::default()));
+        let _ = serve(dialed, &desks, &config, local());
+        said.send(()).unwrap();
+    });
+    drop(answered(&relay));
+    heard.recv_timeout(PATIENCE).unwrap();
+    desk.join().unwrap();
+}
+
+#[test]
+fn a_relay_address_without_a_port_or_a_host_is_refused() {
+    assert!(DeskPort::at("relay.example").is_err());
+    assert!(DeskPort::at("tcp://relay.example").is_err());
+    assert!(DeskPort::at("not a host:7445").is_err());
 }
 
 #[test]
@@ -235,7 +405,7 @@ fn reaching(home: &std::path::Path, relay: &TcpListener) -> (Reach, Arc<AtomicU8
         }
     });
     let reach = Reach {
-        relay: relay.local_addr().unwrap().to_string(),
+        relay: plainly(relay),
         state: Some(home.join("state/relay.json")),
         directory,
         local: local(),
@@ -502,7 +672,7 @@ fn trying_again_dials_a_relay_that_cannot_be_reached_at_once() {
 #[test]
 fn a_relay_that_takes_a_desks_call_and_says_nothing_is_given_up_on() {
     let relay = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = relay.local_addr().unwrap().to_string();
+    let address = plainly(&relay);
     let (dialed, ended) = mpsc::channel();
     thread::spawn(move || dialed.send(dial(&address, &[9; 32]).is_err()));
     let _silent = relay.accept().unwrap();
@@ -545,7 +715,7 @@ fn kept_alive(port: u16) -> bool {
 #[test]
 fn a_connection_opened_for_an_agent_notices_its_network_going() {
     let relay = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = relay.local_addr().unwrap().to_string();
+    let address = plainly(&relay);
     let answering = thread::spawn(move || (answered(&relay), relay));
     let dialed = dial(&address, &[9; 32]).unwrap();
     let (mut control, relay) = answering.join().unwrap();

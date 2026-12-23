@@ -766,6 +766,7 @@ dependencies = [
  "tempfile",
  "tiny_http",
  "ureq",
+ "webpki-roots",
 ]
 
 [[package]]

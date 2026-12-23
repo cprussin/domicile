@@ -285,10 +285,11 @@ claude.ai ── TLS for <label>.<zone> ──▶ relay :443 ──── splice
 ```
 
 - **A desk's address is named for its key.** The desk dials the relay's desk
-  port (7444), sends its Ed25519 public key and signs a challenge; its
-  address is `<label>.<zone>`, the label 16 base32 letters of the key's
-  SHA-256. Nobody can take an address without its key. A desk dialing in
-  again replaces its old connection.
+  port over TLS, checks its certificate, sends its Ed25519 public key and
+  signs a challenge; its address is `<label>.<zone>`, the label 16 base32
+  letters of the key's SHA-256. Nobody can take an address without its key. A
+  desk dialing in again replaces its old connection. Each connection it opens
+  back is checked the same way.
 - **TLS ends on the desk.** The relay reads the server name from the
   ClientHello, which is sent in the clear, asks the desk on its connection to
   open one back with a one-time token, and splices the two, the ClientHello
@@ -300,9 +301,8 @@ claude.ai ── TLS for <label>.<zone> ──▶ relay :443 ──── splice
   So the relay holds no key that decrypts what the agent and desk say; the
   desk holds the certificate for its address.
 - **Its operator could still get a certificate for an address,** since they
-  run the zone's DNS. Certificate Transparency logs would show it, and
-  signing in still needs the user to allow it on the desk, so they could not
-  sign an agent in unseen.
+  run the zone's DNS, and with it read and change what its agents and desk
+  say. Certificate Transparency logs would show it.
 - **Each address needs its own certificate.** Let's Encrypt allows 50 a week
   per registered domain, so a zone shared by many desks needs to be on the
   Public Suffix List.
@@ -326,8 +326,8 @@ claude.ai ── TLS for <label>.<zone> ──▶ relay :443 ──── splice
   7444 takes desks from before 1.4.0 in plain TCP.
 - **Anyone can run another.** It needs two ports, a wildcard DNS name for the
   zone, and one process, since a desk and the agents reaching it must meet on
-  the same relay. It speaks plain TCP to desks, so TLS there needs something
-  in front of it.
+  the same relay. It speaks plain TCP to desks, so put TLS in front of
+  it, or give desks `tcp://<host>:<port>`.
 - **`--timings` says where an agent's call waits.** As each client's
   connection ends, the relay says on stderr when it reached each step (its
   hello, asking the desk, the desk opening) and when each burst of bytes went
