@@ -35,10 +35,11 @@ const recorded = (file: string, library: string): unknown[] =>
  * A `SystemHost` that keeps each call sent, parsed, in `sent`. Calls that only
  * stop something are left out: a locked desktop runs those anyway.
  *
- * A spawn starts and exits with code 1, a D-Bus match starts, and anything
- * else fails, so a library goes on to its next call.
+ * A spawn starts and exits with code 1, a D-Bus match starts, a D-Bus method
+ * named in `answered` returns nothing, and anything else fails, so a library
+ * goes on to its next call.
  */
-export const recordingHost = () => {
+export const recordingHost = (answered: readonly string[] = []) => {
   const sent: unknown[] = [];
   const listeners: ((event: MessageEvent<string>) => void)[] = [];
   const tell = (message: object) => {
@@ -58,7 +59,11 @@ export const recordingHost = () => {
       if (!STOPS.includes(request.call)) {
         sent.push(request);
         queueMicrotask(() => {
-          answer(tell, id, request.call);
+          answer(
+            tell,
+            id,
+            answered.includes(request.member ?? "") ? "answered" : request.call,
+          );
         });
       }
     },
@@ -72,7 +77,10 @@ const readoutSchema = z.object({
   request: z.looseObject({ call: z.string() }),
 });
 
-const callSchema = z.looseObject({ call: z.string() });
+const callSchema = z.looseObject({
+  call: z.string(),
+  member: z.string().optional(),
+});
 
 const answer = (
   tell: (message: object) => void,
@@ -86,6 +94,14 @@ const answer = (
         end: { code: 1, kind: "exited", signal: null },
         id,
         type: "system_end",
+      });
+      break;
+    }
+    case "answered": {
+      tell({
+        id,
+        reply: { body: "[]", kind: "returned", signature: "" },
+        type: "system_reply",
       });
       break;
     }

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use domicile_protocol::{Bus, SystemRequest};
-use serde_json::Value as Json;
+use serde_json::{json, Value as Json};
 
 /// One word of an argv, or one value of a D-Bus body.
 #[derive(Clone, Copy)]
@@ -18,6 +18,12 @@ pub(crate) enum Word {
     /// A well-known bus name that starts with this prefix and has at least one
     /// more element. See [`is_name_elements`].
     Under(&'static str),
+    /// An object path under this one, such as `/org/bluez/hci0` under
+    /// `/org/bluez`.
+    Within(&'static str),
+    /// A D-Bus variant that holds a boolean: this one, or either. Only in a
+    /// body.
+    Switch(Option<bool>),
 }
 
 /// A system call, field by field: every request that differs from it anywhere is
@@ -26,7 +32,7 @@ pub(crate) enum ExactCall {
     Call {
         bus: Bus,
         destination: Word,
-        path: &'static str,
+        path: Word,
         interface: &'static str,
         member: &'static str,
         signature: &'static str,
@@ -73,7 +79,7 @@ pub(crate) fn fits(call: &ExactCall, request: &SystemRequest) -> bool {
         ) => {
             on == bus
                 && word_fits(*destination, called)
-                && at == path
+                && word_fits(*path, at)
                 && through == interface
                 && calling == member
                 && typed == signature
@@ -130,6 +136,11 @@ fn word_fits(word: Word, arg: &str) -> bool {
         Word::Under(prefix) => {
             arg.len() <= MAX_NAME && arg.strip_prefix(prefix).is_some_and(is_name_elements)
         }
+        Word::Within(parent) => arg
+            .strip_prefix(parent)
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|rest| rest.split('/').all(is_path_element)),
+        Word::Switch(_) => false,
     }
 }
 
@@ -150,6 +161,22 @@ fn is_name_elements(rest: &str) -> bool {
     })
 }
 
+/// Whether `element` is one of an object path's: non-empty, of `[A-Za-z0-9_]`.
+fn is_path_element(element: &str) -> bool {
+    !element.is_empty()
+        && element
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+/// Whether `value` is a variant that holds `is`, or either boolean.
+fn is_switch(value: &Json, is: Option<bool>) -> bool {
+    [true, false]
+        .iter()
+        .filter(|held| is.is_none_or(|is| is == **held))
+        .any(|held| *value == json!({ "signature": "b", "value": held }))
+}
+
 /// Whether `body`, JSON text, holds one value per word that fits it.
 fn body_fits(words: &[Word], body: &str) -> bool {
     match serde_json::from_str::<Json>(body) {
@@ -157,6 +184,7 @@ fn body_fits(words: &[Word], body: &str) -> bool {
             values.len() == words.len()
                 && words.iter().zip(&values).all(|(word, value)| match word {
                     Word::Whole => value.is_u64(),
+                    Word::Switch(is) => is_switch(value, *is),
                     _ => value.as_str().is_some_and(|text| word_fits(*word, text)),
                 })
         }

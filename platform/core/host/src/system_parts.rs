@@ -51,6 +51,9 @@ const UPOWER: &str = "org.freedesktop.UPower";
 const DISPLAY_DEVICE: &str = "/org/freedesktop/UPower/devices/DisplayDevice";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 const BLUEZ: &str = "org.bluez";
+const BLUEZ_PATH: &str = "/org/bluez";
+const ADAPTER: &str = "org.bluez.Adapter1";
+const DEVICE: &str = "org.bluez.Device1";
 const SENSOR_PROXY: &str = "net.hadess.SensorProxy";
 const SENSORS: &str = "/net/hadess/SensorProxy";
 const BUS_DAEMON: &str = "org.freedesktop.DBus";
@@ -89,7 +92,7 @@ const PARTS: &[Listed] = &[
             ExactCall::Call {
                 bus: Bus::System,
                 destination: Word::Is(UPOWER),
-                path: DISPLAY_DEVICE,
+                path: Word::Is(DISPLAY_DEVICE),
                 interface: PROPERTIES,
                 member: "GetAll",
                 signature: "s",
@@ -115,7 +118,7 @@ const PARTS: &[Listed] = &[
             ExactCall::Call {
                 bus: Bus::System,
                 destination: Word::Is("org.freedesktop.login1"),
-                path: "/org/freedesktop/login1/session/auto",
+                path: Word::Is("/org/freedesktop/login1/session/auto"),
                 interface: "org.freedesktop.login1.Session",
                 member: "SetBrightness",
                 signature: "ssu",
@@ -126,7 +129,7 @@ const PARTS: &[Listed] = &[
             ExactCall::Call {
                 bus: Bus::System,
                 destination: Word::Is(SENSOR_PROXY),
-                path: SENSORS,
+                path: Word::Is(SENSORS),
                 interface: PROPERTIES,
                 member: "GetAll",
                 signature: "s",
@@ -135,7 +138,7 @@ const PARTS: &[Listed] = &[
             ExactCall::Call {
                 bus: Bus::System,
                 destination: Word::Is(SENSOR_PROXY),
-                path: SENSORS,
+                path: Word::Is(SENSORS),
                 interface: SENSOR_PROXY,
                 member: "ClaimLight",
                 signature: "",
@@ -266,11 +269,11 @@ const PARTS: &[Listed] = &[
         always: &[
             SERVICES_COME_AND_GO,
             // Bluetooth adapters, connected devices and their batteries. Reads BlueZ's
-            // objects; pairing, connecting, power and scanning stay refused.
+            // objects.
             ExactCall::Call {
                 bus: Bus::System,
                 destination: Word::Is(BLUEZ),
-                path: "/",
+                path: Word::Is("/"),
                 interface: "org.freedesktop.DBus.ObjectManager",
                 member: "GetManagedObjects",
                 signature: "",
@@ -285,7 +288,87 @@ const PARTS: &[Listed] = &[
                 member: None,
             },
         ],
-        unlocked: &[],
+        unlocked: &[
+            // Turns an adapter on or off, and scans with it.
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(BLUEZ),
+                path: Word::Within(BLUEZ_PATH),
+                interface: PROPERTIES,
+                member: "Set",
+                signature: "ssv",
+                body: &[Word::Is(ADAPTER), Word::Is("Powered"), Word::Switch(None)],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(BLUEZ),
+                path: Word::Within(BLUEZ_PATH),
+                interface: ADAPTER,
+                member: "StartDiscovery",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(BLUEZ),
+                path: Word::Within(BLUEZ_PATH),
+                interface: ADAPTER,
+                member: "StopDiscovery",
+                signature: "",
+                body: &[],
+            },
+            // Connects a device, and pairs with one, trusts it to reconnect and
+            // forgets it.
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(BLUEZ),
+                path: Word::Within(BLUEZ_PATH),
+                interface: DEVICE,
+                member: "Connect",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(BLUEZ),
+                path: Word::Within(BLUEZ_PATH),
+                interface: DEVICE,
+                member: "Disconnect",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(BLUEZ),
+                path: Word::Within(BLUEZ_PATH),
+                interface: DEVICE,
+                member: "Pair",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(BLUEZ),
+                path: Word::Within(BLUEZ_PATH),
+                interface: PROPERTIES,
+                member: "Set",
+                signature: "ssv",
+                body: &[
+                    Word::Is(DEVICE),
+                    Word::Is("Trusted"),
+                    Word::Switch(Some(true)),
+                ],
+            },
+            ExactCall::Call {
+                bus: Bus::System,
+                destination: Word::Is(BLUEZ),
+                path: Word::Within(BLUEZ_PATH),
+                interface: ADAPTER,
+                member: "RemoveDevice",
+                signature: "o",
+                body: &[Word::Within(BLUEZ_PATH)],
+            },
+        ],
     },
     Listed {
         part: Part::Media,
@@ -294,7 +377,7 @@ const PARTS: &[Listed] = &[
             ExactCall::Call {
                 bus: Bus::Session,
                 destination: Word::Is(BUS_DAEMON),
-                path: BUS_PATH,
+                path: Word::Is(BUS_PATH),
                 interface: BUS_DAEMON,
                 member: "ListNames",
                 signature: "",
@@ -312,7 +395,7 @@ const PARTS: &[Listed] = &[
             ExactCall::Call {
                 bus: Bus::Session,
                 destination: Word::Under(PLAYERS),
-                path: MPRIS_PATH,
+                path: Word::Is(MPRIS_PATH),
                 interface: PROPERTIES,
                 member: "GetAll",
                 signature: "s",
@@ -323,7 +406,7 @@ const PARTS: &[Listed] = &[
             ExactCall::Call {
                 bus: Bus::Session,
                 destination: Word::Under(PLAYERS),
-                path: MPRIS_PATH,
+                path: Word::Is(MPRIS_PATH),
                 interface: MPRIS_PLAYER,
                 member: "PlayPause",
                 signature: "",
@@ -332,7 +415,7 @@ const PARTS: &[Listed] = &[
             ExactCall::Call {
                 bus: Bus::Session,
                 destination: Word::Under(PLAYERS),
-                path: MPRIS_PATH,
+                path: Word::Is(MPRIS_PATH),
                 interface: MPRIS_PLAYER,
                 member: "Next",
                 signature: "",
@@ -341,7 +424,7 @@ const PARTS: &[Listed] = &[
             ExactCall::Call {
                 bus: Bus::Session,
                 destination: Word::Under(PLAYERS),
-                path: MPRIS_PATH,
+                path: Word::Is(MPRIS_PATH),
                 interface: MPRIS_PLAYER,
                 member: "Previous",
                 signature: "",

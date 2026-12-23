@@ -82,6 +82,75 @@ fn a_near_miss_of_the_mixer_reaches_none() {
 }
 
 #[test]
+fn a_near_miss_of_bluetooth_reaches_none() {
+    const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+    const DEVICE: &str = "org.bluez.Device1";
+    let adapter = "/org/bluez/hci0";
+    let near = [
+        // Sends a file to a paired device's obex service.
+        (
+            adapter,
+            "org.bluez.obex.ObjectPush1",
+            "SendFile",
+            "s",
+            r#"["/etc/passwd"]"#,
+        ),
+        (
+            adapter,
+            PROPERTIES,
+            "Set",
+            "ssv",
+            r#"["org.bluez.Adapter1","Discoverable",{"signature":"b","value":true}]"#,
+        ),
+        (
+            adapter,
+            PROPERTIES,
+            "Set",
+            "ssv",
+            r#"["org.bluez.Adapter1","Powered",true]"#,
+        ),
+        (
+            adapter,
+            PROPERTIES,
+            "Set",
+            "ssv",
+            r#"["org.bluez.Adapter1","Powered",{"signature":"s","value":"on"}]"#,
+        ),
+        (
+            adapter,
+            PROPERTIES,
+            "Set",
+            "ssv",
+            r#"["org.bluez.Device1","Trusted",{"signature":"b","value":false}]"#,
+        ),
+        // Paths outside BlueZ's objects.
+        ("/org/bluez", DEVICE, "Connect", "", "[]"),
+        ("/org/bluez/", DEVICE, "Connect", "", "[]"),
+        ("/org/bluezz/hci0", DEVICE, "Connect", "", "[]"),
+        ("/org/bluez/../systemd1", DEVICE, "Connect", "", "[]"),
+        (
+            adapter,
+            "org.bluez.Adapter1",
+            "RemoveDevice",
+            "o",
+            r#"["/"]"#,
+        ),
+    ];
+    for (path, interface, member, signature, body) in near {
+        let request = SystemRequest::DbusCall {
+            bus: Bus::System,
+            destination: "org.bluez".into(),
+            path: path.into(),
+            interface: interface.into(),
+            member: member.into(),
+            signature: signature.into(),
+            body: body.into(),
+        };
+        assert_eq!(parts(&request), [], "{request:?}");
+    }
+}
+
+#[test]
 fn a_meter_reaches_sound() {
     let meter = SystemRequest::Loudness {
         source: SoundSource::Stream { index: 0 },
