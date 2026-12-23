@@ -1206,10 +1206,17 @@ bool ElectronPreload::RunAtDocumentEnd(content::RenderFrame* frame) {
 
 void ElectronPreload::WillReleaseScriptContext(v8::Local<v8::Context> context,
                                                int32_t world_id) {
-  // Node ends with its document, while its context is still whole.
+  // A document that ends without DomicileWillEndDocument, while its context is
+  // still whole.
   if (node_ && node_->RunsIn(context)) {
     node_.reset();
   }
+}
+
+void ElectronPreload::DomicileWillEndDocument() {
+  // Node ends with its document. Its exit runs the app's script, which may end
+  // the frame, this with it.
+  std::unique_ptr<ElectronNodeEnvironment> ending = std::move(node_);
 }
 
 void ElectronPreload::OnDestruct() {

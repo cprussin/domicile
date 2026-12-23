@@ -95,11 +95,10 @@ expect "a page that kept Node's globals is a failure" "fail" \
   "$(verdict "1 1 1 1 1 0 1 1")"
 expect "and names nodeIntegration" "yes" \
   "$(says "1 1 1 1 1 0 1 1" "without nodeIntegration")"
-
-expect "a page that didn't come back from a reload is a failure" "fail" \
+expect "a Node page that dies as it reloads is a failure" "fail" \
   "$(verdict "1 1 1 1 1 1 1 0")"
-expect "and names where its Node ends" "yes" \
-  "$(says "1 1 1 1 1 1 1 0" "~ElectronNodeEnvironment")"
+expect "and names what ends Node" "yes" \
+  "$(says "1 1 1 1 1 1 1 0" "DomicileWillEndDocument")"
 
 echo
 echo "the control — a sandboxed window"
