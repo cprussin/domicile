@@ -1,0 +1,13 @@
+{
+  "description": "The files service the Files app spawns: lists folders and changes what is in them",
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/files",
+  "policy": {
+    "layer": "platform"
+  },
+  "private": true,
+  "version": "0.0.0"
+}

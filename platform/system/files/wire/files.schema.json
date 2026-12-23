@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FilesMessage",
+  "description": "A message between the Files app and `domicile-files`: a request, or the service's reply to it.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/FilesReply"
+    },
+    {
+      "$ref": "#/$defs/FilesRequest"
+    }
+  ],
+  "$defs": {
+    "FilesReply": {
+      "description": "The reply to one request.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "items": {
+              "description": "In no order.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Item"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "listing"
+            },
+            "unnamed": {
+              "description": "How many more items have names that are not UTF-8, which no\nmessage can carry.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "items",
+            "unnamed"
+          ]
+        },
+        {
+          "description": "The item has its new name, and is here.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "renamed"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "description": "Not done. `why` is for the logs; `trouble` is for the user.",
+          "type": "object",
+          "properties": {
+            "trouble": {
+              "$ref": "#/$defs/Trouble"
+            },
+            "type": {
+              "type": "string",
+              "const": "refused"
+            },
+            "why": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "trouble",
+            "why"
+          ]
+        }
+      ]
+    },
+    "FilesRequest": {
+      "description": "A request from the app. Each is answered when it is done, so a slow one\nholds up no other. Paths are absolute.",
+      "oneOf": [
+        {
+          "description": "What `folder` holds, one level deep.",
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "list"
+            }
+          },
+          "required": [
+            "type",
+            "folder"
+          ]
+        },
+        {
+          "description": "Gives the item at `path` a new name in the same folder. Refused as\n[`Trouble::Taken`] when another item has it.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "rename"
+            }
+          },
+          "required": [
+            "type",
+            "path",
+            "name"
+          ]
+        }
+      ]
+    },
+    "Item": {
+      "description": "One thing in a folder.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "What it is, or for a link what it leads to.",
+          "$ref": "#/$defs/ItemKind"
+        },
+        "link": {
+          "type": "boolean"
+        },
+        "modified_ms": {
+          "description": "When its contents last changed, in milliseconds since 1970, if the\ndrive says.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "description": "In bytes. 0 for anything but a file.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "link",
+        "size",
+        "modified_ms"
+      ]
+    },
+    "ItemKind": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "file",
+            "folder"
+          ]
+        },
+        {
+          "description": "A link that leads nowhere.",
+          "type": "string",
+          "const": "broken_link"
+        },
+        {
+          "description": "A device, pipe or socket.",
+          "type": "string",
+          "const": "special"
+        }
+      ]
+    },
+    "Trouble": {
+      "description": "Why something was not done, as the app words it.",
+      "oneOf": [
+        {
+          "description": "Another item has the name.",
+          "type": "string",
+          "const": "taken"
+        },
+        {
+          "description": "The drive takes no such name.",
+          "type": "string",
+          "const": "bad_name"
+        },
+        {
+          "description": "The item is gone.",
+          "type": "string",
+          "const": "missing"
+        },
+        {
+          "description": "This user may not, or the drive is read-only.",
+          "type": "string",
+          "const": "not_allowed"
+        },
+        {
+          "description": "Anything else.",
+          "type": "string",
+          "const": "other"
+        }
+      ]
+    }
+  }
+}

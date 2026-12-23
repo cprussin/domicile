@@ -562,6 +562,10 @@
       "name": "@domicile-desktop/browser-history",
       "version": "0.0.0",
     },
+    "platform/system/files": {
+      "name": "@domicile-desktop/files",
+      "version": "0.0.0",
+    },
     "platform/system/installed-apps": {
       "name": "@domicile-desktop/system-apps",
       "version": "1.3.0",
@@ -2684,6 +2688,7 @@
 
     "@domicile-desktop/example-shell-effects": ["@domicile-desktop/example-shell-effects@workspace:examples/shells/effects"],
 
+    "@domicile-desktop/files": ["@domicile-desktop/files@workspace:platform/system/files"],
     "@domicile-desktop/give-up": ["@domicile-desktop/give-up@workspace:platform/core/give-up"],
 
     "@domicile-desktop/host": ["@domicile-desktop/host@workspace:platform/core/host"],

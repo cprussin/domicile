@@ -761,6 +761,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "domicile-files"
+version = "0.0.0"
+dependencies = [
+ "domicile-control",
+ "rustix",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "domicile-host"
 version = "0.0.0"
 dependencies = [

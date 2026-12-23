@@ -33,6 +33,7 @@ on:
       - platform/core/scene/**
       - platform/system/atspi/**
       - platform/system/browser-history/**
+      - platform/system/files/**
       - platform/system/xdg/**
       - tools/testing/architecture-types/**
       - tools/testing/chrome/**

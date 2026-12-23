@@ -1,0 +1,24 @@
+[package]
+name = "domicile-files"
+description = "The files service the Files app spawns: lists folders and changes what is in them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# The message framing and schema `domicile-app-host` uses too.
+domicile-control = { path = "../../core/control" }
+# Renames that never replace what has the new name.
+rustix = { version = "1", features = ["fs"] }
+# The service's JSON Schema, `wire/files.schema.json`.
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

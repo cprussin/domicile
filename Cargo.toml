@@ -48,6 +48,7 @@ members = [
     "platform/media/speech-model",
     "platform/agents/relay",
     "platform/system/browser-history",
+    "platform/system/files",
     "platform/system/xdg",
 ]
 
@@ -101,6 +102,7 @@ default-members = [
     "platform/media/speech-model",
     "platform/agents/relay",
     "platform/system/browser-history",
+    "platform/system/files",
     "platform/system/xdg",
 ]
 

@@ -168,6 +168,8 @@ engine or Smithay:
 - `domicile-speech`, `domicile-speech-model`: speech to text on this
   computer, for dictation. The first hears the microphone and has no network;
   the second downloads the model. See [SPEECH.md](../SPEECH.md).
+- `domicile-files`: the service the Files app spawns to list folders and
+  change what is in them.
 - `domicile-relay`: a server, not part of a desk, that passes web agents'
   connections to desks without decrypting them. See
   [AGENTS.md](../AGENTS.md#the-relay).
