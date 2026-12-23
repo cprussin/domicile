@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { Theme } from "@domicile-desktop/sdk-component-library/theme-core";
 
 import { hostTheme } from "./host-theme";
@@ -7,25 +7,25 @@ import { rememberedTheme } from "./remembered-theme";
 
 /** A fake host that sends a theme and records theme requests. */
 const connected = () => {
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   const called = (method: string) =>
     fake.calls.filter(([name]) => name === method).map(([, theme]) => theme);
   return [
     fake.domicile,
     {
       get asked() {
-        return called("setTheme");
+        return called("theme.set");
       },
       get captured() {
-        return called("themeCaptured");
+        return called("theme.captured");
       },
       /** Sends the desktop's theme. */
       states: (theme: Theme) => {
-        fake.set({ theme });
+        fake.set({ theme: { current: theme } });
       },
       /** Sends the windows' theme. */
       turnsItsWindows: (theme: Theme) => {
-        fake.set({ windowsTheme: theme });
+        fake.set({ theme: { windows: theme } });
       },
     },
   ] as const;

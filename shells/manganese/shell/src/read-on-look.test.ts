@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { Inbox } from "@domicile-desktop/manganese-notifications/inbox";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
+import type { Notification } from "@domicile-desktop/sdk/notification";
 import { sharedWatch } from "@domicile-desktop/sdk-react/shared-watch";
 import { EnvelopeSimpleIcon } from "@phosphor-icons/react/dist/ssr/EnvelopeSimple";
 import { act, renderHook } from "@testing-library/react";
@@ -11,7 +12,7 @@ const CHAT = "https://chat.example.com/";
 const MAIL = "https://mail.example.com/";
 
 /** A notification `id` from `appName`, sent by browser window `window`. */
-const sent = (id: number, appName: string, window = "") => ({
+const sent = (id: number, appName: string, window = ""): Notification => ({
   actions: [],
   appName,
   body: "",
@@ -37,19 +38,19 @@ const watched = (appId: string, notifiesAs: string) =>
   });
 
 /** The ids the shell dismissed, call by call. */
-const dismissed = (fake: FakeDomicileHost) =>
+const dismissed = (fake: FakeDesktop) =>
   fake.calls
-    .filter(([method]) => method === "dismissNotifications")
+    .filter(([method]) => method === "notifications.dismiss")
     .map(([, ids]) => ids);
 
 describe(useReadOnLook, () => {
   it("reads what a browser window's page notified once it is looked at", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     act(() => {
       fake.openBrowser(CHAT);
       fake.openBrowser(CHAT);
       fake.set({
-        notifications: [sent(1, "chat", "1"), sent(2, "chat", "2")],
+        notifications: { list: [sent(1, "chat", "1"), sent(2, "chat", "2")] },
       });
     });
     const { rerender } = renderHook(
@@ -65,11 +66,17 @@ describe(useReadOnLook, () => {
   });
 
   it("reads an inbox's notifications when its window is looked at", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     act(() => {
-      fake.openApp(MAIL, "work-mail", "new");
+      fake.openBrowser(MAIL, {
+        appId: "work-mail",
+        isApp: true,
+        profile: "default",
+      });
       fake.set({
-        notifications: [sent(1, "Work"), sent(2, "Home"), sent(3, "chat")],
+        notifications: {
+          list: [sent(1, "Work"), sent(2, "Home"), sent(3, "chat")],
+        },
       });
     });
 
@@ -85,15 +92,15 @@ describe(useReadOnLook, () => {
   });
 
   it("leaves what arrives while the window is looked at", () => {
-    const fake = new FakeDomicileHost();
+    const fake = new FakeDesktop();
     act(() => {
       fake.openBrowser(CHAT);
-      fake.set({ notifications: [] });
+      fake.set({ notifications: { list: [] } });
     });
     renderHook(() => useReadOnLook(fake.domicile, [], "1"));
 
     act(() => {
-      fake.set({ notifications: [sent(1, "chat", "1")] });
+      fake.set({ notifications: { list: [sent(1, "chat", "1")] } });
     });
 
     expect(dismissed(fake)).toEqual([]);

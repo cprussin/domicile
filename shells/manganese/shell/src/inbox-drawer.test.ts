@@ -4,7 +4,8 @@ import {
   Inbox,
   InboxReading,
 } from "@domicile-desktop/manganese-notifications/inbox";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { AppReuse } from "@domicile-desktop/sdk/desktop/browser";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { sharedWatch } from "@domicile-desktop/sdk-react/shared-watch";
 import { EnvelopeSimpleIcon } from "@phosphor-icons/react/dist/ssr/EnvelopeSimple";
 import { act, renderHook } from "@testing-library/react";
@@ -63,7 +64,7 @@ const inboxes = () => {
 
 const drawer = () => {
   const { chat, list, opened, reading } = inboxes();
-  const fake = new FakeDomicileHost();
+  const fake = new FakeDesktop();
   const hook = renderHook(() =>
     useInboxDrawer({
       domicile: fake.domicile,
@@ -77,14 +78,18 @@ const drawer = () => {
 };
 
 /** The app windows `fake` was asked to open. */
-const appsOpened = (fake: FakeDomicileHost) =>
-  fake.calls.filter(([name]) => name === "openAppWindow");
+const appsOpened = (fake: FakeDesktop) =>
+  fake.calls.filter(([name]) => name === "browser.openApp");
 
 describe("useInboxDrawer", () => {
   it("reads every inbox, and adds up their unread conversations", () => {
     const { chat, fake, hook, reading } = drawer();
     act(() => {
-      fake.openApp(CHAT_URL, "chat", "focus");
+      fake.openBrowser(CHAT_URL, {
+        appId: "chat",
+        isApp: true,
+        profile: "default",
+      });
     });
 
     act(() => {
@@ -102,7 +107,11 @@ describe("useInboxDrawer", () => {
   it("counts an inbox in a window in that window's page", () => {
     const { chat, fake } = drawer();
     act(() => {
-      fake.openApp(CHAT_URL, "chat", "focus");
+      fake.openBrowser(CHAT_URL, {
+        appId: "chat",
+        isApp: true,
+        profile: "default",
+      });
     });
 
     chat.nextMatchCount?.("p.unread", 2).catch(() => {
@@ -110,7 +119,7 @@ describe("useInboxDrawer", () => {
     });
 
     expect(fake.calls).toContainEqual([
-      "nextBrowserWindowMatchCount",
+      "browser.nextMatchCount",
       "1",
       "p.unread",
       2,
@@ -121,11 +130,11 @@ describe("useInboxDrawer", () => {
     const { fake } = drawer();
 
     act(() => {
-      fake.set({ browserWindows: [] });
+      fake.set({ browser: { windows: [] } });
     });
 
     expect(appsOpened(fake)).toEqual([
-      ["openAppWindow", CHAT_URL, "chat", "focus", ""],
+      ["browser.openApp", CHAT_URL, { id: "chat", reuse: AppReuse.Focus }],
     ]);
   });
 
@@ -133,11 +142,11 @@ describe("useInboxDrawer", () => {
     const { fake } = drawer();
 
     act(() => {
-      fake.set({ browserWindows: [] });
+      fake.set({ browser: { windows: [] } });
     });
     // The engine lists the window it opened, and lists again later.
     act(() => {
-      fake.set({ browserWindows: fake.host.browserWindows });
+      fake.set({ browser: { windows: fake.domicile.browser.windows } });
     });
 
     expect(appsOpened(fake)).toHaveLength(1);
@@ -167,7 +176,7 @@ describe("useInboxDrawer", () => {
     });
 
     expect(appsOpened(fake)).toEqual([
-      ["openAppWindow", CHAT_URL, "chat", "focus", ""],
+      ["browser.openApp", CHAT_URL, { id: "chat", reuse: AppReuse.Focus }],
     ]);
     expect(opened).toEqual([["close"]]);
   });
@@ -180,7 +189,7 @@ describe("useInboxDrawer", () => {
     });
 
     expect(appsOpened(fake)).toEqual([
-      ["openAppWindow", CHAT_URL, "chat", "focus", ""],
+      ["browser.openApp", CHAT_URL, { id: "chat", reuse: AppReuse.Focus }],
     ]);
     expect(opened).toEqual([]);
   });
