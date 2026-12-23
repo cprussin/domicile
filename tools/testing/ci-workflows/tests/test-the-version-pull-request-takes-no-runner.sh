@@ -2,6 +2,8 @@
 # Tests that the "Version packages" pull request (`changeset-release/main`)
 # starts none of the checks each push to main runs. changesets.yml pushes it
 # again after every merge, and it changes only versions and changelogs.
+# nix-build.yml and pinned-engine.yml wait for a label instead:
+# test-full-tests-run-once-asked.sh.
 set -u
 
 ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
@@ -25,7 +27,7 @@ starts() {
   ' "$1"
 }
 
-for name in cargo-test distro-packages e2e egress pinned-engine turbo-test; do
+for name in cargo-test distro-packages e2e egress turbo-test; do
   jobs="$(starts "$ROOT/.github/workflows/$name.yml")"
   [ -n "$jobs" ] || {
     printf '  FAIL  %s.yml: no job was read\n' "$name"
