@@ -16,7 +16,7 @@ import { Assistant } from "./Assistant";
 import type { Assisting } from "./create-assisting";
 import { DeskWindowKind } from "./desk-window";
 import type { AssistingState } from "./state";
-import { ListensUntil, Notice, Service, Talk } from "./state";
+import { ListensUntil, Notice, Service, Talk, Voice } from "./state";
 
 const MAIL = { id: "7", kind: DeskWindowKind.Browser, title: "Mail" };
 const CALENDAR = { id: "9", kind: DeskWindowKind.Browser, title: "Calendar" };
@@ -45,6 +45,7 @@ const drawn = (first: Partial<AssistingState>) => {
       shares: true,
       talk: Talk.Off(),
       typing: true,
+      voice: Voice.Quiet(),
       window: MAIL,
       ...first,
     },
@@ -69,11 +70,13 @@ const drawn = (first: Partial<AssistingState>) => {
     cancelSignIn: ask("cancel sign-in"),
     close: ask("close"),
     downloadSpeech: ask("download"),
+    downloadVoice: ask("download voice"),
     draft: (draft) => {
       enter({ draft });
     },
     end: () => undefined,
     finishTalking: ask("finish talking"),
+    hush: ask("hush"),
     leave: ask("leave"),
     letIn: () => undefined,
     narrow: () => undefined,
@@ -86,6 +89,7 @@ const drawn = (first: Partial<AssistingState>) => {
     signIn: ask("sign in"),
     state: () => at.state,
     stop: ask("stop"),
+    stopVoiceDownload: ask("stop voice download"),
     subscribe: (onChange) => {
       listeners.add(onChange);
       return () => listeners.delete(onChange);
@@ -315,6 +319,31 @@ describe(Assistant, () => {
     });
     await press("Sign in with ChatGPT");
     expect(asked).toEqual(["sign in"]);
+  });
+
+  it("offers what reading aloud needs, and goes quiet when told", async () => {
+    const { asked, enter } = drawn({
+      service: said({
+        entries: [AssistantEntry.You("Hi"), AssistantEntry.Said("Hello.")],
+      }),
+      typing: false,
+      voice: Voice.Offered(131_889_583),
+    });
+    expect(screen.getByText(/download a voice once: 132 MB/)).toBeVisible();
+    await press("Download");
+    enter({ voice: Voice.Downloading(40_000_000, 131_889_583) });
+    expect(screen.getByText(/40 MB of 132 MB/)).toBeVisible();
+    await press("Stop");
+    enter({ voice: Voice.NotDownloaded() });
+    await press("Try again");
+    enter({ voice: Voice.Speaking() });
+    await press("Stop talking");
+    expect(asked).toEqual([
+      "download voice",
+      "stop voice download",
+      "download voice",
+      "hush",
+    ]);
   });
 
   it("offers what talking needs", async () => {

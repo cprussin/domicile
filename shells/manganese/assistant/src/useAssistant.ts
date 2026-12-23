@@ -1,4 +1,9 @@
-import { recordSpeech } from "@domicile-desktop/manganese-dictation/programs";
+import {
+  downloadModel,
+  Model,
+  readAloud,
+  recordSpeech,
+} from "@domicile-desktop/manganese-dictation/programs";
 import { assistant } from "@domicile-desktop/sdk/assistant";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import { logger } from "@domicile-desktop/sdk/logger";
@@ -28,7 +33,15 @@ type Options = AssistantSettings & {
 /** The desk's assistant, and whether it has the keyboard. */
 export const useAssistant = (
   domicile: Domicile,
-  { downloadSpeech, locked, model, openPage, programs, sharesWindow }: Options,
+  {
+    downloadSpeech,
+    locked,
+    model,
+    openPage,
+    programs,
+    sharesWindow,
+    speaks,
+  }: Options,
 ): { assisting: Assisting; typing: boolean } => {
   const [assisting] = useState(() =>
     createAssisting({
@@ -41,9 +54,12 @@ export const useAssistant = (
         };
       },
       downloadSpeech,
+      downloadVoice: (onProgress) =>
+        downloadModel(domicile, Model.Voice, onProgress),
       narrowing: { get: storedNarrowing, set: storeNarrowing },
       newPass: () => crypto.randomUUID(),
       openPage,
+      read: (text, onReading) => readAloud(domicile, text, onReading),
       record: (onSpeech) => recordSpeech(domicile, onSpeech),
       report: (why) => {
         log.error("failed", why);
@@ -58,8 +74,8 @@ export const useAssistant = (
 
   // Before the paint, so an ask right after a change goes by it.
   useLayoutEffect(() => {
-    assisting.allow({ model, programs, sharesWindow });
-  }, [assisting, model, programs, sharesWindow]);
+    assisting.allow({ model, programs, sharesWindow, speaks });
+  }, [assisting, model, programs, sharesWindow, speaks]);
 
   useEffect(() => {
     if (locked) {

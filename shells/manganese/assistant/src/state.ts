@@ -83,6 +83,31 @@ export const Notice = {
 
 export type Notice = ReturnType<(typeof Notice)[keyof typeof Notice]>;
 
+export enum VoiceKind {
+  Quiet,
+  Speaking,
+  /** What it speaks with is not here, and the user may download it. */
+  Offered,
+  Downloading,
+  /** The download failed, and the user may try again. */
+  NotDownloaded,
+}
+
+/** Reading its answers aloud. Sizes are in bytes. */
+export const Voice = {
+  Downloading: (held: number, bytes: number) => ({
+    bytes,
+    held,
+    kind: VoiceKind.Downloading as const,
+  }),
+  NotDownloaded: () => ({ kind: VoiceKind.NotDownloaded as const }),
+  Offered: (bytes: number) => ({ bytes, kind: VoiceKind.Offered as const }),
+  Quiet: () => ({ kind: VoiceKind.Quiet as const }),
+  Speaking: () => ({ kind: VoiceKind.Speaking as const }),
+};
+
+export type Voice = ReturnType<(typeof Voice)[keyof typeof Voice]>;
+
 export type AssistingState = {
   readonly service: Service;
   /** Whether the user has it up. A turn under way shows without it. */
@@ -94,6 +119,7 @@ export type AssistingState = {
   /** What was sent, until the service says it has it. */
   readonly sending: string | undefined;
   readonly talk: Talk;
+  readonly voice: Voice;
   readonly notice: Notice | undefined;
   /** The window the user was in when they called it, if it may be shared. */
   readonly window: DeskWindow | undefined;

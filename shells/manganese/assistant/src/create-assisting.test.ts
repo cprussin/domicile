@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { Err, Ok } from "@cprussin/option-result";
-import type { Speech } from "@domicile-desktop/manganese-dictation/programs";
+import type {
+  Reading,
+  Speech,
+} from "@domicile-desktop/manganese-dictation/programs";
 import type {
   Assistant,
   AssistantRequest,
@@ -14,7 +17,7 @@ import {
 } from "@domicile-desktop/sdk/assistant";
 import { createAssisting } from "./create-assisting";
 import { DeskWindowKind } from "./desk-window";
-import { ListensUntil, Notice, Service, Talk } from "./state";
+import { ListensUntil, Notice, Service, Talk, Voice } from "./state";
 
 const MAIL = { id: "7", kind: DeskWindowKind.Browser, title: "Mail" };
 
@@ -27,13 +30,20 @@ const IDLE: AssistantState = {
 };
 
 /** The assistant over a service, a clock and a microphone the test plays. */
-const played = ({ refuses = false }: { refuses?: boolean } = {}) => {
+const played = ({
+  refuses = false,
+  speaks = true,
+}: {
+  refuses?: boolean;
+  speaks?: boolean;
+} = {}) => {
   const did: string[] = [];
   const asked: AssistantRequest[] = [];
   const at: {
     held: (() => void) | undefined;
     narrowed: boolean;
     passes: number;
+    read: ((reading: Reading) => void) | undefined;
     hear: ((speech: Speech) => void) | undefined;
     tell: ((state: AssistantState | undefined) => void) | undefined;
     fail: ((why: Error) => void) | undefined;
@@ -43,6 +53,7 @@ const played = ({ refuses = false }: { refuses?: boolean } = {}) => {
     held: undefined,
     narrowed: false,
     passes: 0,
+    read: undefined,
     tell: undefined,
   };
   const done = (what: string) => (): ReturnType<Assistant["stop"]> => {
@@ -74,6 +85,13 @@ const played = ({ refuses = false }: { refuses?: boolean } = {}) => {
       };
     },
     downloadSpeech: () => did.push("download"),
+    downloadVoice: () => {
+      did.push("download voice");
+      return {
+        ended: new Promise(() => undefined),
+        stop: () => did.push("stop download"),
+      };
+    },
     narrowing: {
       get: () => at.narrowed,
       set: (narrowed) => {
@@ -85,6 +103,14 @@ const played = ({ refuses = false }: { refuses?: boolean } = {}) => {
       return `pass-${String(at.passes)}`;
     },
     openPage: (url) => did.push(`open ${url}`),
+    read: (text, onReading) => {
+      did.push(`say ${text}`);
+      at.read = onReading;
+      return {
+        ended: new Promise(() => undefined),
+        stop: () => did.push("quiet"),
+      };
+    },
     record: (onSpeech) => {
       const { promise, reject } = Promise.withResolvers<void>();
       did.push("microphone on");
@@ -99,7 +125,12 @@ const played = ({ refuses = false }: { refuses?: boolean } = {}) => {
     report: () => did.push("reported"),
     service,
   });
-  assisting.allow({ model: undefined, programs: true, sharesWindow: true });
+  assisting.allow({
+    model: undefined,
+    programs: true,
+    sharesWindow: true,
+    speaks,
+  });
   return {
     asked,
     assisting,
@@ -108,8 +139,29 @@ const played = ({ refuses = false }: { refuses?: boolean } = {}) => {
     hear: (speech: Speech) => at.hear?.(speech),
     /** The chord has been down long enough to talk. */
     hold: () => at.held?.(),
+    /** The voice reading an answer says how it goes. */
+    read: (reading: Reading) => at.read?.(reading),
     tell: (state: AssistantState | undefined) => at.tell?.(state),
   };
+};
+
+const ANSWERED: AssistantState = {
+  ...IDLE,
+  entries: [
+    AssistantEntry.You("Move it."),
+    AssistantEntry.Said("It is moved."),
+  ],
+};
+
+/** The assistant, just asked by talking. */
+const talked = (options: { speaks?: boolean } = {}) => {
+  const desk = played(options);
+  desk.assisting.press(MAIL);
+  desk.tell(IDLE);
+  desk.hold();
+  desk.assisting.release();
+  desk.hear({ kind: "text", text: "Move it." });
+  return desk;
 };
 
 /** Lets what the last call started settle. */
@@ -306,6 +358,40 @@ describe(createAssisting, () => {
     expect(did).not.toContain("clear");
     assisting.close();
     expect(did).toContain("clear");
+  });
+
+  it("reads the answer aloud to a user who talked, once it is all there", () => {
+    const { assisting, did, read, tell } = talked();
+    tell({ ...ANSWERED, phase: AssistantPhase.Working });
+    expect(did).not.toContain("say It is moved.");
+    tell(ANSWERED);
+    expect(did.at(-1)).toBe("say It is moved.");
+    read({ kind: "speaking" });
+    expect(assisting.state().voice).toEqual(Voice.Speaking());
+    // Told again of the same answer, it does not say it again.
+    tell(ANSWERED);
+    expect(did.at(-1)).toBe("say It is moved.");
+    // Talking again must not hear the voice.
+    assisting.press(MAIL);
+    expect(did.at(-1)).toBe("quiet");
+    expect(assisting.state().voice).toEqual(Voice.Quiet());
+  });
+
+  it("reads nothing to a user who typed, put it away or turned it off", () => {
+    const typed = played();
+    typed.assisting.press(MAIL);
+    typed.tell(IDLE);
+    typed.assisting.draft("Move it");
+    typed.assisting.send();
+    typed.tell(ANSWERED);
+    const away = talked();
+    away.assisting.leave();
+    away.tell(ANSWERED);
+    const off = talked({ speaks: false });
+    off.tell(ANSWERED);
+    for (const { did } of [typed, away, off]) {
+      expect(did).not.toContain("say It is moved.");
+    }
   });
 
   it("passes on answers and stops", () => {

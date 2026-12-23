@@ -1,5 +1,5 @@
 {
-  "description": "Downloads the speech model dictation runs",
+  "description": "Downloads the models that hear and speak",
   "engines": {
     "bun": ">=1.4.2"
   },
@@ -10,6 +10,18 @@
       "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114": {
         "kind": "fetched",
         "why": "The speech model, at one pinned commit, once the user asks for it. Hugging Face redirects to its own file servers. Each file's SHA-256 is checked. It carries nothing about the user."
+      },
+      "https://huggingface.co/KevinAHM/pocket-tts-onnx/resolve/58a6d00cf13d239b6748cb0769f35c580a8f606c/onnx/english_2026-04": {
+        "kind": "fetched",
+        "why": "The model that reads aloud, at one pinned commit, once the user asks for it. Each file's SHA-256 is checked. It carries nothing about the user."
+      },
+      "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/0fc18535ef60b43603130f82832a2b6dbbe6b04b/languages/english_2026-04": {
+        "kind": "fetched",
+        "why": "The vocabulary of the model that reads aloud, as above."
+      },
+      "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve/0fc18535ef60b43603130f82832a2b6dbbe6b04b/languages/english_2026-04/embeddings": {
+        "kind": "fetched",
+        "why": "The voice of the model that reads aloud, as above."
       }
     },
     "layer": "platform",
@@ -18,7 +30,7 @@
         "files": {
           "src/curl.rs": 1
         },
-        "why": "Downloads the speech model's four files from Hugging Face, at one pinned commit, over HTTPS only. Each is checked against its SHA-256 before it is used."
+        "why": "Downloads the speech and voice models' files from Hugging Face, each at one pinned commit, over HTTPS only. Each is checked against its SHA-256 before it is used."
       }
     }
   },

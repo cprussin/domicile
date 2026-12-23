@@ -659,6 +659,7 @@ export const Desktop = ({
     },
     programs: shellOptions.assistant.programs,
     sharesWindow: shellOptions.assistant.shareWindow,
+    speaks: shellOptions.assistant.speak,
   });
   const ownAgents = useMemo(
     () => ({ onLetIn: assisting.letIn, vouches: assisting.vouches }),

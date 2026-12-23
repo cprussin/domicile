@@ -3,6 +3,7 @@ import { RobotIcon } from "@phosphor-icons/react/dist/ssr/Robot";
 import type { ReactNode } from "react";
 import { css } from "../styled-system/css";
 import { center, hstack, stack } from "../styled-system/patterns";
+import { AssistantNotice } from "./AssistantNotice";
 import type { Notice } from "./state";
 import { NoticeKind } from "./state";
 
@@ -36,13 +37,18 @@ export const AssistantCard = ({
       </header>
     )}
     {notice !== undefined && (
-      <div className={noticeStyles} role="alert">
-        <span>{noticeWords(notice)}</span>
-        {notice.kind === NoticeKind.SpeechNotDownloaded && (
-          <Button onClick={onDownloadSpeech} size="sm" variant="outline">
-            Download
-          </Button>
-        )}
+      <div role="alert">
+        <AssistantNotice
+          action={
+            notice.kind === NoticeKind.SpeechNotDownloaded && (
+              <Button onClick={onDownloadSpeech} size="sm" variant="outline">
+                Download
+              </Button>
+            )
+          }
+        >
+          {noticeWords(notice)}
+        </AssistantNotice>
       </div>
     )}
     {children}
@@ -95,13 +101,4 @@ const titleStyles = css({
   margin: 0,
   minInlineSize: 0,
   overflowWrap: "anywhere",
-});
-
-const noticeStyles = hstack({
-  backgroundColor: "fillSubtle",
-  borderRadius: "lg",
-  gap: 3,
-  justifyContent: "space-between",
-  paddingBlock: 2,
-  paddingInline: 3,
 });

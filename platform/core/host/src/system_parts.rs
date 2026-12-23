@@ -934,6 +934,14 @@ const PARTS: &[Listed] = &[
                 interface: Some(ASSISTANT_CALLS),
                 member: Some("Changed"),
             },
+            // Reads its answers aloud.
+            ExactCall::Piped {
+                argv: &[Word::Is("domicile-voice")],
+            },
+            // Downloads the voice.
+            ExactCall::Piped {
+                argv: &[Word::Is("domicile-speech-model"), Word::Is("voice")],
+            },
         ],
     },
     Listed {
@@ -942,6 +950,16 @@ const PARTS: &[Listed] = &[
         unlocked: &[
             ExactCall::Piped {
                 argv: &[Word::Is("domicile-speech")],
+            },
+            ExactCall::Piped {
+                argv: &[Word::Is("domicile-speech"), Word::Is("--live")],
+            },
+            ExactCall::Piped {
+                argv: &[
+                    Word::Is("domicile-speech"),
+                    Word::Is("--live"),
+                    Word::Is("--until-pause"),
+                ],
             },
             // Downloads the speech model.
             ExactCall::Piped {

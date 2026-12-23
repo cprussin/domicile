@@ -77,7 +77,8 @@ pkgs.stdenv.mkDerivation {
     # - `DOMICILE_PNP_IDS`: hwdata's EDID vendor table. Read at run time, not
     #   vendored, because it is GPL-2+.
     # - `PATH`, after the user's own: PulseAudio's `pactl` and `parec`, which
-    #   the shell's mixer spawns (PipeWire systems may have none), and `curl`,
+    #   the shell's mixer spawns (PipeWire systems may have none), its `pacat`,
+    #   which `domicile-voice` plays through, and `curl`,
     #   which shells spawn to fetch bookmark icons
     #   (`@domicile-desktop/system-apps/curl`) and check for a captive portal
     #   (`@domicile-desktop/system-network/portal`), and `ip`, for the network

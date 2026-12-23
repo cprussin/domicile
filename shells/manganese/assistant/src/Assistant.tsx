@@ -6,6 +6,7 @@ import { useScreenRegion } from "@domicile-desktop/sdk-component-library/Display
 import type { ReactNode } from "react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { css } from "../styled-system/css";
+import { AnswerVoice } from "./AnswerVoice";
 import { AskingCard } from "./AskingCard";
 import { AssistantCard } from "./AssistantCard";
 import { Composer } from "./Composer";
@@ -14,6 +15,7 @@ import { CardKind, cardOf } from "./card";
 import type { Assisting } from "./create-assisting";
 import type { DeskWindow } from "./desk-window";
 import type { AssistingState } from "./state";
+import { VoiceKind } from "./state";
 import { TalkingCard } from "./TalkingCard";
 import type { DrawWindow } from "./useWorkPicture";
 import { WorkingCard } from "./WorkingCard";
@@ -175,7 +177,16 @@ const Shown = ({
     case CardKind.Answered: {
       return (
         <AssistantCard
-          action={<Close onClose={assisting.close} />}
+          action={
+            <>
+              {state.voice.kind === VoiceKind.Speaking && (
+                <Button onClick={assisting.hush} variant="ghost">
+                  Stop talking
+                </Button>
+              )}
+              <Close onClose={assisting.close} />
+            </>
+          }
           notice={state.notice}
           onDownloadSpeech={assisting.downloadSpeech}
           title={answeredTitle(card)}
@@ -193,6 +204,7 @@ const Shown = ({
               </Button>
             </div>
           )}
+          <AnswerVoice assisting={assisting} voice={state.voice} />
           {composer("Ask something else")}
         </AssistantCard>
       );

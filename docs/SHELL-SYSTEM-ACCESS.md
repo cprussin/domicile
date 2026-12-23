@@ -178,7 +178,7 @@ sent.match({
 - `session.unlockRefusals()` streams why each passphrase did not unlock the desktop
   ([SHELL-IDLE-AND-LOCK.md](SHELL-IDLE-AND-LOCK.md#drawing-the-lock-screen)).
 - Spawned programs are found on the compositor's `PATH`. The distribution
-  packages recommend `pactl`, `parec` and `curl`; the Nix package appends
+  packages recommend `pactl`, `parec`, `pacat` and `curl`; the Nix package appends
   them to `PATH`, so a user's own copies win.
 - A spawned program leads its own session, with no controlling terminal, so
   one that prompts on a terminal, as `git` does, fails rather than stopping

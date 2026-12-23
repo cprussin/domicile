@@ -10,7 +10,7 @@ use std::thread;
 use domicile_speech::listening::{Act, Event, Listening};
 use domicile_speech::message::{Command, Message};
 use domicile_speech::microphone::{Microphone, Samples};
-use domicile_speech::model_files::{directory, installed, FILES};
+use domicile_speech::model_files::{bytes, directory, installed, FILES, MODEL};
 use domicile_speech::parakeet::Parakeet;
 use domicile_xdg::base_dirs::process_env;
 
@@ -31,9 +31,9 @@ fn main() -> ExitCode {
 }
 
 fn dictate() -> Result<(), String> {
-    let model = directory(&process_env).ok_or("no HOME to find the speech model in")?;
-    if !installed(&model) {
-        let bytes = FILES.iter().map(|file| file.bytes).sum();
+    let model = directory(MODEL, &process_env).ok_or("no HOME to find the speech model in")?;
+    if !installed(&model, &FILES) {
+        let bytes = bytes(&FILES);
         return say(&Message::NotDownloaded { bytes }).map_err(|why| format!("stdout: {why}"));
     }
 

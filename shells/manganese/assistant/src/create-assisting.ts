@@ -12,6 +12,9 @@ import type {
 } from "@domicile-desktop/sdk/assistant";
 import { AssistantEntryKind } from "@domicile-desktop/sdk/assistant";
 import type { AgentBody } from "@domicile-desktop/sdk/portal";
+import { busy, CardKind, cardOf } from "./card";
+import type { SpeakingParts } from "./create-speaking";
+import { createSpeaking } from "./create-speaking";
 import type { DeskWindow } from "./desk-window";
 import type { AssistingState } from "./state";
 import {
@@ -23,6 +26,7 @@ import {
   signedIn,
   Talk,
   TalkKind,
+  Voice,
 } from "./state";
 
 /** How long the chord is held before it talks rather than types. */
@@ -36,10 +40,12 @@ export type AssistantSettings = {
   readonly programs: boolean;
   /** Whether it is told of the window the user is in, unless they say no. */
   readonly sharesWindow: boolean;
+  /** Whether it reads its answers aloud to a user who talked to it. */
+  readonly speaks: boolean;
 };
 
 /** What the card runs on. */
-export type AssistingParts = {
+export type AssistingParts = Pick<SpeakingParts, "read"> & {
   service: Assistant;
   /** A new id nothing can guess, for {@link Assisting.vouches}. */
   newPass: () => string;
@@ -51,6 +57,7 @@ export type AssistingParts = {
   record: (onSpeech: (speech: Speech) => void) => SpeechRecording;
   /** Offers the speech model's download. */
   downloadSpeech: () => void;
+  downloadVoice: SpeakingParts["download"];
   openPage: (url: string) => void;
   /** Runs `run` in `ms`, unless what it answers is called first. */
   after: (ms: number, run: () => void) => () => void;
@@ -88,6 +95,10 @@ export type Assisting = {
   signIn: () => void;
   cancelSignIn: () => void;
   downloadSpeech: () => void;
+  /** Stops reading its answer aloud. */
+  hush: () => void;
+  downloadVoice: () => void;
+  stopVoiceDownload: () => void;
   /**
    * Whether the agent asking as `request` is the assistant, doing what the user
    * just asked of it here, with the full control they gave it by signing in.
@@ -124,9 +135,11 @@ type Pass = {
 export const createAssisting = ({
   after,
   downloadSpeech,
+  downloadVoice,
   narrowing,
   newPass,
   openPage,
+  read,
   record,
   report,
   service,
@@ -140,6 +153,8 @@ export const createAssisting = ({
     /** How many asks the service had when the last was sent. */
     sentAfter: number;
     settings: AssistantSettings;
+    /** Whether its answer to the last ask is to be read aloud. */
+    speaks: boolean;
     state: AssistingState;
     unwatch: (() => void) | undefined;
   } = {
@@ -147,7 +162,13 @@ export const createAssisting = ({
     press: undefined,
     recording: undefined,
     sentAfter: 0,
-    settings: { model: undefined, programs: false, sharesWindow: false },
+    settings: {
+      model: undefined,
+      programs: false,
+      sharesWindow: false,
+      speaks: false,
+    },
+    speaks: false,
     state: {
       draft: "",
       notice: undefined,
@@ -157,6 +178,7 @@ export const createAssisting = ({
       shares: false,
       talk: Talk.Off(),
       typing: false,
+      voice: Voice.Quiet(),
       window: undefined,
     },
     unwatch: undefined,
@@ -166,6 +188,32 @@ export const createAssisting = ({
     at.state = { ...at.state, ...change };
     for (const onChange of listeners) {
       onChange();
+    }
+  };
+
+  const speaking = createSpeaking({
+    download: downloadVoice,
+    onVoice: (voice) => {
+      enter({ voice });
+    },
+    read,
+    report,
+  });
+
+  /** Goes quiet, and leaves the answer under way unread. */
+  const hush = () => {
+    at.speaks = false;
+    speaking.hush();
+  };
+
+  /** Reads the answer aloud once it is all there, if the user talked. */
+  const speak = (told: AssistantState) => {
+    if (at.speaks && at.state.sending === undefined && !busy(told)) {
+      at.speaks = false;
+      const card = cardOf(at.state);
+      if (card.kind === CardKind.Answered && card.answer !== "") {
+        speaking.say(card.answer);
+      }
     }
   };
 
@@ -179,6 +227,9 @@ export const createAssisting = ({
             : at.state.sending,
         service: told === undefined ? Service.Missing() : Service.Running(told),
       });
+      if (told !== undefined) {
+        speak(told);
+      }
     });
   };
 
@@ -213,10 +264,13 @@ export const createAssisting = ({
     return at.pass?.value;
   };
 
-  const send = (text: string) => {
+  /** Asks for `text`, which the user said when it is `spoken`. */
+  const send = (text: string, spoken: boolean) => {
     const asked = text.trim();
     const { shares, window } = at.state;
     if (asked !== "") {
+      hush();
+      at.speaks = spoken && at.settings.speaks;
       const { service: serving } = at.state;
       at.sentAfter =
         serving.kind === ServiceKind.Running ? asksOf(serving.state) : 0;
@@ -229,6 +283,7 @@ export const createAssisting = ({
       });
       const refused = (why: unknown) => {
         report(why);
+        at.speaks = false;
         enter({
           draft: asked,
           notice: Notice.NotSent(),
@@ -254,6 +309,8 @@ export const createAssisting = ({
   const listen = (until: ListensUntil) => {
     const { service: serving, talk } = at.state;
     if (talk.kind === TalkKind.Off && signedIn(serving)) {
+      // Or it would hear itself.
+      hush();
       const recording = record((speech) => {
         if (at.recording === recording) {
           hear(speech, until);
@@ -264,14 +321,14 @@ export const createAssisting = ({
       recording.ended.catch((why: unknown) => {
         report(why);
         if (at.recording === recording) {
-          hush(Notice.NotHeard());
+          endTalk(Notice.NotHeard());
         }
       });
     }
   };
 
   /** Ends the talk, back to the text box. */
-  const hush = (notice: Notice | undefined) => {
+  const endTalk = (notice: Notice | undefined) => {
     at.recording = undefined;
     enter({ notice, talk: Talk.Off() });
   };
@@ -279,7 +336,7 @@ export const createAssisting = ({
   const hear = (speech: Speech, until: ListensUntil) => {
     switch (speech.kind) {
       case "not_downloaded": {
-        hush(Notice.SpeechNotDownloaded(speech.bytes));
+        endTalk(Notice.SpeechNotDownloaded(speech.bytes));
         break;
       }
       case "listening": {
@@ -303,10 +360,10 @@ export const createAssisting = ({
         break;
       }
       case "text": {
-        hush(undefined);
+        endTalk(undefined);
         if (speech.text.trim() !== "") {
           // After what was typed before the user talked.
-          send(`${at.state.draft} ${speech.text}`);
+          send(`${at.state.draft} ${speech.text}`, true);
         }
         break;
       }
@@ -315,10 +372,11 @@ export const createAssisting = ({
 
   const drop = () => {
     at.recording?.cancel();
-    hush(undefined);
+    endTalk(undefined);
   };
 
   const putAway = () => {
+    hush();
     enter({ notice: undefined, open: false, typing: false });
   };
 
@@ -349,11 +407,13 @@ export const createAssisting = ({
       putAway();
       downloadSpeech();
     },
+    downloadVoice: speaking.download,
     draft: (draft) => {
       enter({ draft });
     },
     end: () => {
       at.press?.forgetHold();
+      speaking.end();
       at.recording?.cancel();
       at.recording = undefined;
       at.unwatch?.();
@@ -362,6 +422,7 @@ export const createAssisting = ({
     finishTalking: () => {
       at.recording?.stop();
     },
+    hush,
     leave: () => {
       at.press?.forgetHold();
       if (at.recording !== undefined) {
@@ -377,6 +438,7 @@ export const createAssisting = ({
     narrow: narrowing.set,
     press: (window) => {
       if (at.press === undefined) {
+        hush();
         const { typing } = at.state;
         at.press = {
           forgetHold: after(HOLD_MS, () => {
@@ -402,7 +464,7 @@ export const createAssisting = ({
       }
     },
     send: () => {
-      send(at.state.draft);
+      send(at.state.draft, false);
     },
     share: (shares) => {
       enter({ shares });
@@ -422,6 +484,7 @@ export const createAssisting = ({
       at.pass = undefined;
       tell(service.stop());
     },
+    stopVoiceDownload: speaking.stopDownload,
     subscribe: (onChange) => {
       listeners.add(onChange);
       return () => {

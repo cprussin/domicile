@@ -18,6 +18,7 @@ export const options = defineOptions({
     programs: option.toggle("Run programs and change files", true),
     // The user can say no each time, too.
     shareWindow: option.toggle("Share the window I'm in", true),
+    speak: option.toggle("Speak answers when I talk", true),
   }),
   brightness: onPage("displays", {
     automatic: option.toggle("Adjust brightness automatically", true),

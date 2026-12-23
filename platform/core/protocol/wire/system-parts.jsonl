@@ -82,6 +82,8 @@
 {"library":"icon-theme","request":{"call":"dbus_call","bus":"session","destination":"org.freedesktop.impl.portal.desktop.domicile","path":"/org/freedesktop/portal/desktop","interface":"org.freedesktop.impl.portal.Settings","member":"ReadAll","signature":"as","body":"[[\"org.gnome.desktop.interface\"]]"}}
 {"library":"system-apps","request":{"call":"spawn","argv":["curl","--silent","--fail","--location","--globoff","--proto","=http,https","--proto-redir","=http,https","--max-time","10","--user-agent","Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36","--write-out","%{stderr}%{url_effective}\n%{content_type}","--","https://a.example/"],"env":{},"stdin":false}}
 {"library":"dictation","request":{"call":"spawn","argv":["domicile-speech"],"env":{},"stdin":true}}
+{"library":"dictation","request":{"call":"spawn","argv":["domicile-speech","--live"],"env":{},"stdin":true}}
+{"library":"dictation","request":{"call":"spawn","argv":["domicile-speech","--live","--until-pause"],"env":{},"stdin":true}}
 {"library":"dictation","request":{"call":"spawn","argv":["domicile-speech-model"],"env":{},"stdin":true}}
 {"library":"dictation-typing","request":{"call":"spawn","argv":["domicile","type","Hi."],"env":{},"stdin":false}}
 {"library":"failure-notices","request":{"call":"dbus_call","bus":"session","destination":"org.freedesktop.Notifications","path":"/org/freedesktop/Notifications","interface":"org.freedesktop.Notifications","member":"Notify","signature":"susssasa{sv}i","body":"[\"Domicile\",0,\"dialog-error\",\"Your screenshot wasn't saved\",\"The disk is full\",[],{},-1]"}}
@@ -94,3 +96,5 @@
 {"library":"assistant","request":{"call":"dbus_call","bus":"session","destination":"com.domicile_desktop.Assistant","path":"/com/domicile_desktop/Assistant","interface":"com.domicile_desktop.Assistant1","member":"SignIn","signature":"","body":"[]"}}
 {"library":"assistant","request":{"call":"dbus_call","bus":"session","destination":"com.domicile_desktop.Assistant","path":"/com/domicile_desktop/Assistant","interface":"com.domicile_desktop.Assistant1","member":"CancelSignIn","signature":"","body":"[]"}}
 {"library":"assistant","request":{"call":"dbus_call","bus":"session","destination":"com.domicile_desktop.Assistant","path":"/com/domicile_desktop/Assistant","interface":"com.domicile_desktop.Assistant1","member":"SignOut","signature":"","body":"[]"}}
+{"library":"assistant-voice","request":{"call":"spawn","argv":["domicile-voice"],"env":{},"stdin":true}}
+{"library":"assistant-voice","request":{"call":"spawn","argv":["domicile-speech-model","voice"],"env":{},"stdin":true}}

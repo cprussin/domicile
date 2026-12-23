@@ -31,6 +31,17 @@ keyring.
 A turn under way shows even once the card was put away. Close forgets the
 conversation; Escape and a press outside only put it away.
 
+## Answers read aloud
+
+`create-speaking.ts` reads the answer to what was said, not typed, through
+[`domicile-voice`](/docs/SPEECH.md#domicile-voice), once the turn is over.
+
+- The chord, a new ask, **Stop talking** and putting the card away quiet it. It
+  is always quiet before the microphone goes on, or it would hear itself.
+- The voice's download is offered once a session, on the answer it would have
+  read. It goes on while the card is away.
+- The `speak` option turns it off.
+
 ## Being let in
 
 Signing in is where the user gives it the desktop, so `ownAgents` answers its

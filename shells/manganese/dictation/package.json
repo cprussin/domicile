@@ -63,7 +63,13 @@
         "files": {
           "src/programs.ts": 1
         },
-        "why": "Downloads the speech model, once the user asks for it on the set-up card."
+        "why": "Downloads the speech model, once the user asks for it on the set-up card, and the voice, once they ask for it on the assistant's."
+      },
+      "domicile-voice": {
+        "files": {
+          "src/programs.ts": 1
+        },
+        "why": "Reads the assistant's answers aloud to a user who talked to it."
       }
     }
   },

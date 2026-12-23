@@ -345,6 +345,10 @@
       "name": "@domicile-desktop/speech-model",
       "version": "0.0.0",
     },
+    "platform/media/voice": {
+      "name": "@domicile-desktop/voice",
+      "version": "0.0.0",
+    },
     "platform/portals/access": {
       "name": "@domicile-desktop/portal-access",
       "version": "0.0.0",
@@ -3036,6 +3040,8 @@
     "@domicile-desktop/test-spelling": ["@domicile-desktop/test-spelling@workspace:tools/testing/spelling"],
 
     "@domicile-desktop/test-support": ["@domicile-desktop/test-support@workspace:tools/testing/support"],
+
+    "@domicile-desktop/voice": ["@domicile-desktop/voice@workspace:platform/media/voice"],
 
     "@domicile-desktop/work-site": ["@domicile-desktop/work-site@workspace:work"],
 

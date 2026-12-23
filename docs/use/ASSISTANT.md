@@ -28,6 +28,9 @@ letting it back in.
 To talk to it, download speech recognition once, 661 MB. [Dictation](DICTATION.md)
 uses the same one.
 
+When you talk to it, it reads its answer aloud. The first time, it offers the
+voice, 132 MB. Press Meta+I or **Stop talking** to quiet it.
+
 ## Privacy
 
 - OpenAI gets what you ask, and the text, pictures and output of the windows and
@@ -36,6 +39,7 @@ uses the same one.
   to hide it.
 - It never sees private windows.
 - Your voice is turned into text on your own computer. Only the text is sent.
+  Its answers are read aloud there too.
 
 ## Settings
 
@@ -47,7 +51,8 @@ On the Assistant page of Settings, where you also sign out, or in the config:
     "assistant": {
       "model": "",
       "programs": false,
-      "shareWindow": false
+      "shareWindow": false,
+      "speak": false
     }
   }
 }
@@ -56,3 +61,4 @@ On the Assistant page of Settings, where you also sign out, or in the config:
 - `model`: an OpenAI model. Empty lets the assistant pick.
 - `programs`: whether it may run programs, change files and run code in pages.
 - `shareWindow`: whether it sees the window you are in unless you say no.
+- `speak`: whether it reads its answers aloud when you talked to it.

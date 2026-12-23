@@ -1,13 +1,15 @@
-# Speech to text
+# Speech
 
-Two programs turn speech into text on this computer. Manganese's
-[dictation](/shells/manganese/dictation/docs/DICTATION.md) runs them; any
-shell or program can.
+Three programs turn speech into text and back on this computer. Manganese's
+[dictation](/shells/manganese/dictation/docs/DICTATION.md) and
+[assistant](/shells/manganese/assistant/docs/ASSISTANT.md) run them; any shell
+or program can.
 
 | Program | Does | Network |
 |---|---|---|
 | `domicile-speech` | Records the default microphone until told to stop, then says what it heard | None |
-| `domicile-speech-model` | Downloads the model | `curl`, to one pinned address |
+| `domicile-voice` | Reads text aloud on the default output | None |
+| `domicile-speech-model` | Downloads the models of the other two | `curl`, to pinned addresses |
 
 They are apart so `domicile-speech`, which hears the microphone, never uses
 the network ([PACKAGE-POLICY.md](PACKAGE-POLICY.md)).
@@ -52,18 +54,36 @@ the lines and commands above:
   `domicile-speech` does after five minutes.
 - Manganese cancels by closing stdin, and never writes `cancel`.
 - Whether it uses the network is up to the program, which the user picks.
+## `domicile-voice`
+
+One run reads one answer aloud, in English. It reads commands from stdin, one a
+line:
+
+- `say <text>`: say this after what came before.
+- `end`: there is no more. It exits once all is said.
+- Closing stdin: go quiet at once and exit.
+
+It writes a JSON object a line to stdout:
+
+| Line | Means |
+|---|---|
+| `{"kind":"not_downloaded","bytes":131889583}` | The voice is not here. The only line |
+| `{"kind":"speaking"}` | The first sound is playing |
+
+It exits with 0, or with 1 and why on stderr.
 
 ## `domicile-speech-model`
 
-Downloads what is missing and exits with 0 once the model is here. It writes
+Downloads what is missing and exits with 0 once the model is here: the one
+`domicile-speech` runs, or `domicile-voice`'s for `domicile-speech-model voice`. It writes
 `{"held":1000,"bytes":661288526}` four times a second. Closing its stdin stops
 it, and the next run goes on from there. Each file is checked against its
 SHA-256 before it takes its name. Hugging Face redirects to its own file
 servers for them.
 
-The model is kept in `$XDG_STATE_HOME/domicile/speech/`.
+Each model is kept in a directory of its own in `$XDG_STATE_HOME/domicile/speech/`.
 
-## How it works
+## How it hears
 
 - **Recording:** `parec`, 16 kHz mono. Ending it turns the microphone off, so
   sound panels show it on only while it is.
@@ -81,7 +101,20 @@ The model is kept in `$XDG_STATE_HOME/domicile/speech/`.
 - **A microphone that goes away:** ends the recording as `stop` does. It is a
   failure only if nothing was said by then.
 
-## Why this model
+## How it reads aloud
+
+- **Model:** Kyutai's [Pocket TTS](https://github.com/kyutai-labs/pocket-tts),
+  quantized to 8 bits, in the ONNX files KevinAHM exports. CC BY 4.0. English.
+- **Voice:** "Alba MacKenna", from Kyutai's voices. CC BY 4.0.
+- **Runtime:** `rten`, as above.
+- **Playing:** `pacat`, 24 kHz mono. Ending it goes quiet at once.
+- **Long texts:** cut at sentences into parts of up to 50 tokens, which is what
+  the model was made for.
+- **Speed:** on a 4-core 2.1 GHz Xeon, the first sound plays 0.4 s after the
+  program starts, and the rest keeps ahead of it. One thread makes the speech
+  and one decodes it: together they take longer than the speech lasts.
+
+## Why this speech model
 
 100 clips of FLEURS `en_us`, on one 2.1 GHz Xeon thread. Word error rate after
 Whisper's text normalizer; time is seconds of work per second of speech.

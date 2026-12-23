@@ -169,9 +169,10 @@ engine or Smithay:
   run time. See [CASTING-TO-TVS.md](../CASTING-TO-TVS.md).
 - `domicile-scanner`: the service the Scanner app spawns to find scanners,
   set their options and scan pages, through SANE.
-- `domicile-speech`, `domicile-speech-model`: speech to text on this
-  computer, for dictation. The first hears the microphone and has no network;
-  the second downloads the model. See [SPEECH.md](../SPEECH.md).
+- `domicile-speech`, `domicile-voice`, `domicile-speech-model`: speech to text
+  and back on this computer, for dictation and the assistant. The first hears
+  the microphone and the second reads aloud, with no network; the third
+  downloads their models. See [SPEECH.md](../SPEECH.md).
 - `domicile-files`: the service the Files app spawns to list, search
   and change folders, and to keep the trash other file managers share.
 - `domicile-relay`: a server, not part of a desk, that passes web agents'

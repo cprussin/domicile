@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { Ok } from "@cprussin/option-result";
 import type { Subprocess, SystemError } from "@domicile-desktop/sdk/system";
 import type { Speech } from "./programs";
-import { downloadModel, recordSpeech } from "./programs";
+import { downloadModel, Model, readAloud, recordSpeech } from "./programs";
 
 const bytes = (text: string) =>
   new ReadableStream<Uint8Array>({
@@ -91,11 +91,33 @@ describe(recordSpeech, () => {
   });
 });
 
+describe(readAloud, () => {
+  it("says each line, and goes quiet once its stdin closes", async () => {
+    const { did, domicile } = desk('{"kind":"speaking"}\n');
+    const heard: string[] = [];
+    const reading = readAloud(domicile, "Done.\n\nIt is moved.", ({ kind }) =>
+      heard.push(kind),
+    );
+    reading.stop();
+    await reading.ended;
+    expect(heard).toEqual(["speaking"]);
+    expect(did).toEqual([
+      [["domicile-voice"], { stdin: true }],
+      "say Done.\nsay It is moved.\nend\n",
+      "closed",
+    ]);
+  });
+});
+
 describe(downloadModel, () => {
-  it("hears how far it is", async () => {
-    const { domicile } = desk('{"held":40,"bytes":100}\n');
+  it("downloads the model it is asked for, and hears how far it is", async () => {
+    const { did, domicile } = desk('{"held":40,"bytes":100}\n');
     const heard: number[] = [];
-    await downloadModel(domicile, ({ held }) => heard.push(held)).ended;
+    const hear = ({ held }: { held: number }) => heard.push(held);
+    await downloadModel(domicile, Model.Voice, hear).ended;
     expect(heard).toEqual([40]);
+    expect(did).toEqual([
+      [["domicile-speech-model", "voice"], { stdin: true }],
+    ]);
   });
 });

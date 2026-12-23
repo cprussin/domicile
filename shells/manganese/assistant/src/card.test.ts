@@ -9,7 +9,7 @@ import {
 } from "@domicile-desktop/sdk/assistant";
 import { Card, cardOf } from "./card";
 import type { AssistingState } from "./state";
-import { Service, Talk } from "./state";
+import { Service, Talk, Voice } from "./state";
 
 const said = (state: Partial<AssistantState>): Service =>
   Service.Running({
@@ -31,6 +31,7 @@ const card = (state: Partial<AssistingState>) =>
     shares: true,
     talk: Talk.Off(),
     typing: true,
+    voice: Voice.Quiet(),
     window: undefined,
     ...state,
   });
