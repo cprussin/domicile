@@ -19,10 +19,14 @@ import {
   STATUS_LABEL,
   statusOf,
 } from "./model";
+import { poll } from "./poll";
 import type { Check, VerifyList } from "./verify";
 import { parseVerify, splitCheck } from "./verify";
 
-/** How often an open page reads GitHub again. Unauthenticated reads get 60 an hour. */
+/**
+ * The least time between an open page's reads of GitHub. Signed-out reads get
+ * 60 an hour for the whole network, and each refresh takes three or more.
+ */
 const REFRESH_MS = 5 * 60 * 1000;
 
 const ago = (iso: string, now: number) => {
@@ -38,15 +42,12 @@ const ago = (iso: string, now: number) => {
     : `${String(Math.round(m / 1440))} d ago`;
 };
 
-/** Reads `load` now, every few minutes while shown, and when the tab comes back. */
+/** Reads `load` now, then every few minutes while the tab shows. */
 const useLive = <T,>(load: () => Promise<T>) => {
   const [state, setState] = useState<{ data?: T; error?: string }>({});
   useEffect(() => {
     let live = true;
-    const read = () => {
-      if (document.hidden) {
-        return;
-      }
+    const stop = poll(() => {
       load()
         .then((data) => {
           if (live) {
@@ -61,16 +62,10 @@ const useLive = <T,>(load: () => Promise<T>) => {
             }));
           }
         });
-    };
-    read();
-    const timer = setInterval(() => {
-      read();
     }, REFRESH_MS);
-    document.addEventListener("visibilitychange", read);
     return () => {
       live = false;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", read);
+      stop();
     };
   }, [load]);
   return state;
