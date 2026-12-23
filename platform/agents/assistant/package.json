@@ -1,0 +1,63 @@
+{
+  "description": "The desk's built-in assistant: signs in to ChatGPT, and works the desk through `domicile mcp` for what the user asks",
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/assistant",
+  "policy": {
+    "endpoints": {
+      "http://127.0.0.1:{}/auth/callback": {
+        "files": {
+          "src/signin.rs": 1
+        },
+        "kind": "not-fetched",
+        "why": "Where the browser brings the ChatGPT sign-in's answer: this program's own loopback port. Domicile listens there and never fetches it."
+      },
+      "https://api.openai.com/v1": {
+        "kind": "not-fetched",
+        "why": "Names what a ChatGPT sign-in's token is for (OAuth's `resource`). Sent as a parameter, never fetched."
+      },
+      "https://api.openai.com/v1/responses": {
+        "kind": "fetched",
+        "why": "OpenAI's Responses API: what the user asks the assistant, and the windows it reads for them, once they sign in."
+      },
+      "https://auth.openai.com/api/accounts/authorize": {
+        "kind": "not-fetched",
+        "why": "The ChatGPT sign-in page, opened in the user's browser when they press Sign in."
+      },
+      "https://auth.openai.com/api/accounts/oauth/revoke": {
+        "kind": "fetched",
+        "why": "Ends the ChatGPT sign-in when the user signs out."
+      },
+      "https://auth.openai.com/api/accounts/oauth/token": {
+        "kind": "fetched",
+        "why": "Trades the ChatGPT sign-in's code, and later its refresh token, for an access token."
+      }
+    },
+    "layer": "platform",
+    "network": {
+      "files": {
+        "src/http.rs": 2,
+        "src/signin.rs": 6
+      },
+      "why": "The assistant: asks OpenAI's models over HTTPS, and listens on a loopback port while the user signs in for the browser to bring back the answer."
+    },
+    "programs": {
+      "{}": {
+        "files": {
+          "src/desk.rs": 1
+        },
+        "why": "Gives `domicile mcp` the pass that shows the shell it is the assistant. It starts nothing: the gate counts setting a program's environment."
+      },
+      "domicile": {
+        "files": {
+          "src/desk.rs": 1
+        },
+        "why": "Runs `domicile mcp --ask-first`, the same server other agents use, to work the desk within what the user allows."
+      }
+    }
+  },
+  "private": true,
+  "version": "0.0.0"
+}

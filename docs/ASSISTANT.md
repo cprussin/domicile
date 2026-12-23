@@ -1,0 +1,132 @@
+# The assistant
+
+`domicile-assistant` is the assistant built into the desk. The user says what
+they want; it uses their apps for them, in windows of its own, on the user's
+ChatGPT plan.
+
+It is a user service, not a part of the compositor. The shell draws it.
+
+## How it works
+
+1. The shell sends what the user asked over D-Bus.
+2. The assistant asks an OpenAI model, with the tools `domicile mcp` serves.
+3. It runs the tools the model calls and sends back what they answer, until the
+   model is done.
+
+It drives the desk through [`domicile mcp --ask-first`](CLI.md#asking-first), as
+any other agent does: it has its own pointer and keyboard, and the bar shows it
+while it works.
+
+## Being let in
+
+It asks to use the desk through the dialog every agent asks through. A shell
+that already told the user what the assistant can do can answer for them:
+
+- The shell puts a random `pass` in its `Ask`. The assistant hands it on as
+  `DOMICILE_AGENT_PASS`, and it comes back on the dialog's request, which only
+  the shell can read. So the shell knows the assistant by the pass, never by
+  its name, which any program can take.
+- Manganese lets each pass in once, and says so on its sign-in card.
+- **Stop** in the bar ends that: the same ask gets the dialog. So does a user
+  who gave it windows instead of the desk, until they give it the desk again.
+- Without a pass, the user answers the dialog.
+
+## Signing in
+
+- Sign in with ChatGPT, in the browser. It uses the plan's own limits.
+- The sign-in is kept in the user's keyring (the Secret Service). Without a
+  keyring it can't sign in.
+- Signing out forgets it, and ends it at OpenAI.
+
+## What OpenAI gets
+
+- What the user asks, and which window they were in, unless they chose not to
+  share it. Only its id goes with the ask: a page picks its own title, so that
+  would be a page speaking in the user's place.
+- What each tool answers: the text of windows it reads, pictures it takes, and
+  the output of programs it runs. All of it is sent again with each step until
+  the conversation is cleared, older pictures aside.
+- OpenAI stores none of it as an API response (`store: false`). The plan's own
+  data terms apply.
+
+Private windows never reach it, as for every agent.
+
+## What it asks about
+
+The rules in [Asking first](AGENTS.md#asking-first) find the steps, and the
+page can't talk them round, since they read the window and not the model's word.
+
+| Step | What happens |
+|---|---|
+| Sends, pays, deletes, publishes | The user is asked, always. |
+| Types into a page, or opens an address | A second model judges whether it gives the site something the user didn't mean it to have. The user is asked unless it answers `ALLOW`. An address the user wrote themselves just opens. |
+| A program, code in a page, a file, a press on something with no name, a change in the shell or Settings | The same. |
+| Anything else | It runs. |
+
+- After a yes, the step is read again. If the page changed what it does, the
+  user is asked again.
+- A yes can cover later steps, until the conversation is cleared: typing and
+  addresses on one site, or the very same program, code or file. Never a send, a
+  payment or a deletion: the same **Send** sends anything to anyone, and the
+  page is what says to whom.
+- It can't run the shell's `assistant` and `dictation` commands, so it can't
+  talk to itself.
+
+The second model sees what the user asked, the assistant's own account of what
+it did, and the step. It never sees a page, a file or a program's output.
+
+With `programs` off:
+
+- `exec`, `browser_eval`, `browser_choose_files`, the shell's `exec` command and
+  local files are refused.
+- Every unread step asks the user, since Enter in a terminal runs a program too.
+
+Limits:
+
+- The second model can be wrong. It is one layer: Stop, the bar's pill and the
+  user watching are others.
+- The words that find a send are English, and a page can name a button
+  anything.
+- Single letters pressed one at a time in a page are not typing, and could
+  spell something out.
+- `withheld` hides a window from the assistant's tools. A program it runs could
+  still find it.
+
+## For shells
+
+`com.domicile_desktop.Assistant` on the session bus, object
+`/com/domicile_desktop/Assistant`, interface `com.domicile_desktop.Assistant1`.
+D-Bus starts it on the first call. Only the desktop's own process may call it.
+
+| Member | What |
+|---|---|
+| `State() → s` | What to show, in JSON. |
+| `Changed` | Signal: read `State` again. It carries nothing, since any program can hear it. |
+| `SignIn() → s` | Starts signing in and answers the page to open. |
+| `CancelSignIn()` | Gives it up. |
+| `SignOut()` | Signs out and clears the conversation. |
+| `Ask(s request)` | Starts a turn. During one, joins it, and says no to a step that waits. |
+| `Answer(s id, s answer)` | Answers `State`'s `ask`: `no`, `yes`, or `yes-from-now-on` for what its `again` covers. An old `id` does nothing. |
+| `Stop()` | Ends the turn and its hold on the desk, right away. |
+| `Clear()` | Stops, and forgets the conversation. |
+
+`Ask`'s request, in JSON:
+
+| Field | What |
+|---|---|
+| `text` | What the user asked. |
+| `window` | The id of the window they were in, or `null`. |
+| `pass` | What its request to use the desk comes with ([Being let in](#being-let-in)), or `null`. |
+| `withheld` | Ids of windows it may not see. |
+| `programs` | Whether it may run programs, read files and run code in pages. |
+| `model` | An OpenAI model id, or `null` for its own pick. |
+
+`State`'s answer:
+
+| Field | What |
+|---|---|
+| `account` | `kind`: `unknown`, `signed-out`, `signing-in`, or `signed-in` with `email`. |
+| `phase` | `idle`, `working` or `asking`. |
+| `entries` | The conversation: `kind` is `you`, `said` or `did`, each with `text`; `did` has `status`: `running`, `done` or `failed`. |
+| `ask` | `{id, what, wrote, again}`, or `null`: the step that waits, what the assistant typed in that window, and the later steps a yes could cover, or `null`. |
+| `failure` | `{kind, detail}`, or `null`: `signed-out`, `limit-reached`, `unreachable`, `refused`, `desk` or `keyring`. |

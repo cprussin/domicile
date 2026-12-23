@@ -685,6 +685,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "domicile-assistant"
+version = "0.0.0"
+dependencies = [
+ "base64",
+ "domicile-host",
+ "domicile-mcp",
+ "domicile-protocol",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror",
+ "ureq",
+ "zbus",
+]
+
+[[package]]
 name = "domicile-atspi"
 version = "0.0.0"
 dependencies = [

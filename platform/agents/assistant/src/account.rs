@@ -1,0 +1,235 @@
+//! The user's ChatGPT sign-in: kept in the keyring, its token renewed as it
+//! runs out.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::http::{Endpoints, Http};
+use crate::keyring::Keyring;
+use crate::signin::{bytes, told};
+use crate::Failure;
+
+/// How long before a token runs out it is renewed, so none runs out on the
+/// way.
+const EARLY: Duration = Duration::from_secs(2 * 60);
+
+/// This computer, as OpenAI knows it. Kept when the user signs out, so
+/// signing in again adds no second one to their account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Install {
+    /// A name of this computer's own, random.
+    pub host: String,
+    /// The client id OpenAI gave it, once it has.
+    pub client: Option<String>,
+}
+
+impl Install {
+    fn new() -> Install {
+        let mut id: [u8; 16] = bytes();
+        // A version 4 UUID, as RFC 9562 lays it out.
+        id[6] = id[6] & 0x0f | 0x40;
+        id[8] = id[8] & 0x3f | 0x80;
+        let hex: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
+        Install {
+            host: format!(
+                "urn:uuid:{}-{}-{}-{}-{}",
+                &hex[..8],
+                &hex[8..12],
+                &hex[12..16],
+                &hex[16..20],
+                &hex[20..]
+            ),
+            client: None,
+        }
+    }
+}
+
+/// A signed-in user.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Account {
+    client: String,
+    /// Who they are, for Settings.
+    pub email: Option<String>,
+    token: String,
+    /// When `token` runs out, in seconds since 1970.
+    ends: u64,
+    /// Buys the next token, once.
+    refresh: String,
+}
+
+impl Account {
+    /// The account a token endpoint's `answer` gives `client`.
+    pub fn from_answer(
+        client: &str,
+        email: Option<&str>,
+        answer: &Value,
+    ) -> Result<Account, Failure> {
+        let text = |name: &str| {
+            answer[name]
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| Failure::Refused(format!("its answer has no {name}")))
+        };
+        let lasts = answer["expires_in"]
+            .as_u64()
+            .ok_or_else(|| Failure::Refused("its answer has no expires_in".into()))?;
+        Ok(Account {
+            client: client.to_string(),
+            email: email.map(str::to_string),
+            token: text("access_token")?,
+            ends: now() + lasts,
+            refresh: text("refresh_token")?,
+        })
+    }
+}
+
+/// What the keyring keeps.
+#[derive(Clone, Serialize, Deserialize)]
+struct Kept {
+    install: Install,
+    account: Option<Account>,
+}
+
+/// The sign-in, for every part of the assistant.
+pub struct Accounts<K> {
+    keyring: K,
+    http: Http,
+    endpoints: Endpoints,
+    /// What the keyring keeps, once read. Held through a renewal, as a
+    /// refresh token works once: two renewals at the same time would end the
+    /// sign-in.
+    kept: Mutex<Option<Kept>>,
+}
+
+impl<K: Keyring> Accounts<K> {
+    pub fn new(keyring: K, endpoints: Endpoints) -> Accounts<K> {
+        Accounts {
+            keyring,
+            http: Http::default(),
+            endpoints,
+            kept: Mutex::default(),
+        }
+    }
+
+    /// The client to reach OpenAI with, and where it is.
+    pub fn openai(&self) -> (&Http, &Endpoints) {
+        (&self.http, &self.endpoints)
+    }
+
+    /// Who is signed in: `None` for nobody, `Some(None)` for someone OpenAI
+    /// gave no address for.
+    pub fn who(&self) -> Result<Option<Option<String>>, Failure> {
+        let mut kept = self.lock();
+        Ok(self
+            .read(&mut kept)?
+            .account
+            .as_ref()
+            .map(|account| account.email.clone()))
+    }
+
+    /// This computer, for a sign-in.
+    pub fn install(&self) -> Result<Install, Failure> {
+        let mut kept = self.lock();
+        Ok(self.read(&mut kept)?.install.clone())
+    }
+
+    /// Keeps `account`, just signed in.
+    pub fn signed_in(&self, account: Account) -> Result<(), Failure> {
+        let mut kept = self.lock();
+        let mut next = self.read(&mut kept)?.clone();
+        next.install.client = Some(account.client.clone());
+        next.account = Some(account);
+        self.keep(&mut kept, next)
+    }
+
+    /// Forgets the user, and ends their sign-in at OpenAI. Forgotten here even
+    /// when OpenAI can't be told, which is the error then.
+    pub fn sign_out(&self) -> Result<(), Failure> {
+        let mut kept = self.lock();
+        let mut next = self.read(&mut kept)?.clone();
+        let Some(account) = next.account.take() else {
+            return Ok(());
+        };
+        self.keep(&mut kept, next)?;
+        let (status, answer) = self.http.form(
+            &self.endpoints.revoke,
+            &[
+                ("client_id", &account.client),
+                ("token", &account.refresh),
+                ("token_type_hint", "refresh_token"),
+            ],
+        )?;
+        match status {
+            200 => Ok(()),
+            status => Err(told(status, &answer)),
+        }
+    }
+
+    /// A token good for a request made now.
+    pub fn token(&self) -> Result<String, Failure> {
+        let mut kept = self.lock();
+        let mut next = self.read(&mut kept)?.clone();
+        let account = next.account.take().ok_or(Failure::SignedOut)?;
+        if account.ends > now() + EARLY.as_secs() {
+            return Ok(account.token);
+        }
+        let (status, answer) = self.http.form(
+            &self.endpoints.token,
+            &[
+                ("grant_type", "refresh_token"),
+                ("client_id", &account.client),
+                ("refresh_token", &account.refresh),
+            ],
+        )?;
+        if status == 200 {
+            let renewed = Account::from_answer(&account.client, account.email.as_deref(), &answer)?;
+            let token = renewed.token.clone();
+            next.account = Some(renewed);
+            self.keep(&mut kept, next)?;
+            Ok(token)
+        } else if answer["error"] == "invalid_grant" {
+            // It ran out, was used, or the user ended it on OpenAI's site.
+            self.keep(&mut kept, next)?;
+            Err(Failure::SignedOut)
+        } else {
+            Err(told(status, &answer))
+        }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<Kept>> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// What the keyring keeps, read from it the first time.
+    fn read<'a>(&self, kept: &'a mut Option<Kept>) -> Result<&'a Kept, Failure> {
+        if kept.is_none() {
+            let read = match self.keyring.read()? {
+                Some(text) => serde_json::from_str(&text)
+                    .map_err(|why| Failure::Keyring(format!("it kept something else: {why}")))?,
+                None => Kept {
+                    install: Install::new(),
+                    account: None,
+                },
+            };
+            *kept = Some(read);
+        }
+        Ok(kept.as_ref().expect("just read"))
+    }
+
+    fn keep(&self, kept: &mut Option<Kept>, next: Kept) -> Result<(), Failure> {
+        let text = serde_json::to_string(&next).expect("it is plain data");
+        // Even when the keyring refuses it: a used refresh token is no good.
+        *kept = Some(next);
+        self.keyring.write(&text)
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("it is after 1970")
+        .as_secs()
+}

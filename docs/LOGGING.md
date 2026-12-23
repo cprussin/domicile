@@ -55,6 +55,7 @@ run `domicile load-shell @domicile-desktop/manganese`.
 | `domicile` | The launcher: restarts, and what the desktop chose. |
 | `domicile-relay` | Agents on the web: reaching the relay, its certificate, and at `debug agents` how long each tool call took on the desk. |
 | `domicile-cli` | The `domicile` command when the desktop runs it, such as from a binding. |
+| `domicile-assistant` | The built-in assistant. It says only why it could not start: a turn's failure shows in the shell. |
 | `domicile-miracast` | Casting to TVs: finding them and each cast. |
 | An app's own name, such as `emacs` | What an app the desktop started writes, at `info`, or at the `<n>` priority a line starts with. An Electron app's is its entry's id, such as `element-desktop`; `electron-host` gives its own lines their priority, and off the journal leaves its debug lines out. |
 

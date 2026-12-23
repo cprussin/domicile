@@ -1,0 +1,18 @@
+# The built-in assistant, which D-Bus starts on the shell's first call
+# (`com.domicile_desktop.Assistant.service`).
+#
+# It lives in the desk's graphical session: it stops with
+# `graphical-session.target`, and refuses to start without one.
+[Unit]
+Description=Domicile assistant
+Documentation=https://github.com/cprussin/domicile/blob/main/docs/ASSISTANT.md
+PartOf=graphical-session.target
+Requisite=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=com.domicile_desktop.Assistant
+ExecStart=@bin@/domicile-assistant
+# It works the desk with the `domicile` it came with, and starts nothing else.
+Environment=PATH=@bin@

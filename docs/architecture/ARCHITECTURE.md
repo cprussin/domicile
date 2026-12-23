@@ -159,6 +159,10 @@ engine or Smithay:
   InputCapture portals hand out. It runs on the compositor's Wayland loop
   and turns input into `SeatInput`, which takes the engine's input path, so
   the lock refuses it.
+- `domicile-assistant`: the built-in assistant, which D-Bus starts for the
+  shell. It thinks with the user's ChatGPT plan and works the desk as a client
+  of `domicile mcp`, so it needs nothing of the compositor. See
+  [ASSISTANT.md](../ASSISTANT.md).
 - `domicile-miracast`: the Miracast service, which D-Bus starts for the
   shell's `Cast` bar item. Its RTSP session and format negotiation are pure
   and tested; NetworkManager, Avahi, the portal and GStreamer are reached at

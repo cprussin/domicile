@@ -73,6 +73,33 @@
         "vite": "catalog:",
       },
     },
+    "apps/own-screen": {
+      "name": "@domicile-desktop/own-screen",
+      "version": "0.0.0",
+      "dependencies": {
+        "@cprussin/option-result": "catalog:",
+        "@domicile-desktop/sdk": "workspace:*",
+        "@domicile-desktop/sdk-component-library": "workspace:*",
+        "@phosphor-icons/react": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/test-support": "workspace:*",
+        "@pandacss/dev": "catalog:",
+        "@testing-library/react": "catalog:",
+        "@testing-library/user-event": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "@vitejs/plugin-react": "catalog:",
+        "postcss": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+      },
+    },
     "apps/scanner": {
       "name": "@domicile-desktop/app-scanner",
       "version": "0.0.0",
@@ -157,6 +184,10 @@
         "typescript": "catalog:",
       },
     },
+    "platform/agents/assistant": {
+      "name": "@domicile-desktop/assistant",
+      "version": "0.0.0",
+    },
     "platform/agents/core": {
       "name": "@domicile-desktop/agents",
       "version": "0.0.0",
@@ -229,6 +260,7 @@
         "@domicile-desktop/app-settings": "workspace:*",
         "@domicile-desktop/builder": "workspace:*",
         "@domicile-desktop/manganese": "workspace:*",
+        "@domicile-desktop/own-screen": "workspace:*",
         "@domicile-desktop/shell-simple": "workspace:*",
         "@domicile-desktop/shell-splash": "workspace:*",
       },
@@ -2693,6 +2725,8 @@
 
     "@domicile-desktop/app-settings": ["@domicile-desktop/app-settings@workspace:apps/settings"],
 
+    "@domicile-desktop/assistant": ["@domicile-desktop/assistant@workspace:platform/agents/assistant"],
+
     "@domicile-desktop/atspi": ["@domicile-desktop/atspi@workspace:platform/system/atspi"],
 
     "@domicile-desktop/auth": ["@domicile-desktop/auth@workspace:tools/auth"],
@@ -2842,6 +2876,8 @@
     "@domicile-desktop/miracast": ["@domicile-desktop/miracast@workspace:platform/media/miracast"],
 
     "@domicile-desktop/npm-claim": ["@domicile-desktop/npm-claim@workspace:tools/npm-claim"],
+
+    "@domicile-desktop/own-screen": ["@domicile-desktop/own-screen@workspace:apps/own-screen"],
 
     "@domicile-desktop/playwright": ["@domicile-desktop/playwright@workspace:platform/sdk/playwright"],
 

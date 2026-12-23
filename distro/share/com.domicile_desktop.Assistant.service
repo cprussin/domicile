@@ -1,0 +1,6 @@
+# Starts the assistant on the shell's first call to it, as
+# `domicile-assistant.service`, so it ends with the desk.
+[D-BUS Service]
+Name=com.domicile_desktop.Assistant
+Exec=@bin@/domicile-assistant
+SystemdService=domicile-assistant.service

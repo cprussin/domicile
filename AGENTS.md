@@ -266,6 +266,7 @@ How to use, configure and debug Domicile. No authority level.
 | [/docs/INSTALL.md](/docs/INSTALL.md) | Installing Domicile on each distribution. |
 | [/docs/CLI.md](/docs/CLI.md) | Every `domicile` command. A test holds it to the command table. |
 | [/docs/AGENTS.md](/docs/AGENTS.md) | Agents that drive the desktop through `domicile mcp`: what the user allows, connecting from the web, and the relay. |
+| [/docs/ASSISTANT.md](/docs/ASSISTANT.md) | The built-in assistant: `domicile-assistant`, its D-Bus interface for shells, signing in with ChatGPT, what it sends and what it asks about. |
 | [/docs/contributing/LANDING.md](/docs/contributing/LANDING.md) | Landing small pull requests in groups, the `ready to land` and `full tests` labels, and what lands by itself. |
 | [/docs/contributing/RELEASING.md](/docs/contributing/RELEASING.md) | Branches, per-package versions, cutting a release, its secrets. |
 | [/docs/media/README.md](/docs/media/README.md) | Docs screenshots and videos: scenes, their helpers, retaking them on `crux`. |

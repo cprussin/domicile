@@ -319,6 +319,12 @@ holds_line "D-Bus starts Miracast as a unit" "$USR/share/dbus-1/services/com.dom
   "SystemdService=domicile-miracast.service"
 holds_line "the Miracast unit runs domicile-miracast" "$MIRACAST" "ExecStart=/usr/bin/domicile-miracast"
 holds_line "the Miracast unit ends with the desk" "$MIRACAST" "PartOf=graphical-session.target"
+ASSISTANT="$USR/lib/systemd/user/domicile-assistant.service"
+holds_line "D-Bus starts the assistant as a unit" "$USR/share/dbus-1/services/com.domicile_desktop.Assistant.service" \
+  "SystemdService=domicile-assistant.service"
+holds_line "the assistant's unit runs domicile-assistant" "$ASSISTANT" "ExecStart=/usr/bin/domicile-assistant"
+holds_line "the assistant works the desk with the domicile beside it" "$ASSISTANT" "Environment=PATH=/usr/bin"
+holds_line "the assistant ends with the desk" "$ASSISTANT" "PartOf=graphical-session.target"
 for unit in domicile-session.target domicile-session-shutdown.target; do
   cmp -s "$ROOT/distro/share/$unit" "$USR/lib/systemd/user/$unit" &&
     ok "$unit is distro/share's" ||

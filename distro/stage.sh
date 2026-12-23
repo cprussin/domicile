@@ -189,6 +189,10 @@ fill "$ROOT/distro/share/com.domicile_desktop.Miracast.service" \
   "$USR/share/dbus-1/services/com.domicile_desktop.Miracast.service"
 fill "$ROOT/distro/share/domicile-miracast.service" \
   "$USR/lib/systemd/user/domicile-miracast.service"
+fill "$ROOT/distro/share/com.domicile_desktop.Assistant.service" \
+  "$USR/share/dbus-1/services/com.domicile_desktop.Assistant.service"
+fill "$ROOT/distro/share/domicile-assistant.service" \
+  "$USR/lib/systemd/user/domicile-assistant.service"
 
 install -D -m 644 "$ROOT/distro/share/domicile.portal" \
   "$USR/share/xdg-desktop-portal/portals/domicile.portal"
