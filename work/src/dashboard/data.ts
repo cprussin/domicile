@@ -36,19 +36,24 @@ const getJson = async (url: string, fetcher: typeof fetch) => {
 
 /**
  * The whole pool: the first data issue, plus the items of the issue it names
- * in `more` (pieces of split tickets), with what the sync left out to save room
+ * named in `more`, and the next each of those names (the sync splits the data
+ * across as many issues as it needs), with what the sync left out to save room
  * (a piece's or blocker's title and status, read by number) filled back in.
  */
 export const loadPool = async (fetcher: typeof fetch = fetch) => {
   const pool = decodePool(
     ((await getJson(POOL_URL, fetcher)) as Issue).body ?? "",
   );
-  if (pool.more !== undefined) {
+  // Each part names the next one; stop at a repeat so a bad link can't loop.
+  const seen = new Set<number>();
+  for (let next = pool.more; next !== undefined && !seen.has(next); ) {
+    seen.add(next);
     const more = decodePool(
-      ((await getJson(`${API}/issues/${String(pool.more)}`, fetcher)) as Issue)
+      ((await getJson(`${API}/issues/${String(next)}`, fetcher)) as Issue)
         .body ?? "",
     );
     pool.items = [...pool.items, ...more.items];
+    next = more.more;
   }
   return hydrate(pool);
 };
