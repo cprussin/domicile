@@ -711,6 +711,20 @@ describe("D-Bus", () => {
     expect(await match.ended).toStrictEqual(Ok("stopped"));
   });
 
+  it("says it missed signals while the bus restarted", async () => {
+    const host = new FakeHost();
+    const matching = system(host).dbusMatch({ bus: Bus.Session });
+    host.reply(1, { kind: "started" });
+    const match = started(await matching);
+    host.event(1, { kind: "missed" });
+    match.stop();
+    host.end(1, { kind: "stopped" });
+
+    expect(await Array.fromAsync(match.items)).toStrictEqual([
+      Listened.Missed(),
+    ]);
+  });
+
   // See "A compositor restart" in docs/architecture/ENGINE-FORK.md.
   it("says what it missed while the compositor restarted", async () => {
     const host = new FakeHost();

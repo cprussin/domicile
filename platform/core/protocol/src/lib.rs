@@ -3505,6 +3505,9 @@ pub enum SystemEvent {
     Changed { path: String },
     /// A device of the watched `subsystem` was added, removed or changed.
     DeviceChanged { subsystem: String },
+    /// The bus closed a D-Bus match's connection, and the match has joined it
+    /// again. Signals in between were not heard.
+    Missed,
     /// A command sent with [`SystemRequest::SendShell`], numbered `sent` for
     /// [`SystemRequest::AnswerShellCommand`]. With `window`, it acts on that
     /// window, by its app id or a browser window's engine id, not the

@@ -121,6 +121,8 @@ export const Shell = (root, domicile) => {
   `system-bluetooth`, `system-media`, `system-network`, `system-backlight`, the
   tray menu and the icon theme do. `system-audio` resubscribes.
   See [ENGINE-FORK.md](architecture/ENGINE-FORK.md#a-compositor-restart).
+- A D-Bus daemon's restart keeps a match too: it joins the next daemon, and its
+  `items` stream `Listened.Missed()` then.
 - A service that crashes sends no signal of its own. `matchService`, from
   `@domicile-desktop/sdk/desktop/dbus-properties`, also hears its service leave
   the bus and come back. `system-battery`, `system-backlight`,

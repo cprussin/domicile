@@ -3066,26 +3066,29 @@ mod dbus {
         })
         .connecting_with({
             let services = services.clone();
-            move |_bus| {
-                let (ours, theirs) = UnixStream::pair()?;
-                let serving = std::thread::spawn(move || {
-                    zbus::block_on(
-                        Builder::unix_stream(theirs)
-                            .server(zbus::Guid::generate())
-                            .p2p()
-                            .serve_at("/test", Greeter)
-                            .build(),
-                    )
-                });
-                let client = zbus::block_on(Builder::unix_stream(ours).p2p().build())?;
-                services
-                    .lock()
-                    .unwrap()
-                    .push(serving.join().expect("the service starts")?);
-                Ok(client)
-            }
+            move |_bus| joined(&services)
         });
         (system, heard, services)
+    }
+
+    /// A connection to a service of its own, which `services` keeps.
+    fn joined(services: &Services) -> zbus::Result<Connection> {
+        let (ours, theirs) = UnixStream::pair()?;
+        let serving = std::thread::spawn(move || {
+            zbus::block_on(
+                Builder::unix_stream(theirs)
+                    .server(zbus::Guid::generate())
+                    .p2p()
+                    .serve_at("/test", Greeter)
+                    .build(),
+            )
+        });
+        let client = zbus::block_on(Builder::unix_stream(ours).p2p().build())?;
+        services
+            .lock()
+            .unwrap()
+            .push(serving.join().expect("the service starts")?);
+        Ok(client)
     }
 
     fn call(member: &str, signature: &str, body: &str) -> SystemRequest {
@@ -3253,6 +3256,98 @@ mod dbus {
                 "[7]".into()
             )
         );
+
+        assert_eq!(system.handle(1, SystemRequest::Unwatch), Handled::Done);
+        assert_eq!(
+            next(&heard),
+            HostMessage::SystemEnd {
+                id: 1,
+                end: SystemEnd::Stopped
+            }
+        );
+    }
+
+    /// The bus restarts under it, as when `dbus` does.
+    #[test]
+    fn a_match_joins_its_bus_again_after_it_closed() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard, services) = connected(home.path());
+        system.handle(
+            1,
+            SystemRequest::DbusMatch {
+                bus: Bus::Session,
+                sender: None,
+                path: None,
+                interface: None,
+                member: None,
+            },
+        );
+        assert_eq!(reply(&heard, 1), SystemReply::Started);
+
+        let bus = services.lock().unwrap().remove(0);
+        zbus::block_on(bus.close()).expect("the bus closes");
+
+        assert_eq!(
+            next(&heard),
+            HostMessage::SystemEvent {
+                id: 1,
+                event: SystemEvent::Missed
+            }
+        );
+        let service = services.lock().unwrap().last().cloned().expect("a service");
+        zbus::block_on(service.emit_signal(
+            None::<&str>,
+            "/test",
+            "com.domicile_desktop.Test",
+            "Pinged",
+            &(),
+        ))
+        .unwrap();
+        assert!(matches!(
+            next(&heard),
+            HostMessage::SystemEvent {
+                id: 1,
+                event: SystemEvent::Signal { .. }
+            }
+        ));
+    }
+
+    /// The bus takes a while to come back.
+    #[test]
+    fn a_match_waits_for_its_bus_and_can_be_stopped_meanwhile() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard, services) = connected(home.path());
+        let (tried, tries) = channel();
+        let down = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let system = system.connecting_with({
+            let (down, services) = (down.clone(), services.clone());
+            move |_bus| {
+                if down.load(std::sync::atomic::Ordering::Relaxed) {
+                    let _ = tried.send(());
+                    Err(zbus::Error::Failure("no bus".into()))
+                } else {
+                    joined(&services)
+                }
+            }
+        });
+        system.handle(
+            1,
+            SystemRequest::DbusMatch {
+                bus: Bus::Session,
+                sender: None,
+                path: None,
+                interface: None,
+                member: None,
+            },
+        );
+        assert_eq!(reply(&heard, 1), SystemReply::Started);
+
+        down.store(true, std::sync::atomic::Ordering::Relaxed);
+        let bus = services.lock().unwrap().remove(0);
+        zbus::block_on(bus.close()).expect("the bus closes");
+        for _ in 0..2 {
+            tries.recv_timeout(PATIENCE).expect("it tries again");
+        }
 
         assert_eq!(system.handle(1, SystemRequest::Unwatch), Handled::Done);
         assert_eq!(

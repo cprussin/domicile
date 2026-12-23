@@ -8666,6 +8666,19 @@
           ]
         },
         {
+          "description": "The bus closed a D-Bus match's connection, and the match has joined it\nagain. Signals in between were not heard.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "missed"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
           "description": "A command sent with [`SystemRequest::SendShell`], numbered `sent` for\n[`SystemRequest::AnswerShellCommand`]. With `window`, it acts on that\nwindow, by its app id or a browser window's engine id, not the\nuser's focus. With `agent`, the agent seat that sent it\n(`agent-<session>`) runs it on its own desk, and `window` is the one\nit named or its own focus.",
           "type": "object",
           "properties": {

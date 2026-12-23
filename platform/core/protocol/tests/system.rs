@@ -304,6 +304,13 @@ fn a_device_watch_names_its_subsystems_and_hears_each_change() {
         }),
         r#"{"type":"system_event","id":5,"event":{"kind":"device_changed","subsystem":"sound"}}"#
     );
+    assert_eq!(
+        host(&HostMessage::SystemEvent {
+            id: 5,
+            event: SystemEvent::Missed,
+        }),
+        r#"{"type":"system_event","id":5,"event":{"kind":"missed"}}"#
+    );
 }
 
 #[test]

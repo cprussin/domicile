@@ -472,17 +472,26 @@ export const system = (host: SystemHost): System => {
           ...optional("interface", match.interface),
           ...optional("member", match.member),
         },
-        (event) =>
-          event.kind === "signal"
-            ? Listened.Heard({
+        (event) => {
+          switch (event.kind) {
+            case "missed": {
+              return Listened.Missed();
+            }
+            case "signal": {
+              return Listened.Heard({
                 body: dbusBody(event.body),
                 interface: event.interface,
                 member: event.member,
                 path: event.path,
                 sender: event.sender,
                 signature: event.signature,
-              })
-            : unexpected(event),
+              });
+            }
+            default: {
+              return unexpected(event);
+            }
+          }
+        },
         Listened.Missed(),
       ),
     defaultApps: (contentType) =>

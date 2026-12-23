@@ -365,6 +365,9 @@ export const systemEventSchema = z.union([
     subsystem: z.string(),
   }),
   z.object({
+    kind: z.literal("missed"),
+  }),
+  z.object({
     agent: z
       .string()
       .nullish()
