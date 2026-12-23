@@ -69,9 +69,11 @@ describe("the domicile preset", () => {
     expect(withoutPanelColors()).toStrictEqual([]);
   });
 
-  it("draws faint text legibly on a panel over a white page or wallpaper, in either theme", () => {
-    expect(faintOverWhite("_light")).toBeGreaterThanOrEqual(READABLE);
-    expect(faintOverWhite("base")).toBeGreaterThanOrEqual(READABLE);
+  it("draws quiet text legibly on a panel over a white page or wallpaper", () => {
+    const unreadable = ["muted", "textFaint", "textSoft"].filter(
+      (name) => onPanelOverWhite(name) < READABLE,
+    );
+    expect(unreadable).toStrictEqual([]);
   });
 
   it("draws muted text legibly on a tile on a card, in either theme", () => {
@@ -360,17 +362,22 @@ const withoutPanelColors = (): readonly string[] => {
     const value = at(at(colors, name), "value");
     const dark = typeof value === "string" ? value : at(value, "base");
     const mixes = typeof dark === "string" && dark.includes("{colors.");
-    return mixes && at(value, "_onPhoto") !== dark;
+    const onPanel = at(value, "_onPhoto");
+    return (
+      mixes && onPanel !== dark && !String(onPanel).includes("{colors.onPhoto}")
+    );
   });
 };
 
 /**
- * The contrast of `textFaint` on a panel in `theme` over the brightest thing
- * behind it: a white page or wallpaper.
+ * The contrast of text color `name` on the lightest thing in a panel, a row
+ * under the pointer, over the brightest thing behind it, a white page or
+ * wallpaper.
  */
-const faintOverWhite = (theme: Theme): number => {
-  const panel = over("#000000", opacityOf("panelOverPhoto", theme), "#ffffff");
-  return contrast(over("#ffffff", shareOf("textFaint"), panel), panel);
+const onPanelOverWhite = (name: string): number => {
+  const panel = over("#000000", opacityOf("panelOverPhoto"), "#ffffff");
+  const row = over("#ffffff", shareOf("fillHover"), panel);
+  return contrast(over("#ffffff", shareOf(name), row), row);
 };
 
 /** Color `name`'s value with no condition: the dark theme's. */
@@ -383,30 +390,32 @@ const defaultColor = (name: string): unknown => {
 const tokenColors = (): unknown =>
   at(at(at(at(domicilePreset, "theme"), "extend"), "semanticTokens"), "colors");
 
-/** The opacity of an `rgb(from black r g b / N%)` token in `theme`, 0 to 1. */
-const opacityOf = (name: string, theme: Theme): number => {
+/** The opacity of an `rgb(from black r g b / N%)` token, 0 to 1. */
+const opacityOf = (name: string): number => {
   const value = at(at(tokenColors(), name), "value");
-  const themed = typeof value === "string" ? value : at(value, theme);
   const percent =
-    typeof themed === "string"
-      ? /\/ (?<percent>\d+)%\)$/u.exec(themed)?.groups?.percent
+    typeof value === "string"
+      ? /\/ (?<percent>\d+)%\)$/u.exec(value)?.groups?.percent
       : undefined;
   if (percent === undefined) {
-    throw new Error(`the preset has no ${theme} opacity for ${name}`);
+    throw new Error(`the preset has no opacity for ${name}`);
   } else {
     return Number(percent) / 100;
   }
 };
 
-/** How much `currentcolor` a `currentcolor` token keeps, 0 to 1. */
+/** How much white token `name` draws on a panel, 0 to 1. */
 const shareOf = (name: string): number => {
   const value = at(at(tokenColors(), name), "value");
+  const onPanel = typeof value === "string" ? value : at(value, "_onPhoto");
   const percent =
-    typeof value === "string"
-      ? /currentcolor (?<percent>\d+)%/u.exec(value)?.groups?.percent
+    typeof onPanel === "string"
+      ? /(?:currentcolor|\{colors\.onPhoto\}) (?<percent>\d+)%, transparent/u.exec(
+          onPanel,
+        )?.groups?.percent
       : undefined;
   if (percent === undefined) {
-    throw new Error(`the preset has no currentcolor share for ${name}`);
+    throw new Error(`the preset mixes no ${name} on a panel`);
   } else {
     return Number(percent) / 100;
   }

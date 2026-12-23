@@ -55,7 +55,7 @@ type ColorToken = { value: string | Readonly<Record<string, unknown>> };
  * Gives every color drawn from the palette its dark value inside a panel over
  * the wallpaper, which is dark in either theme. A mix is declared again there
  * too, since a custom property mixes the colors where it is declared, not
- * where it is used.
+ * where it is used. A color with its own `_onPhoto` value keeps it.
  */
 const darkOverPhoto = <Colors extends Record<string, ColorToken>>(
   colors: Colors,
@@ -71,10 +71,10 @@ const darkOverPhoto = <Colors extends Record<string, ColorToken>>(
             {
               ...token,
               value: {
+                _onPhoto: dark,
                 ...(typeof token.value === "string"
                   ? { base: token.value }
                   : token.value),
-                _onPhoto: dark,
               },
             },
           ]
@@ -516,6 +516,8 @@ export const domicilePreset = definePreset({
             value: {
               _contrastHigh:
                 "color-mix(in oklab, {colors.foreground} 80%, {colors.background})",
+              _onPhoto:
+                "color-mix(in oklab, {colors.onPhoto} 78%, transparent)",
               // Readable on a tile on a card; `pandacss-preset.test.ts`
               // checks this.
               base: "color-mix(in oklab, {colors.foreground} 65%, {colors.background})",
@@ -546,9 +548,9 @@ export const domicilePreset = definePreset({
               base: "{colors.background}",
             },
           },
-          // Dark enough that `textFaint` stays readable over white, which a
-          // bright wallpaper or website can put behind it in either theme;
-          // `pandacss-preset.test.ts` checks this.
+          // Dark enough that `muted`, `textFaint` and `textSoft` stay readable
+          // over white, which a bright wallpaper or website can put behind it
+          // in either theme; `pandacss-preset.test.ts` checks this.
           panelOverPhoto: {
             value: "rgb(from black r g b / 75%)",
           },
@@ -574,11 +576,17 @@ export const domicilePreset = definePreset({
           },
           // Section labels, quieter than `textSoft`.
           textFaint: {
-            value: "color-mix(in oklab, currentcolor 65%, transparent)",
+            value: {
+              _onPhoto: "color-mix(in oklab, currentcolor 75%, transparent)",
+              base: "color-mix(in oklab, currentcolor 65%, transparent)",
+            },
           },
           // A row's or tile's second line, and figures beside a control.
           textSoft: {
-            value: "color-mix(in oklab, currentcolor 75%, transparent)",
+            value: {
+              _onPhoto: "color-mix(in oklab, currentcolor 82%, transparent)",
+              base: "color-mix(in oklab, currentcolor 75%, transparent)",
+            },
           },
           warning: {
             value: { _light: "{colors.amber.800}", base: "{colors.amber.500}" },
