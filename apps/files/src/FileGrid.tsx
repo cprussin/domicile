@@ -2,6 +2,8 @@ import { memo } from "react";
 
 import { css } from "../styled-system/css";
 import { grid } from "../styled-system/patterns";
+import { DROPPING } from "./drop-props";
+import { EntryName } from "./EntryName";
 import type { Entry } from "./entry";
 import type { FilesProps } from "./Files";
 import type { FileAct } from "./file-act";
@@ -14,6 +16,7 @@ export const FileGrid = ({
   act,
   entries,
   focusable,
+  naming,
   paths,
   thumbnails,
 }: FilesProps) => (
@@ -29,6 +32,7 @@ export const FileGrid = ({
         entry={entry}
         focusable={entry.path === focusable}
         key={entry.path}
+        naming={entry.path === naming}
         picked={paths.has(entry.path)}
         thumbnails={thumbnails}
       />
@@ -40,20 +44,23 @@ type TileProps = {
   act: FileAct;
   entry: Entry;
   focusable: boolean;
+  naming: boolean;
   picked: boolean;
   thumbnails: Thumbnails;
 };
 
 const Tile = memo(
-  ({ act, entry, focusable, picked, thumbnails }: TileProps) => (
+  ({ act, entry, focusable, naming, picked, thumbnails }: TileProps) => (
     <div
       className={tileStyles}
-      {...optionProps(entry, { focusable, picked }, act)}
+      {...optionProps(entry, { focusable, naming, picked }, act)}
     >
       <span className={pictureStyles}>
         <Thumb entry={entry} size={ThumbSize.Tile} thumbnails={thumbnails} />
       </span>
-      <span className={nameStyles}>{entry.name}</span>
+      <span className={nameStyles}>
+        <EntryName entry={entry} naming={naming} onName={act.onName} />
+      </span>
     </div>
   ),
 );
@@ -65,6 +72,7 @@ const gridStyles = grid({
 });
 
 const tileStyles = css({
+  ...DROPPING,
   "&:hover:not([aria-selected=true])": { backgroundColor: "fillSubtle" },
   "&[aria-selected=true]": { backgroundColor: "accentTint" },
   borderRadius: "xl",

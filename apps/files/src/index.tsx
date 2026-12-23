@@ -14,6 +14,7 @@ import { mount } from "@domicile-desktop/sdk-react/mount";
 import icon from "../icons/files.svg";
 import { token } from "../styled-system/tokens";
 import { App } from "./App";
+import { clipIn } from "./clip";
 import { domicileDesk } from "./desk";
 import { drawThumbnail } from "./draw-thumbnail";
 import { spawnedFilesService } from "./files-service";
@@ -54,6 +55,7 @@ export const main: AppMain = async (root, domicile) => {
   mount(() => (
     <ThemeProvider source={themes}>
       <App
+        clip={clipIn(localStorage)}
         desk={domicileDesk(domicile)}
         folders={folders}
         home={home}

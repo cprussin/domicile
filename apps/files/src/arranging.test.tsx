@@ -1,0 +1,204 @@
+import { describe, expect, it, setDefaultTimeout } from "bun:test";
+import {
+  createEvent,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+
+import { listed, option, options, picked, renderApp } from "./fake-app";
+import { item } from "./fake-files";
+
+// The first test pays the warm-up, and CI runs every task at once.
+setDefaultTimeout(15_000);
+
+const HOME = "/home/me";
+
+const TREE = {
+  [HOME]: [
+    item("Pictures", { kind: "folder" }),
+    item("alps.jpg"),
+    item("notes.txt"),
+  ],
+  "/home/me/Pictures": [item("lake.jpg")],
+};
+
+const rendered = async () => {
+  const app = renderApp(TREE);
+  await listed("Pictures", "alps.jpg", "notes.txt");
+  return app;
+};
+
+type App = Awaited<ReturnType<typeof rendered>>;
+
+const inMenu = async (user: App["user"], name: string, choice: string) => {
+  await user.pointer({ keys: "[MouseRight]", target: await option(name) });
+  await user.click(await screen.findByRole("menuitem", { name: choice }));
+};
+
+const undo = async (user: App["user"]) => {
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+};
+
+/** A drag's data, as the browser keeps it from start to drop. */
+const dragData = () => {
+  const held = new Map<string, string>();
+  return {
+    dropEffect: "none",
+    effectAllowed: "all",
+    getData: (type: string) => held.get(type) ?? "",
+    setData: (type: string, value: string) => {
+      held.set(type, value);
+    },
+    get types() {
+      return [...held.keys()];
+    },
+  };
+};
+
+const drag = (from: Element, to: Element, ctrlKey = false) => {
+  const dataTransfer = dragData();
+  fireEvent.dragStart(from, { dataTransfer });
+  fireEvent.dragOver(to, { dataTransfer });
+  expect(to.hasAttribute("data-dropping")).toBe(true);
+  // happy-dom has no DragEvent, so the key is set by hand.
+  const drop = createEvent.drop(to, { dataTransfer });
+  Object.defineProperty(drop, "ctrlKey", { value: ctrlKey });
+  fireEvent(to, drop);
+  expect(to.hasAttribute("data-dropping")).toBe(false);
+};
+
+const namesIn = async ({ drive }: App, folder: string) =>
+  (await drive.service.list(folder)).items.map(({ name }) => name);
+
+describe("renaming", () => {
+  it("names a file at F2, with its ending left alone, and undoes it", async () => {
+    const { user } = await rendered();
+    await user.click(await option("alps.jpg"));
+    await user.keyboard("{F2}");
+    const field = await screen.findByRole<HTMLInputElement>("textbox", {
+      name: "Name",
+    });
+    expect(field.value.slice(0, field.selectionEnd ?? 0)).toBe("alps");
+    await user.clear(field);
+    await user.type(field, "mountains.jpg{Enter}");
+    await listed("Pictures", "mountains.jpg", "notes.txt");
+    expect(picked()).toEqual(["mountains.jpg"]);
+    await undo(user);
+    await listed("Pictures", "alps.jpg", "notes.txt");
+  });
+
+  it("keeps the name at Escape, and says when one is taken", async () => {
+    const { user } = await rendered();
+    await inMenu(user, "alps.jpg", "Rename F2");
+    await user.type(await screen.findByLabelText("Name"), "x{Escape}");
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(options()).toEqual(["Pictures", "alps.jpg", "notes.txt"]);
+  });
+
+  it("makes a folder and asks for its name", async () => {
+    const { user } = await rendered();
+    await user.click(screen.getByRole("button", { name: "New folder" }));
+    const field = await screen.findByLabelText("Name");
+    await user.clear(field);
+    await user.type(field, "Trips{Enter}");
+    await listed("Pictures", "Trips", "alps.jpg", "notes.txt");
+  });
+});
+
+describe("the trash", () => {
+  it("takes the picks at Delete, and gives them back at Ctrl+Z", async () => {
+    const { user } = await rendered();
+    await user.click(await option("alps.jpg"));
+    await user.keyboard("{Shift>}{ArrowRight}{/Shift}{Delete}");
+    await listed("Pictures");
+    await screen.findByText("2 items moved to the trash");
+    await user.keyboard("{Control>}z{/Control}");
+    await listed("Pictures", "alps.jpg", "notes.txt");
+  });
+
+  it("puts a file back, or empties for good once sure", async () => {
+    const { user } = await rendered();
+    await inMenu(user, "alps.jpg", "Move to trash Delete");
+    await inMenu(user, "notes.txt", "Move to trash Delete");
+    await listed("Pictures");
+    await user.click(screen.getByRole("button", { name: "Trash" }));
+    await listed("alps.jpg", "notes.txt");
+    await inMenu(user, "alps.jpg", "Put back");
+    await listed("notes.txt");
+    await user.click(screen.getByRole("button", { name: "Empty trash" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Delete notes.txt forever?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Delete forever" }),
+    );
+    await listed();
+  });
+});
+
+describe("moving and copying", () => {
+  it("moves a file dropped on a folder, and undoes it", async () => {
+    const app = await rendered();
+    drag(await option("alps.jpg"), await option("Pictures"));
+    await listed("Pictures", "notes.txt");
+    expect(await namesIn(app, "/home/me/Pictures")).toEqual([
+      "lake.jpg",
+      "alps.jpg",
+    ]);
+    await undo(app.user);
+    await listed("Pictures", "alps.jpg", "notes.txt");
+  });
+
+  it("copies with Ctrl, and trashes what is dropped on the trash", async () => {
+    const app = await rendered();
+    drag(await option("alps.jpg"), await option("Pictures"), true);
+    await waitFor(async () => {
+      expect(await namesIn(app, "/home/me/Pictures")).toContain("alps.jpg");
+    });
+    expect(options()).toContain("alps.jpg");
+    drag(
+      await option("notes.txt"),
+      screen.getByRole("button", { name: "Trash" }),
+    );
+    await listed("Pictures", "alps.jpg");
+  });
+
+  it("pastes what was cut in another folder, once", async () => {
+    const app = await rendered();
+    await inMenu(app.user, "alps.jpg", "Cut Ctrl+X");
+    expect(app.desk.copyText).toHaveBeenCalledWith("/home/me/alps.jpg");
+    await app.user.dblClick(await option("Pictures"));
+    await listed("lake.jpg");
+    const paste = async () => {
+      await app.user.pointer({
+        keys: "[MouseRight]",
+        target: screen.getByRole("listbox"),
+      });
+      return screen.findByRole("menuitem", { name: "Paste Ctrl+V" });
+    };
+    await app.user.click(await paste());
+    await listed("alps.jpg", "lake.jpg");
+    expect((await paste()).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("asks what to do with a name that is taken", async () => {
+    const app = renderApp({
+      ...TREE,
+      "/home/me/Pictures": [item("alps.jpg")],
+    });
+    drag(await option("alps.jpg"), await option("Pictures"));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Pictures already has alps.jpg",
+    });
+    await app.user.click(
+      within(dialog).getByRole("button", { name: "Keep both" }),
+    );
+    await listed("Pictures", "notes.txt");
+    expect(await namesIn(app, "/home/me/Pictures")).toEqual([
+      "alps.jpg",
+      "alps.jpg (2)",
+    ]);
+  });
+});

@@ -17,6 +17,44 @@ export const unreadable = (error: unknown): Words => {
   );
 };
 
+/** Why something was not done to a file, if there is more to say. */
+export const reasonOf = (trouble: Trouble | undefined): string | undefined => {
+  switch (trouble) {
+    case "bad_name": {
+      return "The drive takes no such name.";
+    }
+    case "in_use": {
+      return "A drive is connected there.";
+    }
+    case "into_itself": {
+      return "A folder can't go inside itself.";
+    }
+    case "missing": {
+      return "It was moved, renamed or deleted.";
+    }
+    case "no_room": {
+      return "The drive is full.";
+    }
+    case "no_trash": {
+      return "Its drive has no trash.";
+    }
+    case "not_allowed": {
+      return "You don't have permission to change it.";
+    }
+    case "taken": {
+      return "Something there has the same name.";
+    }
+    case "too_big": {
+      return "It's too large for the drive.";
+    }
+    case "canceled":
+    case "other":
+    case undefined: {
+      return undefined;
+    }
+  }
+};
+
 const UNREADABLE: Partial<Record<Trouble, Words>> = {
   missing: {
     hint: "It was moved, renamed or deleted.",

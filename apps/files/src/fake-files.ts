@@ -3,14 +3,23 @@
 
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
+import { RefusedError } from "@domicile-desktop/app-host-client/framed-client";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { FileType, SystemErrorKind } from "@domicile-desktop/sdk/system";
 import type { Folders } from "@domicile-desktop/sdk-component-library/folders";
 import type { z } from "zod";
 
-import type { FilesService, Listing, Trash } from "./files-service";
+import type {
+  Failure,
+  FilesService,
+  Listing,
+  Move,
+  Trash,
+  TrashedItem,
+} from "./files-service";
 import type { itemSchema } from "./files-wire-schemas";
 import type { PreviewFiles } from "./inside";
+import { nameOf, parentOf } from "./place";
 import type { Storage } from "./store";
 
 type Item = z.output<typeof itemSchema>;
@@ -28,11 +37,14 @@ export const item = (name: string, more: Partial<Item> = {}): Item => ({
 /** What each folder holds, by its path. */
 export type Tree = Record<string, readonly Item[]>;
 
+const refuse = () => Promise.reject(new Error("this service changes nothing"));
+
 /** A service over `tree`, which searches a folder and none in it. */
 export const fakeService = (
   tree: Tree,
   { folders = [], items = [] }: Partial<Trash> = {},
 ): FilesService => ({
+  delete: refuse,
   keepThumbnail: () => Promise.resolve(),
   list: (folder) => {
     const held = tree[folder];
@@ -42,6 +54,8 @@ export const fakeService = (
   },
   listTrash: () => Promise.resolve({ folders, items, unnamed: 0 }),
   openers: () => Promise.resolve({ apps: [], known: false }),
+  putBack: refuse,
+  rename: refuse,
   search: (folder, { changed_since_ms, text }, onFound) => {
     onFound(
       (tree[folder] ?? [])
@@ -59,7 +73,145 @@ export const fakeService = (
     return { cancel: () => undefined, done: Promise.resolve(true) };
   },
   thumbnail: () => Promise.resolve(undefined),
+  transfer: () => ({ cancel: () => undefined, done: refuse() }),
+  trash: refuse,
 });
+
+/** A drive that starts as `tree`, and changes as the service is asked. */
+export const fakeDrive = (tree: Tree) => {
+  const held = new Map(Object.entries(tree));
+  const trashed: TrashedItem[] = [];
+  const watchers = new Set<() => void>();
+  const inside = (folder: string) => held.get(folder) ?? [];
+  const taken = (path: string) =>
+    inside(parentOf(path) ?? "/").some(({ name }) => name === nameOf(path));
+  /** Takes what is at `path` out of its folder. */
+  const taking = (path: string): Item => {
+    const folder = parentOf(path) ?? "/";
+    const found = inside(folder).find(({ name }) => name === nameOf(path));
+    if (found === undefined) {
+      throw new Error(`nothing at ${path}`);
+    } else {
+      held.set(
+        folder,
+        inside(folder).filter((each) => each !== found),
+      );
+      return found;
+    }
+  };
+  const putting = (path: string, what: Item) => {
+    const folder = parentOf(path) ?? "/";
+    held.set(folder, [...inside(folder), { ...what, name: nameOf(path) }]);
+  };
+  const changed = async <T>(end: T): Promise<T> => {
+    // As the drive tells: a little before or after the service does.
+    await Promise.resolve();
+    for (const watcher of watchers) {
+      watcher();
+    }
+    return end;
+  };
+  const trash = (path: string): Move => {
+    const what = taking(path);
+    const to = `/trash/${what.name}`;
+    trashed.push({ deleted: undefined, item: what, path: to, was: path });
+    return { from: path, to };
+  };
+  const service: FilesService = {
+    ...fakeService(tree),
+    delete: (paths) => {
+      for (const path of paths) {
+        trashed.splice(
+          trashed.findIndex((each) => each.path === path),
+          1,
+        );
+      }
+      return changed([]);
+    },
+    list: (folder) =>
+      held.has(folder)
+        ? Promise.resolve({ items: inside(folder), unnamed: 0 })
+        : Promise.reject(new Error(`no folder ${folder}`)),
+    listTrash: () =>
+      Promise.resolve({ folders: ["/trash"], items: [...trashed], unnamed: 0 }),
+    putBack: (paths) =>
+      changed({
+        failed: [],
+        moved: paths.map((from) => {
+          const at = trashed.findIndex(({ path }) => path === from);
+          const [found] = trashed.splice(at, 1);
+          if (found?.was === undefined) {
+            throw new Error(`nothing in the trash at ${from}`);
+          } else {
+            putting(found.was, found.item);
+            return { from, to: found.was };
+          }
+        }),
+      }),
+    rename: (path, name) => {
+      const to = `${parentOf(path)}/${name}`;
+      if (taken(to)) {
+        return Promise.reject(
+          new RefusedError({
+            trouble: "taken",
+            type: "refused",
+            why: "taken",
+          }),
+        );
+      } else {
+        putting(to, taking(path));
+        return changed(to);
+      }
+    },
+    transfer: ({ clash, into, paths, type }) => {
+      const failed: Failure[] = [];
+      const moved: Move[] = [];
+      const replaced: Move[] = [];
+      for (const from of paths) {
+        const to = `${into}/${nameOf(from)}`;
+        if (taken(to) && clash.type === "refuse") {
+          failed.push({ path: from, trouble: "taken", why: "taken" });
+        } else {
+          if (taken(to) && clash.type === "replace") {
+            replaced.push(trash(to));
+          }
+          const free = taken(to) ? `${to} (2)` : to;
+          const what = taking(from);
+          if (type === "copy") {
+            putting(from, what);
+          }
+          putting(free, what);
+          moved.push({ from, to: free });
+        }
+      }
+      return {
+        cancel: () => undefined,
+        done: changed({ failed, moved, replaced }),
+      };
+    },
+    trash: (paths) => changed({ failed: [], moved: paths.map(trash) }),
+  };
+  const folders = fakeFolders({
+    create: (path) => {
+      if (taken(path)) {
+        return Promise.resolve(
+          Err({ kind: SystemErrorKind.AlreadyExists, message: "taken" }),
+        );
+      } else {
+        putting(path, item(nameOf(path), { kind: "folder" }));
+        held.set(path, []);
+        return changed(Ok("created"));
+      }
+    },
+    watch: (_path, heard) => {
+      watchers.add(heard);
+      return () => {
+        watchers.delete(heard);
+      };
+    },
+  });
+  return { folders, service };
+};
 
 export const fakeStorage = (): Storage => {
   const kept = new Map<string, string>();
@@ -80,14 +232,15 @@ export const fakeFolders = (over: Partial<Folders> = {}): Folders => ({
   ...over,
 });
 
-/** The file calls of a preview, over what each path holds. */
+/** The file calls of a preview, over what each path holds, or else `other`. */
 export const fakeContents = (
   contents: Record<string, Uint8Array | string>,
+  other?: string,
 ): PreviewFiles => {
   const missing = (path: string): Result<never, SystemError> =>
     Err({ kind: SystemErrorKind.NotFound, message: `no ${path}` });
   const bytesAt = (path: string) => {
-    const held = contents[path];
+    const held = contents[path] ?? other;
     return typeof held === "string" ? new TextEncoder().encode(held) : held;
   };
   return {

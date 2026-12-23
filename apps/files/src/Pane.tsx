@@ -1,3 +1,4 @@
+import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { byteSize } from "@domicile-desktop/sdk-component-library/byte-size";
 import { DetailList } from "@domicile-desktop/sdk-component-library/DetailList";
 import { EmptyState } from "@domicile-desktop/sdk-component-library/EmptyState";
@@ -19,6 +20,7 @@ import { OpenWith } from "./OpenWith";
 import { crumbsOf, parentOf } from "./place";
 import { Thumb, ThumbSize } from "./Thumb";
 import { when } from "./when";
+import { countOf } from "./words";
 
 /** How many of many picks are drawn. */
 const STACKED = 3;
@@ -32,6 +34,9 @@ type Props = {
   home: string;
   now: number;
   onOpen: FileAct["onOpen"];
+  /** Moves the picks from the trash to where they were. */
+  onPutBack: () => void;
+  onTrash: () => void;
   picked: readonly Entry[];
   previews: Previews;
   service: Pick<FilesService, "openers">;
@@ -47,7 +52,7 @@ export const Pane = ({ around, picked, ...one }: Props) => {
         <One {...one} entry={entry} key={entry.path} />
       )}
       {entry !== undefined && others.length > 0 && (
-        <Many picked={picked} previews={one.previews} />
+        <Many {...one} picked={picked} />
       )}
     </aside>
   );
@@ -65,7 +70,7 @@ const None = ({ around }: Pick<Props, "around">) =>
       <span aria-hidden className={folderStyles}>
         <FolderIcon size={128} weight="fill" />
       </span>
-      <Titled title={around.name}>{itemsOf(around.count)}</Titled>
+      <Titled title={around.name}>{countOf(around.count)}</Titled>
     </>
   );
 
@@ -74,6 +79,7 @@ const One = ({
   home,
   now,
   onOpen,
+  onPutBack,
   previews,
   service,
 }: Omit<Props, "around" | "picked"> & { entry: Entry }) => {
@@ -88,11 +94,13 @@ const One = ({
           ? `${kindOf(entry)}, ${byteSize(entry.size)}`
           : kindOf(entry)}
       </Titled>
-      {entry.was === undefined && (
-        <span>
+      <span>
+        {entry.was === undefined ? (
           <OpenWith entry={entry} onOpen={onOpen} service={service} />
-        </span>
-      )}
+        ) : (
+          <PutBack onPutBack={onPutBack} />
+        )}
+      </span>
       <DetailList
         rows={[
           ...(entry.changed === undefined
@@ -120,7 +128,18 @@ const One = ({
   );
 };
 
-const Many = ({ picked, previews }: Pick<Props, "picked" | "previews">) => (
+const PutBack = ({ onPutBack }: Pick<Props, "onPutBack">) => (
+  <Button onClick={onPutBack} size="sm">
+    Put back
+  </Button>
+);
+
+const Many = ({
+  onPutBack,
+  onTrash,
+  picked,
+  previews,
+}: Pick<Props, "onPutBack" | "onTrash" | "picked" | "previews">) => (
   <>
     <span className={stackStyles}>
       {stackOf(picked).map((entry) => (
@@ -133,10 +152,19 @@ const Many = ({ picked, previews }: Pick<Props, "picked" | "previews">) => (
         </span>
       ))}
     </span>
-    <Titled title={itemsOf(picked.length)}>
+    <Titled title={countOf(picked.length)}>
       {picked.some(({ kind }) => kind === EntryKind.File) &&
         byteSize(picked.reduce((total, { size }) => total + size, 0))}
     </Titled>
+    <span>
+      {picked.every(({ was }) => was === undefined) ? (
+        <Button onClick={onTrash} size="sm" variant="dangerGhost">
+          Move to trash
+        </Button>
+      ) : (
+        <PutBack onPutBack={onPutBack} />
+      )}
+    </span>
   </>
 );
 
@@ -159,9 +187,6 @@ const Titled = ({
     <span className={detailStyles}>{children}</span>
   </span>
 );
-
-const itemsOf = (count: number): string =>
-  count === 1 ? "1 item" : `${count} items`;
 
 const paneStyles = flex({
   blockSize: "100%",

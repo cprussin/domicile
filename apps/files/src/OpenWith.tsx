@@ -1,13 +1,13 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { Menu } from "@domicile-desktop/sdk-component-library/Menu";
 import { CaretDownIcon } from "@phosphor-icons/react/dist/ssr/CaretDown";
-import { useEffect, useState } from "react";
 
 import { hstack } from "../styled-system/patterns";
 import type { Entry } from "./entry";
 import { EntryKind } from "./entry";
 import type { FileAct } from "./file-act";
-import type { FilesService, Opener, Openers } from "./files-service";
+import type { FilesService, Opener } from "./files-service";
+import { useOpeners } from "./useOpeners";
 
 type Props = {
   entry: Entry;
@@ -101,31 +101,6 @@ const Apps = ({ apps, onPick, trigger }: AppsProps) => (
     ))}
   </Menu>
 );
-
-const NO_OPENERS: Openers = { apps: [], known: false };
-
-/** The apps that open the file at `path`: none until the service tells. */
-const useOpeners = (service: Props["service"], path: string): Openers => {
-  const [openers, setOpeners] = useState(NO_OPENERS);
-  useEffect(() => {
-    let current = true;
-    service.openers(path).then(
-      (found) => {
-        if (current) {
-          setOpeners(found);
-        }
-      },
-      (error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: a double click still opens it; say why
-        console.error(`cannot tell what opens ${path}`, error);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [path, service]);
-  return openers;
-};
 
 // A long name puts what follows it on the next line.
 const openStyles = hstack({ flexWrap: "wrap", gap: 1.5, minInlineSize: 0 });

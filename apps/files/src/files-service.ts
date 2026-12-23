@@ -10,19 +10,49 @@ import {
 import type { z } from "zod";
 
 import type {
+  failureSchema,
   hitSchema,
   itemSchema,
+  moveSchema,
   openerSchema,
   trashedItemSchema,
   troubleSchema,
 } from "./files-wire-schemas";
 import { filesEventSchema, filesReplySchema } from "./files-wire-schemas";
-import type { FilesRequest, Query } from "./files-wire-types";
+import type { Clash, FilesRequest, Query } from "./files-wire-types";
 
 export type Item = z.output<typeof itemSchema>;
 export type TrashedItem = z.output<typeof trashedItemSchema>;
 export type Hit = z.output<typeof hitSchema>;
 export type Trouble = z.output<typeof troubleSchema>;
+
+/** Where an item was and where it is. */
+export type Move = z.output<typeof moveSchema>;
+/** What was not done to an item, and why. */
+export type Failure = z.output<typeof failureSchema>;
+
+/** What was done to some items: each is in one of the two. */
+export type Moved = { failed: readonly Failure[]; moved: readonly Move[] };
+
+/** A move's or copy's end. */
+export type Transferred = Moved & {
+  /** What was in the way, now in the trash. */
+  replaced: readonly Move[];
+};
+
+/** A move or copy to make. */
+export type Transfer = {
+  clash: Clash;
+  into: string;
+  paths: readonly string[];
+  type: "copy" | "move";
+};
+
+/** A move or copy under way. */
+export type Transferring = {
+  cancel: () => void;
+  done: Promise<Transferred>;
+};
 
 /** What a folder holds, in no order. */
 export type Listing = {
@@ -61,11 +91,17 @@ export type Openers = {
 
 /** What the app asks of the service. Paths are absolute. */
 export type FilesService = {
+  /** Deletes each item forever, and gives those it could not. */
+  delete: (paths: readonly string[]) => Promise<readonly Failure[]>;
   /** Keeps a small PNG, in base64, as the thumbnail of a file. */
   keepThumbnail: (path: string, picture: string) => Promise<void>;
   list: (folder: string) => Promise<Listing>;
   listTrash: () => Promise<Trash>;
   openers: (path: string) => Promise<Openers>;
+  /** Moves each trashed item back to where it was. */
+  putBack: (paths: readonly string[]) => Promise<Moved>;
+  /** Gives an item a new name in its folder, and gives its new path. */
+  rename: (path: string, name: string) => Promise<string>;
   /** Looks in `folder` and every folder in it, giving finds as they come. */
   search: (
     folder: string,
@@ -74,6 +110,13 @@ export type FilesService = {
   ) => Searching;
   /** A file's kept thumbnail, a PNG in base64. */
   thumbnail: (path: string) => Promise<string | undefined>;
+  /** Moves or copies, telling how many bytes of how many it has copied. */
+  transfer: (
+    transfer: Transfer,
+    onProgress: (done: number, total: number) => void,
+  ) => Transferring;
+  /** Puts each item in the trash. `at` is the local time. */
+  trash: (paths: readonly string[], at: string) => Promise<Moved>;
 };
 
 /**
@@ -82,6 +125,7 @@ export type FilesService = {
  */
 export const spawnedFilesService = (spawn: Spawn): FilesService => {
   const searches = new Map<number, (hits: readonly Hit[]) => void>();
+  const transfers = new Map<number, (done: number, total: number) => void>();
   const { ask, send } = framedClient<
     FilesRequest,
     z.output<typeof filesReplySchema>,
@@ -91,6 +135,8 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
     onEvent: (event) => {
       if (event.type === "found") {
         searches.get(event.search)?.(event.hits);
+      } else {
+        transfers.get(event.transfer)?.(event.done, event.total);
       }
     },
     parseEvent: (message) => filesEventSchema.parse(message),
@@ -104,12 +150,17 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
     });
   };
   return {
+    delete: async (paths) =>
+      (await ask({ paths, type: "delete" }, "deleted")).failed,
     keepThumbnail: async (path, picture) => {
       await ask({ path, picture, type: "keep_thumbnail" }, "thumbnail_kept");
     },
     list: (folder) => ask({ folder, type: "list" }, "listing"),
     listTrash: () => ask({ type: "list_trash" }, "trash"),
     openers: (path) => ask({ path, type: "openers" }, "openers"),
+    putBack: (paths) => ask({ paths, type: "put_back" }, "moved"),
+    rename: async (path, name) =>
+      (await ask({ name, path, type: "rename" }, "renamed")).path,
     search: (folder, query, onFound) => {
       const { id, reply } = send({ folder, query, type: "search" });
       searches.set(id, onFound);
@@ -130,6 +181,25 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
     },
     thumbnail: async (path) =>
       (await ask({ path, type: "thumbnail" }, "thumbnail")).picture,
+    transfer: (transfer, onProgress) => {
+      const { id, reply } = send(transfer);
+      transfers.set(id, onProgress);
+      return {
+        cancel: cancel(id),
+        done: reply
+          .then((answer) => {
+            if (answer.type === "transferred") {
+              return answer;
+            } else {
+              throw new Error(`The files service answered ${answer.type}`);
+            }
+          })
+          .finally(() => {
+            transfers.delete(id);
+          }),
+      };
+    },
+    trash: (paths, at) => ask({ at, paths, type: "trash" }, "moved"),
   };
 };
 

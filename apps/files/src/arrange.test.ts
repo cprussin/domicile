@@ -1,0 +1,153 @@
+import { describe, expect, it } from "bun:test";
+import { Err, Ok } from "@cprussin/option-result";
+import { SystemErrorKind } from "@domicile-desktop/sdk/system";
+
+import { arranger, localTime } from "./arrange";
+import { fakeFolders } from "./fake-files";
+import type { Move, Transfer, Transferred } from "./files-service";
+import { nameOf } from "./place";
+
+const NOW = new Date(2026, 11, 22, 21, 5, 9).getTime();
+
+/** An arranger whose service does all it is asked, in `asked`. */
+const arranging = (
+  taken: readonly string[] = [],
+  end?: Partial<Transferred>,
+) => {
+  const asked: unknown[] = [];
+  let started = false;
+  const into = (folder: string, paths: readonly string[]): readonly Move[] =>
+    paths.map((from) => ({ from, to: `${folder}/${nameOf(from)}` }));
+  const arrange = arranger({
+    clock: () => NOW,
+    folders: fakeFolders({
+      create: (path) => {
+        asked.push(["create", path]);
+        return Promise.resolve(
+          taken.includes(path)
+            ? Err({ kind: SystemErrorKind.AlreadyExists, message: "taken" })
+            : Ok("created"),
+        );
+      },
+    }),
+    service: {
+      putBack: (paths) => {
+        asked.push(["put back", ...paths]);
+        return Promise.resolve({ failed: [], moved: into("/was", paths) });
+      },
+      rename: (path, name) => {
+        asked.push(["rename", path, name]);
+        return Promise.resolve(`/f/${name}`);
+      },
+      transfer: ({ into: folder, paths, type }: Transfer) => {
+        asked.push([type, folder, ...paths]);
+        const first = !started;
+        started = true;
+        return {
+          cancel: () => undefined,
+          done: Promise.resolve({
+            failed: [],
+            moved: into(folder, paths),
+            replaced: [],
+            ...(first ? end : {}),
+          }),
+        };
+      },
+      trash: (paths, at) => {
+        asked.push(["trash", at, ...paths]);
+        return Promise.resolve({ failed: [], moved: into("/trash", paths) });
+      },
+    },
+  });
+  /** What the undo of `done` asks. */
+  const undone = async (undo: (() => Promise<unknown>) | undefined) => {
+    asked.length = 0;
+    await undo?.();
+    return asked;
+  };
+  return { arrange, asked, undone };
+};
+
+const move = (paths: readonly string[], type: "copy" | "move" = "move") => ({
+  clash: { type: "refuse" as const },
+  into: "/g",
+  paths,
+  type,
+});
+
+describe(arranger, () => {
+  it("trashes at the local time, and undoes it by putting back", async () => {
+    const { arrange, asked, undone } = arranging();
+    const { paths, undo } = await arrange.trash(["/f/a"]);
+    expect(asked).toEqual([["trash", "2026-12-22T21:05:09", "/f/a"]]);
+    expect(paths).toEqual(["/trash/a"]);
+    expect(await undone(undo)).toEqual([["put back", "/trash/a"]]);
+  });
+
+  it("undoes a move folder by folder", async () => {
+    const { arrange, undone } = arranging();
+    const { undo } = await arrange.transfer(
+      move(["/f/a", "/h/b", "/f/c"]),
+      () => undefined,
+    ).done;
+    expect(await undone(undo)).toEqual([
+      ["move", "/f", "/g/a", "/g/c"],
+      ["move", "/h", "/g/b"],
+    ]);
+  });
+
+  it("gives one that got a new name its old one, and brings back what it replaced", async () => {
+    const { arrange, undone } = arranging([], {
+      moved: [{ from: "/f/a", to: "/g/a (2)" }],
+      replaced: [{ from: "/g/b", to: "/trash/b" }],
+    });
+    const { undo } = await arrange.transfer(move(["/f/a"]), () => undefined)
+      .done;
+    expect(await undone(undo)).toEqual([
+      ["move", "/f", "/g/a (2)"],
+      ["rename", "/f/a (2)", "a"],
+      ["put back", "/trash/b"],
+    ]);
+  });
+
+  it("undoes a copy by trashing it", async () => {
+    const { arrange, undone } = arranging();
+    const { undo } = await arrange.transfer(
+      move(["/f/a"], "copy"),
+      () => undefined,
+    ).done;
+    expect(await undone(undo)).toEqual([
+      ["trash", "2026-12-22T21:05:09", "/g/a"],
+    ]);
+  });
+
+  it("has nothing to undo when nothing was done", async () => {
+    const failed = [{ path: "/f/a", trouble: "taken" as const, why: "" }];
+    const { arrange } = arranging([], { failed, moved: [] });
+    expect(
+      await arrange.transfer(move(["/f/a"]), () => undefined).done,
+    ).toEqual({ failed, paths: [], undo: undefined });
+  });
+
+  it("renames, and undoes it", async () => {
+    const { arrange, undone } = arranging();
+    const { paths, undo } = await arrange.rename("/f/a", "b");
+    expect(paths).toEqual(["/f/b"]);
+    expect(await undone(undo)).toEqual([["rename", "/f/b", "a"]]);
+  });
+
+  it("makes a folder with a free name", async () => {
+    const { arrange, undone } = arranging(["/f/New folder"]);
+    const { paths, undo } = await arrange.newFolder("/f");
+    expect(paths).toEqual(["/f/New folder (2)"]);
+    expect(await undone(undo)).toEqual([
+      ["trash", "2026-12-22T21:05:09", "/f/New folder (2)"],
+    ]);
+  });
+});
+
+describe(localTime, () => {
+  it("is the user's clock, with no zone", () => {
+    expect(localTime(NOW)).toBe("2026-12-22T21:05:09");
+  });
+});

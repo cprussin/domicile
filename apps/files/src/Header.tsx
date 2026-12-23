@@ -12,6 +12,7 @@ import { SortAscendingIcon } from "@phosphor-icons/react/dist/ssr/SortAscending"
 import { css } from "../styled-system/css";
 import { hstack } from "../styled-system/patterns";
 import { Crumbs } from "./Crumbs";
+import type { Carried } from "./drag";
 import { Sort } from "./entry";
 import type { Place } from "./place";
 import type { PlaceItem } from "./place-items";
@@ -35,7 +36,12 @@ type Props = {
   home: string;
   items: readonly (readonly PlaceItem[])[];
   look: Look;
+  onDrop: (place: Place, carried: Carried) => void;
+  /** Empties the trash, when it shows and holds something. */
+  onEmpty: (() => void) | undefined;
   onLook: (look: Look) => void;
+  /** Makes a folder in the one shown, if one is. */
+  onNewFolder: (() => void) | undefined;
   onPlace: (place: Place) => void;
   onStep: (by: -1 | 1) => void;
   /** Which ways Back and Forward go. */
@@ -48,7 +54,10 @@ export const Header = ({
   home,
   items,
   look,
+  onDrop,
+  onEmpty,
   onLook,
+  onNewFolder,
   onPlace,
   onStep,
   steps,
@@ -74,7 +83,19 @@ export const Header = ({
         <ArrowRightIcon size={14} />
       </IconButton>
     </span>
-    <Crumbs at={at} home={home} onPlace={onPlace} />
+    <Crumbs at={at} home={home} onDrop={onDrop} onPlace={onPlace} />
+    {onEmpty !== undefined && (
+      <Button onClick={onEmpty} size="sm" variant="dangerGhost">
+        Empty trash
+      </Button>
+    )}
+    {onNewFolder !== undefined && (
+      <span className={newFolderStyles}>
+        <Button onClick={onNewFolder} size="sm" variant="ghost">
+          New folder
+        </Button>
+      </span>
+    )}
     <span className={placesStyles}>
       <Menu
         trigger={
@@ -171,11 +192,13 @@ const labelOf = (sort: Sort): string =>
   SORTS.find((each) => each.sort === sort)?.label ?? "";
 
 /** As `App`'s: too narrow for the sidebar. */
-const NARROW = "@container (max-width: 42rem)";
+const NARROW = "@container app (max-width: 42rem)";
 
 const headerStyles = hstack({
   [NARROW]: { paddingInline: 3 },
   borderBlockEnd: "1px solid {colors.divider}",
+  containerName: "header",
+  containerType: "inline-size",
   flexShrink: 0,
   gap: 2,
   minBlockSize: 14,
@@ -185,8 +208,13 @@ const headerStyles = hstack({
 const stepStyles = css({ display: "flex", flexShrink: 0 });
 
 /** As `App`'s: too narrow for the preview. */
-const SNUG = "@container (max-width: 60rem)";
+const SNUG = "@container app (max-width: 60rem)";
 
 const previewStyles = css({ [SNUG]: { display: "none" }, display: "flex" });
+
+/** Too little room beside the folder's name. */
+const TIGHT = "@container header (max-width: 36rem)";
+
+const newFolderStyles = css({ [TIGHT]: { display: "none" }, flexShrink: 0 });
 
 const placesStyles = css({ [NARROW]: { display: "block" }, display: "none" });

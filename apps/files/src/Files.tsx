@@ -25,6 +25,8 @@ export type FilesProps = {
   entries: readonly Entry[];
   /** The path of the one entry Tab goes to. */
   focusable: string | undefined;
+  /** The path of the one being given a new name. */
+  naming: string | undefined;
   /** The paths picked. */
   paths: ReadonlySet<string>;
   thumbnails: Thumbnails;

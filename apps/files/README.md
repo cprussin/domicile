@@ -11,6 +11,10 @@ domicile open --app .vite/app/files.js
   and changes folders, over stdin and stdout.
 - Recent is the files changed in the last 30 days loose in the home or in the
   user's folders, such as Documents.
+- Every change but deleting forever can be undone, from its toast or with
+  Ctrl+Z, until the window closes.
+- Files are cut, copied and dragged between its windows only: other apps get
+  their paths as text.
 - How files are shown (grid or list, sort, hidden files) is kept for the next
   window.
 
@@ -23,6 +27,9 @@ domicile open --app .vite/app/files.js
 | `src/usePlace.ts` | What the place shown holds, kept up to date. |
 | `src/App.tsx` | The window. |
 | `src/Files.tsx` | A place's files, as a grid or a list. |
+| `src/arrange.ts` | Moves, renames and trashes files, each with what undoes it. |
+| `src/useArrange.ts` | The same, with toasts and questions. |
+| `src/drag.ts`, `src/clip.ts` | Files dragged, and files cut or copied. |
 | `icons/` | The app icon and the launcher preview. |
 
 ## Build and test

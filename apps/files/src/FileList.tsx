@@ -2,6 +2,8 @@ import { byteSize } from "@domicile-desktop/sdk-component-library/byte-size";
 import { memo } from "react";
 
 import { css, cx } from "../styled-system/css";
+import { DROPPING } from "./drop-props";
+import { EntryName } from "./EntryName";
 import type { Entry } from "./entry";
 import { EntryKind, kindOf, Sort } from "./entry";
 import type { FilesProps } from "./Files";
@@ -30,6 +32,7 @@ export const FileList = ({
   act,
   entries,
   focusable,
+  naming,
   now,
   onSort,
   paths,
@@ -61,6 +64,7 @@ export const FileList = ({
           entry={entry}
           focusable={entry.path === focusable}
           key={entry.path}
+          naming={entry.path === naming}
           now={now}
           picked={paths.has(entry.path)}
           thumbnails={thumbnails}
@@ -74,20 +78,23 @@ type RowProps = {
   act: FileAct;
   entry: Entry;
   focusable: boolean;
+  naming: boolean;
   now: number;
   picked: boolean;
   thumbnails: Thumbnails;
 };
 
 const Row = memo(
-  ({ act, entry, focusable, now, picked, thumbnails }: RowProps) => (
+  ({ act, entry, focusable, naming, now, picked, thumbnails }: RowProps) => (
     <div
       className={cx(columnStyles, rowStyles)}
-      {...optionProps(entry, { focusable, picked }, act)}
+      {...optionProps(entry, { focusable, naming, picked }, act)}
     >
       <span className={nameStyles}>
         <Thumb entry={entry} size={ThumbSize.Row} thumbnails={thumbnails} />
-        <span className={cutStyles}>{entry.name}</span>
+        <span className={cutStyles}>
+          <EntryName entry={entry} naming={naming} onName={act.onName} />
+        </span>
       </span>
       <span className={cx(cutStyles, detailStyles)}>
         {entry.changed === undefined ? "" : when(entry.changed, now)}
@@ -145,6 +152,7 @@ const columnHeadStyles = css({
 });
 
 const rowStyles = css({
+  ...DROPPING,
   "&:hover:not([aria-selected=true])": { backgroundColor: "fillSubtle" },
   "&[aria-selected=true]": { backgroundColor: "accentTint" },
   borderRadius: "lg",

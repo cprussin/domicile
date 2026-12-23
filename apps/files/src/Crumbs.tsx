@@ -1,16 +1,20 @@
 import { CaretRightIcon } from "@phosphor-icons/react/dist/ssr/CaretRight";
 
 import { css } from "../styled-system/css";
+import type { Carried } from "./drag";
+import { DROPPING, takingIn } from "./drop-props";
 import { crumbsOf, Place, PlaceKind } from "./place";
 
 type Props = {
   at: Place;
   home: string;
+  /** Puts files in a place. */
+  onDrop: (place: Place, carried: Carried) => void;
   onPlace: (place: Place) => void;
 };
 
 /** The folders down to the one shown, each of which can be gone to. */
-export const Crumbs = ({ at, home, onPlace }: Props) => (
+export const Crumbs = ({ at, home, onDrop, onPlace }: Props) => (
   <nav aria-label="Path" className={crumbsStyles}>
     {stopsOf(at, home).map(({ name, place }, index, all) => (
       <span className={crumbStyles} key={`${index} ${name}`}>
@@ -22,6 +26,7 @@ export const Crumbs = ({ at, home, onPlace }: Props) => (
             onPlace(place);
           }}
           type="button"
+          {...takingIn(place, onDrop)}
         >
           {name}
         </button>
@@ -50,8 +55,8 @@ const stopsOf = (
   }
 };
 
-/** As `App`'s: too narrow for more than the folder shown. */
-const NARROW = "@container (max-width: 42rem)";
+/** As `Header`'s: room for no more than the folder shown. */
+const TIGHT = "@container header (max-width: 36rem)";
 
 const crumbsStyles = css({
   alignItems: "center",
@@ -64,9 +69,9 @@ const crumbsStyles = css({
 // The folder shown is the last to be cut short.
 const crumbStyles = css({
   "& svg": { color: "muted", flexShrink: 0 },
-  "&:last-child svg": { [NARROW]: { display: "none" } },
+  "&:last-child svg": { [TIGHT]: { display: "none" } },
   "&:not(:last-child)": {
-    [NARROW]: { display: "none" },
+    [TIGHT]: { display: "none" },
     color: "muted",
     flexShrink: 2,
   },
@@ -76,6 +81,7 @@ const crumbStyles = css({
 });
 
 const buttonStyles = css({
+  ...DROPPING,
   _focusVisible: {
     outline: "{spacing.0.5} solid {colors.accent}",
     outlineOffset: -0.5,

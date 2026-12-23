@@ -1,3 +1,4 @@
+import type { Point } from "@domicile-desktop/sdk-component-library/ContextMenu";
 import type { Folders } from "@domicile-desktop/sdk-component-library/folders";
 import { steppedTo } from "@domicile-desktop/sdk-component-library/list-walk";
 import {
@@ -10,9 +11,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { css } from "../styled-system/css";
 import { grid, vstack } from "../styled-system/patterns";
+import type { Clip } from "./clip";
+import { clipText } from "./clip";
 import type { Desk } from "./desk";
+import type { Carried } from "./drag";
+import { carry as carryIn } from "./drag";
+import { DROPPING, takingIn } from "./drop-props";
 import type { Entry } from "./entry";
 import { EntryKind, sorted, visible } from "./entry";
+import { FileMenu } from "./FileMenu";
 import { Files } from "./Files";
 import type { Held } from "./file-act";
 import type { FilesService } from "./files-service";
@@ -20,9 +27,10 @@ import { Header } from "./Header";
 import type { Previews } from "./InsideView";
 import { Pane } from "./Pane";
 import {
-  crumbsOf,
+  folderNameOf,
   folderOf,
   Place,
+  PlaceKind,
   parentOf,
   stepped,
   steps,
@@ -30,6 +38,7 @@ import {
   visited,
 } from "./place";
 import { placeItems } from "./place-items";
+import { QuestionDialog } from "./QuestionDialog";
 import { QuickPreview } from "./QuickPreview";
 import { Sidebar } from "./Sidebar";
 import type { Selection } from "./selection";
@@ -42,6 +51,8 @@ import {
   within,
 } from "./selection";
 import type { Look, Store } from "./store";
+import { useArrange } from "./useArrange";
+import { useClipboard } from "./useClipboard";
 import { useFileKeys } from "./useFileKeys";
 import { ContentsKind, usePlace } from "./usePlace";
 
@@ -50,7 +61,17 @@ const TOAST_MS = 6000;
 
 const NO_ENTRIES: readonly Entry[] = [];
 
+/** A right click's menu, of a file or the folder shown. */
+type MenuShown = {
+  at: Point;
+  entry: Entry | undefined;
+  open: boolean;
+  /** What it does once it is gone, so the focus it returns stays put. */
+  after: (() => void) | undefined;
+};
+
 type Props = {
+  clip: Clip;
   /** The time now, in milliseconds since 1970. */
   clock?: () => number;
   desk: Desk;
@@ -67,6 +88,7 @@ type Props = {
  * window the places are in a menu.
  */
 export const App = ({
+  clip,
   clock = Date.now,
   desk,
   folders,
@@ -80,6 +102,8 @@ export const App = ({
   const [look, setLook] = useState(() => store.read());
   const [picked, setPicked] = useState<Selection>(NONE_PICKED);
   const [large, setLarge] = useState(false);
+  const [naming, setNaming] = useState<string | undefined>(undefined);
+  const [menu, setMenu] = useState<MenuShown | undefined>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
 
   const found = useUserFolders(folders, home);
@@ -103,13 +127,91 @@ export const App = ({
   const selection = useMemo(() => within(picked, order), [order, picked]);
 
   const chosen = entries.filter(({ path }) => selection.paths.has(path));
-  const single = chosen.length === 1 ? chosen[0] : undefined;
-
   const shownFolder = folderOf(trail.at);
+  const single = chosen.length === 1 ? chosen[0] : undefined;
 
   const show = (next: Look) => {
     setLook(next);
     store.write(next);
+  };
+
+  const onArranged = useCallback((paths: readonly string[]) => {
+    setPicked(pickedAll(paths));
+  }, []);
+  const { arrange, question } = useArrange({
+    clock,
+    folders,
+    home,
+    onArranged,
+    service,
+    toasts,
+  });
+
+  /** Puts files in a place. */
+  const drop = useCallback(
+    (place: Place, { cut, paths }: Carried) => {
+      switch (place.kind) {
+        case PlaceKind.Folder: {
+          arrange.transfer(cut ? "move" : "copy", paths, place.path);
+          break;
+        }
+        case PlaceKind.Trash: {
+          arrange.trash(paths);
+          break;
+        }
+        case PlaceKind.Recent: {
+          throw new Error("Recent takes no files");
+        }
+      }
+    },
+    [arrange],
+  );
+  const paste = (carried: Carried) => {
+    if (shownFolder !== undefined) {
+      drop(Place.Folder(shownFolder), carried);
+      // What was cut is not there to paste again.
+      if (carried.cut) {
+        clip.write(undefined);
+      }
+    }
+  };
+  const carry = (cut: boolean) => {
+    const carried = { cut, paths: chosen.map(({ path }) => path) };
+    clip.write(carried);
+    copyText(clipText(carried));
+  };
+  const copyText = (text: string) => {
+    desk.copyText(text).catch((error: unknown) => {
+      // biome-ignore lint/suspicious/noConsole: the toast leaves out why
+      console.error("cannot copy", error);
+      toasts.add({
+        timeout: TOAST_MS,
+        title: "Couldn't copy that",
+        type: "danger",
+      });
+    });
+  };
+  const newFolder = () => {
+    if (shownFolder !== undefined) {
+      arrange.newFolder(shownFolder).then(setNaming, (error: unknown) => {
+        // biome-ignore lint/suspicious/noConsole: a bug, which nothing else tells
+        console.error("making a folder broke", error);
+      });
+    }
+  };
+  /** Trashes the picks: what is in the trash, or `forever`, is deleted. */
+  const remove = (forever: boolean) => {
+    if (chosen.length > 0) {
+      const paths = chosen.map(({ path }) => path);
+      if (forever || trail.at.kind === PlaceKind.Trash) {
+        arrange.deleteForever(paths);
+      } else {
+        arrange.trash(paths);
+      }
+    }
+  };
+  const putBack = () => {
+    arrange.putBack(chosen.map(({ path }) => path));
   };
 
   const go = useCallback((place: Place, pick: Selection = NONE_PICKED) => {
@@ -164,7 +266,48 @@ export const App = ({
     },
     [order],
   );
-  const act = useMemo(() => ({ onOpen: open, onPick: pick }), [open, pick]);
+  const drag = useCallback(
+    ({ path }: Entry, data: DataTransfer) => {
+      const paths = selection.paths.has(path)
+        ? order.filter((each) => selection.paths.has(each))
+        : [path];
+      setPicked((current) =>
+        current.paths.has(path) ? current : pickedOnly(path),
+      );
+      carryIn(data, { cut: true, paths });
+    },
+    [order, selection.paths],
+  );
+  const act = useMemo(
+    () => ({
+      onDrag: drag,
+      onDrop: (path: string, carried: Carried) => {
+        drop(Place.Folder(path), carried);
+      },
+      onMenu: (entry: Entry, at: Point) => {
+        setPicked((current) =>
+          current.paths.has(entry.path) ? current : pickedOnly(entry.path),
+        );
+        setMenu({ after: undefined, at, entry, open: true });
+      },
+      onName: ({ path }: Entry, name: string | undefined) => {
+        setNaming(undefined);
+        if (name !== undefined) {
+          arrange.rename(path, name);
+        }
+      },
+      onOpen: open,
+      onPick: pick,
+    }),
+    [arrange, drag, drop, open, pick],
+  );
+  /** Closes the menu, then runs `after` with the focus back in the files. */
+  const afterMenu = (after: () => void) => () => {
+    setMenu((shown) => shown && { ...shown, after, open: false });
+  };
+  const rename = () => {
+    setNaming(single?.was === undefined ? single?.path : undefined);
+  };
 
   const walk = (by: number, extend: boolean) => {
     const from =
@@ -180,9 +323,11 @@ export const App = ({
     onAll: () => {
       setPicked(pickedAll(order));
     },
+    onDelete: remove,
     onHidden: () => {
       show({ ...look, hidden: !look.hidden });
     },
+    onNewFolder: newFolder,
     onNone: () => {
       setPicked(NONE_PICKED);
     },
@@ -194,15 +339,24 @@ export const App = ({
     onPreview: () => {
       setLarge(single !== undefined);
     },
+    onRename: rename,
     onStep: walk,
     onTrail: step,
+    onUndo: arrange.undo,
     onUp: up,
+  });
+  useClipboard({
+    clip,
+    onPaste: paste,
+    paths:
+      trail.at.kind === PlaceKind.Trash ? [] : chosen.map(({ path }) => path),
   });
 
   // The focus goes with the pick, from another file or from nowhere.
   useEffect(() => {
     const { activeElement } = document;
     if (
+      naming === undefined &&
       selection.at !== undefined &&
       (activeElement === document.body ||
         activeElement?.getAttribute("role") === "option")
@@ -213,7 +367,7 @@ export const App = ({
         )
         ?.focus();
     }
-  }, [selection.at]);
+  }, [naming, selection.at]);
 
   return (
     <Toaster.Provider toastManager={toasts}>
@@ -223,7 +377,7 @@ export const App = ({
           data-preview={look.preview ? "" : undefined}
         >
           <div className={sidebarStyles}>
-            <Sidebar at={trail.at} items={items} onPlace={go} />
+            <Sidebar at={trail.at} items={items} onDrop={drop} onPlace={go} />
           </div>
           <main className={mainStyles}>
             <Header
@@ -231,7 +385,16 @@ export const App = ({
               home={home}
               items={items}
               look={look}
+              onDrop={drop}
+              onEmpty={
+                trail.at.kind === PlaceKind.Trash && held.length > 0
+                  ? () => {
+                      arrange.deleteForever(held.map(({ path }) => path));
+                    }
+                  : undefined
+              }
               onLook={show}
+              onNewFolder={shownFolder === undefined ? undefined : newFolder}
               onPlace={go}
               onStep={step}
               steps={steps(trail)}
@@ -242,7 +405,20 @@ export const App = ({
               onClick={() => {
                 setPicked(NONE_PICKED);
               }}
+              onContextMenu={(event) => {
+                if (shownFolder !== undefined) {
+                  event.preventDefault();
+                  setPicked(NONE_PICKED);
+                  setMenu({
+                    after: undefined,
+                    at: { x: event.clientX, y: event.clientY },
+                    entry: undefined,
+                    open: true,
+                  });
+                }
+              }}
               ref={scroller}
+              {...takingIn(trail.at, drop)}
             >
               <Files
                 act={act}
@@ -250,6 +426,7 @@ export const App = ({
                 entries={entries}
                 focusable={selection.at ?? order[0]}
                 look={look}
+                naming={naming}
                 now={clock()}
                 onHome={() => {
                   go(Place.Folder(home));
@@ -271,12 +448,16 @@ export const App = ({
                     ? undefined
                     : {
                         count: entries.length,
-                        name: crumbsOf(shownFolder, home).at(-1)?.name ?? "",
+                        name: folderNameOf(shownFolder, home),
                       }
                 }
                 home={home}
                 now={clock()}
                 onOpen={open}
+                onPutBack={putBack}
+                onTrash={() => {
+                  remove(false);
+                }}
                 picked={chosen}
                 previews={previews}
                 service={service}
@@ -296,6 +477,71 @@ export const App = ({
           previews={previews}
           service={service}
         />
+        {menu !== undefined && (
+          <FileMenu
+            act={{
+              onCopy: () => {
+                carry(false);
+              },
+              onCopyPath: () => {
+                copyText(chosen.map(({ path }) => path).join("\n"));
+              },
+              onCut: () => {
+                carry(true);
+              },
+              onDeleteForever: () => {
+                remove(true);
+              },
+              onNewFolder: afterMenu(newFolder),
+              onOpen: (app) => {
+                for (const entry of chosen) {
+                  open(entry, app);
+                }
+              },
+              onPaste: () => {
+                const carried = clip.read();
+                if (carried !== undefined) {
+                  paste(carried);
+                }
+              },
+              onPreview: afterMenu(() => {
+                setLarge(true);
+              }),
+              onPutBack: putBack,
+              onRename: afterMenu(rename),
+              onReveal: () => {
+                const parent = single && parentOf(single.path);
+                if (single !== undefined && parent !== undefined) {
+                  go(Place.Folder(parent), pickedOnly(single.path));
+                }
+              },
+              onTrash: () => {
+                remove(false);
+              },
+            }}
+            at={menu.at}
+            entry={menu.entry}
+            gathered={trail.at.kind !== PlaceKind.Folder}
+            onClose={() => {
+              setMenu((shown) => shown && { ...shown, open: false });
+            }}
+            onClosed={() => {
+              const { after } = menu;
+              setMenu(undefined);
+              if (after !== undefined) {
+                // The menu gives the focus back just after this.
+                setTimeout(() => {
+                  after();
+                });
+              }
+            }}
+            open={menu.open}
+            pastes={clip.read() !== undefined}
+            picked={chosen.length}
+            service={service}
+          />
+        )}
+        {question !== undefined && <QuestionDialog question={question} />}
         <TextToaster label="Messages" />
       </div>
     </Toaster.Provider>
@@ -312,6 +558,7 @@ const windowStyles = css({
   backgroundColor: "page",
   blockSize: "100%",
   color: "foreground",
+  containerName: "app",
   containerType: "inline-size",
   userSelect: "none",
 });
@@ -348,6 +595,7 @@ const mainStyles = vstack({
 const paneStyles = css({ [SNUG]: { display: "none" }, minBlockSize: 0 });
 
 const scrollerStyles = css({
+  ...DROPPING,
   flexGrow: 1,
   minBlockSize: 0,
   overflowY: "auto",

@@ -82,6 +82,7 @@
     "./file-glyphs": "./src/FilePicker/glyphs.ts",
     "./file-kind": "./src/FilePicker/file-kind.ts",
     "./file-request": "./src/FilePicker/file-request.ts",
+    "./file-stem": "./src/FilePicker/stem.ts",
     "./folders": "./src/FilePicker/folders.ts",
     "./font": "./src/fonts/font.ts",
     "./fonts/inter.css": "./src/fonts/inter.css",

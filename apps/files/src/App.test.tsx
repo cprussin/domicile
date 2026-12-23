@@ -1,7 +1,7 @@
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import { act, screen, waitFor, within } from "@testing-library/react";
-import { renderApp } from "./fake-app";
+import { listed, option, picked, renderApp } from "./fake-app";
 import { fakeFolders, item } from "./fake-files";
 
 // The first test pays the warm-up, and CI runs every task at once.
@@ -17,24 +17,6 @@ const TREE = {
     item(".profile"),
   ],
   "/home/me/Pictures": [item("lake.jpg"), item("river.jpg"), item("sea.jpg")],
-};
-
-const options = () =>
-  screen
-    .queryAllByRole("option")
-    .map((each) => each.getAttribute("aria-label"));
-
-const option = (name: string) => screen.findByRole("option", { name });
-
-const picked = () =>
-  screen
-    .queryAllByRole("option", { selected: true })
-    .map((each) => each.getAttribute("aria-label"));
-
-const listed = async (...names: string[]) => {
-  await waitFor(() => {
-    expect(options()).toEqual(names);
-  });
 };
 
 describe("App", () => {
@@ -91,24 +73,12 @@ describe("App", () => {
     });
 
     it("lists a folder again when it changes", async () => {
-      const heard: (() => void)[] = [];
-      const tree: Record<string, ReturnType<typeof item>[]> = {
-        [HOME]: [item("a")],
-      };
-      renderApp(tree, {
-        folders: fakeFolders({
-          watch: (_path, changed) => {
-            heard.push(changed);
-            return () => undefined;
-          },
-        }),
-      });
+      const { drive } = renderApp({ [HOME]: [item("a")] });
       await listed("a");
-      tree[HOME] = [item("a"), item("b")];
-      act(() => {
-        heard[0]?.();
+      await act(async () => {
+        await drive.folders.create(`${HOME}/b`);
       });
-      await listed("a", "b");
+      await listed("b", "a");
     });
   });
 

@@ -1,18 +1,14 @@
 // The app for the tests, over folders held in memory.
 
-import { mock } from "bun:test";
+import { expect, mock } from "bun:test";
 import type { Folders } from "@domicile-desktop/sdk-component-library/folders";
-import { render } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { App } from "./App";
+import { clipIn } from "./clip";
 import type { Tree } from "./fake-files";
-import {
-  fakeContents,
-  fakeFolders,
-  fakeService,
-  fakeStorage,
-} from "./fake-files";
+import { fakeContents, fakeDrive, fakeStorage } from "./fake-files";
 import type { FilesService } from "./files-service";
 import { storeIn } from "./store";
 
@@ -24,32 +20,48 @@ type Over = {
 
 /** The app at `/home/me`, over what `tree` holds. */
 export const renderApp = (tree: Tree, over: Over = {}) => {
+  const drive = fakeDrive(tree);
+  const { folders, service } = drive;
   const desk = {
+    copyText: mock((_text: string) => Promise.resolve()),
     open: mock((_path: string, _app?: string) => Promise.resolve()),
   };
-  const store = storeIn(fakeStorage());
+  const storage = fakeStorage();
+  const store = storeIn(storage);
   render(
     <App
+      clip={clipIn(storage)}
       desk={desk}
-      folders={over.folders ?? fakeFolders()}
+      folders={over.folders ?? folders}
       home="/home/me"
       previews={{
-        files: fakeContents({ ...emptyFilesOf(tree), ...over.contents }),
+        files: fakeContents(over.contents ?? {}, ""),
         thumbnails: {
           keep: () => Promise.reject(new Error("no video has a frame")),
           of: () => Promise.resolve(undefined),
         },
       }}
-      service={{ ...fakeService(tree), ...over.service }}
+      service={{ ...service, ...over.service }}
       store={store}
     />,
   );
-  return { desk, store, user: userEvent.setup() };
+  return { desk, drive, store, user: userEvent.setup() };
 };
 
-const emptyFilesOf = (tree: Tree): Record<string, string> =>
-  Object.fromEntries(
-    Object.entries(tree).flatMap(([folder, items]) =>
-      items.map(({ name }) => [`${folder}/${name}`, ""]),
-    ),
-  );
+export const options = () =>
+  screen
+    .queryAllByRole("option")
+    .map((each) => each.getAttribute("aria-label"));
+
+export const option = (name: string) => screen.findByRole("option", { name });
+
+export const picked = () =>
+  screen
+    .queryAllByRole("option", { selected: true })
+    .map((each) => each.getAttribute("aria-label"));
+
+export const listed = async (...names: string[]) => {
+  await waitFor(() => {
+    expect(options()).toEqual(names);
+  });
+};

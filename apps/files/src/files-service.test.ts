@@ -42,6 +42,64 @@ describe(spawnedFilesService, () => {
     expect(found).toEqual([hit]);
   });
 
+  it("moves, telling how far it is", async () => {
+    const heard: unknown[] = [];
+    const { asked, hosts } = await asking((service) =>
+      service.transfer(
+        {
+          clash: { type: "refuse" },
+          into: "/g",
+          paths: ["/f/a"],
+          type: "move",
+        },
+        (done, total) => heard.push([done, total]),
+      ),
+    );
+    expect(hosts[0]?.sent).toEqual([
+      {
+        clash: { type: "refuse" },
+        id: 1,
+        into: "/g",
+        paths: ["/f/a"],
+        type: "move",
+      },
+    ]);
+    hosts[0]?.answer({ done: 5, total: 10, transfer: 1, type: "progress" });
+    hosts[0]?.answer({ done: 5, total: 10, transfer: 9, type: "progress" });
+    const end = {
+      failed: [],
+      moved: [{ from: "/f/a", to: "/g/a" }],
+      replaced: [],
+    };
+    hosts[0]?.answer({ ...end, id: 1, type: "transferred" });
+    expect(await asked.done).toMatchObject(end);
+    expect(heard).toEqual([[5, 10]]);
+  });
+
+  it("renames, trashes, puts back and deletes", async () => {
+    const { asked, hosts } = await asking((service) => ({
+      back: service.putBack(["/t/a"]),
+      gone: service.delete(["/a"]),
+      renamed: service.rename("/a", "b"),
+      trashed: service.trash(["/a"], "2026-12-22T21:30:00"),
+    }));
+    expect(hosts[0]?.sent).toEqual([
+      { id: 1, paths: ["/t/a"], type: "put_back" },
+      { id: 2, paths: ["/a"], type: "delete" },
+      { id: 3, name: "b", path: "/a", type: "rename" },
+      { at: "2026-12-22T21:30:00", id: 4, paths: ["/a"], type: "trash" },
+    ]);
+    const failed = [{ path: "/a", trouble: "in_use", why: "held" }];
+    hosts[0]?.answer({ failed: [], id: 1, moved: [], type: "moved" });
+    hosts[0]?.answer({ failed, id: 2, type: "deleted" });
+    hosts[0]?.answer({ id: 3, path: "/b", type: "renamed" });
+    hosts[0]?.answer({ failed: [], id: 4, moved: [], type: "moved" });
+    expect(await asked.back).toMatchObject({ failed: [], moved: [] });
+    expect(await asked.gone).toMatchObject(failed);
+    expect(await asked.renamed).toBe("/b");
+    expect(await asked.trashed).toMatchObject({ failed: [], moved: [] });
+  });
+
   it("tells the apps that open a file", async () => {
     const { asked, hosts } = await asking((service) => service.openers("/a"));
     expect(hosts[0]?.sent).toEqual([{ id: 1, path: "/a", type: "openers" }]);

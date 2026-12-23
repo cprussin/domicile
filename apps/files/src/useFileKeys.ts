@@ -5,20 +5,26 @@ import { columnsOf, stepIn } from "./grid-step";
 /** What the keys do to the files shown. */
 export type FileKeys = {
   onAll: () => void;
+  /** Moves the picks to the trash, or deletes them `forever`. */
+  onDelete: (forever: boolean) => void;
   onHidden: () => void;
+  onNewFolder: () => void;
   onNone: () => void;
   onOpen: () => void;
   onPreview: () => void;
+  onRename: () => void;
   /** Moves the pick by `by` entries, taking those between with `extend`. */
   onStep: (by: number, extend: boolean) => void;
   onTrail: (by: -1 | 1) => void;
+  onUndo: () => void;
   onUp: () => void;
 };
 
 /**
  * The keys of a file manager, wherever the focus is but in a text field, a
  * menu or a dialog: arrows (with Shift for a range), Home, End, Enter, Space,
- * Escape, Backspace or Alt+Up, Alt+Left and Alt+Right, Ctrl+A and Ctrl+H.
+ * Escape, Backspace or Alt+Up, Alt+Left and Alt+Right, F2, Delete (with
+ * Shift for good), Ctrl+A, Ctrl+H, Ctrl+Z and Ctrl+Shift+N.
  */
 export const useFileKeys = (keys: FileKeys) => {
   const latest = useRef(keys);
@@ -45,7 +51,9 @@ export const useFileKeys = (keys: FileKeys) => {
 /** Whether what has the focus takes `event`'s key itself. */
 const isTakenBy = ({ key, target }: KeyboardEvent): boolean =>
   target instanceof Element &&
-  (target.closest("input, textarea, [role=menu], [role=dialog]") !== null ||
+  (target.closest(
+    "input, textarea, [role=menu], [role=dialog]:not([data-toast])",
+  ) !== null ||
     ((key === "Enter" || key === " ") && target.closest("button") !== null));
 
 /** What `event`'s keys do, if anything. */
@@ -80,6 +88,12 @@ const actOf = (
       case "h": {
         return keys.onHidden;
       }
+      case "N": {
+        return keys.onNewFolder;
+      }
+      case "z": {
+        return keys.onUndo;
+      }
       default: {
         return undefined;
       }
@@ -99,6 +113,14 @@ const plainActOf = (
     }
     case " ": {
       return keys.onPreview;
+    }
+    case "Delete": {
+      return () => {
+        keys.onDelete(shiftKey);
+      };
+    }
+    case "F2": {
+      return keys.onRename;
     }
     case "Escape": {
       return keys.onNone;

@@ -56,6 +56,10 @@ export const crumbsOf = (path: string, home: string): readonly Crumb[] => {
     );
 };
 
+/** What the folder at `path` is called, such as "Home". */
+export const folderNameOf = (path: string, home: string): string =>
+  crumbsOf(path, home).at(-1)?.name ?? nameOf(path);
+
 /** The place shown, and those before and after it. */
 export type Trail = {
   readonly at: Place;
