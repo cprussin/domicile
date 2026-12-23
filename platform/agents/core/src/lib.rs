@@ -19,7 +19,6 @@
 pub mod accessibility;
 
 use std::collections::HashSet;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -36,6 +35,7 @@ use domicile_protocol::{
     KnownAgents, ListedWindow, PortalAnswer, PortalKind, RememberedAgent, SystemError,
     SystemErrorKind, AGENT_ACTIONS,
 };
+use domicile_xdg::whole_file;
 use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
 
@@ -567,10 +567,34 @@ impl KeptAgent {
 
 impl Remembered {
     /// The agents remembered at `path`. A file that cannot be read is logged
-    /// and read as none, so each agent asks again.
+    /// and read as none, so each agent asks again. One the disk failed to
+    /// give is left alone too: it may read well next time.
     fn load(path: Option<PathBuf>) -> Remembered {
-        let agents = path.as_deref().map(read).unwrap_or_default();
-        Remembered { path, agents }
+        let nobody = |path| Remembered {
+            path,
+            agents: Vec::new(),
+        };
+        let Some(path) = path else {
+            return nobody(None);
+        };
+        let bytes = match whole_file::read(&path) {
+            Ok(None) => return nobody(Some(path)),
+            Ok(Some(bytes)) => bytes,
+            Err(why) => {
+                tracing::error!(%why, path = %path.display(), "remembered agents unreadable; each asks again, and changes last only until the desktop restarts");
+                return nobody(None);
+            }
+        };
+        match serde_json::from_slice::<Kept>(&bytes) {
+            Ok(kept) => Remembered {
+                path: Some(path),
+                agents: kept.agents,
+            },
+            Err(why) => {
+                tracing::error!(%why, path = %path.display(), "remembered agents unreadable; each asks again");
+                nobody(Some(path))
+            }
+        }
     }
 
     fn has(&self, agent: &AskingAgent) -> bool {
@@ -623,33 +647,16 @@ impl Remembered {
     }
 }
 
-fn read(path: &Path) -> Vec<KeptAgent> {
-    let parsed = fs::read(path)
-        .map_err(|why| why.to_string())
-        .and_then(|bytes| serde_json::from_slice::<Kept>(&bytes).map_err(|why| why.to_string()));
-    match parsed {
-        Ok(kept) => kept.agents,
-        Err(why) => {
-            if path.exists() {
-                tracing::error!(%why, path = %path.display(), "remembered agents unreadable; each asks again");
-            }
-            Vec::new()
-        }
-    }
-}
-
 fn write(path: &Path, agents: &[KeptAgent]) -> io::Result<()> {
-    if let Some(directory) = path.parent() {
-        fs::create_dir_all(directory)?;
-    }
     let kept = Kept {
         agents: agents.to_vec(),
     };
-    fs::write(path, serde_json::to_vec(&kept)?)
+    whole_file::write(path, &serde_json::to_vec(&kept)?)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::sync::mpsc::{channel, Receiver};
 
     use domicile_protocol::{Capturing, PortalRequest, WindowKind};
@@ -1163,6 +1170,22 @@ mod tests {
         fs::write(&path, "not json").expect("written");
         let desk = desk(Some(path), PATIENCE);
         assert!(desk.door.known().remembered.is_empty());
+    }
+
+    #[test]
+    fn a_file_the_disk_fails_to_give_is_not_written_over() {
+        let state = tempfile::tempdir().expect("a temporary directory");
+        let path = state.path().join("agents.json");
+        // Reading a directory fails, as reading a file on a bad disk does.
+        fs::create_dir(&path).expect("made");
+        let mut remembered = Remembered::load(Some(path.clone()));
+        fs::remove_dir(&path).expect("removed");
+        fs::write(&path, "readable again").expect("written");
+
+        remembered.used(&"Claude".into(), 1);
+
+        assert!(remembered.has(&"Claude".into()));
+        assert_eq!(fs::read(&path).expect("read"), b"readable again");
     }
 
     #[test]

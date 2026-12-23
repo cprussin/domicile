@@ -297,6 +297,40 @@ fn a_desk_with_a_kept_certificate_is_ready_at_once_and_dials_again_when_the_rela
 }
 
 #[test]
+fn a_desk_whose_key_cannot_be_read_says_so_and_does_not_replace_it() {
+    let home = tempfile::tempdir().unwrap();
+    let relay = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (reaches, _asked) = reaching(home.path(), &relay);
+    let state = reaches.state.clone().unwrap();
+    let status = reaches.status.clone().unwrap();
+    // Reading a directory fails, as reading a file on a bad disk does.
+    std::fs::create_dir_all(&state).unwrap();
+
+    assert!(reach(reaches).is_err());
+
+    let problem = WebStatus::load(&status).unwrap().problem.unwrap();
+    assert!(
+        problem.starts_with("Can't read the desk's key: "),
+        "{problem}"
+    );
+    assert!(state.is_dir());
+}
+
+#[test]
+fn a_desk_whose_key_cannot_be_saved_is_reached_all_the_same() {
+    let home = tempfile::tempdir().unwrap();
+    let relay = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (mut reaches, _asked) = reaching(home.path(), &relay);
+    // Nothing can be made in `/proc`, as on a full disk.
+    reaches.state = Some("/proc/domicile/relay.json".into());
+
+    let desk = thread::spawn(move || reach(reaches).unwrap());
+    let _control = answered(&relay);
+
+    assert_eq!(desk.join().unwrap(), HOST);
+}
+
+#[test]
 fn a_desk_that_gets_no_certificate_says_so_keeps_its_key_and_tries_again_when_asked() {
     let home = tempfile::tempdir().unwrap();
     let relay = TcpListener::bind("127.0.0.1:0").unwrap();

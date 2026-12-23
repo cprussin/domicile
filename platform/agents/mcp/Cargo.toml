@@ -14,6 +14,7 @@ domicile-host = { path = "../../core/host" }
 domicile-protocol = { path = "../../core/protocol" }
 # The relay's wire, which `domicile mcp --relay` dials.
 domicile-relay = { path = "../relay" }
+domicile-xdg = { path = "../../system/xdg" }
 # Images in results; base64url in OAuth and ACME.
 base64.workspace = true
 ed25519-dalek = { version = "3", default-features = false }

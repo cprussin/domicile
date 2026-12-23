@@ -9,7 +9,6 @@ use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
@@ -17,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use domicile_protocol::{LogLevel, Subsystem};
 use domicile_relay::{hex, unhex, DeskSays, Opening, RelaySays, PATIENCE, PROOF_CONTEXT};
+use domicile_xdg::whole_file;
 use ed25519_dalek::{Signer, SigningKey};
 use rustls::crypto::aws_lc_rs::sign::any_supported_type;
 use rustls::pki_types::pem::PemObject;
@@ -465,9 +465,10 @@ impl KeptCertificate {
 }
 
 impl Kept {
-    /// What `path` keeps, or a new key when it keeps nothing readable.
-    pub fn load(path: Option<&Path>) -> Kept {
-        let read = path.and_then(|path| fs::read(path).ok());
+    /// What `path` keeps, or a new key when it keeps none. Fails when there
+    /// is a file it can't read, whose key a new one would replace.
+    pub fn load(path: Option<&Path>) -> io::Result<Kept> {
+        let read = path.map(whole_file::read).transpose()?.flatten();
         let kept: Option<Kept> = read.and_then(|bytes| match serde_json::from_slice(&bytes) {
             Ok(kept) => Some(kept),
             Err(why) => {
@@ -481,13 +482,13 @@ impl Kept {
                 None
             }
         });
-        match kept {
+        Ok(match kept {
             Some(kept) if kept.seed().is_some() => kept,
             _ => Kept {
                 seed: hex(&secret()),
                 ..Kept::default()
             },
-        }
+        })
     }
 
     pub fn seed(&self) -> Option<[u8; 32]> {
@@ -496,18 +497,10 @@ impl Kept {
 
     /// Writes this to `path`, readable only by its user.
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let fresh = path.with_extension("json.new");
-        fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&fresh)?
-            .write_all(&serde_json::to_vec_pretty(self).expect("it serializes"))?;
-        fs::rename(&fresh, path)
+        whole_file::write(
+            path,
+            &serde_json::to_vec_pretty(self).expect("it serializes"),
+        )
     }
 
     /// The certificate kept for `host`.
@@ -704,19 +697,33 @@ pub struct Reach {
 /// background: dialing again when it hangs up, and getting and renewing the
 /// certificate for its address. Returns the address once the relay answers.
 pub fn reach(reach: Reach) -> io::Result<String> {
-    let mut kept = Kept::load(reach.state.as_deref());
-    let seed = kept.seed().expect("a kept seed reads back");
     let told = Arc::new(Told {
         path: reach.status.clone(),
         telling: Mutex::new(Telling::default()),
     });
+    let mut kept = Kept::load(reach.state.as_deref()).inspect_err(|why| {
+        told.update(|telling| telling.relay = Some(format!("Can't read the desk's key: {why}")));
+    })?;
+    let seed = kept.seed().expect("a kept seed reads back");
     let dialed = first_dial(&reach.relay, &seed, &told);
     let host = dialed.host.clone();
     if kept.account.is_none() {
         kept.account = Some(hex(AccountKey::generate().pkcs8()));
     }
     if let Some(path) = &reach.state {
-        kept.save(path)?;
+        // Reached all the same: the address may be kept already, and one that
+        // isn't works until the desk restarts.
+        if let Err(why) = kept.save(path) {
+            crate::said::say(
+                Subsystem::Agents,
+                LogLevel::Error,
+                &format!(
+                    "could not keep the desk's address in {}, so it may change when the desk \
+                     restarts: {why}",
+                    path.display()
+                ),
+            );
+        }
     }
     let certificates = Arc::new(Certificates::default());
     let unusable = kept
@@ -1024,7 +1031,7 @@ mod tests {
     fn what_is_kept_reads_back_readable_only_by_its_user() {
         let directory = std::env::temp_dir().join(format!("domicile-kept-{}", std::process::id()));
         let path = directory.join("relay.json");
-        let mut kept = Kept::load(Some(&path));
+        let mut kept = Kept::load(Some(&path)).unwrap();
         assert!(kept.seed().is_some());
         kept.certificate = Some(KeptCertificate {
             host: "desk.relay.example".into(),
@@ -1038,7 +1045,7 @@ mod tests {
             std::os::unix::fs::PermissionsExt::mode(&mode) & 0o777,
             0o600
         );
-        let again = Kept::load(Some(&path));
+        let again = Kept::load(Some(&path)).unwrap();
         assert_eq!(again.seed(), kept.seed());
         let certificate = again.certificate_for("desk.relay.example").unwrap();
         assert_eq!(certificate.chain_pem, "chain");
@@ -1088,8 +1095,18 @@ mod tests {
     }
 
     #[test]
+    fn a_key_that_cannot_be_read_is_not_replaced() {
+        let state = tempfile::tempdir().unwrap();
+        // Reading a directory fails, as reading a file on a bad disk does.
+        assert!(Kept::load(Some(state.path())).is_err());
+    }
+
+    #[test]
     fn nothing_kept_is_a_new_key_each_time() {
-        assert_ne!(Kept::load(None).seed(), Kept::load(None).seed());
+        assert_ne!(
+            Kept::load(None).unwrap().seed(),
+            Kept::load(None).unwrap().seed()
+        );
     }
 
     #[test]

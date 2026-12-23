@@ -13,6 +13,7 @@ testing = ["zbus/p2p"]
 [dependencies]
 domicile-host = { path = "../../core/host" }
 domicile-protocol = { path = "../../core/protocol" }
+domicile-xdg = { path = "../../system/xdg" }
 # The restore tokens' file (see `src/restore.rs`), and a random token.
 libc = "0.2"
 serde_json.workspace = true
