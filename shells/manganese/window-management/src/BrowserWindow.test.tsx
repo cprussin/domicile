@@ -4728,7 +4728,11 @@ describe("the address bar's controls and the page behind them", () => {
       await chooseStrict();
 
       expect(errors.mock.calls).toStrictEqual([
-        ["Couldn't set ad blocking to strict for this site", refusal],
+        [
+          "[windows]",
+          "Couldn't set ad blocking to strict for this site",
+          refusal.stack,
+        ],
       ]);
       expect(browser()).toBeInTheDocument();
     } finally {

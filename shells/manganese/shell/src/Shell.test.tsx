@@ -3381,8 +3381,9 @@ describe("Shell", () => {
 
         expect(errors.mock.calls).toStrictEqual([
           [
+            "[desktop]",
             "could not switch the shortcuts inhibitor",
-            { kind: SystemErrorKind.Other, message: "no seat" },
+            JSON.stringify({ kind: SystemErrorKind.Other, message: "no seat" }),
           ],
         ]);
       } finally {

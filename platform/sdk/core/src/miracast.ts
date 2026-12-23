@@ -4,14 +4,16 @@
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import { z } from "zod";
-
 import type { CastBackend, CastTarget, Sending } from "./cast";
 import type { Dbus } from "./desktop/dbus";
 import type { Session } from "./desktop/session";
 import { watchAcrossLocks } from "./desktop/session";
+import { logger } from "./logger";
 import { eachOf } from "./streams";
 import type { DbusSignal, Listened, Listening, SystemError } from "./system";
 import { Bus, ListenedKind, WatchState } from "./system";
+
+const log = logger("sdk");
 
 const SERVICE = "com.domicile_desktop.Miracast";
 const PATH = "/com/domicile_desktop/Miracast";
@@ -169,8 +171,7 @@ const watchSinks = (
     names: new WatchState(),
   };
   followSinks(domicile, watch, listener).catch((error: unknown) => {
-    // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-    console.error("Failed to watch the Miracast TVs", error);
+    log.error("Failed to watch the Miracast TVs", error);
   });
   return () => {
     watch.changes.stop();
@@ -305,8 +306,7 @@ const playing = async (
   const stop = () => {
     call(domicile, "Stop", { body: [id], signature: "s" }).catch(
       (error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-        console.error("Failed to stop a Miracast cast", error);
+        log.error("Failed to stop a Miracast cast", error);
       },
     );
   };

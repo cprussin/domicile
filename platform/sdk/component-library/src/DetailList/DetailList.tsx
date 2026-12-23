@@ -1,3 +1,4 @@
+import { logger } from "@domicile-desktop/sdk/logger";
 import { CopyIcon } from "@phosphor-icons/react/dist/ssr/Copy";
 import { Fragment, useEffect, useState } from "react";
 
@@ -6,6 +7,8 @@ import { grid, hstack } from "../../styled-system/patterns";
 import { AnimatedCheckIcon } from "../AnimatedCheckIcon/AnimatedCheckIcon";
 import { IconButton } from "../IconButton/IconButton";
 import "../stylesheet";
+
+const log = logger("components");
 
 /** How long a copy button shows its check. */
 const COPIED_MS = 1500;
@@ -98,8 +101,7 @@ const CopyButton = ({ text }: { text: string }) => {
               setCopied(true);
             },
             (error: unknown) => {
-              // biome-ignore lint/suspicious/noConsole: surfacing a failed copy
-              console.error(`Failed to copy ${text}`, error);
+              log.error(`Failed to copy ${text}`, error);
             },
           );
         }}

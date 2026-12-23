@@ -2,6 +2,7 @@
 // compositor runs. See docs/architecture/NOTIFICATIONS.md.
 
 import type { Dbus } from "@domicile-desktop/sdk/desktop/dbus";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type {
   DbusSignal,
   Listened,
@@ -15,6 +16,8 @@ import { inboxAddress } from "./addresses";
 import type { Mail, MailNews } from "./gmail-api";
 import type { MailBrowser } from "./open-mail";
 import { openMail } from "./open-mail";
+
+const log = logger("gmail");
 
 /** The notification server's address on the session bus. */
 const SERVER = {
@@ -226,8 +229,7 @@ const listen = async (
     },
     Ok: (listening) => {
       follow(desk, shown, listening, open).catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: a broken listener leaves presses unanswered, with nothing else to tell
-        console.error("Stopped hearing presses of mail", error);
+        log.error("Stopped hearing presses of mail", error);
       });
     },
   });

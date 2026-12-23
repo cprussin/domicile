@@ -1,5 +1,8 @@
 import type { Files as FileCalls } from "@domicile-desktop/sdk/desktop/files";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { useEffect, useState } from "react";
+
+const log = logger("components");
 
 type Files = Pick<FileCalls, "read">;
 
@@ -36,8 +39,7 @@ const showPicture = (
     .then((read) => {
       read.match({
         Err: (error) => {
-          // biome-ignore lint/suspicious/noConsole: the picture stays unshown; say why
-          console.error(`cannot read the picture ${path}`, error);
+          log.error(`cannot read the picture ${path}`, error);
         },
         Ok: (bytes) => {
           if (current) {
@@ -48,8 +50,7 @@ const showPicture = (
       });
     })
     .catch((error: unknown) => {
-      // biome-ignore lint/suspicious/noConsole: the picture stays unshown; say why
-      console.error(`cannot read the picture ${path}`, error);
+      log.error(`cannot read the picture ${path}`, error);
     });
   return () => {
     current = false;

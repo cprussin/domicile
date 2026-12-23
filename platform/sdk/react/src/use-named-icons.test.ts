@@ -50,11 +50,13 @@ describe(useNamedIcons, () => {
     );
 
     const failures = () =>
-      logged.mock.calls.filter(([what]) => what === "Could not read the icons");
+      logged.mock.calls.filter(
+        ([, what]) => what === "Could not read the icons",
+      );
     await waitFor(() => {
       expect(failures()).toHaveLength(1);
     });
-    expect(String(failures()[0]?.[1])).toContain("no theme");
+    expect(String(failures()[0]?.[2])).toContain("no theme");
     expect([...result.current]).toStrictEqual([]);
     logged.mockRestore();
   });

@@ -1,8 +1,11 @@
+import { logger } from "@domicile-desktop/sdk/logger";
 import { appIdName } from "@domicile-desktop/system-apps/app-id-name";
 import type { AppsDesktop } from "@domicile-desktop/system-apps/apps-desktop";
 import type { DescribedApp } from "@domicile-desktop/system-apps/describe-apps";
 import { describeApps } from "@domicile-desktop/system-apps/describe-apps";
 import { useCallback, useEffect, useState } from "react";
+
+const log = logger("components");
 
 /** An application as a dialog or indicator shows it. */
 export type App = {
@@ -47,8 +50,7 @@ export const useApps = (
           });
         })
         .catch((error: unknown) => {
-          // biome-ignore lint/suspicious/noConsole: applications stay named by their ids; say why
-          console.error("Could not name the applications", error);
+          log.error("Could not name the applications", error);
         });
       return () => {
         current = false;

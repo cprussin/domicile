@@ -3,7 +3,10 @@
 
 import type { Option, Result } from "@cprussin/option-result";
 import { None, Some } from "@cprussin/option-result";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
+
+const log = logger("apps");
 
 /** How long to wait before asking again a site that gave no icon. */
 const RETRY_AFTER_MS = 60_000;
@@ -112,6 +115,5 @@ const lookedOf = (
   });
 
 const logged = (url: string, error: SystemError): void => {
-  // biome-ignore lint/suspicious/noConsole: surfacing a lookup that is retried later
-  console.error(`could not look for ${url}'s icon`, error);
+  log.error(`could not look for ${url}'s icon`, error);
 };

@@ -3,6 +3,7 @@
 // `parec` cannot use the server's own peak detection, so it records 1000 mono
 // samples a second and the peak is taken here.
 
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { Subprocess } from "@domicile-desktop/sdk/system";
 
 import type { Meter } from "./audio";
@@ -11,6 +12,8 @@ import { C_LOCALE } from "./pactl";
 import { peak } from "./peak";
 import { METER_APPLICATION } from "./reading";
 import type { AudioDesktop, Levels, Meters, Report } from "./sound-server";
+
+const log = logger("audio");
 
 /** High enough to catch transients, low enough to run one per device. */
 const RATE = 1000;
@@ -120,8 +123,7 @@ const record = (
       });
     })
     .catch((error: unknown) => {
-      // biome-ignore lint/suspicious/noConsole: a meter has no caller to return to
-      console.error("a level meter broke", error);
+      log.error("a level meter broke", error);
     });
   return made;
 };

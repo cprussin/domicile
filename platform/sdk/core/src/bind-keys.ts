@@ -17,7 +17,6 @@
 
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
-
 import type { Gestures } from "./desktop/gestures";
 import type { Keyboard } from "./desktop/keyboard";
 import type { Processes } from "./desktop/processes";
@@ -32,6 +31,7 @@ import {
 } from "./gesture-binding";
 import type { KeyAction, OneKeyAction } from "./key-action";
 import { KeyActionKind } from "./key-action";
+import { logger } from "./logger";
 import type { KeybindingsByMode, ShellKeybindings } from "./own-keybindings";
 import { inhibitedChords, ownKeybindings } from "./own-keybindings";
 import type {
@@ -42,6 +42,8 @@ import type {
 } from "./shell-command";
 import { eachOf } from "./streams";
 import type { Listening, SystemError } from "./system";
+
+const log = logger("sdk");
 
 /** The initial binding mode. */
 const DEFAULT_MODE = "default";
@@ -303,8 +305,7 @@ const grabEach = (
       grab(name);
       return true;
     } catch (error) {
-      // biome-ignore lint/suspicious/noConsole: the user fixes a keysym the layout cannot type, so the shell reports it
-      console.error(error);
+      log.error(error);
       return false;
     }
   });
@@ -347,14 +348,12 @@ const actionWords = (action: KeyAction): string => {
 
 /** Log that a pressed binding's command was not run. */
 const refusalToConsole = (why: string): void => {
-  // biome-ignore lint/suspicious/noConsole: the user fixes a binding whose command the shell does not run, so the shell reports it
-  console.error(why);
+  log.error(why);
 };
 
 /** Log that `domicile send-shell` cannot reach this page. */
 const reportToConsole = (error: SystemError): void => {
-  // biome-ignore lint/suspicious/noConsole: the keys still work, and the console is where the shell says `domicile send-shell` cannot reach it
-  console.error("this page cannot hear domicile send-shell", error);
+  log.error("this page cannot hear domicile send-shell", error);
 };
 
 /**

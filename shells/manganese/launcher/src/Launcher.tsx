@@ -5,6 +5,7 @@ import { ProfileChip } from "@domicile-desktop/manganese-browser/ProfileChip";
 import type { BrowserProfile } from "@domicile-desktop/sdk/desktop/browser";
 import type { FilePreview } from "@domicile-desktop/sdk/file-preview";
 import { FilePreviewKind } from "@domicile-desktop/sdk/file-preview";
+import { logger } from "@domicile-desktop/sdk/logger";
 import {
   WEBVIEW_FAVICON_CHANGE_EVENT,
   WEBVIEW_GUEST_FOCUS_EVENT,
@@ -73,6 +74,8 @@ import { usePreview } from "./usePreview";
 import { useSettled } from "./useSettled";
 import { VideoPreview } from "./VideoPreview";
 import { WikipediaLogoIcon } from "./WikipediaLogoIcon";
+
+const log = logger("launcher");
 
 /** The box's accessible name. */
 const PROMPT = "Open an app, a file, a URL, or search";
@@ -321,8 +324,7 @@ const Query = ({
           }
         },
         (error: unknown) => {
-          // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-          console.error(`Failed to tell what opens ${path}`, error);
+          log.error(`Failed to tell what opens ${path}`, error);
         },
       );
     } else {

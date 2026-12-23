@@ -1,6 +1,9 @@
+import { logger } from "@domicile-desktop/sdk/logger";
 import { flushSync } from "react-dom";
 
 import { token } from "../../styled-system/tokens";
+
+const log = logger("components");
 
 // The theme model and flip animation, free of React context so `ThemeProvider`
 // and `ThemeSwitch` can share it without importing each other.
@@ -107,8 +110,7 @@ export const flipThemeWithAnimation = ({
       // No wipe: apply the theme between set and rise.
       applyNextTheme();
       turnWindows().catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: surfacing a failed turnover
-        console.error("Failed to turn the desk's windows", error);
+        log.error("Failed to turn the desk's windows", error);
       });
       startRise();
     } else {
@@ -131,8 +133,7 @@ export const flipThemeWithAnimation = ({
       transition.ready
         .then(turnWindowsBehindWipe, turnWindowsBehindWipe)
         .catch((error: unknown) => {
-          // biome-ignore lint/suspicious/noConsole: surfacing a failed turnover
-          console.error("Failed to turn the desk's windows", error);
+          log.error("Failed to turn the desk's windows", error);
         });
       const cleanup = () => {
         root.removeAttribute("data-theme-flipping");

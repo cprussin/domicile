@@ -1,10 +1,13 @@
 import type { Result } from "@cprussin/option-result";
+import { logger } from "@domicile-desktop/sdk/logger";
 import {
   PreviewedWindow,
   PreviewedWindowKind,
 } from "@domicile-desktop/sdk/previewed-window";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { useEffect, useState } from "react";
+
+const log = logger("dialogs");
 
 /** Draws a window as it last drew itself, as `System.previewWindow` does. */
 export type DrawPreview = (
@@ -35,8 +38,7 @@ export const useWindowPreview = (
           }
         })
         .catch((error: unknown) => {
-          // biome-ignore lint/suspicious/noConsole: surfacing a failed preview call
-          console.error("Failed to draw a window preview", error);
+          log.error("Failed to draw a window preview", error);
         });
     }
     return () => {

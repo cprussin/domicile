@@ -1,6 +1,9 @@
+import { logger } from "@domicile-desktop/sdk/logger";
 import { useEffect, useState } from "react";
 
 import type { Folders } from "./folders";
+
+const log = logger("file-picker");
 
 /** The status of a directory listing. */
 export enum ListingState {
@@ -65,8 +68,7 @@ export const useListing = (folders: Folders, directory: string): Listing => {
               setListing(Listing.Unreadable());
             }
           } else {
-            // biome-ignore lint/suspicious/noConsole: reports an unexpected listing failure
-            console.error("The file picker could not list a directory", error);
+            log.error("The file picker could not list a directory", error);
           }
         })
         .finally(() => {

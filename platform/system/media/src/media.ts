@@ -5,6 +5,7 @@ import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import type { Dbus } from "@domicile-desktop/sdk/desktop/dbus";
 import { variant } from "@domicile-desktop/sdk/desktop/dbus-properties";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type {
   DbusMatch,
   DbusSignal,
@@ -18,6 +19,8 @@ import {
   SystemErrorKind,
 } from "@domicile-desktop/sdk/system";
 import { z } from "zod";
+
+const log = logger("media");
 
 /** Every player's bus name starts with this, such as `org.mpris.MediaPlayer2.mpv`. */
 export const PLAYERS = "org.mpris.MediaPlayer2.";
@@ -446,6 +449,5 @@ const playerOf = (
 };
 
 const logFailure = (error: unknown) => {
-  // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-  console.error("system-media: watching players failed", error);
+  log.error("Watching players failed", error);
 };

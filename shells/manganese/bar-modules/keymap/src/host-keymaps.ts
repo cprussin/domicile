@@ -1,7 +1,10 @@
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { Keymaps } from "@domicile-desktop/sdk/keymap-choice";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { eachOf } from "@domicile-desktop/sdk/streams";
 import type { Listening } from "@domicile-desktop/sdk/system";
+
+const log = logger("keymap");
 
 /** The keymaps as the bar's keymap item uses them. */
 export type HostKeymaps = {
@@ -42,6 +45,5 @@ export const hostKeymaps = ({
 };
 
 const logFailure = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: the item keeps showing the last keymap it heard
-  console.error("could not watch the keymaps", error);
+  log.error("could not watch the keymaps", error);
 };

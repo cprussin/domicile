@@ -69,7 +69,11 @@ describe("useRequests", () => {
       await Bun.sleep(0);
     });
 
-    expect(await logged).toStrictEqual(["Failed to send scan", broken]);
+    expect(await logged).toStrictEqual([
+      "[sdk]",
+      "Failed to send scan",
+      broken.stack,
+    ]);
     expect(result.current.pending("scan")).toBe(false);
   });
 });

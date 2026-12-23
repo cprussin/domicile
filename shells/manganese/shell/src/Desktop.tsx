@@ -128,6 +128,7 @@ import type { Workspaces } from "@domicile-desktop/manganese-window-management/w
 import { WorkspacesContext } from "@domicile-desktop/manganese-window-management/workspaces-context";
 import { previewFile } from "@domicile-desktop/sdk/file-preview";
 import { sharedIconTheme } from "@domicile-desktop/sdk/followed-icon-theme";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { DEFAULT_NOTIFICATION_ACTION } from "@domicile-desktop/sdk/notification";
 import type { ShellKeybindings } from "@domicile-desktop/sdk/own-keybindings";
 import { ownedChords } from "@domicile-desktop/sdk/own-keybindings";
@@ -188,6 +189,8 @@ import { applyShellTheme } from "./theme/shell-theme";
 import { useLauncherPicks } from "./useLauncherPicks";
 import { Overlay, useOverlays } from "./useOverlays";
 import { deskVirtualMonitors } from "./virtual-monitors";
+
+const log = logger("desktop");
 
 /** No photographs, while the config's folders are listed. */
 const NO_WALLPAPERS: Wallpapers = { dark: [], light: [] };
@@ -1278,18 +1281,15 @@ export const Desktop = ({
 };
 
 const logKeymapFailure = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: the desktop keeps the keymap it had
-  console.error("could not switch the keymap", error);
+  log.error("could not switch the keymap", error);
 };
 
 const logInhibitorFailure = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: a key has no answer to show, and the window keeps its inhibitor
-  console.error("could not switch the shortcuts inhibitor", error);
+  log.error("could not switch the shortcuts inhibitor", error);
 };
 
 const logVirtualMonitorFailure = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: a key or terminal has no answer to show
-  console.error("could not add or remove a virtual monitor", error);
+  log.error("could not add or remove a virtual monitor", error);
 };
 
 /** The open overlay whose key `action` is, if any. */

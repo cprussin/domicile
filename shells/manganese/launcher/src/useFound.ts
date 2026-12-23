@@ -1,9 +1,12 @@
 import type { DomicileFileSearch } from "@domicile-desktop/sdk/domicile-host";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { superseded } from "@domicile-desktop/sdk-react/superseded";
 import { useEffect, useState } from "react";
 
 import type { After } from "./after";
 import { afterMs } from "./after";
+
+const log = logger("launcher");
 
 /**
  * How often to repeat a query while the host's index is still building.
@@ -53,8 +56,7 @@ export const useFound = (
         .catch((error: unknown) => {
           // A newer search replaced this one, and is what the box is waiting on.
           if (!superseded(error)) {
-            // biome-ignore lint/suspicious/noConsole: surfacing a search the host failed
-            console.error("The host could not search the home", error);
+            log.error("The host could not search the home", error);
           }
         });
     };

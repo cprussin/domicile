@@ -1,9 +1,12 @@
 import type { Option } from "@cprussin/option-result";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { eachOf } from "@domicile-desktop/sdk/streams";
 import type { Listening } from "@domicile-desktop/sdk/system";
 import type { Battery } from "./battery";
 import { watchBattery as watchUPower } from "./battery";
+
+const log = logger("battery");
 
 /** Injectable so tests can drive their own library, wait less and see failures. */
 type Dependencies = {
@@ -115,6 +118,5 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
   });
 
 const logFailure = (error: unknown) => {
-  // biome-ignore lint/suspicious/noConsole: the bar shows no battery, and this says why
-  console.error("system-battery: no battery reading", error);
+  log.error("No battery reading", error);
 };

@@ -3,6 +3,7 @@ import { Err, Ok } from "@cprussin/option-result";
 import type { KeyBinding } from "@domicile-desktop/sdk/bind-keys";
 import { bindKeys } from "@domicile-desktop/sdk/bind-keys";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { ShellKeybindings } from "@domicile-desktop/sdk/own-keybindings";
 import type { CommandRan } from "@domicile-desktop/sdk/shell-command";
 import { useEffect, useEffectEvent, useRef } from "react";
@@ -20,13 +21,14 @@ import {
 import type { Query } from "./query";
 import { parseQuery, QUERY_HELP } from "./query";
 
+const log = logger("windows");
+
 /** Every command and query, for `domicile list-shell-commands`. */
 const HELP = [...COMMAND_HELP, ...QUERY_HELP];
 
 /** Report an unknown command. */
 const logToConsole = (error: string): void => {
-  // biome-ignore lint/suspicious/noConsole: the bindings are the user's, and the console is where a shell tells them one named nothing
-  console.error(error);
+  log.error(error);
 };
 
 type Options = {

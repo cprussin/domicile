@@ -86,8 +86,9 @@ describe("useWallpapers", () => {
 
     expect(result.current?.dark).toEqual(["/srv/night.jpg"]);
     expect(logged).toHaveBeenCalledWith(
+      "[wallpaper]",
       "cannot list the wallpaper folder /gone",
-      NOT_FOUND,
+      JSON.stringify(NOT_FOUND),
     );
     logged.mockRestore();
   });
