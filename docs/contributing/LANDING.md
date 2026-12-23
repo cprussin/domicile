@@ -1,8 +1,12 @@
 # Landing pull requests
 
-Keep pull requests small. The slowest check, `Full tests` (`nix-build.yml`:
-the Nix builds and VM tests), runs once for a group of them instead of on
-every push. `main` requires it.
+Keep pull requests small. The slowest checks run once for a group of them
+instead of on every push:
+
+- `Full tests` (`nix-build.yml`): the Nix builds and VM tests. `main`
+  requires it.
+- `guard` (`pinned-engine.yml`): the pinned engine draws a window, on the one
+  runner that can.
 
 ## A small pull request
 
@@ -13,8 +17,8 @@ every push. `main` requires it.
    .github/scripts/land-group.sh open
    ```
 
-   This opens a "Land #1, #2" pull request with one commit for each, and
-   labels it `full tests`. A pull request that is ready alone gets the label
+   This opens a "Land #1, #2" pull request with one commit for each, labels
+   it `full tests` and takes `ready to land` off the ones in it. A pull request that is ready alone gets the label
    itself; squash it once `Full tests` passes.
 3. When the group's checks are green, land it:
 
@@ -28,8 +32,8 @@ every push. `main` requires it.
 One group is open at a time. What becomes ready meanwhile goes in the next
 one. Whoever opened the group lands it.
 
-When a group fails, find the pull request at fault, fix it there and remove
-its `ready to land` label until it is fixed. Close the group and open another.
+When a group fails, find the pull request at fault and fix it there. Close the
+group, label the others `ready to land` again and open another.
 
 ## What lands by itself
 

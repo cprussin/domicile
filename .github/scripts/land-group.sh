@@ -135,6 +135,11 @@ Land it with \`.github/scripts/land-group.sh land\` (docs/contributing/LANDING.m
 
 $closes" --jq .number)"
   api "issues/$group/labels" -f "labels[]=$FULL_TESTS" >/dev/null
+  # The gate judges each labeled one again whenever main moves. The group is
+  # judged for them.
+  for number in "${landed[@]}"; do
+    api "issues/$number/labels/${READY// /%20}" -X DELETE >/dev/null
+  done
   echo "#$group groups ${landed[*]}"
 }
 

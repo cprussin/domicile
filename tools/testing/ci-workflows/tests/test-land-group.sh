@@ -147,6 +147,9 @@ expect "both release notes are kept" $'top\n- one\n- two\n\nend' "$(group show "
 contains "a pull request is opened from it" "POST pulls [title=Land #1, #2] [head=$branch] [base=main]" "$(calls)"
 contains "which closes their issues" $'Closes #101\nCloses #102' "$(calls)"
 contains "and asks for the full tests" "POST issues/90/labels [labels[]=full tests]" "$(calls)"
+contains "and takes the label off what it groups" \
+  $'DELETE issues/1/labels/ready%20to%20land\nDELETE issues/2/labels/ready%20to%20land' \
+  "$(sed 's/ \[\]$//' "$FAKE/calls")"
 
 echo "== several commits become one =="
 

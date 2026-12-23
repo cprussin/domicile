@@ -17,8 +17,12 @@ name: Pinned engine
 # - Runs on main as well as pull requests: a `pull_request` run tests against
 #   main as it was when the event fired, so a repin and an ABI change open at
 #   once pass alone and break together.
+# - On a pull request, only once it has the `full tests` label, like
+#   nix-build.yml (docs/contributing/LANDING.md): one runner takes every run,
+#   five minutes each, so one for every push queued for an hour.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
 
@@ -34,8 +38,10 @@ on:
 # Comments here must not name Chromium's build tools:
 # tools/testing/ci-workflows/tests/test-the-pinned-engine-meets-the-compositor.sh greps the whole file
 # for them.
+#
+# A run that skips has a group of its own, so it cancels no run that tests.
 concurrency:
-  group: pinned-engine-${{ github.ref }}
+  group: pinned-engine-${{ (github.event_name == 'push' || (contains(github.event.pull_request.labels.*.name, 'full tests') && (github.event.action != 'labeled' || github.event.label.name == 'full tests'))) && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -43,9 +49,11 @@ permissions:
 
 jobs:
   guard:
-    # Not the "Version packages" pull request, pushed again after every merge:
-    # it changes versions and changelogs, and main runs this after it merges.
-    if: github.head_ref != 'changeset-release/main'
+    # Not when another label is added: the push or this label already ran it.
+    if: >-
+      github.event_name == 'push'
+      || (contains(github.event.pull_request.labels.*.name, 'full tests')
+          && (github.event.action != 'labeled' || github.event.label.name == 'full tests'))
     # The dmabuf import needs a DRM render node, which `ubuntu-latest` lacks.
     #
     # It uses none of the Chromium checkout.
