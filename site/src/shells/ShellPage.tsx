@@ -14,7 +14,6 @@ import { CopyCommand } from "@domicile-desktop/site-kit/CopyCommand";
 import type { ReactNode } from "react";
 import { css } from "../../styled-system/css";
 import { flex } from "../../styled-system/patterns";
-import { CopyCommand } from "../manganese/CopyCommand";
 import { LinkButton } from "../page/LinkButton";
 import { ShellPicture } from "./ShellPicture";
 import { ShellsLayout } from "./ShellsLayout";
@@ -58,7 +57,7 @@ const Shell = ({ held, shell }: ShellProps) => (
       <CopyCommand command={`domicile ${shell.package}`} />
     </div>
     <p className={noteStyles}>Shows it in Settings, where you can try it.</p>
-    <ShellPicture size="page" />
+    <ShellPicture pictures={shell.pictures} size="page" />
     <div className={columnsStyles}>
       <div className={stackStyles}>
         <Permissions shell={shell} />

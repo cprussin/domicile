@@ -1,17 +1,36 @@
-import { cva } from "../../styled-system/css";
+import type { GalleryShell } from "@domicile-desktop/shell-gallery/gallery-index";
+
+import { css, cva, cx } from "../../styled-system/css";
 
 type Props = {
-  /** Its address; undefined until one is taken. */
-  picture?: string | undefined;
+  /** Undefined until they are taken. */
+  pictures: GalleryShell["pictures"];
   size: "card" | "page";
 };
 
-/** A shell on screen. Decorative: the name and description are beside it. */
-export const ShellPicture = ({ picture, size }: Props) =>
-  picture === undefined ? (
+/**
+ * A shell on screen, in the page's theme. Decorative: the name and description
+ * are beside it.
+ */
+export const ShellPicture = ({ pictures, size }: Props) =>
+  pictures === undefined ? (
     <div aria-hidden="true" className={frameStyles({ size })} />
   ) : (
-    <img alt="" className={frameStyles({ size })} src={picture} />
+    // Lazy, so the browser fetches only the one that shows.
+    <>
+      <img
+        alt=""
+        className={cx(frameStyles({ size }), inDarkStyles)}
+        loading="lazy"
+        src={pictures.dark}
+      />
+      <img
+        alt=""
+        className={cx(frameStyles({ size }), inLightStyles)}
+        loading="lazy"
+        src={pictures.light}
+      />
+    </>
   );
 
 const frameStyles = cva({
@@ -27,3 +46,7 @@ const frameStyles = cva({
     size: { card: {}, page: { marginBlockStart: 8 } },
   },
 });
+
+const inDarkStyles = css({ _light: { display: "none" } });
+
+const inLightStyles = css({ _light: { display: "block" }, display: "none" });

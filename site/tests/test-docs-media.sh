@@ -7,6 +7,8 @@
 # - The write-back never pushes to a branch the repository releases from.
 # - A recording's captions show from just before their key until the next one,
 #   for at most a couple of seconds.
+# - The shell gallery's scene takes the version a maintainer read of each listed
+#   shell, dark and light, and goes on past one that doesn't load.
 # - The upload puts each new file on R2 under its hash, once, and never
 #   replaces one.
 #
@@ -57,6 +59,58 @@ if printf '%s' "$filter" | grep -q "between(t,0.70,2.90)" &&
   ok "captions show until the next one, at most a couple of seconds"
 else
   fail "captions show until the next one, at most a couple of seconds" "$filter"
+fi
+rm -rf "$dir"
+
+# The scene with stand-ins for the desktop and `ffmpeg`: a picture is the shell
+# and theme it was taken in.
+dir="$(mktemp -d)"
+mkdir -p "$dir/bin" "$dir/media" "$dir/tmp"
+cat >"$dir/bin/domicile" <<'STAND_IN'
+#!/usr/bin/env bash
+cat >/dev/null # As a command that reads its stdin would.
+case "$1" in
+  load-shell)
+    [ "$2" != npm:broken@1.0.0 ] || exit 1
+    echo "$2" >"$DESK/shell"
+    ;;
+  theme) echo "$2" >"$DESK/theme" ;;
+esac
+STAND_IN
+cat >"$dir/bin/ffmpeg" <<'STAND_IN'
+#!/usr/bin/env bash
+cp "$6" "${!#}"
+STAND_IN
+chmod +x "$dir/bin/domicile" "$dir/bin/ffmpeg"
+cat >"$dir/shells.json" <<'LISTED'
+[
+  { "package": "broken", "read": "1.0.0" },
+  { "package": "@harbor/shell", "read": "2.4.0" },
+  { "package": "magpie", "read": "1.0.0", "takenDown": "It copied passwords." }
+]
+LISTED
+said="$(env PATH="$dir/bin:$PATH" DESK="$dir" DOMICILE_BIN="$dir/bin/domicile" \
+  GALLERY_LISTINGS="$dir/shells.json" MEDIA="$dir/media" SCENE_TMP="$dir/tmp" \
+  bash -euo pipefail -c '
+    desktop() { :; }
+    document() { :; }
+    photo() { :; }
+    settle() { :; }
+    shot() { echo "$(cat "$DESK/shell") $(cat "$DESK/theme")" >"$MEDIA/$1.png"; }
+    . "$0"
+  ' "$ROOT/site/scripts/docs-media/scenes/shell-gallery.sh" </dev/null 2>&1)"
+status=$?
+hash_of() { printf 'npm:@harbor/shell@2.4.0 %s\n' "$1" | sha256sum | cut -c1-16; }
+want="{\"@harbor/shell\":{\"dark\":\"$(hash_of dark)\",\"light\":\"$(hash_of light)\"}}"
+files="$(cd "$dir/media" && echo *.png)"
+if [ "$status" -eq 0 ] &&
+   [ "$(jq -c . "$dir/media/shell-gallery.json")" = "$want" ] &&
+   [ "$files" = "gallery-domicile-desktop~manganese-dark.png gallery-domicile-desktop~manganese-light.png gallery-harbor~shell-dark.png gallery-harbor~shell-light.png" ] &&
+   printf '%s' "$said" | grep -q "npm:broken@1.0.0 did not load"; then
+  ok "the gallery's pictures are of the versions read, past one that doesn't load"
+else
+  fail "the gallery's pictures are of the versions read, past one that doesn't load" \
+    "exit $status: $said $files $(cat "$dir/media/shell-gallery.json")"
 fi
 rm -rf "$dir"
 

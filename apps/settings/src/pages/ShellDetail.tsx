@@ -53,7 +53,7 @@ export const ShellDetail = ({ host, onBack, report, shell, trying }: Props) => {
           Your windows stay open, and you can go back at any time.
         </span>
       </div>
-      <ShellPicture />
+      <ShellPicture pictures={shell.pictures} />
       <RowGroup title="It will ask to">
         <Lines lines={asked.length === 0 ? ["Nothing"] : asked} />
       </RowGroup>

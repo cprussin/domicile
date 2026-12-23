@@ -20,6 +20,7 @@
     "./gallery-index": "./src/gallery-index.ts",
     "./listing": "./src/listing.ts",
     "./permissions": "./src/permissions.ts",
+    "./pictures": "./src/pictures.ts",
     "./registry": "./src/registry.ts"
   },
   "license": "MIT",
@@ -37,6 +38,10 @@
       "https://github.com/cprussin/domicile/issues/new": {
         "kind": "opened",
         "why": "The site's and Settings' Report it link on a shell's page, opened only when the user presses it, with the shell's name."
+      },
+      "https://media.domicile-desktop.com": {
+        "kind": "fetched",
+        "why": "Where Domicile's pictures of each shell are, shown on the site and in Settings."
       },
       "https://registry.npmjs.org": {
         "kind": "build-only",

@@ -214,7 +214,7 @@ type ShellCardProps = {
 
 const ShellCard = ({
   onShell,
-  shell: { about, name, slug },
+  shell: { about, name, pictures, slug },
 }: ShellCardProps) => (
   <button
     className={cardStyles}
@@ -223,7 +223,7 @@ const ShellCard = ({
     }}
     type="button"
   >
-    <ShellPicture />
+    <ShellPicture pictures={pictures} />
     <span className={nameStyles}>{name}</span>
     <span className={aboutStyles}>{about}</span>
   </button>

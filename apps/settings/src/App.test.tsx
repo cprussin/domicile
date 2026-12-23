@@ -327,6 +327,10 @@ const GALLERY: GalleryIndex = {
     name,
     package: `${name.toLowerCase().replace(" ", "-")}-shell`,
     permissions: ["screen", "sound"],
+    pictures: {
+      dark: `https://media.domicile-desktop.com/1/${name}-dark.png`,
+      light: `https://media.domicile-desktop.com/2/${name}-light.png`,
+    },
     published: "2026-12-20T10:00:00.000Z",
     read: "2.1.0",
     repository: "https://github.com/harbor-desktop/harbor-shell",
@@ -3070,6 +3074,23 @@ describe(App, () => {
         "Night JarAn amber terminal, even the photos.",
       ]);
       expect(screen.queryByText("Magpie")).toBeNull();
+    });
+
+    it("shows each shell's pictures, dark and light, on its card and page", async () => {
+      const { user } = await renderApp("Shells");
+      const card = await screen.findByRole("button", { name: /Harbor/ });
+      const taken = [
+        "https://media.domicile-desktop.com/1/Harbor-dark.png",
+        "https://media.domicile-desktop.com/2/Harbor-light.png",
+      ];
+      const shown = (within: Element) =>
+        [...within.querySelectorAll("[data-picture] img")].map((picture) =>
+          picture.getAttribute("src"),
+        );
+      expect(shown(card)).toEqual(taken);
+      await user.click(card);
+      await screen.findByRole("heading", { level: 1, name: "Harbor" });
+      expect(shown(document.body)).toEqual(taken);
     });
 
     it("finds one by its name or what it's like", async () => {

@@ -22,6 +22,17 @@ describe("the gallery", () => {
     expect(links.at(-1)).toHaveAttribute("href", "/shells/share");
   });
 
+  test("shows each shell's pictures, dark and light", () => {
+    render(<ShellsPage gallery={GALLERY} />);
+    const link = screen.getByRole("link", { name: /Harbor/ });
+    expect(
+      [...link.querySelectorAll("img")].map((picture) => picture.src),
+    ).toEqual([
+      "https://media.domicile-desktop.com/1/harbor-dark.png",
+      "https://media.domicile-desktop.com/2/harbor-light.png",
+    ]);
+  });
+
   test("leaves out a shell taken down", () => {
     render(<ShellsPage gallery={GALLERY} />);
     expect(screen.queryByText("Magpie")).toBeNull();

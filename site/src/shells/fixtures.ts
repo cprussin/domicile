@@ -22,6 +22,10 @@ export const GALLERY: GalleryIndex = {
       name: "Harbor",
       package: "harbor-shell",
       permissions: ["screen", "sound", "not-yet-known"],
+      pictures: {
+        dark: "https://media.domicile-desktop.com/1/harbor-dark.png",
+        light: "https://media.domicile-desktop.com/2/harbor-light.png",
+      },
       published: "2026-12-20T10:00:00.000Z",
       read: "2.1.0",
       repository: "https://github.com/harbor-desktop/harbor-shell",

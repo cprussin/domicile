@@ -1,7 +1,11 @@
-import type { GalleryIndex } from "@domicile-desktop/shell-gallery/gallery-index";
+import type {
+  GalleryIndex,
+  GalleryShell,
+} from "@domicile-desktop/shell-gallery/gallery-index";
+import { pictureStem } from "@domicile-desktop/shell-gallery/pictures";
 
 import { css } from "../../styled-system/css";
-import { captured } from "../media/captured";
+import { mediaUrl } from "../media/mediaUrl";
 import { ShellPicture } from "./ShellPicture";
 import { ShellsLayout } from "./ShellsLayout";
 
@@ -16,10 +20,16 @@ export const ShellsPage = ({ gallery }: { gallery: GalleryIndex }) => (
         about="Ours. Tabs, tiles and the keyboard."
         href="/manganese"
         name="Manganese"
-        picture={manganesePicture()}
+        pictures={manganesePictures()}
       />
-      {gallery.shells.map(({ about, name, slug }) => (
-        <Card about={about} href={`/shells/${slug}`} key={slug} name={name} />
+      {gallery.shells.map(({ about, name, pictures, slug }) => (
+        <Card
+          about={about}
+          href={`/shells/${slug}`}
+          key={slug}
+          name={name}
+          pictures={pictures}
+        />
       ))}
       <li>
         <a className={shareStyles} href="/shells/share">
@@ -35,13 +45,13 @@ type CardProps = {
   about: string;
   href: string;
   name: string;
-  picture?: string | undefined;
+  pictures: GalleryShell["pictures"];
 };
 
-const Card = ({ about, href, name, picture }: CardProps) => (
+const Card = ({ about, href, name, pictures }: CardProps) => (
   <li>
     <a className={cardStyles} href={href}>
-      <ShellPicture picture={picture} size="card" />
+      <ShellPicture pictures={pictures} size="card" />
       <span>
         <span className={nameStyles}>{name}</span>
         <span className={aboutStyles}>{about}</span>
@@ -50,19 +60,14 @@ const Card = ({ about, href, name, picture }: CardProps) => (
   </li>
 );
 
-const manganesePicture = (): string | undefined => {
-  const media = captured("manganese-hero");
-  switch (media.kind) {
-    case "video": {
-      return media.poster;
-    }
-    case "picture": {
-      return media.png;
-    }
-    case "missing": {
-      return undefined;
-    }
-  }
+/** Manganese isn't in the index, so its pictures are the ones built with. */
+const manganesePictures = (): GalleryShell["pictures"] => {
+  const stem = pictureStem("@domicile-desktop/manganese");
+  const dark = mediaUrl(`${stem}-dark.png`);
+  const light = mediaUrl(`${stem}-light.png`);
+  return dark === undefined || light === undefined
+    ? undefined
+    : { dark, light };
 };
 
 const gridStyles = css({

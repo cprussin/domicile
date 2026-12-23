@@ -16,7 +16,7 @@ const harbor: Listing = {
 };
 
 test("shows each shell that passes, under its name", async () => {
-  const index = await readGallery([harbor], fakeRegistry({ "2.4.0": {} }));
+  const index = await readGallery([harbor], fakeRegistry({ "2.4.0": {} }), {});
   expect(index.shells).toMatchObject([
     {
       about: harbor.about,
@@ -36,6 +36,7 @@ test("says what is held, and why", async () => {
   const index = await readGallery(
     [harbor],
     fakeRegistry({ "2.4.0": {}, "2.5.0": { provenance: undefined } }),
+    {},
   );
   expect(index.shells.map(({ version }) => version)).toEqual(["2.4.0"]);
   expect(index.held).toMatchObject([
@@ -51,6 +52,7 @@ test("says why a shell was taken down, and asks npm nothing", async () => {
       published: () => Promise.reject(new Error("asked")),
       tarball: () => Promise.reject(new Error("asked")),
     },
+    {},
   );
   expect(index).toEqual({
     held: [],
@@ -67,6 +69,15 @@ test("says why a shell was taken down, and asks npm nothing", async () => {
 });
 
 test("writes an index its readers can read", async () => {
-  const index = await readGallery([harbor], fakeRegistry({ "2.4.0": {} }));
+  const index = await readGallery([harbor], fakeRegistry({ "2.4.0": {} }), {});
   expect(indexSchema.parse(JSON.parse(JSON.stringify(index)))).toEqual(index);
+});
+
+test("shows a shell's pictures once they are taken", async () => {
+  const index = await readGallery([harbor], fakeRegistry({ "2.4.0": {} }), {
+    "harbor-shell": { dark: "5891b5b522d5df08", light: "0123456789abcdef" },
+  });
+  expect(index.shells[0]?.pictures?.dark).toEndWith(
+    "/5891b5b522d5df08/gallery-harbor-shell-dark.png",
+  );
 });

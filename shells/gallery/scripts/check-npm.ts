@@ -7,7 +7,7 @@ import { npm } from "../src/registry";
 import { report } from "../src/report";
 
 const { lines, passes } = report(
-  await readGallery(parseListings(shells), npm()),
+  await readGallery(parseListings(shells), npm(), {}),
 );
 for (const line of lines) {
   // biome-ignore lint/suspicious/noConsole: the command's output

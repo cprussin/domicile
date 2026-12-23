@@ -17,6 +17,8 @@ const shellSchema = z.object({
   name: z.string(),
   package: z.string(),
   permissions: z.array(z.string()),
+  /** It on screen, dark and light, once Domicile has taken them. */
+  pictures: z.object({ dark: z.string(), light: z.string() }).optional(),
   published: z.string(),
   /** The last version a maintainer read. */
   read: z.string(),

@@ -34,6 +34,14 @@ The site checks each one against npm and serves the result at
 A maintainer reads that version, then signs the pull request
 ([`gallery-shell`](/tools/security-gate/README.md#held-for-a-signature)).
 
+## Pictures
+
+Every shell is shown with the same document, photo and web page open, dark and
+light. Once a listing lands, run the `Docs media` workflow with the scene
+`shell-gallery` on a branch, and open a pull request with what it commits. It
+runs the version in `read`, never a newer one. A shell with no pictures yet
+shows a blank one.
+
 ## Updates
 
 A new version shows by itself, with no pull request, once it passes the checks:
