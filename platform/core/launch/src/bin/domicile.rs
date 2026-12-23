@@ -3385,7 +3385,6 @@ fn replacing_the_splash(
                 "the first build failed, and the shell loaded over the splash stays: {why}"
             )),
             Err(why) => {
-                launcher_log::error(&format!("the desk stays on the splash: {why}"));
                 let failed = Progress::Failed {
                     supervisor: std::process::id(),
                     // `built` ends a failure with the build log, often empty.
@@ -3394,6 +3393,8 @@ fn replacing_the_splash(
                 if let Err(unsaid) = tell(&splash, &failed) {
                     launcher_log::error(&format!("the splash cannot say so: {unsaid}"));
                 }
+                // Last, so whoever reads this finds the splash told.
+                launcher_log::error(&format!("the desk stays on the splash: {why}"));
             }
         }
     });
