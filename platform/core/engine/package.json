@@ -427,6 +427,8 @@
         "scripts/guard-webview-wake-lock.js": 1,
         "scripts/guard-webview-will-navigate.js": 2,
         "scripts/guard-webview-window-open.js": 1,
+        "scripts/spike-css-page.js": 3,
+        "scripts/spike-resize-page.js": 1,
         "src/chrome/browser/domicile/BUILD.gn": 3,
         "src/chrome/browser/domicile/domicile_ad_blocking.cc": 31,
         "src/chrome/browser/domicile/domicile_command_socket.cc": 3,

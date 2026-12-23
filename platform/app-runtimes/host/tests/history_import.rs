@@ -285,6 +285,7 @@ impl Desk {
                 signed_in: None,
                 clock: &|| panic!("an import reads no clock"),
                 downloads: None,
+                icon_dirs: &[],
                 open: &|_| panic!("an import opens nothing"),
             },
         )

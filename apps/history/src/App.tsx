@@ -222,12 +222,12 @@ export const App = ({ browser, now = Date.now }: Props) => {
                 onClearData={() => {
                   setClearing(true);
                 }}
-                onImport={() => {
-                  setImporting(true);
-                }}
                 onDay={(day) => {
                   onDay(day);
                   focusHeading();
+                }}
+                onImport={() => {
+                  setImporting(true);
                 }}
                 onSite={(site) => {
                   onSite(site);

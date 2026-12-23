@@ -134,6 +134,9 @@ impl Accessible for Endless {
             text: None,
         })
     }
+    fn place(&mut self, _: &Element) -> Result<domicile_atspi::login::Place, String> {
+        unreachable!("only its outline is read")
+    }
     fn act(&mut self, _: &Element, _: &Act) -> Result<(), String> {
         unreachable!("only its outline is read")
     }

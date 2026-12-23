@@ -144,6 +144,12 @@ export const mediaDevicesSchema = z.object({
   microphones: z.array(mediaDeviceSchema),
 });
 
+/** An installed icon or cursor theme. */
+export const installedThemeSchema = z.object({
+  name: z.string(),
+  title: z.string(),
+});
+
 /** Keys a command was given that something else holds. */
 export const blockedKeysSchema = z.object({
   holder: z.string(),
@@ -159,12 +165,6 @@ export const extensionCommandSchema = z.object({
   description: z.string(),
   keys: z.string(),
   name: z.string(),
-});
-
-/** An installed icon or cursor theme. */
-export const installedThemeSchema = z.object({
-  name: z.string(),
-  title: z.string(),
 });
 
 /** [`SiteAccess`] other than a list of sites. */
