@@ -359,6 +359,17 @@ fn open_in_folder_takes_one_file() {
 }
 
 #[test]
+fn open_terminal_takes_one_folder() {
+    assert_eq!(
+        run(&["open", "--terminal", "src"]).unwrap(),
+        Invocation::OpenTerminal {
+            folder: "src".to_string()
+        }
+    );
+    assert_eq!(run(&["open", "--terminal"]), Err(CliError::NothingToOpen));
+}
+
+#[test]
 fn open_with_an_app_takes_its_id_and_one_file() {
     assert_eq!(
         run(&["open", "--with", "gimp.desktop", "a.png"]).unwrap(),

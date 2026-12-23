@@ -98,6 +98,8 @@ pub enum OpenError {
     NoSuchPage { target: String },
     #[error("{target} is no file or folder, so it is in no folder")]
     NotAFile { target: String },
+    #[error("this desktop has no terminal to open: set `terminal` in its config")]
+    NoTerminal,
 }
 
 /// What `domicile open --app` does with a target.
@@ -275,6 +277,29 @@ pub fn in_folder(target: &str, here: &Path, places: &Places) -> Result<Opening, 
         Resolved::Browse(url) => Opening::Browse(url),
         Resolved::OwnApp(app) => Opening::OwnApp(app),
     })
+}
+
+/// The argv that opens the desk's terminal in the folder `target`, relative to
+/// `here`.
+///
+/// `env` moves there, rather than the compositor, so a terminal started again
+/// after a crash comes back in its folder.
+pub fn terminal_in(target: &str, here: &Path, places: &Places) -> Result<Vec<String>, OpenError> {
+    let folder = here
+        .join(target)
+        .canonicalize()
+        .map_err(|why| unreadable(target, &why))?;
+    if !folder.is_dir() {
+        return Err(unreadable(
+            target,
+            &std::io::ErrorKind::NotADirectory.into(),
+        ));
+    }
+    let folder = folder
+        .to_str()
+        .ok_or_else(|| unreadable(target, &std::io::ErrorKind::InvalidFilename.into()))?;
+    let terminal = places.terminal.clone().ok_or(OpenError::NoTerminal)?;
+    Ok([vec!["env".into(), format!("--chdir={folder}")], terminal].concat())
 }
 
 /// Whether the desk at `places` opens folders in Files.

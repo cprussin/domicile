@@ -19,6 +19,8 @@ export type MenuAct = {
   onPreview: () => void;
   onPutBack: () => void;
   onRename: () => void;
+  /** Opens a terminal in the folder picked, or in the one shown. */
+  onTerminal: () => void;
   /** Goes to the folder a file is in. */
   onReveal: () => void;
   onTrash: () => void;
@@ -90,6 +92,10 @@ const FolderItems = ({ act, pastes }: Pick<Props, "act" | "pastes">) => (
     >
       Paste
     </ContextMenu.Item>
+    <ContextMenu.Separator />
+    <ContextMenu.Item onClick={act.onTerminal}>
+      Open in terminal
+    </ContextMenu.Item>
   </>
 );
 
@@ -119,6 +125,11 @@ const EntryItems = ({
       </ContextMenu.Item>
       {picked === 1 && entry.kind === EntryKind.File && (
         <OpenWithItems act={act} entry={entry} service={service} />
+      )}
+      {picked === 1 && entry.kind === EntryKind.Folder && (
+        <ContextMenu.Item onClick={act.onTerminal}>
+          Open in terminal
+        </ContextMenu.Item>
       )}
       {picked === 1 && (
         <ContextMenu.Item onClick={act.onPreview} shortcut="Space">

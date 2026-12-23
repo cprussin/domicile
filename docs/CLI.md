@@ -121,6 +121,8 @@ window ([LAUNCHER.md](LAUNCHER.md#opening-files)).
   id `--which` prints.
 - `domicile open --in-folder <file|folder>` shows it in its folder: picked in
   Files, or the folder alone in the app your `mimeapps.list` names for folders.
+- `domicile open --terminal <folder>` opens the config's `terminal` in that
+  folder.
 - `domicile open --agent <session> <file|folder|url>` opens a file or folder
   for that agent session, as [`exec --agent`](#domicile-exec---agent-session-program-arg)
   does: its app's windows open held by the agent's seat and never take the

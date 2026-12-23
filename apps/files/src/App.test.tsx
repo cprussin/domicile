@@ -110,6 +110,28 @@ describe("App", () => {
     });
   });
 
+  describe("opening a terminal", () => {
+    it("opens one in the folder shown or the one picked, and says when it can't", async () => {
+      const { desk, user } = renderApp(TREE);
+      const inTerminal = async (target: Element) => {
+        await user.pointer({ keys: "[MouseRight]", target });
+        await user.click(
+          await screen.findByRole("menuitem", { name: "Open in terminal" }),
+        );
+      };
+      await inTerminal(await option("Pictures"));
+      expect(desk.openTerminal).toHaveBeenLastCalledWith("/home/me/Pictures");
+      desk.openTerminal.mockImplementationOnce(() =>
+        Promise.reject(new Error("no terminal")),
+      );
+      const logged = spyOnConsoleError().mockImplementation(() => undefined);
+      await inTerminal(screen.getByRole("listbox", { name: "Files" }));
+      expect(desk.openTerminal).toHaveBeenLastCalledWith("/home/me");
+      expect(await screen.findByText("Couldn't open a terminal")).toBeVisible();
+      logged.mockRestore();
+    });
+  });
+
   describe("picking", () => {
     it("picks with the arrows, ranges with Shift, and all with Ctrl+A", async () => {
       const { user } = renderApp(TREE);

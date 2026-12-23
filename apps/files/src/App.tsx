@@ -372,6 +372,21 @@ export const App = ({
     [desk, go, toasts],
   );
 
+  const openTerminal = (folder: string | undefined) => {
+    if (folder !== undefined) {
+      desk.openTerminal(folder).catch((error: unknown) => {
+        // biome-ignore lint/suspicious/noConsole: the toast leaves out the cause
+        console.error("cannot open a terminal", error);
+        toasts.add({
+          description: "Check that your config names one.",
+          timeout: TOAST_MS,
+          title: "Couldn't open a terminal",
+          type: "danger",
+        });
+      });
+    }
+  };
+
   const pick = useCallback(
     (path: string, { ctrlKey, metaKey, shiftKey }: Held) => {
       setPicked((current) => {
@@ -670,6 +685,9 @@ export const App = ({
                 if (single !== undefined && parent !== undefined) {
                   go(Place.Folder(parent), pickedOnly(single.path));
                 }
+              },
+              onTerminal: () => {
+                openTerminal(single?.path ?? shownFolder);
               },
               onTrash: () => {
                 remove(false);

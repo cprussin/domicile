@@ -35,6 +35,12 @@ describe(domicileDesk, () => {
     ]);
   });
 
+  it("opens a terminal in a folder", async () => {
+    const { desk, ran } = running(0);
+    await desk.openTerminal("/f");
+    expect(ran).toEqual([["domicile", "open", "--terminal", "/f"]]);
+  });
+
   it("fails when nothing opens it", async () => {
     await expect(running(1).desk.open("/f/a.txt")).rejects.toThrow("no app");
     const missing: SystemError = {

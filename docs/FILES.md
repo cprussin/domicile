@@ -9,6 +9,7 @@ domicile://files`, opens it. It is an app module
 - Moves, copies, renames and trashes files, by menu, keys or dragging. Undo
   takes each back, but for deleting forever.
 - Searches names and what is in text files.
+- Opens your config's `terminal` in a folder, from its right-click menu.
 - Mounts USB sticks and other drives, and ejects them.
 - Source and design: [`apps/files`](/apps/files/README.md).
 

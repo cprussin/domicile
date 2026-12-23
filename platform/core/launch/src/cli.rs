@@ -392,6 +392,8 @@ pub enum Invocation {
     OpenWith { app: String, target: String },
     /// Show the file or folder `target` in its folder.
     OpenInFolder { target: String },
+    /// Open the desk's terminal in the folder `folder`.
+    OpenTerminal { folder: String },
     /// Run the installed Electron app `target`, a desktop entry id or a
     /// path, on the engine ([`crate::electron_app`]). `command`, when given,
     /// is the app's own command line, as its entry's `Exec` gave it.
@@ -536,7 +538,7 @@ impl Listing {
 ///   `shell_path` treats a bare word as a path when such a file exists. Use
 ///   `./which-shell` to run a shell with a verb's name.
 /// - Each verb has a closed argument list and takes no flags but `open`'s
-///   `--app`, `--id` and `--reuse`, `--which`, `--with` and `--in-folder`. The running desktop already read its config, so a `--config`
+///   `--app`, `--id` and `--reuse`, `--which`, `--with`, `--in-folder` and `--terminal`. The running desktop already read its config, so a `--config`
 ///   would be silently ignored.
 /// - `--config` may come before or after the shell. Any other flag in a run is
 ///   refused, rather than taken as the shell.
@@ -722,7 +724,7 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                 let first = args.next();
                 let flag = first
                     .clone()
-                    .filter(|word| word == APP || word == WHICH || word == IN_FOLDER);
+                    .filter(|word| [APP, WHICH, IN_FOLDER, TERMINAL].contains(&word.as_str()));
                 let (id, reuse, profile) = match flag.as_deref() {
                     Some(APP) => app_flags(&mut args)?,
                     _ => (None, AppReuse::New, None),
@@ -739,6 +741,7 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                             profile,
                         },
                         Some(IN_FOLDER) => Invocation::OpenInFolder { target },
+                        Some(TERMINAL) => Invocation::OpenTerminal { folder: target },
                         Some(_) => Invocation::Opener { target },
                         None => Invocation::Open {
                             target,
@@ -1447,6 +1450,9 @@ const WHICH: &str = "--which";
 
 /// `open`'s flag for showing a file in its folder.
 const IN_FOLDER: &str = "--in-folder";
+
+/// `open`'s flag for opening a terminal in a folder.
+const TERMINAL: &str = "--terminal";
 
 /// `open`'s flag that names the application to open a file with.
 const WITH: &str = "--with";

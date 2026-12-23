@@ -103,8 +103,8 @@ use domicile_launch::milestones::{reach, Milestone, Stalled};
 use domicile_launch::monitor_lending::{forward_sizes, lend};
 use domicile_launch::notification;
 use domicile_launch::open::{
-    app_opening, check_own_app, claimable, in_folder, opener, opening, opening_with, AppOpening,
-    Opening, OwnApp, Places,
+    app_opening, check_own_app, claimable, in_folder, opener, opening, opening_with, terminal_in,
+    AppOpening, Opening, OwnApp, Places,
 };
 use domicile_launch::paint::{Paint, Style};
 use domicile_launch::platform::platform;
@@ -334,6 +334,11 @@ fn run() -> Result<ExitCode, String> {
                     agent: None,
                 }),
             }
+        }
+        Invocation::OpenTerminal { folder } => {
+            let command = terminal_in(&folder, &typed_in()?, &Places::of_this_process())
+                .map_err(|why| why.to_string())?;
+            launched(command, None)
         }
         Invocation::OpenElectron { target, command } => electron_opened(&target, &command),
         Invocation::OpenAsApp {

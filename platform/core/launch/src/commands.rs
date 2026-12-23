@@ -287,6 +287,7 @@ pub const COMMANDS: &[Command] = &[
             "open --which <file|url>",
             "open --with <app> <file|folder>",
             "open --in-folder <file|folder>",
+            "open --terminal <folder>",
             "open --electron <entry|path> [-- <command>...]",
         ],
         about: &[
@@ -324,6 +325,10 @@ pub const COMMANDS: &[Command] = &[
                 (
                     "--in-folder",
                     "Show a file in its folder, picked in Files",
+                ),
+                (
+                    "--terminal",
+                    "Open the terminal your config names in that folder",
                 ),
                 (
                     "--agent <session>",

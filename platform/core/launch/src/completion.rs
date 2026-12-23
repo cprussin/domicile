@@ -341,6 +341,10 @@ fn takes(verb: &str) -> Option<Takes> {
                     value: None,
                 },
                 Flag {
+                    name: "--terminal",
+                    value: None,
+                },
+                Flag {
                     name: "--agent",
                     value: Some(Value::AgentSession),
                 },

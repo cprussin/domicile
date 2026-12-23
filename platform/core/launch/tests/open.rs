@@ -5,7 +5,7 @@ use std::path::Path;
 
 use domicile_launch::open::{
     app_opening, check_own_app, claimable, folders_open_in_files, in_folder, opener, opening,
-    opening_with, own_app, AppOpening, OpenError, Opening, OwnApp, Places,
+    opening_with, own_app, terminal_in, AppOpening, OpenError, Opening, OwnApp, Places,
 };
 
 /// A directory holding `files`, as relative paths and text.
@@ -181,6 +181,35 @@ fn only_a_file_that_is_there_is_shown_in_its_folder() {
             target: "https://example.com/a".into()
         })
     );
+}
+
+#[test]
+fn a_terminal_opens_in_a_folder() {
+    let home = written(&[("my code/a.txt", "hi")]);
+    let folder = home.path().canonicalize().unwrap().join("my code");
+    let mut places = places(home.path(), "");
+
+    assert_eq!(
+        terminal_in("my code", home.path(), &places),
+        Err(OpenError::NoTerminal)
+    );
+
+    places.terminal = Some(vec!["kitty".into(), "--".into()]);
+    assert_eq!(
+        terminal_in("my code", home.path(), &places),
+        Ok(vec![
+            "env".into(),
+            format!("--chdir={}", folder.display()),
+            "kitty".into(),
+            "--".into()
+        ])
+    );
+    for no_folder in ["gone", "my code/a.txt"] {
+        assert!(matches!(
+            terminal_in(no_folder, home.path(), &places),
+            Err(OpenError::Unreadable { .. })
+        ));
+    }
 }
 
 #[test]

@@ -35,6 +35,7 @@ export const renderApp = (tree: Tree, over: Over = {}) => {
   const desk = {
     copyText: mock((_text: string) => Promise.resolve()),
     open: mock((_path: string, _app?: string) => Promise.resolve()),
+    openTerminal: mock((_folder: string) => Promise.resolve()),
   };
   const storage = fakeStorage();
   const store = storeIn(storage);

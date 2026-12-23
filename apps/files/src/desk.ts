@@ -6,22 +6,16 @@ export type Desk = {
   copyText: (text: string) => Promise<void>;
   /** Opens a file in the user's app for it, or in the one with the id `app`. */
   open: (path: string, app?: string) => Promise<void>;
+  /** Opens the user's terminal in a folder. */
+  openTerminal: (folder: string) => Promise<void>;
 };
 
 export const domicileDesk = (
   domicile: { processes: Pick<AppDomicile["processes"], "run"> },
   clipboard: Pick<Clipboard, "writeText"> = navigator.clipboard,
-): Desk => ({
-  copyText: (text) => clipboard.writeText(text),
-  open: async (path, app) => {
-    (
-      await domicile.processes.run([
-        "domicile",
-        "open",
-        ...(app === undefined ? [] : ["--with", app]),
-        path,
-      ])
-    ).match({
+): Desk => {
+  const open = async (...args: readonly string[]) => {
+    (await domicile.processes.run(["domicile", "open", ...args])).match({
       Err: ({ message }) => {
         throw new Error(message);
       },
@@ -31,5 +25,11 @@ export const domicileDesk = (
         }
       },
     });
-  },
-});
+  };
+  return {
+    copyText: (text) => clipboard.writeText(text),
+    open: (path, app) =>
+      app === undefined ? open(path) : open("--with", app, path),
+    openTerminal: (folder) => open("--terminal", folder),
+  };
+};
