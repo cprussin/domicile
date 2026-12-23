@@ -67,19 +67,19 @@ class FakeServiceWorkerWatch final : public ElectronServiceWorkerWatch {
 // A desk that numbers its windows from 10 and writes down each call.
 class FakeDesk final : public ElectronDesk {
  public:
-  std::optional<std::string> Adopt(std::unique_ptr<ElectronHeldPage> held,
+  std::optional<std::string> Adopt(std::unique_ptr<ElectronHeldPage> held_page,
                                    ElectronWindowPage page) override {
     if (!has_shell) {
       return std::nullopt;
     }
     calls.push_back(
-        "adopt " + static_cast<FakeHeldPage&>(*held).name() + " as " +
+        "adopt " + static_cast<FakeHeldPage&>(*held_page).name() + " as " +
         page.app_id + (page.preload.empty() ? "" : " with " + page.preload) +
         (page.title.empty() ? "" : " titled " + page.title) +
         (page.hidden ? " hidden" : "") +
         (page.user_agent.empty() ? "" : " as agent " + page.user_agent) +
         (page.web_security ? "" : " without web security"));
-    adopted.push_back(std::move(held));
+    adopted.push_back(std::move(held_page));
     const std::string id = base::NumberToString(next_id++);
     pages.emplace(id, std::move(page.calls));
     sessions.emplace(id, std::move(page.session));
