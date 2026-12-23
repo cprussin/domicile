@@ -22,7 +22,7 @@ pub fn output_scale(ratio: f64, max: u32) -> i32 {
     } else {
         1
     };
-    wanted.clamp(1, max.max(1)) as i32
+    wanted.clamp(1, max.clamp(1, i32::MAX as u32)) as i32
 }
 
 /// The logical size of a box the engine reports in device pixels, on a

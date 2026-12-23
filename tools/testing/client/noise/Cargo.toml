@@ -1,0 +1,13 @@
+[package]
+name = "test-noise"
+description = "Random input for tests: a seeded source, and JSON that follows a schema until it doesn't"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

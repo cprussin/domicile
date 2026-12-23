@@ -142,6 +142,8 @@ features = [
 [dev-dependencies]
 # A libei client, in the portal tests.
 reis = "0.7"
+# Random messages for what a program can send the desk. Adds no crates.
+test-noise = { path = "../../../tools/testing/client/noise" }
 # Drives the EIS server with real clients in tests.
 domicile-eis = { path = "../eis", features = ["testing"] }
 # Names streams by number in tests.
@@ -153,6 +155,8 @@ domicile-portal = { path = "../../portals/core", features = ["testing"] }
 # `p2p` serves the portal interfaces over a socket pair in tests, without a
 # bus daemon. Adds no crates.
 zbus = { workspace = true, features = ["p2p"] }
+# The config's schema, for the random configs of `tests/misbehaving_programs.rs`.
+schemars.workspace = true
 # The fixture reads the published session file to find the compositor's
 # display.
 serde_json.workspace = true

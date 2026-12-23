@@ -7933,7 +7933,7 @@
       }
     },
     "Scale": {
-      "description": "A monitor's device pixels per logical pixel, such as 1.5. Always finite\nand above zero: a message with any other scale does not parse.",
+      "description": "A monitor's device pixels per logical pixel, such as 1.5. Always\nfrom 0.01 to 100: a message with any other does not parse.",
       "type": "number",
       "format": "double"
     },

@@ -69,6 +69,7 @@ use domicile_protocol::{
 };
 
 use crate::configured_displays::Answer;
+use crate::seat::x_keycode;
 use crate::surface_commit::window_geometry;
 use crate::DomicileCompositor;
 use domicile_eis::SeatInput;
@@ -704,7 +705,7 @@ impl DomicileCompositor {
         else {
             return;
         };
-        let key: Keycode = (keycode + 8).into();
+        let key: Keycode = x_keycode(keycode);
         let passing = keyboard.pressed_keys().contains(&key)
             || keyboard.with_xkb_state(self, |context| {
                 let xkb = context.xkb().lock().unwrap();
@@ -1385,7 +1386,7 @@ impl DomicileCompositor {
                     }
                     (false, _) => {}
                 }
-                let key: Keycode = (keycode + 8).into();
+                let key: Keycode = x_keycode(keycode);
                 // As `inject_key` does for the user's.
                 if pressed == keyboard.pressed_keys().contains(&key) {
                     return Ok(None);
