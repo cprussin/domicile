@@ -11,5 +11,8 @@ serde.workspace = true
 # The accessibility bus.
 zbus.workspace = true
 
+[dev-dependencies]
+zbus = { workspace = true, features = ["p2p"] }
+
 [lints]
 workspace = true

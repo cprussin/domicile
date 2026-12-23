@@ -3,10 +3,17 @@
 
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use domicile_miracast::cast::Buses;
 use domicile_miracast::service::{self, Miracast, State};
-use domicile_miracast::{mice, p2p::P2p};
+use domicile_miracast::{
+    mice,
+    p2p::{self, P2pError},
+};
+
+/// How long after a Wi-Fi Direct search fails the next starts.
+const SEARCH_AGAIN_AFTER: Duration = Duration::from_secs(30);
 
 fn main() -> Result<(), zbus::Error> {
     let state = Arc::new(Mutex::new(State::default()));
@@ -34,19 +41,24 @@ fn main() -> Result<(), zbus::Error> {
         {
             let (state, served, system) = (state.clone(), served.clone(), system.clone());
             thread::spawn(move || {
-                let found = P2p::open(&system)
-                    .and_then(|p2p| p2p.find(|peers| service::peers_found(&state, &served, peers)));
-                #[expect(
-                    clippy::print_stderr,
-                    reason = "domicile-miracast has no log levels; cast finding no TVs is an error"
-                )]
-                match found {
+                let failed = |why: &P2pError| {
                     // No NetworkManager or no Wi-Fi Direct here: this computer
                     // casts over the LAN only, which is its setup, not a failure.
-                    Err(why) if why.is_unavailable() => {}
-                    Err(why) => eprintln!("domicile-miracast: no TVs over Wi-Fi Direct: {why}"),
-                    Ok(()) => {}
-                }
+                    #[expect(
+                        clippy::print_stderr,
+                        reason = "domicile-miracast has no log levels; cast finding no TVs is an error"
+                    )]
+                    if !why.is_unavailable() {
+                        eprintln!("domicile-miracast: no TVs over Wi-Fi Direct: {why}");
+                    }
+                };
+                let Err(why) = p2p::keep_finding(
+                    &system,
+                    SEARCH_AGAIN_AFTER,
+                    |peers| service::peers_found(&state, &served, peers),
+                    failed,
+                );
+                failed(&why);
             })
         },
         {

@@ -725,6 +725,17 @@ pub fn virtual_monitor(
     }
 }
 
+/// What the compositor says about an agent it let in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AgentTold {
+    /// The user changed what it may reach.
+    Reach(AgentReach),
+    /// The shell stopped it.
+    Stopped,
+    /// The compositor exited, or the supervisor gave the agent back.
+    Gone,
+}
+
 /// An agent the compositor lets in while this connection is open.
 pub struct HeldAgent {
     reach: AgentReach,
@@ -762,27 +773,19 @@ impl HeldAgent {
             })
     }
 
-    /// Blocks until the user changes what it may reach, and returns that;
-    /// `None` once the compositor ends it: the shell stopped it, or the
-    /// compositor exited.
-    pub fn changed(&self) -> Option<AgentReach> {
+    /// Blocks until the user changes what it may reach, or it ends.
+    pub fn changed(&self) -> AgentTold {
         let mut line = String::new();
-        // Whatever else comes, an end or a hang-up, ends it.
-        if self.told.lock().unwrap().read_line(&mut line).unwrap_or(0) == 0 {
-            return None;
-        }
+        // A connection that breaks reads as no line.
+        let _ = self.told.lock().unwrap().read_line(&mut line);
         match serde_json::from_str::<HostMessage>(&line) {
             Ok(HostMessage::SystemEvent {
                 id: CALL,
                 event: SystemEvent::AgentReach { reach },
-            }) => Some(reach),
-            _ => None,
+            }) => AgentTold::Reach(reach),
+            Ok(HostMessage::SystemEnd { id: CALL, .. }) => AgentTold::Stopped,
+            _ => AgentTold::Gone,
         }
-    }
-
-    /// Blocks until the compositor ends it, past any change.
-    pub fn until_it_ends(&self) {
-        while self.changed().is_some() {}
     }
 
     /// Hangs up, which takes it off the shell's list, and wakes

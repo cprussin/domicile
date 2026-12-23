@@ -41,8 +41,9 @@ The user guide's [Agents](use/AGENTS.md) page is the short version of this.
    **Forget** makes it ask again.
 6. While any agent is in, apps are told to build accessibility trees (AT-SPI's
    `IsEnabled`), so Qt, Firefox and similar apps can be read as text. It goes
-   back off when the last agent leaves, unless it was on before. An app
-   started before may need a restart.
+   back off when the last agent leaves, unless it was on before, or when the
+   desktop next starts if it ended with an agent in. An app started before may
+   need a restart.
 
 Agents are refused while the desktop is locked.
 
@@ -174,8 +175,10 @@ agent ── MCP (stdio) ── domicile mcp ── domicile agent <name> ──
 - **The desk holds the grant; `domicile mcp` enforces it.** `domicile mcp`
   runs `domicile agent <name>` on its first tool call and holds it for as long
   as it serves. That connection is the grant: while it's open the session is
-  listed, and when the shell stops the session the compositor hangs up, which
-  `domicile mcp` reads as stopped. Each tool call checks the grant first
+  listed. When the shell stops the session, `domicile agent` exits 3, which
+  `domicile mcp` reads as stopped until the user asks for the agent again. Any
+  other end, such as the compositor restarting, makes the next tool call ask
+  again. Each tool call checks the grant first
   (`mcp::guarded`). With only some windows, `list_windows` lists only those,
   `close_window` and the browser and app tools take only those, and every tool
   that reaches the whole desk is refused. The app tools act only on elements

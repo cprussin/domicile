@@ -59,6 +59,9 @@ pub struct Grant {
     pub reach: Box<dyn Fn() -> AgentReach>,
     /// Whether the user has stopped it since.
     pub stopped: Box<dyn Fn() -> bool>,
+    /// Whether it ended with no word from the user, as when the compositor
+    /// restarts. The next call asks again.
+    pub gone: Box<dyn Fn() -> bool>,
     /// Lists what it did, in the shell.
     pub did: Box<dyn FnMut(&str)>,
 }
@@ -80,6 +83,16 @@ struct Session {
     /// Each window's outline, by id, as the agent last read it, to answer
     /// an act with what it changed.
     read: HashMap<String, String>,
+}
+
+impl Session {
+    /// The grant, while the agent is in.
+    fn held(&self) -> Option<&Grant> {
+        match &self.grant {
+            Some(Ok(grant)) if !(grant.stopped)() && !(grant.gone)() => Some(grant),
+            _ => None,
+        }
+    }
 }
 
 /// Runs the `domicile` binary with the arguments it is given.
@@ -155,7 +168,7 @@ impl<'a> Agent<'a> {
     }
 
     /// The reply to one JSON-RPC message, or `None` for a notification.
-    pub fn answer(&mut self, message: &Value) -> io::Result<Option<Value>> {
+    pub fn answer(&mut self, message: &Value) -> Option<Value> {
         answer(
             message,
             &mut self.domicile,
@@ -179,10 +192,10 @@ impl<'a> Agent<'a> {
     }
 
     /// The reply to one line of JSON-RPC, which may not parse.
-    pub fn answer_line(&mut self, line: &str) -> io::Result<Option<Value>> {
+    pub fn answer_line(&mut self, line: &str) -> Option<Value> {
         match serde_json::from_str::<Value>(line) {
             Ok(message) => self.answer(&message),
-            Err(why) => Ok(Some(error(&Value::Null, PARSE_ERROR, &why.to_string()))),
+            Err(why) => Some(error(&Value::Null, PARSE_ERROR, &why.to_string())),
         }
     }
 }
@@ -228,7 +241,7 @@ pub fn serve_following(
         if line.trim().is_empty() {
             return Ok(());
         }
-        if let Some(reply) = agent.answer_line(&line)? {
+        if let Some(reply) = agent.answer_line(&line) {
             writeln!(output, "{reply}")?;
             output.flush()?;
         }
@@ -260,10 +273,8 @@ fn answer(
     admit: &mut impl FnMut(&str) -> Result<Grant, String>,
     desktops: &mut dyn Desktops,
     session: &mut Session,
-) -> io::Result<Option<Value>> {
-    let Some(id) = message.get("id") else {
-        return Ok(None);
-    };
+) -> Option<Value> {
+    let id = message.get("id")?;
     let params = &message["params"];
     let reply = match message["method"].as_str() {
         Some("initialize") => {
@@ -279,8 +290,8 @@ fn answer(
                     if moved.is_some() {
                         forget(session);
                     }
-                    let mut answered =
-                        guarded(tool, &params["arguments"], domicile, admit, session, false)?;
+                    let (mut answered, _) =
+                        tried(tool, &params["arguments"], domicile, admit, session, false);
                     if let (Some(moved), Some(content)) =
                         (moved, answered["content"].as_array_mut())
                     {
@@ -297,7 +308,7 @@ fn answer(
             &format!("no method {}", message["method"]),
         ),
     };
-    Ok(Some(reply))
+    Some(reply)
 }
 
 /// Whether the tools drive another desktop from this call on, and why, or why
@@ -316,8 +327,9 @@ fn moved(
     }
 }
 
-/// Drops what the agent had of a desktop it no longer drives: the grant,
-/// which ends its `domicile agent` there, and what it saw and read.
+/// Drops what the agent had of a desktop it no longer drives, or one that
+/// restarted: the grant, which ends its `domicile agent` there, and what it
+/// saw and read.
 fn forget(session: &mut Session) {
     session.grant = None;
     session.view = None;
@@ -729,9 +741,24 @@ fn described(tool: Tool) -> (&'static str, Value, Vec<&'static str>) {
     }
 }
 
+/// [`guarded`], answering why a tool could not run, such as with more text
+/// than an argument holds, so the server goes on and a batch says which step it was.
+fn tried(
+    tool: Tool,
+    arguments: &Value,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+    admit: &mut impl FnMut(&str) -> Result<Grant, String>,
+    session: &mut Session,
+    quiet: bool,
+) -> (Value, Option<String>) {
+    guarded(tool, arguments, domicile, admit, session, quiet)
+        .unwrap_or_else(|why| (said(false, why.to_string()), None))
+}
+
 /// `tools/call`'s result for `tool` with `arguments`, once the user lets the
 /// agent in and only within what they allowed. An act on a window answers
-/// what it changed, unless `quiet`.
+/// what it changed, unless `quiet`. With it, the window the tool named or
+/// was given, once it ran.
 fn guarded(
     tool: Tool,
     arguments: &Value,
@@ -739,27 +766,33 @@ fn guarded(
     admit: &mut impl FnMut(&str) -> Result<Grant, String>,
     session: &mut Session,
     quiet: bool,
-) -> io::Result<Value> {
+) -> io::Result<(Value, Option<String>)> {
+    let alone = |answer| Ok((answer, None));
     // A call with no arguments may leave them out.
     let none = Map::new();
     let arguments = match arguments {
         Value::Null => &none,
         Value::Object(arguments) => arguments,
-        other => return Ok(said(false, format!("arguments are an object, not {other}"))),
+        other => return alone(said(false, format!("arguments are an object, not {other}"))),
     };
+    if let Some(Ok(grant)) = &session.grant {
+        if (grant.gone)() {
+            forget(session);
+        }
+    }
     let name = session.name.clone();
     match tool {
-        Tool::AskToUse => return Ok(asked_again(admit, session)),
-        Tool::StopUsing => return Ok(let_go(session)),
-        Tool::Batch => return batched(arguments, domicile, admit, session),
+        Tool::AskToUse => return alone(asked_again(admit, session)),
+        Tool::StopUsing => return alone(let_go(session)),
+        Tool::Batch => return alone(batched(arguments, domicile, admit, session)?),
         _ => {}
     }
     let grant = match session.grant.get_or_insert_with(|| admitted(admit, &name)) {
         Ok(grant) => grant,
-        Err(why) => return Ok(said(false, why.clone())),
+        Err(why) => return alone(said(false, why.clone())),
     };
     if (grant.stopped)() {
-        return Ok(said(false, stopped(&name)));
+        return alone(said(false, stopped(&name)));
     }
     // Read once per call: a change the user makes applies from the next.
     let reach = (grant.reach)();
@@ -770,11 +803,11 @@ fn guarded(
             focused = filled;
             &focused
         }
-        Err(why) => return Ok(said(false, why)),
+        Err(why) => return alone(said(false, why)),
     };
     if let AgentReach::Windows { windows } = &reach {
         if let Err(why) = within(tool, arguments, windows, &name) {
-            return Ok(said(false, why));
+            return alone(said(false, why));
         }
         for window in windows {
             session
@@ -800,7 +833,8 @@ fn guarded(
         }
         (grant.did)(&what_it_did(tool, arguments, &session.titles));
     }
-    Ok(answered)
+    let window = arguments.get("window").and_then(Value::as_str);
+    Ok((answered, window.map(str::to_string)))
 }
 
 /// `arguments` with the window seat `seat`'s keyboard is in, for a tool that
@@ -869,7 +903,7 @@ fn batched(
             std::thread::sleep(changes::SETTLE);
             unsettled = false;
         }
-        let answer = guarded(*tool, arguments, domicile, admit, session, true)?;
+        let (answer, window) = tried(*tool, arguments, domicile, admit, session, true);
         // Each step's text numbered, with its images after it.
         for part in answer["content"].as_array().into_iter().flatten() {
             match part["text"].as_str() {
@@ -898,18 +932,15 @@ fn batched(
             _ => continue,
         };
         unsettled = true;
-        if let Some(window) = arguments["window"].as_str() {
-            match acted.iter_mut().find(|(seen, _, _)| seen == window) {
+        if let Some(window) = window {
+            match acted.iter_mut().find(|(seen, _, _)| *seen == window) {
                 Some((_, _, was)) => *was |= pressed,
-                None => acted.push((window.to_string(), browser, pressed)),
+                None => acted.push((window, browser, pressed)),
             }
         }
     }
     // Read again only what the user still lets the agent reach.
-    let reach = match &session.grant {
-        Some(Ok(grant)) if !(grant.stopped)() => Some((grant.reach)()),
-        _ => None,
-    };
+    let reach = session.held().map(|grant| (grant.reach)());
     acted.retain(|(window, _, _)| match &reach {
         Some(AgentReach::Desk) => true,
         Some(AgentReach::Windows { windows }) => windows.iter().any(|shared| shared.id == *window),
@@ -1013,19 +1044,17 @@ fn stopped(name: &str) -> String {
 }
 
 /// `ask_to_use_desktop`'s result: asks the user again unless the agent is in
-/// now, dropping a grant they stopped first.
+/// now, dropping a grant that ended first.
 fn asked_again(
     admit: &mut impl FnMut(&str) -> Result<Grant, String>,
     session: &mut Session,
 ) -> Value {
     let name = session.name.clone();
-    if let Some(Ok(grant)) = &session.grant {
-        if !(grant.stopped)() {
-            return said(
-                true,
-                format!("The user already lets {name} use this desktop."),
-            );
-        }
+    if session.held().is_some() {
+        return said(
+            true,
+            format!("The user already lets {name} use this desktop."),
+        );
     }
     session.grant = None;
     let grant = admitted(admit, &name);
@@ -1043,12 +1072,13 @@ fn let_go(session: &mut Session) -> Value {
     let name = &session.name;
     session.view = None;
     session.read.clear();
-    match session.grant.take() {
-        Some(Ok(grant)) if !(grant.stopped)() => {
-            said(true, format!("{name} no longer uses this desktop."))
-        }
-        _ => said(true, format!("{name} was not using this desktop.")),
-    }
+    let said = if session.held().is_some() {
+        said(true, format!("{name} no longer uses this desktop."))
+    } else {
+        said(true, format!("{name} was not using this desktop."))
+    };
+    session.grant = None;
+    said
 }
 
 fn tool_is_listing_windows(tool: Tool) -> bool {

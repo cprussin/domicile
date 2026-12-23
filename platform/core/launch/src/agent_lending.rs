@@ -6,20 +6,26 @@
 //! user, and forwards each [`Request::AgentDid`] the command sends and each
 //! change the user makes to what it reaches. Either
 //! side hanging up ends it: the command's takes the agent off the shell's
-//! list, the compositor's (the shell stopped it) hangs up on the command.
+//! list, the compositor's hangs up on the command, after a
+//! [`Response::Refused`] when the shell stopped it.
 
 use std::io::{BufRead, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
-use crate::compositor_socket::{agent, HeldAgent};
+use crate::compositor_socket::{agent, AgentTold, HeldAgent};
 use crate::control::Admission;
 use crate::lending::{self, Lending};
 use domicile_control::{to_line, Request, Response};
 
 /// How long the user has to answer: the compositor's minute, and some.
 pub const DECIDING_WITHIN: Duration = Duration::from_secs(75);
+
+/// `domicile agent`'s exit code once the user stops the agent from the shell.
+/// Any other end is the desktop going away, which `domicile mcp` asks again
+/// after.
+pub const STOPPED: u8 = 3;
 
 /// Holds the agent `admission` asks for, from the compositor at `chrome`,
 /// until either side hangs up. `patience` covers the user deciding.
@@ -39,7 +45,7 @@ pub fn admit(admission: Admission, chrome: &Path, patience: Duration) {
 }
 
 // Each change the user makes is told to the client as another
-// `Response::Agent`. The shell stopping it hangs up on the client.
+// `Response::Agent`, and the shell stopping it as a `Response::Refused`.
 impl Lending for HeldAgent {
     fn answer(&self) -> Response {
         Response::Agent {
@@ -49,12 +55,19 @@ impl Lending for HeldAgent {
     }
 
     fn watch(&self, client: &mut UnixStream) {
-        while let Some(reach) = self.changed() {
-            let told = to_line(&Response::Agent {
-                reach,
-                session: self.session(),
-            });
-            if client.write_all(told.as_bytes()).is_err() {
+        loop {
+            let (told, over) = match self.changed() {
+                AgentTold::Reach(reach) => {
+                    let session = self.session();
+                    (Response::Agent { reach, session }, false)
+                }
+                AgentTold::Stopped => {
+                    let why = "the agent was stopped from the desktop".to_string();
+                    (Response::Refused { why }, true)
+                }
+                AgentTold::Gone => break,
+            };
+            if client.write_all(to_line(&told).as_bytes()).is_err() || over {
                 break;
             }
         }

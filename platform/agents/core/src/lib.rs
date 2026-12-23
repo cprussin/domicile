@@ -17,6 +17,7 @@
 //! `docs/AGENTS.md`.
 
 pub mod accessibility;
+mod switching;
 
 use std::collections::HashSet;
 use std::fs;
@@ -40,6 +41,7 @@ use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
 
 use domicile_portal::queue::{ask_noting, Queue};
+use switching::Switch;
 
 /// How long the user has to answer before the ask counts as canceled.
 pub const PATIENCE: Duration = Duration::from_secs(60);
@@ -47,6 +49,10 @@ pub const PATIENCE: Duration = Duration::from_secs(60);
 /// The app id an agent's dialog and session go under: none, since the agent
 /// is not an application the desk knows. The shell names it by its body.
 const NO_APP: &str = "";
+
+/// The file beside `agents.json` that marks that the desk turned apps'
+/// accessibility trees on. See [`switching`].
+const ACCESSIBILITY_ON: &str = "accessibility-on-for-agents";
 
 /// The windows open now, as `list-windows` lists them.
 pub type OpenWindows = Arc<dyn Fn() -> Vec<ListedWindow> + Send + Sync>;
@@ -86,10 +92,8 @@ pub struct Door {
     /// Sessions full control let in without asking: a stop that ends it
     /// stops them too, since the user never let them in.
     unasked: Mutex<HashSet<u32>>,
-    accessibility: Accessibility,
-    /// Whether the door turned accessibility on, to turn it off once the
-    /// last agent goes. Left alone if the user had it on.
-    turned_on: Mutex<bool>,
+    /// Apps' accessibility trees, on while any agent is in.
+    accessibility: Switch,
     /// Told each session that ends, so its seat goes with it.
     gone: OnceLock<Box<dyn Fn(u32) + Send + Sync>>,
 }
@@ -105,6 +109,9 @@ impl Door {
         patience: Duration,
         accessibility: Accessibility,
     ) -> Arc<Door> {
+        let mark = path
+            .as_deref()
+            .map(|agents| agents.with_file_name(ACCESSIBILITY_ON));
         Arc::new(Door {
             queue,
             clock,
@@ -114,8 +121,7 @@ impl Door {
             stopped: Mutex::new(HashSet::new()),
             full_control: FullControl::default(),
             unasked: Mutex::new(HashSet::new()),
-            accessibility,
-            turned_on: Mutex::new(false),
+            accessibility: Switch::new(accessibility, mark),
             gone: OnceLock::new(),
         })
     }
@@ -218,13 +224,15 @@ impl Door {
                 self.queue.answer(id, PortalAnswer::Stop);
             }
         }
-        let mut connected = self.connected.lock().unwrap();
-        connected.push((id, Arc::clone(&session)));
-        if connected.len() == 1 && !(self.accessibility.enabled)() {
-            (self.accessibility.enable)(true);
-            *self.turned_on.lock().unwrap() = true;
+        let (done, on) = channel();
+        {
+            // Asked under the lock, so it comes in order with a lease's drop.
+            let mut connected = self.connected.lock().unwrap();
+            connected.push((id, Arc::clone(&session)));
+            self.accessibility.on(done);
         }
-        drop(connected);
+        // The agent's first read needs the trees.
+        on.recv().expect("the switch answers each ask");
         Ok(LetIn {
             reach,
             session: id,
@@ -521,12 +529,10 @@ impl Drop for Lease {
         let mut connected = self.door.connected.lock().unwrap();
         connected.retain(|(id, _)| *id != self.id);
         self.door.unasked.lock().unwrap().remove(&self.id);
-        let mut turned_on = self.door.turned_on.lock().unwrap();
-        if connected.is_empty() && *turned_on {
-            (self.door.accessibility.enable)(false);
-            *turned_on = false;
+        if connected.is_empty() {
+            self.door.accessibility.off();
         }
-        drop((connected, turned_on));
+        drop(connected);
         self.door.queue.end(self.id);
         if let Some(gone) = self.door.gone.get() {
             gone(self.id);
@@ -697,27 +703,40 @@ mod tests {
         door: Arc<Door>,
         queue: Arc<Queue>,
         published: Published,
-        /// Whether apps build accessibility trees, as the door left it.
-        accessible: Arc<AtomicBool>,
-    }
-
-    /// Accessibility that starts `on`, kept in `accessible`.
-    fn accessibility(on: bool, accessible: &Arc<AtomicBool>) -> Accessibility {
-        accessible.store(on, Ordering::SeqCst);
-        let (reads, writes) = (Arc::clone(accessible), Arc::clone(accessible));
-        Accessibility {
-            enabled: Box::new(move || reads.load(Ordering::SeqCst)),
-            enable: Box::new(move |on| writes.store(on, Ordering::SeqCst)),
-        }
+        /// Each time the door switched apps' accessibility trees on or off.
+        switched: Receiver<bool>,
     }
 
     fn desk(path: Option<PathBuf>, patience: Duration) -> Desk {
-        desk_accessible(path, patience, false)
+        desk_accessible(path, patience, &Arc::new(AtomicBool::new(false)))
     }
 
-    /// [`desk`], whose apps build accessibility trees already if `on`.
-    fn desk_accessible(path: Option<PathBuf>, patience: Duration, on: bool) -> Desk {
-        let accessible = Arc::new(AtomicBool::new(false));
+    /// [`desk`], whose apps build accessibility trees while `accessible`.
+    fn desk_accessible(
+        path: Option<PathBuf>,
+        patience: Duration,
+        accessible: &Arc<AtomicBool>,
+    ) -> Desk {
+        let (reads, writes) = (Arc::clone(accessible), Arc::clone(accessible));
+        let (switching, switched) = channel();
+        let accessibility = Accessibility {
+            enabled: Box::new(move || reads.load(Ordering::SeqCst)),
+            enable: Box::new(move |on| {
+                writes.store(on, Ordering::SeqCst);
+                let _ = switching.send(on);
+            }),
+        };
+        let mut desk = desk_switching(path, patience, accessibility);
+        desk.switched = switched;
+        desk
+    }
+
+    /// [`desk`], whose door switches `accessibility`.
+    fn desk_switching(
+        path: Option<PathBuf>,
+        patience: Duration,
+        accessibility: Accessibility,
+    ) -> Desk {
         let queue = Arc::new(Queue::default());
         let (publish, published) = channel();
         queue.listen(
@@ -728,16 +747,10 @@ mod tests {
             |_| None,
         );
         Desk {
-            door: Door::new(
-                queue.clone(),
-                path,
-                Arc::new(|| 7),
-                patience,
-                accessibility(on, &accessible),
-            ),
+            door: Door::new(queue.clone(), path, Arc::new(|| 7), patience, accessibility),
             queue,
             published,
-            accessible,
+            switched: channel().1,
         }
     }
 
@@ -863,27 +876,105 @@ mod tests {
         assert!(desk.door.known().connected.is_empty());
     }
 
+    /// How long a test waits for what another thread does.
+    const SOON: Duration = Duration::from_secs(20);
+
     #[test]
     fn apps_build_accessibility_trees_while_an_agent_is_in() {
         let desk = desk(None, PATIENCE);
         let (first, _) = let_in_answering(&desk, vec![], |_| allow(AgentReach::Desk));
-        assert!(desk.accessible.load(Ordering::SeqCst));
+        assert_eq!(desk.switched.try_recv(), Ok(true), "on once it is in");
         let (second, _) = let_in_answering(&desk, vec![], |_| allow(AgentReach::Desk));
         drop(first.expect("let in").lease);
-        assert!(
-            desk.accessible.load(Ordering::SeqCst),
-            "one agent is in still"
-        );
+        let (third, _) = let_in_answering(&desk, vec![], |_| allow(AgentReach::Desk));
+        assert!(desk.switched.try_recv().is_err(), "one agent is in still");
         drop(second.expect("let in").lease);
-        assert!(!desk.accessible.load(Ordering::SeqCst));
+        drop(third.expect("let in").lease);
+        assert_eq!(desk.switched.recv_timeout(SOON), Ok(false));
     }
 
     #[test]
     fn accessibility_the_user_turned_on_stays_on_after_the_agents() {
-        let desk = desk_accessible(None, PATIENCE, true);
+        let desk = desk_accessible(None, PATIENCE, &Arc::new(AtomicBool::new(true)));
         let (let_in, _) = let_in_answering(&desk, vec![], |_| allow(AgentReach::Desk));
         drop(let_in.expect("let in").lease);
-        assert!(desk.accessible.load(Ordering::SeqCst));
+        // The door is done switching once it is gone.
+        drop(desk.door);
+        assert_eq!(desk.switched.iter().next(), None);
+    }
+
+    #[test]
+    fn stopping_the_last_agent_does_not_wait_for_accessibility() {
+        let (answer, answered) = channel::<()>();
+        let answered = Mutex::new(answered);
+        let desk = desk_switching(
+            None,
+            PATIENCE,
+            Accessibility {
+                enabled: Box::new(|| false),
+                enable: Box::new(move |on| {
+                    if !on {
+                        let _ = answered.lock().unwrap().recv();
+                    }
+                }),
+            },
+        );
+        let (let_in, _) = let_in_answering(&desk, vec![], |_| allow(AgentReach::Desk));
+        let lease = let_in.expect("let in").lease;
+        let (stopped, stopping) = channel();
+        let door = Arc::clone(&desk.door);
+        thread::spawn(move || {
+            drop(lease);
+            let _ = stopped.send(door.known().connected);
+        });
+        assert_eq!(stopping.recv_timeout(SOON), Ok(vec![]));
+        drop(answer);
+    }
+
+    #[test]
+    fn accessibility_left_on_by_a_compositor_that_died_goes_off() {
+        let (living, state) = (tempdir(), tempdir());
+        let path = || Some(state.path().join("agents.json"));
+        let accessible = Arc::new(AtomicBool::new(false));
+        let desk = desk_accessible(
+            Some(living.path().join("agents.json")),
+            PATIENCE,
+            &accessible,
+        );
+        let (let_in, _) = let_in_answering(&desk, vec![], |_| allow(AgentReach::Desk));
+        // What its death would leave: the file, which nothing has locked.
+        let left = |directory: &Path| directory.join(ACCESSIBILITY_ON);
+        fs::copy(left(living.path()), left(state.path())).expect("it left a mark");
+
+        let next = desk_accessible(path(), PATIENCE, &accessible);
+        assert_eq!(next.switched.recv_timeout(SOON), Ok(false));
+
+        // Turned off, it is the user's again.
+        drop(next.door);
+        assert_eq!(next.switched.iter().next(), None);
+        accessible.store(true, Ordering::SeqCst);
+        let last = desk_accessible(path(), PATIENCE, &accessible);
+        drop(last.door);
+        assert_eq!(last.switched.iter().next(), None);
+        drop(let_in);
+    }
+
+    #[test]
+    fn a_nested_desktop_leaves_on_the_accessibility_an_agent_of_the_outer_one_uses() {
+        let state = tempdir();
+        let path = || Some(state.path().join("agents.json"));
+        let accessible = Arc::new(AtomicBool::new(false));
+        let outer = desk_accessible(path(), PATIENCE, &accessible);
+        let (let_in, _) = let_in_answering(&outer, vec![], |_| allow(AgentReach::Desk));
+
+        let nested = desk_accessible(path(), PATIENCE, &accessible);
+        drop(nested.door);
+        assert_eq!(nested.switched.iter().next(), None);
+        drop(let_in);
+    }
+
+    fn tempdir() -> tempfile::TempDir {
+        tempfile::tempdir().expect("a temporary directory")
     }
 
     #[test]
