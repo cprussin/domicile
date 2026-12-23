@@ -181,12 +181,17 @@ fn serve(
             });
             Ok(())
         }
-        Ok(Request::Agent { agent, sign_in }) => {
+        Ok(Request::Agent {
+            agent,
+            sign_in,
+            pass,
+        }) => {
             // The client says what the agent did whenever it likes.
             stream.set_read_timeout(None)?;
             (lenders.agent)(Admission {
                 agent,
                 sign_in,
+                pass,
                 lines: asking,
                 client: stream,
             });

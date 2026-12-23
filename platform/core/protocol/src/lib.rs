@@ -2098,6 +2098,11 @@ pub struct AgentDialog {
     /// Remember on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub remembered: bool,
+    /// What the shell gave the agent to show it by, such as the desktop's own
+    /// assistant, which the user agreed to elsewhere. An agent names itself,
+    /// so only this says the shell started it. The shell alone reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pass: Option<String>,
 }
 
 /// The agents the desk knows: those let in now, and those let in for good.
@@ -3546,6 +3551,9 @@ pub enum SystemRequest {
         sign_in: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         debugging: bool,
+        /// See [`AgentDialog::pass`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pass: Option<String>,
     },
     /// Note that the agent this id let in did `said`, for the shell to list.
     /// No reply.

@@ -617,6 +617,7 @@ pub struct Admission {
     pub agent: String,
     /// The sign-in it comes by, if it signed in.
     pub sign_in: Option<String>,
+    pub pass: Option<String>,
     /// The client's lines after the request.
     pub lines: std::io::BufReader<std::os::unix::net::UnixStream>,
     /// Where the client hears back.

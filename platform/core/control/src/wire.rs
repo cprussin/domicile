@@ -422,6 +422,10 @@ pub enum Request {
         agent: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sign_in: Option<String>,
+        /// What shows the shell that it started this agent itself. See
+        /// `docs/AGENTS.md`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pass: Option<String>,
     },
     /// Let the script `agent` in as [`Request::Agent`] does, to drive the
     /// desktop's browser windows. Answered with [`Response::Agent`]; every

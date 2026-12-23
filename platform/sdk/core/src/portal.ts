@@ -215,6 +215,11 @@ export type AgentBody = {
   current: AgentReach | undefined;
   /** Whether it comes in without asking now, so Remember starts on. */
   remembered: boolean;
+  /**
+   * What the shell gave this agent to be known by, for one it started itself,
+   * such as the desk's assistant. Its name is its own word and says nothing.
+   */
+  pass: string | undefined;
 };
 
 /** What an agent may reach. */

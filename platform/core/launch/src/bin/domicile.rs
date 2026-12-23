@@ -2328,6 +2328,9 @@ fn print_let_in(session: u32, reach: AgentReach) {
     )
     .and_then(|()| stdout.flush());
 }
+/// Shows the shell that it started this agent, from the desktop's own
+/// assistant through `domicile mcp`.
+const AGENT_PASS: &str = "DOMICILE_AGENT_PASS";
 
 /// Asks the user to let agent `name` in and prints what they allowed as a
 /// JSON line, then lists each line of stdin as what it did. Ends when stdin
@@ -2341,6 +2344,9 @@ fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
         &Request::Agent {
             agent: name,
             sign_in,
+            // By the environment, which only the same user can read, and not
+            // an argument, which every user can.
+            pass: std::env::var(AGENT_PASS).ok(),
         },
         Some(DECIDING_WITHIN + ANSWER_WITHIN),
     )

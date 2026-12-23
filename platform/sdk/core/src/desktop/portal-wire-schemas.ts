@@ -72,6 +72,10 @@ export const agentReachSchema = z.union([
 export const agentDialogSchema = z.object({
   agent: z.string(),
   current: agentReachSchema.nullish().transform((value) => value ?? undefined),
+  pass: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
   remembered: z.boolean().optional(),
   windows: z.array(agentWindowSchema),
 });

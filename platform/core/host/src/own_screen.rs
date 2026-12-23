@@ -389,6 +389,7 @@ mod tests {
         };
         let asks = PortalRequest {
             kind: PortalKind::Agent(AgentDialog {
+                pass: None,
                 agent: "Codex".into(),
                 windows: vec![
                     window(WindowKind::Native, Some("com.example.Notes")),

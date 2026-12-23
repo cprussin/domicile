@@ -337,6 +337,7 @@ describe("watchPortalRequests", () => {
         app_id: "",
         body: {
           agent: "Claude Code",
+          pass: "p",
           windows: [
             {
               app: "org.gnome.TextEditor",
@@ -358,6 +359,7 @@ describe("watchPortalRequests", () => {
         body: {
           agent: "Claude Code",
           current: undefined,
+          pass: "p",
           remembered: false,
           windows: [
             {
@@ -399,6 +401,7 @@ describe("watchPortalRequests", () => {
         body: {
           agent: "Claude Code",
           current: { kind: "desk" },
+          pass: undefined,
           remembered: true,
           windows: [],
         },

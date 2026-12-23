@@ -2893,6 +2893,7 @@ fn a_script_is_refused_without_debugging_in_the_config() {
             agent: "Playwright".to_string(),
             sign_in: None,
             debugging: true,
+            pass: None,
         },
     })
     .unwrap();

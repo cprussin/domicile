@@ -246,6 +246,7 @@ impl Agents for HubAgents {
         &self,
         agent: AskingAgent,
         debugging: bool,
+        pass: Option<String>,
         told: AgentTold,
     ) -> Result<LetIn, SystemError> {
         let hub = self.hub.clone();
@@ -261,7 +262,7 @@ impl Agents for HubAgents {
         self.hub
             .portals
             .agents()
-            .let_in(agent, debugging, windows, told)
+            .let_in(agent, debugging, pass, windows, told)
     }
 
     fn known(&self) -> KnownAgents {
@@ -2118,22 +2119,7 @@ mod tests {
             0,
             Portals::to_nobody(),
         );
-        let (page, compositor) = UnixStream::pair().expect("a socket pair");
-        let writer = Arc::new(Mutex::new(
-            compositor.try_clone().expect("the stream clones"),
-        ));
-        hub.chromes.lock().unwrap().push(Chrome {
-            writer: writer.clone(),
-            syncs_frames: false,
-            shell: domicile_host::permissions::Shell::default(),
-        });
-
-        let serving = {
-            let hub = hub.clone();
-            thread::spawn(move || {
-                chrome_connection(hub, compositor, writer, Arc::new(Handshake::new()))
-            })
-        };
+        let (page, serving) = a_page_told_all(&hub);
         drop(page);
         serving.join().expect("the connection thread ends at EOF");
 
@@ -2589,21 +2575,7 @@ mod tests {
         // A fan-out that sent `FocusChanged` only to the first chrome would
         // pass.
         let (hub, outbound, app_id) = hub_with_an_app();
-        let (page, compositor) = UnixStream::pair().expect("a socket pair");
-        let writer = Arc::new(Mutex::new(
-            compositor.try_clone().expect("the stream clones"),
-        ));
-        hub.chromes.lock().unwrap().push(Chrome {
-            writer: writer.clone(),
-            syncs_frames: false,
-            shell: domicile_host::permissions::Shell::default(),
-        });
-        let serving = {
-            let hub = hub.clone();
-            thread::spawn(move || {
-                chrome_connection(hub, compositor, writer, Arc::new(Handshake::new()))
-            })
-        };
+        let (page, serving) = a_page_told_all(&hub);
 
         {
             use std::io::Write as _;
@@ -2747,12 +2719,31 @@ mod tests {
 
     /// The page side of a connection to `hub`, and the thread serving it.
     fn a_page_of(hub: &Arc<ChromeHub>) -> (UnixStream, thread::JoinHandle<()>) {
+        a_page_joining(hub, |_| {})
+    }
+
+    /// [`a_page_of`] `hub`, which hears what every chrome is told.
+    fn a_page_told_all(hub: &Arc<ChromeHub>) -> (UnixStream, thread::JoinHandle<()>) {
+        a_page_joining(hub, |writer| {
+            hub.chromes.lock().unwrap().push(Chrome {
+                writer,
+                syncs_frames: false,
+                shell: domicile_host::permissions::Shell::default(),
+            });
+        })
+    }
+
+    fn a_page_joining(
+        hub: &Arc<ChromeHub>,
+        join: impl FnOnce(Arc<Mutex<UnixStream>>),
+    ) -> (UnixStream, thread::JoinHandle<()>) {
         let (page, compositor) = UnixStream::pair().expect("a socket pair");
         page.set_read_timeout(Some(Duration::from_secs(10)))
             .expect("a read timeout");
         let writer = Arc::new(Mutex::new(
             compositor.try_clone().expect("the stream clones"),
         ));
+        join(writer.clone());
         let hub = hub.clone();
         let serving = thread::spawn(move || {
             chrome_connection(hub, compositor, writer, Arc::new(Handshake::new()));

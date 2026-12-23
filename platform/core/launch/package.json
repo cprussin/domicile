@@ -51,6 +51,12 @@
         },
         "why": "Tells whether it starts nested inside an X11 session."
       },
+      "DOMICILE_AGENT_PASS": {
+        "files": {
+          "src/bin/domicile.rs": 1
+        },
+        "why": "The pass an agent's starter gave it, passed on to the shell to know the agent by. It runs nothing."
+      },
       "DOMICILE_APP_MODULES": {
         "files": {
           "src/environment.rs": 1

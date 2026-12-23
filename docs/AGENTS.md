@@ -223,6 +223,10 @@ agent ── MCP (stdio) ── domicile mcp ── domicile agent <name> ──
   are its own word, so it is remembered, and a stop holds, by its sign-in as
   well (`AskingAgent`): another that signs in under the same name is asked
   about.
+- **An agent a shell started can carry a pass.** `DOMICILE_AGENT_PASS` in its
+  environment comes back as the dialog's `pass`, so the shell can know it and
+  answer for a user who agreed already ([ASSISTANT.md](ASSISTANT.md#being-let-in)).
+  Only the shell reads it, and the compositor makes nothing of it.
 - **Only the whole desk is remembered.** A list of windows means nothing in
   the next session, so `PortalAnswer::Agent { remember }` is refused with
   windows. The compositor keeps remembered agents, by name and sign-in, with when each was

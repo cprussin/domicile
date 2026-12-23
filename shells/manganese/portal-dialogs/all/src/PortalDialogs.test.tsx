@@ -1856,6 +1856,7 @@ describe("PortalDialogs", () => {
       PortalRequest.Agent(from("", id), {
         agent: "Claude Code",
         current: undefined,
+        pass: undefined,
         remembered: false,
         windows: [window("n1", "Notes"), PULL_REQUESTS, window("n2", "")],
       });
@@ -1956,6 +1957,31 @@ describe("PortalDialogs", () => {
       expect(host.answers).toEqual([
         [1, PortalAnswer.Agent({ kind: "windows", windows: [PULL_REQUESTS] })],
       ]);
+    });
+
+    it("lets in an agent the shell vouches for without the dialog", () => {
+      const host = new FakeHost();
+      const letIn: number[] = [];
+      render(
+        <PortalDialogs
+          domicile={host.domicile}
+          ownAgents={{
+            onLetIn: ({ id }) => {
+              letIn.push(id);
+            },
+            vouches: ({ body }) => body.pass === "p",
+          }}
+        />,
+      );
+      const asked = agent(1);
+      host.push([{ ...asked, body: { ...asked.body, pass: "p" } }]);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(letIn).toEqual([1]);
+      expect(host.answers).toEqual([[1, PortalAnswer.Agent({ kind: "desk" })]]);
+
+      host.push([{ ...asked, body: { ...asked.body, pass: "q" }, id: 2 }]);
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+      expect(host.answers).toHaveLength(1);
     });
 
     it("cancels", async () => {

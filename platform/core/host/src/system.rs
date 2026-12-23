@@ -289,6 +289,7 @@ pub trait Agents: Send + Sync {
         &self,
         agent: AskingAgent,
         debugging: bool,
+        pass: Option<String>,
         told: AgentTold,
     ) -> Result<LetIn, SystemError>;
     /// The agents let in now and those remembered. See
@@ -1727,6 +1728,7 @@ impl System {
                 agent,
                 sign_in,
                 debugging,
+                pass,
             } => self.letting_in(
                 id,
                 AskingAgent {
@@ -1734,6 +1736,7 @@ impl System {
                     sign_in,
                 },
                 debugging,
+                pass,
             ),
             SystemRequest::Agents => {
                 let reply = match &self.agents {
@@ -2146,7 +2149,13 @@ impl System {
 
     /// Ask the user to let agent `agent` in, on a thread, and hold it under
     /// `id` while it is in.
-    fn letting_in(&self, id: u32, agent: AskingAgent, debugging: bool) -> Handled {
+    fn letting_in(
+        &self,
+        id: u32,
+        agent: AskingAgent,
+        debugging: bool,
+        pass: Option<String>,
+    ) -> Handled {
         let fail = |message: String, kind| {
             (self.tell)(HostMessage::SystemReply {
                 id,
@@ -2206,6 +2215,7 @@ impl System {
             let let_in = match agents.let_in(
                 agent,
                 debugging,
+                pass,
                 AgentTold {
                     stopped: stop,
                     changed,

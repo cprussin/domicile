@@ -502,6 +502,7 @@ export const readAgentReach = (reach: unknown): AgentReach =>
 const agentBody = (body: Wire<typeof agentDialogSchema>): AgentBody => ({
   agent: body.agent,
   current: body.current === undefined ? undefined : agentReachOf(body.current),
+  pass: body.pass ?? undefined,
   // Left out of the line when false.
   remembered: body.remembered ?? false,
   windows: body.windows.map((window) => agentWindow(window)),

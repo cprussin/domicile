@@ -882,7 +882,7 @@ impl HeldAgent {
 
 /// Asks the compositor at `socket` to let agent `agent` in, by `sign_in` if it
 /// signed in, which asks the user, and holds it until [`HeldAgent::give_back`]
-/// or the drop. `patience` covers the user deciding.
+/// or the drop. The shell reads `pass`. `patience` covers the user deciding.
 /// [`CompositorError::Refused`] is the user's refusal alone,
 /// or for a `debugging` script, the config's too.
 pub fn agent(
@@ -890,12 +890,14 @@ pub fn agent(
     agent: &str,
     sign_in: Option<String>,
     debugging: bool,
+    pass: Option<String>,
     patience: Option<Duration>,
 ) -> Result<HeldAgent, CompositorError> {
     let request = SystemRequest::Agent {
         agent: agent.to_owned(),
         sign_in,
         debugging,
+        pass,
     };
     let stream = connected(socket, patience)?;
     sent(

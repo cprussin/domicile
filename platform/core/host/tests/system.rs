@@ -3963,6 +3963,7 @@ mod agents {
             agent: "Claude Code".into(),
             sign_in: None,
             debugging: false,
+            pass: None,
         }
     }
 
@@ -4005,6 +4006,7 @@ mod agents {
             &self,
             agent: AskingAgent,
             debugging: bool,
+            _pass: Option<String>,
             told: AgentTold,
         ) -> Result<LetIn, SystemError> {
             let agent = if debugging {
@@ -4109,6 +4111,7 @@ mod agents {
                 agent: "Playwright".into(),
                 sign_in: None,
                 debugging: true,
+                pass: None,
             },
         );
 
