@@ -2587,6 +2587,7 @@ fn what_an_agent_did_is_listed_with_the_windows_title_and_never_what_it_typed() 
     let mut grant = Some(grant);
     served_letting(
         &[
+            call("app_snapshot", json!({"window": "n1"})),
             call(
                 "app_set_text",
                 json!({"window": "n1", "ref": ":1.7/w/1/text", "text": "hunter2"}),
@@ -2597,12 +2598,16 @@ fn what_an_agent_did_is_listed_with_the_windows_title_and_never_what_it_typed() 
             match args[0].as_str() {
             "agent-pipe" => printed(&format!("{}\n", unasked(method_of(args)))),
             "list-windows" => printed("[{\"id\": \"w1\", \"kind\": \"browser\", \"title\": \"\", \"app\": null, \"pid\": null, \"size\": null, \"focused\": false, \"urgent\": false, \"url\": null, \"private\": false, \"engine_id\": \"1\", \"views\": []}]"),
+            "accessibility" => printed("- text [ref=:1.7/w/1/text]\n"),
             _ => printed(""),
         }
         },
         move |_| Ok(grant.take().expect("asked once")),
     );
-    assert_eq!(*did.borrow(), ["Typed in Notes", "Read Pull requests"]);
+    assert_eq!(
+        *did.borrow(),
+        ["Read Notes", "Typed in Notes", "Read Pull requests"]
+    );
 }
 
 #[test]
@@ -4506,20 +4511,48 @@ fn an_act_whose_window_its_seat_cant_hold_does_not_run() {
 fn with_only_some_windows_an_act_by_ref_runs_without_holding() {
     let mut ran = Vec::new();
     let replies = served_letting(
-        &[call(
-            "app_click",
-            json!({"window": "n1", "ref": ":1.7/w/1"}),
-        )],
+        &[
+            call("app_snapshot", json!({"window": "n1"})),
+            call("app_click", json!({"window": "n1", "ref": ":1.7/w/1"})),
+        ],
         |args: &[String]| {
             assert_ne!(args[0], "hold-window", "held with only some windows");
             ran.push(args.to_vec());
-            printed("")
+            printed("- push button \"Save\" [ref=:1.7/w/1]\n")
         },
         |_| Ok(reaching(two_windows()).0),
     );
-    assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
+    assert_eq!(replies[1]["result"]["isError"], false, "{replies:?}");
     assert!(
         ran.iter().any(|run| run[0] == "accessibility-act"),
         "{ran:?}"
     );
+}
+
+/// An app's windows share a process, and its elements' refs count up.
+#[test]
+fn with_only_some_windows_an_app_act_takes_only_a_ref_read_there() {
+    let mut acted = Vec::new();
+    let act = |element: &str| call("app_click", json!({"window": "n1", "ref": element}));
+    let replies = served_letting(
+        &[
+            act(":1.7/w/1"),
+            call("app_snapshot", json!({"window": "n1"})),
+            act(":1.7/w/2"),
+            act(":1.7/w/1"),
+        ],
+        |args: &[String]| {
+            if args[0] == "accessibility-act" {
+                acted.push(args[3].clone());
+            }
+            printed("- push button \"[ref=:1.7/w/2]\" [ref=:1.7/w/1]\n")
+        },
+        |_| Ok(reaching(two_windows()).0),
+    );
+    let refused: Vec<_> = replies
+        .iter()
+        .map(|reply| reply["result"]["isError"].clone())
+        .collect();
+    assert_eq!(refused, [true, false, true, false], "{replies:?}");
+    assert_eq!(acted, [":1.7/w/1"]);
 }

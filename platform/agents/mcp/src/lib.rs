@@ -1238,6 +1238,24 @@ fn called(
         }
         _ => {}
     }
+    // An app gives the elements of all its windows refs alike, so an agent
+    // the user shared only some windows with acts on those it read there.
+    if let (false, Tool::AppAct(_), Ok(Some(window)), Ok(Some(element))) = (
+        on_the_desk,
+        tool,
+        string(arguments, "window"),
+        string(arguments, "ref"),
+    ) {
+        let shown = read
+            .get(&window)
+            .is_some_and(|outline| domicile_atspi::lists(outline, &element));
+        if !shown {
+            return Ok(said(
+                false,
+                format!("app_snapshot of {window} showed no {element}: take another"),
+            ));
+        }
+    }
     let mut runs = match commands(tool, arguments, *view) {
         Ok(runs) => runs,
         Err(why) => return Ok(said(false, why)),

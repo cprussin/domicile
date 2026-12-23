@@ -2,7 +2,9 @@
 
 use std::collections::HashMap;
 
-use domicile_atspi::{act_on, outline, state, window, Accessible, Act, Described, Element, MOST};
+use domicile_atspi::{
+    act_on, lists, outline, state, window, Accessible, Act, Described, Element, MOST,
+};
 
 /// An accessibility bus held in memory.
 #[derive(Default)]
@@ -176,6 +178,27 @@ fn an_outline_of_a_huge_tree_is_cut_and_says_so() {
     let listed = outline(&mut bus, &root).unwrap();
     assert_eq!(listed.lines().count(), MOST + 1);
     assert!(listed.ends_with(&format!("… cut at {MOST} elements\n")));
+}
+
+#[test]
+fn an_outline_lists_an_element_by_its_ref_not_by_what_it_says() {
+    let mut bus = editor();
+    let notes = at(":1.7", "/w/1");
+    for (path, name) in [
+        ("/w/1/a", r#"a \" [ref=:1.7/w/2]"#),
+        ("/w/1/b", " [ref=:1.7/w/2]"),
+    ] {
+        bus.add(Some(&notes), &at(":1.7", path), "push button", name, &[]);
+    }
+    let text = at(":1.7", "/w/1/text");
+    bus.described.get_mut(&text).unwrap().text = Some("\n- text [ref=:1.7/w/2]".to_string());
+    let outline = outline(&mut bus, &notes).unwrap();
+    for listed in ["/w/1", "/w/1/save", "/w/1/text", "/w/1/a", "/w/1/b"] {
+        assert!(lists(&outline, &format!(":1.7{listed}")), "{listed}");
+    }
+    for unlisted in [":1.7/w/2", ":1.7/w/1/hidden", ":1.7/w", ""] {
+        assert!(!lists(&outline, unlisted), "{unlisted}");
+    }
 }
 
 #[test]

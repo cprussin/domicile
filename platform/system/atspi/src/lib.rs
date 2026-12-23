@@ -159,6 +159,38 @@ pub fn outline(bus: &mut impl Accessible, root: &Element) -> Result<String, Stri
     Ok(outline.lines)
 }
 
+/// Whether `outline` lists the element `reference` names. A ref in an
+/// element's name or text, which the app or its user writes, is none.
+pub fn lists(outline: &str, reference: &str) -> bool {
+    outline.lines().any(|line| listed(line) == Some(reference))
+}
+
+/// The ref of the element an outline's `line` lists.
+fn listed(line: &str) -> Option<&str> {
+    let (named, unnamed) = (line.find('"'), line.find(" [ref="));
+    let after = match named.filter(|named| unnamed.is_none_or(|unnamed| *named < unnamed)) {
+        Some(named) => &line[quoted_until(line, named)?..],
+        None => &line[unnamed?..],
+    };
+    after
+        .strip_prefix(" [ref=")?
+        .split_once(']')
+        .map(|(reference, _)| reference)
+}
+
+/// Where the text quoted in `line` from `start` ends, past its last quote.
+fn quoted_until(line: &str, start: usize) -> Option<usize> {
+    let mut escaped = false;
+    line[start + 1..]
+        .char_indices()
+        .find(|(_, character)| {
+            let ends = *character == '"' && !escaped;
+            escaped = *character == '\\' && !escaped;
+            ends
+        })
+        .map(|(at, _)| start + 1 + at + 1)
+}
+
 struct Outline {
     lines: String,
     listed: usize,
