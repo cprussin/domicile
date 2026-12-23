@@ -1,10 +1,8 @@
 import type { App } from "@domicile-desktop/sdk-component-library/useApps";
 import { AppWindowIcon } from "@phosphor-icons/react/dist/ssr/AppWindow";
+import { IconOr } from "./IconOr";
 
-/** A window's application icon, or a window outline without one. */
-export const WindowIcon = ({ app }: { app: App | undefined }) =>
-  app?.icon === undefined ? (
-    <AppWindowIcon aria-hidden />
-  ) : (
-    <img alt="" src={app.icon} />
-  );
+/** A window's application icon, or a window outline without one that loads. */
+export const WindowIcon = ({ app }: { app: App | undefined }) => (
+  <IconOr fallback={<AppWindowIcon aria-hidden />} icon={app?.icon} />
+);
