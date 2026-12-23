@@ -12,10 +12,12 @@ import type { GalleryShell } from "@domicile-desktop/shell-gallery/gallery-index
 import type { ReactNode } from "react";
 
 import { css } from "../../styled-system/css";
+import { flex } from "../../styled-system/patterns";
 import type { Report } from "../config-editor";
 import type { SettingsHost } from "../host";
 import { Page } from "../Page";
 import { SettingRow } from "../SettingRow";
+import type { Trying } from "../useShellTrial";
 import { ShellPicture } from "./ShellPicture";
 
 type Props = {
@@ -23,10 +25,11 @@ type Props = {
   onBack: () => void;
   report: Report;
   shell: GalleryShell;
+  trying: Trying;
 };
 
 /** One shell: its picture, what it will ask for and where it comes from. */
-export const ShellDetail = ({ host, onBack, report, shell }: Props) => {
+export const ShellDetail = ({ host, onBack, report, shell, trying }: Props) => {
   const { always, asked } = describePermissions(shell.permissions);
   const open = (url: string) => () => {
     host.openUrl(url).catch(report("Couldn't open the page"));
@@ -36,6 +39,20 @@ export const ShellDetail = ({ host, onBack, report, shell }: Props) => {
       <p className={aboutStyles}>
         {shell.about} By {madeBy(shell)}.
       </p>
+      <div className={tryStyles}>
+        <Button
+          disabled={trying.busy !== undefined}
+          loading={trying.busy === "try"}
+          onClick={() => {
+            trying.tryShell(shell.package, shell.version);
+          }}
+        >
+          Try it
+        </Button>
+        <span className={aboutStyles}>
+          Your windows stay open, and you can go back at any time.
+        </span>
+      </div>
       <ShellPicture />
       <RowGroup title="It will ask to">
         <Lines lines={asked.length === 0 ? ["Nothing"] : asked} />
@@ -79,6 +96,8 @@ const Fact = ({ children, title }: { children: ReactNode; title: string }) => (
 );
 
 const aboutStyles = css({ color: "muted", fontSize: "sm", margin: 0 });
+
+const tryStyles = flex({ align: "center", gap: 3, wrap: "wrap" });
 
 const linesStyles = css({
   display: "grid",

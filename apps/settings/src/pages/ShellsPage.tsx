@@ -19,8 +19,10 @@ import type { SettingsHost } from "../host";
 import { Notice } from "../Notice";
 import { Page } from "../Page";
 import { useGallery } from "../useGallery";
+import { useShellTrial } from "../useShellTrial";
 import { ShellDetail } from "./ShellDetail";
 import { ShellPicture } from "./ShellPicture";
+import { YourDesktop } from "./YourDesktop";
 
 type Props = {
   title: string;
@@ -43,6 +45,7 @@ export const ShellsPage = ({
   title,
 }: Props) => {
   const { failure, index, reload } = useGallery(gallery);
+  const trying = useShellTrial(host, report);
   const onBack = () => {
     onShell(undefined);
   };
@@ -50,7 +53,13 @@ export const ShellsPage = ({
   const takenDown = index?.takenDown.find((one) => one.slug === slug);
   if (shell !== undefined) {
     return (
-      <ShellDetail host={host} onBack={onBack} report={report} shell={shell} />
+      <ShellDetail
+        host={host}
+        onBack={onBack}
+        report={report}
+        shell={shell}
+        trying={trying}
+      />
     );
   } else if (takenDown !== undefined) {
     return (
@@ -87,6 +96,9 @@ export const ShellsPage = ({
       <Page title={title}>
         {slug !== undefined && (
           <Notice>That shell isn't in the gallery.</Notice>
+        )}
+        {trying.trial !== undefined && (
+          <YourDesktop trial={trying.trial} trying={trying} />
         )}
         <Shells index={index} onShell={onShell} />
       </Page>

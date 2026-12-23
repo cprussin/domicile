@@ -22,7 +22,7 @@ use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
 use domicile_control::site_privacy::{HiddenElement, SitePrivacy, SitePrivacyChange};
-use domicile_control::{ExportTo, Request, Response, SettingsFiles};
+use domicile_control::{ExportTo, Request, Response, SettingsFiles, ShellTrial, TrialState};
 use domicile_protocol::{
     DesktopStatus, DisplayHdr, HostMessage, LogLevel, LogLevels, MonitorInfo, ShellCommandHelp,
     Theme,
@@ -1245,6 +1245,10 @@ struct Fake {
     system_keyboard: Option<SystemKeyboard>,
     cursor_dirs: Vec<PathBuf>,
     opened: RefCell<Vec<PathBuf>>,
+    /// Each shell `domicile try-shell` was run with.
+    tried: RefCell<Vec<String>>,
+    /// Why `domicile try-shell` fails, if it does.
+    broken: Option<String>,
 }
 
 fn a_host(files: SettingsFiles) -> Fake {
@@ -1269,6 +1273,8 @@ impl Fake {
             system_keyboard: None,
             cursor_dirs: Vec::new(),
             opened: RefCell::new(Vec::new()),
+            tried: RefCell::new(Vec::new()),
+            broken: None,
         }
     }
 
@@ -1479,6 +1485,17 @@ impl Fake {
                                 written: "\"dark\"".to_string(),
                             }],
                         },
+                        Request::ShellTrial | Request::KeepShell | Request::LeaveShell => {
+                            Response::ShellTrial(ShellTrial {
+                                state: match request {
+                                    Request::KeepShell => TrialState::Kept,
+                                    Request::LeaveShell => TrialState::Configured,
+                                    _ => TrialState::Trying,
+                                },
+                                shell: "harbor-shell".to_string(),
+                                back_to: Some("manganese".to_string()),
+                            })
+                        }
                         other => panic!("the host never asks {other:?}"),
                     })
                 },
@@ -1528,6 +1545,10 @@ impl Fake {
                     self.opened.borrow_mut().push(folder.to_path_buf());
                     Ok(())
                 },
+                try_shell: &|shell| {
+                    self.tried.borrow_mut().push(shell.to_string());
+                    self.broken.clone().map_or(Ok(()), Err)
+                },
                 imports: None,
                 now: &|| panic!("only an import asks the time"),
                 tell: &|_| panic!("only an import tells the app of an event"),
@@ -1562,6 +1583,79 @@ fn detailed_logging_is_everything_at_debug_until_turned_off() {
             Request::ResetLogLevels,
         ]
     );
+}
+
+#[test]
+fn a_shell_is_tried_and_left() {
+    let host = a_host(FILES.clone());
+    let trial = |id: u32, state: &str| {
+        json!({
+            "id": id,
+            "type": "shell_trial",
+            "state": state,
+            "shell": "harbor-shell",
+            "back_to": "manganese",
+        })
+    };
+    assert_eq!(
+        host.answer(&json!({
+            "id": 30,
+            "type": "try_shell",
+            "package": "@harbor/shell",
+            "version": "2.4.0",
+        })),
+        trial(30, "trying")
+    );
+    assert_eq!(host.tried.take(), ["@harbor/shell@2.4.0"]);
+    assert_eq!(
+        host.answer(&json!({"id": 32, "type": "leave_shell"})),
+        trial(32, "configured")
+    );
+    assert_eq!(
+        host.answer(&json!({"id": 33, "type": "shell_trial"})),
+        trial(33, "trying")
+    );
+}
+
+#[test]
+fn a_shell_that_does_not_run_says_why() {
+    let mut host = a_host(FILES.clone());
+    host.broken = Some("harbor-shell has no entry".to_string());
+    assert_eq!(
+        host.answer(&json!({
+            "id": 34,
+            "type": "try_shell",
+            "package": "harbor-shell",
+            "version": "2.4.0",
+        })),
+        json!({"id": 34, "type": "refused", "why": "harbor-shell has no entry"})
+    );
+    assert!(host.asked.take().is_empty());
+}
+
+#[test]
+fn only_a_package_at_a_version_can_be_tried() {
+    // An app names a listed package, never a file or an option.
+    let host = a_host(FILES.clone());
+    for (package, version) in [
+        ("--help", "2.4.0"),
+        ("/home/me/shell.ts", "2.4.0"),
+        ("../shell", "2.4.0"),
+        ("@harbor/shell/evil", "2.4.0"),
+        ("", "2.4.0"),
+        ("harbor-shell", "latest"),
+        ("harbor-shell", "file:/home/me"),
+        ("harbor-shell", ""),
+    ] {
+        let reply = host.answer(&json!({
+            "id": 35,
+            "type": "try_shell",
+            "package": package,
+            "version": version,
+        }));
+        assert_eq!(reply["type"], "refused", "{package}@{version}: {reply}");
+    }
+    assert!(host.tried.take().is_empty());
 }
 
 #[test]

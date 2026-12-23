@@ -338,6 +338,7 @@ impl Desk {
                 cursor_dirs: &[],
                 setup_pending: None,
                 open: &|_| panic!("an import opens nothing"),
+                try_shell: &|_| panic!("an import tries no shell"),
             },
         )
     }

@@ -504,7 +504,7 @@ pub enum ThemeChange {
 }
 
 /// Whose choice the shell a desktop serves is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TrialState {
     /// The config's, or the command line's.
@@ -517,7 +517,7 @@ pub enum TrialState {
 
 /// The shell a desktop serves and what going back would serve, each by a name
 /// for a person to read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ShellTrial {
     pub state: TrialState,
     pub shell: String,

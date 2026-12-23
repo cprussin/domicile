@@ -20,6 +20,7 @@ import type {
   SettingsFiles,
   SettingsHost,
   ShellPermissionChange,
+  ShellTrial,
   SiteData,
   SitePrivacy,
   SiteProtection,
@@ -71,6 +72,8 @@ export type FakeHostState = {
   historySources?: HistorySource[] | undefined;
   /** Whether the shell has a tour; it has none by default. */
   tour?: boolean | undefined;
+  /** The desktop's shell; Manganese, as configured, by default. */
+  trial?: ShellTrial | undefined;
   /** The reason every write is refused, if any. */
   refuse?: string | undefined;
 };
@@ -114,6 +117,18 @@ export const fakeHost = (initial: FakeHostState) => {
   const imported: string[] = [];
   /** How many times Downloads was opened. */
   const downloadsOpened = { times: 0 };
+  /** Each shell tried, by its package and version. */
+  const tried: string[] = [];
+  const trial = (): ShellTrial =>
+    state.trial ?? {
+      backTo: undefined,
+      shell: "Manganese",
+      state: "configured",
+    };
+  const onTrial = (next: ShellTrial) => {
+    state.trial = next;
+    return Promise.resolve(structuredClone(next));
+  };
   const host: SettingsHost = {
     agents: () =>
       Promise.resolve(
@@ -217,6 +232,12 @@ export const fakeHost = (initial: FakeHostState) => {
     },
     importSources: () =>
       Promise.resolve(structuredClone(state.historySources ?? [])),
+    leaveShell: () =>
+      onTrial({
+        backTo: undefined,
+        shell: trial().backTo ?? trial().shell,
+        state: "configured",
+      }),
     // The folder holds one extension, which loads off in every profile.
     loadUnpacked: (directory) => {
       loaded.push(directory);
@@ -428,6 +449,7 @@ export const fakeHost = (initial: FakeHostState) => {
       state.assistant = { kind: "signed-out" };
       return Promise.resolve();
     },
+    shellTrial: () => Promise.resolve(structuredClone(trial())),
     signOutWebAgent: (client) => {
       if (state.webAgents !== undefined) {
         state.webAgents = {
@@ -463,6 +485,12 @@ export const fakeHost = (initial: FakeHostState) => {
         structuredClone(state.themes ?? { cursors: [], icons: [] }),
       ),
     tourOffered: () => Promise.resolve(state.tour ?? false),
+    tryShell: (name, version) => {
+      tried.push(`${name}@${version}`);
+      return state.refuse === undefined
+        ? onTrial({ backTo: trial().shell, shell: name, state: "trying" })
+        : Promise.reject(new Error(state.refuse));
+    },
     uninstallExtension: (id) => {
       uninstalled.push(id);
       return Promise.resolve();
@@ -508,6 +536,7 @@ export const fakeHost = (initial: FakeHostState) => {
     setupAsked,
     state,
     switched,
+    tried,
     uninstalled,
     writes,
   };

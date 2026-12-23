@@ -53,7 +53,7 @@ use domicile_control::{
     site_data::SiteData,
     site_permissions::{SitePermission, SiteSettings},
     site_privacy::{SitePrivacy, SitePrivacyChange},
-    {ExportTo, Request, Response, SettingsFiles},
+    {ExportTo, Request, Response, SettingsFiles, ShellTrial},
 };
 use domicile_mcp::web::WebStatus;
 use domicile_mcp::SignedIn;
@@ -108,6 +108,9 @@ pub struct Host<'a> {
     pub sign_out_assistant: &'a dyn Fn() -> Result<(), String>,
     /// Opens a folder as `domicile open` does.
     pub open: &'a dyn Fn(&Path) -> Result<(), String>,
+    /// Builds a package, named with its version, and has the desktop try it,
+    /// as `domicile try-shell` does.
+    pub try_shell: &'a dyn Fn(&str) -> Result<(), String>,
     /// Where History's import looks and writes, if there is a home.
     pub imports: Option<&'a ImportPlaces>,
     pub now: &'a dyn Fn() -> SystemTime,
@@ -171,7 +174,8 @@ pub fn takes_long(message: &Value) -> bool {
             | AppRequest::ExportLogs { .. }
             | AppRequest::ImportHistory { .. }
             | AppRequest::RemoveImportedHistory
-            | AppRequest::ClearBrowsingData(_))
+            | AppRequest::ClearBrowsingData(_)
+            | AppRequest::TryShell { .. })
     )
 }
 
@@ -316,6 +320,15 @@ enum AppRequest {
     RetryWebAgents,
     Assistant,
     SignOutAssistant,
+    /// Whether the desktop's shell is the configured one, on trial or kept.
+    ShellTrial,
+    /// Try an npm package's shell. Only an exact version, so what runs is the
+    /// one the user read about.
+    TryShell {
+        package: String,
+        version: String,
+    },
+    LeaveShell,
 }
 
 /// Which file a write replaces.
@@ -434,6 +447,8 @@ enum AppReply {
         /// What could not be hidden, and why, if anything.
         unhidden: Option<String>,
     },
+    /// The desktop's shell, after the request.
+    ShellTrial(ShellTrial),
     /// The host could not do the request, and why.
     Refused {
         why: String,
@@ -816,6 +831,12 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                 .map_err(|why| format!("could not ask the desk to try again: {why}"))?;
             Ok(AppReply::Done)
         }
+        AppRequest::ShellTrial => trial(host, &Request::ShellTrial),
+        AppRequest::TryShell { package, version } => {
+            (host.try_shell)(&released(&package, &version)?)?;
+            trial(host, &Request::ShellTrial)
+        }
+        AppRequest::LeaveShell => trial(host, &Request::LeaveShell),
     }
 }
 
@@ -849,6 +870,41 @@ fn overrides(host: &Host, request: &Request) -> Result<AppReply, String> {
     match (host.ask)(request)? {
         Response::ConfigOverrides { overrides } => Ok(AppReply::ConfigOverrides { overrides }),
         other => Err(refusal_or_surprise(other)),
+    }
+}
+
+/// The desktop's shell after `request`.
+fn trial(host: &Host, request: &Request) -> Result<AppReply, String> {
+    match (host.ask)(request)? {
+        Response::ShellTrial(trial) => Ok(AppReply::ShellTrial(trial)),
+        other => Err(refusal_or_surprise(other)),
+    }
+}
+
+/// `package` at `version` as `domicile try-shell` takes it, refused unless it
+/// can only name a release on npm: not a file, an option or a moving tag.
+fn released(package: &str, version: &str) -> Result<String, String> {
+    let word = |text: &str| {
+        text.starts_with(|first: char| first.is_ascii_alphanumeric())
+            && text
+                .chars()
+                .all(|one| one.is_ascii_alphanumeric() || "-._~".contains(one))
+    };
+    let named = match package.strip_prefix('@') {
+        Some(scoped) => scoped
+            .split_once('/')
+            .is_some_and(|(scope, name)| word(scope) && word(name)),
+        None => word(package),
+    };
+    let exact = version.starts_with(|first: char| first.is_ascii_digit())
+        && version
+            .chars()
+            .all(|one| one.is_ascii_alphanumeric() || "-.+".contains(one));
+    match named && exact {
+        true => Ok(format!("{package}@{version}")),
+        false => Err(format!(
+            "{package}@{version} is not a package and the exact version of it to try"
+        )),
     }
 }
 

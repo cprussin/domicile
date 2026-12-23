@@ -48,7 +48,7 @@ Reading the clipboard's history, recording the screen or starting any program no
 - `domicile.permissions.allows("screen")` says whether your shell may use it now, without asking. [Ask for more later](SHELL-PERMISSIONS.md#ask-for-more-later)
 - Settings › Privacy › **What shells can do** changes a choice later, for each shell the user has agreed to run. It holds at once, so check `allows` each time. [What the user changes later](SHELL-PERMISSIONS.md#what-the-user-changes-later)
 ### Try a shell before you keep it
-`domicile try-shell <shell>` switches to another shell with every window still open. Keep it with `domicile keep-shell`, or go back with `domicile leave-shell` or by logging out. A shell that breaks takes you back by itself.
+`domicile try-shell <shell>` switches to another shell with every window still open. Keep it with `domicile keep-shell`, or go back with `domicile leave-shell` or by logging out. A shell that breaks takes you back by itself. Settings does the same for a shell in the gallery, with **Try it**.
 - A small card over the shell you are trying keeps it or goes back. No shell can cover it or press its buttons.
 - The card takes changes too, from a program that makes them: type what should be different, stop it, or undo the last one. [Trying a shell](architecture/TRYING-A-SHELL.md)
 [Commands](CLI.md) · [Design](architecture/TRYING-A-SHELL.md)

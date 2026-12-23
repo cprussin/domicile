@@ -145,6 +145,15 @@ export type WebAgents = {
 
 /** Whose ChatGPT plan the assistant uses. */
 export type AssistantAccount = NonNullable<Reply<"assistant">["account"]>;
+/**
+ * The desktop's shell: the config's, one on trial or one the user kept, and
+ * the shell going back returns to, if any.
+ */
+export type ShellTrial = {
+  backTo: string | undefined;
+  shell: string;
+  state: Reply<"shell_trial">["state"];
+};
 
 /** A camera or microphone. */
 export type MediaDevice = Reply<"media_devices">["cameras"][number];
@@ -394,6 +403,17 @@ export type SettingsHost = {
   importSources: () => Promise<HistorySource[]>;
   /** Copies `source`'s history here. Resolves with how many visits it added. */
   importHistory: (source: string) => Promise<number>;
+  /** The desktop's shell. */
+  shellTrial: () => Promise<ShellTrial>;
+  /**
+   * Switches the desktop to the shell in `name` on npm at `version`, until
+   * the user keeps it or goes back, on a card Domicile draws. Windows stay
+   * open. A shell they never ran is asked about first, and a no changes
+   * nothing.
+   */
+  tryShell: (name: string, version: string) => Promise<ShellTrial>;
+  /** Goes back from the shell the user kept. */
+  leaveShell: () => Promise<ShellTrial>;
   /** Calls `listener` when a file changes on disk. Returns an unsubscribe. */
   onChange: (listener: () => void) => () => void;
 };
@@ -531,6 +551,8 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
       const reply = await ask({ type: "import_sources" }, "import_sources");
       return reply.sources;
     },
+    leaveShell: async () =>
+      trialOf(await ask({ type: "leave_shell" }, "shell_trial")),
     loadUnpacked: async (directory) => {
       const reply = await ask(
         { directory, type: "load_unpacked" },
@@ -642,6 +664,8 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
     signOutAssistant: async () => {
       await ask({ type: "sign_out_assistant" }, "done");
     },
+    shellTrial: async () =>
+      trialOf(await ask({ type: "shell_trial" }, "shell_trial")),
     signOutWebAgent: async (client) => {
       await ask({ client, type: "sign_out_web_agent" }, "done");
     },
@@ -671,6 +695,10 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
       const reply = await ask({ type: "tour_offered" }, "tour_offered");
       return reply.offered;
     },
+    tryShell: async (name, version) =>
+      trialOf(
+        await ask({ package: name, type: "try_shell", version }, "shell_trial"),
+      ),
     uninstallExtension: async (extension) => {
       await ask({ extension, type: "uninstall_extension" }, "uninstalled");
     },
@@ -693,6 +721,12 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
     },
   };
 };
+
+const trialOf = ({
+  back_to,
+  shell,
+  state,
+}: Reply<"shell_trial">): ShellTrial => ({ backTo: back_to, shell, state });
 
 /** The overrides in `reply`, each value read from its JSON. */
 const overridesOf = (reply: Reply<"config_overrides">): ConfigOverride[] =>

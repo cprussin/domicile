@@ -576,6 +576,48 @@ describe(spawnedHost, () => {
       expect(await switched).toBe(true);
     });
 
+    it("tries a shell, goes back, and reads which runs", async () => {
+      const { asked, host, hosts } = await started((host) =>
+        host.tryShell("harbor-shell", "2.4.0"),
+      );
+      const trial = { shell: "Harbor", type: "shell_trial" };
+      expect(hosts[0]?.sent.at(-1)).toEqual({
+        id: 1,
+        package: "harbor-shell",
+        type: "try_shell",
+        version: "2.4.0",
+      });
+      hosts[0]?.answer({
+        ...trial,
+        back_to: "Manganese",
+        id: 1,
+        state: "trying",
+      });
+      expect(await asked).toEqual({
+        backTo: "Manganese",
+        shell: "Harbor",
+        state: "trying",
+      });
+
+      for (const [index, [ask, type]] of (
+        [
+          [host.leaveShell, "leave_shell"],
+          [host.shellTrial, "shell_trial"],
+        ] as const
+      ).entries()) {
+        const next = ask();
+        await settled();
+        const id = index + 2;
+        expect(hosts[0]?.sent.at(-1)).toEqual({ id, type });
+        hosts[0]?.answer({ ...trial, id, state: "configured" });
+        expect(await next).toEqual({
+          backTo: undefined,
+          shell: "Harbor",
+          state: "configured",
+        });
+      }
+    });
+
     it("saves the logs and opens Downloads", async () => {
       const { asked, host, hosts } = await started((host) =>
         host.exportLogs(false),

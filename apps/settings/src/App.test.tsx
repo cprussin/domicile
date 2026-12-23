@@ -28,6 +28,7 @@ import type {
   KnownShell,
   Monitor,
   SettingsFiles,
+  ShellTrial,
   SitePrivacy,
   SystemKeyboard,
   WebAgents,
@@ -223,9 +224,12 @@ const renderApp = async (
     sitePrivacy,
     systemKeyboard,
     themes,
+    trial,
     webAgents,
     writable = true,
   }: {
+    /** The desktop's shell; Manganese by default. */
+    trial?: ShellTrial;
     /** Reads the shell gallery. */
     gallery?: () => Promise<GalleryIndex>;
     /** The sites with their own ad blocking; none by default. */
@@ -283,6 +287,7 @@ const renderApp = async (
     sitePrivacy: structuredClone(sitePrivacy),
     sites: structuredClone(SITES),
     themes,
+    trial,
     webAgents: structuredClone(webAgents),
   });
   const user = userEvent.setup();
@@ -3092,6 +3097,60 @@ describe(App, () => {
       ).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Back" }));
       await screen.findByRole("heading", { level: 1, name: "Shells" });
+    });
+
+    const desktop = () => screen.findByRole("region", { name: "Your desktop" });
+
+    it("tries a shell, and leaves keeping it to the desktop's own card", async () => {
+      const { host, user } = await renderApp("Shells");
+      expect(
+        within(await desktop()).getByText("Manganese"),
+      ).toBeInTheDocument();
+      await user.click(await screen.findByRole("button", { name: /Harbor/ }));
+      await user.click(await screen.findByRole("button", { name: "Try it" }));
+      expect(host.tried).toEqual(["harbor-shell@2.4.0"]);
+      await user.click(await screen.findByRole("button", { name: "Back" }));
+      expect(
+        await within(await desktop()).findByText(/the card on your screen/),
+      ).toBeInTheDocument();
+      expect(within(await desktop()).queryByRole("button")).toBeNull();
+    });
+
+    it("goes back from a shell the user kept", async () => {
+      const { host, user } = await renderApp("Shells", {
+        trial: { backTo: "Manganese", shell: "Harbor", state: "kept" },
+      });
+      await user.click(
+        await screen.findByRole("button", { name: "Back to Manganese" }),
+      );
+      expect(
+        await within(await desktop()).findByText("Manganese"),
+      ).toBeInTheDocument();
+      expect(host.state.trial?.state).toBe("configured");
+    });
+
+    it("says why a shell can't be tried", async () => {
+      const { user } = await renderApp("Shells", {
+        refuse: "harbor-shell has no entry",
+      });
+      await user.click(await screen.findByRole("button", { name: /Harbor/ }));
+      await user.click(await screen.findByRole("button", { name: "Try it" }));
+      await screen.findByText(/harbor-shell has no entry/);
+      expect(screen.getByRole("button", { name: "Try it" })).toBeEnabled();
+    });
+
+    it("sees a shell kept or left on the desktop's own card", async () => {
+      const { host } = await renderApp("Shells", {
+        trial: { backTo: "Manganese", shell: "Harbor", state: "trying" },
+      });
+      await within(await desktop()).findByText("Harbor");
+      await host.host.leaveShell();
+      act(() => {
+        dispatchEvent(new Event("focus"));
+      });
+      expect(
+        await within(await desktop()).findByText("Manganese"),
+      ).toBeInTheDocument();
     });
 
     it("opens its code in a browser window", async () => {
