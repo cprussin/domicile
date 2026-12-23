@@ -15,6 +15,8 @@ export type MenuAct = {
   onNewFolder: () => void;
   /** Opens what is picked, or one file in the app with the id `app`. */
   onOpen: (app?: string) => void;
+  /** Pins the folder picked to the sidebar, or unpins it. */
+  onPin: () => void;
   onPaste: () => void;
   onPreview: () => void;
   onPutBack: () => void;
@@ -41,6 +43,8 @@ type Props = {
   pastes: boolean;
   /** How many files are picked. */
   picked: number;
+  /** Whether the folder picked is pinned, or `undefined` if it can't be. */
+  pinned: boolean | undefined;
   service: Pick<FilesService, "openers">;
 };
 
@@ -101,7 +105,7 @@ const FolderItems = ({ act, pastes }: Pick<Props, "act" | "pastes">) => (
 
 type EntryItemsProps = Pick<
   Props,
-  "act" | "gathered" | "picked" | "service"
+  "act" | "gathered" | "picked" | "pinned" | "service"
 > & {
   entry: Entry;
 };
@@ -111,6 +115,7 @@ const EntryItems = ({
   entry,
   gathered,
   picked,
+  pinned,
   service,
 }: EntryItemsProps) =>
   entry.was === undefined ? (
@@ -129,6 +134,11 @@ const EntryItems = ({
       {picked === 1 && entry.kind === EntryKind.Folder && (
         <ContextMenu.Item onClick={act.onTerminal}>
           Open in terminal
+        </ContextMenu.Item>
+      )}
+      {pinned !== undefined && (
+        <ContextMenu.Item onClick={act.onPin}>
+          {pinned ? "Unpin from sidebar" : "Pin to sidebar"}
         </ContextMenu.Item>
       )}
       {picked === 1 && (

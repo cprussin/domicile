@@ -11,6 +11,7 @@ import type { Drives } from "./drives";
 import type { Tree } from "./fake-files";
 import { fakeContents, fakeDrive, fakeStorage } from "./fake-files";
 import type { FilesService } from "./files-service";
+import { pinsIn } from "./pins";
 import type { Start } from "./start";
 import { storeIn } from "./store";
 
@@ -38,6 +39,7 @@ export const renderApp = (tree: Tree, over: Over = {}) => {
     openTerminal: mock((_folder: string) => Promise.resolve()),
   };
   const storage = fakeStorage();
+  const pins = pinsIn(storage);
   const store = storeIn(storage);
   render(
     <App
@@ -46,6 +48,7 @@ export const renderApp = (tree: Tree, over: Over = {}) => {
       drives={over.drives ?? NO_DRIVES}
       folders={over.folders ?? folders}
       home="/home/me"
+      pins={pins}
       previews={{
         files: fakeContents(over.contents ?? {}, ""),
         thumbnails: {
@@ -58,7 +61,7 @@ export const renderApp = (tree: Tree, over: Over = {}) => {
       store={store}
     />,
   );
-  return { desk, drive, store, user: userEvent.setup() };
+  return { desk, drive, pins, store, user: userEvent.setup() };
 };
 
 export const options = () =>

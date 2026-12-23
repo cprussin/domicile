@@ -16,6 +16,7 @@ import type { Dropped } from "./drop-props";
 import { Sort } from "./entry";
 import type { Crumb, Place } from "./place";
 import type { PlaceItem } from "./place-items";
+import { keyOf } from "./place-items";
 import type { Look } from "./store";
 import { View } from "./store";
 
@@ -121,11 +122,11 @@ export const Header = ({
         }
       >
         {items.flat().map((item) => {
-          const { drive, icon: Icon, label } = item;
+          const { icon: Icon, label } = item;
           return (
             <Menu.Item
               icon={<Icon />}
-              key={drive?.id ?? label}
+              key={keyOf(item)}
               onClick={() => {
                 onItem(item);
               }}

@@ -29,3 +29,13 @@ export const drag = (from: Element, to: Element, ctrlKey = false) => {
   fireEvent(to, drop);
   expect(to.hasAttribute("data-dropping")).toBe(false);
 };
+
+/** Drags the pinned folder `from` onto `to`. */
+export const dragPin = (from: Element, to: Element) => {
+  const dataTransfer = dragData();
+  fireEvent.dragStart(from, { dataTransfer });
+  fireEvent.dragOver(to, { dataTransfer });
+  expect(to.closest("[data-moving]")).not.toBeNull();
+  fireEvent.drop(to, { dataTransfer });
+  expect(to.closest("[data-moving]")).toBeNull();
+};

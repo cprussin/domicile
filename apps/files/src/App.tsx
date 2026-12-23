@@ -31,6 +31,7 @@ import type { FilesService } from "./files-service";
 import { Header } from "./Header";
 import type { Previews } from "./InsideView";
 import { Pane } from "./Pane";
+import type { Pins } from "./pins";
 import type { Crumb } from "./place";
 import {
   folderNameOf,
@@ -68,6 +69,7 @@ import { useArrange } from "./useArrange";
 import { useClipboard } from "./useClipboard";
 import { useDrives } from "./useDrives";
 import { useFileKeys } from "./useFileKeys";
+import { usePins } from "./usePins";
 import { ContentsKind, usePlace } from "./usePlace";
 import type { Finds } from "./useSearch";
 import { useSearch } from "./useSearch";
@@ -96,6 +98,7 @@ type Props = {
   folders: Folders;
   /** The user's home. */
   home: string;
+  pins: Pins;
   previews: Previews;
   service: FilesService;
   /** Where the window opens: the home, unless something else is asked for. */
@@ -114,6 +117,7 @@ export const App = ({
   drives: source,
   folders,
   home,
+  pins,
   previews,
   service,
   start = { folder: home, pick: undefined },
@@ -133,10 +137,11 @@ export const App = ({
   const scroller = useRef<HTMLDivElement>(null);
 
   const found = useUserFolders(folders, home);
+  const { act: pinAct, pinned } = usePins(pins);
   const { drives, measure, room } = useDrives(source, service);
   const items = useMemo(
-    () => placeItems(home, found, drives),
-    [drives, found, home],
+    () => placeItems(home, found, drives, pinned),
+    [drives, found, home, pinned],
   );
   const roots = useMemo(() => rootsOf(home, drives), [drives, home]);
   const userFolders = useMemo(() => found.map(({ path }) => path), [found]);
@@ -515,6 +520,7 @@ export const App = ({
               onDrop={drop}
               onEject={eject}
               onItem={goToItem}
+              pinAct={pinAct}
               room={room}
             >
               <SearchBox
@@ -675,6 +681,15 @@ export const App = ({
                   paste(carried);
                 }
               },
+              onPin: () => {
+                if (single !== undefined) {
+                  if (pinned.includes(single.path)) {
+                    pinAct.onUnpin(single.path);
+                  } else {
+                    pinAct.onPin(single.path);
+                  }
+                }
+              },
               onPreview: afterMenu(() => {
                 setLarge(true);
               }),
@@ -712,6 +727,7 @@ export const App = ({
             open={menu.open}
             pastes={clip.read() !== undefined}
             picked={chosen.length}
+            pinned={single && isPinned(single, items)}
             service={service}
           />
         )}
@@ -728,6 +744,21 @@ const rootsOf = (home: string, drives: readonly Drive[]): readonly Crumb[] => [
     path === undefined ? [] : [{ name, path }],
   ),
 ];
+
+/** Whether `entry` is pinned, or `undefined` if it can't be. */
+const isPinned = (
+  { kind, path, was }: Entry,
+  items: readonly (readonly PlaceItem[])[],
+): boolean | undefined => {
+  const item = items
+    .flat()
+    .find(({ place }) => place !== undefined && folderOf(place) === path);
+  return kind === EntryKind.Folder &&
+    was === undefined &&
+    (item === undefined || item.pinned === true)
+    ? item !== undefined
+    : undefined;
+};
 
 /** Whether all of `paths` are on the drive that `folder` is on. */
 const staysOnDrive = (
