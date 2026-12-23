@@ -155,7 +155,7 @@ Turning on **Connect from the web** in Settings › Agents (`agents.web`,
 the agent as a custom connector, and whether it is ready. When it can't get
 ready it says why, with **Try again**. Signing in and
 asking work as above. Each agent signed in is listed there too: **Sign out**
-drops its tokens, so it asks to sign in again.
+drops its tokens and forgets it, so it asks to sign in and to be let in again.
 
 ## Design
 

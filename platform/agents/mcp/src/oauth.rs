@@ -182,12 +182,18 @@ pub fn signed_in(path: &Path, now_ms: u64) -> Vec<SignedIn> {
 
 /// Signs `client` out, as kept at `path`: its refresh tokens are dropped, and
 /// a running server drops its access tokens when it sees the file change. It
-/// signs in again only once the user allows it on the desk.
-pub fn sign_out(path: &Path, client: &str) -> io::Result<()> {
+/// signs in again only once the user allows it on the desk. Gives the name
+/// the desk remembers it by, if it knows `client`.
+pub fn sign_out(path: &Path, client: &str) -> io::Result<Option<String>> {
     let _held = held(path)?;
     let mut saved = load(path)?;
     saved.refresh.retain(|refresh| refresh.client != client);
-    write(path, &saved)
+    write(path, &saved)?;
+    Ok(saved
+        .clients
+        .iter()
+        .find(|kept| kept.id == client)
+        .map(named))
 }
 
 /// What `/authorize` answers.
