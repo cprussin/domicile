@@ -213,7 +213,7 @@ elif os.environ["SYNC_FRAMES"] == "0":
 elif os.environ["SYSTEM_IN"] == "0":
     print("a system_reply sent down the control socket never reached the page as a system event: the browser did not relay it, or Blink did not dispatch it")
 PY
-)
+) || FAILURE="${FAILURE:-the check of what the page read crashed; its traceback is above}"
 
 echo "page: $NAMES $WINDOWS $BROWSER $FOCUSED $SEATS $APPEARANCE $CHANGED"
 echo "system: out=$SYSTEM_OUT leaked=$SYSTEM_LEAKED in=$SYSTEM_IN"

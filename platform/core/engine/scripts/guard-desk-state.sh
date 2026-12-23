@@ -106,7 +106,8 @@ wait_for_line "$TRIES" "sent the sequence" "$SOCKET_LOG" || {
 # stand-in's lines some time after they are sent, later on a loaded machine,
 # so judge the latest reading until it is right or the deadline passes.
 for _ in $(seq 1 "$TRIES"); do
-  FAILURE="$(python3 "$SCRIPTS/guard-desk-state-verdict.py" "$ENGINE_LOG")"
+  FAILURE="$(python3 "$SCRIPTS/guard-desk-state-verdict.py" "$ENGINE_LOG")" ||
+    FAILURE="${FAILURE:-the check of what the page read crashed; its traceback is above}"
   [ -z "$FAILURE" ] && break
   sleep 0.25
 done
