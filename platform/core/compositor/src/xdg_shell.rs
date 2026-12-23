@@ -207,7 +207,14 @@ impl XdgShellHandler for DomicileCompositor {
 
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
         if self.is_over_itself(&surface) {
-            self.refuse_its_parent(&surface);
+            self.refuse_its_parent(
+                &surface,
+                "a popup's parent is the popup itself or one opened from it",
+            );
+            return;
+        }
+        if self.is_nested_too_deep(&surface) {
+            self.refuse_its_parent(&surface, "the popup is nested too deep");
             return;
         }
         // Configure immediately: a popup cannot attach a buffer until
@@ -463,6 +470,29 @@ impl DomicileCompositor {
             // An inhibitor on the closed window's surface stops holding, even
             // if the client still runs.
             self.the_windows_changed("the window holding this desktop awake is gone");
+        }
+    }
+
+    /// Close the window or popup drawn on `surface`, which was destroyed.
+    ///
+    /// Its `xdg_toplevel` or `xdg_popup` should go first, but a client can
+    /// leave it, and nothing can draw on it or take its input any more.
+    pub fn shown_surface_destroyed(&mut self, surface: &WlSurface) {
+        let window = self
+            .toplevels
+            .iter()
+            .find(|(_, window)| window.wl_surface() == surface)
+            .map(|(_, window)| window.clone());
+        if let Some(window) = window {
+            self.window_closed(&window);
+        }
+        let popup = self
+            .popups
+            .iter()
+            .find(|(_, popup)| popup.wl_surface() == surface)
+            .map(|(_, popup)| popup.clone());
+        if let Some(popup) = popup {
+            self.popup_destroyed(popup);
         }
     }
 
