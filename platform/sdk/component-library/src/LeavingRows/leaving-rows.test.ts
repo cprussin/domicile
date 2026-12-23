@@ -1,13 +1,23 @@
 import { describe, expect, it } from "bun:test";
 
 import type { Leaving, Row } from "./leaving-rows";
-import { closedOver, nextRows, slidOut, withRises } from "./leaving-rows";
+import {
+  arrived,
+  closedOver,
+  nextRows,
+  slidOut,
+  withRises,
+} from "./leaving-rows";
 
 type Item = { id: number };
 
 const one = { id: 1 };
 const two = { id: 2 };
 const three = { id: 3 };
+const four = { id: 4 };
+const five = { id: 5 };
+const six = { id: 6 };
+const seven = { id: 7 };
 
 const idOf = ({ id }: Item) => id;
 
@@ -40,6 +50,28 @@ describe(nextRows, () => {
     const rows = next(staying(one), [two, one], true);
 
     expect(next(rows, [two, one], false)).toEqual(staying(two, one));
+  });
+
+  /** The ids of `rows` animating in. */
+  const arriving = (rows: readonly Row<Item>[]) =>
+    rows.filter((row) => row.arriving).map(({ item }) => item.id);
+
+  it("has at most four arrive together, the topmost, and the rest there", () => {
+    const rows = next(staying(one), [six, five, four, three, two, one], true);
+
+    expect(arriving(rows)).toEqual([6, 5, 4, 3]);
+  });
+
+  it("counts those still arriving, until each is in place", () => {
+    const full = next(staying(one), [five, four, three, two, one], true);
+
+    const rows = next(full, [six, five, four, three, two, one], true);
+    expect(arriving(rows)).toEqual([5, 4, 3, 2]);
+
+    const settled = arrived(rows, two.id, idOf);
+    expect(
+      arriving(next(settled, [seven, six, five, four, three, two, one], true)),
+    ).toEqual([7, 5, 4, 3]);
   });
 
   it("keeps a removed item where it was, leaving", () => {

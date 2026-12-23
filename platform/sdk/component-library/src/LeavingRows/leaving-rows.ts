@@ -4,7 +4,7 @@
 /** An item drawn in a list. */
 export type Row<T> = {
   item: T;
-  /** It came in while the list showed, so it animates in. */
+  /** It came in while the list showed, and is animating in. */
   arriving: boolean;
   /** Where it is in animating out, while it does. */
   leaving: Leaving | undefined;
@@ -27,11 +27,19 @@ export type Leaving = {
 };
 
 /**
+ * How many rows animate in at once. Each lays the list out again on every
+ * frame, which many together stall without a GPU.
+ */
+const MOST_ARRIVING = 4;
+
+/**
  * The rows to draw for `items`, given the rows drawn before. `keyOf` tells
  * one item from another.
  *
  * An item gone from `items` stays under the row above it, leaving, until its
- * animation ends. One back in `items` stays. An item not drawn before arrives.
+ * animation ends. One back in `items` stays. An item not drawn before arrives,
+ * until its own animation ends; past {@link MOST_ARRIVING}, topmost first, it
+ * is there at once.
  * Without `animate`, such as while the list is hidden, gone items go at once
  * and none arrive.
  */
@@ -43,6 +51,7 @@ export const nextRows = <T, K>(
 ): Row<T>[] => {
   const kept = new Set(items.map(keyOf));
   const drawn = new Set(rows.map(({ item }) => keyOf(item)));
+  const arriving = animate ? arrivingIn(rows, items, keyOf, drawn) : new Set();
   const gone = animate ? rows.filter(({ item }) => !kept.has(keyOf(item))) : [];
   const starting = gone.filter(({ leaving }) => leaving === undefined);
   const under = leavingUnder(rows, kept, keyOf, gone, starting);
@@ -50,7 +59,7 @@ export const nextRows = <T, K>(
     ...(under.get(undefined) ?? []),
     ...items.flatMap((item) => [
       {
-        arriving: animate && !drawn.has(keyOf(item)),
+        arriving: arriving.has(keyOf(item)),
         item,
         leaving: undefined,
       },
@@ -58,6 +67,35 @@ export const nextRows = <T, K>(
     ]),
   ];
 };
+
+/** The keys of `items` animating in: those that were, then the new ones. */
+const arrivingIn = <T, K>(
+  rows: readonly Row<T>[],
+  items: readonly T[],
+  keyOf: (item: T) => K,
+  drawn: ReadonlySet<K>,
+): ReadonlySet<K> => {
+  const kept = new Set(items.map(keyOf));
+  const already = rows
+    .filter(({ arriving }) => arriving)
+    .map(({ item }) => keyOf(item))
+    .filter((key) => kept.has(key));
+  const fresh = items.map(keyOf).filter((key) => !drawn.has(key));
+  return new Set([
+    ...already,
+    ...fresh.slice(0, Math.max(0, MOST_ARRIVING - already.length)),
+  ]);
+};
+
+/** `rows`, with the row of `key` in place. */
+export const arrived = <T, K>(
+  rows: readonly Row<T>[],
+  key: K,
+  keyOf: (item: T) => K,
+): Row<T>[] =>
+  rows.map((row) =>
+    keyOf(row.item) === key ? { ...row, arriving: false } : row,
+  );
 
 /**
  * The leaving rows by the key of the staying row above each, `undefined` for

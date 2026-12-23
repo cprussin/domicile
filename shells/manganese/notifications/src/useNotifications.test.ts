@@ -86,6 +86,19 @@ describe("useNotifications", () => {
 
       expect(result.current.items).toEqual([newer, older]);
     });
+
+    it("keeps the objects of those already there as one arrives", () => {
+      const { host, result } = mounted();
+      host.says([notification({ id: 1, time: 1 })]);
+      const [older] = result.current.items;
+
+      host.says([
+        notification({ id: 1, time: 1 }),
+        notification({ id: 2, time: 2 }),
+      ]);
+
+      expect(result.current.items[1]).toBe(older);
+    });
   });
 
   describe("toasts", () => {
