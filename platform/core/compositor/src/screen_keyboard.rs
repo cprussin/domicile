@@ -208,7 +208,8 @@ impl DomicileCompositor {
         match keyboard.hear() {
             Ok(fields) => {
                 for field in fields {
-                    self.hub.screen_keyboard.tell(field);
+                    let telling = self.hub.screen_keyboard.tell(field);
+                    self.hub.outbound.telling(telling);
                 }
                 PostAction::Continue
             }
@@ -216,10 +217,11 @@ impl DomicileCompositor {
                 tracing::error!(%why, "the on-screen keyboard's input method broke");
                 let keyboard = self.screen_keyboard.take().expect("matched above");
                 self.disconnect_the_screen_keyboard(&keyboard);
-                self.hub.screen_keyboard.broke(SystemError {
+                let telling = self.hub.screen_keyboard.broke(SystemError {
                     kind: SystemErrorKind::Other,
                     message: format!("the on-screen keyboard's input method {why}"),
                 });
+                self.hub.outbound.telling(telling);
                 // Removed by its own callback's answer: the loop is running it.
                 PostAction::Remove
             }
@@ -231,7 +233,8 @@ impl DomicileCompositor {
             .backend_handle()
             .kill_client(keyboard.client.id(), DisconnectReason::ConnectionClosed);
         debug!("the on-screen keyboard's input method disconnected");
-        self.hub.screen_keyboard.tell(TextField::default());
+        let telling = self.hub.screen_keyboard.tell(TextField::default());
+        self.hub.outbound.telling(telling);
     }
 
     /// What a page's keyboard typed, for the active editor. Fails when no
