@@ -283,6 +283,7 @@ impl Desk {
                 write: &|_, _| panic!("an import writes no settings"),
                 web_status: None,
                 signed_in: None,
+                clock: &|| panic!("an import reads no clock"),
                 downloads: None,
                 open: &|_| panic!("an import opens nothing"),
             },
