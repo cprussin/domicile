@@ -90,15 +90,16 @@ export const HostShell = () => {
         say(`bad-address name=${error.name}`);
       }
 
-      const unanswered = {
-        loginForm: gone.loginForm(),
-        fillLogin: gone.fillLogin({ username: "alex" }),
-        askForLogin: ask({ password: "Password" }, gone),
-        elementAt: gone.elementAt(1, 1),
-      };
+      // In the order the guard's verdict reads them.
+      const unanswered = [
+        ["loginForm", gone.loginForm()],
+        ["fillLogin", gone.fillLogin({ username: "alex" })],
+        ["askForLogin", ask({ password: "Password" }, gone)],
+        ["elementAt", gone.elementAt(1, 1)],
+      ];
       gone.remove();
       const ends = await Promise.all(
-        Object.entries(unanswered).map(async ([call, answer]) => {
+        unanswered.map(async ([call, answer]) => {
           const end = await Promise.race([
             answer.then(
               () => "answered",
