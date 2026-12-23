@@ -206,6 +206,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - File dialogs keep an app's "All files (*.*)" filter, start its options at their first choice, and save files whose names aren't UTF-8 under their own names.
 - Sandboxed apps' notifications show formatted text instead of an empty body, and can carry their own icons.
 - The screen blanks and locks again after the desktop portal service restarts while an app, such as a video player, kept it awake.
+- Plugging in a monitor while the screens are off no longer keeps your computer busy until they wake.
 - Dialogs, screen shares, remote control and app shortcuts end when the desktop portal service stops, instead of staying up until you log out.
 - One printer that doesn't answer no longer empties the print dialog's list.
 - An app's print, account or shortcuts dialog no longer appears or stays up after the app gave up on it.

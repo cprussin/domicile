@@ -944,7 +944,7 @@ impl DomicileCompositor {
                 // The engine reports the new mode, and the desk is laid out
                 // again then.
                 Resized::Mode => self.state_the_virtual_monitors(),
-                Resized::Scale => self.lay_out_the_engines_displays(),
+                Resized::Scale => self.lay_out_the_engines_displays(false),
                 Resized::Nothing => {}
                 // The page let go of it while the resize was in flight.
                 Resized::Gone => debug!(id, "resize: a virtual monitor that is gone"),
