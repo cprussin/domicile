@@ -959,7 +959,7 @@ pub(crate) fn overridden(
     overrides: &[DisplayOverride],
 ) -> Result<Vec<Profile>, ConfigError> {
     let mut profiles = profiles.to_vec();
-    if overrides.is_empty() {
+    if overrides.is_empty() || connected.is_empty() {
         return Ok(profiles);
     }
     let matching = match profiles
