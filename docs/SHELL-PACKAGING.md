@@ -293,7 +293,8 @@ domicile @domicile-desktop/manganese     # Domicile's own, prebuilt
   is built from its entry.
 - Builds are cached under `$XDG_CACHE_HOME/domicile/shells`, keyed on the
   entry's local imports, the files their CSS and `new URL(…, import.meta.url)`
-  name, the lockfile and Domicile's install. A cache hit builds nothing.
+  name, the project's `.env`, `tsconfig` and `*.config` files, the lockfile and
+  Domicile's install. A cache hit builds nothing.
 - On first start, a build that takes over 500 ms runs behind a splash
   ([`shell-splash`](/shells/splash/README.md)). Nothing else runs in
   its place, so a desktop never shows a shell the user did not choose.
@@ -374,9 +375,9 @@ export default defineConfig({
   ([Bundling](#bundling)) and resolves `@domicile-desktop/*` and React from
   the running Domicile, over the config's own settings.
 - Packages the config imports are installed like the entry's.
-- The cache key covers the config and the files it imports. A file a tool
-  reads by name, such as `panda.config.ts`, is not covered: edit the entry to
-  rebuild.
+- The cache key covers the config, the files it imports, and the `*.config.*`,
+  `.env` and `tsconfig` files beside it, such as `panda.config.ts`. Any other
+  file a tool reads by name is not covered: edit the entry to rebuild.
 
 Users of your shell never run `domicile-compositor` and do not need a config
 file.

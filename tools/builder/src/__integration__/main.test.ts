@@ -241,6 +241,75 @@ describe("domicile-builder", () => {
     await child.exited;
   }, 60_000);
 
+  it("builds from the project's root, with the tools only its devDependencies list", async () => {
+    const entry = await viteShell({
+      ".env": "VITE_NAME=desk",
+      "package.json": JSON.stringify({
+        devDependencies: { tool: "file:./tool" },
+      }),
+      "src/note.txt": "a note",
+      "src/shell.ts": `
+        import note from "/src/note.txt?raw";
+        export const Shell = () => [note, TOOL, import.meta.env.VITE_NAME];`,
+      "tool/index.js": `export const tool = "a tool";`,
+      "tool/package.json": `{ "name": "tool", "type": "module", "version": "1.0.0" }`,
+      "vite.config.js": `
+        const tool = "tool";
+        export default async () => ({
+          define: { TOOL: JSON.stringify((await import(tool)).tool) },
+        });`,
+    });
+
+    const step = await built(
+      join(dirname(entry), "src/shell.ts"),
+      await mkdtemp(join(tmpdir(), "builder-cache-")),
+    );
+
+    expect(step).toMatchObject({ step: "built" });
+    const module = await readFile(join(step.root, "shell.js"), "utf8");
+    expect(module).toMatch(/a note.*a tool.*desk/);
+  }, 60_000);
+
+  it("says which .env file sets NODE_ENV", async () => {
+    const entry = await viteShell({
+      ".env": "NODE_ENV=production",
+      "package.json": "{}",
+    });
+
+    expect(
+      await built(entry, await mkdtemp(join(tmpdir(), "builder-cache-"))),
+    ).toMatchObject({
+      step: "failed",
+      why: expect.stringContaining(".env sets NODE_ENV"),
+    });
+  }, 60_000);
+
+  it("builds a package with what it ships, not its own devDependencies", async () => {
+    const shell = await viteShell({
+      "package/main.js": `export const Shell = () => "a package";`,
+      "package/package.json": JSON.stringify({
+        dependencies: {},
+        devDependencies: { "not-published": "workspace:*" },
+        main: "main.js",
+        name: "a-shell",
+        version: "1.0.0",
+      }),
+    });
+    const packed = join(dirname(shell), "a-shell.tgz");
+    await Bun.$`tar -czf ${packed} -C ${dirname(shell)} package`;
+
+    const step = await lastStep([
+      "--package",
+      packed,
+      "--domicile",
+      ROOT,
+      "--cache",
+      await mkdtemp(join(tmpdir(), "builder-cache-")),
+    ]);
+
+    expect(step).toMatchObject({ step: "built" });
+  }, 60_000);
+
   it("builds again after an upgrade in place", async () => {
     const libexec = await mkdtemp(join(tmpdir(), "builder-install-"));
     const config = join(libexec, "desk", "domicile.ts");

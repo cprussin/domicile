@@ -29,6 +29,18 @@ describe("withViteConfig", () => {
     });
   });
 
+  it.each([".env", ".env.local", ".env.production"])(
+    "refuses a NODE_ENV in %s, which Vite would put in the builder's own environment",
+    async (name) => {
+      const root = mkdtempSync(path.join(tmpdir(), "vite-config-"));
+      writeFileSync(path.join(root, name), "VITE_NAME=desk\nNODE_ENV=test\n");
+
+      await expect(
+        withViteConfig(undefined, "build", { root }),
+      ).rejects.toThrow(`${name} sets NODE_ENV`);
+    },
+  );
+
   it("refuses a config that makes no object", async () => {
     await expect(merged("export default () => {};")).rejects.toThrow(
       "must export or return an object",

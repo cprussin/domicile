@@ -61,10 +61,17 @@ const STYLE_FILE = /(?:\burl\(\s*["']?|@import\s+["'])([^"')]+)/g;
  * Every file `entry` reaches, and every package those files import. A file is
  * reached by a relative import, by its URL in a script, or from a stylesheet.
  *
+ * An import that starts with `/` is from `root`, as Vite has it, or a path a
+ * plugin makes up, which names no file.
+ *
  * Throws on a relative import that names no file. The bundler would reject it
  * too, but later and less clearly.
  */
-export const importGraph = (entry: string, read: ReadFile): Graph => {
+export const importGraph = (
+  entry: string,
+  read: ReadFile,
+  root: string = path.dirname(path.resolve(entry)),
+): Graph => {
   const files = new Map<string, string>();
   const packages = new Set<string>();
   const pending = [path.resolve(entry)];
@@ -83,7 +90,9 @@ export const importGraph = (entry: string, read: ReadFile): Graph => {
         : new Bun.Transpiler({ loader })
             .scanImports(text)
             .map(({ path: specifier }) => specifier);
-    for (const specifier of imports.filter((one) => !isRelative(one))) {
+    for (const specifier of imports.filter(
+      (one) => !(isRelative(one) || one.startsWith("/")),
+    )) {
       packages.add(packageOf(specifier));
     }
     pending.push(
@@ -91,6 +100,14 @@ export const importGraph = (entry: string, read: ReadFile): Graph => {
         ...imports
           .filter(isRelative)
           .map((specifier) => resolved(directory, specifier, read)),
+        ...imports
+          .filter((specifier) => specifier.startsWith("/"))
+          .flatMap((specifier) => {
+            const file =
+              fileAt(path.join(root, specifier), read) ??
+              fileAt(specifier, read);
+            return file === undefined ? [] : [file];
+          }),
         ...mentioned(file, text).filter((one) => read(one) !== undefined),
       ].filter((found) => !files.has(found)),
     );
@@ -132,9 +149,7 @@ export const packageOf = (specifier: string): string => {
 };
 
 const isRelative = (specifier: string): boolean =>
-  specifier.startsWith("./") ||
-  specifier.startsWith("../") ||
-  specifier.startsWith("/");
+  specifier.startsWith("./") || specifier.startsWith("../");
 
 /**
  * `specifier` without the query a Vite import can end in, such as `?raw`, or
@@ -143,27 +158,32 @@ const isRelative = (specifier: string): boolean =>
 const withoutQuery = (specifier: string): string =>
   specifier.replace(/[?#].*$/, "");
 
-/**
- * Resolve a relative import from `directory`, trying each suffix, then the
- * TypeScript a script's name can stand for.
- */
+/** Resolve a relative import from `directory`. */
 const resolved = (
   directory: string,
   specifier: string,
   read: ReadFile,
 ): string => {
-  const base = path.resolve(directory, withoutQuery(specifier));
-  const extension = path.extname(base);
-  const found = [
-    ...SUFFIXES.map((suffix) => `${base}${suffix}`),
-    ...(COMPILED_FROM.get(extension) ?? []).map(
-      (source) => `${base.slice(0, -extension.length)}${source}`,
-    ),
-  ].find((candidate) => read(candidate) !== undefined);
+  const found = fileAt(path.resolve(directory, specifier), read);
   if (found === undefined) {
     throw new Error(
       `domicile-builder: ${JSON.stringify(specifier)} from ${directory} names no file`,
     );
   }
   return found;
+};
+
+/**
+ * The file an import of the path `specifier` means, trying each suffix, then
+ * the TypeScript a script's name can stand for.
+ */
+const fileAt = (specifier: string, read: ReadFile): string | undefined => {
+  const base = withoutQuery(specifier);
+  const extension = path.extname(base);
+  return [
+    ...SUFFIXES.map((suffix) => `${base}${suffix}`),
+    ...(COMPILED_FROM.get(extension) ?? []).map(
+      (source) => `${base.slice(0, -extension.length)}${source}`,
+    ),
+  ].find((candidate) => read(candidate) !== undefined);
 };

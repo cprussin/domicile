@@ -1,3 +1,7 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { parseEnv } from "node:util";
+
 import type {
   ConfigEnv,
   InlineConfig,
@@ -36,10 +40,11 @@ export const withViteConfig = async (
   command: ConfigEnv["command"],
   ours: UserConfig,
 ): Promise<InlineConfig> => {
+  const mode = command === "build" ? "production" : "development";
+  checkEnvFiles(ours.root ?? process.cwd(), mode);
   if (file === undefined) {
     return { ...ours, configFile: false };
   } else {
-    const mode = command === "build" ? "production" : "development";
     // Sets NODE_ENV if it's unset, which Vite does before it loads a config,
     // since one may read it.
     await resolveConfig(
@@ -56,5 +61,27 @@ export const withViteConfig = async (
       ...mergeConfig(configSchema.parse(made), ours),
       configFile: false,
     };
+  }
+};
+
+/**
+ * What Vite copies from the project's `.env` files into the builder's own
+ * environment, which the runtime sandbox refuses.
+ */
+const NOT_FOR_ENV_FILES = ["NODE_ENV", "BROWSER", "BROWSER_ARGS"];
+
+/** Throw if an `.env` file of `root` sets what a shell's can't. */
+const checkEnvFiles = (root: string, mode: string): void => {
+  const files = [".env", ".env.local", `.env.${mode}`, `.env.${mode}.local`]
+    .map((name) => path.join(root, name))
+    .filter((file) => existsSync(file));
+  for (const file of files) {
+    const set = parseEnv(readFileSync(file, "utf8"));
+    const refused = NOT_FOR_ENV_FILES.find((name) => name in set);
+    if (refused !== undefined) {
+      throw new Error(
+        `domicile-builder: ${file} sets ${refused}, which has no effect on a shell. Remove it.`,
+      );
+    }
   }
 };

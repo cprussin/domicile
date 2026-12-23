@@ -126,6 +126,24 @@ describe("importGraph", () => {
     expect([...packages]).toEqual(["zod"]);
   });
 
+  // As Vite's dev server resolves one.
+  it("follows an import from the project's root, which a plugin may make up instead", () => {
+    const { files, packages } = importGraph(
+      "/desk/src/shell.ts",
+      disk({
+        "/desk/src/note.ts": "",
+        "/desk/src/shell.ts": `import "/src/note"; import "/@fonts/sans";`,
+      }),
+      "/desk",
+    );
+
+    expect([...files.keys()]).toEqual([
+      "/desk/src/shell.ts",
+      "/desk/src/note.ts",
+    ]);
+    expect([...packages]).toEqual([]);
+  });
+
   it("refuses a relative import that names no file", () => {
     expect(() =>
       importGraph(
