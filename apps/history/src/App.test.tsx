@@ -197,6 +197,14 @@ describe(App, () => {
     });
   });
 
+  it("names the panel of days and sites", async () => {
+    const { user } = renderApp();
+    await user.click(screen.getByRole("button", { name: "Days and sites" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Days and sites" }),
+    ).toBeInTheDocument();
+  });
+
   describe("days", () => {
     it("lists a picked day and earlier, and the newest again", async () => {
       const { user } = renderApp();
