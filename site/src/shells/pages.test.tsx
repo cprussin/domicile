@@ -46,6 +46,16 @@ describe("a shell's page", () => {
     expect(screen.getByText("domicile harbor-shell")).toBeInTheDocument();
   });
 
+  test("opens it in Settings", () => {
+    harbor();
+    expect(
+      screen.getByRole("link", { name: "Open in Domicile" }),
+    ).toHaveAttribute("href", "domicile-shell:harbor");
+    expect(
+      screen.getByText("Shows it in Settings, where you can try it."),
+    ).toBeInTheDocument();
+  });
+
   test("tells what it will ask for apart from what it can always do", () => {
     harbor();
     expect(

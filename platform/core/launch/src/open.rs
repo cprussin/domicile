@@ -30,6 +30,10 @@ const OWN_APPS: [&str; 4] = [FILES, "history", "scanner", "settings"];
 /// The own app that shows folders.
 const FILES: &str = "files";
 
+/// The scheme of a link to a shell's page in Settings' gallery, as the website
+/// writes one. A page can't open a `domicile:` address, which is the engine's.
+const SHELL_LINK: &str = "domicile-shell";
+
 /// The desktop file id that opens folders in Files.
 const FOLDERS_IN_FILES: &str = "domicile-open-folder.desktop";
 
@@ -314,8 +318,7 @@ pub fn folders_open_in_files(places: &Places) -> bool {
 }
 
 /// Whether a shell page may claim `target`, an address whose scheme is
-/// neither a web address's, nor `file`, nor `domicile`, which is Domicile's
-/// own. `domicile open` hands such a link to the page that claims its scheme,
+/// neither a web address's, nor `file`, nor one of Domicile's own. `domicile open` hands such a link to the page that claims its scheme,
 /// if one does, before picking an application. See
 /// `domicile_protocol::SystemRequest::ClaimLinks`.
 pub fn claimable(target: &str) -> bool {
@@ -324,7 +327,8 @@ pub fn claimable(target: &str) -> bool {
 
 /// The own app `target` is the address of, `domicile://<name>/<page>`, or
 /// `None` for any other target. A page the app cannot have is an error:
-/// Settings' are letters and `-`, Files' is any path, and the others have none.
+/// Settings' are letters and `-`, or `shells/` and a shell's name in an
+/// address. Files' is any path, and the others have none.
 ///
 /// The scheme and name are not case-sensitive, and a query and fragment are
 /// dropped. Only the names in `OWN_APPS` have an address, so no address runs
@@ -346,9 +350,34 @@ pub fn own_app(target: &str) -> Result<Option<OwnApp>, OpenError> {
         .transpose()
 }
 
-/// Whether `page` can name one of Settings' pages: letters and `-`.
+/// Whether `page` can name one of Settings' pages: letters and `-`, or a
+/// shell's page in its gallery.
 fn is_page_name(page: &str) -> bool {
-    page.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
+    page.strip_prefix("shells/").is_some_and(is_shell_name)
+        || page.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
+}
+
+/// Whether `name` can be a shell's in an address, as the gallery makes one.
+fn is_shell_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// The page `domicile-settings <named>` opens: `named`, or a shell's page for a
+/// `domicile-shell:<name>` link. A link that names none opens the gallery, so
+/// a site can reach no other page.
+pub fn settings_page(named: &str) -> String {
+    match named.split_once(':') {
+        Some((scheme, name)) if scheme.eq_ignore_ascii_case(SHELL_LINK) => {
+            match is_shell_name(name) {
+                true => format!("shells/{name}"),
+                false => "shells".to_string(),
+            }
+        }
+        _ => named.to_string(),
+    }
 }
 
 /// Refuses a browser profile or an agent for Domicile's own app `target`.

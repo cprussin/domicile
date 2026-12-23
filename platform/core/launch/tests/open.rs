@@ -5,7 +5,8 @@ use std::path::Path;
 
 use domicile_launch::open::{
     app_opening, check_own_app, claimable, folders_open_in_files, in_folder, opener, opening,
-    opening_with, own_app, terminal_in, AppOpening, OpenError, Opening, OwnApp, Places,
+    opening_with, own_app, settings_page, terminal_in, AppOpening, OpenError, Opening, OwnApp,
+    Places,
 };
 
 /// A directory holding `files`, as relative paths and text.
@@ -653,6 +654,8 @@ fn a_shell_may_claim_a_link_but_not_a_web_address_a_file_or_domiciles_own() {
     assert!(!claimable("notes.md"));
     assert!(!claimable("domicile://settings/privacy"));
     assert!(!claimable("DOMICILE://shell/"));
+    // The gallery's links open Settings, whatever shell is running.
+    assert!(!claimable("domicile-shell:harbor"));
 }
 
 mod own_apps {
@@ -717,6 +720,14 @@ mod own_apps {
                 page: Some("site-data".into())
             }))
         );
+        // A shell's page, in Settings' gallery.
+        assert_eq!(
+            own_app("domicile://settings/shells/night-jar"),
+            Ok(Some(OwnApp {
+                name: "settings",
+                page: Some("shells/night-jar".into())
+            }))
+        );
         // A query or fragment is no part of the page.
         assert_eq!(
             own_app("domicile://settings/privacy?x=1#y"),
@@ -747,6 +758,8 @@ mod own_apps {
             "domicile://settings/%",
             "domicile://settings/%70rivacy",
             "domicile://settings/privacy/more",
+            "domicile://settings/shells/night-jar/more",
+            "domicile://settings/shells/Night%20Jar",
             "domicile://history/yesterday",
             "domicile://scanner/receipt",
         ] {
@@ -756,6 +769,23 @@ mod own_apps {
                     target: target.into()
                 })
             );
+        }
+    }
+
+    #[test]
+    fn a_gallery_link_opens_the_shells_page_and_nothing_else() {
+        assert_eq!(settings_page("privacy"), "privacy");
+        assert_eq!(settings_page("domicile-shell:harbor-2"), "shells/harbor-2");
+        assert_eq!(settings_page("DOMICILE-SHELL:harbor"), "shells/harbor");
+        // Any site can write one of these links.
+        for link in [
+            "domicile-shell:",
+            "domicile-shell:harbor/more",
+            "domicile-shell://harbor",
+            "domicile-shell:%68arbor",
+            "domicile-shell:harbor#privacy",
+        ] {
+            assert_eq!(settings_page(link), "shells", "{link}");
         }
     }
 

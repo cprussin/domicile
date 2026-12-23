@@ -21,7 +21,9 @@ not in the Extensions page or any extension list.
 - **Shells:** the shells other people made, from
   [the gallery](/shells/gallery/README.md), found by name, by what they're like
   or by kind. Each opens on what it will ask for and where it comes from.
-  `domicile-settings shells/<shell>` opens one. Its **Try it** switches the desk
+  `domicile-settings shells/<shell>` opens one, and so does the website's
+  `domicile-shell:<shell>` link, which any site can write: it opens no other page
+  and tries nothing by itself. Its **Try it** switches the desk
   to it until the user keeps it or goes back
   ([TRYING-A-SHELL.md](architecture/TRYING-A-SHELL.md)). Domicile's own card has
   Keep and Back, and the page has Back once a shell is kept. Above them are the

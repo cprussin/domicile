@@ -1155,7 +1155,7 @@ claimed.match({
 - The page that claimed a scheme last gets its links. `stop()` gives them
   back to the apps.
 - `http`, `https`, `file` and `domicile` can't be claimed, since `domicile
-  open` opens them itself: `links` fails `SystemErrorKind.InvalidInput`.
+  open` opens them itself: `links` fails `SystemErrorKind.InvalidInput`. Nor can Domicile's own `domicile` and `domicile-shell`.
 
 ## The configuration
 

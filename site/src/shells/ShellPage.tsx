@@ -13,7 +13,9 @@ import type {
 import { CopyCommand } from "@domicile-desktop/site-kit/CopyCommand";
 import type { ReactNode } from "react";
 import { css } from "../../styled-system/css";
+import { flex } from "../../styled-system/patterns";
 import { CopyCommand } from "../manganese/CopyCommand";
+import { LinkButton } from "../page/LinkButton";
 import { ShellPicture } from "./ShellPicture";
 import { ShellsLayout } from "./ShellsLayout";
 
@@ -50,8 +52,12 @@ type ShellProps = {
 const Shell = ({ held, shell }: ShellProps) => (
   <ShellsLayout lede={`${shell.about} By ${madeBy(shell)}.`} title={shell.name}>
     <div className={runStyles}>
+      <LinkButton href={`domicile-shell:${shell.slug}`}>
+        Open in Domicile
+      </LinkButton>
       <CopyCommand command={`domicile ${shell.package}`} />
     </div>
+    <p className={noteStyles}>Shows it in Settings, where you can try it.</p>
     <ShellPicture size="page" />
     <div className={columnsStyles}>
       <div className={stackStyles}>
@@ -138,7 +144,12 @@ const BackLink = () => (
   </p>
 );
 
-const runStyles = css({ display: "flex", marginBlockStart: 7 });
+const runStyles = flex({
+  align: "center",
+  gap: 3,
+  marginBlockStart: 7,
+  wrap: "wrap",
+});
 
 const columnsStyles = css({
   display: "grid",

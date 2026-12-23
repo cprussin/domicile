@@ -351,6 +351,9 @@ holds_line "and for PDFs" \
 holds_line "and Files shows folders" \
   "$USR/share/applications/domicile-mimeapps.list" \
   "inode/directory=domicile-open-folder.desktop"
+holds_line "Settings opens the website's links to a shell" \
+  "$USR/share/applications/domicile-settings.desktop" \
+  "MimeType=x-scheme-handler/domicile-shell;"
 
 echo "the launcher's entries"
 for entry in history settings scanner files screenshot screen-record shutdown reboot logout; do
