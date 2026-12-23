@@ -376,6 +376,27 @@ fn emulated_input_goes_to_the_seat_unless_the_command_line_says_otherwise() {
     assert!(parsed.engine_takes_input);
 }
 
+/// Without the flag, a mistake in the config stops the compositor.
+#[test]
+fn the_config_is_kept_only_where_the_command_line_says() {
+    assert_eq!(parse(the_required_two()).unwrap().kept_config, None);
+
+    let parsed = parse([
+        "--chrome-socket",
+        "/run/chrome.sock",
+        "--session",
+        "/run/session.json",
+        "--kept-config",
+        "/run/kept-config.json",
+    ])
+    .expect("a command line that keeps the config parses");
+
+    assert_eq!(
+        parsed.kept_config,
+        Some(PathBuf::from("/run/kept-config.json"))
+    );
+}
+
 /// A real desk reads `/etc/pam.d`, which the compositor names.
 #[test]
 fn pam_services_come_from_the_machine_unless_the_command_line_says_otherwise() {

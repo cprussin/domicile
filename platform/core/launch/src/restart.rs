@@ -312,8 +312,9 @@ fn next(policy: &Policy, started: Started, failures: u32, lived: Duration) -> Ne
 /// - The launched clients' record goes, so a new desktop launches none of the
 ///   last one's again.
 ///
-/// The profile is kept so the user stays signed in. Chromium recovers its own
-/// stale singleton lock. The control socket belongs to this process and stays.
+/// The kept config stays, so a mistake in the config does not stop the next
+/// desktop. The profile is kept so the user stays signed in. Chromium recovers
+/// its own stale singleton lock. The control socket belongs to this process and stays.
 ///
 /// A missing path is success. Any other error is returned.
 pub fn clear_the_last_one(runtime: &Runtime) -> Result<(), Leftover> {

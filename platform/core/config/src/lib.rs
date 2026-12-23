@@ -1735,6 +1735,11 @@ impl Written {
     pub fn config(&self) -> &Config {
         &self.config
     }
+
+    /// The config's own keys as JSON text, without the defaults.
+    pub fn to_json(&self) -> String {
+        self.value.to_string()
+    }
 }
 
 /// Holds the live configuration, applies hot-reloads, and lays temporary

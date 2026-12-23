@@ -117,6 +117,7 @@ mod gbm;
 mod held_frames;
 mod idle;
 mod input_trace;
+mod kept_config;
 mod keymap;
 mod latency;
 mod latency_run;
@@ -732,12 +733,19 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     // A config that will not load is fatal. Shells generate it, so a bad one
     // means a broken shell, and falling back to defaults would hide that. Only
-    // a file Settings has yet to create may be missing.
+    // a file Settings has yet to create may be missing. After a crash, the
+    // last config that parsed stands in for one that will not load.
+    let kept = arguments.kept_config.as_deref();
     let written = match &arguments.config {
-        Some(path) if arguments.config_may_come_later => Written::load_if_there(path)?,
-        Some(path) => Written::load(path)?,
+        Some(path) if arguments.config_may_come_later => {
+            kept_config::or_kept(Written::load_if_there(path), kept)?
+        }
+        Some(path) => kept_config::or_kept(Written::load(path), kept)?,
         None => Written::default(),
     };
+    if let Some(kept) = kept {
+        kept_config::keep(kept, &written);
+    }
     let config = written.config().clone();
     // Every process started from here on is told it; see `desk_terminal`.
     domicile_xdg::desk_terminal::set(config.terminal.clone());
@@ -1686,13 +1694,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                 });
-                handle.insert_source(reload_rx, |event, _, data: &mut CalloopData| {
+                let kept_config = arguments.kept_config.clone();
+                handle.insert_source(reload_rx, move |event, _, data: &mut CalloopData| {
                     let ChannelEvent::Msg(parsed) = event else {
                         return;
                     };
                     // The outgoing config, to compute what changed; see
                     // `Restatement`.
                     let was = data.state.config.current().clone();
+                    if let (Some(kept), Ok(written)) = (&kept_config, &parsed) {
+                        kept_config::keep(kept, written);
+                    }
                     // A config that fails to parse keeps the live one and is
                     // recorded as the last error.
                     if let Err(err) = data.state.config.apply_watch(parsed) {
