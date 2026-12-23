@@ -55,8 +55,9 @@ Why some requests are allowed:
   while locked still hears them after unlock. `send_shell` itself is refused.
 - `unlock_refusals`: it only listens, and a lock screen needs it while locked.
 - `keymaps`, `select_keymap`: a lock screen shows and switches the keymap the
-  passphrase is typed on. The switch reaches the windows too, which take no
-  keys while locked.
+  passphrase is typed on, among the config file's keymaps as it locked, not a
+  page's temporary ones. An edit of the keymaps waits for the unlock. The switch
+  reaches the windows too, which take no keys while locked.
 - `screen_keyboard`, `screen_keyboard_input`, `screen_keyboard_key`: the
   on-screen keyboard keeps listening, but its text reaches no editor and its
   keys are refused while locked.
@@ -143,7 +144,10 @@ The machine declares the service; a home-manager module cannot:
   distribution from `distro/pam/`. Each includes the distribution's password
   stack.
 
-Without the file the desktop does not lock: locked, nothing could unlock it.
+A service the config names and the machine lacks gives way to `domicile`, with
+an error in the log.
+
+Without either file the desktop does not lock: locked, nothing could unlock it.
 `Lock::shut` asks the verifier on every lock, so adding the file turns the
 lock on with no restart. The compositor says so at startup in an urgent
 notification from Domicile, "This screen won't lock", and logs each lock it
@@ -167,6 +171,8 @@ A reload that changes `lock.pam_service` swaps the verifier
   ([Refusals and the wait](#refusals-and-the-wait)).
 - **A machine without libpam** refuses the reload and logs it. The current lock
   stays.
+- **A config whose service the machine lacks**, with no `domicile` either, keeps
+  the current service if that one works.
 
 ## Checking a passphrase
 
@@ -231,9 +237,10 @@ Only `PAM_AUTH_ERR` means a wrong passphrase. Any other PAM failure is
 
 | When | Missing | Result |
 |---|---|---|
-| Startup or reload | `/etc/pam.d/<service>` | An error names the file and what to declare, and a notification says the screen won't lock, unless it starts locked. The desktop starts |
-| Each lock | `/etc/pam.d/<service>` | The desktop stays unlocked (`warn` log). Adding the file lets the next lock happen |
-| Each attempt | `/etc/pam.d/<service>` | `Unverifiable`, naming the file: it went missing after the desktop locked. Adding the file fixes the next attempt, without a restart. Linux-PAM would otherwise fall back to its `other` service |
+| Startup or reload | `/etc/pam.d/<service>`, but not `domicile` | An error names the file. `domicile` checks passphrases until it is added |
+| Startup or reload | Both | An error names the file and what to declare, and a notification says the screen won't lock, unless it starts locked. The desktop starts |
+| Each lock | Both | The desktop stays unlocked (`warn` log). Adding the file lets the next lock happen |
+| Each attempt | Both | `Unverifiable`, naming the service's file: they went missing after the desktop locked. Adding the file fixes the next attempt, without a restart. Linux-PAM would otherwise fall back to its `other` service |
 | Startup | `libpam.so.0` or its `pam_start_confdir` | The compositor exits, naming the library |
 | Startup | a user for the uid | The compositor exits |
 
