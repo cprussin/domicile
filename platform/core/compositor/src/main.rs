@@ -947,8 +947,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         // before the bus name is taken would get another backend's answer and
         // never ask again.
         portals::serve(
-            config.theme.mode,
-            &config.theme,
+            domicile_portal_settings::Settings::from(&config),
             config.lockdown.clone(),
             &socket_name.to_string_lossy(),
             in_a_window,

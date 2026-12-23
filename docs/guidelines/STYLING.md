@@ -378,6 +378,14 @@ tokens, such as `chrome`.
 - Derived tokens (`border`, `muted`, `card`, `chrome`, …) mix `foreground` and
   `background` where they are declared, so they follow an override of either.
 
+### Domicile's apps
+
+Settings and History call `followPortalTheme`
+(`@domicile-desktop/sdk-component-library/portal-theme`), which applies the
+config's `shell_options.theme` over the compositor's Settings portal. They
+leave out overrides of tokens only the shell has, such as `chrome`, and never
+see `runManganese`'s `theme`, which exists only in the shell's page.
+
 ### Precedence
 
 From strongest:

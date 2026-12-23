@@ -81,9 +81,12 @@ export const nameOwners = <Heard>(
 /** The accent the config sets on {@link styledAppHost}'s desktop. */
 export const SERVED_ACCENT = "#3584e4";
 
+/** The color the shell's theme gives the background there. */
+export const SERVED_BACKGROUND = "#102030";
+
 /**
- * A `DomicileAppHost` on a desktop whose config sets an accent, high contrast
- * and reduced motion. It keeps each call sent, parsed, in `calls`, and
+ * A `DomicileAppHost` on a desktop whose config sets an accent, high contrast,
+ * reduced motion and a theme. It keeps each call sent, parsed, in `calls`, and
  * answers the Settings portal's `ReadAll`, and nothing else.
  */
 export const styledAppHost = () => {
@@ -119,6 +122,14 @@ const requestSchema = z.looseObject({ member: z.string().optional() });
 const READ = {
   body: JSON.stringify([
     {
+      "com.domicile_desktop.appearance": {
+        "theme-overrides": {
+          signature: "s",
+          value: JSON.stringify({
+            colors: { background: SERVED_BACKGROUND, chrome: "#000000" },
+          }),
+        },
+      },
       "org.freedesktop.appearance": {
         "accent-color": {
           signature: "(ddd)",

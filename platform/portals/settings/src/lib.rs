@@ -8,11 +8,12 @@
 //! `contrast` and `reduced-motion` come from the config's `theme` section and
 //! change on reload. `org.gnome.desktop.interface` repeats the color scheme
 //! and motion for GTK 3, and carries the icon theme, which shells read too,
-//! and the cursor and fonts.
+//! and the cursor and fonts. `com.domicile_desktop.appearance` carries the
+//! shell's `theme` option, so Domicile's own apps are restyled with it.
 
 use std::collections::HashMap;
 
-use domicile_config::{AccentColor, Contrast, CursorThemeName, ThemeConfig};
+use domicile_config::{AccentColor, Config, Contrast, CursorThemeName, ThemeConfig};
 use domicile_host::Appearances;
 use domicile_protocol::{CursorHiding, CursorTheme, Theme};
 use zbus::object_server::SignalEmitter;
@@ -42,6 +43,12 @@ const ENABLE_ANIMATIONS: &str = "enable-animations";
 
 /// The theme every icon theme inherits, signaled when the config's is unset.
 const HICOLOR: &str = "hicolor";
+
+/// Domicile's own namespace, for its apps.
+const DOMICILE: &str = "com.domicile_desktop.appearance";
+
+/// The shell's token overrides in [`DOMICILE`], as JSON text.
+const THEME_OVERRIDES: &str = "theme-overrides";
 
 /// What a client falls back to without a cursor or font setting, signaled
 /// when the config's is unset: XCursor's `default` theme, and GTK's size and
@@ -79,6 +86,41 @@ fn wants(namespace: &str, requested: &[String]) -> bool {
                     .strip_prefix(prefix.as_str())
                     .is_some_and(|rest| rest.starts_with('.'))
         })
+}
+
+/// The config's `shell_options.theme` as JSON text: the token overrides a shell
+/// with an `option.theme` applies to its page. Not read here, since only the
+/// shell declares what its options are; an app ignores one that is no theme.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThemeOverrides(String);
+
+impl Default for ThemeOverrides {
+    /// No overrides.
+    fn default() -> Self {
+        ThemeOverrides("{}".into())
+    }
+}
+
+impl From<&Config> for ThemeOverrides {
+    fn from(config: &Config) -> Self {
+        config
+            .shell_options
+            .get("theme")
+            .map_or_else(ThemeOverrides::default, |theme| {
+                ThemeOverrides(theme.to_string())
+            })
+    }
+}
+
+impl ThemeOverrides {
+    fn served(&self) -> Setting {
+        (
+            DOMICILE,
+            THEME_OVERRIDES,
+            OwnedVariant::try_from(Variant::from(self.0.as_str()))
+                .expect("a string holds no file descriptors"),
+        )
+    }
 }
 
 /// The config's `theme` keys besides `mode`.
@@ -169,13 +211,36 @@ fn cursor_hiding(appearance: &Appearance) -> Option<CursorHiding> {
     }
 }
 
-/// The `Settings` backend object, serving [`NAMESPACE`] and [`INTERFACE`].
+/// The `Settings` backend object, serving [`NAMESPACE`], [`INTERFACE`] and
+/// [`DOMICILE`].
 ///
 /// Other keys are left to the next backend rather than answered with
 /// invented values.
+#[derive(Clone)]
 pub struct Settings {
     pub theme: Theme,
     pub appearance: Appearance,
+    pub overrides: ThemeOverrides,
+}
+
+/// What `config` sets.
+impl From<&Config> for Settings {
+    fn from(config: &Config) -> Self {
+        Settings {
+            theme: config.theme.mode,
+            appearance: Appearance::from(&config.theme),
+            overrides: ThemeOverrides::from(config),
+        }
+    }
+}
+
+impl Settings {
+    /// Every key served and its value.
+    fn served(&self) -> Vec<Setting> {
+        let mut served = values(self.theme, &self.appearance);
+        served.push(self.overrides.served());
+        served
+    }
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Settings")]
@@ -183,7 +248,7 @@ impl Settings {
     /// All settings in the requested namespaces.
     fn read_all(&self, namespaces: Vec<String>) -> HashMap<String, HashMap<String, OwnedVariant>> {
         let mut read: HashMap<String, HashMap<String, OwnedVariant>> = HashMap::new();
-        for (namespace, key, value) in values(self.theme, &self.appearance) {
+        for (namespace, key, value) in self.served() {
             if wants(namespace, &namespaces) {
                 read.entry(namespace.to_string())
                     .or_default()
@@ -195,7 +260,7 @@ impl Settings {
 
     /// One setting (interface version 2).
     fn read_one(&self, namespace: &str, key: &str) -> zbus::fdo::Result<OwnedVariant> {
-        values(self.theme, &self.appearance)
+        self.served()
             .into_iter()
             .find(|(served_namespace, served_key, _)| {
                 namespace == *served_namespace && key == *served_key
@@ -265,10 +330,34 @@ pub fn changed(
     Ok(())
 }
 
+/// Stores `overrides`, then signals them if they moved.
+pub fn overridden(
+    served: &zbus::object_server::InterfaceRef<Settings>,
+    overrides: ThemeOverrides,
+) -> zbus::Result<()> {
+    // Store before signaling, and release the lock before the signal is sent.
+    let moved = {
+        let mut settings = zbus::block_on(served.get_mut());
+        let moved = settings.overrides != overrides;
+        settings.overrides = overrides.clone();
+        moved
+    };
+    if moved {
+        let (namespace, key, value) = overrides.served();
+        zbus::block_on(Settings::setting_changed(
+            served.signal_emitter(),
+            namespace,
+            key,
+            Variant::from(value),
+        ))?;
+    }
+    Ok(())
+}
+
 /// A served setting: its namespace, key and value.
 type Setting = (&'static str, &'static str, OwnedVariant);
 
-/// Every key served and its value. The [`named`] keys are served only when
+/// Every key of the look and its value. The [`named`] keys are served only when
 /// set.
 fn values(theme: Theme, appearance: &Appearance) -> Vec<Setting> {
     let mut served = looks(theme, appearance);
@@ -418,6 +507,7 @@ mod tests {
                 reduced_motion: true,
                 ..Appearance::default()
             },
+            overrides: ThemeOverrides::default(),
         };
 
         assert_eq!(
@@ -427,6 +517,31 @@ mod tests {
         assert_eq!(u32::try_from(value(&settings, "contrast")), Ok(1));
         assert_eq!(u32::try_from(value(&settings, "reduced-motion")), Ok(1));
         assert_eq!(settings.read_all(Vec::new())[NAMESPACE].len(), 4);
+    }
+
+    #[test]
+    fn the_shells_theme_option_is_served_as_the_config_wrote_it() {
+        let theme = r##"{"colors":{"background":"#101010"}}"##;
+        let config = |options: &str| {
+            Config::parse(&format!(r#"{{ "shell_options": {options} }}"#)).expect("a config")
+        };
+        let served = |overrides| {
+            Settings {
+                theme: Theme::Dark,
+                appearance: Appearance::default(),
+                overrides,
+            }
+            .read_one(DOMICILE, THEME_OVERRIDES)
+            .expect("a setting")
+        };
+
+        assert_eq!(
+            served(ThemeOverrides::from(&config(&format!(
+                r#"{{ "theme": {theme} }}"#
+            )))),
+            string(theme)
+        );
+        assert_eq!(served(ThemeOverrides::from(&config("{}"))), string("{}"));
     }
 
     #[test]
@@ -546,6 +661,7 @@ mod tests {
         let settings = Settings {
             theme: Theme::Dark,
             appearance: Appearance::default(),
+            overrides: ThemeOverrides::default(),
         };
 
         assert_eq!(
@@ -588,13 +704,14 @@ mod tests {
                 icon_theme: Some("Papirus".into()),
                 ..Appearance::default()
             },
+            overrides: ThemeOverrides::default(),
         };
 
         assert_eq!(
             settings.read_one(INTERFACE, ICON_THEME),
             Ok(string("Papirus"))
         );
-        assert_eq!(settings.read_all(Vec::new()).len(), 2);
+        assert_eq!(settings.read_all(Vec::new()).len(), 3);
     }
 
     #[test]
@@ -602,6 +719,7 @@ mod tests {
         let settings = Settings {
             theme: Theme::Dark,
             appearance: Appearance::default(),
+            overrides: ThemeOverrides::default(),
         };
 
         assert!(settings.read_one(INTERFACE, ICON_THEME).is_err());
@@ -637,6 +755,7 @@ mod tests {
                 monospace_font_name: Some("Iosevka 12".into()),
                 ..Appearance::default()
             },
+            overrides: ThemeOverrides::default(),
         };
 
         assert_eq!(
@@ -670,6 +789,7 @@ mod tests {
         let settings = Settings {
             theme: Theme::Light,
             appearance: appearance.clone(),
+            overrides: ThemeOverrides::default(),
         };
 
         assert_eq!(
@@ -690,6 +810,7 @@ mod tests {
         let settings = Settings {
             theme: Theme::Dark,
             appearance: Appearance::default(),
+            overrides: ThemeOverrides::default(),
         };
 
         for key in [CURSOR_THEME, CURSOR_SIZE, FONT_NAME, MONOSPACE_FONT_NAME] {
@@ -726,6 +847,7 @@ mod tests {
                 reduced_motion: true,
                 ..Appearance::default()
             },
+            overrides: ThemeOverrides::default(),
         };
 
         assert_eq!(

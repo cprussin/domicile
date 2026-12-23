@@ -101,6 +101,14 @@ export const main = async (root, domicile) => {
     desktop's look.
   - Without it, `watchPortalAppearance` from
     `@domicile-desktop/sdk/portal-appearance` gives you the three values.
+- The colors, corners and spacing the user gave the shell in
+  [the config's `theme` option](use/APPEARANCE.md#your-own-colors), live:
+  - With the component library, `await followPortalTheme(domicile, { token })`
+    from `@domicile-desktop/sdk-component-library/portal-theme` before you
+    mount. `token` is your own generated Panda `token`. An override of a token
+    only the shell has is left out.
+  - Without it, `watchPortalTheme` from `@domicile-desktop/sdk/portal-theme`
+    gives you the overrides.
 
 ### Build it
 

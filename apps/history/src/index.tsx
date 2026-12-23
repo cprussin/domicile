@@ -4,11 +4,13 @@
 import type { AppMain } from "@domicile-desktop/sdk/app";
 import { mediaThemeSource } from "@domicile-desktop/sdk-component-library/media-theme-source";
 import { followPortalAppearance } from "@domicile-desktop/sdk-component-library/portal-appearance";
+import { followPortalTheme } from "@domicile-desktop/sdk-component-library/portal-theme";
 import { ThemeProvider } from "@domicile-desktop/sdk-component-library/ThemeProvider";
 import { applyTheme } from "@domicile-desktop/sdk-component-library/theme-core";
 import { mount } from "@domicile-desktop/sdk-react/mount";
 
 import icon from "../icons/history.svg";
+import { token } from "../styled-system/tokens";
 import { App } from "./App";
 import { hostBrowser } from "./browser";
 import { spawnedHost } from "./host";
@@ -32,7 +34,10 @@ export const main: AppMain = async (root, domicile) => {
       domicile.processes.spawn(["domicile-app-host"], { stdin: true }),
     ),
   );
-  await followPortalAppearance(domicile);
+  await Promise.all([
+    followPortalAppearance(domicile),
+    followPortalTheme(domicile, { token }),
+  ]);
   mount(() => (
     <ThemeProvider source={themes}>
       <App browser={browser} />

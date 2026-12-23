@@ -283,6 +283,9 @@ impl DomicileCompositor {
                 self.hub.broadcast(message);
             }
         }
+        if let Some(overrides) = &restated.theme_overrides {
+            self.hub.portals.override_theme(overrides.clone());
+        }
     }
 
     /// Take up a reloaded keyboard's keymaps, staying on the active keymap
