@@ -5,6 +5,7 @@
 
 #include "components/domicile/browser/app_roots.h"
 #include "components/domicile/common/domicile_scheme.h"
+#include "url/gurl.h"
 #include "url/origin.h"
 
 namespace domicile {
@@ -12,6 +13,11 @@ namespace domicile {
 bool IsShellOrigin(const url::Origin& origin) {
   return origin.scheme() == kDomicileScheme &&
          origin.host() == kDomicileShellHost;
+}
+
+bool IsShellAddress(const GURL& address) {
+  return address.SchemeIs(kDomicileScheme) &&
+         address.host() == kDomicileShellHost;
 }
 
 bool IsCrossOriginIsolatedOrigin(const url::Origin& origin) {

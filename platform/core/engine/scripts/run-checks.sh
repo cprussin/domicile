@@ -211,6 +211,7 @@ TOGETHER=(
   guard-clean-exit
   guard-desk-state
   guard-shell-script-src
+  guard-shell-stays
   guard-app-only-in-shell
   guard-domicile-fetch
   guard-shell-workers
@@ -275,6 +276,7 @@ ONCE=(
   guard-shell-handover
   guard-shell-pdf
   guard-shell-script-src
+  guard-shell-stays
   guard-shell-workers
   guard-shortcut-chords
   guard-video-codecs

@@ -4,6 +4,8 @@
 #ifndef COMPONENTS_DOMICILE_BROWSER_SHELL_ORIGIN_H_
 #define COMPONENTS_DOMICILE_BROWSER_SHELL_ORIGIN_H_
 
+class GURL;
+
 namespace url {
 class Origin;
 }
@@ -15,6 +17,12 @@ namespace domicile {
 // Gates what only the shell may do, such as embed a client's window. Web
 // content cannot hold this origin: see docs/architecture/DOMICILE-SCHEME.md.
 bool IsShellOrigin(const url::Origin& origin);
+
+// Whether `address` is one the shell is served from, under `domicile://shell/`.
+//
+// Stricter than IsShellOrigin on its origin: a `blob:` address the shell made
+// has the shell's origin and is not one of its files.
+bool IsShellAddress(const GURL& address);
 
 // Whether `origin` is the shell's or an app module's, `domicile://app-<id>`.
 //

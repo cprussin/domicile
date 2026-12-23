@@ -41,6 +41,22 @@ TEST_F(ShellOriginTest, NoOtherPageIsTheShell) {
   EXPECT_FALSE(IsShellOrigin(url::Origin()));
 }
 
+TEST_F(ShellOriginTest, TheShellsFilesAreAtItsAddress) {
+  EXPECT_TRUE(IsShellAddress(GURL("domicile://shell/")));
+  EXPECT_TRUE(IsShellAddress(GURL("domicile://shell/?kind=a#b")));
+}
+
+TEST_F(ShellOriginTest, NothingElseIsAtItsAddress) {
+  EXPECT_FALSE(IsShellAddress(GURL("https://example.com/")));
+  EXPECT_FALSE(IsShellAddress(GURL("https://shell/")));
+  EXPECT_FALSE(IsShellAddress(GURL("domicile://home/a.html")));
+  EXPECT_FALSE(IsShellAddress(GURL("about:blank")));
+  EXPECT_FALSE(IsShellAddress(GURL("data:text/html,a")));
+  // The shell's origin, but not one of its files.
+  EXPECT_FALSE(IsShellAddress(GURL("blob:domicile://shell/0")));
+  EXPECT_FALSE(IsShellAddress(GURL()));
+}
+
 TEST_F(ShellOriginTest, TheShellAndAppsAreCrossOriginIsolated) {
   EXPECT_TRUE(IsCrossOriginIsolatedOrigin(OriginOf("domicile://shell/")));
   EXPECT_TRUE(IsCrossOriginIsolatedOrigin(

@@ -466,9 +466,9 @@ source_set("page_drag_drop_data") {
   ]
 }
 
-# Whether an origin is the shell's or an app's. Its own target for
-# :web_view_url's reason: the check needs no browser, so its tests need none
-# either.
+# Whether an origin is the shell's or an app's, and an address the shell's. Its
+# own target for :web_view_url's reason: the check needs no browser, so its tests
+# need none either.
 source_set("shell_origin") {
   sources = [
     "browser/shell_origin.cc",
@@ -1215,10 +1215,27 @@ source_set("browser_page_throttle") {
     ":browser_pages",
     ":link_tracking_throttle",
     ":profile_route_throttle",
+    ":shell_navigation_throttle",
     ":web_view_guest",
     ":web_view_url",
     ":will_navigate_throttle",
     "//base",
+  ]
+}
+
+# Keeps the shell's window on the shell. :browser_page_throttle adds it.
+source_set("shell_navigation_throttle") {
+  sources = [
+    "browser/shell_navigation_throttle.cc",
+    "browser/shell_navigation_throttle.h",
+  ]
+
+  public_deps = [ "//content/public/browser" ]
+
+  deps = [
+    ":shell_origin",
+    "//base",
+    "//url",
   ]
 }
 
