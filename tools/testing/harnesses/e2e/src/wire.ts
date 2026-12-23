@@ -529,7 +529,13 @@ export const deskRectSchema = z.object({
 });
 
 /** A pointer button. */
-export const pointerButtonSchema = z.enum(["left", "right", "middle"]);
+export const pointerButtonSchema = z.enum([
+  "left",
+  "right",
+  "middle",
+  "back",
+  "forward",
+]);
 
 /** One event of a [`ChromeMessage::Emulate`]. */
 export const emulatedInputSchema = z.union([

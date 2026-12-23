@@ -1865,6 +1865,25 @@ fn pointer_moves_then_clicks_presses_or_releases() {
             },
         ])
     );
+    for (word, button) in [
+        ("back-click", PointerButton::Back),
+        ("forward-click", PointerButton::Forward),
+    ] {
+        assert_eq!(
+            run(&["pointer", "10,20.5", word]),
+            emulated(vec![
+                to.clone(),
+                EmulatedInput::Button {
+                    button,
+                    pressed: true
+                },
+                EmulatedInput::Button {
+                    button,
+                    pressed: false
+                },
+            ])
+        );
+    }
     assert!(run(&["pointer", "ten,20"]).is_err());
     assert!(run(&["pointer", "10,20", "poke"]).is_err());
     // A press would be let go as the command ends; `drag` holds one.

@@ -215,7 +215,7 @@
     "programs": {
       "{}": {
         "files": {
-          "src/chrome_connection.rs": 2,
+          "src/chrome_connection.rs": 3,
           "src/client_requests.rs": 1,
           "src/main.rs": 5,
           "src/portals/recording.rs": 1,
