@@ -573,6 +573,7 @@ fn an_agent_clicks_and_types_in_another_window_without_moving_the_user() {
             app_id: desk.users.1.clone(),
             keycode: EVDEV_KEY_B,
             pressed: true,
+            modifiers: None,
         })
         .expect("the chrome forwards the user's key");
     assert!(
@@ -601,6 +602,7 @@ fn an_agents_held_keys_are_not_the_users() {
                 app_id: users.clone(),
                 keycode,
                 pressed,
+                modifiers: None,
             })
             .expect("the chrome forwards the user's key");
     };
@@ -748,6 +750,7 @@ fn a_menu_an_agent_opens_takes_the_agents_keyboard_and_pointer() {
             app_id: desk.users.1.clone(),
             keycode: EVDEV_KEY_B,
             pressed: true,
+            modifiers: None,
         })
         .expect("the chrome forwards the user's key");
     assert!(
@@ -1037,6 +1040,7 @@ fn the_user_keys(chrome: &mut test_chrome::Chrome, app_id: &str, keycode: u32, p
             app_id: app_id.to_string(),
             keycode,
             pressed,
+            modifiers: None,
         })
         .expect("the chrome forwards the user's key");
 }

@@ -122,11 +122,13 @@ fn drive(chrome: &mut test_chrome::Chrome, app_id: &str) {
             app_id: app_id.to_string(),
             keycode: EVDEV_KEY_A,
             pressed: true,
+            modifiers: None,
         },
         ChromeMessage::Key {
             app_id: app_id.to_string(),
             keycode: EVDEV_KEY_A,
             pressed: false,
+            modifiers: None,
         },
     ] {
         chrome.say(&message).expect("the chrome socket takes input");
@@ -210,6 +212,7 @@ fn a_finger_scroll_reaches_the_client_without_wheel_steps() {
             app_id: app,
             keycode: EVDEV_KEY_C,
             pressed: true,
+            modifiers: None,
         })
         .unwrap();
     assert!(client.wait_for_trace(&format!(", {EVDEV_KEY_C}, 1)"), 1));
@@ -260,6 +263,7 @@ fn continuous_scrolling_and_wheel_detents_keep_distinct_sources() {
             app_id: app,
             keycode: EVDEV_KEY_C,
             pressed: true,
+            modifiers: None,
         })
         .unwrap();
     assert!(client.wait_for_trace(&format!(", {EVDEV_KEY_C}, 1)"), 1));
@@ -301,6 +305,7 @@ fn wheel_tilt_keeps_its_source_and_detents() {
                 app_id: app,
                 keycode: EVDEV_KEY_C,
                 pressed: true,
+                modifiers: None,
             })
             .unwrap();
         assert!(client.wait_for_trace(&format!(", {EVDEV_KEY_C}, 1)"), 1));
@@ -334,6 +339,7 @@ fn a_release_the_seat_never_saw_pressed_does_not_reach_the_client() {
                 app_id: app.clone(),
                 keycode,
                 pressed,
+                modifiers: None,
             })
             .expect("the chrome socket takes a key");
     }
@@ -1111,6 +1117,7 @@ fn a_pinch_ignores_another_sender_and_cancels_when_the_pointer_leaves() {
             app_id: app,
             keycode: EVDEV_KEY_C,
             pressed: true,
+            modifiers: None,
         })
         .unwrap();
     assert!(client.wait_for_trace(&format!(", {EVDEV_KEY_C}, 1)"), 1));
@@ -1243,6 +1250,7 @@ fn a_swipe_cancels_when_the_pointer_leaves_and_starts_nowhere() {
             app_id: app,
             keycode: EVDEV_KEY_C,
             pressed: true,
+            modifiers: None,
         })
         .unwrap();
     assert!(client.wait_for_trace(&format!(", {EVDEV_KEY_C}, 1)"), 1));

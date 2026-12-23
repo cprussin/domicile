@@ -968,6 +968,7 @@ mod tests {
                 ClientRequest::Key {
                     keycode: 30,
                     pressed: true,
+                    modifiers: None,
                 },
             ),
             (

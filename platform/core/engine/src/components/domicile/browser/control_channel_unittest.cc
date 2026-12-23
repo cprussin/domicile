@@ -897,6 +897,28 @@ TEST_F(ControlChannelTest, ScrollSourcesAndAxisStopsReachTheCompositor) {
   }
 }
 
+// A key says which modifiers are held where the compositor may not know, and
+// says nothing of them otherwise.
+TEST_F(ControlChannelTest, AKeysModifiersReachTheCompositor) {
+  control_->SetClient(client_.BindRemote());
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(), kHello);
+  control_->Key("app-1", 30, true,
+                mojom::KeyModifiers::New(/*alt=*/false, /*alt_gr=*/false,
+                                         /*caps_lock=*/true, /*ctrl=*/false,
+                                         /*logo=*/false, /*shift=*/true));
+  EXPECT_EQ(Heard(),
+            "{\"app_id\":\"app-1\",\"keycode\":30,\"modifiers\":{"
+            "\"alt\":false,\"alt_gr\":false,\"caps_lock\":true,"
+            "\"ctrl\":false,\"logo\":false,\"shift\":true},"
+            "\"pressed\":true,\"type\":\"key\"}");
+
+  control_->Key("app-1", 30, false, nullptr);
+  EXPECT_EQ(Heard(),
+            "{\"app_id\":\"app-1\",\"keycode\":30,\"pressed\":false,"
+            "\"type\":\"key\"}");
+}
+
 // A hand's relative motion reaches the compositor as its deltas, accelerated
 // and not.
 TEST_F(ControlChannelTest, RelativeMotionReachesTheCompositor) {

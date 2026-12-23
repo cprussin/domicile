@@ -823,10 +823,20 @@ void ControlChannel::KeyboardWindowInhibitsShortcuts(bool inhibits) {
 
 void ControlChannel::Key(const std::string& app_id,
                          uint32_t keycode,
-                         bool pressed) {
+                         bool pressed,
+                         mojom::KeyModifiersPtr modifiers) {
   base::DictValue message = ForApp("key", app_id);
   message.Set("keycode", static_cast<int>(keycode));
   message.Set("pressed", pressed);
+  if (modifiers) {
+    message.Set("modifiers", base::DictValue()
+                                 .Set("alt", modifiers->alt)
+                                 .Set("alt_gr", modifiers->alt_gr)
+                                 .Set("caps_lock", modifiers->caps_lock)
+                                 .Set("ctrl", modifiers->ctrl)
+                                 .Set("logo", modifiers->logo)
+                                 .Set("shift", modifiers->shift));
+  }
   SendMessage(std::move(message));
 }
 

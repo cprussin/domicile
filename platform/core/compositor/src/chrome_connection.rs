@@ -932,9 +932,16 @@ fn read_chrome_messages(
                 Vec::new()
             }
             Ok(ChromeMessage::Key {
-                keycode, pressed, ..
+                keycode,
+                pressed,
+                modifiers,
+                ..
             }) => {
-                hub.send_request(ClientRequest::Key { keycode, pressed });
+                hub.send_request(ClientRequest::Key {
+                    keycode,
+                    pressed,
+                    modifiers,
+                });
                 Vec::new()
             }
             // No response here. A correct passphrase broadcasts `locked: false`

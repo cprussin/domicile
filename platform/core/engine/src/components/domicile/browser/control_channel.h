@@ -239,7 +239,10 @@ class ControlChannel : public mojom::ControlChannel {
                        base::TimeDelta longest) override;
   void UngrabModifierTap(mojom::TapModifier modifier) override;
   void KeyboardWindowInhibitsShortcuts(bool inhibits) override;
-  void Key(const std::string& app_id, uint32_t keycode, bool pressed) override;
+  void Key(const std::string& app_id,
+           uint32_t keycode,
+           bool pressed,
+           mojom::KeyModifiersPtr modifiers) override;
   void PointerMotion(const std::string& app_id,
                      double x,
                      double y,

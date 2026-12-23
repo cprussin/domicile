@@ -446,6 +446,7 @@ fn a_grabbing_input_method_hears_the_window_s_keys() {
             app_id,
             keycode: EVDEV_KEY_A,
             pressed: true,
+            modifiers: None,
         })
         .expect("the chrome socket takes a key");
 
@@ -502,6 +503,7 @@ fn a_modifier_held_as_an_input_method_grabs_comes_up_for_both() {
                 app_id: app_id.clone(),
                 keycode: EVDEV_LEFT_SHIFT,
                 pressed,
+                modifiers: None,
             })
             .expect("the chrome socket takes a key");
     };
@@ -556,6 +558,7 @@ fn a_key(chrome: &mut test_chrome::Chrome, app_id: &str, pressed: bool) {
             app_id: app_id.to_string(),
             keycode: EVDEV_KEY_A,
             pressed,
+            modifiers: None,
         })
         .expect("the chrome socket takes a key");
 }

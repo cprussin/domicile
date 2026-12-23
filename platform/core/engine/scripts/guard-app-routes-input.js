@@ -1,8 +1,11 @@
-// The shell guard-app-routes-input.sh drives. It draws two windows and calls
-// nothing that routes input -- there is no `registerElements` any more, and
+// The shell guard-app-routes-input.sh drives. It draws two windows, asks for the
+// keyboard for `term`, back, and for `term` again, and calls nothing else that
+// routes input -- there is no `registerElements` any more, and
 // this page has no pointer listener of its own -- then reports:
 //
-//   GUARD ready                        both windows are on the desk
+//   GUARD ready                        both windows are on the desk, and the
+//                                      compositor has answered all but the
+//                                      last of the asks for the keyboard
 //   GUARD focus-requested <id> <how>   a press asked for the keyboard, with
 //                                      whether the event bubbles and can be
 //                                      canceled
@@ -91,14 +94,24 @@ export const HostShell = (_root, desktop) => {
     });
   }
 
-  let said = false;
-  const ready = () => {
-    const ids = desktop.windows.map((window) => window.appId);
-    if (!said && ids.includes("term") && ids.includes("menu")) {
-      said = true;
+  // The compositor says where the keyboard is after it lists the windows, and
+  // again for each ask it answers.
+  let answers = 0;
+  desktop.addEventListener("focusedwindowchanged", () => {
+    answers += 1;
+    if (answers === 1 && KIND === "app") {
+      desktop.focusApp("term");
+      desktop.focusChrome();
+      desktop.focusApp("term");
+    }
+    if (answers === (KIND === "app" ? 3 : 1)) {
+      const ids = desktop.windows.map((window) => window.appId);
+      if (!ids.includes("term") || !ids.includes("menu")) {
+        throw new Error(
+          `guard-app-routes-input: the desk lists only ${ids.join(", ")}`,
+        );
+      }
       console.log("GUARD ready");
     }
-  };
-  desktop.addEventListener("windowschanged", ready);
-  ready();
+  });
 };

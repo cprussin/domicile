@@ -402,6 +402,12 @@ source_set("window_frame") {
   public_deps = [ "//components/viz/common" ]
 }
 
+# Which of a page's focus asks the compositor has answered. Header-only and
+# without dependencies, so Blink can include it.
+source_set("focus_asks") {
+  sources = [ "common/focus_asks.h" ]
+}
+
 # Where each forwarded key's release goes, and which presses were taken as
 # chords. Header only and templated over the window id, for :held_chords'
 # reason.
@@ -2691,6 +2697,7 @@ source_set("unit_tests") {
     "common/cursor_shape_unittest.cc",
     "common/display_transform_unittest.cc",
     "common/edge_swipe_unittest.cc",
+    "common/focus_asks_unittest.cc",
     "common/forwarded_keys_unittest.cc",
     "common/host_lines_unittest.cc",
     "common/held_chords_unittest.cc",
@@ -2774,6 +2781,7 @@ source_set("unit_tests") {
     ":host_lines",
     ":engine_flags",
     ":spellcheck_settings",
+    ":focus_asks",
     ":forwarded_keys",
     ":given_captures",
     ":guest_dialogs",

@@ -7,6 +7,7 @@
 #include <optional>
 
 #include "base/time/time.h"
+#include "components/domicile/common/focus_asks.h"
 #include "components/domicile/common/forwarded_keys.h"
 #include "components/domicile/common/held_chords.h"
 #include "components/domicile/common/warp_landing.h"
@@ -1178,6 +1179,9 @@ class MODULES_EXPORT DomicileHost final
   // one reached for -- a press, a `focusApp()` -- or the one the compositor
   // says has the keyboard, whichever said so last.
   String keyboard_app_;
+  // What the page asked the compositor for since, so an older answer does not
+  // move `keyboard_app_` off the window it reached for last.
+  domicile::FocusAsks<String> focus_asks_;
   // What `TellWhetherTheKeyboardWindowInhibits` last told the browser.
   bool told_inhibits_ = false;
   // The window each forwarded press was sent for, until the key comes up. A

@@ -104,6 +104,17 @@ int EvdevOf(const KeyboardEvent& key) {
       ui::KeycodeConverter::CodeStringToDomCode(key.code().Utf8()));
 }
 
+domicile::mojom::blink::KeyModifiersPtr ModifiersOf(const KeyboardEvent& key) {
+  const WebInputEvent::Modifiers held = key.GetModifiers();
+  return domicile::mojom::blink::KeyModifiers::New(
+      /*alt=*/(held & WebInputEvent::kAltKey) != 0,
+      /*alt_gr=*/(held & WebInputEvent::kAltGrKey) != 0,
+      /*caps_lock=*/(held & WebInputEvent::kCapsLockOn) != 0,
+      /*ctrl=*/(held & WebInputEvent::kControlKey) != 0,
+      /*logo=*/(held & WebInputEvent::kMetaKey) != 0,
+      /*shift=*/(held & WebInputEvent::kShiftKey) != 0);
+}
+
 // The events an <app> dispatches for the shell to answer. Not the desktop's
 // own names -- they are dispatched on the element, not on the desktop, and the
 // SDK names them -- so they are not in domicile_event_names.h.
@@ -1762,6 +1773,7 @@ void DomicileHost::AppPointerAxis(const String& app_id,
 void DomicileHost::FocusAppKeyboard(const String& app_id) {
   keyboard_app_ = app_id;
   if (EnsureBound()) {
+    focus_asks_.Asked(app_id);
     channel_->FocusApp(app_id);
   }
   TellWhetherTheKeyboardWindowInhibits();
@@ -1770,6 +1782,7 @@ void DomicileHost::FocusAppKeyboard(const String& app_id) {
 void DomicileHost::FocusChromeKeyboard() {
   keyboard_app_ = String();
   if (EnsureBound()) {
+    focus_asks_.Asked(String());
     channel_->FocusChrome();
   }
   TellWhetherTheKeyboardWindowInhibits();
@@ -1828,13 +1841,16 @@ void DomicileHost::ForwardKeyDown(Event* event) {
     return;
   }
   forwarded_keys_.Forward(keycode, app_id);
+  const bool modifier = ui::KeycodeConverter::IsDomKeyForModifier(
+      ui::KeycodeConverter::KeyStringToDomKey(key->key().Utf8()));
+  // A modifier's own press says what it does to the others by itself.
   if (EnsureBound()) {
-    channel_->Key(app_id, keycode, true);
+    channel_->Key(app_id, keycode, true,
+                  modifier ? nullptr : ModifiersOf(*key));
   }
   // Names no key, so typed text stays the client's. `KeyboardTarget` dropped a
   // window whose <app> left the page, so the element is there.
-  if (!ui::KeycodeConverter::IsDomKeyForModifier(
-          ui::KeycodeConverter::KeyStringToDomKey(key->key().Utf8()))) {
+  if (!modifier) {
     HTMLAppElement* app = AppElement(app_id);
     CHECK(app);
     app->DispatchEvent(*Event::CreateBubble(AtomicString(kKeyDelivered)));
@@ -1870,7 +1886,9 @@ void DomicileHost::ForwardKeyUp(Event* event) {
   const String app_id =
       held.value_or(keyboard_app_.IsNull() ? g_empty_string : keyboard_app_);
   if (EnsureBound()) {
-    channel_->Key(app_id, keycode, false);
+    // A press sent nowhere can be a modifier's, held for the window since.
+    channel_->Key(app_id, keycode, false,
+                  held.has_value() ? nullptr : ModifiersOf(*key));
   }
 }
 
@@ -1879,7 +1897,7 @@ void DomicileHost::ReleaseHeldKeys(Event*) {
       forwarded_keys_.TakeHeld();
   if (EnsureBound()) {
     for (const auto& [keycode, app_id] : held) {
-      channel_->Key(app_id, keycode, false);
+      channel_->Key(app_id, keycode, false, nullptr);
     }
   }
 }
@@ -2565,8 +2583,12 @@ void DomicileHost::FocusChanged(const String& app_id) {
   // The keys this page forwards go where the compositor says the keyboard is,
   // and not only where the page last asked: it moves the keyboard on its own
   // too, and a page that heard only its own asks went on forwarding every key
-  // to a client that no longer had it.
-  keyboard_app_ = focused_window_;
+  // to a client that no longer had it. Not where the page has asked for
+  // somewhere else since: a key typed meanwhile would go to the page, and the
+  // answer to that ask is on its way.
+  if (focus_asks_.Heard(focused_window_)) {
+    keyboard_app_ = focused_window_;
+  }
   TellWhetherTheKeyboardWindowInhibits();
   DispatchEvent(*Event::Create(domicile_event_names::Focusedwindowchanged()));
 }

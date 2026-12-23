@@ -499,6 +499,12 @@ pub enum ChromeMessage {
         app_id: String,
         keycode: u32,
         pressed: bool,
+        /// The modifiers in effect, which the seat may not have heard go down:
+        /// a page or a browser window had the keyboard. Sent with each press
+        /// of a key that is not a modifier, and each release whose press the
+        /// chrome sent nowhere.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        modifiers: Option<KeyModifiers>,
     },
 
     /// Put an earlier clipboard history entry back on the clipboard.
@@ -877,6 +883,18 @@ pub struct AppFrame {
 /// Frame 0 is every surface's first, so the wire leaves it out.
 fn is_frame_zero(frame: &u32) -> bool {
     *frame == 0
+}
+
+/// The modifiers held as a key went down or came up, and whether Caps Lock is
+/// on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct KeyModifiers {
+    pub alt: bool,
+    pub alt_gr: bool,
+    pub caps_lock: bool,
+    pub ctrl: bool,
+    pub logo: bool,
+    pub shift: bool,
 }
 
 /// Messages sent from the host to the chrome (in-page client).

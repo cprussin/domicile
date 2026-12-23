@@ -339,6 +339,19 @@ struct Notification {
   string browser_window;
 };
 
+// The modifiers held as a key went down or came up, and whether Caps Lock is
+// on. A window's client never heard those pressed while a page or a browser
+// window had the keyboard, so they go with each press of any other key, and
+// with each release whose press the page sent nowhere.
+struct KeyModifiers {
+  bool alt;
+  bool alt_gr;
+  bool caps_lock;
+  bool ctrl;
+  bool logo;
+  bool shift;
+};
+
 // Page -> browser -> compositor.
 interface ControlChannel {
   // Hand the browser the page's end of the other direction.
@@ -577,7 +590,10 @@ interface ControlChannel {
 
   // Input forwarding. Coordinates are surface-local and keycodes are evdev,
   // because that is what a Wayland client expects to be handed.
-  Key(string app_id, uint32 keycode, bool pressed);
+  //
+  // `modifiers` is null except where the compositor's seat may not know them:
+  // see KeyModifiers.
+  Key(string app_id, uint32 keycode, bool pressed, KeyModifiers? modifiers);
   // `moved` is false for the move aura synthesizes under a still pointer
   // after a window changes, which the compositor does not count as somebody
   // at the desk.
