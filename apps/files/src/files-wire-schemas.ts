@@ -128,6 +128,16 @@ export const filesReplySchema = z.union([
     type: z.literal("openers"),
   }),
   z.object({
+    picture: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    type: z.literal("thumbnail"),
+  }),
+  z.object({
+    type: z.literal("thumbnail_kept"),
+  }),
+  z.object({
     failed: z.array(failureSchema),
     moved: z.array(moveSchema),
     type: z.literal("moved"),

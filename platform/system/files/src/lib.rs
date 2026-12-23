@@ -1,16 +1,18 @@
 //! The files service the Files app spawns, `domicile-files`: it lists, searches
-//! and changes folders, and keeps the trash. It speaks [`wire`]'s
+//! and changes folders, and keeps the trash and thumbnails. It speaks [`wire`]'s
 //! messages, framed as `domicile_control::framed_json`, over stdin and
 //! stdout.
 
 pub mod copying;
 pub mod free_name;
 pub mod listing;
+pub mod md5;
 pub mod mounts;
 pub mod removing;
 pub mod rename;
 pub mod search;
 pub mod service;
+pub mod thumbnails;
 pub mod transfer;
 pub mod trash;
 pub mod trouble;

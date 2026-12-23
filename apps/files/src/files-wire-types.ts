@@ -68,6 +68,15 @@ export type FilesRequest =
       type: "openers";
     }
   | {
+      path: string;
+      type: "thumbnail";
+    }
+  | {
+      path: string;
+      picture: string;
+      type: "keep_thumbnail";
+    }
+  | {
       paths: readonly string[];
       type: "put_back";
     }

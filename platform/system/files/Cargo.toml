@@ -7,12 +7,16 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+# Thumbnails in a message.
+base64.workspace = true
 # The message framing and schema `domicile-app-host` uses too.
 domicile-control = { path = "../../core/control" }
-# Paths as the trash writes them down.
+# Paths as the trash and thumbnails write them down.
 domicile-host = { path = "../../core/host" }
 # The home trash.
 domicile-xdg = { path = "../xdg" }
+# Thumbnails as every file manager keeps them.
+png.workspace = true
 # Renames that never replace what has the new name, and the user's id.
 rustix = { version = "1", features = ["fs", "process"] }
 # The service's JSON Schema, `wire/files.schema.json`.

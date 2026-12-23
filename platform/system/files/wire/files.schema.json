@@ -252,6 +252,38 @@
           ]
         },
         {
+          "type": "object",
+          "properties": {
+            "picture": {
+              "description": "A PNG in base64, if one is kept that is newer than the file.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "thumbnail"
+            }
+          },
+          "required": [
+            "type",
+            "picture"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "thumbnail_kept"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "Each item was moved to `moved`'s `to`, or is in `failed`.",
           "type": "object",
           "properties": {
@@ -575,6 +607,44 @@
           "required": [
             "type",
             "path"
+          ]
+        },
+        {
+          "description": "The kept thumbnail of the file at `path`.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "thumbnail"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "description": "Keeps `picture`, a PNG of at most 256 pixels a side in base64, as the\nthumbnail of the file at `path`, for every app of the desk.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "picture": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "keep_thumbnail"
+            }
+          },
+          "required": [
+            "type",
+            "path",
+            "picture"
           ]
         },
         {

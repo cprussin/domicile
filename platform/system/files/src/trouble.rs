@@ -25,6 +25,8 @@ pub enum FilesError {
     Canceled,
     #[error("it is not in the trash, or the trash does not say where it was")]
     NotTrashed,
+    #[error("not a small PNG: {0}")]
+    BadPicture(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }
@@ -43,7 +45,7 @@ impl FilesError {
     pub fn trouble(&self) -> Trouble {
         match self {
             Self::BadName(_) => Trouble::BadName,
-            Self::Unread(_) | Self::NoFile => Trouble::Other,
+            Self::Unread(_) | Self::NoFile | Self::BadPicture(_) => Trouble::Other,
             Self::IntoItself => Trouble::IntoItself,
             Self::Canceled => Trouble::Canceled,
             Self::NoTrash(_) => Trouble::NoTrash,

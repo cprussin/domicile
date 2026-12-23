@@ -46,6 +46,11 @@ pub enum FilesRequest {
     ListTrash,
     /// The apps that open the item at `path`.
     Openers { path: PathBuf },
+    /// The kept thumbnail of the file at `path`.
+    Thumbnail { path: PathBuf },
+    /// Keeps `picture`, a PNG of at most 256 pixels a side in base64, as the
+    /// thumbnail of the file at `path`, for every app of the desk.
+    KeepThumbnail { path: PathBuf, picture: String },
     /// Moves each trashed item, by its [`TrashedItem::path`], back to where
     /// it was.
     PutBack { paths: Vec<PathBuf> },
@@ -92,7 +97,9 @@ pub enum FilesReply {
         unnamed: u32,
     },
     /// The item has its new name, and is here.
-    Renamed { path: PathBuf },
+    Renamed {
+        path: PathBuf,
+    },
     Trash {
         /// In no order.
         items: Vec<TrashedItem>,
@@ -108,6 +115,11 @@ pub enum FilesReply {
         /// Whether any is for its type.
         known: bool,
     },
+    Thumbnail {
+        /// A PNG in base64, if one is kept that is newer than the file.
+        picture: Option<String>,
+    },
+    ThumbnailKept,
     /// Each item was moved to `moved`'s `to`, or is in `failed`.
     Moved {
         moved: Vec<Move>,
@@ -123,13 +135,20 @@ pub enum FilesReply {
     },
     /// The search is over. `all` is false when it stopped at the most a
     /// search finds, or was canceled.
-    Searched { all: bool },
+    Searched {
+        all: bool,
+    },
     /// The request was told to stop, if it was still going.
     Canceled,
     /// Each item is gone, but those in `failed`.
-    Deleted { failed: Vec<Failure> },
+    Deleted {
+        failed: Vec<Failure>,
+    },
     /// Not done. `why` is for the logs; `trouble` is for the user.
-    Refused { trouble: Trouble, why: String },
+    Refused {
+        trouble: Trouble,
+        why: String,
+    },
 }
 
 /// A message the service sends unasked.

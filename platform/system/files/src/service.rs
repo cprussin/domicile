@@ -8,6 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::scope;
 use std::time::{Duration, Instant};
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use domicile_control::framed_json::{read_message, write_message};
 use domicile_xdg::opening::{openers, Places};
 use rustix::process::getuid;
@@ -17,6 +19,7 @@ use crate::listing::{list, Listing};
 use crate::mounts::mounts;
 use crate::rename::rename;
 use crate::search::search;
+use crate::thumbnails::Thumbnails;
 use crate::transfer::{transfer, Manner, Transferred};
 use crate::trash::{device_of, InTheTrash, Trashes};
 use crate::trouble::FilesError;
@@ -34,6 +37,8 @@ pub struct Desk {
     pub home_trash: PathBuf,
     /// Its applications.
     pub places: Places,
+    /// `$XDG_CACHE_HOME/thumbnails`.
+    pub thumbnails: PathBuf,
 }
 
 /// Answers every request `input` holds, then waits for those under way.
@@ -184,6 +189,19 @@ impl<Output: Write> Service<'_, Output> {
                         .collect(),
                 })
             }
+            FilesRequest::Thumbnail { path } => Ok(FilesReply::Thumbnail {
+                picture: self
+                    .thumbnails()
+                    .of(&path)?
+                    .map(|picture| STANDARD.encode(picture)),
+            }),
+            FilesRequest::KeepThumbnail { path, picture } => {
+                let picture = STANDARD
+                    .decode(picture)
+                    .map_err(|why| FilesError::BadPicture(why.to_string()))?;
+                self.thumbnails().keep(&path, &picture)?;
+                Ok(FilesReply::ThumbnailKept)
+            }
             FilesRequest::PutBack { paths } => {
                 let trashes = trashes(&self.desk.home_trash)?;
                 Ok(moved(paths, |path| trashes.put_back(path)))
@@ -197,6 +215,10 @@ impl<Output: Write> Service<'_, Output> {
                 Ok(FilesReply::Deleted { failed })
             }
         }
+    }
+
+    fn thumbnails(&self) -> Thumbnails<'_> {
+        Thumbnails::kept_in(&self.desk.thumbnails)
     }
 
     /// Searches `folder`, telling the app what it finds as it does.
@@ -314,14 +336,8 @@ mod tests {
             "[Desktop Entry]\nType=Application\nName=Viewer\nExec=viewer %f\nMimeType=image/png;\n",
         );
         write("a.png", "");
-        let desk = Desk {
-            home_trash: data.path().join("Trash"),
-            places: Places {
-                data_dirs: vec![data.path().to_path_buf()],
-                lists: Vec::new(),
-                terminal: None,
-            },
-        };
+        let mut desk = bare_desk(&data.path().join("Trash"));
+        desk.places.data_dirs = vec![data.path().to_path_buf()];
 
         let path = data.path().join("a.png");
         assert_eq!(
@@ -333,6 +349,31 @@ mod tests {
                 "known": true,
             })]
         );
+    }
+
+    #[test]
+    fn a_picture_the_app_makes_is_the_files_thumbnail() {
+        let folder = tempdir().expect("a folder");
+        let path = folder.path().join("a.png");
+        std::fs::write(&path, "").expect("a file");
+        let mut desk = bare_desk(Path::new("/no/such/trash"));
+        desk.thumbnails = folder.path().join("thumbnails");
+        let ask = |request| replies_on(&desk, &[request]).pop().expect("one reply");
+        let find = || ask(json!({"id": 1, "type": "thumbnail", "path": path}));
+
+        assert_eq!(
+            find(),
+            json!({"id": 1, "type": "thumbnail", "picture": null})
+        );
+        // One gray pixel.
+        let picture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==";
+        assert_eq!(
+            ask(json!({"id": 2, "type": "keep_thumbnail", "path": path, "picture": picture})),
+            json!({"id": 2, "type": "thumbnail_kept"})
+        );
+        assert!(find()["picture"]
+            .as_str()
+            .is_some_and(|kept| kept.starts_with("iVBORw0KGgo")));
     }
 
     /// The replies to `requests`, by id.
@@ -353,6 +394,7 @@ mod tests {
                 lists: Vec::new(),
                 terminal: None,
             },
+            thumbnails: PathBuf::from("/no/such/thumbnails"),
         }
     }
 

@@ -22,11 +22,14 @@ fn main() -> ExitCode {
 }
 
 fn run() -> std::io::Result<()> {
-    let data = home(BaseDir::Data, &process_env)
-        .ok_or_else(|| Error::new(ErrorKind::NotFound, "HOME is not set to a folder"))?;
+    let folder = |of| {
+        home(of, &process_env)
+            .ok_or_else(|| Error::new(ErrorKind::NotFound, "HOME is not set to a folder"))
+    };
     let desk = Desk {
-        home_trash: data.join("Trash"),
+        home_trash: folder(BaseDir::Data)?.join("Trash"),
         places: Places::of_this_process(),
+        thumbnails: folder(BaseDir::Cache)?.join("thumbnails"),
     };
     serve(&desk, &mut stdin().lock(), &mut stdout())
 }
