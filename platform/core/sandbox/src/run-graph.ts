@@ -24,6 +24,7 @@ import {
   sep,
 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { keepAdditions } from "./additions.ts";
 import {
   attributeBinds,
   bindAsTheBinder,
@@ -156,8 +157,12 @@ export const runSandboxed = (
     });
     keepEvaluationNamed();
     bindAsTheBinder();
+    // `lockdown` in its two steps, with what an app may add in between.
     // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
-    lockdown(LOCKDOWN_OPTIONS);
+    repairIntrinsics(LOCKDOWN_OPTIONS);
+    keepAdditions((file) => outsideFiles.has(file));
+    // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, set by repairIntrinsics
+    hardenIntrinsics();
     // biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
     markFrameless(new Compartment().globalThis, isNative, sourceOf);
     const globals = { ...hostGlobals, ...clockGlobals() };

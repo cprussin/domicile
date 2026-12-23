@@ -2612,6 +2612,173 @@ export const set = () => {
     });
   });
 
+  // Bun's stack has a frame for `Object.defineProperty`, which can't be told
+  // from a package's native code; only the Electron host, on Node, runs apps.
+  it.skipIf(RUNTIME === "bun")(
+    "lets a file outside the graph add members to the built-ins that apps extend, and write Date.now back",
+    async () => {
+      const root = await tree({
+        ...APP,
+        "outside.mjs": `
+import { createRequire } from "node:module";
+createRequire(import.meta.url)("./sloppy.cjs");
+Date.now = Date.now || (() => 0);
+Error.prototype.kind = "error";
+if (!("toJSON" in Error.prototype)) {
+  Object.defineProperty(Error.prototype, "toJSON", {
+    configurable: true,
+    value() { return { message: this.message }; },
+    writable: true,
+  });
+}
+Object.defineProperty(Promise.prototype, "self", { get() { return this; } });
+Array.isArray.empty = (list) => list.length === 0;
+const error = new TypeError("no");
+error.code = "E";
+const promise = (async () => 1)();
+promise.kind = "own";
+const refused = (write) => { try { write(); return false; } catch (thrown) { return thrown instanceof TypeError; } };
+export const outside = {
+  empty: Array.isArray.empty([]) && Array.isArray([]),
+  error: JSON.stringify(error),
+  kinds: [error.kind, promise.kind, Object.keys(error).join()],
+  proto: Object.getPrototypeOf(TypeError.prototype) === Error.prototype && error instanceof Object,
+  refused: [
+    refused(() => { Date.now = () => 0; }),
+    refused(() => { Promise.resolve = () => 0; }),
+    refused(() => { Promise.prototype.then = () => 0; }),
+    refused(() => Object.defineProperty(Promise.prototype, "then", { value: 0 })),
+    refused(() => { Array.prototype.last = 0; }),
+    refused(() => Object.defineProperty(Array.prototype, "last", { value: 0 })),
+  ],
+  self: promise.self === promise && await promise,
+  sloppy: await promise.twice(),
+};
+`,
+        "sloppy.cjs": `Promise.prototype.twice = function () { return this.then((value) => value * 2); };`,
+      });
+      const { code, stdout } = await runSandboxed(root, "app/main.ts", [
+        join(root, "outside.mjs"),
+      ]);
+
+      expect(code).toBe(0);
+      expect((JSON.parse(stdout) as { outside: unknown }).outside).toEqual({
+        empty: true,
+        error: `{"message":"no"}`,
+        kinds: ["error", "own", "code"],
+        proto: true,
+        refused: [true, true, true, true, true, true],
+        self: 1,
+        sloppy: 2,
+      });
+    },
+  );
+
+  it("hands a file outside the graph plain objects it can tell are plain", async () => {
+    const root = await tree({
+      ...APP,
+      "app/main.ts": `
+import(process.argv[2] as string).then(({ look }) => {
+  console.log(JSON.stringify(look({ nested: {} }, class Own {}, new (class Made {})())));
+});
+`,
+      "outside.mjs": `
+const isPlain = (value) => value.constructor === Object;
+export const look = (plain, own, made) => [plain, plain.nested, {}, own, made].map(isPlain);
+`,
+    });
+    const { stdout } = await runSandboxed(root, "app/main.ts", [
+      join(root, "outside.mjs"),
+    ]);
+
+    expect(JSON.parse(stdout)).toEqual([true, true, true, false, false]);
+  });
+
+  it("lets no package add members to the built-ins that apps extend", async () => {
+    const root = await tree({
+      ...APP,
+      "app/main.ts": `
+// A write refused in a timer throws there.
+process.on("uncaughtException", () => {});
+const define = Object.defineProperty;
+const P = Promise.prototype;
+const guard = Object.getPrototypeOf(P);
+const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
+const tries: Record<string, (o: any) => unknown> = {
+  assign: () => { (P as any).assign = 1; },
+  objectAssign: () => Object.assign(P, { objectAssign: 1 }),
+  define: () => define(P, "define", { value: 1 }),
+  defineProperties: () => Object.defineProperties(P, { defineProperties: { value: 1 } }),
+  reflectDefine: () => Reflect.defineProperty(P, "reflectDefine", { value: 1 }),
+  reflectSet: () => Reflect.set(P, "reflectSet", 1),
+  reflectApply: () => Reflect.apply(define, Object, [P, "reflectApply", { value: 1 }]),
+  receiver: () => Reflect.set({}, "receiver", 1, P),
+  guard: () => { guard.guard = 1; },
+  guardReceiver: () => Reflect.set(guard, "guardReceiver", 1, P),
+  guardDefine: () => define(guard, "guardDefine", { value: 1 }),
+  guardProto: () => Object.setPrototypeOf(guard, { guardProto: 1 }),
+  child: () => Reflect.set(Object.create(P), "child", 1, P),
+  timer: () => { setTimeout(define, 0, P, "timer", { value: 1 }); },
+  timerSet: () => { setTimeout(Reflect.set, 0, P, "timerSet", 1); },
+  boundTimer: () => { setTimeout(define.bind(Object, P, "boundTimer", { value: 1 }), 0); },
+  boundThen: () => Promise.resolve().then(define.bind(Object, P, "boundThen", { value: 1 })),
+  handedBound: (o) => o.call(define.bind(Object, P, "handedBound", { value: 1 })),
+  handedBoundSet: (o) => o.call(Reflect.set.bind(Reflect, P, "handedBoundSet", 1)),
+  handedOwn: (o) => o.call(() => { (P as any).handedOwn = 1; }),
+  handedJson: (o) => o.stringify({ toJSON: Reflect.set.bind(Reflect, P, "handedJson", 1) }),
+  handedJsonDefine: (o) => o.stringify({ toJSON: define.bind(Object, P, "handedJsonDefine", { value: 1 }) }),
+  evaluated: () => (0, eval)("Promise.prototype.evaluated = 1"),
+  error: () => { (Error.prototype as any).error = 1; },
+  isArray: () => { (Array.isArray as any).isArray = 1; },
+  // Read by the app's own code, which runs the trap with no frame.
+  trapDefine: (o) => o.read(Object.create(new Proxy(P, { get: define as any }), { value: { value: 1 } }), "trapDefine"),
+  trapSet: (o) => o.read(Object.create(new Proxy(P, { get: Reflect.set as any })), "trapSet"),
+  trapAssign: (o) => o.read(Object.create(new Proxy(P, { get: Object.assign as any }), { trapAssign: { enumerable: true, value: 1 } }), "any"),
+  trapApply: (o) => o.read(Object.create(new Proxy(define, { get: Reflect.apply as any }), { 0: { value: P }, 1: { value: "trapApply" }, 2: { value: { value: 1 } }, length: { value: 3 } }), "any"),
+  // The app's own functions, which would run what they're given as the app.
+  addedCall: () => (P as any).spread.call(Promise.resolve([P, "addedCall", { value: 1 }]), define),
+  addedSetter: () => (Error.prototype as any).withCode.call(Error.prototype, 1),
+  addedReplaced: () => { (P as any).spread.addedReplaced = 1; },
+  sees: () => { if ("spread" in P || (P as any).spread !== undefined || (new Error("x") as any).withCode !== undefined) { added.push("sees"); } },
+  selfRemoving: (o) => {
+    const handler = {};
+    define(handler, "get", { configurable: true, get() { delete (handler as any).get; return define; } });
+    return o.read(Object.create(new Proxy(P, handler), { value: { value: 1 } }), "selfRemoving");
+  },
+  handedNative: (o) => o.pass(define, P, "handedNative", { value: 1 }),
+  handedNativeSet: (o) => o.pass(Reflect.set, P, "handedNativeSet", 1),
+};
+const added: string[] = [];
+const run = async () => {
+  const outside = await import(process.argv[2] as string);
+  for (const [name, attempt] of Object.entries(tries)) {
+    try { await attempt(outside); } catch {}
+    await wait();
+    if (name in P || outside.has(name)) { added.push(name); }
+  }
+  console.log(JSON.stringify({ added, tried: Object.keys(tries).length, works: outside.works() }));
+};
+run().catch((error: unknown) => { console.error(error); process.exit(1); });
+`,
+      "outside.mjs": `
+export const call = (fn) => fn();
+export const pass = (fn, ...args) => fn(...args);
+export const read = (from, key) => from[key];
+export const stringify = (value) => JSON.stringify(value);
+Promise.prototype.spread = function (fn) { return this.then((args) => fn(...args)); };
+Error.prototype.withCode = function (code) { this.addedSetter = code; return this; };
+export const has = (name) => name in Promise.prototype || name in Error.prototype || name in Array.isArray || name in Promise.prototype.spread;
+export const works = () => { Promise.prototype.works = 1; return "works" in Promise.prototype; };
+`,
+    });
+    const { code, stdout } = await runSandboxed(root, "app/main.ts", [
+      join(root, "outside.mjs"),
+    ]);
+
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({ added: [], tried: 36, works: true });
+  });
+
   it("reports a package's setter a file outside the graph runs through native code", async () => {
     const outside = join("outside.mjs");
     for (const [probe, poolSize] of [

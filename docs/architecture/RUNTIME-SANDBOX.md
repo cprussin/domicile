@@ -291,6 +291,30 @@ of what a policy names is checked against its grants:
 follows what such a `require` loads by a written-out name, so a bundle's
 `require` shim loads through the graph too.
 
+### What an app adds to built-ins
+
+An Electron app's own code runs outside every compartment but shares their
+frozen built-ins, and some apps add members to them. `additions.ts` lets them,
+for the built-ins it lists:
+
+- Each stays frozen. A proxy just past it on its prototype chain answers for
+  what was added.
+- Only the app's own files (those outside the graph) see it, themselves or
+  through native code they call (`JSON.stringify`). To a compartment it isn't
+  there: one of the app's functions would run what a package gave it as the
+  app.
+- Only an assignment or an `Object.defineProperty` that one of those files
+  makes itself adds: the frame just past the proxy must be the file's, not
+  native code's (`Object.assign`), a bound function's or one a package handed
+  over. An `Object.defineProperty` called on another object
+  (`es5.defineProperty(…)`) adds nothing, since a proxy's trap, which has no
+  frame, is called so.
+- A member the built-in already has can't be replaced, and an added one isn't
+  its own (`hasOwn`) and can't be deleted.
+- Left open: app code that writes a member to an object, or calls
+  `Object.defineProperty` with what a package gave it, adds that member for the
+  app when the object is one of the built-ins.
+
 ### Refuse mode
 
 The default. A use its grants don't cover is reported (below), then refused

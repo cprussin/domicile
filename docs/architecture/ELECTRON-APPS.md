@@ -163,8 +163,14 @@ own type stripping runs the host's sources as they are.
   - `RegExp` and `Date` are their values' `constructor`, and `Object` has no
     symbol of SES's.
 
-  An app that changes another built-in fails to open (Beekeeper Studio,
-  Standard Notes, Logseq, Delta Chat).
+  - The app can add members to `Promise.prototype`, `Error.prototype` and
+    `Array.isArray` (Logseq, Delta Chat, `is`), and write `Date.now` back to itself (bcryptjs). The built-ins stay
+    frozen, and only the app's own code can add
+    ([how](RUNTIME-SANDBOX.md#what-an-app-adds-to-built-ins)).
+
+  An app that replaces a built-in's member, or adds to another built-in,
+  fails to open. To allow another, add it in
+  `platform/core/sandbox/src/additions.ts`.
 - **Quirks table:** per-app overrides inside the package, keyed by the
   app's `package.json` name
   ([`quirks.ts`](../../platform/app-runtimes/electron/src/quirks.ts)). Today it names
