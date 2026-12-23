@@ -124,6 +124,8 @@ A `<webview>` finds elements of its page, for a picker like a browser's
 developer tools have. Points and boxes are CSS pixels from the page's top left,
 whatever its zoom.
 
+<!-- tab: React -->
+
 ```tsx
 import {
   WEBVIEW_OUTLINES_EVENT,
@@ -131,8 +133,48 @@ import {
   WEBVIEW_PICK_HOVER_EVENT,
 } from "@domicile-desktop/sdk/webview-element";
 
+const [box, setBox] = useState();
+const [outlines, setOutlines] = useState();
+useEffect(() => {
+  const view = viewRef.current; // the <webview>
+  if (view) {
+    const hovered = () => {
+      setBox(view.pickHover()?.box); // undefined once the pointer is on nothing
+    };
+    const picked = (event) => {
+      const { ref, similar } = event.element();
+      view.stopPicking();
+      view.outline([ref], similar);
+    };
+    const outlined = () => {
+      setOutlines(view.outlines()); // { elements, matches, total }
+    };
+    view.addEventListener(WEBVIEW_PICK_HOVER_EVENT, hovered);
+    view.addEventListener(WEBVIEW_PICK_EVENT, picked);
+    view.addEventListener(WEBVIEW_OUTLINES_EVENT, outlined);
+    view.startPicking();
+    return () => {
+      view.stopPicking();
+      view.outline([], "");
+      view.removeEventListener(WEBVIEW_PICK_HOVER_EVENT, hovered);
+      view.removeEventListener(WEBVIEW_PICK_EVENT, picked);
+      view.removeEventListener(WEBVIEW_OUTLINES_EVENT, outlined);
+    };
+  }
+}, []);
+```
+
+<!-- tab: JavaScript -->
+
+```js
+import {
+  WEBVIEW_OUTLINES_EVENT,
+  WEBVIEW_PICK_EVENT,
+  WEBVIEW_PICK_HOVER_EVENT,
+} from "@domicile-desktop/sdk/webview-element";
+
 view.addEventListener(WEBVIEW_PICK_HOVER_EVENT, () => {
-  highlight(view.pickHover()?.box); // null once the pointer is on nothing
+  highlight(view.pickHover()?.box); // undefined once the pointer is on nothing
 });
 view.addEventListener(WEBVIEW_PICK_EVENT, (event) => {
   const { ref, similar } = event.element();
@@ -145,6 +187,8 @@ view.addEventListener(WEBVIEW_OUTLINES_EVENT, () => {
 });
 view.startPicking();
 ```
+
+<!-- /tabs -->
 
 - **`elementAt(x, y)`** answers the deepest element there, or `null`. A hidden
   page answers. An embedded frame is one element. **`elementFor(ref)`** finds
