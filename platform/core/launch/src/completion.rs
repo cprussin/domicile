@@ -104,6 +104,8 @@ pub struct Sources<'a> {
     /// What the shell says can follow the `send-shell` words typed, for
     /// placeholders only it knows, such as `<name>` in `workspace <name>`.
     pub shell_values: &'a dyn Fn(&[String]) -> Vec<String>,
+    /// Shells installed as packages.
+    pub shells: &'a dyn Fn() -> Vec<String>,
     /// Programs on `PATH` whose names start with the word.
     pub programs: &'a dyn Fn(&str) -> Vec<String>,
 }
@@ -133,6 +135,8 @@ enum Value {
     Profile,
     /// A shell to run: a path, or a package.
     Shell,
+    /// A shell installed as a package.
+    InstalledShell,
     /// A program on `PATH`.
     Program,
     /// A command's name.
@@ -288,6 +292,7 @@ fn takes(verb: &str) -> Option<Takes> {
             rest: None,
         },
         "load-shell" | "try-shell" => one(&[Value::Shell]),
+        "update-shell" => one(&[Value::InstalledShell]),
         "dev" | "check-config" => one(&[Value::File]),
         "load-extension" => one(&[Value::Directory]),
         "send-shell" => Takes {
@@ -727,6 +732,12 @@ fn values(value: Value, before: &[String], current: &str, sources: &Sources) -> 
             "Domicile's own shell".to_string(),
         )]),
         Value::Shell => Completion::Files,
+        Value::InstalledShell => listed(
+            (sources.shells)()
+                .into_iter()
+                .map(|shell| (shell, String::new()))
+                .collect(),
+        ),
         Value::Program => listed(
             (sources.programs)(current)
                 .into_iter()

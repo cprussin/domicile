@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { pinFile, readPin, writePin } from "./pins";
+import { pinFile, readPin, readPins, writePin } from "./pins";
 
 const PIN = { lock: '{"packages":{}}', manifest: '{"dependencies":{}}' };
 
@@ -24,6 +24,17 @@ describe("a pin", () => {
     writePin(pins, "my-shell", { ...PIN, lock: "{}" });
     expect(readPin(pins, "my-shell")).toEqual({ ...PIN, lock: "{}" });
     expect(readdirSync(pins)).toHaveLength(1);
+  });
+
+  it("is listed with the package it's of", () => {
+    const pins = path.join(directory(), "shells");
+    expect(readPins(pins)).toEqual([]);
+    writePin(pins, "oak", PIN);
+    writePin(pins, "github:me/elm", PIN);
+    expect(readPins(pins)).toEqual([
+      { pin: PIN, spec: "github:me/elm" },
+      { pin: PIN, spec: "oak" },
+    ]);
   });
 
   it("is refused, naming its file, if it can't be read", () => {

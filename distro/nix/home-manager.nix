@@ -667,6 +667,20 @@ in {
             disable_sound_output = lockdownSwitch "Asks applications not to play sound.";
           };
 
+          min_release_age = lib.mkOption {
+            description = ''
+              How many days a version of a shell from npm, and of each package
+              it is built with, must have been out before `domicile` installs
+              it or updates to it. Naming a version, as in `my-shell@2.5.0`,
+              skips the wait for the shell itself.
+
+              `null`, the default, doesn't wait.
+            '';
+            type = lib.types.nullOr lib.types.ints.unsigned;
+            default = null;
+            example = 7;
+          };
+
           shell_options = lib.mkOption {
             description = ''
               Values for the options the shell declares, by key. The shell

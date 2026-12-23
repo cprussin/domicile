@@ -66,6 +66,16 @@ windows stay open.
   until the desktop restarts or the file changes that setting. Settings marks
   each one, with **Reset**.
 
+### Shells from npm
+
+A shell stays at the version you first ran.
+
+- `domicile update-shell` lists the ones with an update.
+- `domicile update-shell my-shell` shows what the update changes, then asks
+  before it switches.
+- `"min_release_age": 7` in the config file waits until a version has been out
+  for 7 days.
+
 ### A config module
 
 Keys, the top bar and floating rules are set in code. Rename the file to

@@ -174,6 +174,27 @@ fn load_shell_is_the_verb_that_takes_a_shell() {
 }
 
 #[test]
+fn update_shell_takes_a_shell_or_none_for_every_one() {
+    assert_eq!(
+        run(&["update-shell", "harbor-shell@2.5.0"]).unwrap(),
+        Invocation::UpdateShell {
+            shell: Some("harbor-shell@2.5.0".to_string())
+        }
+    );
+    assert_eq!(
+        run(&["update-shell"]).unwrap(),
+        Invocation::UpdateShell { shell: None }
+    );
+    assert_eq!(
+        run(&["update-shell", "one", "two"]),
+        Err(CliError::Extra {
+            verb: "update-shell".to_string(),
+            extra: "two".to_string()
+        })
+    );
+}
+
+#[test]
 fn dev_is_the_verb_that_serves_a_shells_source() {
     // Kept as typed, like load-shell's shell: it is relative to where it was
     // typed.
@@ -1159,6 +1180,7 @@ fn every_command_in_the_help_parses_as_a_verb() {
         "take-changes",
         "keep-shell",
         "leave-shell",
+        "update-shell",
         "load-extension",
         "dev",
         "open",

@@ -47,6 +47,25 @@ describe("line", () => {
     ).toBe(
       '{"module":"domicile-dev-shell.js","origins":[],"package":{"reasons":{},"spec":"/desk"},"socket":"/run/d.sock","step":"serving"}',
     );
+    expect(line(Step.Installed("oak", "1.0.0", undefined))).toBe(
+      '{"name":"oak","step":"installed","version":"1.0.0"}',
+    );
+    expect(
+      line(
+        Step.Current("oak", "1.0.0", { age: "a day old", version: "2.0.0" }),
+      ),
+    ).toBe(
+      '{"spec":"oak","step":"current","version":"1.0.0","waiting":{"age":"a day old","version":"2.0.0"}}',
+    );
+    expect(line(Step.Looking())).toBe('{"step":"looking"}');
+    expect(line(Step.Updated())).toBe('{"step":"updated"}');
+    expect(line(Step.Kept())).toBe('{"step":"kept"}');
+    expect(line(Step.Listed("oak", "1.0.0", "2.0.0"))).toBe(
+      '{"from":"1.0.0","spec":"oak","step":"listed","to":"2.0.0"}',
+    );
+    expect(line(Step.Unlisted("oak", "1.0.0", "no"))).toBe(
+      '{"from":"1.0.0","spec":"oak","step":"listed","why":"no"}',
+    );
     expect(line(Step.Failed("no"))).toBe('{"step":"failed","why":"no"}');
   });
 

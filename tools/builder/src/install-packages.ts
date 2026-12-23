@@ -33,12 +33,15 @@ export type Project = {
 /** A project's own package manager settings. */
 const SETTINGS = [".npmrc", "bunfig.toml"];
 
-/** Run bun with `args` in `project`, where it may install `ground`'s packages. */
+/**
+ * Run bun with `args` in `project`, where it may install `ground`'s packages,
+ * and return what it printed.
+ */
 export const runBun = async (
   { ground, project }: Project,
   { cache, confine, downloadsOf }: Install,
   args: readonly string[],
-): Promise<void> => {
+): Promise<string> => {
   const settings = new Map(
     [
       ...settingsFiles(variables),
@@ -56,6 +59,7 @@ export const runBun = async (
     downloadsOf ?? ground.installs,
   );
   mkdirSync(packages, { recursive: true });
+  const printed: string[] = [];
   try {
     await withScratch(
       cache,
@@ -78,7 +82,13 @@ export const runBun = async (
               existsSync,
             ),
           },
-          { error: () => undefined, log: () => undefined },
+          {
+            error: () => undefined,
+            log: () => undefined,
+            printed: (line) => {
+              printed.push(line);
+            },
+          },
         ).done,
     );
   } catch (error) {
@@ -87,4 +97,5 @@ export const runBun = async (
       { cause: error },
     );
   }
+  return printed.join("\n");
 };

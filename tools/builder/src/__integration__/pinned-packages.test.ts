@@ -2,20 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { env } from "node:process";
-
-import { z } from "zod";
 
 import { startRegistry } from "./registry.fixture";
-
-const ROOT = path.join(import.meta.dir, "../../../..");
-const UNCONFINED = path.join(import.meta.dir, "../../fixtures/unconfined");
-
-const step = z.looseObject({
-  module: z.string().optional(),
-  root: z.string().optional(),
-  step: z.string(),
-});
+import { runBuilder } from "./run-builder.fixture";
 
 let home: string;
 let registry: ReturnType<typeof startRegistry>;
@@ -30,37 +19,18 @@ afterEach(async () => {
   await rm(home, { force: true, recursive: true });
 });
 
-/** Builds `spec` for the user whose home is `home`, and returns the last step. */
-const built = async (spec: string) => {
-  const child = Bun.spawn(
-    [
-      "bun",
-      path.join(ROOT, "tools/builder/src/main.ts"),
+/** Builds `spec`, and returns the last step. */
+const built = async (spec: string, args: readonly string[] = []) =>
+  step(
+    await runBuilder({ home, registry: registry.url }, [
       "--package",
       spec,
-      "--domicile",
-      ROOT,
-      "--cache",
-      path.join(home, "cache"),
-      "--pins",
-      path.join(home, "pins"),
-      "--confine",
-      UNCONFINED,
-    ],
-    {
-      cwd: home,
-      env: {
-        ...env,
-        BUN_CONFIG_REGISTRY: registry.url,
-        HOME: home,
-        NO_PROXY: "127.0.0.1",
-      },
-      stdout: "pipe",
-    },
+      ...args,
+    ]),
   );
-  const out = await new Response(child.stdout).text();
-  return step.parse(JSON.parse(out.trim().split("\n").at(-1) ?? ""));
-};
+
+const step = (steps: Awaited<ReturnType<typeof runBuilder>>) =>
+  steps.at(-1) ?? { step: "none" };
 
 /** The shell module the build of `spec` serves. */
 const moduleOf = async (spec: string): Promise<string> => {
@@ -72,8 +42,9 @@ const moduleOf = async (spec: string): Promise<string> => {
 const clearCache = () =>
   rm(path.join(home, "cache"), { force: true, recursive: true });
 
-const publishPrebuilt = (version: string) =>
+const publishPrebuilt = (version: string, age = 0) =>
   registry.publish({
+    age,
     files: { "dist/shell.js": `// shell ${version}` },
     manifest: { domicile: { shell: "dist/shell.js" } },
     name: "oak",
@@ -169,8 +140,41 @@ describe("a shell installed as a package", () => {
     expect(await moduleOf("oak")).toBe("// shell 1.1.0");
   }, 60_000);
 
+  it("says which version it stays at the first time", async () => {
+    await publishPrebuilt("1.0.0");
+    const run = () =>
+      runBuilder({ home, registry: registry.url }, ["--package", "oak"]);
+    expect(await run()).toContainEqual({
+      name: "oak",
+      published: expect.stringMatching(/^[A-Z][a-z]+ \d+$/),
+      step: "installed",
+      version: "1.0.0",
+    });
+    expect((await run()).map(({ step }) => step)).not.toContain("installed");
+  }, 60_000);
+
+  it("is the newest version that is old enough, where there's a wait", async () => {
+    await publishPrebuilt("1.0.0", 10);
+    await publishPrebuilt("1.1.0", 1);
+    const wait = ["--min-release-age", "7"];
+    const module = async (spec: string) => {
+      const { root } = await built(spec, wait);
+      return readFile(path.join(root ?? "", "shell.js"), "utf8");
+    };
+    expect(await module("oak")).toBe("// shell 1.0.0");
+    expect(await module("oak@1.1.0")).toBe("// shell 1.1.0");
+  }, 60_000);
+
+  it("says how to run one that no version of is old enough", async () => {
+    await publishPrebuilt("1.0.0", 1);
+    expect(await built("oak", ["--min-release-age", "7"])).toMatchObject({
+      step: "failed",
+      why: expect.stringContaining("min_release_age"),
+    });
+  }, 60_000);
+
   it("leaves no half-made install", async () => {
     expect(await built("missing")).toMatchObject({ step: "failed" });
-    expect(await readdir(path.join(home, "cache", "packages"))).toEqual([]);
+    expect(await readdir(path.join(home, "cache"))).toEqual(["install"]);
   }, 60_000);
 });

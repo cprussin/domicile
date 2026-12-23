@@ -20,6 +20,8 @@ export type Listener = {
   readonly error: (line: string) => void;
   /** A line of its stdout that `domicile` reads as the build log. */
   readonly log: (line: string) => void;
+  /** Any line of its stdout, as it is. */
+  readonly printed?: (line: string) => void;
   readonly serving?: () => void;
 };
 
@@ -62,6 +64,7 @@ const finished = async (child: Child, listener: Listener): Promise<void> => {
   const [code] = await Promise.all([
     child.exited,
     eachLine(child.stdout, (line) => {
+      listener.printed?.(line);
       const heard = said(line);
       switch (heard.kind) {
         case SaidKind.Failed: {

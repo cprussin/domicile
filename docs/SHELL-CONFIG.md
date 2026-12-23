@@ -211,6 +211,12 @@ An edit applies to the running desktop, and windows stay open:
 - `shell_options`: values for the options the shell declares, by key. The
   compositor passes them to the shell without reading them. See
   [WRITING-A-SHELL.md](WRITING-A-SHELL.md#options).
+- `min_release_age`: how many days a version of a shell from npm must have been
+  out before `domicile` installs it or updates to it: `{ "min_release_age": 7 }`.
+  The packages it is built with wait too. Default: no wait. Naming a version, as
+  in `my-shell@2.5.0`, skips the wait for the shell but not for its packages.
+  Shells already installed keep running. See
+  [CLI.md](CLI.md#domicile-update-shell-shell).
 - `startup.commands`: commands run once when the compositor starts. Each is an
   argv: `[["emacs", "--daemon"], ["sh", "-c", "…"]]`.
 - `files`: what the launcher's file index leaves out. See

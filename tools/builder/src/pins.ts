@@ -1,8 +1,11 @@
 // Remembers which version of each shell package runs, outside the cache.
 
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -32,13 +35,30 @@ export const pinFile = (pins: string, spec: string): string =>
 export const readPin = (pins: string, spec: string): Pin | undefined => {
   const file = pinFile(pins, spec);
   const text = readFile(file);
-  return text === undefined ? undefined : parsePin(file, text);
+  if (text === undefined) {
+    return undefined;
+  } else {
+    const { lock, manifest } = parsePin(file, text);
+    return { lock, manifest };
+  }
 };
 
-const parsePin = (file: string, text: string): Pin => {
+/** Every pin there is, with the package it's of, in order. */
+export const readPins = (
+  pins: string,
+): readonly { readonly pin: Pin; readonly spec: string }[] =>
+  (existsSync(pins) ? readdirSync(pins) : [])
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => {
+      const file = path.join(pins, name);
+      const { spec, ...pin } = parsePin(file, readFileSync(file, "utf8"));
+      return { pin, spec };
+    })
+    .sort((one, other) => (one.spec < other.spec ? -1 : 1));
+
+const parsePin = (file: string, text: string): z.infer<typeof pinSchema> => {
   try {
-    const { lock, manifest } = pinSchema.parse(JSON.parse(text));
-    return { lock, manifest };
+    return pinSchema.parse(JSON.parse(text));
   } catch (error) {
     throw new Error(
       `domicile-builder: ${file}, which says which version of a shell to run, can't be read. Remove it to install the newest version.`,

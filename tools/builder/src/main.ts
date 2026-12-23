@@ -1,12 +1,16 @@
 #!/usr/bin/env bun
 // `domicile-builder (--entry <file> | --package <spec> --pins <dir> | --evaluate <config>)
 // --domicile <install> --cache <dir> --confine <domicile-confine>`
+// `domicile-builder (--update <spec> | --updates) --pins <dir>
+// --domicile <install> --cache <dir> --confine <domicile-confine>`
 // `domicile-builder --serve <file> --socket <path> --domicile <install>
 // --cache <dir> --confine <domicile-confine>`
 //
 // Builds an entry or package into a shell module, evaluates a config module
 // into the compositor's JSON, or serves an entry with hot module replacement
-// until stopped. Reports each step on stdout as a JSON line.
+// until stopped. Or updates a package it built before, once `accept` comes on
+// stdin, or lists the updates there are. `--min-release-age <days>` skips
+// packages published more recently than that. Reports each step on stdout as a JSON line.
 //
 // Only a JSON object with a `step` field is a step. Other stdout output, such
 // as a tool's warnings, is the build log, which `domicile` shows as is.
@@ -30,9 +34,13 @@ import {
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+
+import { z } from "zod";
+
 import { checkFiles } from "./check-files";
 import { confined } from "./confined";
 import {
@@ -64,6 +72,7 @@ import {
   reasonsOf,
   unpublished,
 } from "./package";
+import type { Shells } from "./pinned-package";
 import { withPinnedPackage } from "./pinned-package";
 import { Step, say } from "./progress";
 import {
@@ -90,6 +99,7 @@ import {
   userGround,
 } from "./reach";
 import { withScratch } from "./scratch";
+import { listUpdates, updateShell } from "./shell-update";
 import { variables } from "./variables";
 
 /** A shell's entry read, with what its build may reach. */
@@ -233,16 +243,24 @@ const add = async (
   }
 };
 
-/** The cache key for what `prepared` read. */
+/**
+ * The cache key for what `prepared` read. An installed package's files are
+ * named from its project, so it stays built when an update moves it there.
+ */
 const keyOf = ({ files, project, root }: Prepared, domicile: string): string =>
   cacheKey(
-    new Map([
-      ...files,
-      ...settingsOf(root, readdirSync(root)).map(
-        (file) => [file, readFile(file) ?? ""] as const,
-      ),
-      ...assetsOf(root),
-    ]),
+    new Map(
+      [
+        ...files,
+        ...settingsOf(root, readdirSync(root)).map(
+          (file) => [file, readFile(file) ?? ""] as const,
+        ),
+        ...assetsOf(root),
+      ].map(([file, text]) => [
+        project === root ? file : path.relative(project, file),
+        text,
+      ]),
+    ),
     readFile(path.join(project, "bun.lock")) ?? "",
     domicile,
     readFile(versionFileOf(domicile)) ?? "",
@@ -424,13 +442,16 @@ const buildInto = (
     return root;
   });
 
-/** Build `entry`, the shell of the package the user ran as `spec`, if any. */
+/**
+ * Build `entry`, the shell of the package the user ran as `spec`, if any,
+ * unless it is built already, and return the step to say.
+ */
 const build = async (
   entry: string,
   install: Install,
   installed?: string,
   spec?: string,
-): Promise<void> => {
+): Promise<Step> => {
   const read = await prepared(entry, install, installed);
   const key = keyOf(read, install.domicile);
   const cached = cachedBuild(install.cache, key, read);
@@ -438,14 +459,12 @@ const build = async (
     await installDependencies(read, install);
     say(Step.Bundling());
   }
-  say(
-    Step.Built({
-      cached: cached !== undefined,
-      module: MODULE,
-      root: cached ?? (await buildInto(key, read, install)),
-      ...allowedFor(read, install.domicile, spec),
-    }),
-  );
+  return Step.Built({
+    cached: cached !== undefined,
+    module: MODULE,
+    root: cached ?? (await buildInto(key, read, install)),
+    ...allowedFor(read, install.domicile, spec),
+  });
 };
 
 /**
@@ -626,14 +645,14 @@ const buildInstalled = async (
   project: string,
   install: Install,
   spec: string,
-): Promise<void> => {
+): Promise<Step> => {
   const name = installedName(manifestOf(project) ?? {});
   const installed = path.join(project, "node_modules", name);
   const prebuilt = prebuiltOf(
     readFile(path.join(installed, "package.json")) ?? "{}",
   );
   if (prebuilt === undefined) {
-    await build(
+    return await build(
       realInside(project, entryOf(name, project)),
       install,
       realpathSync(project),
@@ -651,15 +670,13 @@ const buildInstalled = async (
       permissions,
       reasons,
     } = allowedIn(installed);
-    say(
-      Step.Built({
-        cached: true,
-        module: path.basename(module),
-        origins,
-        root: path.dirname(module),
-        shell: { name: called, permissions, reasons, spec },
-      }),
-    );
+    return Step.Built({
+      cached: true,
+      module: path.basename(module),
+      origins,
+      root: path.dirname(module),
+      shell: { name: called, permissions, reasons, spec },
+    });
   }
 };
 
@@ -686,10 +703,13 @@ const { values } = parseArgs({
     domicile: { type: "string" },
     entry: { type: "string" },
     evaluate: { type: "string" },
+    "min-release-age": { type: "string" },
     package: { type: "string" },
     pins: { type: "string" },
     serve: { type: "string" },
     socket: { type: "string" },
+    update: { type: "string" },
+    updates: { type: "boolean" },
   },
 });
 
@@ -708,9 +728,17 @@ const spec = values.package;
 const served = pathOf(values.serve);
 const socket = pathOf(values.socket);
 
+const updated = values.update;
+const wait = z.coerce
+  .number()
+  .int()
+  .nonnegative()
+  .optional()
+  .parse(values["min-release-age"]);
+
 /** Start what the arguments ask for, or `undefined` if they are invalid. */
 const asked = (): Promise<void> | undefined => {
-  const asking = [entry, spec, config, served].filter(
+  const asking = [entry, spec, config, served, updated, values.updates].filter(
     (one) => one !== undefined,
   );
   if (
@@ -735,16 +763,44 @@ const askedOf = (install: Install): Promise<void> | undefined => {
   } else if (config !== undefined) {
     return evaluateConfig(config, install);
   } else if (entry !== undefined) {
-    return build(entry, install);
-  } else if (spec === undefined || pins === undefined) {
+    return build(entry, install).then(say);
+  } else if (pins === undefined) {
     return undefined;
   } else {
-    say(Step.Resolving());
-    return withPinnedPackage(spec, pins, install, (project) =>
-      buildInstalled(project, install, spec),
-    );
+    return askedOfShells({ install, pins, wait });
   }
 };
+
+/** Start what the user asks of the shells that are installed as packages. */
+const askedOfShells = (shells: Shells): Promise<void> => {
+  if (spec !== undefined) {
+    say(Step.Resolving());
+    return withPinnedPackage(spec, shells, (project, install) =>
+      buildInstalled(project, install, spec),
+    ).then(say);
+  } else if (updated === undefined) {
+    say(Step.Looking());
+    return listUpdates(shells);
+  } else {
+    outliveTheTerminal();
+    say(Step.Looking());
+    return updateShell(updated, shells, buildInstalled, isAccepted);
+  }
+};
+
+/**
+ * Go on after Ctrl-C and a closed terminal, to clean up. They stop `domicile`,
+ * which ends stdin, and a confined step, which fails this one.
+ */
+const outliveTheTerminal = (): void => {
+  for (const signal of ["SIGINT", "SIGHUP"] as const) {
+    process.on(signal, () => undefined);
+  }
+};
+
+/** Whether what comes on stdin, up to its end, agrees to an update. */
+const isAccepted = async (): Promise<boolean> =>
+  (await Bun.stdin.text()).trim() === "accept";
 
 /** Start a step that runs the shell's code, in the box this was started in. */
 const askedConfined = (
@@ -766,7 +822,7 @@ const building = asked();
 if (building === undefined) {
   say(
     Step.Failed(
-      "usage: domicile-builder (--entry <file> | --package <spec> --pins <dir> | --evaluate <config> | --serve <file> --socket <path>) --domicile <install> --cache <dir> --confine <domicile-confine>",
+      "usage: domicile-builder (--entry <file> | --package <spec> --pins <dir> | --update <spec> --pins <dir> | --updates --pins <dir> | --evaluate <config> | --serve <file> --socket <path>) --domicile <install> --cache <dir> --confine <domicile-confine>",
     ),
   );
   process.exit(2);

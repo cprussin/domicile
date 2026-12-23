@@ -1663,6 +1663,11 @@ pub struct Config {
     /// The shell `domicile` runs when given none: a path or a package, as
     /// `domicile load-shell` takes. The compositor ignores it.
     pub shell: Option<String>,
+    /// How many days a version of a shell, and of each package it is built
+    /// with, must have been out before `domicile` installs it or updates to
+    /// it. Naming a version, as in `my-shell@2.5.0`, skips the wait for the
+    /// shell itself. Unset, there is no wait. The compositor ignores it.
+    pub min_release_age: Option<u32>,
     /// The values of the options the shell declares, by key. The compositor
     /// sends them to the shell without reading them. See
     /// `docs/WRITING-A-SHELL.md#options`.

@@ -718,6 +718,13 @@ export const configSchema = z.strictObject({
     disable_save_to_disk: false,
     disable_sound_output: false,
   }),
+  min_release_age: z
+    .number()
+    .int()
+    .min(0)
+    .max(4_294_967_295)
+    .nullish()
+    .transform((value) => value ?? undefined),
   output: outputConfigSchema.prefault({
     displays: [],
     max_scale: 2,

@@ -11,6 +11,7 @@ use domicile_protocol::{Permission, ShellPackage};
 fn origin(text: &str) -> ShellOrigin {
     ShellOrigin::try_from(text.to_string()).expect("an origin")
 }
+use domicile_launch::shell_update::{Current, Installed, Listed};
 
 #[test]
 fn each_step_is_read_off_its_line() {
@@ -93,6 +94,51 @@ fn a_build_listing_what_is_not_a_permission_fails_with_why() {
     };
     assert!(why.contains("domicile.permissions"), "{why}");
     assert!(why.contains("`everything`"), "{why}");
+}
+
+#[test]
+fn a_shell_s_update_is_read_with_what_changed() {
+    let line = r#"{"changes":"/c/changes.diff","files":{"packages":{"added":1,"changed":2,"removed":3},"shell":{"added":4,"changed":5,"removed":6}},"from":"1.0.0","name":"oak","packages":[{"from":[],"name":"ms","to":["2.0.0"]}],"spec":"oak","step":"update","to":"1.1.0","unreadable":["oak/a.js"],"waiting":{"age":"a day old","version":"1.2.0"}}"#;
+    let Heard::Update(update) = heard(line) else {
+        panic!("not an update");
+    };
+    assert_eq!(update.files.shell.added, 4);
+    assert_eq!(update.packages[0].to, ["2.0.0"]);
+    assert_eq!(update.published, None);
+    assert_eq!(update.waiting.unwrap().version, "1.2.0");
+    assert_eq!(heard(r#"{"step":"updated"}"#), Heard::Updated);
+    assert_eq!(heard(r#"{"step":"kept"}"#), Heard::Kept);
+}
+
+#[test]
+fn a_shell_s_version_is_read_with_where_it_stands() {
+    assert_eq!(
+        heard(r#"{"name":"oak","published":"December 2","step":"installed","version":"1.0.0"}"#),
+        Heard::Installed(Installed {
+            name: "oak".into(),
+            published: Some("December 2".into()),
+            version: "1.0.0".into(),
+        })
+    );
+    assert_eq!(
+        heard(r#"{"spec":"oak","step":"current","version":"1.0.0"}"#),
+        Heard::Current(Current {
+            spec: "oak".into(),
+            version: "1.0.0".into(),
+            waiting: None,
+        })
+    );
+    assert_eq!(
+        heard(r#"{"from":"1.0.0","spec":"oak","step":"listed","to":"2.0.0"}"#),
+        Heard::Listed(Listed {
+            from: "1.0.0".into(),
+            spec: "oak".into(),
+            to: Some("2.0.0".into()),
+            why: None,
+        })
+    );
+    assert_eq!(heard(r#"{"step":"looking"}"#), Heard::Step(Step::Looking));
+    assert_eq!(bar(Paint::PLAIN, &Step::Looking), "  ⠁ Looking for updates");
 }
 
 #[test]

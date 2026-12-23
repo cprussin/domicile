@@ -11,6 +11,8 @@ can be configured without a project or build step. See
 domicile-builder \
   (--entry <file> | --package <spec> --pins <dir> | --evaluate <config>) \
   --domicile <install> --cache <dir> --confine <domicile-confine>
+domicile-builder (--update <spec> | --updates) --pins <dir> \
+  --domicile <install> --cache <dir> --confine <domicile-confine>
 domicile-builder --serve <file> --socket <path> --domicile <install> --cache <dir> \
   --confine <domicile-confine>
 ```
@@ -21,6 +23,13 @@ domicile-builder --serve <file> --socket <path> --domicile <install> --cache <di
   `"domicile": { "shell": "…" }`, or build its entry.
 - **`--pins`**: where the `package.json` and `bun.lock` of each package that
   has run are kept. A package with a pin installs exactly that.
+- **`--update`**: install and build the newest version of a package that has a
+  pin, or the version the spec names, and report what it changes. Then read
+  stdin to its end: `accept` switches to it, and anything else keeps the pin.
+- **`--updates`**: report each pinned package's version and the one it can
+  update to, without downloading any.
+- **`--min-release-age <days>`**: with `--package`, `--update` or `--updates`,
+  skip versions published more recently. Bun applies it, to dependencies too.
 - **`--evaluate`**: run a config module and write every export except `Shell`
   and `options` as the compositor's JSON config.
 - **`--serve`**: serve a local file with Vite's dev server on the unix socket
@@ -44,8 +53,23 @@ Each step is one JSON line on stdout. Other stdout lines are tool logs.
 {"step":"bundling"}
 {"cached":false,"module":"shell.js","origins":[],"package":{"permissions":["sound"],"spec":"my-shell"},"root":"<cache>/<key>","step":"built"}
 {"cached":false,"config":"<cache>/configs/<key>.json","shell":true,"step":"evaluated"}
+{"name":"my-shell","published":"December 2","step":"installed","version":"2.3.1"}
 {"module":"domicile-dev-shell.js","origins":[],"package":{"spec":"<project>"},"socket":"<socket>","step":"serving"}
 ```
+
+`--update` and `--updates` report `looking`, then:
+
+```json
+{"changes":"<file>.diff","files":{"packages":{"added":2208,"changed":31,"removed":140},"shell":{"added":412,"changed":6,"removed":97}},"from":"2.3.1","name":"my-shell","packages":[{"from":["10.29.1"],"name":"preact","to":["10.29.4"]}],"published":"December 12, 10 days ago","spec":"my-shell","step":"update","to":"2.4.0","unreadable":["my-shell/dist/shell.js"]}
+{"step":"updated"}
+{"step":"kept"}
+{"spec":"my-shell","step":"current","version":"2.4.0","waiting":{"age":"a day old","version":"2.5.0"}}
+{"from":"2.3.1","spec":"my-shell","step":"listed","to":"2.4.0"}
+```
+
+`installed` comes once, when a package first gets its pin. `updated` or `kept`
+follows the answer to `update`. A `listed` whose update can't be looked up has
+`why` in place of `to`.
 
 `serving` comes once the dev server listens; it then runs until stopped.
 

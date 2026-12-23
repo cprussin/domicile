@@ -9,6 +9,8 @@ type Release = {
   readonly files: Readonly<Record<string, string>>;
   readonly manifest?: Readonly<Record<string, unknown>>;
   readonly name: string;
+  /** Days since it was published. */
+  readonly age?: number;
   readonly version: string;
 };
 
@@ -52,6 +54,12 @@ const packumentOf = (
 ) => ({
   "dist-tags": { latest: versions.at(-1)?.version },
   name,
+  time: Object.fromEntries(
+    versions.map(({ age = 0, version }) => [
+      version,
+      new Date(Date.now() - age * 24 * 60 * 60 * 1000).toISOString(),
+    ]),
+  ),
   versions: Object.fromEntries(
     versions.map((release) => [
       release.version,

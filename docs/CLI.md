@@ -110,6 +110,35 @@ another one on a shell by name keeps it until it stops.
 Go back to the shell from before the one you're trying. From a shell you kept,
 go back to the one your config names.
 
+## `domicile update-shell [shell]`
+
+Update a shell from npm or GitHub. A shell stays at the version you first ran
+until you do.
+
+```text
+$ domicile update-shell my-shell
+my-shell  2.3.1 → 2.4.0
+Published December 12, 10 days ago
+
+Packages inside
+  ~ preact 10.29.1 → 10.29.4
+
+Files
+  my-shell       6 changed, +412 −97
+  Its packages  31 changed, +2,208 −140
+
+Switch to 2.4.0? [y/N, d shows the changes]
+```
+
+- With no shell, it lists each one you have used and the version it can update
+  to.
+- `my-shell@2.5.0` switches to that version, older ones included.
+- `d` opens every changed line in `less`, or prints them without it.
+- The new version is built before it asks, so one that doesn't build is never
+  offered. The running desktop keeps its shell until you load the new one.
+- To wait before new versions, set
+  [`min_release_age`](SHELL-CONFIG.md#other-sections).
+
 ## `domicile dev <entry>`
 
 Serve a shell from its source, with hot module replacement, until Ctrl-C.

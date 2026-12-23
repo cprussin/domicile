@@ -355,6 +355,8 @@ pub enum Invocation {
     ///
     /// Kept as typed, like [`Invocation::Load`]'s.
     Try { shell: String },
+    /// Update this shell, installed as a package, or list every one's updates.
+    UpdateShell { shell: Option<String> },
     /// Tell the running desktop to load the unpacked extension in this
     /// directory, or reload it in place when it is loaded.
     ///
@@ -676,6 +678,10 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
             Verb::Trying => match (args.next(), args.next()) {
                 (Some(shell), None) => Ok(Invocation::Try { shell }),
                 (_, extra) => Err(CliError::NotOneShellToTry { extra }),
+            },
+            Verb::Updating => match (args.next(), args.next()) {
+                (shell, None) => Ok(Invocation::UpdateShell { shell }),
+                (_, Some(extra)) => Err(CliError::Extra { extra, verb: first }),
             },
             Verb::LoadingExtension => match (args.next(), args.next()) {
                 (Some(directory), None) => Ok(Invocation::LoadExtension { directory }),
@@ -1511,6 +1517,8 @@ enum Verb {
     Trying,
     /// `take-changes`, which takes nothing.
     TakingChanges,
+    /// `update-shell`, which takes a shell or nothing.
+    Updating,
     /// `load-extension`, which takes a directory.
     LoadingExtension,
     /// `dev`, which takes an entry.
@@ -1842,6 +1850,7 @@ fn verb(word: &str) -> Option<Verb> {
         "take-changes" => Some(Verb::TakingChanges),
         "keep-shell" => Some(Verb::Asking(Request::KeepShell)),
         "leave-shell" => Some(Verb::Asking(Request::LeaveShell)),
+        "update-shell" => Some(Verb::Updating),
         "load-extension" => Some(Verb::LoadingExtension),
         "dev" => Some(Verb::Developing),
         "open" => Some(Verb::Opening),

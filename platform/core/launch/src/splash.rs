@@ -54,7 +54,7 @@ pub enum Progress<'a> {
 impl<'a> From<&'a Step> for Progress<'a> {
     fn from(step: &'a Step) -> Self {
         match step {
-            Step::Resolving => Progress::Resolving,
+            Step::Looking | Step::Resolving => Progress::Resolving,
             Step::Installing(packages) => Progress::Installing { packages },
             Step::Bundling => Progress::Bundling,
         }

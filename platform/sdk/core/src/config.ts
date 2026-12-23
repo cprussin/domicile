@@ -29,6 +29,13 @@ export type Config = {
   input?: InputConfig;
   lock?: LockConfig;
   lockdown?: LockdownConfig;
+  /**
+   * How many days a version of a shell, and of each package it is built
+   * with, must have been out before `domicile` installs it or updates to
+   * it. Naming a version, as in `my-shell@2.5.0`, skips the wait for the
+   * shell itself. Unset, there is no wait. The compositor ignores it.
+   */
+  min_release_age?: number | null;
   output?: OutputConfig;
   /**
    * The shell `domicile` runs when given none: a path or a package, as

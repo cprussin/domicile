@@ -1,6 +1,8 @@
 // The builder's progress output: one JSON line per step on stdout, which
 // `domicile` shows as a progress bar.
 
+import type { FileChanges } from "./file-changes";
+import type { PackageChange } from "./lockfile";
 import { shown } from "./said";
 
 /** The kind of step a line reports. */
@@ -11,6 +13,13 @@ export enum StepKind {
   Built,
   Evaluated,
   Serving,
+  Installed,
+  Current,
+  Update,
+  Updated,
+  Kept,
+  Looking,
+  Listed,
   Failed,
 }
 
@@ -24,6 +33,25 @@ export type ShellPackage = {
   reasons: Readonly<Record<string, string>>;
   /** A package's spec, or what `specOf` says of an entry. */
   spec: string;
+};
+
+/** The latest version, which the user's wait holds back, and how old it is. */
+type Waiting = { readonly age: string; readonly version: string };
+
+/** An update to a shell, for the user to look over. */
+export type ShellUpdate = {
+  /** The file that has every change, as a unified diff. */
+  readonly changes: string;
+  readonly files: Pick<FileChanges, "packages" | "shell">;
+  readonly from: string;
+  readonly name: string;
+  readonly packages: readonly PackageChange[];
+  readonly published: string | undefined;
+  /** The shell as the user names it. */
+  readonly spec: string;
+  readonly to: string;
+  readonly unreadable: readonly string[];
+  readonly waiting: Waiting | undefined;
 };
 
 export const Step = {
@@ -53,6 +81,13 @@ export const Step = {
   }),
   /** Bundling the entry against Domicile's packages. */
   Bundling: () => ({ kind: StepKind.Bundling as const }),
+  /** The shell runs its newest version. */
+  Current: (spec: string, version: string, waiting: Waiting | undefined) => ({
+    kind: StepKind.Current as const,
+    spec,
+    version,
+    waiting,
+  }),
   /**
    * The config is evaluated; its sections are JSON at `config`, and `shell` is
    * whether it exports a `Shell`.
@@ -65,11 +100,29 @@ export const Step = {
   }),
   /** The build failed, with the reason. */
   Failed: (why: string) => ({ kind: StepKind.Failed as const, why }),
+  /** A shell package runs for the first time, and stays at `version`. */
+  Installed: (
+    name: string,
+    version: string,
+    published: string | undefined,
+  ) => ({ kind: StepKind.Installed as const, name, published, version }),
   /** Installing the packages the entry imports that the project lacks. */
   Installing: (packages: readonly string[]) => ({
     kind: StepKind.Installing as const,
     packages,
   }),
+  /** The user turned an update down. */
+  Kept: () => ({ kind: StepKind.Kept as const }),
+  /** A shell's version, and the one it can update to, if any. */
+  Listed: (spec: string, from: string, to: string | undefined) => ({
+    from,
+    kind: StepKind.Listed as const,
+    spec,
+    to,
+    why: undefined,
+  }),
+  /** Looking for updates to shells. */
+  Looking: () => ({ kind: StepKind.Looking as const }),
   /** Reading what the entry imports. */
   Resolving: () => ({ kind: StepKind.Resolving as const }),
   /**
@@ -94,6 +147,24 @@ export const Step = {
     shell,
     socket,
   }),
+  /** A shell whose update can't be looked up, with the reason. */
+  Unlisted: (spec: string, from: string, why: string) => ({
+    from,
+    kind: StepKind.Listed as const,
+    spec,
+    to: undefined,
+    why,
+  }),
+  /**
+   * An update waits for the user's answer on stdin: `accept` makes it, and
+   * anything else keeps the version there is.
+   */
+  Update: (update: ShellUpdate) => ({
+    kind: StepKind.Update as const,
+    update,
+  }),
+  /** The update is made. The shell runs it from its next start. */
+  Updated: () => ({ kind: StepKind.Updated as const }),
 };
 
 export type Step = ReturnType<(typeof Step)[keyof typeof Step]>;
@@ -141,6 +212,43 @@ export const line = (step: Step): string => {
         package: step.shell,
         socket: step.socket,
         step: "serving",
+      });
+    }
+    case StepKind.Installed: {
+      return JSON.stringify({
+        name: step.name,
+        published: step.published,
+        step: "installed",
+        version: step.version,
+      });
+    }
+    case StepKind.Current: {
+      return JSON.stringify({
+        spec: step.spec,
+        step: "current",
+        version: step.version,
+        waiting: step.waiting,
+      });
+    }
+    case StepKind.Update: {
+      return JSON.stringify({ ...step.update, step: "update" });
+    }
+    case StepKind.Updated: {
+      return JSON.stringify({ step: "updated" });
+    }
+    case StepKind.Looking: {
+      return JSON.stringify({ step: "looking" });
+    }
+    case StepKind.Kept: {
+      return JSON.stringify({ step: "kept" });
+    }
+    case StepKind.Listed: {
+      return JSON.stringify({
+        from: step.from,
+        spec: step.spec,
+        step: "listed",
+        to: step.to,
+        why: step.why,
       });
     }
     case StepKind.Failed: {

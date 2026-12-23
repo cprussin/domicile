@@ -2467,6 +2467,14 @@ fn a_config_may_name_the_shell_domicile_runs() {
 }
 
 #[test]
+fn a_config_may_wait_for_new_versions_of_a_shell() {
+    let config = Config::parse(r#"{ "min_release_age": 7 }"#).unwrap();
+    assert_eq!(config.min_release_age, Some(7));
+    assert_eq!(Config::default().min_release_age, None);
+    assert!(Config::parse(r#"{ "min_release_age": -1 }"#).is_err());
+}
+
+#[test]
 fn a_config_holds_its_shell_s_options_as_it_wrote_them() {
     // The shell declares and reads them; the compositor only carries them.
     let config =

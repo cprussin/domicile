@@ -319,6 +319,12 @@
         },
         "why": "Reads the desktop's recent log for domicile log and bug reports."
       },
+      "less": {
+        "files": {
+          "src/bin/domicile.rs": 1
+        },
+        "why": "Shows the changes of a shell's update, from a file the shell builder wrote, when the user asks for them in domicile update-shell."
+      },
       "loginctl": {
         "files": {
           "src/bin/domicile.rs": 1

@@ -114,6 +114,7 @@ use domicile_launch::listing::{
 use domicile_launch::login_variables;
 use domicile_launch::man;
 use domicile_launch::milestones::{reach, Milestone, Stalled};
+use domicile_launch::min_release_age::min_release_age;
 use domicile_launch::monitor_lending::{forward_sizes, lend};
 use domicile_launch::notification;
 use domicile_launch::open::{
@@ -136,8 +137,12 @@ use domicile_launch::session::Session;
 use domicile_launch::settings_files::settings_files;
 use domicile_launch::shell_manifest::{allowed_in, Allowed};
 use domicile_launch::shell_path::{Shell, ShellFiles};
-use domicile_launch::shell_pins::pins_directory;
+use domicile_launch::shell_pins::{pinned, pins_directory};
 use domicile_launch::shell_source::{shell_source, ShellSource, DEFAULT_SHELL};
+use domicile_launch::shell_update::{
+    answer as update_answer, current, installed as installed_shell, listing, question, review,
+    switched, updatable, Answer as UpdateAnswer, Update,
+};
 use domicile_launch::shims;
 use domicile_launch::software_compositing::{self, on_the_cpu};
 use domicile_launch::spawn::{
@@ -328,6 +333,8 @@ fn run() -> Result<ExitCode, String> {
         Invocation::Ask { request } => asked(&request),
         Invocation::Load { shell } => asked(&shell_to_load(&shell)?),
         Invocation::Try { shell } => asked(&shell_to_try(&shell)?),
+        Invocation::UpdateShell { shell: None } => shell_updates_listed(),
+        Invocation::UpdateShell { shell: Some(shell) } => shell_updated(&shell),
         // Absolute here, since the engine does not share this working
         // directory.
         Invocation::LoadExtension { directory } => asked(&Request::LoadUnpacked {
@@ -988,7 +995,7 @@ fn curl(url: &str) -> Result<Fetched, String> {
 /// the desktop nor the engine shares its working directory. Builds happen here
 /// too, so the user sees errors and progress. `DOMICILE_PAGE` is ignored.
 fn shell_to_load(shell: &str) -> Result<Request, String> {
-    let page = shell_named(shell, None, None)?;
+    let page = shell_named(shell)?;
     Ok(Request::LoadShell {
         dev_server: false,
         module: page.module,
@@ -1000,7 +1007,7 @@ fn shell_to_load(shell: &str) -> Result<Request, String> {
 
 /// [`shell_to_load`], for `domicile try-shell`.
 fn shell_to_try(shell: &str) -> Result<Request, String> {
-    let wanted = wanted(shell, None, None)?;
+    let wanted = wanted(shell, None, None, &configured_wait)?;
     let named = wanted.named();
     let page = ready(&myself()?, wanted)?;
     Ok(Request::TryShell {
@@ -1013,11 +1020,8 @@ fn shell_to_try(shell: &str) -> Result<Request, String> {
 }
 
 /// The module `shell` names, built first if it is an entry or a package.
-///
-/// `from` is the base for relative paths when the shell came from a config
-/// file: the config's directory. Otherwise the working directory is used.
-fn shell_named(shell: &str, handed_in: Option<&str>, from: Option<&Path>) -> Result<Shell, String> {
-    ready(&myself()?, wanted(shell, handed_in, from)?)
+fn shell_named(shell: &str) -> Result<Shell, String> {
+    ready(&myself()?, wanted(shell, None, None, &configured_wait)?)
 }
 
 /// The shell `wanted` makes, built first if it needs that.
@@ -1083,7 +1087,16 @@ impl Wanted {
 }
 
 /// What `shell` needs before it can be served; see [`shell_named`].
-fn wanted(shell: &str, handed_in: Option<&str>, from: Option<&Path>) -> Result<Wanted, String> {
+///
+/// `from` is the base for relative paths when the shell came from a config
+/// file: the config's directory. Otherwise the working directory is used.
+/// `wait` reads the config's `min_release_age`, for a package.
+fn wanted(
+    shell: &str,
+    handed_in: Option<&str>,
+    from: Option<&Path>,
+    wait: &dyn Fn() -> Result<Option<u32>, String>,
+) -> Result<Wanted, String> {
     let env = process_env;
     let here = match from {
         Some(directory) => directory.to_path_buf(),
@@ -1125,12 +1138,234 @@ fn wanted(shell: &str, handed_in: Option<&str>, from: Option<&Path>) -> Result<W
             "--entry".into(),
             entry.into_os_string(),
         ])),
-        ShellSource::Package(spec) => Ok(Wanted::Built(vec![
-            "--pins".into(),
-            shell_pins()?.into_os_string(),
-            "--package".into(),
-            spec.into(),
-        ])),
+        ShellSource::Package(spec) => Ok(Wanted::Built(
+            [
+                pin_arguments(wait()?)?,
+                vec!["--package".into(), spec.into()],
+            ]
+            .concat(),
+        )),
+    }
+}
+
+/// What the builder is told of every shell package: where the pins are, and
+/// how many days the user waits for a new version.
+fn pin_arguments(wait: Option<u32>) -> Result<Vec<std::ffi::OsString>, String> {
+    let pins = vec!["--pins".into(), shell_pins()?.into_os_string()];
+    let wait = wait.map_or_else(Vec::new, |days| {
+        vec!["--min-release-age".into(), days.to_string().into()]
+    });
+    Ok([pins, wait].concat())
+}
+
+/// The `min_release_age` of the running desktop's config, or else of the
+/// config a desktop would start with.
+fn configured_wait() -> Result<Option<u32>, String> {
+    let running = this_desktop()
+        .ok()
+        .and_then(|desktop| ask(&desktop, &Request::SettingsFiles, Some(ANSWER_WITHIN)).ok())
+        .and_then(|answer| match answer {
+            Response::SettingsFiles { files } => Some(files),
+            _ => None,
+        });
+    let config = match running {
+        Some(files) => files.evaluated.or(files.config),
+        None => match config_file(None, &process_env, &|path| path.exists()) {
+            several @ ConfigFile::Several(_) => return Err(format!("config: {several}")),
+            found => found.path().map(Path::to_path_buf),
+        },
+    };
+    match config {
+        Some(path) if is_module(&path) => wait_in(&evaluated_json(&myself()?, &path)?.0),
+        Some(path) => wait_in(&path),
+        None => Ok(None),
+    }
+}
+
+/// The `min_release_age` in the JSON config at `config`.
+fn wait_in(config: &Path) -> Result<Option<u32>, String> {
+    std::fs::read_to_string(config)
+        .map_err(|why| why.to_string())
+        .and_then(|text| min_release_age(&text))
+        .map_err(|why| format!("{}: {why}", config.display()))
+}
+
+/// `domicile update-shell`: lists each shell package with its update.
+fn shell_updates_listed() -> Result<ExitCode, String> {
+    let mut shells = Vec::new();
+    let asked = [pin_arguments(configured_wait()?)?, vec!["--updates".into()]].concat();
+    conversed(&asked, &mut |heard, _| match heard {
+        BuilderHeard::Listed(shell) => {
+            shells.push(shell);
+            Ok(())
+        }
+        other => Err(format!("the shell builder listed updates with {other:?}")),
+    })?;
+    print!("{}", listing(out(), &shells));
+    Ok(match shells.iter().any(|shell| shell.why.is_some()) {
+        true => ExitCode::FAILURE,
+        false => ExitCode::SUCCESS,
+    })
+}
+
+/// `domicile update-shell <shell>`: shows what its newest version, or the
+/// one it names, changes, and switches to it if the user says so.
+fn shell_updated(shell: &str) -> Result<ExitCode, String> {
+    updatable(shell)?;
+    let wait = configured_wait()?;
+    let asked = [pin_arguments(wait)?, vec!["--update".into(), shell.into()]].concat();
+    let mut updating = None;
+    conversed(&asked, &mut |heard, builder| match heard {
+        BuilderHeard::Current(shell) => {
+            print!("{}", current(out(), &shell, wait));
+            Ok(())
+        }
+        BuilderHeard::Update(update) => {
+            print!("{}", review(out(), &update, wait));
+            if agreed(&update)? {
+                builder
+                    .write_all(b"accept")
+                    .map_err(|why| format!("cannot answer the shell builder: {why}"))?;
+            }
+            updating = Some(update);
+            Ok(())
+        }
+        BuilderHeard::Updated => {
+            if let Some(update) = &updating {
+                print!("\n{}", switched(out(), update));
+            }
+            Ok(())
+        }
+        BuilderHeard::Kept => Ok(()),
+        other => Err(format!(
+            "the shell builder answered an update with {other:?}"
+        )),
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Asks the user whether to switch to `update`, showing its changes as often
+/// as they ask.
+fn agreed(update: &Update) -> Result<bool, String> {
+    print!("\n");
+    loop {
+        print!("{}", question(out(), &update.to));
+        let mut typed = String::new();
+        std::io::stdout()
+            .flush()
+            .and_then(|()| std::io::stdin().read_line(&mut typed))
+            .map_err(|why| format!("cannot ask whether to switch: {why}"))?;
+        match update_answer(&typed) {
+            UpdateAnswer::Switch => return Ok(true),
+            UpdateAnswer::Keep => return Ok(false),
+            UpdateAnswer::Show => paged(&update.changes)?,
+        }
+    }
+}
+
+/// Shows `file` in `less`, or prints it where there is no `less`.
+fn paged(file: &Path) -> Result<(), String> {
+    match Command::new("less").arg(file).status() {
+        Ok(status) if status.success() => Ok(()),
+        Ok(status) => Err(format!("less ended with {status}")),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => std::fs::read_to_string(file)
+            .map(|changes| print!("{changes}"))
+            .map_err(|why| format!("cannot read {}: {why}", file.display())),
+        Err(why) => Err(format!("cannot run less: {why}")),
+    }
+}
+
+/// Runs the shell builder with `asked`, giving `answered` each result it
+/// reports and the builder's stdin to answer on, which closes after it.
+fn conversed(
+    asked: &[std::ffi::OsString],
+    answered: &mut dyn FnMut(BuilderHeard, &mut dyn Write) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut child = builder_command(&myself()?, asked)?
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|why| format!("cannot start the shell builder: {why}"))?;
+    let mut stdin = child.stdin.take();
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or("the shell builder has no stdout")?;
+    let mut log = Vec::new();
+    let mut failed = None;
+    for line in BufReader::new(stdout).lines() {
+        let line = line.map_err(|why| format!("cannot read the shell builder: {why}"))?;
+        match heard(&line) {
+            BuilderHeard::Step(step) => bar_drawn(&step),
+            BuilderHeard::Log(said) => log.push(said),
+            BuilderHeard::Failed(why) => failed = Some(why),
+            result => {
+                bar_cleared();
+                let mut nowhere = std::io::sink();
+                let said = match (&result, stdin.take()) {
+                    // Closing stdin ends the answer.
+                    (BuilderHeard::Update(_), Some(mut stdin)) => answered(result, &mut stdin),
+                    (_, open) => {
+                        stdin = open;
+                        answered(result, &mut nowhere)
+                    }
+                };
+                if let Err(why) = said {
+                    failed.get_or_insert(why);
+                }
+            }
+        }
+    }
+    bar_cleared();
+    let status = child
+        .wait()
+        .map_err(|why| format!("cannot wait for the shell builder: {why}"))?;
+    match failed {
+        Some(why) => Err([&[why], log.as_slice()].concat().join("\n")),
+        None if status.success() => Ok(()),
+        None => Err(format!(
+            "the shell builder stopped ({status})\n{}",
+            log.join("\n")
+        )),
+    }
+}
+
+/// The shell builder with `asked`, its steps on a pipe.
+fn builder_command(binary: &Path, asked: &[std::ffi::OsString]) -> Result<Command, String> {
+    let mut command = Command::new(our_builder(binary)?);
+    match asked {
+        // A path as it was typed means nothing in the project.
+        [flag, file] => {
+            let file = std::path::absolute(file)
+                .map_err(|why| format!("cannot find {}: {why}", Path::new(file).display()))?;
+            command
+                .current_dir(project_of(&file, &|path| path.exists()))
+                .arg(flag)
+                .arg(file);
+        }
+        _ => {
+            command.args(asked);
+        }
+    }
+    command
+        .arg("--cache")
+        .arg(shells_cache()?)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit());
+    Ok(command)
+}
+
+/// Draws `step` in place of the last one, on a terminal.
+fn bar_drawn(step: &Step) {
+    if std::io::stderr().is_terminal() {
+        eprint!("\r\x1b[K{}", bar(err(), step));
+        let _ = std::io::stderr().flush();
+    }
+}
+
+/// Clears the last step, on a terminal.
+fn bar_cleared() {
+    if std::io::stderr().is_terminal() {
+        eprint!("\r\x1b[K");
     }
 }
 
@@ -1157,39 +1392,13 @@ fn built(
     asked: &[std::ffi::OsString],
     stepped: &mut dyn FnMut(&Step),
 ) -> Result<BuilderHeard, String> {
-    let builder = our_builder(binary)?;
-    let mut command = Command::new(&builder);
-    match asked {
-        // A path as it was typed means nothing in the project.
-        [flag, file] if flag != "--package" => {
-            let file = std::path::absolute(file)
-                .map_err(|why| format!("cannot find {}: {why}", Path::new(file).display()))?;
-            command
-                .current_dir(project_of(&file, &|path| path.exists()))
-                .arg(flag)
-                .arg(file);
-        }
-        _ => {
-            command.args(asked);
-        }
-    }
-    let mut child = command
-        .arg("--cache")
-        .arg(shells_cache()?)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
+    let mut child = builder_command(binary, asked)?
         .spawn()
-        .map_err(|why| {
-            format!(
-                "cannot start the shell builder {}: {why}",
-                builder.display()
-            )
-        })?;
+        .map_err(|why| format!("cannot start the shell builder: {why}"))?;
     let stdout = child
         .stdout
         .take()
         .ok_or("the shell builder has no stdout")?;
-    let terminal = std::io::stderr().is_terminal();
     let mut log = Vec::new();
     let mut answer = None;
     for line in BufReader::new(stdout).lines() {
@@ -1198,20 +1407,22 @@ fn built(
             // Off a terminal, the splash shows the progress; the log stays
             // quiet.
             BuilderHeard::Step(step) => {
-                if terminal {
-                    eprint!("\r\x1b[K{}", bar(err(), &step));
-                    let _ = std::io::stderr().flush();
-                }
+                bar_drawn(&step);
                 stepped(&step);
+            }
+            // Off a terminal, nobody is there to be told of `update-shell`.
+            BuilderHeard::Installed(shell) => {
+                if std::io::stderr().is_terminal() {
+                    bar_cleared();
+                    eprint!("{}", installed_shell(err(), &shell));
+                }
             }
             BuilderHeard::Log(said) => log.push(said),
             BuilderHeard::Failed(why) => answer = Some(Err(why)),
             done => answer = Some(Ok(done)),
         }
     }
-    if terminal {
-        eprint!("\r\x1b[K");
-    }
+    bar_cleared();
     let status = child
         .wait()
         .map_err(|why| format!("cannot wait for the shell builder: {why}"))?;
@@ -2214,6 +2425,7 @@ fn completed(words: &[String], current: &str) -> Completion {
                 Some(Response::ShellValues { values }) => values,
                 _ => Vec::new(),
             },
+            shells: &|| pins_directory(&process_env).map_or_else(Vec::new, |pins| pinned(&pins)),
             programs: &programs_on_path,
         },
     )
@@ -2453,7 +2665,7 @@ fn ours_instead(
     config: Option<&Path>,
     mistake: &mut Option<ConfigNotice>,
 ) -> Result<Shell, String> {
-    match wanted(DEFAULT_SHELL, None, None) {
+    match wanted(DEFAULT_SHELL, None, None, &|| Ok(None)) {
         Ok(Wanted::Ours(ours)) => {
             launcher_log::error(&format!(
                 "the config's shell does not build, so the desktop starts on Domicile's own: {why}"
@@ -2601,14 +2813,15 @@ fn desktop(
     // desktops.
     let handed_in = env("DOMICILE_PAGE");
     let configured = named.as_ref().map(|(named, _)| named.clone());
+    let wait = || compositor_config.as_deref().map_or(Ok(None), wait_in);
     let wanted = match (shell, named) {
-        (Some(shell), _) => wanted(shell, handed_in.as_deref(), None)?,
-        (None, Some((named, from))) => match (wanted(&named, None, Some(&from)), &last) {
+        (Some(shell), _) => wanted(shell, handed_in.as_deref(), None, &wait)?,
+        (None, Some((named, from))) => match (wanted(&named, None, Some(&from), &wait), &last) {
             (Ok(wanted), _) => wanted,
             (Err(why), Some(_)) => Wanted::Ours(ours_instead(why, config.path(), &mut mistake)?),
             (Err(why), None) => return Err(why),
         },
-        (None, None) => wanted(DEFAULT_SHELL, None, None)?,
+        (None, None) => wanted(DEFAULT_SHELL, None, None, &wait)?,
     };
     // See `domicile_launch::first_use`.
     let the_users = match shell {
@@ -2632,7 +2845,7 @@ fn desktop(
         .then(|| domicile_state(&env))
         .flatten()
         .map(|state| KeptShells::new(state, configured.named()));
-    let kept_shell = kept.as_ref().and_then(kept_shell);
+    let kept_shell = kept.as_ref().and_then(|kept| kept_shell(kept, &wait));
     let own = match kept_shell {
         Some(_) => Own::Kept,
         None => Own::Configured,
@@ -4108,7 +4321,7 @@ fn watching_the_config(
                 )
                 .and_then(as_shell)
                 .map(the_users_own)?,
-                false => shell_named(DEFAULT_SHELL, None, None)?,
+                false => shell_named(DEFAULT_SHELL)?,
             };
             // Domicile's own is prebuilt, so an edit changes nothing in it.
             if !exports_shell && page == switching.serving.shell() {
@@ -4401,11 +4614,12 @@ impl Switching {
 
 /// The shell the user kept in place of the configured one, if any. One that
 /// can't be read or found is said and left, and the configured one runs.
-fn kept_shell(kept: &KeptShells) -> Option<Wanted> {
-    match kept
-        .shell()
-        .and_then(|named| named.map(|named| wanted(&named, None, None)).transpose())
-    {
+fn kept_shell(kept: &KeptShells, wait: &dyn Fn() -> Result<Option<u32>, String>) -> Option<Wanted> {
+    match kept.shell().and_then(|named| {
+        named
+            .map(|named| wanted(&named, None, None, wait))
+            .transpose()
+    }) {
         Ok(shell) => shell,
         Err(why) => {
             launcher_log::error(&format!(
@@ -4509,7 +4723,7 @@ fn once_agreed_starting(compositor: &Path, page: Shell) -> Result<Shell, String>
             page.package.spec
         )),
     }
-    shell_named(DEFAULT_SHELL, None, None)
+    shell_named(DEFAULT_SHELL)
 }
 
 /// The splash, laid out in `splash`.

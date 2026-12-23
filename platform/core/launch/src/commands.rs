@@ -181,7 +181,7 @@ pub const COMMANDS: &[Command] = &[
         ],
         sections: &[],
         examples: &["domicile load-shell ./my-desktop/dist/shell.js"],
-        see_also: &["which-shell", "try-shell", "dev"],
+        see_also: &["which-shell", "try-shell", "update-shell", "dev"],
     },
     Command {
         name: "try-shell",
@@ -249,6 +249,24 @@ pub const COMMANDS: &[Command] = &[
         sections: &[],
         examples: &[],
         see_also: &["try-shell", "keep-shell"],
+    },
+    Command {
+        name: "update-shell",
+        group: Group::Shell,
+        takes: "[shell]",
+        summary: "Update a shell from npm or GitHub",
+        forms: &[],
+        about: &[
+            "Shows what the newest version of a shell changes, and switches to it if \
+             you say so. With no `[shell]`, it lists every shell from npm or GitHub \
+             you have used, and the version each can update to.",
+            "Name a version, as in `my-shell@2.5.0`, to switch to that one. If \
+             `min_release_age` is set in your config, newer versions than that are \
+             skipped unless you name one.",
+        ],
+        sections: &[],
+        examples: &["domicile update-shell", "domicile update-shell my-shell"],
+        see_also: &["load-shell"],
     },
     Command {
         name: "dev",
