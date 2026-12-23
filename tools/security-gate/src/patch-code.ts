@@ -522,6 +522,7 @@ const gnRunUses = (
   read: NonNullable<ReturnType<typeof readerOf>>,
   target: string,
   run: Run,
+  tests: Tests,
 ): string[] => {
   const joined = minus(
     usesOf(read, target, [...run.before, ...run.lines]),
@@ -560,7 +561,7 @@ const gnRunUses = (
       }
     }
   }
-  const known = knownTests(run);
+  const known = tests === "ship" ? [] : knownTests(run, tests);
   return [
     ...minus(usesOf(read, target, run.lines), known),
     ...minus(joined, known),
@@ -601,21 +602,41 @@ const isBalanced = (lines: readonly string[]): boolean => {
 /** A GN list's line that is one string, and that string's text. */
 const GN_STRING_LINE = /^\s*"((?:[^"\\\n]|\\.)*)",?\s*$/u;
 
+/** The test's code GN list line `line` names, or `undefined`. */
+const testNamed = (line: string): string | undefined => {
+  const name = GN_STRING_LINE.exec(line)?.[1];
+  return name !== undefined && namesUncounted(name) ? name : undefined;
+};
+
+/** The use (as `usesOf` writes it) of naming test's code `name` in `line`. */
+const testUse = (name: string, line: string): string =>
+  `native "${name}" @ ${line.trim()}`;
+
+/**
+ * What a file's tests are to its readers: the names no test's list shows
+ * (`heldTests`), or that any may ship.
+ */
+type Tests = ReadonlySet<string> | "ship";
+
 /**
  * The uses (as `usesOf` writes them) a GN run's lines have only by naming a
  * test's code in a list whose lines above it, in the hunk, already do: a test
  * target's `sources`, which its `testonly = true`, out of the hunk's view,
- * keeps out of what ships. What could change that is held itself
- * (`isBalanced`, `shipsTests`).
+ * keeps out of what ships. What could change that is held itself, and stops
+ * these being left out (`mayShipTests`). A name in `held` shows nothing: the
+ * series put it there, in a list no other name showed to be a test's.
  */
-const knownTests = ({ before, lines }: Run): string[] => {
+const knownTests = (
+  { before, lines }: Run,
+  held: ReadonlySet<string>,
+): string[] => {
   // Whether each open bracket's lines above the run name a test's code,
   // innermost last; first, what no shown bracket opens.
   const tests: boolean[] = [false];
   return [...before, ...lines].flatMap((line, index) => {
-    const name = GN_STRING_LINE.exec(line)?.[1];
-    const isTest = name !== undefined && namesUncounted(name);
-    if (isTest && index < before.length) {
+    const name = testNamed(line);
+    const isTest = name !== undefined;
+    if (isTest && index < before.length && !held.has(name)) {
       tests[tests.length - 1] = true;
     }
     const isKnown = isTest && index >= before.length && tests.at(-1) === true;
@@ -629,8 +650,7 @@ const knownTests = ({ before, lines }: Run): string[] => {
         }
       }
     }
-    const use = `native "${name}" @ ${line.trim()}`;
-    return isKnown ? [use] : [];
+    return isKnown ? [testUse(name, line)] : [];
   });
 };
 
@@ -656,6 +676,118 @@ const shipsTests = (
   ),
 ];
 
+/** Whether GN `text`, without its strings, opens a target's or template's block. */
+const opensTarget = (text: string): boolean => {
+  // Whether each open parenthesis is such a call's, innermost last.
+  const calls: boolean[] = [];
+  for (const [found, name, block] of text.matchAll(
+    /(?<!\w)(\w+)\s*\(|\(|\)(\s*\{)?/gu,
+  )) {
+    if (!found.startsWith(")")) {
+      calls.push(name !== undefined && name !== "if" && name !== "foreach");
+    } else if (calls.pop() === true && block !== undefined) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/** How many lines a run is tried up and down: more than a hunk's context. */
+const SLIDES = 8;
+
+/**
+ * Whether each run of lines `hunk` adds closes just the brackets it opens,
+ * or opens no target. A diff can show a block added between two others as
+ * starting at the first one's `}`, which the next line repeats: moved down
+ * (or up) past a line like its own first (or last), a run makes the same
+ * file, so either reading of it will do.
+ */
+const addsWholeTargets = (hunk: Hunk): boolean => {
+  const isPlain = hunk.every(({ kind }) => kind !== "-");
+  const file = hunk.filter(({ kind }) => kind !== "-");
+  for (let from = 0; from < file.length; from += 1) {
+    let to = from;
+    while (file[to]?.kind === "+") {
+      to += 1;
+    }
+    if (to > from) {
+      const at = (start: number) =>
+        file.slice(start, start + to - from).map(({ text }) => text);
+      const starts = [from];
+      const slides = (step: 1 | -1) => {
+        for (let by = 0; by < SLIDES; by += 1) {
+          const start = from + by * step;
+          const [out, into] =
+            step === 1
+              ? [file[start], file[start + to - from]]
+              : [file[start + to - from - 1], file[start - 1]];
+          if (into === undefined || into.text !== out?.text) {
+            return;
+          }
+          starts.push(start + step);
+        }
+      };
+      if (isPlain) {
+        slides(1);
+        slides(-1);
+      }
+      if (
+        opensTarget(at(from).map(gnBare).join("\n")) &&
+        !starts.some((start) => isBalanced(at(start)))
+      ) {
+        return false;
+      }
+      from = to;
+    }
+  }
+  return true;
+};
+
+/**
+ * Whether what a series does to a GN file may let its tests' code ship: it
+ * changes which targets are tests, or opens or closes a target out of place.
+ * Known from the whole series, so a later change to the file is held to it.
+ */
+const mayShipTests = (edits: readonly (Edits | undefined)[]): boolean =>
+  edits.some(
+    (each) =>
+      each !== undefined &&
+      (shipsTests(each.removed, each.added).length > 0 ||
+        !each.hunks.every(addsWholeTargets)),
+  );
+
+/**
+ * The tests' code the `runs` a series adds to a GN file name where no other
+ * name shows a test's list, each held when it was added.
+ */
+const heldTests = (
+  read: NonNullable<ReturnType<typeof readerOf>>,
+  target: string,
+  runs: readonly Run[],
+): Set<string> => {
+  const naming = runs.map((run) => ({
+    run,
+    uses: usesOf(read, target, run.lines),
+  }));
+  const held = new Set<string>();
+  // What only a held name shows to be a test's is held too.
+  let size = -1;
+  while (held.size > size) {
+    size = held.size;
+    for (const { run, uses } of naming.filter((each) => each.uses.length > 0)) {
+      // One that moves the lines around it may put its own in another list.
+      const known = isBalanced(run.lines) ? knownTests(run, held) : [];
+      for (const use of minus(uses, known)) {
+        const name = /^native "((?:[^"\\]|\\.)*)" @ /u.exec(use)?.[1];
+        if (name !== undefined) {
+          held.add(name);
+        }
+      }
+    }
+  }
+  return held;
+};
+
 /**
  * The uses a run of added lines has, read from each state the lines its hunk
  * shows before it can leave it in (see `startingStates`): hunks out of
@@ -667,9 +799,10 @@ const runUses = (
   read: NonNullable<ReturnType<typeof readerOf>>,
   target: string,
   run: Run,
+  tests: Tests,
 ): string[] => {
   if (GN.test(target)) {
-    return gnRunUses(read, target, run);
+    return gnRunUses(read, target, run, tests);
   }
   if (!CPP.test(target)) {
     // A script's or Rust's run below context could be inside a string or
@@ -1292,6 +1425,23 @@ export const removesWrappers = (files: readonly ChangedContent[]): boolean => {
   );
 };
 
+/**
+ * Whether the changed patches newly add a test's code to a list of tests:
+ * then `patchCodeFindings` needs the rest of the series, to see whether what
+ * it does to that file lets it ship.
+ */
+export const gainsTests = (files: readonly ChangedContent[]): boolean => {
+  const series = files.filter(({ path }) => SERIES.match(path));
+  const before = byTarget(series, "before");
+  const known = (edits: Edits | undefined) =>
+    (edits?.runs ?? []).flatMap((run) => knownTests(run, new Set()));
+  return [...byTarget(series, "after")].some(
+    ([target, after]) =>
+      GN.test(target) &&
+      minus(known(after), known(before.get(target))).length > 0,
+  );
+};
+
 /** What a series does to one Chromium file, from every patch that names it. */
 type Edits = {
   added: string[];
@@ -1402,24 +1552,18 @@ export const patchCodeFindings = (
         ];
   });
   const shipping = targets.flatMap(([target, after]): Finding[] => {
-    if (!GN.test(target)) {
-      return [];
-    }
-    const was = before.get(target);
-    const changed = shipsTests(
-      [
-        ...minus(after.removed, was?.removed ?? []),
-        ...minus(was?.added ?? [], after.added),
-      ],
-      minus(after.added, was?.added ?? []),
-    );
+    const changed = newlyShips(target, after, before.get(target));
     return changed.length === 0
       ? []
       : [
           {
             path: [...after.patches].sort()[0] ?? "",
             rule: "engine-patch-code",
-            subject: JSON.stringify({ changed, target }),
+            subject: JSON.stringify({
+              changed,
+              hunks: hunksWith(after.hunks, changed),
+              target,
+            }),
             why: "It changes which of Chromium's test targets what ships can depend on, whose code the gate doesn't count.",
           },
         ];
@@ -1477,10 +1621,52 @@ export const patchCodeFindings = (
               { headers, target, ...misreads },
             )
           : []),
-        ...codeFindings({ after, dropped, held, lines, target, was }),
+        ...codeFindings({
+          after,
+          dropped,
+          held,
+          lines,
+          rest: rest.get(target),
+          target,
+          was,
+        }),
       ];
     }),
   ];
+};
+
+/** What a change does to GN file `target` that `shipsTests`. */
+const newlyShips = (
+  target: string,
+  after: Edits,
+  was: Edits | undefined,
+): string[] =>
+  GN.test(target)
+    ? shipsTests(
+        [
+          ...minus(after.removed, was?.removed ?? []),
+          ...minus(was?.added ?? [], after.added),
+        ],
+        minus(after.added, was?.added ?? []),
+      )
+    : [];
+
+/**
+ * The whole text, context too, of each hunk that adds or removes one of
+ * `lines`, or of every hunk when none does: it shows which target or list a
+ * GN line is in, which the line doesn't say.
+ */
+const hunksWith = (
+  hunks: readonly Hunk[],
+  lines: readonly string[],
+): string[] => {
+  const wanted = new Set(lines);
+  const having = hunks.filter((hunk) =>
+    hunk.some(({ kind, text }) => kind !== " " && wanted.has(text)),
+  );
+  return (having.length > 0 ? having : hunks).map((hunk) =>
+    hunk.map(({ kind, text }) => `${kind}${text}`).join("\n"),
+  );
 };
 
 /** A change to the code a series adds to Chromium's `target`. */
@@ -1491,6 +1677,8 @@ type CodeChange = {
   readonly held: (why: string, subject: unknown) => Finding[];
   /** The lines it adds that it didn't. */
   readonly lines: readonly string[];
+  /** What the unchanged patches do to it, where they were read. */
+  readonly rest: Edits | undefined;
   readonly target: string;
   readonly was: Edits | undefined;
 };
@@ -1501,6 +1689,7 @@ const codeFindings = ({
   dropped,
   held,
   lines,
+  rest,
   target,
   was,
 }: CodeChange): Finding[] => {
@@ -1533,7 +1722,16 @@ const codeFindings = ({
           { conditions, target },
         )
       : []),
-    ...newUseFindings({ after, dropped, held, lines, read, target, was }),
+    ...newUseFindings({
+      after,
+      dropped,
+      held,
+      lines,
+      read,
+      rest,
+      target,
+      was,
+    }),
   ];
 };
 
@@ -1572,6 +1770,7 @@ const newUseFindings = ({
   held,
   lines,
   read,
+  rest,
   target,
   was,
 }: CodeChange & {
@@ -1584,16 +1783,20 @@ const newUseFindings = ({
     // out of order, or two patches to one file, can put a `/*` the joined
     // lines open before an include git places above it, and a context
     // line can end in a splice or inside a comment.
-    const all = (edits: Edits | undefined): string[] => {
+    const all = (edits: Edits | undefined, tests: Tests): string[] => {
       if (edits === undefined) {
         return [];
       }
       if (!CPP.test(target)) {
         const joined = minus(
           usesOf(read, target, edits.added),
-          GN.test(target) ? edits.runs.flatMap(knownTests) : [],
+          GN.test(target) && tests !== "ship"
+            ? edits.runs.flatMap((run) => knownTests(run, tests))
+            : [],
         );
-        const runs = edits.runs.flatMap((run) => runUses(read, target, run));
+        const runs = edits.runs.flatMap((run) =>
+          runUses(read, target, run, tests),
+        );
         return [...joined, ...minus(runs, joined)];
       }
       // A run is a piece of its file, whose brackets seldom balance on
@@ -1604,7 +1807,7 @@ const newUseFindings = ({
         found.filter((use) => !use.startsWith(UNBALANCED_PLAIN));
       const joined = pieces(usesOf(read, target, edits.added));
       const runs = pieces(
-        edits.runs.flatMap((run) => runUses(read, target, run)),
+        edits.runs.flatMap((run) => runUses(read, target, run, tests)),
       );
       // Whether calling a name is a use, by name.
       const gatedNames = new Map<string, boolean>();
@@ -1626,7 +1829,26 @@ const newUseFindings = ({
       );
       return [...joined, ...minus(runs, joined), ...scopes];
     };
-    uses = minus(all(after), all(was));
+    const moved = (edits: Edits | undefined) =>
+      (edits?.runs ?? [])
+        .filter(({ lines: run }) => GN.test(target) && !isBalanced(run))
+        .map(({ lines: run }) => run.join("\n"));
+    const tests = (edits: Edits | undefined, ships: boolean): Tests => {
+      if (!GN.test(target)) {
+        return new Set();
+      } else if (ships || mayShipTests([edits, rest])) {
+        return "ship";
+      } else {
+        return heldTests(read, target, [
+          ...(edits?.runs ?? []),
+          ...(rest?.runs ?? []),
+        ]);
+      }
+    };
+    const ships =
+      newlyShips(target, after, was).length > 0 ||
+      minus(moved(after), moved(was)).length > 0;
+    uses = minus(all(after, tests(after, ships)), all(was, tests(was, false)));
   } catch {
     return held("It adds code to a Chromium file the gate can't parse.", {
       dropped,
@@ -1637,7 +1859,11 @@ const newUseFindings = ({
   return uses.length > 0
     ? held(
         "It adds code to Chromium that reads the environment, starts a program, runs code from a string, uses the network or builds code the gate doesn't count (a test's).",
-        { target, uses },
+        {
+          ...(GN.test(target) ? { hunks: hunksWith(after.hunks, lines) } : {}),
+          target,
+          uses,
+        },
       )
     : [];
 };

@@ -25,6 +25,7 @@ import { inPackage, packageOf } from "./package-of";
 import { packageRoots, uncountedPackagesAt } from "./package-uses";
 import {
   decodedSeries,
+  gainsTests,
   patchCodeFindings,
   removesWrappers,
   SERIES,
@@ -138,39 +139,41 @@ export const findingsBetween = async (
     ),
   );
   // The rest of the series at `to`, read only when a changed patch removes
-  // a line that could unwrap code another patch adds.
-  const unchanged = removesWrappers(series)
-    ? await decodedSeries(
-        (
-          await changedContents(
-            to,
-            to,
-            (
-              await runCommand([
-                "git",
-                "ls-tree",
-                "-r",
-                "-z",
-                "--name-only",
-                to,
-                "--",
-                "platform/core/engine/patches/",
-              ])
-            )
-              .split("\0")
-              .filter(
-                (path) =>
-                  SERIES.match(path) &&
-                  !series.some((file) => file.path === path),
+  // a line that could unwrap code another patch adds, or adds a test to a
+  // list another patch may have made ship.
+  const unchanged =
+    removesWrappers(series) || gainsTests(series)
+      ? await decodedSeries(
+          (
+            await changedContents(
+              to,
+              to,
+              (
+                await runCommand([
+                  "git",
+                  "ls-tree",
+                  "-r",
+                  "-z",
+                  "--name-only",
+                  to,
+                  "--",
+                  "platform/core/engine/patches/",
+                ])
               )
-              .map((path) => ({ path })),
-          )
-        ).map(({ after, path }) => ({
-          path,
-          ...(after === undefined ? {} : { after }),
-        })),
-      )
-    : [];
+                .split("\0")
+                .filter(
+                  (path) =>
+                    SERIES.match(path) &&
+                    !series.some((file) => file.path === path),
+                )
+                .map((path) => ({ path })),
+            )
+          ).map(({ after, path }) => ({
+            path,
+            ...(after === undefined ? {} : { after }),
+          })),
+        )
+      : [];
   const patchCode = patchCodeFindings(series, unchanged);
   return {
     held: [

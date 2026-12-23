@@ -756,6 +756,44 @@ const OPENING_SWITCHES = new RegExp(
 const PAGE_DRIVERS =
   /\b(?:ExecuteJavaScript\w*|(?:Request)?ExecuteScript\w*|JavaScriptExecuteRequest\w*|RequestExecuteV8Function|ExecuteMethod\w*|RunScriptAndReturnValue|ClassicScript|ScriptCompiler|Script::Compile|LoadJavaScriptURL|DispatchProtocolMessage|LoadURL\w*|LoadDataWithBaseURL\w*|LoadPostCommitErrorPage|OpenURL\w*|OpenExternal|NavigateToURL\w*|NavigateParams|StartNavigation|FrameLoadRequest|CreateNavigationEntry|AddSelectedTabWithURL|AddTabAt|ShowSingletonTab\w*|setHref|Navigate(?=\s*\())\b|::Navigate\b|location\(\)->(?:assign|replace)\b|->open\s*\(\s*isolate\b/gu;
 
+/**
+ * Chromium's own ways to the network that need no include the C++ reader
+ * counts, and those of the libraries built into it: a picture or file
+ * downloaded, the browser's own loader, WebRTC's, BoringSSL's, libuv's and
+ * the C library's sockets.
+ */
+const REACHERS =
+  /\b(?:DownloadImage\w*|DownloadUrl\w*|shared_url_loader_factory|(?:Get|Create)(?:Shared)?URLLoaderFactory\w*|SharedURLLoaderFactory::Create|ResolveHost|[Ss]ystem_?[Nn]etwork_?[Cc]ontext_?[Mm]anager|SimpleURLLoader|Create(?:Modular)?PeerConnection\w*|BIO_(?:s|new)_(?:connect|socket|accept|datagram|dgram)|BIO_set_conn\w*|uv_(?:tcp|udp|getaddrinfo|getnameinfo|pipe|spawn|dlopen)\w*|clnt\w*_create\w*|ProxyConfig\w*|kProxy)\b/gu;
+
+/**
+ * Calls to a D-Bus service, systemd's among them, which starts any program
+ * it is told to; a file or folder opened in whatever program takes it; an
+ * extension installed; and memory made executable.
+ */
+const STARTERS_ELSEWHERE =
+  /\b(?:MethodCall|dbus_message_new_method_call|sd_bus_(?:call|message_new_method_call)\w*|g_dbus_(?:connection_call|connection_send|proxy_call|message_new_method_call)\w*|g_spawn\w*|OpenItem|OpenFileInFolder|AddExtension(?=\s*\()(?!\s*\(\s*")|InstallExtension\w*|CrxInstaller|UnpackedInstaller|(?:pkey_)?mprotect|ptrace|process_vm_\w+|PROT_EXEC|kRead(?:Write)?Execute\w*)\b/gu;
+
+/** Ways to write a file: one the session runs at its start runs any program. */
+const FILE_WRITERS =
+  /\b(?:WriteFile\w*|AppendToFile|CopyFile\w*|CopyDirectory\w*|ReplaceFile\w*|CreateSymbolicLink|ImportantFileWriter|JSONFileValueSerializer|FLAG_(?:WRITE|CREATE|APPEND|OPEN_TRUNCATED)\w*|O_(?:CREAT|WRONLY|RDWR)|OpenFile|base::Move|copy_file|fopen(?:64)?|freopen|creat|(?:basic_|w)?o?fstream|mkstemp\w*)\b|(?<![\w.>])(?:(?:rename(?:at2?)?|linkat|symlink(?:at)?)(?=\s*\()|link(?=\((?:\s*$|.{0,200},)))/gu;
+
+/**
+ * A page's request granted, and the sites' cookies and saved passwords read:
+ * what the user is asked for, or trusts the browser to keep.
+ */
+const USERS_OWN =
+  /\b(?:PermissionStatus::GRANTED|(?<!\bcase\s{1,8}|[=!]=\s{0,8})CONTENT_SETTING_ALLOW|GetCookieManager\w*|CookieManager|GetAllCookies|GetCookieList\w*|\w*PasswordStore\w*|OSCrypt\w*)\b/gu;
+
+/**
+ * A switch or argument whose text its line doesn't show: anything but a
+ * literal or a constant (`switches::kLang`).
+ */
+const BUILT_SWITCHES =
+  /\bAppend(?:Switch|Arg)\w*\((?!\s*(?:(?:\w+::)*k[A-Z]\w*|"[^"]*")\s*(?:[,)]|$))/gu;
+
+/** A line that only declares a type or includes a file: it uses neither. */
+const NAMES_ONLY = /^\+?\s*(?:#\s*include\b|(?:class|struct)\s+[\w:]+;\s*$)/u;
+
 const ENGINE_LINES: readonly {
   readonly names: RegExp;
   readonly why: string;
@@ -768,6 +806,26 @@ const ENGINE_LINES: readonly {
     names: PAGE_DRIVERS,
     why: "runs a script in a page or opens an address, and no reader sees which",
   },
+  {
+    names: REACHERS,
+    why: "reaches the network by a way no policy lists",
+  },
+  {
+    names: STARTERS_ELSEWHERE,
+    why: "asks another program or an extension to act, or makes memory runnable, and no reader sees what it is told",
+  },
+  {
+    names: FILE_WRITERS,
+    why: "writes a file, which may be one the session runs",
+  },
+  {
+    names: USERS_OWN,
+    why: "grants a page what the user is asked for, or reads their cookies or passwords",
+  },
+  {
+    names: BUILT_SWITCHES,
+    why: "adds a switch whose name the line doesn't show",
+  },
 ];
 
 /**
@@ -778,15 +836,22 @@ const ENGINE_LINES: readonly {
  */
 export const engineLineFindings = (added: readonly AddedLine[]): Finding[] => {
   const named = new Map<string, Map<string, Set<string>>>();
-  for (const { line, path } of added) {
+  for (const [index, { line, path }] of added.entries()) {
     const isPatch = /^platform\/core\/engine\/patches\/.*\.patch$/u.test(path);
     if (
       (isPatch ? line.startsWith("+") : path.startsWith(ENGINE_TREE)) &&
       // A comment counts too: a line can't tell whether it is in one.
-      !isUncounted(path)
+      !isUncounted(path) &&
+      !NAMES_ONLY.test(line)
     ) {
+      // A call's first argument is on the next line when it was wrapped.
+      const next = added[index + 1];
+      const whole =
+        line.trimEnd().endsWith("(") && next?.path === path
+          ? `${line} ${next.line.replace(isPatch ? /^\+/u : "", "")}`
+          : line;
       // `"remote-" "debugging-port"` is one string to the compiler.
-      const code = line.replaceAll(/"\s*"/gu, "");
+      const code = whole.replaceAll(/"\s*"/gu, "");
       for (const { names, why } of ENGINE_LINES) {
         for (const [name] of code.matchAll(names)) {
           const whys = named.get(path) ?? new Map<string, Set<string>>();
