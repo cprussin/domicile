@@ -1,0 +1,15 @@
+{"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","set-source-volume","alsa_input.pci","32768"],"env":{"LC_ALL":"C"},"stdin":false}}
+{"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","set-source-mute","alsa_input.pci","0"],"env":{"LC_ALL":"C"},"stdin":false}}
+{"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","set-sink-input-volume","4","65536"],"env":{"LC_ALL":"C"},"stdin":false}}
+{"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","set-sink-input-mute","4","1"],"env":{"LC_ALL":"C"},"stdin":false}}
+{"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","set-source-output-volume","7","65536"],"env":{"LC_ALL":"C"},"stdin":false}}
+{"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","set-source-output-mute","7","1"],"env":{"LC_ALL":"C"},"stdin":false}}
+{"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","set-default-sink","alsa_output.pci"],"env":{"LC_ALL":"C"},"stdin":false}}
+{"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","set-default-source","alsa_input.pci"],"env":{"LC_ALL":"C"},"stdin":false}}
+{"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","move-sink-input","4","alsa_output.pci"],"env":{"LC_ALL":"C"},"stdin":false}}
+{"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","move-source-output","7","alsa_input.pci"],"env":{"LC_ALL":"C"},"stdin":false}}
+{"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","set-sink-port","alsa_output.pci","analog-output-headphones"],"env":{"LC_ALL":"C"},"stdin":false}}
+{"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","set-source-port","alsa_input.pci","analog-input-mic"],"env":{"LC_ALL":"C"},"stdin":false}}
+{"library":"system-audio","request":{"call":"spawn","argv":["pactl","--","set-card-profile","alsa_card.pci","output:analog-stereo"],"env":{"LC_ALL":"C"},"stdin":false}}
+{"library":"system-audio","request":{"call":"loudness","source":{"kind":"device","name":"alsa_input.pci"}}}
+{"library":"system-audio","request":{"call":"loudness","source":{"kind":"stream","index":4}}}

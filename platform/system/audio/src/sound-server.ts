@@ -1,18 +1,20 @@
 // The sound server (PulseAudio or PipeWire) for a shell's mixer, through
-// `pactl` and `parec` run by `@domicile-desktop/sdk/system`.
+// `pactl` run by `@domicile-desktop/sdk/system`, and the desktop's meters.
 //
-// - `pactl` and `parec` work with both PulseAudio and `pipewire-pulse`. The
-//   compositor's `PATH` must have them.
+// - `pactl` works with both PulseAudio and `pipewire-pulse`. The compositor's
+//   `PATH` must have it, and `parec` for the meters.
 // - Requests run one at a time, in order, so the last volume a slider sent is
 //   the one the server keeps.
 
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import type { Processes } from "@domicile-desktop/sdk/desktop/processes";
+import type { Sound } from "@domicile-desktop/sdk/desktop/sound";
 import { logger } from "@domicile-desktop/sdk/logger";
+import type { SoundSource } from "@domicile-desktop/sdk/sound-source";
 
 import { Asked } from "./asked";
-import type { Audio, AudioDevice, Meter } from "./audio";
+import type { Audio, AudioDevice } from "./audio";
 import { AudioError } from "./audio-error";
 import { parseId, Target } from "./ids";
 import { meters } from "./meters";
@@ -25,15 +27,16 @@ const log = logger("audio");
 /** The calls this library makes. */
 export type AudioDesktop = {
   readonly processes: Pick<Processes, "run" | "spawn">;
+  readonly sound: Sound;
 };
 
 /** Each meter's loudest sample since the last report, 0 through 1, by id. */
 export type Levels = ReadonlyMap<string, number>;
 
-/** Running meters. Metering a microphone records it: stop when not shown. */
+/** Running meters. A metered microphone shows as in use: stop when not shown. */
 export type Meters = {
   /** Meter these ids from these sources, and stop metering the rest. */
-  meter: (wanted: ReadonlyMap<string, Meter>) => void;
+  meter: (wanted: ReadonlyMap<string, SoundSource>) => void;
   stop: () => void;
 };
 

@@ -8587,6 +8587,47 @@
         }
       ]
     },
+    "SoundSource": {
+      "description": "What a [`SystemRequest::Loudness`] meters, as the sound server names it.",
+      "oneOf": [
+        {
+          "description": "A source by its name: a microphone, or an output's monitor.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "device"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ]
+        },
+        {
+          "description": "What an application plays, by its stream's index.",
+          "type": "object",
+          "properties": {
+            "index": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "stream"
+            }
+          },
+          "required": [
+            "kind",
+            "index"
+          ]
+        }
+      ]
+    },
     "Stream": {
       "description": "One of a process's output streams.",
       "type": "string",
@@ -8806,6 +8847,26 @@
           "required": [
             "kind",
             "path"
+          ]
+        },
+        {
+          "description": "The loudest sample a metered source played or picked up since the last\none, from 0 to 1000.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "loudness"
+            },
+            "peak": {
+              "type": "integer",
+              "format": "uint16",
+              "maximum": 65535,
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "peak"
           ]
         },
         {
@@ -9859,6 +9920,23 @@
           "required": [
             "call",
             "subsystems"
+          ]
+        },
+        {
+          "description": "Report how loud `source` is, as a mixer's meter shows it, and nothing\nelse of its sound. Answered with [`SystemReply::Started`], then a\n[`SystemEvent::Loudness`] twenty times a second while it sounds.\n[`SystemRequest::Unwatch`] ends it. A microphone shows as in use while\nit is metered.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "loudness"
+            },
+            "source": {
+              "$ref": "#/$defs/SoundSource"
+            }
+          },
+          "required": [
+            "call",
+            "source"
           ]
         },
         {

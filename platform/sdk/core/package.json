@@ -158,6 +158,10 @@
       "types": "./dist/desktop/session.d.ts",
       "default": "./dist/desktop/session.js"
     },
+    "./desktop/sound": {
+      "types": "./dist/desktop/sound.d.ts",
+      "default": "./dist/desktop/sound.js"
+    },
     "./desktop/shell": {
       "types": "./dist/desktop/shell.d.ts",
       "default": "./dist/desktop/shell.js"
@@ -225,6 +229,10 @@
     "./shortcut-key": {
       "types": "./dist/shortcut-key.d.ts",
       "default": "./dist/shortcut-key.js"
+    },
+    "./sound-source": {
+      "types": "./dist/sound-source.d.ts",
+      "default": "./dist/sound-source.js"
     },
     "./shell-command": {
       "types": "./dist/shell-command.d.ts",

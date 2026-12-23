@@ -1,22 +1,30 @@
-// The lock screen's recorded system requests, and a host that records what a
-// library sends, so each library's tests check it sends exactly its lines.
+// The system libraries' recorded requests, a lock screen's and the rest, and a
+// host that records what a library sends, so each library's tests check it
+// sends exactly its lines.
 // See platform/core/protocol/wire/README.md.
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 
-const FIXTURE = path.join(
+const WIRE = path.join(
   import.meta.dir,
-  "../../../../platform/core/protocol/wire/lock-screen-readouts.jsonl",
+  "../../../../platform/core/protocol/wire",
 );
 
 /** Calls that end or quiet something already running. */
 const STOPS: readonly string[] = ["unwatch", "kill", "close_stdin"];
 
-/** The requests recorded for `library`, such as `"system-battery"`. */
+/** What a lock screen's `library` sends, such as `"system-battery"`. */
 export const lockScreenReadouts = (library: string): unknown[] =>
-  readFileSync(FIXTURE, "utf8")
+  recorded("lock-screen-readouts.jsonl", library);
+
+/** What `library` sends only on an unlocked desktop. */
+export const unlockedCalls = (library: string): unknown[] =>
+  recorded("system-parts.jsonl", library);
+
+const recorded = (file: string, library: string): unknown[] =>
+  readFileSync(path.join(WIRE, file), "utf8")
     .split("\n")
     .filter((line) => line !== "")
     .map((line) => readoutSchema.parse(JSON.parse(line)))

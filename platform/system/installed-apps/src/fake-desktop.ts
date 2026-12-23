@@ -34,7 +34,7 @@ export type Spawned = {
   code: number;
 };
 
-export type FakeDesktop = AppDomicile & {
+export type FakeDesktop = Pick<AppDomicile, "dbus" | "files" | "processes"> & {
   readonly apps: Apps;
   /** Every path read, listed or statted, in order. */
   touched: string[];

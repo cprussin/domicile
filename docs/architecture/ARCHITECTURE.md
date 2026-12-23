@@ -208,7 +208,7 @@ Web side:
 - `platform/system/installed-apps`: installed applications and bookmarks for a
   launcher, read through the desktop's `files`, `processes` and `dbus`.
 - `platform/system/audio`: the mixer's sound server, through `pactl` and
-  `parec` on the SDK's system calls.
+  the SDK's loudness meter.
 - `tools/builder`: builds a shell from a user's TS/JS entry.
 - `platform/sdk/vite`: the Vite config that builds a shell or app as the
   module Domicile loads.

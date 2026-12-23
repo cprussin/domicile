@@ -42,13 +42,13 @@ The page reads both itself through libraries, as it does the battery; see
 
 ## Volume
 
-- `@domicile-desktop/system-audio` runs `pactl` and `parec` through
-  `domicile.processes`. See its
+- `@domicile-desktop/system-audio` runs `pactl` through
+  `domicile.processes`, and meters through `domicile.sound`. See its
   [README](/platform/system/audio/README.md).
 - Holds `pactl -f json subscribe` open and rereads `pactl -f json info` and
   `list` once a burst of changes settles.
-- **Meters**: one `parec` per metered device or stream, only while a mixer
-  shows it. Mixers on several bars share it (`platform/system/audio/src/shared-meters.ts`).
+- **Meters**: the compositor runs one `parec` per metered device or stream,
+  only while a mixer shows it, and sends its loudness, never its sound. Mixers on several bars share it (`platform/system/audio/src/shared-meters.ts`).
   It stops when the last mixer showing it closes or the page goes away.
 - `pactl` and `parec` come from the compositor's `PATH`. The flake's wrapper
   adds PulseAudio's.

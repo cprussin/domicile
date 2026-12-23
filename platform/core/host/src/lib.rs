@@ -46,6 +46,7 @@ pub mod ipc;
 pub mod keymaps;
 pub mod launcher_icon;
 pub mod links;
+mod loudness;
 pub mod named_icons;
 pub mod notifications;
 pub mod open_files;

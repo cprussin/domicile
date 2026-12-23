@@ -48,6 +48,8 @@ import type { Session } from "./session";
 import { session } from "./session";
 import type { ShellNamespace } from "./shell";
 import { shell } from "./shell";
+import type { Sound } from "./sound";
+import { sound } from "./sound";
 import type { On } from "./subscribe";
 import { hostEvent, on } from "./subscribe";
 import { system } from "./system-calls";
@@ -96,6 +98,7 @@ export type Domicile = {
   readonly seats: Seats;
   readonly session: Session;
   readonly shell: ShellNamespace;
+  readonly sound: Sound;
   readonly theme: Theme;
   readonly tray: Tray;
   readonly windows: Windows;
@@ -149,6 +152,7 @@ const build = (host: DomicileHost): Domicile => {
     seats: seats(host),
     session: session(host, calls),
     shell: shell(host, calls),
+    sound: sound(calls),
     theme: theme(host),
     tray: tray(host, bus),
     windows: windows(host, calls),

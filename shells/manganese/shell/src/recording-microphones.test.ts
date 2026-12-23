@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
+import { SoundSource } from "@domicile-desktop/sdk/sound-source";
 import type { Audio, AudioDevice } from "@domicile-desktop/system-audio/audio";
-import { Meter } from "@domicile-desktop/system-audio/audio";
 
 import { recordingMicrophones } from "./recording-microphones";
 
@@ -22,7 +22,10 @@ const audio = (inputs: readonly AudioDevice[]): Audio => ({
   cards: [],
   inputs,
   meters: new Map(
-    inputs.map((device) => [device.id, Meter.Source(`node-${device.id}`)]),
+    inputs.map((device) => [
+      device.id,
+      SoundSource.Device(`node-${device.id}`),
+    ]),
   ),
   outputs: [],
   playback: [],

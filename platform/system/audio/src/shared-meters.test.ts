@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import type { Meter } from "./audio";
-import { Meter as Meters } from "./audio";
+import { SoundSource } from "@domicile-desktop/sdk/sound-source";
 import { sharedMeters } from "./shared-meters";
 import type { Levels } from "./sound-server";
 
@@ -22,7 +21,7 @@ const heldSound = () => {
         counts.started += 1;
         listeners.push(onLevels);
         return {
-          meter: (wanted: ReadonlyMap<string, Meter>) => {
+          meter: (wanted: ReadonlyMap<string, SoundSource>) => {
             metered.push([...wanted.keys()]);
           },
           stop: () => {
@@ -43,7 +42,7 @@ const heldSound = () => {
 
 /** `ids`, each metered from a source of its own. */
 const wanted = (...ids: string[]) =>
-  new Map(ids.map((id) => [id, Meters.Source(id)] as const));
+  new Map(ids.map((id) => [id, SoundSource.Device(id)] as const));
 
 describe("sharedMeters", () => {
   it("meters each id once for every mixer that shows it", () => {

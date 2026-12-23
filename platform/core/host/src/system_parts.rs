@@ -14,6 +14,8 @@
 //! `platform/core/protocol/wire/lock-screen-readouts.jsonl` records the
 //! calls the libraries send; their tests and this crate's check against it.
 
+use std::path::{Component, Path};
+
 use domicile_protocol::{Bus, SystemRequest};
 
 use crate::exact_call::{fits, ExactCall, Word};
@@ -31,6 +33,9 @@ pub enum Part {
     Bluetooth,
     /// What plays, and its controls.
     Media,
+    /// The machine's hardware, as the kernel describes it: `/sys`, and changes
+    /// to its devices. Reads only.
+    Hardware,
 }
 
 /// The calls that reach one part.
@@ -38,6 +43,8 @@ struct Listed {
     part: Part,
     /// Those a locked desktop runs too.
     always: &'static [ExactCall],
+    /// Those only an unlocked one runs.
+    unlocked: &'static [ExactCall],
 }
 
 const UPOWER: &str = "org.freedesktop.UPower";
@@ -97,6 +104,7 @@ const PARTS: &[Listed] = &[
                 member: Some("PropertiesChanged"),
             },
         ],
+        unlocked: &[],
     },
     Listed {
         part: Part::Brightness,
@@ -141,6 +149,7 @@ const PARTS: &[Listed] = &[
                 member: Some("PropertiesChanged"),
             },
         ],
+        unlocked: &[],
     },
     Listed {
         part: Part::Sound,
@@ -179,6 +188,78 @@ const PARTS: &[Listed] = &[
                 env: C_LOCALE,
             },
         ],
+        unlocked: &[
+            // A microphone's volume, and what applications play and record.
+            ExactCall::Spawn {
+                argv: &[
+                    Word::Is("pactl"),
+                    Word::Is("--"),
+                    Word::OneOf(&[
+                        "set-source-volume",
+                        "set-sink-input-volume",
+                        "set-source-output-volume",
+                    ]),
+                    Word::Name,
+                    Word::Whole,
+                ],
+                env: C_LOCALE,
+            },
+            ExactCall::Spawn {
+                argv: &[
+                    Word::Is("pactl"),
+                    Word::Is("--"),
+                    Word::OneOf(&[
+                        "set-source-mute",
+                        "set-sink-input-mute",
+                        "set-source-output-mute",
+                    ]),
+                    Word::Name,
+                    Word::OneOf(&["0", "1"]),
+                ],
+                env: C_LOCALE,
+            },
+            // The device new sounds go to, and moving one that already plays.
+            ExactCall::Spawn {
+                argv: &[
+                    Word::Is("pactl"),
+                    Word::Is("--"),
+                    Word::OneOf(&["set-default-sink", "set-default-source"]),
+                    Word::Name,
+                ],
+                env: C_LOCALE,
+            },
+            ExactCall::Spawn {
+                argv: &[
+                    Word::Is("pactl"),
+                    Word::Is("--"),
+                    Word::OneOf(&["move-sink-input", "move-source-output"]),
+                    Word::Name,
+                    Word::Name,
+                ],
+                env: C_LOCALE,
+            },
+            // A device's port, such as its headphones, and its card's profile.
+            ExactCall::Spawn {
+                argv: &[
+                    Word::Is("pactl"),
+                    Word::Is("--"),
+                    Word::OneOf(&["set-sink-port", "set-source-port"]),
+                    Word::Name,
+                    Word::Name,
+                ],
+                env: C_LOCALE,
+            },
+            ExactCall::Spawn {
+                argv: &[
+                    Word::Is("pactl"),
+                    Word::Is("--"),
+                    Word::Is("set-card-profile"),
+                    Word::Name,
+                    Word::Name,
+                ],
+                env: C_LOCALE,
+            },
+        ],
     },
     Listed {
         part: Part::Bluetooth,
@@ -204,6 +285,7 @@ const PARTS: &[Listed] = &[
                 member: None,
             },
         ],
+        unlocked: &[],
     },
     Listed {
         part: Part::Media,
@@ -276,6 +358,7 @@ const PARTS: &[Listed] = &[
                 member: None,
             },
         ],
+        unlocked: &[],
     },
 ];
 
@@ -284,8 +367,15 @@ const PARTS: &[Listed] = &[
 pub fn parts_of(request: &SystemRequest) -> impl Iterator<Item = Part> + '_ {
     PARTS
         .iter()
-        .filter(move |listed| listed.always.iter().any(|call| fits(call, request)))
+        .filter(move |listed| {
+            listed
+                .always
+                .iter()
+                .chain(listed.unlocked)
+                .any(|call| fits(call, request))
+        })
         .map(|listed| listed.part)
+        .chain(own_part(request))
 }
 
 /// Whether `request` is a call a locked desktop runs.
@@ -294,4 +384,30 @@ pub(crate) fn runs_while_locked(request: &SystemRequest) -> bool {
         .iter()
         .flat_map(|listed| listed.always)
         .any(|call| fits(call, request))
+}
+
+/// Whether `path` is in `/sys`. One with `..` is not.
+pub(crate) fn is_in_sys(path: &str) -> bool {
+    let path = Path::new(path);
+    path.starts_with("/sys")
+        && path
+            .components()
+            .all(|part| !matches!(part, Component::ParentDir))
+}
+
+/// The part a request reaches by its kind or its path.
+fn own_part(request: &SystemRequest) -> Option<Part> {
+    match request {
+        SystemRequest::Loudness { .. } => Some(Part::Sound),
+        SystemRequest::WatchDevices { .. } => Some(Part::Hardware),
+        SystemRequest::ReadFile { path, .. }
+        | SystemRequest::ReadDir { path }
+        | SystemRequest::Stat { path }
+        | SystemRequest::Watch { path }
+            if is_in_sys(path) =>
+        {
+            Some(Part::Hardware)
+        }
+        _ => None,
+    }
 }

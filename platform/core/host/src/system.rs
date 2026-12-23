@@ -26,7 +26,7 @@ use std::ffi::OsString;
 use std::fs::Permissions;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::process::ExitStatusExt;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
@@ -37,8 +37,8 @@ use std::time::{Duration, UNIX_EPOCH};
 use domicile_protocol::{
     named_window, AgentReach, Bus, DirEntry, FileType, FilledPassword, FilledUsername, HostMessage,
     InhibitorAction, KeymapChoice, KnownAgents, PreviewedWindow, PrintOptions, PrintedPage, Scale,
-    ScriptedRecording, Signal, Stream, SystemEnd, SystemError, SystemErrorKind, SystemEvent,
-    SystemReply, SystemRequest, TextField, WindowState,
+    ScriptedRecording, Signal, SoundSource, Stream, SystemEnd, SystemError, SystemErrorKind,
+    SystemEvent, SystemReply, SystemRequest, TextField, WindowState,
 };
 use domicile_xdg::base_dirs::process_env;
 use domicile_xdg::opening::Places;
@@ -56,12 +56,13 @@ use crate::idle_holds::{self, IdleHolds};
 use crate::idle_watches::{IdleWatches, Mark};
 use crate::keymaps::Keymaps;
 use crate::links::{claimable, Links};
+use crate::loudness::{self, LoudnessMeter};
 use crate::open_files;
 use crate::priority;
 use crate::screen_keyboard::{self, Claim, ScreenKeyboard, Type, Typed};
 use crate::sessions;
 use crate::shell_commands::{Heard, Sent, ShellCommands};
-use crate::system_parts::runs_while_locked;
+use crate::system_parts::{is_in_sys, runs_while_locked};
 use crate::unlock_refusals::UnlockRefusals;
 use crate::white_point::{white_point, WhitePoint, NEUTRAL, WARMEST};
 use crate::window_requests::WindowRequests;
@@ -402,6 +403,8 @@ enum Running {
     Watch(notify::RecommendedWatcher),
     /// A watch of the kernel's device changes, which ends when it drops.
     Devices(DeviceWatch),
+    /// A sound source's meter, which stops recording when it drops.
+    Loudness(LoudnessMeter),
     /// A D-Bus match, on a connection of its own so closing it ends the match.
     Match(Connection),
     /// The page hears shell commands, the lock's refusals, window requests,
@@ -470,18 +473,13 @@ pub fn reach(request: &SystemRequest) -> Reach {
         SystemRequest::ReadFile { path, .. }
         | SystemRequest::ReadDir { path }
         | SystemRequest::Stat { path }
-        | SystemRequest::Watch { path } => {
-            let path = Path::new(path);
-            let kernel = path.starts_with("/sys")
-                && path
-                    .components()
-                    .all(|part| !matches!(part, Component::ParentDir));
-            match kernel {
-                true => Reach::ReadsTheKernel,
-                false => Reach::Acts,
-            }
-        }
+        | SystemRequest::Watch { path } => match is_in_sys(path) {
+            true => Reach::ReadsTheKernel,
+            false => Reach::Acts,
+        },
         SystemRequest::WatchDevices { .. } => Reach::ReadsTheKernel,
+        // A microphone's would let a locked desktop hear when someone speaks.
+        SystemRequest::Loudness { .. } => Reach::Acts,
         // They read files anywhere the data directories say.
         SystemRequest::Apps
         | SystemRequest::Openers { .. }
@@ -560,6 +558,7 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::DeskTerminal
         | SystemRequest::Watch { .. }
         | SystemRequest::WatchDevices { .. }
+        | SystemRequest::Loudness { .. }
         | SystemRequest::Spawn { .. }
         | SystemRequest::DbusCall { .. }
         | SystemRequest::DbusMatch { .. }
@@ -624,6 +623,7 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::Stat { .. }
         | SystemRequest::Watch { .. }
         | SystemRequest::WatchDevices { .. }
+        | SystemRequest::Loudness { .. }
         | SystemRequest::Unwatch
         | SystemRequest::Spawn { .. }
         | SystemRequest::Stdin { .. }
@@ -1057,6 +1057,9 @@ impl System {
             SystemRequest::WatchDevices { subsystems } => {
                 self.starting(id, |system| Ok(system.watched_devices(id, subsystems)?))
             }
+            SystemRequest::Loudness { source } => {
+                self.starting(id, |system| Ok(system.metered(id, &source)?))
+            }
             SystemRequest::Spawn {
                 argv,
                 cwd,
@@ -1066,13 +1069,7 @@ impl System {
                 let (program, args) = argv
                     .split_first()
                     .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "an empty argv"))?;
-                let mut command = Command::new(program);
-                for (name, value) in system.environment.changes() {
-                    match value {
-                        Some(value) => command.env(name, value),
-                        None => command.env_remove(name),
-                    };
-                }
+                let mut command = system.command(program);
                 command
                     .args(args)
                     .current_dir(system.home.join(cwd.unwrap_or_default()))
@@ -1080,11 +1077,6 @@ impl System {
                     .stdin(if stdin { Stdio::piped() } else { Stdio::null() })
                     .stdout(Stdio::piped())
                     .stderr(Stdio::piped());
-                // Its own session, so a kill reaches what it started too, and
-                // a prompt on the compositor's tty can't stop the compositor.
-                sessions::in_its_own_session(&mut command);
-                priority::starting_at(&mut command, system.nice);
-                open_files::as_started_with(&mut command);
                 Ok(system.spawned(id, command.spawn()?)?)
             }),
             SystemRequest::DbusCall {
@@ -1231,6 +1223,15 @@ impl System {
                             end: SystemEnd::Stopped,
                         });
                         drop(watch);
+                        Handled::Done
+                    }
+                    Some(Running::Loudness(meter)) => {
+                        // Under the lock, so no peak is told after the end.
+                        (self.tell)(HostMessage::SystemEnd {
+                            id,
+                            end: SystemEnd::Stopped,
+                        });
+                        drop(meter);
                         Handled::Done
                     }
                     Some(process) => {
@@ -2216,6 +2217,57 @@ impl System {
         Ok((Running::Devices(watch), Box::new(|| {})))
     }
 
+    /// `program`, started as the desktop's processes are.
+    fn command(&self, program: &str) -> Command {
+        let mut command = Command::new(program);
+        for (name, value) in self.environment.changes() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        // Its own session, so a kill reaches what it started too, and a prompt
+        // on the compositor's tty can't stop the compositor.
+        sessions::in_its_own_session(&mut command);
+        priority::starting_at(&mut command, self.nice);
+        open_files::as_started_with(&mut command);
+        command
+    }
+
+    fn metered(&self, id: u32, source: &SoundSource) -> io::Result<(Running, Box<dyn FnOnce()>)> {
+        let tell = self.tell.clone();
+        let running = Arc::downgrade(&self.running);
+        let meter = loudness::meter(self.command(loudness::PROGRAM), source, move |heard| {
+            let Some(running) = running.upgrade() else {
+                return;
+            };
+            // Under the lock, so nothing is told after `Unwatch` ends it.
+            let mut running = running.lock().unwrap();
+            if !matches!(running.get(&id), Some(Running::Loudness(_))) {
+                return;
+            }
+            match heard {
+                loudness::Heard::Peak(peak) => tell(HostMessage::SystemEvent {
+                    id,
+                    event: SystemEvent::Loudness { peak },
+                }),
+                loudness::Heard::Ended(message) => {
+                    running.remove(&id);
+                    tell(HostMessage::SystemEnd {
+                        id,
+                        end: SystemEnd::Failed {
+                            error: SystemError {
+                                kind: SystemErrorKind::Other,
+                                message,
+                            },
+                        },
+                    });
+                }
+            }
+        })?;
+        Ok((Running::Loudness(meter), Box::new(|| {})))
+    }
+
     /// Register `child`, and return what starts its output and its waiter.
     fn spawned(&self, id: u32, mut child: Child) -> io::Result<(Running, Box<dyn FnOnce()>)> {
         let group = libc::pid_t::try_from(child.id()).expect("a pid fits a pid_t");
@@ -2285,6 +2337,7 @@ impl Drop for System {
                 }
                 Running::Watch(watcher) => drop(watcher),
                 Running::Devices(watch) => drop(watch),
+                Running::Loudness(meter) => drop(meter),
                 // The match's iterator holds the connection too, so it must be
                 // closed rather than dropped. An error is a connection already
                 // gone.

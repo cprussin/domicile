@@ -2,15 +2,15 @@
 //! record sending reaches its library's part, and anything else reaches none.
 
 use std::collections::BTreeMap;
-use std::fs;
 
+use domicile_host::system::{reach, Reach};
 use domicile_host::system_parts::{parts_of, Part};
-use domicile_protocol::{Bus, SystemRequest};
+use domicile_protocol::{Bus, SoundSource, SystemRequest};
 
-const RECORDED: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../protocol/wire/lock-screen-readouts.jsonl"
-);
+/// What the libraries send whether or not the desktop is locked.
+const ALWAYS: &str = include_str!("../../protocol/wire/lock-screen-readouts.jsonl");
+/// What they send only on an unlocked one.
+const UNLOCKED: &str = include_str!("../../protocol/wire/system-parts.jsonl");
 
 #[derive(serde::Deserialize)]
 struct Recorded {
@@ -20,6 +20,16 @@ struct Recorded {
 
 fn parts(request: &SystemRequest) -> Vec<Part> {
     parts_of(request).collect()
+}
+
+/// A run of `argv` as `system-audio` runs one.
+fn spawn(argv: &[&str]) -> SystemRequest {
+    SystemRequest::Spawn {
+        argv: argv.iter().map(|word| word.to_string()).collect(),
+        cwd: None,
+        env: BTreeMap::from([("LC_ALL".into(), "C".into())]),
+        stdin: false,
+    }
 }
 
 fn part(library: &str) -> Part {
@@ -37,13 +47,68 @@ fn part(library: &str) -> Part {
 fn each_library_reaches_its_own_part() {
     // The one call three libraries share: a service of theirs came or went.
     let shared = [Part::Battery, Part::Brightness, Part::Bluetooth];
-    let recorded = fs::read_to_string(RECORDED).expect("the recorded readouts");
-    for line in recorded.lines() {
+    for line in ALWAYS.lines().chain(UNLOCKED.lines()) {
         let Recorded { library, request } = serde_json::from_str(line).expect("a recorded call");
         let reached = parts(&request);
         assert!(reached.contains(&part(&library)), "{line}");
         assert!(reached.len() == 1 || reached == shared, "{line}");
     }
+}
+
+#[test]
+fn a_locked_desktop_refuses_the_unlocked_calls() {
+    for line in UNLOCKED.lines() {
+        let Recorded { request, .. } = serde_json::from_str(line).expect("a recorded call");
+        assert!(matches!(reach(&request), Reach::Acts), "{line}");
+    }
+}
+
+#[test]
+fn a_near_miss_of_the_mixer_reaches_none() {
+    let near: &[&[&str]] = &[
+        // Without `--`, a name could be read as an option.
+        &["pactl", "set-source-mute", "mic", "0"],
+        &["pactl", "--", "set-source-mute", "mic", "toggle"],
+        &["pactl", "--", "set-source-volume", "mic", "+10%"],
+        &["pactl", "--", "set-default-sink", ""],
+        &["pactl", "--", "set-default-sink", "speakers", "more"],
+        &["pactl", "--", "upload-sample", "/etc/passwd"],
+        &["/tmp/pactl", "--", "set-default-sink", "speakers"],
+        &["parec", "--device=mic"],
+    ];
+    for argv in near {
+        assert_eq!(parts(&spawn(argv)), [], "{argv:?}");
+    }
+}
+
+#[test]
+fn a_meter_reaches_sound() {
+    let meter = SystemRequest::Loudness {
+        source: SoundSource::Stream { index: 0 },
+    };
+    assert_eq!(parts(&meter), [Part::Sound]);
+}
+
+#[test]
+fn only_the_kernels_files_reach_hardware() {
+    let read = |path: &str| SystemRequest::ReadFile {
+        path: path.into(),
+        offset: 0,
+        length: None,
+    };
+    assert_eq!(
+        parts(&read("/sys/class/dmi/id/sys_vendor")),
+        [Part::Hardware]
+    );
+    for outside in ["/sys/../etc/passwd", "/system", "sys/class", "/"] {
+        assert_eq!(parts(&read(outside)), [], "{outside}");
+    }
+    assert_eq!(
+        parts(&SystemRequest::WatchDevices {
+            subsystems: vec!["sound".into()]
+        }),
+        [Part::Hardware]
+    );
 }
 
 #[test]
@@ -54,16 +119,7 @@ fn a_file_a_program_or_another_service_reaches_none() {
             offset: 0,
             length: None,
         },
-        SystemRequest::Spawn {
-            argv: vec![
-                "pactl".into(),
-                "load-module".into(),
-                "module-pipe-sink".into(),
-            ],
-            cwd: None,
-            env: BTreeMap::from([("LC_ALL".into(), "C".into())]),
-            stdin: false,
-        },
+        spawn(&["pactl", "load-module", "module-pipe-sink"]),
         SystemRequest::DbusCall {
             bus: Bus::Session,
             destination: "org.freedesktop.systemd1".into(),

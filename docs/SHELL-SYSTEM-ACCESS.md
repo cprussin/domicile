@@ -137,6 +137,11 @@ sent.match({
 - `displays.sleep()` turns every monitor off until input or
   `displays.wake()`, or one by name until it is woken; see
   [IDLE.md](IDLE.md#sleeping-on-demand).
+- `sound.loudness(source)` streams how loud a microphone, an output or one
+  application's sound is, from 0 to 1, about 20 times a second, for a mixer's
+  meters. The compositor records the source with `parec` and measures it, so
+  the page never gets the sound. A metered microphone shows as in use, so
+  stop when no meter shows.
 - `keyboard.keymaps()` streams the config's keymaps and the active one;
   `keyboard.selectKeymap()` switches to another
   ([SHELL-CONFIG.md](SHELL-CONFIG.md#keyboard)).
@@ -220,7 +225,7 @@ const inbox = await domicile.browser.fetch(
 |---|---|
 | `@domicile-desktop/system-battery` | UPower over D-Bus |
 | `@domicile-desktop/system-backlight` | sysfs, `watch_devices`, logind `SetBrightness`; iio-sensor-proxy's ambient light over D-Bus |
-| `@domicile-desktop/system-audio` | `pactl` and `parec` |
+| `@domicile-desktop/system-audio` | `pactl`; `sound.loudness` for its meters |
 | `@domicile-desktop/system-network` | NetworkManager, iwd or wpa_supplicant over D-Bus; `iwctl` to join a new network on iwd |
 | `@domicile-desktop/system-bluetooth` | BlueZ over D-Bus |
 | `@domicile-desktop/system-media` | MPRIS media players over the session bus |

@@ -736,6 +736,18 @@ export const textFieldSchema = z.object({
 /** Which StatusNotifierItem action a tray click requests. */
 export const trayActionSchema = z.enum(["primary", "secondary", "context"]);
 
+/** What a [`SystemRequest::Loudness`] meters, as the sound server names it. */
+export const soundSourceSchema = z.union([
+  z.object({
+    kind: z.literal("device"),
+    name: z.string(),
+  }),
+  z.object({
+    index: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("stream"),
+  }),
+]);
+
 /** A signal for [`SystemRequest::Kill`]. */
 export const signalSchema = z.enum([
   "hup",
@@ -1008,6 +1020,10 @@ export const systemRequestSchema = z.union([
   z.object({
     call: z.literal("watch_devices"),
     subsystems: z.array(z.string()),
+  }),
+  z.object({
+    call: z.literal("loudness"),
+    source: soundSourceSchema,
   }),
   z.object({
     call: z.literal("unwatch"),
@@ -2627,6 +2643,10 @@ export const systemEventSchema = z.union([
   z.object({
     kind: z.literal("changed"),
     path: z.string(),
+  }),
+  z.object({
+    kind: z.literal("loudness"),
+    peak: z.number().int().min(0).max(65_535),
   }),
   z.object({
     kind: z.literal("device_changed"),

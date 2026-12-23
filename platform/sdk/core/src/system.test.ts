@@ -7,6 +7,7 @@ import { InhibitorAction } from "./inhibitor-action";
 import { KeymapChoice } from "./keymap-choice";
 import { Orientation } from "./portal";
 import { PreviewedWindow } from "./previewed-window";
+import { SoundSource } from "./sound-source";
 import type { SystemError } from "./system";
 import {
   Bus,
@@ -930,6 +931,39 @@ describe("print dialogs' pages", () => {
     ]);
     expect(await drawing).toStrictEqual(Ok({ document: 2, pages }));
     expect(await page).toStrictEqual(Ok("data:image/png;base64,AA=="));
+  });
+});
+
+describe("loudness", () => {
+  it("streams how loud a microphone is, from 0 to 1", async () => {
+    const host = new FakeHost();
+    const metering = system(host).loudness(SoundSource.Device("mic"));
+    host.reply(1, { kind: "started" });
+    const meter = started(await metering);
+    host.event(1, { kind: "loudness", peak: 250 });
+    host.event(1, { kind: "loudness", peak: 1000 });
+    meter.stop();
+    host.end(1, { kind: "stopped" });
+
+    expect(await Array.fromAsync(meter.items)).toStrictEqual([0.25, 1]);
+    expect(host.calls).toStrictEqual([
+      [1, { call: "loudness", source: { kind: "device", name: "mic" } }],
+      [1, { call: "unwatch" }],
+    ]);
+  });
+
+  it("names a stream by its index, and fails without a recorder", async () => {
+    const host = new FakeHost();
+    const metering = system(host).loudness(SoundSource.Stream(4));
+    const error = { kind: "not_found", message: "no parec" } as const;
+    host.reply(1, { error, kind: "failed" });
+
+    expect(host.calls).toStrictEqual([
+      [1, { call: "loudness", source: { index: 4, kind: "stream" } }],
+    ]);
+    expect(await metering).toStrictEqual(
+      Err({ kind: SystemErrorKind.NotFound, message: "no parec" }),
+    );
   });
 });
 

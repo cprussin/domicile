@@ -8,6 +8,8 @@ import type { Files } from "./files";
 import { fileCalls } from "./files";
 import type { Processes } from "./processes";
 import { processCalls } from "./processes";
+import type { Sound } from "./sound";
+import { sound } from "./sound";
 import { system } from "./system-calls";
 
 /** What the compositor answers an app: anything else fails `permission_denied`. */
@@ -17,6 +19,7 @@ export type AppDomicile = {
   readonly files: Omit<Files, "search">;
   /** {@link Processes} without `launch`, which only a shell has. */
   readonly processes: Omit<Processes, "launch">;
+  readonly sound: Sound;
 };
 
 /** The desktop an app's `host` reaches. Build one per host. */
@@ -26,5 +29,6 @@ export const appDesktop = (host: DomicileAppHost): AppDomicile => {
     dbus: dbus(calls),
     files: fileCalls(calls),
     processes: processCalls(calls),
+    sound: sound(calls),
   };
 };

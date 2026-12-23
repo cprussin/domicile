@@ -1,6 +1,6 @@
 import type { Microphone } from "@domicile-desktop/manganese-portal-dialog/portal-dialog-props";
+import { SoundSourceKind } from "@domicile-desktop/sdk/sound-source";
 import type { Audio } from "@domicile-desktop/system-audio/audio";
-import { MeterKind } from "@domicile-desktop/system-audio/audio";
 
 /**
  * The microphones the screen recording offers: each input, by the node its
@@ -16,7 +16,7 @@ export const recordingMicrophones = (
         .filter((input) => !input.monitor && !input.filtered)
         .map((input) => {
           const meter = audio.meters.get(input.id);
-          if (meter?.kind === MeterKind.Source) {
+          if (meter?.kind === SoundSourceKind.Device) {
             return {
               default: input.default,
               description: input.description,

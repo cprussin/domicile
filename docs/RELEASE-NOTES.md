@@ -25,6 +25,9 @@ in the manganese desktop is in
 - An error names your own file and line, not the built shell's, in `domicile logs` and in `domicile load-shell`'s answer. [A shell's logs](LOGGING.md#a-shells-logs)
 - A misspelled import of one of Domicile's packages says which file has it. [Packaging](SHELL-PACKAGING.md)
 - `console.log` of an object in a shell prints what is in it, not `[object Object]`. [A shell's logs](LOGGING.md#a-shells-logs)
+### Narrow access to the system
+Reach one part of the system instead of running a program for it, so a shell can do its job with less power over the desk.
+- `domicile.sound.loudness(source)` streams how loud a microphone, output or application is, for a mixer's meters, without giving your shell its sound. [Page API](SHELL-SYSTEM-ACCESS.md#page-api)
 - Sharing or recording a large monitor with an app that can't take frames on the GPU no longer holds up the desktop: the compositor reads and copies those frames beside its main thread.
 - Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](architecture/ELECTRON-APPS.md)
 ## 1.5.0

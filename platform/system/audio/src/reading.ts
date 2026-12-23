@@ -5,6 +5,7 @@
 
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
+import { SoundSource } from "@domicile-desktop/sdk/sound-source";
 import { z } from "zod";
 
 import type {
@@ -14,7 +15,6 @@ import type {
   AudioLink,
   AudioStream,
 } from "./audio";
-import { Meter } from "./audio";
 import { Target, targetId } from "./ids";
 import { pactlNames } from "./pactl-names";
 
@@ -247,15 +247,15 @@ const audioOf = (info: Info, list: List): Audio => {
 };
 
 /** An output's monitor source (if any), an input itself, or a stream. */
-const meters = (list: List): ReadonlyMap<string, Meter> =>
-  new Map<string, Meter>([
+const meters = (list: List): ReadonlyMap<string, SoundSource> =>
+  new Map<string, SoundSource>([
     ...list.sinks.flatMap((sink) =>
       sink.monitor_source === undefined || sink.monitor_source === null
         ? []
         : [
             [
               targetId(Target.Output, sink.name),
-              Meter.Source(sink.monitor_source),
+              SoundSource.Device(sink.monitor_source),
             ] as const,
           ],
     ),
@@ -263,14 +263,14 @@ const meters = (list: List): ReadonlyMap<string, Meter> =>
       (source) =>
         [
           targetId(Target.Input, source.name),
-          Meter.Source(source.name),
+          SoundSource.Device(source.name),
         ] as const,
     ),
     ...list.sink_inputs.map(
       (playing) =>
         [
           targetId(Target.Playback, playing.index),
-          Meter.Stream(playing.index),
+          SoundSource.Stream(playing.index),
         ] as const,
     ),
   ]);

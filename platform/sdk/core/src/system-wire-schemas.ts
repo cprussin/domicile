@@ -372,6 +372,10 @@ export const systemEventSchema = z.union([
     path: z.string(),
   }),
   z.object({
+    kind: z.literal("loudness"),
+    peak: z.number().int().min(0).max(65_535),
+  }),
+  z.object({
     kind: z.literal("device_changed"),
     subsystem: z.string(),
   }),

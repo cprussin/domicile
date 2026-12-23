@@ -2970,6 +2970,12 @@ pub enum SystemRequest {
     /// [`SystemReply::Started`], then a [`SystemEvent::DeviceChanged`] per
     /// change.
     WatchDevices { subsystems: Vec<String> },
+    /// Report how loud `source` is, as a mixer's meter shows it, and nothing
+    /// else of its sound. Answered with [`SystemReply::Started`], then a
+    /// [`SystemEvent::Loudness`] twenty times a second while it sounds.
+    /// [`SystemRequest::Unwatch`] ends it. A microphone shows as in use while
+    /// it is metered.
+    Loudness { source: SoundSource },
     /// End the watch or D-Bus match with this id. It ends with
     /// [`SystemEnd::Stopped`].
     Unwatch,
@@ -3630,6 +3636,16 @@ pub enum FileType {
     Other,
 }
 
+/// What a [`SystemRequest::Loudness`] meters, as the sound server names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SoundSource {
+    /// A source by its name: a microphone, or an output's monitor.
+    Device { name: String },
+    /// What an application plays, by its stream's index.
+    Stream { index: u32 },
+}
+
 /// Something a running watch or process produced.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -3640,6 +3656,9 @@ pub enum SystemEvent {
     /// The watched file, or an entry of the watched directory, changed.
     /// `path` is absolute.
     Changed { path: String },
+    /// The loudest sample a metered source played or picked up since the last
+    /// one, from 0 to 1000.
+    Loudness { peak: u16 },
     /// A device of the watched `subsystem` was added, removed or changed.
     DeviceChanged { subsystem: String },
     /// The bus closed a D-Bus match's connection, and the match has joined it

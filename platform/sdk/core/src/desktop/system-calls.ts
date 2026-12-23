@@ -28,6 +28,8 @@ import type {
   ShellCommand,
   ShellCommandHelp,
 } from "../shell-command";
+import type { SoundSource } from "../sound-source";
+import { SoundSourceKind } from "../sound-source";
 import type {
   AppName,
   ByteRange,
@@ -104,6 +106,14 @@ export type System = {
   watchDevices: (
     subsystems: string[],
   ) => Promise<Result<Listening<Listened<string>>, SystemError>>;
+  /**
+   * How loud `source` is, from 0 to 1, about twenty times a second: the
+   * loudest it was since the last item. A microphone shows as in use while it
+   * is metered, so stop when no meter shows. Refused while the desktop is locked.
+   */
+  loudness: (
+    source: SoundSource,
+  ) => Promise<Result<Listening<number>, SystemError>>;
   /**
    * The applications installed on the desk, by desktop file ID, from the
    * desktop entries in the XDG data directories: an ID in an earlier
@@ -595,6 +605,13 @@ export const system = (host: SystemHost): System => {
     loginForm: (appId) =>
       oneShot(calls, { app_id: appId, call: "login_form" }, (reply) =>
         reply.kind === "login_form" ? loginFormOf(reply) : unexpected(reply),
+      ),
+    loudness: (source) =>
+      listening(
+        calls,
+        { call: "loudness", source: wireSoundSource(source) },
+        (event) =>
+          event.kind === "loudness" ? event.peak / 1000 : unexpected(event),
       ),
     openers: (path) =>
       oneShot(calls, { call: "openers", path }, (reply) =>
@@ -1187,6 +1204,16 @@ const stopOf = (end: End): Result<"stopped", SystemError> => {
     case "exited": {
       return unexpected(end);
     }
+  }
+};
+
+/** `source` as a `loudness` call names it. */
+const wireSoundSource = (source: SoundSource) => {
+  switch (source.kind) {
+    case SoundSourceKind.Device:
+      return { kind: "device", name: source.name };
+    case SoundSourceKind.Stream:
+      return { index: source.index, kind: "stream" };
   }
 };
 
