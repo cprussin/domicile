@@ -72,6 +72,11 @@ describe("portalFileChooser", () => {
     });
   });
 
+  it("asks for a color card's data, whatever its ending", async () => {
+    const { chooser } = answering(chose("file:///home/me/R190808.txt"));
+    expect(await chooser.openCardData()).toBe("/home/me/R190808.txt");
+  });
+
   it("asks for one folder for several files", async () => {
     const { call, chooser } = answering(
       chose("file:///tmp/1.jpg", "file:///tmp/2.jpg"),

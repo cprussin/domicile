@@ -3,16 +3,18 @@
 //! Domicile's state folder, so pages not yet saved are there after a crash.
 
 use std::fs::{DirBuilder, File};
-use std::io::BufWriter;
+use std::io::{BufWriter, Write as _};
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use tempfile::NamedTempFile;
 use thiserror::Error;
 
 pub struct Folder {
     pages: PathBuf,
     sent: PathBuf,
+    profiles: PathBuf,
 }
 
 /// How long what no one asks to keep is kept: the app may be open twice, and
@@ -35,8 +37,9 @@ impl Folder {
         let folder = Self {
             pages: path.join("pages"),
             sent: path.join("sent"),
+            profiles: path.join("profiles"),
         };
-        for path in [&folder.pages, &folder.sent] {
+        for path in [&folder.pages, &folder.sent, &folder.profiles] {
             DirBuilder::new().recursive(true).mode(0o700).create(path)?;
         }
         Ok(folder)
@@ -50,6 +53,33 @@ impl Folder {
         } else {
             self.sent.join(path.file_name().unwrap_or_default())
         }
+    }
+
+    /// Keeps a color profile until the user deletes it, in the place of one
+    /// with the same name.
+    pub fn add_profile(&self, name: &str, profile: &[u8]) -> Result<PathBuf, FolderError> {
+        let name: String = name
+            .chars()
+            .map(|c| if c == '/' || c.is_control() { ' ' } else { c })
+            .collect();
+        let path = self.profiles.join(format!("{}.icc", name.trim()));
+        let mut file = NamedTempFile::new_in(&self.profiles)?;
+        file.write_all(profile)?;
+        file.persist(&path).map_err(|why| why.error)?;
+        Ok(path)
+    }
+
+    /// The color profiles kept, by name.
+    pub fn profiles(&self) -> Result<Vec<PathBuf>, FolderError> {
+        let mut paths = Vec::new();
+        for entry in std::fs::read_dir(&self.profiles)? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|end| end == "icc") {
+                paths.push(path);
+            }
+        }
+        paths.sort();
+        Ok(paths)
     }
 
     /// Deletes the old pages that are not in `keep`, and the old files sent.
@@ -97,7 +127,6 @@ impl Folder {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write as _;
     use std::os::unix::fs::PermissionsExt as _;
 
     use super::*;
@@ -125,6 +154,19 @@ mod tests {
         assert_eq!(std::fs::read(&first).expect("it is there"), b"first");
         folder.remove(&first).expect("removed");
         assert!(!first.exists() && second.exists());
+    }
+
+    #[test]
+    fn a_profile_takes_the_place_of_one_with_its_name() {
+        let (_home, folder) = folder();
+        let add = |name: &str, profile: &[u8]| folder.add_profile(name, profile).expect("kept");
+        let film = add("Film", b"old");
+        assert_eq!(add("Film", b"new"), film);
+        assert_eq!(std::fs::read(&film).expect("it is there"), b"new");
+        // It stays in the folder, whatever the name says.
+        let climbing = add("../Glass/2026 ", b"glass");
+        assert_eq!(climbing, folder.profiles.join(".. Glass 2026.icc"));
+        assert_eq!(folder.profiles().expect("a list"), [climbing, film]);
     }
 
     #[test]

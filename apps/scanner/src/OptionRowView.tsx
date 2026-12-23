@@ -180,12 +180,12 @@ const RowControl = ({
       return (
         <Button
           disabled={disabled}
-          label={`Run ${title}`}
+          label={`${control.label} ${title}`}
           onClick={control.onPress}
           size="sm"
           variant="outline"
         >
-          Run
+          {control.label}
         </Button>
       );
     }

@@ -511,6 +511,43 @@ fn it_ends_when_the_app_does() {
     assert!(status.success());
 }
 
+#[test]
+fn a_page_without_a_color_card_makes_no_profile() {
+    let mut app = App::start();
+    let options = app.open();
+    app.set(&options, "mode", json!({"type": "text", "text": "Color"}));
+    let (scanned, _) = app.scan();
+    let page = &scanned["page"]["path"];
+    let files = TempDir::new().expect("a temporary folder");
+    let (data, letter) = (files.path().join("card.txt"), files.path().join("a.txt"));
+    let grays = (0..24).map(|at| format!("GS{at}"));
+    let colors = ('A'..='L').flat_map(|row| (1..=22).map(move |at| format!("{row}{at}")));
+    let lines: Vec<String> = colors
+        .chain(grays)
+        .enumerate()
+        .map(|(at, name)| format!("{name} {0} {0} {0}", at % 90))
+        .collect();
+    let columns = "BEGIN_DATA_FORMAT\nSAMPLE_ID XYZ_X XYZ_Y XYZ_Z\nEND_DATA_FORMAT";
+    let list = format!("{columns}\nBEGIN_DATA\n{}\nEND_DATA\n", lines.join("\n"));
+    std::fs::write(&data, list).expect("written");
+    std::fs::write(&letter, "Dear reader,").expect("written");
+
+    let found = app.ask(json!({"type": "find_card", "from": page, "data": data}));
+    assert_eq!(
+        found,
+        json!({"type": "card", "corners": null, "id": found["id"]})
+    );
+    let refused = app.ask(json!({"type": "find_card", "from": page, "data": letter}));
+    assert_eq!(refused["trouble"], "not_a_card_file");
+    let corners = json!([{"x": 0, "y": 0}, {"x": 1, "y": 0}, {"x": 1, "y": 1}, {"x": 0, "y": 1}]);
+    let refused = app.ask(
+        json!({"type": "make_profile", "from": page, "data": data, "corners": corners, "name": "Mine"}),
+    );
+    assert_eq!(refused["trouble"], "card_amiss");
+    let profiles = app.ask(json!({"type": "profiles"}));
+    assert_eq!(profiles["paths"], json!([]));
+}
+
 /// The app's end of a running service.
 struct App {
     service: Child,

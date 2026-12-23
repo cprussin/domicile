@@ -5,11 +5,14 @@
 //! The app and the service exchange [`domicile_control::framed_json`]
 //! messages over the service's stdin and stdout, as with
 //! `domicile-app-host`. [`wire`] is what they say, and [`service`] answers
-//! it from [`sane`], from [`picture`] for the pages it has scanned, and from
-//! [`saving`] for the files made of them.
+//! it from [`sane`], from [`picture`] for the pages it has scanned, from [`card`]
+//! for a scanned color card, and from [`saving`] for the files made of pages.
 
 pub mod adding;
+pub mod card;
 pub mod folder;
+mod icc;
+mod matrix;
 pub mod picture;
 pub mod raster;
 pub mod sane;

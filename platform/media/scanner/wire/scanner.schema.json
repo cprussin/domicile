@@ -66,6 +66,64 @@
         "angle"
       ]
     },
+    "CardColor": {
+      "description": "One color of a card, in sRGB: `#` and six hex digits each.",
+      "type": "object",
+      "properties": {
+        "after": {
+          "description": "As the profile puts it right.",
+          "type": "string"
+        },
+        "before": {
+          "description": "As the scanner sent it.",
+          "type": "string"
+        },
+        "column": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "known": {
+          "description": "As its maker measured it.",
+          "type": "string"
+        },
+        "row": {
+          "description": "Its row, from 0. The grays under the rows have none.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "row",
+        "column",
+        "known",
+        "before",
+        "after"
+      ]
+    },
+    "CardDifference": {
+      "description": "How far a scan's colors are from a card's, by CIEDE2000: 1 is about the\nleast a person can see.",
+      "type": "object",
+      "properties": {
+        "largest": {
+          "type": "number",
+          "format": "double"
+        },
+        "usual": {
+          "description": "The mean.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "usual",
+        "largest"
+      ]
+    },
     "Clash": {
       "description": "What to do about a file that is there already.",
       "oneOf": [
@@ -973,6 +1031,94 @@
           ]
         },
         {
+          "description": "The card's corners as [`ScannerRequest::MeasureCard`] takes them, or\n`None` when no card shows.",
+          "type": "object",
+          "properties": {
+            "corners": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/$defs/Spot"
+              },
+              "maxItems": 4,
+              "minItems": 4
+            },
+            "type": {
+              "type": "string",
+              "const": "card"
+            }
+          },
+          "required": [
+            "type",
+            "corners"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "after": {
+              "$ref": "#/$defs/CardDifference"
+            },
+            "before": {
+              "$ref": "#/$defs/CardDifference"
+            },
+            "colors": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/CardColor"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "card_measured"
+            }
+          },
+          "required": [
+            "type",
+            "colors",
+            "before",
+            "after"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "profile_made"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "description": "In order of their names.",
+          "type": "object",
+          "properties": {
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "profiles"
+            }
+          },
+          "required": [
+            "type",
+            "paths"
+          ]
+        },
+        {
           "description": "The file's pages, in order, or the blank one.",
           "type": "object",
           "properties": {
@@ -1352,6 +1498,104 @@
           ]
         },
         {
+          "description": "Looks for an IT8 color card on the page at `from`, whose maker's data\nfile is at `data`.",
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "find_card"
+            }
+          },
+          "required": [
+            "type",
+            "from",
+            "data"
+          ]
+        },
+        {
+          "description": "Measures the card on the page at `from`, as a profile made from it\nwould put it right. `corners` go round the card's frame,\ngray strip included, clockwise from the corner by its first color.",
+          "type": "object",
+          "properties": {
+            "corners": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Spot"
+              },
+              "maxItems": 4,
+              "minItems": 4
+            },
+            "data": {
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "measure_card"
+            }
+          },
+          "required": [
+            "type",
+            "from",
+            "data",
+            "corners"
+          ]
+        },
+        {
+          "description": "Makes the scanner's color profile from the card, as\n[`ScannerRequest::MeasureCard`] measures it. It takes the place of one\nmade with the same name.",
+          "type": "object",
+          "properties": {
+            "corners": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Spot"
+              },
+              "maxItems": 4,
+              "minItems": 4
+            },
+            "data": {
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "make_profile"
+            }
+          },
+          "required": [
+            "type",
+            "from",
+            "data",
+            "corners",
+            "name"
+          ]
+        },
+        {
+          "description": "Lists the color profiles made from cards.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "profiles"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "Reads the open scanner's options again, as its own buttons are among\nthem.",
           "type": "object",
           "properties": {
@@ -1507,6 +1751,24 @@
         }
       ]
     },
+    "Spot": {
+      "description": "A point on a page, in shares of its width and height.",
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ]
+    },
     "TextRead": {
       "description": "What came of reading a page's text.",
       "oneOf": [
@@ -1577,6 +1839,21 @@
           "description": "This user may not save in the folder.",
           "type": "string",
           "const": "folder_closed"
+        },
+        {
+          "description": "The file does not list a color card's colors.",
+          "type": "string",
+          "const": "not_a_card_file"
+        },
+        {
+          "description": "The scan does not show the card where its corners are.",
+          "type": "string",
+          "const": "card_amiss"
+        },
+        {
+          "description": "The scan is too bright to tell the card's light colors apart.",
+          "type": "string",
+          "const": "card_too_bright"
         },
         {
           "description": "Anything else.",

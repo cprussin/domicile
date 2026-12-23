@@ -224,6 +224,27 @@ export type ScannerRequest =
       type: "find_upright";
     }
   | {
+      data: string;
+      from: string;
+      type: "find_card";
+    }
+  | {
+      corners: readonly Spot[];
+      data: string;
+      from: string;
+      type: "measure_card";
+    }
+  | {
+      corners: readonly Spot[];
+      data: string;
+      from: string;
+      name: string;
+      type: "make_profile";
+    }
+  | {
+      type: "profiles";
+    }
+  | {
       type: "refresh";
     }
   | {
@@ -254,6 +275,12 @@ export type ScannerRequest =
 
 /** How far pages are shrunk. */
 export type Shrink = "balanced" | "smallest" | "lossless" | "off";
+
+/** A point on a page, in shares of its width and height. */
+export type Spot = {
+  x: number;
+  y: number;
+};
 
 /** Quarter turns clockwise. */
 export type Turns = "none" | "right" | "half" | "left";

@@ -194,6 +194,11 @@ impl Picture {
         u32::try_from(self.height).expect("a PNG's height")
     }
 
+    /// A copy with its longer side at most `longest` pixels.
+    pub fn shrunk(&self, longest: u32) -> Self {
+        geometry::shrunk(self.clone(), Some(longest)).0
+    }
+
     /// Whether it is gray, and has one sample a pixel.
     pub fn is_gray(&self) -> bool {
         self.channels == 1
@@ -281,7 +286,8 @@ impl Picture {
         self.width * self.channels
     }
 
-    fn pixel(&self, x: usize, y: usize) -> &[u16] {
+    /// The samples of one pixel.
+    pub fn pixel(&self, x: usize, y: usize) -> &[u16] {
         let at = y * self.row() + x * self.channels;
         &self.samples[at..at + self.channels]
     }

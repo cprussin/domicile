@@ -46,6 +46,29 @@ describe(spawnedScannerService, () => {
     expect(await asked.done).toEqual(Scanned.Canceled());
   });
 
+  it("finds a color card and makes a profile from it", async () => {
+    const at = (x: number, y: number) => ({ x, y });
+    const corners = [at(0, 0), at(1, 0), at(1, 1), at(0, 1)] as const;
+    const card = { corners, data: "/home/me/card.txt", from: "/pages/1.png" };
+    const { asked, hosts } = await asking((service) =>
+      Promise.all([
+        service.findCard("/pages/1.png", "/home/me/card.txt"),
+        service.findCard("/pages/2.png", "/home/me/card.txt"),
+        service.makeProfile({ ...card, name: "Mine" }),
+      ]),
+    );
+    expect(hosts[0]?.sent[2]).toEqual({
+      ...card,
+      id: 3,
+      name: "Mine",
+      type: "make_profile",
+    });
+    hosts[0]?.answer({ corners, id: 1, type: "card" });
+    hosts[0]?.answer({ corners: null, id: 2, type: "card" });
+    hosts[0]?.answer({ id: 3, path: "/p/Mine.icc", type: "profile_made" });
+    expect(await asked).toEqual([[...corners], undefined, "/p/Mine.icc"]);
+  });
+
   it("adds pages from a file, blank ones, and deletes old ones", async () => {
     const { asked, hosts } = await asking((service) =>
       Promise.all([

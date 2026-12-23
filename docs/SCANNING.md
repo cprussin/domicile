@@ -54,6 +54,7 @@ Scanner page ─ spawn, stdio ─▶ domicile-scanner ─▶ SANE ─▶ the sca
 |---|---|
 | `pages/` | Each page as scanned, a PNG. Edits are settings over it, so nothing is lost until it is saved. |
 | `sent/` | Files made to mail, open, fax or copy. |
+| `profiles/` | Color profiles made from color cards. Kept until you delete them. |
 
 - Unsaved pages come back when the app opens again. **Automation** turns that
   off.
@@ -67,6 +68,15 @@ Scanner page ─ spawn, stdio ─▶ domicile-scanner ─▶ SANE ─▶ the sca
   its colors and photos, a small JPEG.
 - Tesseract's words go under the picture as invisible text.
 - **Without loss**, in **File options**, keeps every dot instead.
+
+### Color cards
+
+**Match with a color card**, under **Advanced**, makes the scanner's ICC
+profile from a scan of an IT8.7 card and the data file its maker gives.
+
+- The card is found by its colors, however it lies; you can move its corners.
+- The profile is a curve for each of red, green and blue, and a matrix.
+- The difference shown is CIEDE2000: under 2 is hard to see.
 
 ## Key decisions
 

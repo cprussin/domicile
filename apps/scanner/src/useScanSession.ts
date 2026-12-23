@@ -7,8 +7,14 @@ import { boxForPaper } from "./boxes";
 import { flipsStack, glassOf } from "./driver";
 import type { Preset } from "./presets";
 import { DOCUMENT_PRESET } from "./presets";
-import type { Follow, Preview, ScanJob, ScannedPage } from "./scan-job";
-import { findBoxes, scanPages, takePreview } from "./scan-job";
+import type {
+  Follow,
+  Preview,
+  ScanJob,
+  ScannedCard,
+  ScannedPage,
+} from "./scan-job";
+import { findBoxes, scanCard, scanPages, takePreview } from "./scan-job";
 import type { ScannerOption, ScannerService } from "./scanner-service";
 import type { Value } from "./scanner-wire-types";
 import type { Settings } from "./settings";
@@ -77,6 +83,8 @@ export type ScanSession = {
    * once no more are to come.
    */
   scan: (preset?: Preset) => Promise<boolean>;
+  /** Scans a color card, or gives `undefined` if stopped or it failed. */
+  scanCard: () => Promise<ScannedCard | undefined>;
   /** Whether a scan waits for the user, or goes on until they stop it. */
   needsUser: boolean;
   /** Stops the scan under way, or the wait for the next. */
@@ -343,6 +351,8 @@ export const useScanSession = ({
     return pages > 0;
   };
 
+  const selected = boxes.find(({ id }) => id === bed.selected) ?? boxes[0];
+
   const refresh = useCallback(async () => {
     const read = await service.refresh();
     setOptions(read);
@@ -400,10 +410,16 @@ export const useScanSession = ({
       resume.current?.();
     },
     scan,
+    scanCard: () =>
+      work(
+        (percent) => Busy.Scanning(percent, 0),
+        "Can't scan the card",
+        (follow) => scanCard({ follow, options, service, settings }, selected),
+      ),
     select: (selected) => {
       changeBed({ selected });
     },
-    selected: boxes.find(({ id }) => id === bed.selected) ?? boxes[0],
+    selected,
     setDriver: (option, value) => {
       setSettings({
         ...settings,

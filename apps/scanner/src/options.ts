@@ -26,6 +26,10 @@ export type Context = {
   press: (option: ScannerOption) => void;
   /** Asks the user for a color profile and sets it. */
   chooseProfile: () => void;
+  /** The paths of the profiles made from color cards. */
+  profiles: readonly string[];
+  /** Makes a profile from a color card. */
+  matchCard: () => void;
 };
 
 /** All rows, in the order they show. */
@@ -410,6 +414,8 @@ const advancedRows = (context: Context): OptionRow[] => {
 const profileRows = ({
   change,
   chooseProfile,
+  matchCard,
+  profiles,
   settings,
 }: Context): OptionRow[] => {
   const set = setterFor(settings, change);
@@ -419,14 +425,12 @@ const profileRows = ({
       control: Control.Pick({
         choices: [
           { id: BUILT_IN, label: "Built in" },
-          ...(profile === undefined
-            ? []
-            : [
-                {
-                  id: profile,
-                  label: profile.slice(profile.lastIndexOf("/") + 1),
-                },
-              ]),
+          ...[
+            ...new Set([
+              ...profiles,
+              ...(profile === undefined ? [] : [profile]),
+            ]),
+          ].map((path) => ({ id: path, label: profileName(path) })),
           { id: OTHER_PROFILE, label: "Choose a file…" },
         ],
         onChange: (id) => {
@@ -444,6 +448,15 @@ const profileRows = ({
       section: Section.Advanced,
       title: "Scanner profile",
       words: "icc icm color management",
+    },
+    {
+      control: Control.Press(matchCard, "Start"),
+      fold: MATCHING,
+      hint: "Scan an IT8 card to make a profile.",
+      id: "match-card",
+      section: Section.Advanced,
+      title: "Match with a color card",
+      words: "calibrate it8 target",
     },
     ...when(profile !== undefined, {
       control: Control.Pick(set.choice("intent", INTENTS)),
@@ -464,6 +477,10 @@ const profileRows = ({
     }),
   ];
 };
+
+/** A profile's file name, without its ending. */
+const profileName = (path: string): string =>
+  path.slice(path.lastIndexOf("/") + 1).replace(/\.ic[cm]$/iu, "");
 
 /** Not paths, which are what the other choices are. */
 const BUILT_IN = "built-in";

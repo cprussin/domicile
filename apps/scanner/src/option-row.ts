@@ -53,8 +53,9 @@ export const Control = {
   Levels: () => ({ kind: ControlKind.Levels as const }),
   Pick: (chosen: Chosen) => ({ kind: ControlKind.Pick as const, ...chosen }),
   /** A button that does something. */
-  Press: (onPress: () => void) => ({
+  Press: (onPress: () => void, label = "Run") => ({
     kind: ControlKind.Press as const,
+    label,
     onPress,
   }),
   /** Text shown as dots. */
