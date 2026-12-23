@@ -191,6 +191,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Notifications clear when you switch to the window they came from, Claude Desktop's included.
 - Running out of memory closes a page, not the whole desktop.
 - Notifications clear when you switch to the window they came from.
+- Dozens of notifications arriving at once with the drawer open hold up the desktop for less time.
 - Claude Desktop's notifications clear when you switch to its window.
 - Many notifications waiting at once no longer freeze the desktop.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.

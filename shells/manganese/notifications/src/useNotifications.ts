@@ -2,13 +2,14 @@ import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { Notification } from "@domicile-desktop/sdk/notification";
 import type { ToastManager } from "@domicile-desktop/sdk-component-library/Toaster";
 import { watchHost } from "@domicile-desktop/sdk-react/watch-host";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { arrivals } from "./arrivals";
 import type { PauseLength } from "./pause";
 import { pauseEnd } from "./pause";
 import type { Pause } from "./stored-pause";
 import { storedPause, storePause } from "./stored-pause";
 import { toastTimeout } from "./toast-timeout";
+import { unchanged } from "./unchanged";
 
 export type NotificationCenter = {
   /** Every uncleared notification, newest first. */
@@ -95,7 +96,10 @@ export const useNotifications = (
       if (duplicates.length > 0) {
         domicile.notifications.dismiss(duplicates);
       }
-      const items = sent.filter(({ id }) => !duplicates.includes(id));
+      const items = unchanged(
+        told.current ?? [],
+        sent.filter(({ id }) => !duplicates.includes(id)),
+      );
       for (const arrived of arrivals(told.current, items).filter(
         ({ urgency }) => !quiet.current || urgency === "critical",
       )) {
@@ -179,10 +183,13 @@ export const useNotifications = (
     [domicile],
   );
 
+  // The same list until it changes, so the memoized drawer isn't drawn again.
+  const items = useMemo(() => desk.items.toReversed(), [desk.items]);
+
   return {
     dismiss,
     invoke,
-    items: desk.items.toReversed(),
+    items,
     pause,
     pauseFor,
     read,

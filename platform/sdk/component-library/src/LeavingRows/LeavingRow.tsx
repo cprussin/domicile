@@ -6,10 +6,12 @@ import "../stylesheet";
 
 /** How a row comes and goes. See `useLeavingRows`. */
 export type RowMotion = {
-  /** It came in while its list showed, so it slides in. */
+  /** It came in while its list showed, and slides in. */
   arriving: boolean;
   /** Where it is in animating out, while it does. */
   leaving: Leaving | undefined;
+  /** It has slid in. */
+  onArrived: () => void;
   /** How far it rises, in pixels, over the slid out rows above it. */
   rise: number;
   /** It has slid out, and takes `room` pixels, which the rows below rise over. */
@@ -38,7 +40,7 @@ type Props = {
  */
 export const LeavingRow = ({
   children,
-  motion: { arriving, leaving, onClosed, onSlid, rise },
+  motion: { arriving, leaving, onArrived, onClosed, onSlid, rise },
   surface = "plain",
 }: Props) => (
   <li
@@ -55,6 +57,8 @@ export const LeavingRow = ({
     onTransitionEnd={(event) => {
       if (leaving !== undefined) {
         leaveStep(event, leaving, onSlid, onClosed);
+      } else if (arriving && bodySlid(event)) {
+        onArrived();
       }
     }}
     style={motionVars(leaving, rise)}
@@ -150,6 +154,14 @@ const motionVars = (
   ...(rise === 0 ? {} : { "--rise": `${rise}px` }),
 });
 
+/** Whether `event` is the row's body having slid, in or out. */
+const bodySlid = ({
+  currentTarget,
+  propertyName,
+  target,
+}: TransitionEvent<HTMLLIElement>): boolean =>
+  target === currentTarget.firstElementChild && propertyName === "transform";
+
 /**
  * Moves a leaving row on as one of its transitions ends: from sliding out to
  * closing once its body has slid, then to closed once its own collapse ends.
@@ -161,11 +173,7 @@ const leaveStep = (
   onClosed: () => void,
 ) => {
   const row = event.currentTarget;
-  if (
-    room === undefined &&
-    event.target === row.firstElementChild &&
-    event.propertyName === "transform"
-  ) {
+  if (room === undefined && bodySlid(event)) {
     onSlid(roomOf(row));
   } else if (
     room !== undefined &&

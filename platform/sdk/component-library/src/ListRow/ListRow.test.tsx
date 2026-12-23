@@ -286,6 +286,7 @@ describe(ListRow, () => {
     const STAYING: RowMotion = {
       arriving: false,
       leaving: undefined,
+      onArrived: () => undefined,
       onClosed: () => undefined,
       onSlid: () => undefined,
       rise: 0,
