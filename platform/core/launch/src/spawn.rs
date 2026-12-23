@@ -352,9 +352,10 @@ pub fn compositor(
         args.push("--scope-clients".into());
         args.push("yes".into());
     }
-    Spawn {
+    compositor_with(
+        compositor,
         args,
-        env: vec![
+        vec![
             (VARIABLE.to_string(), runtime.control.clone().into()),
             (
                 ELECTRON_VARIABLE.to_string(),
@@ -376,6 +377,18 @@ pub fn compositor(
                     .into(),
             ),
         ],
+    )
+}
+
+/// The compositor's program, run with `args`.
+pub fn compositor_with(
+    compositor: &Path,
+    args: Vec<OsString>,
+    env: Vec<(String, OsString)>,
+) -> Spawn {
+    Spawn {
+        args,
+        env,
         program: compositor.to_path_buf(),
     }
 }

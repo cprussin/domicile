@@ -21,13 +21,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use domicile_host::system::Reach;
+use domicile_host::unlock_backoff::Backoff;
 use domicile_host::unlock_refusals::Refused;
 use domicile_launch::kept_lock::LockKeeper;
 use domicile_protocol::{HostMessage, Passphrase, UnlockRefusal};
 
 use crate::chrome_connection::ConnectionRequest;
 use crate::client_requests::ClientRequest;
-use crate::unlock_backoff::Backoff;
 
 /// How long the shell gets to draw its lock screen before the screens go dark
 /// or the machine sleeps. Otherwise the unlocked desktop shows on waking until
@@ -74,7 +74,7 @@ pub enum Offer {
     /// The desktop is not locked. The page's state is out of date.
     NothingToOpen,
     /// Offered during the wait after refused passphrases, so not checked. See
-    /// [`crate::unlock_backoff`].
+    /// [`domicile_host::unlock_backoff`].
     TooSoon(Refused),
 }
 

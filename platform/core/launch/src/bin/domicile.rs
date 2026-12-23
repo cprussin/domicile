@@ -60,6 +60,7 @@ use domicile_launch::compositor_socket::{
 use domicile_launch::config_check::check;
 use domicile_launch::config_path::{config_file, ConfigFile};
 use domicile_launch::config_watch;
+use domicile_launch::console_lock::GuardedConsole;
 use domicile_launch::control::{answer, AgentLetIn, Desktop as ControlDesktop};
 use domicile_launch::control_socket::{serve_one, take, Control, Lenders};
 use domicile_launch::dev::{dev_socket, going_back, loading};
@@ -2289,6 +2290,16 @@ fn desktop(
     let said = SaidSession::new(&platform);
     let sink = Arc::new(Sink::here());
     let kept_lock = Mutex::new(KeptLock::open());
+    // Started from a login shell, whose console this one's end gives back. The
+    // guard runs however this function ends, and after it says why.
+    let _console =
+        (the_engine_takes_input(&platform) && std::io::stdin().is_terminal()).then(|| {
+            GuardedConsole::new(
+                &kept_lock,
+                &components.compositor,
+                compositor_config.as_deref(),
+            )
+        });
     let desktop = Desktop {
         browser: &browser,
         components: &components,

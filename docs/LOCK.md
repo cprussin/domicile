@@ -184,7 +184,7 @@ A reload that changes `lock.pam_service` swaps the verifier
 
 ## Refusals and the wait
 
-`crate::unlock_backoff` counts refused passphrases and makes the compositor
+`domicile_host::unlock_backoff` counts refused passphrases and makes the compositor
 wait before checking the next. The shell cannot skip the wait: it never sees
 the verifier.
 
@@ -223,6 +223,26 @@ The compositor that replaces a crashed one starts as the last one was left.
 - The lock is made before the chrome socket is bound, and a page hears `locked`
   before any window.
 - A compositor started by hand has no launcher, and starts unlocked.
+
+### When the desktop ends locked
+
+A desktop started from a login shell on a console gives that console back when
+it ends. If it ends locked, because its parts kept crashing or somebody pressed
+Ctrl+C between two of them, `domicile` asks for the password there first
+(`domicile_launch::console_lock`).
+
+- The compositor's program checks each password, run with
+  `--check-console-passphrase`, against the config's `lock.pam_service`. If the
+  config no longer loads, it uses the default service.
+- A password that can't be checked is refused, a missing PAM service included.
+- Wrong passwords wait as they do on the lock screen.
+- No key ends the prompt. A logout or shutdown does, since both end the shell
+  too.
+- Until then, no key reaches a script that `domicile` was started from:
+  `domicile` moves itself to a process group of its own.
+- It guards only a `domicile` in the foreground of its console, with its stdin
+  there, and not one that is itself killed. A display manager, or `exec domicile` from the login shell,
+  leaves no shell behind.
 
 ## Failures fail closed
 

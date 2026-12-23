@@ -84,6 +84,7 @@ mod config_adoption;
 mod config_overrides;
 mod configure_answers;
 mod configured_displays;
+mod console_check;
 mod cursor_surface;
 mod decorations;
 mod dev_switches;
@@ -167,7 +168,6 @@ mod thread_priority;
 mod timing_window;
 mod touch;
 mod tray;
-mod unlock_backoff;
 mod uploads;
 mod viewport;
 mod virtual_monitors;
@@ -659,6 +659,10 @@ fn shm_allocator(importer: &DmabufImporter) -> Option<Gbm> {
     reason = "why the compositor could not start, before its tracing is up"
 )]
 fn main() -> ExitCode {
+    // Before logging starts: this process only answers the launcher.
+    if let Some(asked) = console_check::asked_for(std::env::args_os().skip(1)) {
+        return console_check::check(&asked);
+    }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
