@@ -67,7 +67,9 @@ const Meter = ({
     >
       <span
         className={meterFillStyles}
-        style={{ transform: `translateX(${String(percent - 100)}%)` }}
+        style={{
+          transform: `translateX(calc(var(--forward) * ${String(percent - 100)}%))`,
+        }}
       />
     </span>
   );
@@ -106,6 +108,8 @@ const meterStyles = css({
 // the start rather than widened, so a new level skips layout.
 // `translateX` is physical: a transform takes no logical direction.
 const meterFillStyles = css({
+  _rtl: { "--forward": "-1" },
+  "--forward": "1",
   backgroundColor: "success",
   blockSize: "100%",
   display: "block",

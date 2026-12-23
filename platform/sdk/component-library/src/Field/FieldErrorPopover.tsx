@@ -37,7 +37,7 @@ export const FieldErrorPopover = ({ anchor, error }: Props) => {
             side: "none",
           }}
           collisionBoundary={boundary}
-          side="right"
+          side="inline-end"
           sideOffset={8}
         >
           <BasePopover.Popup
@@ -60,25 +60,27 @@ export const FieldErrorPopover = ({ anchor, error }: Props) => {
 
 const errorStyles = css({ margin: 0 });
 
-// Fades, slides and scales out of the control's right edge.
+// Fades, slides and scales out of the control's trailing edge.
 //
 // Both `_starting` and `[data-starting-style]` are set: `@starting-style` is
 // unreliable for portaled elements, and base-ui's attribute covers that.
 const popupStyles = css({
+  _rtl: { "--forward": "-1", transformOrigin: "right center" },
   _starting: {
     opacity: 0,
     scale: "0.7",
-    translate: "-{spacing.4} 0",
+    translate: "calc(var(--forward) * -1 * {spacing.4}) 0",
   },
+  "--forward": "1",
   "&[data-ending-style]": {
     opacity: 0,
     scale: "0.7",
-    translate: "-{spacing.4} 0",
+    translate: "calc(var(--forward) * -1 * {spacing.4}) 0",
   },
   "&[data-starting-style]": {
     opacity: 0,
     scale: "0.7",
-    translate: "-{spacing.4} 0",
+    translate: "calc(var(--forward) * -1 * {spacing.4}) 0",
   },
   backgroundColor: "danger",
   borderRadius: "sm",
@@ -102,17 +104,19 @@ const popupStyles = css({
   translate: "0 0",
 });
 
-// A left-pointing triangle. The polygon assumes `side: "right"`, which the
-// positioner locks by disabling side collision avoidance. For other sides,
-// derive the clip-path from base-ui's `[data-side]`.
+// A triangle that points at the control. The polygons assume
+// `side: "inline-end"`, which the positioner locks by disabling side collision
+// avoidance. For other sides, derive the clip-path from base-ui's
+// `[data-side]`.
 //
-// base-ui sets only `top` for a right-side arrow; `right: 100%` places it
-// outside the popup's left edge. It has no animation of its own so it moves
-// with the popup.
+// base-ui sets only `top` for an arrow at a side; `insetInlineEnd: 100%` places
+// it outside the popup's leading edge. It has no animation of its own so it
+// moves with the popup.
 const arrowStyles = css({
+  _rtl: { clipPath: "polygon(0 0, 0 100%, 100% 50%)" },
   backgroundColor: "danger",
   blockSize: 2.5,
   clipPath: "polygon(100% 0, 100% 100%, 0 50%)",
   inlineSize: 2,
-  right: "100%",
+  insetInlineEnd: "100%",
 });

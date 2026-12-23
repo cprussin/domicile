@@ -431,6 +431,35 @@ describe(ModalDialog, () => {
       expect(allow).toHaveFocus();
     });
 
+    it("moves the way the arrow points where the page reads right to left", async () => {
+      const user = userEvent.setup();
+      document.documentElement.style.direction = "rtl";
+      try {
+        render(
+          <ModalDialog
+            closeButton={false}
+            footer={
+              <>
+                <Button>Deny</Button>
+                <Button>Later</Button>
+                <Button>Allow</Button>
+              </>
+            }
+            open
+          >
+            <input aria-label="Name" />
+          </ModalDialog>,
+        );
+        await focusDeny(user);
+        await user.keyboard("{ArrowLeft}");
+        expect(screen.getByRole("button", { name: "Later" })).toHaveFocus();
+        await user.keyboard("{ArrowRight}{ArrowRight}");
+        expect(screen.getByRole("button", { name: "Allow" })).toHaveFocus();
+      } finally {
+        document.documentElement.style.direction = "";
+      }
+    });
+
     it("moves to the first and last footer buttons with Home and End", async () => {
       const user = userEvent.setup();
       renderFooter();

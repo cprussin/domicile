@@ -96,6 +96,7 @@ const tileStyles = cva({
 });
 
 const caretStyles = css({
+  _rtl: { transform: "scaleX(-1)" },
   color: "textFaint",
   display: "inline-flex",
   flexShrink: 0,

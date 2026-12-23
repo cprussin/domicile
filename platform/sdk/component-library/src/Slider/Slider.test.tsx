@@ -48,7 +48,9 @@ describe(Slider, () => {
       expect(globalThis.getComputedStyle(fill).transition).toStartWith(
         "transform ",
       );
-      expect(fill.style.transform).toBe("translateX(-75%)");
+      expect(fill.style.transform).toBe(
+        "translateX(calc(var(--forward) * -75%))",
+      );
     });
 
     it("marks a muted level", () => {

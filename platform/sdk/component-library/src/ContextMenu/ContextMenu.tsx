@@ -319,7 +319,10 @@ const indicatorStyles = css({
   flexShrink: 0,
 });
 
-const caretStyles = css({ color: "muted" });
+const caretStyles = css({
+  _rtl: { transform: "scaleX(-1)" },
+  color: "muted",
+});
 
 const separatorStyles = css({
   backgroundColor: "border",

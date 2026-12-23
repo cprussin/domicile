@@ -141,6 +141,9 @@ const rootStyles = css({
 // after the slide ends.
 const paneStyles = cva({
   base: {
+    // `translateX` is physical: a transform takes no logical direction.
+    _rtl: { "--forward": "-1" },
+    "--forward": "1",
     transition:
       "transform {durations.normal} {easings.out}, visibility {durations.normal}",
   },
@@ -150,14 +153,14 @@ const paneStyles = cva({
         insetBlockStart: 0,
         insetInline: 0,
         position: "absolute",
-        transform: "translateX(100%)",
+        transform: "translateX(calc(var(--forward) * 100%))",
         visibility: "hidden",
       },
       before: {
         insetBlockStart: 0,
         insetInline: 0,
         position: "absolute",
-        transform: "translateX(-100%)",
+        transform: "translateX(calc(var(--forward) * -100%))",
         visibility: "hidden",
       },
       here: {
