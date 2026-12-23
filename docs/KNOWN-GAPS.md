@@ -127,13 +127,16 @@ the detail, when there is one. Remove a gap when it's fixed.
 - **A gate pass can merge for a while after main moves.** Each push to main
   marks every open pull request pending, but until that
   pending lands, the pass judged against the old main stands: seconds after
-  a push that starts its run, up to the 10-minute schedule after one that
+  a push that starts its run, up to the next 10-minute schedule to get a runner after one that
   doesn't (an event GitHub dropped). A head that passed against an older
   main can come back the same way, until its pull request's run posts or
   the next sweep holds it: a closed pull request reopened, an open one
-  pushed back to that head, or a new one opened at it. A merge queue would
+  pushed back to that head, or a new one opened at it. The last two have a run
+  only if someone is landing them. A merge queue would
   close both, and a repository owned by a user has none. The gate fails any
   pull request whose commits, title or body skip CI, since those start no run.
+  One nobody is landing, opened at a head that passed for another, keeps that
+  pass even if its own title skips CI. The schedule rechecks a main it lands on.
   [tools/security-gate/README.md](/tools/security-gate/README.md#how-it-runs).
 - **Many open pull requests can hold every one of them pending.** A
   recheck judges each one labeled to land or sign with `GITHUB_TOKEN`, and

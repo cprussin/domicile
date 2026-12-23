@@ -36,11 +36,19 @@ left_out() { # pull request's JSON
     echo "#$number isn't into main"
     return
   fi
-  # GitHub lists the newest status first.
+  # The newest verdict: GitHub lists the newest status first, and main moving
+  # puts a pending one on top of a verdict.
   gate="$(api "commits/$sha/statuses?per_page=100" \
-    --jq '[.[] | select(.context == "security-gate")][0].state // "pending"')"
+    --jq '[.[] | select(.context == "security-gate").state
+      | select(. == "success" or . == "failure")][0] // "none"')"
   if [ "$gate" = failure ]; then
     echo "#$number needs a signature, so it lands by itself"
+    return
+  fi
+  # Its label starts its first verdict, and main moving before that only holds
+  # it. Grouped before it, one that needs a signature would hold them all.
+  if [ "$gate" = none ]; then
+    echo "#$number isn't judged yet: open the group once the security gate has a verdict"
     return
   fi
   series="$(git diff --name-only "origin/main...$sha" -- platform/core/engine/{CHROMIUM_PIN,patches,src})"

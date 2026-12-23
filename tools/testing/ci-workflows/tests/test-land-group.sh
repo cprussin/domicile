@@ -39,7 +39,7 @@ NOTES=docs/RELEASE-NOTES.md
 SERIES=platform/core/engine/patches/0001.patch
 
 # Commits files on a branch off main and opens pull request <number> from it.
-pull() { # number, labels, gate state, message, <path>=<content>...
+pull() { # number, labels, gate states (newest first), message, <path>=<content>...
   local number="$1" labels="$2" gate="$3" message="$4" sha file
   shift 4
   git -C "$REPO" checkout -q -B "pr-$number" main
@@ -57,7 +57,7 @@ pull() { # number, labels, gate state, message, <path>=<content>...
     body: "What it does.\n\nCloses #\($number + 100)",
     labels: ($labels | split(",") | map({name: .})),
     head: {sha: $sha, ref: "pr-\($number)"}, base: {ref: "main"}}' >"$FAKE/pulls/$number"
-  jq -n --arg state "$gate" '[{context: "security-gate", state: $state}]' >"$FAKE/statuses/$sha"
+  jq -n --arg state "$gate" '$state | split(",") | map({context: "security-gate", state: .})' >"$FAKE/statuses/$sha"
 }
 
 # Changes what GitHub says of a pull request.
@@ -131,7 +131,7 @@ echo "== ready pull requests go on one branch, a commit each =="
 
 setup
 pull 1 "ready to land" success $'One\n\nWhy one.\n\nRelease-notes: none\nCo-Authored-By: B <b@example.invalid>' "one=1\n" "$NOTES=top\n- one\n\nend\n"
-pull 2 "ready to land,p1" pending "Two" "two=2\n" "$NOTES=top\n- two\n\nend\n"
+pull 2 "ready to land,p1" pending,success "Two" "two=2\n" "$NOTES=top\n- two\n\nend\n"
 pull 3 "p1" success "Three" "three=3\n"
 out="$(land open)"
 expect "it succeeds" 0 $?
@@ -181,12 +181,18 @@ edit 5 '.draft = true'
 pull 6 "ready to land" success "Six" "six=6\n"
 pull 7 "ready to land" success "Seven" "seven=7\n"
 edit 7 '.base.ref = "stable"'
+pull 8 "ready to land" "" "Eight" "eight=8\n"
+pull 9 "ready to land" pending "Nine" "nine=9\n"
+pull 10 "ready to land" pending,failure "Ten" "ten=10\n"
 out="$(land open)"
 expect "it succeeds" 0 $?
 expect "the rest are grouped" $'Change 1 (#1)\nChange 6 (#6)' \
   "$(group log --reverse --format=%s main..land-1-6)"
 contains "a conflict" "#2 conflicts" "$out"
 contains "one the gate holds" "#3 needs a signature" "$out"
+contains "one the gate hasn't judged" "#8 isn't judged yet" "$out"
+contains "one only held since" "#9 isn't judged yet" "$out"
+contains "one the gate held before main moved" "#10 needs a signature" "$out"
 contains "an engine change" "#4 changes the engine" "$out"
 contains "a draft" "#5 is a draft" "$out"
 contains "one into another branch" "#7 isn't into main" "$out"
