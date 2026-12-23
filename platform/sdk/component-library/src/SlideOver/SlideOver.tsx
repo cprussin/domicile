@@ -75,7 +75,7 @@ const SlideOverComponent = ({
             <header className={headerStyles}>
               {onBack !== undefined && (
                 <Button label="Back" onClick={onBack} variant="ghost">
-                  <CaretLeftIcon />
+                  <CaretLeftIcon className={backIconStyles} />
                 </Button>
               )}
               {title !== undefined && (
@@ -125,7 +125,7 @@ const backdropStyles = css({
   zIndex: "modalBackdrop",
 });
 
-// Pins the panel to the right edge at full height. A size container, so the
+// Pins the panel to the trailing edge at full height. A size container, so the
 // panel's width is relative to the screen. Clips, so the panel slides in from
 // its screen's edge rather than over the next monitor. `clip`, not `hidden`: a
 // hidden box still scrolls, and focusing the off-screen panel on open would
@@ -141,11 +141,14 @@ const viewportStyles = flex({
 });
 
 const popupStyles = flex({
+  // `translateX` is physical: a transform takes no logical direction.
+  _rtl: { "--forward": "-1" },
   _starting: {
-    transform: "translateX(100%)",
+    transform: "translateX(calc(var(--forward) * 100%))",
   },
+  "--forward": "1",
   "&[data-ending-style]": {
-    transform: "translateX(100%)",
+    transform: "translateX(calc(var(--forward) * 100%))",
     transition: "transform {durations.springs.snappy} {easings.springs.snappy}",
   },
   "&[data-wide]": { inlineSize: "min({spacing.240}, 92cqw)" },
@@ -169,6 +172,9 @@ const headerStyles = flex({
   paddingBlock: 3,
   paddingInline: 4,
 });
+
+// Points back, whichever way the page reads.
+const backIconStyles = css({ _rtl: { transform: "scaleX(-1)" } });
 
 // Fills the header between the back and close buttons.
 const titleStyles = css({
