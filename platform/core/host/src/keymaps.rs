@@ -17,6 +17,19 @@ pub struct Listed {
 }
 
 impl Listed {
+    /// The active keymap and those `names` has.
+    pub fn only(&self, names: &[String]) -> Listed {
+        Listed {
+            keymaps: self
+                .keymaps
+                .iter()
+                .filter(|keymap| keymap.name == self.active || names.contains(&keymap.name))
+                .cloned()
+                .collect(),
+            active: self.active.clone(),
+        }
+    }
+
     /// The name `choice` picks, or `None` for a name not listed.
     pub fn chosen(&self, choice: &KeymapChoice) -> Option<String> {
         match choice {
