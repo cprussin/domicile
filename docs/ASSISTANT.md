@@ -94,6 +94,8 @@ Limits:
 
 ## For shells
 
+`@domicile-desktop/sdk/assistant` wraps all of this. Without it:
+
 `com.domicile_desktop.Assistant` on the session bus, object
 `/com/domicile_desktop/Assistant`, interface `com.domicile_desktop.Assistant1`.
 D-Bus starts it on the first call. Only the desktop's own process may call it.

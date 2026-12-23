@@ -1383,6 +1383,18 @@
           ]
         },
         {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "desk_keys"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "Every shell running or agreed to, with what each may use.",
           "type": "object",
           "properties": {
@@ -1409,18 +1421,6 @@
           "required": [
             "type",
             "change"
-          ]
-        },
-        {
-          "type": "object",
-          "properties": {
-            "type": {
-              "type": "string",
-              "const": "desk_keys"
-            }
-          },
-          "required": [
-            "type"
           ]
         },
         {
@@ -2464,6 +2464,11 @@
           "const": "agents"
         },
         {
+          "description": "Asking the desk's assistant, which can use the whole desktop, and\nanswering what it asks the user.",
+          "type": "string",
+          "const": "assistant"
+        },
+        {
           "description": "Pictures and recordings of the screen.",
           "type": "string",
           "const": "screen"
@@ -2593,6 +2598,33 @@
         "ask",
         "allow",
         "block"
+      ]
+    },
+    "ShellKey": {
+      "description": "A key or gesture the shell binds. See `domicile_protocol::ShellBinding`.",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "chord": {
+          "type": "string"
+        },
+        "description": {
+          "description": "What the shell says its command does; absent when the action is not\none it describes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "chord",
+        "action"
       ]
     },
     "ShellPermissionChange": {

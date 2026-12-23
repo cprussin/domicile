@@ -28,6 +28,10 @@ export const SHELL_PERMISSION_WORDS: Readonly<
     means: "Such as which screen an app may share.",
   },
   apps: { does: "Open your apps", means: "And see which ones you have." },
+  assistant: {
+    does: "Use the assistant for you",
+    means: "It could then do anything the assistant can, and say yes for you.",
+  },
   battery: { does: "See your battery", means: "How charged it is." },
   bluetooth: {
     does: "Control Bluetooth",
@@ -150,6 +154,7 @@ export const SHELL_PERMISSION_WORDS: Readonly<
 
 /** Those that let a shell do nearly anything, drawn as a warning. */
 const NEARLY_EVERYTHING: ReadonlySet<Permission> = new Set([
+  "assistant",
   "dbus",
   "files",
   "programs",

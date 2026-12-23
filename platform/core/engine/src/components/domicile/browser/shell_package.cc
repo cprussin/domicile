@@ -42,6 +42,7 @@ bool IsEveryday(wire::Permission permission) {
     case wire::Permission::kNotificationCenter:
     case wire::Permission::kAppRequests:
     case wire::Permission::kAgents:
+    case wire::Permission::kAssistant:
     case wire::Permission::kScreen:
     case wire::Permission::kScreenKeyboard:
     case wire::Permission::kDictation:

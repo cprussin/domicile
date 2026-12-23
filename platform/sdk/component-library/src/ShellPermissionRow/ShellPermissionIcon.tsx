@@ -29,6 +29,7 @@ import { PuzzlePieceIcon } from "@phosphor-icons/react/dist/ssr/PuzzlePiece";
 import { RobotIcon } from "@phosphor-icons/react/dist/ssr/Robot";
 import { ScreencastIcon } from "@phosphor-icons/react/dist/ssr/Screencast";
 import { ShapesIcon } from "@phosphor-icons/react/dist/ssr/Shapes";
+import { SparkleIcon } from "@phosphor-icons/react/dist/ssr/Sparkle";
 import { SpeakerHighIcon } from "@phosphor-icons/react/dist/ssr/SpeakerHigh";
 import { SunIcon } from "@phosphor-icons/react/dist/ssr/Sun";
 import { TerminalIcon } from "@phosphor-icons/react/dist/ssr/Terminal";
@@ -53,6 +54,7 @@ const ICONS: Readonly<Record<Permission, Icon>> = {
   agents: RobotIcon,
   "app-requests": HandPalmIcon,
   apps: AppWindowIcon,
+  assistant: SparkleIcon,
   battery: BatteryHighIcon,
   bluetooth: BluetoothIcon,
   brightness: SunIcon,

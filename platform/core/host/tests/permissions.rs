@@ -153,6 +153,7 @@ struct Recorded {
 
 fn permission(library: &str) -> Permission {
     match library {
+        "assistant" => Permission::Assistant,
         "system-battery" => Permission::Battery,
         "system-backlight" => Permission::Brightness,
         "system-audio" => Permission::Sound,

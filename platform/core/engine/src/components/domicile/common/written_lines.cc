@@ -488,11 +488,17 @@ std::optional<Permission> PermissionNamed(std::string_view name) {
   if (name == "agents") {
     return Permission::kAgents;
   }
+  if (name == "assistant") {
+    return Permission::kAssistant;
+  }
   if (name == "screen") {
     return Permission::kScreen;
   }
   if (name == "screen-keyboard") {
     return Permission::kScreenKeyboard;
+  }
+  if (name == "dictation") {
+    return Permission::kDictation;
   }
   if (name == "fill-logins") {
     return Permission::kFillLogins;

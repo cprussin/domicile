@@ -7406,6 +7406,11 @@
           "const": "agents"
         },
         {
+          "description": "Asking the desk's assistant, which can use the whole desktop, and\nanswering what it asks the user.",
+          "type": "string",
+          "const": "assistant"
+        },
+        {
           "description": "Pictures and recordings of the screen.",
           "type": "string",
           "const": "screen"

@@ -75,6 +75,7 @@ These allow nearly everything. Use one only when no other covers the call:
 
 | Permission | Lets the shell |
 |---|---|
+| `assistant` | ask the desk's assistant, which can use the whole desktop, and answer what it asks the user |
 | `dbus` | call any D-Bus service |
 | `files` | read and write any of the user's files, show them from `domicile://home/`, and give them to apps and web pages. Without it Domicile shows their file dialogs itself, and the shell never sees them |
 | `programs` | start any program, and change settings, which can name one |
@@ -84,10 +85,10 @@ These allow nearly everything. Use one only when no other covers the call:
 Domicile asks the user before it runs a shell they have not used. The question
 is on a screen of Domicile's own, which no shell can cover or answer. It has a
 switch, off to begin with, for each of these your package lists: `agents`,
-`app-requests`, `clipboard-history`, `commands`, `dbus`, `dictation`, `files`,
-`fill-logins`, `notification-center`, `plain-keys`, `programs`, `read-pages`,
-`screen`, `screen-keyboard`, `signed-in-pages` and `web-pages`. The rest need
-only be listed.
+`app-requests`, `assistant`, `clipboard-history`, `commands`, `dbus`,
+`dictation`, `files`, `fill-logins`, `notification-center`, `plain-keys`,
+`programs`, `read-pages`, `screen`, `screen-keyboard`, `signed-in-pages` and
+`web-pages`. The rest need only be listed.
 
 Say why your shell wants each one:
 

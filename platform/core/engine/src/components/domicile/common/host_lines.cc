@@ -787,6 +787,10 @@ bool Named(std::string_view name, Permission& out) {
     out = Permission::kAgents;
     return true;
   }
+  if (name == "assistant") {
+    out = Permission::kAssistant;
+    return true;
+  }
   if (name == "screen") {
     out = Permission::kScreen;
     return true;
@@ -1783,6 +1787,8 @@ std::string_view NameOf(Permission value) {
       return "app-requests";
     case Permission::kAgents:
       return "agents";
+    case Permission::kAssistant:
+      return "assistant";
     case Permission::kScreen:
       return "screen";
     case Permission::kScreenKeyboard:

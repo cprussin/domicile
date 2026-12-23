@@ -162,6 +162,9 @@ export type AppRequest =
       type: "monitors";
     }
   | {
+      type: "desk_keys";
+    }
+  | {
       type: "shells";
     }
   | {
@@ -302,6 +305,7 @@ export type Permission2 =
   | "notification-center"
   | "app-requests"
   | "agents"
+  | "assistant"
   | "screen"
   | "screen-keyboard"
   | "dictation"

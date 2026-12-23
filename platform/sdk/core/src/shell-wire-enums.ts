@@ -35,6 +35,7 @@ export const permissionSchema = z.enum([
   "notification-center",
   "app-requests",
   "agents",
+  "assistant",
   "screen",
   "screen-keyboard",
   "dictation",

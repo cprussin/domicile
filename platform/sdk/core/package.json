@@ -35,6 +35,10 @@
       "types": "./dist/bind-keys.d.ts",
       "default": "./dist/bind-keys.js"
     },
+    "./assistant": {
+      "types": "./dist/assistant.d.ts",
+      "default": "./dist/assistant.js"
+    },
     "./cast": {
       "types": "./dist/cast.d.ts",
       "default": "./dist/cast.js"

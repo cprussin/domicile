@@ -64,6 +64,9 @@ pub enum Permission {
     /// The agents let into the desk: seeing them, ending and forgetting them,
     /// and handing them windows.
     Agents,
+    /// Asking the desk's assistant, which can use the whole desktop, and
+    /// answering what it asks the user.
+    Assistant,
     /// Pictures and recordings of the screen.
     Screen,
     /// Being an on-screen keyboard: what the focused field holds, and typing
@@ -135,6 +138,7 @@ impl Permission {
             | Permission::NotificationCenter
             | Permission::AppRequests
             | Permission::Agents
+            | Permission::Assistant
             | Permission::Screen
             | Permission::ScreenKeyboard
             | Permission::Dictation

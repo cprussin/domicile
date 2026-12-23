@@ -385,6 +385,7 @@ enum class Permission {
   kNotificationCenter,
   kAppRequests,
   kAgents,
+  kAssistant,
   kScreen,
   kScreenKeyboard,
   kDictation,

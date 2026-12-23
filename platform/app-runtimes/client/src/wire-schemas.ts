@@ -386,6 +386,23 @@ export const monitorInfoSchema = z.object({
   names: z.array(z.string()),
 });
 
+/** A key or gesture the shell binds. See `domicile_protocol::ShellBinding`. */
+export const shellKeySchema = z.object({
+  action: z.string(),
+  chord: z.string(),
+  description: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  mode: z.string(),
+});
+
+/** Answers `desk_keys`. */
+export const deskKeysSchema = z.object({
+  apps: z.array(appKeySchema),
+  shell: z.array(shellKeySchema),
+});
+
 /**
  * Something a shell may do beyond drawing the desktop, as its package lists
  * it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
@@ -413,6 +430,7 @@ export const permission2Schema = z.enum([
   "notification-center",
   "app-requests",
   "agents",
+  "assistant",
   "screen",
   "screen-keyboard",
   "dictation",

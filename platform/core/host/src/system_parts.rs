@@ -56,6 +56,9 @@ const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
 const PORTAL_REQUESTS: &str = "/org/freedesktop/portal/desktop/request";
 /// The Inhibit portal's flag for the idle timer.
 const IDLE: i64 = 8;
+const ASSISTANT: &str = "com.domicile_desktop.Assistant";
+const ASSISTANT_PATH: &str = "/com/domicile_desktop/Assistant";
+const ASSISTANT_CALLS: &str = "com.domicile_desktop.Assistant1";
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
 /// The browser a site is told asks for its page. See
@@ -845,6 +848,91 @@ const PARTS: &[Listed] = &[
                 path: Some(Word::Is(NOTIFICATIONS_PATH)),
                 interface: Some(NOTIFICATIONS),
                 member: Some("ActionInvoked"),
+            },
+        ],
+    },
+    Listed {
+        part: Permission::Assistant,
+        always: &[],
+        unlocked: &[
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(ASSISTANT),
+                path: Word::Is(ASSISTANT_PATH),
+                interface: ASSISTANT_CALLS,
+                member: "State",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(ASSISTANT),
+                path: Word::Is(ASSISTANT_PATH),
+                interface: ASSISTANT_CALLS,
+                member: "Ask",
+                signature: "s",
+                body: &[Word::Text],
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(ASSISTANT),
+                path: Word::Is(ASSISTANT_PATH),
+                interface: ASSISTANT_CALLS,
+                member: "Answer",
+                signature: "ss",
+                body: &[Word::Text, Word::OneOf(&["no", "yes", "yes-from-now-on"])],
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(ASSISTANT),
+                path: Word::Is(ASSISTANT_PATH),
+                interface: ASSISTANT_CALLS,
+                member: "Stop",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(ASSISTANT),
+                path: Word::Is(ASSISTANT_PATH),
+                interface: ASSISTANT_CALLS,
+                member: "Clear",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(ASSISTANT),
+                path: Word::Is(ASSISTANT_PATH),
+                interface: ASSISTANT_CALLS,
+                member: "SignIn",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(ASSISTANT),
+                path: Word::Is(ASSISTANT_PATH),
+                interface: ASSISTANT_CALLS,
+                member: "CancelSignIn",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(ASSISTANT),
+                path: Word::Is(ASSISTANT_PATH),
+                interface: ASSISTANT_CALLS,
+                member: "SignOut",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Match {
+                bus: Bus::Session,
+                sender: None,
+                path: Some(Word::Is(ASSISTANT_PATH)),
+                interface: Some(ASSISTANT_CALLS),
+                member: Some("Changed"),
             },
         ],
     },
