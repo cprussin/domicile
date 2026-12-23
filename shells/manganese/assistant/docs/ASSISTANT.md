@@ -14,6 +14,11 @@ knows, `card.ts` picks the card, and `Assistant.tsx` draws it.
   [`domicile-speech`](/docs/SPEECH.md), and letting go sends what was said. So
   a tap never turns the microphone on.
 
+`assistantHandsFree()`, Meta+Shift+I by default, talks with it hands-free: it
+listens until a pause, sends, and listens again once the answer was read. A
+failure ends it, as do the chords, **Stop listening**, closing the card and
+locking the desktop.
+
 The service starts on the first press, not with the desktop: it may ask for the
 keyring.
 
@@ -23,7 +28,7 @@ keyring.
 |---|---|
 | Signed out | Sign in |
 | Nothing asked yet | The text box |
-| The chord is held, or Talk is pressed | Listening, then Writing |
+| The chord is held, Talk is pressed, or hands-free | Listening with the words so far, then Writing |
 | A turn is under way | Working, with its steps and a picture of its window |
 | A risky step waits | The question, with what the assistant wrote |
 | The turn is over | What it said, or why it could not |

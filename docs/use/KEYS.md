@@ -49,6 +49,7 @@ your extensions' and apps' too, and says when two things want the same keys.
 | Meta+Return | The [terminal](FIRST-STEPS.md#open-a-terminal) your config names |
 | Meta+Shift+T | Bring back the window you closed last, where it was |
 | Meta+I | [The assistant](ASSISTANT.md): type what you want done, or hold and say it |
+| Meta+Shift+I | Talk with the assistant [hands-free](ASSISTANT.md#hands-free), or stop |
 | Meta+M, held | [Dictation](DICTATION.md): talk, and let go to have it typed |
 | Meta+C | [Label everything you can press](BROWSER.md#press-links-from-the-keyboard), to press it from the keyboard |
 | Meta+Shift+C | Label the page's links, to open one in a new window |

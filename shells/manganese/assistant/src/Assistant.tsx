@@ -138,12 +138,7 @@ const Shown = ({
     }
     case CardKind.Talking: {
       return (
-        <TalkingCard
-          assisting={assisting}
-          shares={state.shares}
-          talk={card.talk}
-          window={state.window}
-        />
+        <TalkingCard assisting={assisting} state={state} talk={card.talk} />
       );
     }
     case CardKind.Working: {

@@ -751,6 +751,10 @@ export const Desktop = ({
           assisting.press(userWindow);
           break;
         }
+        case WindowActionKind.AssistantHandsFree: {
+          assisting.handsFree(userWindow);
+          break;
+        }
         case WindowActionKind.AssistantReleased: {
           assisting.release();
           break;

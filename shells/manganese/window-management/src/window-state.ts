@@ -568,6 +568,7 @@ export enum WindowActionKind {
   AppMinSize,
   AppTitled,
   AppLaunched,
+  AssistantHandsFree,
   AssistantPressed,
   AssistantReleased,
   BrowserDescribed,
@@ -815,6 +816,11 @@ export const WindowAction = {
     appId,
     kind: WindowActionKind.AppTitled as const,
     title,
+  }),
+
+  /** `assistant hands-free`: talk with it, or stop, for the shell to do. */
+  AssistantHandsFree: () => ({
+    kind: WindowActionKind.AssistantHandsFree as const,
   }),
 
   /**
@@ -2164,6 +2170,7 @@ const reduceAction = (
       // The compositor locks it and the host says so.
       return state;
     }
+    case WindowActionKind.AssistantHandsFree:
     case WindowActionKind.AssistantPressed:
     case WindowActionKind.AssistantReleased: {
       // The shell opens it and listens; no window changes.

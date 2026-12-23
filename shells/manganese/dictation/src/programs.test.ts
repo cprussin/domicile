@@ -2,7 +2,13 @@ import { describe, expect, it } from "bun:test";
 import { Ok } from "@cprussin/option-result";
 import type { Subprocess, SystemError } from "@domicile-desktop/sdk/system";
 import type { Speech } from "./programs";
-import { downloadModel, Model, readAloud, recordSpeech } from "./programs";
+import {
+  downloadModel,
+  Hearing,
+  Model,
+  readAloud,
+  recordSpeech,
+} from "./programs";
 
 const bytes = (text: string) =>
   new ReadableStream<Uint8Array>({
@@ -80,6 +86,26 @@ describe(recordSpeech, () => {
     await expect(recording.ended).rejects.toThrow(
       "my-speech ended without saying what it heard",
     );
+  });
+
+  it("hears the words so far, and stops at a pause, when asked to", async () => {
+    const { did, domicile } = desk(
+      '{"kind":"partial","text":"Hi"}\n{"kind":"text","text":"Hi."}\n',
+    );
+    const said: Speech[] = [];
+    await recordSpeech(
+      domicile,
+      [],
+      (speech) => said.push(speech),
+      Hearing.UntilAPause,
+    ).ended;
+    expect(said).toEqual([
+      { kind: "partial", text: "Hi" },
+      { kind: "text", text: "Hi." },
+    ]);
+    expect(did).toEqual([
+      [["domicile-speech", "--live", "--until-pause"], { stdin: true }],
+    ]);
   });
 
   it("rejects naming the program, with what it complained of", async () => {

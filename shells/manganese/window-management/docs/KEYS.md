@@ -35,6 +35,7 @@ replaces them.
 | Meta+Return | `terminal`: open the config's terminal. Nothing without one. |
 | Meta+Shift+Return | Lock. |
 | Meta+I | Open the assistant to type to it. Held, talk to it: letting go sends what you said. |
+| Meta+Shift+I | Talk with the assistant hands-free, or stop. It answers when you pause, then listens again. |
 | Meta+M, held | Dictate: the microphone is on while it is held, and what you said is typed into the focused window once you let go. Escape throws it away. |
 | Print | Take a screenshot: pick the area in the screenshot dialog. Ctrl+C there copies it instead of saving. |
 | XF86AudioRaiseVolume / XF86AudioLowerVolume | Raise or lower the default output's volume by 5%, between 0 and 100%. |
@@ -92,6 +93,7 @@ Manganese-only commands:
 | `clipboard` | Toggle the clipboard history. |
 | `screenshot` | Take a screenshot, as Print does. |
 | `assistant start\|stop` | Open the assistant, and listen once `start` is held for a moment, until `stop`. Bind both to one chord with `assistant()`. |
+| `assistant hands-free` | Start or end talking with the assistant hands-free. `assistantHandsFree()` binds it. |
 | `dictation start\|stop` | Turn the microphone on to dictate into the focused window, or off to type what was said. Bind both to one chord with `dictation()`, which holds it. |
 | `search-clipboard` | Open the newest copy in a browser window: as a site if it is a URL, else as a search. The window is private when the active one is. Reads the first 480 characters. |
 | `resize grow left/right/up/down` | Grow the window that way: a tiled window by 1/50 of its container, a floating one by 10 px. Unbound by default. |

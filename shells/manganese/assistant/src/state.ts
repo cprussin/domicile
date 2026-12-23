@@ -42,19 +42,29 @@ export enum ListensUntil {
   Release,
   /** A press on the card. */
   Press,
+  /** The user pauses. */
+  Pause,
 }
 
 /** Talking to it. */
 export const Talk = {
-  /** The microphone is on. `levels` run from 0 to 1, oldest first. */
-  Listening: (until: ListensUntil, levels: readonly number[]) => ({
+  /**
+   * The microphone is on. `levels` run from 0 to 1, oldest first, and `words`
+   * are what was said so far, which can still change.
+   */
+  Listening: (
+    until: ListensUntil,
+    levels: readonly number[],
+    words: string,
+  ) => ({
     kind: TalkKind.Listening as const,
     levels,
     until,
+    words,
   }),
   Off: () => ({ kind: TalkKind.Off as const }),
   Starting: () => ({ kind: TalkKind.Starting as const }),
-  Writing: () => ({ kind: TalkKind.Writing as const }),
+  Writing: (words: string) => ({ kind: TalkKind.Writing as const, words }),
 };
 
 export type Talk = ReturnType<(typeof Talk)[keyof typeof Talk]>;
@@ -119,6 +129,8 @@ export type AssistingState = {
   /** What was sent, until the service says it has it. */
   readonly sending: string | undefined;
   readonly talk: Talk;
+  /** Whether it listens again after each answer. */
+  readonly handsFree: boolean;
   readonly voice: Voice;
   readonly notice: Notice | undefined;
   /** The window the user was in when they called it, if it may be shared. */

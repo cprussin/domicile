@@ -63,8 +63,9 @@ const COMMANDS: ReadonlyMap<string, Action> = new Map<string, Action>([
   ["clipboard", WindowAction.ClipboardToggled()],
   // The area is picked in the screenshot dialog.
   ["screenshot", WindowAction.ScreenshotTaken()],
-  // The assistant chord's press and release.
+  // The assistant chord's press and release, and its hands-free one's press.
   ["assistant start", WindowAction.AssistantPressed()],
+  ["assistant hands-free", WindowAction.AssistantHandsFree()],
   ["assistant stop", WindowAction.AssistantReleased()],
   // The dictation chord's press and release.
   ["dictation start", WindowAction.DictationStarted()],
@@ -292,8 +293,8 @@ export const COMMAND_HELP: readonly ShellCommandHelp[] = [
   { description: "Take a screenshot, as Print does.", usage: "screenshot" },
   {
     description:
-      "Open the assistant to type to it, or talk to it from `start` held a moment until `stop`.",
-    usage: "assistant start|stop",
+      "Open the assistant to type to it, or talk to it from `start` held a moment until `stop`. `hands-free` starts or ends a conversation out loud.",
+    usage: "assistant start|stop|hands-free",
   },
   {
     description:

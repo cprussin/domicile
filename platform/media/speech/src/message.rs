@@ -14,6 +14,9 @@ pub enum Message {
     Listening,
     /// How loud it is, from 0 to 1, 15 times a second.
     Level { level: f32 },
+    /// What was said so far, asked for with `--live`. Later words can change
+    /// it, so it is only for showing.
+    Partial { text: String },
     /// The microphone is off, and what it heard is being transcribed.
     Transcribing,
     /// What was said; empty when nothing was. The last line.
@@ -61,6 +64,10 @@ mod tests {
         assert_eq!(
             line(Message::Level { level: 0.5 }),
             r#"{"kind":"level","level":0.5}"#
+        );
+        assert_eq!(
+            line(Message::Partial { text: "Hi".into() }),
+            r#"{"kind":"partial","text":"Hi"}"#
         );
         assert_eq!(line(Message::Transcribing), r#"{"kind":"transcribing"}"#);
         assert_eq!(

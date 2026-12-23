@@ -5,6 +5,7 @@ import { parseCommand } from "./command";
 import {
   addressBar,
   assistant,
+  assistantHandsFree,
   brightness,
   clearNotifications,
   DEFAULT_KEYBINDINGS,
@@ -125,6 +126,14 @@ describe("manganese's default keys", () => {
     expect(DEFAULT_KEYBINDINGS.Print).toEqual(screenshot());
     expect(screenshot()).toEqual({
       args: ["screenshot"],
+      kind: KeyActionKind.SendShell,
+    });
+  });
+
+  it("talk with the assistant hands-free on Meta+Shift+I", () => {
+    expect(DEFAULT_KEYBINDINGS["Meta+Shift+i"]).toEqual(assistantHandsFree());
+    expect(assistantHandsFree()).toEqual({
+      args: ["assistant", "hands-free"],
       kind: KeyActionKind.SendShell,
     });
   });

@@ -10,7 +10,10 @@ import type {
   AssistantAnswer,
   AssistantState,
 } from "@domicile-desktop/sdk/assistant";
-import { AssistantEntryKind } from "@domicile-desktop/sdk/assistant";
+import {
+  AssistantAccountKind,
+  AssistantEntryKind,
+} from "@domicile-desktop/sdk/assistant";
 import type { AgentBody } from "@domicile-desktop/sdk/portal";
 import { busy, CardKind, cardOf } from "./card";
 import type { SpeakingParts } from "./create-speaking";
@@ -54,7 +57,10 @@ export type AssistingParts = Pick<SpeakingParts, "read"> & {
     readonly get: () => boolean;
     readonly set: (narrowed: boolean) => void;
   };
-  record: (onSpeech: (speech: Speech) => void) => SpeechRecording;
+  record: (
+    onSpeech: (speech: Speech) => void,
+    until: ListensUntil,
+  ) => SpeechRecording;
   /** Offers the speech model's download. */
   downloadSpeech: () => void;
   downloadVoice: SpeakingParts["download"];
@@ -83,6 +89,8 @@ export type Assisting = {
   /** Turns the microphone on, until {@link Assisting.finishTalking}. */
   talk: () => void;
   finishTalking: () => void;
+  /** Starts talking hands-free in `window`, or ends it. */
+  handsFree: (window: DeskWindow | undefined) => void;
   /** Escape: drops what is being said, or else puts the card away. */
   back: () => void;
   /** Drops what is being said, and puts the card away. */
@@ -152,6 +160,8 @@ export const createAssisting = ({
     recording: SpeechRecording | undefined;
     /** How many asks the service had when the last was sent. */
     sentAfter: number;
+    /** Whether it reads an answer aloud, or is about to. */
+    saying: boolean;
     settings: AssistantSettings;
     /** Whether its answer to the last ask is to be read aloud. */
     speaks: boolean;
@@ -161,6 +171,7 @@ export const createAssisting = ({
     pass: undefined,
     press: undefined,
     recording: undefined,
+    saying: false,
     sentAfter: 0,
     settings: {
       model: undefined,
@@ -171,6 +182,7 @@ export const createAssisting = ({
     speaks: false,
     state: {
       draft: "",
+      handsFree: false,
       notice: undefined,
       open: false,
       sending: undefined,
@@ -193,6 +205,10 @@ export const createAssisting = ({
 
   const speaking = createSpeaking({
     download: downloadVoice,
+    onSaid: () => {
+      at.saying = false;
+      listenAgain();
+    },
     onVoice: (voice) => {
       enter({ voice });
     },
@@ -203,6 +219,7 @@ export const createAssisting = ({
   /** Goes quiet, and leaves the answer under way unread. */
   const hush = () => {
     at.speaks = false;
+    at.saying = false;
     speaking.hush();
   };
 
@@ -212,6 +229,7 @@ export const createAssisting = ({
       at.speaks = false;
       const card = cardOf(at.state);
       if (card.kind === CardKind.Answered && card.answer !== "") {
+        at.saying = true;
         speaking.say(card.answer);
       }
     }
@@ -229,6 +247,7 @@ export const createAssisting = ({
       });
       if (told !== undefined) {
         speak(told);
+        listenAgain();
       }
     });
   };
@@ -286,6 +305,7 @@ export const createAssisting = ({
         at.speaks = false;
         enter({
           draft: asked,
+          handsFree: false,
           notice: Notice.NotSent(),
           open: true,
           sending: undefined,
@@ -309,21 +329,54 @@ export const createAssisting = ({
   const listen = (until: ListensUntil) => {
     const { service: serving, talk } = at.state;
     if (talk.kind === TalkKind.Off && signedIn(serving)) {
-      // Or it would hear itself.
-      hush();
+      // Or it would hear itself. Hands-free waits until it is quiet, and an
+      // offer of its voice stays up.
+      if (until === ListensUntil.Pause) {
+        speaking.skip();
+      } else {
+        hush();
+      }
       const recording = record((speech) => {
         if (at.recording === recording) {
           hear(speech, until);
         }
-      });
+      }, until);
       at.recording = recording;
       enter({ notice: undefined, talk: Talk.Starting() });
       recording.ended.catch((why: unknown) => {
         report(why);
         if (at.recording === recording) {
+          enter({ handsFree: false });
           endTalk(Notice.NotHeard());
         }
       });
+    }
+  };
+
+  /**
+   * Hands-free, listens for more once the last turn is over and its answer
+   * read. One that failed ends it: asking again would fail again.
+   */
+  const listenAgain = () => {
+    const { handsFree, sending, service: serving, talk } = at.state;
+    if (
+      handsFree &&
+      !at.saying &&
+      sending === undefined &&
+      talk.kind === TalkKind.Off &&
+      serving.kind === ServiceKind.Running &&
+      !busy(serving.state)
+    ) {
+      const { account, failure } = serving.state;
+      if (
+        failure !== undefined ||
+        account.kind === AssistantAccountKind.SignedOut
+      ) {
+        enter({ handsFree: false });
+      } else {
+        // Only once signed in, which it may not know yet.
+        listen(ListensUntil.Pause);
+      }
     }
   };
 
@@ -336,11 +389,12 @@ export const createAssisting = ({
   const hear = (speech: Speech, until: ListensUntil) => {
     switch (speech.kind) {
       case "not_downloaded": {
+        enter({ handsFree: false });
         endTalk(Notice.SpeechNotDownloaded(speech.bytes));
         break;
       }
       case "listening": {
-        enter({ talk: Talk.Listening(until, []) });
+        enter({ talk: Talk.Listening(until, [], "") });
         break;
       }
       case "level": {
@@ -350,18 +404,33 @@ export const createAssisting = ({
             talk: Talk.Listening(
               until,
               [...talk.levels, speech.level].slice(-LEVELS_KEPT),
+              talk.words,
             ),
           });
         }
         break;
       }
+      case "partial": {
+        const { talk } = at.state;
+        if (talk.kind === TalkKind.Listening) {
+          enter({ talk: Talk.Listening(until, talk.levels, speech.text) });
+        }
+        break;
+      }
       case "transcribing": {
-        enter({ talk: Talk.Writing() });
+        const { talk } = at.state;
+        enter({
+          talk: Talk.Writing(
+            talk.kind === TalkKind.Listening ? talk.words : "",
+          ),
+        });
         break;
       }
       case "text": {
         endTalk(undefined);
-        if (speech.text.trim() !== "") {
+        if (speech.text.trim() === "") {
+          listenAgain();
+        } else {
           // After what was typed before the user talked.
           send(`${at.state.draft} ${speech.text}`, true);
         }
@@ -371,13 +440,27 @@ export const createAssisting = ({
   };
 
   const drop = () => {
+    enter({ handsFree: false });
     at.recording?.cancel();
     endTalk(undefined);
   };
 
   const putAway = () => {
     hush();
-    enter({ notice: undefined, open: false, typing: false });
+    enter({
+      handsFree: false,
+      notice: undefined,
+      open: false,
+      typing: false,
+    });
+  };
+
+  const leave = () => {
+    at.press?.forgetHold();
+    if (at.recording !== undefined) {
+      drop();
+    }
+    putAway();
   };
 
   return {
@@ -389,10 +472,10 @@ export const createAssisting = ({
       tell(service.answer(id, answer));
     },
     back: () => {
-      at.press?.forgetHold();
-      if (at.recording === undefined) {
-        putAway();
+      if (at.recording === undefined || at.state.handsFree) {
+        leave();
       } else {
+        at.press?.forgetHold();
         drop();
       }
     },
@@ -422,14 +505,21 @@ export const createAssisting = ({
     finishTalking: () => {
       at.recording?.stop();
     },
-    hush,
-    leave: () => {
-      at.press?.forgetHold();
-      if (at.recording !== undefined) {
-        drop();
+    handsFree: (window) => {
+      if (at.state.handsFree) {
+        leave();
+      } else {
+        type(window);
+        enter({ handsFree: true, typing: false });
+        // Or once the service has said who is signed in.
+        listenAgain();
       }
-      putAway();
     },
+    hush: () => {
+      hush();
+      listenAgain();
+    },
+    leave,
     letIn: ({ id, body: { pass } }) => {
       if (pass !== undefined) {
         at.pass = { usedBy: id, value: pass };
@@ -438,6 +528,9 @@ export const createAssisting = ({
     narrow: narrowing.set,
     press: (window) => {
       if (at.press === undefined) {
+        if (at.state.handsFree) {
+          drop();
+        }
         hush();
         const { typing } = at.state;
         at.press = {

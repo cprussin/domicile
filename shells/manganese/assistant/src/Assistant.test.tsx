@@ -38,6 +38,7 @@ const drawn = (first: Partial<AssistingState>) => {
   const at: { state: AssistingState } = {
     state: {
       draft: "",
+      handsFree: false,
       notice: undefined,
       open: true,
       sending: undefined,
@@ -76,6 +77,7 @@ const drawn = (first: Partial<AssistingState>) => {
     },
     end: () => undefined,
     finishTalking: ask("finish talking"),
+    handsFree: ask("hands-free"),
     hush: ask("hush"),
     leave: ask("leave"),
     letIn: () => undefined,
@@ -171,16 +173,35 @@ describe(Assistant, () => {
 
   it("listens until the chord is let go, or Send", async () => {
     const { asked, enter } = drawn({
-      talk: Talk.Listening(ListensUntil.Release, [0.5]),
+      talk: Talk.Listening(ListensUntil.Release, [0.5], ""),
     });
     expect(
       screen.getByRole("heading", { name: "Listening" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
-    enter({ talk: Talk.Listening(ListensUntil.Press, []) });
+    enter({ talk: Talk.Listening(ListensUntil.Press, [], "Move the") });
     await press("Send");
     await press("Cancel");
     expect(asked).toEqual(["finish talking", "back"]);
+  });
+
+  it("shows the words so far, and hands-free the last answer before them", async () => {
+    const { asked, enter } = drawn({
+      handsFree: true,
+      service: said({
+        entries: [AssistantEntry.You("Hi"), AssistantEntry.Said("It rains.")],
+      }),
+      talk: Talk.Listening(ListensUntil.Pause, [], ""),
+      typing: false,
+      voice: Voice.Offered(132_000_000),
+    });
+    expect(screen.getByText("It rains.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download" })).toBeEnabled();
+    enter({ talk: Talk.Listening(ListensUntil.Pause, [], "And tom") });
+    expect(screen.getByText("And tom")).toBeInTheDocument();
+    expect(screen.queryByText("It rains.")).toBeNull();
+    await press("Stop listening");
+    expect(asked).toEqual(["back"]);
   });
 
   it("shows what it does and where, and stops", async () => {

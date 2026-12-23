@@ -17,7 +17,12 @@ the network ([PACKAGE-POLICY.md](PACKAGE-POLICY.md)).
 ## `domicile-speech`
 
 One run is one recording. The microphone is on from its start until `stop`,
-or for five minutes: then it turns itself off as if told to.
+or for five minutes: then it turns itself off as if told to,
+but with `--until-pause`.
+
+- `--live`: also says what it heard so far.
+- `--until-pause`: waits for someone to speak, however long, and stops itself
+  about 1.25 s after they do.
 
 It writes a JSON object a line to stdout:
 
@@ -26,6 +31,7 @@ It writes a JSON object a line to stdout:
 | `{"kind":"not_downloaded","bytes":661288526}` | The model is not here. The only line; the microphone stays off |
 | `{"kind":"listening"}` | The microphone is on |
 | `{"kind":"level","level":0.4}` | How loud it is, 0 to 1, 15 times a second |
+| `{"kind":"partial","text":"Hi"}` | What was said so far, with `--live`. Later words can change it |
 | `{"kind":"transcribing"}` | The microphone is off |
 | `{"kind":"text","text":"Hi there."}` | What was said, empty for nothing. The last line |
 
@@ -95,6 +101,11 @@ Each model is kept in a directory of its own in `$XDG_STATE_HOME/domicile/speech
   dictation uses no memory at rest.
 - **Long recordings:** split at a pause every 10 to 20 seconds and transcribed
   while the user goes on.
+- **Live words:** what was said since the last split is transcribed again about
+  once a second, less often as it grows, and never while a finished piece waits.
+- **Pauses:** speech is what is well over the quietest level of the last 5 s, so
+  a fan is taken for silence. Music or a second voice is not, and holds the
+  pause off.
 - **Silence:** the model makes words up for a short silence, so a recording
   under 0.4 s, or a silent one under 1.5 s, is taken as nothing said. So is a
   silence under 1.5 s left after the last split.

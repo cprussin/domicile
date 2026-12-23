@@ -1,5 +1,6 @@
 import {
   downloadModel,
+  Hearing,
   Model,
   readAloud,
   recordSpeech,
@@ -16,6 +17,7 @@ import {
 } from "react";
 import type { AssistantSettings, Assisting } from "./create-assisting";
 import { createAssisting } from "./create-assisting";
+import { ListensUntil } from "./state";
 import { storedNarrowing, storeNarrowing } from "./stored-narrowing";
 
 const log = logger("assistant");
@@ -60,7 +62,13 @@ export const useAssistant = (
       newPass: () => crypto.randomUUID(),
       openPage,
       read: (text, onReading) => readAloud(domicile, text, onReading),
-      record: (onSpeech) => recordSpeech(domicile, onSpeech),
+      record: (onSpeech, until) =>
+        recordSpeech(
+          domicile,
+          [],
+          onSpeech,
+          until === ListensUntil.Pause ? Hearing.UntilAPause : Hearing.Live,
+        ),
       report: (why) => {
         log.error("failed", why);
       },

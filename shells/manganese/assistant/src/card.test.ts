@@ -24,6 +24,7 @@ const said = (state: Partial<AssistantState>): Service =>
 const card = (state: Partial<AssistingState>) =>
   cardOf({
     draft: "",
+    handsFree: false,
     notice: undefined,
     open: true,
     sending: undefined,
@@ -99,8 +100,8 @@ describe(cardOf, () => {
     expect(card({ sending: "No, wait", service })).toEqual(
       Card.Working("No, wait", []),
     );
-    expect(card({ service, talk: Talk.Writing() })).toEqual(
-      Card.Talking(Talk.Writing()),
+    expect(card({ service, talk: Talk.Writing("") })).toEqual(
+      Card.Talking(Talk.Writing("")),
     );
   });
 

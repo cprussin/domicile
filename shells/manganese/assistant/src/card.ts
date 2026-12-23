@@ -132,13 +132,20 @@ const idleCard = ({ account, entries, failure }: AssistantState): Card => {
   }
 };
 
+/** What it said last to what the user asked last, if anything. */
+export const lastAnswer = (
+  entries: readonly AssistantEntry[],
+): string | undefined =>
+  lastTurn(entries).since.findLast(
+    ({ kind }) => kind === AssistantEntryKind.Said,
+  )?.text;
+
 const answered = (entries: readonly AssistantEntry[]): Card => {
   const { since } = lastTurn(entries);
   return entries.length === 0
     ? Card.Compose()
     : Card.Answered(
-        since.findLast(({ kind }) => kind === AssistantEntryKind.Said)?.text ??
-          "",
+        lastAnswer(entries) ?? "",
         stepsOf(since).at(-1)?.status === AssistantStepStatus.Done,
       );
 };

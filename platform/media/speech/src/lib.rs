@@ -12,6 +12,7 @@ pub mod microphone;
 pub mod model_files;
 pub mod parakeet;
 pub mod pieces;
+pub mod speaker;
 pub mod spectrogram;
 pub mod transducer;
 pub mod vocabulary;

@@ -14,6 +14,7 @@ const speechSchema = z.discriminatedUnion("kind", [
   z.object({ bytes: z.number(), kind: z.literal("not_downloaded") }),
   z.object({ kind: z.literal("listening") }),
   z.object({ kind: z.literal("level"), level: z.number() }),
+  z.object({ kind: z.literal("partial"), text: z.string() }),
   z.object({ kind: z.literal("transcribing") }),
   z.object({ kind: z.literal("text"), text: z.string() }),
 ]);
@@ -34,6 +35,26 @@ const progressSchema = z.object({ bytes: z.number(), held: z.number() });
 
 /** How much of the model is here. */
 export type Progress = z.infer<typeof progressSchema>;
+
+/** How {@link recordSpeech} listens. */
+export enum Hearing {
+  /** Says what it heard once it is stopped. */
+  AtTheEnd,
+  /** Says what it heard so far, too, as `partial`. */
+  Live,
+  /**
+   * As {@link Hearing.Live}, and waits for the user to speak, however long,
+   * and stops itself once they pause.
+   */
+  UntilAPause,
+}
+
+/** The program's arguments for each. */
+const HEARING = {
+  [Hearing.AtTheEnd]: [],
+  [Hearing.Live]: ["--live"],
+  [Hearing.UntilAPause]: ["--live", "--until-pause"],
+};
 
 /** Records the microphone, from now until `stop` or `cancel`. */
 export type SpeechRecording = {
@@ -75,6 +96,7 @@ export const recordSpeech = (
   domicile: ProcessesDesktop,
   argv: readonly string[],
   onSpeech: (speech: Speech) => void,
+  hearing = Hearing.AtTheEnd,
 ): SpeechRecording => {
   const name = argv[0] ?? "domicile-speech";
   // A run that isn't canceled ends after its last line, `text` or
@@ -82,9 +104,10 @@ export const recordSpeech = (
   const run = { canceled: false, said: false };
   const program = startProgram(
     name,
-    argv.length === 0
-      ? domicile.processes.spawn(["domicile-speech"], { stdin: true })
-      : domicile.processes.spawn(argv, { stdin: true }),
+    domicile.processes.spawn(
+      argv.length === 0 ? ["domicile-speech", ...HEARING[hearing]] : argv,
+      { stdin: true },
+    ),
     (line) => {
       const speech = speechSchema.parse(JSON.parse(line));
       run.said ||= speech.kind === "text" || speech.kind === "not_downloaded";

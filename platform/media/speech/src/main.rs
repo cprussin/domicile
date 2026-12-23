@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::thread;
 
-use domicile_speech::listening::{Act, Event, Listening};
+use domicile_speech::listening::{Act, Event, Listening, Manner};
 use domicile_speech::message::{Command, Message};
 use domicile_speech::microphone::{Microphone, Samples};
 use domicile_speech::model_files::{bytes, directory, installed, FILES, MODEL};
@@ -31,6 +31,7 @@ fn main() -> ExitCode {
 }
 
 fn dictate() -> Result<(), String> {
+    let manner = Manner::read(std::env::args().skip(1)).map_err(|why| why.to_string())?;
     let model = directory(MODEL, &process_env).ok_or("no HOME to find the speech model in")?;
     if !installed(&model, &FILES) {
         let bytes = bytes(&FILES);
@@ -44,7 +45,7 @@ fn dictate() -> Result<(), String> {
     hear(samples, happened.clone());
     obey(happened);
 
-    let mut listening = Listening::default();
+    let mut listening = Listening::new(manner);
     loop {
         let event = events.recv().expect("stdin's thread reports its end");
         for act in listening.on(event) {
@@ -55,24 +56,37 @@ fn dictate() -> Result<(), String> {
                     .map_err(|why| format!("the microphone stayed on: {why}"))?,
                 // A transcriber that ended has reported why, which is an
                 // event still to come.
-                Act::Transcribe(piece) => drop(pieces.send(piece)),
+                Act::Transcribe(piece) => drop(pieces.send(Work::Piece(piece))),
+                Act::Glimpse(piece) => drop(pieces.send(Work::Glimpse(piece))),
                 Act::Exit(result) => return result,
             }
         }
     }
 }
 
+/// What to transcribe.
+enum Work {
+    Piece(Vec<f32>),
+    /// A piece so far.
+    Glimpse(Vec<f32>),
+}
+
 /// Reads the model while the speaker speaks, then transcribes each piece.
-fn transcriber(model: PathBuf, happened: Sender<Event>) -> Sender<Vec<f32>> {
-    let (pieces, given): (Sender<Vec<f32>>, Receiver<Vec<f32>>) = channel();
+fn transcriber(model: PathBuf, happened: Sender<Event>) -> Sender<Work> {
+    let (pieces, given): (Sender<Work>, Receiver<Work>) = channel();
     thread::spawn(move || {
         let parakeet = match Parakeet::load(&model) {
             Ok(parakeet) => parakeet,
             Err(why) => return report(&happened, Event::Transcribed(Err(why.to_string()))),
         };
         for piece in given {
-            let text = parakeet.transcribe(&piece).map_err(|why| why.to_string());
-            report(&happened, Event::Transcribed(text));
+            let text =
+                |samples: &[f32]| parakeet.transcribe(samples).map_err(|why| why.to_string());
+            let done = match piece {
+                Work::Piece(piece) => Event::Transcribed(text(&piece)),
+                Work::Glimpse(piece) => Event::Glimpsed(text(&piece)),
+            };
+            report(&happened, done);
         }
     });
     pieces

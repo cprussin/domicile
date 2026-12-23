@@ -19,6 +19,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 ### An assistant that uses your apps
 Press Meta+I and say what you want done, or hold it and talk. The assistant does it with your apps, in windows of its own, on your ChatGPT plan. It asks before it sends, pays, deletes or publishes. [The assistant](ASSISTANT.md)
 - Ask aloud, and it answers aloud, with a voice that runs on your own computer.
+- Press Meta+Shift+I to talk back and forth, hands-free. [Hands-free](ASSISTANT.md#hands-free)
 ### Browser
 - What an extension downloads shows in the downloads list.
 - See a page before you print it: the print dialog shows its pages beside the options and redraws them as you change the paper or layout. Other apps' print dialogs get a Preview button.

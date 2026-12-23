@@ -91,6 +91,11 @@ export const screenshot = () => command("screenshot");
 export const assistant = () =>
   KeyAction.Hold(command("assistant", "start"), command("assistant", "stop"));
 /**
+ * Talk with the assistant hands-free: it listens until you pause, answers, and
+ * listens again, until the same command ends it.
+ */
+export const assistantHandsFree = () => command("assistant", "hands-free");
+/**
  * Dictate into the focused window while the chord is held. Bind it to a chord
  * with Ctrl, Alt or Meta, or its key types into the window too.
  */
@@ -211,6 +216,7 @@ export const DEFAULT_KEYBINDINGS: ModeKeybindings = {
   "Meta+Shift+a": focus("child"),
   "Meta+Shift+c": hints(true),
   "Meta+Shift+f": fullscreen(true),
+  "Meta+Shift+i": assistantHandsFree(),
   "Meta+Shift+minus": move("scratchpad"),
   "Meta+Shift+q": kill(),
   "Meta+Shift+Return": lock(),

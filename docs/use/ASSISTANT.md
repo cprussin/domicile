@@ -15,6 +15,15 @@ working.
   checks those steps first, and you are asked about any it isn't sure of.
 - Close forgets the conversation. Escape puts the card away and keeps it.
 
+## Hands-free
+
+Press Meta+Shift+I and talk. It answers when you pause, then listens again. Press
+Meta+Shift+I again or **Stop listening** to end it.
+
+- The microphone is off while it works and while it talks.
+- It hears anyone in the room, and a video playing. Risky steps still need a
+  press.
+
 ## Sign in
 
 The assistant runs on your ChatGPT plan and counts toward its limits. The first

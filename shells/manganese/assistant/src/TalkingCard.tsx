@@ -3,39 +3,54 @@ import { MicrophoneIcon } from "@phosphor-icons/react/dist/ssr/Microphone";
 import type { CSSProperties } from "react";
 import { css } from "../styled-system/css";
 import { hstack } from "../styled-system/patterns";
+import { AnswerVoice } from "./AnswerVoice";
 import { AssistantCard } from "./AssistantCard";
+import { lastAnswer } from "./card";
 import type { Assisting } from "./create-assisting";
-import type { DeskWindow } from "./desk-window";
 import { SharedWindow } from "./SharedWindow";
-import type { Talk } from "./state";
-import { LEVELS_KEPT, ListensUntil, TalkKind } from "./state";
+import type { AssistingState, Talk } from "./state";
+import { LEVELS_KEPT, ListensUntil, ServiceKind, TalkKind } from "./state";
 
 type Props = {
   assisting: Assisting;
-  shares: boolean;
+  state: AssistingState;
   talk: Exclude<Talk, { kind: TalkKind.Off }>;
-  window: DeskWindow | undefined;
 };
 
 /**
- * Says whether the microphone is on, with how loud it is, and what ends it.
- * The words come once it is off: they are written all at once.
+ * Says whether the microphone is on, with how loud it is, the words so far, and
+ * what ends it. Hands-free, the last answer stays until the next words.
  */
-export const TalkingCard = ({ assisting, shares, talk, window }: Props) => (
-  <AssistantCard
-    action={<Ends assisting={assisting} talk={talk} />}
-    title={titleOf(talk)}
-  >
-    <Levels levels={talk.kind === TalkKind.Listening ? talk.levels : []} />
-    <div className={rowStyles}>
-      <SharedWindow onShare={assisting.share} shares={shares} window={window} />
-      <span className={heardStyles}>
-        <MicrophoneIcon size={16} />
-        Heard on this computer
-      </span>
-    </div>
-  </AssistantCard>
-);
+export const TalkingCard = ({ assisting, state, talk }: Props) => {
+  const { handsFree, service, shares, voice, window } = state;
+  const words = talk.kind === TalkKind.Starting ? "" : talk.words;
+  const answer =
+    handsFree && words === "" && service.kind === ServiceKind.Running
+      ? lastAnswer(service.state.entries)
+      : undefined;
+  return (
+    <AssistantCard
+      action={<Ends assisting={assisting} talk={talk} />}
+      title={titleOf(talk)}
+    >
+      {answer !== undefined && <p className={answerStyles}>{answer}</p>}
+      <Levels levels={talk.kind === TalkKind.Listening ? talk.levels : []} />
+      {words !== "" && <p className={wordsStyles}>{words}</p>}
+      <div className={rowStyles}>
+        <SharedWindow
+          onShare={assisting.share}
+          shares={shares}
+          window={window}
+        />
+        <span className={heardStyles}>
+          <MicrophoneIcon size={16} />
+          Heard on this computer
+        </span>
+      </div>
+      {handsFree && <AnswerVoice assisting={assisting} voice={voice} />}
+    </AssistantCard>
+  );
+};
 
 const titleOf = (talk: Props["talk"]): string => {
   switch (talk.kind) {
@@ -52,21 +67,36 @@ const titleOf = (talk: Props["talk"]): string => {
 };
 
 /** What ends the talk: letting go of the chord, or a press here. */
-const Ends = ({ assisting, talk }: Pick<Props, "assisting" | "talk">) =>
-  talk.kind === TalkKind.Listening && talk.until === ListensUntil.Release ? (
-    <span className={hintStyles}>Let go to send</span>
-  ) : (
-    <>
-      <Button onClick={assisting.back} variant="ghost">
-        Cancel
-      </Button>
-      {talk.kind === TalkKind.Listening && (
-        <Button onClick={assisting.finishTalking} variant="solid">
-          Send
+const Ends = ({ assisting, talk }: Pick<Props, "assisting" | "talk">) => {
+  const until = talk.kind === TalkKind.Listening ? talk.until : undefined;
+  switch (until) {
+    case ListensUntil.Release: {
+      return <span className={hintStyles}>Let go to send</span>;
+    }
+    case ListensUntil.Pause: {
+      return (
+        <Button onClick={assisting.back} variant="outline">
+          Stop listening
         </Button>
-      )}
-    </>
-  );
+      );
+    }
+    case ListensUntil.Press:
+    case undefined: {
+      return (
+        <>
+          <Button onClick={assisting.back} variant="ghost">
+            Cancel
+          </Button>
+          {until === ListensUntil.Press && (
+            <Button onClick={assisting.finishTalking} variant="solid">
+              Send
+            </Button>
+          )}
+        </>
+      );
+    }
+  }
+};
 
 const Levels = ({ levels }: { levels: readonly number[] }) => (
   <div aria-hidden className={levelsStyles}>
@@ -84,6 +114,22 @@ const Levels = ({ levels }: { levels: readonly number[] }) => (
     ))}
   </div>
 );
+
+const answerStyles = css({
+  lineHeight: "relaxed",
+  margin: 0,
+  maxBlockSize: 48,
+  overflowY: "auto",
+  whiteSpace: "pre-wrap",
+});
+
+const wordsStyles = css({
+  fontSize: "lg",
+  lineHeight: "relaxed",
+  margin: 0,
+  maxBlockSize: 48,
+  overflowY: "auto",
+});
 
 const hintStyles = css({ color: "textSoft" });
 
