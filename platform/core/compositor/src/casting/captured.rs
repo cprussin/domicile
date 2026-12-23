@@ -98,10 +98,11 @@ fn pixels(
         other => return Err(FillError::Format(other)),
     };
     let row = size.0 as usize * BYTES_PER_PIXEL as usize;
+    // Rows joined whole: byte by byte, a 4K frame holds up the desktop for 50 ms.
     let mut packed: Vec<u8> = (0..size.1 as usize)
-        .flat_map(|y| &bytes[y * stride..y * stride + row])
-        .copied()
-        .collect();
+        .map(|y| &bytes[y * stride..y * stride + row])
+        .collect::<Vec<_>>()
+        .concat();
     if swap {
         packed
             .as_chunks_mut::<{ BYTES_PER_PIXEL as usize }>()
