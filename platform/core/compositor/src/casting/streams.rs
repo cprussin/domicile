@@ -887,6 +887,32 @@ impl Streams {
         }
     }
 
+    /// Lays each waiting shot out again on the monitors as they now are.
+    fn reframe_shots(&mut self, mut capturer: Option<&mut (dyn Capturer + 'static)>) {
+        let waiting: Vec<(StreamId, Rect)> = self
+            .shooting
+            .iter()
+            .map(|shooting| (shooting.stream, shooting.desk))
+            .collect();
+        for (stream, desk) in waiting {
+            let framed = match capturer.as_deref_mut() {
+                Some(capturer) => self.frame_the_desk(stream, desk, capturer),
+                None => Err("the engine is gone".into()),
+            };
+            match framed {
+                Ok((_, layout)) => {
+                    let shooting = self
+                        .shooting
+                        .iter_mut()
+                        .find(|shooting| shooting.stream == stream)
+                        .expect("listed above");
+                    shooting.layout = layout;
+                }
+                Err(why) => self.end_or_fail(stream, why, capturer.as_deref_mut()),
+            }
+        }
+    }
+
     /// Ends `stream`, a stream or a shot, from this side.
     fn end_or_fail(
         &mut self,
@@ -987,6 +1013,7 @@ impl Streams {
         mut capturer: Option<&mut (dyn Capturer + 'static)>,
     ) {
         self.screens = screens;
+        self.reframe_shots(capturer.as_deref_mut());
         let desk: Vec<StreamId> = self
             .casts
             .iter()
@@ -2927,9 +2954,8 @@ mod tests {
             Instant::now(),
         );
 
-        let desk: Desk = heard.try_recv().expect("developed").expect("a desk");
-        let blue: Vec<u8> = desk.shot.bgra.chunks(4).map(|pixel| pixel[0]).collect();
-        assert_eq!(blue, [10, 10, 20, 20, 10, 10, 20, 20]);
+        let desk = heard.try_recv().expect("developed").expect("a desk");
+        assert_eq!(blue(&desk), [10, 10, 20, 20, 10, 10, 20, 20]);
         assert_eq!(
             desk.monitors
                 .iter()
@@ -2951,19 +2977,34 @@ mod tests {
         assert_eq!(engine.stopped, [1, 2]);
     }
 
-    #[test]
-    fn a_shot_of_part_of_the_desk_draws_from_its_monitors_capture_alone_at_its_density() {
-        let (mut streams, mut engine) = (streams(), Engine::default());
+    /// Takes a shot of `desk` from `engine`, heard once it develops.
+    fn shoot(
+        streams: &mut Streams,
+        engine: &mut Engine,
+        desk: Rect,
+    ) -> mpsc::Receiver<Result<Desk, String>> {
         let (developed, heard) = mpsc::channel();
-
         streams.shoot(
             StreamId::numbered(9),
-            Ok((1, 0, 1, 1)),
+            Ok(desk),
             Vec::new(),
             Box::new(move |desk| developed.send(desk).expect("heard")),
             None,
-            Some(&mut engine),
+            Some(engine),
         );
+        heard
+    }
+
+    /// Each pixel of `desk`'s shot, by its blue.
+    fn blue(desk: &Desk) -> Vec<u8> {
+        desk.shot.bgra.chunks(4).map(|pixel| pixel[0]).collect()
+    }
+
+    #[test]
+    fn a_shot_of_part_of_the_desk_draws_from_its_monitors_capture_alone_at_its_density() {
+        let (mut streams, mut engine) = (streams(), Engine::default());
+
+        let heard = shoot(&mut streams, &mut engine, (1, 0, 1, 1));
         assert_eq!(engine.started, [2]);
         streams.captured(
             2,
@@ -2974,9 +3015,8 @@ mod tests {
             Instant::now(),
         );
 
-        let desk: Desk = heard.try_recv().expect("developed").expect("a desk");
-        let blue: Vec<u8> = desk.shot.bgra.chunks(4).map(|pixel| pixel[0]).collect();
-        assert_eq!(blue, [20, 20, 20, 20]);
+        let desk = heard.try_recv().expect("developed").expect("a desk");
+        assert_eq!(blue(&desk), [20, 20, 20, 20]);
         assert_eq!(desk.place, (1, 0, 1, 1));
         assert_eq!(engine.stopped, [2]);
     }
@@ -3017,10 +3057,9 @@ mod tests {
             Instant::now(),
         );
 
-        let desk: Desk = heard.try_recv().expect("developed").expect("a desk");
-        let blue: Vec<u8> = desk.shot.bgra.chunks(4).map(|pixel| pixel[0]).collect();
+        let desk = heard.try_recv().expect("developed").expect("a desk");
         assert_eq!((desk.shot.width, desk.shot.height), (1, 2));
-        assert_eq!(blue, [10, 20]);
+        assert_eq!(blue(&desk), [10, 20]);
     }
 
     #[test]
@@ -3610,18 +3649,46 @@ mod tests {
         assert!(heard.try_recv().expect("developed").is_err());
     }
 
+    /// The frame shows the monitor at its new size, which the shot's old
+    /// layout read past the end of.
+    #[test]
+    fn a_shot_of_a_monitor_that_changes_draws_it_as_it_now_is() {
+        let (mut streams, mut engine) = (streams(), Engine::default());
+        let mut monitor = screens().remove(0);
+        monitor.desk = (0, 0, 2, 2);
+        streams.screens(vec![monitor.clone()], Some(&mut engine));
+        let heard = shoot(&mut streams, &mut engine, (0, 0, 2, 2));
+
+        monitor.desk = (0, 0, 1, 1);
+        streams.screens(vec![monitor], Some(&mut engine));
+        streams.captured(
+            1,
+            1,
+            Ok(frame((1, 1), 10)),
+            None,
+            &mut engine,
+            Instant::now(),
+        );
+
+        let desk = heard.try_recv().expect("developed").expect("a desk");
+        assert_eq!(blue(&desk), [10, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_shot_fails_when_its_monitor_leaves() {
+        let (mut streams, mut engine) = (streams(), Engine::default());
+        let heard = shoot(&mut streams, &mut engine, (1, 0, 1, 1));
+
+        streams.screens(screens().drain(..1).collect(), Some(&mut engine));
+
+        assert!(heard.try_recv().expect("developed").is_err());
+        assert_eq!(engine.stopped, [2]);
+    }
+
     #[test]
     fn a_shot_fails_when_the_engine_stops_a_capture_it_waits_on() {
         let (mut streams, mut engine) = (streams(), Engine::default());
-        let (developed, heard) = mpsc::channel();
-        streams.shoot(
-            StreamId::numbered(9),
-            Ok((0, 0, 2, 1)),
-            Vec::new(),
-            Box::new(move |desk| developed.send(desk).expect("heard")),
-            None,
-            Some(&mut engine),
-        );
+        let heard = shoot(&mut streams, &mut engine, (0, 0, 2, 1));
 
         streams.capture_ended(2, Some("viz ran out".into()), Some(&mut engine));
 
