@@ -130,10 +130,13 @@ const bundledInto = async (
         // Stylesheets as empty modules; only a page can use them.
         name: "domicile:no-styles",
         setup: (build) => {
-          build.onLoad({ filter: /\.css$/ }, () => ({
-            contents: "",
-            loader: "js",
-          }));
+          build.onLoad(
+            { filter: /\.(css|less|pcss|postcss|sass|scss|sss|styl|stylus)$/ },
+            () => ({
+              contents: "module.exports = {}",
+              loader: "js",
+            }),
+          );
         },
       },
     ],

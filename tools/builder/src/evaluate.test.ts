@@ -77,6 +77,29 @@ describe("extractOptions", () => {
     expect(existsSync(out)).toBe(false);
   }, 60_000);
 
+  it.each(["css", "less", "pcss", "sass", "scss", "sss", "styl"])(
+    "reads the options of a shell that uses a .%s file's classes",
+    async (language) => {
+      const desk = mkdtempSync(path.join(tmpdir(), "domicile-options-"));
+      const entry = path.join(desk, "shell.ts");
+      writeFileSync(path.join(desk, `desk.module.${language}`), ".oak {}");
+      writeFileSync(
+        entry,
+        `import styles, { oak } from "./desk.module.${language}";
+         export const options = {};
+         export const Shell = () => [styles.oak, oak];`,
+      );
+      const built = path.join(desk, "shell.js");
+      writeFileSync(built, "const a = {}; export { a as options };");
+      const out = path.join(desk, "options.json");
+
+      await extractOptions(entry, built, out, DOMICILE);
+
+      expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({});
+    },
+    60_000,
+  );
+
   // It may need a page, or import what only its vite config can resolve.
   it("reads nothing of the source of a shell that declares none", async () => {
     const desk = mkdtempSync(path.join(tmpdir(), "domicile-options-"));
