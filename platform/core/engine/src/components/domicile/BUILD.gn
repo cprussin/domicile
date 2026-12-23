@@ -1131,6 +1131,7 @@ source_set("web_view_guest") {
     ":unfocused_web_views",
     ":web_view_partition",
     ":web_view_url",
+    ":written_lines",
     "//base",
     # The lists' `$popup` and `$popunder` rules (popup_blocking.h).
     "//components/domicile/ad_blocking",
@@ -2884,6 +2885,8 @@ source_set("control_channel") {
     # DRM platform's cursor factory reads.
     "//ui/base/cursor/domicile:desk_cursor_theme",
   ]
+
+  deps = [ ":shell_package" ]
 }
 
 source_set("unit_tests") {

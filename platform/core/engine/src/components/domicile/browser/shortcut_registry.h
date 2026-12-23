@@ -29,6 +29,10 @@ struct Chord {
   friend bool operator==(const Chord&, const Chord&) = default;
 };
 
+// Whether `chord` types a character: a letter, digit, symbol or space with no
+// Alt, Ctrl or Super held. A page that claims one hears the user's typing.
+bool TypesText(const Chord& chord);
+
 // Which modifiers the keyboard holds.
 //
 // Resolved booleans rather than XKB masks, because a page cannot read a mask
@@ -135,8 +139,10 @@ class ShortcutRegistry {
   // Handles a key release in a `<webview>` of `page`: `chord` is the key that
   // came up and the modifiers still held, and `modifier` whether the layout
   // makes that key a modifier. Tells that page's channels when the key is a
-  // claimed chord's or a modifier, either of which can let go of a chord the
-  // page holds; the page pairs it with the press. The key is not swallowed.
+  // modifier, or a claimed chord's while that chord's modifiers are held:
+  // either can let go of a chord the page holds; the page pairs it with the
+  // press. Any other key is what the user types, which the page isn't told.
+  // The key is not swallowed.
   void Release(const Chord& chord, bool modifier, const Page& page);
 
   // Reports the held modifiers. Delivered only on change (and the first
@@ -155,8 +161,10 @@ class ShortcutRegistry {
   bool IsGrabbed(const Chord& chord, bool inhibited) const
       EXCLUSIVE_LOCKS_REQUIRED(lock_);
 
-  // Whether a claimed chord is on `keycode`.
-  bool IsGrabbedKey(uint32_t keycode) const EXCLUSIVE_LOCKS_REQUIRED(lock_);
+  // Whether `released` can let go of a claimed chord by its key: the chord's
+  // modifiers are still held, since one let go first already did.
+  bool LetsGoOfAGrab(const Chord& released) const
+      EXCLUSIVE_LOCKS_REQUIRED(lock_);
 
   // A page's claim on `chord`; `channel` is kLeftOver once its page is gone.
   struct Claim {

@@ -50,6 +50,7 @@
 #include "chrome/browser/domicile/domicile_electron_page.h"
 #include "chrome/browser/domicile/domicile_electron_page_events.h"
 #include "chrome/browser/domicile/domicile_page_discarding.h"
+#include "chrome/browser/domicile/domicile_shell_package.h"
 #include "chrome/browser/domicile/domicile_tab_helpers.h"
 #include "chrome/browser/history/history_tab_helper.h"
 #include "chrome/browser/profiles/profile.h"
@@ -2048,10 +2049,23 @@ class BrowserWindowsService final
     windows_->OpenApp(url, app_id, reuse, profile);
   }
 
+  // The window's page, for a shell that may read pages. Null for one that may
+  // not, as for a window that isn't open.
+  WebViewGuest* ReadablePage(const std::string& id) {
+    WebViewGuest* guest =
+        ShellMay(render_frame_host(), wire::Permission::kReadPages)
+            ? windows_->Find(id)
+            : nullptr;
+    if (guest != nullptr) {
+      guest->AskedBy(WhatTheShellMayDo(render_frame_host()));
+    }
+    return guest;
+  }
+
   void CountMatches(const std::string& id,
                     const std::string& selector,
                     CountMatchesCallback callback) override {
-    WebViewGuest* guest = windows_->Find(id);
+    WebViewGuest* guest = ReadablePage(id);
     if (guest == nullptr) {
       std::move(callback).Run(std::nullopt);
       return;
@@ -2063,7 +2077,7 @@ class BrowserWindowsService final
                       const std::string& selector,
                       int32_t count,
                       NextMatchCountCallback callback) override {
-    WebViewGuest* guest = windows_->Find(id);
+    WebViewGuest* guest = ReadablePage(id);
     if (guest == nullptr) {
       std::move(callback).Run(std::nullopt);
       return;
@@ -2074,7 +2088,7 @@ class BrowserWindowsService final
   void ClickMatch(const std::string& id,
                   const std::string& selector,
                   ClickMatchCallback callback) override {
-    WebViewGuest* guest = windows_->Find(id);
+    WebViewGuest* guest = ReadablePage(id);
     if (guest == nullptr) {
       std::move(callback).Run(std::nullopt);
       return;
@@ -2085,7 +2099,7 @@ class BrowserWindowsService final
   void ElementAt(const std::string& id,
                  const gfx::PointF& at,
                  ElementAtCallback callback) override {
-    WebViewGuest* guest = windows_->Find(id);
+    WebViewGuest* guest = ReadablePage(id);
     if (guest == nullptr) {
       std::move(callback).Run(false, nullptr);
       return;
@@ -2095,7 +2109,7 @@ class BrowserWindowsService final
 
   void HintTargets(const std::string& id,
                    HintTargetsCallback callback) override {
-    WebViewGuest* guest = windows_->Find(id);
+    WebViewGuest* guest = ReadablePage(id);
     if (guest == nullptr) {
       std::move(callback).Run(std::nullopt);
       return;
@@ -2107,7 +2121,7 @@ class BrowserWindowsService final
                    const std::string& ref,
                    bool new_window,
                    PressTargetCallback callback) override {
-    WebViewGuest* guest = windows_->Find(id);
+    WebViewGuest* guest = ReadablePage(id);
     if (guest == nullptr) {
       std::move(callback).Run(std::nullopt);
       return;
@@ -2221,6 +2235,11 @@ class BrowserWindowsService final
                            const std::string& id,
                            bool enabled,
                            SetExtensionEnabledCallback callback) override {
+    if (!ShellMay(render_frame_host(), wire::Permission::kExtensions)) {
+      std::move(callback).Run(
+          "the shell's package.json lists no \"extensions\"");
+      return;
+    }
     LOG(INFO) << "domicile: the shell switches " << id
               << (enabled ? " on" : " off") << " in browser profile "
               << profile << ".";
@@ -2825,8 +2844,10 @@ void FindShellPrivateAreas(
 
 void BindBrowserWindows(content::RenderFrameHost* frame,
                         mojo::PendingReceiver<mojom::BrowserWindows> receiver) {
-  // Owns itself and dies with the document, like every DocumentService.
-  base::MakeSelfDeleting<BrowserWindowsService>(*frame, std::move(receiver));
+  if (ShellIsTold(*frame, wire::Permission::kBrowser)) {
+    // Owns itself and dies with the document, like every DocumentService.
+    base::MakeSelfDeleting<BrowserWindowsService>(*frame, std::move(receiver));
+  }
 }
 
 }  // namespace domicile

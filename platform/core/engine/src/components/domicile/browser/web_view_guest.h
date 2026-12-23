@@ -35,6 +35,7 @@
 #include "components/domicile/browser/page_element_picker.h"
 #include "components/domicile/browser/screen_choice.h"
 #include "components/domicile/browser/web_view_partition.h"
+#include "components/domicile/common/written_lines.h"
 #include "components/domicile/mojom/page_elements.mojom.h"
 #include "components/domicile/mojom/page_login.mojom.h"
 #include "components/domicile/mojom/page_matches.mojom.h"
@@ -99,6 +100,11 @@ namespace domicile {
 // //chrome. See //chrome/browser/domicile/domicile_tab_helpers.h.
 using GuestCreatedCallback =
     base::RepeatingCallback<void(content::WebContents&)>;
+
+// Whether the document a <webview> is in may do what a permission allows. A
+// callback for the same reason. See
+// //chrome/browser/domicile/domicile_shell_package.h.
+using MayCallback = base::RepeatingCallback<bool(wire::Permission)>;
 
 class WebViewGuest;
 
@@ -438,7 +444,7 @@ class WebViewGuest : public mojom::WebViewGuest,
   // extension_popup(). `private_browsing` and `profile` make the page in
   // BrowserWindowHost::ContextFor's context.
   // `partition` gives it storage of its own; see partition(). `embedder` is
-  // whose <webview> it is in.
+  // whose <webview> it is in, and `may` what that document may do.
   static void CreateAndAttach(
       content::RenderFrameHost& owner,
       content::RenderFrameHost& placeholder,
@@ -449,6 +455,7 @@ class WebViewGuest : public mojom::WebViewGuest,
       const std::string& profile,
       const std::optional<WebViewPartition>& partition,
       WebViewEmbedder embedder,
+      MayCallback may,
       const GuestCreatedCallback& created);
 
   // Makes a browser window's page, owned by BrowserWindowHost's
@@ -499,7 +506,13 @@ class WebViewGuest : public mojom::WebViewGuest,
   void AttachToElement(content::RenderFrameHost& owner,
                        content::RenderFrameHost& placeholder,
                        mojo::PendingReceiver<mojom::WebViewGuest> receiver,
-                       mojo::PendingRemote<mojom::WebViewGuestClient> client);
+                       mojo::PendingRemote<mojom::WebViewGuestClient> client,
+                       MayCallback may);
+
+  // Holds what is asked of this page to what a document may do, as
+  // AttachToElement does. For BrowserWindows, whose shell can ask about a
+  // window no element shows yet, or that a page before it showed.
+  void AskedBy(MayCallback may);
 
   // Set once by //chrome, before any guest exists. See BrowserWindowHost.
   static void SetBrowserWindowHost(BrowserWindowHost* host);
@@ -1810,6 +1823,13 @@ class WebViewGuest : public mojom::WebViewGuest,
   // CreateAndAttach.
   WebViewEmbedder embedder_ = WebViewEmbedder::kShell;
 
+  // What the document that asks things of this page may do. Set before any can:
+  // whenever `receiver_` is bound, and by AskedBy. Until then no: a browser
+  // window's page can ask before an element shows it, and Domicile's own screen
+  // asks the user.
+  MayCallback may_ =
+      base::BindRepeating([](wire::Permission) { return false; });
+
   // A browser window's owner: the shell's WebContents, which survives shell
   // reloads. Null for a shell's own page, which uses `owner_rfh_id_`.
   base::WeakPtr<content::WebContents> owner_contents_;
@@ -2071,14 +2091,15 @@ class WebViewGuest : public mojom::WebViewGuest,
 // Binds WebViewGuestHost, the interface a <webview> uses to create a guest.
 // `created` runs on every guest; see GuestCreatedCallback.
 //
-// This does no access control beyond `embedder`'s. The caller must bind it
+// This does no access control beyond `embedder`'s and `may`'s. The caller must bind it
 // only for the shell's document or an app's own; see
 // PopulateChromeFrameBinders.
 void BindWebViewGuestHost(
     content::RenderFrameHost* frame,
     mojo::PendingReceiver<mojom::WebViewGuestHost> receiver,
     GuestCreatedCallback created,
-    WebViewEmbedder embedder);
+    WebViewEmbedder embedder,
+    MayCallback may);
 
 }  // namespace domicile
 

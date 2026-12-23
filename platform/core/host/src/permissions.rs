@@ -5,7 +5,7 @@
 //! build until someone decides. See `docs/SHELL-PERMISSIONS.md`.
 
 use domicile_protocol::{
-    ChromeMessage, HostMessage, Permission, ShellPackage, SystemErrorKind, SystemRequest,
+    ChromeMessage, ConfigKey, HostMessage, Permission, ShellPackage, SystemErrorKind, SystemRequest,
 };
 
 use crate::system::refused;
@@ -236,12 +236,17 @@ pub fn needs(message: &ChromeMessage) -> Needs {
         // Writes a file its sender names.
         | ChromeMessage::ShootDesk { .. }
         // A setting can name a program to start.
-        | ChromeMessage::SetConfigOverride { .. }
         | ChromeMessage::ResetConfigOverrides { .. }
-        | ChromeMessage::WhichConfigOverrides
         // A log level can put what the user types in the journal.
         | ChromeMessage::SetLogLevels { .. } => only(Permission::Programs),
 
+        ChromeMessage::SetConfigOverride { path, .. } if is_a_profiles_extensions(path) => {
+            Needs::AnyOf(vec![Permission::Extensions, Permission::Programs])
+        }
+        ChromeMessage::SetConfigOverride { .. } => only(Permission::Programs),
+        ChromeMessage::WhichConfigOverrides => {
+            Needs::AnyOf(vec![Permission::Extensions, Permission::Programs])
+        }
         ChromeMessage::ConfigureDisplay { .. } => only(Permission::Displays),
         ChromeMessage::CopyClipboardEntry { .. } | ChromeMessage::RemoveClipboardEntry { .. } => {
             only(Permission::ClipboardHistory)
@@ -258,6 +263,16 @@ pub fn needs(message: &ChromeMessage) -> Needs {
         | ChromeMessage::AnswerAgent { .. }
         | ChromeMessage::AskForWindow { .. } => only(Permission::Agents),
     }
+}
+
+/// Whether `path` is the setting that says which installed extensions a
+/// browser profile has on.
+fn is_a_profiles_extensions(path: &[ConfigKey]) -> bool {
+    matches!(
+        path,
+        [ConfigKey::Name(browser), ConfigKey::Name(profiles), ConfigKey::Name(_), ConfigKey::Name(extensions)]
+            if browser == "browser" && profiles == "profiles" && extensions == "extensions"
+    )
 }
 
 /// What a call on the system needs.

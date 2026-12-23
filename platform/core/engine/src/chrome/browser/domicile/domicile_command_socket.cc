@@ -200,7 +200,7 @@ ShellSwap& TheShellSwap() {
   static base::NoDestructor<ShellSwap> swap(
       ShellSource::Get(), base::BindRepeating(&LoadTheServedShell),
       // The old shell's page keeps what the old shell lists.
-      base::BindRepeating(&PinShellPages),
+      base::BindRepeating(&PinShellPage),
       // Drops the old shell's shortcut claims on a swap to another shell.
       base::BindRepeating(&ShortcutRegistry::ShellChanged,
                           base::Unretained(&ShortcutRegistry::Get())),

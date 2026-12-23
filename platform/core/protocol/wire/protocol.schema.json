@@ -6991,7 +6991,7 @@
           "const": "apps"
         },
         {
-          "description": "Miracast TVs, and casts to them.",
+          "description": "TVs near the desk, and casts to them.",
           "type": "string",
           "const": "casting"
         },
@@ -7084,6 +7084,36 @@
           "description": "Finding where an application's window takes a login, and typing one\nthere.",
           "type": "string",
           "const": "fill-logins"
+        },
+        {
+          "description": "The browser: its windows, web views in the shell, and videos in\npicture-in-picture.",
+          "type": "string",
+          "const": "browser"
+        },
+        {
+          "description": "Reading a web page a browser window or web view shows, and clicking in\nit.",
+          "type": "string",
+          "const": "read-pages"
+        },
+        {
+          "description": "Requests to any site with the browser's cookies, as the user.",
+          "type": "string",
+          "const": "signed-in-pages"
+        },
+        {
+          "description": "The browser's extensions: their buttons, menus, shortcuts and settings,\nand switching them on and off.",
+          "type": "string",
+          "const": "extensions"
+        },
+        {
+          "description": "The browser's downloads: seeing, canceling and clearing them.",
+          "type": "string",
+          "const": "downloads"
+        },
+        {
+          "description": "Binding a key that types text, with no Ctrl, Alt or Super held. The\nshell hears each press, in every window.",
+          "type": "string",
+          "const": "plain-keys"
         },
         {
           "description": "Every file the user can read or write.",

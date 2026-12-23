@@ -18,6 +18,7 @@
 #include "base/strings/string_util.h"
 #include "base/time/time.h"
 #include "chrome/browser/domicile/domicile_browser_profiles.h"
+#include "chrome/browser/domicile/domicile_shell_package.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/domicile/browser/browser_profiles.h"
 #include "components/domicile/browser/desk_lock.h"
@@ -231,8 +232,14 @@ class ShellFetchService final
              const std::optional<std::string>& sapisid_hash_origin,
              const std::string& profile,
              FetchCallback callback) override {
-    std::optional<std::string> refusal = ShellFetchRefusal(
-        url, headers, sapisid_hash_origin, DeskLock::IsLocked());
+    std::optional<std::string> refusal;
+    if (!ShellMay(render_frame_host(), wire::Permission::kSignedInPages)) {
+      refusal = "the shell's package.json lists no \"signed-in-pages\"";
+    }
+    if (!refusal.has_value()) {
+      refusal = ShellFetchRefusal(url, headers, sapisid_hash_origin,
+                                  DeskLock::IsLocked());
+    }
     if (!refusal.has_value()) {
       refusal = ShellFetchMethodRefusal(method, body);
     }

@@ -302,6 +302,44 @@ TEST(ShortcutRegistryTest, AnyOtherKeyComingUpIsNotTold) {
   EXPECT_TRUE(channel.releases().empty());
 }
 
+// A shell binds Super with most letters. Typing those letters with no Super
+// held would otherwise cross to it.
+TEST(ShortcutRegistryTest, AClaimedKeyTypedAloneIsNotTold) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  registry.Grab(channel.id(), Chord{kA, /*alt=*/false, /*ctrl=*/false,
+                                    /*shift=*/false, /*meta=*/true});
+
+  registry.Release(Chord{kA, /*alt=*/false, /*ctrl=*/false, /*shift=*/false,
+                         /*meta=*/false},
+                   /*modifier=*/false, kLeft);
+
+  EXPECT_TRUE(channel.releases().empty());
+}
+
+// A chord with no modifiers has only its key to let go of it.
+TEST(ShortcutRegistryTest, AKeyClaimedAloneComingUpIsTold) {
+  ShortcutRegistry registry;
+  RecordingChannel channel(registry);
+  const Chord enter{kEnter, /*alt=*/false, /*ctrl=*/false, /*shift=*/false,
+                    /*meta=*/false};
+  registry.Grab(channel.id(), enter);
+
+  registry.Release(enter, /*modifier=*/false, kLeft);
+
+  EXPECT_EQ(channel.releases(), (std::vector{enter}));
+}
+
+TEST(ShortcutRegistryTest, KnowsWhichChordsTypeText) {
+  EXPECT_TRUE(TypesText(Chord{.keycode = kA}));
+  EXPECT_TRUE(TypesText(Chord{.keycode = kA, .shift = true}));
+  EXPECT_FALSE(TypesText(Chord{.keycode = kA, .alt = true}));
+  EXPECT_FALSE(TypesText(Chord{.keycode = kA, .ctrl = true}));
+  EXPECT_FALSE(TypesText(Chord{.keycode = kA, .meta = true}));
+  EXPECT_FALSE(TypesText(Chord{.keycode = kEnter}));
+  EXPECT_FALSE(TypesText(Chord{.keycode = kTab}));
+}
+
 // The shell re-renders on each report, so a repeated set is not resent.
 TEST(ShortcutRegistryTest, ModifiersAreReportedWhenTheyChangeAndNotOtherwise) {
   ShortcutRegistry registry;

@@ -3,7 +3,7 @@
 The engine serves the shell page from a custom scheme, `domicile://`, and the
 page reaches the compositor through the desktop handed to its `Shell`. No TCP
 port is open.
-Patches `0008`, `0009` and `0126`.
+Patches `0008`, `0009`, `0126` and `0405`.
 
 ## Why
 
@@ -115,6 +115,8 @@ of a file search found). Beyond the shell root's containment it refuses:
 - any path containing a dotfile (the file index uses the same rule)
 - any request that is not from `domicile://shell`, so nothing else can probe
   which files exist. The shell may `fetch()` from home.
+- a shell whose `package.json` doesn't list `files`
+  ([SHELL-PERMISSIONS.md](/docs/SHELL-PERMISSIONS.md)), and every worker
 - every request while the desk is locked
 
 ## `domicile://app-<id>/`

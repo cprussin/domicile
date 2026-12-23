@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The compositor hears what the running shell's package lists: from the command
-# line for the first shell, and from `load_shell` for one loaded over it.
+# line for the first shell, and from `load_shell` for one loaded over it. And the
+# engine refuses the calls it answers itself.
 #
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-shell-package.sh /build/chromium/src
@@ -126,6 +127,20 @@ heard() {
 heard '{"permissions": ["sound", "keep-awake"], "spec": "guard-first"}' \
   "the compositor never heard what the first shell's package lists"
 
+# What the page's console says, in the engine's log: call `$1`, refused with `$2`.
+refused() {
+  wait_for_line "$TRIES" "guard: $1 was refused: $2" "$ENGINE_LOG" || {
+    annotate_from "guard-shell-package: a shell that lists neither was not refused $3" "$ENGINE_LOG"
+    grep "guard: " "$ENGINE_LOG" >&2
+    exit 1
+  }
+}
+
+refused "fetch" "the shell's package.json lists no \"signed-in-pages\"" \
+  "a request with the user's cookies"
+refused "site" "The browser refused: the shell's package.json lists no permission" \
+  "the browser's windows"
+
 # As `domicile load-shell` sends it. An empty list allows nothing.
 ANSWER="$(python3 - "$COMMAND" "$SCRIPTS" <<'EOF' 2>&1
 import json, socket, sys
@@ -149,4 +164,4 @@ echo "the engine answered: $ANSWER"
 heard '{"permissions": [], "spec": "guard-second"}' \
   "the compositor never heard what the second shell's package lists"
 
-echo "PASS: the compositor hears each shell's own list"
+echo "PASS: the compositor hears each shell's own list, and the engine holds it to that"

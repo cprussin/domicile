@@ -436,11 +436,13 @@ class WebViewGuestHost final
                    mojo::PendingReceiver<mojom::WebViewGuestHost> receiver,
                    GuestCreatedCallback created,
                    WebViewEmbedder embedder,
+                   MayCallback may,
                    base::SelfDeletingPassKey key)
       : DocumentService(frame, std::move(receiver), key),
         WebContentsObserver(content::WebContents::FromRenderFrameHost(&frame)),
         created_(std::move(created)),
-        embedder_(embedder) {}
+        embedder_(embedder),
+        may_(std::move(may)) {}
 
  private:
   ~WebViewGuestHost() override = default;
@@ -482,6 +484,9 @@ class WebViewGuestHost final
                        : extension_popup  ? "an extension's popup"
                                           : "a browser profile")
                    << ", which only the shell shows; it shows nothing.";
+      return;
+    }
+    if (extension_popup && !may_.Run(wire::Permission::kExtensions)) {
       return;
     }
     // A shell's markup, not a bad message, as above.
@@ -635,7 +640,7 @@ class WebViewGuestHost final
     WebViewGuest::CreateAndAttach(render_frame_host(), *placeholder,
                                   std::move(guest), std::move(client),
                                   extension_popup, private_browsing, profile,
-                                  partition, embedder_, created_);
+                                  partition, embedder_, may_, created_);
   }
 
   // Puts a page behind `placeholder`: the browser window `window` names, or a
@@ -680,7 +685,7 @@ class WebViewGuestHost final
       return;
     }
     shown->AttachToElement(render_frame_host(), placeholder, std::move(guest),
-                           std::move(client));
+                           std::move(client), may_);
   }
 
   // The frame `placeholder_frame` names, or null if the browser has none.
@@ -703,6 +708,9 @@ class WebViewGuestHost final
 
   // Whose document this serves. See WebViewEmbedder.
   const WebViewEmbedder embedder_;
+
+  // What it may do.
+  const MayCallback may_;
 
   base::WeakPtrFactory<WebViewGuestHost> weak_factory_{this};
 };
@@ -885,6 +893,19 @@ void DialogFilesChosen(
   std::move(chosen).Run(std::move(resolved));
 }
 
+// Gives a page the files its shell chose, or none: a page can send them
+// anywhere, and what it saves can replace them, so the shell must be allowed
+// the user's files itself.
+void FilesTheShellMayName(
+    const MayCallback& may,
+    base::OnceCallback<void(const std::optional<std::vector<std::string>>&)>
+        answered,
+    const std::optional<std::vector<std::string>>& paths) {
+  std::move(answered).Run(paths.has_value() && may.Run(wire::Permission::kFiles)
+                              ? paths
+                              : std::nullopt);
+}
+
 }  // namespace
 
 // static
@@ -898,10 +919,12 @@ void WebViewGuest::CreateAndAttach(
     const std::string& profile,
     const std::optional<WebViewPartition>& partition,
     WebViewEmbedder embedder,
+    MayCallback may,
     const GuestCreatedCallback& created) {
   std::unique_ptr<WebViewGuest> guest = base::WrapUnique(new WebViewGuest(
       owner, std::move(receiver), std::move(client), extension_popup));
   guest->embedder_ = embedder;
+  guest->may_ = std::move(may);
   guest->owned_guest_contents_ = guest->MakeContents(
       ParamsFor(*owner.GetBrowserContext(), private_browsing, profile,
                 partition),
@@ -1064,7 +1087,8 @@ void WebViewGuest::AttachToElement(
     content::RenderFrameHost& owner,
     content::RenderFrameHost& placeholder,
     mojo::PendingReceiver<mojom::WebViewGuest> receiver,
-    mojo::PendingRemote<mojom::WebViewGuestClient> client) {
+    mojo::PendingRemote<mojom::WebViewGuestClient> client,
+    MayCallback may) {
   CHECK(!window_id_.empty());
 
   // A window shows in one frame at a time; a second element shows nothing.
@@ -1079,6 +1103,7 @@ void WebViewGuest::AttachToElement(
   element_picker_.reset();
   owner_rfh_id_ = owner.GetGlobalId();
   receiver_.reset();
+  may_ = std::move(may);
   receiver_.Bind(std::move(receiver));
   client_.reset();
   client_.Bind(std::move(client));
@@ -1417,6 +1442,10 @@ base::expected<void, std::string> WebViewGuest::AnswerAgentFileRequest(
   return base::ok();
 }
 
+void WebViewGuest::AskedBy(MayCallback may) {
+  may_ = std::move(may);
+}
+
 base::CallbackListSubscription WebViewGuest::AddDialogOpenedCallback(
     base::RepeatingClosure opened) {
   return dialog_opened_.Add(std::move(opened));
@@ -1463,7 +1492,8 @@ void WebViewGuest::AskForFiles(const url::Origin& origin,
               base::GetHomeDir().AsUTF8Unsafe(), folder, std::move(answered));
         },
         base::Unretained(this), site.GetURL(), mode, std::move(accept),
-        std::move(suggested_name), std::move(folder), std::move(once)));
+        std::move(suggested_name), std::move(folder),
+        base::BindOnce(&FilesTheShellMayName, may_, std::move(once))));
     return;
   }
   // Logged before holding; the agent file chooser guard greps for it.
@@ -3608,6 +3638,10 @@ void WebViewGuest::ReportDescription(const std::string& description) {
 
 void WebViewGuest::CountMatches(const std::string& selector,
                                 CountMatchesCallback callback) {
+  if (!may_.Run(wire::Permission::kReadPages)) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
   CHECK(guest_contents_);
   guest_contents_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
       CountMatchesScript(selector),
@@ -3624,6 +3658,10 @@ void WebViewGuest::CountMatches(const std::string& selector,
 void WebViewGuest::NextMatchCount(const std::string& selector,
                                   int32_t count,
                                   NextMatchCountCallback callback) {
+  if (!may_.Run(wire::Permission::kReadPages)) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
   CHECK(guest_contents_);
   content::RenderFrameHost* frame = guest_contents_->GetPrimaryMainFrame();
   if (!frame->IsRenderFrameLive()) {
@@ -3688,6 +3726,10 @@ void ClickIfThere(content::WeakDocumentPtr document,
 
 void WebViewGuest::ClickMatch(const std::string& selector,
                               ClickMatchCallback callback) {
+  if (!may_.Run(wire::Permission::kReadPages)) {
+    std::move(callback).Run(std::nullopt);
+    return;
+  }
   CHECK(guest_contents_);
   content::RenderFrameHost* frame = guest_contents_->GetPrimaryMainFrame();
   // Asked first, so a page with nothing to click is not told the user acted.
@@ -3702,19 +3744,29 @@ void WebViewGuest::ClickMatch(const std::string& selector,
 
 void WebViewGuest::ElementAt(const gfx::PointF& at,
                              ElementAtCallback callback) {
+  if (!may_.Run(wire::Permission::kReadPages)) {
+    std::move(callback).Run(false, nullptr);
+    return;
+  }
   CHECK(guest_contents_);
   ReadElementAt(*guest_contents_->GetPrimaryMainFrame(), at,
                 std::move(callback));
 }
 
 void WebViewGuest::ElementFor(int32_t ref, ElementForCallback callback) {
+  if (!may_.Run(wire::Permission::kReadPages)) {
+    std::move(callback).Run(false, nullptr);
+    return;
+  }
   CHECK(guest_contents_);
   ReadElementFor(*guest_contents_->GetPrimaryMainFrame(), ref,
                  std::move(callback));
 }
 
 void WebViewGuest::StartPicking() {
-  ElementPicker().Start();
+  if (may_.Run(wire::Permission::kReadPages)) {
+    ElementPicker().Start();
+  }
 }
 
 void WebViewGuest::StopPicking() {
@@ -3723,7 +3775,9 @@ void WebViewGuest::StopPicking() {
 
 void WebViewGuest::Outline(const std::vector<int32_t>& refs,
                            const std::string& selector) {
-  ElementPicker().Outline(refs, selector);
+  if (may_.Run(wire::Permission::kReadPages)) {
+    ElementPicker().Outline(refs, selector);
+  }
 }
 
 PageElementPicker& WebViewGuest::ElementPicker() {
@@ -3764,6 +3818,10 @@ void WebViewGuest::BindLoginAgent(
 }
 
 void WebViewGuest::FindLogin(FindLoginCallback callback) {
+  if (!may_.Run(wire::Permission::kFillLogins)) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
   content::RenderFrameHost& frame = LoginFrame();
   if (!frame.IsRenderFrameLive()) {
     login_frame_.reset();
@@ -3801,6 +3859,10 @@ void WebViewGuest::FindLogin(FindLoginCallback callback) {
 void WebViewGuest::FillLogin(const std::optional<std::string>& username,
                              const std::optional<std::string>& password,
                              FillLoginCallback callback) {
+  if (!may_.Run(wire::Permission::kFillLogins)) {
+    std::move(callback).Run(false);
+    return;
+  }
   // Not LoginFrame, which may show another site by now. The document is checked
   // too: a FindLogin sent as its frame goes elsewhere reaches the next one.
   if (!login_frame_.is_bound() || !login_document_.AsRenderFrameHostIfValid()) {
@@ -3814,6 +3876,10 @@ void WebViewGuest::FillLogin(const std::optional<std::string>& username,
 
 void WebViewGuest::AskForLogin(mojom::WebViewLoginRequestPtr request,
                                AskForLoginCallback callback) {
+  if (!may_.Run(wire::Permission::kFillLogins)) {
+    std::move(callback).Run(nullptr);
+    return;
+  }
   CHECK(guest_contents_);
   // The element refuses such a form, so only a broken renderer sends one.
   if (!request->url.SchemeIs(url::kHttpsScheme) ||
@@ -4962,10 +5028,12 @@ void BindWebViewGuestHost(
     content::RenderFrameHost* frame,
     mojo::PendingReceiver<mojom::WebViewGuestHost> receiver,
     GuestCreatedCallback created,
-    WebViewEmbedder embedder) {
+    WebViewEmbedder embedder,
+    MayCallback may) {
   // A DocumentService deletes itself with the document.
   base::MakeSelfDeleting<WebViewGuestHost>(*frame, std::move(receiver),
-                                           std::move(created), embedder);
+                                           std::move(created), embedder,
+                                           std::move(may));
 }
 
 }  // namespace domicile

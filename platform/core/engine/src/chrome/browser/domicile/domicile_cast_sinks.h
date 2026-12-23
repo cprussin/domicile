@@ -17,8 +17,8 @@ namespace domicile {
 // Router finds, and casts of the desktop to them. See
 // components/domicile/mojom/cast_sinks.mojom.
 //
-// This function does no access control. PopulateChromeFrameBinders registers
-// it only for the shell's origin.
+// A shell without the casting permission gets nothing.
+// PopulateChromeFrameBinders registers it only for the shell's origin.
 void BindCastSinks(content::RenderFrameHost* frame,
                    mojo::PendingReceiver<mojom::CastSinks> receiver);
 

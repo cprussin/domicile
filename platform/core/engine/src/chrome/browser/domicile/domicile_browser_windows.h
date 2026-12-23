@@ -268,7 +268,8 @@ void FindShellPrivateAreas(
 // every change, and takes the shell's opens and closes.
 //
 // Access control is the caller's, as for BindExtensionTray: it registers this
-// only for a document whose origin is domicile://.
+// only for a document whose origin is domicile://. A shell without the browser
+// permission gets nothing.
 void BindBrowserWindows(content::RenderFrameHost* frame,
                         mojo::PendingReceiver<mojom::BrowserWindows> receiver);
 

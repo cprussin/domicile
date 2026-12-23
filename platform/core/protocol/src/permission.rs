@@ -26,7 +26,7 @@ pub enum Permission {
     /// The applications installed on the desk: listing and starting them, and
     /// opening a file with one.
     Apps,
-    /// Miracast TVs, and casts to them.
+    /// TVs near the desk, and casts to them.
     Casting,
     /// Keeping the desktop from going idle.
     KeepAwake,
@@ -72,6 +72,22 @@ pub enum Permission {
     /// Finding where an application's window takes a login, and typing one
     /// there.
     FillLogins,
+    /// The browser: its windows, web views in the shell, and videos in
+    /// picture-in-picture.
+    Browser,
+    /// Reading a web page a browser window or web view shows, and clicking in
+    /// it.
+    ReadPages,
+    /// Requests to any site with the browser's cookies, as the user.
+    SignedInPages,
+    /// The browser's extensions: their buttons, menus, shortcuts and settings,
+    /// and switching them on and off.
+    Extensions,
+    /// The browser's downloads: seeing, canceling and clearing them.
+    Downloads,
+    /// Binding a key that types text, with no Ctrl, Alt or Super held. The
+    /// shell hears each press, in every window.
+    PlainKeys,
     /// Every file the user can read or write.
     Files,
     /// Starting any program, and so anything the user can do.

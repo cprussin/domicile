@@ -388,12 +388,14 @@ ShellURLLoaderFactory::ShellURLLoaderFactory(
     const std::vector<std::string>& shell_origins,
     const base::FilePath& home,
     const std::optional<url::Origin>& page,
+    MayReadFilesCallback shell_may_read_files,
     base::SelfDeletingPassKey key)
     : network::SelfDeletingURLLoaderFactory(std::move(factory_receiver), key),
       shell_root_(shell_root),
       shell_origins_(shell_origins),
       home_(home),
-      page_(page) {}
+      page_(page),
+      shell_may_read_files_(std::move(shell_may_read_files)) {}
 
 ShellURLLoaderFactory::~ShellURLLoaderFactory() = default;
 
@@ -409,7 +411,8 @@ void ShellURLLoaderFactory::CreateLoaderAndStart(
   bool allowed;
   if (home) {
     allowed = MayReadHome(page_ ? page_ : request.request_initiator,
-                          DeskLock::IsLocked());
+                          DeskLock::IsLocked()) &&
+              shell_may_read_files_ && shell_may_read_files_.Run();
   } else if (page_) {
     // A page's navigations do not come here, so a request that says it is one
     // is no exception.
@@ -468,23 +471,27 @@ void ShellURLLoaderFactory::CreateLoaderAndStart(
 
 // static
 mojo::PendingRemote<network::mojom::URLLoaderFactory>
-ShellURLLoaderFactory::Create(const base::FilePath& shell_root) {
+ShellURLLoaderFactory::Create(const base::FilePath& shell_root,
+                              MayReadFilesCallback shell_may_read_files) {
   mojo::PendingRemote<network::mojom::URLLoaderFactory> pending_remote;
   base::MakeSelfDeleting<ShellURLLoaderFactory>(
       pending_remote.InitWithNewPipeAndPassReceiver(), shell_root,
       ShellSource::Get().Origins(), base::GetHomeDir(),
-      /*page=*/std::nullopt);
+      /*page=*/std::nullopt, std::move(shell_may_read_files));
   return pending_remote;
 }
 
 // static
 mojo::PendingRemote<network::mojom::URLLoaderFactory>
-ShellURLLoaderFactory::CreateForPage(const base::FilePath& shell_root,
-                                     const url::Origin& page) {
+ShellURLLoaderFactory::CreateForPage(
+    const base::FilePath& shell_root,
+    const url::Origin& page,
+    MayReadFilesCallback shell_may_read_files) {
   mojo::PendingRemote<network::mojom::URLLoaderFactory> pending_remote;
   base::MakeSelfDeleting<ShellURLLoaderFactory>(
       pending_remote.InitWithNewPipeAndPassReceiver(), shell_root,
-      ShellSource::Get().Origins(), base::GetHomeDir(), page);
+      ShellSource::Get().Origins(), base::GetHomeDir(), page,
+      std::move(shell_may_read_files));
   return pending_remote;
 }
 

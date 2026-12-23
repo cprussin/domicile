@@ -20,6 +20,12 @@ base::expected<wire::ShellPackage, std::string> ShellPackageListing(
     const std::string& spec,
     const std::optional<std::vector<std::string>>& permissions);
 
+// Why `package` may not do what `permission` allows, for the log, or nullopt
+// when it may.
+std::optional<std::string> ShellRefusal(
+    const std::optional<wire::ShellPackage>& package,
+    wire::Permission permission);
+
 }  // namespace domicile
 
 #endif  // COMPONENTS_DOMICILE_BROWSER_SHELL_PACKAGE_H_

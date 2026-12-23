@@ -34,6 +34,7 @@
 #include "components/domicile/browser/desk_serial.h"
 #include "components/domicile/browser/page_drag.h"
 #include "components/domicile/browser/shell_swap.h"
+#include "components/domicile/browser/shortcut_registry.h"
 #include "components/domicile/browser/socket_peer_unittest_util.h"
 #include "components/domicile/browser/shortcut_registry.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
@@ -331,10 +332,10 @@ class ControlChannelTest : public testing::Test {
                        base::DoNothing(), base::DoNothing(),
                        cursor_theme_.GetRepeatingCallback(),
                        force_dark_.GetRepeatingCallback(), page,
-:ShellPackage{
+                       wire::ShellPackage{
                            .permissions =
-:vector<wire::Permission>{
-:Permission::kSound},
+                               std::vector<wire::Permission>{
+                                   wire::Permission::kSound},
                            .spec = "my-shell"});
 
     compositor_.Accept(server_);
@@ -363,6 +364,23 @@ class ControlChannelTest : public testing::Test {
   std::vector<gfx::RectF> confined_to_;
   FakeClient client_;
 };
+
+// This shell lists "sound" alone. A key that types text would tell it what the
+// user types in a browser window.
+TEST_F(ControlChannelTest, AKeyThatTypesTextIsBoundOnlyByAShellThatMay) {
+  constexpr uint32_t kZ = 44;
+  control_->GrabShortcut(mojom::Shortcut::New(kZ, /*alt=*/false, /*ctrl=*/false,
+                                              /*shift=*/false,
+                                              /*meta=*/false));
+  control_->GrabShortcut(mojom::Shortcut::New(kZ, /*alt=*/true, /*ctrl=*/false,
+                                              /*shift=*/false,
+                                              /*meta=*/false));
+  control_.FlushForTesting();
+
+  EXPECT_FALSE(ShortcutRegistry::Get().Press(Chord{.keycode = kZ}, Page{}));
+  EXPECT_TRUE(
+      ShortcutRegistry::Get().Press(Chord{.keycode = kZ, .alt = true}, Page{}));
+}
 
 // The compositor answers `hello` with the desk's state, and that answer can
 // reach the browser before the page's SetClient does.

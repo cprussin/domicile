@@ -16,6 +16,7 @@
 #include "base/logging.h"
 #include "base/notreached.h"
 #include "base/numerics/safe_conversions.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "ui/events/keycodes/dom/keycode_converter.h"
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/size.h"
@@ -87,6 +88,25 @@
 namespace blink {
 
 namespace {
+
+// `answer`, or a rejection when the browser drops the ask: it answers nothing
+// that the shell's package lists no permission for.
+template <typename Answer>
+Answer OrRefused(ScriptPromiseResolverBase* resolver, Answer answer) {
+  return mojo::WrapCallbackWithDropHandler(
+      std::move(answer),
+      BindOnce(
+          [](ScriptPromiseResolverBase* resolver) {
+            // The answers also drop as the page goes.
+            if (resolver->GetScriptState()->ContextIsValid()) {
+              resolver->RejectWithDOMException(
+                  DOMExceptionCode::kNotAllowedError,
+                  "The browser refused: the shell's package.json lists no "
+                  "permission for this. Its log says which.");
+            }
+          },
+          WrapPersistent(resolver)));
+}
 
 // `resize` on the shell's window, which is the desktop changing size.
 class DesktopResized final : public NativeEventListener {
@@ -1395,10 +1415,10 @@ ScriptPromise<IDLString> DomicileHost::extensionMenu(
       script_state, exception_state.GetContext());
   auto promise = resolver->Promise();
   tray_->ActionMenu(
-      id, BindOnce(
+      id, OrRefused(resolver, BindOnce(
               [](ScriptPromiseResolver<IDLString>* resolver,
                  const String& menu) { resolver->Resolve(menu); },
-              WrapPersistent(resolver)));
+              WrapPersistent(resolver))));
   return promise;
 }
 
@@ -1470,7 +1490,7 @@ ScriptPromise<IDLUndefined> DomicileHost::setExtensionEnabled(
       script_state, exception_state.GetContext());
   auto promise = resolver->Promise();
   tray_->SetEnabled(id, enabled,
-                    BindOnce(&ExtensionAnswered, WrapPersistent(resolver)));
+                    OrRefused(resolver, BindOnce(&ExtensionAnswered, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -1515,7 +1535,7 @@ ScriptPromise<IDLUndefined> DomicileHost::configureExtension(
       script_state, exception_state.GetContext());
   auto promise = resolver->Promise();
   tray_->Configure(id, std::move(wanted),
-                   BindOnce(&ExtensionAnswered, WrapPersistent(resolver)));
+                   OrRefused(resolver, BindOnce(&ExtensionAnswered, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -1533,7 +1553,7 @@ ScriptPromise<IDLUndefined> DomicileHost::uninstallExtension(
   auto* resolver = MakeGarbageCollected<ScriptPromiseResolver<IDLUndefined>>(
       script_state, exception_state.GetContext());
   auto promise = resolver->Promise();
-  tray_->Uninstall(id, BindOnce(&ExtensionAnswered, WrapPersistent(resolver)));
+  tray_->Uninstall(id, OrRefused(resolver, BindOnce(&ExtensionAnswered, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -2735,7 +2755,7 @@ ScriptPromise<IDLLong> DomicileHost::countBrowserWindowMatches(
   auto promise = resolver->Promise();
   windows_->CountMatches(
       id, selector,
-      BindOnce(&SettleBrowserWindowCount, WrapPersistent(resolver)));
+      OrRefused(resolver, BindOnce(&SettleBrowserWindowCount, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -2758,7 +2778,7 @@ ScriptPromise<IDLLong> DomicileHost::nextBrowserWindowMatchCount(
   auto promise = resolver->Promise();
   windows_->NextMatchCount(
       id, selector, count,
-      BindOnce(&SettleBrowserWindowCount, WrapPersistent(resolver)));
+      OrRefused(resolver, BindOnce(&SettleBrowserWindowCount, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -2780,7 +2800,7 @@ ScriptPromise<IDLBoolean> DomicileHost::clickBrowserWindowMatch(
   auto promise = resolver->Promise();
   windows_->ClickMatch(
       id, selector,
-      BindOnce(&SettleBrowserWindowClick, WrapPersistent(resolver)));
+      OrRefused(resolver, BindOnce(&SettleBrowserWindowClick, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -2799,7 +2819,7 @@ DomicileHost::browserWindowElementAt(ScriptState* script_state,
   auto promise = resolver->Promise();
   windows_->ElementAt(
       id, gfx::PointF(x, y),
-      BindOnce(&SettlePointedElement, WrapPersistent(resolver)));
+      OrRefused(resolver, BindOnce(&SettlePointedElement, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -2814,8 +2834,8 @@ DomicileHost::browserWindowHintTargets(ScriptState* script_state,
       ScriptPromiseResolver<IDLSequence<DomicileHintTarget>>>(
       script_state, exception_state.GetContext());
   auto promise = resolver->Promise();
-  windows_->HintTargets(id, BindOnce(&SettleBrowserWindowHintTargets,
-                                     WrapPersistent(resolver)));
+  windows_->HintTargets(id, OrRefused(resolver, BindOnce(&SettleBrowserWindowHintTargets,
+                                     WrapPersistent(resolver))));
   return promise;
 }
 
@@ -2833,7 +2853,7 @@ ScriptPromise<IDLBoolean> DomicileHost::pressBrowserWindowTarget(
   auto promise = resolver->Promise();
   windows_->PressTarget(
       id, ref, new_window,
-      BindOnce(&SettleBrowserWindowPress, WrapPersistent(resolver)));
+      OrRefused(resolver, BindOnce(&SettleBrowserWindowPress, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -2960,7 +2980,7 @@ ScriptPromise<IDLString> DomicileHost::restoreClosedBrowserWindow(
       script_state, exception_state.GetContext());
   auto promise = resolver->Promise();
   windows_->RestoreClosed(
-      id, BindOnce(&SettleRestoredWindow, WrapPersistent(resolver)));
+      id, OrRefused(resolver, BindOnce(&SettleRestoredWindow, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -2981,7 +3001,7 @@ ScriptPromise<IDLString> DomicileHost::browserProfileFor(
       script_state, exception_state.GetContext());
   auto promise = resolver->Promise();
   windows_->ProfileFor(
-      resolved, BindOnce(&SettleBrowserProfile, WrapPersistent(resolver)));
+      resolved, OrRefused(resolver, BindOnce(&SettleBrowserProfile, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -3012,7 +3032,7 @@ ScriptPromise<IDLString> DomicileHost::browserSiteFor(
       script_state, exception_state.GetContext());
   auto promise = resolver->Promise();
   windows_->SiteFor(resolved,
-                    BindOnce(&SettleBrowserSite, WrapPersistent(resolver)));
+                    OrRefused(resolver, BindOnce(&SettleBrowserSite, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -3036,7 +3056,7 @@ ScriptPromise<IDLUndefined> DomicileHost::pinBrowserSite(
       script_state, exception_state.GetContext());
   auto promise = resolver->Promise();
   windows_->PinSite(site, profile,
-                    BindOnce(&ExtensionAnswered, WrapPersistent(resolver)));
+                    OrRefused(resolver, BindOnce(&ExtensionAnswered, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -3062,7 +3082,7 @@ ScriptPromise<IDLUndefined> DomicileHost::setBrowserProfileExtensionEnabled(
   auto promise = resolver->Promise();
   windows_->SetExtensionEnabled(
       profile, id, enabled,
-      BindOnce(&ExtensionAnswered, WrapPersistent(resolver)));
+      OrRefused(resolver, BindOnce(&ExtensionAnswered, WrapPersistent(resolver))));
   return promise;
 }
 
@@ -3173,7 +3193,7 @@ ScriptPromise<IDLString> DomicileHost::startCasting(
       script_state, exception_state.GetContext());
   auto promise = resolver->Promise();
   cast_->Cast(id, silent, output,
-              BindOnce(&Casting, WrapPersistent(resolver)));
+              OrRefused(resolver, BindOnce(&Casting, WrapPersistent(resolver))));
   return promise;
 }
 

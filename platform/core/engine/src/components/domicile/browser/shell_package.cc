@@ -3,6 +3,7 @@
 
 #include "components/domicile/browser/shell_package.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "base/strings/strcat.h"
@@ -26,6 +27,17 @@ base::expected<wire::ShellPackage, std::string> ShellPackageListing(
     listed.push_back(*permission);
   }
   return wire::ShellPackage{.permissions = std::move(listed), .spec = spec};
+}
+
+std::optional<std::string> ShellRefusal(
+    const std::optional<wire::ShellPackage>& package,
+    wire::Permission permission) {
+  if (!package.has_value() || !package->permissions.has_value() ||
+      std::ranges::contains(*package->permissions, permission)) {
+    return std::nullopt;
+  }
+  return base::StrCat({package->spec, " needs \"", wire::NameOf(permission),
+                       "\" in its package.json's domicile.permissions"});
 }
 
 }  // namespace domicile

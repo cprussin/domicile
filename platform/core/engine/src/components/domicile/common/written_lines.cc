@@ -403,6 +403,18 @@ std::string_view NameOf(Permission value) {
       return "dictation";
     case Permission::kFillLogins:
       return "fill-logins";
+    case Permission::kBrowser:
+      return "browser";
+    case Permission::kReadPages:
+      return "read-pages";
+    case Permission::kSignedInPages:
+      return "signed-in-pages";
+    case Permission::kExtensions:
+      return "extensions";
+    case Permission::kDownloads:
+      return "downloads";
+    case Permission::kPlainKeys:
+      return "plain-keys";
     case Permission::kFiles:
       return "files";
     case Permission::kPrograms:
@@ -488,6 +500,24 @@ std::optional<Permission> PermissionNamed(std::string_view name) {
   }
   if (name == "fill-logins") {
     return Permission::kFillLogins;
+  }
+  if (name == "browser") {
+    return Permission::kBrowser;
+  }
+  if (name == "read-pages") {
+    return Permission::kReadPages;
+  }
+  if (name == "signed-in-pages") {
+    return Permission::kSignedInPages;
+  }
+  if (name == "extensions") {
+    return Permission::kExtensions;
+  }
+  if (name == "downloads") {
+    return Permission::kDownloads;
+  }
+  if (name == "plain-keys") {
+    return Permission::kPlainKeys;
   }
   if (name == "files") {
     return Permission::kFiles;

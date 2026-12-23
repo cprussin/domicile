@@ -5,8 +5,10 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "base/files/file_path.h"
+#include "base/functional/bind.h"
 #include "base/test/task_environment.h"
 #include "components/domicile/browser/shell_content_security_policy.h"
 #include "components/domicile/common/domicile_scheme.h"
@@ -409,10 +411,13 @@ TEST(ShellURLLoaderFactoryTest, ANavigationIsLeftToTheNavigationsGates) {
 int AnswerTo(const char* page,
              const std::string& url,
              network::mojom::RequestMode mode,
-             const std::optional<url::Origin>& initiator) {
+             const std::optional<url::Origin>& initiator,
+             ShellURLLoaderFactory::MayReadFilesCallback may_read_files =
+                 base::BindRepeating([] { return true; })) {
   mojo::Remote<network::mojom::URLLoaderFactory> factory(
       ShellURLLoaderFactory::CreateForPage(base::FilePath(),
-                                           url::Origin::Create(GURL(page))));
+                                           url::Origin::Create(GURL(page)),
+                                           std::move(may_read_files)));
   network::ResourceRequest request;
   request.url = GURL(url);
   request.mode = mode;
@@ -447,6 +452,28 @@ TEST(ShellURLLoaderFactoryTest, APagesFactoryIgnoresWhoARequestSaysItIs) {
                        network::mojom::RequestMode::kNavigate, std::nullopt),
               net::ERR_ACCESS_DENIED)
         << page;
+  }
+}
+
+TEST(ShellURLLoaderFactoryTest, AShellThatMayNotReadFilesHasNoHome) {
+  base::test::TaskEnvironment task_environment;
+  url::ScopedSchemeRegistryForTests scheme_registry;
+  url::AddStandardScheme(kDomicileScheme, url::SCHEME_WITH_HOST);
+
+  const url::Origin shell = url::Origin::Create(GURL("domicile://shell/"));
+  const ShellURLLoaderFactory::MayReadFilesCallback no =
+      base::BindRepeating([] { return false; });
+  for (const auto& may_read_files :
+       {no, ShellURLLoaderFactory::MayReadFilesCallback()}) {
+    EXPECT_EQ(AnswerTo("domicile://shell/", "domicile://home/notes.txt",
+                       network::mojom::RequestMode::kCors, shell,
+                       may_read_files),
+              net::ERR_ACCESS_DENIED);
+    // Its own files are not the user's.
+    EXPECT_EQ(AnswerTo("domicile://shell/", "domicile://shell/progress.json",
+                       network::mojom::RequestMode::kCors, shell,
+                       may_read_files),
+              net::ERR_INVALID_URL);
   }
 }
 

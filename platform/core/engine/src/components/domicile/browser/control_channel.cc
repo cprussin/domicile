@@ -41,6 +41,7 @@
 #include "components/domicile/browser/input_method_lines.h"
 #include "components/domicile/browser/page_drag.h"
 #include "components/domicile/browser/portal_request.h"
+#include "components/domicile/browser/shell_package.h"
 #include "components/domicile/browser/shell_swap.h"
 #include "components/domicile/browser/system_call.h"
 #include "components/domicile/common/cursor_shape.h"
@@ -954,11 +955,17 @@ void ControlChannel::GrabShortcut(mojom::ShortcutPtr shortcut,
   // compositor. This process is the only layer above a focused guest, so the
   // set lives here and `WebViewGuest::PreHandleKeyboardEvent` matches against
   // it.
-  ShortcutRegistry::Get().Grab(
-      channel_,
-      Chord{shortcut->keycode, shortcut->alt, shortcut->ctrl, shortcut->shift,
-            shortcut->meta},
-      while_inhibited);
+  const Chord chord{shortcut->keycode, shortcut->alt, shortcut->ctrl,
+                    shortcut->shift, shortcut->meta};
+  const std::optional<std::string> refusal =
+      TypesText(chord) ? ShellRefusal(shell_, wire::Permission::kPlainKeys)
+                       : std::nullopt;
+  if (refusal.has_value()) {
+    LOG(ERROR) << "domicile: refused a shortcut on a key that types text: "
+               << *refusal << ".";
+  } else {
+    ShortcutRegistry::Get().Grab(channel_, chord, while_inhibited);
+  }
 }
 
 void ControlChannel::UngrabShortcut(mojom::ShortcutPtr shortcut) {

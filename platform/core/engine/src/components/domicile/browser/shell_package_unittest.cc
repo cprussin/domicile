@@ -44,5 +44,21 @@ TEST(ShellPackageTest, SaysWhichNameIsNoPermission) {
   EXPECT_THAT(package.error(), HasSubstr("my-shell lists \"everything\""));
 }
 
+TEST(ShellPackageTest, RefusesOnlyWhatAListLeavesOut) {
+  const auto listed = ShellPackageListing(
+      "my-shell", std::vector<std::string>{"downloads"});
+  EXPECT_EQ(ShellRefusal(*listed, wire::Permission::kDownloads), std::nullopt);
+  EXPECT_THAT(ShellRefusal(*listed, wire::Permission::kReadPages),
+              Optional(HasSubstr("my-shell needs \"read-pages\"")));
+}
+
+TEST(ShellPackageTest, RefusesNothingToAShellWithNoList) {
+  EXPECT_EQ(ShellRefusal(*ShellPackageListing("my-shell", std::nullopt),
+                         wire::Permission::kReadPages),
+            std::nullopt);
+  EXPECT_EQ(ShellRefusal(std::nullopt, wire::Permission::kReadPages),
+            std::nullopt);
+}
+
 }  // namespace
 }  // namespace domicile

@@ -33,6 +33,7 @@
 #include "chrome/browser/domicile/domicile_extension_installer.h"
 #include "chrome/browser/domicile/domicile_extension_menus.h"
 #include "chrome/browser/domicile/domicile_extension_settings.h"
+#include "chrome/browser/domicile/domicile_shell_package.h"
 #include "chrome/browser/extensions/commands/command_service.h"
 #include "chrome/browser/extensions/extension_action_dispatcher.h"
 #include "chrome/browser/profiles/profile.h"
@@ -946,8 +947,10 @@ class ExtensionTray final
 
 void BindExtensionTray(content::RenderFrameHost* frame,
                        mojo::PendingReceiver<mojom::ExtensionTray> receiver) {
-  // Self-owned; destroyed with the document.
-  base::MakeSelfDeleting<ExtensionTray>(*frame, std::move(receiver));
+  if (ShellIsTold(*frame, wire::Permission::kExtensions)) {
+    // Self-owned; destroyed with the document.
+    base::MakeSelfDeleting<ExtensionTray>(*frame, std::move(receiver));
+  }
 }
 
 bool RequestExtensionPopup(content::BrowserContext* context,

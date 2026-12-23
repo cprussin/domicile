@@ -16,8 +16,8 @@ namespace domicile {
 // Binds Downloads for `frame`: the desk's downloads, from DeskDownloads. See
 // components/domicile/mojom/downloads.mojom.
 //
-// This function does no access control. PopulateChromeFrameBinders registers
-// it only for the shell's origin.
+// A shell without the downloads permission gets nothing.
+// PopulateChromeFrameBinders registers it only for the shell's origin.
 void BindDownloads(content::RenderFrameHost* frame,
                    mojo::PendingReceiver<mojom::Downloads> receiver);
 

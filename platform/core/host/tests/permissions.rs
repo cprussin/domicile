@@ -3,8 +3,9 @@
 
 use domicile_host::permissions::{needs, Needs, Refusal, Shell};
 use domicile_protocol::{
-    ChromeMessage, HostMessage, Permission, PortalAnswer, RecordedSource, ScriptedRecording,
-    ShellPackage, Signal, SystemError, SystemErrorKind, SystemReply, SystemRequest,
+    ChromeMessage, ConfigKey, HostMessage, Permission, PortalAnswer, RecordedSource,
+    ScriptedRecording, ShellPackage, Signal, SystemError, SystemErrorKind, SystemReply,
+    SystemRequest,
 };
 
 /// What the libraries send, one call a line.
@@ -97,6 +98,26 @@ fn a_program_needs_programs_by_either_message() {
 }
 
 /// A settings change can name the program `commands` or `terminal` starts.
+#[test]
+fn switching_a_profiles_extensions_needs_only_extensions() {
+    let any = Needs::AnyOf(vec![Permission::Extensions, Permission::Programs]);
+    let name = |name: &str| ConfigKey::Name(name.into());
+    let path = vec![
+        name("browser"),
+        name("profiles"),
+        name("work"),
+        name("extensions"),
+    ];
+    let set = |path| ChromeMessage::SetConfigOverride {
+        path,
+        value: "[]".into(),
+    };
+    assert_eq!(needs(&set(path.clone())), any);
+    assert_eq!(needs(&ChromeMessage::WhichConfigOverrides), any);
+    // The profile around it, whose other settings are not the extensions'.
+    assert_eq!(needs(&set(path[..3].to_vec())), one(Permission::Programs));
+}
+
 #[test]
 fn changing_a_setting_needs_programs() {
     assert_eq!(
