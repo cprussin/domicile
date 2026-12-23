@@ -226,6 +226,7 @@ class MODULES_EXPORT DomicileHost final
   ScriptPromise<IDLNullable<DOMPointReadOnly>> pointerPosition(
       ScriptState*,
       ExceptionState&);
+  void watchPointer(bool watching, ExceptionState&);
   void setAppBounds(ScriptState*,
                     const String& app_id,
                     double x,
@@ -469,6 +470,14 @@ class MODULES_EXPORT DomicileHost final
   }
   void setOnlockedchanged(EventListener* listener) {
     SetAttributeEventListener(domicile_event_names::Lockedchanged(), listener);
+  }
+  EventListener* onwatchedpointerchanged() {
+    return GetAttributeEventListener(
+        domicile_event_names::Watchedpointerchanged());
+  }
+  void setOnwatchedpointerchanged(EventListener* listener) {
+    SetAttributeEventListener(domicile_event_names::Watchedpointerchanged(),
+                              listener);
   }
   EventListener* onthemechanged() {
     return GetAttributeEventListener(domicile_event_names::Themechanged());
@@ -741,6 +750,11 @@ class MODULES_EXPORT DomicileHost final
   const FrozenArray<DomicileInstalledExtension>* installedExtensions() const;
   std::optional<bool> idle() const;
   std::optional<bool> locked() const;
+  // The place outlives the watch: a page that stops and watches again within a
+  // frame may have an event queued, which must not read "off the desk".
+  DOMPointReadOnly* watchedPointer() const {
+    return pointer_watched_ ? watched_pointer_.Get() : nullptr;
+  }
   std::optional<V8DomicileTheme> theme() const;
   std::optional<V8DomicileTheme> windowsTheme() const;
   std::optional<bool> altKey() const;
@@ -817,6 +831,7 @@ class MODULES_EXPORT DomicileHost final
   void ThemeChanged(domicile::mojom::blink::Theme theme) override;
   void Idle(bool idle) override;
   void Locked(bool locked) override;
+  void PointerMoved(const std::optional<gfx::PointF>& at) override;
   void WindowsThemeChanged(domicile::mojom::blink::Theme theme) override;
   void AppearanceChanged(const String& accent_color,
                          bool high_contrast,
@@ -1057,6 +1072,8 @@ class MODULES_EXPORT DomicileHost final
   Member<FrozenArray<DomicileInstalledExtension>> installed_extensions_;
   std::optional<bool> idle_;
   std::optional<bool> locked_;
+  bool pointer_watched_ = false;
+  Member<DOMPointReadOnly> watched_pointer_;
   std::optional<V8DomicileTheme> theme_;
   std::optional<V8DomicileTheme> windows_theme_;
   std::optional<bool> alt_key_;
