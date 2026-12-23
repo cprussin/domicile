@@ -227,6 +227,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Settings names a site served over `http` by its whole address, under Site permissions, so it reads apart from the `https` one.
 - Removing a site in Settings, under Site permissions, also removes what you allowed it while the page was open.
 - The code editor in Settings keeps what you type while it saves and while you visit other pages, and still warns that the file changed elsewhere after you switch tabs.
+- The cast panel lists your TVs again after the Miracast service restarts.
 - The desktop uses less CPU when no sound server is running.
 - In light mode, warnings in the bar, such as Bluetooth being unavailable, are easy to see.
 - The battery and Bluetooth appear in the bar when their system services start after you log in.

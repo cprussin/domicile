@@ -44,6 +44,8 @@ class FakeService {
     signature: "s",
   });
   missing = false;
+  /** Holds back each answer to `Sinks` until its turn, when given. */
+  answers: PromiseWithResolvers<undefined>[] = [];
   readonly listeners = new Map<
     string,
     Set<ReadableStreamDefaultController<Listened<DbusSignal>>>
@@ -65,9 +67,7 @@ class FakeService {
       }
       switch (call.member) {
         case "Sinks":
-          return Promise.resolve(
-            Ok({ body: [this.sinks], signature: "a(ss)" }),
-          );
+          return this.answer(this.sinks);
         case "Cast":
           return Promise.resolve(this.castReply);
         default:
@@ -113,6 +113,13 @@ class FakeService {
     }
   }
 
+  async answer(
+    sinks: [string, string][],
+  ): Promise<Result<DbusBody, SystemError>> {
+    await this.answers.shift()?.promise;
+    return Ok({ body: [sinks], signature: "a(ss)" });
+  }
+
   emit(member: string, body: unknown[]) {
     for (const controller of this.listeners.get(member) ?? []) {
       controller.enqueue(
@@ -153,6 +160,58 @@ describe("miracastCast", () => {
     await settle();
     service.sinks = [["p2p:/peer/1", "Fire TV"]];
     service.emit("SinksChanged", []);
+    await settle();
+
+    expect(heard).toEqual([[], [TV]]);
+  });
+
+  it("asks again when the service stops, which starts it, and when it is back", async () => {
+    const service = new FakeService();
+    service.sinks = [["p2p:/peer/1", "Fire TV"]];
+    const heard: (readonly CastTarget[])[] = [];
+    const stop = miracastCast(service).watchTargets((targets) => {
+      heard.push(targets);
+    });
+    await settle();
+    service.sinks = [];
+    service.emit("NameOwnerChanged", [
+      "com.domicile_desktop.Miracast",
+      ":1.2",
+      "",
+    ]);
+    await settle();
+    service.emit("NameOwnerChanged", ["org.example.Other", "", ":1.3"]);
+    await settle();
+    service.sinks = [["p2p:/peer/1", "Fire TV"]];
+    service.emit("NameOwnerChanged", [
+      "com.domicile_desktop.Miracast",
+      "",
+      ":1.4",
+    ]);
+    await settle();
+    stop();
+
+    expect(heard).toEqual([[TV], [], [TV]]);
+    expect(service.listeners.get("NameOwnerChanged")?.size).toBe(0);
+  });
+
+  it("drops an answer that comes after a later one", async () => {
+    const service = new FakeService();
+    const heard: (readonly CastTarget[])[] = [];
+    miracastCast(service).watchTargets((targets) => {
+      heard.push(targets);
+    });
+    await settle();
+    const slow = Promise.withResolvers<undefined>();
+    const quick = Promise.withResolvers<undefined>();
+    service.answers = [slow, quick];
+    service.emit("SinksChanged", []);
+    await settle();
+    service.sinks = [["p2p:/peer/1", "Fire TV"]];
+    service.emit("SinksChanged", []);
+    quick.resolve(undefined);
+    await settle();
+    slow.resolve(undefined);
     await settle();
 
     expect(heard).toEqual([[], [TV]]);
