@@ -3593,6 +3593,9 @@ void WebViewGuest::AskForLogin(mojom::WebViewLoginRequestPtr request,
   // The older form's frame first: its going answers whichever ask waits.
   login_page_frame_.reset();
   AnswerLogin(nullptr);
+  // Content drops a load that repeats one just started, and an ask for the same
+  // address is one, with another form.
+  guest_contents_->Stop();
   if (!login_page_.has_value()) {
     Host().LoginPageOpening(*guest_contents_);
   }

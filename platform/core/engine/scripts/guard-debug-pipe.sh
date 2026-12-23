@@ -42,6 +42,11 @@ COMMAND="${COMMAND:-/tmp/domicile-debug-pipe-command}"
 PROFILE="${PROFILE:-/tmp/domicile-debug-pipe-profile}"
 ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-debug-pipe-engine.log}"
 FOR_SECONDS="${FOR_SECONDS:-60}"
+# A real viewport: with none, headless gives the shell 0x0. The private window
+# is then out of view, so the shell's picture is not refused, and with nothing
+# to draw it is never answered.
+WIDTH="${WIDTH:-1280}"
+HEIGHT="${HEIGHT:-768}"
 
 STARTED=()
 cleanup() {
@@ -73,6 +78,7 @@ rm -f "$ENGINE_LOG" "$COMMAND"
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-debug-pipe.js" \
   --domicile-command-socket="$COMMAND" \
+  --window-size="$WIDTH,$HEIGHT" \
   --no-sandbox --password-store=basic --no-first-run --disable-component-update \
   --user-data-dir="$PROFILE" \
   --enable-logging=stderr --log-level=0 \
@@ -134,7 +140,12 @@ class Pipe:
     def wait(self, wanted, method):
         """The first message from now on that is `wanted`."""
         while True:
-            line = self.lines.readline()
+            try:
+                line = self.lines.readline()
+            except TimeoutError:
+                fail("%s was not answered; before it came: %s" % (method, ", ".join(
+                    said.get("method") or "%s: %s" % (said.get("id"), "error" if "error" in said else "result")
+                    for said in self.heard[-12:])))
             check(line != "", method + " closed the pipe")
             check(PRIVATE not in line, "a script heard of the private window: " + line)
             said = json.loads(line)
@@ -239,7 +250,7 @@ try:
     check("result" in closed, "the window did not close: %s" % closed)
     print("PASS")
 except OSError as failure:
-    fail("no answer: %s" % failure)
+    fail("the command socket did not answer: %s" % failure)
 PY
 )"
 echo "$SAID"

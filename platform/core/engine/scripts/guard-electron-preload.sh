@@ -129,7 +129,7 @@ rm -f "$ENGINE_LOG"
 "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
-  --host-resolver-rules="MAP guard.test 127.0.0.1" \
+  --host-resolver-rules="MAP guard.test 127.0.0.1,MAP localhost 127.0.0.1" \
   --app="domicile://shell/" \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-app-module.js" \
@@ -260,7 +260,7 @@ control = hear_until(lambda e: e.get("type") == "title_changed" and
                      e.get("window") == 2 and e.get("title") == "no preload")
 # What each page may read: another origin's answer, which has no CORS header.
 beside = page.replace("index.html", "reads.html")
-other = "?from=" + page.replace("127.0.0.1", "localhost")
+other = "?from=" + page.replace("guard.test", "localhost")
 
 def reads(window, url, keys):
     send({"type": "open_window", "window": window, "url": url + other, **keys})
