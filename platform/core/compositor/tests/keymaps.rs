@@ -6,13 +6,15 @@
 
 mod running;
 
+use domicile_launch::compositor_socket::config_overrides;
+use domicile_launch::kept_lock::KeptLock;
 use domicile_protocol::{
-    ChromeMessage, HostMessage, KeymapChoice, ListedKeymap, SystemErrorKind, SystemEvent,
-    SystemReply, SystemRequest,
+    ChromeMessage, ConfigKey, HostMessage, KeymapChoice, ListedKeymap, Passphrase, SystemErrorKind,
+    SystemEvent, SystemReply, SystemRequest,
 };
 use smithay::input::keyboard::xkb;
 
-use crate::running::Compositor;
+use crate::running::{Compositor, THE_PASSPHRASE};
 
 /// `a` and left Shift, in evdev codes.
 const KEY_A: u32 = 30;
@@ -218,6 +220,90 @@ fn a_reload_xkb_refuses_leaves_the_old_keymaps_to_switch_to() {
     compositor.wait_for_log("keeping the keymap the desktop is typing on");
 
     assert_eq!(heard_after_next(&mut chrome), "us");
+}
+
+/// A page's temporary keymap is not one to type a passphrase on.
+#[test]
+fn a_locked_desk_switches_only_between_the_files_keymaps() {
+    let compositor = Compositor::started_with(TWO_KEYMAPS);
+    let mut chrome = compositor.chrome();
+    listen(&mut chrome, 1);
+    let key = |name: &str| ConfigKey::Name(name.into());
+    config_overrides(
+        compositor.socket(),
+        ChromeMessage::SetConfigOverride {
+            path: vec![
+                key("input"),
+                key("keyboard"),
+                key("keymaps"),
+                ConfigKey::Index(2),
+            ],
+            value: r#"{ "name": "de", "xkb_layout": "de" }"#.into(),
+        },
+        Some(std::time::Duration::from_secs(10)),
+    )
+    .expect("an open desk takes a temporary keymap");
+    assert_eq!(heard_list(&mut chrome, 1).0, ["dvorak", "us", "de"]);
+
+    lock(&mut chrome);
+    let de = KeymapChoice::Named { name: "de".into() };
+    select(&mut chrome, 2, de.clone());
+    assert_eq!(heard_after_next(&mut chrome), "us", "not the one named");
+    assert_eq!(heard_after_next(&mut chrome), "dvorak", "nor the next");
+
+    unlock(&compositor, &mut chrome);
+    select(&mut chrome, 3, de);
+    assert_eq!(heard(&mut chrome, 1), "de");
+}
+
+#[test]
+fn a_desk_left_locked_switches_between_the_files_keymaps() {
+    let mut kept = KeptLock::open();
+    let compositor = Compositor::started_by_a_launcher(TWO_KEYMAPS, &mut kept);
+    lock(&mut compositor.chrome());
+    drop(compositor);
+
+    let compositor = Compositor::started_by_a_launcher(TWO_KEYMAPS, &mut kept);
+    let mut chrome = compositor.chrome();
+    listen(&mut chrome, 1);
+    assert_eq!(heard_after_next(&mut chrome), "us");
+}
+
+#[test]
+fn an_edit_of_the_keymaps_waits_for_a_locked_desk_to_open() {
+    let compositor = Compositor::started_with(TWO_KEYMAPS);
+    let mut chrome = compositor.chrome();
+    listen(&mut chrome, 1);
+    lock(&mut chrome);
+
+    compositor.reconfigure(THREE_KEYMAPS);
+    compositor.wait_for_log("the changed keymaps wait");
+    assert_eq!(heard_after_next(&mut chrome), "us", "with no `de` between");
+
+    unlock(&compositor, &mut chrome);
+    assert_eq!(
+        heard_list(&mut chrome, 1),
+        (vec!["dvorak".into(), "de".into(), "us".into()], "us".into())
+    );
+}
+
+fn lock(chrome: &mut test_chrome::Chrome) {
+    chrome
+        .say(&ChromeMessage::Lock)
+        .expect("the chrome socket takes a lock");
+    chrome
+        .wait_for(|message| matches!(message, HostMessage::Locked { locked: true }))
+        .expect("the desk locks");
+}
+
+fn unlock(compositor: &Compositor, chrome: &mut test_chrome::Chrome) {
+    chrome
+        .say(&ChromeMessage::Unlock {
+            passphrase: Passphrase::from(THE_PASSPHRASE),
+        })
+        .expect("the chrome socket takes a passphrase");
+    // Not `locked: false`, which each `hello` left one of.
+    compositor.wait_for_log("the passphrase opened this desktop");
 }
 
 /// Listen for the keymaps under `id`, and return the names in the first
