@@ -33,6 +33,18 @@ fn a_desk_that_configured_no_keyboard_gets_nobodys_layout() {
 }
 
 #[test]
+fn a_nul_in_a_setting_is_refused_where_it_is() {
+    // It would end up in a C string, which can't hold one.
+    let refused = |text: &str| Config::parse(text).unwrap_err().to_string();
+    let why = refused(r#"{ "input": { "keyboard": { "xkb_options": ["a", "b\u0000"] } } }"#);
+    assert!(why.contains("input.keyboard.xkb_options[1]"), "{why}");
+    let why = refused(r#"{ "output": { "displays": [{ "name": "a\u0000b", "size": [1, 1] }] } }"#);
+    assert!(why.contains("output.displays[0].name"), "{why}");
+    // What a shell keeps of its own is its business.
+    assert!(Config::parse(r#"{ "shell_options": { "a": "\u0000" } }"#).is_ok());
+}
+
+#[test]
 fn a_desk_that_states_a_keyboard_gets_that_one() {
     // A layout other than `us` comes only from the config.
     let text = r#"

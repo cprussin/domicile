@@ -1611,8 +1611,29 @@ impl Config {
         })
     }
 
+    /// Refuses a NUL in any setting. Most of them end up in a C string (xkb's,
+    /// PAM's, the engine's), which can't hold one.
+    ///
+    /// A shell's own options are its business.
+    fn refuse_nuls(&self) -> Result<(), ConfigError> {
+        let written = serde_json::to_value(self).expect("a config is JSON");
+        let found = written
+            .as_object()
+            .expect("a config is an object")
+            .iter()
+            .filter(|(section, _)| *section != "shell_options")
+            .find_map(|(section, value)| {
+                nul_in(value).map(|at| format!("{section}{at} holds a NUL character"))
+            });
+        match found {
+            Some(why) => Err(ConfigError::Validation(why)),
+            None => Ok(()),
+        }
+    }
+
     /// Validation the deserializer cannot express.
     fn validate(&self) -> Result<(), ConfigError> {
+        self.refuse_nuls()?;
         self.browser.validate()?;
         self.electron.validate()?;
         self.extensions.validate()?;
@@ -1629,6 +1650,26 @@ impl Config {
         }
         self.theme.validate()?;
         self.output.validate()
+    }
+}
+
+/// Where under `value` a string or a name holds a NUL, as the config spells
+/// the path.
+fn nul_in(value: &serde_json::Value) -> Option<String> {
+    match value {
+        serde_json::Value::String(text) => text.contains('\0').then(String::new),
+        serde_json::Value::Array(items) => items
+            .iter()
+            .enumerate()
+            .find_map(|(index, item)| nul_in(item).map(|at| format!("[{index}]{at}"))),
+        serde_json::Value::Object(fields) => fields.iter().find_map(|(name, field)| {
+            if name.contains('\0') {
+                Some(format!(".{name:?}"))
+            } else {
+                nul_in(field).map(|at| format!(".{name}{at}"))
+            }
+        }),
+        _ => None,
     }
 }
 

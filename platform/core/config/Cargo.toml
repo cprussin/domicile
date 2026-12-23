@@ -17,6 +17,7 @@ schemars.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+test-noise = { path = "../../../tools/testing/client/noise" }
 
 [lints]
 workspace = true
