@@ -4,19 +4,15 @@
 #include "sandbox/policy/linux/domicile/exiting_threads.h"
 
 #include <fcntl.h>
-
-#include <string>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "base/check.h"
 #include "base/files/scoped_file.h"
 #include "base/posix/eintr_wrapper.h"
-#include "base/process/process.h"
 #include "base/synchronization/waitable_event.h"
-#include "base/test/multiprocess_test.h"
-#include "base/test/test_timeouts.h"
 #include "base/threading/simple_thread.h"
 #include "testing/gtest/include/gtest/gtest.h"
-#include "testing/multiprocess_func_list.h"
 
 namespace sandbox::policy {
 namespace {
@@ -48,24 +44,25 @@ class RunningThread : public base::SimpleThread {
   base::WaitableEvent stop_;
 };
 
-// Each case runs in a child, since the test runner has threads of its own.
-class OtherThreadsAreExitingTest : public base::MultiProcessTest {
- protected:
-  int Run(const std::string& child) {
-    int exit_code = -1;
-    base::Process process = SpawnChild(child);
-    CHECK(process.IsValid());
-    EXPECT_TRUE(base::WaitForMultiprocessTestChildExit(
-        process, TestTimeouts::action_timeout(), &exit_code));
-    return exit_code;
+// Each case runs in a forked child: only the forking thread is copied, and
+// the runner's own threads (Mojo's IO thread among them) are left behind.
+int InFork(int (*body)()) {
+  const pid_t child = fork();
+  PCHECK(child >= 0);
+  if (child == 0) {
+    _exit(body());
   }
-};
+  int status = 0;
+  PCHECK(HANDLE_EINTR(waitpid(child, &status, 0)) == child);
+  CHECK(WIFEXITED(status));
+  return WEXITSTATUS(status);
+}
 
-MULTIPROCESS_TEST_MAIN(NoOtherThreads) {
+int NoOtherThreads() {
   return OtherThreadsAreExiting(OpenProc().get()) ? 0 : 1;
 }
 
-MULTIPROCESS_TEST_MAIN(ARunningThread) {
+int ARunningThread() {
   RunningThread thread;
   thread.Start();
   thread.WaitUntilStarted();
@@ -75,7 +72,7 @@ MULTIPROCESS_TEST_MAIN(ARunningThread) {
 }
 
 // A few in every thousand joined threads are still listed at this point.
-MULTIPROCESS_TEST_MAIN(JoinedThreads) {
+int JoinedThreads() {
   const base::ScopedFD proc = OpenProc();
   for (int i = 0; i < 5000; ++i) {
     RunningThread thread;
@@ -89,16 +86,16 @@ MULTIPROCESS_TEST_MAIN(JoinedThreads) {
   return 0;
 }
 
-TEST_F(OtherThreadsAreExitingTest, IsTrueWithNoOtherThreads) {
-  EXPECT_EQ(0, Run("NoOtherThreads"));
+TEST(OtherThreadsAreExitingTest, IsTrueWithNoOtherThreads) {
+  EXPECT_EQ(0, InFork(NoOtherThreads));
 }
 
-TEST_F(OtherThreadsAreExitingTest, IsFalseWhileAThreadRuns) {
-  EXPECT_EQ(0, Run("ARunningThread"));
+TEST(OtherThreadsAreExitingTest, IsFalseWhileAThreadRuns) {
+  EXPECT_EQ(0, InFork(ARunningThread));
 }
 
-TEST_F(OtherThreadsAreExitingTest, IsTrueOnceThreadsAreJoined) {
-  EXPECT_EQ(0, Run("JoinedThreads"));
+TEST(OtherThreadsAreExitingTest, IsTrueOnceThreadsAreJoined) {
+  EXPECT_EQ(0, InFork(JoinedThreads));
 }
 
 }  // namespace
