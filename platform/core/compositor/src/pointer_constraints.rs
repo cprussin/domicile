@@ -28,6 +28,7 @@ use smithay::wayland::pointer_constraints::{
 };
 use tracing::debug;
 
+use crate::opaque_region::MOST_RECTS;
 use crate::DomicileCompositor;
 
 /// The constraint offered to the page: on which window, and which kind.
@@ -50,21 +51,21 @@ pub(crate) fn region_rects(region: &RegionAttributes) -> Vec<SurfaceRect> {
         edges.dedup();
         edges
     };
-    let xs = edges(|rect| [rect.loc.x, rect.loc.x + rect.size.w]);
-    let ys = edges(|rect| [rect.loc.y, rect.loc.y + rect.size.h]);
+    let xs = edges(|rect| [rect.loc.x, rect.loc.x.saturating_add(rect.size.w)]);
+    let ys = edges(|rect| [rect.loc.y, rect.loc.y.saturating_add(rect.size.h)]);
     let mut rects = Vec::new();
     for row in ys.windows(2) {
         let mut run: Option<SurfaceRect> = None;
         for column in xs.windows(2) {
             if region.contains((column[0], row[0])) {
                 match run.as_mut() {
-                    Some(run) => run.width = column[1] - run.x,
+                    Some(run) => run.width = column[1].saturating_sub(run.x),
                     None => {
                         run = Some(SurfaceRect {
                             x: column[0],
                             y: row[0],
-                            width: column[1] - column[0],
-                            height: row[1] - row[0],
+                            width: column[1].saturating_sub(column[0]),
+                            height: row[1].saturating_sub(row[0]),
                         });
                     }
                 }
@@ -75,6 +76,19 @@ pub(crate) fn region_rects(region: &RegionAttributes) -> Vec<SurfaceRect> {
         rects.extend(run);
     }
     rects
+}
+
+/// `region` as the page is told it: `None`, the whole window, past
+/// [`MOST_RECTS`].
+fn offered_region(region: &RegionAttributes) -> Option<Vec<SurfaceRect>> {
+    let few = region.rects.len() <= MOST_RECTS;
+    if !few {
+        debug!(
+            rects = region.rects.len(),
+            "a constraint's region is too many rectangles -> the whole window"
+        );
+    }
+    few.then(|| region_rects(region))
 }
 
 impl DomicileCompositor {
@@ -91,7 +105,7 @@ impl DomicileCompositor {
                     Constraint::Locked(_) => PointerConstraint::Lock,
                     Constraint::Confined(_) => PointerConstraint::Confine,
                 };
-                (kind, constraint.region().map(region_rects))
+                (kind, constraint.region().and_then(offered_region))
             })
         })
     }
@@ -251,6 +265,32 @@ mod tests {
             rects: vec![(RectangleKind::Add, rect(10, 20, 300, 200))],
         };
         assert_eq!(region_rects(&region), vec![surface_rect(10, 20, 300, 200)]);
+    }
+
+    #[test]
+    fn a_rectangle_past_the_last_coordinate_ends_there() {
+        let region = RegionAttributes {
+            rects: vec![(RectangleKind::Add, rect(10, 20, i32::MAX, i32::MAX))],
+        };
+        assert_eq!(
+            region_rects(&region),
+            vec![surface_rect(10, 20, i32::MAX - 10, i32::MAX - 20)]
+        );
+    }
+
+    #[test]
+    fn a_region_of_too_many_rectangles_is_the_whole_window() {
+        let of = |count: i32| RegionAttributes {
+            rects: (0..count)
+                .map(|at| (RectangleKind::Add, rect(at * 2, at * 2, 1, 1)))
+                .collect(),
+        };
+        let most = i32::try_from(MOST_RECTS).expect("a small number");
+        assert_eq!(
+            offered_region(&of(most)).map(|rects| rects.len()),
+            Some(MOST_RECTS)
+        );
+        assert_eq!(offered_region(&of(most + 1)), None);
     }
 
     #[test]

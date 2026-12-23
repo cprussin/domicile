@@ -105,6 +105,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
             "buffer_transform",
             "client_damage",
             "opaque_region",
+            "refused_requests",
             "surface_commit",
             "viewport",
             "thread_priority",
