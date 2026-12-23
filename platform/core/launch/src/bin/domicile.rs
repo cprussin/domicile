@@ -15,6 +15,7 @@
 )]
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::io::{BufRead, BufReader, IsTerminal, Write};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt as _;
@@ -32,7 +33,9 @@ use domicile_control::socket::{
     address, advertised_in_env, answers, ask, hold, listen, running_desktops, this_desktop,
     NotInADesktop, PATIENCE as ANSWER_WITHIN, VARIABLE,
 };
-use domicile_control::{ExportTo, Request, Response, SettingsFiles, EXPORT_WITHIN};
+use domicile_control::{
+    ExportTo, Request, Response, SettingsFiles, ShellTrial, TrialState, EXPORT_WITHIN,
+};
 use domicile_host::open_files;
 use domicile_host::shell_answers::{saved_file, ShellAnswers};
 use domicile_launch::agent_lending::{admit, forward_actions, DECIDING_WITHIN, STOPPED};
@@ -43,11 +46,12 @@ use domicile_launch::cli::{invocation, CliError, Invocation, Listing, MonitorMod
 use domicile_launch::command_socket::{
     browser_profiles, browser_windows, clear_browsing_data, clear_site_data, config_extensions,
     configure_extension, delete_history, devtools, disable_while_typing, engine_flags, extensions,
-    history, import_visits, load_shell, load_unpacked, media_devices, open_app, open_devtools,
-    open_url, pin_browser_site, private_areas, remove_imported_visits, reset_engine_flags, run_app,
-    set_engine_flag, set_extension_enabled, set_log_levels as set_engine_log_levels,
-    set_media_device, set_site_permission, set_site_privacy, site_data, site_permissions,
-    site_privacy, uninstall_extension, visits, CommandError,
+    hide_trial_card, history, import_visits, load_shell, load_unpacked, media_devices, open_app,
+    open_devtools, open_url, pin_browser_site, private_areas, remove_imported_visits,
+    reset_engine_flags, run_app, set_engine_flag, set_extension_enabled,
+    set_log_levels as set_engine_log_levels, set_media_device, set_site_permission,
+    set_site_privacy, show_trial_card, site_data, site_permissions, site_privacy,
+    uninstall_extension, visits, CommandError,
 };
 use domicile_launch::commands;
 use domicile_launch::completion::{complete, Completion, Sources};
@@ -69,7 +73,9 @@ use domicile_launch::config_path::{config_file, module_to_load, ConfigFile};
 use domicile_launch::config_shell::shell_in;
 use domicile_launch::config_watch;
 use domicile_launch::console_lock::GuardedConsole;
-use domicile_launch::control::{answer, AgentLetIn, Desktop as ControlDesktop, NotLoaded};
+use domicile_launch::control::{
+    answer, AgentLetIn, Desktop as ControlDesktop, NotLoaded, NotTried,
+};
 use domicile_launch::control_socket::{serve_one, take, Control, Lenders};
 use domicile_launch::debug_lending::{drive, Desk, Patience as ScriptPatience};
 use domicile_launch::desk_keys::desk_keys;
@@ -95,6 +101,7 @@ use domicile_launch::help::{command_help, error, overview, version_lines, with_u
 use domicile_launch::idle_inhibit::{exit_code, inhibit_idle};
 use domicile_launch::install_app::{data_home, install_app, Fetched};
 use domicile_launch::kept_lock::KeptLock;
+use domicile_launch::kept_shell::KeptShells;
 use domicile_launch::last_config::{last_config, passed_over};
 use domicile_launch::launcher_log;
 use domicile_launch::listing::{
@@ -152,13 +159,14 @@ use domicile_launch::supervise::{
     catch_interrupts, interrupted, Exit, Listener, Running, ASK_EVERY,
 };
 use domicile_launch::trace::{self, producer_socket};
+use domicile_launch::trial::{follow_card, Own, Trials};
 use domicile_launch::uninstall_app::uninstall_app;
 use domicile_launch::unsaved_capture::unsaved;
 use domicile_launch::version::engine as engine_version;
 use domicile_log::journal::{self, stderr_is_the_journal};
 use domicile_mcp as mcp;
 use domicile_protocol::{
-    AgentReach, ChromeMessage, LogLevels, Settled, ShellPackage, Theme, WatchTopic, focused_window,
+    focused_window, AgentReach, ChromeMessage, LogLevels, Settled, ShellPackage, Theme, WatchTopic,
     WindowKind, ASKING_FOR_A_WINDOW,
 };
 use domicile_xdg::base_dirs::{domicile_state, setup_pending};
@@ -272,6 +280,9 @@ fn err() -> Paint {
 }
 
 /// Prints `said` as an error and fails.
+/// The exit status of a command the user said no to.
+const DECLINED: u8 = 3;
+
 fn fail(said: &str) -> ExitCode {
     eprint!("{}", error(err(), said));
     ExitCode::FAILURE
@@ -310,6 +321,7 @@ fn run() -> Result<ExitCode, String> {
         } => desktop(shell.as_deref(), config.as_deref(), agents_full_control),
         Invocation::Ask { request } => asked(&request),
         Invocation::Load { shell } => asked(&shell_to_load(&shell)?),
+        Invocation::Try { shell } => asked(&shell_to_try(&shell)?),
         // Absolute here, since the engine does not share this working
         // directory.
         Invocation::LoadExtension { directory } => asked(&Request::LoadUnpacked {
@@ -978,18 +990,38 @@ fn shell_to_load(shell: &str) -> Result<Request, String> {
     })
 }
 
+/// [`shell_to_load`], for `domicile try-shell`.
+fn shell_to_try(shell: &str) -> Result<Request, String> {
+    let wanted = wanted(shell, None, None)?;
+    let named = wanted.named();
+    let page = ready(&myself()?, wanted)?;
+    Ok(Request::TryShell {
+        module: page.module,
+        named,
+        origins: page.origins,
+        package: page.package,
+        root: page.root,
+    })
+}
+
 /// The module `shell` names, built first if it is an entry or a package.
 ///
 /// `from` is the base for relative paths when the shell came from a config
 /// file: the config's directory. Otherwise the working directory is used.
 fn shell_named(shell: &str, handed_in: Option<&str>, from: Option<&Path>) -> Result<Shell, String> {
-    match wanted(shell, handed_in, from)? {
+    ready(&myself()?, wanted(shell, handed_in, from)?)
+}
+
+/// The shell `wanted` makes, built first if it needs that.
+fn ready(binary: &Path, wanted: Wanted) -> Result<Shell, String> {
+    match wanted {
         Wanted::Ready(page) | Wanted::Ours(page) => Ok(page),
-        Wanted::Built(asked) => built(&myself()?, &asked, &mut |_| {}).and_then(as_shell),
+        Wanted::Built(asked) => built(binary, &asked, &mut |_| {}).and_then(as_shell),
     }
 }
 
 /// A shell to serve as it is, or the builder arguments that make one.
+#[derive(Clone)]
 enum Wanted {
     Ready(Shell),
     /// One of Domicile's prebuilt shells, which has no source to edit.
@@ -1016,6 +1048,15 @@ impl Wanted {
     /// Whether it is installed from npm or GitHub.
     fn is_package(&self) -> bool {
         matches!(self, Wanted::Built(asked) if asks_for_a_package(asked))
+    }
+
+    /// What `domicile` runs this shell as, from any directory.
+    fn named(&self) -> String {
+        match self {
+            // By its name, which marks it as Domicile's own.
+            Wanted::Ours(page) => page.package.spec.clone(),
+            Wanted::Ready(_) | Wanted::Built(_) => self.shown(),
+        }
     }
 
     /// The file the shell is written in, which the Settings app edits: a
@@ -1396,8 +1437,9 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         Request::Screenshot { file: None } => None,
         // The user stops it, however long that takes.
         Request::ScreenRecord { .. } => None,
-        // The user may be asked about the shell first, however long that takes.
-        Request::LoadShell { .. } => None,
+        // The user may be asked about the shell first, and going back may build
+        // the configured one, however long either takes.
+        Request::LoadShell { .. } | Request::TryShell { .. } | Request::LeaveShell => None,
         // Longer than the supervisor waits for the engine, so the engine's
         // refusal reaches this terminal rather than a timeout.
         Request::LoadUnpacked { .. } => Some(ANSWER_WITHIN + ANSWER_WITHIN),
@@ -1430,6 +1472,10 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
             if let Some(output) = output {
                 println!("{}", output.trim_end());
             }
+            Ok(ExitCode::SUCCESS)
+        }
+        Response::ShellTrial(trial) => {
+            println!("{}", trial_said(&trial));
             Ok(ExitCode::SUCCESS)
         }
         Response::Opened | Response::Powered | Response::Done => Ok(ExitCode::SUCCESS),
@@ -1562,6 +1608,10 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
             }
             Ok(fail(&why))
         }
+        Response::Declined { why } => {
+            fail(&why);
+            Ok(ExitCode::from(DECLINED))
+        }
     }
 }
 
@@ -1570,6 +1620,26 @@ fn locked(socket: &Path) -> Result<bool, String> {
     match ask(socket, &Request::Status, Some(ANSWER_WITHIN)).map_err(|why| why.to_string())? {
         Response::Status { status, .. } => Ok(status.locked),
         other => Err(format!("the desktop answered status with {other:?}")),
+    }
+}
+
+/// What a terminal says of the shell being tried.
+fn trial_said(trial: &ShellTrial) -> String {
+    let ShellTrial {
+        state,
+        shell,
+        back_to,
+    } = trial;
+    let back = back_to.as_deref().unwrap_or("the shell before it");
+    match state {
+        TrialState::Configured => format!("Back to {shell}"),
+        TrialState::Trying => format!(
+            "Trying {shell}. Keep it with `domicile keep-shell`, or go back to {back} with \
+             `domicile leave-shell` or by logging out"
+        ),
+        TrialState::Kept => {
+            format!("Kept {shell}. Go back to {back} with `domicile leave-shell`")
+        }
     }
 }
 
@@ -2466,6 +2536,31 @@ fn desktop(
         typed => !wanted.is_package() && is_the_configs(typed, configured.as_deref()),
     };
 
+    let platform = platform(
+        env("OZONE").as_deref(),
+        env("WAYLAND_DISPLAY").as_deref(),
+        env("DISPLAY").as_deref(),
+        env("XDG_VTNR").as_deref(),
+    )
+    .map_err(|why| why.to_string())?;
+
+    // A shell the user kept runs in place of the login session's, and of the
+    // config's. A desktop started on a shell by name, inside another, runs that
+    // one.
+    let configured = wanted;
+    let kept = (shell.is_none() || platform == "drm")
+        .then(|| domicile_state(&env))
+        .flatten()
+        .map(|state| KeptShells::new(state, configured.named()));
+    let kept_shell = kept.as_ref().and_then(kept_shell);
+    let own = match kept_shell {
+        Some(_) => Own::Kept,
+        None => Own::Configured,
+    };
+    let on_the_users = the_users && own == Own::Configured;
+    let trials = Arc::new(Trials::new(own, configured.named(), kept));
+    let wanted = kept_shell.unwrap_or_else(|| configured.clone());
+
     // The profile persists across runs to keep sign-ins. Fail rather than
     // guess a location, so the user can always find and delete it.
     let kept = profile_directory(&env)
@@ -2478,14 +2573,6 @@ fn desktop(
     // A per-run directory for sockets, so concurrent desktops do not collide.
     let runtime = tempdir().map_err(|why| format!("no runtime directory: {why}"))?;
     let control = address(env("XDG_RUNTIME_DIR").as_deref(), std::process::id());
-
-    let platform = platform(
-        env("OZONE").as_deref(),
-        env("WAYLAND_DISPLAY").as_deref(),
-        env("DISPLAY").as_deref(),
-        env("XDG_VTNR").as_deref(),
-    )
-    .map_err(|why| why.to_string())?;
     let on_the_cpu = on_the_cpu(
         &platform,
         env(software_compositing::VARIABLE).as_deref(),
@@ -2595,17 +2682,47 @@ fn desktop(
     let splash = runtime.join("splash");
     let coming = match wanted {
         Wanted::Ready(page) | Wanted::Ours(page) => Coming::Built(page),
-        Wanted::Built(asked) => match first_build(&binary, asked, &splash) {
-            Err(why) if shell.is_none() && last.is_some() => {
-                Coming::Built(ours_instead(why, config.path(), &mut mistake)?)
+        Wanted::Built(asked) => {
+            let (binary_of, trials, instead) =
+                (binary.clone(), Arc::clone(&trials), configured.clone());
+            match first_build(
+                &binary,
+                asked,
+                &splash,
+                Box::new(move |why| match own {
+                    Own::Configured => Err(why),
+                    // The next start tries it again.
+                    Own::Kept => {
+                        launcher_log::error(&format!(
+                            "the shell you kept did not build, so the desk starts on your \
+                             config's: {why}"
+                        ));
+                        trials.kept_did_not_start();
+                        ready(&binary_of, instead).map(|page| {
+                            if the_users {
+                                the_users_own(page)
+                            } else {
+                                page
+                            }
+                        })
+                    }
+                }),
+            ) {
+                Err(why) if shell.is_none() && last.is_some() => {
+                    Coming::Built(ours_instead(why, config.path(), &mut mistake)?)
+                }
+                built => built?,
             }
-            built => built?,
-        },
+        }
     };
     let mistake = Mutex::new(mistake);
     let (page, coming) = match coming {
         Coming::Built(page) => {
-            let page = if the_users { the_users_own(page) } else { page };
+            let page = if on_the_users {
+                the_users_own(page)
+            } else {
+                page
+            };
             match admission(page, None, &shell_answers()) {
                 Admission::Runs(page) => (page, None),
                 Admission::Asks(page) => {
@@ -2665,6 +2782,17 @@ fn desktop(
     let control = take(&places.control).map_err(|why| why.to_string())?;
     let first = page.clone();
     let serving = Arc::new(Serving::new(page));
+    let switching = Arc::new(Switching {
+        trials,
+        serving: Arc::clone(&serving),
+        engine: places.command.clone(),
+        compositor: places.chrome_socket.clone(),
+        configured: Configured {
+            binary: binary.clone(),
+            shell: configured,
+            the_users,
+        },
+    });
     // The levels `domicile set-log-level` set, which a restarted part starts
     // at too. They reset with the run.
     let levels = Arc::new(Mutex::new(LogLevels::default()));
@@ -2673,7 +2801,7 @@ fn desktop(
     let up_said = Arc::new(OnceLock::new());
     answering(
         &control,
-        Arc::clone(&serving),
+        Arc::clone(&switching),
         Arc::clone(&levels),
         Arc::clone(&starts),
         Arc::clone(&up_said),
@@ -2684,12 +2812,10 @@ fn desktop(
     if let Some(coming) = coming {
         replacing_the_splash(
             coming,
-            the_users,
+            on_the_users,
             splash,
             first,
-            Arc::clone(&serving),
-            places.command.clone(),
-            places.chrome_socket.clone(),
+            Arc::clone(&switching),
             (shell.is_none() && last.is_some())
                 .then(|| config.path())
                 .flatten()
@@ -2744,9 +2870,7 @@ fn desktop(
                     false => started.clone(),
                 },
                 read.clone(),
-                shell
-                    .is_none()
-                    .then(|| (Arc::clone(&serving), places.command.clone())),
+                shell.is_none().then(|| Arc::clone(&switching)),
             );
             match (watching, started_module) {
                 (Ok(watching), _) => Some(watching),
@@ -2807,7 +2931,7 @@ fn desktop(
         agents_full_control,
         policy: &policy,
         said: &said,
-        serving: &serving,
+        switching: &switching,
         levels: &levels,
         starts: &starts,
         kept_lock: &kept_lock,
@@ -2898,7 +3022,7 @@ struct Desktop<'a> {
     /// The graphical session registration, renewed by each desktop.
     said: &'a SaidSession,
     /// The shell the engine serves, which a new engine starts on.
-    serving: &'a Arc<Serving>,
+    switching: &'a Switching,
     /// The log levels set this run, which a new engine or compositor starts
     /// at.
     levels: &'a Mutex<LogLevels>,
@@ -3087,7 +3211,13 @@ fn one_part(
                 .and_then(|()| start_an_engine(desktop, running)),
             Started::Compositor => clear_the_last_compositor(desktop.places)
                 .map_err(|leftover| Down::Failed(leftover.to_string()))
-                .and_then(|()| start_a_compositor(desktop, running, heard)),
+                .and_then(|()| start_a_compositor(desktop, running, heard))
+                .and_then(|()| {
+                    desktop
+                        .switching
+                        .back_after_a_compositor_crash()
+                        .map_err(Down::Failed)
+                }),
             Started::Desktop => unreachable!("`restarts` names a part, never the desktop"),
         };
         match replaced {
@@ -3328,7 +3458,7 @@ fn start_a_compositor(
             })
         });
         if let Some(notice) = notice {
-            say_on_the_desk(&notice);
+            say_on_the_desk(&notice.summary, &notice.body);
         }
     }
     if std::io::stdout().is_terminal() {
@@ -3392,9 +3522,10 @@ fn say_what_is_left_out(verdict: Verdict) {
 ///
 /// The wait also watches for exits, so a crash is reported at once.
 fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down> {
+    desktop.switching.crashed();
     let mut spawn = engine(
         &desktop.components.engine,
-        &desktop.serving.shell(),
+        &desktop.switching.serving.shell(),
         desktop.platform,
         desktop.places,
         (desktop.env)("DOMICILE_ENGINE_ARGS").as_deref(),
@@ -3429,7 +3560,7 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
     }
     let mut log = EngineLog::new();
     let mut lines = AuthorLines::default();
-    let serving = Arc::clone(desktop.serving);
+    let serving = Arc::clone(&desktop.switching.serving);
     running
         .start_heard(
             "engine",
@@ -3483,11 +3614,11 @@ fn wait_or_notice_a_stop(wait: Duration) {
 /// A separate thread because the supervisor blocks on its children, and a
 /// thread per connection because an interactive screenshot waits on the user.
 /// A failed connection is logged and skipped, so one bad client cannot stop
-/// the socket. `serving` tracks the current shell; see [`load_the_shell`].
+/// the socket.
 #[allow(clippy::too_many_arguments)] // Each from a different part of the run.
 fn answering(
     control: &Control,
-    serving: Arc<Serving>,
+    switching: Arc<Switching>,
     levels: Arc<Mutex<LogLevels>>,
     starts: Arc<EngineStarts>,
     up: Arc<OnceLock<String>>,
@@ -3503,8 +3634,8 @@ fn answering(
         for connection in listener.incoming() {
             match connection {
                 Ok(stream) => {
-                    let (serving, levels, starts, up, files, engine, chrome) = (
-                        serving.clone(),
+                    let (switching, levels, starts, up, files, engine, chrome) = (
+                        switching.clone(),
                         levels.clone(),
                         starts.clone(),
                         up.clone(),
@@ -3514,7 +3645,7 @@ fn answering(
                     );
                     std::thread::spawn(move || {
                         answer_a_command(
-                            stream, &serving, &levels, &starts, &up, &*files, &engine, &chrome,
+                            stream, &switching, &levels, &starts, &up, &*files, &engine, &chrome,
                         )
                     });
                 }
@@ -3529,7 +3660,7 @@ fn answering(
 #[allow(clippy::too_many_arguments)] // Each from a different part of the run.
 fn answer_a_command(
     stream: UnixStream,
-    serving: &Serving,
+    switching: &Arc<Switching>,
     levels: &Mutex<LogLevels>,
     starts: &EngineStarts,
     up: &OnceLock<String>,
@@ -3555,19 +3686,18 @@ fn answer_a_command(
         stream,
         ANSWER_WITHIN,
         &|line| {
-            let page = serving.shell();
+            let page = switching.serving.shell();
             let files = files();
             answer(
                 line,
                 &ControlDesktop {
                     shell: &page,
                     files: &files,
-                    // The engine is asked once, so a failure is final.
-                    load: &|page| {
-                        let page = once_agreed(chrome, page.clone(), &serving.shell())
-                            .map_err(|why| NotLoaded::NotAgreed { why })?;
-                        Ok(load_the_shell(engine, &page, serving, &|| true)?)
-                    },
+                    load: &|page| switching.load(page),
+                    try_shell: &|page, named| switching.try_shell(page, named),
+                    keep_shell: &|| switching.keep(),
+                    leave_shell: &|| switching.go_back(),
+                    trial: &|| switching.trials.state(&switching.serving.shell()),
                     open: &|url, profile, agent| {
                         open_url(engine, url, profile, agent, ANSWER_WITHIN)
                             .map_err(|why| why.to_string())
@@ -3856,14 +3986,14 @@ fn linked_at(json: &Path, link: PathBuf) -> Result<PathBuf, String> {
 /// names, if any.
 ///
 /// Re-evaluates into `evaluated`, which the compositor watches. With `shell`
-/// (the served module and the engine socket), also rebuilds the config as the
-/// shell and loads it, or Domicile's own when it exports none, unless a shell loaded by hand is served.
+/// also rebuilds the config as the shell and loads it, or Domicile's own when
+/// it exports none. A shell the user loaded, tries or kept stays.
 fn watching_the_config(
     binary: &Path,
     folder: &Path,
     to_load: impl Fn() -> Option<PathBuf> + Send + 'static,
     evaluated: PathBuf,
-    shell: Option<(Arc<Serving>, PathBuf)>,
+    shell: Option<Arc<Switching>>,
 ) -> Result<config_watch::Watching, String> {
     let binary = binary.to_path_buf();
     config_watch::watch(folder, Duration::from_millis(250), move || {
@@ -3871,7 +4001,7 @@ fn watching_the_config(
             return;
         };
         let reloaded = reevaluated(&binary, &module_config, &evaluated).and_then(|exports_shell| {
-            let Some((serving, engine)) = &shell else {
+            let Some(switching) = &shell else {
                 return Ok(Replaced::Yes);
             };
             let page = match exports_shell {
@@ -3885,18 +4015,10 @@ fn watching_the_config(
                 false => shell_named(DEFAULT_SHELL, None, None)?,
             };
             // Domicile's own is prebuilt, so an edit changes nothing in it.
-            if !exports_shell && page == serving.shell() {
+            if !exports_shell && page == switching.serving.shell() {
                 return Ok(Replaced::Yes);
             }
-            // A reload can land while the engine restarts after a crash.
-            serve_the_configs(
-                &page,
-                serving,
-                &|page| load_shell(engine, page, LOAD_WITHIN),
-                &while_the_engine_starts(),
-                &mut || std::thread::sleep(ASK_EVERY),
-            )
-            .map_err(|why| why.to_string())
+            switching.reconfigured(&page)
         });
         match reloaded {
             Ok(Replaced::Yes) => {
@@ -3911,17 +4033,18 @@ fn watching_the_config(
                     "{} did not reload, and the desk is as it was: {why}",
                     module_config.display()
                 ));
-                say_on_the_desk(&ConfigNotice::did_not_reload(&module_config, &why));
+                let notice = ConfigNotice::did_not_reload(&module_config, &why);
+                say_on_the_desk(&notice.summary, &notice.body);
             }
         }
     })
 }
 
-/// Reports what is wrong with a config as a notification, since the user is
-/// not watching the terminal.
-fn say_on_the_desk(notice: &ConfigNotice) {
-    let said = notification::session_bus()
-        .and_then(|bus| notification::notify(&bus, "", &notice.summary, &notice.body));
+/// Reports a failure as a notification, since the user is not watching the
+/// terminal.
+fn say_on_the_desk(what: &str, why: &str) {
+    let said =
+        notification::session_bus().and_then(|bus| notification::notify(&bus, "", what, why));
     if let Err(unsaid) = said {
         launcher_log::error(&format!("cannot say so on the desk: {unsaid}"));
     }
@@ -3936,6 +4059,213 @@ fn reevaluated(binary: &Path, config: &Path, evaluated: &Path) -> Result<bool, S
         .and_then(|_| std::fs::rename(&staged, evaluated))
         .map(|()| exports_shell)
         .map_err(|why| format!("cannot place the evaluated config: {why}"))
+}
+
+/// Swaps the shell a desktop serves, for the control socket, the config's edits
+/// and the card over a shell the user is trying.
+struct Switching {
+    trials: Arc<Trials>,
+    serving: Arc<Serving>,
+    /// The engine's command socket.
+    engine: PathBuf,
+    /// The compositor's socket, which asks the user about a new shell.
+    compositor: PathBuf,
+    configured: Configured,
+}
+
+/// The shell the command line or config names.
+struct Configured {
+    /// The `domicile` that builds it.
+    binary: PathBuf,
+    shell: Wanted,
+    /// Whether it is part of the user's own setup; see
+    /// `domicile_launch::first_use`.
+    the_users: bool,
+}
+
+impl Configured {
+    /// The shell, built, once it is the user's own or `agreed` to.
+    fn built(&self, agreed: &dyn Fn(Shell) -> Result<Shell, String>) -> Result<Shell, String> {
+        let page = ready(&self.binary, self.shell.clone())?;
+        match self.the_users {
+            true => Ok(the_users_own(page)),
+            false => agreed(page),
+        }
+    }
+}
+
+impl Switching {
+    /// Asks the engine once: a client stops waiting after `LOAD_WITHIN` plus
+    /// `ANSWER_WITHIN`, so a retry could load a shell after it reported a
+    /// failure.
+    fn load_once(&self, page: &Shell) -> Result<(), CommandError> {
+        load_the_shell(&self.engine, page, &self.serving, &|| true)
+    }
+
+    fn load_when_up(&self, page: &Shell) -> Result<(), String> {
+        load_the_shell(
+            &self.engine,
+            page,
+            &self.serving,
+            &while_the_engine_starts(),
+        )
+        .map_err(|why| why.to_string())
+    }
+
+    /// `page`, once the user agrees to run it.
+    fn agreed(&self, page: Shell) -> Result<Shell, NotTried> {
+        once_agreed(&self.compositor, page, &self.serving.shell())
+    }
+
+    fn load(&self, page: &Shell) -> Result<(), NotLoaded> {
+        let page = self
+            .agreed(page.clone())
+            .map_err(|why| NotLoaded::NotAgreed { why: why.why() })?;
+        self.trials.load(&page, &|page| self.load_once(page))?;
+        self.take_the_card_down();
+        Ok(())
+    }
+
+    fn try_shell(self: &Arc<Self>, page: &Shell, named: &str) -> Result<(), NotTried> {
+        let page = self.agreed(page.clone())?;
+        self.trials
+            .try_shell(&page, named, &|| self.serving.shell(), &|page| {
+                self.load_once(page).map_err(|why| why.to_string())
+            })
+            .map_err(|why| NotTried::Failed { why })?;
+        self.show_the_card();
+        Ok(())
+    }
+
+    fn keep(&self) -> Result<(), String> {
+        self.trials.keep()?;
+        self.take_the_card_down();
+        Ok(())
+    }
+
+    fn go_back(&self) -> Result<(), String> {
+        self.trials.go_back(
+            &|| {
+                let page = self
+                    .configured
+                    .built(&|page| self.agreed(page).map_err(NotTried::why))?;
+                self.serving.the_config_gave(&page);
+                Ok(page)
+            },
+            &|page| self.load_once(page).map_err(|why| why.to_string()),
+        )?;
+        self.take_the_card_down();
+        Ok(())
+    }
+
+    /// Serves a new build of the config's shell, unless the user loaded, tries
+    /// or kept another. It can land while the engine restarts after a crash.
+    fn reconfigured(&self, page: &Shell) -> Result<Replaced, String> {
+        self.serving.the_config_gave(page);
+        let replaced = Cell::new(Replaced::No);
+        self.trials.rebuilt(Own::Configured, page, &|page| {
+            serve_the_configs(
+                page,
+                &self.serving,
+                &|page| load_shell(&self.engine, page, LOAD_WITHIN),
+                &while_the_engine_starts(),
+                &mut || std::thread::sleep(ASK_EVERY),
+            )
+            .map(|done| replaced.set(done))
+            .map_err(|why| why.to_string())
+        })?;
+        Ok(replaced.get())
+    }
+
+    /// Serves the desktop's first shell in place of `shown`, the splash. A
+    /// trial over the splash goes back to it.
+    fn first(&self, shown: &Shell, page: &Shell) -> Result<Replaced, String> {
+        self.serving.the_config_gave(page);
+        let replaced = Cell::new(Replaced::No);
+        self.trials.rebuilt(self.trials.own(), page, &|page| {
+            serve_in_place_of(
+                shown,
+                page,
+                &self.serving,
+                &|page| load_shell(&self.engine, page, LOAD_WITHIN),
+                &while_the_engine_starts(),
+                &mut || std::thread::sleep(ASK_EVERY),
+            )
+            .map(|done| replaced.set(done))
+            .map_err(|why| why.to_string())
+        })?;
+        Ok(replaced.get())
+    }
+
+    /// Ends a trial before the engine starts again, on the shell before it.
+    fn crashed(&self) {
+        if let Some(before) = self.trials.crashed() {
+            launcher_log::info("the engine starts again on the shell from before the one tried");
+            self.serving.start_again_on(before);
+        }
+    }
+
+    /// Ends a trial after the compositor started again, on the shell before
+    /// it.
+    fn back_after_a_compositor_crash(&self) -> Result<(), String> {
+        let Some(before) = self.trials.crashed() else {
+            return Ok(());
+        };
+        self.load_when_up(&before)?;
+        self.take_the_card_down();
+        Ok(())
+    }
+
+    /// Shows the card on a thread, which waits for the user's pick.
+    fn show_the_card(self: &Arc<Self>) {
+        let trial = self.trials.state(&self.serving.shell());
+        let back_to = trial.back_to.expect("a trial has a shell to go back to");
+        let switching = Arc::clone(self);
+        std::thread::spawn(move || {
+            let shown = follow_card(
+                &|| show_trial_card(&switching.engine, &trial.shell, &back_to),
+                &|| switching.keep(),
+                &|| switching.go_back(),
+                &|| switching.trials.on(),
+                &|why| {
+                    launcher_log::error(why);
+                    say_on_the_desk(&format!("{} did not change", trial.shell), why);
+                },
+            );
+            match shown {
+                // An engine that died answers nothing, and ends the trial.
+                Ok(()) | Err(CommandError::NoAnswer { .. } | CommandError::NoEngine { .. }) => {}
+                Err(why) => launcher_log::warn(&format!(
+                    "no card is over the shell being tried, so `domicile keep-shell` keeps it \
+                     and `domicile leave-shell` goes back: {why}"
+                )),
+            }
+        });
+    }
+
+    /// An engine that shows no card has none to take down.
+    fn take_the_card_down(&self) {
+        if let Err(why) = hide_trial_card(&self.engine, ANSWER_WITHIN) {
+            launcher_log::info(&format!("no card was taken down: {why}"));
+        }
+    }
+}
+
+/// The shell the user kept in place of the configured one, if any. One that
+/// can't be read or found is said and left, and the configured one runs.
+fn kept_shell(kept: &KeptShells) -> Option<Wanted> {
+    match kept
+        .shell()
+        .and_then(|named| named.map(|named| wanted(&named, None, None)).transpose())
+    {
+        Ok(shell) => shell,
+        Err(why) => {
+            launcher_log::error(&format!(
+                "the shell you kept is not there, so the desk starts on your config's: {why}"
+            ));
+            None
+        }
+    }
 }
 
 /// Sends `load_shell` to the engine until `given_up` and records the new
@@ -3973,23 +4303,29 @@ fn shell_answers() -> ShellAnswers {
 
 /// `page`, held to its list, once the user agrees to run it in place of
 /// `in_use`. `compositor` asks them.
-fn once_agreed(compositor: &Path, page: Shell, in_use: &Shell) -> Result<Shell, String> {
+fn once_agreed(compositor: &Path, page: Shell, in_use: &Shell) -> Result<Shell, NotTried> {
     match admission(page, Some(in_use), &shell_answers()) {
         Admission::Runs(page) => Ok(page),
         Admission::Asks(page) => {
-            match ask_to_run_shell(compositor, &page.package, false)
-                .map_err(|why| why.to_string())?
-            {
+            match ask_to_run_shell(compositor, &page.package, false).map_err(|why| {
+                NotTried::Failed {
+                    why: why.to_string(),
+                }
+            })? {
                 Settled::Agreed => Ok(page),
-                Settled::Declined => Err(format!(
-                    "you kept your desktop, so {} did not run",
-                    page.package.spec
-                )),
-                Settled::Unanswered => Err(format!(
+                Settled::Declined => Err(NotTried::Declined {
+                    why: format!(
+                        "you kept your desktop, so {} did not run",
+                        page.package.spec
+                    ),
+                }),
+                Settled::Unanswered => Err(NotTried::Failed {
+                    why: format!(
                     "Domicile could not ask you about {}, which is new here, so it did not run. \
                      `domicile logs` says why.",
                     page.package.spec
-                )),
+                ),
+                }),
             }
         }
     }
@@ -4055,11 +4391,13 @@ enum Coming {
 }
 
 /// Starts the first build of the shell and waits [`SPLASH_AFTER`] for it. Each
-/// step is told to the splash in `splash`.
+/// step is told to the splash in `splash`. A failed build is
+/// `otherwise`'s answer.
 fn first_build(
     binary: &Path,
     asked: Vec<std::ffi::OsString>,
     splash: &Path,
+    otherwise: Box<dyn FnOnce(String) -> Result<Shell, String> + Send>,
 ) -> Result<Coming, String> {
     started_splash(splash)?;
     let (answer, building) = channel();
@@ -4070,7 +4408,8 @@ fn first_build(
                 launcher_log::warn(&format!("the splash missed a step: {why}"));
             }
         })
-        .and_then(as_shell);
+        .and_then(as_shell)
+        .or_else(otherwise);
         // The receiver is gone only if the run ended, and then nobody waits.
         let _ = answer.send(page);
     });
@@ -4102,9 +4441,7 @@ fn replacing_the_splash(
     the_users: bool,
     splash: PathBuf,
     shown: Shell,
-    serving: Arc<Serving>,
-    engine: PathBuf,
-    compositor: PathBuf,
+    switching: Arc<Switching>,
     named_by: Option<(PathBuf, PathBuf)>,
 ) {
     std::thread::spawn(move || {
@@ -4116,7 +4453,7 @@ fn replacing_the_splash(
         };
         let mut mistake = None;
         let page = match built {
-            Err(why) if named_by.is_some() && serving.shell() == shown => {
+            Err(why) if named_by.is_some() && switching.serving.shell() == shown => {
                 let config = named_by.as_ref().map(|(config, _)| config.as_path());
                 ours_instead(why, config, &mut mistake)
             }
@@ -4124,10 +4461,10 @@ fn replacing_the_splash(
         };
         let agreed = page
             .map(|page| if the_users { the_users_own(page) } else { page })
-            .and_then(|page| once_agreed_starting(&compositor, page));
+            .and_then(|page| once_agreed_starting(&switching.compositor, page));
         let loaded = agreed.and_then(|page| {
             let module = page.root.join(&page.module);
-            if serving.shell() == shown {
+            if switching.serving.shell() == shown || switching.trials.on() {
                 let ended = splash.join(ENDED);
                 if let Err(why) = tell(&splash, &Progress::Built { ended: &ended }) {
                     launcher_log::warn(&format!("the splash missed its ending: {why}"));
@@ -4138,16 +4475,9 @@ fn replacing_the_splash(
                     launcher_log::warn("the splash did not end, so the shell loads over it");
                 }
             }
-            serve_in_place_of(
-                &shown,
-                &page,
-                &serving,
-                &|page| load_shell(&engine, page, LOAD_WITHIN),
-                &while_the_engine_starts(),
-                &mut || std::thread::sleep(ASK_EVERY),
-            )
-            .map(|replaced| (replaced, module))
-            .map_err(|why| why.to_string())
+            switching
+                .first(&shown, &page)
+                .map(|replaced| (replaced, module))
         });
         match loaded {
             Ok((Replaced::Yes, module)) => {
@@ -4157,7 +4487,7 @@ fn replacing_the_splash(
                 "another shell was loaded over the splash, so {} is not",
                 module.display()
             )),
-            Err(why) if serving.shell() != shown => launcher_log::warn(&format!(
+            Err(why) if switching.serving.shell() != shown => launcher_log::warn(&format!(
                 "the first build failed, and the shell loaded over the splash stays: {why}"
             )),
             Err(why) => {
@@ -4179,7 +4509,7 @@ fn replacing_the_splash(
             while !session.exists() && !given_up() {
                 std::thread::sleep(ASK_EVERY);
             }
-            say_on_the_desk(&notice);
+            say_on_the_desk(&notice.summary, &notice.body);
         }
     });
 }

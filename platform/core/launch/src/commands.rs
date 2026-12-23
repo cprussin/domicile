@@ -181,7 +181,58 @@ pub const COMMANDS: &[Command] = &[
         ],
         sections: &[],
         examples: &["domicile load-shell ./my-desktop/dist/shell.js"],
-        see_also: &["which-shell", "dev"],
+        see_also: &["which-shell", "try-shell", "dev"],
+    },
+    Command {
+        name: "try-shell",
+        group: Group::Shell,
+        takes: "<shell>",
+        summary: "Try another shell, with a way back",
+        forms: &[],
+        about: &[
+            "Serves another shell in the running desktop until you keep it or go \
+             back. Windows stay open. It takes the same shells as `domicile [shell]`.",
+            "Logging out goes back too, as does a crash. Trying a second shell \
+             still goes back to the one before the first.",
+        ],
+        sections: &[Section {
+            title: "Exit status",
+            entries: &[
+                ("0", "You are trying it"),
+                ("1", "It does not build or run, saying why"),
+                ("3", "You were asked about it first, and said no"),
+            ],
+        }],
+        examples: &["domicile try-shell harbor-shell"],
+        see_also: &["keep-shell", "leave-shell", "load-shell"],
+    },
+    Command {
+        name: "keep-shell",
+        group: Group::Shell,
+        takes: "",
+        summary: "Keep the shell you're trying",
+        forms: &[],
+        about: &[
+            "Runs the shell you're trying from now on, in place of the one your \
+             config names. Naming another shell in the config wins over it.",
+        ],
+        sections: &[],
+        examples: &[],
+        see_also: &["try-shell", "leave-shell"],
+    },
+    Command {
+        name: "leave-shell",
+        group: Group::Shell,
+        takes: "",
+        summary: "Go back from a tried or kept shell",
+        forms: &[],
+        about: &[
+            "Serves the shell from before the one you're trying. From a shell you \
+             kept, serves the one your config names.",
+        ],
+        sections: &[],
+        examples: &[],
+        see_also: &["try-shell", "keep-shell"],
     },
     Command {
         name: "dev",

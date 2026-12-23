@@ -28,6 +28,7 @@ domicile <shell>                  # run a desktop with this shell
 domicile --config <path> <shell>  # ...with this compositor config
 domicile which-shell              # ask the running desktop which shell it serves
 domicile load-shell <shell>       # replace the running desktop's shell
+domicile try-shell <shell>        # ...until keep-shell or leave-shell (TRYING-A-SHELL.md)
 domicile load-extension <dir>     # load an unpacked extension, or reload it in place, and print its id
 domicile open <file|url>          # a web link in the running desktop; anything else with its type's default
 domicile open --app <url|module>  # a site, or an app module, in an app window (WEB-APPS.md, APP-MODULES.md)
@@ -80,6 +81,8 @@ temp directory. The modules that spawn processes or bind sockets stay thin.
 | `build_progress` | yes | parses builder output into a terminal progress bar |
 | `splash` | yes | the splash shown during a slow first build: its copy and its progress file |
 | `serving` | yes | asks the engine to load a shell, again while it is starting, and records the shell it serves |
+| `trial` | yes | the shell the user is trying, what going back serves, and what the card over it asks for |
+| `kept_shell` | no | the shell the user kept in place of the configured one (`$XDG_STATE_HOME/domicile/kept-shell.json`) |
 | `platform` | yes | `OZONE` / `WAYLAND_DISPLAY` / `DISPLAY` / `XDG_VTNR` → ozone platform (a console login gets `drm`), or an error saying what to set |
 | `control` | yes | control socket requests and replies; takes the engine calls as parameters for the commands it routes |
 | `command` | yes | engine command wire: the line, its version, and the reply |

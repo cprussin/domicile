@@ -1,0 +1,62 @@
+# Trying a shell
+
+`domicile try-shell <shell>` serves another shell with every window still open,
+until the user keeps it or goes back. Settings, the shell gallery and the desk's
+assistant start a trial the same way.
+
+## Design
+
+```
+try-shell ── try_shell ──► launcher ── load_shell ───────► engine
+                                    ── show_trial_card ──► card over the shell
+                                    ◄─ trial_card: keep | back | hidden ──
+```
+
+- **The launcher holds the trial** (`domicile_launch::trial`). It outlives the
+  shells it swaps and what asked for them.
+- **A shell not used before is asked about first**, on
+  [Domicile's own screen](OWN-SCREEN.md#before-a-shell-first-runs). A no ends
+  `try-shell` with exit status 3, and the desktop stays.
+- **A card says what is going on**: "You're trying Harbor", with "Keep Harbor"
+  and "Back to Manganese". The engine draws it above the shell, as it does
+  [Domicile's own screen](OWN-SCREEN.md). The shell cannot cover it or press its
+  buttons.
+- **Keep** writes `$XDG_STATE_HOME/domicile/kept-shell.json`: the shell, and the
+  configured one it is instead of. Nothing is written before that.
+- **Back** serves the shell from before the trial.
+
+| When | The desktop is on |
+|---|---|
+| the user goes back, or logs out | the shell from before the trial |
+| the engine or the compositor dies during a trial | the shell from before the trial |
+| the tried shell does not build or run | the shell from before the trial, and `try-shell` says why |
+| another trial starts during one | the new shell; Back still goes to the one before the first |
+| the config's shell is edited during a trial | the tried shell; Back goes to the edited one |
+| `load-shell` during a trial | the loaded shell, with no way back |
+| the user goes back from a kept shell | the config's shell |
+
+## Which start runs the kept shell
+
+- The login session, and a desktop started without a shell on its command line.
+- `domicile <shell>` inside another desktop runs the shell it names.
+- Naming another shell in the config wins over the kept one, so an edit always
+  has an effect. A Nix store path is compared without its hash.
+- A kept shell that is gone or does not build is logged, and the config's shell
+  runs. It stays kept, since the next start may have a network to fetch it with.
+
+## For a program that starts a trial
+
+One JSON line each way on the desktop's control socket (`DOMICILE_SOCK`), as
+`domicile_control::Request` describes:
+
+| Request | |
+|---|---|
+| `try_shell` | the built shell, as `load_shell` takes it, and `named`: what to run if it is kept, such as `harbor-shell@2.4.0` or an absolute path |
+| `keep_shell`, `leave_shell` | what the card's buttons do |
+| `shell_trial` | changes nothing |
+
+Each answers `{"type":"shell_trial","state":"trying","shell":"Harbor","back_to":"Manganese"}`,
+where `state` is `configured`, `trying` or `kept`, or `refused` with why.
+`try_shell` answers `declined` when the user said no to a shell they had not
+used before.
+`domicile try-shell` builds the shell first and prints the same.

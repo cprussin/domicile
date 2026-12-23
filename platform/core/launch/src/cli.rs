@@ -42,6 +42,12 @@ pub enum CliError {
     )]
     ExtraToLoad { extra: String },
     #[error(
+        "try-shell takes the one shell to try, and was given {}:\n\n    \
+         domicile try-shell harbor-shell\n",
+        .extra.as_deref().map_or("nothing".to_string(), |extra| format!("{extra} as well"))
+    )]
+    NotOneShellToTry { extra: Option<String> },
+    #[error(
         "dev takes the file your shell's source starts at, and was given \
          nothing:\n\n    \
          domicile dev ./my-desktop/src/shell.tsx\n"
@@ -344,6 +350,11 @@ pub enum Invocation {
     ///
     /// Kept as typed; `shell_path` resolves it against the filesystem.
     Load { shell: String },
+    /// Tell the running desktop to serve this shell until the user keeps it or
+    /// goes back.
+    ///
+    /// Kept as typed, like [`Invocation::Load`]'s.
+    Try { shell: String },
     /// Tell the running desktop to load the unpacked extension in this
     /// directory, or reload it in place when it is loaded.
     ///
@@ -651,6 +662,10 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                 (None, _) => Err(CliError::NoShellToLoad),
                 (Some(shell), None) => Ok(Invocation::Load { shell }),
                 (Some(_), Some(extra)) => Err(CliError::ExtraToLoad { extra }),
+            },
+            Verb::Trying => match (args.next(), args.next()) {
+                (Some(shell), None) => Ok(Invocation::Try { shell }),
+                (_, extra) => Err(CliError::NotOneShellToTry { extra }),
             },
             Verb::LoadingExtension => match (args.next(), args.next()) {
                 (Some(directory), None) => Ok(Invocation::LoadExtension { directory }),
@@ -1476,6 +1491,8 @@ enum Verb {
     Asking(Request),
     /// `load-shell`, which takes a shell.
     Loading,
+    /// `try-shell`, which takes a shell.
+    Trying,
     /// `load-extension`, which takes a directory.
     LoadingExtension,
     /// `dev`, which takes an entry.
@@ -1803,6 +1820,9 @@ fn verb(word: &str) -> Option<Verb> {
     match word {
         "which-shell" => Some(Verb::Asking(Request::WhichShell)),
         "load-shell" => Some(Verb::Loading),
+        "try-shell" => Some(Verb::Trying),
+        "keep-shell" => Some(Verb::Asking(Request::KeepShell)),
+        "leave-shell" => Some(Verb::Asking(Request::LeaveShell)),
         "load-extension" => Some(Verb::LoadingExtension),
         "dev" => Some(Verb::Developing),
         "open" => Some(Verb::Opening),

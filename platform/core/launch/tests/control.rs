@@ -18,12 +18,13 @@ use domicile_control::shell_origin::ShellOrigin;
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
 use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange, SiteProtection};
-use domicile_control::{parse_response, AppReuse, Response, SettingsFiles};
+use domicile_control::{parse_response, AppReuse, Response, SettingsFiles, ShellTrial, TrialState};
 use domicile_host::system::DisplayPower;
 use domicile_launch::command::{BrowserWindowLayout, PrivateArea};
 use domicile_launch::command_socket::CommandError;
 use domicile_launch::control::{
-    answer, Desktop, IdleTimes, LoadShell, NotLoaded, OpenUrl, Screenshot, SendShell, Shot,
+    answer, Desktop, IdleTimes, LoadShell, NotLoaded, NotTried, OpenUrl, Screenshot, SendShell,
+    Shot,
 };
 use domicile_launch::recent_log::Said;
 use domicile_launch::shell_path::{Shell, ShellFiles};
@@ -1236,6 +1237,67 @@ fn a_compositor_that_did_not_send_the_command_is_quoted() {
 }
 
 #[test]
+fn a_shell_is_tried_then_kept_or_left_by_a_request_each() {
+    let trying = ShellTrial {
+        state: TrialState::Trying,
+        shell: "Harbor".to_string(),
+        back_to: Some("Manganese".to_string()),
+    };
+    let asked = RefCell::new(Vec::new());
+    let did = |what: String| {
+        asked.borrow_mut().push(what);
+        Ok(())
+    };
+    let desktop = Desktop {
+        try_shell: &|page, named| {
+            did(format!("try {} as {named}", page.root.display()))
+                .map_err(|why| NotTried::Failed { why })
+        },
+        keep_shell: &|| did("keep".to_string()),
+        leave_shell: &|| did("leave".to_string()),
+        trial: &|| trying.clone(),
+        ..nothing_dialed()
+    };
+    for line in [
+        r#"{"type":"try_shell","root":"/shells/harbor","module":"shell.js","package":{"spec":"harbor-shell@2.4.0"},"named":"harbor-shell@2.4.0"}"#,
+        r#"{"type":"keep_shell"}"#,
+        r#"{"type":"leave_shell"}"#,
+        r#"{"type":"shell_trial"}"#,
+    ] {
+        assert_eq!(
+            answer(line, &desktop).trim(),
+            r#"{"type":"shell_trial","state":"trying","shell":"Harbor","back_to":"Manganese"}"#
+        );
+    }
+    assert_eq!(
+        asked.into_inner(),
+        ["try /shells/harbor as harbor-shell@2.4.0", "keep", "leave"]
+    );
+}
+
+#[test]
+fn a_shell_that_is_not_tried_says_why() {
+    let why = "Shell threw".to_string();
+    let answer = |not: NotTried| {
+        reply_to(
+            r#"{"type":"try_shell","root":"/x","module":"shell.js","package":{"spec":"x"},"named":"x"}"#,
+            &Desktop {
+                try_shell: &|_, _| Err(not.clone()),
+                ..nothing_dialed()
+            },
+        )
+    };
+    assert_eq!(
+        answer(NotTried::Failed { why: why.clone() }),
+        Response::Refused { why: why.clone() }
+    );
+    assert_eq!(
+        answer(NotTried::Declined { why: why.clone() }),
+        Response::Declined { why }
+    );
+}
+
+#[test]
 fn a_desktop_says_which_files_the_settings_app_edits() {
     // The shell's declared options are beside the module it serves now, which
     // `load-shell` can change.
@@ -1995,6 +2057,10 @@ fn nothing_dialed() -> Desktop<'static> {
         files: &NO_FILES,
         history: &|_| panic!("only history searches the history"),
         load: &|_| panic!("only load_shell loads anything"),
+        try_shell: &|_, _| panic!("only try_shell tries a shell"),
+        keep_shell: &|| panic!("only keep_shell keeps one"),
+        leave_shell: &|| panic!("only leave_shell leaves one"),
+        trial: &|| panic!("only the trial's requests ask how it is"),
         load_unpacked: &|_| panic!("only load_unpacked loads an extension"),
         media_devices: &|| panic!("only media_devices lists media devices"),
         shell: Box::leak(Box::new(served_from("/shell.js"))),

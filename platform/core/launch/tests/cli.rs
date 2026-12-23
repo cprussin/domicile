@@ -201,6 +201,32 @@ fn dev_serves_one_entry_and_the_extra_word_is_named() {
 }
 
 #[test]
+fn try_shell_takes_one_shell_and_ends_with_a_verb_of_its_own() {
+    assert_eq!(
+        run(&["try-shell", "harbor-shell@2.4.0"]).unwrap(),
+        Invocation::Try {
+            shell: "harbor-shell@2.4.0".to_string()
+        }
+    );
+    assert_eq!(
+        run(&["try-shell"]),
+        Err(CliError::NotOneShellToTry { extra: None })
+    );
+    assert_eq!(
+        run(&["try-shell", "harbor-shell", "slate-shell"]),
+        Err(CliError::NotOneShellToTry {
+            extra: Some("slate-shell".to_string())
+        })
+    );
+    for (verb, request) in [
+        ("keep-shell", Request::KeepShell),
+        ("leave-shell", Request::LeaveShell),
+    ] {
+        assert_eq!(run(&[verb]).unwrap(), Invocation::Ask { request });
+    }
+}
+
+#[test]
 fn load_shell_with_nothing_to_load_is_refused() {
     // It does not mean "reload the current shell".
     assert_eq!(run(&["load-shell"]), Err(CliError::NoShellToLoad));
@@ -1127,6 +1153,9 @@ fn every_command_in_the_help_parses_as_a_verb() {
     let verbs = [
         "which-shell",
         "load-shell",
+        "try-shell",
+        "keep-shell",
+        "leave-shell",
         "load-extension",
         "dev",
         "open",

@@ -7,6 +7,8 @@
 //!   restart ([`restart`], [`freeze`]) them. A slow first build of the shell
 //!   runs behind the [`splash`]. The engine loads each shell through
 //!   [`serving`].
+//! - `domicile try-shell`: a shell served until the user keeps it
+//!   ([`kept_shell`]) or goes back ([`trial`]).
 //! - `domicile which-shell`: query a running desktop ([`control`],
 //!   [`control_socket`]).
 //! - `domicile open`: a file, folder or link, opened with what opens its type
@@ -85,6 +87,7 @@ pub mod help;
 pub mod idle_inhibit;
 pub mod install_app;
 pub mod kept_lock;
+pub mod kept_shell;
 pub mod last_config;
 pub mod launcher_log;
 pub mod lending;
@@ -121,6 +124,7 @@ pub mod startup;
 pub mod subscription;
 pub mod supervise;
 pub mod trace;
+pub mod trial;
 pub mod uninstall_app;
 pub mod unsaved_capture;
 pub mod version;

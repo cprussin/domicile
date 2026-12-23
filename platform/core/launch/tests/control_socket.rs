@@ -271,6 +271,10 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
             domicile_launch::control::answer(
                 line,
                 &domicile_launch::control::Desktop {
+                    try_shell: &|_, _| unreachable!("nothing tries a shell"),
+                    keep_shell: &|| unreachable!("nothing keeps one"),
+                    leave_shell: &|| unreachable!("nothing leaves one"),
+                    trial: &|| unreachable!("nothing asks about a trial"),
                     capture: &|_| panic!("a question about this desktop reaches no engine"),
                     record: &|_| panic!("a question about this desktop records nothing"),
                     files: &domicile_control::SettingsFiles::default(),

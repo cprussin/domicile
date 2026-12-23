@@ -10,6 +10,12 @@
 //!  "module":"domicile-dev-shell.js","dev_server":true}
 //! {"type":"loaded"}   |   {"type":"refused","why":"…"}
 //!
+//! {"type":"show_trial_card","version":1,"trying":"Harbor","back_to":"Manganese"}
+//! {"type":"trial_card","closed":"keep"}   |   {"type":"refused","why":"…"}
+//!
+//! {"type":"hide_trial_card","version":1}
+//! {"type":"set"}
+//!
 //! {"type":"open_url","version":1,"url":"https://example.com/"}
 //! {"type":"open_url","version":1,"url":"https://example.com/","app":true}
 //! {"type":"opened"}   |   {"type":"refused","why":"…"}
@@ -193,6 +199,8 @@ pub enum Reply {
     EngineFlags(EngineFlags),
     /// Whether the touchpads rest while a keyboard types.
     DisableWhileTyping { enabled: bool },
+    /// The trial's card is gone, and why.
+    TrialCard { closed: TrialCardClosed },
     /// A DevTools Protocol method's result.
     #[serde(rename = "devtools")]
     DevTools { result: serde_json::Value },
@@ -205,6 +213,18 @@ pub enum Reply {
     PrivateAreas { areas: Vec<PrivateArea> },
     /// The engine refused, with its reason.
     Refused { why: String },
+}
+
+/// Why the card over a shell the user is trying is gone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TrialCardClosed {
+    /// The user keeps the shell.
+    Keep,
+    /// The user goes back.
+    Back,
+    /// `hide_trial_card` took it down, or another took its place.
+    Hidden,
 }
 
 /// A browser window as the user has it now, as `browser_windows` lists it.
@@ -255,6 +275,22 @@ pub fn load_shell_line(shell: &Shell) -> String {
         },
         version: VERSION,
     })
+}
+
+/// The request to show a card over the shell being tried, `trying`, whose way
+/// back is to `back_to`. Answered once the card is gone. See
+/// `docs/architecture/TRYING-A-SHELL.md`.
+pub fn show_trial_card_line(trying: &str, back_to: &str) -> String {
+    line(&Command::ShowTrialCard {
+        trying,
+        back_to,
+        version: VERSION,
+    })
+}
+
+/// The request to take that card down, if one is up.
+pub fn hide_trial_card_line() -> String {
+    line(&Command::HideTrialCard { version: VERSION })
 }
 
 /// The request to serve the app module `module` under `root` and open an app
@@ -644,6 +680,19 @@ enum Command<'a> {
         origins: &'a [ShellOrigin],
         /// The package the shell is.
         package: Package<'a>,
+    },
+    /// Shows a card over the shell being tried, with a way to keep it and one
+    /// back. Answered once the card is gone.
+    ShowTrialCard {
+        version: u32,
+        /// The tried shell's name, for a person to read.
+        trying: &'a str,
+        /// The name of the one going back serves.
+        back_to: &'a str,
+    },
+    /// Takes that card down, if one is up.
+    HideTrialCard {
+        version: u32,
     },
     RunApp {
         version: u32,

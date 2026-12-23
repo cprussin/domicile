@@ -33,6 +33,17 @@ impl Serving {
         self.held().clone()
     }
 
+    /// Records the shell a new engine starts on, which has loaded none yet.
+    pub fn start_again_on(&self, shell: Shell) {
+        *self.held() = shell;
+    }
+
+    /// Records that the desktop's config gave `page`, so its next build
+    /// replaces it.
+    pub fn the_config_gave(&self, page: &Shell) {
+        self.held_configs().push(page.clone());
+    }
+
     /// The shell whose files the page runs now: the one being loaded, which
     /// may be refused for what it says, or else the one served.
     pub fn running(&self) -> Shell {
@@ -146,7 +157,7 @@ fn serve_while(
     given_up: &dyn Fn() -> bool,
     wait: &mut dyn FnMut(),
 ) -> Result<Replaced, CommandError> {
-    serving.held_configs().push(page.clone());
+    serving.the_config_gave(page);
     when_the_engine_answers(
         &mut || {
             let _loading = serving.one_load_at_a_time();
@@ -274,7 +285,9 @@ mod tests {
             &|_| {
                 let (answer, answered) = channel();
                 let reading = Arc::clone(&serving);
-                std::thread::spawn(move || answer.send(reading.shell()));
+                std::thread::spawn(move || {
+                    answer.send(reading.shell()).expect("the load listens");
+                });
                 read.set(answered.recv_timeout(Duration::from_secs(5)).ok());
                 Ok(())
             },

@@ -47,6 +47,24 @@ pub enum Request {
         /// The package the shell is, and the permissions it lists.
         package: ShellPackage,
     },
+    /// Serve this shell until the user keeps it or goes back, as
+    /// [`Request::LoadShell`] serves one. `named` is what to run if they keep
+    /// it: a package's name and version, or an absolute path.
+    TryShell {
+        root: PathBuf,
+        module: PathBuf,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        origins: Vec<ShellOrigin>,
+        package: ShellPackage,
+        named: String,
+    },
+    /// Keep the shell being tried.
+    KeepShell,
+    /// Go back to the shell before the one being tried, or from a kept shell
+    /// to the configured one.
+    LeaveShell,
+    /// Report whether a shell is being tried or was kept.
+    ShellTrial,
     /// Open this URL in a browser window: in browser profile `profile`, or
     /// with none in the one its site opens in. The client converts paths
     /// with `domicile_launch::address`.
@@ -471,6 +489,28 @@ pub enum ThemeChange {
     Toggle,
 }
 
+/// Whose choice the shell a desktop serves is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrialState {
+    /// The config's, or the command line's.
+    Configured,
+    /// The user is trying it.
+    Trying,
+    /// The user tried it and kept it in place of the configured one.
+    Kept,
+}
+
+/// The shell a desktop serves and what going back would serve, each by a name
+/// for a person to read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShellTrial {
+    pub state: TrialState,
+    pub shell: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back_to: Option<String>,
+}
+
 /// The files the Settings app edits, as the desktop found them at startup.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SettingsFiles {
@@ -506,6 +546,10 @@ pub enum Response {
         origins: Vec<ShellOrigin>,
         package: ShellPackage,
     },
+
+    /// Answers `try_shell`, `keep_shell`, `leave_shell` and `shell_trial`: as
+    /// it is after the request.
+    ShellTrial(ShellTrial),
 
     /// The engine passed the address to the shell.
     ///
@@ -687,6 +731,10 @@ pub enum Response {
     /// gets this refusal, naming the request. For engine failures, `why` is the
     /// engine's message, shown in the user's terminal.
     Refused { why: String },
+
+    /// Answers `try_shell`: the user was asked about the shell first, and
+    /// turned it down. Nothing changed.
+    Declined { why: String },
 }
 
 /// Encodes a message as one newline-terminated JSON line.

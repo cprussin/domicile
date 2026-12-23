@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use domicile_control::desk_keys::DeskKeys;
 use domicile_control::engine_flags::{EngineFlags, FlagChoice};
 use domicile_control::{
-    to_line, AppReuse, ExportTo, Request, Response, SettingsFiles, Switch, ThemeChange,
+    to_line, AppReuse, ExportTo, Request, Response, SettingsFiles, ShellTrial, Switch, ThemeChange,
 };
 use domicile_host::system::DisplayPower;
 use domicile_protocol::{
@@ -77,6 +77,38 @@ impl NotLoaded {
         }
     }
 }
+
+/// Serves a shell until the user keeps it or goes back; the second argument
+/// is what to run if they keep it.
+///
+/// [`crate::trial::Trials::try_shell`] in a desktop; a closure in tests.
+pub type TryShell<'a> = &'a dyn Fn(&Shell, &str) -> Result<(), NotTried>;
+
+/// Why a shell is not being tried.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotTried {
+    /// The user turned it down.
+    Declined {
+        why: String,
+    },
+    Failed {
+        why: String,
+    },
+}
+
+impl NotTried {
+    /// What to tell the user.
+    pub fn why(self) -> String {
+        match self {
+            NotTried::Declined { why } | NotTried::Failed { why } => why,
+        }
+    }
+}
+
+/// Keeps the shell being tried, or leaves it.
+///
+/// [`crate::trial::Trials`] in a desktop; a closure in tests.
+pub type EndTrial<'a> = &'a dyn Fn() -> Result<(), String>;
 
 /// Tells the engine to open an address in the shell, in a browser profile or
 /// with none in the one its site opens in, for an agent session if one is
@@ -487,6 +519,10 @@ pub struct Desktop<'a> {
     pub shell: &'a Shell,
     pub files: &'a SettingsFiles,
     pub load: LoadShell<'a>,
+    pub try_shell: TryShell<'a>,
+    pub keep_shell: EndTrial<'a>,
+    pub leave_shell: EndTrial<'a>,
+    pub trial: &'a dyn Fn() -> ShellTrial,
     pub open: OpenUrl<'a>,
     pub open_app: OpenApp<'a>,
     pub run_app: RunApp<'a>,
@@ -664,6 +700,29 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
                 },
             })
         }
+        Ok(Request::TryShell {
+            root,
+            module,
+            origins,
+            package,
+            named,
+        }) => {
+            let shell = Shell {
+                files: ShellFiles::Directory,
+                module,
+                origins,
+                package,
+                root,
+            };
+            to_line(&match (desktop.try_shell)(&shell, &named) {
+                Ok(()) => on_trial(desktop, Ok(())),
+                Err(NotTried::Declined { why }) => Response::Declined { why },
+                Err(NotTried::Failed { why }) => Response::Refused { why },
+            })
+        }
+        Ok(Request::KeepShell) => to_line(&on_trial(desktop, (desktop.keep_shell)())),
+        Ok(Request::LeaveShell) => to_line(&on_trial(desktop, (desktop.leave_shell)())),
+        Ok(Request::ShellTrial) => to_line(&on_trial(desktop, Ok(()))),
         Ok(Request::OpenUrl {
             url,
             profile,
@@ -1528,6 +1587,15 @@ fn engine_page(
         private: listed.private,
         window,
     })
+}
+
+/// The answer to a request about the shell being tried: how it is now that
+/// the desktop has `done` it.
+fn on_trial(desktop: &Desktop, done: Result<(), String>) -> Response {
+    match done {
+        Ok(()) => Response::ShellTrial((desktop.trial)()),
+        Err(why) => Response::Refused { why },
+    }
 }
 
 /// Carries out `to` with `set`. A toggle asks first, since the engine keeps the

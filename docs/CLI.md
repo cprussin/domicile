@@ -74,6 +74,30 @@ takes the same forms as `domicile [shell]`.
 - A module rebuilt in place has no old shell to go back to, so it stays on its
   error screen.
 
+## `domicile try-shell <shell>`
+
+Serve another shell until you keep it or go back. Windows stay open. It takes
+the same forms as `domicile [shell]`.
+
+- A shell you have not used before waits for your answer, as with `load-shell`.
+  If you say no, the exit status is 3 and nothing changes.
+- A card over the shell keeps it or goes back.
+- Logging out goes back, and so does a crash of the engine or the compositor.
+- A shell that fails to build or run prints why, with exit status 1, and
+  nothing changes.
+- Trying a second shell still goes back to the one before the first.
+
+## `domicile keep-shell`
+
+Run the shell you're trying from now on, in place of the one your config names.
+Naming another shell in the config wins over it. A desktop started inside
+another one on a shell by name keeps it until it stops.
+
+## `domicile leave-shell`
+
+Go back to the shell from before the one you're trying. From a shell you kept,
+go back to the one your config names.
+
 ## `domicile dev <entry>`
 
 Serve a shell from its source, with hot module replacement, until Ctrl-C.

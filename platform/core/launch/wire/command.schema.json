@@ -191,6 +191,54 @@
           ]
         },
         {
+          "description": "Shows a card over the shell being tried, with a way to keep it and one\nback. Answered once the card is gone.",
+          "type": "object",
+          "properties": {
+            "back_to": {
+              "description": "The name of the one going back serves.",
+              "type": "string"
+            },
+            "trying": {
+              "description": "The tried shell's name, for a person to read.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "show_trial_card"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "version",
+            "trying",
+            "back_to"
+          ]
+        },
+        {
+          "description": "Takes that card down, if one is up.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "hide_trial_card"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "version"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "fragment": {
@@ -1936,6 +1984,23 @@
           ]
         },
         {
+          "description": "The trial's card is gone, and why.",
+          "type": "object",
+          "properties": {
+            "closed": {
+              "$ref": "#/$defs/TrialCardClosed"
+            },
+            "type": {
+              "type": "string",
+              "const": "trial_card"
+            }
+          },
+          "required": [
+            "type",
+            "closed"
+          ]
+        },
+        {
           "description": "A DevTools Protocol method's result.",
           "type": "object",
           "properties": {
@@ -2213,6 +2278,26 @@
       "required": [
         "defaults",
         "sites"
+      ]
+    },
+    "TrialCardClosed": {
+      "description": "Why the card over a shell the user is trying is gone.",
+      "oneOf": [
+        {
+          "description": "The user keeps the shell.",
+          "type": "string",
+          "const": "keep"
+        },
+        {
+          "description": "The user goes back.",
+          "type": "string",
+          "const": "back"
+        },
+        {
+          "description": "`hide_trial_card` took it down, or another took its place.",
+          "type": "string",
+          "const": "hidden"
+        }
       ]
     }
   }
