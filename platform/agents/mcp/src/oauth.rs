@@ -74,6 +74,10 @@ struct Refresh {
     hash: String,
     client: String,
     used_ms: u64,
+    /// The hash of the token this one replaced, which works until the client
+    /// uses what it got for it: the answer may have been lost on the way.
+    #[serde(default)]
+    replaced: Option<String>,
 }
 
 impl Refresh {
@@ -135,6 +139,8 @@ struct Code {
 struct Access {
     token: String,
     client: String,
+    /// The hash of the refresh token issued with it.
+    refresh: String,
     expires_ms: u64,
 }
 
@@ -508,7 +514,7 @@ impl Auth {
                 if let Some(at) = self.unsigned.iter().position(|kept| kept.id == client) {
                     self.saved.clients.push(self.unsigned.remove(at));
                 }
-                Ok(self.tokens(client, now))
+                Ok(self.tokens(client, None, now))
             }
             "refresh_token" => {
                 let hash = hashed(field("refresh_token"));
@@ -517,11 +523,17 @@ impl Auth {
                     .saved
                     .refresh
                     .iter()
-                    .position(|refresh| refresh.hash == hash && refresh.client == client)
+                    .position(|refresh| {
+                        refresh.client == client
+                            && (refresh.hash == hash || refresh.replaced.as_ref() == Some(&hash))
+                    })
                     .ok_or_else(|| refusal("invalid_grant", "the refresh token is unknown"))?;
-                // Each refresh token is used once.
-                self.saved.refresh.remove(at);
-                Ok(self.tokens(client, now))
+                let standing = self.saved.refresh.remove(at);
+                if standing.hash != hash {
+                    // Its answer was lost, so nobody should hold these.
+                    self.access.retain(|access| access.refresh != standing.hash);
+                }
+                Ok(self.tokens(client, Some(hash), now))
             }
             _ => Err(refusal(
                 "unsupported_grant_type",
@@ -536,24 +548,41 @@ impl Auth {
         self.reread();
         let now = (self.clock)();
         self.access.retain(|access| access.expires_ms > now);
-        self.access
-            .iter()
-            .find(|access| access.token == token)
-            .map(|access| access.client.clone())
+        let access = self.access.iter().find(|access| access.token == token)?;
+        let (client, refresh) = (access.client.clone(), access.refresh.clone());
+        self.arrived(&refresh);
+        Some(client)
     }
 
-    fn tokens(&mut self, client: String, now: u64) -> Value {
+    /// Ends the token that the one hashed `refresh` replaced: the client has
+    /// used what it got for it.
+    fn arrived(&mut self, refresh: &str) {
+        let waits = |kept: &Refresh| kept.hash == refresh && kept.replaced.is_some();
+        if self.saved.refresh.iter().any(waits) {
+            let _held = self.held();
+            for kept in self.saved.refresh.iter_mut().filter(|kept| waits(kept)) {
+                kept.replaced = None;
+            }
+            self.save();
+        }
+    }
+
+    /// New tokens for `client`, in place of the refresh token hashed
+    /// `replaced`.
+    fn tokens(&mut self, client: String, replaced: Option<String>, now: u64) -> Value {
         let access = self.secret();
         let refresh = self.secret();
         self.access.push(Access {
             token: access.clone(),
             client: client.clone(),
+            refresh: hashed(&refresh),
             expires_ms: now + ACCESS_LIFETIME_MS,
         });
         self.saved.refresh.push(Refresh {
             hash: hashed(&refresh),
             client,
             used_ms: now,
+            replaced,
         });
         self.save();
         json!({
@@ -1238,6 +1267,63 @@ mod tests {
         assert_eq!(
             second.auth.token(&refreshing).unwrap_err()["error"],
             "invalid_grant"
+        );
+    }
+
+    /// Trades `refresh` for tokens, as `client`.
+    fn refreshed(desk: &mut Desk, client: &str, refresh: &Value) -> Result<Value, Value> {
+        desk.auth.token(&params(&[
+            ("grant_type", "refresh_token"),
+            ("client_id", client),
+            ("refresh_token", refresh.as_str().unwrap()),
+        ]))
+    }
+
+    #[test]
+    fn a_client_whose_refresh_answer_was_lost_asks_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("signed-in.json");
+        let mut desk = desk(Some(path.clone()));
+        let client = desk.registered();
+        let code = desk.code(&client);
+        let first = desk.exchanged(&client, &code).unwrap();
+
+        let lost = refreshed(&mut desk, &client, &first["refresh_token"]).unwrap();
+        let mut desk = self::desk(Some(path));
+        let again = refreshed(&mut desk, &client, &first["refresh_token"]).unwrap();
+        assert_eq!(
+            refreshed(&mut desk, &client, &lost["refresh_token"]).unwrap_err()["error"],
+            "invalid_grant",
+            "one answer stands at a time"
+        );
+
+        let next = refreshed(&mut desk, &client, &again["refresh_token"]).unwrap();
+        assert_eq!(
+            refreshed(&mut desk, &client, &first["refresh_token"]).unwrap_err()["error"],
+            "invalid_grant",
+            "the client used what replaced it"
+        );
+        assert!(refreshed(&mut desk, &client, &next["refresh_token"]).is_ok());
+    }
+
+    #[test]
+    fn a_lost_answer_s_access_token_stops_once_the_client_asks_again() {
+        let mut desk = desk(None);
+        let client = desk.registered();
+        let code = desk.code(&client);
+        let first = desk.exchanged(&client, &code).unwrap();
+        let lost = refreshed(&mut desk, &client, &first["refresh_token"]).unwrap();
+        refreshed(&mut desk, &client, &first["refresh_token"]).unwrap();
+
+        assert!(desk
+            .auth
+            .client_of(lost["access_token"].as_str().unwrap())
+            .is_none());
+        assert!(
+            desk.auth
+                .client_of(first["access_token"].as_str().unwrap())
+                .is_some(),
+            "a request still under way with the last one goes on"
         );
     }
 
