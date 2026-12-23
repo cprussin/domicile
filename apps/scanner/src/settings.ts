@@ -116,6 +116,8 @@ export const settingsSchema = z.object({
   soften: z.number(),
   source: z.enum(["glass", "feeder", "film"]),
   specks: z.number(),
+  /** The film stock chosen, or `undefined` for any. */
+  stock: z.string().optional(),
   straighten: z.boolean(),
   /** What is scanned, which says how its tones are fixed. */
   subject: z.enum(["paper", "picture"]),
@@ -200,6 +202,7 @@ export const DOCUMENT: Settings = {
   soften: 0,
   source: "glass",
   specks: 0,
+  stock: undefined,
   straighten: true,
   subject: "paper",
   turns: "none",
