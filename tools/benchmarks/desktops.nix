@@ -145,9 +145,10 @@ let
         # A utility process by its service: the network, storage, audio.
         service=$(grep -o -- '--utility-sub-type=[^ ]*' <<<"$args" | head -1 | cut -d= -f2) || true
         type="$type''${service:+:$service}"
-        # Domicile's Electron hosts and the processes they fork: the
-        # engine's program run as Node names its main thread
-        # node-MainThread; bun, for runs from before the hosts moved off it.
+        # Node processes: Domicile's Electron hosts and the processes they
+        # fork (the engine's program run as Node names its main thread
+        # node-MainThread), and any other Electron run as Node; bun, for
+        # runs from before the hosts moved off it.
         if [ "$name" = bun ] || [ "$name" = node-MainThread ]; then
           # The script it runs, not the sandbox loader it imports.
           type=$(sed -E 's/--import=[^ ]*//g' <<<"$args" | grep -oE '[^ /]+\.(ts|js|mjs|cjs)( |$)' | tail -1 | tr -d ' ') || true

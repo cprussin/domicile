@@ -1786,7 +1786,7 @@ def survivors():
         ("GPU processes", "--type=gpu-process"),
         # The apps' Node side: Electron's Node services elsewhere (VSCodium's
         # extension host, shared process, pty host), Domicile's Electron
-        # hosts and the utility processes they fork on bun.
+        # hosts and the utility processes they fork on the engine's Node.
         (
             "apps' Node processes",
             "--utility-sub-type=node.mojom.NodeService|app-runtimes/electron/src/main\\.ts|utility-process-child"
@@ -2467,7 +2467,7 @@ try:
                 .strip()
                 .splitlines(),
             },
-            # The editor's processes, by program and Chromium type or bun
+            # The editor's processes, by program and Chromium type or Node
             # script: its extension host and any helper an extension started.
             "editorProcesses": machine.succeed(EDITOR_PROCESSES).splitlines()
             if "editor" in WORKLOADS[WORKLOAD]

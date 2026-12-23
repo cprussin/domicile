@@ -353,8 +353,9 @@ still differs, and which way it leans:
   run's waybar, Domicile's bar and Plasma's panel have a tray, so Slack's
   icon is drawn there; GNOME's panel has none by design, a small lean
   toward GNOME. Domicile's bar also has quick settings and follows
-  the hardware's state (audio, Bluetooth, backlight, battery, network), read
-  when the kernel says a device changed, where
+  the hardware's state (audio, Bluetooth, backlight, battery, network) from
+  the sound server's, D-Bus's and the kernel's change events (the backlight
+  is also read again every 2 minutes), where
   swaybar and waybar show only workspaces, the tray and the clock: that
   leans against Domicile beside sway and Hyprland (GNOME's and Plasma's
   panels have quick settings too).
