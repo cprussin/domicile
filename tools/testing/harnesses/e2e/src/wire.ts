@@ -1004,6 +1004,14 @@ export const systemRequestSchema = z.union([
       .transform((value) => value ?? undefined),
   }),
   z.object({
+    call: z.literal("run_command"),
+    from: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    name: z.string(),
+  }),
+  z.object({
     app: z
       .string()
       .nullish()

@@ -1,6 +1,7 @@
 //! State shared by the Wayland thread and the chrome connection threads, and
 //! the writer thread that sends every chrome what is bound for it.
 
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
@@ -140,6 +141,9 @@ pub struct ChromeHub {
     /// Where the user's keyboard is, for `domicile key|type --window`. The
     /// Wayland thread says each move.
     pub keyboard: KeyboardPlace,
+    /// The config's `commands`, which a shell runs by name. The Wayland
+    /// thread sets this as it takes up each change to the config.
+    pub commands: Mutex<BTreeMap<String, Vec<String>>>,
     /// When the desktop was last used, for `which_idle_time`. The Wayland
     /// thread records input; connection threads answer.
     pub last_input: Mutex<LastInput>,
@@ -234,6 +238,7 @@ impl ChromeHub {
             config_overrides: Mutex::new(Vec::new()),
             config_taken_up: AtomicU64::new(0),
             keyboard: KeyboardPlace::default(),
+            commands: Mutex::new(BTreeMap::new()),
             last_input: Mutex::new(LastInput::at(Instant::now())),
         });
         (hub, outbound_rx)

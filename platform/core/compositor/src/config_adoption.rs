@@ -151,6 +151,7 @@ impl DomicileCompositor {
         // A reload may have ended some; the watchers hear either way.
         *self.hub.config_overrides.lock().unwrap() = self.overrides_on_the_wire();
         self.hub.outbound.watched();
+        *self.hub.commands.lock().unwrap() = self.config.current().commands.clone();
         // Processes started after the change get the new terminal.
         domicile_xdg::desk_terminal::set(self.config.current().terminal.clone());
         let restated = Restatement::between(was, self.config.current());

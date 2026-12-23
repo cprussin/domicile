@@ -163,6 +163,7 @@ export const fakeDesktop = (
       openFile: unexpected,
       openLink: unexpected,
       openTerminal: unexpected,
+      runCommand: unexpected,
       terminal: () =>
         Promise.resolve(
           Ok(apps.terminal === undefined ? None() : Some([...apps.terminal])),

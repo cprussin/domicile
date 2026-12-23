@@ -17,6 +17,8 @@ const command = (...words: readonly string[]) => KeyAction.SendShell(words);
  * runs it, not manganese.
  */
 export const exec = (...argv: readonly string[]) => KeyAction.Exec(argv);
+/** Run the program the desk's config names `name` in its `commands`. */
+export const run = (name: string) => KeyAction.Run(name);
 /**
  * Open the terminal the desk's config names (`terminal`). Does nothing on a
  * desk that names none.

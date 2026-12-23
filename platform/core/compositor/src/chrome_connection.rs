@@ -393,6 +393,10 @@ fn read_chrome_messages(
             Ok(())
         }
     })
+    .running_commands_of({
+        let hub = hub.clone();
+        move |name| hub.commands.lock().unwrap().get(name).cloned()
+    })
     .launching_with({
         let hub = hub.clone();
         move |command, from| {

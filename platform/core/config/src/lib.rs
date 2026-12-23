@@ -1638,6 +1638,11 @@ impl SpellcheckConfig {
 pub struct Config {
     pub agents: AgentsConfig,
     pub browser: BrowserConfig,
+    /// Programs a shell runs by name, such as from a key: each an argv, run
+    /// without a shell, as `{ "music": ["foot", "-e", "ncmpcpp"] }`. For
+    /// shell syntax, use `["sh", "-c", "…"]`. The shell learns the names it
+    /// runs from its own keybindings; it can start nothing this leaves out.
+    pub commands: BTreeMap<String, Vec<String>>,
     pub electron: ElectronConfig,
     pub extensions: ExtensionsConfig,
     pub files: FilesConfig,
@@ -1745,6 +1750,11 @@ impl Config {
         self.lock.validate()?;
         self.spellcheck.validate()?;
         self.startup.validate()?;
+        if let Some((name, _)) = self.commands.iter().find(|(_, argv)| argv.is_empty()) {
+            return Err(ConfigError::Validation(format!(
+                "commands.{name} is empty, which names no program to run"
+            )));
+        }
         if self.terminal.as_ref().is_some_and(Vec::is_empty) {
             return Err(ConfigError::Validation(
                 "terminal is empty, which names no program to run; leave it out for no terminal"

@@ -15,6 +15,13 @@ export type Config = {
   $schema?: string | null;
   agents?: AgentsConfig;
   browser?: BrowserConfig;
+  /**
+   * Programs a shell runs by name, such as from a key: each an argv, run
+   * without a shell, as `{ "music": ["foot", "-e", "ncmpcpp"] }`. For
+   * shell syntax, use `["sh", "-c", "…"]`. The shell learns the names it
+   * runs from its own keybindings; it can start nothing this leaves out.
+   */
+  commands?: Record<string, string[]>;
   electron?: ElectronConfig;
   extensions?: ExtensionsConfig;
   files?: FilesConfig;

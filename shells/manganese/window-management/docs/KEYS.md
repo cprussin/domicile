@@ -51,9 +51,10 @@ Build commands with the exported helpers (`focus`, `move`, `workspace`,
 `micMute`, `brightness`, `keymap`, `notifications`, `clearNotifications`,
 `hints`, `idleInhibitor`, `nightLight`, `tour`, `virtualMonitor`, `reopen`,
 `addressBar`, …). Call each one, even with nothing to pass: `nightLight()`.
-`exec(...argv)` is Domicile's `KeyAction.Exec`, not a
-manganese command: Domicile starts the program, found on the desktop's `PATH`,
-and says so in a notification when it can't. The rest use sway's names:
+`exec(...argv)` is Domicile's `KeyAction.Exec`, not a manganese command:
+Domicile starts the program, found on the desktop's `PATH`, and says so in a
+notification when it can't. `run(name)` runs a program your config names in
+[`commands`](../../../../docs/SHELL-CONFIG.md#commands). The rest use sway's names:
 
 | Command | Action |
 |---|---|

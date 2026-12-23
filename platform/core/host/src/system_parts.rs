@@ -35,6 +35,8 @@ pub enum Part {
     /// The network and Wi-Fi: its state, joining and leaving. A profile's other
     /// settings, such as its DNS servers, stay broad.
     Network,
+    /// The programs the config's `commands` names.
+    Commands,
     /// The applications installed on the desk: listing and starting them.
     Apps,
     /// Miracast TVs, and casts to them.
@@ -937,6 +939,7 @@ fn own_part(request: &SystemRequest) -> Option<Part> {
         | SystemRequest::AppNames { .. }
         | SystemRequest::Icons { .. }
         | SystemRequest::DeskTerminal => Some(Part::Apps),
+        SystemRequest::RunCommand { .. } => Some(Part::Commands),
         SystemRequest::WatchDevices { .. } => Some(Part::Hardware),
         SystemRequest::ReadFile { path, .. }
         | SystemRequest::ReadDir { path }

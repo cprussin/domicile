@@ -9854,6 +9854,29 @@
           ]
         },
         {
+          "description": "Run the program the config's `commands` names `name`. `from` is as in\n[`ChromeMessage::Spawn`]. Answered with [`SystemReply::Launched`], or\n[`SystemErrorKind::NotFound`] when the config has no such command.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "run_command"
+            },
+            "from": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "call",
+            "name"
+          ]
+        },
+        {
           "description": "Open the file or folder at `path` with the application `domicile open`\nruns for it, or with `app`, the desktop file id of one that\n[`SystemRequest::Openers`] lists for it. `from` is as in\n[`ChromeMessage::Spawn`]. Answered with [`SystemReply::Launched`].",
           "type": "object",
           "properties": {

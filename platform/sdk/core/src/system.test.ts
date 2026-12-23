@@ -998,6 +998,17 @@ describe("starting applications", () => {
     ]);
   });
 
+  it("runs a command of the config by its name", async () => {
+    const host = new FakeHost();
+    const running = system(host).runCommand("music", "bar");
+    host.reply(1, { kind: "launched" });
+
+    expect(await running).toStrictEqual(Ok("opened"));
+    expect(host.calls).toStrictEqual([
+      [1, { call: "run_command", from: "bar", name: "music" }],
+    ]);
+  });
+
   it("starts the config's terminal", async () => {
     const host = new FakeHost();
     const opening = system(host).openTerminal();

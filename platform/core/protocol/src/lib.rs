@@ -2949,6 +2949,14 @@ pub enum SystemRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from: Option<String>,
     },
+    /// Run the program the config's `commands` names `name`. `from` is as in
+    /// [`ChromeMessage::Spawn`]. Answered with [`SystemReply::Launched`], or
+    /// [`SystemErrorKind::NotFound`] when the config has no such command.
+    RunCommand {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<String>,
+    },
     /// Open the file or folder at `path` with the application `domicile open`
     /// runs for it, or with `app`, the desktop file id of one that
     /// [`SystemRequest::Openers`] lists for it. `from` is as in

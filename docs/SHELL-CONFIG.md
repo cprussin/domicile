@@ -184,6 +184,7 @@ An edit applies to the running desktop, and windows stay open:
 | `shell_options` | The shell reads its new options |
 | `lockdown` | Applications told through the Lockdown portal |
 | `terminal` | Processes started from then on get the new terminal: the launcher's next opening, the next `domicile open` from a new window, and Meta+Return |
+| `commands` | The next key or button runs the new command |
 | `lock` | The next passphrase is checked through the new PAM service. The desktop never unlocks from a reload ([LOCK.md](LOCK.md#reloading)) |
 
 - A config module is watched with its directory, except `node_modules` and
@@ -227,6 +228,7 @@ An edit applies to the running desktop, and windows stay open:
   moves to its profile; see
   [BROWSER-PROFILES.md](architecture/BROWSER-PROFILES.md).
 - `terminal`: see [Terminal](#terminal).
+- `commands`: see [Commands](#commands).
 - `output.max_scale`: the highest scale advertised for the output that
   follows Domicile's window. Applies only when `output.displays` is empty.
   Default `2`; `1` turns scaling off.
@@ -252,6 +254,20 @@ when the config names one:
 - Unset, those applications are left out, and Meta+Return does nothing.
 - The compositor passes it to every process it starts as `DOMICILE_TERMINAL`,
   a JSON array. That is how the launcher and `domicile open` see it.
+
+## Commands
+
+`commands` names programs a shell runs by name, so a key can start one without
+the shell being able to start anything else:
+
+```ts
+export const commands = { music: ["foot", "-e", "ncmpcpp"] };
+```
+
+- Bind one with `KeyAction.Run("music")`, or run it with
+  `domicile.apps.runCommand("music")`.
+- Each is an argv, run without a shell. For pipes, `&&` or `$VAR`, use
+  `["sh", "-c", "…"]`.
 
 ## Keyboard
 

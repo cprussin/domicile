@@ -49,6 +49,7 @@ export type Apps = {
   openLink: System["openAddress"];
   openTerminal: System["openTerminal"];
   linkOpener: System["addressOpener"];
+  runCommand: System["runCommand"];
 };
 
 export const apps = (
@@ -65,6 +66,7 @@ export const apps = (
     | "openFile"
     | "openTerminal"
     | "openers"
+    | "runCommand"
   >,
 ): Apps => ({
   defaults: (contentType) => calls.defaultApps(contentType),
@@ -77,5 +79,6 @@ export const apps = (
   openFile: (path, options) => calls.openFile(path, options),
   openLink: (url) => calls.openAddress(url),
   openTerminal: (from) => calls.openTerminal(from),
+  runCommand: (name, from) => calls.runCommand(name, from),
   terminal: () => calls.deskTerminal(),
 });

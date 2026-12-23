@@ -22,6 +22,7 @@ import {
   overview,
   removeVirtualMonitor,
   reopen,
+  run,
   screenshot,
   searchClipboard,
   stepWorkspace,
@@ -258,6 +259,12 @@ describe("exec", () => {
       argv: ["kitty", "--hold"],
       kind: KeyActionKind.Exec,
     });
+  });
+});
+
+describe("run", () => {
+  it("is Domicile's, which reads the program from the config", () => {
+    expect(run("music")).toEqual({ kind: KeyActionKind.Run, name: "music" });
   });
 });
 

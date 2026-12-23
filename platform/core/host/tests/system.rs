@@ -4500,6 +4500,32 @@ mod desk_apps {
     }
 
     #[test]
+    fn a_command_runs_by_its_name_in_the_config_alone() {
+        let (_home, system, heard) = desk(&[], None);
+        let (system, starts) = launching(system);
+        let system = system
+            .running_commands_of(|name| (name == "music").then(|| words(&["foot", "ncmpcpp"])));
+        let run = |id: u32, name: &str| {
+            system.handle(
+                id,
+                SystemRequest::RunCommand {
+                    name: name.into(),
+                    from: Some("bar".into()),
+                },
+            );
+            reply(&heard, id)
+        };
+
+        assert_eq!(run(1, "music"), SystemReply::Launched);
+        assert_eq!(
+            starts.recv().unwrap(),
+            (words(&["foot", "ncmpcpp"]), Some("bar".into()))
+        );
+        assert_eq!(failure(run(2, "ncmpcpp")), SystemErrorKind::NotFound);
+        assert!(starts.try_recv().is_err());
+    }
+
+    #[test]
     fn a_file_opens_with_its_first_opener_or_the_one_asked_for() {
         let (home, system, heard) = desk(
             &[
@@ -4724,6 +4750,10 @@ mod desk_apps {
                 from: None,
             },
             SystemRequest::OpenTerminal { from: None },
+            SystemRequest::RunCommand {
+                name: "a".into(),
+                from: None,
+            },
             SystemRequest::OpenFile {
                 path: "a".into(),
                 app: None,

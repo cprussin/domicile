@@ -249,6 +249,48 @@ fn an_opened_terminal_is_the_configs() {
     );
 }
 
+/// A command runs by its name in the config, a reloaded one included.
+#[test]
+fn a_shell_runs_the_configs_commands_by_name() {
+    let directory = tempfile::tempdir().expect("a directory to report into");
+    let reported = |name: &str| directory.path().join(name);
+    let config = |name: &str| {
+        format!(
+            r#"{{
+  "output": {{ "displays": [{{ "name": "left", "size": [1920, 1080] }}] }},
+  "commands": {{ "music": ["sh", "-c", "printf ran > {0}.new && mv {0}.new {0}"] }},
+  "shell_options": {{ "edit": "{name}" }}
+}}"#,
+            reported(name).display()
+        )
+    };
+    let compositor = Compositor::started_with(&config("first"));
+    let mut chrome = compositor.chrome();
+    let run = |id: u32| ChromeMessage::SystemRequest {
+        id,
+        request: SystemRequest::RunCommand {
+            name: "music".into(),
+            from: None,
+        },
+    };
+
+    chrome
+        .say(&run(1))
+        .expect("the chrome socket takes a system request");
+    assert_eq!(compositor.await_file(&reported("first")), "ran");
+
+    compositor.reconfigure(&config("second"));
+    chrome
+        .wait_for(|message| {
+            matches!(message, HostMessage::ShellConfig { options, .. } if options.contains("second"))
+        })
+        .expect("the chrome is told the options the edit set");
+    chrome
+        .say(&run(2))
+        .expect("the chrome socket takes a system request");
+    assert_eq!(compositor.await_file(&reported("second")), "ran");
+}
+
 /// An empty spawn does not stop the compositor reading that chrome.
 ///
 /// `an_empty_command_spawns_nothing` unit-tests the refusal. This checks the

@@ -167,6 +167,7 @@ pub struct System {
     agents: Option<Arc<dyn Agents>>,
     /// Sets every monitor's white point; `None` on a system that sets none.
     launch: Option<Launch>,
+    named_command: Option<NamedCommand>,
     set_white_point: Option<SetWhitePoint>,
     /// Turns the monitors off and on; `None` on a system that powers none.
     power_displays: Option<PowerDisplays>,
@@ -319,6 +320,9 @@ pub type SetWindowStates =
 /// Starts a program (argv) as the shell's own launches are, saying where the
 /// launch started, if anywhere.
 pub type Launch = Arc<dyn Fn(Vec<String>, Option<String>) + Send + Sync>;
+
+/// The program (argv) the config names, by its name in `commands`.
+pub type NamedCommand = Arc<dyn Fn(&str) -> Option<Vec<String>> + Send + Sync>;
 
 /// Sets the white point one display draws with, by name, or every display
 /// with `None`.
@@ -491,6 +495,7 @@ pub fn reach(request: &SystemRequest) -> Reach {
         SystemRequest::Apps
         | SystemRequest::OpenApp { .. }
         | SystemRequest::OpenTerminal { .. }
+        | SystemRequest::RunCommand { .. }
         | SystemRequest::OpenFile { .. }
         | SystemRequest::OpenAddress { .. }
         | SystemRequest::AddressOpener { .. }
@@ -565,6 +570,7 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::Apps
         | SystemRequest::OpenApp { .. }
         | SystemRequest::OpenTerminal { .. }
+        | SystemRequest::RunCommand { .. }
         | SystemRequest::OpenFile { .. }
         | SystemRequest::OpenAddress { .. }
         | SystemRequest::AddressOpener { .. }
@@ -658,6 +664,7 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::Apps
         | SystemRequest::OpenApp { .. }
         | SystemRequest::OpenTerminal { .. }
+        | SystemRequest::RunCommand { .. }
         | SystemRequest::OpenFile { .. }
         | SystemRequest::OpenAddress { .. }
         | SystemRequest::AddressOpener { .. }
@@ -753,6 +760,7 @@ impl System {
             type_on_screen: None,
             shortcuts_inhibitor: None,
             launch: None,
+            named_command: None,
             set_white_point: None,
             power_displays: None,
         }
@@ -940,6 +948,15 @@ impl System {
         self
     }
 
+    /// This system, running the config's commands, which `named` reads.
+    pub fn running_commands_of(
+        mut self,
+        named: impl Fn(&str) -> Option<Vec<String>> + Send + Sync + 'static,
+    ) -> System {
+        self.named_command = Some(Arc::new(named));
+        self
+    }
+
     /// This system, setting a display's white point, or every display's,
     /// through `set`.
     pub fn setting_white_points_with(
@@ -1055,6 +1072,17 @@ impl System {
             }
             SystemRequest::OpenTerminal { from } => {
                 self.launching(id, from, |_, places| desk_apps::terminal(places))
+            }
+            SystemRequest::RunCommand { name, from } => {
+                let named = self.named_command.clone();
+                self.launching(id, from, move |_, _| {
+                    named.and_then(|named| named(&name)).ok_or_else(|| {
+                        io::Error::new(
+                            io::ErrorKind::NotFound,
+                            format!("the config's `commands` has no {name}"),
+                        )
+                    })
+                })
             }
             SystemRequest::OpenFile { path, app, from } => {
                 self.launching(id, from, move |home, places| {

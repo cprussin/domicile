@@ -28,6 +28,10 @@ command as a `SendShell(["focus", "right"])` binding. `Exec` is Domicile's, not
 the shell's: the SDK starts the program as `domicile exec` does, and the desktop
 tells the person when it does not start.
 
+`Run("music")` starts the program the config's
+[`commands`](../SHELL-CONFIG.md#commands) names `music`. The compositor reads
+the argv, so the shell needs no access to start programs for it.
+
 ## Design
 
 ```

@@ -193,6 +193,14 @@ export type System = {
    * of Domicile's own apps.
    */
   addressOpener: (url: string) => Promise<Result<Option<string>, SystemError>>;
+  /**
+   * Runs the program the config's `commands` names `name`. `from` is as in
+   * {@link openApp}. `NotFound` when the config has no such command.
+   */
+  runCommand: (
+    name: string,
+    from?: string,
+  ) => Promise<Result<"opened", SystemError>>;
   /** Starts the terminal the desk's config names; `NotFound` when it names none. */
   openTerminal: (from?: string) => Promise<Result<"opened", SystemError>>;
   /** Run `argv` directly, with no shell; `argv[0]` is looked up on `PATH`. */
@@ -718,6 +726,8 @@ export const system = (host: SystemHost): System => {
         ]);
         return exited.map((exit) => ({ ...exit, stderr, stdout }));
       }),
+    runCommand: (name, from) =>
+      opening(calls, { call: "run_command", name, ...optional("from", from) }),
     screenKeyboard: () =>
       listening(calls, { call: "screen_keyboard" }, (event) =>
         event.kind === "keyboard_field"
