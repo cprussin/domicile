@@ -4,14 +4,14 @@
 import type { Result } from "@cprussin/option-result";
 import { Err } from "@cprussin/option-result";
 import type { Dbus } from "@domicile-desktop/sdk/desktop/dbus";
-import { variant } from "@domicile-desktop/sdk/desktop/dbus-properties";
-import type {
-  DbusSignal,
-  Listened,
-  Listening,
-  SystemError,
-} from "@domicile-desktop/sdk/system";
-import { Bus, ListenedKind, WatchState } from "@domicile-desktop/sdk/system";
+import type { ServiceHeard } from "@domicile-desktop/sdk/desktop/dbus-properties";
+import {
+  matchService,
+  rereadService,
+  variant,
+} from "@domicile-desktop/sdk/desktop/dbus-properties";
+import type { DbusSignal, SystemError } from "@domicile-desktop/sdk/system";
+import { Bus, WatchState } from "@domicile-desktop/sdk/system";
 import { z } from "zod";
 
 const SERVICE = "org.bluez";
@@ -56,16 +56,16 @@ export type BluetoothDesktop = { readonly dbus: Pick<Dbus, "call" | "match"> };
  * Calls `onBluetooth` with the adapters and connected devices now and after
  * each change, and returns a function that stops watching.
  *
- * An `Err` is a D-Bus failure, such as BlueZ not running. The watch keeps
- * listening after one, so a later change reads again, and tries again while
- * the system bus can't be listened to.
+ * An `Err` is a D-Bus failure, such as BlueZ not running or having stopped.
+ * The watch keeps listening after one, so BlueZ starting, or a later change,
+ * reads again, and tries again while the system bus can't be listened to.
  */
 export const watchBluetooth = (
   domicile: BluetoothDesktop,
   onBluetooth: (bluetooth: Result<Bluetooth, SystemError>) => void,
   timing: Timing = TIMING,
 ): (() => void) => {
-  const watch = new WatchState<Listened<DbusSignal>>();
+  const watch = new WatchState<ServiceHeard>();
   const stopping = new AbortController();
   const report = (bluetooth: Result<Bluetooth, SystemError>) => {
     if (!watch.stopped) {
@@ -192,7 +192,7 @@ const call = async (
 /** Follows until stopped, waiting longer after each listen that fails. */
 const keepFollowing = async (
   domicile: BluetoothDesktop,
-  watch: WatchState<Listened<DbusSignal>>,
+  watch: WatchState<ServiceHeard>,
   report: (bluetooth: Result<Bluetooth, SystemError>) => void,
   timing: Timing,
   signal: AbortSignal,
@@ -222,10 +222,10 @@ const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
  */
 const follow = async (
   domicile: BluetoothDesktop,
-  watch: WatchState<Listened<DbusSignal>>,
+  watch: WatchState<ServiceHeard>,
   report: (bluetooth: Result<Bluetooth, SystemError>) => void,
 ): Promise<boolean> => {
-  const matched = await domicile.dbus.match({
+  const matched = await matchService(domicile.dbus, {
     bus: Bus.System,
     sender: SERVICE,
   });
@@ -236,7 +236,15 @@ const follow = async (
     },
     Ok: async (listening) => {
       watch.listen(listening);
-      await changes(domicile, listening, report);
+      await rereadService(
+        listening,
+        async () => ({ matters, value: await read(domicile) }),
+        report,
+        (error) => {
+          // biome-ignore lint/suspicious/noConsole: surfacing a background failure
+          console.error("Failed to read Bluetooth", error);
+        },
+      );
       const ended = await listening.ended;
       ended.match({
         Err: (error) => {
@@ -249,24 +257,6 @@ const follow = async (
       return true;
     },
   });
-};
-
-/**
- * Read now, and again on each signal that changes what was read and after a
- * compositor restart.
- */
-const changes = async (
-  domicile: BluetoothDesktop,
-  listening: Listening<Listened<DbusSignal>>,
-  report: (bluetooth: Result<Bluetooth, SystemError>) => void,
-): Promise<void> => {
-  const reader = listening.items.getReader();
-  report(await read(domicile));
-  for (let next = await reader.read(); !next.done; next = await reader.read()) {
-    if (next.value.kind === ListenedKind.Missed || matters(next.value.item)) {
-      report(await read(domicile));
-    }
-  }
 };
 
 /**

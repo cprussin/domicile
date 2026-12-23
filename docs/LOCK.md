@@ -82,6 +82,10 @@ library sends; the libraries' tests and the allowlist's both check it.
 - System bus calls go to one named service each. Session bus calls go to the
   bus itself or to a name under `org.mpris.MediaPlayer2.`, a well-formed bus
   name of at most 255 bytes.
+- `system-battery`, `system-backlight` and `system-bluetooth` also match
+  `NameOwnerChanged` on the system bus, to see their service stop and start.
+  A locked shell so hears which programs join that bus, though not what they
+  say. It hears the same of the session bus, for `system-media`.
 - Any session client can own a player's name, so the player match names no
   sender. A player's track and status are what the lock screen shows anyway.
 - Left out of MPRIS: seeking, `OpenUri`, `Raise`, `Quit` and setting the

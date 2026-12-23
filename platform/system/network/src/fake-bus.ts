@@ -65,6 +65,52 @@ export const byPath =
     }
   };
 
+/** The bus's `NameOwnerChanged`: a service stops and starts by `change`. */
+const nameOwners = () => {
+  const listeners = new Set<
+    ReadableStreamDefaultController<Listened<DbusSignal>>
+  >();
+  return {
+    /** Gives `name` to `owner`, or to nobody for `""`. */
+    change: (name: string, owner: string) => {
+      for (const listener of listeners) {
+        listener.enqueue(
+          Listened.Heard({
+            body: [name, "", owner],
+            interface: "org.freedesktop.DBus",
+            member: "NameOwnerChanged",
+            path: "/org/freedesktop/DBus",
+            sender: "org.freedesktop.DBus",
+            signature: "sss",
+          }),
+        );
+      }
+    },
+    listen: (): Listening<Listened<DbusSignal>> => {
+      const own: {
+        controller?: ReadableStreamDefaultController<Listened<DbusSignal>>;
+      } = {};
+      return {
+        ended: new Promise<never>(() => undefined),
+        items: new ReadableStream<Listened<DbusSignal>>({
+          start: (controller) => {
+            own.controller = controller;
+            listeners.add(controller);
+          },
+        }),
+        stop: () => {
+          if (
+            own.controller !== undefined &&
+            listeners.delete(own.controller)
+          ) {
+            own.controller.close();
+          }
+        },
+      };
+    },
+  };
+};
+
 /**
  * The system bus as a library sees it: `answer` replies to each call, and the
  * test sends signals to the match. A match fails with `refused` when it is
@@ -78,6 +124,7 @@ export const fakeBus = (
 ) => {
   const calls: DbusCall[] = [];
   const matches: DbusMatch[] = [];
+  const owners = nameOwners();
   const signals =
     Promise.withResolvers<
       ReadableStreamDefaultController<Listened<DbusSignal>>
@@ -102,6 +149,11 @@ export const fakeBus = (
           return Promise.resolve(answer(call));
         },
         match: (match: DbusMatch) => {
+          if (match.member === "NameOwnerChanged") {
+            return Promise.resolve(
+              Ok<Listening<Listened<DbusSignal>>, SystemError>(owners.listen()),
+            );
+          }
           matches.push(match);
           return Promise.resolve(
             refused === undefined
@@ -130,6 +182,7 @@ export const fakeBus = (
     miss: async () => {
       (await signals.promise).enqueue(Listened.Missed());
     },
+    owners,
     send: async (signal: DbusSignal) => {
       (await signals.promise).enqueue(Listened.Heard(signal));
     },
