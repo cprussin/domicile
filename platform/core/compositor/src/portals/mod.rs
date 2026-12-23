@@ -70,7 +70,7 @@ pub use domicile_portal_remote_desktop::Selection;
 use domicile_portal_screencast::recording::Recordings;
 use domicile_portal_screencast::ScreenCast;
 use domicile_portal_screenshot::{Screenshot, Shoot, Shots};
-use domicile_portal_settings::{color_scheme, Appearance, Settings};
+use domicile_portal_settings::{color_scheme, Appearance, Settings, ThemeOverrides};
 use domicile_portal_usb::Usb;
 use domicile_portal_wallpaper::{Pictures, Wallpaper};
 
@@ -113,6 +113,7 @@ pub struct Portals {
 enum Told {
     Theme(Theme),
     Appearance(Appearance),
+    ThemeOverrides(ThemeOverrides),
     Screensaver(bool),
     /// The config's new `lockdown`.
     Lockdown(LockdownConfig),
@@ -173,6 +174,11 @@ impl Portals {
     /// reduced motion.
     pub fn restyle(&self, theme: &ThemeConfig) {
         self.tell(Told::Appearance(Appearance::from(theme)));
+    }
+
+    /// Tells Domicile's apps the shell's token overrides.
+    pub fn override_theme(&self, overrides: ThemeOverrides) {
+        self.tell(Told::ThemeOverrides(overrides));
     }
 
     /// Tells applications watching the session whether the screens are
@@ -426,8 +432,7 @@ impl Backends {
 /// What the interfaces start from, each time the portal joins the bus.
 #[derive(Clone)]
 struct Starting {
-    theme: Theme,
-    appearance: Appearance,
+    settings: Settings,
     lockdown: LockdownConfig,
     /// Whether the desk's screens are off, for `Inhibit`.
     screensaver_active: bool,
@@ -457,8 +462,8 @@ pub fn shell_appearance(theme: &ThemeConfig) -> domicile_host::Appearances {
     (&Appearance::from(theme)).into()
 }
 
-/// Starts the portal thread with `theme` as the current theme and the
-/// config's `lockdown`, and sets the activation environment. See
+/// Starts the portal thread serving `settings` and the config's
+/// `lockdown`, and sets the activation environment. See
 /// [`activation_environment`] for `ours` and `in_a_window`. Portal notifications
 /// go to `notifications`; `spawn` starts a client, such as the mail client.
 /// Restore tokens and global shortcut choices are kept under
@@ -467,8 +472,7 @@ pub fn shell_appearance(theme: &ThemeConfig) -> domicile_host::Appearances {
 /// Returns without waiting for the bus, so startup never blocks on D-Bus.
 #[allow(clippy::too_many_arguments)] // Each from a different part of the compositor.
 pub fn serve(
-    theme: Theme,
-    look: &ThemeConfig,
+    settings: Settings,
     lockdown: LockdownConfig,
     ours: &str,
     in_a_window: bool,
@@ -533,12 +537,10 @@ pub fn serve(
             clock: domicile_portal_screencast::recording::system_clock(),
         }),
     };
-    let appearance = Appearance::from(look);
     let open = mail_client(spawn, links.clone());
     thread::spawn(move || {
         let mut starting = Starting {
-            theme,
-            appearance,
+            settings,
             lockdown,
             screensaver_active: false,
             screen_cast: screen_cast(&backends.queue, casting, shots.shoot.clone()),
@@ -656,7 +658,7 @@ fn answer(
     retry.joined();
     debug!(
         name = BUS_NAME,
-        scheme = color_scheme(starting.theme),
+        scheme = color_scheme(starting.settings.theme),
         "this desktop answers the desktop portal, so its clients follow its theme"
     );
     let told = backends.told.clone();
@@ -697,8 +699,9 @@ impl Starting {
     /// Keep what `told` changed, for the next time the portal joins the bus.
     fn follow(&mut self, told: &Told) {
         match told {
-            Told::Theme(theme) => self.theme = *theme,
-            Told::Appearance(appearance) => self.appearance = appearance.clone(),
+            Told::Theme(theme) => self.settings.theme = *theme,
+            Told::Appearance(appearance) => self.settings.appearance = appearance.clone(),
+            Told::ThemeOverrides(overrides) => self.settings.overrides = overrides.clone(),
             Told::Screensaver(active) => self.screensaver_active = *active,
             Told::Lockdown(lockdown) => self.lockdown = lockdown.clone(),
             // About sessions, which end with the bus, or asked for afresh.
@@ -715,6 +718,9 @@ fn heard(connection: &zbus::Connection, backends: &Backends, told: Told) -> zbus
         }
         Told::Appearance(appearance) => {
             domicile_portal_settings::changed(&settings(connection)?, None, Some(appearance))
+        }
+        Told::ThemeOverrides(overrides) => {
+            domicile_portal_settings::overridden(&settings(connection)?, overrides)
         }
         Told::Screensaver(active) => domicile_portal_inhibit::screensaver(
             &zbus::block_on(
@@ -774,13 +780,7 @@ fn export<'a>(
 ) -> Builder<'a> {
     let applications = application_dirs(&data_dirs);
     builder
-        .serve_at(
-            OBJECT_PATH,
-            Settings {
-                theme: starting.theme,
-                appearance: starting.appearance,
-            },
-        )
+        .serve_at(OBJECT_PATH, starting.settings)
         .serve_at(
             OBJECT_PATH,
             Access {
@@ -1191,6 +1191,7 @@ mod tests {
     use std::time::Duration;
     use zbus::export::ordered_stream::OrderedStreamExt;
 
+    use domicile_config::Config;
     use domicile_portal_account::User;
     use domicile_protocol::{
         AccessDialog, AccountDialog, AppChooserDialog, FileChooserAnswer, Inhibited, Inhibition,
@@ -1248,8 +1249,11 @@ mod tests {
         );
         let (server, client) = domicile_portal::testing::connected(|builder| {
             let starting = Starting {
-                theme: Theme::Dark,
-                appearance: Appearance::default(),
+                settings: Settings {
+                    theme: Theme::Dark,
+                    appearance: Appearance::default(),
+                    overrides: ThemeOverrides::default(),
+                },
                 screensaver_active: false,
                 lockdown: LockdownConfig {
                     disable_camera: true,
@@ -1826,6 +1830,37 @@ mod tests {
             (namespace.as_str(), key.as_str(), u32::try_from(value)),
             ("org.freedesktop.appearance", "reduced-motion", Ok(1))
         );
+    }
+
+    #[test]
+    fn a_new_shell_theme_is_signaled_to_domiciles_apps_once() {
+        let served = served(true);
+        let settings = super::settings(&served.server).expect("served");
+        let mut messages = zbus::MessageStream::from(&served.client);
+        let overrides = |options: &str| {
+            ThemeOverrides::from(
+                &Config::parse(&format!(r#"{{ "shell_options": {options} }}"#)).expect("a config"),
+            )
+        };
+        let mut signaled = || {
+            heard(&mut messages, "SettingChanged")
+                .deserialize::<(String, String, OwnedVariant)>()
+                .expect("SettingChanged's arguments")
+        };
+
+        let square = overrides(r#"{ "theme": { "radii": { "md": "0" } } }"#);
+        domicile_portal_settings::overridden(&settings, square.clone()).expect("said");
+        domicile_portal_settings::overridden(&settings, square).expect("said");
+        domicile_portal_settings::overridden(&settings, overrides("{}")).expect("said");
+
+        let themes = [signaled(), signaled()].map(|(namespace, key, value)| {
+            assert_eq!(
+                (namespace.as_str(), key.as_str()),
+                ("com.domicile_desktop.appearance", "theme-overrides")
+            );
+            String::try_from(value).expect("a string")
+        });
+        assert_eq!(themes, [r#"{"radii":{"md":"0"}}"#, "{}"]);
     }
 
     #[test]

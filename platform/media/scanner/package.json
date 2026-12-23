@@ -1,0 +1,27 @@
+{
+  "description": "The scanner service the Scanner app spawns: finds scanners, sets every option their drivers report, and scans pages to files, through SANE",
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/scanner",
+  "policy": {
+    "layer": "platform",
+    "native": {
+      "#[no_mangle] pthread_setcanceltype": {
+        "files": {
+          "src/sane/cancel.rs": 1
+        },
+        "why": "Stands in for glibc's function for the drivers, and only takes the safe kind: they stop their reader threads at any point, which can leave a lock held and hang a scan for good. In this program alone."
+      },
+      "Library::new(\"libsane.so.1\")?": {
+        "files": {
+          "src/sane/abi.rs": 1
+        },
+        "why": "Loads SANE, the system's scanner drivers, which reach scanners over USB and the network. A computer without it still runs the service."
+      }
+    }
+  },
+  "private": true,
+  "version": "0.0.0"
+}

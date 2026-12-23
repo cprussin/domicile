@@ -132,6 +132,9 @@ The engine builds it with the SDK's layer over a `DomicileAppHost`, which has
 - The lock refuses an app's calls as it does the shell's
   ([SHELL-SYSTEM-ACCESS.md](/docs/SHELL-SYSTEM-ACCESS.md#security)).
 - An app's processes, watches and matches end when its document closes.
+- An app follows the desktop's accent, contrast and motion over `dbus`, from
+  the compositor's Settings portal backend (`watchPortalAppearance`), and the
+  config's `shell_options.theme` from there too (`watchPortalTheme`).
 
 ### `<webview>`
 
@@ -229,6 +232,10 @@ An app reaches Domicile's own state through programs it spawns. Each inherits
   ([CONTROL-CHANNEL.md](/platform/core/engine/docs/CONTROL-CHANNEL.md#control-channel));
   a host message is not. A native program can run the same host, so this
   grants an app nothing a binary lacks.
+- **The appearance from the Settings portal over a `DomicileAppHost`
+  member.** The compositor already serves it there, live, for every
+  application. A member would be an engine release and an app's first desktop
+  event.
 - **The engine keeps the id-to-root map.** It serves the files, and the
   supervisor already hands it paths (`load_shell`).
 - **`domicile://<name>/<page>` over a new scheme.** `domicile:` is already

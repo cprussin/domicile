@@ -19,7 +19,8 @@ domicile open --app .vite/app/history.js
 - Reloads the rows on screen when the window regains focus or is shown, and
   after its own changes. The host doesn't say when the history changes.
 - Follows `prefers-color-scheme` and `prefers-reduced-motion`, which Domicile
-  sets from the desktop.
+  sets from the desktop, and the desktop's accent color and contrast
+  (`followPortalAppearance`), live.
 
 ## Removing a row
 

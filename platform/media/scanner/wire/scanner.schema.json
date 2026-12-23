@@ -1,0 +1,690 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ScannerMessage",
+  "description": "A message between the Scanner app and `domicile-scanner`: a request, the service's reply to it, or an event.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/ScannerReply"
+    },
+    {
+      "$ref": "#/$defs/ScannerEvent"
+    },
+    {
+      "$ref": "#/$defs/ScannerRequest"
+    }
+  ],
+  "$defs": {
+    "Device": {
+      "description": "A scanner SANE found.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "description": "SANE's words for what it is, such as `flatbed scanner`.",
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "name": {
+          "description": "SANE's name for it, which opens it.",
+          "type": "string"
+        },
+        "vendor": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "vendor",
+        "model",
+        "kind"
+      ]
+    },
+    "Kind": {
+      "type": "string",
+      "enum": [
+        "switch",
+        "whole",
+        "decimal",
+        "text",
+        "button"
+      ]
+    },
+    "Limits": {
+      "description": "The values an option takes.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "any"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "`step` is 0 for any value between.",
+          "type": "object",
+          "properties": {
+            "max": {
+              "type": "number",
+              "format": "double"
+            },
+            "min": {
+              "type": "number",
+              "format": "double"
+            },
+            "step": {
+              "type": "number",
+              "format": "double"
+            },
+            "type": {
+              "type": "string",
+              "const": "range"
+            }
+          },
+          "required": [
+            "type",
+            "min",
+            "max",
+            "step"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "numbers"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "values"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "texts"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "values"
+          ]
+        }
+      ]
+    },
+    "Page": {
+      "description": "A page on disk.",
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "path": {
+          "type": "string"
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "path",
+        "width",
+        "height"
+      ]
+    },
+    "ScannerEvent": {
+      "description": "A message the service sends unasked.",
+      "oneOf": [
+        {
+          "description": "How much of its page the scan with this request `id` has read. No\n`percent` from a scanner that does not know the page's length.",
+          "type": "object",
+          "properties": {
+            "percent": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "scan": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "progress"
+            }
+          },
+          "required": [
+            "type",
+            "scan",
+            "percent"
+          ]
+        }
+      ]
+    },
+    "ScannerOption": {
+      "description": "One option of a scanner, as its driver describes it.",
+      "type": "object",
+      "properties": {
+        "active": {
+          "description": "Whether it does anything with the other options as they are.",
+          "type": "boolean"
+        },
+        "advanced": {
+          "description": "Whether the driver calls it advanced.",
+          "type": "boolean"
+        },
+        "automatic": {
+          "description": "Whether [`ScannerRequest::SetAutomatic`] may set it.",
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string"
+        },
+        "group": {
+          "description": "The title of the group it is in, if the driver groups its options.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "length": {
+          "description": "How many numbers its value holds: 1, or a table's length.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "limits": {
+          "$ref": "#/$defs/Limits"
+        },
+        "name": {
+          "description": "SANE's name for it, such as `resolution`. Empty for some.",
+          "type": "string"
+        },
+        "option": {
+          "description": "Its number, which [`ScannerRequest::Set`] takes.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "settable": {
+          "description": "Whether [`ScannerRequest::Set`] may change it. A scanner's own buttons and\nsensors are options it may not.",
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string"
+        },
+        "unit": {
+          "$ref": "#/$defs/Unit"
+        },
+        "value": {
+          "description": "Its value, or none when inactive, unreadable or a button.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Value"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "option",
+        "name",
+        "title",
+        "description",
+        "group",
+        "kind",
+        "unit",
+        "length",
+        "limits",
+        "value",
+        "active",
+        "settable",
+        "automatic",
+        "advanced"
+      ]
+    },
+    "ScannerReply": {
+      "description": "The reply to one request.",
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "devices": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Device"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "devices"
+            }
+          },
+          "required": [
+            "type",
+            "devices"
+          ]
+        },
+        {
+          "description": "The open scanner's options, in its driver's order.",
+          "type": "object",
+          "properties": {
+            "options": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ScannerOption"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "options"
+            }
+          },
+          "required": [
+            "type",
+            "options"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "page": {
+              "$ref": "#/$defs/Page"
+            },
+            "type": {
+              "type": "string",
+              "const": "scanned"
+            }
+          },
+          "required": [
+            "type",
+            "page"
+          ]
+        },
+        {
+          "description": "The feeder has no more pages.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "feeder_empty"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "The app canceled the scan.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "canceled"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Done, with nothing to say.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "done"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Not done. `why` is for the logs; `trouble` is for the user.",
+          "type": "object",
+          "properties": {
+            "trouble": {
+              "$ref": "#/$defs/Trouble"
+            },
+            "type": {
+              "type": "string",
+              "const": "refused"
+            },
+            "why": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "trouble",
+            "why"
+          ]
+        }
+      ]
+    },
+    "ScannerRequest": {
+      "description": "A request from the app. Requests are answered in order, except\n[`ScannerRequest::Cancel`], which stops the scan under way.",
+      "oneOf": [
+        {
+          "description": "Looks for scanners. Takes seconds when it searches the network.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "devices"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Opens the scanner with this [`Device::name`], closing the one open.\nA name no search found works too, such as a network scanner's address.",
+          "type": "object",
+          "properties": {
+            "device": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "open"
+            }
+          },
+          "required": [
+            "type",
+            "device"
+          ]
+        },
+        {
+          "description": "Sets one option. The others can change with it, so the reply holds\nthem all.",
+          "type": "object",
+          "properties": {
+            "option": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "set"
+            },
+            "value": {
+              "$ref": "#/$defs/Value"
+            }
+          },
+          "required": [
+            "type",
+            "option",
+            "value"
+          ]
+        },
+        {
+          "description": "Lets the driver choose an option's value.",
+          "type": "object",
+          "properties": {
+            "option": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "set_automatic"
+            }
+          },
+          "required": [
+            "type",
+            "option"
+          ]
+        },
+        {
+          "description": "Presses an option of [`Kind::Button`].",
+          "type": "object",
+          "properties": {
+            "option": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "press"
+            }
+          },
+          "required": [
+            "type",
+            "option"
+          ]
+        },
+        {
+          "description": "Scans one page to a new PNG file, kept until it is removed.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "scan"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Stops the scan the request with the id `scan` asked for.",
+          "type": "object",
+          "properties": {
+            "scan": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "cancel"
+            }
+          },
+          "required": [
+            "type",
+            "scan"
+          ]
+        },
+        {
+          "description": "Ends the scan, or the run of scans from a feeder. A feeder gives its\nnext page to the next [`ScannerRequest::Scan`] until then.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "finish"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Closes the open scanner, so another program can use it.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "close"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Deletes the files of pages the app is done with.",
+          "type": "object",
+          "properties": {
+            "pages": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "remove"
+            }
+          },
+          "required": [
+            "type",
+            "pages"
+          ]
+        }
+      ]
+    },
+    "Trouble": {
+      "description": "Why the scanner did not do as asked, as the app words it.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "cover_open"
+          ]
+        },
+        {
+          "description": "SANE is not installed.",
+          "type": "string",
+          "const": "no_sane"
+        },
+        {
+          "description": "Another program is using the scanner.",
+          "type": "string",
+          "const": "busy"
+        },
+        {
+          "description": "Paper is jammed in the feeder.",
+          "type": "string",
+          "const": "jammed"
+        },
+        {
+          "description": "This user may not use the scanner.",
+          "type": "string",
+          "const": "access_denied"
+        },
+        {
+          "description": "The scanner is off, unplugged or not answering.",
+          "type": "string",
+          "const": "unreachable"
+        },
+        {
+          "description": "The scanner refuses the option's value, or a scan as set.",
+          "type": "string",
+          "const": "unsupported"
+        },
+        {
+          "description": "Anything else.",
+          "type": "string",
+          "const": "other"
+        }
+      ]
+    },
+    "Unit": {
+      "type": "string",
+      "enum": [
+        "none",
+        "pixels",
+        "bits",
+        "millimeters",
+        "dpi",
+        "percent",
+        "microseconds"
+      ]
+    },
+    "Value": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "on": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "switch"
+            }
+          },
+          "required": [
+            "type",
+            "on"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "numbers"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "values"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "text"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ]
+        }
+      ]
+    }
+  }
+}

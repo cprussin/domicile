@@ -42,8 +42,8 @@ pkgs.rustPlatform.buildRustPackage {
   doCheck = false;
 
   # Add `dlopen`ed libraries to the rpath: libEGL for dmabuf import, the
-  # Wayland and X11 client libraries winit probes, and libpam for the lock
-  # screen. `/run/opengl-driver/lib` comes first so NixOS uses the EGL
+  # Wayland and X11 client libraries winit probes, libpam for the lock screen
+  # and libsane for the scanner service. `/run/opengl-driver/lib` comes first so NixOS uses the EGL
   # matching its kernel driver.
   #
   # - `DOMICILE_PNP_IDS`: hwdata's EDID vendor table. Read at run time, not
@@ -63,6 +63,7 @@ pkgs.rustPlatform.buildRustPackage {
       libx11 libxcursor libxrandr libxi
       pam
     ])}" "$out/bin/domicile-compositor"
+    patchelf --add-rpath "${pkgs.lib.makeLibraryPath [ pkgs.sane-backends ]}" "$out/bin/domicile-scanner"
     wrapProgram "$out/bin/domicile-compositor" \
       --prefix LD_LIBRARY_PATH : "/run/opengl-driver/lib" \
       --set-default DOMICILE_PNP_IDS "${pkgs.hwdata}/share/hwdata/pnp.ids" \

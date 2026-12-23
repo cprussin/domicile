@@ -305,6 +305,18 @@ impl Running {
             .elapsed()
     }
 
+    /// The named component's pid, and a pid fd that keeps naming it.
+    ///
+    /// Panics for a component that was not started, or was let go of.
+    pub fn process(&self, what: &str) -> (u32, OwnedFd) {
+        let component = self
+            .components
+            .iter()
+            .find(|component| component.what == what)
+            .expect("only a component this run holds is asked about");
+        (component.child.id(), pid_fd(&component.child))
+    }
+
     /// Stops the named component's process group and forgets it.
     ///
     /// Used to replace a dead engine, whose GPU and zygote processes may still

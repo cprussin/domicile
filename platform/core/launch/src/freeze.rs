@@ -1,0 +1,193 @@
+//! Ends a part of the desktop that froze, so it starts again as after a crash.
+//!
+//! A frozen part is one that leaves a question unanswered for about 30 seconds
+//! while its main thread stands still: it never sleeps and wakes. A part that
+//! only has a slow answer wakes all the while, and is left alone.
+//!
+//! A frozen engine freezes the compositor too, which waits for it. So parts
+//! are watched in order, and only the first frozen one is ended.
+
+use std::os::fd::{AsRawFd as _, OwnedFd};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::launcher_log;
+
+/// Asks a part a question its main thread answers. Returns once it has, or
+/// once the part is gone, however long that takes.
+pub type Ask = Arc<dyn Fn() + Send + Sync>;
+
+/// A running part to watch.
+pub struct Part {
+    pub what: &'static str,
+    pub pid: u32,
+    pub pid_fd: OwnedFd,
+    pub ask: Ask,
+}
+
+/// How long the watch waits.
+#[derive(Debug, Clone, Copy)]
+pub struct Patience {
+    /// Between two questions, and before an unanswered one counts.
+    pub between: Duration,
+    /// Between two looks at a part that owes an answer.
+    pub look: Duration,
+    /// Looks in a row that find it standing still before it is frozen. More
+    /// than one, since a machine that was itself paused loses time between
+    /// two looks.
+    pub looks: u32,
+    /// For it to end by `SIGABRT`, which leaves a core dump, before it is
+    /// killed.
+    pub to_abort: Duration,
+}
+
+impl Default for Patience {
+    fn default() -> Self {
+        Patience {
+            between: Duration::from_secs(10),
+            look: Duration::from_secs(5),
+            looks: 3,
+            to_abort: Duration::from_secs(5),
+        }
+    }
+}
+
+/// Watches `parts` until one ends, ending the first of them that freezes.
+///
+/// Name a part before those that wait for it.
+pub fn watch(parts: Vec<Part>, patience: &Patience) {
+    let mut watched: Vec<Watched> = parts.into_iter().map(Watched::new).collect();
+    let mut wait = patience.between;
+    while !one_ends_within(&watched, wait) {
+        for part in &mut watched {
+            part.look();
+        }
+        // The first that owes an answer and stands still. While it does, the
+        // parts after it may only be waiting for it.
+        let still = watched.iter().find(|part| part.still > 0);
+        if let Some(frozen) = still.filter(|part| part.still >= patience.looks) {
+            frozen.end(patience.to_abort);
+            return;
+        }
+        wait = match watched.iter().any(|part| part.owes) {
+            true => patience.look,
+            false => patience.between,
+        };
+    }
+}
+
+struct Watched {
+    part: Part,
+    answer: Receiver<()>,
+    /// Whether the last question was unanswered at the last look.
+    owes: bool,
+    /// How often its main thread had gone to sleep by the last look.
+    sleeps: Option<u64>,
+    /// Looks in a row that found it standing still.
+    still: u32,
+}
+
+impl Watched {
+    fn new(part: Part) -> Watched {
+        Watched {
+            answer: asked(&part.ask),
+            owes: false,
+            part,
+            sleeps: None,
+            still: 0,
+        }
+    }
+
+    fn look(&mut self) {
+        match self.answer.try_recv() {
+            Err(TryRecvError::Empty) => {
+                let sleeps = sleeps(self.part.pid);
+                let stands_still = self.owes && sleeps.is_some() && sleeps == self.sleeps;
+                self.still = if stands_still { self.still + 1 } else { 0 };
+                self.sleeps = sleeps;
+                self.owes = true;
+            }
+            Ok(()) | Err(TryRecvError::Disconnected) => {
+                self.answer = asked(&self.part.ask);
+                self.owes = false;
+                self.still = 0;
+            }
+        }
+    }
+
+    fn end(&self, to_abort: Duration) {
+        let what = self.part.what;
+        launcher_log::error(&format!("the {what} froze; ending it, so it starts again"));
+        signal(&self.part.pid_fd, libc::SIGABRT);
+        if !readable_within(&[&self.part.pid_fd], to_abort) {
+            signal(&self.part.pid_fd, libc::SIGKILL);
+        }
+    }
+}
+
+/// Puts the question on a thread of its own, which a frozen part keeps until
+/// it ends.
+fn asked(ask: &Ask) -> Receiver<()> {
+    let (answered, answer) = channel();
+    let ask = Arc::clone(ask);
+    std::thread::spawn(move || {
+        ask();
+        // Nobody listens once the watch is over.
+        let _ = answered.send(());
+    });
+    answer
+}
+
+/// How often the main thread of `pid` has gone to sleep. `None` for a process
+/// a debugger holds, which stands still for it, and for one that ended.
+fn sleeps(pid: u32) -> Option<u64> {
+    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    let field = |name: &str| {
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix(name))
+            .and_then(|value| value.trim().parse::<u64>().ok())
+    };
+    match field("TracerPid:")? {
+        0 => field("voluntary_ctxt_switches:"),
+        _ => None,
+    }
+}
+
+fn one_ends_within(watched: &[Watched], wait: Duration) -> bool {
+    let pid_fds: Vec<&OwnedFd> = watched.iter().map(|watched| &watched.part.pid_fd).collect();
+    readable_within(&pid_fds, wait)
+}
+
+/// Whether a process `pid_fds` name ends within `wait`.
+fn readable_within(pid_fds: &[&OwnedFd], wait: Duration) -> bool {
+    let mut polled: Vec<libc::pollfd> = pid_fds
+        .iter()
+        .map(|pid_fd| libc::pollfd {
+            fd: pid_fd.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        })
+        .collect();
+    let wait = i32::try_from(wait.as_millis()).expect("a wait of days is a mistake");
+    // SAFETY: `polled` is a live array of `polled.len()` entries.
+    let ready = unsafe { libc::poll(polled.as_mut_ptr(), polled.len() as libc::nfds_t, wait) };
+    // A signal cuts the wait short, which only means an earlier look.
+    ready > 0
+}
+
+/// Signals the process `pid_fd` names, unless it ended.
+fn signal(pid_fd: &OwnedFd, signal: libc::c_int) {
+    // SAFETY: `pidfd_send_signal` takes a pid fd, a signal, no info and no
+    // flags, and touches no memory of ours.
+    unsafe {
+        libc::syscall(
+            libc::SYS_pidfd_send_signal,
+            pid_fd.as_raw_fd(),
+            signal,
+            std::ptr::null::<libc::siginfo_t>(),
+            0,
+        );
+    }
+}

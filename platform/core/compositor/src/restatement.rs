@@ -22,6 +22,7 @@
 //! | `theme.accent_color`, `contrast`, `reduced_motion`, `icon_theme`, `cursor_theme`, `cursor_size`, `font_name`, `monospace_font_name` | sent to the desk's clients (`Portals::restyle`); `icon_theme` also redraws tray and notification icons; `cursor_theme` and `cursor_size` also go to every chrome's browser, which draws the pointer (`DesktopState::set_appearance`) |
 //! | `theme.cursor_hide_after_ms`, `cursor_hide_when_typing` | sent to every chrome's browser, which hides the pointer (`DesktopState::set_appearance`) |
 //! | `theme.force_dark` | sent to every chrome, whose browser draws those sites dark from their next load (`DesktopState::set_force_dark`) |
+//! | `shell_options.theme` | sent to Domicile's apps (`Portals::override_theme`), besides the shell with its other options |
 //! | `spellcheck.*` | sent to every chrome, whose browser checks spelling in those languages (`DesktopState::set_spellcheck`) |
 //! | `files.omit` | sent to the index, which rewalks the home (`omit_from_the_index`) |
 //! | `electron.apps` | the entries that run them on the engine written again (`write_the_electron_entries`) |
@@ -56,6 +57,7 @@ use domicile_config::{
     AgentsConfig, BrowserConfig, Config, ExtensionsConfig, IdleConfig, KeyRepeat, KeyboardConfig,
     LockConfig, LockdownConfig, Omit, SpellcheckConfig, ThemeConfig,
 };
+use domicile_portal_settings::ThemeOverrides;
 use domicile_protocol::Theme;
 
 /// What a reloaded config asks the compositor to restate.
@@ -82,6 +84,9 @@ pub struct Restatement {
     /// The theme, or `None` if nothing but the mode and `force_dark` changed.
     /// Clients read the rest through the settings portal.
     pub appearance: Option<ThemeConfig>,
+    /// The shell's token overrides for Domicile's apps, or `None` if
+    /// unchanged.
+    pub theme_overrides: Option<ThemeOverrides>,
     /// The sites the browser draws dark, or `None` if unchanged.
     pub force_dark: Option<Vec<String>>,
     /// Whether and in which languages the browser checks spelling, or `None`
@@ -132,6 +137,8 @@ impl Restatement {
                 ..was.theme.clone()
             } != now.theme)
                 .then(|| now.theme.clone()),
+            theme_overrides: (ThemeOverrides::from(was) != ThemeOverrides::from(now))
+                .then(|| ThemeOverrides::from(now)),
             force_dark: (was.theme.force_dark != now.theme.force_dark)
                 .then(|| now.theme.force_dark.clone()),
             spellcheck: (was.spellcheck != now.spellcheck).then(|| now.spellcheck.clone()),
@@ -241,6 +248,22 @@ mod tests {
         assert_eq!(
             Restatement::between(&was, &parsed(A_DESK_DRAWN_LIGHT)).theme,
             None
+        );
+    }
+
+    #[test]
+    fn a_shell_theme_that_moved_is_restated_for_the_apps() {
+        let was = parsed(r#"{ "shell_options": { "clock": { "format": "12h" } } }"#);
+        let now = parsed(r#"{ "shell_options": { "theme": { "radii": { "md": "0" } } } }"#);
+
+        assert_eq!(
+            Restatement::between(&was, &now).theme_overrides,
+            Some(ThemeOverrides::from(&now))
+        );
+        assert_eq!(
+            Restatement::between(&was, &parsed("{}")).theme_overrides,
+            None,
+            "another option is the shell's alone"
         );
     }
 

@@ -290,6 +290,15 @@ Compositor restart:
   saved. A client that reconnected is not followed after that.
 - A new desktop removes `launches.json` (`clear_the_last_one`).
 
+A freeze:
+
+- An engine or compositor whose main thread stands still for about 30 seconds
+  and answers nothing is ended, and restarts as after a crash (`freeze`). It
+  gets `SIGABRT`, for a core dump, then `SIGKILL`.
+- A frozen engine freezes the compositor too, so the engine is ended first.
+- One a debugger holds is left alone.
+- What this misses: a frozen GPU process or page.
+
 Backoff:
 
 - 1s, 2s, 4s, 8s; give up after five failures in a row.

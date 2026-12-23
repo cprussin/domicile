@@ -7,8 +7,15 @@ set -u
 ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 # shellcheck source=tools/testing/cargo/lib/rust-check.sh
 . "$ROOT/tools/testing/cargo/lib/rust-check.sh"
+# shellcheck source=tools/testing/cargo/lib/ended-itself.sh
+. "$ROOT/tools/testing/cargo/lib/ended-itself.sh"
 require_linkable_libraries
 cd "$ROOT" || exit 1
 # `--no-fail-fast` so every failing test binary is reported, not only the
 # first.
-cargo test --workspace --no-fail-fast
+LOG="$(mktemp)"
+trap 'rm -f "$LOG"' EXIT
+cargo test --workspace --no-fail-fast 2>&1 | tee "$LOG"
+STATUS="${PIPESTATUS[0]}"
+say_what_ended_itself "$LOG"
+exit "$STATUS"

@@ -369,11 +369,13 @@ export const optionProblem = (
         ? undefined
         : "is not a list of text";
     case "theme":
-      return themeSchema.safeParse(value).success
-        ? undefined
-        : "is not a theme";
+      return isThemeOverrides(value) ? undefined : "is not a theme";
   }
 };
+
+/** Whether `value` is token overrides, as an `option.theme` takes. */
+export const isThemeOverrides = (value: unknown): value is ThemeOverrides =>
+  themeSchema.safeParse(value).success;
 
 /** What `watchShellOptions` needs of the desktop. */
 export type ShellOptionsDesktop = {

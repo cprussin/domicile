@@ -606,9 +606,6 @@ impl Relay {
         }
         let label = label(key.as_bytes());
         let host = format!("{label}.{}", self.zone);
-        if said(&stream, &RelaySays::Welcome { host }).is_err() {
-            return;
-        }
         drop(opening);
         reader.get_mut().until = None;
         let limited = stream
@@ -622,16 +619,24 @@ impl Relay {
             turn: Mutex::new(()),
         });
         let generation = self.generations.fetch_add(1, Ordering::SeqCst);
+        // Listed before it is told, so an agent that connects as soon as the
+        // desk hears finds it. Its turn is held until then, so no agent's
+        // connection is asked for first.
+        let turn = control.turn.lock().unwrap();
         // The newest connection for a key wins; the old one is hung up.
         if let Some(old) = self.desks.lock().unwrap().insert(
             label.clone(),
             Desk {
-                control,
+                control: Arc::clone(&control),
                 generation,
             },
         ) {
             old.control.hang_up();
         }
+        if said(&control.stream, &RelaySays::Welcome { host }).is_err() {
+            control.hang_up();
+        }
+        drop(turn);
         // It sends only its heartbeats; their stopping, or its connection
         // ending, is it going.
         let _ = io::copy(&mut reader, &mut io::sink());
@@ -806,8 +811,8 @@ mod tests {
     }
 
     /// Dials in as the desk whose key's seed is `seed`: its label and its
-    /// connection, once the relay lists it.
-    fn dialed_in(relay: &Relay, port: u16, seed: u8) -> (String, BufReader<TcpStream>) {
+    /// connection.
+    fn dialed_in(port: u16, seed: u8) -> (String, BufReader<TcpStream>) {
         use ed25519_dalek::Signer;
         let key = ed25519_dalek::SigningKey::from_bytes(&[seed; 32]);
         let mut desk = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -825,17 +830,7 @@ mod tests {
             writeln!(desk, "{}", serde_json::to_string(&says).unwrap()).unwrap();
             reader.read_line(&mut String::new()).unwrap();
         }
-        let label = label(key.verifying_key().as_bytes());
-        let deadline = Instant::now() + ms(5000);
-        while !relay
-            .desks
-            .try_lock()
-            .is_ok_and(|desks| desks.contains_key(&label))
-        {
-            assert!(Instant::now() < deadline, "the relay never listed it");
-            thread::sleep(ms(1));
-        }
-        (label, reader)
+        (label(key.verifying_key().as_bytes()), reader)
     }
 
     /// A client connecting to the desk at `label`.
@@ -848,9 +843,25 @@ mod tests {
     }
 
     #[test]
+    fn a_desk_is_welcomed_only_once_agents_can_reach_it() {
+        let (relay, _, port) = relay();
+        let (welcomed, heard) = mpsc::channel();
+        // The relay can list no desk while the list is held.
+        let desks = relay.desks.lock().unwrap();
+        thread::spawn(move || welcomed.send(dialed_in(port, 1)));
+        assert_eq!(
+            heard.recv_timeout(ms(200)).err(),
+            Some(RecvTimeoutError::Timeout)
+        );
+        drop(desks);
+        let (label, _desk) = heard.recv_timeout(LONG).unwrap();
+        assert!(relay.desks.lock().unwrap().contains_key(&label));
+    }
+
+    #[test]
     fn a_desk_that_reads_nothing_holds_up_no_other() {
         let (relay, public, desks) = relay();
-        let (stuck, _unread) = dialed_in(&relay, desks, 1);
+        let (stuck, _unread) = dialed_in(desks, 1);
         let control = Arc::clone(&relay.desks.lock().unwrap()[&stuck].control);
         let mut control = &control.stream;
         control.set_nonblocking(true).unwrap();
@@ -861,7 +872,7 @@ mod tests {
             thread::sleep(ms(1));
         }
 
-        let (other, mut reader) = dialed_in(&relay, desks, 2);
+        let (other, mut reader) = dialed_in(desks, 2);
         let _client = client(public, &other);
         let mut asked = String::new();
         reader.read_line(&mut asked).unwrap();
@@ -871,7 +882,7 @@ mod tests {
     #[test]
     fn a_desk_silent_past_its_heartbeats_is_let_go() {
         let (relay, _, desks) = relay();
-        let (label, _desk) = dialed_in(&relay, desks, 1);
+        let (label, _desk) = dialed_in(desks, 1);
         let desks = relay.desks.lock().unwrap();
         assert_eq!(
             desks[&label].control.stream.read_timeout().unwrap(),
@@ -921,11 +932,11 @@ mod tests {
 
     #[test]
     fn connections_past_the_most_opening_are_hung_up_on_until_one_goes() {
-        let (relay, public, desks) = limited(Limits {
+        let (_, public, desks) = limited(Limits {
             opening: 1,
             ..roomy()
         });
-        let (label, mut control) = dialed_in(&relay, desks, 1);
+        let (label, mut control) = dialed_in(desks, 1);
         for port in [public, desks] {
             let idle = TcpStream::connect(("127.0.0.1", port)).unwrap();
             let another = TcpStream::connect(("127.0.0.1", port)).unwrap();
@@ -937,11 +948,11 @@ mod tests {
 
     #[test]
     fn a_client_whose_desk_opened_is_no_longer_opening() {
-        let (relay, public, desks) = limited(Limits {
+        let (_, public, desks) = limited(Limits {
             opening: 1,
             ..roomy()
         });
-        let (label, mut control) = dialed_in(&relay, desks, 1);
+        let (label, mut control) = dialed_in(desks, 1);
         let (_client, token) = asked_for(&mut control, public, &label);
         let _opened = accepted(desks, token);
         asked_for(&mut control, public, &label);
@@ -949,11 +960,11 @@ mod tests {
 
     #[test]
     fn a_client_and_desk_that_say_nothing_are_let_go() {
-        let (relay, public, desks) = limited(Limits {
+        let (_, public, desks) = limited(Limits {
             idle: ms(100),
             ..roomy()
         });
-        let (label, mut control) = dialed_in(&relay, desks, 1);
+        let (label, mut control) = dialed_in(desks, 1);
         let (client, token) = asked_for(&mut control, public, &label);
         let _opened = accepted(desks, token);
         assert!(hung_up_on(&client));
@@ -961,11 +972,11 @@ mod tests {
 
     #[test]
     fn a_client_that_reads_nothing_is_let_go() {
-        let (relay, public, desks) = limited(Limits {
+        let (_, public, desks) = limited(Limits {
             idle: ms(100),
             ..roomy()
         });
-        let (label, mut control) = dialed_in(&relay, desks, 1);
+        let (label, mut control) = dialed_in(desks, 1);
         let (_client, token) = asked_for(&mut control, public, &label);
         let mut opened = accepted(desks, token);
         opened.set_write_timeout(Some(LONG)).unwrap();
@@ -979,11 +990,11 @@ mod tests {
 
     #[test]
     fn clients_past_the_most_are_hung_up_on_until_one_goes() {
-        let (relay, public, desks) = limited(Limits {
+        let (_, public, desks) = limited(Limits {
             clients: 1,
             ..roomy()
         });
-        let (label, mut control) = dialed_in(&relay, desks, 1);
+        let (label, mut control) = dialed_in(desks, 1);
         let (first, token) = asked_for(&mut control, public, &label);
         let opened = accepted(desks, token);
         assert!(hung_up_on(&client(public, &label)));
@@ -993,11 +1004,11 @@ mod tests {
 
     #[test]
     fn desks_past_the_most_are_hung_up_on() {
-        let (relay, _, desks) = limited(Limits {
+        let (_, _, desks) = limited(Limits {
             desks: 1,
             ..roomy()
         });
-        let _first = dialed_in(&relay, desks, 1);
+        let _first = dialed_in(desks, 1);
         let another = TcpStream::connect(("127.0.0.1", desks)).unwrap();
         assert!(hung_up_on(&another));
     }

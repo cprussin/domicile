@@ -108,6 +108,8 @@ Every pull request passes a security gate that refuses code using more than its 
 - `PortalAnswer.ScreenshotMarkedUp(png, copy)` answers a screenshot with a picture the shell drew, such as a pick with marks on it. `ToggleGroup` in the component library picks one of a few options. [Portals](PORTALS.md)
 - `PinnedDialog` in the component library keeps a `ModalDialog` on the screen it opened on and the other screens usable, and `ModalDialog` takes `wide` to cover every screen. `PortalDialogs` takes `visit`, and calls `holdKeyboard` with the dialog's screen. [Portals](PORTALS.md)
 - The component library reads right to left: `<Provider direction="rtl">` mirrors every component's layout, motion, arrows and arrow keys. [Component library](/platform/sdk/component-library/README.md)
+- App modules follow the desktop's accent color, contrast and reduced motion: `followPortalAppearance(domicile)` from `@domicile-desktop/sdk-component-library/portal-appearance` applies them, and `watchPortalAppearance` from `@domicile-desktop/sdk/portal-appearance` only reads them. Settings and History use it. [Build an app](BUILD-AN-APP.md)
+- App modules follow the token overrides in the config's `shell_options.theme`: `followPortalTheme(domicile, { token })` from `@domicile-desktop/sdk-component-library/portal-theme` applies them, and `watchPortalTheme` from `@domicile-desktop/sdk/portal-theme` only reads them. [Build an app](BUILD-AN-APP.md)
 - `TooltipGroup` groups side-by-side tooltips, such as a strip's tabs: once one is open, the next opens at once. [Component library](/platform/sdk/component-library/README.md)
 - `useWindowPreview` draws a window that isn't on screen, as manganese's tab cards and screen pickers do. [manganese-portal-dialog](/shells/manganese/portal-dialogs/core/README.md)
 - App modules can show pages in a `<webview>`, in storage of their own. `<app>` stays the shell's. [App modules](architecture/APP-MODULES.md#webview)
@@ -143,6 +145,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - In `@domicile-desktop/sdk/config`, `ThemeMode` is now `Theme` and `Transform` is `DisplayTransform`.
 - `@domicile-desktop/system-apps` no longer reads desktop entries, file types or icon themes itself: use `domicile.apps` in place of its `data-dirs`, `desktop-entry`, `mime-apps`, `openers` and `terminal`. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md)
 - In the component library, `RowMotion` takes `rise`, `onSlid` and `onClosed` in place of `onLeft`, and `app-host-frames` is gone.
+- `@domicile-desktop/sdk-component-library`'s `followReducedMotion` is gone: use `followPortalAppearance`. [Build an app](BUILD-AN-APP.md)
 - `@domicile-desktop/manganese-host` is gone: its helpers are in `@domicile-desktop/sdk-react`. [`@domicile-desktop/sdk-react`](/platform/sdk/react/README.md)
 - `PortalDialogs` takes `dialogs` to replace individual dialogs, and `usePortalRequests` now takes the desktop as an argument. [Choosing dialogs](PORTALS.md#choosing-dialogs)
 - Shells using the component library's preset or manganese's Panda config need Panda CSS 2. [Shell packaging](SHELL-PACKAGING.md#panda-with-manganeses-tokens)

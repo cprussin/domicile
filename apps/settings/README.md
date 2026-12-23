@@ -13,8 +13,8 @@ domicile open --app .vite/app/settings.js
   length-prefixed JSON with it over stdin and stdout.
 - Writes each change as soon as it is made. A read-only or module config is
   shown, not changed, with the reason.
-- Follows `prefers-color-scheme` and `prefers-reduced-motion`, which Domicile
-  sets from the desktop.
+- Follows the desktop's theme (`prefers-color-scheme`) and its accent color,
+  contrast and reduced motion (`followPortalAppearance`), live.
 
 ## Layout
 

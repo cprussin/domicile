@@ -1,16 +1,16 @@
-// The app module Domicile runs: follows the desktop's theme and motion
-// setting, and mounts the app over the app host it spawns.
+// The app module Domicile runs: follows the desktop's theme, and its accent,
+// contrast and motion, and mounts the app over the app host it spawns.
 
 import type { AppMain } from "@domicile-desktop/sdk/app";
-import {
-  followReducedMotion,
-  mediaThemeSource,
-} from "@domicile-desktop/sdk-component-library/media-theme-source";
+import { mediaThemeSource } from "@domicile-desktop/sdk-component-library/media-theme-source";
+import { followPortalAppearance } from "@domicile-desktop/sdk-component-library/portal-appearance";
+import { followPortalTheme } from "@domicile-desktop/sdk-component-library/portal-theme";
 import { ThemeProvider } from "@domicile-desktop/sdk-component-library/ThemeProvider";
 import { applyTheme } from "@domicile-desktop/sdk-component-library/theme-core";
 import { mount } from "@domicile-desktop/sdk-react/mount";
 
 import icon from "../icons/history.svg";
+import { token } from "../styled-system/tokens";
 import { App } from "./App";
 import { hostBrowser } from "./browser";
 import { spawnedHost } from "./host";
@@ -18,11 +18,11 @@ import { spawnedHost } from "./host";
 import "@domicile-desktop/sdk-component-library/fonts/inter.css";
 import "./global.css";
 
-export const main: AppMain = (root, domicile) => {
+export const main: AppMain = async (root, domicile) => {
   const themes = mediaThemeSource();
-  // Before the first paint, so the window never flashes the other theme.
+  // The window draws nothing until this resolves, so it never flashes another
+  // look.
   applyTheme(themes.theme ?? "dark");
-  followReducedMotion();
   document.title = "History";
   // The launcher's icon, which the shell draws for the window.
   const link = document.createElement("link");
@@ -34,6 +34,10 @@ export const main: AppMain = (root, domicile) => {
       domicile.processes.spawn(["domicile-app-host"], { stdin: true }),
     ),
   );
+  await Promise.all([
+    followPortalAppearance(domicile),
+    followPortalTheme(domicile, { token }),
+  ]);
   mount(() => (
     <ThemeProvider source={themes}>
       <App browser={browser} />

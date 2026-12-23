@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { MediaQuery } from "./media-theme-source";
-import { followReducedMotion, mediaThemeSource } from "./media-theme-source";
+import { mediaThemeSource } from "./media-theme-source";
 import type { Theme } from "./theme-core";
 
 /** A media query whose match `set` changes, telling its listeners. */
@@ -46,19 +46,5 @@ describe(mediaThemeSource, () => {
     expect(() => {
       mediaThemeSource(fakeQuery(false).query).setTheme("light");
     }).toThrow("The desktop's theme is set by the desktop");
-  });
-});
-
-describe(followReducedMotion, () => {
-  it("marks the page while reduced motion is asked for", () => {
-    const { query, set } = fakeQuery(true);
-    const root = document.createElement("html");
-    const stop = followReducedMotion(query, root);
-    expect(root).toHaveAttribute("data-reduced-motion");
-    set(false);
-    expect(root).not.toHaveAttribute("data-reduced-motion");
-    stop();
-    set(true);
-    expect(root).not.toHaveAttribute("data-reduced-motion");
   });
 });

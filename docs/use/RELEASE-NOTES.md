@@ -106,6 +106,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Settings shows the clock, wallpaper and window effects under Appearance, and the night light and automatic brightness under Displays, instead of on a page of their own. [Configure](CONFIGURE.md)
 - Drag your monitors into place in Settings, or move them with the arrow keys. [Monitors](MONITORS.md)
 - Settings can change a config file it can't write, such as home-manager's, until the desktop restarts. [Configure](CONFIGURE.md)
+- Settings and History use your accent color, high contrast and reduced motion, and change as soon as you do. [Appearance](APPEARANCE.md#color-contrast-and-motion)
+- Settings and History take your own colors, corners and spacing from the config file's `theme` option. [Appearance](APPEARANCE.md#your-own-colors)
 - The tray's menu groups icons into shown, hidden and turned off.
 - Enter in the launcher on a file no app opens asks which of your apps to open it with. [The launcher](LAUNCHER.md)
 - History has a calendar to go to a day, and a list of sites to see one at a time. [Browser](BROWSER.md#history-and-site-data)
@@ -251,6 +253,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - After you edit a stylesheet, font or image that your config's CSS names, the desktop runs your change at the next start, instead of keeping the old build.
 - Red buttons in dark mode, the default profile's name and warnings in light mode are easier to read, and the buttons at the end of a tab strip are easier to press.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
+- If the desktop freezes for about 30 seconds, it restarts the part that froze by itself, instead of staying frozen.
 - After a crash with a mistake in your config, the desktop comes back on the last config that worked instead of not starting.
 - If the browser crashes and its restart fails too, the desktop starts the browser again instead of restarting itself and closing your apps.
 - After you pick a date or time on a page, typing goes to the page again.

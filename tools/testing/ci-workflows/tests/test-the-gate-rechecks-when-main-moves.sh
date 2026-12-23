@@ -108,6 +108,84 @@ if grep -qE '^ +types: \[.*edited' "$TRIGGER"; then
 else
   fail "an edited title or base runs the gate" "the trigger doesn't run on edited"
 fi
+NOT_LANDING="Security gate trigger, not landing"
+# The trigger's name for an event, its expression run as JavaScript.
+named() { # event JSON
+  EVENT="$1" bun -e '
+    const { "run-name": name } = Bun.YAML.parse(await Bun.file(process.argv[1]).text());
+    const github = { event: JSON.parse(process.env.EVENT) };
+    const contains = (list, item) => list.includes(item);
+    const fromJSON = JSON.parse;
+    console.log(name.replace(/\$\{\{(.*?)\}\}/gs, (_, code) =>
+      eval(code.replaceAll("labels.*.name", "labels.map((label) => label.name)"))));
+  ' "$TRIGGER"
+}
+event() { # action labels [auto_merge] [the label added]
+  jq -cn --arg action "$1" --arg labels "$2" --argjson auto "${3:-null}" --arg label "${4:-}" \
+    '{action: $action, label: {name: $label}, pull_request: {auto_merge: $auto,
+      labels: ($labels | split(",") | map({name: .}))}}'
+}
+named_as() { # wanted name, what, event
+  local got
+  got="$(named "$3")"
+  if [ "$got" = "$1" ]; then ok "$2"; else fail "$2" "the trigger is named \"$got\""; fi
+}
+JUDGED="Security gate trigger"
+for action in opened synchronize; do
+  named_as "$NOT_LANDING" "nobody's landing: $action isn't judged" "$(event "$action" "pool,p1")"
+  for label in "ready to land" "full tests" "ready to sign"; do
+    named_as "$JUDGED" "$label: $action is judged" "$(event "$action" "pool,$label")"
+  done
+  named_as "$JUDGED" "auto-merge on: $action is judged" "$(event "$action" "" '{}')"
+done
+for action in edited reopened auto_merge_enabled; do
+  named_as "$JUDGED" "$action is always judged" "$(event "$action" "")"
+done
+for label in "ready to land" "full tests" "ready to sign"; do
+  named_as "$JUDGED" "labeled $label is judged" "$(event labeled "$label" null "$label")"
+done
+named_as "$NOT_LANDING" "another label isn't judged" "$(event labeled "ready to land,p1" null p1)"
+if grep -qE '^ +types: \[opened, synchronize, reopened, edited, labeled, auto_merge_enabled\]' "$TRIGGER"; then
+  ok "a label or auto-merge starts the trigger"
+else
+  fail "a label or auto-merge starts the trigger" "its types are something else"
+fi
+# Whether a job of the gate runs for a trigger's run, its `if:` run as
+# JavaScript.
+runs() { # job, the trigger's name, `find`'s result, the pull requests the event names
+  bun -e '
+    const [gate, job, title, found, named] = process.argv.slice(1);
+    const { jobs } = Bun.YAML.parse(await Bun.file(gate).text());
+    const repository = { id: 1 };
+    const pull = { number: 7, base: { repo: repository }, head: { sha: "a" } };
+    const github = { event_name: "workflow_run", event: { repository, issue: {}, comment: { body: "" }, workflow_run: {
+      display_title: title, head_repository: repository, head_sha: "a", pull_requests: Array(Number(named)).fill(pull) } } };
+    const needs = { find: { result: found, outputs: { number: found === "success" ? "7" : "" } } };
+    function cancelled() { return false; }
+    const contains = (text, part) => text.includes(part);
+    if (named === "0") github.event.workflow_run.pull_requests[0] = { base: { repo: {} }, head: {} };
+    console.log(Boolean(eval(jobs[job].if)));
+  ' "$GATE" "$@"
+}
+runs_as() { # wanted, what, runs' arguments
+  local wanted="$1" what="$2" got
+  shift 2
+  got="$(runs "$@")"
+  if [ "$got" = "$wanted" ]; then ok "$what"; else fail "$what" "it is $got"; fi
+}
+runs_as true "find looks up a push that names no pull request" find "$JUDGED" "" 0
+runs_as false "but not one nobody is landing" find "$NOT_LANDING" "" 0
+runs_as false "nor one that names its own" find "$JUDGED" "" 1
+runs_as true "run judges a push that names its pull request" run "$JUDGED" skipped 1
+runs_as true "or one find found" run "$JUDGED" success 0
+runs_as false "but not one nobody is landing" run "$NOT_LANDING" skipped 1
+for label in "ready to land" "full tests" "ready to sign"; do
+  if grep -qF ".name == \"$label\"" "$ROOT/tools/security-gate/scripts/recheck.sh"; then
+    ok "recheck judges one labeled $label too"
+  else
+    fail "recheck judges one labeled $label too" "recheck.sh doesn't name it"
+  fi
+done
 if has "$JUDGE" '[ "$base" != "$(git rev-parse HEAD)" ]'; then
   ok "a run judges only against the main its rules came from"
 else

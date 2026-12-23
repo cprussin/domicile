@@ -69,10 +69,10 @@ impl Sources {
             // what the cast reports; `target-object` takes a serial or a name.
             // The frames are the cast's own buffers, a dmabuf among them,
             // which a copy would bring into system memory.
-            video: format!("pipewiresrc path={video_node} do-timestamp=true"),
+            video: format!("pipewiresrc path={video_node} {LINGERS} do-timestamp=true"),
             sound: sound_node.map(|node| {
                 format!(
-                    "pipewiresrc target-object={} do-timestamp=true",
+                    "pipewiresrc {LINGERS} target-object={} do-timestamp=true",
                     quoted(node)
                 )
             }),
@@ -80,6 +80,10 @@ impl Sources {
         }
     }
 }
+
+/// Keeps a stream whose node goes. Otherwise WirePlumber 0.5.18 and later
+/// fails it with "target not found", which leaves the file unfinished.
+const LINGERS: &str = "stream-properties=\"props,node.linger=true\"";
 
 /// What a frame passes on its way to `vapostproc`. A dmabuf passes as it is.
 /// A frame in system memory becomes NV12 on the CPU: `vapostproc` uploads
@@ -298,8 +302,17 @@ mod tests {
     fn a_cast_lends_its_frames_rather_than_copy_them() {
         assert_eq!(
             Sources::pipewire(42, None, None).video,
-            "pipewiresrc path=42 do-timestamp=true"
+            format!("pipewiresrc path=42 {LINGERS} do-timestamp=true")
         );
+    }
+
+    #[test]
+    fn a_source_that_goes_ends_rather_than_fails() {
+        let sources = Sources::pipewire(42, Some("domicile-sound-desk"), None);
+        let lingers = " stream-properties=\"props,node.linger=true\" ";
+
+        assert!(sources.video.contains(lingers));
+        assert!(sources.sound.is_some_and(|sound| sound.contains(lingers)));
     }
 
     #[test]
@@ -379,7 +392,9 @@ mod tests {
         let sources = Sources::pipewire(42, Some("domicile-sound-desk"), None);
         let described = description(&sources, Encoder::Cpu, Path::new("/tmp/a.webm"));
 
-        assert!(described.contains("pipewiresrc target-object=\"domicile-sound-desk\""));
+        assert!(described.contains(&format!(
+            "pipewiresrc {LINGERS} target-object=\"domicile-sound-desk\""
+        )));
         assert!(described.contains(" ! identity name=sound ! "));
         assert!(described.contains("opusenc ! queue ! mux."));
     }

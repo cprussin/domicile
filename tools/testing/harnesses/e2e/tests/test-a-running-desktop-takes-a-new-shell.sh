@@ -97,6 +97,11 @@ while True:
         if not got:
             break
         line += got
+    # The supervisor's own question, which checks for a freeze.
+    if b'"type":"browser_windows"' in line:
+        connection.sendall(b'{"type":"browser_windows","windows":[]}\n')
+        connection.close()
+        continue
     with open("$WORK/engine-heard", "a") as heard:
         heard.write(line.decode())
     answer = open("$WORK/answer").read().strip()
@@ -136,6 +141,9 @@ open(session, "w").close()
 def first_question(connection):
     """The first line that asks something."""
     for line in connection.makefile("rb"):
+        # The supervisor's own question, which checks for a freeze.
+        if b'"type":"which_config_overrides"' in line:
+            return None
         with open("$WORK/compositor-heard", "a") as heard:
             heard.write(line.decode())
         return json.loads(line)
@@ -143,6 +151,10 @@ def first_question(connection):
 while True:
     connection, _ = listening.accept()
     asked = first_question(connection)
+    if asked is None:
+        connection.sendall(b'{"type":"config_overrides","overrides":[]}\n')
+        connection.close()
+        continue
     if asked["type"] == "exec":
         with open("$WORK/compositor-spawned", "a") as spawned:
             spawned.write(json.dumps(asked["command"]) + "\n")

@@ -229,6 +229,10 @@
       "name": "@domicile-desktop/recorder",
       "version": "0.0.0",
     },
+    "platform/media/scanner": {
+      "name": "@domicile-desktop/scanner",
+      "version": "0.0.0",
+    },
     "platform/portals/access": {
       "name": "@domicile-desktop/portal-access",
       "version": "0.0.0",
@@ -2594,6 +2598,8 @@
     "@domicile-desktop/relay": ["@domicile-desktop/relay@workspace:platform/agents/relay"],
 
     "@domicile-desktop/sandbox": ["@domicile-desktop/sandbox@workspace:platform/core/sandbox"],
+
+    "@domicile-desktop/scanner": ["@domicile-desktop/scanner@workspace:platform/media/scanner"],
 
     "@domicile-desktop/scene": ["@domicile-desktop/scene@workspace:platform/core/scene"],
 

@@ -29,6 +29,8 @@ export type Ticket = {
   batches: string[];
   needs: string[];
   after: boolean;
+  /** Ships in the coming release if it's finished in time (label `when: if ready`). */
+  ifReady?: boolean;
   hold: boolean;
   tracking: boolean;
   saga: boolean;
@@ -146,6 +148,33 @@ export const nextPick = (
   return idle ? { idle: true, n: idle.n } : undefined;
 };
 
+/** Marks a tracking issue and everything under it: sub-issues, their pieces, and PRs its body lists. */
+const addTree = (t: Ticket, byN: Map<number, Ticket>, into: Set<number>) => {
+  into.add(t.n);
+  for (const n of [...t.subs, ...t.contents.map((c) => c.n)]) {
+    const kid = byN.get(n);
+    if (!into.has(n)) {
+      into.add(n);
+      if (kid) {
+        addTree(kid, byN, into);
+      }
+    }
+  }
+};
+
+/** A saga's tickets: its sub-issues, then the open pool items (such as PRs) its body lists. */
+const sagaTickets = (saga: Ticket, byN: Map<number, Ticket>): Ticket[] => {
+  const subs = childrenOf(saga, byN);
+  const seen = new Set(subs.map((t) => t.n));
+  return [
+    ...subs,
+    ...saga.contents.flatMap((c) => {
+      const item = byN.get(c.n);
+      return item && !seen.has(c.n) ? [item] : [];
+    }),
+  ];
+};
+
 /** A tracking issue's sub-issues as tickets, closed ones drawn as done. */
 export const childrenOf = (t: Ticket, byN: Map<number, Ticket>): Ticket[] =>
   t.subItems.flatMap((s) => {
@@ -189,14 +218,18 @@ export type Release = {
   total: number;
 };
 
+export type SagaGroup = { saga: Ticket; tickets: Ticket[] };
+
 export type Board = {
   releases: Release[];
-  /** In flight, outside every release's sagas and steps. */
+  /** Sagas outside the releases that ship in the coming one if they're done in time. */
+  ifReady: SagaGroup[];
+  /** Sagas that wait until after the coming release. */
+  afterRelease: SagaGroup[];
+  /** In flight and in no saga or release: "Other work in flight". */
   flight: Ticket[];
   /** Not started and outside every saga, by when they may start. */
   queue: { before: Ticket[]; after: Ticket[]; hold: Ticket[] };
-  /** Sagas no current release holds, with their tickets. */
-  laterSagas: { saga: Ticket; tickets: Ticket[] }[];
   waiting: Ticket[];
   next: { n: number; idle: boolean } | undefined;
 };
@@ -209,7 +242,12 @@ export const board = (pool: Pool): Board => {
   const releases = pool.items
     .filter(
       (t) =>
-        t.tracking && !t.saga && !t.after && !t.hold && t.subItems.length > 0,
+        t.tracking &&
+        !t.saga &&
+        !t.after &&
+        !t.hold &&
+        t.parent === null &&
+        t.subItems.length > 0,
     )
     .map((release): Release => {
       const kids = childrenOf(release, byN);
@@ -217,12 +255,7 @@ export const board = (pool: Pool): Board => {
         .filter((k) => k.saga)
         .map((saga) => ({ saga, tickets: childrenOf(saga, byN) }));
       const steps = kids.filter((k) => !k.saga);
-      for (const t of [release, ...sagas.map((s) => s.saga)]) {
-        inRelease.add(t.n);
-        for (const n of t.subs) {
-          inRelease.add(n);
-        }
-      }
+      addTree(release, byN, inRelease);
       const subs = [
         ...sagas.flatMap((s) => s.saga.subItems),
         ...release.subItems.filter((s) => byN.get(s.n)?.saga !== true),
@@ -235,16 +268,18 @@ export const board = (pool: Pool): Board => {
         total: subs.length,
       };
     });
-  const inSaga = (t: Ticket) => {
-    const parent = t.parent === null ? undefined : byN.get(t.parent);
-    return parent !== undefined && (parent.saga || inRelease.has(parent.n));
-  };
-  const rest = real.filter((t) => !inFlight(t) && !inSaga(t));
+  const inSaga = new Set(inRelease);
+  const later = pool.items
+    .filter((t) => t.saga && !inRelease.has(t.n))
+    .map((saga): SagaGroup => {
+      addTree(saga, byN, inSaga);
+      return { saga, tickets: sagaTickets(saga, byN) };
+    });
+  const rest = real.filter((t) => !inFlight(t) && !inSaga.has(t.n));
   return {
-    flight: real.filter((t) => inFlight(t) && !inRelease.has(t.n)),
-    laterSagas: pool.items
-      .filter((t) => t.saga && !inRelease.has(t.n))
-      .map((saga) => ({ saga, tickets: childrenOf(saga, byN) })),
+    afterRelease: later.filter((g) => g.saga.after),
+    flight: real.filter((t) => inFlight(t) && !inSaga.has(t.n)),
+    ifReady: later.filter((g) => !g.saga.after),
     next: nextPick(pool),
     queue: {
       after: rest.filter((t) => t.after && !t.hold),
