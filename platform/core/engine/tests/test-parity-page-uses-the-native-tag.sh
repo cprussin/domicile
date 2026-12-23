@@ -37,7 +37,8 @@ done
 echo "the parity measurement is: $PAGES"
 
 for page in $PAGES; do
-  PAGE="$SCRIPTS/$page"
+  # The page and its script, which a shell's page can't inline.
+  PAGE=("$SCRIPTS/$page" "$SCRIPTS/${page%.html}.js")
   echo "$page:"
 
   # Match the tag and the app id together: an `<app>` without an app id
@@ -46,10 +47,10 @@ for page in $PAGES; do
   #
   # Neither pattern matches `<app>` in prose, which appears in every page's
   # comments.
-  if grep -qE "createElement\(['\"]app['\"]\)" "$PAGE" &&
-     grep -qE "setAttribute\(['\"]app-id['\"]" "$PAGE"; then
+  if grep -qE "createElement\(['\"]app['\"]\)" "${PAGE[@]}" &&
+     grep -qE "setAttribute\(['\"]app-id['\"]" "${PAGE[@]}"; then
     ok "the element under test is an <app>, built in script, naming a window"
-  elif grep -qE "<app[[:space:]][^>]*app-id=" "$PAGE"; then
+  elif grep -qE "<app[[:space:]][^>]*app-id=" "${PAGE[@]}"; then
     ok "the element under test is an <app>, written in markup, naming a window"
   else
     fail "the element under test is an <app> naming a window" \
@@ -58,7 +59,7 @@ for page in $PAGES; do
 
   # A page could write an `<app>` and still measure through the canvas. Match
   # the call, not the name, so comments explaining the canvas path are allowed.
-  if grep -q 'embedExternalSurface(' "$PAGE"; then
+  if grep -q 'embedExternalSurface(' "${PAGE[@]}"; then
     fail "it does not reach for the canvas path" \
       "embedExternalSurface() is still called here, so what this page measures is the canvas rather than <app>"
   else

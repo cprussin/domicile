@@ -23,7 +23,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 SCRIPTS="$ROOT/platform/core/engine/scripts"
 GUARD="$SCRIPTS/guard-client-window.sh"
-PAGE="$SCRIPTS/spike-page.html"
+PAGE="$SCRIPTS/spike-page.js"
 ARGUMENTS="$ROOT/platform/core/launch/src/arguments.rs"
 
 # Check the files exist first; a grep on a missing file can look like a pass.
@@ -82,7 +82,7 @@ fi
 
 # --- the page's embed deadline -----------------------------------------------
 
-echo "spike-page.html:"
+echo "spike-page.js:"
 
 # No timer: the page cannot know when the guard starts its client, so any
 # deadline fires on healthy runs.
@@ -95,7 +95,7 @@ fi
 
 # A wrong app id waits forever instead of failing. Logging the request makes a
 # pending embed visible without a timer.
-if grep -q "console.log('domicile: waiting to embed" "$PAGE"; then
+if grep -qE "['\"]domicile: waiting to embed" "$PAGE"; then
   ok "it says what it is waiting for, so an embed that never lands is still legible"
 else
   fail "it says what it is waiting for, so an embed that never lands is still legible" \
@@ -104,7 +104,7 @@ fi
 
 # The outcome lines, so a settled embed differs from a pending one.
 for answer in "domicile: embedded" "domicile: refused: "; do
-  if grep -q "console.log('$answer" "$PAGE"; then
+  if grep -qE "console.log\\(['\"]$answer" "$PAGE"; then
     ok "and it says so when the embed settles: \"$answer\""
   else
     fail "and it says so when the embed settles: \"$answer\"" \

@@ -8,7 +8,7 @@ set -u
 
 ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 STEP4="$ROOT/platform/core/engine/scripts/guard-css-and-resize.sh"
-PARITY_PAGE="$ROOT/platform/core/engine/scripts/spike-css-page.html"
+PARITY_PAGE="$ROOT/platform/core/engine/scripts/spike-css-page.js"
 
 # From `run_verdict() {` to the `}` in column 0 that closes it.
 VERDICT="$(awk '/^run_verdict\(\) \{/,/^\}$/' "$STEP4")"
@@ -249,7 +249,7 @@ expect "the three runs keep separate logs" "yes" \
 
 expect "the backdrop-filter run asks the page for the filter it names" "yes" \
   "$(grep -qF 'backdrop-filter=$BACKDROP_FILTER' "$STEP4" &&
-     grep -qF "'backdrop-filter'" "$PARITY_PAGE" && echo yes || echo no)"
+     grep -qE "['\"]backdrop-filter['\"]" "$PARITY_PAGE" && echo yes || echo no)"
 
 expect "the page announces the filter in the words the run greps for" "yes" \
   "$(grep -qF 'domicile: backdrop-filter ' "$STEP4" &&
