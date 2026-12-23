@@ -99,6 +99,7 @@ TOGETHER=(
   guard-webview-click
   guard-webview-focus-stays-in-shell
   guard-webview-focus-not-echoed
+  guard-webview-focus-crossing
   guard-notification-server-late
   guard-webview-fullscreen
   guard-webview-moved
