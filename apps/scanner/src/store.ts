@@ -4,6 +4,8 @@ import { z } from "zod";
 
 import type { Documents } from "./documents";
 import { documentsSchema } from "./documents";
+import type { Film } from "./films";
+import { filmSchema } from "./films";
 import type { Preset } from "./presets";
 import { presetSchema } from "./presets";
 import type { Device } from "./scanner-service";
@@ -29,6 +31,8 @@ export type Store = {
   unsaved: Slot<Documents> | undefined;
   /** Whether documents not saved are kept at all. */
   keepUnsaved: Slot<boolean>;
+  /** The film stocks the user saved. */
+  films: Slot<Film[]>;
   /** The presets the user saved. */
   presets: Slot<Preset[]>;
 };
@@ -37,6 +41,7 @@ type Slot<Value> = { read: () => Value; write: (value: Value) => void };
 
 export const storeIn = (storage: Storage, isFirstWindow: boolean): Store => ({
   fax: slot(storage, "fax", z.string(), "sendfax -n -d {number}"),
+  films: slot(storage, "films", z.array(filmSchema), []),
   folder: slot(storage, "folder", z.string(), undefined),
   keepUnsaved: slot(storage, "keep-unsaved", z.boolean(), true),
   presets: slot(storage, "presets", z.array(presetSchema), []),

@@ -3,13 +3,14 @@ import { usePictureUrl } from "@domicile-desktop/sdk-component-library/usePictur
 import { ScanIcon } from "@phosphor-icons/react/dist/ssr/Scan";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { useRef, useState } from "react";
-
 import { css } from "../styled-system/css";
 import { center } from "../styled-system/patterns";
+import { arrowMove } from "./arrow-keys";
 import type { Box, Grip, Point } from "./boxes";
-import { cornersOf, drawnBox, movedBox, resizedBox, spotIn } from "./boxes";
+import { cornersOf, drawnBox, movedBox, resizedBox } from "./boxes";
 import type { Region, Size } from "./driver";
 import type { PageFiles } from "./page-files";
+import { SpotPicker } from "./SpotPicker";
 import type { Preview } from "./scan-job";
 import type { BoxPicture } from "./usePreviewPictures";
 
@@ -18,8 +19,8 @@ type Props = {
   files: PageFiles;
   glass: Size;
   onDraw: (boxes: Box[]) => void;
-  /** Hears the spot clicked on the selected box, in shares of its size. */
-  onPick: ((spot: Point) => void) | undefined;
+  /** Hears the point clicked, in millimeters, in place of a drag. */
+  onPick: ((point: Point) => void) | undefined;
   onSelect: (id: number) => void;
   pictures: ReadonlyMap<number, BoxPicture>;
   preview: Preview | undefined;
@@ -118,24 +119,19 @@ export const Glass = ({
     if (onPick === undefined) {
       const id = Math.max(0, ...boxes.map((box) => box.id)) + 1;
       grab(event, Drag.Draw(point, id));
-    } else if (selected !== undefined) {
-      const spot = spotIn(selected, point);
-      if (spot !== undefined) {
-        onPick(spot);
-      }
+    } else {
+      onPick(point);
     }
   };
 
   const onKey = (event: KeyboardEvent, box: Box) => {
-    const by = ARROWS[event.key];
+    const by = arrowMove(event);
     if (by !== undefined) {
       event.preventDefault();
-      const step = event.shiftKey ? 10 : 1;
-      const far = { x: by.x * step, y: by.y * step };
       replace(
         event.ctrlKey
-          ? resizedBox(box, FAR_CORNER, far, glass)
-          : movedBox(box, far, glass),
+          ? resizedBox(box, FAR_CORNER, by, glass)
+          : movedBox(box, by, glass),
       );
     } else if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
@@ -236,6 +232,13 @@ export const Glass = ({
                 ))}
             </button>
           ))}
+        {onPick !== undefined && preview !== undefined && (
+          <SpotPicker
+            glass={glass}
+            onPick={onPick}
+            start={middleOf(selected ?? { ...glass, x: 0, y: 0 })}
+          />
+        )}
         {lamp !== undefined && (
           <span
             className={lampStyles}
@@ -308,6 +311,11 @@ const draggedBox = (drag: Drag, point: Point, glass: Size): Box | undefined => {
   }
 };
 
+const middleOf = ({ height, width, x, y }: Region): Point => ({
+  x: x + width / 2,
+  y: y + height / 2,
+});
+
 const placeOf = (region: Region, glass: Size) => ({
   blockSize: `${String((region.height / glass.height) * 100)}%`,
   inlineSize: `${String((region.width / glass.width) * 100)}%`,
@@ -331,13 +339,6 @@ const GRIPS: readonly Grip[] = [
   { x: -1, y: 1 },
   { x: -1, y: 0 },
 ];
-
-const ARROWS: Readonly<Record<string, Point>> = {
-  ArrowDown: { x: 0, y: 1 },
-  ArrowLeft: { x: -1, y: 0 },
-  ArrowRight: { x: 1, y: 0 },
-  ArrowUp: { x: 0, y: -1 },
-};
 
 const roomStyles = css({
   containerType: "size",

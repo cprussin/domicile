@@ -9,6 +9,8 @@ import {
   sourcesOf,
 } from "./driver";
 import { driverName } from "./driver-names";
+import type { Film } from "./films";
+import { filmSettings, NO_FILM } from "./films";
 import type { Choice, OptionRow } from "./option-row";
 import { Control, Section } from "./option-row";
 import type { ScannerOption } from "./scanner-service";
@@ -30,6 +32,11 @@ export type Context = {
   profiles: readonly string[];
   /** Makes a profile from a color card. */
   matchCard: () => void;
+  /** The film stocks the user saved. */
+  films: readonly Film[];
+  /** Saves the film in the scanner as a stock. */
+  addFilm: () => void;
+  removeFilm: (film: Film) => void;
 };
 
 /** All rows, in the order they show. */
@@ -47,7 +54,8 @@ const CLEAN = "Clean up";
 const PREVIEW = "Preview";
 const MATCHING = "Color matching";
 
-const scanRows = ({ change, options, settings }: Context): OptionRow[] => {
+const scanRows = (context: Context): OptionRow[] => {
+  const { change, options, settings } = context;
   const set = setterFor(settings, change);
   const sources = sourcesOf(options);
   const kinds = [...new Set(sources.map(({ source }) => source))];
@@ -82,12 +90,21 @@ const scanRows = ({ change, options, settings }: Context): OptionRow[] => {
       },
     ),
     ...when(settings.source === "film", {
-      control: Control.Pick(set.choice("film", FILMS)),
+      control: Control.Pick({
+        ...set.choice("film", FILMS),
+        onChange: (id) => {
+          const film = FILMS.find((choice) => choice.id === id)?.id;
+          if (film !== undefined) {
+            change({ film, ...(settings.stock === undefined ? {} : NO_FILM) });
+          }
+        },
+      }),
       id: "film",
       section: Section.Scan,
       title: "Film",
       words: "negative slide positive",
     }),
+    ...(settings.source === "film" ? stockRows(context) : []),
     {
       control: Control.Segments(set.choice("colors", COLORS)),
       id: "colors",
@@ -410,6 +427,61 @@ const advancedRows = (context: Context): OptionRow[] => {
     }),
   ];
 };
+
+/** The stocks saved for the kind of film chosen. */
+const stockRows = ({
+  addFilm,
+  change,
+  films,
+  removeFilm,
+  settings,
+}: Context): OptionRow[] => {
+  const stocks = films.filter(({ kind }) => kind === settings.film);
+  const chosen = stocks.find(({ id }) => id === settings.stock);
+  return [
+    {
+      control: Control.Pick({
+        choices: [
+          { id: ANY_FILM, label: "Any film" },
+          ...stocks.map(({ id, name }) => ({ id, label: name })),
+          { id: ADD_FILM, label: "Add a film…" },
+        ],
+        onChange: (id) => {
+          const stock = stocks.find((film) => film.id === id);
+          if (id === ADD_FILM) {
+            addFilm();
+          } else {
+            change(stock === undefined ? NO_FILM : filmSettings(stock));
+          }
+        },
+        value: chosen?.id ?? ANY_FILM,
+      }),
+      id: "stock",
+      section: Section.Scan,
+      title: "Film stock",
+      words: "medium kodak fuji agfa ilford",
+    },
+    ...(chosen === undefined
+      ? []
+      : [
+          {
+            control: Control.Press(() => {
+              removeFilm(chosen);
+              change(NO_FILM);
+            }, "Remove"),
+            fold: SIZE,
+            id: "remove-stock",
+            section: Section.Scan,
+            title: `Remove ${chosen.name}`,
+            words: "film stock delete",
+          },
+        ]),
+  ];
+};
+
+/** Not ids of films, which are random. */
+const ANY_FILM = "any";
+const ADD_FILM = "add";
 
 const profileRows = ({
   change,

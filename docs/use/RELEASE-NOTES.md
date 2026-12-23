@@ -54,7 +54,7 @@ Set the desktop's colors, corners and spacing with the `theme` option. The bar, 
 
 ### Scan documents and photos
 
-The new Scanner app finds each page or photo on the glass, straightens it and shrinks it into a small PDF you can search. Drag pages to reorder them or split them into documents. Every option your scanner has is there, down to its driver's own. It scans both sides through a feeder that reads one, turns pages by their text, and scans when you press the scanner's own button. Its colors can follow your scanner's ICC profile, and it makes that profile from an IT8 color card. All of it works from the keyboard, cropping too.
+The new Scanner app finds each page or photo on the glass, straightens it and shrinks it into a small PDF you can search. Drag pages to reorder them or split them into documents. Every option your scanner has is there, down to its driver's own. It scans both sides through a feeder that reads one, turns pages by their text, and scans when you press the scanner's own button. Its colors can follow your scanner's ICC profile, and it makes that profile from an IT8 color card. Save a film's tint and tones once, and use them for every roll. All of it works from the keyboard, cropping too.
 
 [Scanning](../SCANNING.md)
 

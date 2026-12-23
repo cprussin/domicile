@@ -49,6 +49,7 @@ export const App = ({
     look();
   };
   const [presets, setPresets] = useState(() => store.presets.read());
+  const [films, setFilms] = useState(() => store.films.read());
   const [folder, setFolder] = useState(() => store.folder.read());
   const [toasts] = useState<ToastManager>(createToastManager);
   const [faxCommand, setFaxCommand] = useState(() => store.fax.read());
@@ -133,7 +134,12 @@ export const App = ({
         <Workspace
           {...arranged}
           device={scanners.device}
+          films={films}
           key={scanners.device.name}
+          onFilms={(next) => {
+            store.films.write(next);
+            setFilms(next);
+          }}
           onOtherScanner={lookAgain}
           onOwnPresets={onOwnPresets}
           opened={scanners.options}

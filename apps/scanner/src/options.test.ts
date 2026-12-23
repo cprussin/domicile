@@ -1,6 +1,8 @@
 import { describe, expect, it, mock } from "bun:test";
 
 import { scannerOption, testScanner } from "./fake-scanner";
+import type { Film } from "./films";
+import { NO_FILM } from "./films";
 import { ControlKind, matching, Section } from "./option-row";
 import type { Context } from "./options";
 import { optionRows } from "./options";
@@ -8,12 +10,15 @@ import type { ScannerOption } from "./scanner-service";
 import { DOCUMENT } from "./settings";
 
 const context = (over: Partial<Context> = {}): Context => ({
+  addFilm: mock(),
   change: mock(),
   chooseProfile: mock(),
+  films: [],
   matchCard: mock(),
   options: testScanner(),
   press: mock(),
   profiles: [],
+  removeFilm: mock(),
   setDriver: mock(),
   setDriverAutomatic: mock(),
   settings: DOCUMENT,
@@ -71,6 +76,58 @@ describe(optionRows, () => {
     expect(rowOf({ settings }, "saturation")).toBeUndefined();
     expect(rowOf({}, "black-below")).toBeUndefined();
     expect(rowOf({}, "saturation")).toBeDefined();
+  });
+
+  it("lists the stocks of the kind of film chosen", () => {
+    const film = (kind: Film["kind"], name: string): Film => ({
+      id: name,
+      kind,
+      levels: { ...DOCUMENT.levels, red: { black: 0.1, gamma: 1, white: 0.9 } },
+      name,
+    });
+    const gold = film("negative", "Gold 200");
+    const over = {
+      addFilm: mock(),
+      change: mock(),
+      films: [gold, film("slide", "Velvia")],
+      removeFilm: mock(),
+      settings: { ...DOCUMENT, source: "film" as const },
+    };
+    const control = rowOf(over, "stock")?.control;
+    if (control?.kind !== ControlKind.Pick) {
+      throw new Error("The film stock is not picked from a list");
+    }
+    expect(control.choices.map(({ label }) => label)).toEqual([
+      "Any film",
+      "Gold 200",
+      "Add a film…",
+    ]);
+    control.onChange("add");
+    expect(over.addFilm).toHaveBeenCalledTimes(1);
+    control.onChange("Gold 200");
+    expect(over.change).toHaveBeenLastCalledWith({
+      fix: false,
+      levels: gold.levels,
+      stock: "Gold 200",
+    });
+
+    const chosen = {
+      ...over,
+      settings: { ...over.settings, stock: "Gold 200" },
+    };
+    const remove = rowOf(chosen, "remove-stock")?.control;
+    if (remove?.kind !== ControlKind.Press) {
+      throw new Error("The film stock has no button to remove it");
+    }
+    remove.onPress();
+    expect(over.removeFilm).toHaveBeenCalledWith(gold);
+    expect(over.change).toHaveBeenLastCalledWith(NO_FILM);
+    // Another kind of film is another stock.
+    const kind = rowOf(chosen, "film")?.control;
+    if (kind?.kind === ControlKind.Pick) {
+      kind.onChange("slide");
+    }
+    expect(over.change).toHaveBeenLastCalledWith({ ...NO_FILM, film: "slide" });
   });
 
   it("matches colors by the profile chosen", () => {
