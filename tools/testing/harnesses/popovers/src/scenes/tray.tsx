@@ -6,9 +6,8 @@ import type { TrayState } from "@domicile-desktop/manganese-bar-module-tray/tray
 import { TrayContext } from "@domicile-desktop/manganese-bar-module-tray/tray-context";
 import { statusNotifierKey } from "@domicile-desktop/manganese-bar-module-tray/tray-entry";
 import type { BrowserProfile } from "@domicile-desktop/sdk/desktop/browser";
-import { desktop } from "@domicile-desktop/sdk/desktop/desktop";
 import type { InstalledExtension } from "@domicile-desktop/sdk/extension";
-import { FakeDomicileHost } from "@domicile-desktop/sdk/fake-host";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { DomicileProvider } from "@domicile-desktop/sdk-react/domicile-provider";
 
 import { Bar } from "../Bar";
@@ -87,7 +86,7 @@ const TRAY: TrayState = {
 };
 
 export const TrayScene = () => (
-  <DomicileProvider domicile={desktop(new FakeDomicileHost().host)}>
+  <DomicileProvider domicile={new FakeDesktop().domicile}>
     <TrayContext value={TRAY}>
       <Bar>
         <Tray />

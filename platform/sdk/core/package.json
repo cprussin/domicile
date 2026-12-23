@@ -190,10 +190,6 @@
       "types": "./dist/fake-desktop.d.ts",
       "default": "./dist/fake-desktop.js"
     },
-    "./fake-host": {
-      "types": "./dist/fake-host.d.ts",
-      "default": "./dist/fake-host.js"
-    },
     "./file-preview": {
       "types": "./dist/file-preview.d.ts",
       "default": "./dist/file-preview.js"
