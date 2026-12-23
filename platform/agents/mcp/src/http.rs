@@ -229,7 +229,8 @@ fn answered(mut request: Request, shared: &Shared, agent: &Maker) -> io::Result<
             }
         }
         (Method::Get, "/authorize") => {
-            authorize_page(shared.auth.lock().unwrap().authorize(&query), raw_query)
+            let authorized = shared.auth.lock().unwrap().authorize(&query);
+            authorize_page(authorized, raw_query)
         }
         (Method::Post, "/token") => match body(&mut request)? {
             None => too_large(),
