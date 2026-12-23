@@ -1,6 +1,6 @@
 [package]
 name = "domicile-files"
-description = "The files service the Files app spawns: lists folders, changes what is in them and keeps the trash"
+description = "The files service the Files app spawns: lists, searches and changes folders, and keeps the trash"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

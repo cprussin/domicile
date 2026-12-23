@@ -15,12 +15,16 @@ use serde_json::Value;
 use crate::listing::{list, Listing};
 use crate::mounts::mounts;
 use crate::rename::rename;
+use crate::search::search;
 use crate::transfer::{transfer, Manner, Transferred};
 use crate::trash::{device_of, InTheTrash, Trashes};
 use crate::trouble::FilesError;
-use crate::wire::{Clash, FilesEvent, FilesReply, FilesRequest, Move};
+use crate::wire::{Clash, FilesEvent, FilesReply, FilesRequest, Hit, Move, Query};
 
-/// How often the app hears how far a copy is.
+/// The most a search finds.
+const MOST_FOUND: usize = 2000;
+
+/// How often the app hears how far a copy is, or what a search found.
 const TOLD_EVERY: Duration = Duration::from_millis(100);
 
 /// Answers every request `input` holds, then waits for those under way.
@@ -35,7 +39,7 @@ pub fn serve(
         output: Mutex::new(output),
         lost: Mutex::new(Ok(())),
     };
-    let transfers = Transfers::default();
+    let under_way = UnderWay::default();
     scope(|requests| -> Result<()> {
         while let Some(message) = read_message(input)? {
             let id = message["id"].as_u64().unwrap_or(0);
@@ -43,15 +47,17 @@ pub fn serve(
             // Known before the next request is read, which can cancel it.
             let stop = matches!(
                 request,
-                Ok(FilesRequest::Move { .. } | FilesRequest::Copy { .. })
+                Ok(FilesRequest::Move { .. }
+                    | FilesRequest::Copy { .. }
+                    | FilesRequest::Search { .. })
             )
-            .then(|| transfers.begin(id));
+            .then(|| under_way.begin(id));
             let service = Service {
                 app: &app,
                 home_trash,
                 id,
                 stop: stop.unwrap_or_default(),
-                transfers: &transfers,
+                under_way: &under_way,
             };
             requests.spawn(move || {
                 let reply = request
@@ -61,7 +67,7 @@ pub fn serve(
                         trouble: why.trouble(),
                         why: why.to_string(),
                     });
-                service.transfers.end(id);
+                service.under_way.end(id);
                 let mut reply = serde_json::to_value(reply).expect("a reply is JSON");
                 reply["id"] = id.into();
                 service.app.say(&reply);
@@ -88,28 +94,28 @@ impl<Output: Write> App<Output> {
     }
 }
 
-/// The moves and copies under way, and whether each should stop.
+/// The moves, copies and searches under way, and whether each should stop.
 #[derive(Default)]
-struct Transfers(Mutex<HashMap<u64, Arc<AtomicBool>>>);
+struct UnderWay(Mutex<HashMap<u64, Arc<AtomicBool>>>);
 
-impl Transfers {
+impl UnderWay {
     fn begin(&self, id: u64) -> Arc<AtomicBool> {
         let stop = Arc::default();
-        self.under_way().insert(id, Arc::clone(&stop));
+        self.stops().insert(id, Arc::clone(&stop));
         stop
     }
 
     fn cancel(&self, id: u64) {
-        if let Some(stop) = self.under_way().get(&id) {
+        if let Some(stop) = self.stops().get(&id) {
             stop.store(true, Ordering::Relaxed);
         }
     }
 
     fn end(&self, id: u64) {
-        self.under_way().remove(&id);
+        self.stops().remove(&id);
     }
 
-    fn under_way(&self) -> MutexGuard<'_, HashMap<u64, Arc<AtomicBool>>> {
+    fn stops(&self) -> MutexGuard<'_, HashMap<u64, Arc<AtomicBool>>> {
         self.0.lock().expect("no thread panics holding it")
     }
 }
@@ -119,9 +125,9 @@ struct Service<'a, Output> {
     app: &'a App<Output>,
     home_trash: &'a Path,
     id: u64,
-    /// Whether this request, a transfer, was canceled.
+    /// Whether this request was canceled.
     stop: Arc<AtomicBool>,
-    transfers: &'a Transfers,
+    under_way: &'a UnderWay,
 }
 
 impl<Output: Write> Service<'_, Output> {
@@ -140,8 +146,9 @@ impl<Output: Write> Service<'_, Output> {
             FilesRequest::Copy { paths, into, clash } => {
                 self.transfer(Manner::Copy, &paths, &into, &clash)
             }
+            FilesRequest::Search { folder, query } => self.search(&folder, &query),
             FilesRequest::Cancel { request } => {
-                self.transfers.cancel(request);
+                self.under_way.cancel(request);
                 Ok(FilesReply::Canceled)
             }
             FilesRequest::Trash { paths, at } => {
@@ -175,6 +182,40 @@ impl<Output: Write> Service<'_, Output> {
         }
     }
 
+    /// Searches `folder`, telling the app what it finds as it does.
+    fn search(&self, folder: &Path, query: &Query) -> std::result::Result<FilesReply, FilesError> {
+        let mut hits = Vec::new();
+        let mut found = 0;
+        let mut told = Instant::now();
+        let mut all = true;
+        search(folder, query, &mut |hit| {
+            found += usize::from(hit.is_some());
+            hits.extend(hit);
+            if !hits.is_empty() && told.elapsed() >= TOLD_EVERY {
+                self.found(&mut hits);
+                told = Instant::now();
+            }
+            all = found < MOST_FOUND && !self.stop.load(Ordering::Relaxed);
+            all
+        })?;
+        if !hits.is_empty() {
+            self.found(&mut hits);
+        }
+        Ok(FilesReply::Searched { all })
+    }
+
+    fn found(&self, hits: &mut Vec<Hit>) {
+        self.tell(&FilesEvent::Found {
+            search: self.id,
+            hits: std::mem::take(hits),
+        });
+    }
+
+    fn tell(&self, event: &FilesEvent) {
+        self.app
+            .say(&serde_json::to_value(event).expect("an event is JSON"));
+    }
+
     /// Moves or copies `paths`, telling the app how far it is.
     fn transfer(
         &self,
@@ -187,13 +228,11 @@ impl<Output: Write> Service<'_, Output> {
         let mut going = |done, total| {
             if done == total || told.is_none_or(|at| at.elapsed() >= TOLD_EVERY) {
                 told = Some(Instant::now());
-                let progress = FilesEvent::Progress {
+                self.tell(&FilesEvent::Progress {
                     transfer: self.id,
                     done,
                     total,
-                };
-                self.app
-                    .say(&serde_json::to_value(progress).expect("an event is JSON"));
+                });
             }
             !self.stop.load(Ordering::Relaxed)
         };
@@ -375,6 +414,42 @@ mod tests {
                     "replaced": [],
                     "failed": [],
                 }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_search_tells_what_it_finds_before_it_is_over() {
+        let folder = tempdir().expect("a folder");
+        let at = |name: &str| folder.path().join(name);
+        std::fs::write(at("a"), "").expect("a file");
+        std::fs::write(at("b"), "see a").expect("a file");
+        let mut said = said(&[json!({
+            "id": 3,
+            "type": "search",
+            "folder": folder.path(),
+            "query": {"text": "a", "endings": [], "changed_since_ms": null, "larger_than": null},
+        })]);
+        assert_eq!(
+            said.pop(),
+            Some(json!({"id": 3, "type": "searched", "all": true}))
+        );
+        let hits: Vec<_> = said
+            .iter()
+            .flat_map(|event| {
+                assert_eq!(
+                    (&event["type"], &event["search"]),
+                    (&json!("found"), &json!(3))
+                );
+                event["hits"].as_array().expect("hits")
+            })
+            .map(|hit| (&hit["path"], &hit["line"]))
+            .collect();
+        assert_eq!(
+            hits,
+            vec![
+                (&json!(at("a")), &Value::Null),
+                (&json!(at("b")), &json!("see a"))
             ]
         );
     }

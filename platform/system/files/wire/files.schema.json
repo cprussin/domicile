@@ -115,6 +115,32 @@
             "done",
             "total"
           ]
+        },
+        {
+          "description": "More of what the request with the id `search` looks for.",
+          "type": "object",
+          "properties": {
+            "hits": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Hit"
+              }
+            },
+            "search": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "found"
+            }
+          },
+          "required": [
+            "type",
+            "search",
+            "hits"
+          ]
         }
       ]
     },
@@ -260,6 +286,23 @@
             "moved",
             "replaced",
             "failed"
+          ]
+        },
+        {
+          "description": "The search is over. `all` is false when it stopped at the most a\nsearch finds, or was canceled.",
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "searched"
+            }
+          },
+          "required": [
+            "type",
+            "all"
           ]
         },
         {
@@ -416,7 +459,28 @@
           ]
         },
         {
-          "description": "Stops the move or copy the request with the id `request` asked for. Its\nreply says what was done by then.",
+          "description": "Finds what matches `query` in `folder` and every folder in it. Each\n[`FilesEvent::Found`] holds some, names before contents.",
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "query": {
+              "$ref": "#/$defs/Query"
+            },
+            "type": {
+              "type": "string",
+              "const": "search"
+            }
+          },
+          "required": [
+            "type",
+            "folder",
+            "query"
+          ]
+        },
+        {
+          "description": "Stops the move, copy or search the request with the id `request` asked\nfor. Its reply says what was done by then.",
           "type": "object",
           "properties": {
             "request": {
@@ -513,6 +577,30 @@
         }
       ]
     },
+    "Hit": {
+      "description": "One thing a search found.",
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/$defs/Item"
+        },
+        "line": {
+          "description": "The line of its text a word is in, when the name alone does not match.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "item",
+        "line"
+      ]
+    },
     "Item": {
       "description": "One thing in a folder.",
       "type": "object",
@@ -585,6 +673,44 @@
       "required": [
         "from",
         "to"
+      ]
+    },
+    "Query": {
+      "description": "What a search looks for. Hidden items and what links lead to are left out.",
+      "type": "object",
+      "properties": {
+        "changed_since_ms": {
+          "description": "Only what changed since, in milliseconds since 1970.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "endings": {
+          "description": "Only files with one of these endings, such as `jpg`, unless empty.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "larger_than": {
+          "description": "Only files of more bytes.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "text": {
+          "description": "Words that must each be in the name, or in the text of a text file.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "endings"
       ]
     },
     "TrashedItem": {

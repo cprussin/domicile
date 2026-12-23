@@ -1,6 +1,6 @@
 //! What a folder holds.
 
-use std::fs::{self, DirEntry, Metadata};
+use std::fs::{self, Metadata};
 use std::io::{ErrorKind, Result};
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
@@ -24,7 +24,7 @@ pub fn list(folder: &Path) -> Result<Listing> {
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
         match entry.file_name().into_string() {
-            Ok(name) => match item(name, &entry) {
+            Ok(name) => match item(name, &entry.path()) {
                 Ok(item) => listing.items.push(item),
                 Err(why) if why.kind() == ErrorKind::NotFound => {}
                 Err(why) => return Err(why),
@@ -35,12 +35,13 @@ pub fn list(folder: &Path) -> Result<Listing> {
     Ok(listing)
 }
 
-fn item(name: String, entry: &DirEntry) -> Result<Item> {
-    // The entry's own, not what a link leads to.
-    let own = entry.metadata()?;
+/// The item at `path`, called `name`.
+pub fn item(name: String, path: &Path) -> Result<Item> {
+    // Its own, not what a link leads to.
+    let own = fs::symlink_metadata(path)?;
     let link = own.is_symlink();
     let target = if link {
-        fs::metadata(entry.path()).ok()
+        fs::metadata(path).ok()
     } else {
         Some(own.clone())
     };

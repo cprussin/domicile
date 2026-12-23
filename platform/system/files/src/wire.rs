@@ -33,8 +33,11 @@ pub enum FilesRequest {
         into: PathBuf,
         clash: Clash,
     },
-    /// Stops the move or copy the request with the id `request` asked for. Its
-    /// reply says what was done by then.
+    /// Finds what matches `query` in `folder` and every folder in it. Each
+    /// [`FilesEvent::Found`] holds some, names before contents.
+    Search { folder: PathBuf, query: Query },
+    /// Stops the move, copy or search the request with the id `request` asked
+    /// for. Its reply says what was done by then.
     Cancel { request: u64 },
     /// Puts each item in the trash of the drive it is on. `at` is the local
     /// time, as `2026-12-22T21:30:00`.
@@ -47,6 +50,19 @@ pub enum FilesRequest {
     /// Deletes each item forever, in the trash or not. Refuses a folder that
     /// holds a mounted drive or the trash itself.
     Delete { paths: Vec<PathBuf> },
+}
+
+/// What a search looks for. Hidden items and what links lead to are left out.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq)]
+pub struct Query {
+    /// Words that must each be in the name, or in the text of a text file.
+    pub text: String,
+    /// Only files with one of these endings, such as `jpg`, unless empty.
+    pub endings: Vec<String>,
+    /// Only what changed since, in milliseconds since 1970.
+    pub changed_since_ms: Option<i64>,
+    /// Only files of more bytes.
+    pub larger_than: Option<u64>,
 }
 
 /// What to do with an item whose name is taken where it goes.
@@ -96,6 +112,9 @@ pub enum FilesReply {
         replaced: Vec<Move>,
         failed: Vec<Failure>,
     },
+    /// The search is over. `all` is false when it stopped at the most a
+    /// search finds, or was canceled.
+    Searched { all: bool },
     /// The request was told to stop, if it was still going.
     Canceled,
     /// Each item is gone, but those in `failed`.
@@ -105,7 +124,7 @@ pub enum FilesReply {
 }
 
 /// A message the service sends unasked.
-#[derive(Clone, Copy, Debug, JsonSchema, PartialEq, Serialize)]
+#[derive(Clone, Debug, JsonSchema, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FilesEvent {
     /// How many bytes of the `total` the request with the id `transfer` has
@@ -115,6 +134,17 @@ pub enum FilesEvent {
         done: u64,
         total: u64,
     },
+    /// More of what the request with the id `search` looks for.
+    Found { search: u64, hits: Vec<Hit> },
+}
+
+/// One thing a search found.
+#[derive(Clone, Debug, JsonSchema, PartialEq, Serialize)]
+pub struct Hit {
+    pub path: PathBuf,
+    pub item: Item,
+    /// The line of its text a word is in, when the name alone does not match.
+    pub line: Option<String>,
 }
 
 /// One thing in a folder.
