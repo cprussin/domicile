@@ -13,10 +13,11 @@ test("refuses a body with no pool", () => {
   expect(() => decodePool("nothing")).toThrow("no pool");
 });
 
+const body = (data: unknown) => ({
+  body: `\`\`\`json\n${JSON.stringify(data)}\n\`\`\``,
+});
+
 test("joins the second data issue's pieces and fills in what the sync left out", async () => {
-  const body = (data: unknown) => ({
-    body: `\`\`\`json\n${JSON.stringify(data)}\n\`\`\``,
-  });
   const group = {
     blockedBy: [],
     n: 1,
@@ -46,4 +47,29 @@ test("joins the second data issue's pieces and fills in what the sync left out",
   });
   expect(pool.items[1]?.blockedBy[0]?.title).toBe("Group");
   expect(pool.items[0]?.subTotal).toBe(0);
+});
+
+test("loadPool follows the chain of data issues, and stops at a repeat", async () => {
+  const item = (n: number) => ({
+    blockedBy: [],
+    n,
+    subItems: [],
+    title: `T${String(n)}`,
+  });
+  const parts: Record<string, unknown> = {
+    "/7": { items: [item(2)], more: 8 },
+    "/8": { items: [item(3)], more: 7 },
+  };
+  const fake = (async (url: string) =>
+    Response.json(
+      body(
+        parts[url.slice(url.lastIndexOf("/"))] ?? {
+          items: [item(1)],
+          more: 7,
+          order: [],
+        },
+      ),
+    )) as unknown as typeof fetch;
+  const pool = await loadPool(fake);
+  expect(pool.items.map((t) => t.n)).toEqual([1, 2, 3]);
 });
