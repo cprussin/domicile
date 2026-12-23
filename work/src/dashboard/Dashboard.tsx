@@ -10,7 +10,7 @@ import { css, cx } from "../../styled-system/css";
 import { loadPool, loadVerify } from "./data";
 import { Graph, ShowDone } from "./Graph";
 import { Inline } from "./Inline";
-import type { Pool, Ticket } from "./model";
+import type { Board, Pool, SagaGroup, Ticket } from "./model";
 import {
   board,
   flightKey,
@@ -405,12 +405,14 @@ const Work = ({
         <section className={stackStyles} key={r.release.n}>
           <div>
             <h2 className={h2Styles}>
-              <a href={r.release.url}>{r.release.title}</a>
+              <a href={r.release.url}>
+                {r.release.title.replace(/^Release /, "In ")}
+              </a>
             </h2>
             <p className={mutedStyles}>
-              {r.done} of {r.total} tickets done. The major projects that finish
-              before it ships, then the release steps. Arrows run from a ticket
-              to what waits on it; hover one to light what it waits on.
+              {r.done} of {r.total} tickets done. The major projects that must
+              finish before it ships, then the release steps. Arrows run from a
+              ticket to what waits on it; hover one to light what it waits on.
             </p>
           </div>
           {r.sagas.map(({ saga, tickets }) => (
@@ -435,18 +437,31 @@ const Work = ({
           ) : undefined}
         </section>
       ))}
-      <section className={stackStyles}>
-        <h2 className={h2Styles}>Other work in flight</h2>
-        <Panel>
-          <Graph
-            empty="Nothing else is in flight."
-            next={b.next}
-            sagaOf={sagaOf}
-            sortKey={flightKey}
-            tickets={b.flight}
-          />
-        </Panel>
-      </section>
+      <SagaSection
+        blurb="Major projects that ship in 1.4.0 if they're finished in time, and wait for the next release if not."
+        groups={b.ifReady}
+        next={b.next}
+        title="In 1.4.0 if ready"
+      />
+      <SagaSection
+        blurb="Major projects that start or land after 1.4.0 ships."
+        groups={b.afterRelease}
+        next={b.next}
+        title="After 1.4.0"
+      />
+      {b.flight.length > 0 ? (
+        <section className={stackStyles}>
+          <h2 className={h2Styles}>Other work in flight</h2>
+          <Panel>
+            <Graph
+              next={b.next}
+              sagaOf={sagaOf}
+              sortKey={flightKey}
+              tickets={b.flight}
+            />
+          </Panel>
+        </section>
+      ) : undefined}
       <section className={stackStyles}>
         <div>
           <h2 className={h2Styles}>Up next</h2>
@@ -483,20 +498,6 @@ const Work = ({
             tickets={b.queue.hold}
           />
         </Fold>
-        {b.laterSagas.map(({ saga, tickets }) => (
-          <Fold
-            count={tickets.length}
-            key={saga.n}
-            title={`${saga.title} (later saga)`}
-          >
-            <Graph
-              inSaga
-              next={b.next}
-              sortKey={queueKey(true)}
-              tickets={tickets}
-            />
-          </Fold>
-        ))}
       </section>
     </div>
   );
@@ -545,6 +546,32 @@ const Panel = ({
 const CLOSED_KEY = "work.closed-sagas";
 
 /** A saga's panel, which folds shut; its title links to its issue. */
+/** A group of sagas outside the releases, each folding like a release's. */
+const SagaSection = ({
+  title,
+  blurb,
+  groups,
+  next,
+}: {
+  title: string;
+  blurb: string;
+  groups: SagaGroup[];
+  next: Board["next"];
+}) =>
+  groups.length > 0 ? (
+    <section className={stackStyles}>
+      <div>
+        <h2 className={h2Styles}>{title}</h2>
+        <p className={mutedStyles}>{blurb}</p>
+      </div>
+      {groups.map(({ saga, tickets }) => (
+        <Saga key={saga.n} saga={saga}>
+          <Graph inSaga next={next} sortKey={flightKey} tickets={tickets} />
+        </Saga>
+      ))}
+    </section>
+  ) : undefined;
+
 const Saga = ({ saga, children }: { saga: Ticket; children: ReactNode }) => {
   const [open, setOpen] = useState(true);
   useEffect(() => {

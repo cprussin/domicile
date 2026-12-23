@@ -73,6 +73,16 @@ test("a release holds its sagas and steps; the queue leaves saga tickets out", (
     t(70, { hold: true }),
     t(80, { saga: true, subItems: [sub(81)], subs: [81], tracking: true }),
     t(81, { after: true, parent: 80 }),
+    t(82, {
+      after: true,
+      contents: [{ n: 84, pr: true, state: "open", title: "", url: "" }],
+      saga: true,
+      subItems: [sub(83)],
+      subs: [83],
+      tracking: true,
+    }),
+    t(83, { parent: 82, status: "in progress" }),
+    t(84, { pr: true, status: "in progress" }),
     t(90, { status: "waiting on maintainer" }),
   ];
   const b = board({ items, order: [21, 50], synced: "" });
@@ -92,7 +102,10 @@ test("a release holds its sagas and steps; the queue leaves saga tickets out", (
   expect(b.queue.before.map((x) => x.n)).toEqual([50]);
   expect(b.queue.after.map((x) => x.n)).toEqual([60]);
   expect(b.queue.hold.map((x) => x.n)).toEqual([70]);
-  expect(b.laterSagas.map((s) => s.tickets.map((x) => x.n))).toEqual([[81]]);
+  expect(b.ifReady.map((s) => s.tickets.map((x) => x.n))).toEqual([[81]]);
+  expect(b.afterRelease.map((s) => s.tickets.map((x) => x.n))).toEqual([
+    [83, 84],
+  ]);
   expect(b.waiting.map((x) => x.n)).toEqual([90]);
 });
 
