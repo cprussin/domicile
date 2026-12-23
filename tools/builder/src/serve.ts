@@ -78,6 +78,7 @@ const requestChannels = () => {
   // Vite buffers an error or reload sent while no page is connected, so a
   // page that connects late still hears it. This does the same.
   let buffered: HotPayload | undefined;
+  let failing = false;
 
   const write = (response: ServerResponse, payload: HotPayload): void => {
     response.write(`${JSON.stringify(payload)}\n`);
@@ -153,6 +154,11 @@ const requestChannels = () => {
         listeners.set(event, set);
       },
       send: (payload: HotPayload) => {
+        failing =
+          payload.type === "error" ||
+          (failing &&
+            payload.type !== "update" &&
+            payload.type !== "full-reload");
         if (
           connections.size === 0 &&
           (payload.type === "error" || payload.type === "full-reload")
@@ -174,7 +180,14 @@ const requestChannels = () => {
     connections.clear();
   };
 
-  return { channel, connect, disconnect, receive };
+  return {
+    channel,
+    connect,
+    disconnect,
+    /** Whether the page was last sent an error, and nothing that clears it. */
+    failing: () => failing,
+    receive,
+  };
 };
 
 /**
@@ -361,6 +374,23 @@ const devModule = (entry: string): Plugin => {
   };
 };
 
+/**
+ * Reloads a page that is `failing` once a module it couldn't load changes.
+ * Vite sends nothing for a module it never managed to read, so one broken
+ * since the start would stay on the page after its fix.
+ */
+const reloadOnFix = (failing: () => boolean): Plugin => ({
+  hotUpdate({ modules }) {
+    if (
+      failing() &&
+      modules.some(({ isSelfAccepting }) => isSelfAccepting === undefined)
+    ) {
+      this.environment.hot.send({ type: "full-reload" });
+    }
+  },
+  name: "domicile:reload-on-fix",
+});
+
 /** Answer the page's HMR requests; anything else goes to Vite. */
 const hmrRoutes =
   (hmr: ReturnType<typeof requestChannels>) =>
@@ -511,6 +541,7 @@ export const serve = async ({
         fromDomicile(domicile),
         stylesheets(project),
         hmrOverRequests(),
+        reloadOnFix(hmr.failing),
       ],
       // Plugins ask Vite to prebundle React by name, which it looks up from the
       // project, where it may not be installed. It is Domicile's, as in a build.
