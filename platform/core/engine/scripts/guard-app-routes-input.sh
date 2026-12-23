@@ -50,9 +50,13 @@
 #   pointer_button  term 272 up     the release off the window still reaches
 #                                    the client that had the press
 #   pointer_leave   term
+#   pointer_motion  menu 20,20
+#   focus_app       term            a press that removes `menu`: its client
+#                                    never hears it, and the release, on the
+#                                    page, does not end the engine (#3968)
 #
 # and the page heard `domicile-focus-requested`, cancelable and bubbling, for
-# `term` three times, and `domicile-key-delivered`, bubbling, for `term` twice:
+# `term` four times, and `domicile-key-delivered`, bubbling, for `term` twice:
 # the keys, not their releases.
 #
 # The page also makes input up: before the drive it dispatches every kind of
@@ -273,12 +277,15 @@ wanted = [
     "pointer_motion term 550.0,-200.0",
     "pointer_button term 272 up",
     "pointer_leave term",
+    # The page removes `menu` as it asks, so nothing holds the press.
+    "pointer_motion menu 20.0,20.0",
+    "focus_app term",
 ]
 asked = page.count('"GUARD focus-requested term bubbles=true cancelable=true"')
 if '"GUARD keydown KeyA"' not in page:
     print("the page never heard the key (%s), so the harness delivered no key event and the key lines decide nothing" % page)
-elif asked != 3:
-    print("the page heard %d cancelable, bubbling `domicile-focus-requested` for term where the three presses owed three (%s)" % (asked, page))
+elif asked != 4:
+    print("the page heard %d cancelable, bubbling `domicile-focus-requested` for term where the four presses owed four (%s)" % (asked, page))
 elif page.count('"GUARD key-delivered') != 2 or page.count('"GUARD key-delivered term bubbles=true"') != 2:
     print("the page heard `domicile-key-delivered` other than twice, bubbling, for term, where the two keys owed one each (%s)" % page)
 elif re.findall(r'"GUARD made-up (\w+)"', page) != MADE_UP:

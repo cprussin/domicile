@@ -22,6 +22,9 @@
 // its own point (x, y) is drawn at (500 - 2y, 50 + 2x). Its client drew 400x200,
 // twice the element. `menu` is a popup over it, 50x40 at 700,500 and untouched.
 //
+// The second press on `menu` removes it, as a shell does with a window that
+// closes under the pointer.
+//
 // `?kind=div` is the control: the same boxes, as `<div>`s.
 
 const KIND =
@@ -91,7 +94,7 @@ export const HostShell = (_root, desktop) => {
     transformOrigin: "0 0",
     width: "200px",
   });
-  place("menu", {
+  const menu = place("menu", {
     background: "#633",
     height: "40px",
     left: "700px",
@@ -99,10 +102,17 @@ export const HostShell = (_root, desktop) => {
     width: "50px",
   });
 
+  let menuPressed = false;
   document.addEventListener("domicile-focus-requested", (event) => {
     console.log(
       `GUARD focus-requested ${event.detail.appId} bubbles=${event.bubbles} cancelable=${event.cancelable}`,
     );
+    if (event.target === menu) {
+      if (menuPressed) {
+        menu.remove();
+      }
+      menuPressed = true;
+    }
   });
   document.addEventListener("keydown", (event) => {
     console.log(`GUARD keydown ${event.code}`);
