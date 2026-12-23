@@ -5,9 +5,9 @@ import { ModalDialog } from "@domicile-desktop/sdk-component-library/ModalDialog
 import { usePictureUrl } from "@domicile-desktop/sdk-component-library/usePictureUrl";
 import type { KeyboardEvent, PointerEvent } from "react";
 import { useRef, useState } from "react";
-
 import { css } from "../styled-system/css";
 import { flex, grid } from "../styled-system/patterns";
+import { arrowMove } from "./arrow-keys";
 import type { Point } from "./boxes";
 import type { Corners } from "./card-grid";
 import { CARD, measuredPart, PATCHES, patchBox } from "./card-grid";
@@ -209,14 +209,13 @@ const LineUp = ({ files, onCorners, step: { card } }: LineUpProps) => {
     }
   };
   const onKey = (event: KeyboardEvent, index: number) => {
-    const by = ARROWS[event.key];
+    const by = arrowMove(event);
     const corner = corners[index];
     if (by !== undefined && corner !== undefined) {
       event.preventDefault();
-      const step = event.shiftKey ? 10 : 1;
       move(index, {
-        x: corner.x + (by.x * step) / shown.width,
-        y: corner.y + (by.y * step) / shown.height,
+        x: corner.x + by.x / shown.width,
+        y: corner.y + by.y / shown.height,
       });
     }
   };
@@ -318,13 +317,6 @@ const CORNER_NAMES = [
   "Corner by the darkest gray",
   "Corner by the lightest gray",
 ] as const;
-
-const ARROWS: Readonly<Record<string, Point>> = {
-  ArrowDown: { x: 0, y: 1 },
-  ArrowLeft: { x: -1, y: 0 },
-  ArrowRight: { x: 1, y: 0 },
-  ArrowUp: { x: 0, y: -1 },
-};
 
 type CheckProps = {
   measured: CardMeasured;

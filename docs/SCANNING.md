@@ -78,6 +78,15 @@ profile from a scan of an IT8.7 card and the data file its maker gives.
 - The profile is a curve for each of red, green and blue, and a matrix.
 - The difference shown is CIEDE2000: under 2 is hard to see.
 
+### Film stocks
+
+**Add a film…**, under **Film stock**, keeps a film's tint and tones for the
+next roll.
+
+- Click a clear part of the film: a negative's black, or a slide's white.
+  From the keyboard, arrow keys move a cross and Enter picks under it.
+- The other end comes from the selected frame, less its few most extreme tones.
+
 ## Key decisions
 
 - **A service over calling `scanimage`.** The app shows and sets every option a

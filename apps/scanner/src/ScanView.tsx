@@ -5,7 +5,9 @@ import { useCallback, useMemo, useRef, useState } from "react";
 
 import { css } from "../styled-system/css";
 import { flex, grid } from "../styled-system/patterns";
+import { AddFilm } from "./AddFilm";
 import type { Point } from "./boxes";
+import { spotIn } from "./boxes";
 import { ColorCard } from "./ColorCard";
 import { scanCommand } from "./command";
 import { deviceTitle } from "./device";
@@ -14,6 +16,7 @@ import { glassOf, sourcesOf } from "./driver";
 import { ExactArea } from "./ExactArea";
 import { FailureNotice } from "./FailureNotice";
 import { FeederBed } from "./FeederBed";
+import type { Film } from "./films";
 import { Glass } from "./Glass";
 import { Inspector } from "./Inspector";
 import type { Picking } from "./LevelsControl";
@@ -30,22 +33,20 @@ import { ScannedStrip } from "./ScannedStrip";
 import type { KeepUnsaved } from "./save-options";
 import { saveRows } from "./save-options";
 import type { Device, ScannerOption, ScannerService } from "./scanner-service";
-import { PLAIN_LEVELS } from "./settings";
+import { spotColor } from "./spot-color";
 import type { Color } from "./tone-picker";
 import { pickedLevels } from "./tone-picker";
+import { AddingFilm, useAddFilm } from "./useAddFilm";
 import type { Arrange } from "./useArrange";
 import { useColorCard } from "./useColorCard";
 import { findHeading, useKeptFocus } from "./useKeptFocus";
-import { previewRecipe, usePreviewPictures } from "./usePreviewPictures";
+import { usePreviewPictures } from "./usePreviewPictures";
 import { useProfiles } from "./useProfiles";
 import type { Busy, ScanSession } from "./useScanSession";
 import { BusyKind } from "./useScanSession";
 
 /** A paper-sized glass, drawn for a scanner that does not say its size. */
 const SOME_GLASS = { height: 297, width: 216 };
-
-/** The spot of a page a color is picked from, at most this many pixels. */
-const PICK_LONGEST = 1200;
 
 type Props = {
   device: Device;
@@ -59,6 +60,9 @@ type Props = {
   /** Asks for a color card's data file, likewise. */
   chooseCardData: () => Promise<string | undefined>;
   copy: (text: string) => Promise<void>;
+  /** The film stocks the user saved. */
+  films: readonly Film[];
+  onFilms: (films: Film[]) => void;
   ownPresets: readonly Preset[];
   onOwnPresets: (presets: Preset[]) => void;
   /** The pages scanned so far. */
@@ -79,7 +83,9 @@ export const ScanView = ({
   device,
   files,
   keepUnsaved,
+  films,
   onArrange,
+  onFilms,
   onOtherScanner,
   onOwnPresets,
   onScan,
@@ -115,6 +121,19 @@ export const ScanView = ({
     () => [...presetsFor(options), ...ownPresets],
     [options, ownPresets],
   );
+  const reader =
+    preview === undefined
+      ? undefined
+      : { files, preview, readColor, service, settings };
+  const film = useAddFilm({
+    change: session.change,
+    onFilm: (added) => {
+      onFilms([...films, added]);
+    },
+    reader,
+    selected,
+    settings,
+  });
   const profiles = useProfiles(service, fail);
   const [matching, setMatching] = useState(false);
   const card = useColorCard({
@@ -130,6 +149,7 @@ export const ScanView = ({
   });
   const rows = [
     ...optionRows({
+      addFilm: film.start,
       change: session.change,
       chooseProfile: () => {
         chooseProfile().then(
@@ -143,6 +163,7 @@ export const ScanView = ({
           },
         );
       },
+      films,
       matchCard: () => {
         session.dismiss();
         setMatching(true);
@@ -150,6 +171,9 @@ export const ScanView = ({
       options,
       press: session.press,
       profiles: profiles.paths,
+      removeFilm: ({ id }) => {
+        onFilms(films.filter((other) => other.id !== id));
+      },
       setDriver: session.setDriver,
       setDriverAutomatic: session.setDriverAutomatic,
       settings,
@@ -163,50 +187,37 @@ export const ScanView = ({
     ),
   ];
 
-  /** Reads the spot as the levels see it, then sets them by it. */
-  const pick = async ({ channel, tone }: Picking, spot: Point) => {
-    setPicking(undefined);
-    if (preview !== undefined && selected !== undefined) {
-      const { page } = await service.develop(
-        preview.page.path,
-        previewRecipe(
-          {
-            ...settings,
-            brightness: 0,
-            colors: "color",
-            contrast: 0,
-            hue: 0,
-            levels: {
-              all: PLAIN_LEVELS,
-              blue: PLAIN_LEVELS,
-              green: PLAIN_LEVELS,
-              red: PLAIN_LEVELS,
-            },
-            saturation: 0,
-            sharpen: 0,
-          },
-          preview,
-          selected,
-        ),
-        PICK_LONGEST,
-      );
-      const bytes = (await files.read(page.path)).match({
-        Err: (error) => {
-          throw new Error("The picture can't be read", { cause: error });
-        },
-        Ok: (read) => read,
-      });
-      await service.remove([page.path]);
+  /** Sets the levels by the point clicked, if it is on the selected box. */
+  const pick = async ({ channel, tone }: Picking, point: Point) => {
+    const spot = selected === undefined ? undefined : spotIn(selected, point);
+    if (reader !== undefined && selected !== undefined && spot !== undefined) {
+      setPicking(undefined);
       session.change({
         levels: pickedLevels(
           settings.levels,
           channel,
           tone,
-          await readColor(new Uint8Array(bytes), spot),
+          await spotColor(reader, selected, spot),
         ),
       });
     }
   };
+
+  /** What a click on the glass does, or `undefined` to draw boxes. */
+  const clicked = (): ((point: Point) => Promise<void>) | undefined => {
+    if (
+      film.adding === AddingFilm.Clicking &&
+      settings.source === "film" &&
+      reader !== undefined
+    ) {
+      return film.click;
+    } else if (picking === undefined) {
+      return undefined;
+    } else {
+      return (point) => pick(picking, point);
+    }
+  };
+  const click = clicked();
 
   return (
     <div className={layoutStyles}>
@@ -264,6 +275,14 @@ export const ScanView = ({
             onDismiss={session.dismiss}
           />
         )}
+        {film.adding !== undefined && settings.source === "film" && (
+          <AddFilm
+            adding={film.adding}
+            onCancel={film.stop}
+            onSave={film.save}
+            previewed={preview !== undefined}
+          />
+        )}
         {fed ? (
           <FeederBed turning={turning} />
         ) : (
@@ -274,10 +293,10 @@ export const ScanView = ({
             lamp={underWay ? (busy.percent ?? 0) : undefined}
             onDraw={session.draw}
             onPick={
-              picking === undefined
+              click === undefined
                 ? undefined
-                : (spot) => {
-                    pick(picking, spot).catch((error: unknown) => {
+                : (point) => {
+                    click(point).catch((error: unknown) => {
                       fail(error, "Can't read that spot");
                     });
                   }
