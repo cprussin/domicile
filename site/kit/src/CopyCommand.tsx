@@ -1,7 +1,7 @@
 "use client";
 
-import { css } from "../../styled-system/css";
-import { hstack } from "../../styled-system/patterns";
+import { css } from "../styled-system/css";
+import { hstack } from "../styled-system/patterns";
 import { CopyButton } from "./CopyButton";
 
 /**
