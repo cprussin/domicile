@@ -192,7 +192,9 @@ describe("readBattery", () => {
             ),
           )
         ).map((battery) =>
-          battery.map(({ secondsLeft }) => secondsLeft ?? "unknown"),
+          battery.map(
+            ({ secondsLeft }): number | string => secondsLeft ?? "unknown",
+          ),
         ),
       ),
     );
