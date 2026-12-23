@@ -30,7 +30,9 @@ export const HostShell = () => {
   }
   const SETTLE_MS = 1000;
 
-  const button = document.createElement(control ? "input" : "button");
+  const button = control
+    ? document.createElement("input")
+    : document.createElement("button");
   if (!control) {
     button.textContent = "keeps the focus";
   }

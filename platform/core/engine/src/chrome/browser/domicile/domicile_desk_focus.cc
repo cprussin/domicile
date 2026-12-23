@@ -233,7 +233,14 @@ class ShellPageFocus : public content::DomicileFocusOwner,
                     : Kind::kRelease,
         .evdev = static_cast<uint32_t>(ui::KeycodeConverter::DomCodeToEvdevCode(
             static_cast<ui::DomCode>(event.dom_code))),
-        .held = HeldModifiers(event),
+        .modifiers =
+            {.held = HeldModifiers(event),
+             .alt_gr =
+                 (event.GetModifiers() & blink::WebInputEvent::kAltGrKey) != 0,
+             .caps_lock = (event.GetModifiers() &
+                           blink::WebInputEvent::kCapsLockOn) != 0,
+             .num_lock = (event.GetModifiers() &
+                          blink::WebInputEvent::kNumLockOn) != 0},
         .repeat =
             (event.GetModifiers() & blink::WebInputEvent::kIsAutoRepeat) != 0,
         .modifier = ui::KeycodeConverter::IsDomKeyForModifier(
@@ -357,7 +364,8 @@ class ShellPageFocus : public content::DomicileFocusOwner,
   void SendKey(const std::string& window,
                uint32_t keycode,
                bool down,
-               bool delivered) override {
+               bool delivered,
+               const std::optional<KeyModifiers>& modifiers) override {
     // The window hears the key after the pointer input the shell's renderer
     // forwards to windows from before it: the channel holds the key until the
     // renderer says it handled that input, unless the renderer is silent.
@@ -368,13 +376,15 @@ class ShellPageFocus : public content::DomicileFocusOwner,
     }
     ToChannel(base::BindOnce(
                   [](const std::string& window, uint32_t keycode, bool down,
-                     bool delivered, ControlChannel* channel) {
-                    channel->SendKey(window, keycode, down);
+                     bool delivered,
+                     const std::optional<KeyModifiers>& modifiers,
+                     ControlChannel* channel) {
+                    channel->SendKey(window, keycode, down, modifiers);
                     if (delivered) {
                       channel->TellKeyDelivered(window);
                     }
                   },
-                  window, keycode, down, delivered),
+                  window, keycode, down, delivered, modifiers),
               owner_.ShellSilent() ? 0 : mark,
               down ? std::optional(base::TimeTicks::Now() + kLongestReload)
                    : std::nullopt);

@@ -2114,10 +2114,21 @@ void ControlChannel::SendFocus(const std::string& app_id) {
 
 void ControlChannel::SendKey(const std::string& app_id,
                              uint32_t keycode,
-                             bool pressed) {
+                             bool pressed,
+                             const std::optional<KeyModifiers>& modifiers) {
   base::DictValue message = ForApp("key", app_id);
   message.Set("keycode", static_cast<int>(keycode));
   message.Set("pressed", pressed);
+  if (modifiers) {
+    message.Set("modifiers", base::DictValue()
+                                 .Set("alt", modifiers->held.alt)
+                                 .Set("alt_gr", modifiers->alt_gr)
+                                 .Set("caps_lock", modifiers->caps_lock)
+                                 .Set("ctrl", modifiers->held.ctrl)
+                                 .Set("logo", modifiers->held.meta)
+                                 .Set("num_lock", modifiers->num_lock)
+                                 .Set("shift", modifiers->held.shift));
+  }
   SendMessage(std::move(message));
 }
 

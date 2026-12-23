@@ -42,6 +42,17 @@ struct Modifiers {
   friend bool operator==(const Modifiers&, const Modifiers&) = default;
 };
 
+// The modifiers a native window hears with a key: `Modifiers`, and those only a
+// layout reads.
+struct KeyModifiers {
+  Modifiers held;
+  bool alt_gr = false;
+  bool caps_lock = false;
+  bool num_lock = false;
+
+  friend bool operator==(const KeyModifiers&, const KeyModifiers&) = default;
+};
+
 // A shell page, identified by render process id and frame id. Plain ints
 // rather than content's id keep this a //base target that unit tests can build
 // without a browser.

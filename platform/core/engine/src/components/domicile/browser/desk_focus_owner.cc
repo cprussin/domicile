@@ -308,7 +308,8 @@ bool DeskFocusOwner::TakeKey(const KeyEvent& event) {
     return char_taken_ || event.time < lock_changed_ ||
            (char_target_ != 0 && char_target_ != target);
   }
-  registry_->SetModifiers(event.held);
+  const Modifiers& held = event.modifiers.held;
+  registry_->SetModifiers(held);
   const bool pressed = event.kind == KeyEvent::Kind::kPress;
   if (pressed && event.time < lock_changed_) {
     char_taken_ = true;
@@ -321,8 +322,7 @@ bool DeskFocusOwner::TakeKey(const KeyEvent& event) {
     }
     return false;
   }
-  const Chord chord{event.evdev, event.held.alt, event.held.ctrl,
-                    event.held.shift, event.held.meta};
+  const Chord chord{event.evdev, held.alt, held.ctrl, held.shift, held.meta};
   const WindowKeys::Key key{
       .keycode = event.evdev,
       .pressed = pressed,
@@ -350,7 +350,18 @@ bool DeskFocusOwner::TakeKey(const KeyEvent& event) {
     registry_->Release(chord, key.modifier, client_->ShellPage());
   }
   if (decision.route == WindowKeys::Route::kWindow) {
-    client_->SendKey(decision.window, key.keycode, pressed, decision.delivered);
+    // A modifier pressed while a page had the keys never reached the
+    // compositor, so a key says those held. A modifier's own press says what
+    // it does to the others by itself, and a release follows its press.
+    client_->SendKey(decision.window, key.keycode, pressed, decision.delivered,
+                     pressed && !key.modifier ? std::optional(event.modifiers)
+                                              : std::nullopt);
+  } else if (decision.route == WindowKeys::Route::kPage && !pressed &&
+             key.modifier && !window.empty()) {
+    // A key typed since may have had the compositor hold this one for the
+    // window.
+    client_->SendKey(window, key.keycode, /*down=*/false, /*delivered=*/false,
+                     event.modifiers);
   }
   bool taken = decision.route != WindowKeys::Route::kPage;
   uint64_t target = 0;
@@ -455,7 +466,8 @@ void DeskFocusOwner::FocusLeft() {
 
 void DeskFocusOwner::LetGo() {
   for (const auto& [keycode, window] : keys_.LetGo()) {
-    client_->SendKey(window, keycode, /*down=*/false, /*delivered=*/false);
+    client_->SendKey(window, keycode, /*down=*/false, /*delivered=*/false,
+                     std::nullopt);
   }
   registry_->SetModifiers(Modifiers());
 }

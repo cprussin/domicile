@@ -1070,7 +1070,7 @@ TEST_F(ControlChannelTest, TheOwnersFocusReachesTheCompositorOnly) {
   ControlChannel* channel = ControlChannel::ForPage(Page{});
   ASSERT_NE(channel, nullptr);
   channel->SendFocus("app-1");
-  channel->SendKey("app-1", 30, true);
+  channel->SendKey("app-1", 30, true, std::nullopt);
   channel->SendFocus("");
 
   EXPECT_EQ(Heard(), R"({"app_id":"app-1","type":"focus_app"})");
@@ -1078,6 +1078,25 @@ TEST_F(ControlChannelTest, TheOwnersFocusReachesTheCompositorOnly) {
   EXPECT_EQ(Heard(), R"({"type":"focus_chrome"})");
   EXPECT_TRUE(heard.empty());
   SetDeskFocusSink(DeskFocusSink());
+}
+
+// A key says which modifiers are held where the compositor may not know.
+TEST_F(ControlChannelTest, AKeysModifiersReachTheCompositor) {
+  control_->SetClient(client_.BindRemote());
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(), kHello);
+
+  ControlChannel* channel = ControlChannel::ForPage(Page{});
+  ASSERT_NE(channel, nullptr);
+  channel->SendKey(
+      "app-1", 30, true,
+      KeyModifiers{.held = {.shift = true, .meta = true},
+                   .caps_lock = true,
+                   .num_lock = true});
+  EXPECT_EQ(Heard(),
+            R"({"app_id":"app-1","keycode":30,"modifiers":{"alt":false,)"
+            R"("alt_gr":false,"caps_lock":true,"ctrl":false,"logo":true,)"
+            R"("num_lock":true,"shift":true},"pressed":true,"type":"key"})");
 }
 
 // A key that waits for a mark reaches the compositor after the pointer input
@@ -1089,7 +1108,7 @@ TEST_F(ControlChannelTest, AKeyWaitsForTheMarkOfThePointerInputBeforeIt) {
 
   ControlChannel::QueueFromOwner(
       Page{}, 1, base::BindOnce([](ControlChannel* channel) {
-        channel->SendKey("app-1", 30, true);
+        channel->SendKey("app-1", 30, true, std::nullopt);
       }));
   ControlChannel::QueueFromOwner(
       Page{}, 0, base::BindOnce([](ControlChannel* channel) {
@@ -1116,7 +1135,7 @@ TEST_F(ControlChannelTest, AKeyWhoseMarkNeverComesGoesInTime) {
 
   ControlChannel::QueueFromOwner(
       Page{}, 7, base::BindOnce([](ControlChannel* channel) {
-        channel->SendKey("app-1", 30, true);
+        channel->SendKey("app-1", 30, true, std::nullopt);
       }));
   ControlChannel::TakeOwnerSends(Page{});
   EXPECT_EQ(Heard(),
@@ -1133,7 +1152,7 @@ TEST_F(ControlChannelTest, AKeyWaitingForAMarkGoesAsItsDocumentDoes) {
   const auto type = [](uint32_t keycode) {
     return base::BindOnce(
         [](uint32_t keycode, ControlChannel* channel) {
-          channel->SendKey("app-1", keycode, true);
+          channel->SendKey("app-1", keycode, true, std::nullopt);
         },
         keycode);
   };
@@ -1159,7 +1178,7 @@ TEST_F(ControlChannelTest, KeysSentWithNoChannelWaitForTheNextOne) {
   const auto type = [](uint32_t keycode, bool pressed) {
     return base::BindOnce(
         [](uint32_t keycode, bool pressed, ControlChannel* channel) {
-          channel->SendKey("app-1", keycode, pressed);
+          channel->SendKey("app-1", keycode, pressed, std::nullopt);
         },
         keycode, pressed);
   };
@@ -1193,7 +1212,7 @@ TEST_F(ControlChannelTest, AQueuedKeyGoesBeforeThePagesNextMessage) {
 
   ControlChannel::QueueFromOwner(
       Page{}, 0, base::BindOnce([](ControlChannel* channel) {
-        channel->SendKey("app-1", 30, false);
+        channel->SendKey("app-1", 30, false, std::nullopt);
       }));
   control_->PointerButton("app-1", 272, false);
   control_.FlushForTesting();

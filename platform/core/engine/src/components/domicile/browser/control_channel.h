@@ -332,7 +332,10 @@ class ControlChannel : public mojom::ControlChannel {
   // keyboard, or the shell (empty), and does not tell the owner back.
   void SendFocus(const std::string& app_id);
   // From the owner: a key for `app_id`'s window.
-  void SendKey(const std::string& app_id, uint32_t keycode, bool pressed);
+  void SendKey(const std::string& app_id,
+               uint32_t keycode,
+               bool pressed,
+               const std::optional<KeyModifiers>& modifiers);
   // From the owner: tells the page that `app_id`'s window got a key press
   // that types.
   void TellKeyDelivered(const std::string& app_id);

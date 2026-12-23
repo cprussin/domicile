@@ -557,10 +557,14 @@ const warpedTo = (): readonly [x: number, y: number] => {
 const userHolds = (held: { meta?: boolean; shift?: boolean }): void => {
   act(() => {
     domicile.fake.set({
-      altKey: false,
-      ctrlKey: false,
-      metaKey: held.meta ?? false,
-      shiftKey: held.shift ?? false,
+      keyboard: {
+        modifiers: {
+          alt: false,
+          ctrl: false,
+          meta: held.meta ?? false,
+          shift: held.shift ?? false,
+        },
+      },
     });
   });
 };

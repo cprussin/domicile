@@ -50,10 +50,12 @@ class DeskFocusOwner {
     // method leaves them alone then: the window has the compositor's.
     virtual void TellWindowHasKeys(bool has) = 0;
     // `window` hears a key. `delivered`: the shell hears that it typed.
+    // `modifiers`: those held with it, where the compositor may not know them.
     virtual void SendKey(const std::string& window,
                          uint32_t keycode,
                          bool down,
-                         bool delivered) = 0;
+                         bool delivered,
+                         const std::optional<KeyModifiers>& modifiers) = 0;
     // A press of key `key` goes to the shell's own document, which may answer
     // it by asking for the keys. The client asks the shell's renderer for a
     // mark after the key, and calls `EventHandled(key)` once the page says
@@ -84,7 +86,7 @@ class DeskFocusOwner {
     // The Linux evdev code, or 0: no window can hear the key.
     uint32_t evdev = 0;
     // The modifiers held once the key went down or came up.
-    Modifiers held;
+    KeyModifiers modifiers;
     // A press the platform repeats while the key is held.
     bool repeat = false;
     // Whether the layout makes the key a modifier.

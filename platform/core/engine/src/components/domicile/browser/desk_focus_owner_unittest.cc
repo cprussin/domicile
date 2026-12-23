@@ -163,6 +163,16 @@ class World : public DeskFocusOwner::Client {
     }
   }
 
+  // Each key a window heard, with the modifiers said with it.
+  struct WindowKey {
+    uint32_t keycode;
+    bool down;
+    std::optional<KeyModifiers> modifiers;
+
+    friend bool operator==(const WindowKey&, const WindowKey&) = default;
+  };
+  const std::vector<WindowKey>& window_keys() const { return window_keys_; }
+
   const std::map<size_t, std::vector<Where>>& delivered() const {
     return delivered_;
   }
@@ -305,7 +315,9 @@ class World : public DeskFocusOwner::Client {
   void SendKey(const std::string& window,
                uint32_t keycode,
                bool down,
-               bool delivered) override {
+               bool delivered,
+               const std::optional<KeyModifiers>& modifiers) override {
+    window_keys_.push_back({keycode, down, modifiers});
     if (locked_ && down) {
       locked_sends_.push_back(window);
     }
@@ -401,6 +413,7 @@ class World : public DeskFocusOwner::Client {
   std::map<size_t, base::TimeTicks> typed_;
   std::set<size_t> crossed_lock_;
   std::vector<std::string> locked_sends_;
+  std::vector<WindowKey> window_keys_;
   int waited_ = 0;
   std::vector<std::string> told_;
   std::optional<std::string> last_told_;
@@ -816,17 +829,17 @@ class Interleaving {
     if (keycode == kA) {
       switch (Pick(4)) {
         case 0:
-          event.held.alt = true;
+          event.modifiers.held.alt = true;
           break;
         case 1:
-          event.held.ctrl = true;
+          event.modifiers.held.ctrl = true;
           break;
       }
     }
     held_[keycode] = keys_;
     Log() << "key " << keys_ << " presses " << keycode
-          << (event.held.alt ? " with alt" : "")
-          << (event.held.ctrl ? " with ctrl" : "");
+          << (event.modifiers.held.alt ? " with alt" : "")
+          << (event.modifiers.held.ctrl ? " with ctrl" : "");
     Key(event);
   }
 
@@ -1136,7 +1149,7 @@ TEST(DeskFocusOwnerTest, AHeldChordCarriesItsOwnSerial) {
   const DeskFocus::Serial press = world.owner().PressStarted();
   world.Type(0, KeyEvent{.kind = KeyEvent::Kind::kPress,
                          .evdev = kA,
-                         .held = Modifiers{.ctrl = true}});
+                         .modifiers = {.held = Modifiers{.ctrl = true}}});
   const DeskFocus::Serial chord = DeskSerial::Current();
   world.owner().PressStarted();
   world.Land(press, Landed::kNowhere);
@@ -1315,9 +1328,19 @@ TEST(DeskFocusOwnerTest, AKeyAPressHeldWaitsForTheInputBeforeIt) {
 
 constexpr KeyEvent kCtrlA{.kind = KeyEvent::Kind::kPress,
                           .evdev = kA,
-                          .held = Modifiers{.ctrl = true}};
+                          .modifiers = {.held = Modifiers{.ctrl = true}}};
 constexpr KeyEvent kB{.kind = KeyEvent::Kind::kPress, .evdev = kA + 1};
 constexpr KeyEvent kC{.kind = KeyEvent::Kind::kPress, .evdev = kA + 2};
+
+// Types in the window "term", then clicks a page.
+void ClickAPageAfterTypingInAWindow(World& world) {
+  world.owner().Requested("term", 0);
+  world.Type(0, kB);
+  ASSERT_EQ(world.delivered().at(0).front(),
+            (Where{.to = Where::To::kWindow, .window = "term"}));
+  const DeskFocus::Serial press = world.owner().PressStarted();
+  world.Land(press, Landed::kGuest);
+}
 
 // Meta+2 in a window and a key typed at once: the key waits until the shell
 // handled the chord, and goes where the shell's ask sent the keys.
@@ -1524,12 +1547,7 @@ TEST(DeskFocusOwnerTest, AChordThatMovesTheFocusIsStillLetGo) {
 // hears no repeat of a press it never had, and the window hears the release.
 TEST(DeskFocusOwnerTest, ARepeatGoesOnlyWhereThePressWent) {
   World world;
-  world.owner().Requested("term", 0);
-  world.Type(0, kB);
-  ASSERT_EQ(world.delivered().at(0).front(),
-            (Where{.to = Where::To::kWindow, .window = "term"}));
-  const DeskFocus::Serial press = world.owner().PressStarted();
-  world.Land(press, Landed::kGuest);
+  ASSERT_NO_FATAL_FAILURE(ClickAPageAfterTypingInAWindow(world));
   world.Type(
       1, KeyEvent{
              .kind = KeyEvent::Kind::kPress, .evdev = kA + 1, .repeat = true});
@@ -1549,12 +1567,7 @@ TEST(DeskFocusOwnerTest, ARepeatGoesOnlyWhereThePressWent) {
 // that still comes reaches no page, which never heard the press.
 TEST(DeskFocusOwnerTest, AReleaseLetGoForAWindowReachesNoPage) {
   World world;
-  world.owner().Requested("term", 0);
-  world.Type(0, kB);
-  ASSERT_EQ(world.delivered().at(0).front(),
-            (Where{.to = Where::To::kWindow, .window = "term"}));
-  const DeskFocus::Serial press = world.owner().PressStarted();
-  world.Land(press, Landed::kGuest);
+  ASSERT_NO_FATAL_FAILURE(ClickAPageAfterTypingInAWindow(world));
   world.owner().FocusLeft();
   ASSERT_EQ(world.released(),
             (std::vector<std::pair<std::string, uint32_t>>{{"term", kA + 1}}));
@@ -1734,7 +1747,7 @@ TEST(DeskFocusOwnerTest, TheShellHearsTheModifiersHeldWhereverTheKeysGo) {
   constexpr uint32_t kLeftMeta = 125;
   constexpr KeyEvent kDown{.kind = KeyEvent::Kind::kPress,
                            .evdev = kLeftMeta,
-                           .held = kMeta,
+                           .modifiers = {.held = kMeta},
                            .modifier = true};
   constexpr KeyEvent kUp{
       .kind = KeyEvent::Kind::kRelease, .evdev = kLeftMeta, .modifier = true};
@@ -1749,12 +1762,71 @@ TEST(DeskFocusOwnerTest, TheShellHearsTheModifiersHeldWhereverTheKeysGo) {
   }
 }
 
+constexpr KeyModifiers kShiftAndCaps{.held = {.shift = true},
+                                     .caps_lock = true};
+constexpr uint32_t kLeftShift = 42;
+
+// The compositor heard no key the shell's page had: the window's next key says
+// what is held, and so does the release of a modifier the page heard go down.
+TEST(DeskFocusOwnerTest, AWindowsKeySaysTheModifiersPressedInThePage) {
+  World world;
+  world.Type(0, KeyEvent{.kind = KeyEvent::Kind::kPress,
+                         .evdev = kLeftShift,
+                         .modifiers = kShiftAndCaps,
+                         .modifier = true});
+  EXPECT_TRUE(world.window_keys().empty());
+  world.owner().Requested("term", 0);
+  world.Type(1, KeyEvent{.kind = KeyEvent::Kind::kPress,
+                         .evdev = kB.evdev,
+                         .modifiers = kShiftAndCaps});
+  world.Type(2, KeyEvent{.kind = KeyEvent::Kind::kRelease,
+                         .evdev = kB.evdev,
+                         .modifiers = kShiftAndCaps});
+  constexpr KeyModifiers kCaps{.caps_lock = true};
+  world.Type(3, KeyEvent{.kind = KeyEvent::Kind::kRelease,
+                         .evdev = kLeftShift,
+                         .modifiers = kCaps,
+                         .modifier = true});
+  EXPECT_EQ(world.window_keys(),
+            std::vector<World::WindowKey>({
+                {.keycode = kB.evdev, .down = true, .modifiers = kShiftAndCaps},
+                {.keycode = kB.evdev, .down = false},
+                {.keycode = kLeftShift, .down = false, .modifiers = kCaps},
+            }));
+}
+
+// Its press alone says what it does: Caps Lock turns off only as it comes up.
+TEST(DeskFocusOwnerTest, AModifierPressedInAWindowSaysNoOthers) {
+  World world;
+  world.owner().Requested("term", 0);
+  world.Type(0, KeyEvent{.kind = KeyEvent::Kind::kPress,
+                         .evdev = kLeftShift,
+                         .modifiers = kShiftAndCaps,
+                         .modifier = true});
+  world.Type(1, KeyEvent{.kind = KeyEvent::Kind::kRelease,
+                         .evdev = kLeftShift,
+                         .modifier = true});
+  EXPECT_EQ(world.window_keys(), std::vector<World::WindowKey>({
+                                     {.keycode = kLeftShift, .down = true},
+                                     {.keycode = kLeftShift, .down = false},
+                                 }));
+}
+
+// With no window at the keyboard there is nothing to let go of.
+TEST(DeskFocusOwnerTest, AModifierReleasedInThePageReachesNoWindow) {
+  World world;
+  world.Type(0, KeyEvent{.kind = KeyEvent::Kind::kRelease,
+                         .evdev = kLeftShift,
+                         .modifier = true});
+  EXPECT_TRUE(world.window_keys().empty());
+}
+
 // The key's release goes to whatever took the focus, so the shell would take
 // it for held until the next key.
 TEST(DeskFocusOwnerTest, NoModifierIsHeldOnceThePageLosesFocus) {
   constexpr KeyEvent kAltDown{.kind = KeyEvent::Kind::kPress,
                               .evdev = 56,
-                              .held = Modifiers{.alt = true},
+                              .modifiers = {.held = Modifiers{.alt = true}},
                               .modifier = true};
   World world;
   world.owner().Requested("term", 0);
