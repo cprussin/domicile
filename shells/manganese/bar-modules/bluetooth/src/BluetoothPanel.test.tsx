@@ -154,8 +154,9 @@ describe("BluetoothPanel", () => {
       );
 
       expect(await logged).toStrictEqual([
+        "[bluetooth]",
         "BlueZ refused to start scanning",
-        refused,
+        JSON.stringify(refused),
       ]);
     });
 

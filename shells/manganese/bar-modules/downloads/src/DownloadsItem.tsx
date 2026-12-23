@@ -1,5 +1,6 @@
 import type { Download } from "@domicile-desktop/sdk/desktop/downloads";
 import { DownloadState } from "@domicile-desktop/sdk/desktop/downloads";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { AnimatedCheckIcon } from "@domicile-desktop/sdk-component-library/AnimatedCheckIcon";
 import { AnimatedCloseIcon } from "@domicile-desktop/sdk-component-library/AnimatedCloseIcon";
 import { AnimatedDownloadIcon } from "@domicile-desktop/sdk-component-library/AnimatedDownloadIcon";
@@ -34,6 +35,8 @@ import { downloadProgress, timeLeft } from "./download-progress";
 import { FileKind, fileKind } from "./file-kind";
 import { ItemPhase, useFinish } from "./useFinish";
 import { useSecondsLeft } from "./useSecondsLeft";
+
+const log = logger("downloads");
 
 /** What opening a file came to. */
 export enum OpenResult {
@@ -258,8 +261,7 @@ const DownloadsPanel = ({
         }
       },
       (error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-        console.error(`Failed to open ${download.path}`, error);
+        log.error(`Failed to open ${download.path}`, error);
       },
     );
   };

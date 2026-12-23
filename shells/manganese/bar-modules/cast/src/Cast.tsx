@@ -5,6 +5,7 @@ import type {
   Cast as Running,
 } from "@domicile-desktop/sdk/cast";
 import { CastMode } from "@domicile-desktop/sdk/cast";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { List, ListRow } from "@domicile-desktop/sdk-component-library/ListRow";
 import { Panel } from "@domicile-desktop/sdk-component-library/Panel";
@@ -15,6 +16,8 @@ import { Tooltip } from "@domicile-desktop/sdk-component-library/Tooltip";
 import { TelevisionSimpleIcon } from "@phosphor-icons/react/dist/ssr/TelevisionSimple";
 import { useEffect, useState } from "react";
 import { barButton } from "../styled-system/patterns";
+
+const log = logger("cast");
 
 type Props = {
   /** What finds TVs and sends to them. */
@@ -96,8 +99,7 @@ const CastPanel = ({
       },
       (error: unknown) => {
         setPending(undefined);
-        // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-        console.error(`Failed to cast to ${target.name}`, error);
+        log.error(`Failed to cast to ${target.name}`, error);
       },
     );
   };

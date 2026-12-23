@@ -2,11 +2,14 @@
 
 import type { Result } from "@cprussin/option-result";
 import type { Files } from "@domicile-desktop/sdk/desktop/files";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 
 import { listDirectory } from "./list-directory";
 import type { UserPlace } from "./user-folders";
 import { userFoldersIn } from "./user-folders";
+
+const log = logger("file-picker");
 
 /** What the picker does to folders, by absolute path. */
 export type Folders = {
@@ -58,8 +61,7 @@ const watchDirectory = (
     stopped: false,
   };
   follow(files, path, watching, changed).catch((error: unknown) => {
-    // biome-ignore lint/suspicious/noConsole: reports a watch that broke
-    console.error("The file picker's directory watch broke", error);
+    log.error("The file picker's directory watch broke", error);
   });
   return () => {
     watching.stopped = true;
@@ -78,8 +80,7 @@ const follow = async (
 ): Promise<void> => {
   const watch = (await files.watch(path)).match({
     Err: (error) => {
-      // biome-ignore lint/suspicious/noConsole: reports a watch that could not start
-      console.error("The file picker could not watch a directory", error);
+      log.error("The file picker could not watch a directory", error);
       return undefined;
     },
     Ok: (started) => started,

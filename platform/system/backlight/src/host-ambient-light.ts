@@ -1,6 +1,9 @@
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { Listening } from "@domicile-desktop/sdk/system";
 import { watchAmbientLight } from "./watch-ambient-light";
+
+const log = logger("brightness");
 
 /**
  * Calls `onLux` with the room's light now and after each change, and returns
@@ -51,6 +54,5 @@ const readEach = async (
 };
 
 const logFailure = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: the desk has nowhere else to say it
-  console.error("could not read the ambient light sensor", error);
+  log.error("could not read the ambient light sensor", error);
 };

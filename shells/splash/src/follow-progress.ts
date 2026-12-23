@@ -1,7 +1,10 @@
 // Polls the `progress.json` that `domicile` writes beside the splash.
 
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { Progress } from "./progress";
 import { progressSchema } from "./progress";
+
+const log = logger("splash");
 
 /** How often to read the progress. Fast enough that a step never lags. */
 const POLL_MS = 150;
@@ -53,6 +56,5 @@ const readProgress = async (): Promise<unknown> => {
 };
 
 const logToConsole = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: the splash has nowhere else to report a read it will retry
-  console.error("could not read the build's progress", error);
+  log.error("could not read the build's progress", error);
 };

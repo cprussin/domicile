@@ -43,8 +43,7 @@ export const followBus = <T extends NonNullable<unknown>>(
     }
   };
   follow(domicile, match, read, watch, report, log).catch((error: unknown) => {
-    // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-    console.error("Failed to watch the network", error);
+    log.error("Failed to watch the network", error);
   });
   return () => {
     watch.stop();

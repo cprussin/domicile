@@ -1,7 +1,10 @@
 import type { Result } from "@cprussin/option-result";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 
 import type { Release } from "./portal-inhibit";
+
+const log = logger("idle-inhibitor");
 
 /** Where the bar's idle inhibitor is. */
 export enum Inhibiting {
@@ -129,6 +132,5 @@ const State = {
 type State = ReturnType<(typeof State)[keyof typeof State]>;
 
 const logFailure: LogFailure = (doing, error) => {
-  // biome-ignore lint/suspicious/noConsole: the bar has nowhere else to say it
-  console.error(`could not ${doing} the idle inhibitor`, error);
+  log.error(`could not ${doing} the idle inhibitor`, error);
 };

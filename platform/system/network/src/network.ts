@@ -5,12 +5,15 @@
 
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { hasOwner } from "./has-owner";
 import { watchIwd } from "./iwd";
 import type { Network, NetworkDesktop } from "./network-state";
 import { watchNetworkManager } from "./networkmanager";
 import { watchWpaSupplicant } from "./wpa-supplicant";
+
+const log = logger("network");
 
 export type { Network, NetworkDesktop } from "./network-state";
 export { Connectivity, Link, LinkKind } from "./network-state";
@@ -53,8 +56,7 @@ export const watchNetwork = (
       }
     })
     .catch((error: unknown) => {
-      // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-      console.error("Failed to find a network service", error);
+      log.error("Failed to find a network service", error);
     });
   return () => {
     watch.stopped = true;

@@ -27,8 +27,9 @@ describe("ask", () => {
     await asking;
 
     expect(logged).toHaveBeenCalledWith(
+      "[volume]",
       "the sound server refused the mixer",
-      AudioError.Refused("No such entity"),
+      JSON.stringify(AudioError.Refused("No such entity")),
     );
   });
 

@@ -4,12 +4,15 @@
 
 import type { Result } from "@cprussin/option-result";
 import type { Files } from "@domicile-desktop/sdk/desktop/files";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type {
   Listened,
   Listening,
   SystemError,
 } from "@domicile-desktop/sdk/system";
 import { WatchState } from "@domicile-desktop/sdk/system";
+
+const log = logger("sdk");
 
 /** The calls {@link followDevices} makes. */
 export type DevicesDesktop = {
@@ -65,12 +68,7 @@ export const followDevices = <T extends NonNullable<unknown>>(
   });
   const clock: { stop: (() => void) | undefined } = { stop: undefined };
   const fallBack = (why: unknown) => {
-    // biome-ignore lint/suspicious/noConsole: surfacing a lost watch
-    console.error(
-      "Can't watch the hardware; reading on a timer",
-      subsystems,
-      why,
-    );
+    log.error("Can't watch the hardware; reading on a timer", subsystems, why);
     if (!watch.stopped) {
       clock.stop = every(FALLBACK_MS, reread);
     }
@@ -97,8 +95,7 @@ const coalesced = (task: () => Promise<void>): (() => Promise<void>) => {
       try {
         await task();
       } catch (error) {
-        // biome-ignore lint/suspicious/noConsole: a read that throws is a bug
-        console.error("Failed to read the hardware", error);
+        log.error("Failed to read the hardware", error);
       }
     } while (state.again);
     state.running = undefined;

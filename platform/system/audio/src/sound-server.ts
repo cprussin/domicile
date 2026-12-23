@@ -9,6 +9,7 @@
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import type { Processes } from "@domicile-desktop/sdk/desktop/processes";
+import { logger } from "@domicile-desktop/sdk/logger";
 
 import { Asked } from "./asked";
 import type { Audio, AudioDevice, Meter } from "./audio";
@@ -18,6 +19,8 @@ import { meters } from "./meters";
 import { Request } from "./request";
 import { requestQueue } from "./request-queue";
 import { readServer, watchAudio } from "./watch-audio";
+
+const log = logger("audio");
 
 /** The calls this library makes. */
 export type AudioDesktop = {
@@ -151,6 +154,5 @@ const mutedLinks = (device: AudioDevice): string[] =>
   device.through.filter((link) => link.muted).map((link) => link.id);
 
 const warn: Report = (message, detail) => {
-  // biome-ignore lint/suspicious/noConsole: background failures have no caller to return to
-  console.warn(message, detail);
+  log.warn(message, detail);
 };

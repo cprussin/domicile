@@ -1,7 +1,10 @@
+import { logger } from "@domicile-desktop/sdk/logger";
 import { useEffect, useState } from "react";
 
 import type { Folders } from "./folders";
 import type { UserPlace } from "./user-folders";
+
+const log = logger("file-picker");
 
 /**
  * The user's standard folders under `home`, for the sidebar: none until they
@@ -23,11 +26,7 @@ export const useUserFolders = (
         }
       })
       .catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: the sidebar still offers the home and the computer
-        console.error(
-          "The file picker could not find the user's folders",
-          error,
-        );
+        log.error("The file picker could not find the user's folders", error);
       });
     return () => {
       current = false;

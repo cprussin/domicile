@@ -1,3 +1,4 @@
+import { logger } from "@domicile-desktop/sdk/logger";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import type { Point } from "@domicile-desktop/sdk-component-library/ContextMenu";
 import { ContextMenu } from "@domicile-desktop/sdk-component-library/ContextMenu";
@@ -9,6 +10,8 @@ import { useState } from "react";
 import { css } from "../styled-system/css";
 import type { PageHistoryChoice, PageHistoryEntry } from "./page-history";
 import { useLongPress } from "./useLongPress";
+
+const log = logger("browser");
 
 /** How many pages a menu lists, as Chrome's. */
 const MENU_LENGTH = 12;
@@ -70,8 +73,7 @@ export const HistoryButton = ({
           });
         })
         .catch((error: unknown) => {
-          // biome-ignore lint/suspicious/noConsole: the menu stays shut; the button still steps
-          console.error(`Couldn't list the ${label} history`, error);
+          log.error(`Couldn't list the ${label} history`, error);
         });
       return true;
     }

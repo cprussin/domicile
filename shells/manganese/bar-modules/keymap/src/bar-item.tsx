@@ -1,10 +1,13 @@
 import { KeymapChoice } from "@domicile-desktop/sdk/keymap-choice";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
 import { use, useCallback } from "react";
 
 import { deskKeymaps } from "./desk-keymaps";
 import { Keymap as Item } from "./Keymap";
 import { KeymapOptionsContext } from "./keymap-options";
+
+const log = logger("keymap");
 
 /**
  * The keymap the desktop types on, and a list to switch it. Shows only for a
@@ -35,6 +38,5 @@ export const Keymap = () => {
 };
 
 const logFailure = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: the item shows the keymap the desktop kept
-  console.error("could not switch the keymap", error);
+  log.error("could not switch the keymap", error);
 };

@@ -1,10 +1,13 @@
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { checkPortal } from "@domicile-desktop/system-network/portal";
 import { deskNetwork } from "@domicile-desktop/system-network/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PortalWatch } from "./portal-sign-in";
 import { followPortals } from "./portal-sign-in";
+
+const log = logger("network");
 
 /** The sign-in page to show, for {@link PortalSignIn}. */
 export type CaptivePortal = {
@@ -49,6 +52,5 @@ export const useCaptivePortal = (domicile: Domicile): CaptivePortal => {
 };
 
 const logFailedCheck = (error: SystemError): void => {
-  // biome-ignore lint/suspicious/noConsole: a network without the internet fails the check
-  console.warn("Could not check for a captive portal:", error.message);
+  log.warn("Could not check for a captive portal:", error.message);
 };

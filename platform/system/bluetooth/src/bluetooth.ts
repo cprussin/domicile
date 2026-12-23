@@ -10,9 +10,12 @@ import {
   rereadService,
   variant,
 } from "@domicile-desktop/sdk/desktop/dbus-properties";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { DbusSignal, SystemError } from "@domicile-desktop/sdk/system";
 import { Bus, WatchState } from "@domicile-desktop/sdk/system";
 import { z } from "zod";
+
+const log = logger("bluetooth");
 
 const SERVICE = "org.bluez";
 const ADAPTER = "org.bluez.Adapter1";
@@ -74,8 +77,7 @@ export const watchBluetooth = (
   };
   keepFollowing(domicile, watch, report, timing, stopping.signal).catch(
     (error: unknown) => {
-      // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-      console.error("Failed to watch Bluetooth", error);
+      log.error("Failed to watch Bluetooth", error);
     },
   );
   return () => {
@@ -241,8 +243,7 @@ const follow = async (
         async () => ({ matters, value: await read(domicile) }),
         report,
         (error) => {
-          // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-          console.error("Failed to read Bluetooth", error);
+          log.error("Failed to read Bluetooth", error);
         },
       );
       const ended = await listening.ended;

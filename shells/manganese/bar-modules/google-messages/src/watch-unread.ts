@@ -1,4 +1,7 @@
+import { logger } from "@domicile-desktop/sdk/logger";
 import { WEBVIEW_LOADING_CHANGE_EVENT } from "@domicile-desktop/sdk/webview-element";
+
+const log = logger("google-messages");
 
 /**
  * Messages' unread conversations in its list. Muted ones are left out, as
@@ -35,8 +38,7 @@ const afterAWhile = (run: () => void, misses: number) => {
 
 /** Logs a count the page did not give; it is asked again a while later. */
 const logMissed = (error: unknown) => {
-  // biome-ignore lint/suspicious/noConsole: surfacing a missed read
-  console.warn("Google Messages gave no unread count", error);
+  log.warn("Google Messages gave no unread count", error);
 };
 
 /**

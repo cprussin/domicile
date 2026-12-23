@@ -52,8 +52,9 @@ describe("followIconTheme", () => {
 
     expect(await theme()).toBeUndefined();
     expect(await logged.promise).toStrictEqual([
+      "[sdk]",
       "Could not read the icon theme; drawing hicolor icons",
-      refused,
+      JSON.stringify(refused),
     ]);
   });
 

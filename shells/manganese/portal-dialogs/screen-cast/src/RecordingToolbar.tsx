@@ -1,3 +1,4 @@
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { Capturing, CapturingKind } from "@domicile-desktop/sdk/portal";
 import { hideFromCaptures } from "@domicile-desktop/sdk/portal";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
@@ -9,6 +10,8 @@ import { TrashIcon } from "@phosphor-icons/react/dist/ssr/Trash";
 import { useEffect, useRef, useState } from "react";
 import { css } from "../styled-system/css";
 import { hstack } from "../styled-system/patterns";
+
+const log = logger("dialogs");
 
 /** The shell's own screen recording. */
 export type Recording = Extract<Capturing, { kind: CapturingKind.Recording }>;
@@ -46,11 +49,7 @@ export const RecordingToolbar = ({
       throw new Error("the recording toolbar is not drawn");
     }
     hideFromCaptures(toolbar.current).catch((error: unknown) => {
-      // biome-ignore lint/suspicious/noConsole: the toolbar would show in the recording
-      console.error(
-        "Failed to hide the recording toolbar from captures",
-        error,
-      );
+      log.error("Failed to hide the recording toolbar from captures", error);
     });
   }, []);
 

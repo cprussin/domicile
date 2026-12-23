@@ -1,5 +1,6 @@
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
+import { logger } from "@domicile-desktop/sdk/logger";
 
 import { Asked } from "./asked";
 import type { AudioError } from "./audio-error";
@@ -7,6 +8,8 @@ import { pactl } from "./pactl";
 import type { Request } from "./request";
 import { argv, coalesce } from "./request";
 import type { AudioDesktop } from "./sound-server";
+
+const log = logger("audio");
 
 type Waiting = {
   request: Request;
@@ -30,8 +33,7 @@ export const requestQueue = (domicile: AudioDesktop) => {
           if (!state.running) {
             state.running = true;
             drain(domicile, waiting, state).catch((error: unknown) => {
-              // biome-ignore lint/suspicious/noConsole: no caller is waiting on the queue itself
-              console.error("the mixer's request queue broke", error);
+              log.error("the mixer's request queue broke", error);
             });
           }
         }),

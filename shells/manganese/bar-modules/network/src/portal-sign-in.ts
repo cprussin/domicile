@@ -2,10 +2,13 @@
 // has one. See docs/TOP-BAR.md.
 
 import type { Option, Result } from "@cprussin/option-result";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import type { SharedWatch } from "@domicile-desktop/sdk-react/shared-watch";
 import type { Link, Network } from "@domicile-desktop/system-network/network";
 import { LinkKind } from "@domicile-desktop/system-network/network";
+
+const log = logger("network");
 
 /** How long to wait between checks while the sign-in page shows. */
 const RECHECK_MS = 3000;
@@ -100,8 +103,7 @@ export const followPortals = ({
         }
       })
       .catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: surfacing a background failure
-        console.error("Failed to check for a captive portal", error);
+        log.error("Failed to check for a captive portal", error);
       });
   };
 

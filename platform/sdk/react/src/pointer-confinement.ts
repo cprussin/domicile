@@ -1,5 +1,6 @@
 import type { Pointer } from "@domicile-desktop/sdk/desktop/pointer";
 import type { Box, Windows } from "@domicile-desktop/sdk/desktop/windows";
+import { logger } from "@domicile-desktop/sdk/logger";
 import {
   confinementAsk,
   confinementBoxes,
@@ -7,6 +8,8 @@ import {
   heldKey,
 } from "@domicile-desktop/sdk/pointer-confinement";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+
+const log = logger("sdk");
 
 /** What confining the pointer for a window reads and asks of the desktop. */
 export type ConfiningDesktop = {
@@ -74,8 +77,7 @@ export const usePointerConfinement = (
         }
       })
       .catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: surfacing a broken desktop call
-        console.error(`The pointer was not confined to ${appId}`, error);
+        log.error(`The pointer was not confined to ${appId}`, error);
       });
     return () => {
       current = false;
@@ -90,8 +92,7 @@ export const usePointerConfinement = (
     }
     return () => {
       pointer.confine([]).catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: surfacing a broken desktop call
-        console.error(`The pointer confined to ${appId} was not let go`, error);
+        log.error(`The pointer confined to ${appId} was not let go`, error);
       });
       if (told.current) {
         told.current = false;

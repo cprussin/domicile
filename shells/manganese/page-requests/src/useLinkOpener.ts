@@ -1,11 +1,14 @@
 import type { Result } from "@cprussin/option-result";
 import { None, Ok, Option } from "@cprussin/option-result";
+import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import type { AppsDesktop } from "@domicile-desktop/system-apps/apps-desktop";
 import type { DescribedApp } from "@domicile-desktop/system-apps/describe-apps";
 import { describeApps } from "@domicile-desktop/system-apps/describe-apps";
 import { opener } from "@domicile-desktop/system-apps/opener";
 import { useEffect, useState } from "react";
+
+const log = logger("links");
 
 /**
  * The application that opens `url`, as `domicile open` would run it, named
@@ -42,8 +45,7 @@ export const useLinkOpener = (
           });
         })
         .catch((error: unknown) => {
-          // biome-ignore lint/suspicious/noConsole: the dialog then waits on nothing; say why
-          console.error("Could not find the app that opens a link", error);
+          log.error("Could not find the app that opens a link", error);
         });
       return () => {
         current = false;

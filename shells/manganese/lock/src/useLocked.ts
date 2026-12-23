@@ -1,4 +1,5 @@
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { eachOf } from "@domicile-desktop/sdk/streams";
 import type {
   UnlockRefusal,
@@ -8,6 +9,8 @@ import { WatchState } from "@domicile-desktop/sdk/system";
 import { watchHost } from "@domicile-desktop/sdk-react/watch-host";
 import { useCallback, useEffect, useState } from "react";
 import { uptime } from "./uptime";
+
+const log = logger("lock");
 
 /** Why the compositor last refused a passphrase, and when it takes another. */
 export type Refused = {
@@ -140,6 +143,5 @@ const hearRefusals = (
 
 /** Log that the lock screen cannot say why a passphrase was refused. */
 const reportToConsole = (error: unknown): void => {
-  // biome-ignore lint/suspicious/noConsole: the lock still works and still shows a refusal, only without its reason
-  console.error("this page cannot hear why a passphrase was refused", error);
+  log.error("this page cannot hear why a passphrase was refused", error);
 };

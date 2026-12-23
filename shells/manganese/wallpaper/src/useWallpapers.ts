@@ -1,11 +1,14 @@
 // Each theme's photographs with the config's folders listed, for the rotation.
 
 import type { Files } from "@domicile-desktop/sdk/desktop/files";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { FileType } from "@domicile-desktop/sdk/system";
 import { useEffect, useState } from "react";
 
 import type { Wallpapers } from "./wallpapers";
 import { isWebAddress } from "./wallpapers";
+
+const log = logger("wallpaper");
 
 type FolderCalls = Pick<Files, "readDir" | "stat">;
 
@@ -38,8 +41,7 @@ export const useWallpapers = (
         }
       })
       .catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: the rotation stays empty; say why
-        console.error("cannot list the wallpapers", error);
+        log.error("cannot list the wallpapers", error);
       });
     return () => {
       current = false;
@@ -75,8 +77,7 @@ const listPath = async (
 ): Promise<readonly string[]> =>
   (await files.stat(path)).match({
     Err: (error) => {
-      // biome-ignore lint/suspicious/noConsole: the photograph is left out; say why
-      console.error(`cannot read the wallpaper ${path}`, error);
+      log.error(`cannot read the wallpaper ${path}`, error);
       return Promise.resolve([]);
     },
     Ok: ({ fileType }) =>
@@ -95,8 +96,7 @@ const listFolder = async (
 ): Promise<readonly string[]> =>
   (await files.readDir(path)).match({
     Err: (error) => {
-      // biome-ignore lint/suspicious/noConsole: the folder is left out; say why
-      console.error(`cannot list the wallpaper folder ${path}`, error);
+      log.error(`cannot list the wallpaper folder ${path}`, error);
       return [];
     },
     Ok: (entries) =>

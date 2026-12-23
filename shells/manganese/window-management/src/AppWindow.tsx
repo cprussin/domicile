@@ -6,6 +6,7 @@ import {
   APP_FOCUS_REQUESTED_EVENT,
 } from "@domicile-desktop/sdk/app-element";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { logger } from "@domicile-desktop/sdk/logger";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { WindowState } from "@domicile-desktop/sdk/window-state";
 import { usePointerConfinement } from "@domicile-desktop/sdk-react/pointer-confinement";
@@ -39,6 +40,8 @@ import {
   shuffledBy,
   windowStyles,
 } from "./window-styles";
+
+const log = logger("windows");
 
 /** What a tiled window tells its client: something touches every edge. */
 const TILED: readonly WindowState[] = [
@@ -261,16 +264,14 @@ export const AppWindow = ({
           Err: (error) => {
             // A window that closed has no states left to set.
             if (error.kind !== SystemErrorKind.NotFound) {
-              // biome-ignore lint/suspicious/noConsole: surfacing states the compositor refused
-              console.error(`The states of ${appId} were not set`, error);
+              log.error(`The states of ${appId} were not set`, error);
             }
           },
           Ok: () => undefined,
         });
       })
       .catch((error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: surfacing a broken desktop call
-        console.error(`The states of ${appId} were not set`, error);
+        log.error(`The states of ${appId} were not set`, error);
       });
   }, [appId, floating, fullscreen, windows]);
 
