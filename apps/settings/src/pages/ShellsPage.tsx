@@ -1,0 +1,229 @@
+import { Button } from "@domicile-desktop/sdk-component-library/Button";
+import { EmptyState } from "@domicile-desktop/sdk-component-library/EmptyState";
+import { Loading } from "@domicile-desktop/sdk-component-library/Loading";
+import { SearchField } from "@domicile-desktop/sdk-component-library/SearchField";
+import { ToggleGroup } from "@domicile-desktop/sdk-component-library/ToggleGroup";
+import type {
+  GalleryIndex,
+  GalleryShell,
+} from "@domicile-desktop/shell-gallery/gallery-index";
+import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
+import { StorefrontIcon } from "@phosphor-icons/react/dist/ssr/Storefront";
+import { useState } from "react";
+
+import { css } from "../../styled-system/css";
+import { flex } from "../../styled-system/patterns";
+import type { Report } from "../config-editor";
+import type { Gallery } from "../gallery";
+import type { SettingsHost } from "../host";
+import { Notice } from "../Notice";
+import { Page } from "../Page";
+import { useGallery } from "../useGallery";
+import { ShellDetail } from "./ShellDetail";
+import { ShellPicture } from "./ShellPicture";
+
+type Props = {
+  title: string;
+  gallery: Gallery;
+  host: SettingsHost;
+  /** Shows a shell, or the gallery for `undefined`. */
+  onShell: (slug: string | undefined) => void;
+  report: Report;
+  /** The shell to show, or `undefined` for the gallery. */
+  shell: string | undefined;
+};
+
+/** Shells other people made: every one by its picture, or the one opened. */
+export const ShellsPage = ({
+  gallery,
+  host,
+  onShell,
+  report,
+  shell: slug,
+  title,
+}: Props) => {
+  const { failure, index, reload } = useGallery(gallery);
+  const onBack = () => {
+    onShell(undefined);
+  };
+  const shell = index?.shells.find((one) => one.slug === slug);
+  const takenDown = index?.takenDown.find((one) => one.slug === slug);
+  if (shell !== undefined) {
+    return (
+      <ShellDetail host={host} onBack={onBack} report={report} shell={shell} />
+    );
+  } else if (takenDown !== undefined) {
+    return (
+      <Page onBack={onBack} title={takenDown.name}>
+        <Notice tone="danger">
+          Domicile took this shell down. {takenDown.why}
+        </Notice>
+      </Page>
+    );
+  } else if (failure !== undefined) {
+    return (
+      <Page title={title}>
+        <EmptyState
+          action={
+            <Button onClick={reload} size="sm" variant="outline">
+              Try again
+            </Button>
+          }
+          detail={failure instanceof Error ? failure.message : String(failure)}
+          hint="Check your connection."
+          title="Couldn't load the shells"
+          tone="warning"
+        />
+      </Page>
+    );
+  } else if (index === undefined) {
+    return (
+      <Page title={title}>
+        <Loading>Loading shells…</Loading>
+      </Page>
+    );
+  } else {
+    return (
+      <Page title={title}>
+        {slug !== undefined && (
+          <Notice>That shell isn't in the gallery.</Notice>
+        )}
+        <Shells index={index} onShell={onShell} />
+      </Page>
+    );
+  }
+};
+
+const LAYOUTS = [
+  { label: "Tiling", value: "tiling" },
+  { label: "Floating", value: "floating" },
+  { label: "Touch", value: "touch" },
+];
+
+type ShellsProps = {
+  index: GalleryIndex;
+  onShell: (slug: string) => void;
+};
+
+const Shells = ({ index, onShell }: ShellsProps) => {
+  const [search, setSearch] = useState("");
+  const [layout, setLayout] = useState<string | undefined>(undefined);
+  const shown = index.shells.filter(
+    (shell) =>
+      (layout === undefined || shell.layouts.includes(layout)) &&
+      `${shell.name} ${shell.about}`
+        .toLowerCase()
+        .includes(search.trim().toLowerCase()),
+  );
+  return index.shells.length === 0 ? (
+    <EmptyState
+      hint="Shells people share show up here."
+      icon={StorefrontIcon}
+      title="No shells yet"
+    />
+  ) : (
+    <>
+      <div className={filtersStyles}>
+        <div className={searchStyles}>
+          <SearchField
+            label="Search shells"
+            onSearch={setSearch}
+            search={search}
+          />
+        </div>
+        <ToggleGroup
+          label="Kind"
+          onValueChange={setLayout}
+          options={LAYOUTS}
+          value={layout}
+        />
+      </div>
+      {shown.length === 0 ? (
+        <EmptyState
+          hint="Try other words."
+          icon={MagnifyingGlassIcon}
+          title="No shell matches"
+        />
+      ) : (
+        <ul className={gridStyles}>
+          {shown.map((shell) => (
+            <li key={shell.slug}>
+              <ShellCard onShell={onShell} shell={shell} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+};
+
+type ShellCardProps = {
+  onShell: (slug: string) => void;
+  shell: GalleryShell;
+};
+
+const ShellCard = ({
+  onShell,
+  shell: { about, name, slug },
+}: ShellCardProps) => (
+  <button
+    className={cardStyles}
+    onClick={() => {
+      onShell(slug);
+    }}
+    type="button"
+  >
+    <ShellPicture />
+    <span className={nameStyles}>{name}</span>
+    <span className={aboutStyles}>{about}</span>
+  </button>
+);
+
+const filtersStyles = flex({
+  align: "center",
+  gap: 3,
+  justify: "space-between",
+  wrap: "wrap",
+});
+
+const searchStyles = css({ flex: "1 1 {spacing.56}", maxInlineSize: 72 });
+
+const gridStyles = css({
+  columnGap: 5,
+  display: "grid",
+  gridTemplateColumns: "repeat(auto-fill, minmax({spacing.52}, 1fr))",
+  listStyle: "none",
+  margin: 0,
+  padding: 0,
+  rowGap: 6,
+});
+
+const cardStyles = flex({
+  _focusVisible: {
+    outline: "{spacing.0.5} solid {colors.accent}",
+    outlineOffset: 1,
+  },
+  _hover: { "& [data-picture]": { borderColor: "accent" } },
+  backgroundColor: "transparent",
+  border: "none",
+  borderRadius: "lg",
+  color: "inherit",
+  cursor: "pointer",
+  direction: "column",
+  font: "inherit",
+  inlineSize: "100%",
+  padding: 0,
+  textAlign: "start",
+});
+
+const nameStyles = css({
+  fontSize: "sm",
+  fontWeight: "semibold",
+  marginBlockStart: 2.5,
+});
+
+const aboutStyles = css({
+  color: "muted",
+  fontSize: "ui",
+  lineHeight: "normal",
+});

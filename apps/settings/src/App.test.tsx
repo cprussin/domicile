@@ -1,6 +1,7 @@
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 import type { Options } from "@domicile-desktop/sdk/options";
 import { defineOptions, onPage, option } from "@domicile-desktop/sdk/options";
+import type { GalleryIndex } from "@domicile-desktop/shell-gallery/gallery-index";
 import { loadEmittedStylesheet } from "@domicile-desktop/test-support/emitted-stylesheet";
 import {
   act,
@@ -211,6 +212,7 @@ const renderApp = async (
     configExtensions = [],
     deskKeys,
     flags,
+    gallery = () => Promise.resolve(GALLERY),
     heldKeys,
     installed = INSTALLED,
     monitors,
@@ -224,6 +226,8 @@ const renderApp = async (
     webAgents,
     writable = true,
   }: {
+    /** Reads the shell gallery. */
+    gallery?: () => Promise<GalleryIndex>;
     /** The sites with their own ad blocking; none by default. */
     sitePrivacy?: SitePrivacy[];
     /** Agents on the web; none by default. */
@@ -286,6 +290,7 @@ const renderApp = async (
     <App
       clock={() => NOW}
       extensions={hostExtensions(host.host)}
+      gallery={gallery}
       host={host.host}
     />,
   );
@@ -296,6 +301,36 @@ const renderApp = async (
   await user.click(await screen.findByRole("button", { name: page }));
   await screen.findByRole("heading", { level: 1, name: page });
   return { host, user };
+};
+
+const GALLERY: GalleryIndex = {
+  held: [],
+  shells: [
+    ["Harbor", "A dock on the left and a calm view.", "floating"] as const,
+    ["Night Jar", "An amber terminal, even the photos.", "tiling"] as const,
+  ].map(([name, about, layout]) => ({
+    about,
+    commit: "c0ffee1234567890c0ffee1234567890c0ffee12",
+    integrity: "sha512-aa",
+    layouts: [layout],
+    license: "MIT",
+    name,
+    package: `${name.toLowerCase().replace(" ", "-")}-shell`,
+    permissions: ["screen", "sound"],
+    published: "2026-12-20T10:00:00.000Z",
+    read: "2.1.0",
+    repository: "https://github.com/harbor-desktop/harbor-shell",
+    slug: name.toLowerCase().replace(" ", "-"),
+    version: "2.4.0",
+  })),
+  takenDown: [
+    {
+      name: "Magpie",
+      package: "magpie",
+      slug: "magpie",
+      why: "It sent what people copied to its maker.",
+    },
+  ],
 };
 
 /** The page each page not in the sidebar opens from. */
@@ -468,6 +503,7 @@ describe(App, () => {
       ).toEqual([
         [
           "Appearance",
+          "Shells",
           "Displays",
           "Keyboard",
           "Touchpad & mouse",
@@ -2980,6 +3016,132 @@ describe(App, () => {
       });
       await screen.findByText("Comes with Domicile, so it doesn't ask.");
       expect(screen.queryByText(/keeps running/)).toBeNull();
+    });
+  });
+
+  describe("shells", () => {
+    const renderAt = async (hash: string, heading: string) => {
+      location.hash = hash;
+      const { host } = fakeHost({
+        chosen: undefined,
+        configExtensions: [],
+        files: files({}),
+        installed: [],
+        media: structuredClone(MEDIA),
+        siteData: [],
+        sites: structuredClone(SITES),
+      });
+      render(
+        <App
+          extensions={hostExtensions(host)}
+          gallery={() => Promise.resolve(GALLERY)}
+          host={host}
+        />,
+      );
+      location.hash = "";
+      await screen.findByRole("heading", { level: 1, name: heading });
+    };
+
+    const names = () =>
+      screen
+        .getAllByRole("button", { name: /^(?:Harbor|Night Jar)/ })
+        .map((card) => card.textContent);
+
+    it("shows each shell with what it's like", async () => {
+      await renderApp("Shells");
+      await screen.findByRole("button", { name: /Harbor/ });
+      expect(names()).toEqual([
+        "HarborA dock on the left and a calm view.",
+        "Night JarAn amber terminal, even the photos.",
+      ]);
+      expect(screen.queryByText("Magpie")).toBeNull();
+    });
+
+    it("finds one by its name or what it's like", async () => {
+      const { user } = await renderApp("Shells");
+      await user.type(
+        await screen.findByRole("searchbox", { name: "Search shells" }),
+        "amber",
+      );
+      expect(names()).toHaveLength(1);
+      await user.type(
+        screen.getByRole("searchbox", { name: "Search shells" }),
+        "z",
+      );
+      expect(screen.getByText("No shell matches")).toBeInTheDocument();
+    });
+
+    it("shows only one kind when asked", async () => {
+      const { user } = await renderApp("Shells");
+      await user.click(await screen.findByRole("button", { name: "Tiling" }));
+      expect(names()).toEqual(["Night JarAn amber terminal, even the photos."]);
+      await user.click(screen.getByRole("button", { name: "Tiling" }));
+      expect(names()).toHaveLength(2);
+    });
+
+    it("opens a shell on what it asks for and where it comes from", async () => {
+      const { user } = await renderApp("Shells");
+      await user.click(await screen.findByRole("button", { name: /Harbor/ }));
+      await screen.findByRole("heading", { level: 1, name: "Harbor" });
+      expect(screen.getByText(/By harbor-desktop/)).toBeInTheDocument();
+      const asks = screen.getByRole("region", { name: "It will ask to" });
+      expect(within(asks).getByText("See your screen")).toBeInTheDocument();
+      const facts = screen.getByRole("region", { name: "Where it comes from" });
+      expect(
+        within(facts).getByText("2.4.0, December 20, 2026"),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Back" }));
+      await screen.findByRole("heading", { level: 1, name: "Shells" });
+    });
+
+    it("opens its code in a browser window", async () => {
+      const { host, user } = await renderApp("Shells");
+      await user.click(await screen.findByRole("button", { name: /Harbor/ }));
+      await user.click(
+        await screen.findByRole("button", {
+          name: "harbor-desktop/harbor-shell",
+        }),
+      );
+      expect(host.opened).toEqual([
+        "https://github.com/harbor-desktop/harbor-shell/tree/c0ffee1234567890c0ffee1234567890c0ffee12",
+      ]);
+    });
+
+    it("opens on the shell its address names", async () => {
+      await renderAt("#shells/harbor", "Harbor");
+    });
+
+    it("says why a shell its address names was taken down", async () => {
+      await renderAt("#shells/magpie", "Magpie");
+      expect(
+        screen.getByText(/It sent what people copied to its maker\./),
+      ).toBeInTheDocument();
+    });
+
+    it("says when the shell its address names isn't there", async () => {
+      await renderAt("#shells/nothing", "Shells");
+      await screen.findByText("That shell isn't in the gallery.");
+    });
+
+    it("says when the gallery can't be read, and tries again", async () => {
+      let fails = true;
+      const { user } = await renderApp("Shells", {
+        gallery: () =>
+          fails
+            ? Promise.reject(new Error("no network"))
+            : Promise.resolve(GALLERY),
+      });
+      await screen.findByText("Couldn't load the shells");
+      fails = false;
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      await screen.findByRole("button", { name: /Harbor/ });
+    });
+
+    it("says when there are none yet", async () => {
+      await renderApp("Shells", {
+        gallery: () => Promise.resolve({ ...GALLERY, shells: [] }),
+      });
+      await screen.findByText("No shells yet");
     });
   });
 

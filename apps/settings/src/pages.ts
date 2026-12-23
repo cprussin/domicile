@@ -5,6 +5,7 @@ import type { ConfigPath } from "./config-document";
 
 export enum PageId {
   Appearance,
+  Shells,
   Displays,
   Keyboard,
   Pointer,
@@ -47,6 +48,11 @@ export const PAGES: Readonly<Record<PageId, PageInfo>> = {
     ],
     title: "Appearance",
     words: "look theme style",
+  },
+  [PageId.Shells]: {
+    sections: [],
+    title: "Shells",
+    words: "desktop gallery theme switch try",
   },
   [PageId.Displays]: {
     sections: [["output"]],
@@ -148,6 +154,7 @@ export const PAGE_IDS: readonly PageId[] = Object.keys(PAGES).map(Number);
 export const SIDEBAR: readonly (readonly PageId[])[] = [
   [
     PageId.Appearance,
+    PageId.Shells,
     PageId.Displays,
     PageId.Keyboard,
     PageId.Pointer,
@@ -179,15 +186,19 @@ export const pageName = (page: PageId): string =>
 const titleName = (page: PageId): string =>
   PAGES[page].title.replaceAll("&", "and").replaceAll(" ", "-").toLowerCase();
 
-/** A place in Settings: a page, and on Flags the flag it opens on. */
+/**
+ * A place in Settings: a page, on Flags the flag it opens on, and on Shells the
+ * shell it shows.
+ */
 export type Place = {
   page: PageId;
   flag?: string | undefined;
+  shell?: string | undefined;
 };
 
 /**
- * The place `hash`, an address's `#<name>` or `#flags/<id>`, names, if it
- * names one. It is matched as it stands, not percent-decoded: a page's name
+ * The place `hash`, an address's `#<name>`, `#flags/<id>` or
+ * `#shells/<shell>`, names, if it names one. It is matched as it stands, not percent-decoded: a page's name
  * and a flag's id hold nothing an address escapes, so a malformed escape names
  * no place rather than throwing.
  */
@@ -230,12 +241,15 @@ export const unknownPage = (hash: string): string | undefined =>
 const placeCalled = (name: string): Place | undefined => {
   const lower = name.toLowerCase();
   const flag = /^flags\/([\w-]+)$/.exec(lower)?.[1];
+  const shell = /^shells\/([a-z\d-]+)$/.exec(lower)?.[1];
   const page =
     PAGE_IDS.find(
       (each) => pageName(each) === lower || titleName(each) === lower,
     ) ?? ALIASES.get(lower);
   if (flag !== undefined) {
     return { flag, page: PageId.Flags };
+  } else if (shell !== undefined) {
+    return { page: PageId.Shells, shell };
   } else if (page === undefined) {
     return undefined;
   } else {

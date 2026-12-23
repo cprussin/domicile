@@ -31,6 +31,15 @@ describe(placeNamed, () => {
     expect(placeNamed("#privacy/overlay-scrollbars")).toBeUndefined();
   });
 
+  it("finds a shell on the Shells page", () => {
+    expect(placeNamed("#shells/night-jar")).toEqual({
+      page: PageId.Shells,
+      shell: "night-jar",
+    });
+    expect(placeNamed("#shells/")).toBeUndefined();
+    expect(placeNamed("#shells/../privacy")).toBeUndefined();
+  });
+
   it("finds none, not throwing, for a hash with a bad escape", () => {
     expect(placeNamed("#%")).toBeUndefined();
     expect(placeNamed("#%E0%A4%A")).toBeUndefined();

@@ -10,14 +10,18 @@ such page. It is an app module
 ([APP-MODULES.md](architecture/APP-MODULES.md)), not an extension, so it is
 not in the Extensions page or any extension list.
 
-- **Pages:** the sidebar groups the desktop's (Appearance, Displays, Keyboard,
-  Touchpad & mouse, Power & lock, Apps), the browser's (Profiles, Privacy,
-  Extensions), then Agents and Advanced. Privacy opens Site
+- **Pages:** the sidebar groups the desktop's (Appearance, Shells, Displays,
+  Keyboard, Touchpad & mouse, Power & lock, Apps), the browser's (Profiles,
+  Privacy, Extensions), then Agents and Advanced. Privacy opens Site
   permissions and Site data. In a narrow window the list and the page take
   turns.
 - **Search:** `/` or Ctrl+F finds a page, a setting or an option the shell
   declares, by its name or a related word, and opens it with its row marked.
   Each setting is listed in `apps/settings/src/search.ts`.
+- **Shells:** the shells other people made, from
+  [the gallery](/shells/gallery/README.md), found by name, by what they're like
+  or by kind. Each opens on what it will ask for and where it comes from.
+  `domicile-settings shells/<shell>` opens one.
 - **Config pages:** Appearance, Displays, Keyboard, Touchpad & mouse,
   Power & lock, Apps, Privacy and Desktop options change the config
   ([SHELL-CONFIG.md](SHELL-CONFIG.md)). A change is written to the file as soon

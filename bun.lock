@@ -142,6 +142,7 @@
         "@domicile-desktop/sdk": "workspace:*",
         "@domicile-desktop/sdk-component-library": "workspace:*",
         "@domicile-desktop/sdk-react": "workspace:*",
+        "@domicile-desktop/shell-gallery": "workspace:*",
         "@phosphor-icons/react": "catalog:",
         "react": "catalog:",
         "react-dom": "catalog:",
@@ -187,6 +188,9 @@
     "platform/agents/assistant": {
       "name": "@domicile-desktop/assistant",
       "version": "0.0.0",
+      "devDependencies": {
+        "@domicile-desktop/sdk-react": "workspace:*",
+      },
     },
     "platform/agents/core": {
       "name": "@domicile-desktop/agents",
@@ -2255,6 +2259,7 @@
         "@domicile-desktop/sdk-component-library": "workspace:*",
         "@domicile-desktop/sdk-react": "workspace:*",
         "@domicile-desktop/shell-atlas": "workspace:*",
+        "@domicile-desktop/shell-gallery": "workspace:*",
         "@domicile-desktop/shell-nightjar": "workspace:*",
         "@domicile-desktop/shell-stipple": "workspace:*",
         "@domicile-desktop/showcase-kit": "workspace:*",
