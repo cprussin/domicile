@@ -209,6 +209,7 @@ TOGETHER=(
   guard-electron-debugged
   guard-electron-views
   guard-clean-exit
+  guard-console-log
   guard-desk-state
   guard-shell-script-src
   guard-shell-stays
@@ -242,6 +243,7 @@ ONCE=(
   guard-asks-promise
   guard-browser-brand
   guard-click-activates-tab
+  guard-console-log
   guard-desk-state
   guard-desktop-geometry
   guard-domicile-fetch
