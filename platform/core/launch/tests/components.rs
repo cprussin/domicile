@@ -137,6 +137,13 @@ fn perfetto_is_beside_the_engine_or_where_the_environment_says() {
         perfetto(Path::new("/usr/bin/domicile"), &named, &|_| false),
         Ok(PathBuf::from("/opt/perfetto"))
     );
+    let machines = |path: &Path| {
+        [Path::new("/usr/bin/traced"), Path::new("/usr/bin/perfetto")].contains(&path)
+    };
+    assert_eq!(
+        perfetto(Path::new("/usr/bin/domicile"), &nothing, &machines),
+        Ok(PathBuf::from("/usr"))
+    );
     let missing = perfetto(Path::new("/usr/bin/domicile"), &nothing, &|_| false).unwrap_err();
     assert_eq!(missing.variable, "DOMICILE_PERFETTO");
 }

@@ -323,9 +323,10 @@ at `file`. Open it at [ui.perfetto.dev](https://ui.perfetto.dev).
 - Waits 31 seconds first for the engine's processes to attach, then records.
   Do what is slow while it records.
 - Runs Perfetto's `traced` as you on a socket beside the control socket, where
-  every engine reports. It ships in `libexec/domicile/perfetto`;
-  `DOMICILE_PERFETTO` names another install (holding `bin/traced` and
-  `bin/perfetto`).
+  every engine reports. The Nix package ships it. Elsewhere, install your
+  distribution's `perfetto` package, or unpack a [Perfetto
+  release](https://github.com/google/perfetto/releases) into a directory's
+  `bin` and set `DOMICILE_PERFETTO` to that directory.
 
 ```sh
 domicile trace switch.pftrace

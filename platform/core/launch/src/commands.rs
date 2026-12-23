@@ -888,6 +888,8 @@ pub const COMMANDS: &[Command] = &[
              frame production, the GPU, page flips and input. It waits for the \
              engine to attach first; do what is slow while it records. Open it at \
              https://ui.perfetto.dev.",
+            "Needs Perfetto, which the Nix package ships. Elsewhere, install your \
+             distribution's `perfetto` package.",
         ],
         sections: &[Section {
             title: "Options",
