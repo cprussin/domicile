@@ -1539,9 +1539,8 @@ describe("BrowserWindow", () => {
       expect(address()).toHaveFocus();
     });
 
-    // The engine forwards keys from this document to clients, but keys sent to a
-    // focused guest never reach the document. A guest left focused would block
-    // typing into every client, and `focusChrome` cannot fix that.
+    // A focused guest gets every key. One left focused would block typing into
+    // every client, and `focusShell` cannot fix that.
     it("gives the keyboard back when the user moves to another window", () => {
       const windowProps = {
         behindPanel: false,

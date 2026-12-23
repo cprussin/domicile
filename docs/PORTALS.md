@@ -41,8 +41,9 @@ export const Shell = mount(Desktop);
 - It shows one dialog at a time, oldest first, over the app that asked.
 - Pass `holdKeyboard` to take the keyboard off your windows while a dialog is
   up. It is called with the dialog's screen, and the function it returns when
-  the dialog goes or lets go of the keyboard. Without it, the app that asked keeps the keyboard and gets every
-  key a dialog does not take, such as typing into a file chooser.
+  the dialog goes or lets go of the keyboard. Without it, the app that asked
+  keeps the keyboard, and nobody can type into a dialog or press Escape in
+  one.
 - A dialog stays on the screen it opened on. Pass `visit`, a new
   `{ screen, takesDialogs: false }` each time the user presses or moves the
   focus to another screen, so the dialog lets go of the keyboard until they

@@ -117,6 +117,7 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -813,9 +814,8 @@ export const BrowserWindow = ({
 
   // Gives the keyboard to the focused window's page.
   //
-  // - Calls `focusChrome` so the compositor stops sending keys to the last
-  //   client and the engine stops forwarding this document's keys to it. The
-  //   engine does this for `<app>` but not for `<webview>`.
+  // - Calls `focusShell` so the engine stops sending keys to the last client.
+  //   It does this for `<app>` but not for `<webview>`.
   // - Skips the page if focus is already in this window. Otherwise a click in
   //   the address bar would have its focus pulled into the page.
   // - Focuses the file picker or the page's dialog instead while one is open,
@@ -823,6 +823,9 @@ export const BrowserWindow = ({
   //   leaves an address being typed alone.
   // - Focuses the site permissions panel while it asks, since focus going to
   //   the page would shut it and dismiss the request.
+  // - Runs in layout effects, as AppWindow's ask: a passive one can run after
+  //   the shell said it handled the chord that brought the window back, and
+  //   the key after the chord then reaches the shell's document.
   const giveKeyboard = (
     waiting: HTMLElement | null,
     permissionBox: HTMLElement | null,
@@ -843,7 +846,7 @@ export const BrowserWindow = ({
   const windowReached = useEffectEvent(() => {
     giveKeyboard(waiting, permissionBox);
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (holdsKeyboard && pageFocus !== undefined) {
       windowReached();
     }
@@ -858,7 +861,7 @@ export const BrowserWindow = ({
       }
     },
   );
-  useEffect(() => {
+  useLayoutEffect(() => {
     pageAsks(waiting, permissionBox);
   }, [permissionBox, waiting]);
   // As that panel closes, since the page may have taken the keyboard behind it.
@@ -868,7 +871,7 @@ export const BrowserWindow = ({
       giveKeyboard(waiting, permissionBox);
     }
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!behindPanel) {
       panelClosed();
     }
@@ -892,10 +895,9 @@ export const BrowserWindow = ({
     }
   }, [behindPanel, focusOwn, view, waiting]);
 
-  // Releases focus when the window loses it. The engine forwards keys from this
-  // document to clients, but keys sent to a focused guest never reach the
-  // document. A guest left focused would block typing into every client.
-  useEffect(() => {
+  // Releases focus when the window loses it. A focused guest gets every key, so
+  // one left focused would block typing into every client.
+  useLayoutEffect(() => {
     if (!holdsKeyboard) {
       releaseFocus(element.current);
     }

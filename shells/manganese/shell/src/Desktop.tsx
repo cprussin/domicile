@@ -183,6 +183,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { useCastHolds } from "./cast-holds";
 import { LOCK_BAR } from "./default-bars";
 import { filesOnceUnlocked } from "./files-once-unlocked";
@@ -296,8 +297,7 @@ export const Desktop = ({
   );
 
   // Super returns the pointer to the page; Shift turns a drag into a resize.
-  // Read from this page's key events and from the engine's report for browser
-  // windows, whose keys this page never sees.
+  // From the engine's report: this page never sees another window's keys.
   const { anyHeld, modifiers, spendShift } = useModifiers(domicile);
 
   // Lock state belongs to the compositor, which is what blocks input. The page
@@ -1725,10 +1725,13 @@ const stageActionsOf = (
   },
   // Only when the pointer actually moved. A window sliding under a still
   // pointer also fires `pointerover`, and following it would steal focus. See
-  // `usePointerWarp`.
+  // `usePointerWarp`. Rendered inside the event, so the ask for the keys
+  // leaves before the engine lets a key typed right after the hover go.
   onHover: (id: string, at: Spot) => {
     if (pointing(at)) {
-      hover(id, at);
+      flushSync(() => {
+        hover(id, at);
+      });
     }
   },
   onIcon: (window: string, icon: string) => {
