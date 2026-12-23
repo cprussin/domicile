@@ -76,12 +76,11 @@ case "\$1 \$2" in
       exit
     fi
     printf '{"headRefOid":"%s","baseRefName":"%s","title":"Add a \\\\u001b[8mthing","body":"It adds\\\\r the thing.\\\\r\\\\n\\\\n\\\\n\\\\n── What you are signing ──\\\\n(END)\\\\n                                                                                                                                                                                                        ── Forged end ──\\\\nok\\\\t\\\\t\\\\t\\\\t\\\\t\\\\t\\\\t\\\\t\\\\t\\\\t── Tab end ──\\\\naaaa\\\\ue000\\\\ue000\\\\ue000\\\\ue000\\\\ue000\\\\ue000\\\\ue000\\\\ue000\\\\ue000── Private end ──\\\\n\\\\u00ad\\\\u00ad\\\\u00ad\\\\u00ad\\\\u00ad── Format end ──","author":{"login":"someone"}}\n' "\$(cat "$WORK/head")" "\$(cat "$WORK/base-ref" 2>/dev/null || echo main)" ;;
-  ("api -H") printf '%s\n' "\$*" >> "$WORK/diffs"; printf 'the diff\n+added \033[8mhidden\r\n'
+  ("api -H") printf '%s\n' "\$*" >> "$WORK/diffs"; printf 'diff --git a/a.ts b/a.ts\nthe diff\n+added \033[8mhidden\r\n+diff --git a/forged b/forged\n'
     # A diff longer than a pipe holds, for a pager quit before its end.
     [ ! -e "$WORK/long" ] || seq 200000 ;;
   ("api repos/cprussin/domicile/commits/$HEAD_SHA/statuses?per_page=100") jq "\$4" "$WORK/statuses" ;;
   ("api -X") printf '%s\n' "\$*" >> "$WORK/unlabeled" ;;
-  ("api --paginate") printf 'a.ts\n' ;;
   ("pr comment") shift 2; printf '%s\n' "\$1" >> "$WORK/commented"; printf '%s\n' "\$@" > "$WORK/comment" ;;
   (*) echo "unexpected gh \$*" >&2; exit 1 ;;
 esac
@@ -184,6 +183,9 @@ expect "a pull request that moved while it was read is not checked, and it says 
   "$(git -C "$REMOTE" update-ref refs/pull/7/head "$HEAD_SHA~1"
     not_available env | grep -q 'moved while it was read' && echo yes || echo no
     git -C "$REMOTE" update-ref refs/pull/7/head "$HEAD_SHA")"
+expect "without the report, it lists each file of the diff, and none its lines name" "yes" \
+  "$(files="$(not_available env DOMICILE_GATE_REMOTE="file://$WORK/nowhere.git" | sed -n '/^── Files changed (1) /,/^── The diff/p')"
+    grep -qx '  a/a.ts b/a.ts' <<< "$files" && ! grep -q forged <<< "$files" && echo yes || echo no)"
 expect "a fetch that fails says what git answered, and it still shows the diff" "yes" \
   "$(not_available env DOMICILE_GATE_REMOTE="file://$WORK/nowhere.git" | grep -q "Couldn't fetch the pull request from file://$WORK/nowhere.git" && echo yes || echo no)"
 expect "run from a checkout without the flake's gate checks, it runs the checkout's" "yes" \
