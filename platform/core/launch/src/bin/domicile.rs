@@ -432,7 +432,8 @@ fn run() -> Result<ExitCode, String> {
             let status = inhibit_idle(&command, |said| eprintln!("domicile: {said}"))?;
             Ok(ExitCode::from(exit_code(status)))
         }
-        Invocation::Mcp { http: None } => agents_served(),
+        Invocation::Mcp { http: None } => agents_served(false),
+        Invocation::McpAskingFirst => agents_served(true),
         Invocation::Mcp { http: Some(http) } => agents_served_over_http(http),
         Invocation::McpRelay { relay } => agents_served_through_relay(relay),
         Invocation::Agent { name, sign_in } => admitted(name, sign_in),
@@ -1686,7 +1687,9 @@ fn native_window(id: Option<&str>, agent: Option<u32>) -> Result<(u32, String), 
 
 /// Serves the Model Context Protocol on stdio, each tool running this
 /// binary.
-fn agents_served() -> Result<ExitCode, String> {
+/// Serves the Model Context Protocol on stdio, each tool running this binary,
+/// asking its client before risky steps with `ask_first`.
+fn agents_served(ask_first: bool) -> Result<ExitCode, String> {
     let binary = myself()?;
     name_the_build(&binary);
     let following = Following {
@@ -1695,24 +1698,29 @@ fn agents_served() -> Result<ExitCode, String> {
     };
     let socket = Arc::clone(&following.socket);
     let admitting = Arc::clone(&following.socket);
+    let input = std::io::BufReader::new(std::io::stdin());
+    let output = std::io::stdout().lock();
+    let run = |args: &[String]| {
+        let mut command = Command::new(&binary);
+        if let Some(socket) = socket.lock().unwrap().as_ref() {
+            command.env(VARIABLE, socket);
+        }
+        let output = command.args(args).output()?;
+        Ok(mcp::Ran {
+            success: output.status.success(),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        })
+    };
+    let admit = |name: &str| let_in(&binary, name, None, admitting.lock().unwrap().as_deref());
     mcp::serve_following(
-        std::io::BufReader::new(std::io::stdin()),
-        std::io::stdout().lock(),
-        |args| {
-            let mut command = Command::new(&binary);
-            if let Some(socket) = socket.lock().unwrap().as_ref() {
-                command.env(VARIABLE, socket);
-            }
-            let output = command.args(args).output()?;
-            Ok(mcp::Ran {
-                success: output.status.success(),
-                stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-                stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-            })
-        },
-        |name| let_in(&binary, name, None, admitting.lock().unwrap().as_deref()),
+        input,
+        output,
+        run,
+        admit,
         following,
         mcp::LET_GO_AFTER,
+        ask_first,
     )
     .map_err(|why| format!("mcp: {why}"))?;
     Ok(ExitCode::SUCCESS)

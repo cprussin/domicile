@@ -1351,6 +1351,118 @@ pub(super) fn listed(
     })
 }
 
+/// An element's role and name, as Chromium gives them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Element {
+    pub role: String,
+    pub name: String,
+}
+
+/// Which element [`elements_at`] reads.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Aim {
+    /// The one with this ref.
+    Element(u64),
+    /// Those drawn at this point, in browser_screenshot's pixels.
+    Point(f64, f64),
+    /// The one with the page's focus.
+    Focus,
+}
+
+/// The element `aim` names in browser window `window`'s page or its view
+/// `view`, then each it is in, innermost first, read as the page is now.
+/// Empty when it can't be read. At a point, only an element `wanted` is
+/// found: asking where every one is drawn would take a run each.
+pub(super) fn elements_at(
+    window: &str,
+    view: Option<String>,
+    aim: Aim,
+    wanted: &dyn Fn(&Element) -> bool,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+) -> io::Result<Vec<Element>> {
+    let mut page = Page {
+        window: window.to_string(),
+        agent: None,
+        view,
+        domicile,
+        title: None,
+        hold: None,
+        refused: false,
+    };
+    let Ok(tree) = page.send("Accessibility.getFullAXTree", json!({}))? else {
+        return Ok(Vec::new());
+    };
+    let nodes: Vec<&Value> = tree["nodes"].as_array().into_iter().flatten().collect();
+    let read = |node: &Value| Element {
+        role: node["role"]["value"].as_str().unwrap_or("").to_string(),
+        name: node["name"]["value"].as_str().unwrap_or("").to_string(),
+    };
+    let found = match aim {
+        Aim::Element(element) => nodes
+            .iter()
+            .find(|node| node["backendDOMNodeId"].as_u64() == Some(element)),
+        // The innermost: a page is focused with what it holds.
+        Aim::Focus => nodes.iter().rfind(|node| {
+            node["properties"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|property| property["name"] == "focused" && property["value"]["value"] == true)
+        }),
+        Aim::Point(x, y) => {
+            let Ok(scale) = page.scale()? else {
+                return Ok(Vec::new());
+            };
+            let (x, y) = (x / scale, y / scale);
+            let mut at = None;
+            for node in nodes.iter().filter(|node| wanted(&read(node))) {
+                let Some(element) = node["backendDOMNodeId"].as_u64() else {
+                    continue;
+                };
+                let quads = page.send("DOM.getContentQuads", json!({"backendNodeId": element}))?;
+                if quads.is_ok_and(|quads| covers(&quads, x, y)) {
+                    at = Some(node);
+                    break;
+                }
+            }
+            at
+        }
+    };
+    let mut chain = Vec::new();
+    let mut at = found.copied();
+    while let Some(node) = at {
+        if !node["ignored"].as_bool().unwrap_or(false) {
+            chain.push(read(node));
+        }
+        // A tree that loops back on itself would never end.
+        if chain.len() > nodes.len() {
+            break;
+        }
+        at = node["parentId"]
+            .as_str()
+            .and_then(|parent| nodes.iter().find(|node| node["nodeId"] == parent))
+            .copied();
+    }
+    Ok(chain)
+}
+
+/// Whether any of DOM.getContentQuads's boxes holds the point.
+fn covers(quads: &Value, x: f64, y: f64) -> bool {
+    quads["quads"].as_array().into_iter().flatten().any(|quad| {
+        let corners: Vec<f64> = quad
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_f64)
+            .collect();
+        let span = |offset: usize| {
+            let along = || corners.iter().skip(offset).step_by(2).copied();
+            along().fold(f64::INFINITY, f64::min)..=along().fold(f64::NEG_INFINITY, f64::max)
+        };
+        corners.len() == 8 && span(0).contains(&x) && span(1).contains(&y)
+    })
+}
+
 fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
     tool: Browser,
     arguments: &Map<String, Value>,

@@ -16,11 +16,13 @@ mod changes;
 mod http;
 mod http_server;
 mod oauth;
+mod risk;
 mod said;
 mod validity;
 pub mod web;
 
-use std::collections::{HashMap, HashSet};
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::OnceLock;
@@ -33,6 +35,7 @@ use browser::Browser;
 pub use http::{serve_http, Web, IDLE_MS};
 pub use http_server::Limits;
 pub use oauth::{sign_out, signed_in, Answer, Asks, Said, SignedIn, ASK_MS, SIGNED_IN_FILE};
+pub use risk::{Kind, Step};
 pub use said::{say_through, Say};
 
 use domicile_protocol::{named_window, AgentReach, DeskShot, WindowKind};
@@ -177,6 +180,9 @@ type Runs<'a> = dyn FnMut(&[String]) -> io::Result<Ran> + 'a;
 /// Asks the user to let the agent it names in.
 type Admits<'a> = dyn FnMut(&str) -> Result<Grant, NotLetIn> + 'a;
 
+/// Asks whether a step may run.
+type Allows<'a> = dyn FnMut(&Step) -> io::Result<bool> + 'a;
+
 /// Which desktop the tools drive, for a server that may outlive it: an agent's
 /// app outlives a desktop restarted under it, and its server keeps the
 /// socket the old one had.
@@ -212,6 +218,8 @@ pub struct Agent<'a> {
     domicile: Box<Runs<'a>>,
     admit: Box<Admits<'a>>,
     desktops: Box<dyn Desktops + 'a>,
+    /// `None` runs every step without asking.
+    asks: Option<Box<Allows<'a>>>,
 }
 
 impl<'a> Agent<'a> {
@@ -234,7 +242,15 @@ impl<'a> Agent<'a> {
             domicile: Box::new(domicile),
             admit: Box::new(admit),
             desktops: Box::new(ThisDesktop),
+            asks: None,
         }
+    }
+
+    /// This agent with each step that sends, pays or deletes, or that can't
+    /// be read, run only once `asks` allows it.
+    pub fn asking(mut self, asks: impl FnMut(&Step) -> io::Result<bool> + 'a) -> Agent<'a> {
+        self.asks = Some(Box::new(asks));
+        self
     }
 
     /// This agent with its tools driving the desktop `desktops` picks, rather
@@ -251,6 +267,7 @@ impl<'a> Agent<'a> {
             &mut self.domicile,
             &mut self.admit,
             self.desktops.as_mut(),
+            &mut self.asks,
             &mut self.session,
         )
     }
@@ -298,20 +315,96 @@ pub fn serve(
     admit: impl FnMut(&str) -> Result<Grant, NotLetIn>,
     let_go_after: Duration,
 ) -> io::Result<()> {
-    serve_following(input, output, domicile, admit, ThisDesktop, let_go_after)
+    serve_following(
+        input,
+        output,
+        domicile,
+        admit,
+        ThisDesktop,
+        let_go_after,
+        false,
+    )
 }
 
-/// [`serve`], its tools driving the desktop `desktops` picks.
+/// [`serve`], its tools driving the desktop `desktops` picks. With
+/// `ask_first`, its client is asked with `elicitation/create` before each step
+/// that sends, pays or deletes, or that can't be read: `_meta`'s
+/// `com.domicile-desktop/step` says which, `known` or `unread`. Only `accept`
+/// runs it.
 pub fn serve_following(
     input: impl BufRead + Send + 'static,
-    mut output: impl Write,
+    output: impl Write,
     domicile: impl FnMut(&[String]) -> io::Result<Ran>,
     admit: impl FnMut(&str) -> Result<Grant, NotLetIn>,
     desktops: impl Desktops,
     let_go_after: Duration,
+    ask_first: bool,
 ) -> io::Result<()> {
+    let read = lines_of(input);
+    let output = RefCell::new(output);
+    let waiting = RefCell::default();
+    let mut asked = 0;
+    let agent = Agent::new(domicile, admit).following(desktops);
+    let agent = match ask_first {
+        false => agent,
+        true => agent.asking(|step| {
+            asked += 1;
+            let id = format!("ask-{asked}");
+            written(&output, &ask(step, &id))?;
+            allowed(&read, &waiting, &id)
+        }),
+    };
+    served(&read, &output, &waiting, agent, let_go_after)
+}
+
+/// Asks the client whether `step` may run, as `id`.
+fn ask(step: &Step, id: &str) -> Value {
+    let kind = match step.kind {
+        Kind::Known => "known",
+        Kind::Unread => "unread",
+        Kind::Carries => "carries",
+    };
+    json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "method": "elicitation/create",
+        "params": {
+            "message": step.what,
+            "requestedSchema": {"type": "object", "properties": {}},
+            "_meta": {
+                "com.domicile-desktop/step": kind,
+                "com.domicile-desktop/again": step.again,
+            },
+        },
+    })
+}
+
+/// Whether the client allows the step asked about as `id`, keeping what else
+/// it sends meanwhile in `waiting`. Canceling the call, or going away, is a
+/// no.
+fn allowed(
+    read: &Receiver<io::Result<String>>,
+    waiting: &RefCell<VecDeque<String>>,
+    id: &str,
+) -> io::Result<bool> {
+    while let Ok(line) = read.recv() {
+        let line = line?;
+        let message: Value = serde_json::from_str(&line).unwrap_or_default();
+        if message["id"] == id && message.get("method").is_none() {
+            return Ok(message["result"]["action"] == "accept");
+        }
+        if message["method"] == "notifications/cancelled" {
+            return Ok(false);
+        }
+        waiting.borrow_mut().push_back(line);
+    }
+    Ok(false)
+}
+
+/// `input`'s lines, read on a thread of its own, so the agent can let go
+/// while it waits.
+fn lines_of(input: impl BufRead + Send + 'static) -> Receiver<io::Result<String>> {
     let (lines, read) = mpsc::channel();
-    // Read on a thread of its own, so the agent can let go while it waits.
     thread::spawn(move || {
         for line in input.split(b'\n') {
             // A line that is not text is answered as one that is not JSON.
@@ -321,18 +414,37 @@ pub fn serve_following(
             }
         }
     });
-    let mut agent = Agent::new(domicile, admit).following(desktops);
-    answered_until_idle(&read, let_go_after, &mut agent, |agent, line| {
-        let line = line?;
-        if line.trim().is_empty() {
-            return Ok(());
-        }
-        if let Some(reply) = agent.answer_line(&line) {
-            writeln!(output, "{reply}")?;
-            output.flush()?;
+    read
+}
+
+/// Answers each line of `read` on `output` as `agent`, and after each, those
+/// it kept in `waiting`.
+fn served(
+    read: &Receiver<io::Result<String>>,
+    output: &RefCell<impl Write>,
+    waiting: &RefCell<VecDeque<String>>,
+    mut agent: Agent<'_>,
+    let_go_after: Duration,
+) -> io::Result<()> {
+    answered_until_idle(read, let_go_after, &mut agent, |agent, line| {
+        let mut next = Some(line?);
+        while let Some(line) = next {
+            if !line.trim().is_empty() {
+                if let Some(reply) = agent.answer_line(&line) {
+                    written(output, &reply)?;
+                }
+            }
+            next = waiting.borrow_mut().pop_front();
         }
         Ok(())
     })
+}
+
+/// Writes `message` on `output` as a line.
+fn written(output: &RefCell<impl Write>, message: &Value) -> io::Result<()> {
+    let mut output = output.borrow_mut();
+    writeln!(output, "{message}")?;
+    output.flush()
 }
 
 /// Hands `agent` each of `asked` to `answer`, until `asked` ends, letting go
@@ -358,6 +470,7 @@ fn answer(
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
     admit: &mut impl FnMut(&str) -> Result<Grant, NotLetIn>,
     desktops: &mut dyn Desktops,
+    asks: &mut Option<Box<Allows<'_>>>,
     session: &mut Session,
 ) -> Option<Value> {
     let id = message.get("id")?;
@@ -376,8 +489,15 @@ fn answer(
                     if moved.is_some() {
                         forget(session);
                     }
-                    let (mut answered, _) =
-                        tried(tool, &params["arguments"], domicile, admit, session, false);
+                    let (mut answered, _) = or_said(guarded(
+                        tool,
+                        &params["arguments"],
+                        domicile,
+                        admit,
+                        asks,
+                        session,
+                        false,
+                    ));
                     if let (Some(moved), Some(content)) =
                         (moved, answered["content"].as_array_mut())
                     {
@@ -868,18 +988,11 @@ fn described(tool: Tool) -> (&'static str, Value, Vec<&'static str>) {
     }
 }
 
-/// [`guarded`], answering why a tool could not run, such as with more text
-/// than an argument holds, so the server goes on and a batch says which step it was.
-fn tried(
-    tool: Tool,
-    arguments: &Value,
-    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
-    admit: &mut impl FnMut(&str) -> Result<Grant, NotLetIn>,
-    session: &mut Session,
-    quiet: bool,
-) -> (Value, Option<String>) {
-    guarded(tool, arguments, domicile, admit, session, quiet)
-        .unwrap_or_else(|why| (said(false, why.to_string()), None))
+/// What [`guarded`] answered, or why the tool could not run, such as with more
+/// text than an argument holds, so the server goes on and a batch says which
+/// step it was.
+fn or_said(ran: io::Result<(Value, Option<String>)>) -> (Value, Option<String>) {
+    ran.unwrap_or_else(|why| (said(false, why.to_string()), None))
 }
 
 /// `tools/call`'s result for `tool` with `arguments`, once the user lets the
@@ -891,6 +1004,7 @@ fn guarded(
     arguments: &Value,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
     admit: &mut impl FnMut(&str) -> Result<Grant, NotLetIn>,
+    asks: &mut Option<Box<Allows<'_>>>,
     session: &mut Session,
     quiet: bool,
 ) -> io::Result<(Value, Option<String>)> {
@@ -911,7 +1025,7 @@ fn guarded(
     match tool {
         Tool::AskToUse => return alone(asked_again(admit, session)),
         Tool::StopUsing => return alone(let_go(session)),
-        Tool::Batch => return alone(batched(arguments, domicile, admit, session)?),
+        Tool::Batch => return alone(batched(arguments, domicile, admit, asks, session)?),
         _ => {}
     }
     let grant = match admitted(admit, &name, &mut session.grant) {
@@ -957,6 +1071,35 @@ fn guarded(
                 .titles
                 .entry(window.id.clone())
                 .or_insert_with(|| window.title.clone());
+        }
+    }
+    if let Some(asks) = asks {
+        let mut allowed = None;
+        // Read again after a yes: a page can change while the user reads, and
+        // the yes is for what they read.
+        loop {
+            match risk::risky(tool, arguments, grant.session, domicile)? {
+                Ok(step) if step == allowed => break,
+                Ok(None) => break,
+                Ok(Some(step)) => {
+                    if !asks(&step)? {
+                        return alone(said(
+                            false,
+                            format!(
+                                "The user did not allow this step: {}. Don't try it another \
+                                 way; say what you wanted to do and why.",
+                                step.what
+                            ),
+                        ));
+                    }
+                    // They may have stopped the agent while it waited.
+                    if (grant.stopped)() {
+                        return alone(said(false, stopped(&name)));
+                    }
+                    allowed = Some(step);
+                }
+                Err(why) => return alone(said(false, why)),
+            }
         }
     }
     let mut answered = called(
@@ -1033,6 +1176,7 @@ fn batched(
     arguments: &Map<String, Value>,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
     admit: &mut impl FnMut(&str) -> Result<Grant, NotLetIn>,
+    asks: &mut Option<Box<Allows<'_>>>,
     session: &mut Session,
 ) -> io::Result<Value> {
     let steps = match stepped(arguments) {
@@ -1053,7 +1197,9 @@ fn batched(
             std::thread::sleep(changes::SETTLE);
             unsettled = false;
         }
-        let (answer, window) = tried(*tool, arguments, domicile, admit, session, true);
+        let (answer, window) = or_said(guarded(
+            *tool, arguments, domicile, admit, asks, session, true,
+        ));
         // Each step's text numbered, with its images after it.
         for part in answer["content"].as_array().into_iter().flatten() {
             match part["text"].as_str() {

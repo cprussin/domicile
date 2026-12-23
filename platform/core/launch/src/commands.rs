@@ -1058,7 +1058,7 @@ pub const COMMANDS: &[Command] = &[
         takes: "[--http <address> | --relay]",
         summary: "Serve the Model Context Protocol",
         forms: &[
-            "mcp",
+            "mcp [--ask-first]",
             "mcp --http <address> [--url <url>]",
             "mcp --relay [<relay>]",
         ],
@@ -1071,6 +1071,10 @@ pub const COMMANDS: &[Command] = &[
         sections: &[Section {
             title: "Options",
             entries: &[
+                (
+                    "--ask-first",
+                    "Ask the agent's app before a step that sends, pays or deletes",
+                ),
                 (
                     "--http <address>",
                     "Serve it over HTTP, for agents that sign in",

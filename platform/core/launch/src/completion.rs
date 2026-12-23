@@ -494,6 +494,10 @@ fn takes(verb: &str) -> Option<Takes> {
         "mcp" => Takes {
             flags: &[
                 Flag {
+                    name: "--ask-first",
+                    value: None,
+                },
+                Flag {
                     name: "--http",
                     value: Some(Value::Free),
                 },

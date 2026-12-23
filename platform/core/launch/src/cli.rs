@@ -456,6 +456,9 @@ pub enum Invocation {
     /// Serve the Model Context Protocol on stdio until it ends, or with
     /// `http` over HTTP; see [`domicile_mcp`].
     Mcp { http: Option<McpHttp> },
+    /// `domicile mcp --ask-first`: served on stdio, asking its client before
+    /// a step that sends, pays or deletes, or that can't be read.
+    McpAskingFirst,
     /// `domicile mcp --relay [<relay>]`: served over HTTP to agents on the
     /// web, through the relay at `relay`, or Domicile's when `None`.
     McpRelay { relay: Option<String> },
@@ -1200,6 +1203,10 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
             },
             Verb::Serving => match args.next().as_deref() {
                 None => Ok(Invocation::Mcp { http: None }),
+                Some("--ask-first") => match args.next() {
+                    None => Ok(Invocation::McpAskingFirst),
+                    Some(extra) => Err(CliError::Extra { extra, verb: first }),
+                },
                 Some("--relay") => match (args.next(), args.next()) {
                     (relay, None) => Ok(Invocation::McpRelay { relay }),
                     (_, Some(extra)) => Err(CliError::Extra { extra, verb: first }),

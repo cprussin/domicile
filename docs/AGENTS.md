@@ -286,6 +286,50 @@ agent ── MCP (stdio) ── domicile mcp ── domicile agent <name> ──
   to see what another client names its chats with. The `Host` and `Origin` checks keep
   a web page on another site from reaching a server on `localhost`.
 
+## Asking first
+
+`domicile mcp --ask-first` (`mcp::risk`) asks its client before a step that
+could do harm. The rules read the window as it is when the step runs, and never
+ask the agent, since a page can steer it.
+
+Known steps, by what the element is called:
+
+- A click on a button or menu item whose name holds a word such as Send, Pay,
+  Delete, Publish, Share or Allow. On a link, only its first word counts.
+- Any button on a page whose address names a checkout, payment or billing.
+- Enter in a text field other than a search or address field, Ctrl+Enter in
+  any, and Enter or Space on a button that would ask when clicked.
+- Files given to a page.
+- Accepting a dialog a page shows, such as "Delete this?".
+
+Carrying steps, which give a site text that could hold anything the agent has
+read:
+
+- Typing into a page. Its scripts read each letter, sent or not.
+- Opening an address, with `open` or `browser_navigate`.
+
+Unread steps:
+
+- `exec`, `browser_eval` and the shell's `exec` command.
+- `open` of a file, or of an address no browser loads.
+- Typing, switches and buttons in the shell's own page and in Domicile's apps,
+  such as Settings.
+- A click on something with no name, or at a point where no button above is
+  drawn.
+- Enter where the focus can't be read, as in a terminal.
+
+Each step names what one yes could cover from then on (`again`), or nothing for
+a known step. After a yes the step is read again, and asked again if it changed.
+
+Limits:
+
+- The words are English. A button in another language runs unasked unless it
+  is on a checkout page.
+- A page can name a button anything, and its own keys and scripts can send
+  what a harmless click started. The rules catch an honest page's buttons.
+- Single letters pressed one at a time in a page don't ask, though they could
+  spell something out.
+
 ## The relay
 
 Agents on the web, such as claude.ai, connect from the internet, and most

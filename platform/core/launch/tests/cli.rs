@@ -1769,6 +1769,8 @@ fn configure_display_names_what_it_could_not_read() {
 #[test]
 fn mcp_serves_agents_on_stdio_or_over_http() {
     assert_eq!(run(&["mcp"]), Ok(Invocation::Mcp { http: None }));
+    assert_eq!(run(&["mcp", "--ask-first"]), Ok(Invocation::McpAskingFirst));
+    assert!(run(&["mcp", "--ask-first", "--relay"]).is_err());
     assert_eq!(
         run(&["mcp", "--relay"]),
         Ok(Invocation::McpRelay { relay: None })

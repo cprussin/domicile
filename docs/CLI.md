@@ -949,6 +949,21 @@ Each tool runs a verb and answers what it printed, or its error:
 
 Every `browser_` and `app_` act of an agent let reach the whole desk runs `hold-window --agent` on its window first, so the shell marks the window as the agent's while it acts, until it leaves. Every tool that acts on a window takes `window`, by its `list_windows` id. Left out, it acts on the window the agent's own keyboard is in, never the user's; an agent shared only some windows names one. The browser and app tools work on a window the desk hides and need no screenshot, so prefer them for browser windows and for native apps that support accessibility. The browser tools reach the shell's own bars, panels and dialogs as window `shell`, with the entire desktop. `initialize`'s instructions tell the agent so. Each browser and app act answers what it changed in the window since the agent last read it, or all of it, read a quarter second after. A `batch` waits that quarter second once, after its last step, and answers what changed in each window its steps acted on. An Electron app such as Claude or Slack draws its page in views: `browser_click` and `browser_hover` act in the view their ref names, and `browser_type`, `browser_key`, `browser_screenshot`, `browser_drag`, `browser_scroll`, and a `browser_click` or `browser_hover` at a point take a `view`. Points are for what has no ref, such as a canvas. While the desktop is locked, every tool but `stop_using_desktop` is refused.
 
+### Asking first
+
+`domicile mcp --ask-first` serves the same tools on stdio, and asks its client
+before each step that could do harm, with MCP's `elicitation/create`. Only
+`accept` runs the step; `decline`, `cancel`, a canceled call or a client that
+goes away is a no, and the tool answers that the user did not allow it.
+
+- `message` says the step in a short phrase, such as `Click “Send” on
+  mail.example`, naming the site or app, never the page's title.
+- `_meta["com.domicile-desktop/step"]` is `known` when the step was read, or
+  `unread` when all there is to judge it by is `message`: a program, a script,
+  or a press on something with no name.
+
+[AGENTS.md](AGENTS.md#asking-first) lists what asks.
+
 ### Over HTTP
 
 `domicile mcp --http <address> [--url <url>]` serves the same tools over
