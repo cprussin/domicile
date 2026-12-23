@@ -853,7 +853,7 @@ fn a_held_agent_hears_each_change_then_its_end() {
             )
             .expect("the compositor answers");
     });
-    let held = agent(&path, "Claude Code", Some(BRIEFLY)).expect("the user let it in");
+    let held = agent(&path, "Claude Code", None, Some(BRIEFLY)).expect("the user let it in");
     compositor.join().expect("the compositor answered");
 
     assert_eq!(held.reach(), &AgentReach::Desk);

@@ -3334,7 +3334,9 @@ mod agents {
     use std::sync::mpsc::Sender;
     use std::sync::{Arc, Mutex};
 
-    use domicile_host::system::{AgentChanged, AgentLease, AgentStopped, AgentTold, Agents, LetIn};
+    use domicile_host::system::{
+        AgentChanged, AgentLease, AgentStopped, AgentTold, Agents, AskingAgent, LetIn,
+    };
     use domicile_protocol::{
         AgentReach, ConnectedAgent, KnownAgents, RememberedAgent, SystemError, SystemEvent,
     };
@@ -3344,6 +3346,7 @@ mod agents {
     fn claude() -> SystemRequest {
         SystemRequest::Agent {
             agent: "Claude Code".into(),
+            sign_in: None,
         }
     }
 
@@ -3382,8 +3385,8 @@ mod agents {
     }
 
     impl Agents for Door {
-        fn let_in(&self, agent: String, told: AgentTold) -> Result<LetIn, SystemError> {
-            self.named.send(agent).unwrap();
+        fn let_in(&self, agent: AskingAgent, told: AgentTold) -> Result<LetIn, SystemError> {
+            self.named.send(agent.name).unwrap();
             *self.stop.lock().unwrap() = Some(told.stopped);
             *self.change.lock().unwrap() = Some(told.changed);
             Ok(LetIn {

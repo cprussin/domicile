@@ -793,16 +793,18 @@ impl HeldAgent {
     }
 }
 
-/// Asks the compositor at `socket` to let agent `agent` in, which asks the
-/// user, and holds it until [`HeldAgent::give_back`] or the drop. `patience`
+/// Asks the compositor at `socket` to let agent `agent` in, by `sign_in` if it
+/// signed in, which asks the user, and holds it until [`HeldAgent::give_back`] or the drop. `patience`
 /// covers the user deciding.
 pub fn agent(
     socket: &Path,
     agent: &str,
+    sign_in: Option<String>,
     patience: Option<Duration>,
 ) -> Result<HeldAgent, CompositorError> {
     let request = SystemRequest::Agent {
         agent: agent.to_owned(),
+        sign_in,
     };
     let stream = connected(socket, patience)?;
     sent(

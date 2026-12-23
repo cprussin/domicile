@@ -1082,6 +1082,10 @@ export const systemRequestSchema = z.union([
   z.object({
     agent: z.string(),
     call: z.literal("agent"),
+    sign_in: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
   }),
   z.object({
     call: z.literal("agent_did"),

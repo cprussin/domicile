@@ -995,7 +995,7 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "agent",
         group: Group::Agents,
-        takes: "<name>",
+        takes: "[--sign-in <id>] <name>",
         summary: "Ask to let an agent in",
         forms: &[],
         about: &[
@@ -1004,6 +1004,8 @@ pub const COMMANDS: &[Command] = &[
              stdin shows in the bar as what it did. It stays in until stdin ends.",
             "Each line's `session` is what `--agent` takes, for its own pointer \
              and keyboard.",
+            "`--sign-in` tells apart agents that signed in under one name, so \
+             each is remembered on its own.",
         ],
         sections: &[],
         examples: &[],

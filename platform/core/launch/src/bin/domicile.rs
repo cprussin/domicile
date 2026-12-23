@@ -320,7 +320,7 @@ fn run() -> Result<ExitCode, String> {
         Invocation::Mcp { http: None } => agents_served(),
         Invocation::Mcp { http: Some(http) } => agents_served_over_http(http),
         Invocation::McpRelay { relay } => agents_served_through_relay(relay),
-        Invocation::Agent { name } => admitted(name),
+        Invocation::Agent { name, sign_in } => admitted(name, sign_in),
         Invocation::Accessibility { window, agent } => {
             let (pid, title) = native_window(window.as_deref(), agent)?;
             let mut bus = AtSpi::connected()?;
@@ -1442,7 +1442,7 @@ fn agents_served() -> Result<ExitCode, String> {
                 stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
             })
         },
-        |name| let_in(&binary, name, admitting.lock().unwrap().as_deref()),
+        |name| let_in(&binary, name, None, admitting.lock().unwrap().as_deref()),
         following,
         mcp::LET_GO_AFTER,
     )
@@ -1615,8 +1615,9 @@ fn agents_served_at(listener: std::net::TcpListener, base: String) -> Result<Exi
             )
         }),
     };
-    mcp::serve_http(web, move || {
+    mcp::serve_http(web, move |sign_in: &str| {
         let binary = binary.clone();
+        let sign_in = sign_in.to_string();
         let admitting = binary.clone();
         mcp::Agent::new(
             move |args: &[String]| {
@@ -1627,7 +1628,7 @@ fn agents_served_at(listener: std::net::TcpListener, base: String) -> Result<Exi
                     stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
                 })
             },
-            move |name| let_in(&admitting, name, None),
+            move |name| let_in(&admitting, name, Some(&sign_in), None),
         )
     })
     .map_err(|why| format!("mcp: {why}"))?;
@@ -1697,7 +1698,8 @@ fn sign_in_dialog(
             "",
             format!(
                 "Only allow this if your browser shows {matching}. \
-                 It goes back to {site}, and still asks before it uses anything."
+                 It goes back to {site}, and still asks before it uses anything, unless \
+                 you chose Remember for it."
             ),
             options,
         ),
@@ -1731,15 +1733,25 @@ fn sign_in_dialog(
 }
 
 /// Runs `domicile agent name`, which asks the user to let it in, and holds
-/// the agent in for as long as this process runs. On the desktop at `socket`,
-/// or else the one [`VARIABLE`] names.
-fn let_in(binary: &Path, name: &str, socket: Option<&Path>) -> Result<mcp::Grant, String> {
+/// the agent in for as long as this process runs. `sign_in` is the sign-in it
+/// comes by, if it signed in. On the desktop at `socket`, or else the one
+/// [`VARIABLE`] names.
+fn let_in(
+    binary: &Path,
+    name: &str,
+    sign_in: Option<&str>,
+    socket: Option<&Path>,
+) -> Result<mcp::Grant, String> {
     let mut command = Command::new(binary);
     if let Some(socket) = socket {
         command.env(VARIABLE, socket);
     }
+    command.arg("agent");
+    if let Some(sign_in) = sign_in {
+        command.args(["--sign-in", sign_in]);
+    }
     let mut agent = command
-        .args(["agent", name])
+        .arg(name)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1953,12 +1965,15 @@ fn monitored(name: String, mode: MonitorMode) -> Result<ExitCode, String> {
 /// Asks the user to let agent `name` in and prints what they allowed as a
 /// JSON line, then lists each line of stdin as what it did. Ends when stdin
 /// does, which lets it go; fails when the user refuses, or stops it first.
-fn admitted(name: String) -> Result<ExitCode, String> {
+fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
     let socket = this_desktop().map_err(|why| why.to_string())?;
     // As long as the user may take to decide.
     let (answer, held) = hold(
         &socket,
-        &Request::Agent { agent: name },
+        &Request::Agent {
+            agent: name,
+            sign_in,
+        },
         Some(DECIDING_WITHIN + ANSWER_WITHIN),
     )
     .map_err(|why| why.to_string())?;

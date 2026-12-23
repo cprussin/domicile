@@ -65,8 +65,8 @@ pub struct Web {
     pub debug: Box<dyn Fn(&str) + Send + Sync>,
 }
 
-/// Makes each session's agent, on that session's thread.
-type Maker = Arc<dyn Fn() -> Agent<'static> + Send + Sync>;
+/// Makes each session's agent, on that session's thread, told its sign-in.
+type Maker = Arc<dyn Fn(&str) -> Agent<'static> + Send + Sync>;
 
 /// Makes secrets, shared by the authorization server and session ids.
 type Random = Arc<Mutex<Box<dyn FnMut() -> [u8; 32] + Send>>>;
@@ -105,10 +105,12 @@ struct Shared {
 }
 
 /// Serves until the server fails. `agent` makes each session's agent, on
-/// that session's thread, so it need not be `Send`.
+/// that session's thread, so it need not be `Send`. It is told the sign-in the
+/// session is of, which stands for one client the user let sign in: agents may
+/// share a name, but not that.
 pub fn serve_http(
     web: Web,
-    agent: impl Fn() -> Agent<'static> + Send + Sync + 'static,
+    agent: impl Fn(&str) -> Agent<'static> + Send + Sync + 'static,
 ) -> io::Result<()> {
     let port = web.listener.local_addr()?.port();
     answered_at_once(&web.listener)?;
@@ -317,7 +319,7 @@ fn mcp(
     let Some(sent) = body(request)? else {
         return Ok(too_large());
     };
-    let message: Value = match serde_json::from_slice(&sent) {
+    let mut message: Value = match serde_json::from_slice(&sent) {
         Ok(message @ Value::Object(_)) => message,
         Ok(_) => return Ok(text(400, "Send one JSON-RPC message.")),
         Err(why) => {
@@ -328,10 +330,23 @@ fn mcp(
         }
     };
     let starting = message["method"] == "initialize";
+    if starting {
+        // The name the user signed in and where it goes back to, not the one
+        // it gives itself now.
+        let named = shared.auth.lock().unwrap().named(&client);
+        let Some(name) = named else {
+            return Ok(text(401, "Sign in first."));
+        };
+        let version = message["params"]["clientInfo"]["version"].clone();
+        if !message["params"].is_object() {
+            message["params"] = json!({});
+        }
+        message["params"]["clientInfo"] = json!({"name": name, "version": version});
+    }
     let (id, asks) = match (id, starting) {
         (_, true) => {
             let id = base64url(&(shared.random.lock().unwrap())());
-            let asks = started(agent, shared.let_go_after)?;
+            let asks = started(agent, &client, shared.let_go_after)?;
             shared.sessions.lock().unwrap().insert(
                 id.clone(),
                 Session {
@@ -397,13 +412,14 @@ fn timed(message: &Value, took: Duration, bytes: usize) -> Option<String> {
     ))
 }
 
-/// Starts a thread for a session or conversation, with an agent made on it
+/// Starts a thread for a session or conversation of `client`'s, with an agent made on it
 /// that lets go of the desk after `let_go_after` with no message.
-fn started(agent: &Maker, let_go_after: Duration) -> io::Result<Sender<Asked>> {
+fn started(agent: &Maker, client: &str, let_go_after: Duration) -> io::Result<Sender<Asked>> {
     let (asks, asked) = mpsc::channel::<Asked>();
     let agent = Arc::clone(agent);
+    let sign_in = super::oauth::sign_in(client);
     thread::Builder::new().spawn(move || {
-        let mut agent = agent();
+        let mut agent = agent(&sign_in);
         // Ends when its session or conversation does, which drops the agent
         // and lets it go.
         answered_until_idle(
@@ -457,7 +473,7 @@ fn joined(
     let conversation = match conversations.entry((session.client.clone(), named.to_string())) {
         Entry::Occupied(joining) => joining.into_mut(),
         Entry::Vacant(new) => {
-            let asks = started(agent, shared.let_go_after)?;
+            let asks = started(agent, &session.client, shared.let_go_after)?;
             // Its answer was the session's, long since sent.
             let (unheard, _) = mpsc::channel();
             let _ = asks.send((session.initialize.clone(), unheard));
@@ -503,7 +519,7 @@ fn authorize_page(authorized: Authorized, query: &str) -> Response<io::Cursor<Ve
                      if it shows this number:</p>\
                      <p class=\"matching\">{matching}</p>\
                      <p class=\"wait\"><span class=\"spin\"></span>Waiting for your desktop…</p>\
-                     <p class=\"hint\">{client} still asks on your desktop before it uses anything.</p>",
+                     <p class=\"hint\">{client} still asks on your desktop before it uses anything, unless you chose Remember for it.</p>",
                     client = html(&client),
                     matching = html(&matching),
                 ),

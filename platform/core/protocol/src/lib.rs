@@ -3038,7 +3038,16 @@ pub enum SystemRequest {
     /// [`CapturingKind::Agent`] until [`SystemRequest::Unwatch`] or the
     /// caller going away. When the shell stops it, ends with
     /// [`SystemEnd::Stopped`]. `domicile agent` sends this.
-    Agent { agent: String },
+    ///
+    /// `sign_in` names the one sign-in an agent that signs in comes by. Such
+    /// an agent is remembered by it as well as by name, so another that signs
+    /// in under the same name is asked about. An agent on this computer has
+    /// none.
+    Agent {
+        agent: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sign_in: Option<String>,
+    },
     /// Note that the agent this id let in did `said`, for the shell to list.
     /// No reply.
     AgentDid { said: String },

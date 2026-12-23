@@ -869,7 +869,7 @@ takes a minute or so. It writes how it is doing to
 desktop runs it while `agents.web` is set, so this is for running it by hand.
 See [AGENTS.md](AGENTS.md#agents-on-the-web).
 
-## `domicile agent <name>`
+## `domicile agent [--sign-in <id>] <name>`
 
 Ask, in Domicile's dialog, to let the agent `name` see and use the desktop,
 and print what you allowed as a JSON line: `{"session":12,"type":"desk"}`, or
@@ -878,7 +878,9 @@ and print what you allowed as a JSON line: `{"session":12,"type":"desk"}`, or
 what it reaches from the bar, another such line follows. Each line read from
 stdin is listed in the bar as what the agent did last. The agent stays in
 until stdin ends. Exits 1 if you cancel, don't answer within a minute, or stop
-it from the bar. `domicile mcp` runs this on its first tool call.
+it from the bar. `domicile mcp` runs this on its first tool call, with the
+sign-in the agent came by, if it signed in: agents that signed in under one
+name are remembered each on its own.
 
 ## `domicile list-agents [--json]`
 
