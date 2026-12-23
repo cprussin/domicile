@@ -4,6 +4,7 @@
 #include "components/domicile/browser/electron_page_reports.h"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -145,6 +146,11 @@ base::DictValue Written(int window, const ElectronInputEvent& input) {
       electron_wire::EventInputEvent{.event = input.event, .window = window});
 }
 
+// The farthest a mouse event's numbers can be from 0: past any screen, and
+// within what a page's input holds. The page stops hearing input on one past
+// a float.
+constexpr double kFarthest = 1'000'000;
+
 }  // namespace
 
 std::string ElectronCssColor(std::string_view color) {
@@ -205,6 +211,16 @@ base::expected<ElectronSyntheticInput, std::string> ElectronSyntheticInputOf(
   input.has_precise_scrolling_deltas =
       event.has_precise_scrolling_deltas.value_or(false);
   input.can_scroll = event.can_scroll.value_or(true);
+  for (const double number :
+       {input.x, input.y, input.global_x.value_or(0),
+        input.global_y.value_or(0), input.movement_x, input.movement_y,
+        input.delta_x, input.delta_y, input.wheel_ticks_x,
+        input.wheel_ticks_y}) {
+    if (std::abs(number) > kFarthest) {
+      return base::unexpected(
+          "a mouse event's numbers must each be within a million of 0");
+    }
+  }
   return input;
 }
 

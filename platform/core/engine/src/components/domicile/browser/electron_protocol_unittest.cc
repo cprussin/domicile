@@ -2053,6 +2053,11 @@ TEST(ElectronProtocolTest, ABadNetworkSessionCallIsRefusedAsTheCalls) {
                  R"("method":"preconnect_sockets","url":"https://a.test/",)"
                  R"("sockets":7})"),
       "\"sockets\" must be a whole number from 1 to 6");
+  EXPECT_EQ(
+      WhyRefused(R"({"type":"session_call","call":2,"session":"",)"
+                 R"("method":"preconnect_sockets","url":"file:///a",)"
+                 R"("sockets":1})"),
+      "\"url\" must be an http or https URL");
   EXPECT_EQ(WhyRefused(R"({"type":"session_call","call":3,"session":"",)"
                        R"("method":"clear_data","data_types":["everything"]})"),
             "\"everything\" is not a type clearData knows");

@@ -161,6 +161,10 @@ TEST(ElectronPageReportsTest, ASentEventIsOneOfElectronsKinds) {
                       R"("type":"mouseDown","x":"left"}})")
                 .why,
             "send_input_event: `event.x` is not a number");
+  EXPECT_EQ(RefusalOf(R"({"type":"send_input_event","window":1,"event":{)"
+                      R"("type":"mouseWheel","delta_y":-1e308}})")
+                .why,
+            "a mouse event's numbers must each be within a million of 0");
 }
 
 TEST(ElectronPageReportsTest, ThePagesSoundMenuColorZoomAndSizeRequests) {

@@ -584,6 +584,12 @@ content::RenderFrameHost& ElectronPage::EditedFrame() {
 }
 
 void ElectronPage::FindInPage(const ElectronFindInPage& find) {
+  // Chromium searches a guest through the page that holds it, and the shell's
+  // holds none until it lays out the window. Nothing shows to be found yet.
+  if (web_contents()->GetOuterWebContents() == nullptr) {
+    calls_.found.Run(ElectronFindResult{.request = find.request});
+    return;
+  }
   auto options = blink::mojom::FindOptions::New();
   options->forward = find.forward;
   options->new_session = !find.find_next;
