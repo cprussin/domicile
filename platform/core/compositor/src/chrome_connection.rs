@@ -11,7 +11,7 @@ use std::time::Instant;
 use domicile_host::ipc::{apply_chrome_message, parse_chrome, to_line};
 use domicile_host::screen_keyboard::Typed;
 use domicile_host::system::{
-    locked_out, reach, refused_to_an_app, AgentTold, Agents, Handled, LetIn, System,
+    locked_out, reach, refused_to_an_app, AgentTold, Agents, AskingAgent, Handled, LetIn, System,
 };
 use domicile_launch::handshake::Handshake;
 use domicile_protocol::{
@@ -214,7 +214,7 @@ struct HubAgents {
 }
 
 impl Agents for HubAgents {
-    fn let_in(&self, agent: String, told: AgentTold) -> Result<LetIn, SystemError> {
+    fn let_in(&self, agent: AskingAgent, told: AgentTold) -> Result<LetIn, SystemError> {
         let hub = self.hub.clone();
         let windows: OpenWindows =
             Arc::new(

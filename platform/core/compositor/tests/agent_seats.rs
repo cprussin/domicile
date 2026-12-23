@@ -39,6 +39,7 @@ fn an_agent_let_in(compositor: &Compositor, chrome: &mut test_chrome::Chrome) ->
         id: 1,
         request: SystemRequest::Agent {
             agent: "Claude Code".to_string(),
+            sign_in: None,
         },
     })
     .unwrap();

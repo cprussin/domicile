@@ -10012,7 +10012,7 @@
           ]
         },
         {
-          "description": "Let the agent `agent` see and use the desk, as the user allows in a\n[`PortalKind::Agent`] dialog. Answered with [`SystemReply::Agent`]\nonce allowed, or [`SystemErrorKind::Canceled`] when the user cancels\nor does not answer within a minute. Listed as a\n[`CapturingKind::Agent`] until [`SystemRequest::Unwatch`] or the\ncaller going away. When the shell stops it, ends with\n[`SystemEnd::Stopped`]. `domicile agent` sends this.",
+          "description": "Let the agent `agent` see and use the desk, as the user allows in a\n[`PortalKind::Agent`] dialog. Answered with [`SystemReply::Agent`]\nonce allowed, or [`SystemErrorKind::Canceled`] when the user cancels\nor does not answer within a minute. Listed as a\n[`CapturingKind::Agent`] until [`SystemRequest::Unwatch`] or the\ncaller going away. When the shell stops it, ends with\n[`SystemEnd::Stopped`]. `domicile agent` sends this.\n\n`sign_in` names the one sign-in an agent that signs in comes by. Such\nan agent is remembered by it as well as by name, so another that signs\nin under the same name is asked about. An agent on this computer has\nnone.",
           "type": "object",
           "properties": {
             "agent": {
@@ -10021,6 +10021,12 @@
             "call": {
               "type": "string",
               "const": "agent"
+            },
+            "sign_in": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [

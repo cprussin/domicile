@@ -451,7 +451,11 @@ pub enum Invocation {
     /// Ask the user to let agent `name` in, print what they allowed, then
     /// list each line of stdin as what it did, until either side ends it;
     /// see [`crate::agent_lending`].
-    Agent { name: String },
+    /// `sign_in` is the sign-in it comes by, if it signed in.
+    Agent {
+        name: String,
+        sign_in: Option<String>,
+    },
     /// Print native window `window`'s accessibility tree, or that of the
     /// window agent session `agent`'s keyboard is in, or the user's; see
     /// [`crate::accessibility`].
@@ -1052,11 +1056,23 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                     Some(extra) => Err(CliError::Extra { extra, verb: first }),
                 }
             }
-            Verb::Admitting => match (args.next(), args.next()) {
-                (Some(name), None) if !name.trim().is_empty() => Ok(Invocation::Agent { name }),
-                (Some(_), None) | (None, _) => Err(one(&first, "agent name", None)),
-                (said, Some(_)) => Err(one(&first, "agent name", said)),
-            },
+            Verb::Admitting => {
+                let mut args = args.peekable();
+                let sign_in = match args.next_if(|said| said == "--sign-in") {
+                    Some(_) => match args.next() {
+                        Some(sign_in) => Some(sign_in),
+                        None => return Err(one(&first, "agent name", None)),
+                    },
+                    None => None,
+                };
+                match (args.next(), args.next()) {
+                    (Some(name), None) if !name.trim().is_empty() => {
+                        Ok(Invocation::Agent { name, sign_in })
+                    }
+                    (Some(_), None) | (None, _) => Err(one(&first, "agent name", None)),
+                    (said, Some(_)) => Err(one(&first, "agent name", said)),
+                }
+            }
             Verb::StoppingAgent => match (args.next(), args.next()) {
                 (Some(session), None) => match session.parse() {
                     Ok(session) => Ok(Invocation::Ask {

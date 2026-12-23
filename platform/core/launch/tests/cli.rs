@@ -2179,10 +2179,24 @@ fn agent_takes_one_name() {
     assert_eq!(
         run(&["agent", "Claude Code"]),
         Ok(Invocation::Agent {
-            name: "Claude Code".to_string()
+            name: "Claude Code".to_string(),
+            sign_in: None,
         })
     );
-    for refused in [&["agent"][..], &["agent", " "], &["agent", "a", "b"]] {
+    assert_eq!(
+        run(&["agent", "--sign-in", "5f1a", "Claude (claude.ai)"]),
+        Ok(Invocation::Agent {
+            name: "Claude (claude.ai)".to_string(),
+            sign_in: Some("5f1a".to_string()),
+        })
+    );
+    for refused in [
+        &["agent"][..],
+        &["agent", " "],
+        &["agent", "a", "b"],
+        &["agent", "--sign-in"],
+        &["agent", "--sign-in", "5f1a"],
+    ] {
         assert!(
             matches!(run(refused), Err(CliError::NotOne { .. })),
             "{refused:?}"

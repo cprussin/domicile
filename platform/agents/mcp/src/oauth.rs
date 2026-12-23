@@ -10,7 +10,7 @@
 //! hashes, so a client stays signed in when the server restarts. See
 //! `docs/AGENTS.md`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
@@ -142,7 +142,7 @@ struct Access {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 pub struct SignedIn {
     pub client: String,
-    /// What it calls itself.
+    /// What the desk calls it: the name it registered, then its sites.
     pub name: String,
     /// When it last got tokens.
     pub last_used_ms: u64,
@@ -164,7 +164,7 @@ pub fn signed_in(path: &Path, now_ms: u64) -> Vec<SignedIn> {
                 .max()?;
             Some(SignedIn {
                 client: client.id.clone(),
-                name: client.name.clone(),
+                name: named(client),
                 last_used_ms,
             })
         })
@@ -564,6 +564,13 @@ impl Auth {
         })
     }
 
+    /// What the desk calls the agent `client` signed in as: the name it
+    /// registered, then every site it may go back to. `None` when `client`
+    /// is no longer kept.
+    pub(super) fn named(&self, client: &str) -> Option<String> {
+        self.client(client).map(named)
+    }
+
     fn client(&self, id: &str) -> Option<&Client> {
         self.saved
             .clients
@@ -764,6 +771,33 @@ fn authority(uri: &str) -> &str {
         .split(['/', '?', '#'])
         .next()
         .expect("a split has a first piece")
+}
+
+/// `client`'s name, then every site it may go back to.
+fn named(client: &Client) -> String {
+    let sites: BTreeSet<String> = client
+        .redirect_uris
+        .iter()
+        .map(|uri| site(uri).to_ascii_lowercase())
+        .collect();
+    let sites = sites.into_iter().collect::<Vec<_>>().join(", ");
+    format!("{} ({sites})", client.name)
+}
+
+/// The site `uri` goes to: its [`authority`] with no port, which an agent on
+/// the user's computer picks anew each time.
+fn site(uri: &str) -> &str {
+    let authority = authority(uri);
+    match authority.rsplit_once(':') {
+        Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => host,
+        _ => authority,
+    }
+}
+
+/// What the desk remembers `client` by: not its id, which its sign-in page
+/// goes by.
+pub(super) fn sign_in(client: &str) -> String {
+    hashed(client)
 }
 
 /// PKCE's S256 challenge for `verifier`.
@@ -1220,7 +1254,7 @@ mod tests {
             signed_in(&path, 1_000 + REFRESH_IDLE_MS),
             vec![SignedIn {
                 client: client.clone(),
-                name: "Claude".into(),
+                name: "Claude (claude.ai)".into(),
                 last_used_ms: 1_000,
             }]
         );
@@ -1376,6 +1410,40 @@ mod tests {
             panic!("it asked about two");
         };
         assert!(why.contains("Cancel it there"), "{why}");
+    }
+
+    #[test]
+    fn an_agent_is_named_for_every_site_it_may_go_back_to() {
+        let mut desk = desk(None);
+        let mut named = |name: &str, redirects: &[&str]| {
+            let registered = desk
+                .auth
+                .register(&json!({"client_name": name, "redirect_uris": redirects}))
+                .unwrap();
+            desk.auth
+                .named(registered["client_id"].as_str().unwrap())
+                .unwrap()
+        };
+        assert_eq!(
+            named("Claude", &["https://Site.example/api/back"]),
+            "Claude (site.example)"
+        );
+        assert_eq!(
+            named(
+                "Claude",
+                &["https://site.example/back", "https://other.example/back"]
+            ),
+            "Claude (other.example, site.example)"
+        );
+        assert_eq!(
+            named(
+                "Claude Code",
+                &["http://localhost:8123/back", "http://localhost:9/back"]
+            ),
+            "Claude Code (localhost)"
+        );
+        assert_eq!(named("Editor", &["http://[::1]:80/back"]), "Editor ([::1])");
+        assert_eq!(named("Editor", &["http://[::1]/back"]), "Editor ([::1])");
     }
 
     #[test]
