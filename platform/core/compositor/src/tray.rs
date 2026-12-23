@@ -29,7 +29,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use domicile_host::tray::{
     address, item, method, Landed, Pixmap, Properties, Reads, Registry, Status, TrayIcons,
@@ -44,6 +44,8 @@ use zbus::object_server::SignalEmitter;
 use zbus::MatchRule;
 use zbus::{Connection, MessageStream, Proxy};
 use zbus::{OwnedObjectPath, OwnedVariant};
+
+use crate::bus_names::{Closing, Retry};
 
 /// The watcher's bus name. Items look for KDE's name; the freedesktop one was
 /// never adopted.
@@ -96,6 +98,9 @@ enum Event {
     Rethemed { theme: Option<String> },
     /// Time to read item `id` again, after a read that timed out.
     Retry { id: String },
+    /// A connection to the session bus closed, though perhaps one already
+    /// replaced.
+    BusClosed,
 }
 
 /// Dropped once a clicked menu's item holds its token, or once the click is
@@ -124,8 +129,7 @@ impl PartialEq for TokenHanded {
 
 /// A handle that forwards clicks to tray items.
 ///
-/// Works the same when the watcher failed to start; clicks then go nowhere,
-/// like [`crate::portals::Portals`].
+/// Works the same while the watcher is off the bus; clicks then go nowhere.
 #[derive(Debug, Clone)]
 pub struct Tray {
     told: Sender<Event>,
@@ -155,15 +159,14 @@ impl Tray {
     /// Hands the item on `bus`, whose menu was clicked, `token`, then drops
     /// `handed`.
     pub fn provide(&self, bus: String, token: String, handed: TokenHanded) {
-        // A closed channel means the worker stopped and already logged why.
-        // The event, and `handed` with it, is dropped.
+        // Fails only as the desktop exits.
         let _ = self.told.send(Event::Provide { bus, token, handed });
     }
 
     /// Sends a click with `action` to the item `id`, with `token` to raise a
     /// window with.
     pub fn activate(&self, id: String, action: TrayAction, token: String) {
-        // A closed channel means the worker stopped and already logged why.
+        // Fails only as the desktop exits.
         let _ = self.told.send(Event::Activate { id, action, token });
     }
 
@@ -189,29 +192,52 @@ pub fn serve(
     let pids = Arc::default();
     let traced = Arc::clone(&pids);
     thread::spawn(move || {
-        let icons = TrayIcons::new(data_dirs, theme);
-        if let Err(why) = answer(heard, &events, icons, in_a_window, &traced, &publish) {
-            tracing::error!(
-                %why,
-                "the system tray is not being hosted; this desktop's applications \
-                 will show no tray icons"
+        let mut icons = TrayIcons::new(data_dirs, theme);
+        let mut retry = Retry::new(
+            "the system tray is not being hosted; this desktop's applications will show no tray \
+             icons",
+        );
+        loop {
+            let stopped = answer(
+                &heard,
+                &events,
+                &mut icons,
+                in_a_window,
+                &traced,
+                &publish,
+                &mut retry,
             );
+            *traced.lock().unwrap() = Pids::default();
+            publish(Vec::new());
+            pass_over(&events, retry.after(stopped), &mut icons);
         }
     });
     Tray { told, pids }
 }
 
+/// Handles events for as long as `wait`, with no bus to reach an item on.
+fn pass_over(events: &Receiver<Event>, wait: Duration, icons: &mut TrayIcons) {
+    let until = Instant::now() + wait;
+    while let Ok(event) = events.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        if let Event::Rethemed { theme } = event {
+            icons.retheme(theme);
+        }
+    }
+}
+
 /// Takes the bus names, serves the watcher and handles events in turn.
-/// Returns only on failure or when the compositor exits.
+/// Returns once the bus closes, or on failure.
 fn answer(
-    told: Sender<Event>,
+    told: &Sender<Event>,
     events: &Receiver<Event>,
-    mut icons: TrayIcons,
+    icons: &mut TrayIcons,
     in_a_window: bool,
     pids: &Mutex<Pids>,
     publish: &dyn Fn(Vec<TrayItem>),
+    retry_joining: &mut Retry,
 ) -> zbus::Result<()> {
     let connection = zbus::block_on(answering_within(Builder::session()).build())?;
+    let _closing = Closing::after(&connection);
     zbus::block_on(connection.object_server().at(
         WATCHER_PATH,
         Watcher {
@@ -246,6 +272,7 @@ fn answer(
     zbus::block_on(
         connection.request_name(format!("org.kde.StatusNotifierHost-{}", std::process::id())),
     )?;
+    retry_joining.joined();
     debug!("this desktop hosts the system tray");
 
     let watcher = zbus::block_on(
@@ -257,9 +284,15 @@ fn answer(
     let mut reads = Reads::default();
     // Reads in a row that timed out, by item, for the wait before the next.
     let mut timeouts: HashMap<String, u32> = HashMap::new();
-    // Ends when every sender is dropped, when the compositor exits.
+    let closed = told.clone();
+    crate::bus_names::when_closed(&connection, move || {
+        let _ = closed.send(Event::BusClosed);
+    });
     for event in events {
         match event {
+            Event::BusClosed if connection.is_closed() => break,
+            // An earlier connection.
+            Event::BusClosed => continue,
             Event::Registered { service, sender } => {
                 // Signals come from the registering connection. A
                 // well-known name that later changes hands is tracked by
@@ -269,12 +302,12 @@ fn answer(
                 if let Some(id) = registry.register(&bus, &sender, &path, pid) {
                     debug!(%id, "a tray icon registered");
                     listed(&watcher, &registry, Some(&id), None);
-                    read(&connection, &told, &mut reads, &registry, &id);
+                    read(&connection, told, &mut reads, &registry, &id);
                 }
             }
             Event::Changed { sender, path } => {
                 for id in registry.sent_by(&sender, &path) {
-                    read(&connection, &told, &mut reads, &registry, &id);
+                    read(&connection, told, &mut reads, &registry, &id);
                 }
             }
             Event::Owner { name, owner } if owner.is_empty() => {
@@ -303,7 +336,7 @@ fn answer(
                             let (bus, _) = registry
                                 .address(&id)
                                 .expect("an item read is one registered");
-                            registry.show(&id, item(&name, &bus, properties, &mut icons));
+                            registry.show(&id, item(&name, &bus, properties, icons));
                         }
                         // Kept registered but hidden: there is nothing to
                         // draw. Its next signal reads it again, and so does
@@ -323,7 +356,7 @@ fn answer(
                                     debug!(%id, ?wait, "a tray icon timed out again");
                                 }
                                 if again.is_none() {
-                                    retry(&told, &id, wait);
+                                    retry(told, &id, wait);
                                 }
                             } else {
                                 debug!(%id, %why, "a tray icon could not be read");
@@ -332,7 +365,7 @@ fn answer(
                         }
                     }
                     if let Some(sequence) = again {
-                        start(&connection, &told, &registry, &id, sequence);
+                        start(&connection, told, &registry, &id, sequence);
                     }
                 }
             }
@@ -353,7 +386,7 @@ fn answer(
             Event::Retry { id } => {
                 // Unless it went away meanwhile.
                 if registry.address(&id).is_some() {
-                    read(&connection, &told, &mut reads, &registry, &id);
+                    read(&connection, told, &mut reads, &registry, &id);
                 }
             }
             // Read every item again: the registry keeps what it drew, not the
@@ -361,7 +394,7 @@ fn answer(
             Event::Rethemed { theme } => {
                 icons.retheme(theme);
                 for id in registry.ids() {
-                    read(&connection, &told, &mut reads, &registry, &id);
+                    read(&connection, told, &mut reads, &registry, &id);
                 }
             }
         }
@@ -432,7 +465,7 @@ fn start(
     let (connection, told, id) = (connection.clone(), told.clone(), id.to_string());
     thread::spawn(move || {
         let properties = get_all(&connection, &bus, &path);
-        // A closed channel means the worker stopped and already logged why.
+        // Fails only as the desktop exits.
         let _ = told.send(Event::Read {
             id,
             sequence,
@@ -456,7 +489,7 @@ fn retry(told: &Sender<Event>, id: &str, wait: Duration) {
     let (told, id) = (told.clone(), id.to_string());
     thread::spawn(move || {
         thread::sleep(wait);
-        // A closed channel means the worker stopped and already logged why.
+        // Fails only as the desktop exits.
         let _ = told.send(Event::Retry { id });
     });
 }

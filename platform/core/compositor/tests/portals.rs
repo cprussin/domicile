@@ -382,9 +382,10 @@ fn an_inhibitor_ends_when_the_frontend_that_took_it_leaves_the_bus() {
         .expect("the inhibitor goes with it");
 }
 
-#[test]
-fn a_session_and_a_dialog_end_when_their_frontend_leaves_the_bus() {
-    let bus = Bus::started();
+/// What ends the frontend's connection does not matter to the session and the
+/// dialog it held: both end.
+fn a_session_and_a_dialog_end_once(gone: impl FnOnce(Connection, &mut Bus)) {
+    let mut bus = Bus::started();
     let compositor = Compositor::started_on_a_bus(ONE_DISPLAY, &bus.address);
     let mut chrome = compositor.chrome();
     let frontend = bus.client_once(BACKEND);
@@ -416,7 +417,7 @@ fn a_session_and_a_dialog_end_when_their_frontend_leaves_the_bus() {
         .expect("both reach the chrome");
     chrome.pass_over_heard();
 
-    zbus::block_on(frontend.close()).expect("the frontend goes");
+    gone(frontend, &mut bus);
 
     chrome
         .wait_for(|message| {
@@ -426,5 +427,17 @@ fn a_session_and_a_dialog_end_when_their_frontend_leaves_the_bus() {
                     if items.is_empty() && capturing.is_empty()
             )
         })
-        .expect("both go with it");
+        .expect("both end");
+}
+
+#[test]
+fn a_session_and_a_dialog_end_when_their_frontend_leaves_the_bus() {
+    a_session_and_a_dialog_end_once(|frontend, _| {
+        zbus::block_on(frontend.close()).expect("the frontend goes");
+    });
+}
+
+#[test]
+fn a_session_and_a_dialog_end_when_the_bus_does() {
+    a_session_and_a_dialog_end_once(|_, bus| bus.stop());
 }

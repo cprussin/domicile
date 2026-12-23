@@ -91,7 +91,8 @@ const CURSOR_MODES: u32 = 1 | 2 | 4;
 const VENDOR: &str = "domicile";
 const RESTORE_VERSION: u32 = 1;
 
-/// The `ScreenCast` backend object.
+/// The `ScreenCast` backend object. Clones share their sessions.
+#[derive(Clone)]
 pub struct ScreenCast {
     queue: Arc<Queue>,
     casting: Casting,

@@ -214,7 +214,8 @@ pub struct Shortcuts {
 
 /// Where `Activated` and `Deactivated` go, and the clock they are stamped by.
 struct Signals {
-    connection: OnceLock<zbus::Connection>,
+    /// The portal's latest connection.
+    connection: Mutex<Option<zbus::Connection>>,
     started: Instant,
 }
 
@@ -235,7 +236,7 @@ impl Shortcuts {
             file,
             publish: OnceLock::new(),
             signals: Signals {
-                connection: OnceLock::new(),
+                connection: Mutex::default(),
                 started: Instant::now(),
             },
         }
@@ -250,9 +251,7 @@ impl Shortcuts {
 
     /// Signal on `connection` from here on.
     pub fn signal_on(&self, connection: zbus::Connection) {
-        if self.signals.connection.set(connection).is_err() {
-            panic!("the global shortcuts signal on one connection");
-        }
+        *self.signals.connection.lock().unwrap() = Some(connection);
     }
 
     /// The shell says the chord bound under `id` fired: `Activated` to the
@@ -366,11 +365,11 @@ impl Signals {
             debug!(%id, "a global shortcut fired after it was let go");
             return;
         };
-        let Some(connection) = self.connection.get() else {
+        let Some(connection) = self.connection.lock().unwrap().clone() else {
             debug!(%id, "a global shortcut fired before the portal was on the bus");
             return;
         };
-        let emitter = SignalEmitter::new(connection, OBJECT_PATH).expect("the portal's own path");
+        let emitter = SignalEmitter::new(&connection, OBJECT_PATH).expect("the portal's own path");
         let session = ObjectPath::try_from(session.as_str()).expect("a session's own handle");
         let timestamp = u64::try_from(self.started.elapsed().as_millis())
             .expect("a desk up for fewer than 584 million years");
