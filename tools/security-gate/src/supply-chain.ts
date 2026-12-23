@@ -14,9 +14,13 @@ export const SUPPLY_CHAIN_FILES = new Bun.Glob(
 
 /** Nix builtins and fetchers that download, and the attribute that makes a derivation fixed-output (it may use the network). */
 const NIX_FETCHES =
-  /\b(?:fetchurl|fetchzip|fetchgit|fetchFromGitHub|fetchFromGitLab|fetchTarball|fetchTree|fetchGit|fetchPypi|fetchCrate|outputHashMode)\b/gu;
+  /\b(?:fetch[A-Z]\w*\b(?!\s*=)|fetch(?:url|zip|git|hg|svn|cvs|patch2?|tarball)|getFlake|outputHashMode)\b/gu;
 
 const NIX_URL = /"(https?:\/\/[^/"]+(?:\/[^/"]+){0,2})/gu;
+
+/** What says which repository, revision or package a fetcher that takes no URL fetches. */
+const NIX_NAMED =
+  /\b(?:owner|repo|rev|tag|pname|crateName)"?\s*(?:=|$|#|\/\*)|\binherit\b.*\b(?:owner|repo|rev|tag|pname|crateName)\b/u;
 
 const packageJson = z.looseObject({
   trustedDependencies: z.array(z.string()).optional(),
@@ -96,8 +100,8 @@ export const supplyChainFindings = (
         case "Cargo.lock":
           return newNames(
             file,
-            cargoLockNames,
-            "A crate new to the lockfile, from crates.io or git.",
+            cargoLockCrates,
+            "A crate new to the lockfile, from crates.io, or from anywhere else: a git repository (at each commit) or another registry.",
           );
         case "package.json":
           return packageJsonFindings(file);
@@ -305,18 +309,46 @@ const namesDependenciesLoad = (text: string): Set<string> => {
   );
 };
 
-/** `[[package]]` entries with a `source`: the workspace's own crates have none. */
-const cargoLockNames = (text: string): Set<string> =>
-  new Set(
-    text
-      .split("[[package]]")
-      .filter((entry) => /^source = /mu.test(entry))
-      .flatMap((entry) =>
-        [...entry.matchAll(/^name = "([^"]+)"$/gmu)].map(
-          ([, name]) => `${name}`,
-        ),
-      ),
-  );
+/** The `source` of a crate from crates.io. */
+const CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index";
+
+const cargoLock = z.looseObject({
+  package: z
+    .array(z.looseObject({ name: z.string(), source: z.string().optional() }))
+    .optional(),
+});
+
+/**
+ * Each crate a Cargo.lock builds from outside the workspace, whose own crates
+ * have no `source`: by name from crates.io, and by name and source from
+ * anywhere else. A git source ends in its commit, which can be any GitHub
+ * serves through the repository, so each is held like a new one. A lockfile
+ * that doesn't parse is one crate, its whole text.
+ */
+const cargoLockCrates = (text: string): Set<string> => {
+  const lock = readCargoLock(text);
+  return lock === undefined
+    ? new Set([text])
+    : new Set(
+        (lock.package ?? []).flatMap(({ name, source }) => {
+          if (source === undefined) {
+            return [];
+          } else {
+            return [
+              source === CRATES_IO ? name : JSON.stringify([name, source]),
+            ];
+          }
+        }),
+      );
+};
+
+const readCargoLock = (text: string): z.infer<typeof cargoLock> | undefined => {
+  try {
+    return cargoLock.safeParse(Bun.TOML.parse(text)).data;
+  } catch {
+    return undefined;
+  }
+};
 
 /** `bun.lock` read as the JSONC it is, or `undefined` for text that isn't. */
 const bunLock = (text: string): Record<string, unknown> | undefined => {
@@ -458,14 +490,12 @@ export const patchFileFindings = (
 ): Finding[] => [
   ...paths
     .filter((path) => patchFiles.includes(path))
-    .map((path) =>
-      finding(
-        path,
-        "install-script",
-        "bun install applies it to a dependency's code.",
-        path,
-      ),
-    ),
+    // No subject: a signature covers the change to the patch.
+    .map((path) => ({
+      path,
+      rule: "install-script",
+      why: "bun install applies it to a dependency's code.",
+    })),
   ...[...new Set(patchFiles.filter((path) => !isPlainPatchPath(path)))].map(
     (path) =>
       finding(
@@ -785,25 +815,96 @@ const flakeLockFindings = (file: ChangedContent): Finding[] => {
     : [];
 };
 
-/** A URL is new when the file had none with the same host and first two path segments. */
+/**
+ * A URL is new when the file had none with the same host and first two path
+ * segments. In a file with a fetcher, any change to the repository, revision
+ * or package it names is new too: GitHub serves a fork's commits through the
+ * repository.
+ */
 const nixFindings = (file: ChangedContent): Finding[] => {
   const before = file.before ?? "";
   const after = file.after ?? "";
   const places = (text: string) =>
     new Set([...text.matchAll(NIX_URL)].map(([, place]) => `${place}`));
   const known = places(before);
-  const fetches = (text: string) => (text.match(NIX_FETCHES) ?? []).toSorted();
+  const fetches = (text: string): string[] => text.match(NIX_FETCHES) ?? [];
+  const named = (text: string): string[] =>
+    fetches(text).length === 0 ? [] : namedLines(text);
   const fresh = [...places(after)].filter((place) => !known.has(place)).sort();
-  return fresh.length > 0 || fetches(after).length > fetches(before).length
+  // Counted, so a second use of a fetcher is one more.
+  const left = fetches(before);
+  const fetchers = fetches(after)
+    .filter((fetcher) => {
+      const at = left.indexOf(fetcher);
+      if (at === -1) {
+        return true;
+      } else {
+        left.splice(at, 1);
+        return false;
+      }
+    })
+    .sort();
+  const names = named(after);
+  const renamed =
+    names.length > 0 && JSON.stringify(names) !== JSON.stringify(named(before));
+  return fresh.length > 0 || fetchers.length > 0 || renamed
     ? [
         finding(
           file.path,
           "nix-fetch",
           "It downloads from a new place at build time.",
-          JSON.stringify([fresh, fetches(before), fetches(after)]),
+          JSON.stringify([fresh, fetchers, renamed ? names : []]),
         ),
       ]
     : [];
+};
+
+/** What a line sets or inherits, up to the `;` that may end it, not a comment's. */
+const NIX_SET = /^((?:(?!\/\*)[^#])*;)[\s})\]]*(?:#.*|\/\*.*\*\/)?$/u;
+
+/** Whose `;` comes before the value, not after it. */
+const NIX_PREFIX = /\b(?:with|assert)\b/u;
+
+const NIX_OPENS = /[{([]|\blet\b/gu;
+const NIX_CLOSES = /[})\]]|\bin\b/gu;
+/** Strings and comments, whose brackets and words open and close nothing. */
+const NIX_TEXT =
+  /"(?:[^"\\]|\\.)*(?:"|$)|''(?:.*?''|.*)|#.*|\/\*(?:.*?\*\/|.*)/gu;
+const opened = (text: string): number => {
+  const code = text.replace(NIX_TEXT, "");
+  return (
+    (code.match(NIX_OPENS)?.length ?? 0) - (code.match(NIX_CLOSES)?.length ?? 0)
+  );
+};
+
+/**
+ * Each line of Nix `text` that sets or inherits what a fetcher fetches, with
+ * those after it up to its end: a `;` with no bracket or `let` left open.
+ * Whole lines, so a comment's differ from code's. Where it's unclear, it
+ * reads on.
+ */
+const namedLines = (text: string): string[] => {
+  const found: string[] = [];
+  // The brackets left open by what is being read, or `undefined` between.
+  let depth: number | undefined;
+  for (const line of text.split("\n").map((each) => each.trim())) {
+    const named = line.search(NIX_NAMED);
+    const starts = named === -1 ? line.search(/\binherit\b/u) : named;
+    const from = depth === undefined ? starts : 0;
+    if (from !== -1) {
+      const rest = line.slice(from);
+      const set = NIX_SET.exec(rest)?.[1];
+      const ends =
+        set !== undefined &&
+        !NIX_PREFIX.test(set) &&
+        (depth ?? 0) + opened(set) <= 0;
+      if (depth !== undefined || named !== -1 || !ends) {
+        found.push(line);
+      }
+      depth = ends ? undefined : (depth ?? 0) + opened(rest);
+    }
+  }
+  return found;
 };
 
 const finding = (

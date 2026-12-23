@@ -174,3 +174,37 @@ describe("describeChange", () => {
     }
   });
 });
+
+describe("approveView", () => {
+  it("shows a removed lockfile by its diff, and new names as a list", async () => {
+    const found = (path: string, subject: string) => ({
+      check: "Is it known?",
+      path,
+      rule: "new-dependency" as const,
+      subject,
+      verify: "Look it up.",
+      why: "The reason.",
+    });
+    const view = plain(
+      await approveView({
+        base: "base",
+        changes: [],
+        files: [{ path: "a/bun.lock" }, { path: "bun.lock" }],
+        findings: [
+          found("a/bun.lock", '{ "packages": {}, }'),
+          found("bun.lock", '["left-pad"]'),
+        ],
+        head: "head",
+        refused: [],
+        run: async (command) =>
+          command.includes("diff")
+            ? "diff --git a/a/bun.lock b/a/bun.lock\n--- a/a/bun.lock\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\ndiff --git a/bun.lock b/bun.lock\n"
+            : "{}",
+      }),
+    );
+    expect(view).toContain("gone");
+    expect(view).toContain("adds left-pad");
+    expect(view).toContain("Dependencies · bun.lock");
+    expect(view).not.toContain("Dependencies · a/bun.lock");
+  });
+});

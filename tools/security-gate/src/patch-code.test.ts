@@ -91,7 +91,11 @@ describe("patchCodeFindings", () => {
 
   it("holds a grit condition, which grit runs as Python", () => {
     for (const line of ['// <if expr="is_linux">', "// <IF ", "/* <if"]) {
-      expect(held("", created("ui/webui/resources/x.ts", line)).length).toBe(1);
+      expect(
+        held("", created("ui/webui/resources/x.ts", line)).filter(
+          (found) => "conditions" in found,
+        ),
+      ).toHaveLength(1);
     }
     expect(held("", created("ui/webui/resources/x.ts", "// if (x)"))).toEqual(
       [],
@@ -105,6 +109,59 @@ describe("patchCodeFindings", () => {
         "diff --git a/a/b.cc b/a/b.cc\nold mode 100644\nnew mode 100755\n",
       ).length,
     ).toBe(1);
+  });
+
+  it("holds each thing a patch does to a file, whatever else it does", () => {
+    const file = "ui/webui/resources/a.ts";
+    const condition = '// <if expr="is_linux">';
+    const mode = (patch: string) => patch.replace("100644", "100755");
+    const plain = created(file, "a();");
+    const evil = created(file, 'eval("x");');
+    expect(held("", mode(plain))).toHaveLength(1);
+    // A line that needs no signature ends none.
+    expect(held("", mode(created(file, "b();")))).toEqual(
+      held("", mode(plain)),
+    );
+    expect(held("", mode(evil))).toHaveLength(2);
+    expect(held("", created(file, condition, 'eval("x");'))).toHaveLength(2);
+    // What a link points at, and lines git may write under another name.
+    const link = (to: string) => created(file, to).replace("100644", "120000");
+    expect(held("", link("a.ts"))).toHaveLength(1);
+    expect(held("", link("b.ts"))).not.toEqual(held("", link("a.ts")));
+    expect(held(link("a.ts"), link("b.ts"))).toHaveLength(1);
+    // A condition that goes on over a line.
+    const split = (rest: string) =>
+      held("", created(file, '// <if expr="(is_linux', `// ${rest}">`));
+    expect(split(") or 1")).not.toEqual(split(")"));
+    const quoted = (rest: string) =>
+      held(
+        "",
+        created("base/a.cc", "// <if, which isn't", `<if expr='1 > ${rest}'>`),
+      );
+    expect(quoted("0 or 1")).not.toEqual(quoted("0"));
+    const compared = (rest: string) =>
+      held("", created(file, `// <if expr="1 > ${rest}">`));
+    expect(compared("0 or 1")).not.toEqual(compared("0"));
+    // Code a dropped comment uncovers, in a file it adds a condition to.
+    const hidden = ["/*", 'eval("x");', "/* */"];
+    const uncovered = read(
+      edit(file, ...hidden),
+      edit(file, condition, ...hidden.slice(1)),
+    );
+    expect(uncovered).toHaveLength(2);
+  });
+
+  it("signs a patch git can't read as one message by its text", async () => {
+    const mail = (body: string) =>
+      `From 0 Mon Sep 17 00:00:00 2001\nFrom: a <a@a>\nSubject: [PATCH] x\n\n---\n${body}`;
+    const two = (line: string) =>
+      mailedPatch(
+        `${mail(edit("base/a.cc", "int x;"))}${mail(edit("base/b.py", line))}`,
+      );
+    const signed = held("", await two("ok()"));
+    expect(signed).toHaveLength(1);
+    expect(held("", await two("evil()"))).not.toEqual(signed);
+    expect(held(await two("ok()"), await two("evil()"))).toHaveLength(1);
   });
 
   it("passes plain code, and code a pin roll only moves", () => {
@@ -364,7 +421,7 @@ describe("two names for one file", () => {
   it("holds a section whose old and new names differ without a rename", () => {
     const trad =
       "--- a/tools/grit/grit.py\n+++ b/tools/grit/grit.py.js\n@@ -1 +1,2 @@\n #!x\n+run();\n";
-    expect(held("", trad).length).toBe(1);
+    expect(held("", trad).length).toBe(2);
   });
 });
 
@@ -459,7 +516,7 @@ describe("a diff --git header's names in any order", () => {
       "--- a/tools/grit/foo.cc\nindex 1..2 100644\n+++ b/tools/grit/grit.py\n",
       '--- a/tools/grit/foo.cc\nindex 1..2 100644\n+++ "b/tools/grit/grit.py\\000.cc"\n',
     ]) {
-      expect(held("", `${git}${header}${hunk}`).length).toBe(1);
+      expect(held("", `${git}${header}${hunk}`)).not.toEqual([]);
     }
   });
 });
@@ -468,7 +525,7 @@ describe("git's other rename spelling", () => {
   it("holds rename old/new, which git reads as rename from/to", () => {
     const patch =
       "diff --git a/tools/grit/foo.cc b/tools/grit/foo.cc\nrename old tools/grit/grit.py\nrename new tools/grit/grit.py\n@@ -1 +1,2 @@\n import sys\n+run()\n";
-    expect(held("", patch).length).toBe(1);
+    expect(held("", patch).length).toBe(2);
     expect(patchedFiles(patch).map(({ target }) => target)).toEqual([
       "tools/grit/grit.py",
     ]);
@@ -518,7 +575,7 @@ describe("round 16: what else git am reads another way", () => {
   it("holds a no-newline mark after a hunk's last line", () => {
     const patch =
       "diff --git a/base/a.cc b/base/a.cc\n--- a/base/a.cc\n+++ b/base/a.cc\n@@ -1 +1,2 @@\n ctx\n+void f() { sys\n\\ No newline at end of file\n";
-    expect(held("", patch).length).toBe(1);
+    expect(held("", patch).length).toBe(2);
   });
 
   it("holds a line git doesn't read in a diff --git header", () => {
