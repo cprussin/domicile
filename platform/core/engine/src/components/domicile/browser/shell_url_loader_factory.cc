@@ -7,6 +7,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "base/containers/span.h"
 #include "base/files/file_util.h"
@@ -19,6 +20,7 @@
 #include "mojo/public/cpp/system/data_pipe.h"
 #include "components/domicile/browser/app_roots.h"
 #include "components/domicile/browser/desk_lock.h"
+#include "components/domicile/browser/shell_content_security_policy.h"
 #include "components/domicile/browser/shell_dev_server.h"
 #include "components/domicile/browser/shell_source.h"
 #include "components/domicile/common/domicile_scheme.h"
@@ -36,14 +38,6 @@
 namespace domicile {
 
 namespace {
-
-// Only scripts from the shell root run, so markup the shell renders from a
-// notification body, window title or file name cannot run with the desktop.
-// WebAssembly may compile: only a script from the shell root can ask for it,
-// so shells written in Rust and other wasm languages run.
-// Styles stay open: shells inline their CSS. See docs/SHELL-PACKAGING.md.
-constexpr char kShellContentSecurityPolicy[] =
-    "script-src 'self' 'wasm-unsafe-eval'";
 
 // A shell is loaded by a navigation, not a cache-bypassing reload, and Blink
 // keeps non-HTTP responses in its memory cache without limit. A rebuilt shell
@@ -259,13 +253,15 @@ network::mojom::URLResponseHeadPtr ShellURLLoaderFactory::AppDocumentHead() {
 }
 
 // static
-network::mojom::URLResponseHeadPtr ShellURLLoaderFactory::ShellDocumentHead() {
+network::mojom::URLResponseHeadPtr ShellURLLoaderFactory::ShellDocumentHead(
+    const std::vector<std::string>& origins) {
   auto head = network::mojom::URLResponseHead::New();
   head->mime_type = "text/html";
   head->charset = "utf-8";
   head->headers =
       net::HttpResponseHeaders::Builder(net::HttpVersion(1, 1), "200 OK")
-          .AddHeader("Content-Security-Policy", kShellContentSecurityPolicy)
+          .AddHeader("Content-Security-Policy",
+                     ShellContentSecurityPolicy(origins))
           .AddHeader("Cache-Control", kShellCacheControl)
           .Build();
   return head;
@@ -273,7 +269,21 @@ network::mojom::URLResponseHeadPtr ShellURLLoaderFactory::ShellDocumentHead() {
 
 // static
 scoped_refptr<net::HttpResponseHeaders>
-ShellURLLoaderFactory::ShellFileHeaders() {
+ShellURLLoaderFactory::ShellFileHeaders(
+    const std::vector<std::string>& origins) {
+  // A worker takes its policy from its own script's response, not from the
+  // page that starts it.
+  return net::HttpResponseHeaders::Builder(net::HttpVersion(1, 1), "200 OK")
+      .AddHeader("Content-Security-Policy", ShellContentSecurityPolicy(origins))
+      .AddHeader("Cache-Control", kShellCacheControl)
+      .Build();
+}
+
+// static
+scoped_refptr<net::HttpResponseHeaders>
+ShellURLLoaderFactory::AppFileHeaders() {
+  // A rebuilt app keeps its file names, as a shell does. No
+  // Content-Security-Policy, as in AppDocumentHead.
   return net::HttpResponseHeaders::Builder(net::HttpVersion(1, 1), "200 OK")
       .AddHeader("Cache-Control", kShellCacheControl)
       .Build();
@@ -296,7 +306,7 @@ void ShellURLLoaderFactory::ServeShellDocument(
     return;
   }
   SendDocument(std::move(client), ShellDocument(module, serial),
-               ShellDocumentHead());
+               ShellDocumentHead(ShellSource::Get().Origins()));
 }
 
 void ShellURLLoaderFactory::ServeApp(
@@ -313,9 +323,8 @@ void ShellURLLoaderFactory::ServeApp(
                  AppDocumentHead());
   } else if (app != nullptr &&
              ResolveAppPath(app->root, host, request.url, &path)) {
-    // A rebuilt app keeps its file names, as a shell does.
     ServeFile(request, path, std::move(loader), std::move(client),
-              ShellFileHeaders());
+              AppFileHeaders());
   } else {
     mojo::Remote<network::mojom::URLLoaderClient>(std::move(client))
         ->OnComplete(network::URLLoaderCompletionStatus(net::ERR_INVALID_URL));
@@ -376,11 +385,13 @@ void ShellURLLoaderFactory::ServeFile(
 ShellURLLoaderFactory::ShellURLLoaderFactory(
     mojo::PendingReceiver<network::mojom::URLLoaderFactory> factory_receiver,
     const base::FilePath& shell_root,
+    const std::vector<std::string>& shell_origins,
     const base::FilePath& home,
     const std::optional<url::Origin>& page,
     base::SelfDeletingPassKey key)
     : network::SelfDeletingURLLoaderFactory(std::move(factory_receiver), key),
       shell_root_(shell_root),
+      shell_origins_(shell_origins),
       home_(home),
       page_(page) {}
 
@@ -433,6 +444,7 @@ void ShellURLLoaderFactory::CreateLoaderAndStart(
     content::GetIOThreadTaskRunner({})->PostTask(
         FROM_HERE,
         base::BindOnce(&LoadFromDevServer, ShellSource::Get().Root(), request,
+                       ShellContentSecurityPolicy(ShellSource::Get().Origins()),
                        std::move(loader), std::move(client)));
     return;
   }
@@ -451,7 +463,7 @@ void ShellURLLoaderFactory::CreateLoaderAndStart(
 
   // Home files are not the shell's, and a rebuild does not change them.
   ServeFile(request, path, std::move(loader), std::move(client),
-            home ? nullptr : ShellFileHeaders());
+            home ? nullptr : ShellFileHeaders(shell_origins_));
 }
 
 // static
@@ -460,7 +472,8 @@ ShellURLLoaderFactory::Create(const base::FilePath& shell_root) {
   mojo::PendingRemote<network::mojom::URLLoaderFactory> pending_remote;
   base::MakeSelfDeleting<ShellURLLoaderFactory>(
       pending_remote.InitWithNewPipeAndPassReceiver(), shell_root,
-      base::GetHomeDir(), /*page=*/std::nullopt);
+      ShellSource::Get().Origins(), base::GetHomeDir(),
+      /*page=*/std::nullopt);
   return pending_remote;
 }
 
@@ -471,7 +484,7 @@ ShellURLLoaderFactory::CreateForPage(const base::FilePath& shell_root,
   mojo::PendingRemote<network::mojom::URLLoaderFactory> pending_remote;
   base::MakeSelfDeleting<ShellURLLoaderFactory>(
       pending_remote.InitWithNewPipeAndPassReceiver(), shell_root,
-      base::GetHomeDir(), page);
+      ShellSource::Get().Origins(), base::GetHomeDir(), page);
   return pending_remote;
 }
 

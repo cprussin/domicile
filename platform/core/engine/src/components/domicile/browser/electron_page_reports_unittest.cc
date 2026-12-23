@@ -195,6 +195,19 @@ TEST(ElectronPageReportsTest, APageRequestNamesItsWindow) {
             ElectronRefusal{.why = "set_audio_muted: has no `window`"});
 }
 
+TEST(ElectronPageReportsTest, OpenWindowTakesItsPagesWebSecurity) {
+  const auto held = ParseElectronRequest(
+      R"({"type":"open_window","window":1,"url":"https://a.test/"})");
+  const auto free = ParseElectronRequest(
+      R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+      R"("web_security":false})");
+
+  ASSERT_TRUE(held.has_value()) << held.error().why;
+  ASSERT_TRUE(free.has_value()) << free.error().why;
+  EXPECT_TRUE(std::get<ElectronOpenWindow>(*held).web_security);
+  EXPECT_FALSE(std::get<ElectronOpenWindow>(*free).web_security);
+}
+
 TEST(ElectronPageReportsTest, OpenWindowTakesThePagesOwnUserAgent) {
   const auto request = ParseElectronRequest(
       R"({"type":"open_window","window":1,"url":"https://a.test/",)"

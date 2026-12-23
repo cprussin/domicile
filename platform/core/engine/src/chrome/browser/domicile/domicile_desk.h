@@ -4,6 +4,8 @@
 #ifndef CHROME_BROWSER_DOMICILE_DOMICILE_DESK_H_
 #define CHROME_BROWSER_DOMICILE_DOMICILE_DESK_H_
 
+#include <optional>
+
 #include "base/observer_list_types.h"
 
 class Profile;
@@ -28,6 +30,9 @@ namespace domicile {
 //   Popup       a windows.create window: another DomicileWindowController of
 //               type `popup`, whose one tab is a browser window
 //               (domicile_browser_windows.h)
+//   Moved tabs  windows.create with a `tabId` makes another of type `normal`,
+//               and tabs.move moves browser windows between it and the desk's.
+//               The shell hears which each is in (`extensionWindow`)
 //   Private     a private page is a tab of its off-the-record profile's
 //               desk, as an incognito tab is of an incognito window. Only
 //               extensions allowed in private windows see it; for them, the
@@ -38,7 +43,7 @@ namespace domicile {
 // ExtensionTabUtil::GetTabById, CreateTabObject and ForEachTab, and
 // ChromeExtensionFunctionDetails::GetCurrentWindowController. The API
 // functions are replaced instead (domicile_desk_functions.h). The desk
-// dispatches tab and popup-window events itself, since Chrome's event routers
+// dispatches tab and window events itself, since Chrome's event routers
 // only see Browser windows.
 
 // Installs the lookup hooks and function overrides once per process, and
@@ -46,9 +51,14 @@ namespace domicile {
 // ChromeBrowserMainParts::PostProfileInit.
 void StartDesk(Profile* profile);
 
-// Adds `guest` as a tab of the popup window its element names, or else of the
-// desk's window. Must run after the tab helpers that assign its id.
-void AddToDesk(content::WebContents& guest);
+// Adds `guest` as a tab of the popup window its element names, or else of
+// window `window_id` of its desk, if given and still open, or else of the one
+// new tabs join. Must run after the tab helpers that assign its id.
+void AddToDesk(content::WebContents& guest, std::optional<int> window_id);
+
+// The chrome.windows id of the normal window an extension made that `tab` is
+// in. Nothing for a tab of the desk's own window or a popup's, or for no tab.
+std::optional<int> ExtensionWindowOf(content::WebContents& tab);
 
 // Observes a profile desk's active tab, and its private profile's.
 class DeskObserver : public base::CheckedObserver {

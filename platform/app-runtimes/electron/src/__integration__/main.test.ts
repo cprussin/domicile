@@ -99,6 +99,17 @@ const { app, BrowserWindow } = require("electron");
 app.whenReady().then(async () => {
   const window = new BrowserWindow();
   await window.loadFile("index.html");
+  // As execa gives a command's output: a view of a buffer that can grow.
+  const grows = new ArrayBuffer(2, { maxByteLength: 4 });
+  const error = new RangeError("too far");
+  error.stack = "here";
+  window.webContents.send("output", {
+    at: new Date(5),
+    error,
+    map: new Map([["a", new Set([1n])]]),
+    stdout: new Uint8Array(grows),
+    view: new DataView(grows),
+  });
   console.log(JSON.stringify({ title: window.getTitle() }));
   app.quit();
 });
@@ -552,6 +563,41 @@ app.on("ready", () => { throw new Error("the listener failed"); });
 
     expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
     expect(JSON.parse(stdout)).toEqual({ title: "Notes" });
+    // The values themselves, though the sandbox gives the host proxies.
+    expect(engine.heard).toContainEqual({
+      args: [
+        {
+          at: { $domicileValue: ["date", 5] },
+          error: {
+            $domicileValue: [
+              "error",
+              { message: "too far", name: "RangeError", stack: "here" },
+            ],
+          },
+          map: {
+            $domicileValue: [
+              "map",
+              [
+                [
+                  "a",
+                  {
+                    $domicileValue: [
+                      "set",
+                      [{ $domicileValue: ["bigint", "1"] }],
+                    ],
+                  },
+                ],
+              ],
+            ],
+          },
+          stdout: { $domicileBytes: "AAA=" },
+          view: { $domicileBytes: "AAA=" },
+        },
+      ],
+      channel: "output",
+      type: "ipc_send",
+      window: 1,
+    });
     expect(engine.heard[0]).toEqual({
       app_id: "com.example.Notes",
       electron_version: ELECTRON_VERSION,

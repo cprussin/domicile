@@ -10,9 +10,12 @@
     const nodeRequire = require;
     nodeRequire("electron").ipcRenderer.send("page", {
       dirname: typeof __dirname,
+      // The page's own, which Node must leave alone.
+      events: typeof EventSource,
       helper: nodeRequire("./helper.js").answer,
       joined: nodeRequire("node:path").join("a", "b"),
       process: typeof process,
+      worker: typeof Worker,
     });
   } else if (typeof window.guard === "object") {
     // Context isolation: Node stayed in the preload's world.

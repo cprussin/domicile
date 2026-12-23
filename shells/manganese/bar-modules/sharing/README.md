@@ -1,7 +1,7 @@
 # @domicile-desktop/manganese-bar-module-sharing
 
 A manganese bar item: the screen-sharing indicator, shown while an application
-records the desktop. The agents in control are
+records the desktop or a web page shares a browser window. The agents in control are
 [`manganese-bar-module-agents`](../agents/README.md)'s.
 
 ## Use

@@ -1352,6 +1352,43 @@
           "type": "object"
         },
         {
+          "description": "A page wants no more of its request's answer. The app stops sending the body and still ends it with protocol_end.",
+          "properties": {
+            "request": {
+              "description": "The protocol_request it is about, from 1.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": {
+              "const": "protocol_canceled",
+              "type": "string"
+            }
+          },
+          "required": ["type", "request"],
+          "type": "object"
+        },
+        {
+          "description": "A page took part of a streamed response's body, so the app may send as much again.",
+          "properties": {
+            "bytes": {
+              "description": "How many bytes it took.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "request": {
+              "description": "The protocol_request it is about, from 1.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": {
+              "const": "protocol_taken",
+              "type": "string"
+            }
+          },
+          "required": ["type", "request", "bytes"],
+          "type": "object"
+        },
+        {
           "description": "A session.webRequest event of a page's request.",
           "properties": {
             "ask": {
@@ -2568,7 +2605,7 @@
             },
             "node": {
               "$ref": "#/$defs/Node",
-              "description": "Node.js in the page of a window that isn't sandboxed; left out when it is. Its preload is a file Node loads, so the top-level `preload` is left out."
+              "description": "Node.js in the page of a window that isn't sandboxed; left out when it is. Its `preloads` are files Node loads, so the top-level `preload` is left out."
             },
             "preload": {
               "description": "The preload's source, run before each page's own scripts, for a sandboxed page. Left out for none, and for a page with `node`.",
@@ -2596,6 +2633,11 @@
             "view": {
               "default": false,
               "description": "A WebContentsView's page rather than a BrowserWindow's: listed to the shell only while a window holds it (`set_views`).",
+              "type": "boolean"
+            },
+            "web_security": {
+              "default": true,
+              "description": "webPreferences.webSecurity: whether the page is held to the same-origin policy.",
               "type": "boolean"
             },
             "window": {
@@ -2632,7 +2674,7 @@
             },
             "node": {
               "$ref": "#/$defs/Node",
-              "description": "Node.js in the page of a window that isn't sandboxed; left out when it is. Its preload is a file Node loads, so the top-level `preload` is left out."
+              "description": "Node.js in the page of a window that isn't sandboxed; left out when it is. Its `preloads` are files Node loads, so the top-level `preload` is left out."
             },
             "preload": {
               "description": "The preload's source, run before each page's own scripts, for a sandboxed page. Left out for none, and for a page with `node`.",
@@ -2657,6 +2699,11 @@
             "view": {
               "default": false,
               "description": "A WebContentsView's page rather than a BrowserWindow's: listed to the shell only while a window holds it (`set_views`).",
+              "type": "boolean"
+            },
+            "web_security": {
+              "default": true,
+              "description": "webPreferences.webSecurity: whether the page is held to the same-origin policy.",
               "type": "boolean"
             },
             "window": {
@@ -5153,9 +5200,12 @@
           "description": "nodeIntegration: Node's require and globals in the page's own world too. Electron gives them only without context isolation.",
           "type": "boolean"
         },
-        "preload": {
-          "description": "The preload's file, absolute, for Node's require. Left out for none.",
-          "type": "string"
+        "preloads": {
+          "description": "The preloads' files, absolute, for Node's require, in the order they run: the session's, then the window's. Left out for none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [],

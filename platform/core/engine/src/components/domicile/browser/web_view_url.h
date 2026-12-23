@@ -19,7 +19,8 @@ namespace domicile {
 // channel and on guest creation, so a guest on it would act as a second shell
 // steered by whatever supplied the URL (e.g. `target="_blank"` or an
 // extension's `tabs.update`). An app's host follows from its path, so an
-// unpinned guest on one would be any directory opened as an app.
+// unpinned guest on one would be any directory opened as an app. The shell is
+// refused whatever the guest is pinned to, so a wrong pin can't open it.
 // The check reads the origin, not the scheme, so shell-minted blobs and
 // view-source: URLs are refused too. So is a view-source: of a view-source:.
 bool MayShowInWebView(const GURL& url, std::string_view app_host);

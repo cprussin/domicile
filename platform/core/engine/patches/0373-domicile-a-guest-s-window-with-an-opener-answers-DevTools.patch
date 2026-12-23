@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a guest's window with an opener answers DevTools
+
+While a DevTools client auto-attaches, a page's window.open() pauses its
+renderer until the client says Runtime.runIfWaitingForDebugger to the
+new window. In a <webview> guest that never arrived, and the page and its
+window hung until the client left.
+
+RenderFrameDevToolsAgentHost is made when a WebContents gets its
+delegate. A tab's window gets one after its renderer frame, a guest's
+before it, so the host held the frame to be dead and kept every message
+back. It learned otherwise only from a navigation, which the pause holds.
+It now also hears that such a frame was created.
+
+Verified: type-checked only, not built. scripts/guard-debug-pipe.sh opens such a
+window with a client attached.
+---
+ .../devtools/render_frame_devtools_agent_host.cc      | 11 +++++++++++
+ .../devtools/render_frame_devtools_agent_host.h       |  1 +
+ 2 files changed, 12 insertions(+)
+
+diff --git a/content/browser/devtools/render_frame_devtools_agent_host.cc b/content/browser/devtools/render_frame_devtools_agent_host.cc
+index c936a85..6b3c3df 100644
+--- a/content/browser/devtools/render_frame_devtools_agent_host.cc
++++ b/content/browser/devtools/render_frame_devtools_agent_host.cc
+@@ -721,6 +721,17 @@ void RenderFrameDevToolsAgentHost::DidStartNavigation(
+   navigation_requests_.insert(request);
+ }
+ 
++void RenderFrameDevToolsAgentHost::RenderFrameCreated(RenderFrameHost* rfh) {
++  // DOMICILE: a guest's new window has its delegate, and so this host, before
++  // its renderer frame. Until the frame is known to be alive no message
++  // reaches it, `runIfWaitingForDebugger` included, and the page that opened
++  // the window waits for that. Any other frame is heard of as it commits.
++  if (rfh == frame_host_ && frame_tree_node_->opener() &&
++      !render_frame_alive_ && !render_frame_crashed_) {
++    UpdateFrameAlive();
++  }
++}
++
+ void RenderFrameDevToolsAgentHost::RenderFrameHostChanged(
+     RenderFrameHost* old_host,
+     RenderFrameHost* new_host) {
+diff --git a/content/browser/devtools/render_frame_devtools_agent_host.h b/content/browser/devtools/render_frame_devtools_agent_host.h
+index cd95276..edf4f16 100644
+--- a/content/browser/devtools/render_frame_devtools_agent_host.h
++++ b/content/browser/devtools/render_frame_devtools_agent_host.h
+@@ -161,6 +161,7 @@ class CONTENT_EXPORT RenderFrameDevToolsAgentHost
+   void DidStartNavigation(NavigationHandle* navigation_handle) override;
+   void ReadyToCommitNavigation(NavigationHandle* navigation_handle) override;
+   void DidFinishNavigation(NavigationHandle* navigation_handle) override;
++  void RenderFrameCreated(RenderFrameHost* rfh) override;
+   void RenderFrameHostChanged(RenderFrameHost* old_host,
+                               RenderFrameHost* new_host) override;
+   void RenderFrameHostStateChanged(
+-- 
+2.51.0
+

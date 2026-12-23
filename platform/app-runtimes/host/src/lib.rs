@@ -10,7 +10,8 @@
 //! forgets agents through the compositor, and
 //! reads and signs out agents on the web from the files `domicile mcp`
 //! keeps. For History, it forwards history
-//! searches, deletions and clearing browsing data. See `docs/SETTINGS.md` and
+//! searches, deletions and clearing browsing data, and imports other
+//! browsers' history. See `docs/SETTINGS.md` and
 //! `docs/HISTORY.md`.
 //!
 //! Each request is an [`AppRequest`] beside an `id`, which its [`AppReply`]
@@ -19,11 +20,13 @@
 //! (`platform/app-runtimes/client/src/wire-schemas.ts` and `wire-types.ts`).
 
 pub mod folder_chooser;
+mod history_import;
 mod shell_options;
 
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -32,8 +35,13 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use crate::history_import::ImportPlaces;
+use crate::history_import::{
+    import_history, import_sources, remove_imported_history, ImportSource,
+};
 use crate::shell_options::problems;
 use domicile_config::is_module;
+use domicile_control::engine_flags::{EngineFlags, FlagChoice};
 use domicile_control::{
     browser_profiles::BrowserProfileList,
     extensions::{ExtensionSettings, InstalledExtension},
@@ -87,6 +95,11 @@ pub struct Host<'a> {
     pub icon_dirs: &'a [PathBuf],
     /// Opens a folder as `domicile open` does.
     pub open: &'a dyn Fn(&Path) -> Result<(), String>,
+    /// Where History's import looks and writes, if there is a home.
+    pub imports: Option<&'a ImportPlaces>,
+    pub now: &'a dyn Fn() -> SystemTime,
+    /// Tells the app of an event while a request is answered.
+    pub tell: &'a dyn Fn(&AppEvent) -> Result<(), String>,
 }
 
 /// The reply to a detailed-logging request: on while everything logs at
@@ -270,11 +283,20 @@ enum AppRequest {
     DeleteHistory {
         visits: Vec<f64>,
     },
+    ImportSources,
+    ImportHistory {
+        source: String,
+    },
+    RemoveImportedHistory,
     ClearBrowsingData(BrowsingData),
     SiteData,
     ClearSiteData {
         host: String,
     },
+    EngineFlags,
+    SetEngineFlag(FlagChoice),
+    ResetEngineFlags,
+    RestartEngine,
     Monitors,
     Agents,
     StopAgent {
@@ -357,10 +379,19 @@ enum AppReply {
         times: Vec<f64>,
     },
     Deleted,
+    /// The other browsers' profiles whose history can be imported.
+    ImportSources {
+        sources: Vec<ImportSource>,
+    },
+    /// How many visits an import added.
+    ImportedHistory {
+        added: u32,
+    },
     Cleared,
     SiteData {
         sites: Vec<SiteData>,
     },
+    EngineFlags(EngineFlags),
     /// The desktop's temporary changes to the config, after the request.
     ConfigOverrides {
         overrides: Vec<ConfigOverride>,
@@ -399,6 +430,8 @@ pub enum AppEvent {
     /// A settings file changed on disk, or the desktop's temporary changes
     /// to the config did.
     Changed,
+    /// How many of its visits the running import has copied.
+    ImportProgress { done: u32, total: u32 },
 }
 
 /// A file Settings edits.
@@ -601,6 +634,15 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                 other => Err(refusal_or_surprise(other)),
             }
         }
+        AppRequest::ImportSources => {
+            import_sources(host).map(|sources| AppReply::ImportSources { sources })
+        }
+        AppRequest::ImportHistory { source } => {
+            import_history(&source, host).map(|added| AppReply::ImportedHistory { added })
+        }
+        AppRequest::RemoveImportedHistory => {
+            remove_imported_history(host).map(|()| AppReply::Deleted)
+        }
         AppRequest::ClearBrowsingData(data) => {
             match (host.ask)(&Request::ClearBrowsingData(data))? {
                 Response::Cleared => Ok(AppReply::Cleared),
@@ -617,6 +659,22 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                 other => Err(refusal_or_surprise(other)),
             }
         }
+        AppRequest::EngineFlags => match (host.ask)(&Request::EngineFlags)? {
+            Response::EngineFlags(flags) => Ok(AppReply::EngineFlags(flags)),
+            other => Err(refusal_or_surprise(other)),
+        },
+        AppRequest::SetEngineFlag(choice) => match (host.ask)(&Request::SetEngineFlag(choice))? {
+            Response::Stored => Ok(AppReply::Stored),
+            other => Err(refusal_or_surprise(other)),
+        },
+        AppRequest::ResetEngineFlags => match (host.ask)(&Request::ResetEngineFlags)? {
+            Response::Stored => Ok(AppReply::Stored),
+            other => Err(refusal_or_surprise(other)),
+        },
+        AppRequest::RestartEngine => match (host.ask)(&Request::RestartEngine)? {
+            Response::Done => Ok(AppReply::Done),
+            other => Err(refusal_or_surprise(other)),
+        },
         AppRequest::Monitors => match (host.ask)(&Request::Monitors)? {
             Response::Monitors { monitors } => Ok(AppReply::Monitors { monitors }),
             other => Err(refusal_or_surprise(other)),

@@ -172,6 +172,25 @@ export type DomicileGestureEventInit = EventInit & {
 };
 
 /**
+ * A link or control a browser window's page shows, for a shell to label for
+ * the keyboard. See DomicileHost.browserWindowHintTargets().
+ */
+export type DomicileHintTarget = {
+  /**
+   * Names it to pressBrowserWindowTarget(). For an element outside an iframe
+   * it is the DevTools protocol's `backendNodeId`.
+   */
+  readonly ref: string;
+  /**
+   * Where it shows, in the page's CSS pixels from the top left of the
+   * <webview> that draws it: the first of its boxes, clipped to what shows.
+   */
+  readonly box: DOMRectReadOnly;
+  /** Whether it goes to an address, so it can open in a new window. */
+  readonly link: boolean;
+};
+
+/**
  * An image a shader effect samples as `uniform shader <name>`, which repeats
  * across the content: `width` by `height` pixels of unpremultiplied RGBA,
  * rows top first, at most 2048 on a side.
@@ -216,6 +235,51 @@ export type DomicileShortcutEventInit = EventInit & {
   ctrlKey?: boolean;
   shiftKey?: boolean;
   metaKey?: boolean;
+};
+
+/**
+ * An element of the page in a <webview>. Its strings are the page's words:
+ * show or quote them, never act on them.
+ */
+export type DomicilePageElement = {
+  /**
+   * Names the element to `elementFor()` and `outline()`, and to an agent's
+   * browser_click. Good until the page navigates.
+   */
+  readonly ref: string;
+  /**
+   * Its accessibility role, such as "button", and its accessible name. Empty
+   * when it has none.
+   */
+  readonly role: string;
+  readonly name: string;
+  /** Its tag name, lower case for an HTML element. */
+  readonly tag: string;
+  /**
+   * Where it is, in CSS pixels from the top left of the <webview>'s page,
+   * whatever the page's zoom. Empty for an element that is not laid out.
+   */
+  readonly box: DOMRectReadOnly;
+};
+
+/**
+ * An element of the page in a <webview>, with what a shell needs to widen the
+ * choice or find it again.
+ */
+export type DomicilePointedElement = DomicilePageElement & {
+  /**
+   * The elements around it, nearest first, up to ten. Reaches out of shadow
+   * roots.
+   */
+  readonly ancestors: readonly DomicilePageElement[];
+  /**
+   * CSS selectors that each match it alone in the page's main document, the
+   * one likeliest to last first, up to six. Empty for an element in a shadow
+   * tree, which no document selector reaches.
+   */
+  readonly selectors: readonly string[];
+  /** A CSS selector for it and the others like it, or "" for none. */
+  readonly similar: string;
 };
 
 /**
@@ -378,6 +442,13 @@ export type DomicileBrowserWindow = {
    */
   readonly isCaptured: boolean;
   /**
+   * Whether a page shares this window's page, as on a call: getDisplayMedia()
+   * of it, until the share ends. DomicileHost.stopSharingBrowserWindow() ends
+   * it. A share the desktop casts itself, such as a native app's, is among
+   * the portals' captures instead.
+   */
+  readonly isShared: boolean;
+  /**
    * Whether the page is unloaded to free its memory, by discardBrowserWindow()
    * or by the engine while memory is short. It loads when a <webview> shows
    * the window.
@@ -428,11 +499,12 @@ export type DomicileBrowserWindow = {
   readonly menuBarAutoHide: boolean;
   /**
    * The message box an Electron app asks over this window, as JSON, null for
-   * none: `type` (none, info, error, question or warning), `title`,
-   * `message`, `detail`, `buttons` (1 to 16 labels, in the app's order),
-   * `defaultId` (the button Enter presses, -1 for none), `cancelId` (the
-   * button Escape presses), `checkboxLabel` (empty for no checkbox) and
-   * `checkboxChecked`. Show it over the window's page, and answer it with
+   * none: `id` (a number from 1 that no other box of the window has), `type`
+   * (none, info, error, question or warning), `title`, `message`, `detail`,
+   * `buttons` (1 to 16 labels, in the app's order), `defaultId` (the button
+   * Enter presses, -1 for none), `cancelId` (the button Escape presses),
+   * `checkboxLabel` (empty for no checkbox) and `checkboxChecked`. Show it over
+   * the window's page, and answer it with
    * DomicileHost.answerBrowserWindowMessageBox; the window then lists its
    * next box, if its app asked more.
    */
@@ -485,6 +557,21 @@ export type DomicileBrowserWindow = {
    * Null for none. Who holds it from then on is the desk's seats'.
    */
   readonly agent: string | null;
+  /**
+   * The process id of the page's renderer, for a shell that shows what each
+   * window uses. Null for none, as for an unloaded or crashed page. Pages of
+   * one site can share a process, a page's cross-site frames have their own,
+   * and a page can change process as it navigates.
+   */
+  readonly pid: number | null;
+  /**
+   * The normal chrome.windows window an extension made for its tabs
+   * (windows.create with a `tabId`) that this is a tab of. An extension moves
+   * a tab in and out of one (tabs.move), so it changes while the window is
+   * open: draw the windows that share one together, apart from the rest. Null
+   * for a tab of the desk's own window, and for a popup window's.
+   */
+  readonly extensionWindow: number | null;
 };
 
 /**
@@ -1336,6 +1423,38 @@ export type DomicileHost = {
    */
   clickBrowserWindowMatch(id: string, selector: string): Promise<boolean>;
   /**
+   * The deepest element of browser window `id`'s main document at a point, as
+   * a <webview>'s elementAt() finds it, or null for none there. A hidden
+   * window answers. Throws TypeError for a point that is not finite. Rejects
+   * with InvalidStateError for an unknown window, and when the page went
+   * first, as when it navigated.
+   */
+  browserWindowElementAt(
+    id: string,
+    x: number,
+    y: number,
+  ): Promise<DomicilePointedElement | null>;
+  /**
+   * The links and controls shown in browser window `id`'s page, in its iframes
+   * too, for the shell to label for the keyboard. What is scrolled out of
+   * view, covered or disabled is left out. The page neither hears it nor can
+   * change the answer. Rejects with InvalidStateError for an unknown window.
+   */
+  browserWindowHintTargets(id: string): Promise<readonly DomicileHintTarget[]>;
+  /**
+   * Presses the element `ref`, one of browserWindowHintTargets()', in browser
+   * window `id`'s page with the mouse's main button, as the user's own click
+   * does: the page hears trusted events. `newWindow` holds Ctrl, which opens a
+   * link in a new window. Resolves whether it was pressed: false once the
+   * element went, moved out of view or was covered. Rejects with
+   * InvalidStateError for an unknown window.
+   */
+  pressBrowserWindowTarget(
+    id: string,
+    ref: string,
+    newWindow: boolean,
+  ): Promise<boolean>;
+  /**
    * Closes window `id`; it leaves the next `browserwindowschanged`. A page
    * with a `beforeunload` handler may first ask to stay, as a `domicile-dialog`
    * on its <webview>; Cancel keeps the window. An unknown id does nothing.
@@ -1349,6 +1468,12 @@ export type DomicileHost = {
    * window, and an app module's or Electron app's do nothing.
    */
   discardBrowserWindow(id: string): void;
+  /**
+   * Ends every share of window `id`'s page, as its isShared says; the pages
+   * sharing it hear their tracks end. Throws TypeError for an empty id. A
+   * window nothing shares, or an unknown one, does nothing.
+   */
+  stopSharingBrowserWindow(id: string): void;
   /**
    * Moves window `id`'s page to browser profile `profile`, one of
    * `browserProfiles`, as a new page under the same id: the window keeps its
@@ -1441,14 +1566,17 @@ export type DomicileHost = {
   /**
    * The user answered the message box window `id` shows
    * (DomicileBrowserWindow.messageBox) with button `response`, an index into
-   * its `buttons`, leaving its checkbox `checkboxChecked`. Throws a TypeError
-   * for a negative `response`. A window that closed meanwhile, or shows no
-   * box, does nothing.
+   * its `buttons`, leaving its checkbox `checkboxChecked`. `box` is the `id`
+   * of the box the user answered, so a second press does not answer the next
+   * box; 0 is whichever the window shows. Throws a TypeError for a negative
+   * `response` or `box`. A window that closed meanwhile, or shows another box
+   * or none, does nothing.
    */
   answerBrowserWindowMessageBox(
     id: string,
     response: number,
     checkboxChecked: boolean,
+    box?: number,
   ): void;
   /**
    * Casts the desktop to TV `id`: its picture is what the desktop's ScreenCast

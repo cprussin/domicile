@@ -491,6 +491,10 @@
         "react": "catalog:",
       },
     },
+    "platform/system/browser-history": {
+      "name": "@domicile-desktop/browser-history",
+      "version": "0.0.0",
+    },
     "platform/system/installed-apps": {
       "name": "@domicile-desktop/system-apps",
       "version": "1.3.0",
@@ -2406,6 +2410,8 @@
     "@domicile-desktop/auth": ["@domicile-desktop/auth@workspace:tools/auth"],
 
     "@domicile-desktop/benchmarks": ["@domicile-desktop/benchmarks@workspace:tools/benchmarks"],
+
+    "@domicile-desktop/browser-history": ["@domicile-desktop/browser-history@workspace:platform/system/browser-history"],
 
     "@domicile-desktop/builder": ["@domicile-desktop/builder@workspace:tools/builder"],
 

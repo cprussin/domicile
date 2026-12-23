@@ -1,0 +1,58 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a screen cast's sound is no microphone
+
+A window's or monitor's cast carries its sound in a PulseAudio source,
+which a page's capture opens by name. The source was also enumerated as
+an audio input, "Screen cast sound". So as a page's share started,
+enumerateDevices() listed a new microphone and devicechange fired. A
+call that takes a microphone that arrives then sends the window's
+sound, often silence, in place of the person's voice.
+
+InputDevicesInfoCallback() leaves out sources the compositor names as a
+cast's. Opening one by name is unchanged.
+---
+ media/audio/pulse/audio_manager_pulse.cc | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+
+diff --git a/media/audio/pulse/audio_manager_pulse.cc b/media/audio/pulse/audio_manager_pulse.cc
+index dbdeadd..3033859 100644
+--- a/media/audio/pulse/audio_manager_pulse.cc
++++ b/media/audio/pulse/audio_manager_pulse.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <algorithm>
+ #include <memory>
++#include <string_view>
+ #include <utility>
+ 
+ #include "base/command_line.h"
+@@ -38,6 +39,10 @@ constexpr int kDefaultInputBufferSize = 1024;
+ constexpr int kDefaultSampleRate = 48000;
+ constexpr int kDefaultChannelCount = 2;
+ 
++// Domicile: what names the source that carries a screen cast's sound starts
++// with. The compositor names it: Heard::node_name() in platform/media/casting.
++constexpr std::string_view kCastSoundPrefix = "domicile-sound-";
++
+ // A running server answers a new connection within milliseconds. A reconnect
+ // attempt only waits this long when the server accepts the connection but does
+ // not answer, and the wait blocks the audio thread.
+@@ -406,6 +411,13 @@ void AudioManagerPulse::InputDevicesInfoCallback(pa_context* context,
+   if (info->monitor_of_sink != PA_INVALID_INDEX)
+     return;
+ 
++  // Domicile: a screen cast's sound is no microphone. A capture opens it by the
++  // name the desktop gives. Listed, a call would see a microphone arrive as a
++  // share starts, and may switch to it, which mutes the person sharing.
++  if (std::string_view(info->name).starts_with(kCastSoundPrefix)) {
++    return;
++  }
++
+   // If the device has ports, but none of them are available, skip it.
+   if (info->n_ports > 0) {
+     // SAFETY:
+-- 
+2.43.0
+

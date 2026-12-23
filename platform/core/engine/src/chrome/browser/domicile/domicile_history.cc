@@ -23,6 +23,7 @@
 #include "chrome/browser/favicon/favicon_service_factory.h"
 #include "chrome/browser/history/history_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
+#include "components/domicile/browser/history_import.h"
 #include "components/favicon/core/favicon_service.h"
 #include "components/favicon_base/favicon_types.h"
 #include "components/history/core/browser/history_service.h"
@@ -177,6 +178,17 @@ void DeleteVisitsIn(Profile& profile,
           [](CommandDone done) { std::move(done).Run(base::ok()); },
           std::move(done)),
       &Tracker());
+}
+
+void ImportVisitsIn(Profile& profile,
+                    std::vector<ImportedVisit> visits,
+                    VisitsImported imported) {
+  AddImportedVisits(HistoryOf(profile), std::move(visits), std::move(imported),
+                    Tracker());
+}
+
+void RemoveImportedVisitsIn(Profile& profile, CommandDone done) {
+  DeleteImportedVisits(HistoryOf(profile), std::move(done), Tracker());
 }
 
 void ClearBrowsingDataIn(Profile& profile,

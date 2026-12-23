@@ -8,6 +8,7 @@ The page logs to the console, which the engine writes to its log:
   GUARD guest-loaded             a guest was created, attached and navigated
   GUARD guest-keydown code=…     a key reached the page
   GUARD guest-mousedown x=… y=…  a press reached the page, at these coordinates
+                                 (trusted=false when clickMatch() made it)
   GUARD guest-window-focus       the page's window took focus
   GUARD guest-resized width=…    the page's CSS width changed, as on zoom
 
@@ -19,6 +20,14 @@ arrives either way.
 At /grows it serves the same page, which also adds a `<p class="grown">` to
 itself five seconds after it loads, for guard-webview-count-matches.sh to hear
 a count change.
+
+At /pick it serves the same page with a button at 40,40, 100 by 50, for
+guard-webview-pick.sh. The page says `GUARD guest-mousemove x=… y=…` for each
+move that reaches it, and a click on the button moves it to 40,240. Beside it,
+at 300,40, is a frame of the same process, as big.
+
+At /login it serves a login form, with fields a password manager must leave
+alone, that says what each field hears and holds, for guard-webview-login.sh.
 
 With --cert and --key it serves https, for the untrusted certificate guard.
 """
@@ -32,6 +41,36 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PATH = "/page"
 # The same page, which grows a paragraph a while after it loads.
 GROWS = "/grows"
+# The same page, with a button that moves when it is clicked.
+PICK = "/pick"
+
+# A login form. Its search field, its hidden field and the one below its
+# password are not the login's.
+LOGIN = "/login"
+LOGIN_PAGE = """<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>a login form</title>
+  </head>
+  <body>
+    <p><input name="search" /></p>
+    <p><input name="user" /></p>
+    <p hidden><input name="step" /></p>
+    <p><input name="secret" type="password" /></p>
+    <p><input name="remark" /></p>
+    <script>
+      for (const field of document.querySelectorAll("input")) {
+        for (const type of ["input", "change"]) {
+          field.addEventListener(type, () => {
+            console.log(`GUARD page-heard ${type} ${field.name}=${field.value}`);
+          });
+        }
+      }
+    </script>
+  </body>
+</html>
+"""
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -57,7 +96,9 @@ PAGE = """<!doctype html>
       // stopping at the element: they are this page's, and the guard drove the
       // press at the browser window's.
       addEventListener("mousedown", (event) => {
-        say(`guest-mousedown x=${event.clientX} y=${event.clientY}`);
+        say(
+          `guest-mousedown x=${event.clientX} y=${event.clientY} trusted=${event.isTrusted}`,
+        );
       });
 
       // Whether the press moved focus INTO this page, asked here because it is
@@ -90,6 +131,27 @@ PAGE = """<!doctype html>
         });
       }
 
+      // At /pick, a button for the shell to find, and the moves the page hears.
+      if (location.pathname === "/pick") {
+        const button = document.createElement("button");
+        button.id = "buy{now}";
+        button.className = "primary";
+        button.textContent = "Buy";
+        button.style.cssText =
+          "position: absolute; left: 40px; top: 40px; width: 100px; height: 50px;";
+        button.addEventListener("click", () => {
+          button.style.top = "240px";
+        });
+        const frame = document.createElement("iframe");
+        frame.srcdoc = "<p>inside</p>";
+        frame.style.cssText =
+          "position: absolute; left: 300px; top: 40px; width: 100px; height: 50px; border: 0;";
+        document.body.append(button, frame);
+        addEventListener("mousemove", (event) => {
+          say(`guest-mousemove x=${event.clientX} y=${event.clientY}`);
+        });
+      }
+
       say("guest-loaded");
     </script>
   </body>
@@ -98,14 +160,16 @@ PAGE = """<!doctype html>
 
 
 class ShowsWhatItWasGiven(BaseHTTPRequestHandler):
-    """Answers PATH and GROWS with the page, and everything else with a 404."""
+    """Answers PATH, GROWS and PICK with the page, LOGIN with the login form,
+    and everything else with a 404."""
 
     def do_GET(self):  # noqa: N802 - the name is BaseHTTPRequestHandler's
-        if self.path not in (PATH, GROWS):
-            self.send_error(404, "this server has two pages: " + PATH + " and " + GROWS)
+        served = (PATH, GROWS, PICK, LOGIN)
+        if self.path not in served:
+            self.send_error(404, "this server has " + ", ".join(served))
             return
 
-        body = PAGE.encode("utf-8")
+        body = (LOGIN_PAGE if self.path == LOGIN else PAGE).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

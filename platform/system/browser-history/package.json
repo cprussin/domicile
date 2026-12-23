@@ -1,0 +1,13 @@
+{
+  "description": "Finds the other Chromium-based browsers' profiles on the computer and reads their history, for the History app's import.",
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/browser-history",
+  "policy": {
+    "layer": "platform"
+  },
+  "private": true,
+  "version": "0.0.0"
+}

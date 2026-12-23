@@ -87,9 +87,14 @@ the detail, when there is one. Remove a gap when it's fixed.
 
 ## Drag and drop
 
-- **Drags don't cross between pages and native windows,** in either
-  direction: the desk runs its own drags, and the compositor's
+- **A native window's drag doesn't reach a page:** the compositor's
   `wl_data_device` drags stay among native windows.
+- **A native window that took a drop can read a later page drag** of the same
+  types if it never finished the first: Smithay keeps the old offer open.
+- **A native window under a page's drag can start a drag of its own,** which
+  takes the page's place.
+- **A page's drag shows a copy over every native window,** including one that
+  takes nothing it carries.
   [A-DESKTOP-ON-A-TTY.md](/docs/architecture/A-DESKTOP-ON-A-TTY.md#drag-and-drop).
 
 ## Clipboard
@@ -98,6 +103,10 @@ the detail, when there is one. Remove a gap when it's fixed.
 
 ## Session and portals
 
+- **Native apps list a cast's sound as a microphone,** "Screen cast sound",
+  while something is shared. Browser windows and Electron apps on the engine
+  don't. PipeWire's PulseAudio server only records from nodes it lists.
+  [PORTALS.md](/docs/PORTALS.md).
 - **The session portal setup is only checked at evaluation.** Nothing here
   runs a user manager, an unclean exit leaves stale environment variables,
   and a nested desktop doesn't register.

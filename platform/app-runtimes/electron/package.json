@@ -153,15 +153,21 @@
     "eval": {
       "0, eval": {
         "files": {
-          "src/__integration__/preload-coverage.test.ts": 1
+          "src/__integration__/preload-bootstrap.ts": 1
         },
-        "why": "Test only: runs the preload bootstrap's source to check which Electron APIs it covers."
+        "why": "Test only: runs the preload bootstrap's source, for the tests that check what it gives an app's page."
       },
       "Function.prototype": {
         "files": {
           "src/__integration__/preload-coverage.test.ts": 1
         },
         "why": "Test only: reads a function's source text with Function.prototype.toString; nothing is run."
+      },
+      "frame.executeJavaScript(\"1 + 1\", true, (...args: unknown[]) => heard.push(args), )": {
+        "files": {
+          "src/__integration__/preload-modules.test.ts": 1
+        },
+        "why": "Test only: checks a preload's webFrame.executeJavaScript answers its callback, with a fixed string and a stand-in for the engine."
       },
       "runInThisContext(APP_REALM)": {
         "files": {
@@ -285,7 +291,7 @@
         "scripts/electron-surface.ts": 7,
         "src/asar-fixture.ts": 2,
         "src/electron/browser-window.ts": 2,
-        "src/electron/complete.ts": 9,
+        "src/electron/complete.ts": 10,
         "src/electron/menu.ts": 1,
         "src/electron/native-image.ts": 1,
         "src/electron/net.ts": 2,
@@ -295,6 +301,7 @@
         "src/electron/tray.ts": 3,
         "src/electron/web-request.ts": 2,
         "src/electron/web-socket.ts": 1,
+        "src/electron/wire-values.ts": 1,
         "src/engine.ts": 1,
         "src/host-hand-offs.ts": 2,
         "src/png.ts": 1,

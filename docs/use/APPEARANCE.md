@@ -172,6 +172,13 @@ export const Shell = runManganese({
 ```
 
 - Paths start with `/` or `~/`. A folder is read when the desktop starts.
+- A web address, other than a Commons photo's, loads only from an origin the
+  `package.json` beside your config names ([Network](../SHELL-PACKAGING.md#network)):
+
+  ```jsonc
+  { "domicile": { "origins": ["https://example.com"] } }
+  ```
+
 - To add to the built-in photos, start from `DEFAULT_WALLPAPERS`:
   `dark: [...DEFAULT_WALLPAPERS.dark, "~/Pictures/Night"]`.
 - `commonsPhoto("File name.jpg")` gives the address of a

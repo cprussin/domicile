@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 
+#include "base/callback_list.h"
 #include "base/functional/callback.h"
 #include "base/functional/callback_helpers.h"
 #include "components/viz/common/surfaces/frame_sink_id.h"
@@ -52,6 +53,21 @@ void SetBrowserWindowCaptureTargetFinder(BrowserWindowCaptureTargetFinder find);
 // //chrome sets the finder.
 std::optional<BrowserWindowCaptureTarget> FindBrowserWindowCaptureTarget(
     const std::string& window_id);
+
+// Hears that `frame_sink_id` draws browser window `window_id`'s page now. A
+// navigation can give the page a new renderer, and with it a new frame sink.
+using BrowserWindowPageSwapped =
+    base::RepeatingCallback<void(const std::string& window_id,
+                                 const viz::FrameSinkId& frame_sink_id)>;
+
+// Runs `swapped` on each NotifyBrowserWindowPageSwapped, until the
+// subscription goes. UI thread only.
+base::CallbackListSubscription WatchBrowserWindowPages(
+    BrowserWindowPageSwapped swapped);
+
+// Called by //chrome when a browser window's page has another frame sink.
+void NotifyBrowserWindowPageSwapped(const std::string& window_id,
+                                    const viz::FrameSinkId& frame_sink_id);
 
 }  // namespace domicile
 

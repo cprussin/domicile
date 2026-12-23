@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/logging.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/task/single_thread_task_runner_thread_mode.h"
@@ -212,10 +213,14 @@ VtStep StepVtSwitch(VtState state, VtEvent event, bool succeeded) {
         case VtState::kForeground:
           step = {VtState::kForeground, VtAction::kRelightDisplay};
           break;
+        case VtState::kTaking:
+          // The process before it can have died with the take, whose failure
+          // is not heard yet.
+        case VtState::kForegroundWithoutDisplay:
+          step = {VtState::kTaking, VtAction::kTakeDisplay};
+          break;
         case VtState::kRelinquishing:
         case VtState::kBackground:
-        case VtState::kTaking:
-        case VtState::kForegroundWithoutDisplay:
           // The take that brings the display back relights it.
           break;
       }
@@ -255,6 +260,10 @@ DrmVtSwitcher::DrmVtSwitcher(
   dbus::Bus::Options options;
   options.bus_type = dbus::Bus::SYSTEM;
   options.connection_type = dbus::Bus::PRIVATE;
+  // Chrome's shared system bus goes with this one and ends the browser cleanly
+  // (`ChromeBrowserMainPartsLinux`). Without a callback this one would crash it
+  // first.
+  options.disconnected_callback = base::DoNothing();
   // The bus runs on a thread-pool worker, which installs the
   // `FileDescriptorWatcher` it needs. The origin thread is the UI thread, so
   // signals and replies arrive where the delegate may be called and keys are

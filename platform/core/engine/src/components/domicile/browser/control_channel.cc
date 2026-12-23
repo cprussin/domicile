@@ -33,6 +33,7 @@
 #include "components/domicile/browser/desk_pointer_hiding.h"
 #include "components/domicile/browser/extension_settings.h"
 #include "components/domicile/browser/input_method_lines.h"
+#include "components/domicile/browser/page_drag.h"
 #include "components/domicile/browser/portal_request.h"
 #include "components/domicile/browser/shell_swap.h"
 #include "components/domicile/browser/system_call.h"
@@ -372,6 +373,10 @@ void ControlChannel::OnHungUp() {
     DispatchLine(
         Line(wire::WriteLine(wire::HostLineAppClosed{.app_id = app_id})),
         /*from_compositor=*/false);
+  }
+  // Every agent's seat went with it.
+  if (!AgentHoldsSlot().is_null()) {
+    AgentHoldsSlot().Run(AgentHolds(), AgentInputTell());
   }
 
   LOG(WARNING) << "domicile: the compositor on " << socket_path_
@@ -927,6 +932,37 @@ void ControlChannel::Touch(const std::string& app_id, mojom::TouchPtr touch) {
   Send(line);
 }
 
+void ControlChannel::Drag(const std::string& app_id,
+                          mojom::DragPhase phase,
+                          double x,
+                          double y) {
+  // What a drag carries goes ahead of its first step over a window. The
+  // compositor keeps it, for a drag that leaves and comes back. Only a motion
+  // takes it: the end of one drag can come after the next one started.
+  if (phase == mojom::DragPhase::kMotion) {
+    if (std::optional<base::ListValue> items = TakePageDragItems()) {
+      base::DictValue contents = Typed("drag_contents");
+      contents.Set("items", std::move(*items));
+      SendMessage(std::move(contents));
+    }
+  }
+  base::DictValue message = ForApp("drag", app_id);
+  switch (phase) {
+    case mojom::DragPhase::kMotion:
+      message.Set("phase", "motion");
+      message.Set("x", x);
+      message.Set("y", y);
+      break;
+    case mojom::DragPhase::kLeave:
+      message.Set("phase", "leave");
+      break;
+    case mojom::DragPhase::kDrop:
+      message.Set("phase", "drop");
+      break;
+  }
+  SendMessage(std::move(message));
+}
+
 void ControlChannel::PointerAxis(const std::string& app_id,
                                  double dx,
                                  double dy,
@@ -970,49 +1006,49 @@ void ControlChannel::FlushQueue() {
   if (!connected_ || writing_ || pending_.empty()) {
     return;
   }
-  WriteNext();
+  Write();
 }
 
-void ControlChannel::WriteNext() {
-  if (pending_.empty()) {
-    writing_ = false;
-    return;
-  }
-  writing_ = true;
-  write_buffer_ = pending_.front() + "\n";
-  pending_.erase(pending_.begin());
-  write_offset_ = 0;
-  OnWrite(net::OK);
+void ControlChannel::Write() {
+  int result;
+  do {
+    if (!writing_) {
+      write_buffer_ = pending_.front() + "\n";
+      pending_.erase(pending_.begin());
+      write_offset_ = 0;
+      writing_ = true;
+    }
+    auto remaining = base::MakeRefCounted<net::StringIOBuffer>(
+        write_buffer_.substr(write_offset_));
+    result = socket_->Write(
+        remaining.get(), remaining->size(),
+        base::BindOnce(&ControlChannel::OnWrite, weak_factory_.GetWeakPtr()),
+        MISSING_TRAFFIC_ANNOTATION);
+  } while (result != net::ERR_IO_PENDING && Wrote(result));
 }
 
 void ControlChannel::OnWrite(int result) {
+  if (Wrote(result)) {
+    Write();
+  }
+}
+
+bool ControlChannel::Wrote(int result) {
   if (result < 0) {
     // The compositor is gone, and its hang-up is read next. The line goes to
     // the next one whole -- see OnHungUp.
     LOG(WARNING) << "domicile: control channel write failed: "
                  << net::ErrorToString(result);
     RequeueTheLineInFlight();
-    return;
+    return false;
   }
   write_offset_ += static_cast<size_t>(result);
-  if (write_offset_ >= write_buffer_.size()) {
-    WriteNext();
-    return;
-  }
-
-  auto remaining = base::MakeRefCounted<net::StringIOBuffer>(
-      write_buffer_.substr(write_offset_));
-  const int written = socket_->Write(
-      remaining.get(), remaining->size(),
-      base::BindOnce(&ControlChannel::OnWrite, weak_factory_.GetWeakPtr()),
-      MISSING_TRAFFIC_ANNOTATION);
-  if (written != net::ERR_IO_PENDING) {
-    OnWrite(written);
-  }
+  writing_ = write_offset_ < write_buffer_.size();
+  return writing_ || !pending_.empty();
 }
 
 // A line the old compositor never finished reading goes to the next one whole:
-// none of it reached that one. Without its newline, which WriteNext adds.
+// none of it reached that one. Without its newline, which Write adds.
 void ControlChannel::RequeueTheLineInFlight() {
   pending_.insert(pending_.begin(),
                   write_buffer_.substr(0, write_buffer_.size() - 1));
@@ -1146,20 +1182,26 @@ void ControlChannel::SendKeyForInputMethod(uint32_t evdev_code, bool pressed) {
 }
 
 void ControlChannel::ReadLoop() {
-  const int result = socket_->Read(
-      read_buffer_.get(), kReadBufferSize,
-      base::BindOnce(&ControlChannel::OnRead, weak_factory_.GetWeakPtr()));
-  if (result != net::ERR_IO_PENDING) {
-    OnRead(result);
-  }
+  int result;
+  do {
+    result = socket_->Read(
+        read_buffer_.get(), kReadBufferSize,
+        base::BindOnce(&ControlChannel::OnRead, weak_factory_.GetWeakPtr()));
+  } while (result != net::ERR_IO_PENDING && TakeIn(result));
 }
 
 void ControlChannel::OnRead(int result) {
+  if (TakeIn(result)) {
+    ReadLoop();
+  }
+}
+
+bool ControlChannel::TakeIn(int result) {
   if (result <= 0) {
     // Zero is the compositor closing the socket, which on this desktop means
     // it went away. Either way there is nothing more to read from this one.
     OnHungUp();
-    return;
+    return false;
   }
 
   for (const std::string& line : framer_->Take(std::string_view(
@@ -1167,7 +1209,7 @@ void ControlChannel::OnRead(int result) {
     DispatchLine(line, /*from_compositor=*/true);
   }
 
-  ReadLoop();
+  return true;
 }
 
 void ControlChannel::Track(const wire::HostLine& line) {

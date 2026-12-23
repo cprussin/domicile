@@ -60,6 +60,12 @@
   // a window you hide, such as behind a tab, laid out while it is captured.
   readonly attribute boolean isCaptured;
 
+  // Whether a page shares this window's page, as on a call: getDisplayMedia()
+  // of it, until the share ends. DomicileHost.stopSharingBrowserWindow() ends
+  // it. A share the desktop casts itself, such as a native app's, is among
+  // the portals' captures instead.
+  readonly attribute boolean isShared;
+
   // Whether the page is unloaded to free its memory, by discardBrowserWindow()
   // or by the engine while memory is short. It loads when a <webview> shows
   // the window.
@@ -104,11 +110,12 @@
   readonly attribute boolean menuBarAutoHide;
 
   // The message box an Electron app asks over this window, as JSON, null for
-  // none: `type` (none, info, error, question or warning), `title`,
-  // `message`, `detail`, `buttons` (1 to 16 labels, in the app's order),
-  // `defaultId` (the button Enter presses, -1 for none), `cancelId` (the
-  // button Escape presses), `checkboxLabel` (empty for no checkbox) and
-  // `checkboxChecked`. Show it over the window's page, and answer it with
+  // none: `id` (a number from 1 that no other box of the window has), `type`
+  // (none, info, error, question or warning), `title`, `message`, `detail`,
+  // `buttons` (1 to 16 labels, in the app's order), `defaultId` (the button
+  // Enter presses, -1 for none), `cancelId` (the button Escape presses),
+  // `checkboxLabel` (empty for no checkbox) and `checkboxChecked`. Show it over
+  // the window's page, and answer it with
   // DomicileHost.answerBrowserWindowMessageBox; the window then lists its
   // next box, if its app asked more.
   readonly attribute DOMString? messageBox;
@@ -153,4 +160,17 @@
   // `agent-<session>`, so the shell opens it without taking the user's focus.
   // Null for none. Who holds it from then on is the desk's seats'.
   readonly attribute DOMString? agent;
+
+  // The process id of the page's renderer, for a shell that shows what each
+  // window uses. Null for none, as for an unloaded or crashed page. Pages of
+  // one site can share a process, a page's cross-site frames have their own,
+  // and a page can change process as it navigates.
+  readonly attribute long? pid;
+
+  // The normal chrome.windows window an extension made for its tabs
+  // (windows.create with a `tabId`) that this is a tab of. An extension moves
+  // a tab in and out of one (tabs.move), so it changes while the window is
+  // open: draw the windows that share one together, apart from the rest. Null
+  // for a tab of the desk's own window, and for a popup window's.
+  readonly attribute long? extensionWindow;
 };

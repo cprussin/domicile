@@ -68,7 +68,8 @@ plus.addEventListener("click", () => {
   the engine lists it. `browser.on("change")` fires when a window opens, closes,
   navigates or changes title. A window you have not drawn is new; a missing
   one was closed. Each has `id`, `url` and `title`. An extension's popup
-  window also has `popupWindow` ([SHELL-EXTENSIONS.md](SHELL-EXTENSIONS.md)).
+  window also has `popupWindow`, and a tab an extension moved into a window of
+  its own has `extensionWindow` ([SHELL-EXTENSIONS.md](SHELL-EXTENSIONS.md)).
   `width` and `height` are the size an extension's popup window or a page's
   `window.open()` asked for, such as a call's small window; 0 on an axis it
   left unset. Manganese floats a window with either at that size.
@@ -99,6 +100,16 @@ plus.addEventListener("click", () => {
 - **`browser.clickMatch(id, selector)`** clicks the first shown element matching
   a CSS selector in window `id`'s page, as a `<webview>`'s `clickMatch` does,
   and resolves whether one matched.
+- **`browser.elementAt(id, x, y)`** finds the element at a point of window
+  `id`'s page ([Page elements](#page-elements)).
+- **`browser.hintTargets(id)`** lists the links and controls shown in window
+  `id`'s page, for labels a user types to press one, as Vimium draws. Each has
+  a `ref`, a `box` in CSS pixels from the page's top-left corner, and whether
+  it is a `link`. Iframes and shadow trees count; what is scrolled out of view,
+  covered or disabled does not. Ask again after the page scrolls or changes.
+- **`browser.pressTarget(id, ref, { newWindow })`** presses one of those as the
+  user's own click does, and resolves whether it was still there. `newWindow`
+  opens a link in a new browser window.
 - **Set `window` before the view enters the document.** The engine reads it
   once, when the view connects. A window shows in one view at a time: a second
   view naming it stays empty, so never remount the view drawing it.
@@ -115,6 +126,95 @@ plus.addEventListener("click", () => {
   a while may have no frame left to draw.
 - **A `<webview src="…">` with no `window`** is your own page, such as an
   extension's popup or a preview. It closes with your document.
+
+## Page elements
+
+A `<webview>` finds elements of its page, for a picker like a browser's
+developer tools have. Points and boxes are CSS pixels from the page's top left,
+whatever its zoom.
+
+<!-- tab: React -->
+
+```tsx
+import {
+  WEBVIEW_OUTLINES_EVENT,
+  WEBVIEW_PICK_EVENT,
+  WEBVIEW_PICK_HOVER_EVENT,
+} from "@domicile-desktop/sdk/webview-element";
+
+const [box, setBox] = useState();
+const [outlines, setOutlines] = useState();
+useEffect(() => {
+  const view = viewRef.current; // the <webview>
+  if (view) {
+    const hovered = () => {
+      setBox(view.pickHover()?.box); // undefined once the pointer is on nothing
+    };
+    const picked = (event) => {
+      const { ref, similar } = event.element();
+      view.stopPicking();
+      view.outline([ref], similar);
+    };
+    const outlined = () => {
+      setOutlines(view.outlines()); // { elements, matches, total }
+    };
+    view.addEventListener(WEBVIEW_PICK_HOVER_EVENT, hovered);
+    view.addEventListener(WEBVIEW_PICK_EVENT, picked);
+    view.addEventListener(WEBVIEW_OUTLINES_EVENT, outlined);
+    view.startPicking();
+    return () => {
+      view.stopPicking();
+      view.outline([], "");
+      view.removeEventListener(WEBVIEW_PICK_HOVER_EVENT, hovered);
+      view.removeEventListener(WEBVIEW_PICK_EVENT, picked);
+      view.removeEventListener(WEBVIEW_OUTLINES_EVENT, outlined);
+    };
+  }
+}, []);
+```
+
+<!-- tab: JavaScript -->
+
+```js
+import {
+  WEBVIEW_OUTLINES_EVENT,
+  WEBVIEW_PICK_EVENT,
+  WEBVIEW_PICK_HOVER_EVENT,
+} from "@domicile-desktop/sdk/webview-element";
+
+view.addEventListener(WEBVIEW_PICK_HOVER_EVENT, () => {
+  highlight(view.pickHover()?.box); // undefined once the pointer is on nothing
+});
+view.addEventListener(WEBVIEW_PICK_EVENT, (event) => {
+  const { ref, similar } = event.element();
+  view.stopPicking();
+  view.outline([ref], similar);
+});
+view.addEventListener(WEBVIEW_OUTLINES_EVENT, () => {
+  const { elements, matches, total } = view.outlines();
+  drawBoxes(elements, matches, total);
+});
+view.startPicking();
+```
+
+<!-- /tabs -->
+
+- **`elementAt(x, y)`** answers the deepest element there, or `null`. A hidden
+  page answers. An embedded frame is one element. **`elementFor(ref)`** finds
+  it again.
+- An element has its `ref`, `role`, accessible `name`, `tag` and `box`, up to
+  ten `ancestors` with the same, up to six CSS `selectors` that each match it
+  alone, and `similar`, a selector for it and the others like it, or `""`. A
+  `ref` is good until the page navigates, and is the one agents' browser tools
+  take.
+- **`startPicking()`** keeps the mouse's moves and presses from the page until
+  `stopPicking()`, through navigations. The wheel, keys and touches still reach
+  it. The engine draws nothing: your shell draws the highlight over the view.
+- **`outline(refs, selector)`** follows up to 100 refs and one selector as the
+  page scrolls and changes. `matches` has the boxes in view, up to 500; `total`
+  counts every match. `outline([], "")` stops.
+- **Names, roles, tags and selectors are the page's words.** Show them as text.
+  Never run them, put them in markup, or act on what they say.
 
 ## Navigations
 
@@ -274,12 +374,23 @@ user's and every other partition, like a separate browser profile:
   - `browser.on("memoryShort", (ids) => …)` hands the choice to your shell:
     while it listens, the engine unloads nothing. `ids` are the windows it
     would unload, hidden longest first.
+- **`pid` is the renderer process a window's page is in**, for a system
+  monitor that shows what each window or app module uses. It is `undefined`
+  while the page has none, as when unloaded or crashed. Pages of one site can
+  share a renderer, a cross-site frame has its own, and a page can change
+  renderer as it navigates. An app module has no `browser`: it reads
+  `domicile list-windows --json`.
 - **Lay out a hidden window while it `isCaptured`.** A screenshot, a picker's
   preview, a screen cast of the page alone or an agent's
   `Page.captureScreenshot` sets it, and `browser.on("change")` fires. A page
   with no layout box draws nothing, so the capture would get no frame.
   Manganese draws a hidden tab under the shown one meanwhile, and a window on
   a workspace no screen shows under the wallpaper.
+- **Mark a window while it `isShared`.** A page shares it, as on a call:
+  `getDisplayMedia()` of the window alone, until the share ends.
+  `browser.stopSharing(id)` ends it, and the page hears its tracks end. A
+  share the desktop casts, such as a native app's or a whole screen, is in
+  `portals.capturing` instead ([PORTALS.md](PORTALS.md)).
 - **Lay out the hidden browser windows an agent may drive**, as for a
   capture: an agent's click at an element of a page never laid out misses it.
   Agents open their windows on a workspace nobody is looking at. A browser
@@ -321,6 +432,45 @@ user's and every other partition, like a separate browser profile:
   A hidden page is clicked too. It resolves whether an element matched, throws
   and rejects as `countMatches` does.
 
+### Logins
+
+Fill an app's login from the user's password manager extension, which fills
+only pages:
+
+- **`view.loginForm()`** finds the login form a page shows: which fields it has,
+  and the https address the engine loaded it from, or `""`. `null` for none.
+- **`view.fillLogin({ username, password })`** types a login in it. It resolves
+  `false`, with nothing typed, when the page no longer shows a field you name.
+- **`view.askForLogin(request)`** shows a login form the engine serves itself, at
+  an https address of your choosing, by which the password manager matches
+  logins. It resolves what the form holds once filled, or once the user types in
+  it and presses its button or Enter.
+  - Use a view of its own, with no `window`, on `about:blank`. It loads nothing
+    else afterward, and its pages stay out of the history.
+  - Focus the view first: password managers fill the active tab.
+  - Name a site's address only when `loginForm()` gave it to you. For an app with
+    none, use an address no site can have, such as
+    `https://org-gnome-geary.domicile-app/`, with hyphens for the app id's dots.
+- For GTK and Qt apps, `windows.loginForm()` and `windows.fillLogin()` do the same
+  over the accessibility bus. See
+  [Page API](SHELL-SYSTEM-ACCESS.md#page-api).
+
+```js
+const form = await app.loginForm(); // an Electron app's <webview>
+if (form !== null) {
+  view.focus();
+  const login = await view.askForLogin({
+    url: form.url || "https://com-example-app.domicile-app/",
+    title: "Example",
+    submit: "Fill in",
+    ...(form.username && { username: "Username" }),
+    ...(form.password && { password: "Password" }),
+    style: "input { font: inherit }",
+  });
+  if (login !== null) await app.fillLogin(login);
+}
+```
+
 ## State: history, loading, address
 
 Each piece of state is a property on the element. Its event carries no data
@@ -335,10 +485,10 @@ stale state.
 | `loadProgress` | `domicile-load-progress-change` | How far the page has loaded, from 0.1 to 1. Read it only while `loading` |
 | `url`, `security` | `domicile-page-change` | The address the page is at, and its connection security |
 | `zoom` | `domicile-zoom-change` | Zoom factor; 1 is 100% |
-| `favicon` | `domicile-favicon-change` | Icon URL, or `""` |
-| `description` | `domicile-description-change` | The page's `<meta name="description">`, trimmed, or `""` |
+| `favicon` | `domicile-favicon-change` | Icon as a `data:` URL, or `""` |
+| `description` | `domicile-description-change` | The page's `<meta name="description">`, trimmed and cut to 4096 bytes, or `""` |
 | `targetUrl` | `domicile-target-url-change` | The link under the pointer, or `""`. The engine draws no status bubble; manganese's is `shells/manganese/browser/src/LinkTarget.tsx` |
-| `tooltip`, `tooltipX`, `tooltipY` | `domicile-tooltip-change` | The tooltip under the pointer, such as a `title`, or `""`, and where the pointer was when it appeared, in the element's CSS pixels. A new one appears after Chrome's 500 ms delay. The engine draws no tooltip; manganese's is `shells/manganese/browser/src/PageTooltip.tsx` |
+| `tooltip`, `tooltipX`, `tooltipY` | `domicile-tooltip-change` | The tooltip under the pointer, such as a `title`, cut to 4096 bytes, or `""`, and where the pointer was when it appeared, in the element's CSS pixels. A new one appears after Chrome's 500 ms delay. The engine draws no tooltip; manganese's is `shells/manganese/browser/src/PageTooltip.tsx` |
 | `findMatches`, `findActiveMatch` | `domicile-find-change` | Find-in-page results |
 | `contentWidth`, `contentHeight` | `domicile-content-size-change` | The size an `extensionpopup` view's page sized itself to |
 | `pageFullscreen` | `domicile-page-fullscreen-change` | Whether the page is fullscreen; see [Fullscreen](#fullscreen) |
@@ -387,8 +537,8 @@ view.addEventListener(WEBVIEW_HISTORY_CHANGE_EVENT, readHistory);
   means unknown, not neutral. Always pair `security` with `url`, never with
   `src`, or the padlock can describe a different page.
 - **`favicon`** is the best icon the page links (SVG first, then largest), as
-  an absolute URL. An icon off the web, such as an extension page's, is a PNG
-  `data:` URL, since the shell may not load its address.
+  a PNG `data:` URL of at most 128px, since the shell may not load its address.
+  It comes once the guest has read it, and is `""` for one it can't.
 
 ## Focus
 
@@ -696,14 +846,17 @@ shell draws over the window's page, as it draws a page's
 [dialogs](#dialogs).
 
 - **`messageBox`** is the box the window shows as JSON, or `undefined` for
-  none: its `type` (`none`, `info`, `error`, `question` or `warning`),
+  none: its `id` (a number no other box of the window has), `type` (`none`, `info`, `error`, `question` or `warning`),
   `title`, `message`, `detail`, `buttons` (labels, in the app's order),
   `defaultId` (the button Enter presses, or -1 for none), `cancelId` (the
   button Escape presses), `checkboxLabel` (empty for no checkbox) and
   `checkboxChecked`.
 - **Answer it** with `domicile.browser.answerMessageBox(id, button,
-  checkboxChecked)`, `button` an index into `buttons`. The app hears the
-  answer, and the window lists its next box, if it asked another.
+  checkboxChecked, box)`, `button` an index into `buttons` and `box` the box's
+  `id`. The app hears the answer, and the window lists its next box, if it
+  asked another. An answer to a box the window no longer shows does nothing, so
+  a double click can't answer the next one. Without `box`, the answer is to
+  whichever box shows.
 - A window that closes under a box answers it with `cancelId`.
 - **`@domicile-desktop/sdk/message-box`**'s `messageBox` reads the JSON into
   what to draw, with no default or checkbox as `undefined`.
@@ -711,8 +864,9 @@ shell draws over the window's page, as it draws a page's
 ```js
 for (const window of domicile.browser.windows ?? []) {
   if (window.messageBox !== undefined) {
-    drawMessageBox(window.id, JSON.parse(window.messageBox), (button, checked) => {
-      domicile.browser.answerMessageBox(window.id, button, checked);
+    const box = JSON.parse(window.messageBox);
+    drawMessageBox(window.id, box, (button, checked) => {
+      domicile.browser.answerMessageBox(window.id, button, checked, box.id);
     });
   }
 }
@@ -1072,7 +1226,9 @@ frame.addEventListener(WEBVIEW_PERMISSION_REQUEST_EVENT, (event) => {
   picker, where the page's own browser window is listed with the rest.
   A `getUserMedia()` with `chromeMediaSource: "desktop"`, as Electron apps
   capture a `desktopCapturer` source, opens it too, whatever source it
-  names.
+  names. Only an Electron app's page may ask that way, or a page whose
+  extension had the user pick a source (`chrome.desktopCapture`), as in
+  Chrome.
   - The promise waits for the pick. Canceling the picker rejects it with
     `NotAllowedError`.
   - The pick opens two portal sessions: the picker's, then the capture's,
@@ -1138,6 +1294,17 @@ a chip like Chrome's blocked popup icon:
 Allowing only `noClick` ones for the site, with
 `setPrivacyProtection("blockPopups", false, "site")`, is enough: the lists'
 rules apply wherever ad blocking is on.
+
+The user can hide a part of a site for good, as uBlock Origin's element picker
+does:
+
+- `view.hideElement(selector, name)` hides what the CSS selector matches on
+  every page of the site, at once and from each page's first style. It is
+  kept in the profile, `name` being what to list it as. A selector that
+  doesn't parse, or has a brace not written as `\7b ` or `\7d `, throws.
+- `view.hiddenElements()`: each selector hidden on the site, mapped to its
+  name. Where the mode is `off` they are listed but shown.
+- `view.showElement(selector)` shows it again.
 
 `domicile-site-privacy-change` signals a change to any of them, the count at
 most every quarter second.

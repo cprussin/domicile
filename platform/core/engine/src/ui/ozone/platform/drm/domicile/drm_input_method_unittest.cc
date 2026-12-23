@@ -9,9 +9,15 @@
 #include <vector>
 
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
+#include "base/location.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/synchronization/waitable_event.h"
+#include "base/test/bind.h"
 #include "base/test/task_environment.h"
+#include "base/threading/thread.h"
+#include "base/time/time.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "ui/base/ime/composition_text.h"
 #include "ui/base/ime/domicile/desk_input_method.h"
@@ -278,6 +284,39 @@ TEST_F(DeskInputMethodTest, TheFirstChannelSendsAndALaterOneTakesOver) {
                                             "second field", "second key"}))
       << "an unchanged field is not sent again; the next channel hears the "
          "field as it stands";
+}
+
+// The editor and the channels are on different threads, so a field can change
+// while a new channel is told the last.
+TEST_F(DeskInputMethodTest, AChannelHearsFieldsInTheOrderTheyWereSet) {
+  DeskTextField older;
+  older.enabled = true;
+  older.cursor = 1;
+  DeskTextField newer = older;
+  newer.cursor = 2;
+  desk_.SendField(older);
+
+  base::Thread editor("editor");
+  ASSERT_TRUE(editor.Start());
+  base::WaitableEvent newer_sent;
+  std::vector<uint32_t> heard;
+  desk_.AddChannel(base::BindLambdaForTesting([&](const DeskTextField& field) {
+                     if (field == older) {
+                       editor.task_runner()->PostTask(
+                           FROM_HERE, base::BindLambdaForTesting([&] {
+                             desk_.SendField(newer);
+                             newer_sent.Signal();
+                           }));
+                       // Time for the newer to overtake this one, which it must
+                       // not.
+                       newer_sent.TimedWait(base::Milliseconds(100));
+                     }
+                     heard.push_back(field.cursor);
+                   }),
+                   base::DoNothing());
+  editor.Stop();
+
+  EXPECT_EQ(heard, (std::vector<uint32_t>{1, 2}));
 }
 
 TEST_F(DeskInputMethodTest, NoChannelTakesNoKey) {

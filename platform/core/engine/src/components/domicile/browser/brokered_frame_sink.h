@@ -58,15 +58,19 @@ class KeptFds {
   // The most of one sink. A client double or triple buffers, with up to four
   // planes each.
   static constexpr size_t kMostOfASink = 64;
-  // The most of every sink together. The browser raises its limit to the hard
-  // one, 524288 under systemd.
+  // The most of every sink together, on a system that allows many.
   static constexpr size_t kMost = 4096;
+
+  // `max_fds` is how many the browser may open. The sinks together keep at
+  // most a quarter of them.
+  explicit KeptFds(size_t max_fds);
 
   // Counts `fds` more, unless that is too many.
   bool Take(size_t fds);
   void GiveBack(size_t fds);
 
  private:
+  const size_t most_;
   size_t kept_ = 0;
 };
 

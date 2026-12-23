@@ -3,25 +3,19 @@
 
 #include "components/domicile/browser/shell_dev_server.h"
 
-#include <memory>
 #include <optional>
 #include <string>
-#include <utility>
 
 #include "base/files/scoped_temp_dir.h"
 #include "base/functional/bind.h"
-#include "base/memory/scoped_refptr.h"
 #include "base/test/task_environment.h"
-#include "base/test/test_future.h"
 #include "base/types/expected.h"
+#include "components/domicile/browser/socket_peer_unittest_util.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "mojo/public/cpp/system/data_pipe_utils.h"
-#include "net/base/io_buffer.h"
 #include "net/base/net_errors.h"
 #include "net/http/http_request_headers.h"
-#include "net/socket/stream_socket.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
-#include "net/traffic_annotation/network_traffic_annotation.h"
 #include "services/network/public/cpp/resource_request.h"
 #include "services/network/public/cpp/resource_request_body.h"
 #include "services/network/public/mojom/url_loader.mojom.h"
@@ -34,6 +28,8 @@ namespace domicile {
 namespace {
 
 using ::testing::HasSubstr;
+
+constexpr char kPolicy[] = "default-src 'none'; script-src 'self'";
 
 network::ResourceRequest Asking(const std::string& url) {
   network::ResourceRequest request;
@@ -73,7 +69,7 @@ TEST(ShellDevServerTest, SendsThePagesMessageAsTheBody) {
 
 TEST(ShellDevServerTest, WaitsForTheWholeHead) {
   const auto parsed =
-      ParseDevServerHead("HTTP/1.1 200 OK\r\nContent-Type: text/javascript");
+      ParseDevServerHead("HTTP/1.1 200 OK\r\nContent-Type: text/javascript", kPolicy);
   ASSERT_TRUE(parsed.has_value());
   EXPECT_FALSE(parsed->has_value());
 }
@@ -84,7 +80,7 @@ TEST(ShellDevServerTest, ReadsTheTypeAndWhereTheBodyStarts) {
       "Content-Type: text/javascript; charset=utf-8\r\n"
       "Cache-Control: no-cache\r\n"
       "\r\n";
-  const auto parsed = ParseDevServerHead(head + "export {};");
+  const auto parsed = ParseDevServerHead(head + "export {};", kPolicy);
   ASSERT_TRUE(parsed.has_value());
   ASSERT_TRUE(parsed->has_value());
   const DevServerHead& read = **parsed;
@@ -100,27 +96,33 @@ TEST(ShellDevServerTest, ReadsTheTypeAndWhereTheBodyStarts) {
 
 TEST(ShellDevServerTest, KeepsTheDevServersStatus) {
   // A module Vite cannot find fails to load in the page, with its status.
-  const auto parsed = ParseDevServerHead("HTTP/1.1 404 Not Found\r\n\r\n");
+  const auto parsed = ParseDevServerHead("HTTP/1.1 404 Not Found\r\n\r\n", kPolicy);
   ASSERT_TRUE(parsed.has_value() && parsed->has_value());
   EXPECT_EQ((*parsed)->head->headers->response_code(), 404);
 }
 
+TEST(ShellDevServerTest, SendsTheShellsPolicyInPlaceOfTheServers) {
+  const auto parsed = ParseDevServerHead(
+      "HTTP/1.1 200 OK\r\nContent-Security-Policy: script-src *\r\n\r\n",
+      kPolicy);
+  ASSERT_TRUE(parsed.has_value() && parsed->has_value());
+  EXPECT_EQ((*parsed)
+                ->head->headers->GetNormalizedHeader("Content-Security-Policy")
+                .value_or(""),
+            kPolicy);
+}
+
 TEST(ShellDevServerTest, RefusesWhatIsNotHttp) {
-  const auto parsed = ParseDevServerHead("{\"step\":\"serving\"}\n");
+  const auto parsed = ParseDevServerHead("{\"step\":\"serving\"}\n", kPolicy);
   ASSERT_FALSE(parsed.has_value());
   EXPECT_THAT(parsed.error(), HasSubstr("{\"step\""));
 }
 
 TEST(ShellDevServerTest, GivesUpOnAHeadThatNeverEnds) {
   const auto parsed = ParseDevServerHead(
-      "HTTP/1.1 200 OK\r\nX: " + std::string(128 * 1024, 'x'));
+      "HTTP/1.1 200 OK\r\nX: " + std::string(128 * 1024, 'x'), kPolicy);
   ASSERT_FALSE(parsed.has_value());
   EXPECT_THAT(parsed.error(), HasSubstr("still going"));
-}
-
-// The result of a net call that may finish now or later.
-int Settle(int result, base::test::TestFuture<int>& later) {
-  return result == net::ERR_IO_PENDING ? later.Get() : result;
 }
 
 // A dev server on a socket, driven by hand, and a page's request to it.
@@ -134,46 +136,30 @@ class ShellDevServerLoadTest : public testing::Test {
 
   // Asks for `url` and takes the dev server's end of the connection.
   void Load(const std::string& url) {
-    LoadFromDevServer(socket_, Asking(url),
+    LoadFromDevServer(socket_, Asking(url), kPolicy,
                       loader_.BindNewPipeAndPassReceiver(),
                       client_.CreateRemote());
-    base::test::TestFuture<int> accepted;
-    ASSERT_EQ(
-        Settle(server_.Accept(&connection_, accepted.GetCallback()), accepted),
-        net::OK);
+    server_end_.Accept(server_);
   }
 
   // The request the engine wrote, through its blank line.
   std::string Asked() {
     std::string asked;
     while (asked.find("\r\n\r\n") == std::string::npos) {
-      auto buffer = base::MakeRefCounted<net::IOBufferWithSize>(4096);
-      base::test::TestFuture<int> read;
-      const int got = Settle(
-          connection_->Read(buffer.get(), buffer->size(), read.GetCallback()),
-          read);
-      EXPECT_GT(got, 0);
-      if (got <= 0) {
+      const std::string bytes = server_end_.Read();
+      if (bytes.empty()) {
         return asked;
       }
-      asked.append(buffer->data(), static_cast<size_t>(got));
+      asked += bytes;
     }
     return asked;
   }
 
   // Writes `bytes` as the dev server.
-  void Answer(const std::string& bytes) {
-    auto buffer = base::MakeRefCounted<net::StringIOBuffer>(bytes);
-    base::test::TestFuture<int> written;
-    ASSERT_EQ(Settle(connection_->Write(buffer.get(), buffer->size(),
-                                        written.GetCallback(),
-                                        MISSING_TRAFFIC_ANNOTATION),
-                     written),
-              buffer->size());
-  }
+  void Answer(const std::string& bytes) { server_end_.Write(bytes); }
 
   // Ends the body, as the dev server does by closing.
-  void HangUp() { connection_.reset(); }
+  void HangUp() { server_end_.HangUp(); }
 
   // The body the page read, once the load completed.
   std::string Body() {
@@ -193,7 +179,7 @@ class ShellDevServerLoadTest : public testing::Test {
       base::BindRepeating(
           [](const net::UnixDomainServerSocket::Credentials&) { return true; }),
       /*use_abstract_namespace=*/false};
-  std::unique_ptr<net::StreamSocket> connection_;
+  SocketPeer server_end_;
   mojo::Remote<network::mojom::URLLoader> loader_;
   network::TestURLLoaderClient client_;
 };
@@ -223,6 +209,8 @@ TEST_F(ShellDevServerLoadTest, HandsOverEachPieceOfABodyThatKeepsComing) {
   // The page has the head while the body is still coming.
   client_.RunUntilResponseReceived();
   EXPECT_EQ(client_.response_head()->mime_type, "application/x-ndjson");
+  EXPECT_TRUE(client_.response_head()->headers->HasHeaderValue(
+      "Content-Security-Policy", kPolicy));
 
   Answer("{\"type\":\"update\"}\n");
   HangUp();
@@ -275,7 +263,7 @@ TEST(ShellDevServerGoneTest, FailsWhenNoDevServerListens) {
   network::TestURLLoaderClient client;
 
   LoadFromDevServer(dir.GetPath().Append("gone.sock"),
-                    Asking("domicile://shell/src/shell.ts"),
+                    Asking("domicile://shell/src/shell.ts"), kPolicy,
                     loader.BindNewPipeAndPassReceiver(), client.CreateRemote());
   client.RunUntilComplete();
 

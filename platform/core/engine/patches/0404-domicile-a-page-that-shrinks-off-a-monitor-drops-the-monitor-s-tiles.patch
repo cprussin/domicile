@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a page that shrinks off a monitor drops the
+ monitor's tiles
+
+Unplugging a less dense monitor beside a denser one ended the shell's
+renderer, and with it the desktop, on an engine with DCHECKs.
+
+A monitor's tiling (0072) has tiles only where the monitor is. When the
+page shrinks to the other monitor, that place is past the page's new
+edge. Resizing a tiling evicts by tile index, and indices are clamped to
+the page, so the tiles at the new edge stayed though they are outside
+the tiling's eventually rect, which VerifyTiles checks. Without DCHECKs
+nothing evicts them, so they stay in memory and can be drawn, out of date,
+when the page grows again.
+
+A tiling whose eventually rect no longer meets the page drops its tiles.
+
+//cc/domicile's DomicileMonitorTwinActivationTest covers it.
+---
+ cc/tiles/picture_layer_tiling.cc | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/cc/tiles/picture_layer_tiling.cc b/cc/tiles/picture_layer_tiling.cc
+index a2c566f..8206bc9 100644
+--- a/cc/tiles/picture_layer_tiling.cc
++++ b/cc/tiles/picture_layer_tiling.cc
+@@ -234,6 +234,15 @@ bool PictureLayerTiling::SetRasterSourceAndResize(
+   live_tiles_rect_.Intersect(tiling_rect);
+   SetTilingRect(tiling_rect);
+ 
++  // DOMICILE: a less dense monitor's tiling is wanted where that monitor is,
++  // which a page that shrank off the monitor no longer reaches. The indices
++  // below are clamped to the tiling, so they would keep its last tiles: tiles
++  // outside the eventually rect, which nothing evicts.
++  if (!current_eventually_rect_.Intersects(tiling_rect)) {
++    Reset();
++    return false;
++  }
++
+   // Evict tiles outside the new tiling rect.
+   int after_eventually_right = tiling_data_.num_tiles_x() - 1;
+   int after_eventually_bottom = tiling_data_.num_tiles_y() - 1;
+-- 
+2.55.0

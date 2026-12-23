@@ -92,46 +92,22 @@ bool OpenAppModuleWindow(const GURL& url, const std::string& app_host);
 // OpenElectronWindow needs.
 bool AShellCanOwnElectronWindows();
 
-// Opens an app window at `url` for an Electron app, with `app_id`, in its own
-// `partition`, whose pages run `preload` (none when empty) in a renderer told
-// `arguments`, as Electron's additionalArguments, and make `calls`.
-// A `node` page has Node.js, in a renderer of its own that isn't sandboxed.
-// A `view` is a WebContentsView's page, listed only while a window holds it.
-// A window shows `title` instead of its page's when it isn't empty, and opens
-// `hidden` when asked, and loads as `user_agent` when it isn't empty, over
-// `session`'s. With a `history`, its page opens with it, at its entry `url`,
-// instead of loading `url`.
+// Opens an app window for an Electron app's page: see ElectronDesk::Open.
 // Returns the window's id. Nothing when there is no shell to own it. See
 // docs/architecture/ELECTRON-APPS.md.
 std::optional<std::string> OpenElectronWindow(
     const GURL& url,
     const std::optional<ElectronHistory>& history,
-    const std::string& app_id,
     const WebViewPartition& partition,
-    const std::string& preload,
-    const std::vector<std::string>& arguments,
-    const std::optional<ElectronNode>& node,
-    ElectronPageCalls calls,
-    base::WeakPtr<ElectronSession> session,
     bool view,
-    const std::string& title,
-    bool hidden,
-    const std::string& user_agent);
+    ElectronWindowPage page);
 
-// Makes `page`, a page's new window its Electron app allowed, a window of app
-// `app_id`: see ElectronDesk::Adopt. Returns the window's id. Nothing when
-// there is no shell to own it.
+// Makes `held`, a page's new window its Electron app allowed, a window of the
+// app's: see ElectronDesk::Adopt. Returns the window's id. Nothing when there
+// is no shell to own it.
 std::optional<std::string> AdoptElectronWindow(
-    std::unique_ptr<ElectronHeldPage> page,
-    const std::string& app_id,
-    const std::string& preload,
-    const std::vector<std::string>& arguments,
-    const std::optional<ElectronNode>& node,
-    ElectronPageCalls calls,
-    base::WeakPtr<ElectronSession> session,
-    const std::string& title,
-    bool hidden,
-    const std::string& user_agent);
+    std::unique_ptr<ElectronHeldPage> held,
+    ElectronWindowPage page);
 
 // Electron window `id`'s own title, listed with it over its page's.
 void SetElectronTitle(const std::string& id, const std::string& title);
@@ -196,6 +172,14 @@ void LoadBrowserWindow(const std::string& id, const GURL& url);
 // window.
 content::WebContents* BrowserWindowContents(const std::string& id);
 
+// The page of an Electron app's window in `context`, or null with none open.
+content::WebContents* AnElectronWindowIn(content::BrowserContext& context);
+
+// Lists the browser window whose page `page` is again, once an extension has
+// moved it to another chrome.windows window (ExtensionWindowOf), for the shell
+// to put it with that window's others.
+void ListMovedBrowserWindow(const content::WebContents& page);
+
 // Lists browser window `id` as captured until the returned runner runs, as a
 // capture of its page alone does, so the shell keeps it laid out wherever it
 // is: a page with no layout box draws nothing to take a picture of. Counts
@@ -213,6 +197,8 @@ struct BrowserWindowState {
   // Whether the shell's focused page is this window's. The user's keyboard is
   // in it only while no native window has it, which the compositor knows.
   bool focused = false;
+  // The renderer process its page's main frame is in; 0 for none.
+  int pid = 0;
   // Its page's size in CSS pixels, as the shell lays it out; empty while the
   // shell doesn't draw it.
   gfx::Size size;

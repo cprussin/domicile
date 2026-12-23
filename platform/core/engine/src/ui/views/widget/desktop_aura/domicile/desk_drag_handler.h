@@ -39,9 +39,12 @@ namespace views {
 //
 // - Every pointer, touch and key event goes to the drag first (an `aura::Env`
 //   pre-target handler), in the root window's DIPs.
-// - Each move and the release go to the desk window's `ui::WmDropHandler`
-//   (`DesktopDragDropClientOzone`) through `DeskDrag`.
-// - Escape, or a touch cancel, cancels.
+// - Each move and the release of the pointer that started the drag go to the
+//   desk window's `ui::WmDropHandler` (`DesktopDragDropClientOzone`) through
+//   `DeskDrag`.
+// - Escape, or a cancel of the dragging touch, cancels.
+// - The page a touch drag starts on hears that touch canceled, since it hears
+//   no release.
 // - The drag image is a layer at the top of the root window, under the
 //   pointer.
 class DeskDragHandler : public ui::WmDragHandler,
@@ -79,6 +82,9 @@ class DeskDragHandler : public ui::WmDragHandler,
                                   float new_device_scale_factor) override;
 
  private:
+  // Cancels `finger` on the window it is down on, and gives the rest of it to
+  // `root_`. Runs event handlers, which can destroy this.
+  void TakeFinger(ui::PointerId finger);
   // Moves the drag, its image, and the cursor with what the target takes.
   void Move(const gfx::PointF& at, int modifiers);
   void Release(int modifiers);
@@ -92,6 +98,8 @@ class DeskDragHandler : public ui::WmDragHandler,
 
   // Set for the length of a drag.
   std::unique_ptr<DeskDrag> drag_;
+  // The touch that carries the drag, or nothing for the mouse.
+  std::optional<ui::PointerId> finger_;
   raw_ptr<LocationDelegate> location_delegate_ = nullptr;
   base::OnceClosure quit_;
   bool canceled_ = false;

@@ -19,7 +19,11 @@
 #include "base/no_destructor.h"
 #include "base/numerics/safe_conversions.h"
 #include "base/process/process_handle.h"
+#include "base/scoped_multi_source_observation.h"
+#include "base/scoped_observation.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
+#include "base/time/time.h"
 #include "components/domicile/browser/browser_window_capture_target.h"
 #include "components/domicile/browser/browser_window_listing.h"
 #include "components/domicile/browser/display_capture_target.h"
@@ -43,7 +47,9 @@
 #include "gpu/command_buffer/client/shared_image_interface.h"
 #include "gpu/ipc/client/gpu_channel_host.h"
 #include "ui/aura/env.h"
+#include "ui/aura/env_observer.h"
 #include "ui/aura/window_tree_host.h"
+#include "ui/aura/window_tree_host_observer.h"
 #include "ui/compositor/compositor.h"
 #include "ui/display/display.h"
 #include "ui/display/display_observer.h"
@@ -72,6 +78,10 @@ constexpr char kSocketSwitch[] = "domicile-broker-socket";
 // names collide. At most Invitation::kMaxAttachments (7).
 constexpr uint64_t kBrokerPipeName = 0;
 constexpr uint64_t kProbePipeName = 1;
+
+// The wait before listening again after a listen that failed. Shorter than a
+// restarted compositor waits for the socket.
+constexpr base::TimeDelta kListenAgainAfter = base::Seconds(1);
 
 // The GPU interface that imports dmabufs, as components/exo/buffer.cc does.
 // Lives in the browser because only it has aura::Env. Null without a GPU
@@ -468,6 +478,55 @@ void SetColorMatrix(int64_t display_id,
   }
 }
 
+// Tells the broker when the browser's windows open, close, move or resize, so
+// the captures of a display follow it to the window that shows it.
+class DomicileWindowWatcher : public aura::EnvObserver,
+                              public aura::WindowTreeHostObserver {
+ public:
+  explicit DomicileWindowWatcher(domicile::FrameSinkBroker* broker)
+      : broker_(broker) {
+    env_.Observe(aura::Env::GetInstance());
+    for (aura::WindowTreeHost* host :
+         aura::Env::GetInstance()->window_tree_hosts()) {
+      hosts_.AddObservation(host);
+    }
+  }
+
+  DomicileWindowWatcher(const DomicileWindowWatcher&) = delete;
+  DomicileWindowWatcher& operator=(const DomicileWindowWatcher&) = delete;
+
+  ~DomicileWindowWatcher() override = default;
+
+  // aura::EnvObserver implementation.
+  void OnHostInitialized(aura::WindowTreeHost* host) override {
+    hosts_.AddObservation(host);
+    broker_->OnDisplayWindowsChanged();
+  }
+  void OnHostDestroyed(aura::WindowTreeHost* host) override {
+    // A host that never got a compositor was never announced.
+    if (hosts_.IsObservingSource(host)) {
+      hosts_.RemoveObservation(host);
+    }
+    broker_->OnDisplayWindowsChanged();
+  }
+  void OnWillDestroyEnv() override { env_.Reset(); }
+
+  // aura::WindowTreeHostObserver implementation.
+  void OnHostResized(aura::WindowTreeHost* host) override {
+    broker_->OnDisplayWindowsChanged();
+  }
+  void OnHostMovedInPixels(aura::WindowTreeHost* host) override {
+    broker_->OnDisplayWindowsChanged();
+  }
+
+ private:
+  const raw_ptr<domicile::FrameSinkBroker> broker_;
+  base::ScopedObservation<aura::Env, aura::EnvObserver> env_{this};
+  base::ScopedMultiSourceObservation<aura::WindowTreeHost,
+                                     aura::WindowTreeHostObserver>
+      hosts_{this};
+};
+
 // The browser's frame sink broker and the socket producers reach it over.
 //
 // The socket path is the only access control. A FrameSinkBroker pipe can
@@ -534,7 +593,8 @@ class DomicileBrowserService : public content::GpuDataManagerObserver,
                 base::BindRepeating(&SetColorMatrix),
                 base::BindRepeating(&CanCaptureIntoDmabufs),
                 base::BindRepeating(&SignalSyncToken)),
-        provider_(&broker_) {
+        provider_(&broker_),
+        windows_(&broker_) {
     // Registered on every platform so copies made in a page reach the producer.
     // `SetClipboard` handles copies made outside. Unretained is safe: this is a
     // NoDestructor on the UI thread.
@@ -552,6 +612,11 @@ class DomicileBrowserService : public content::GpuDataManagerObserver,
         &DomicileBrowserService::BrowserWindowsChanged,
         base::Unretained(this)));
     BrowserWindowsChanged();
+    // Unretained: the subscription goes before the broker.
+    browser_window_pages_ =
+        domicile::WatchBrowserWindowPages(base::BindRepeating(
+            &domicile::FrameSinkBroker::OnBrowserWindowPageSwapped,
+            base::Unretained(&broker_)));
     // `domicile list-inputs` lists the devices. Never removed: this is a
     // NoDestructor.
     ui::DeviceDataManager::GetInstance()->AddObserver(this);
@@ -646,11 +711,24 @@ class DomicileBrowserService : public content::GpuDataManagerObserver,
 
   void SendInvitation(const std::string& socket_path,
                       mojo::PlatformChannelServerEndpoint endpoint) {
-    // Crash rather than log: the switch asked for a socket, and a browser
-    // without one looks like a page that never embedded, which misleads
-    // debugging.
-    CHECK(endpoint.is_valid())
-        << "domicile: could not listen on " << socket_path;
+    if (!endpoint.is_valid()) {
+      // Crash rather than log at startup: the switch asked for a socket, and a
+      // browser without one looks like a page that never embedded, which
+      // misleads debugging.
+      CHECK(listened_) << "domicile: could not listen on " << socket_path;
+      // Later the desktop is up, and only the compositor is missing. Unretained
+      // for Copied's reason.
+      LOG(ERROR) << "domicile: could not listen again on " << socket_path
+                 << "; trying again in " << kListenAgainAfter.InSeconds()
+                 << " s";
+      base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
+          FROM_HERE,
+          base::BindOnce(&DomicileBrowserService::Listen,
+                         base::Unretained(this), socket_path),
+          kListenAgainAfter);
+      return;
+    }
+    listened_ = true;
 
     mojo::OutgoingInvitation invitation;
     broker_.Bind(mojo::PendingReceiver<domicile::mojom::FrameSinkBroker>(
@@ -674,9 +752,13 @@ class DomicileBrowserService : public content::GpuDataManagerObserver,
 
   domicile::FrameSinkBroker broker_;
   domicile::ExternalSurfaceProvider provider_;
+  // Whether the socket was bound once, for the first producer.
+  bool listened_ = false;
+  DomicileWindowWatcher windows_;
   // Null unless on DRM or a headless desk.
   std::unique_ptr<DomicileDisplayWatcher> displays_;
   base::CallbackListSubscription browser_windows_;
+  base::CallbackListSubscription browser_window_pages_;
 };
 
 DomicileBrowserService& GetDomicileBrowserService() {

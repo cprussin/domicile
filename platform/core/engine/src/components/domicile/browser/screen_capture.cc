@@ -19,6 +19,13 @@ bool IsScreenCapture(blink::mojom::MediaStreamType video) {
          video == blink::mojom::MediaStreamType::GUM_DESKTOP_VIDEO_CAPTURE;
 }
 
+bool MayAskForScreen(blink::mojom::MediaStreamType video,
+                     bool is_electron_app,
+                     base::FunctionRef<bool()> picked_by_extension) {
+  return video != blink::mojom::MediaStreamType::GUM_DESKTOP_VIDEO_CAPTURE ||
+         is_electron_app || picked_by_extension();
+}
+
 bool WantsScreenSound(blink::mojom::MediaStreamType audio) {
   return audio == blink::mojom::MediaStreamType::DISPLAY_AUDIO_CAPTURE ||
          audio == blink::mojom::MediaStreamType::GUM_DESKTOP_AUDIO_CAPTURE;
@@ -103,6 +110,20 @@ blink::mojom::StreamDevicesSetPtr TabCapture(
                   tab.ToString(), "Tab audio");
   }
   return OneStream(std::move(sound), std::move(device));
+}
+
+std::optional<content::WebContentsMediaCaptureId> CapturedTab(
+    const blink::mojom::StreamDevicesSet& answer) {
+  if (answer.stream_devices.empty() ||
+      !answer.stream_devices[0]->video_device.has_value()) {
+    return std::nullopt;
+  }
+  const content::DesktopMediaID source = content::DesktopMediaID::Parse(
+      answer.stream_devices[0]->video_device->id);
+  if (source.type != content::DesktopMediaID::TYPE_WEB_CONTENTS) {
+    return std::nullopt;
+  }
+  return source.web_contents_id;
 }
 
 }  // namespace domicile

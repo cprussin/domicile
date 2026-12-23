@@ -25,6 +25,7 @@
 #include "third_party/blink/renderer/bindings/core/v8/frozen_array.h"
 #include "third_party/blink/renderer/bindings/core/v8/script_value.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_binding_for_core.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_pointed_element.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_object_builder.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_cursor_shape.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_extension_settings.h"
@@ -32,6 +33,7 @@
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_fetch_header.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_fetch_response.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_file_search.h"
+#include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_hint_target.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_shader_effect_image.h"
 #include "third_party/blink/renderer/bindings/modules/v8/v8_domicile_theme.h"
 #include "third_party/blink/renderer/core/css/domicile/domicile_shader_effects.h"
@@ -50,6 +52,7 @@
 #include "third_party/blink/renderer/core/events/message_event.h"
 #include "third_party/blink/renderer/core/frame/local_dom_window.h"
 #include "third_party/blink/renderer/core/frame/local_frame.h"
+#include "third_party/blink/renderer/core/html/domicile/domicile_page_elements.h"
 #include "third_party/blink/renderer/core/html_names.h"
 #include "third_party/blink/renderer/modules/domicile/domicile_app_event.h"
 #include "third_party/blink/renderer/modules/domicile/domicile_clipboard_entry.h"
@@ -1667,6 +1670,29 @@ void DomicileHost::AppTouch(const String& app_id,
                               step, id, time, at.x(), at.y()));
 }
 
+void DomicileHost::AppDrag(const String& app_id,
+                           AppDragPhase phase,
+                           const gfx::PointF& point,
+                           const gfx::SizeF& size) {
+  if (!EnsureBound()) {
+    return;
+  }
+  switch (phase) {
+    case AppDragPhase::kMotion: {
+      const gfx::PointF at = IntoClient(app_id, point, size);
+      channel_->Drag(app_id, domicile::mojom::blink::DragPhase::kMotion,
+                     at.x(), at.y());
+      return;
+    }
+    case AppDragPhase::kLeave:
+      channel_->Drag(app_id, domicile::mojom::blink::DragPhase::kLeave, 0, 0);
+      return;
+    case AppDragPhase::kDrop:
+      channel_->Drag(app_id, domicile::mojom::blink::DragPhase::kDrop, 0, 0);
+      return;
+  }
+}
+
 void DomicileHost::AppPointerButton(const String& app_id,
                                     uint32_t button,
                                     bool pressed) {
@@ -2613,6 +2639,36 @@ void SettleBrowserWindowClick(ScriptPromiseResolver<IDLBoolean>* resolver,
   resolver->Resolve(*clicked);
 }
 
+void SettleBrowserWindowHintTargets(
+    ScriptPromiseResolver<IDLSequence<DomicileHintTarget>>* resolver,
+    std::optional<Vector<domicile::mojom::blink::HintTargetPtr>> targets) {
+  if (!targets.has_value()) {
+    resolver->RejectWithDOMException(DOMExceptionCode::kInvalidStateError,
+                                     "The browser window is gone.");
+    return;
+  }
+  HeapVector<Member<DomicileHintTarget>> listed;
+  listed.reserve(targets->size());
+  for (const domicile::mojom::blink::HintTargetPtr& target : *targets) {
+    auto* hint = DomicileHintTarget::Create();
+    hint->setRef(target->ref);
+    hint->setBox(DOMRectReadOnly::FromRectF(target->box));
+    hint->setLink(target->link);
+    listed.push_back(hint);
+  }
+  resolver->Resolve(listed);
+}
+
+void SettleBrowserWindowPress(ScriptPromiseResolver<IDLBoolean>* resolver,
+                              std::optional<bool> pressed) {
+  if (!pressed.has_value()) {
+    resolver->RejectWithDOMException(DOMExceptionCode::kInvalidStateError,
+                                     "The browser window is gone.");
+    return;
+  }
+  resolver->Resolve(*pressed);
+}
+
 }  // namespace
 
 void DomicileHost::openAppWindow(ScriptState*,
@@ -2713,6 +2769,59 @@ ScriptPromise<IDLBoolean> DomicileHost::clickBrowserWindowMatch(
   return promise;
 }
 
+ScriptPromise<IDLNullable<DomicilePointedElement>>
+DomicileHost::browserWindowElementAt(ScriptState* script_state,
+                                     const String& id,
+                                     double x,
+                                     double y,
+                                     ExceptionState& exception_state) {
+  if (!Ready(exception_state)) {
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<
+      ScriptPromiseResolver<IDLNullable<DomicilePointedElement>>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  windows_->ElementAt(
+      id, gfx::PointF(x, y),
+      BindOnce(&SettlePointedElement, WrapPersistent(resolver)));
+  return promise;
+}
+
+ScriptPromise<IDLSequence<DomicileHintTarget>>
+DomicileHost::browserWindowHintTargets(ScriptState* script_state,
+                                       const String& id,
+                                       ExceptionState& exception_state) {
+  if (!Ready(exception_state)) {
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<
+      ScriptPromiseResolver<IDLSequence<DomicileHintTarget>>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  windows_->HintTargets(id, BindOnce(&SettleBrowserWindowHintTargets,
+                                     WrapPersistent(resolver)));
+  return promise;
+}
+
+ScriptPromise<IDLBoolean> DomicileHost::pressBrowserWindowTarget(
+    ScriptState* script_state,
+    const String& id,
+    const String& ref,
+    bool new_window,
+    ExceptionState& exception_state) {
+  if (!Ready(exception_state)) {
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<ScriptPromiseResolver<IDLBoolean>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  windows_->PressTarget(
+      id, ref, new_window,
+      BindOnce(&SettleBrowserWindowPress, WrapPersistent(resolver)));
+  return promise;
+}
+
 void DomicileHost::OpenBrowserWindow(const String& url,
                                      WindowKind kind,
                                      const String& profile,
@@ -2769,6 +2878,18 @@ void DomicileHost::discardBrowserWindow(ScriptState*,
   }
   if (Ready(exception_state)) {
     windows_->Discard(id);
+  }
+}
+
+void DomicileHost::stopSharingBrowserWindow(ScriptState*,
+                                            const String& id,
+                                            ExceptionState& exception_state) {
+  if (id.empty()) {
+    exception_state.ThrowTypeError("id must be a browser window's id");
+    return;
+  }
+  if (Ready(exception_state)) {
+    windows_->StopSharing(id);
   }
 }
 
@@ -2985,6 +3106,7 @@ void DomicileHost::answerBrowserWindowMessageBox(
     const String& id,
     int32_t response,
     bool checkbox_checked,
+    int32_t box,
     ExceptionState& exception_state) {
   if (id.empty()) {
     exception_state.ThrowTypeError("id must be a browser window's id");
@@ -2993,9 +3115,13 @@ void DomicileHost::answerBrowserWindowMessageBox(
     exception_state.ThrowTypeError(
         "response must be a button's index, a whole number from 0");
     return;
+  } else if (box < 0) {
+    exception_state.ThrowTypeError(
+        "box must be a message box's id, or 0 for the one that shows");
+    return;
   }
   if (Ready(exception_state)) {
-    windows_->AnswerMessageBox(id, response, checkbox_checked);
+    windows_->AnswerMessageBox(id, box, response, checkbox_checked);
   }
 }
 
@@ -3384,7 +3510,8 @@ void DomicileHost::ListBrowserWindows() {
         window->width, window->height, window->private_browsing,
         window->partition,
         window->profile.empty() ? String() : String(window->profile),
-        window->app, window->app_id, window->captured, window->discarded,
+        window->app, window->app_id, window->captured, window->shared,
+        window->discarded,
         toplevel_id == browser_toplevel_ids_.end() ? String()
                                                    : toplevel_id->value,
         window->parent.empty() ? String() : String(window->parent), window->x,
@@ -3397,7 +3524,11 @@ void DomicileHost::ListBrowserWindows() {
         window->wants_fullscreen, window->urgent, window->ignores_pointer,
         window->shape.empty() ? String() : window->shape,
         window->opener.empty() ? String() : window->opener,
-        window->agent.empty() ? String() : String(window->agent)));
+        window->agent.empty() ? String() : String(window->agent),
+        window->pid == 0 ? std::nullopt : std::optional<int32_t>(window->pid),
+        window->extension_window == 0
+            ? std::nullopt
+            : std::optional<int32_t>(window->extension_window)));
   }
   browser_windows_ = MakeGarbageCollected<FrozenArray<DomicileBrowserWindow>>(
       std::move(listed));

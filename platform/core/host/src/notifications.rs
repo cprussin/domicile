@@ -47,6 +47,10 @@ const LARGEST_SIDE: i32 = 128;
 /// page.
 pub const LARGEST_FILE: u64 = 256 * 1024;
 
+/// Every run's first id is below this. The engine reads ids as 32-bit signed
+/// integers, so they must stay under 2^31.
+const FIRST_IDS: u64 = 1 << 30;
+
 /// A `Notify` call, as the compositor heard it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Notify {
@@ -183,11 +187,15 @@ struct Entry {
 }
 
 impl Notifications {
-    /// An empty list that looks up icons in `icons`.
-    pub fn new(icons: TrayIcons) -> Self {
+    /// An empty list that looks up icons in `icons`, made at `now`
+    /// (milliseconds since the epoch).
+    ///
+    /// Ids count up from `now` in seconds. A sender outlives a compositor that
+    /// restarts, and an id it remembers must not name another's notification.
+    pub fn new(icons: TrayIcons, now: u64) -> Self {
         Notifications {
             entries: Vec::new(),
-            next: 1,
+            next: ((now / 1000 % FIRST_IDS) as u32).max(1),
             icons,
         }
     }
@@ -526,7 +534,8 @@ mod tests {
     }
 
     fn held(dirs: Vec<PathBuf>) -> Notifications {
-        Notifications::new(TrayIcons::new(dirs, None))
+        // Ids count from 1.
+        Notifications::new(TrayIcons::new(dirs, None), 1_000)
     }
 
     fn notify(summary: &str) -> Notify {
@@ -662,6 +671,39 @@ mod tests {
             );
 
             assert_eq!(again.id, 2);
+        }
+
+        #[test]
+        fn an_id_from_before_a_restart_names_nothing() {
+            let started = 1_798_000_000_000;
+            let mut before = Notifications::new(TrayIcons::new(Vec::new(), None), started);
+            let remembered = before.notify(notify("from a chat"), started).id;
+            let restarted = started + 60_000;
+            let mut after = Notifications::new(TrayIcons::new(Vec::new(), None), restarted);
+            after.notify(notify("from another"), restarted);
+
+            let updated = after.notify(
+                Notify {
+                    replaces_id: remembered,
+                    ..notify("from a chat, updated")
+                },
+                restarted,
+            );
+
+            assert_ne!(updated.id, remembered);
+            assert!(!after.close(remembered));
+            assert_eq!(summaries(&after), ["from another", "from a chat, updated"]);
+        }
+
+        #[test]
+        fn an_id_fits_the_engines_integers() {
+            // 2100.
+            let started = 4_102_444_800_000;
+            let mut notifications = Notifications::new(TrayIcons::new(Vec::new(), None), started);
+
+            let id = notifications.notify(notify("one"), started).id;
+
+            assert!(i32::try_from(id).is_ok(), "{id}");
         }
 
         #[test]

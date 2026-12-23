@@ -73,9 +73,9 @@ PagePrivacy::PagePrivacy(content::WebContents* contents)
                                                base::Unretained(this)));
   watched_.Add(kProfileAdBlockingPref, base::BindRepeating(&PagePrivacy::Changed,
                                                  base::Unretained(this)));
-  for (const char* pref : {kSiteProtectionsPref, kHideDeviceDetailsPref,
-                           kRemoveLinkTrackingPref, kHideCookieBannersPref,
-                           kBlockPopupsPref}) {
+  for (const char* pref :
+       {kSiteProtectionsPref, kSiteHiddenElementsPref, kHideDeviceDetailsPref,
+        kRemoveLinkTrackingPref, kHideCookieBannersPref, kBlockPopupsPref}) {
     watched_.Add(pref, base::BindRepeating(&PagePrivacy::Changed,
                                            base::Unretained(this)));
   }
@@ -120,6 +120,24 @@ AdBlockingSetFor PagePrivacy::set_for() const {
     return AdBlockingSetFor::kSite;
   }
   return AdBlockingSetFor::kProfile;
+}
+
+std::vector<HiddenElement> PagePrivacy::hidden() const {
+  const std::string page_site = site();
+  return page_site.empty() ? std::vector<HiddenElement>()
+                           : HiddenOnSite(prefs(), page_site);
+}
+
+std::vector<std::string> PagePrivacy::HiddenSelectorsFor(
+    const GURL& page) const {
+  std::vector<std::string> selectors;
+  const std::string page_site = PrivacySiteOf(page);
+  if (!page_site.empty() && ModeFor(page) != AdBlockingMode::kOff) {
+    for (HiddenElement& element : HiddenOnSite(prefs(), page_site)) {
+      selectors.push_back(std::move(element.selector));
+    }
+  }
+  return selectors;
 }
 
 bool PagePrivacy::IsOn(PageProtection protection) const {

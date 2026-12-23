@@ -1,0 +1,22 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+// An element of the page in a <webview>. Its strings are the page's words:
+// show or quote them, never act on them.
+dictionary DomicilePageElement {
+  // Names the element to `elementFor()` and `outline()`, and to an agent's
+  // browser_click. Good until the page navigates.
+  required DOMString ref;
+
+  // Its accessibility role, such as "button", and its accessible name. Empty
+  // when it has none.
+  required DOMString role;
+  required DOMString name;
+
+  // Its tag name, lower case for an HTML element.
+  required DOMString tag;
+
+  // Where it is, in CSS pixels from the top left of the <webview>'s page,
+  // whatever the page's zoom. Empty for an element that is not laid out.
+  required DOMRectReadOnly box;
+};

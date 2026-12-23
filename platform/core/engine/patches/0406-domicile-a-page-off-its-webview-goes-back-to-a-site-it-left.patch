@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a page off its webview goes back to a site it left
+
+A page changing site while its <webview> was gone could end the engine:
+
+  web_contents_view_aura.cc: Check failed: !view ||
+  !view->IsRenderWidgetHostViewChildFrame()
+
+A page has a child frame's view while a <webview> shows it and a window's
+while none does. Detaching the page replaces the views of its current and
+coming main frames. A site the page left keeps its RenderViewHost, and that
+one's view, while a popup it opened is still on the site or its page is
+still unloading. Going back used that view, now of the wrong kind.
+
+Detaching drops those views too. Going back makes a new one. Attaching
+needs no such step: a window's views go with the window they are in.
+
+guard-webview-changes-site.sh covers it.
+---
+ content/browser/web_contents/web_contents_impl.cc | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+index 433f46e..7f678ea 100644
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -3779,6 +3779,16 @@ void WebContentsImpl::DetachUnownedInnerWebContents(
+       rvh->GetWidget()->GetView()->DestroyOrDefer();
+     }
+   }
++  // Domicile's engine fork: a site the page left keeps its RenderViewHost
++  // while a page it opened, or its own unloading, uses it, and going back uses
++  // its view again. That view is a child frame's too, so it goes. The way back
++  // makes a new one (RenderFrameHostManager::CreateSpeculativeRenderFrame()).
++  inner_web_contents_impl->primary_frame_tree_.ForEachRenderViewHost(
++      [](RenderViewHostImpl* rvh) {
++        if (RenderWidgetHostViewBase* view = rvh->GetWidget()->GetView()) {
++          view->DestroyOrDefer();
++        }
++      });
+ 
+   // Destroy WebContentsViewChildFrame.
+   inner_web_contents_impl->render_view_host_delegate_view_ = nullptr;
+-- 
+2.43.0

@@ -5,9 +5,11 @@
 #define COMPONENTS_DOMICILE_BROWSER_FRAME_SINK_BROKER_H_
 
 #include <array>
+#include <cstddef>
 #include <memory>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "base/containers/flat_map.h"
@@ -16,6 +18,7 @@
 #include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
 #include "base/memory/weak_ptr.h"
+#include "base/process/process_metrics.h"
 #include "base/unguessable_token.h"
 #include "components/domicile/browser/brokered_frame_sink.h"
 #include "components/domicile/browser/browser_window_capture_target.h"
@@ -132,6 +135,9 @@ class FrameSinkBroker : public mojom::FrameSinkBroker {
   // `get_software_shared_image_interface` makes windows in shared memory into
   // software images. It returns null while the browser composites on the GPU,
   // where viz draws none.
+  //
+  // `max_fds` is how many files the browser may open. The browser raises its
+  // limit as it starts, before it makes the broker.
   FrameSinkBroker(
       viz::HostFrameSinkManager* host_frame_sink_manager,
       FrameSinkIdAllocator allocate_frame_sink_id,
@@ -153,7 +159,8 @@ class FrameSinkBroker : public mojom::FrameSinkBroker {
       DisplayRedrawer redraw_display = DisplayRedrawer(),
       ColorMatrixSetter set_color_matrix = ColorMatrixSetter(),
       DmabufCaptureChecker can_capture_into_dmabufs = DmabufCaptureChecker(),
-      SyncTokenSignaler signal_sync_token = SyncTokenSignaler());
+      SyncTokenSignaler signal_sync_token = SyncTokenSignaler(),
+      size_t max_fds = base::GetMaxFds());
 
   FrameSinkBroker(const FrameSinkBroker&) = delete;
   FrameSinkBroker& operator=(const FrameSinkBroker&) = delete;
@@ -240,6 +247,20 @@ class FrameSinkBroker : public mojom::FrameSinkBroker {
   // Forwards the input devices the browser reads to observers, and stores
   // them for observers that connect later.
   void OnInputDevicesChanged(std::vector<mojom::ListedInputDevicePtr> devices);
+
+  // The browser's windows opened, closed, moved or resized: each display
+  // capture moves to the window that shows its display now. A display that
+  // slept or was unplugged comes back with a new window. One no window shows
+  // keeps its capture, with no frames, until one does.
+  void OnDisplayWindowsChanged();
+
+  // Browser window `window_id`'s page is drawn by `frame_sink_id` now: its
+  // captures move there.
+  void OnBrowserWindowPageSwapped(const std::string& window_id,
+                                  const viz::FrameSinkId& frame_sink_id);
+
+  // What each running capture reads, oldest first.
+  std::vector<viz::FrameSinkId> CaptureTargetsForTesting() const;
 
   // mojom::FrameSinkBroker implementation.
   void CreateFrameSink(
@@ -448,9 +469,22 @@ class FrameSinkBroker : public mojom::FrameSinkBroker {
 
   mojo::RemoteSet<mojom::ClipboardObserver> clipboard_observers_;
 
-  // Runs a capture of `target` at `size` until its producer closes it, and
-  // holds `held` as long.
+  // What a capture shows: a display, by id, or a browser window, by its id.
+  using CaptureSource = std::variant<int64_t, std::string>;
+
+  struct RunningCapture {
+    CaptureSource source;
+    std::unique_ptr<DisplayCapture> capture;
+  };
+
+  // Moves `running` to `target`, unless it is there.
+  static void MoveCapture(RunningCapture& running,
+                          const viz::FrameSinkId& target);
+
+  // Runs a capture of `source`, which `target` draws, at `size` until its
+  // producer closes it, and holds `held` as long.
   void StartCapture(
+      CaptureSource source,
       const viz::FrameSinkId& target,
       const gfx::Size& size,
       uint32_t max_fps,
@@ -459,7 +493,7 @@ class FrameSinkBroker : public mojom::FrameSinkBroker {
       base::ScopedClosureRunner held = base::ScopedClosureRunner());
 
   // Running captures, each until its producer closes it.
-  base::flat_map<uint64_t, std::unique_ptr<DisplayCapture>> captures_;
+  base::flat_map<uint64_t, RunningCapture> captures_;
   uint64_t next_capture_ = 1;
 
   // The last display list, or empty if none yet. See OnDisplaysChanged.

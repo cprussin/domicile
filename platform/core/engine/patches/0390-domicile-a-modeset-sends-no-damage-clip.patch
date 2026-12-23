@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a modeset sends no damage clip
+
+A modeset shows the window's last planes again, with the damage of the frame
+they came from. The kernel drops FB_DAMAGE_CLIPS only for a real modeset, so
+a relight in the same mode updated only that damage on a panel or dock that
+reads clips, and the rest kept what another console drew.
+---
+ ui/ozone/platform/drm/gpu/screen_manager.cc | 13 +++++++++----
+ 1 file changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/ui/ozone/platform/drm/gpu/screen_manager.cc b/ui/ozone/platform/drm/gpu/screen_manager.cc
+index 96a89bd..3335776 100644
+--- a/ui/ozone/platform/drm/gpu/screen_manager.cc
++++ b/ui/ozone/platform/drm/gpu/screen_manager.cc
+@@ -976,13 +976,18 @@ DrmOverlayPlaneList ScreenManager::GetModesetPlanes(
+     if (primary && primary->buffer->size() == bounds.size() &&
+         primary->buffer->drm_device() == controller->GetDrmDevice().get() &&
+         primary->buffer->format_modifier() == buffer->GetFormatModifier()) {
++      DrmOverlayPlaneList modeset_planes;
+       if (include_overlays) {
+-        return DrmOverlayPlane::Clone(last_submitted_planes);
++        modeset_planes = DrmOverlayPlane::Clone(last_submitted_planes);
+       } else {
+-        DrmOverlayPlaneList modeset_plane;
+-        modeset_plane.push_back(primary->Clone());
+-        return modeset_plane;
++        modeset_planes.push_back(primary->Clone());
+       }
++      // DOMICILE: the damage is what changed since the frame before. The CRTC
++      // can show anything by now, another console's say, so send no clip.
++      for (DrmOverlayPlane& plane : modeset_planes) {
++        plane.damage_rect = gfx::Rect();
++      }
++      return modeset_planes;
+     }
+   }
+ 

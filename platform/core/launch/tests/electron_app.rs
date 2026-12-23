@@ -138,6 +138,65 @@ fn wrapper_scripts_are_followed_to_the_app_they_run() {
 }
 
 #[test]
+fn a_wrapper_naming_the_unpacked_app_itself_leads_to_its_resources() {
+    // As nixpkgs wraps Logseq: Electron, given the app's own directory.
+    let root = tempfile::tempdir().unwrap();
+    write(
+        root.path(),
+        "logseq/share/logseq/resources/app/package.json",
+        "{}",
+    );
+    script(root.path(), "electron/bin/electron", "\x7fELF");
+    let logseq = script(
+        root.path(),
+        "logseq/bin/logseq",
+        &format!(
+            "#!/bin/sh\nexec {0}/electron/bin/electron {0}/logseq/share/logseq/resources/app \"$@\"\n",
+            root.path().display()
+        ),
+    );
+
+    let found = electron_app(&logseq.display().to_string(), &[], root.path(), &[], None).unwrap();
+
+    assert_eq!(
+        found.resources,
+        canonical(root.path().join("logseq/share/logseq/resources"))
+    );
+}
+
+#[test]
+fn an_app_in_a_nix_fhs_sandbox_is_found_under_the_sandboxs_root() {
+    let root = tempfile::tempdir().unwrap();
+    let slack = bundled(root.path());
+    // As nixpkgs' buildFHSEnv makes them, for an app such as Heroic: bwrap
+    // starts an init script, which starts the app by the name it has there.
+    let rootfs = root.path().join("slack-fhsenv-rootfs");
+    fs::create_dir_all(rootfs.join("usr/bin")).unwrap();
+    symlink(&slack, rootfs.join("usr/bin/slack")).unwrap();
+    let init = script(
+        root.path(),
+        "slack-init",
+        "#!/bin/bash\nsource /etc/profile\nexec slack  \"$@\"\n",
+    );
+    let program = script(
+        root.path(),
+        "slack-bwrap",
+        &format!(
+            "#!/bin/bash\nfor i in {}/*; do :; done\nexec bwrap --symlink {} /init /container-init \"$@\"\n",
+            rootfs.display(),
+            init.display()
+        ),
+    );
+
+    let found = electron_app(&program.display().to_string(), &[], root.path(), &[], None).unwrap();
+
+    assert_eq!(
+        found.resources,
+        canonical(root.path().join("opt/Slack/resources"))
+    );
+}
+
+#[test]
 fn a_symlinked_program_is_followed_to_its_install() {
     let root = tempfile::tempdir().unwrap();
     let slack = bundled(root.path());
@@ -334,6 +393,16 @@ fn asar(root: &Path, path: &str, files: &[(&str, &str)]) {
         );
         body.extend_from_slice(text.as_bytes());
     }
+    asar_with(root, path, entries, &body);
+}
+
+/// An `app.asar` whose index names `entries`, over `body`.
+fn asar_with(
+    root: &Path,
+    path: &str,
+    entries: serde_json::Map<String, serde_json::Value>,
+    body: &[u8],
+) {
     let json = serde_json::json!({ "files": entries }).to_string();
     // A pickle holding the JSON string, padded to 4 bytes, inside a pickle
     // holding its size.
@@ -347,7 +416,7 @@ fn asar(root: &Path, path: &str, files: &[(&str, &str)]) {
     out.extend_from_slice(&4u32.to_le_bytes());
     out.extend_from_slice(&u32::try_from(header.len()).unwrap().to_le_bytes());
     out.extend_from_slice(&header);
-    out.extend_from_slice(&body);
+    out.extend_from_slice(body);
     let at = root.join(path);
     fs::create_dir_all(at.parent().unwrap()).unwrap();
     fs::write(at, out).unwrap();
@@ -369,6 +438,29 @@ fn an_apps_name_is_its_product_name_from_its_asar() {
     );
 
     assert_eq!(app_name(&root.path().join("resources")).unwrap(), "Element");
+}
+
+/// As electron-builder's `asarUnpack` leaves Beekeeper Studio's.
+#[test]
+fn an_apps_name_is_read_beside_its_asar_when_its_package_is_kept_there() {
+    let root = tempfile::tempdir().unwrap();
+    let package = r#"{"name":"beekeeper-studio"}"#;
+    let mut entries = serde_json::Map::new();
+    entries.insert(
+        "package.json".to_string(),
+        serde_json::json!({ "size": package.len(), "unpacked": true }),
+    );
+    asar_with(root.path(), "resources/app.asar", entries, &[]);
+    write(
+        root.path(),
+        "resources/app.asar.unpacked/package.json",
+        package,
+    );
+
+    assert_eq!(
+        app_name(&root.path().join("resources")).unwrap(),
+        "beekeeper-studio"
+    );
 }
 
 #[test]

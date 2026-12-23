@@ -1,0 +1,23 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+// The login form HTMLWebViewElement.askForLogin() shows.
+dictionary DomicileLoginRequest {
+  // The https address it is served at, by which a password manager picks
+  // logins. Nothing is requested from it.
+  required USVString url;
+
+  // Its title, such as an app's name.
+  required DOMString title;
+
+  // Each field's label. Absent for a field the form lacks.
+  DOMString username;
+  DOMString password;
+
+  // The label of the button that submits it.
+  required DOMString submit;
+
+  // CSS for it. Each field is a `label` holding a `span` and an `input`, in a
+  // `form` that ends with a `button`.
+  required DOMString style;
+};

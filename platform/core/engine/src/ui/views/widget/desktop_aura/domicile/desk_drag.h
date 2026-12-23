@@ -5,17 +5,29 @@
 #define UI_VIEWS_WIDGET_DESKTOP_AURA_DOMICILE_DESK_DRAG_H_
 
 #include <memory>
+#include <optional>
 
 #include "base/memory/raw_ref.h"
 #include "ui/base/dragdrop/mojom/drag_drop_types.mojom.h"
 #include "ui/base/dragdrop/os_exchange_data.h"
+#include "ui/events/pointer_details.h"
 #include "ui/gfx/geometry/point_f.h"
 
 namespace ui {
+class Event;
 class WmDropHandler;
 }
 
 namespace views {
+
+// What one of the desk's events does to a drag.
+enum class DeskDragStep { kNone, kMove, kRelease, kCancel };
+
+// `finger` is the touch that carries the drag, or nothing for a drag with the
+// left mouse button. Other pointers and buttons do nothing to it. Escape
+// cancels either.
+DeskDragStep DeskDragStepFor(const ui::Event& event,
+                             std::optional<ui::PointerId> finger);
 
 // One drag on the desk, told where the pointer goes and handing each step to
 // `target`, the desk window's drop handler. See `DeskDragHandler`, which feeds

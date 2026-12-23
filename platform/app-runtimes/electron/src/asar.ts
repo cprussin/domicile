@@ -25,7 +25,23 @@ export const extractAsar = async (
   try {
     const header = await readHeader(handle, archive);
     return await header.mapAsync(async ({ dataOffset, root }) => {
-      await writeDirectory(handle, dataOffset, root, archive, "", destination);
+      const { directories, links, packed, unpacked } = listed(root, archive);
+      for (const directory of directories) {
+        await mkdir(join(destination, directory), { recursive: true });
+      }
+      for (const { path, executable } of unpacked) {
+        await copyUnpacked(
+          join(`${archive}.unpacked`, path),
+          join(destination, path),
+          executable,
+        );
+      }
+      for (const batch of batches(packed)) {
+        await writeBatch(handle, dataOffset, batch, destination);
+      }
+      for (const { link, path } of links) {
+        await writeLink(link, archive, path, destination);
+      }
       return destination;
     });
   } finally {
@@ -111,43 +127,53 @@ const parseJson = (text: string): unknown => {
   }
 };
 
-const writeDirectory = async (
-  handle: FileHandle,
-  dataOffset: number,
-  directory: DirectoryEntry,
-  archive: string,
-  path: string,
-  destination: string,
-): Promise<void> => {
-  await mkdir(join(destination, path), { recursive: true });
-  for (const [name, entry] of Object.entries(directory.files)) {
-    const child = join(path, name);
-    if ("files" in entry) {
-      await writeDirectory(
-        handle,
-        dataOffset,
-        entry,
-        archive,
-        child,
-        destination,
-      );
-    } else if ("link" in entry) {
-      await writeLink(entry, archive, child, destination);
-    } else {
-      await writeFileEntry(
-        handle,
-        dataOffset,
-        entry,
-        archive,
-        child,
-        destination,
-      );
+type PackedFile = {
+  readonly executable: boolean;
+  readonly offset: number;
+  readonly path: string;
+  readonly size: number;
+};
+
+type UnpackedFile = Pick<PackedFile, "executable" | "path">;
+
+/** What the tree at `root` holds, each path within the archive. */
+const listed = (root: DirectoryEntry, archive: string) => {
+  const directories: string[] = [];
+  const packed: PackedFile[] = [];
+  const unpacked: UnpackedFile[] = [];
+  const links: { readonly link: string; readonly path: string }[] = [];
+  const list = (directory: DirectoryEntry, within: string) => {
+    directories.push(within);
+    for (const [name, entry] of Object.entries(directory.files)) {
+      if (name === ".." || name.includes("/")) {
+        throw new Error(`${archive}: ${name} is not a file's name`);
+      }
+      const path = join(within, name);
+      if ("files" in entry) {
+        list(entry, path);
+      } else if ("link" in entry) {
+        links.push({ link: entry.link, path });
+      } else {
+        const executable = entry.executable === true;
+        if (entry.unpacked === true) {
+          unpacked.push({ executable, path });
+        } else if (entry.offset === undefined) {
+          throw new Error(
+            `${archive}: ${path} has no offset and is not unpacked`,
+          );
+        } else {
+          const offset = Number(entry.offset);
+          packed.push({ executable, offset, path, size: entry.size });
+        }
+      }
     }
-  }
+  };
+  list(root, "");
+  return { directories, links, packed, unpacked };
 };
 
 const writeLink = async (
-  { link }: LinkEntry,
+  link: string,
   archive: string,
   path: string,
   destination: string,
@@ -160,38 +186,76 @@ const writeLink = async (
   }
 };
 
-const writeFileEntry = async (
+/** The most of an archive read at once, but for a larger file. */
+const BATCH_BYTES = 8 * 1024 * 1024;
+
+/** The most files open at once. */
+const BATCH_FILES = 64;
+
+/**
+ * `files` in the order the archive holds them, in runs read at once. An app
+ * has tens of thousands of files, and a read and a buffer for each took most
+ * of its first start.
+ */
+const batches = (files: readonly PackedFile[]): PackedFile[][] => {
+  const runs: PackedFile[][] = [];
+  let start = 0;
+  for (const file of files.toSorted((a, b) => a.offset - b.offset)) {
+    const run = runs.at(-1);
+    if (
+      run === undefined ||
+      run.length === BATCH_FILES ||
+      file.offset + file.size - start > BATCH_BYTES
+    ) {
+      runs.push([file]);
+      start = file.offset;
+    } else {
+      run.push(file);
+    }
+  }
+  return runs;
+};
+
+const writeBatch = async (
   handle: FileHandle,
   dataOffset: number,
-  entry: FileEntry,
-  archive: string,
-  path: string,
+  batch: readonly PackedFile[],
   destination: string,
 ) => {
-  const target = join(destination, path);
-  const mode = entry.executable === true ? 0o755 : 0o644;
-  if (entry.unpacked === true) {
-    try {
-      await copyFile(join(`${archive}.unpacked`, path), target);
-    } catch (error) {
-      // A package may prune what it doesn't need from the unpacked files
-      // (nixpkgs drops other platforms' prebuilt modules from ChatGPT's),
-      // leaving the header naming them. Electron fails only a read of one,
-      // so the mirror leaves it out and the read fails the same way.
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-        return;
-      }
-      throw error;
+  const start = Math.min(...batch.map(({ offset }) => offset));
+  const end = Math.max(...batch.map(({ offset, size }) => offset + size));
+  const data = await readAt(handle, dataOffset + start, end - start);
+  await Promise.all(
+    batch.map(({ executable, offset, path, size }) =>
+      writeFile(
+        join(destination, path),
+        data.subarray(offset - start, offset - start + size),
+        { mode: modeOf(executable) },
+      ),
+    ),
+  );
+};
+
+const modeOf = (executable: boolean) => (executable ? 0o755 : 0o644);
+
+const copyUnpacked = async (
+  source: string,
+  target: string,
+  executable: boolean,
+) => {
+  try {
+    await copyFile(source, target);
+  } catch (error) {
+    // A package may prune what it doesn't need from the unpacked files
+    // (nixpkgs drops other platforms' prebuilt modules from ChatGPT's),
+    // leaving the header naming them. Electron fails only a read of one,
+    // so the mirror leaves it out and the read fails the same way.
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return;
     }
-  } else if (entry.offset === undefined) {
-    throw new Error(`${archive}: ${path} has no offset and is not unpacked`);
-  } else {
-    await writeFile(
-      target,
-      await readAt(handle, dataOffset + Number(entry.offset), entry.size),
-    );
+    throw error;
   }
-  await chmod(target, mode);
+  await chmod(target, modeOf(executable));
 };
 
 const readAt = async (handle: FileHandle, position: number, length: number) => {

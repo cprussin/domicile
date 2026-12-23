@@ -464,9 +464,12 @@ pub fn somebody_is_here(
         ClientRequest::PointerSwipe { .. } => Some("a swipe"),
         ClientRequest::PointerHold { .. } => Some("a hold"),
         ClientRequest::Touch { .. } => Some("a touch"),
+        ClientRequest::Drag { .. } => Some("a drag"),
         ClientRequest::PointerLeave
         | ClientRequest::GestureOwnerGone { .. }
         | ClientRequest::TouchOwnerGone { .. }
+        | ClientRequest::DragContents { .. }
+        | ClientRequest::DragOwnerGone
         | ClientRequest::KeyboardFocus { .. }
         | ClientRequest::SetOutputScale { .. }
         | ClientRequest::SetOutputSize { .. }

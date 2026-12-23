@@ -136,6 +136,41 @@ pub const KNOWN: &str = r#"{
     { "scheme": "vscode-managed-remote-resource", "privileges": ["secure", "corsEnabled", "supportFetchAPI"] },
     { "scheme": "vscode-remote-resource", "privileges": ["secure", "corsEnabled", "supportFetchAPI"] },
     { "scheme": "vscode-webview", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] }
+  ],
+  "trilium": [
+    { "scheme": "trilium-app", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] }
+  ],
+  "vesktop": [
+    { "scheme": "vesktop", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] }
+  ],
+  "mattermost-desktop": [
+    { "scheme": "mattermost-desktop", "privileges": ["standard"] }
+  ],
+  "freetube": [
+    { "scheme": "app", "privileges": ["standard", "secure", "supportFetchAPI"] },
+    { "scheme": "imagecache", "privileges": ["secure", "corsEnabled"] }
+  ],
+  "altair": [
+    { "scheme": "altair", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] }
+  ],
+  "bitwarden": [
+    { "scheme": "bw-desktop-file", "privileges": ["standard", "secure", "supportFetchAPI"] }
+  ],
+  "feishin": [
+    { "scheme": "feishin", "privileges": ["bypassCSP", "corsEnabled"] }
+  ],
+  "bruno": [
+    { "scheme": "bruno-app", "privileges": ["standard", "secure", "supportFetchAPI"] }
+  ],
+  "CherryStudio": [
+    { "scheme": "cherry-media", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] },
+    { "scheme": "cherry-miniapp", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] },
+    { "scheme": "cherry-mcp-app", "privileges": ["standard", "secure"] }
+  ],
+  "beekeeper-studio": [
+    { "scheme": "app", "privileges": ["standard", "secure"] },
+    { "scheme": "plugin", "privileges": ["standard", "secure"] },
+    { "scheme": "theme", "privileges": ["standard", "secure", "corsEnabled"] }
   ]
 }"#;
 

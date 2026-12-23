@@ -46,4 +46,8 @@ void AgentClipboards::Gone(const std::string& seat) {
   clipboards_.erase(seat);
 }
 
+void AgentClipboards::AllGone() {
+  clipboards_.clear();
+}
+
 }  // namespace domicile

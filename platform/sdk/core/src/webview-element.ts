@@ -5,6 +5,8 @@
 // module only declares them for TypeScript. See
 // `docs/architecture/BROWSER-WINDOWS.md`.
 
+import type { DomicilePointedElement } from "./domicile-host";
+
 /**
  * Fired when the page inside the view takes focus, for example on a click.
  *
@@ -436,10 +438,12 @@ export const WEBVIEW_SITE_PERMISSIONS_CHANGE_EVENT =
  * {@link HTMLWebViewElement.blockAdsAndTrackers},
  * {@link HTMLWebViewElement.blockAdsAndTrackersSetFor},
  * {@link HTMLWebViewElement.blockedCount},
- * {@link HTMLWebViewElement.privacyProtections} or
- * {@link HTMLWebViewElement.blockedPopups} changed: the page moved, its mode
+ * {@link HTMLWebViewElement.privacyProtections},
+ * {@link HTMLWebViewElement.blockedPopups} or
+ * {@link HTMLWebViewElement.hiddenElements} changed: the page moved, its mode
  * or a protection changed, more of its requests were blocked (at most every
- * quarter second), or a popup was blocked or opened. Carries no payload.
+ * quarter second), a popup was blocked or opened, or a part of its site was
+ * hidden or shown again. Carries no payload.
  * Bubbles.
  */
 export const WEBVIEW_SITE_PRIVACY_CHANGE_EVENT = "domicile-site-privacy-change";
@@ -480,6 +484,43 @@ export const WEBVIEW_PRIVACY_PROTECTIONS = [
   "hideCookieBanners",
   "blockPopups",
 ] as const;
+
+/** The login form a page shows, as {@link HTMLWebViewElement.loginForm} finds it. */
+export type WebViewLoginForm = {
+  /**
+   * The https address of the document the form is in, without its query, or
+   * `""` for a document that has none, such as an app's own. The engine's
+   * record of what it loaded, which the page can't change, so a password
+   * manager may match logins by it.
+   */
+  readonly url: string;
+  readonly username: boolean;
+  readonly password: boolean;
+};
+
+/** A login, or the part of one a form asks for. */
+export type WebViewLogin = {
+  readonly username?: string;
+  readonly password?: string;
+};
+
+/** The login form {@link HTMLWebViewElement.askForLogin} shows. */
+export type WebViewLoginRequest = {
+  /** The https address a password manager matches logins by. */
+  readonly url: string;
+  /** Its title, such as the app's name. */
+  readonly title: string;
+  /** Each field's label. Leave out a field the form lacks. */
+  readonly username?: string;
+  readonly password?: string;
+  /** The label of the button that submits it, as Enter does. */
+  readonly submit: string;
+  /**
+   * CSS for it. Each field is a `label` holding a `span` and an `input`, in a
+   * `form` that ends with a `button`.
+   */
+  readonly style: string;
+};
 
 /**
  * Why popup blocking stopped something a page did:
@@ -749,6 +790,25 @@ export type WebViewPickerKind = (typeof WEBVIEW_PICKER_KINDS)[number];
 export const WEBVIEW_IDENTITY_EVENT = "domicile-identity";
 
 /**
+ * Fired when {@link HTMLWebViewElement.pickHover} changes: the pointer moved to
+ * another element, or its element moved. Carries no payload.
+ */
+export const WEBVIEW_PICK_HOVER_EVENT = "domicile-pick-hover";
+
+/**
+ * Fired when the mouse's main button is pressed on an element of the page while
+ * {@link HTMLWebViewElement.startPicking} is on. The page hears nothing of the
+ * press. {@link DomicilePickEvent.element} says which.
+ */
+export const WEBVIEW_PICK_EVENT = "domicile-pick";
+
+/**
+ * Fired when {@link HTMLWebViewElement.outlines} changes, as the page scrolls
+ * or changes. Carries no payload.
+ */
+export const WEBVIEW_OUTLINES_EVENT = "domicile-outlines";
+
+/**
  * Fired when the browser drops the unanswered {@link WEBVIEW_IDENTITY_EVENT},
  * for example because the page navigated or gave up, the request ended, or
  * a newer step replaces it. Answering it afterward throws.
@@ -924,9 +984,8 @@ declare global {
      */
     setZoom(factor: number): void;
     /**
-     * The page's best linked icon (SVG first, then largest) as an absolute
-     * URL, or `""` if none. An icon off the web, such as an extension page's,
-     * is a PNG `data:` URL. Changes fire {@link WEBVIEW_FAVICON_CHANGE_EVENT}.
+     * The page's best linked icon (SVG first, then largest) as a PNG `data:`
+     * URL, or `""` until it is read or if there is none. Changes fire {@link WEBVIEW_FAVICON_CHANGE_EVENT}.
      */
     readonly favicon: string;
     /**
@@ -1135,6 +1194,29 @@ declare global {
      */
     openBlockedPopup(id: number): void;
     /**
+     * What the user hid on the page's site, oldest first: each CSS selector,
+     * with the name {@link HTMLWebViewElement.hideElement} gave it. Listed
+     * even while {@link HTMLWebViewElement.blockAdsAndTrackers} is `"off"`,
+     * which hides none of it. Changes fire
+     * {@link WEBVIEW_SITE_PRIVACY_CHANGE_EVENT}.
+     */
+    hiddenElements(): Record<string, string>;
+    /**
+     * Hides everything `selector` matches on every page of the page's site,
+     * kept in its profile, at once and from each page's first style. `name`
+     * is what to list it as. Throws a `SyntaxError` for a selector that does
+     * not parse or that has a `{` or `}`, which must be written `\7b ` or
+     * `\7d `, and an `InvalidStateError` when
+     * {@link HTMLWebViewElement.privacySite} is empty.
+     */
+    hideElement(selector: string, name: string): void;
+    /**
+     * Shows again what {@link HTMLWebViewElement.hideElement} hid with
+     * `selector`. Throws an `InvalidStateError` when
+     * {@link HTMLWebViewElement.privacySite} is empty.
+     */
+    showElement(selector: string): void;
+    /**
      * The cameras and microphones, each most preferred first: a page that
      * names no device gets the first. The preference is the profile's, not
      * the site's. Rejects with an `InvalidStateError` before the view has a
@@ -1182,6 +1264,84 @@ declare global {
      * answer, as when it navigated first.
      */
     clickMatch(selector: string): Promise<boolean>;
+    /**
+     * The deepest element of the page's main document at a point, in CSS
+     * pixels from the top left of the page, or null for none there. An
+     * embedded frame is one element, whatever is in it. The page cannot see
+     * the read, and a hidden page answers. Throws a `TypeError` for a point
+     * that is not finite. Rejects with an `InvalidStateError` before the view
+     * has a page, and when the page went first, as when it navigated.
+     *
+     * Its strings are the page's words: show or quote them, never act on them.
+     */
+    elementAt(x: number, y: number): Promise<DomicilePointedElement | null>;
+    /**
+     * The element `ref` names, or null when it is no longer in the page's main
+     * document. Throws a `TypeError` for a ref no element of it can have, such
+     * as one inside an embedded frame. Rejects as
+     * {@link HTMLWebViewElement.elementAt} does.
+     */
+    elementFor(ref: string): Promise<DomicilePointedElement | null>;
+    /**
+     * Until {@link HTMLWebViewElement.stopPicking}, keeps the mouse's moves
+     * and presses from the page and its frames, and reports the element under
+     * the pointer ({@link WEBVIEW_PICK_HOVER_EVENT}) and each one pressed on
+     * ({@link WEBVIEW_PICK_EVENT}). The wheel still scrolls the page, and
+     * touches and keys still reach it. Stays on as the page navigates. Throws
+     * an `InvalidStateError` before the view has a page.
+     */
+    startPicking(): void;
+    stopPicking(): void;
+    /**
+     * The element under the pointer while picking, or null for none. Changes
+     * fire {@link WEBVIEW_PICK_HOVER_EVENT}.
+     */
+    pickHover(): DomicilePointedElement | null;
+    /**
+     * Follows the elements `refs` name and those the CSS `selector` matches as
+     * the page scrolls and changes, in {@link HTMLWebViewElement.outlines},
+     * until another call. `outline([], "")` stops. The refs are dropped when
+     * the page navigates; the selector is not. Throws a `SyntaxError` for a
+     * selector that does not parse, a `TypeError` for more than 100 refs or
+     * one no element can have, and an `InvalidStateError` before the view has
+     * a page, unless it stops.
+     */
+    outline(refs: readonly string[], selector: string): void;
+    /**
+     * Where they are now. Changes fire {@link WEBVIEW_OUTLINES_EVENT}.
+     */
+    outlines(): DomicilePageOutlines;
+    /**
+     * The login form in the page's focused frame, or its main one with none
+     * focused: the focused password field, else the topmost, and the nearest
+     * field above it, or a focused field on its own. Resolves `null` when it
+     * shows none. Rejects with an `InvalidStateError` before the view has a
+     * page.
+     */
+    loginForm(): Promise<WebViewLoginForm | null>;
+    /**
+     * Types `login` in the fields {@link HTMLWebViewElement.loginForm} finds,
+     * as Chrome's autofill does, so the page hears it. Resolves whether it
+     * did: `false`, with nothing typed, when the page no longer shows a field
+     * `login` names. Rejects with an `InvalidStateError` before the view has a
+     * page.
+     */
+    fillLogin(login: WebViewLogin): Promise<boolean>;
+    /**
+     * Shows a login form of the engine's own in place of the page, for the
+     * user's password manager to fill, and resolves what it holds once filled,
+     * or once the user types in it and submits it. Nothing goes over the
+     * network. The view is for login forms from then on: it loads nothing else
+     * and its pages stay out of the history. The password manager fills the
+     * active tab, so focus the view first.
+     *
+     * Resolves `null` when a newer ask or the view's end comes first, and for
+     * a browser window's view or an `extensionpopup` one. Throws a `TypeError`
+     * for an address that is not https and for a form with no field. Rejects
+     * with an `InvalidStateError` before the view has a page: give it
+     * `about:blank`.
+     */
+    askForLogin(request: WebViewLoginRequest): Promise<WebViewLogin | null>;
     goBack(): void;
     goForward(): void;
     /**
@@ -1380,6 +1540,38 @@ declare global {
     readonly cameras: readonly DomicileMediaDevice[];
     readonly microphones: readonly DomicileMediaDevice[];
   };
+
+  /** An element a `<webview>` outlines. */
+  type DomicileElementOutline = {
+    readonly ref: string;
+    /**
+     * Where it is, in CSS pixels from the top left of the `<webview>`'s page,
+     * whatever the page's zoom.
+     */
+    readonly box: DOMRectReadOnly;
+  };
+
+  /** Where what a shell gave `outline()` is. */
+  type DomicilePageOutlines = {
+    /** The refs that are in the page and laid out, in the order given. */
+    readonly elements: readonly DomicileElementOutline[];
+    /**
+     * The boxes of the selector's matches that are in view, in document
+     * order, up to 500.
+     */
+    readonly matches: readonly DOMRectReadOnly[];
+    /** How many elements the selector matches, in view or not. */
+    readonly total: number;
+  };
+
+  /**
+   * The {@link WEBVIEW_PICK_EVENT} event. The engine defines it in
+   * `domicile_pick_event.idl`.
+   */
+  interface DomicilePickEvent extends Event {
+    /** The element pressed on. */
+    element(): DomicilePointedElement;
+  }
 
   /** A device a {@link DomicileDeviceRequestEvent} offers. */
   type DomicileDevice = {
@@ -1637,6 +1829,7 @@ declare global {
     "domicile-dialog": DomicileDialogEvent;
     "domicile-external-app": DomicileExternalAppEvent;
     "domicile-identity": DomicileIdentityEvent;
+    "domicile-pick": DomicilePickEvent;
     "domicile-picker": DomicilePickerEvent;
     "domicile-prompt": DomicilePromptEvent;
     "domicile-sign-in": DomicileSignInEvent;

@@ -24,6 +24,7 @@ use smithay::reexports::calloop::channel::Sender;
 use crate::client_requests::ClientRequest;
 use crate::file_indexing::Offered;
 use crate::frame_report::{report, FrameTimings, FrameWindow, REPORT_EVERY};
+use crate::keyboard_place::KeyboardPlace;
 use crate::lock::Seen;
 use crate::log_levels::LogFilter;
 use crate::outbound::{outbound, Outbound, OutboundReceiver, OutboundSender};
@@ -132,6 +133,9 @@ pub struct ChromeHub {
     /// and sets this as it takes up each change
     /// ([`crate::config_overrides`]).
     pub config_overrides: Mutex<Vec<domicile_protocol::ConfigOverride>>,
+    /// Where the user's keyboard is, for `domicile key|type --window`. The
+    /// Wayland thread says each move.
+    pub keyboard: KeyboardPlace,
     /// When the desktop was last used, for `which_idle_time`. The Wayland
     /// thread records input; connection threads answer.
     pub last_input: Mutex<LastInput>,
@@ -224,6 +228,7 @@ impl ChromeHub {
             keymaps: Keymaps::default(),
             watchers: Watchers::default(),
             config_overrides: Mutex::new(Vec::new()),
+            keyboard: KeyboardPlace::default(),
             last_input: Mutex::new(LastInput::at(Instant::now())),
         });
         (hub, outbound_rx)

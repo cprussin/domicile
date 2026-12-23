@@ -109,7 +109,8 @@ std::string ElectronClientCertificateAsked(
 
 // The questions waiting on an app's answers, by ask. Each is answered once:
 // by the app, or as it goes, when its sign-in is canceled, its certificate
-// refused and no client certificate chosen.
+// refused and no client certificate chosen. One whose window closes first is
+// dropped.
 class ElectronSignInAsks {
  public:
   using LoginAnswered = base::OnceCallback<void(ElectronLoginAnswer)>;
@@ -122,15 +123,22 @@ class ElectronSignInAsks {
   ElectronSignInAsks& operator=(const ElectronSignInAsks&) = delete;
   ~ElectronSignInAsks();
 
-  // Each gives the new ask's number.
-  int Add(LoginAnswered answered);
-  int Add(CertificateAnswered answered);
+  // Each gives the new ask's number, for a question of `window`'s page, or of
+  // none.
+  int Add(std::optional<int> window, LoginAnswered answered);
+  int Add(std::optional<int> window, CertificateAnswered answered);
   // Of `offered` certificates.
-  int Add(ClientCertificateAnswered answered, int offered);
+  int Add(std::optional<int> window,
+          ClientCertificateAnswered answered,
+          int offered);
 
-  // Answers the ask `reply` names, or says why it can't: nothing waits for
-  // it, it waits for another kind of answer, or it names a certificate never
+  // Drops `window`'s questions, unanswered: it closed.
+  void Drop(int window);
+
+  // Answers the ask `reply` names, or says why it can't: it was never asked,
+  // it waits for another kind of answer, or it names a certificate never
   // offered. A client certificate ask refused for that goes on without one.
+  // An answer to one already answered or dropped does nothing.
   std::optional<std::string> Answer(const ElectronSignInReply& reply);
 
  private:
@@ -138,8 +146,12 @@ class ElectronSignInAsks {
     ClientCertificateAnswered answered;
     int offered = 0;
   };
-  using Waiting =
+  using Answered =
       std::variant<LoginAnswered, CertificateAnswered, ClientCertificate>;
+  struct Waiting {
+    std::optional<int> window;
+    Answered answered;
+  };
   std::map<int, Waiting> waiting_;
   int next_ = 1;
 };

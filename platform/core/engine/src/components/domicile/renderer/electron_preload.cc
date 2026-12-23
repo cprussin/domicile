@@ -3,6 +3,8 @@
 
 #include "components/domicile/renderer/electron_preload.h"
 
+#include <time.h>
+
 #include <cstdint>
 #include <iterator>
 #include <optional>
@@ -15,9 +17,12 @@
 #include "base/command_line.h"
 #include "base/containers/span.h"
 #include "base/functional/bind.h"
+#include "base/json/json_writer.h"
 #include "base/logging.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_util.h"
+#include "base/system/sys_info.h"
+#include "base/task/bind_post_task.h"
 #include "base/time/time.h"
 #include "base/uuid.h"
 #include "base/values.h"
@@ -34,6 +39,7 @@
 #include "third_party/blink/public/platform/web_isolated_world_info.h"
 #include "third_party/blink/public/platform/web_string.h"
 #include "third_party/blink/public/platform/web_url.h"
+#include "third_party/blink/public/web/web_blob.h"
 #include "third_party/blink/public/web/web_console_message.h"
 #include "third_party/blink/public/web/web_css_origin.h"
 #include "third_party/blink/public/web/web_document.h"
@@ -52,6 +58,7 @@
 #include "v8/include/v8-local-handle.h"
 #include "v8/include/v8-object.h"
 #include "v8/include/v8-primitive.h"
+#include "v8/include/v8-statistics.h"
 
 namespace domicile {
 namespace {
@@ -120,11 +127,14 @@ constexpr char kBootstrap[] = R"JS(
   // An error in a listener or the preload reaches the console, as an uncaught
   // one, and stops nothing else.
   const report = (error) => queueMicrotask(() => { throw error; });
-  // IPC's values as the browser carries them: JSON, with each run of bytes
-  // (an ArrayBuffer, a typed array, a Buffer) as one key, BYTES, holding it
-  // in base64, so that bytes arrive as a Uint8Array as Electron's structured
-  // clone gives them. VS Code's whole IPC is bytes.
+  // IPC's values as the browser carries them: JSON, with what Electron's
+  // structured clone carries and JSON doesn't as an object of one key, as
+  // electron-host's wire-values.ts has it. Each run of bytes (an ArrayBuffer,
+  // a typed array, a Buffer) is BYTES, holding it in base64, and arrives as a
+  // Uint8Array: VS Code's whole IPC is bytes. Every other kind is VALUE,
+  // holding its name and its parts.
   const BYTES = '$domicileBytes';
+  const VALUE = '$domicileValue';
   const toBase64 = (bytes) => {
     let binary = '';
     for (let at = 0; at < bytes.length; at += 0x8000) {
@@ -142,6 +152,7 @@ constexpr char kBootstrap[] = R"JS(
     return bytes;
   };
   const toWire = (value) => JSON.stringify(value, function (key, each) {
+    // As it was before any toJSON of its own.
     const raw = this[key];
     if (raw instanceof ArrayBuffer) {
       return { [BYTES]: toBase64(new Uint8Array(raw)) };
@@ -150,6 +161,24 @@ constexpr char kBootstrap[] = R"JS(
         [BYTES]: toBase64(
             new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength)),
       };
+    } else if (raw === undefined) {
+      // JSON leaves an object's out, and has no other place for one.
+      return key === '' || Array.isArray(this)
+          ? { [VALUE]: ['undefined'] }
+          : undefined;
+    } else if (typeof raw === 'number' && !Number.isFinite(raw)) {
+      return { [VALUE]: ['number', String(raw)] };
+    } else if (typeof raw === 'bigint') {
+      return { [VALUE]: ['bigint', String(raw)] };
+    } else if (raw instanceof Date) {
+      return { [VALUE]: ['date', raw.getTime() || (+raw === 0 ? 0 : null)] };
+    } else if (raw instanceof Map) {
+      return { [VALUE]: ['map', [...raw]] };
+    } else if (raw instanceof Set) {
+      return { [VALUE]: ['set', [...raw]] };
+    } else if (raw instanceof Error) {
+      const { message, name, stack } = raw;
+      return { [VALUE]: ['error', { message, name, stack }] };
     } else {
       return each;
     }
@@ -161,11 +190,50 @@ constexpr char kBootstrap[] = R"JS(
     for (const each of args) json += `,${toWire(each) ?? 'null'}`;
     return `[${json.slice(1)}]`;
   };
-  const fromWire = (json) => JSON.parse(json, (key, each) =>
-      each !== null && typeof each === 'object' && !Array.isArray(each) &&
-          typeof each[BYTES] === 'string' && Object.keys(each).length === 1
-          ? fromBase64(each[BYTES])
-          : each);
+  // The errors a structured clone keeps the kind of; any other is an Error.
+  const errors = new Map([
+    EvalError, RangeError, ReferenceError, SyntaxError, TypeError, URIError,
+  ].map((kind) => [kind.name, kind]));
+  const untagged = new Map([
+    ['bigint', BigInt],
+    ['date', (time) => new Date(time ?? NaN)],
+    ['error', ({ message, name, stack }) => {
+      const error = new (errors.get(name) ?? Error)(message);
+      error.stack = stack;
+      return error;
+    }],
+    ['map', (entries) => new Map(entries)],
+    ['number', Number],
+    ['set', (values) => new Set(values)],
+    ['undefined', () => UNDEFINED],
+  ]);
+  const fromTag = (each) => {
+    if (typeof each[BYTES] === 'string') return fromBase64(each[BYTES]);
+    if (!Array.isArray(each[VALUE])) return each;
+    const [kind, parts] = each[VALUE];
+    try {
+      return untagged.get(kind)(parts);
+    } catch {
+      // No tag of ours: a page's own object that looks like one.
+      return each;
+    }
+  };
+  // JSON.parse drops what its reviver gives undefined for, so an undefined is
+  // this until its holder is whole.
+  const UNDEFINED = {};
+  const fromWire = (json) => {
+    const read = JSON.parse(json, (key, each) => {
+      if (each === null || typeof each !== 'object') return each;
+      if (Array.isArray(each)) {
+        for (let at = 0; at < each.length; at++) {
+          if (each[at] === UNDEFINED) each[at] = undefined;
+        }
+        return each;
+      }
+      return Object.keys(each).length === 1 ? fromTag(each) : each;
+    });
+    return read === UNDEFINED ? undefined : read;
+  };
   // Tells the app's webContents what its preload threw, as preload-error.
   const preloadFailed = (error) => {
     let said;
@@ -181,10 +249,11 @@ constexpr char kBootstrap[] = R"JS(
     }
     native.preloadFailed(...said);
   };
-  // Gives `self` Node's EventEmitter, as Electron's ipcRenderer and a
-  // sandboxed preload's process have: listeners by event name, run with the
-  // arguments as given.
-  const emitter = (self) => {
+  const eventKey = (name) => typeof name === 'symbol' ? name : String(name);
+  // Gives `onto` Node's EventEmitter for `self`, as Electron's ipcRenderer
+  // and a sandboxed preload's process have: listeners by event name, run with
+  // the arguments as given. What a listener throws goes to `failed`.
+  const emitter = (self, onto = self, failed = report) => {
     const listeners = new Map();
     // Node's default. Only kept for getMaxListeners: nothing warns here.
     let maxListeners = 10;
@@ -192,7 +261,7 @@ constexpr char kBootstrap[] = R"JS(
       if (typeof listener !== 'function') {
         throw new TypeError('an event listener must be a function');
       }
-      const key = String(name);
+      const key = eventKey(name);
       const list = listeners.get(key) ?? [];
       if (first) list.unshift({ listener, once });
       else list.push({ listener, once });
@@ -216,21 +285,21 @@ constexpr char kBootstrap[] = R"JS(
       // Runs `name`'s listeners with `args`, as Node's emit does, and says
       // whether any listened.
       emit(name, ...args) {
-        const key = String(name);
+        const key = eventKey(name);
         const list = listeners.get(key);
         if (!list) return false;
         for (const entry of [...list]) {
           if (entry.once) drop(key, (each) => each === entry);
           try {
-            entry.listener(...args);
+            Reflect.apply(entry.listener, self, args);
           } catch (error) {
-            report(error);
+            failed(error);
           }
         }
         return true;
       },
       listeners: (name) =>
-          (listeners.get(String(name)) ?? []).map((entry) => entry.listener),
+          (listeners.get(eventKey(name)) ?? []).map((entry) => entry.listener),
       rawListeners: (name) => methods.listeners(name),
       eventNames: () => [...listeners.keys()],
       setMaxListeners(count) {
@@ -239,20 +308,62 @@ constexpr char kBootstrap[] = R"JS(
       },
       getMaxListeners: () => maxListeners,
       removeListener(name, listener) {
-        drop(String(name), (entry) => entry.listener === listener);
+        drop(eventKey(name), (entry) => entry.listener === listener);
         return self;
       },
       removeAllListeners(name) {
         if (name === undefined) listeners.clear();
-        else listeners.delete(String(name));
+        else listeners.delete(eventKey(name));
         return self;
       },
-      listenerCount: (name) => listeners.get(String(name))?.length ?? 0,
+      listenerCount: (name) => listeners.get(eventKey(name))?.length ?? 0,
     };
     methods.addListener = methods.on;
     methods.off = methods.removeListener;
-    return Object.assign(self, methods);
+    return Object.assign(onto, methods);
   };
+  // Node's EventEmitter, which a sandboxed preload requires as 'events'. A
+  // plain function, as Node's is, for the code that calls it on its own
+  // object. Its listeners are apart from it, so an app's class can override
+  // any method.
+  const listening = new WeakMap();
+  const listenersOf = (self) => {
+    const known = listening.get(self);
+    if (known) return known;
+    const made = emitter(self, {}, (error) => { throw error; });
+    listening.set(self, made);
+    return made;
+  };
+  const EventEmitter = function EventEmitter() {};
+  for (const name of Object.keys(emitter({}))) {
+    EventEmitter.prototype[name] = function (...args) {
+      return listenersOf(this)[name](...args);
+    };
+  }
+  EventEmitter.prototype.emit = function (name, ...args) {
+    if (name === 'error' && this.listenerCount(name) === 0) {
+      // As Node does: an error nobody hears is thrown.
+      const [error] = args;
+      throw error instanceof Error
+          ? error
+          : new Error(`Unhandled error. (${String(error)})`);
+    }
+    return listenersOf(this).emit(name, ...args);
+  };
+  EventEmitter.EventEmitter = EventEmitter;
+  EventEmitter.defaultMaxListeners = 10;
+  EventEmitter.once = (target, name) => new Promise((resolve, reject) => {
+    const heard = (...args) => {
+      target.removeListener('error', failed);
+      resolve(args);
+    };
+    const failed = (error) => {
+      target.removeListener(name, heard);
+      reject(error);
+    };
+    target.once(name, heard);
+    if (name !== 'error') target.once('error', failed);
+  });
   const unsupported = (what) => () => {
     throw new Error(`${what} does not work on Domicile yet`);
   };
@@ -272,21 +383,35 @@ constexpr char kBootstrap[] = R"JS(
       }
     });
   };
+  // A channel an app names. The one its page's electron modules call on is
+  // refused, as a preload may let its page name any.
+  const channelOf = (channel) => {
+    const name = String(channel);
+    if (name === MODULES) {
+      throw new Error(`${name} is not an app's channel`);
+    }
+    return name;
+  };
   const ipcRenderer = emitter({
     send(channel, ...args) {
       native.send(String(channel), argsToWire(args));
     },
     invoke(channel, ...args) {
-      const key = String(channel);
+      const key = channelOf(channel);
       const json = argsToWire(args);
       return new Promise((resolve, reject) => {
         const id = nextInvoke++;
-        answers.set(id, { channel: key, resolve, reject });
+        answers.set(id, {
+          resolve,
+          reject: (why) => reject(
+              new Error(`Error invoking remote method '${key}': ${why}`)),
+        });
         native.invoke(id, key, json);
       });
     },
     sendSync(channel, ...args) {
-      return fromWire(native.sendSync(String(channel), argsToWire(args)));
+      return fromWire(
+          native.sendSync(channelOf(channel), argsToWire(args)));
     },
     postMessage(channel, message, transfer = []) {
       const names = [];
@@ -315,6 +440,23 @@ constexpr char kBootstrap[] = R"JS(
     },
     exposeInIsolatedWorld: unsupported('contextBridge.exposeInIsolatedWorld'),
     executeInMainWorld: unsupported('contextBridge.executeInMainWorld'),
+  };
+  // Runs `scripts` in Electron's world `world`, answering with what the last
+  // gives, on `callback` too when the app passed one.
+  const runScripts = (world, scripts, userGesture, callback) => {
+    const running = new Promise((resolve, reject) => {
+      const id = nextInvoke++;
+      answers.set(id, { resolve, reject: (why) => reject(new Error(why)) });
+      native.executeJavaScript(
+          id, world, scripts.map(({ code }) => String(code)),
+          scripts.map(({ url }) => url === undefined ? '' : String(url)),
+          userGesture === true);
+    });
+    if (typeof callback === 'function') {
+      running.then((result) => callback(result, undefined),
+                   (error) => callback(undefined, error)).catch(report);
+    }
+    return running;
   };
   // Electron's webFrame for this frame, the window's main frame: the only
   // frame a preload runs in on Domicile, so it is its own top.
@@ -391,9 +533,17 @@ constexpr char kBootstrap[] = R"JS(
     setSpellCheckProvider: unsupported('webFrame.setSpellCheckProvider'),
     isWordMisspelled: unsupported('webFrame.isWordMisspelled'),
     getWordSuggestions: unsupported('webFrame.getWordSuggestions'),
-    executeJavaScript: unsupported('webFrame.executeJavaScript'),
-    executeJavaScriptInIsolatedWorld:
-        unsupported('webFrame.executeJavaScriptInIsolatedWorld'),
+    executeJavaScript: (code, userGesture, callback) =>
+        runScripts(0, [{ code }], userGesture, callback),
+    executeJavaScriptInIsolatedWorld(world, scripts, userGesture, callback) {
+      // The renderer numbers the worlds an app may use up to this.
+      if (!Number.isInteger(world) || world < 0 || world > 1 << 20) {
+        throw new RangeError(
+            'webFrame.executeJavaScriptInIsolatedWorld takes a world from 0 ' +
+            'to 1048576');
+      }
+      return runScripts(world, scripts, userGesture, callback);
+    },
     setIsolatedWorldInfo: unsupported('webFrame.setIsolatedWorldInfo'),
     getResourceUsage: unsupported('webFrame.getResourceUsage'),
     clearCache: unsupported('webFrame.clearCache'),
@@ -402,7 +552,13 @@ constexpr char kBootstrap[] = R"JS(
   };
   webFrame.top = webFrame;
   const webUtils = {
-    getPathForFile: unsupported('webUtils.getPathForFile'),
+    // Where a File the page was given is, empty for one the page made.
+    getPathForFile(file) {
+      if (!(file instanceof File)) {
+        throw new TypeError('webUtils.getPathForFile takes a File');
+      }
+      return native.getPathForFile(file);
+    },
   };
   // What a crash report would carry. Domicile sends none, so these are only
   // the app's to read back.
@@ -427,8 +583,58 @@ constexpr char kBootstrap[] = R"JS(
     createFromNamedImage: unsupported('nativeImage.createFromNamedImage'),
     createThumbnailFromPath: unsupported('nativeImage.createThumbnailFromPath'),
   };
-  // A sandboxed preload's electron module, as Electron's has it.
+  // Electron's modules that only a page with Node has. The app's own process
+  // does the work: electron-host answers each call on this channel, and only
+  // for a window with Node (renderer-modules.ts).
+  const MODULES = '$domicile:electron';
+  const ask = (module, method) => (...args) =>
+      new Promise((resolve, reject) => {
+        const id = nextInvoke++;
+        answers.set(id, { resolve, reject: (why) => reject(new Error(why)) });
+        native.invoke(id, MODULES, argsToWire([module, method, ...args]));
+      });
+  // For a call that answers nothing, whose failure is only the console's.
+  const tell = (module, method) => {
+    const asked = ask(module, method);
+    return (...args) => { asked(...args).catch(report); };
+  };
+  const askNow = (module, method) => (...args) =>
+      fromWire(native.sendSync(MODULES, argsToWire([module, method, ...args])));
+  const forNode = {
+    clipboard: {
+      ...Object.fromEntries([
+        'availableFormats', 'clear', 'has', 'readBookmark', 'readBuffer',
+        'readFindText', 'readHTML', 'readRTF', 'readText', 'writeBookmark',
+        'writeBuffer', 'writeFindText', 'writeHTML', 'writeRTF', 'writeText',
+      ].map((name) => [name, askNow('clipboard', name)])),
+      read(format) {
+        if (typeof format !== 'string') {
+          throw new TypeError(
+              "a page's clipboard.read takes a format on Domicile");
+        }
+        return askNow('clipboard', 'read')(format);
+      },
+      write(data, type) {
+        if (Array.isArray(data) || data?.image !== undefined) {
+          throw new TypeError("a page's clipboard.write takes no " +
+                              'ClipboardItem or image on Domicile yet');
+        }
+        askNow('clipboard', 'write')(data, type);
+      },
+      readImage: unsupported("a page's clipboard.readImage"),
+      writeImage: unsupported("a page's clipboard.writeImage"),
+    },
+    shell: {
+      beep: tell('shell', 'beep'),
+      openExternal: ask('shell', 'openExternal'),
+      openPath: ask('shell', 'openPath'),
+      showItemInFolder: tell('shell', 'showItemInFolder'),
+      trashItem: ask('shell', 'trashItem'),
+    },
+  };
+  // The page's electron module, as Electron's has it.
   const electron = Object.freeze({
+    ...(preload === null ? forNode : {}),
     contextBridge,
     crashReporter,
     ipcRenderer,
@@ -436,11 +642,384 @@ constexpr char kBootstrap[] = R"JS(
     webFrame,
     webUtils,
   });
+  // The globals and modules of Node's that Electron gives a sandboxed
+  // preload.
+  let nextImmediate = 1;
+  const immediates = new Map();
+  const immediate = new MessageChannel();
+  immediate.port1.onmessage = ({ data }) => {
+    const run = immediates.get(data);
+    immediates.delete(data);
+    run?.();
+  };
+  const setImmediate = (callback, ...args) => {
+    if (typeof callback !== 'function') {
+      throw new TypeError('setImmediate takes a function');
+    }
+    const id = nextImmediate++;
+    immediates.set(id, () => callback(...args));
+    immediate.port2.postMessage(id);
+    return id;
+  };
+  const clearImmediate = (id) => { immediates.delete(id); };
+  const timers = {
+    clearImmediate,
+    clearInterval: (id) => globalThis.clearInterval(id),
+    clearTimeout: (id) => globalThis.clearTimeout(id),
+    setImmediate,
+    setInterval: (...args) => globalThis.setInterval(...args),
+    setTimeout: (...args) => globalThis.setTimeout(...args),
+  };
+  // Node's older url functions, whose links may have no protocol or host.
+  const LINK = new RegExp('^([a-z][a-z0-9+.-]*:)?' +
+      '(?://(?:([^@/?#]*)@)?([^/?#]*))?([^?#]*)(\\?[^#]*)?(#.*)?$', 'is');
+  const queryOf = (query) => {
+    const read = Object.create(null);
+    for (const [key, value] of new URLSearchParams(query)) {
+      if (key in read) read[key] = [read[key], value].flat();
+      else read[key] = value;
+    }
+    return read;
+  };
+  const url = {
+    URL: globalThis.URL,
+    URLSearchParams: globalThis.URLSearchParams,
+    parse(link, withQuery = false, slashesDenoteHost = false) {
+      const text = String(link).trim();
+      const [, protocol = null, auth = null, host = null, path, search = null,
+             hash = null] = LINK.exec(text);
+      if (protocol === null && host !== null && !slashesDenoteHost) {
+        // Without a protocol, two slashes are only the path's.
+        const [, beyond] = /^([^?#]*)/.exec(text);
+        return url.build({ pathname: beyond, search, hash }, withQuery);
+      }
+      const [, hostname = null, port = null] =
+          /^(.*?)(?::([0-9]*))?$/.exec(host ?? '');
+      return url.build({
+        protocol: protocol && protocol.toLowerCase(),
+        slashes: host === null ? null : true,
+        auth: auth && decodeURIComponent(auth),
+        host: host && host.toLowerCase(),
+        port,
+        hostname:
+            host && hostname.toLowerCase().replace(/^\[|\]$/g, ''),
+        pathname:
+            path || (/^(https?|wss?|ftp):$/i.test(protocol) ? '/' : null),
+        search,
+        hash,
+      }, withQuery);
+    },
+    format(link) {
+      if (typeof link === 'string') return url.parse(link).href;
+      if (link instanceof URL) return link.href;
+      const { auth, hash, host, hostname, pathname, port, protocol, query,
+              search, slashes } = link;
+      const scheme = protocol ? protocol.replace(/:?$/, ':') : '';
+      const at = host ?? (hostname
+          ? `${hostname.includes(':') ? `[${hostname}]` : hostname}` +
+              (port ? `:${port}` : '')
+          : null);
+      const who =
+          auth ? `${encodeURIComponent(auth).replace('%3A', ':')}@` : '';
+      const place =
+          at !== null || slashes ? '//' + who + (at ?? '') : '';
+      const path = place && pathname && !pathname.startsWith('/')
+          ? `/${pathname}`
+          : pathname ?? '';
+      const asked = search ??
+          (query !== null && typeof query === 'object'
+              ? Object.entries(query)
+                    .flatMap(([key, value]) => [value].flat().map((each) =>
+                        `${encodeURIComponent(key)}=` +
+                        encodeURIComponent(each ?? '')))
+                    .join('&')
+              : '');
+      return scheme + place + path +
+          (asked ? asked.replace(/^\??/, '?') : '') +
+          (hash ? hash.replace(/^#?/, '#') : '');
+    },
+    resolve(from, to) {
+      const resolved = new URL(to, new URL(from, 'relative://'));
+      return resolved.protocol === 'relative:'
+          ? resolved.pathname + resolved.search + resolved.hash
+          : resolved.href;
+    },
+    // What parse answers with, from its parts.
+    build(parts, withQuery) {
+      const whole = {
+        protocol: null, slashes: null, auth: null, host: null, port: null,
+        hostname: null, ...parts,
+      };
+      const query = whole.search === null ? null : whole.search.slice(1);
+      return {
+        ...whole,
+        query: withQuery ? queryOf(query ?? '') : query,
+        path: whole.pathname === null && whole.search === null
+            ? null
+            : (whole.pathname ?? '') + (whole.search ?? ''),
+        href: url.format(whole),
+      };
+    },
+  };
+  // Node's Buffer, as much as a preload uses: bytes to and from text, and
+  // numbers in either byte order.
+  const latin1 = (text, mask = 0xff) =>
+      Uint8Array.from(text, (each) => each.charCodeAt(0) & mask);
+  const toLatin1 = (bytes, mask = 0xff) => {
+    let text = '';
+    for (let at = 0; at < bytes.length; at++) {
+      text += String.fromCharCode(bytes[at] & mask);
+    }
+    return text;
+  };
+  const base64 = {
+    // Node reads either alphabet, skips what is in neither, and stops at the
+    // padding.
+    read: (text) => fromBase64(
+        text.split('=')[0].replace(/-/g, '+').replace(/_/g, '/')
+            .replace(/[^A-Za-z0-9+/]/g, '')
+            // One digit past a group of four holds no whole byte.
+            .replace(/^((?:.{4})*).$/, '$1')),
+    write: toBase64,
+  };
+  const utf16 = {
+    read(text) {
+      const bytes = new Uint8Array(text.length * 2);
+      for (let at = 0; at < text.length; at++) {
+        bytes[at * 2] = text.charCodeAt(at) & 0xff;
+        bytes[at * 2 + 1] = text.charCodeAt(at) >> 8;
+      }
+      return bytes;
+    },
+    write(bytes) {
+      let text = '';
+      for (let at = 0; at + 1 < bytes.length; at += 2) {
+        text += String.fromCharCode(bytes[at] | bytes[at + 1] << 8);
+      }
+      return text;
+    },
+  };
+  const utf8 = {
+    read: (text) => new TextEncoder().encode(text),
+    write: (bytes) =>
+        new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes),
+  };
+  const hex = {
+    // Node stops at the first pair that isn't hex.
+    read: (text) => Uint8Array.from(
+        /^(?:[0-9a-f]{2})*/i.exec(text)[0].match(/../g) ?? [],
+        (pair) => Number.parseInt(pair, 16)),
+    write: (bytes) => Array.from(
+        bytes, (byte) => byte.toString(16).padStart(2, '0')).join(''),
+  };
+  const binary = { read: (text) => latin1(text), write: (b) => toLatin1(b) };
+  const encodings = {
+    ascii: { read: (text) => latin1(text), write: (b) => toLatin1(b, 0x7f) },
+    base64,
+    base64url: {
+      read: base64.read,
+      write: (bytes) => toBase64(bytes).replace(/\+/g, '-')
+          .replace(/\//g, '_').replace(/=+$/, ''),
+    },
+    binary,
+    hex,
+    latin1: binary,
+    'ucs-2': utf16,
+    ucs2: utf16,
+    'utf-16le': utf16,
+    utf16le: utf16,
+    'utf-8': utf8,
+    utf8,
+  };
+  const encodingOf = (name = 'utf8') => {
+    const found = encodings[String(name).toLowerCase()];
+    if (found) return found;
+    throw new TypeError(`Unknown encoding: ${name}`);
+  };
+  const Bytes = class Buffer extends Uint8Array {
+    constructor(...args) {
+      if (typeof args[0] === 'string') {
+        throw new TypeError(
+            'new Buffer(text) does not work on Domicile: use Buffer.from');
+      }
+      super(...args);
+    }
+    static from(value, encodingOrOffset, length) {
+      if (typeof value === 'string') {
+        return Bytes.over(encodingOf(encodingOrOffset).read(value));
+      } else if (value instanceof ArrayBuffer ||
+                 value instanceof globalThis.SharedArrayBuffer) {
+        return new Bytes(value, encodingOrOffset, length);
+      } else if (value?.type === 'Buffer' && Array.isArray(value.data)) {
+        return super.from(value.data);
+      } else if (value !== null && typeof value === 'object') {
+        return super.from(value);
+      } else {
+        throw new TypeError(
+            'Buffer.from takes text, bytes, an array or an ArrayBuffer');
+      }
+    }
+    // A Buffer on `bytes`' own memory.
+    static over(bytes) {
+      return new Bytes(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    }
+    static alloc(size, fill, encoding) {
+      const made = new Bytes(size);
+      return fill === undefined ? made : made.fill(fill, encoding);
+    }
+    static allocUnsafe(size) {
+      return new Bytes(size);
+    }
+    static byteLength(value, encoding) {
+      return typeof value === 'string'
+          ? encodingOf(encoding).read(value).length
+          : value.byteLength;
+    }
+    static compare(left, right) {
+      const shorter = Math.min(left.length, right.length);
+      for (let at = 0; at < shorter; at++) {
+        if (left[at] !== right[at]) return left[at] < right[at] ? -1 : 1;
+      }
+      return Math.sign(left.length - right.length);
+    }
+    static concat(list, total) {
+      const length =
+          total ?? list.reduce((sum, each) => sum + each.length, 0);
+      const joined = new Bytes(length);
+      let at = 0;
+      for (const each of list) {
+        const fits = each.subarray(0, length - at);
+        joined.set(fits, at);
+        at += fits.length;
+      }
+      return joined;
+    }
+    static isBuffer(value) {
+      return value instanceof Bytes;
+    }
+    static isEncoding(name) {
+      return String(name).toLowerCase() in encodings;
+    }
+    compare(other) {
+      return Bytes.compare(this, other);
+    }
+    copy(target, targetStart = 0, start = 0, end = this.length) {
+      const fits = this.subarray(
+          start, Math.min(end, start + target.length - targetStart));
+      target.set(fits, targetStart);
+      return fits.length;
+    }
+    equals(other) {
+      return Bytes.compare(this, other) === 0;
+    }
+    // Node's also fill with text or bytes, over and over.
+    fill(value, ...rest) {
+      if (typeof value === 'number') return super.fill(value, ...rest);
+      const encoding = rest.find((each) => typeof each === 'string');
+      const [start = 0, end = this.length] =
+          rest.filter((each) => typeof each === 'number');
+      const bytes =
+          typeof value === 'string' ? Bytes.from(value, encoding) : value;
+      for (let at = start; at < end; at++) {
+        this[at] = bytes.length === 0 ? 0 : bytes[(at - start) % bytes.length];
+      }
+      return this;
+    }
+    includes(value, from, encoding) {
+      return this.indexOf(value, from, encoding) !== -1;
+    }
+    indexOf(value, from = 0, encoding = 'utf8') {
+      if (typeof value === 'number') return super.indexOf(value & 0xff, from);
+      const bytes =
+          typeof value === 'string' ? Bytes.from(value, encoding) : value;
+      const first = from < 0 ? Math.max(0, this.length + from) : from;
+      for (let at = first; at <= this.length - bytes.length; at++) {
+        if (bytes.every((byte, offset) => this[at + offset] === byte)) {
+          return at;
+        }
+      }
+      return -1;
+    }
+    // Shares the bytes, as Node's does.
+    slice(start, end) {
+      return this.subarray(start, end);
+    }
+    toJSON() {
+      return { type: 'Buffer', data: Array.from(this) };
+    }
+    toString(encoding, start = 0, end = this.length) {
+      return encodingOf(encoding).write(this.subarray(start, end));
+    }
+    write(text, ...rest) {
+      const encoding = rest.find((each) => typeof each === 'string');
+      const [offset = 0, length = this.length - offset] =
+          rest.filter((each) => typeof each === 'number');
+      return Bytes.from(text, encoding).copy(
+          this, offset, 0, Math.min(length, this.length - offset));
+    }
+  };
+  // Node's name for each number, DataView's, its bytes and its range.
+  for (const [name, kind, size, least, most] of [
+    ['UInt8', 'Uint8', 1, 0, 0xff],
+    ['Int8', 'Int8', 1, -0x80, 0x7f],
+    ['UInt16', 'Uint16', 2, 0, 0xffff],
+    ['Int16', 'Int16', 2, -0x8000, 0x7fff],
+    ['UInt32', 'Uint32', 4, 0, 0xffffffff],
+    ['Int32', 'Int32', 4, -0x80000000, 0x7fffffff],
+    ['BigUInt64', 'BigUint64', 8, 0n, 2n ** 64n - 1n],
+    ['BigInt64', 'BigInt64', 8, -(2n ** 63n), 2n ** 63n - 1n],
+    ['Float', 'Float32', 4, -Infinity, Infinity],
+    ['Double', 'Float64', 8, -Infinity, Infinity],
+  ]) {
+    for (const order of size === 1 ? [''] : ['LE', 'BE']) {
+      const little = order === 'LE';
+      const viewOf = (bytes) =>
+          new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const read = function (offset = 0) {
+        return viewOf(this)[`get${kind}`](offset, little);
+      };
+      const write = function (value, offset = 0) {
+        if (value < least || value > most) {
+          throw new RangeError(
+              `write${name}${order} takes ${least} to ${most}: ${value}`);
+        }
+        viewOf(this)[`set${kind}`](offset, value, little);
+        return offset + size;
+      };
+      // Node has each unsigned one as UInt and as Uint.
+      for (const spelled of new Set([name, name.replace('UInt', 'Uint')])) {
+        Bytes.prototype[`read${spelled}${order}`] = read;
+        Bytes.prototype[`write${spelled}${order}`] = write;
+      }
+    }
+  }
+  const modules = new Map([
+    ['electron', electron],
+    ['electron/common', electron],
+    ['electron/renderer', electron],
+    ['events', EventEmitter],
+    ['timers', timers],
+    ['url', url],
+  ]);
   const require = (name) => {
-    if (name === 'electron' || name === 'electron/renderer') return electron;
+    const found = modules.get(String(name).replace(/^node:/, ''));
+    if (found) return found;
     throw new Error(
-      `Cannot find module '${name}': a preload on Domicile can require ` +
-      'only electron');
+      `Cannot find module '${name}': a sandboxed preload can require only ` +
+      'electron, events, timers and url');
+  };
+  // This renderer's CPU since the last call, as a share of the whole
+  // machine's, which is 0 the first time. Linux counts no idle wakeups.
+  let lastCpu;
+  const cpuUsage = () => {
+    const now = globalThis.performance.now() / 1000;
+    const cumulativeCPUUsage = native.cpuSeconds();
+    const percentCPUUsage = lastCpu === undefined || now === lastCpu.now
+        ? 0
+        : 100 * (cumulativeCPUUsage - lastCpu.used) / (now - lastCpu.now) /
+            globalThis.navigator.hardwareConcurrency;
+    lastCpu = { now, used: cumulativeCPUUsage };
+    return { cumulativeCPUUsage, idleWakeupsPerSecond: 0, percentCPUUsage };
   };
   // An EventEmitter, as Electron's is, which tells the preload of the
   // document's progress: Slack's sets up its window on document-start.
@@ -465,12 +1044,22 @@ constexpr char kBootstrap[] = R"JS(
     crash: unsupported('process.crash'),
     hang: unsupported('process.hang'),
     getBlinkMemoryInfo: unsupported('process.getBlinkMemoryInfo'),
-    getCPUUsage: unsupported('process.getCPUUsage'),
+    getCPUUsage: cpuUsage,
     getCreationTime: unsupported('process.getCreationTime'),
-    getHeapStatistics: unsupported('process.getHeapStatistics'),
+    // In kilobytes.
+    getHeapStatistics() {
+      const [totalHeapSize, totalHeapSizeExecutable, totalPhysicalSize,
+             totalAvailableSize, usedHeapSize, heapSizeLimit, mallocedMemory,
+             peakMallocedMemory, doesZapGarbage] = native.heapStatistics();
+      return {
+        totalHeapSize, totalHeapSizeExecutable, totalPhysicalSize,
+        totalAvailableSize, usedHeapSize, heapSizeLimit, mallocedMemory,
+        peakMallocedMemory, doesZapGarbage,
+      };
+    },
     getProcessMemoryInfo: unsupported('process.getProcessMemoryInfo'),
     getSystemMemoryInfo: unsupported('process.getSystemMemoryInfo'),
-    getSystemVersion: unsupported('process.getSystemVersion'),
+    getSystemVersion: () => native.systemVersion(),
     setFdLimit: unsupported('process.setFdLimit'),
     takeHeapSnapshot: unsupported('process.takeHeapSnapshot'),
   });
@@ -478,7 +1067,7 @@ constexpr char kBootstrap[] = R"JS(
   if (preload !== null) {
     try {
       preload.call(globalThis, require, process, module, module.exports,
-                   globalThis);
+                   globalThis, setImmediate, clearImmediate, Bytes);
     } catch (error) {
       preloadFailed(error);
       report(error);
@@ -530,8 +1119,7 @@ constexpr char kBootstrap[] = R"JS(
       if (ok) {
         waiting.resolve(fromWire(answer));
       } else {
-        waiting.reject(new Error(
-          `Error invoking remote method '${waiting.channel}': ${answer}`));
+        waiting.reject(answer);
       }
     },
   };
@@ -542,8 +1130,9 @@ constexpr char kBootstrap[] = R"JS(
 // the close keeps a last-line comment from swallowing it.
 std::string Wrapped(const std::string& source) {
   return base::StrCat(
-      {"(function (require, process, module, exports, global) {", source,
-       "\n})"});
+      {"(function (require, process, module, exports, global, setImmediate, "
+       "clearImmediate, Buffer) {",
+       source, "\n})"});
 }
 
 v8::Isolate* IsolateOf(blink::WebLocalFrame& frame) {
@@ -698,21 +1287,8 @@ void ElectronPreload::ExecuteJavaScript(const std::string& code,
   // Blink drops the callback when the document goes first; the app hears
   // no result then, rather than waiting forever.
   const blink::WebScriptSource source(blink::WebString::FromUtf8(code));
-  render_frame()->GetWebFrame()->RequestExecuteScript(
-      blink::kMainDOMWorldId, base::span_from_ref(source),
-      user_gesture ? blink::mojom::UserActivationOption::kActivate
-                   : blink::mojom::UserActivationOption::kDoNotActivate,
-      blink::mojom::EvaluationTiming::kAsynchronous,
-      blink::mojom::LoadEventBlockingOption::kDoNotBlock,
-      base::BindOnce(
-          [](ExecuteJavaScriptCallback callback,
-             std::optional<base::Value> result,
-             base::TimeTicks) { std::move(callback).Run(std::move(result)); },
-          mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-              std::move(callback), std::optional<base::Value>())),
-      blink::BackForwardCacheAware::kAllow,
-      blink::mojom::WantResultOption::kWantResult,
-      blink::mojom::PromiseResultOption::kAwait, blink::WebString());
+  RunScripts(kElectronMainWorldNumber, base::span_from_ref(source),
+             user_gesture, std::move(callback));
 }
 
 void ElectronPreload::InsertCSS(const std::string& css,
@@ -740,6 +1316,14 @@ void ElectronPreload::ExecuteJavaScriptInWorld(
                          GURL(script->url));
   }
   // As ExecuteJavaScript, in the world the app numbered.
+  RunScripts(world, sources, user_gesture, std::move(callback));
+}
+
+void ElectronPreload::RunScripts(
+    int32_t world,
+    base::span<const blink::WebScriptSource> sources,
+    bool user_gesture,
+    base::OnceCallback<void(std::optional<base::Value>)> done) {
   render_frame()->GetWebFrame()->RequestExecuteScript(
       BlinkWorldOf(world), sources,
       user_gesture ? blink::mojom::UserActivationOption::kActivate
@@ -747,11 +1331,11 @@ void ElectronPreload::ExecuteJavaScriptInWorld(
       blink::mojom::EvaluationTiming::kAsynchronous,
       blink::mojom::LoadEventBlockingOption::kDoNotBlock,
       base::BindOnce(
-          [](ExecuteJavaScriptInWorldCallback callback,
+          [](base::OnceCallback<void(std::optional<base::Value>)> done,
              std::optional<base::Value> result,
-             base::TimeTicks) { std::move(callback).Run(std::move(result)); },
+             base::TimeTicks) { std::move(done).Run(std::move(result)); },
           mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-              std::move(callback), std::optional<base::Value>())),
+              std::move(done), std::optional<base::Value>())),
       blink::BackForwardCacheAware::kAllow,
       blink::mojom::WantResultOption::kWantResult,
       blink::mojom::PromiseResultOption::kAwait, blink::WebString());
@@ -834,6 +1418,11 @@ bool ElectronPreload::Run(ToRun to_run) {
   add("removeInsertedCSS", &ElectronPreload::RemoveInsertedCss);
   add("deviceScale", &ElectronPreload::DeviceScale);
   add("setPageScaleLimits", &ElectronPreload::SetPageScaleLimits);
+  add("executeJavaScript", &ElectronPreload::RunPreloadScripts);
+  add("getPathForFile", &ElectronPreload::GetPathForFile);
+  add("cpuSeconds", &ElectronPreload::CpuSeconds);
+  add("heapStatistics", &ElectronPreload::HeapStatistics);
+  add("systemVersion", &ElectronPreload::SystemVersion);
   // What the renderer knows of itself and this frame, for process and
   // webFrame.
   v8::Local<v8::Object> facts = v8::Object::New(isolate);
@@ -944,6 +1533,20 @@ void ElectronPreload::Answered(uint64_t document,
                                  v8::Boolean::New(isolate, ok),
                                  gin::StringToV8(isolate, answer)};
   Call("settle", argv);
+}
+
+void ElectronPreload::ScriptsRan(uint64_t document,
+                                 double id,
+                                 std::optional<base::Value> result) {
+  std::optional<std::string> json;
+  if (result.has_value()) {
+    // Undefined comes as a none value, which JSON writes as null.
+    json = base::WriteJson(*result);
+  }
+  // Blink keeps what a script threw for the page's console.
+  Answered(document, id, json.has_value(),
+           json.value_or("the script threw, or gave what can't be carried "
+                         "back; the page's console says which"));
 }
 
 // static
@@ -1152,6 +1755,92 @@ void ElectronPreload::SetPageScaleLimits(
   }
   self->render_frame()->GetWebFrame()->View()->SetDefaultPageScaleLimits(
       least, most);
+}
+
+// static
+void ElectronPreload::RunPreloadScripts(
+    const v8::FunctionCallbackInfo<v8::Value>& info) {
+  v8::Isolate* isolate = info.GetIsolate();
+  ElectronPreload* self = Of(isolate);
+  int32_t world = 0;
+  std::vector<std::string> codes;
+  std::vector<std::string> urls;
+  // The bootstrap is the only caller: a number, a world it checked, as many
+  // addresses as scripts, and whether to run as the user's gesture.
+  CHECK(info[0]->IsNumber() && gin::ConvertFromV8(isolate, info[1], &world) &&
+        gin::ConvertFromV8(isolate, info[2], &codes) &&
+        gin::ConvertFromV8(isolate, info[3], &urls) &&
+        codes.size() == urls.size() && info[4]->IsBoolean());
+  const double id = info[0].As<v8::Number>()->Value();
+  if (self == nullptr) {
+    isolate->ThrowException(v8::Exception::Error(gin::StringToV8(
+        isolate, "this window's page is gone, so no script runs in it")));
+    return;
+  }
+  std::vector<blink::WebScriptSource> sources;
+  for (size_t i = 0; i < codes.size(); ++i) {
+    sources.emplace_back(blink::WebString::FromUtf8(codes[i]), GURL(urls[i]));
+  }
+  self->RunScripts(
+      world, sources, info[4].As<v8::Boolean>()->Value(),
+      // As a task: a document that goes answers its scripts as it is torn
+      // down, when none may run.
+      base::BindPostTaskToCurrentDefault(base::BindOnce(
+          &ElectronPreload::ScriptsRan, self->weak_factory_.GetWeakPtr(),
+          self->document_, id)));
+}
+
+// static
+void ElectronPreload::GetPathForFile(
+    const v8::FunctionCallbackInfo<v8::Value>& info) {
+  v8::Isolate* isolate = info.GetIsolate();
+  const blink::WebBlob file = blink::WebBlob::FromV8Value(isolate, info[0]);
+  if (file.IsNull()) {
+    // The bootstrap's `instanceof` takes an object made to look like one.
+    isolate->ThrowException(v8::Exception::TypeError(gin::StringToV8(
+        isolate, "webUtils.getPathForFile takes a File")));
+    return;
+  }
+  info.GetReturnValue().Set(
+      gin::StringToV8(isolate, file.FilePath().Utf8()));
+}
+
+// static
+void ElectronPreload::CpuSeconds(
+    const v8::FunctionCallbackInfo<v8::Value>& info) {
+  // The renderer's sandbox hides /proc, where base::ProcessMetrics looks, but
+  // allows this clock.
+  timespec used;
+  PCHECK(clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &used) == 0);
+  info.GetReturnValue().Set(base::TimeDelta::FromTimeSpec(used).InSecondsF());
+}
+
+// static
+void ElectronPreload::HeapStatistics(
+    const v8::FunctionCallbackInfo<v8::Value>& info) {
+  v8::Isolate* isolate = info.GetIsolate();
+  v8::HeapStatistics heap;
+  isolate->GetHeapStatistics(&heap);
+  // In the order the bootstrap reads them, in Electron's kilobytes.
+  std::vector<v8::Local<v8::Value>> numbers;
+  for (const size_t bytes :
+       {heap.total_heap_size(), heap.total_heap_size_executable(),
+        heap.total_physical_size(), heap.total_available_size(),
+        heap.used_heap_size(), heap.heap_size_limit(), heap.malloced_memory(),
+        heap.peak_malloced_memory()}) {
+    numbers.push_back(
+        v8::Number::New(isolate, static_cast<double>(bytes >> 10)));
+  }
+  numbers.push_back(v8::Boolean::New(isolate, heap.does_zap_garbage()));
+  info.GetReturnValue().Set(
+      v8::Array::New(isolate, numbers.data(), numbers.size()));
+}
+
+// static
+void ElectronPreload::SystemVersion(
+    const v8::FunctionCallbackInfo<v8::Value>& info) {
+  info.GetReturnValue().Set(gin::StringToV8(
+      info.GetIsolate(), base::SysInfo::OperatingSystemVersion()));
 }
 
 // static

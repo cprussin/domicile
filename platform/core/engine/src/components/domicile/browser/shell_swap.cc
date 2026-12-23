@@ -53,17 +53,22 @@ ShellSwap::~ShellSwap() = default;
 void ShellSwap::Swap(const base::FilePath& root,
                      const std::string& module,
                      ShellFiles files,
+                     const std::vector<std::string>& origins,
                      Swapped swapped) {
   if (swapped_.is_null()) {
     previous_ = {.root = source_->Root(),
                  .module = source_->Module(),
-                 .files = source_->Files()};
+                 .files = source_->Files(),
+                 .origins = source_->Origins()};
   } else {
     std::move(swapped_).Run(
         "domicile load-shell loaded another shell before this one ran");
   }
   swapped_ = std::move(swapped);
-  Serve({.root = root, .module = module, .files = files});
+  Serve({.root = root,
+         .module = module,
+         .files = files,
+         .origins = origins});
   patience_timer_.Start(FROM_HERE, patience_,
                         base::BindOnce(&ShellSwap::Answer,
                                        base::Unretained(this), ShellOutcome()));
@@ -89,7 +94,7 @@ void ShellSwap::Serve(const Served& shell) {
   if (shell.root != source_->Root() || shell.module != source_->Module()) {
     changed_.Run();
   }
-  source_->Set(shell.root, shell.module, shell.files);
+  source_->Set(shell.root, shell.module, shell.files, shell.origins);
   load_.Run();
 }
 

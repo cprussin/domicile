@@ -18,6 +18,7 @@ import type { FakeHostState } from "./fake-host";
 import { fakeHost } from "./fake-host";
 import type {
   BrowserProfiles,
+  EngineFlags,
   InstalledExtension,
   InstalledThemes,
   KnownAgents,
@@ -107,6 +108,20 @@ const SITE_DATA = [
 
 const INSTALLED: InstalledExtension[] = [
   {
+    commands: [
+      {
+        blocked: undefined,
+        description: "",
+        keys: "",
+        name: "_execute_action",
+      },
+      {
+        blocked: undefined,
+        description: "Turn on for this site",
+        keys: "Ctrl+Shift+L",
+        name: "toggle",
+      },
+    ],
     description: "An efficient content blocker.",
     enabled: true,
     icon: undefined,
@@ -122,6 +137,64 @@ const INSTALLED: InstalledExtension[] = [
 const ublock = async () =>
   within(await screen.findByRole("group", { name: "uBlock Origin Lite" }));
 
+/** Four of Chromium's flags: two to change, one locked and one for Windows. */
+const FLAGS: EngineFlags = {
+  flags: [
+    {
+      chosen: 0,
+      description: "Scrollbars that take no room.",
+      id: "overlay-scrollbars",
+      name: "Overlay Scrollbars",
+      on: false,
+      options: ["Default", "Enabled", "Disabled"],
+      running: 0,
+      running_text: undefined,
+      text: undefined,
+      unavailable: undefined,
+    },
+    {
+      chosen: 1,
+      description: "Gives these sites a process of their own.",
+      id: "isolate-origins",
+      name: "Isolate additional origins",
+      on: undefined,
+      options: ["Default", "Enabled"],
+      running: 1,
+      running_text: "https://a.example",
+      text: "https://a.example",
+      unavailable: undefined,
+    },
+    {
+      chosen: 0,
+      description: "Trusts sites without a certificate.",
+      id: "unsafely-treat-insecure-origin-as-secure",
+      name: "Insecure origins treated as secure",
+      on: undefined,
+      options: ["Default", "Enabled"],
+      running: 0,
+      running_text: undefined,
+      text: undefined,
+      unavailable: {
+        detail: "a site without encryption would be trusted as if it had it",
+        reason: "protection",
+      },
+    },
+    {
+      chosen: 0,
+      description: "Draws with a newer version.",
+      id: "angle-d3d11on12",
+      name: "D3D11on12",
+      on: false,
+      options: ["Default", "Enabled", "Disabled"],
+      running: 0,
+      running_text: undefined,
+      text: undefined,
+      unavailable: { detail: "Windows", reason: "platform" },
+    },
+  ],
+  left_out: false,
+};
+
 /** The app over a fake host with `config`, opened on `page`. */
 const renderApp = async (
   page: string,
@@ -130,6 +203,9 @@ const renderApp = async (
     chosen = "/home/me/src/my-extension",
     config = {},
     configExtensions = [],
+    flags,
+    heldKeys,
+    installed = INSTALLED,
     monitors,
     options,
     profiles,
@@ -153,6 +229,12 @@ const renderApp = async (
     chosen?: string | null;
     config?: Record<string, unknown>;
     configExtensions?: string[];
+    /** Chromium's flags; none by default. */
+    flags?: EngineFlags;
+    /** Who holds each of these keys, which no command can take. */
+    heldKeys?: Record<string, string>;
+    /** The installed extensions; uBlock by default. */
+    installed?: InstalledExtension[];
     /** The lit monitors; none by default. */
     monitors?: Monitor[];
     /** What the shell declares; none by default. */
@@ -166,7 +248,9 @@ const renderApp = async (
     chosen: chosen ?? undefined,
     configExtensions,
     files: files(config, writable, options),
-    installed: structuredClone(INSTALLED),
+    flags: structuredClone(flags),
+    heldKeys,
+    installed: structuredClone(installed),
     media: structuredClone(MEDIA),
     monitors,
     profiles: structuredClone(profiles),
@@ -196,6 +280,7 @@ const renderApp = async (
 
 /** The page each page not in the sidebar opens from. */
 const PARENTS: Readonly<Record<string, string>> = {
+  "Chromium flags": "Advanced",
   "Desktop options": "Appearance",
   "Site data": "Privacy",
   "Site permissions": "Privacy",
@@ -1161,18 +1246,21 @@ describe(App, () => {
         sitePrivacy: [
           {
             block_ads_and_trackers: "off",
+            hidden: [],
             profile: "personal",
             protections: {},
             site: "secure.chase.com",
           },
           {
             block_ads_and_trackers: "strict",
+            hidden: [],
             profile: "personal",
             protections: {},
             site: "news.example",
           },
           {
             block_ads_and_trackers: undefined,
+            hidden: [],
             profile: "personal",
             protections: {
               block_popups: false,
@@ -1183,6 +1271,7 @@ describe(App, () => {
           },
           {
             block_ads_and_trackers: "off",
+            hidden: [],
             profile: "work",
             protections: {},
             site: "espn.com",
@@ -1209,12 +1298,14 @@ describe(App, () => {
         expect(host.state.sitePrivacy).toEqual([
           {
             block_ads_and_trackers: "strict",
+            hidden: [],
             profile: "personal",
             protections: {},
             site: "news.example",
           },
           {
             block_ads_and_trackers: "off",
+            hidden: [],
             profile: "work",
             protections: {},
             site: "espn.com",
@@ -1225,6 +1316,44 @@ describe(App, () => {
       expect(
         (await profileCard("Sites you changed")).getByText("espn.com"),
       ).toBeInTheDocument();
+    });
+
+    it("clears a site's protections and leaves what's hidden on it", async () => {
+      const hidden = [{ name: "Newsletter", selector: ".promo" }];
+      const { host, user } = await renderApp("Privacy", {
+        config: { browser: BROWSER },
+        sitePrivacy: [
+          {
+            block_ads_and_trackers: "strict",
+            hidden,
+            profile: "personal",
+            protections: {},
+            site: "news.example",
+          },
+          {
+            block_ads_and_trackers: undefined,
+            hidden,
+            profile: "personal",
+            protections: {},
+            site: "harborpost.example",
+          },
+        ],
+      });
+      const sites = await profileCard("Sites you changed");
+      expect(sites.queryByText("harborpost.example")).toBeNull();
+
+      await user.click(
+        sites.getByRole("button", { name: "Remove news.example" }),
+      );
+      await waitFor(() => {
+        expect(screen.queryByText("news.example")).toBeNull();
+      });
+      expect(
+        host.state.sitePrivacy?.map(({ hidden, site }) => ({ hidden, site })),
+      ).toEqual([
+        { hidden, site: "harborpost.example" },
+        { hidden, site: "news.example" },
+      ]);
     });
 
     it("shows no sites card while no site has its own", async () => {
@@ -1785,7 +1914,7 @@ describe(App, () => {
             globalThis.getComputedStyle(element);
           expect(style(body).getPropertyValue("gap")).toBe("0.75rem");
           const lines = [...body.children];
-          expect(lines).toHaveLength(4);
+          expect(lines).toHaveLength(6);
           for (const line of lines) {
             expect(style(line).getPropertyValue("border-block-start")).toBe("");
           }
@@ -1960,6 +2089,114 @@ describe(App, () => {
           name: "Allow on local files",
         }),
       ).not.toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("gives a command keys, and none when they are cleared", async () => {
+      const { host, user } = await renderApp("Extensions");
+      const row = await ublock();
+      const keys = row.getByRole("textbox", {
+        name: "Keys for Turn on for this site",
+      });
+      expect(keys).toHaveValue("Ctrl+Shift+L");
+      await user.clear(keys);
+      await user.type(keys, "Alt+Shift+T{Enter}");
+      await waitFor(() => {
+        expect(host.configured).toEqual([
+          { id: UBLOCK, settings: { commands: { toggle: "Alt+Shift+T" } } },
+        ]);
+      });
+      await user.clear(keys);
+      await user.tab();
+      await waitFor(() => {
+        expect(host.configured.at(-1)).toEqual({
+          id: UBLOCK,
+          settings: { commands: { toggle: "" } },
+        });
+      });
+      expect(host.writes).toEqual([]);
+    });
+
+    it("says in the row who holds keys a command can't have", async () => {
+      const { host, user } = await renderApp("Extensions", {
+        heldKeys: { "Ctrl+F": "the desktop" },
+      });
+      const row = await ublock();
+      await user.type(
+        row.getByRole("textbox", { name: "Keys for Activate the extension" }),
+        "Ctrl+F{Enter}",
+      );
+      expect(
+        await row.findByText("Ctrl+F is taken by the desktop"),
+      ).toBeVisible();
+      expect(host.configured).toEqual([]);
+    });
+
+    it("names who holds the keys the config gives a command", async () => {
+      const installed = structuredClone(INSTALLED);
+      for (const command of installed[0]?.commands ?? []) {
+        command.keys = "";
+        if (command.name === "toggle") {
+          command.blocked = {
+            holder: "Bitwarden: Fill in",
+            keys: "Alt+Shift+T",
+          };
+        }
+      }
+      await renderApp("Extensions", {
+        config: {
+          extensions: {
+            settings: { [UBLOCK]: { commands: { toggle: "Alt+Shift+T" } } },
+          },
+        },
+        installed,
+      });
+      expect(
+        (await ublock()).getByText(
+          "Alt+Shift+T is taken by Bitwarden: Fill in",
+        ),
+      ).toBeVisible();
+    });
+
+    it("changes keys the config gives in the config", async () => {
+      const { host, user } = await renderApp("Extensions", {
+        config: {
+          extensions: {
+            settings: { [UBLOCK]: { commands: { toggle: "Alt+Shift+T" } } },
+          },
+        },
+      });
+      const keys = (await ublock()).getByRole("textbox", {
+        name: "Keys for Turn on for this site",
+      });
+      expect(keys).toHaveValue("Alt+Shift+T");
+      await user.clear(keys);
+      await user.type(keys, "Alt+Shift+K{Enter}");
+      await waitFor(() => {
+        expect(written(host.writes)).toEqual({
+          extensions: {
+            settings: { [UBLOCK]: { commands: { toggle: "Alt+Shift+K" } } },
+          },
+        });
+      });
+      expect(host.configured).toEqual([]);
+    });
+
+    it("leaves keys a read-only config gives, and no others", async () => {
+      await renderApp("Extensions", {
+        config: {
+          extensions: { settings: { [UBLOCK]: { commands: { toggle: "" } } } },
+        },
+        writable: false,
+      });
+      const row = await ublock();
+      const locked = row.getByRole("textbox", {
+        name: "Keys for Turn on for this site",
+      });
+      expect(locked).toBeDisabled();
+      expect(locked).toHaveValue("");
+      expect(
+        row.getByRole("textbox", { name: "Keys for Activate the extension" }),
+      ).toBeEnabled();
     });
 
     it("runs an extension when it is clicked", async () => {
@@ -2282,6 +2519,148 @@ describe(App, () => {
       await waitFor(() => {
         expect(screen.queryByText("mail.example")).not.toBeInTheDocument();
       });
+    });
+  });
+
+  describe("Chromium flags", () => {
+    it("finds a flag by its name, description or id", async () => {
+      const { user } = await renderApp("Chromium flags", { flags: FLAGS });
+      const search = await screen.findByRole("searchbox", {
+        name: "Search flags",
+      });
+      await user.type(search, "room scroll");
+      expect(screen.getByText("#overlay-scrollbars")).toBeInTheDocument();
+      expect(screen.queryByText("#isolate-origins")).not.toBeInTheDocument();
+      await user.clear(search);
+      await user.type(search, "isolate-origins");
+      expect(screen.getByText("#isolate-origins")).toBeInTheDocument();
+      await user.type(search, "zzz");
+      expect(screen.getByText("No flag matches")).toBeInTheDocument();
+    });
+
+    it("lists the flags that can't be changed with why", async () => {
+      const { user } = await renderApp("Chromium flags", { flags: FLAGS });
+      await user.click(
+        await screen.findByRole("button", { name: "Unavailable (2)" }),
+      );
+      expect(screen.getByText("Only for Windows.")).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Locked to keep you safe: a site without encryption would be trusted as if it had it.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    });
+
+    it("changes a flag, then restarts the browser once told to", async () => {
+      const { host, user } = await renderApp("Chromium flags", {
+        flags: FLAGS,
+      });
+      await screen.findByRole("combobox", { name: "Overlay Scrollbars" });
+      expect(screen.getByText("Default (off)")).toBeInTheDocument();
+      await choose(user, "Overlay Scrollbars", "Enabled");
+      expect(
+        await screen.findByText("1 change waits for the browser to restart."),
+      ).toBeInTheDocument();
+      expect(host.state.flags?.flags[0]?.chosen).toBe(1);
+      await user.click(screen.getByRole("button", { name: "Restart browser" }));
+      expect(host.restarted.times).toBe(0);
+      const dialog = await screen.findByRole("dialog");
+      await user.click(within(dialog).getByRole("button", { name: "Restart" }));
+      expect(host.restarted.times).toBe(1);
+    });
+
+    it("changes a flag's text once the field is left", async () => {
+      const { host, user } = await renderApp("Chromium flags", {
+        flags: FLAGS,
+      });
+      const text = await screen.findByRole("textbox", {
+        name: "Text for Isolate additional origins",
+      });
+      await user.type(text, ",https://b.example");
+      expect(host.state.flags?.flags[1]?.text).toBe("https://a.example");
+      await user.tab();
+      await waitFor(() => {
+        expect(host.state.flags?.flags[1]?.text).toBe(
+          "https://a.example,https://b.example",
+        );
+      });
+      expect(
+        await screen.findByText("Changes when the browser restarts"),
+      ).toBeInTheDocument();
+    });
+
+    it("lists the changed flags and resets them all", async () => {
+      const { host, user } = await renderApp("Chromium flags", {
+        flags: FLAGS,
+      });
+      await user.click(
+        await screen.findByRole("button", { name: "Changed (1)" }),
+      );
+      expect(screen.getByText("#isolate-origins")).toBeInTheDocument();
+      expect(screen.queryByText("#overlay-scrollbars")).not.toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Reset all" }));
+      expect(
+        await screen.findByText("Every flag is at its default"),
+      ).toBeInTheDocument();
+      expect(host.state.flags?.flags[1]?.chosen).toBe(0);
+    });
+
+    it("resets a flag that has since been locked", async () => {
+      const { host, user } = await renderApp("Chromium flags", {
+        flags: {
+          ...FLAGS,
+          flags: FLAGS.flags.map((flag) =>
+            flag.id === "angle-d3d11on12" ? { ...flag, chosen: 1 } : flag,
+          ),
+        },
+      });
+      await user.click(
+        await screen.findByRole("button", { name: "Unavailable (2)" }),
+      );
+      await user.click(screen.getByRole("button", { name: "Reset D3D11on12" }));
+      await waitFor(() => {
+        expect(host.state.flags?.flags[3]?.chosen).toBe(0);
+      });
+    });
+
+    it("says when the browser started without them", async () => {
+      await renderApp("Chromium flags", {
+        flags: {
+          flags: FLAGS.flags.map((flag) => ({
+            ...flag,
+            running: 0,
+            running_text: undefined,
+          })),
+          left_out: true,
+        },
+      });
+      expect(
+        await screen.findByText(/^The browser started without your flags/),
+      ).toBeInTheDocument();
+    });
+
+    it("opens on the flag its address names", async () => {
+      location.hash = "#flags/unsafely-treat-insecure-origin-as-secure";
+      const { host } = fakeHost({
+        chosen: undefined,
+        configExtensions: [],
+        files: files({}),
+        flags: structuredClone(FLAGS),
+        installed: [],
+        media: structuredClone(MEDIA),
+        siteData: [],
+        sites: structuredClone(SITES),
+      });
+      try {
+        render(<App extensions={hostExtensions(host)} host={host} />);
+        expect(
+          await screen.findByText("Insecure origins treated as secure"),
+        ).toBeInTheDocument();
+        expect(screen.queryByText("D3D11on12")).not.toBeInTheDocument();
+      } finally {
+        location.hash = "";
+      }
     });
   });
 

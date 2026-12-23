@@ -3,6 +3,7 @@
 
 #include "chrome/browser/domicile/domicile_extension_settings.h"
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -22,6 +23,7 @@
 #include "base/supports_user_data.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/values.h"
+#include "chrome/browser/domicile/domicile_extension_keys.h"
 #include "chrome/browser/extensions/extension_util.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/prefs/pref_change_registrar.h"
@@ -181,7 +183,8 @@ void SetSiteAccess(Profile& profile,
   }
 }
 
-// Sets `settings` on the installed extension `id`, which can take them.
+// Sets `settings` on the installed extension `id`, which can take them, but
+// for its commands' keys (domicile_extension_keys.h).
 void Apply(Profile& profile,
            const std::string& id,
            const ExtensionSettings& settings) {
@@ -238,6 +241,18 @@ ExtensionSettingsMap ConfiguredBefore(const PrefService& prefs) {
   return *std::move(configured);
 }
 
+// Each extension's keys in `settings`, by its id.
+std::map<std::string, CommandKeys> KeysOf(
+    const ExtensionSettingsMap& settings) {
+  std::map<std::string, CommandKeys> keys;
+  for (const auto& [id, one] : settings) {
+    if (!one.commands.empty()) {
+      keys.emplace(id, one.commands);
+    }
+  }
+  return keys;
+}
+
 // Gives an extension the config's settings once it installs: a Web Store id
 // the config names is still pending when the config is applied. Not on an
 // update or reload, which keeps them: `private` and `file_access` reload the
@@ -272,6 +287,7 @@ class InstallWatch final : public base::SupportsUserData::Data,
         ConfiguredBefore(*profile_->GetPrefs());
     const auto found = configured.find(id);
     if (found != configured.end()) {
+      ApplyConfigKeys(*profile_, {{id, found->second.commands}});
       ApplyConfigured(*profile_, id, found->second);
     }
   }
@@ -332,6 +348,27 @@ base::expected<void, std::string> ConfigureExtensionIn(
           WhyNot(profile, *extension, settings)) {
     return base::unexpected(*why);
   }
+  if (!settings.commands.empty()) {
+    const ExtensionSettingsMap configured =
+        ConfiguredBefore(*profile.GetPrefs());
+    const auto found = configured.find(id);
+    if (found != configured.end()) {
+      ExtensionSettings keys;
+      keys.commands = settings.commands;
+      if (const std::optional<std::string> key =
+              SetByConfig(keys, found->second)) {
+        return base::unexpected(
+            base::StrCat({"the desk's config sets ", *key}));
+      }
+    }
+    if (const std::optional<std::string> why =
+            WhyNotKeys(profile, *extension, settings.commands)) {
+      return base::unexpected(*why);
+    }
+    SetKeys(profile, *extension, settings.commands);
+    // This may have let go of keys the config gives another command.
+    ApplyConfigKeys(profile, KeysOf(configured));
+  }
   Apply(profile, id, settings);
   return base::ok();
 }
@@ -345,7 +382,10 @@ void ApplyConfigSettings(Profile& profile,
   PrefService& prefs = *profile.GetPrefs();
   const ExtensionSettingsMap previous = ConfiguredBefore(prefs);
   prefs.SetDict(kConfigSettingsPref, ExtensionSettingsValue(settings));
-  for (const auto& [id, changes] : ReconcileSettings(settings, previous)) {
+  const ExtensionSettingsMap all = ReconcileSettings(settings, previous);
+  // First, since the others may reload the extension.
+  ApplyConfigKeys(profile, KeysOf(all));
+  for (const auto& [id, changes] : all) {
     ApplyConfigured(profile, id, changes);
   }
 }

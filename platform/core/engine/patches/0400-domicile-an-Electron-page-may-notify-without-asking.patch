@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an Electron page may notify without asking
+
+Chrome's PermissionManager denies notifications to every page outside the
+default storage partition, before any prompt. An Electron app's pages are
+always outside it, so `Notification.permission` read "denied" in all of them
+and no web notification showed. Electron grants them.
+
+The page's PermissionRequestManager now says whether it may notify, and
+domicile_permissions.cc answers for an Electron window's page. Only the main
+frame's own origin gets it, and nothing is stored: a grant kept for the origin
+would reach the same site in a browser window.
+---
+ components/permissions/permission_manager.cc     | 16 ++++++++++++++++
+ .../permissions/permission_request_manager.h     | 12 ++++++++++++
+ 2 files changed, 28 insertions(+)
+
+diff --git a/components/permissions/permission_manager.cc b/components/permissions/permission_manager.cc
+index fbc745f..4c6ee67 100644
+--- a/components/permissions/permission_manager.cc
++++ b/components/permissions/permission_manager.cc
+@@ -150,6 +150,22 @@ std::optional<content::PermissionResult> GetPermissionResultOverride(
+   if (!render_frame_host) {
+     return std::nullopt;
+   }
++  // DOMICILE: before IsPermissionBlockedInPartition, which denies every
++  // notification outside the default storage partition: an Electron app's
++  // pages are always outside it.
++  if (permission == ContentSettingsType::NOTIFICATIONS &&
++      render_frame_host->GetLastCommittedOrigin().IsSameOriginWith(
++          render_frame_host->GetOutermostMainFrame()
++              ->GetLastCommittedOrigin())) {
++    const PermissionRequestManager* manager =
++        PermissionRequestManager::FromWebContents(
++            content::WebContents::FromRenderFrameHost(render_frame_host));
++    if (manager && manager->MayNotify()) {
++      return content::PermissionResult(
++          PermissionStatus::GRANTED,
++          content::PermissionStatusSource::UNSPECIFIED);
++    }
++  }
+   return PermissionsClient::Get()->GetPermissionResultOverride(
+       render_frame_host, requesting_origin, permission);
+ }
+diff --git a/components/permissions/permission_request_manager.h b/components/permissions/permission_request_manager.h
+index 707d24f..3887cd8 100644
+--- a/components/permissions/permission_request_manager.h
++++ b/components/permissions/permission_request_manager.h
+@@ -16,6 +16,7 @@
+ #include "base/callback_list.h"
+ #include "base/check_is_test.h"
+ #include "base/containers/flat_set.h"
++#include "base/functional/callback.h"
+ #include "base/gtest_prod_util.h"
+ #include "base/memory/raw_ref.h"
+ #include "base/memory/weak_ptr.h"
+@@ -288,6 +289,14 @@ class PermissionRequestManager
+     view_factory_ = std::move(view_factory);
+   }
+ 
++  // DOMICILE: whether the page's own origin may show notifications without
++  // asking, and with nothing stored: an Electron window's. See
++  // //chrome/browser/domicile/domicile_permissions.h.
++  void set_may_notify(base::RepeatingCallback<bool()> may_notify) {
++    may_notify_ = std::move(may_notify);
++  }
++  bool MayNotify() const { return may_notify_ && may_notify_.Run(); }
++
+   void set_current_request_first_display_time_for_testing(base::Time time) {
+     current_request_first_display_time_ = time;
+   }
+@@ -573,6 +582,9 @@ class PermissionRequestManager
+   // Factory to be used to create views when needed.
+   PermissionPrompt::Factory view_factory_;
+ 
++  // DOMICILE: see set_may_notify().
++  base::RepeatingCallback<bool()> may_notify_;
++
+   // The UI surface for an active permission prompt if we're displaying one.
+   // On Desktop, we destroy this upon tab switching, while on Android we keep
+   // the object alive. The infobar system hides the actual infobar UI and modals

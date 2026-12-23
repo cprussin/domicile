@@ -18,6 +18,7 @@ describe("browser", () => {
       {
         agent: undefined,
         appId: "",
+        extensionWindow: undefined,
         height: 0,
         id: "1",
         ignoresPointer: false,
@@ -26,6 +27,7 @@ describe("browser", () => {
         isDiscarded: false,
         isHidden: false,
         isPrivate: false,
+        isShared: false,
         menu: undefined,
         menuBarAutoHide: false,
         menuBarVisible: true,
@@ -33,6 +35,7 @@ describe("browser", () => {
         opener: undefined,
         parent: undefined,
         partition: "",
+        pid: undefined,
         popupMenu: undefined,
         popupWindow: undefined,
         profile: "default",
@@ -112,7 +115,7 @@ describe("browser", () => {
     browser.openApp("https://d.example/");
     browser.close("1");
     browser.clickMenu("2", 7);
-    browser.answerMessageBox("2", 1, true);
+    browser.answerMessageBox("2", 1, true, 3);
     browser.answerPopupMenu("2", 3);
     browser.setWindowState("2", {
       fullscreen: true,
@@ -127,7 +130,7 @@ describe("browser", () => {
       ["openAppWindow", "https://d.example/", "", "new", ""],
       ["closeBrowserWindow", "1"],
       ["clickBrowserWindowMenu", "2", 7],
-      ["answerBrowserWindowMessageBox", "2", 1, true],
+      ["answerBrowserWindowMessageBox", "2", 1, true, 3],
       ["answerBrowserWindowPopupMenu", "2", 3],
       ["setBrowserWindowState", "2", false, false, true],
     ]);
@@ -138,6 +141,13 @@ describe("browser", () => {
     desktop(fake.host).browser.discard("1");
 
     expect(fake.calls).toStrictEqual([["discardBrowserWindow", "1"]]);
+  });
+
+  it("ends the shares of a window's page", () => {
+    const fake = new FakeDomicileHost();
+    desktop(fake.host).browser.stopSharing("1");
+
+    expect(fake.calls).toStrictEqual([["stopSharingBrowserWindow", "1"]]);
   });
 
   it("reopens a closed window as a new one, in its profile", async () => {
@@ -199,6 +209,7 @@ describe("browser", () => {
       isDefault: true,
       isDefaultPrivate: false,
       isPrivate: false,
+      isShared: false,
       lockedExtensions: [],
       name: "Work",
       pinnedSites: [],
@@ -240,6 +251,7 @@ describe("browser", () => {
       isDefault,
       isDefaultPrivate: false,
       isPrivate: false,
+      isShared: false,
       lockedExtensions: [],
       name: id,
       pinnedSites: [],
@@ -431,6 +443,28 @@ describe("browser", () => {
     ]);
   });
 
+  it("reads the element at a point of a window's page", () => {
+    const fake = new FakeDomicileHost();
+    desktop(fake.host)
+      .browser.elementAt("1", 20, 30.5)
+      .catch(() => {
+        /* never answered */
+      });
+
+    expect(fake.calls).toStrictEqual([
+      ["browserWindowElementAt", "1", 20, 30.5],
+    ]);
+  });
+
+  it("answers undefined for a point with no element", async () => {
+    const fake = new FakeDomicileHost();
+    const host = Object.assign(Object.create(fake.host), {
+      browserWindowElementAt: () => Promise.resolve(null),
+    });
+
+    expect(await desktop(host).browser.elementAt("1", 0, 0)).toBeUndefined();
+  });
+
   it("counts matches in a window's page", () => {
     const fake = new FakeDomicileHost();
     desktop(fake.host)
@@ -467,6 +501,43 @@ describe("browser", () => {
 
     expect(fake.calls).toStrictEqual([
       ["clickBrowserWindowMatch", "1", "tr [data-id='7']"],
+    ]);
+  });
+
+  it("asks for the links and controls in a window's page", () => {
+    const fake = new FakeDomicileHost();
+    desktop(fake.host)
+      .browser.hintTargets("1")
+      .catch(() => {
+        /* never answered */
+      });
+
+    expect(fake.calls).toStrictEqual([["browserWindowHintTargets", "1"]]);
+  });
+
+  it("presses one in place", () => {
+    const fake = new FakeDomicileHost();
+    desktop(fake.host)
+      .browser.pressTarget("1", "7:42")
+      .catch(() => {
+        /* never answered */
+      });
+
+    expect(fake.calls).toStrictEqual([
+      ["pressBrowserWindowTarget", "1", "7:42", false],
+    ]);
+  });
+
+  it("presses one for a new window", () => {
+    const fake = new FakeDomicileHost();
+    desktop(fake.host)
+      .browser.pressTarget("1", "42", { newWindow: true })
+      .catch(() => {
+        /* never answered */
+      });
+
+    expect(fake.calls).toStrictEqual([
+      ["pressBrowserWindowTarget", "1", "42", true],
     ]);
   });
 

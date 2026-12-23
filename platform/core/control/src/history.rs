@@ -1,5 +1,5 @@
-//! The engine's browsing history, which the History app searches and deletes
-//! from, and the browsing data it clears.
+//! The engine's browsing history, which the History app searches, deletes from
+//! and imports into, and the browsing data it clears.
 //!
 //! The same shapes cross three hops, as [`crate::extensions`] does: the
 //! engine's command socket, the control socket and `domicile-app-host`. Times
@@ -31,6 +31,16 @@ pub struct HistoryItem {
     /// The page's favicon as a `data:` URL, or none when the engine has none.
     /// An app page cannot load `chrome://favicon2`.
     pub favicon: Option<String>,
+}
+
+/// A visit made in another browser.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ImportedVisit {
+    pub url: String,
+    pub title: String,
+    pub time: f64,
+    /// Whether the user typed the address.
+    pub typed: bool,
 }
 
 /// Which browsing data to clear.

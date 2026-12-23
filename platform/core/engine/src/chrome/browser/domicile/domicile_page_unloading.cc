@@ -17,6 +17,7 @@
 #include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_manager.h"
+#include "components/domicile/browser/shell_death.h"
 #include "components/services/storage/public/mojom/local_storage_control.mojom.h"
 #include "components/services/storage/public/mojom/storage_usage_info.mojom.h"
 #include "content/public/browser/browser_thread.h"
@@ -90,6 +91,11 @@ class PageUnloading {
 
 void LetPagesUnload(base::OnceClosure done) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  static bool called = false;
+  if (std::exchange(called, true)) {
+    return;
+  }
+  ExpectTheShellToDie();
   // Lives for the rest of the browser.
   static base::NoDestructor<PageUnloading> unloading(std::move(done));
   unloading->Start();

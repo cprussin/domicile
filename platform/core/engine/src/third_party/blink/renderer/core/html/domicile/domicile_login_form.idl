@@ -1,0 +1,15 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+// The login form a <webview>'s page shows, as HTMLWebViewElement.loginForm()
+// finds it.
+dictionary DomicileLoginForm {
+  // The https address of the document the form is in, without its query, or
+  // empty for a document that has none, such as an app's own. The browser's
+  // record of what it loaded, which the page cannot change.
+  required USVString url;
+
+  // Which fields it shows. At least one.
+  required boolean username;
+  required boolean password;
+};

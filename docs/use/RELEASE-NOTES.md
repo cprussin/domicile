@@ -32,7 +32,7 @@ Workspaces blur as they slide, the overview blurs your wallpaper, and windows an
 
 ![Claude opening a page in its own window and searching there with its own pointer while you type in yours, then you taking its window over and giving it back](../media/release-agents.png)
 
-Keep working while an AI agent uses your desktop. Each agent gets its own pointer, keyboard and clipboard, and usually works on a workspace you aren't on. A ring marks each window it's using: click or type in one to take it over, and hand it back, or stop the agent, from the banner when you're done. Several agents can work at once without interrupting each other or you, and an agent asks before using a window you're in.
+Keep working while an AI agent uses your desktop. Each agent gets its own pointer, keyboard and clipboard, and usually works on a workspace you aren't on. A ring marks each window it's using, with buttons to take the window over or stop the agent. Click or type in one to take it over too, and hand it back from the banner when you're done. Several agents can work at once without interrupting each other or you, and an agent asks before using a window you're in.
 
 [Agents](AGENTS.md)
 
@@ -66,6 +66,9 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 [Package policy](../PACKAGE-POLICY.md)
 
+- Your desktop's own page loads only from the sites it names. A wallpaper from a web address, other than a Commons photo, needs its site named beside your config. [Wallpaper](APPEARANCE.md#wallpaper)
+- With Mesa graphics drivers, such as AMD's, the process that draws the desktop now runs in its full sandbox. NVIDIA's own driver is not covered yet.
+
 ### Also new
 
 #### Browser
@@ -77,6 +80,9 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Show a web app's address bar, or hide a browser window's, without reloading the page: bind a key to `address-bar toggle`. A window you reopen keeps its bar as it was. [Keys](KEYS.md) · [Web apps](BROWSER.md#web-apps)
 - Type a profile's tag, such as `!work`, in the launcher to open a site in that profile. [The launcher](LAUNCHER.md)
 - Extensions are turned on per profile, and their keyboard shortcuts and right-click menu items work. [Extensions](BROWSER.md#extensions)
+- Extensions such as Vimium and Detach Tab can move a tab into a window of its own, which opens as a tab group beside the one it left. [Extensions](BROWSER.md#extensions)
+- History imports the last 90 days of history from Chrome, Chromium, Brave, Edge and Vivaldi, and can take it out again. [History](BROWSER.md#history-and-site-data)
+- Change or clear an extension's keyboard shortcuts in Settings › Extensions. [Extensions](BROWSER.md#extensions)
 - A finished download leaves the downloads list once you move, rename or delete its file. [Browsing](BROWSER.md)
 
 #### Screen recording
@@ -84,6 +90,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Mark up a screenshot before saving or copying it: draw, highlight, add arrows, boxes, circles and text, or cover what's private. On screen, the tools sit beside your area. [Screenshots and recordings](SCREENSHOTS.md#screenshots)
 - Recordings can include your microphone, mixed in or on a separate track. [Screenshots and recordings](SCREENSHOTS.md#recordings)
 - Monitors up to 5K record at full size and full frame rate when your graphics card encodes video.
+- A window you share on a call has a red outline and a **Shared** tag with a **Stop** button. Its tab and workspace number are marked while you can't see it. [Sharing your screen](SCREENSHOTS.md#sharing-your-screen)
 - You can screenshot or share a window on another workspace.
 - `domicile screen-record` records a monitor, a window or an area without the picker. [Screenshots and recordings](SCREENSHOTS.md#recordings)
 
@@ -94,6 +101,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Choose your own buttons on tabs and tab rails in your config, such as a **+** that opens a terminal. [Windows](WINDOWS.md#change-a-tabs-buttons)
 - Settings has fewer pages, in groups, and a search: press / and type what you want to change. [Configure](CONFIGURE.md)
 - Settings has a Touchpad & mouse page: speed, scrolling, clicks and the pointer. [Touchpad and mouse](CONFIGURE.md#touchpad-and-mouse)
+- Turn Chromium's flags on and off in Settings › Advanced. If one stops the browser from starting, the desktop starts without your flags. [Chromium flags](CONFIGURE.md#chromium-flags) · [#3338](https://github.com/cprussin/domicile/issues/3338)
 - Settings lists the icon and pointer themes you have installed, and sets the fonts apps follow. [Appearance](APPEARANCE.md)
 - Settings shows the clock, wallpaper and window effects under Appearance, and the night light and automatic brightness under Displays, instead of on a page of their own. [Configure](CONFIGURE.md)
 - Drag your monitors into place in Settings, or move them with the arrow keys. [Monitors](MONITORS.md)
@@ -121,6 +129,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app's open menu shows its new choice when the app switches between options, such as light and dark.
 - Clicking an app's tray icon, such as Element's, shows its window right away instead of after half a second.
 - Claude desktop 18.19841.1 and later open again.
+- Apps made for an older Node.js no longer stop as they start.
 - VSCodium picks up your login shell's environment.
 - An app started from a terminal, such as `slack`, runs on the desktop's browser too, instead of as a second copy.
 - After a download from Claude, the next Save dialog opens in the folder you last saved to.
@@ -132,6 +141,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The profile menu stays open when you pin a site.
 - A pinned site's sign-in on another of its addresses, such as DocuSign's, stays in the site's profile.
 - Dragging an image into another window drops the image, not its link.
+- Images, links and text drag from a page into native apps, such as ChatGPT's.
 - Ctrl+Shift+I and Ctrl+Shift+P work with Caps Lock on.
 - Typing `@prussin.net` or `what is example.com` in the launcher or an address bar searches for it, instead of opening a site.
 - Password managers such as Bitwarden offer a site's logins as soon as you click its login field.
@@ -150,6 +160,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Windows no longer tear or show their popups a frame early.
 - After a graphics crash, app windows and every screen come back instead of staying blank.
 - A video player in a huge window no longer uses all your memory on a computer with no graphics card.
+- The desktop no longer restarts when a page changes site as its window moves to another monitor.
 - Many ways for a misbehaving web page, app or extension to crash or freeze the desktop are fixed.
 - `domicile open --profile private` works right after the desktop starts.
 - A window that draws faster than your screen, such as a game, no longer keeps stale patches where it skipped a frame.
@@ -166,6 +177,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 - Sound and video start at once while casting to a TV, instead of waiting up to minutes.
 - Casting to a TV from Intel Haswell graphics, such as a Surface Pro 3, shows video instead of a blank screen.
+- Sharing an app's window or a monitor in a browser call no longer adds a "Screen cast sound" microphone, which the call could switch to and mute you.
 - Starting a new share no longer hangs every dialog.
 - Closing a browser window while you pick what to share or screenshot no longer picks a different window.
 - Sharing part of a window shares the part you picked.

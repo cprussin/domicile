@@ -79,6 +79,8 @@ domicile-portal-settings = { path = "../../portals/settings" }
 domicile-portal-usb = { path = "../../portals/usb" }
 domicile-portal-wallpaper = { path = "../../portals/wallpaper" }
 domicile-xdg = { path = "../../system/xdg" }
+# Apps' login forms.
+domicile-atspi = { path = "../../system/atspi" }
 # For the test client above. A regular dependency because a `[[bin]]` cannot
 # use dev-dependencies. Adds no crates: Smithay already pulls in
 # `wayland-client` and `wayland-protocols`.

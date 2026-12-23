@@ -64,6 +64,8 @@ namespace domicile {
 //    "user_agent":"...",                   (webContents.setUserAgent before
 //                                           its first load; left out for
 //                                           its session's)
+//    "web_security":false,                 (webSecurity: false; left out is
+//                                           held to the same-origin policy)
 //    "arguments":["--a=1"],                (additionalArguments, in the
 //                                           page's process.argv; left out
 //                                           for none)
@@ -274,6 +276,13 @@ namespace domicile {
 //                                           its session handles; answer
 //                                           with protocol_response. "body"
 //                                           only when it has one)
+//   {"type":"protocol_taken","request":5,"bytes":65536}
+//                                          (the page took that much of a
+//                                           streamed answer: the app sends
+//                                           no more than it has room for)
+//   {"type":"protocol_canceled","request":5}
+//                                          (the page wants no more; the app
+//                                           ends the answer all the same)
 //   {"type":"web_request","event":"before_request","ask":9,"id":4,
 //    "session":"","window":1,"url":"https://claude.ai/","method":"GET",
 //    "resource_type":"mainFrame","referrer":""}
@@ -405,8 +414,8 @@ struct ElectronHello {
 // page keeps Node's globals. See "Phase 2" in
 // docs/architecture/ELECTRON-APPS.md.
 struct ElectronNode {
-  // The preload's file; empty for none.
-  std::string preload;
+  // The preloads' files, in the order they run.
+  std::vector<std::string> preloads;
   // nodeIntegration: Node's require and globals in the page's own world.
   // Electron gives them only without context isolation.
   bool integration = false;
@@ -464,6 +473,9 @@ struct ElectronOpenWindow {
   bool hidden = false;
   // The page's own user agent, over its session's; empty for its session's.
   std::string user_agent;
+  // webPreferences.webSecurity: whether the page is held to the same-origin
+  // policy. Without it, it reads other origins' answers and frames.
+  bool web_security = true;
 };
 
 // Where a window holds one of its views, in CSS pixels from the top left of
@@ -1525,6 +1537,10 @@ std::string ElectronDownloadUpdated(int download,
 std::string ElectronProtocolRequest(int request,
                                     std::string_view session,
                                     const ElectronFetch& fetch);
+// The page took `bytes` of protocol request `request`'s streamed answer.
+std::string ElectronProtocolTaken(int request, int bytes);
+// The page of protocol request `request` wants no more of its answer.
+std::string ElectronProtocolCanceled(int request);
 
 }  // namespace domicile
 

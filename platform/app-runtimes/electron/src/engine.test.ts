@@ -116,6 +116,25 @@ describe(connectEngine, () => {
     expect(await heard).toEqual(request);
   });
 
+  it("passes on what a page took of an answer, and that it left", async () => {
+    fake = await startFakeEngine();
+    const engine = await connected(fake);
+    const taken = new Promise((resolve) =>
+      engine.events.on("protocolTaken", (...took) => {
+        resolve(took);
+      }),
+    );
+    const canceled = new Promise((resolve) =>
+      engine.events.on("protocolCanceled", resolve),
+    );
+
+    fake.say({ bytes: 5, request: 3, type: "protocol_taken" });
+    fake.say({ request: 3, type: "protocol_canceled" });
+
+    expect(await taken).toEqual([3, 5]);
+    expect(await canceled).toBe(3);
+  });
+
   it("passes on each webRequest event", async () => {
     fake = await startFakeEngine();
     const engine = await connected(fake);

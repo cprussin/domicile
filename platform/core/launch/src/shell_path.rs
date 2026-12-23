@@ -9,7 +9,9 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::shell_manifest::declared_shell;
+use domicile_control::shell_origin::ShellOrigin;
+
+use crate::shell_manifest::{declared_origins, declared_shell, origins_in};
 
 /// A built shell, split into the directory to serve and the module in it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +24,10 @@ pub struct Shell {
     pub module: PathBuf,
     /// Where the engine reads the shell's files.
     pub files: ShellFiles,
+    /// The origins the page may load from besides its own files and the home,
+    /// as the shell's `package.json` names them. See
+    /// `docs/SHELL-PACKAGING.md#network`.
+    pub origins: Vec<ShellOrigin>,
 }
 
 /// Where the engine reads a shell's files.
@@ -108,12 +114,14 @@ pub(crate) fn located_module(
     // Errors show the resolved path, so a surprising `~` or relative path is
     // visible.
     match exists(&path) {
-        Some(false) => Ok((file_shell(&path), false)),
+        Some(false) => Ok((file_shell(&path, declared_origins(&path, read)?), false)),
         // A directory is never searched for a fixed file name: its
         // `package.json` names the module, as a package's does, or it is
         // refused.
         Some(true) => match declared_shell(&path, read)? {
-            Some(module) if exists(&module) == Some(false) => Ok((file_shell(&module), true)),
+            Some(module) if exists(&module) == Some(false) => {
+                Ok((file_shell(&module, origins_in(&path, read)?), true))
+            }
             Some(module) => Err(ShellPathError::NotAModule {
                 file: said(&path.join("package.json")),
                 module: said(&module),
@@ -124,12 +132,14 @@ pub(crate) fn located_module(
     }
 }
 
-/// The shell at `path`, which `exists` said is a file.
-fn file_shell(path: &Path) -> Shell {
-    root_and_module(path).expect(
+/// The shell at `path`, which `exists` said is a file, that may load from
+/// `origins`.
+fn file_shell(path: &Path, origins: Vec<ShellOrigin>) -> Shell {
+    let shell = root_and_module(path).expect(
         "`exists` said this names a file, and a path that names a file has \
          both a last component and something in front of it",
-    )
+    );
+    Shell { origins, ..shell }
 }
 
 /// Whether the argument is a path rather than a name.
@@ -182,5 +192,6 @@ fn root_and_module(path: &Path) -> Option<Shell> {
         root: path.parent()?.to_path_buf(),
         module: PathBuf::from(path.file_name()?),
         files: ShellFiles::Directory,
+        origins: Vec::new(),
     })
 }

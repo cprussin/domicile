@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/logging.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/task/single_thread_task_runner_thread_mode.h"
@@ -41,6 +42,10 @@ DrmSleep::DrmSleep(DrmModeset* modeset) : modeset_(modeset) {
   dbus::Bus::Options options;
   options.bus_type = dbus::Bus::SYSTEM;
   options.connection_type = dbus::Bus::PRIVATE;
+  // Chrome's shared system bus goes with this one and ends the browser cleanly
+  // (`ChromeBrowserMainPartsLinux`). Without a callback this one would crash it
+  // first.
+  options.disconnected_callback = base::DoNothing();
   // Same setup as `DrmVtSwitcher`. The bus runs on a dedicated worker, which
   // installs the `FileDescriptorWatcher` it needs; the origin thread stays the
   // UI thread, where `DrmModeset` lives. Dedicated, because a shared thread

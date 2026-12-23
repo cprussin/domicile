@@ -4,7 +4,7 @@ import { holdableWindows } from "./holdable-windows";
 import type { Placement } from "./placement";
 import type { Rect } from "./rect";
 import type { DrawnWindow } from "./useWindowMotion";
-import { ShellWindow } from "./window";
+import { browserWindowId, ShellWindow } from "./window";
 import type { WindowMotion } from "./window-motion";
 
 const FRAME: Rect = { height: 300, width: 400, x: 0, y: 40 };
@@ -45,7 +45,7 @@ const report = ShellWindow.App("report", "Expense report");
 describe("holdableWindows", () => {
   it("lists a client window at rest on screen, by its app id", () => {
     expect(holdableWindows([drawn(report)])).toStrictEqual([
-      { appId: "report", depth: 4, frame: FRAME },
+      { appId: "report", depth: 4, frame: FRAME, id: report.id },
     ]);
   });
 
@@ -83,6 +83,8 @@ describe("holdableWindows", () => {
           ),
         ),
       ]),
-    ).toStrictEqual([{ appId: "1", depth: 4, frame: FRAME }]);
+    ).toStrictEqual([
+      { appId: "1", depth: 4, frame: FRAME, id: browserWindowId("1") },
+    ]);
   });
 });

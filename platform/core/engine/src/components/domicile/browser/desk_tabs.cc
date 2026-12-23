@@ -16,7 +16,6 @@ namespace domicile {
 namespace {
 
 constexpr auto kRefused = std::to_array<const char*>({
-    "tabs.move",
     "tabs.discard",
     "tabs.duplicate",
     "tabs.createSplit",
@@ -71,24 +70,58 @@ bool TakesActiveOnFocus(std::string_view scheme) {
   return scheme != "chrome-extension";
 }
 
-bool DeskOpensWindow(const DeskWindowCreate& create) {
-  return (create.type == "popup" || create.type == "panel") &&
-         create.urls == 1 && !create.tab_id && !create.incognito &&
-         !create.set_self_as_opener &&
-         (create.state.empty() || create.state == "normal");
+std::optional<DeskWindowType> DeskOpensWindow(const DeskWindowCreate& create) {
+  const bool popup = create.type == "popup" || create.type == "panel";
+  const bool normal = create.type.empty() || create.type == "normal";
+  const bool unsized = create.state.empty() || create.state == "normal";
+  if (create.set_self_as_opener) {
+    return std::nullopt;
+  }
+  if (popup && create.urls == 1 && !create.tab_id && !create.incognito &&
+      unsized) {
+    return DeskWindowType::kPopup;
+  }
+  if (normal && create.urls == 0 && create.tab_id &&
+      (unsized || create.state == "maximized")) {
+    return DeskWindowType::kNormal;
+  }
+  return std::nullopt;
+}
+
+int PlaceDeskTab(std::vector<int>& order, int tab_id, int index) {
+  std::erase(order, tab_id);
+  const int count = static_cast<int>(order.size());
+  const int at = index < 0 || index > count ? count : index;
+  order.insert(order.begin() + at, tab_id);
+  return at;
+}
+
+bool KeepsDeskTabOrder(const std::vector<int>& before,
+                       const std::vector<int>& after) {
+  std::vector<int> kept;
+  std::ranges::copy_if(after, std::back_inserter(kept), [&before](int tab_id) {
+    return std::ranges::contains(before, tab_id);
+  });
+  return kept == before;
 }
 
 DeskTabs::DeskTabs() = default;
 DeskTabs::~DeskTabs() = default;
 
 void DeskTabs::Add(int tab_id) {
-  CHECK(!std::ranges::contains(created_, tab_id));
-  created_.push_back(tab_id);
+  Insert(tab_id, static_cast<int>(order_.size()));
+}
+
+void DeskTabs::Insert(int tab_id, int index) {
+  CHECK(!std::ranges::contains(order_, tab_id));
+  CHECK_GE(index, 0);
+  CHECK_LE(static_cast<size_t>(index), order_.size());
+  order_.insert(order_.begin() + index, tab_id);
   focused_.insert(focused_.begin(), tab_id);
 }
 
 void DeskTabs::Remove(int tab_id) {
-  CHECK_EQ(std::erase(created_, tab_id), 1u);
+  CHECK_EQ(std::erase(order_, tab_id), 1u);
   CHECK_EQ(std::erase(focused_, tab_id), 1u);
 }
 
@@ -102,9 +135,9 @@ std::optional<int> DeskTabs::Active() const {
 }
 
 int DeskTabs::IndexOf(int tab_id) const {
-  const auto found = std::ranges::find(created_, tab_id);
-  CHECK(found != created_.end());
-  return static_cast<int>(std::distance(created_.begin(), found));
+  const auto found = std::ranges::find(order_, tab_id);
+  CHECK(found != order_.end());
+  return static_cast<int>(std::distance(order_.begin(), found));
 }
 
 DeskTabQuery::DeskTabQuery() = default;

@@ -1,0 +1,19 @@
+[package]
+name = "domicile-browser-history"
+description = "Reads the browsing history of the other Chromium-based browsers on the computer, which the History app imports."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# Reads Chrome's `History` database. Bundled, so it needs no system SQLite.
+rusqlite.workspace = true
+# `Local State`, which names each profile.
+serde_json.workspace = true
+# The private copy of a database its browser holds locked.
+tempfile.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -22,6 +22,12 @@ const child = (id: number, properties: object, children: unknown[] = []) => ({
   value: [id, properties, children],
 });
 
+/** `GetLayout` of a menu holding `children`. */
+const layoutOf = (children: unknown[]): DbusBody => ({
+  body: [7, [0, {}, children]],
+  signature: "u(ia{sv}av)",
+});
+
 /** `GetLayout` of a libappindicator item, as the compositor writes it. */
 const recorded = (label: string): DbusBody => ({
   body: [
@@ -301,6 +307,56 @@ describe("watchMenu", () => {
       const menu = watchMenu(bus.system, MENU, heard.on);
 
       expect(await heard.next()).toStrictEqual(Err(unknown));
+      await bus.send(signal("LayoutUpdated", [8, 0]));
+      expect(await heard.next()).toStrictEqual(Ok(parsed("Open", 0)));
+      menu.stop();
+    });
+
+    it("reads a type and a toggle it does not know as a plain item", async () => {
+      const bus = fakeBus([
+        Ok(
+          layoutOf([
+            child(1, {
+              label: { signature: "s", value: "Account" },
+              "toggle-type": { signature: "s", value: "x-vendor-switch" },
+              type: { signature: "s", value: "x-vendor-title" },
+            }),
+          ]),
+        ),
+      ]);
+      const heard = reports();
+
+      const menu = watchMenu(bus.system, MENU, heard.on);
+
+      expect(await heard.next()).toStrictEqual(
+        Ok([
+          Entry.Item({
+            enabled: true,
+            icon: undefined,
+            id: 1,
+            image: undefined,
+            label: "Account",
+            mnemonic: undefined,
+            submenu: undefined,
+            toggle: undefined,
+          }),
+        ]),
+      );
+      menu.stop();
+    });
+
+    it("reports a layout it cannot parse and keeps listening", async () => {
+      const bus = fakeBus([
+        Ok(layoutOf([child(1, { label: { signature: "i", value: 7 } })])),
+        Ok(recorded("_Open")),
+      ]);
+      const heard = reports();
+
+      const menu = watchMenu(bus.system, MENU, heard.on);
+
+      expect((await heard.next()).mapErr(({ kind }) => kind)).toStrictEqual(
+        Err(SystemErrorKind.Other),
+      );
       await bus.send(signal("LayoutUpdated", [8, 0]));
       expect(await heard.next()).toStrictEqual(Ok(parsed("Open", 0)));
       menu.stop();

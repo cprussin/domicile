@@ -14,8 +14,10 @@ domicile open --app .vite/app/history.js
   150 pages at a time with infinite scroll.
 - Search (`/` or Ctrl+F), a calendar, a site filter, row menus, check boxes with Shift ranges, keyboard
   navigation, "Clear browsing data" and per-site cookie clearing.
+- "Import" copies the history of another browser's profile, and takes imported
+  visits out again.
 - Reloads the rows on screen when the window regains focus or is shown, and
-  after its own removals. The host sends no events.
+  after its own changes. The host doesn't say when the history changes.
 - Follows `prefers-color-scheme` and `prefers-reduced-motion`, which Domicile
   sets from the desktop, and the desktop's accent color and contrast
   (`followPortalAppearance`), live.

@@ -39,7 +39,12 @@ export const installedName = (manifest: Manifest): string => {
 
 /** The fields of a shell package's `package.json` read here. */
 const shellManifestSchema = z.looseObject({
-  domicile: z.looseObject({ shell: z.string().min(1) }).optional(),
+  domicile: z
+    .looseObject({
+      origins: z.array(z.string()).default([]),
+      shell: z.string().min(1).optional(),
+    })
+    .optional(),
 });
 
 /**
@@ -49,3 +54,11 @@ const shellManifestSchema = z.looseObject({
  */
 export const prebuiltOf = (text: string): string | undefined =>
   shellManifestSchema.parse(JSON.parse(text)).domicile?.shell;
+
+/**
+ * The origins a `package.json` lets its shell's page load from, as in
+ * `"domicile": { "origins": ["https://api.example.com"] }`. `domicile` checks
+ * that each is one.
+ */
+export const originsOf = (text: string): readonly string[] =>
+  shellManifestSchema.parse(JSON.parse(text)).domicile?.origins ?? [];

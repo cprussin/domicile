@@ -15,6 +15,7 @@ import type { InhibitorAction } from "../inhibitor-action";
 import { wireInhibitorAction } from "../inhibitor-action";
 import type { KeymapChoice, Keymaps } from "../keymap-choice";
 import { wireKeymapChoice } from "../keymap-choice";
+import type { FilledLogin, LoginForm } from "../login-form";
 import type { KnownAgents } from "../portal";
 import type { PreviewedWindow } from "../previewed-window";
 import { PreviewedWindowKind } from "../previewed-window";
@@ -244,6 +245,21 @@ export type System = {
    * page listening hears every refusal. Allowed while the desktop is locked.
    */
   unlockRefusals: () => Promise<Result<Listening<UnlockRefused>, SystemError>>;
+  /**
+   * Find where a login goes in client window `appId`, for a password manager
+   * to fill, or `None` in a window that asks for none. Read from the
+   * app's accessibility tree, so an app without one fails.
+   */
+  loginForm: (appId: string) => Promise<Result<Option<LoginForm>, SystemError>>;
+  /**
+   * Type a login in the fields {@link System.loginForm} named in window
+   * `appId`, replacing what they hold. A password goes only in a field that
+   * hides its text.
+   */
+  fillLogin: (
+    appId: string,
+    login: FilledLogin,
+  ) => Promise<Result<"set", SystemError>>;
   /**
    * Replace the `xdg_toplevel` states the shell set on window `appId`, and
    * configure it. States last until the shell replaces them, across reloads.
@@ -482,6 +498,17 @@ export const system = (host: SystemHost): System => {
           ? someIfSet(reply.argv)
           : unexpected(reply),
       ),
+    fillLogin: (appId, { username, password }) =>
+      oneShot(
+        calls,
+        {
+          app_id: appId,
+          call: "fill_login",
+          ...(password === undefined ? {} : { password }),
+          ...(username === undefined ? {} : { username }),
+        },
+        (reply) => (reply.kind === "set" ? "set" : unexpected(reply)),
+      ),
     forgetAgent: (agent) =>
       oneShot(calls, { agent, call: "forget_agent" }, (reply) =>
         reply.kind === "set" ? "set" : unexpected(reply),
@@ -528,6 +555,10 @@ export const system = (host: SystemHost): System => {
               })),
             }
           : unexpected(event),
+      ),
+    loginForm: (appId) =>
+      oneShot(calls, { app_id: appId, call: "login_form" }, (reply) =>
+        reply.kind === "login_form" ? loginFormOf(reply) : unexpected(reply),
       ),
     openers: (path) =>
       oneShot(calls, { call: "openers", path }, (reply) =>
@@ -1119,6 +1150,12 @@ const wirePreviewedWindow = (
       return { id: window.id, type: "browser" };
   }
 };
+
+/** The fields a `login_form` reply names, or none without any. */
+const loginFormOf = ({ username, password }: LoginForm): Option<LoginForm> =>
+  username === undefined && password === undefined
+    ? None()
+    : Some({ password, username });
 
 /** Where a screenshot call's reply says the screenshot went. */
 const keptOf = (reply: Reply): ScreenshotKept => {

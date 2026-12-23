@@ -56,6 +56,7 @@ import {
   createPowerSaveBlocker,
 } from "./electron/power.ts";
 import { createProtocols } from "./electron/protocol.ts";
+import { createRendererModules } from "./electron/renderer-modules.ts";
 import { createSafeStorage, selectBackend } from "./electron/safe-storage.ts";
 import { createSchemeRegistration } from "./electron/schemes.ts";
 import type { ListedDisplay } from "./electron/screen.ts";
@@ -215,11 +216,25 @@ export const prepareApp = async (
     engine.events.on("refused", (why) =>
       fail(`the engine refused a request: ${why}`),
     );
+    const clipboard = createClipboard({ run: runCommandSync });
+    const shell = createShell(runCommand, {
+      ringBell: () => ringBell(waylandSocket(env)),
+      trash: createTrash({
+        homeTrash: join(
+          env.XDG_DATA_HOME ?? join(home, ".local/share"),
+          "Trash",
+        ),
+        now: () => new Date(),
+        uid: userInfo().uid,
+      }),
+    });
     const { ipcMain, ...ipc } = createIpcMain();
     const protocols = createProtocols(engine.send, network);
     engine.events.on("protocol", (request) => {
       void protocols.answer(request);
     });
+    engine.events.on("protocolTaken", protocols.taken);
+    engine.events.on("protocolCanceled", protocols.canceled);
     const webRequests = createWebRequests(engine.send, (window) =>
       webContentsOf(window),
     );
@@ -322,6 +337,7 @@ export const prepareApp = async (
       BrowserView,
       BrowserWindow,
       ImageView,
+      takeWindowNumber,
       View,
       WebContents,
       WebContentsView,
@@ -332,7 +348,7 @@ export const prepareApp = async (
     } = createBrowserWindow(
       engine,
       app,
-      ipc,
+      { ...ipc, modules: createRendererModules({ clipboard, shell }) },
       session,
       {
         applicationMenu: Menu.getApplicationMenu,
@@ -354,6 +370,8 @@ export const prepareApp = async (
     engine.events.on("window", (event) => {
       if (event.type === "message_box_answered") {
         messageBoxes.hear(event);
+      } else if (event.type === "close_asked") {
+        messageBoxes.closeAsked(event.window);
       }
     });
     const desktopState = subscribeDesktop();
@@ -379,21 +397,20 @@ export const prepareApp = async (
       BrowserView,
       BrowserWindow,
       ClipboardItem,
-      clipboard: createClipboard({ run: runCommandSync }),
+      clipboard,
       contentTracing: createContentTracing(tmpdir),
       crashReporter: createCrashReporter(),
       desktopCapturer,
       dialog: createDialog({
         askMessageBox: async (window, options) => {
           const over = boxWindow(window, BaseWindow);
-          if (over === undefined) {
-            // Electron shows it on its own; the engine shows boxes only
-            // over a page.
-            return fail(
-              `${app.getName()} shows a message box before any of its windows has a page, which Domicile's engine can't show yet`,
-            );
-          }
-          return await messageBoxes.ask(over, options);
+          return over === undefined
+            ? await messageBoxes.askAlone(
+                takeWindowNumber(),
+                app.getName(),
+                options,
+              )
+            : await messageBoxes.ask(over, options);
         },
         choose: desktop.choose,
         chooseSync: desktop.chooseSync,
@@ -459,17 +476,7 @@ export const prepareApp = async (
       }),
       screen: createScreen(listDisplays, desktopState.displays),
       session,
-      shell: createShell(runCommand, {
-        ringBell: () => ringBell(waylandSocket(env)),
-        trash: createTrash({
-          homeTrash: join(
-            env.XDG_DATA_HOME ?? join(home, ".local/share"),
-            "Trash",
-          ),
-          now: () => new Date(),
-          uid: userInfo().uid,
-        }),
-      }),
+      shell,
       systemPreferences,
       TouchBar,
       Tray: createTray({

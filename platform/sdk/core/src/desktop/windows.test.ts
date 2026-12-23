@@ -117,6 +117,31 @@ describe("windows", () => {
     ]);
   });
 
+  it("finds and fills a login through the compositor", () => {
+    const fake = new FakeDomicileHost();
+    const never = () => {
+      /* never answered */
+    };
+    const { windows } = desktop(fake.host);
+    windows.loginForm("1").catch(never);
+    windows
+      .fillLogin("1", { username: { field: ":1.7/user", value: "alex" } })
+      .catch(never);
+
+    expect(fake.calls).toStrictEqual([
+      ["callSystem", 1, JSON.stringify({ app_id: "1", call: "login_form" })],
+      [
+        "callSystem",
+        2,
+        JSON.stringify({
+          app_id: "1",
+          call: "fill_login",
+          username: { field: ":1.7/user", value: "alex" },
+        }),
+      ],
+    ]);
+  });
+
   describe("events", () => {
     it("says the list changed until unsubscribed", () => {
       const fake = new FakeDomicileHost();

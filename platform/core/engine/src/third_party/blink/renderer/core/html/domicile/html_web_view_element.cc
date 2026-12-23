@@ -12,6 +12,7 @@
 #include "base/logging.h"
 #include "base/task/single_thread_task_runner.h"
 #include "components/domicile/common/web_view_names.h"
+#include "components/domicile/mojom/page_login.mojom-blink.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "third_party/blink/public/common/page/page_zoom.h"
 #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
@@ -20,8 +21,13 @@
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_history.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_blocked_popup.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_history_entry.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_login.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_login_form.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_login_request.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_media_device.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_domicile_media_devices.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_page_outlines.h"
+#include "third_party/blink/renderer/bindings/core/v8/v8_domicile_pointed_element.h"
 #include "third_party/blink/renderer/bindings/core/v8/v8_keyboard_event_init.h"
 #include "third_party/blink/renderer/core/dom/events/event.h"
 #include "third_party/blink/renderer/core/event_type_names.h"
@@ -38,7 +44,9 @@
 #include "third_party/blink/renderer/core/html/domicile/domicile_external_app_event.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_file_chooser_event.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_identity_event.h"
+#include "third_party/blink/renderer/core/html/domicile/domicile_page_elements.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_permission_request_event.h"
+#include "third_party/blink/renderer/core/html/domicile/domicile_pick_event.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_picker_event.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_prompt_event.h"
 #include "third_party/blink/renderer/core/html/domicile/domicile_sign_in_event.h"
@@ -111,6 +119,10 @@ constexpr char kContentSizeChangeEvent[] = "domicile-content-size-change";
 constexpr char kPageFullscreenChangeEvent[] =
     "domicile-page-fullscreen-change";
 constexpr char kWakeLockChangeEvent[] = "domicile-wake-lock-change";
+constexpr char kPickHoverEvent[] = "domicile-pick-hover";
+constexpr char kOutlinesEvent[] = "domicile-outlines";
+// An element was picked. See domicile_pick_event.h.
+constexpr char kPickEvent[] = "domicile-pick";
 constexpr char kRenderProcessChangeEvent[] = "domicile-render-process-change";
 constexpr char kPageFailureChangeEvent[] = "domicile-page-failure-change";
 
@@ -301,6 +313,10 @@ void HTMLWebViewElement::RemovedFrom(ContainerNode& insertion_point) {
     target_url_ = g_empty_string;
     tooltip_ = g_empty_string;
     UpdatePointerListener();
+    picking_ = false;
+    outlined_selector_ = String();
+    pick_hover_.reset();
+    outlines_ = domicile::mojom::blink::PageOutlines::New();
   }
 }
 
@@ -390,6 +406,16 @@ void HTMLWebViewElement::RequestGuest(bool rendered) {
                      hasAttribute(AtomicString(kPrivateAttr)), Profile(),
                      Partition());
   SendUnseen();
+  SendPicking();
+}
+
+void HTMLWebViewElement::SendPicking() {
+  if (picking_) {
+    guest_->StartPicking();
+  }
+  if (!outlined_selector_.empty()) {
+    guest_->Outline({}, outlined_selector_);
+  }
 }
 
 void HTMLWebViewElement::SendUnseen() {
@@ -944,6 +970,227 @@ ScriptPromise<IDLBoolean> HTMLWebViewElement::clickMatch(
   return promise;
 }
 
+ScriptPromise<IDLNullable<DomicilePointedElement>>
+HTMLWebViewElement::elementAt(ScriptState* script_state,
+                              double x,
+                              double y,
+                              ExceptionState& exception_state) {
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<
+      ScriptPromiseResolver<IDLNullable<DomicilePointedElement>>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  guest_->ElementAt(
+      gfx::PointF(x, y),
+      mojo::WrapCallbackWithDropHandler(
+          BindOnce(&SettlePointedElement, WrapPersistent(resolver)),
+          BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
+  return promise;
+}
+
+ScriptPromise<IDLNullable<DomicilePointedElement>>
+HTMLWebViewElement::elementFor(ScriptState* script_state,
+                               const String& ref,
+                               ExceptionState& exception_state) {
+  const std::optional<int32_t> id = ElementRefFrom(ref);
+  if (!id.has_value()) {
+    exception_state.ThrowTypeError(
+        "\"" + ref + "\" is no element of the page's main document.");
+    return EmptyPromise();
+  }
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<
+      ScriptPromiseResolver<IDLNullable<DomicilePointedElement>>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  guest_->ElementFor(
+      *id, mojo::WrapCallbackWithDropHandler(
+               BindOnce(&SettlePointedElement, WrapPersistent(resolver)),
+               BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
+  return promise;
+}
+
+void HTMLWebViewElement::startPicking(ExceptionState& exception_state) {
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return;
+  }
+  picking_ = true;
+  guest_->StartPicking();
+}
+
+void HTMLWebViewElement::stopPicking() {
+  picking_ = false;
+  if (guest_.is_bound()) {
+    guest_->StopPicking();
+  }
+}
+
+DomicilePointedElement* HTMLWebViewElement::pickHover() const {
+  return pick_hover_ ? PointedElementFrom(*pick_hover_) : nullptr;
+}
+
+// The selector is parsed here first, as countMatches() parses it.
+void HTMLWebViewElement::outline(const Vector<String>& refs,
+                                 const String& selector,
+                                 ExceptionState& exception_state) {
+  if (!selector.empty()) {
+    GetDocument().QuerySelector(AtomicString(selector), exception_state);
+    if (exception_state.HadException()) {
+      return;
+    }
+  }
+  if (refs.size() > domicile::mojom::blink::kMaxOutlinedElements) {
+    exception_state.ThrowTypeError("Too many elements to outline.");
+    return;
+  }
+  Vector<int32_t> ids;
+  for (const String& ref : refs) {
+    const std::optional<int32_t> id = ElementRefFrom(ref);
+    if (!id.has_value()) {
+      exception_state.ThrowTypeError(
+          "\"" + ref + "\" is no element of the page's main document.");
+      return;
+    }
+    ids.push_back(*id);
+  }
+  // Stopping is never refused: an unloaded page has no guest until it is shown,
+  // and would be outlined then.
+  if (ids.empty() && selector.empty()) {
+    outlined_selector_ = String();
+    if (guest_.is_bound()) {
+      guest_->Outline({}, g_empty_string);
+    }
+    return;
+  }
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return;
+  }
+  outlined_selector_ = selector;
+  guest_->Outline(ids, selector);
+}
+
+DomicilePageOutlines* HTMLWebViewElement::outlines() const {
+  return PageOutlinesFrom(*outlines_);
+}
+
+namespace {
+
+void ResolveLoginForm(
+    ScriptPromiseResolver<IDLNullable<DomicileLoginForm>>* resolver,
+    domicile::mojom::blink::WebViewLoginFormPtr form) {
+  DomicileLoginForm* found = nullptr;
+  if (form) {
+    found = DomicileLoginForm::Create();
+    found->setUrl(form->url.GetString());
+    found->setUsername(form->username);
+    found->setPassword(form->password);
+  }
+  resolver->Resolve(found);
+}
+
+void ResolveLogin(ScriptPromiseResolver<IDLNullable<DomicileLogin>>* resolver,
+                  domicile::mojom::blink::PageLoginValuesPtr values) {
+  DomicileLogin* login = nullptr;
+  if (values) {
+    login = DomicileLogin::Create();
+    login->setUsername(values->username);
+    login->setPassword(values->password);
+  }
+  resolver->Resolve(login);
+}
+
+void ResolveFilled(ScriptPromiseResolver<IDLBoolean>* resolver, bool filled) {
+  resolver->Resolve(filled);
+}
+
+}  // namespace
+
+ScriptPromise<IDLNullable<DomicileLoginForm>> HTMLWebViewElement::loginForm(
+    ScriptState* script_state,
+    ExceptionState& exception_state) {
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<
+      ScriptPromiseResolver<IDLNullable<DomicileLoginForm>>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  guest_->FindLogin(mojo::WrapCallbackWithDropHandler(
+      BindOnce(&ResolveLoginForm, WrapPersistent(resolver)),
+      BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
+  return promise;
+}
+
+ScriptPromise<IDLBoolean> HTMLWebViewElement::fillLogin(
+    ScriptState* script_state,
+    const DomicileLogin* login,
+    ExceptionState& exception_state) {
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return EmptyPromise();
+  }
+  auto* resolver = MakeGarbageCollected<ScriptPromiseResolver<IDLBoolean>>(
+      script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  // A null String is mojom's null.
+  guest_->FillLogin(login->hasUsername() ? login->username() : String(),
+                    login->hasPassword() ? login->password() : String(),
+                    mojo::WrapCallbackWithDropHandler(
+                        BindOnce(&ResolveFilled, WrapPersistent(resolver)),
+                        BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
+  return promise;
+}
+
+ScriptPromise<IDLNullable<DomicileLogin>> HTMLWebViewElement::askForLogin(
+    ScriptState* script_state,
+    const DomicileLoginRequest* request,
+    ExceptionState& exception_state) {
+  const KURL url(request->url());
+  if (!url.IsValid() || !url.ProtocolIs("https")) {
+    exception_state.ThrowTypeError("A login form's address must be https.");
+    return EmptyPromise();
+  }
+  if (!request->hasUsername() && !request->hasPassword()) {
+    exception_state.ThrowTypeError(
+        "A login form must have a username or a password.");
+    return EmptyPromise();
+  }
+  if (!guest_.is_bound()) {
+    exception_state.ThrowDOMException(DOMExceptionCode::kInvalidStateError,
+                                      "This <webview> has no page yet.");
+    return EmptyPromise();
+  }
+  auto* resolver =
+      MakeGarbageCollected<ScriptPromiseResolver<IDLNullable<DomicileLogin>>>(
+          script_state, exception_state.GetContext());
+  auto promise = resolver->Promise();
+  guest_->AskForLogin(
+      domicile::mojom::blink::WebViewLoginRequest::New(
+          url, request->title(),
+          request->hasUsername() ? request->username() : String(),
+          request->hasPassword() ? request->password() : String(),
+          request->submit(), request->style()),
+      mojo::WrapCallbackWithDropHandler(
+          BindOnce(&ResolveLogin, WrapPersistent(resolver)),
+          BindOnce(&RejectUnanswered, WrapPersistent(resolver))));
+  return promise;
+}
+
 // State updates store the new value before dispatching, so handlers read it.
 void HTMLWebViewElement::HistoryChanged(bool can_go_back, bool can_go_forward) {
   can_go_back_ = can_go_back;
@@ -1048,6 +1295,16 @@ void HTMLWebViewElement::Replaced(bool unloaded) {
   if (!privacy_site_.empty()) {
     SitePrivacyChanged(nullptr);
   }
+  if (pick_hover_) {
+    SetPickHover(nullptr);
+  }
+  if (!outlines_->elements.empty() || outlines_->total > 0) {
+    SetOutlines(domicile::mojom::blink::PageOutlines::New());
+  }
+  // A handler of these may have removed this element.
+  if (!isConnected()) {
+    return;
+  }
   shows_when_rendered_ = unloaded && !IsRendered();
   // A listener for one of the events above may have removed this. It asks for
   // the page when it is inserted again.
@@ -1143,6 +1400,40 @@ void HTMLWebViewElement::WakeLockChanged(bool held) {
   wake_lock_ = held;
 
   DispatchEvent(*Event::CreateBubble(AtomicString(kWakeLockChangeEvent)));
+}
+
+void HTMLWebViewElement::PickHoverChanged(
+    domicile::mojom::blink::PointedElementPtr element,
+    PickHoverChangedCallback callback) {
+  SetPickHover(std::move(element));
+  std::move(callback).Run();
+}
+
+void HTMLWebViewElement::SetPickHover(
+    domicile::mojom::blink::PointedElementPtr element) {
+  pick_hover_ = std::move(element);
+
+  DispatchEvent(*Event::CreateBubble(AtomicString(kPickHoverEvent)));
+}
+
+void HTMLWebViewElement::Picked(
+    domicile::mojom::blink::PointedElementPtr element) {
+  DispatchEvent(*MakeGarbageCollected<DomicilePickEvent>(
+      AtomicString(kPickEvent), std::move(element)));
+}
+
+void HTMLWebViewElement::OutlinesChanged(
+    domicile::mojom::blink::PageOutlinesPtr outlines,
+    OutlinesChangedCallback callback) {
+  SetOutlines(std::move(outlines));
+  std::move(callback).Run();
+}
+
+void HTMLWebViewElement::SetOutlines(
+    domicile::mojom::blink::PageOutlinesPtr outlines) {
+  outlines_ = std::move(outlines);
+
+  DispatchEvent(*Event::CreateBubble(AtomicString(kOutlinesEvent)));
 }
 
 void HTMLWebViewElement::RenderProcessChanged(
@@ -1530,6 +1821,10 @@ void HTMLWebViewElement::SitePrivacyChanged(
           .url = popup->url.GetString(),
           .reason = domicile::WebViewPopupBlockReasonName(popup->reason)});
     }
+    hidden_elements_.clear();
+    for (const auto& element : privacy->hidden_elements) {
+      hidden_elements_.emplace_back(element->selector, element->name);
+    }
   } else {
     privacy_site_ = g_empty_string;
     block_ads_and_trackers_ = g_empty_string;
@@ -1538,6 +1833,7 @@ void HTMLWebViewElement::SitePrivacyChanged(
     privacy_protections_.clear();
     privacy_protections_set_for_.clear();
     blocked_popups_.clear();
+    hidden_elements_.clear();
   }
 
   DispatchEvent(*Event::CreateBubble(AtomicString(kSitePrivacyChangeEvent)));
@@ -1597,6 +1893,46 @@ void HTMLWebViewElement::openBlockedPopup(int32_t id) {
   if (guest_.is_bound()) {
     guest_->OpenBlockedPopup(id);
   }
+}
+
+// The browser reports the result in SitePrivacyChanged. The selector is parsed
+// here first, as countMatches() parses it.
+void HTMLWebViewElement::hideElement(const String& selector,
+                                     const String& name,
+                                     ExceptionState& exception_state) {
+  GetDocument().QuerySelector(AtomicString(selector), exception_state);
+  if (exception_state.HadException()) {
+    return;
+  }
+  // The page's stylesheet leaves out a selector that could end its rule
+  // (CosmeticStylesheetOf).
+  if (selector.contains('{') || selector.contains('}')) {
+    exception_state.ThrowDOMException(
+        DOMExceptionCode::kSyntaxError,
+        "A selector to hide by must have its braces escaped.");
+    return;
+  }
+  // Only a guest reports a site, so a guest exists past this.
+  if (privacy_site_.empty()) {
+    exception_state.ThrowDOMException(
+        DOMExceptionCode::kInvalidStateError,
+        "This page is not a website, which nothing can be hidden on.");
+    return;
+  }
+  CHECK(guest_.is_bound());
+  guest_->HideElement(selector, name);
+}
+
+void HTMLWebViewElement::showElement(const String& selector,
+                                     ExceptionState& exception_state) {
+  if (privacy_site_.empty()) {
+    exception_state.ThrowDOMException(
+        DOMExceptionCode::kInvalidStateError,
+        "This page is not a website, which hides nothing.");
+    return;
+  }
+  CHECK(guest_.is_bound());
+  guest_->ShowElement(selector);
 }
 
 // As setBlockAdsAndTrackers: the browser reports the result.

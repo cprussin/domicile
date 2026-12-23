@@ -80,6 +80,7 @@ const dialog = (
 const browserWindow = (title: string): BrowserWindow => ({
   agent: undefined,
   appId: "",
+  extensionWindow: undefined,
   height: 0,
   id: title,
   ignoresPointer: false,
@@ -88,6 +89,7 @@ const browserWindow = (title: string): BrowserWindow => ({
   isDiscarded: false,
   isHidden: false,
   isPrivate: false,
+  isShared: false,
   menu: undefined,
   menuBarAutoHide: false,
   menuBarVisible: true,
@@ -95,6 +97,7 @@ const browserWindow = (title: string): BrowserWindow => ({
   opener: undefined,
   parent: undefined,
   partition: "",
+  pid: undefined,
   popupMenu: undefined,
   popupWindow: undefined,
   profile: "default",

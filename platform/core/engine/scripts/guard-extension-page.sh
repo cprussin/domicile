@@ -18,10 +18,10 @@
 # go to the page with focus.
 #
 # WHAT IT ASSERTS. Ctrl+Shift+L, the fixture's and one of Chrome's, in the default profile's page,
-# with a shell that does nothing about extensions' keys (and Ctrl+Shift+U asks
-# for the action's popup): the command reaches
+# with a shell that does nothing about extensions' keys: the command reaches
 # that profile's service worker, and the page, which cancels every key, hears
-# nothing. The same in the work profile's. In the private profile's page, where
+# nothing. Ctrl+Shift+Y, which the config gives the action, asks for its popup.
+# FILL does the same in the work profile's. In the private profile's page, where
 # the fixture is off, the page hears the key. Then the shell listens for
 # `extensioncommandpressed` and runs nothing: the key in the default page names
 # the command to it, and the command does not run. A right click in the
@@ -57,7 +57,9 @@ NEGATIVE="${NEGATIVE:-0}"
 # holds it, and the keys below, to the commands guard's.
 readonly ID="cobncddhpfhclknjbapgflpohofecjhg"
 readonly FILL="Ctrl+Shift+L"
-readonly ACTION="Ctrl+Shift+U"
+# What the config gives the fixture's action, in place of the key its manifest
+# suggests.
+readonly ACTION="Ctrl+Shift+Y"
 readonly ITEM="Page item"
 
 # FILL as a key event.
@@ -133,7 +135,8 @@ PORT="$(served_port "$HTTP_LOG")" || {
 if [ "$NEGATIVE" = "1" ]; then
   NAMED=()
 else
-  NAMED=(--unpacked "$EXTENSION")
+  NAMED=(--unpacked "$EXTENSION" --settings
+    "{\"$ID\": {\"commands\": {\"_execute_action\": \"$ACTION\"}}}")
 fi
 PROFILES="{\"profiles\": [\
 {\"id\": \"default\", \"name\": \"Default\", \"color\": \"#0d9488\", \
@@ -217,7 +220,7 @@ rm -f "$INPUT_LOG"
 focus 0 default
 press
 # ACTION, as a key event.
-press KeyU U 22 85
+press KeyY Y 21 89
 if [ "$NEGATIVE" != "1" ]; then
   focus 1 work
   wait_for_line "$TRIES" '"GUARD badge at=work text=ready"' "$ENGINE_LOG" ||

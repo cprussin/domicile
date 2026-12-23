@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a test refuses a plane past its memory
+
+GbmDevice checks that a client's first plane ends inside its memory, but
+only on a real GPU device, which no test has. The arithmetic is now a
+function of its own, PlaneEndsInMemory. Its test is in the DRM platform's
+gbm_unittests, which ozone_unittests links and CI runs; gfx_unittests,
+where gbm_util's own tests are, it does not.
+---
+ ui/gfx/linux/gbm_util.cc       | 11 +++++++++++
+ ui/gfx/linux/gbm_util.h        |  7 +++++++
+ ui/gfx/linux/gbm_wrapper.cc    |  8 +++-----
+ ui/ozone/platform/drm/BUILD.gn |  1 +
+ 4 files changed, 22 insertions(+), 5 deletions(-)
+
+diff --git a/ui/gfx/linux/gbm_util.cc b/ui/gfx/linux/gbm_util.cc
+index 009ea9d..f23bfb3 100644
+--- a/ui/gfx/linux/gbm_util.cc
++++ b/ui/gfx/linux/gbm_util.cc
+@@ -5,6 +5,7 @@
+ #include "ui/gfx/linux/gbm_util.h"
+ 
+ #include "base/notreached.h"
++#include "base/numerics/checked_math.h"
+ #include "ui/gfx/linux/gbm_defines.h"
+ 
+ namespace ui {
+@@ -101,4 +102,14 @@ std::vector<uint64_t> SelectGbmModifiers(
+   return {};
+ }
+ 
++bool PlaneEndsInMemory(uint64_t offset,
++                       uint32_t stride,
++                       int height,
++                       uint64_t size) {
++  base::CheckedNumeric<uint64_t> end = stride;
++  end *= height;
++  end += offset;
++  return end.IsValid() && end.ValueOrDie() <= size;
++}
++
+ }  // namespace ui
+diff --git a/ui/gfx/linux/gbm_util.h b/ui/gfx/linux/gbm_util.h
+index 85dbfb4..d3617c0 100644
+--- a/ui/gfx/linux/gbm_util.h
++++ b/ui/gfx/linux/gbm_util.h
+@@ -42,6 +42,13 @@ std::vector<uint64_t> SelectGbmModifiers(
+         const std::vector<uint64_t>&)> probe,
+     base::FunctionRef<void(uint64_t)> on_rejected);
+ 
++// Domicile's engine fork: whether a plane of `height` rows, `stride` bytes
++// each, that starts at `offset` ends within its memory's `size` bytes.
++bool PlaneEndsInMemory(uint64_t offset,
++                       uint32_t stride,
++                       int height,
++                       uint64_t size);
++
+ }  // namespace ui
+ 
+ #endif  // UI_GFX_LINUX_GBM_UTIL_H_
+diff --git a/ui/gfx/linux/gbm_wrapper.cc b/ui/gfx/linux/gbm_wrapper.cc
+index 1ecb81f..eab7c35 100644
+--- a/ui/gfx/linux/gbm_wrapper.cc
++++ b/ui/gfx/linux/gbm_wrapper.cc
+@@ -454,11 +454,9 @@ class Device final : public ui::GbmDevice {
+     if (handle.planes[0].offset != 0u) {
+       const gfx::NativePixmapPlane& plane = handle.planes[0];
+       const off_t memory = lseek(plane.fd.get(), 0, SEEK_END);
+-      base::CheckedNumeric<uint64_t> end = plane.stride;
+-      end *= size.height();
+-      end += plane.offset;
+-      if (memory < 0 || !end.IsValid() ||
+-          end.ValueOrDie() > static_cast<uint64_t>(memory)) {
++      if (memory < 0 ||
++          !PlaneEndsInMemory(plane.offset, plane.stride, size.height(),
++                             static_cast<uint64_t>(memory))) {
+         LOG(ERROR) << "Unsupported handle: its first plane starts at "
+                    << plane.offset << " and ends past its memory's " << memory
+                    << " bytes";
+diff --git a/ui/ozone/platform/drm/BUILD.gn b/ui/ozone/platform/drm/BUILD.gn
+index d6d98f7..651498b 100644
+--- a/ui/ozone/platform/drm/BUILD.gn
++++ b/ui/ozone/platform/drm/BUILD.gn
+@@ -320,6 +320,7 @@ source_set("gbm_unittests") {
+     "domicile/edid_name_unittest.cc",
+     "domicile/drm_framebuffer_opaque_unittest.cc",
+     "domicile/gbm_pixmap_scanout_unittest.cc",
++    "domicile/gbm_plane_unittest.cc",
+     "gpu/drm_device_unittest.cc",
+     "gpu/drm_gpu_display_manager_unittest.cc",
+     "gpu/drm_gpu_util_unittest.cc",

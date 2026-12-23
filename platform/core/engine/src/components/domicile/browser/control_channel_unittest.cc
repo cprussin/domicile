@@ -4,7 +4,6 @@
 #include "components/domicile/browser/control_channel.h"
 
 #include <map>
-#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -28,16 +27,14 @@
 #include "base/time/time.h"
 #include "components/domicile/browser/desk_faults.h"
 #include "components/domicile/browser/desk_pointer_hiding.h"
-#include "components/domicile/browser/line_framer.h"
+#include "components/domicile/browser/page_drag.h"
 #include "components/domicile/browser/shell_swap.h"
+#include "components/domicile/browser/socket_peer_unittest_util.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
-#include "net/base/io_buffer.h"
 #include "net/base/net_errors.h"
-#include "net/socket/stream_socket.h"
 #include "net/socket/unix_domain_server_socket_posix.h"
-#include "net/traffic_annotation/network_traffic_annotation.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "ui/base/cursor/domicile/desk_cursor_image.h"
 #include "ui/base/cursor/domicile/desk_cursor_theme.h"
@@ -267,11 +264,6 @@ class FakeClient : public mojom::ControlChannelClient {
   mojo::Receiver<mojom::ControlChannelClient> receiver_{this};
 };
 
-// The result of a net call that may finish now or later.
-int Settle(int result, base::test::TestFuture<int>& later) {
-  return result == net::ERR_IO_PENDING ? later.Get() : result;
-}
-
 class ControlChannelTest : public testing::Test {
  protected:
   void SetUp() override {
@@ -293,10 +285,7 @@ class ControlChannelTest : public testing::Test {
                        cursor_theme_.GetRepeatingCallback(),
                        force_dark_.GetRepeatingCallback(), Page{});
 
-    base::test::TestFuture<int> accepted;
-    ASSERT_EQ(
-        Settle(server_.Accept(&compositor_, accepted.GetCallback()), accepted),
-        net::OK);
+    compositor_.Accept(server_);
   }
 
   void TearDown() override {
@@ -304,47 +293,8 @@ class ControlChannelTest : public testing::Test {
     base::RunLoop().RunUntilIdle();
   }
 
-  // Writes `lines` to the channel as the compositor.
-  void Say(const std::string& lines) {
-    auto buffer = base::MakeRefCounted<net::StringIOBuffer>(lines);
-    base::test::TestFuture<int> written;
-    ASSERT_EQ(Settle(compositor_->Write(buffer.get(), buffer->size(),
-                                        written.GetCallback(),
-                                        MISSING_TRAFFIC_ANNOTATION),
-                     written),
-              buffer->size());
-  }
-
-  // Takes the next compositor's connection, as a compositor started after the
-  // last one exited.
-  void AcceptTheNextCompositor() {
-    base::test::TestFuture<int> accepted;
-    ASSERT_EQ(
-        Settle(server_.Accept(&compositor_, accepted.GetCallback()), accepted),
-        net::OK);
-  }
-
-  // The next line the channel wrote, as the compositor reads it.
-  std::string Heard() {
-    while (lines_.empty()) {
-      auto buffer = base::MakeRefCounted<net::IOBufferWithSize>(4096);
-      base::test::TestFuture<int> read;
-      const int got = Settle(
-          compositor_->Read(buffer.get(), buffer->size(), read.GetCallback()),
-          read);
-      EXPECT_GT(got, 0);
-      if (got <= 0) {
-        return "";
-      }
-      for (std::string& line : framer_.Take(
-               std::string_view(buffer->data(), static_cast<size_t>(got)))) {
-        lines_.push_back(std::move(line));
-      }
-    }
-    std::string line = std::move(lines_.front());
-    lines_.erase(lines_.begin());
-    return line;
-  }
+  void Say(const std::string& lines) { compositor_.Write(lines); }
+  std::string Heard() { return compositor_.ReadLine(); }
 
   base::test::SingleThreadTaskEnvironment task_environment_{
       base::test::TaskEnvironment::MainThreadType::IO};
@@ -353,15 +303,13 @@ class ControlChannelTest : public testing::Test {
       base::BindRepeating(
           [](const net::UnixDomainServerSocket::Credentials&) { return true; }),
       /*use_abstract_namespace=*/false};
-  std::unique_ptr<net::StreamSocket> compositor_;
+  SocketPeer compositor_;
   mojo::Remote<mojom::ControlChannel> control_;
   base::test::TestFuture<std::string> keymap_;
   base::test::TestFuture<std::optional<ui::DeskCursorTheme>> cursor_theme_;
   base::test::TestFuture<std::vector<std::string>> force_dark_;
   std::vector<gfx::RectF> confined_to_;
   FakeClient client_;
-  LineFramer framer_;
-  std::vector<std::string> lines_;
 };
 
 // The compositor answers `hello` with the desk's state, and that answer can
@@ -835,8 +783,8 @@ TEST_F(ControlChannelTest, ACompositorThatHangsUpEndsWhatItHadAndIsReplaced) {
   EXPECT_TRUE(client_.locked_.Wait());
   client_.heard_.clear();
 
-  compositor_.reset();
-  AcceptTheNextCompositor();
+  compositor_.HangUp();
+  compositor_.Accept(server_);
 
   EXPECT_EQ(Heard(), kHello);
   EXPECT_TRUE(client_.replaced_.Wait());
@@ -859,10 +807,10 @@ TEST_F(ControlChannelTest, APageLineWithNoCompositorUpReachesTheNextOne) {
   control_.FlushForTesting();
   EXPECT_EQ(Heard(), kHello);
 
-  compositor_.reset();
+  compositor_.HangUp();
   control_->FocusChrome();
   control_.FlushForTesting();
-  AcceptTheNextCompositor();
+  compositor_.Accept(server_);
 
   EXPECT_EQ(Heard(), kHello);
   EXPECT_EQ(Heard(), R"({"type":"focus_chrome"})");
@@ -918,8 +866,8 @@ TEST_F(ControlChannelTest, ThePointerOnScreenReachesTheCompositor) {
   ui::DeskCursorImageSource::Get().Set(ui::DeskCursorImage());
   EXPECT_EQ(Heard(), R"({"type":"desk_cursor"})");
 
-  compositor_.reset();
-  AcceptTheNextCompositor();
+  compositor_.HangUp();
+  compositor_.Accept(server_);
   EXPECT_EQ(Heard(), kHello);
   EXPECT_EQ(Heard(), R"({"type":"desk_cursor"})");
 
@@ -1089,6 +1037,28 @@ TEST_F(ControlChannelTest, AnAgentsSeatReachesThePage) {
   SetAgentHoldsSink(AgentHoldsSink());
 }
 
+// A compositor that exits takes its agents' seats with it, which the browser
+// hears as no holds and nobody to tell.
+TEST_F(ControlChannelTest, ACompositorThatHangsUpEndsItsAgentsSeats) {
+  base::test::TestFuture<AgentHolds, AgentInputTell> holds;
+  SetAgentHoldsSink(holds.GetRepeatingCallback());
+  control_->SetClient(client_.BindRemote());
+  control_.FlushForTesting();
+  Say("{\"type\":\"seats\",\"seats\":["
+      "{\"id\":\"agent-3\",\"name\":\"Claude Code\",\"holds\":[\"app-2\"],"
+      "\"taken\":[]}]}\n");
+  EXPECT_FALSE(std::get<AgentInputTell>(holds.Take()).is_null());
+
+  compositor_.HangUp();
+  compositor_.Accept(server_);
+
+  const auto [held, tell] = holds.Take();
+  EXPECT_TRUE(held.empty());
+  EXPECT_TRUE(tell.is_null());
+  EXPECT_FALSE(holds.IsReady());
+  SetAgentHoldsSink(AgentHoldsSink());
+}
+
 // Taking a window from an agent, and giving it back, reach the compositor.
 TEST_F(ControlChannelTest, TakingAWindowFromAnAgentReachesTheCompositor) {
   control_->SetClient(client_.BindRemote());
@@ -1160,8 +1130,8 @@ TEST_F(ControlChannelTest, AConfigChangeNoCompositorAnswersIsRefused) {
   EXPECT_EQ(Heard(), R"({"type":"which_config_overrides"})");
   Say("{\"type\":\"config_overrides\",\"overrides\":[]}\n");
 
-  compositor_.reset();
-  AcceptTheNextCompositor();
+  compositor_.HangUp();
+  compositor_.Accept(server_);
   EXPECT_EQ(Heard(), kHello);
   EXPECT_TRUE(client_.replaced_.Wait());
   control_->ChangeConfig(R"({"type":"which_config_overrides"})");
@@ -1221,6 +1191,35 @@ TEST_F(ControlChannelTest, TouchesKeepTheirPointsAndUnsignedTimes) {
     EXPECT_EQ(frame->FindInt("id").has_value(),
               phase != mojom::TouchPhase::kCancel);
   }
+}
+
+TEST_F(ControlChannelTest, ADragSaysWhatItCarriesOnce) {
+  control_->SetClient(client_.BindRemote());
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(), kHello);
+  PageDragContents contents;
+  contents.text = u"hi";
+  CarryPageDrag(std::move(contents));
+
+  // The end of the drag before it.
+  control_->Drag("app", mojom::DragPhase::kDrop, 0, 0);
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(), R"({"app_id":"app","phase":"drop","type":"drag"})");
+  control_->Drag("app", mojom::DragPhase::kMotion, 12.5, 40.5);
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(),
+            R"({"items":[{"data":"aGk=","mime_types":)"
+            R"(["text/plain;charset=utf-8","text/plain"]}],)"
+            R"("type":"drag_contents"})");
+  EXPECT_EQ(Heard(),
+            R"({"app_id":"app","phase":"motion","type":"drag",)"
+            R"("x":12.5,"y":40.5})");
+  control_->Drag("app", mojom::DragPhase::kLeave, 0, 0);
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(), R"({"app_id":"app","phase":"leave","type":"drag"})");
+  control_->Drag("app", mojom::DragPhase::kDrop, 0, 0);
+  control_.FlushForTesting();
+  EXPECT_EQ(Heard(), R"({"app_id":"app","phase":"drop","type":"drag"})");
 }
 
 TEST_F(ControlChannelTest, PinchPhasesKeepUnsignedTimesAndAbsoluteScale) {

@@ -40,6 +40,7 @@
 #include "components/domicile/browser/extension_menu.h"
 #include "components/domicile/browser/extension_settings.h"
 #include "components/domicile/browser/extension_tray_entry.h"
+#include "components/domicile/browser/paced_report.h"
 #include "components/prefs/pref_change_registrar.h"
 #include "components/sessions/content/session_tab_helper.h"
 #include "content/public/browser/browser_context.h"
@@ -638,7 +639,7 @@ class ExtensionTray final
     if (browser_context == actions_ ||
         Profile::FromBrowserContext(browser_context)->GetOriginalProfile() ==
             actions_) {
-      Send();
+      actions_report_.Changed();
     }
   }
   void OnShuttingDown() override { dispatcher_observation_.Reset(); }
@@ -811,8 +812,11 @@ class ExtensionTray final
     return *std::move(icon);
   }
 
+  // Sends the whole list now.
+  void Send() { actions_report_.ReportNow(); }
+
   // Sends the whole list. Does nothing before SetClient, which sends it then.
-  void Send() {
+  void SendActions() {
     if (!client_.is_bound()) {
       return;
     }
@@ -926,6 +930,11 @@ class ExtensionTray final
   // an older menu is never taken for one of the newest.
   ExtensionMenu menu_;
   int next_menu_item_ = 1;
+
+  // Paces the lists an extension's own changes to its action send. Unretained:
+  // it is a member.
+  PacedReport actions_report_{base::BindRepeating(&ExtensionTray::SendActions,
+                                                  base::Unretained(this))};
 
   // Whether SendInstalled is posted.
   bool installed_pending_ = false;

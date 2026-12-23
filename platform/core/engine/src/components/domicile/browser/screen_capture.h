@@ -5,8 +5,10 @@
 #define COMPONENTS_DOMICILE_BROWSER_SCREEN_CAPTURE_H_
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
+#include "base/functional/function_ref.h"
 #include "content/public/browser/desktop_media_id.h"
 #include "content/public/browser/web_contents_media_capture_id.h"
 #include "media/mojo/mojom/capture_handle.mojom.h"
@@ -21,6 +23,15 @@ namespace domicile {
 // windows include the page's own: the picker, not the source's id, says what
 // is captured.
 bool IsScreenCapture(blink::mojom::MediaStreamType video);
+
+// Whether a page may open the picker for a screen capture asking for `video`.
+// Any page's `getDisplayMedia()` may. A desktop `getUserMedia()` is only for an
+// Electron app's page, or for a source `picked_by_extension` says the user
+// picked through an extension's `chrome.desktopCapture`, as in Chrome. That is
+// asked at most once, since a pick is good for one request.
+bool MayAskForScreen(blink::mojom::MediaStreamType video,
+                     bool is_electron_app,
+                     base::FunctionRef<bool()> picked_by_extension);
 
 // Whether a screen capture asking for `audio` wants the source's sound:
 // `getDisplayMedia()`'s `audio`, or a desktop `getUserMedia()`'s.
@@ -72,6 +83,11 @@ blink::mojom::StreamDevicesSetPtr TabCapture(
     const content::WebContentsMediaCaptureId& tab,
     media::mojom::CaptureHandlePtr handle,
     bool audio);
+
+// The tab `answer` captures, as TabCapture made it, or nothing for any other
+// answer.
+std::optional<content::WebContentsMediaCaptureId> CapturedTab(
+    const blink::mojom::StreamDevicesSet& answer);
 
 }  // namespace domicile
 

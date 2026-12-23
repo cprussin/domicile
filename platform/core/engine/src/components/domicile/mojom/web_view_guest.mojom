@@ -3,6 +3,8 @@
 
 module domicile.mojom;
 
+import "components/domicile/mojom/page_elements.mojom";
+import "components/domicile/mojom/page_login.mojom";
 import "components/domicile/mojom/web_view_names.mojom";
 import "third_party/blink/public/mojom/tokens/tokens.mojom";
 import "ui/gfx/geometry/mojom/geometry.mojom";
@@ -102,6 +104,14 @@ struct WebViewBlockedPopup {
   WebViewPopupBlockReason reason;
 };
 
+// A part of the page's site the user hid.
+struct WebViewHiddenElement {
+  // The CSS selector whose matches are hidden.
+  string selector;
+  // What HideElement was told it is called.
+  string name;
+};
+
 // How the page blocks ads and trackers, for a shield in the address bar.
 struct WebViewSitePrivacy {
   // The site a setting is kept for: the page's registrable domain, or its
@@ -115,6 +125,8 @@ struct WebViewSitePrivacy {
   array<WebViewPageProtection> protections;
   // What popup blocking stopped since the page was committed, oldest first.
   array<WebViewBlockedPopup> blocked_popups;
+  // What the user hid on the page's site, oldest first, whatever the mode.
+  array<WebViewHiddenElement> hidden_elements;
 };
 
 // A question for the shell to ask over the page. `origin` is the site that
@@ -278,6 +290,33 @@ struct WebViewMediaDevices {
   array<WebViewMediaDevice> microphones;
 };
 
+// A page's login form, as WebViewGuest.FindLogin finds it.
+struct WebViewLoginForm {
+  // The https address of the document the form is in, without its query, or
+  // empty for a document that has none. The browser's own record of what it
+  // loaded, so no page can claim another site's.
+  url.mojom.Url url;
+  // Which fields it shows. At least one.
+  bool username;
+  bool password;
+};
+
+// The login form WebViewGuest.AskForLogin shows.
+struct WebViewLoginRequest {
+  // The https address it is served at, by which a password manager picks
+  // logins. Never requested from the network.
+  url.mojom.Url url;
+  // Its title, such as the app's name.
+  string title;
+  // Each field's label. Null for a field the form lacks.
+  string? username;
+  string? password;
+  // The label of the button that submits it.
+  string submit;
+  // The shell's CSS for it.
+  string style;
+};
+
 // Renderer -> browser, bound per document.
 interface WebViewGuestHost {
   // Gives `placeholder_frame` a guest page.
@@ -402,11 +441,10 @@ interface WebViewGuestClient {
 
   // The best icon the page declares: an SVG, else the largest of its icon and
   // touch icon links, else `/favicon.ico`. Empty when it has none, and sent
-  // empty on each commit before the head is parsed. A web address is sent as
-  // it is; any other, such as an extension page's, as a PNG `data:` URL the
-  // guest read, since the shell may not load it.
+  // empty on each commit before the head is parsed. A PNG `data:` URL the guest
+  // read, since the shell may not load the icon's address.
   //
-  // Exists because some sites show their icon only to signed-in users, which
+  // Exists because some sites link their icon only for signed-in users, which
   // the compositor's anonymous fetch cannot see. Sent only when it changes.
   FaviconChanged(url.mojom.Url icon);
 
@@ -687,8 +725,21 @@ interface WebViewGuestClient {
   // pipe is closed. The element asks for the window again, in a new
   // placeholder frame, and shows the new page: an unloaded one once the
   // element is rendered, which loads it. Whatever the old page asked the shell
-  // is withdrawn.
+  // is withdrawn. The element asks the new page for the picking and the outlined
+  // selector the old one had.
   Replaced(bool unloaded);
+
+  // While StartPicking is on: the element under the pointer or its box
+  // changed. Null when the pointer is over no element or off the page. The next
+  // is sent once this is answered, so a page cannot flood the shell.
+  PickHoverChanged(PointedElement? element) => ();
+
+  // While StartPicking is on: the main mouse button went down on `element`.
+  Picked(PointedElement element);
+
+  // What Outline asked for moved, appeared or went. Answered as
+  // PickHoverChanged is.
+  OutlinesChanged(PageOutlines outlines) => ();
 };
 
 // One guest, for the life of the element that requested it.
@@ -847,6 +898,16 @@ interface WebViewGuest {
   // nothing once the page has navigated, or for an id no longer listed.
   OpenBlockedPopup(int32 id);
 
+  // Hides every element `selector` matches on the page's site, kept in its
+  // profile under `name`: at once in every open page of the site, and from
+  // the first style in each page it loads. A page whose ad blocking is off
+  // hides none. Reported back in SitePrivacyChanged. Dropped, and logged,
+  // when the page has no site, as SetSitePermission is.
+  HideElement(string selector, string name);
+
+  // Shows what `selector` hid on the page's site again, as HideElement.
+  ShowElement(string selector);
+
   // The cameras and microphones, ranked by the profile's preference. The
   // preference is the profile's, not the site's, so every guest lists the
   // same order.
@@ -884,6 +945,50 @@ interface WebViewGuest {
   // it navigated before the click ran, or the selector is not valid there. The
   // element rejects a selector it cannot parse first.
   ClickMatch(string selector) => (bool? clicked);
+
+  // The deepest element at `at` in the page's main document, in CSS pixels
+  // from the top left of the page's box, or null for none there. Read by the
+  // engine, not a script, so the page neither sees the read nor changes the
+  // answer. Works while the page is hidden. Not `answered` when the page went
+  // first: it navigated, or its renderer went.
+  ElementAt(gfx.mojom.PointF at) => (bool answered, PointedElement? element);
+
+  // The element `ref` names, as ElementAt describes it, or null when it is not
+  // in the page's main document.
+  ElementFor(int32 ref) => (bool answered, PointedElement? element);
+
+  // Until StopPicking, takes the mouse's moves and presses from the page and
+  // its frames, which never see them, and reports PickHoverChanged and Picked.
+  // The wheel still scrolls the page. Stays on as the page navigates; ends
+  // with the element. A second start does nothing.
+  StartPicking();
+  StopPicking();
+
+  // Reports OutlinesChanged for the elements `refs` name and those the CSS
+  // `selector` matches, until another call. No refs and an empty selector
+  // stop it. A navigation drops the refs, which name nothing in the new page.
+  // The element rejects a selector it cannot parse first, and more refs than
+  // kMaxOutlinedElements.
+  Outline(array<int32> refs, string selector);
+
+  // The login form in the page's focused frame, or its main one with none
+  // focused, or null when it shows none.
+  FindLogin() => (WebViewLoginForm? form);
+
+  // Fills that form's fields, as Chrome's autofill does. Null leaves a field
+  // alone. False, and nothing filled, when the frame does not show a field
+  // given a value.
+  FillLogin(string? username, string? password) => (bool filled);
+
+  // Shows a login form of Domicile's own in place of the page, for the user's
+  // password manager to fill, and answers what its fields hold once it has, or
+  // once the user types in them and submits it. Null when the page goes
+  // first, or a newer form replaces it.
+  //
+  // The guest is for login forms from then on: its main frame loads nothing
+  // else, and it records no visits. Null at once for a browser window's page
+  // or an extension's popup.
+  AskForLogin(WebViewLoginRequest request) => (PageLoginValues? login);
 };
 
 // A page's channel to its <webview>'s shell for the pickers Chrome draws for

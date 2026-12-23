@@ -7,14 +7,16 @@ page at the default zoom and reports each zoom, which the viewer applies to
 the document itself.
 
 - Waits until the viewer has started (`window.viewer`, as
-  guard-shell-pdf-viewer.py checks).
+  guard-shell-pdf-viewer.py checks) and has loaded the document. The viewer
+  zooms to fit when the document's size arrives, over any zoom before it.
 - Calls the <webview>'s setZoom with `--factor`.
 - Reads the page's `devicePixelRatio`, which browser zoom scales, and the
   viewer's own zoom, until the viewer has the factor or `--after` runs out.
   The page is the <webview>'s own target; the viewer is a frame in it.
 
 Prints `ratio=<devicePixelRatio> viewer=<viewer zoom>`, both to two places,
-or `viewer=absent` if the viewer never started.
+`viewer=absent` if the viewer never started, or `viewer=loading` if it never
+loaded the document.
 """
 
 import argparse
@@ -28,6 +30,13 @@ from guard_webview_devtools import command, connect, shell_target
 VIEWER = "chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/"
 # The viewer's zoom, or null before it has started.
 VIEWER_ZOOM = "Object.hasOwn(window, 'viewer') ? viewer.viewport.getZoom() : null"
+
+# Whether the viewer has loaded the document and told the browser its zoom. It
+# drops a zoom that arrives while it waits for that answer (ZoomManager).
+VIEWER_SETTLED = (
+    "viewer.loadState_ === 'success'"
+    " && viewer.zoomManager_.changingBrowserZoom_ === null"
+)
 
 
 def targets(port):
@@ -72,6 +81,12 @@ def read_viewer(port, identifier):
     return [evaluate(page, identifier, "devicePixelRatio"), zoom]
 
 
+def settled(port, identifier):
+    """Whether the viewer will take a zoom and keep it."""
+    _, viewer = targets(port)
+    return viewer is not None and evaluate(viewer, identifier, VIEWER_SETTLED) is True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, required=True)
@@ -82,18 +97,19 @@ def main():
 
     identifier = 0
     started = None
+    ready = False
     for _ in range(args.tries):
         identifier += 1
         started = read_viewer(args.port, identifier)
         if started is not None:
-            break
+            identifier += 1
+            ready = settled(args.port, identifier)
+            if ready:
+                break
         time.sleep(0.5)
-    if started is None:
-        print("viewer=absent")
+    if not ready:
+        print("viewer=absent" if started is None else "viewer=loading")
         return 0
-    # The viewer first zooms to fit the page and tells the browser; a zoom
-    # that arrives while it waits for that answer is dropped (ZoomManager).
-    time.sleep(1.0)
 
     identifier += 1
     evaluate(shell_target(args.port), identifier, "guardZoom(%r)" % args.factor)

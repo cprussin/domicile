@@ -194,6 +194,7 @@ rm -f "$ENGINE_LOG"
 "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
+  --host-resolver-rules="MAP localhost 127.0.0.1" \
   --app="domicile://shell/?expect=$ID&focus=$FOCUS&a=$A&b=$B" \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-webview-tabs.js" \

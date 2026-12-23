@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 import type { z } from "zod";
 import type { electronEventSchema } from "../engine-wire-schemas.ts";
 import type { ElectronRequest } from "../engine-wire-types.ts";
+import type { BodyFlow } from "./body-flow.ts";
+import { createBodyFlow } from "./body-flow.ts";
 import { fileOf, fileResponse } from "./file-fetch.ts";
 import type { Network } from "./network.ts";
 
@@ -70,6 +72,8 @@ export const createProtocols = (
   network: Network,
 ) => {
   const sessions = new Map<string, SessionHandlers>();
+  /** The flow of each request a handler is answering, by its number. */
+  const flows = new Map<number, BodyFlow>();
 
   const forSession = (session: string) => {
     const { handlers, interceptors, sources } =
@@ -172,7 +176,15 @@ export const createProtocols = (
       handlers?.interceptors.get(scheme) ?? handlers?.handlers.get(scheme);
     const source = handlers?.sources.get(scheme);
     if (handler !== undefined) {
-      await respond(send, request, scheme, () => handler(asRequest(incoming)));
+      const flow = createBodyFlow();
+      flows.set(request, flow);
+      try {
+        await respond(send, request, scheme, flow, () =>
+          handler(asRequest(incoming)),
+        );
+      } finally {
+        flows.delete(request);
+      }
     } else if (source !== undefined) {
       send(fromSource(source, incoming));
     } else if (scheme === "file") {
@@ -187,7 +199,18 @@ export const createProtocols = (
     }
   };
 
-  return { answer, forSession };
+  return {
+    answer,
+    /** The page wants no more of `request`'s answer. */
+    canceled: (request: number) => {
+      flows.get(request)?.cancel();
+    },
+    forSession,
+    /** The page took `bytes` of `request`'s streamed answer. */
+    taken: (request: number, bytes: number) => {
+      flows.get(request)?.taken(bytes);
+    },
+  };
 };
 
 /** The answer `source` gives `incoming`: a file the engine reads, or none. */
@@ -317,6 +340,7 @@ const respond = async (
   send: (request: ProtocolRequest) => void,
   request: number,
   scheme: string,
+  flow: BodyFlow,
   handle: () => Response | Promise<Response>,
 ) => {
   const response = await handle();
@@ -355,13 +379,13 @@ const respond = async (
       type: "protocol_response",
     });
     try {
-      for await (const piece of response.body) {
+      await flow.pour(response.body, (piece) => {
         send({
-          data: Buffer.from(piece).toString("base64"),
+          data: piece.toString("base64"),
           request,
           type: "protocol_data",
         });
-      }
+      });
       send({ request, type: "protocol_end" });
     } catch (error) {
       send({ error: whyFailed(error), request, type: "protocol_end" });

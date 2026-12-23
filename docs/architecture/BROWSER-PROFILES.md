@@ -110,7 +110,9 @@ every page and keep one state (one Bitwarden login).
   every profile, one not loaded yet as it loads. A profile whose config names its `extensions` has the config's
   switches set and locked; any other extension starts at its default the
   first time it is installed there and the user switches it from then on,
-  which Chrome keeps. `extensions.settings` applies in every profile.
+  which Chrome keeps. Installed again after an uninstall, it starts at its
+  default again, in a profile that was not loaded meanwhile too (`Reinstalls`).
+  `extensions.settings` applies in every profile.
 
 ### Routing
 

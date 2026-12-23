@@ -2,6 +2,11 @@
   "dependencies": {
     "ms": "2.1.3"
   },
+  "domicile": {
+    "origins": [
+      "https://api.example.com"
+    ]
+  },
   "policy": {},
   "private": true
 }

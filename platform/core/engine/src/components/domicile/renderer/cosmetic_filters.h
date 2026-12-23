@@ -41,7 +41,10 @@ namespace domicile {
 // every few seconds for a while after, as pages add ads late, and asks the
 // browser which of the generic rules hide them.
 //
-// Every frame has one; only those the browser sends a Hide to do anything.
+// What the user hid on the site is a stylesheet of its own, so it can change
+// while the page is open (HideOwn).
+//
+// Every frame has one; only those the browser sends to do anything.
 class CosmeticFilters final
     : public content::RenderFrameObserver,
       public content::RenderFrameObserverTracker<CosmeticFilters>,
@@ -79,7 +82,9 @@ class CosmeticFilters final
       const std::vector<std::string>& selectors,
       const std::string& script,
       const std::vector<std::string>& procedural_filters,
+      const std::vector<std::string>& own_selectors,
       mojo::PendingAssociatedRemote<mojom::CosmeticFiltersHost> host) override;
+  void HideOwn(const std::vector<std::string>& selectors) override;
 
  private:
   explicit CosmeticFilters(content::RenderFrame* frame);
@@ -96,11 +101,15 @@ class CosmeticFilters final
     std::vector<std::string> selectors;
     std::string script;
     std::vector<std::string> procedural_filters;
+    std::vector<std::string> own_selectors;
     mojo::PendingAssociatedRemote<mojom::CosmeticFiltersHost> host;
   };
 
   // Inserts `selectors` into the document as a user stylesheet.
   void Insert(const std::vector<std::string>& selectors);
+  // Puts `own_` in the document as the user's own stylesheet, in place of the
+  // one before.
+  void InsertOwn();
   // Runs the scriptlets' `script` in the document's main world.
   void Run(const std::string& script);
   // Starts content_cosmetic.ts on `filters` in the isolated world `world`.
@@ -121,6 +130,8 @@ class CosmeticFilters final
   std::vector<std::string> pending_;
   std::string pending_script_;
   std::vector<std::string> pending_procedural_;
+  // What the user hid on the current document's site.
+  std::vector<std::string> own_;
   // The isolated world the procedural filters run in, once they have, so
   // its new contexts get `cf_worker`.
   std::optional<int32_t> procedural_world_;

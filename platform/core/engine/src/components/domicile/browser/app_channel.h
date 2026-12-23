@@ -4,10 +4,12 @@
 #ifndef COMPONENTS_DOMICILE_BROWSER_APP_CHANNEL_H_
 #define COMPONENTS_DOMICILE_BROWSER_APP_CHANNEL_H_
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "base/containers/circular_deque.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/time/time.h"
@@ -31,6 +33,10 @@ namespace domicile {
 // page's calls system calls, as ControlChannel::CallSystem does.
 class AppChannel : public mojom::AppChannel {
  public:
+  // How much of what the page says may wait for a compositor to read it. Past
+  // this the compositor is taken for hung.
+  static constexpr size_t kMaxPendingBytes = 64 * 1024 * 1024;
+
   // `socket_path` is the compositor's --chrome-socket. Owns itself and deletes
   // itself when the page's end goes away, or closes it when no compositor
   // answers for kReachFor -- at the start or after one hangs up.
@@ -58,11 +64,19 @@ class AppChannel : public mojom::AppChannel {
   // dials the next one, as ControlChannel::OnHungUp does. See "A compositor
   // restart" in docs/architecture/ENGINE-FORK.md.
   void OnHungUp();
+  // Drops the queued calls and ends every open one with `compositor_gone`.
+  void EndCalls();
   void Send(std::string line);
-  void WriteNext();
+  void FlushQueue();
+  // Writes until the socket is full or nothing is queued.
+  void Write();
   void OnWrite(int result);
+  // Takes in one write's result. Returns whether there is more to write.
+  bool Wrote(int result);
   void ReadLoop();
   void OnRead(int result);
+  // Takes in one read's result. Returns whether to read on.
+  bool TakeIn(int result);
   // One line off the socket: an answer goes to the page, and anything else,
   // such as `welcome`, stops here.
   void DispatchLine(const std::string& line);
@@ -78,12 +92,14 @@ class AppChannel : public mojom::AppChannel {
   base::TimeTicks give_up_at_;
   base::OneShotTimer retry_timer_;
 
-  // What OnHungUp ends.
+  // What EndCalls ends.
   OpenCalls calls_;
 
   // Lines waiting for the socket, in order. `app_hello` goes first on each
   // connection.
-  std::vector<std::string> pending_;
+  base::circular_deque<std::string> pending_;
+  size_t pending_bytes_ = 0;
+  // Whether `write_buffer_` holds a line not wholly written.
   bool writing_ = false;
   scoped_refptr<net::DrainableIOBuffer> write_buffer_;
 

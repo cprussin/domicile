@@ -8,6 +8,7 @@
 
 #include "base/files/file_path.h"
 #include "base/test/task_environment.h"
+#include "components/domicile/browser/shell_content_security_policy.h"
 #include "components/domicile/common/domicile_scheme.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
 #include "mojo/public/cpp/bindings/remote.h"
@@ -231,15 +232,21 @@ TEST(ShellDocumentTest, RunsNoScriptOfItsOwn) {
   EXPECT_EQ(document.find("navigator.domicile"), std::string::npos);
 }
 
-TEST(ShellDocumentTest, RunsScriptOnlyFromTheShellRoot) {
-  // Markup injected through a notification body, window title or file name
-  // must not run with the desktop.
+TEST(ShellDocumentTest, IsServedWithTheShellsPolicy) {
   const network::mojom::URLResponseHeadPtr head =
-      ShellURLLoaderFactory::ShellDocumentHead();
+      ShellURLLoaderFactory::ShellDocumentHead({"https://api.example.com"});
   ASSERT_TRUE(head->headers);
   EXPECT_EQ(head->headers->GetNormalizedHeader("Content-Security-Policy")
                 .value_or(""),
-            "script-src 'self' 'wasm-unsafe-eval'");
+            ShellContentSecurityPolicy({"https://api.example.com"}));
+}
+
+TEST(ShellURLLoaderFactoryTest, ShellFilesCarryTheShellsPolicy) {
+  // A worker takes its policy from its own script's response, not the page's.
+  EXPECT_EQ(ShellURLLoaderFactory::ShellFileHeaders({"https://api.example.com"})
+                ->GetNormalizedHeader("Content-Security-Policy")
+                .value_or(""),
+            ShellContentSecurityPolicy({"https://api.example.com"}));
 }
 
 TEST(ShellDocumentTest, CrossfadesFromTheShellBefore) {
@@ -255,7 +262,7 @@ TEST(ShellDocumentTest, IsNeverReusedFromTheMemoryCache) {
   // A shell is loaded by a navigation, not a cache-bypassing reload, and
   // Blink caches non-HTTP responses without limit.
   const network::mojom::URLResponseHeadPtr head =
-      ShellURLLoaderFactory::ShellDocumentHead();
+      ShellURLLoaderFactory::ShellDocumentHead({});
   ASSERT_TRUE(head->headers);
   EXPECT_TRUE(head->headers->HasHeaderValue("Cache-Control", "no-store"));
 }
@@ -264,11 +271,11 @@ TEST(ShellURLLoaderFactoryTest, ShellFilesAreNeverReusedFromTheMemoryCache) {
   // A rebuilt shell keeps its file names, so a cached module from the shell
   // before would run in place of the new one.
   const scoped_refptr<net::HttpResponseHeaders> headers =
-      ShellURLLoaderFactory::ShellFileHeaders();
+      ShellURLLoaderFactory::ShellFileHeaders({});
   ASSERT_TRUE(headers);
   EXPECT_TRUE(headers->HasHeaderValue("Cache-Control", "no-store"));
   // The file loader adds to these per request, so each is its own.
-  EXPECT_NE(headers, ShellURLLoaderFactory::ShellFileHeaders());
+  EXPECT_NE(headers, ShellURLLoaderFactory::ShellFileHeaders({}));
 }
 
 TEST(ShellDocumentTest, HandsTheShellAnEmptyBody) {
@@ -491,6 +498,11 @@ TEST(AppDocumentTest, LeavesTheScriptPolicyToTheApp) {
   ASSERT_TRUE(head->headers);
   EXPECT_FALSE(head->headers->HasHeader("Content-Security-Policy"));
   EXPECT_TRUE(head->headers->HasHeaderValue("Cache-Control", "no-store"));
+
+  const scoped_refptr<net::HttpResponseHeaders> files =
+      ShellURLLoaderFactory::AppFileHeaders();
+  EXPECT_FALSE(files->HasHeader("Content-Security-Policy"));
+  EXPECT_TRUE(files->HasHeaderValue("Cache-Control", "no-store"));
 }
 
 }  // namespace

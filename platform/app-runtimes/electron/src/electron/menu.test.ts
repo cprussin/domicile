@@ -101,6 +101,16 @@ describe("Menu.buildFromTemplate", () => {
     expect(services?.visible).toBe(false);
   });
 
+  it("takes a role in any case, as Electron does", () => {
+    const { Menu, model } = setUp();
+
+    const [paste] = model(
+      Menu.buildFromTemplate([{ role: "pasteandmatchstyle" as never }]),
+    );
+
+    expect(paste?.label).toBe("Paste and Match Style");
+  });
+
   it("refuses a role Electron has not", () => {
     const { Menu } = setUp();
 

@@ -11,6 +11,7 @@ import { createMenu } from "./menu.ts";
 import type { Network } from "./network.ts";
 import { createPermissions } from "./permissions.ts";
 import { createProtocols } from "./protocol.ts";
+import { createRendererModules } from "./renderer-modules.ts";
 import { createSessions } from "./session.ts";
 import { createSessionCalls } from "./session-calls.ts";
 import { createWebRequests } from "./web-request.ts";
@@ -92,7 +93,12 @@ export const setUp = ({ refuse }: { refuse?: (why: string) => never } = {}) => {
       send: (request) => sent.push(request),
     },
     app,
-    ipc,
+    {
+      ...ipc,
+      modules: createRendererModules({
+        clipboard: { readText: () => "copied" },
+      }),
+    },
     sessions,
     {
       applicationMenu: menus.Menu.getApplicationMenu,

@@ -28,7 +28,7 @@ The engine has two channels to the rest of Domicile:
   `focus_chrome`, `sync_frames`, `close_app`, `take_over`, `give_back`, `answer_agent`, `set_app_bounds`, `set_desktop_size`,
   `set_device_pixel_ratio`, `set_theme`, `theme_captured`, `unlock`, `lock`,
   `key`, `pointer_motion`, `pointer_leave`, `pointer_button`, `pointer_axis`,
-  `pointer_pinch`, `touch`.
+  `pointer_pinch`, `touch`, `drag`.
   The browser also sends `hello` on connect, with `checked` saying whether
   it is a checked build (DCHECKs on), `activity` for its own
   input, with its kind, for the idle clock, `desk_pointer` for
@@ -79,6 +79,11 @@ The engine has two channels to the rest of Domicile:
   and `y` in the client's coordinates, `up` with the `id`, and `cancel`,
   which ends every point on that window. `time` is the event's unsigned
   millisecond clock.
+- **`drag`** comes from `<app>` default handling of a page's drag events:
+  `motion` with `x` and `y` in the client's coordinates, `leave` or `drop`.
+  Before a new drag's first one the browser sends **`drag_contents`**, each
+  item's MIME types and base64 bytes, which the page never has. See
+  `components/domicile/browser/page_drag.h`.
 - **`call_system`** and **`system`** carry the shell's system calls. The
   browser wraps the page's request as a `system_request` line and relays
   `system_reply`, `system_event` and `system_end` lines whole, as a
@@ -309,10 +314,11 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 {"type":"set"}   |   {"type":"refused","why":"…"}
 
 {"type":"site_privacy","version":1}
-{"type":"site_privacy","sites":[{"profile":"work","site":"nytimes.com","block_ads_and_trackers":"off","protections":{}},{"profile":"work","site":"maps.example","block_ads_and_trackers":null,"protections":{"hide_device_details":false}}]}
+{"type":"site_privacy","sites":[{"profile":"work","site":"nytimes.com","block_ads_and_trackers":"off","protections":{},"hidden":[{"selector":".promo","name":"Newsletter"}]},{"profile":"work","site":"maps.example","block_ads_and_trackers":null,"protections":{"hide_device_details":false},"hidden":[]}]}
 
 {"type":"set_site_privacy","version":1,"profile":"work","site":"nytimes.com","block_ads_and_trackers":null}
 {"type":"set_site_privacy","version":1,"profile":"work","site":"maps.example","protections":{"hide_device_details":null}}
+{"type":"set_site_privacy","version":1,"profile":"work","site":"nytimes.com","show":[".promo"]}
 {"type":"set"}   |   {"type":"refused","why":"…"}
 
 {"type":"load_unpacked","version":1,"directory":"/home/me/src/my-extension"}
@@ -325,7 +331,7 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 {"type":"config_extensions","ids":["…"]}
 
 {"type":"extensions","version":1}
-{"type":"extensions","extensions":[{"id":"…","name":"…","description":"…","version":"1.0","enabled":true,"options_url":"chrome-extension://…/options.html","settings":{"private":false,"site_access":"all_sites"},"icon_path":"/home/…/icons/128.png"}]}
+{"type":"extensions","extensions":[{"id":"…","name":"…","description":"…","version":"1.0","enabled":true,"options_url":"chrome-extension://id/options.html","settings":{"private":false,"site_access":"all_sites"},"commands":[{"name":"lock_vault","description":"Lock the vault","keys":"","blocked":{"keys":"Ctrl+Shift+K","holder":"the desktop"}}],"icon_path":"/home/…/icons/128.png"}]}
 
 {"type":"set_extension_enabled","version":1,"id":"…","enabled":false}
 {"type":"set_extension_enabled","version":1,"id":"…","enabled":true,"profile":"work"}
@@ -337,7 +343,7 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 {"type":"pin_browser_site","version":1,"site":"github.com/acme","profile":"work"}
 {"type":"set"}   |   {"type":"refused","why":"…"}
 
-{"type":"configure_extension","version":1,"id":"…","settings":{"private":true,"site_access":["github.com"]}}
+{"type":"configure_extension","version":1,"id":"…","settings":{"private":true,"site_access":["github.com"],"commands":{"lock_vault":"Ctrl+Shift+K"}}}
 {"type":"set"}   |   {"type":"refused","why":"…"}
 
 {"type":"media_devices","version":1}
@@ -355,6 +361,12 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 {"type":"delete_history","version":1,"visits":[1700000000000.5,…]}
 {"type":"deleted"}   |   {"type":"refused","why":"…"}
 
+{"type":"import_visits","version":1,"visits":[{"url":"https://news.example/","title":"News","time":1700000000000.5,"typed":false},…]}
+{"type":"imported_visits","added":1}   |   {"type":"refused","why":"…"}
+
+{"type":"remove_imported_visits","version":1}
+{"type":"deleted"}   |   {"type":"refused","why":"…"}
+
 {"type":"clear_browsing_data","version":1,"since":1700000000000,"types":["cookies","localStorage"],"origins":["https://a.example"]}
 {"type":"cleared"}   |   {"type":"refused","why":"…"}
 
@@ -363,6 +375,13 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 
 {"type":"clear_site_data","version":1,"host":"mail.example"}
 {"type":"cleared"}   |   {"type":"refused","why":"…"}
+
+{"type":"engine_flags","version":1}
+{"type":"engine_flags","left_out":false,"flags":[{"id":"overlay-scrollbars","name":"…","description":"…","options":["Default","Enabled","Disabled"],"chosen":1,"running":0,…}]}   |   {"type":"refused","why":"…"}
+
+{"type":"set_engine_flag","version":1,"flag":"overlay-scrollbars","option":1}
+{"type":"reset_engine_flags","version":1}
+{"type":"set"}   |   {"type":"refused","why":"…"}
 
 {"type":"disable_while_typing","version":1,"enabled":false}
 {"type":"disable_while_typing","enabled":false}   |   {"type":"refused","why":"…"}
@@ -373,6 +392,9 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 {"type":"devtools","version":1,"window":"3","method":"DOM.getContentQuads","params":{"backendNodeId":42}}
 {"type":"devtools","result":{"quads":[[10,20,110,20,110,40,10,40]]}}   |   {"type":"refused","why":"…"}
 
+{"type":"debug_pipe","version":1,"agent":"agent-3"}
+{"type":"debug_pipe"}   |   {"type":"refused","why":"…"}
+
 {"type":"open_devtools","version":1,"window":"shell"}
 {"type":"opened","window":"8"}   |   {"type":"refused","why":"…"}
 
@@ -382,6 +404,10 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
 
 - Without the switch, the engine binds nothing. Every desktop `domicile`
   starts passes one under the run's directory.
+- Requests are served side by side, up to 32 at once; further clients wait
+  their turn. A client has 10 seconds to send its line and 10 to read the
+  reply. A command that has not answered in 2 minutes is refused, and may
+  still be carried out. See `components/domicile/browser/command_server.h`.
 - `load_shell`, `run_app` and `open_url` that arrive while the shell window's
   first page is loading wait up to 3 seconds for it to commit, then refuse.
   With no shell window at all, they refuse at once. The 3 seconds is under the
@@ -425,14 +451,16 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   permission's default removes the site's own.
 - `site_privacy` and `set_site_privacy` are the Settings app's Privacy page
   too. They list and set each browser profile's sites with their own ad
-  blocking or protections, as a shell's `setBlockAdsAndTrackers(mode, "site")`
+  blocking, protections or hidden parts, as a shell's `setBlockAdsAndTrackers(mode, "site")`
   and `setPrivacyProtection(name, on, "site")` keep them
   ([AD-BLOCKING.md](/docs/architecture/AD-BLOCKING.md)). The listing answers
   once every profile has loaded; a site with only protections of its own has
   `null` for its mode. A private profile keeps its sites only while a window
   is open, so it lists none without one and refuses a change. A change sets
   `block_ads_and_trackers`, `protections` or both, and leaves out what it
-  doesn't name; `null` goes back to the profile's.
+  doesn't name; `null` goes back to the profile's. `hidden` lists what a
+  shell's `hideElement` hid on the site, and a change's `show` names the
+  selectors to show again.
 - `load_unpacked`, `uninstall_extension` and `config_extensions` are the
   Settings app's too ([EXTENSIONS.md](/docs/architecture/EXTENSIONS.md#from-the-settings-app)).
   `domicile load-extension` sends `load_unpacked` as well. The engine replies to
@@ -447,7 +475,9 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   out when the manifest names none: a path, so listing reads no files, which
   `domicile-app-host` turns into the image Settings draws. `settings` has each setting the extension can use, spelled as the
   config's `extensions.settings`; `configure_extension` changes the ones it
-  names, and refuses one the extension cannot use
+  names, and refuses one the extension cannot use, or keys something else
+  holds. `commands` has each command's keys, and `blocked` those it cannot
+  have
   ([EXTENSIONS.md](/docs/architecture/EXTENSIONS.md#settings)).
 - `browser_profiles`, `pin_browser_site` and `set_extension_enabled` with a
   `profile` are the Settings app's Profiles page
@@ -464,8 +494,8 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   profile's prefs, and move one to the top. A site that names no device gets
   the top one. Patch 0109 lets `//chrome/browser/domicile` use
   `//chrome/browser/media/prefs`.
-- `history`, `visits`, `delete_history` and `clear_browsing_data` are the
-  History app's, in place of `chrome.history` and `chrome.browsingData`
+- `history`, `visits`, `delete_history`, `import_visits`,
+  `remove_imported_visits` and `clear_browsing_data` are the History app's, in place of `chrome.history` and `chrome.browsingData`
   ([APP-MODULES.md](/docs/architecture/APP-MODULES.md#domiciles-own-state)).
   Each replies once the shell profile's history service or browsing data
   remover is done.
@@ -482,6 +512,13 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
     a page never visited has none.
   - `delete_history` removes the visits at exactly those times, as their user
     would.
+  - `import_visits` adds visits made in another browser, and says how many it
+    added. It skips a visit the history has, one older than the 90 days the
+    engine keeps, and a page that isn't `http:` or `https:`. A page keeps the
+    title it has. Each is stored as `SOURCE_OS_MIGRATION_IMPORTED`, which
+    nothing else on Linux writes, and doesn't count towards the most visited
+    sites. A request is at most 64 KiB, so a long history takes many.
+  - `remove_imported_visits` deletes every visit stored so.
   - `clear_browsing_data` is `chrome.browsingData.remove`: data changed since
     `since` (0 for all time) of each of `types`, named as `DataTypeSet` names
     them. `origins`, when present, limits it to those sites, and then only
@@ -497,6 +534,14 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
     data is left out.
   - `clear_site_data` removes everything one host stores, and replies once
     it is gone.
+- `engine_flags`, `set_engine_flag` and `reset_engine_flags` are the Settings
+  app's ([SETTINGS.md](/docs/SETTINGS.md#flags)), over Chromium's
+  `about_flags` and the `Local State` it keeps.
+  - `chosen` is the saved option and `running` the one the engine started
+    with. Option 0 is the default. `left_out` is true under
+    `--no-experiments`.
+  - A flag with `unavailable` says why it is locked, and `set_engine_flag`
+    refuses it, except back to option 0.
 - `set_log_levels` is `domicile set-log-level`: Chromium's minimum severity
   (0 `INFO` to 3 `FATAL`) and `--vmodule`, in every engine process and those
   started later, until the engine exits. The supervisor makes them from the
@@ -519,6 +564,36 @@ The supervisor connects, sends one JSON line, reads one reply, and closes.
   is a page that does not answer within 10 seconds. A DevTools front end is
   refused too, as agent seats' input into one is: it runs script in the page
   it inspects.
+- `debug_pipe` gives the connection to a script, such as Playwright, that
+  drives the desk's browser windows. After the reply it carries Chrome DevTools
+  Protocol messages both ways, one JSON object a line, until either end closes
+  it; the socket takes other commands meanwhile. It is one DevTools client on
+  the browser, whose flat sessions are the desk's pages:
+  - **Reaches** every browser window's page, its frames and its workers. The
+    shell's page only with `"shell":true`, since it names private windows.
+  - **Never** a private window, a DevTools front end, an extension's page, a
+    page in no window, a file's, or an app module's (`domicile://app-<id>`). A
+    page that goes to one is let go of. A frame is judged by its origin: an
+    `about:blank` the shell opened is the shell's.
+  - **Methods** are listed in `debug_pipe_rules.cc`, and the rest refused:
+    what reaches the whole browser or profile (`Browser.close`, downloads,
+    setting cookies, reading those of sites the page isn't on), what pictures
+    the screen around a page, and what takes the shell's page down. Pages load
+    only http, https and data addresses, through their history too. File inputs
+    take no paths.
+  - Input into the shell's page, and its picture, are refused while it shows a
+    private window: both would reach that window.
+  - `Target.createTarget` opens a browser window as `open_url` does, on
+    `agent`'s seat, and answers its id as `window` too. A window on a workspace
+    nobody sees has no size until the seat's keyboard is in it (`focus-window
+    --agent`). `Page.bringToFront` focuses nothing, since the keyboard is the
+    user's: it answers the page's `window`, for the same command.
+  - A hidden window's page runs as if shown from the first input or script it
+    gets until the script leaves.
+  - While the desk is locked, everything is refused but letting a page go on
+    as it would have, and pictures and a screencast's frames are dropped. Its
+    pages' other events still come. A new page waits at most 10 seconds for the
+    script before it starts.
 - `open_devtools` is `domicile devtools`
   ([CLI.md](/docs/CLI.md#domicile-devtools---window-id---view-view)): it
   opens Chrome DevTools for the user, in a browser window of its own, on

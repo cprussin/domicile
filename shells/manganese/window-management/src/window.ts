@@ -107,6 +107,8 @@ export const ShellWindow = {
    *   app window draws its app's icon over its page's.
    * - `isHidden`: whether its Electron app hid it. It stays open, its page
    *   running, on no workspace until the app shows it again.
+   * - `extensionWindow`: the `chrome.windows` id of the window an extension
+   *   made that it is a tab of, or `undefined` for none.
    */
   Browser: (
     windowId: string,
@@ -117,6 +119,7 @@ export const ShellWindow = {
     isApp: boolean,
     appId = "",
     isHidden = false,
+    extensionWindow: number | undefined = undefined,
   ) => ({
     appId,
     /**
@@ -137,6 +140,7 @@ export const ShellWindow = {
      * as it does the icon.
      */
     description: undefined as string | undefined,
+    extensionWindow,
     /**
      * The page's icon URL, or `undefined` for none. The view reports it, not
      * the engine's list; see `BrowserIconChanged` in `window-state.ts`.

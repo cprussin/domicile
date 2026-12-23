@@ -18,6 +18,7 @@ export enum PageId {
   Shell,
   Permissions,
   SiteData,
+  Flags,
 }
 
 type PageInfo = {
@@ -111,6 +112,12 @@ export const PAGES: Readonly<Record<PageId, PageInfo>> = {
     title: "Site data",
     words: "cookies storage clear",
   },
+  [PageId.Flags]: {
+    parent: PageId.Advanced,
+    sections: [],
+    title: "Chromium flags",
+    words: "browser experiments chrome features",
+  },
 };
 
 export const PAGE_IDS: readonly PageId[] = Object.keys(PAGES).map(Number);
@@ -146,30 +153,43 @@ const ALIASES: ReadonlyMap<string, PageId> = new Map([
 export const pageName = (page: PageId): string =>
   PageId[page].replaceAll(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
 
-/**
- * The page `hash`, an address's `#<name>`, names, if it names one. It is
- * matched as it stands, not percent-decoded: a page's name is only `a-z` and
- * `-`, which no address escapes, so a malformed escape names no page rather
- * than throwing.
- */
-export const pageNamed = (hash: string): PageId | undefined =>
-  pageCalled(hash.replace(/^#/, ""));
+/** A place in Settings: a page, and on Flags the flag it opens on. */
+export type Place = {
+  page: PageId;
+  flag?: string | undefined;
+};
 
 /**
- * The page an address names: its hash's, as `domicile-settings privacy` opens
+ * The place `hash`, an address's `#<name>` or `#flags/<id>`, names, if it
+ * names one. It is matched as it stands, not percent-decoded: a page's name
+ * and a flag's id hold nothing an address escapes, so a malformed escape names
+ * no place rather than throwing.
+ */
+export const placeNamed = (hash: string): Place | undefined =>
+  placeCalled(hash.replace(/^#/, ""));
+
+/**
+ * The place an address names: its hash's, as `domicile-settings privacy` opens
  * it, or else its path's, `domicile://settings/privacy`, each matched as it
  * stands.
  */
-export const pageAddressed = ({
+export const placeAddressed = ({
   hash,
   pathname,
-}: Pick<Location, "hash" | "pathname">): PageId | undefined =>
-  pageNamed(hash) ?? pageCalled(pathname.replaceAll(/^\/+|\/+$/g, ""));
+}: Pick<Location, "hash" | "pathname">): Place | undefined =>
+  placeNamed(hash) ?? placeCalled(pathname.replaceAll(/^\/+|\/+$/g, ""));
 
-/** The page `name` names, in any case. */
-const pageCalled = (name: string): PageId | undefined => {
+/** The place `name` names, in any case. */
+const placeCalled = (name: string): Place | undefined => {
   const lower = name.toLowerCase();
-  return (
-    PAGE_IDS.find((page) => pageName(page) === lower) ?? ALIASES.get(lower)
-  );
+  const flag = /^flags\/([\w-]+)$/.exec(lower)?.[1];
+  const page =
+    PAGE_IDS.find((each) => pageName(each) === lower) ?? ALIASES.get(lower);
+  if (flag !== undefined) {
+    return { flag, page: PageId.Flags };
+  } else if (page === undefined) {
+    return undefined;
+  } else {
+    return { page };
+  }
 };

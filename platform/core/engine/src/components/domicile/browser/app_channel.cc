@@ -89,9 +89,11 @@ void AppChannel::OnConnect(int result) {
     return;
   }
   connected_ = true;
-  pending_.insert(pending_.begin(), AppHello());
+  std::string hello = AppHello();
+  pending_bytes_ += hello.size();
+  pending_.push_front(std::move(hello));
   ReadLoop();
-  WriteNext();
+  FlushQueue();
 }
 
 void AppChannel::OnHungUp() {
@@ -99,15 +101,20 @@ void AppChannel::OnHungUp() {
   writing_ = false;
   socket_.reset();
   framer_ = std::make_unique<LineFramer>();
-  // Only calls are queued, and EndAll ends each of them.
-  pending_.clear();
-  for (const std::string& line : calls_.EndAll()) {
-    Answer(line);
-  }
+  EndCalls();
   LOG(WARNING) << "domicile: an app's compositor hung up; waiting "
                << kReachFor.InSeconds() << "s for the next one.";
   give_up_at_ = base::TimeTicks::Now() + kReachFor;
   Connect();
+}
+
+void AppChannel::EndCalls() {
+  // Only calls are queued, and EndAll ends each of them.
+  pending_.clear();
+  pending_bytes_ = 0;
+  for (const std::string& line : calls_.EndAll()) {
+    Answer(line);
+  }
 }
 
 void AppChannel::SetClient(
@@ -134,64 +141,91 @@ void AppChannel::CallSystem(uint32_t id, const std::string& request) {
 }
 
 void AppChannel::Send(std::string line) {
+  if (pending_bytes_ > kMaxPendingBytes) {
+    LOG(ERROR) << "domicile: the compositor is not reading an app's calls; "
+                  "ending them.";
+    if (connected_) {
+      OnHungUp();
+    } else {
+      EndCalls();
+    }
+    return;
+  }
+  pending_bytes_ += line.size();
   pending_.push_back(std::move(line));
-  WriteNext();
+  FlushQueue();
 }
 
-void AppChannel::WriteNext() {
+void AppChannel::FlushQueue() {
   if (!connected_ || writing_ || pending_.empty()) {
     return;
   }
-  writing_ = true;
-  std::string line = std::move(pending_.front()) + "\n";
-  pending_.erase(pending_.begin());
-  const size_t size = line.size();
-  write_buffer_ = base::MakeRefCounted<net::DrainableIOBuffer>(
-      base::MakeRefCounted<net::StringIOBuffer>(std::move(line)), size);
-  OnWrite(0);
+  Write();
+}
+
+void AppChannel::Write() {
+  int result;
+  do {
+    if (!writing_) {
+      std::string line = std::move(pending_.front());
+      pending_.pop_front();
+      pending_bytes_ -= line.size();
+      line += "\n";
+      const size_t size = line.size();
+      write_buffer_ = base::MakeRefCounted<net::DrainableIOBuffer>(
+          base::MakeRefCounted<net::StringIOBuffer>(std::move(line)), size);
+      writing_ = true;
+    }
+    result = socket_->Write(
+        write_buffer_.get(), write_buffer_->BytesRemaining(),
+        base::BindOnce(&AppChannel::OnWrite, weak_factory_.GetWeakPtr()),
+        MISSING_TRAFFIC_ANNOTATION);
+  } while (result != net::ERR_IO_PENDING && Wrote(result));
 }
 
 void AppChannel::OnWrite(int result) {
+  if (Wrote(result)) {
+    Write();
+  }
+}
+
+bool AppChannel::Wrote(int result) {
   if (result < 0) {
     LOG(ERROR) << "domicile: an app's channel write failed: "
                << net::ErrorToString(result);
     writing_ = false;
-    return;
+    return false;
   }
   write_buffer_->DidConsume(result);
-  if (write_buffer_->BytesRemaining() == 0) {
-    writing_ = false;
-    WriteNext();
-    return;
-  }
-  const int written = socket_->Write(
-      write_buffer_.get(), write_buffer_->BytesRemaining(),
-      base::BindOnce(&AppChannel::OnWrite, weak_factory_.GetWeakPtr()),
-      MISSING_TRAFFIC_ANNOTATION);
-  if (written != net::ERR_IO_PENDING) {
-    OnWrite(written);
-  }
+  writing_ = write_buffer_->BytesRemaining() > 0;
+  return writing_ || !pending_.empty();
 }
 
 void AppChannel::ReadLoop() {
-  const int result = socket_->Read(
-      read_buffer_.get(), kReadBufferSize,
-      base::BindOnce(&AppChannel::OnRead, weak_factory_.GetWeakPtr()));
-  if (result != net::ERR_IO_PENDING) {
-    OnRead(result);
-  }
+  int result;
+  do {
+    result = socket_->Read(
+        read_buffer_.get(), kReadBufferSize,
+        base::BindOnce(&AppChannel::OnRead, weak_factory_.GetWeakPtr()));
+  } while (result != net::ERR_IO_PENDING && TakeIn(result));
 }
 
 void AppChannel::OnRead(int result) {
+  if (TakeIn(result)) {
+    ReadLoop();
+  }
+}
+
+bool AppChannel::TakeIn(int result) {
   if (result <= 0) {
     OnHungUp();
-    return;
+    return false;
   }
   for (const std::string& line : framer_->Take(std::string_view(
            read_buffer_->data(), static_cast<size_t>(result)))) {
     DispatchLine(line);
   }
-  ReadLoop();
+  return true;
 }
 
 void AppChannel::DispatchLine(const std::string& line) {

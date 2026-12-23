@@ -114,6 +114,16 @@ export type AppRequest =
       type: "delete_history";
       visits: readonly number[];
     }
+  | {
+      type: "import_sources";
+    }
+  | {
+      source: string;
+      type: "import_history";
+    }
+  | {
+      type: "remove_imported_history";
+    }
   | (BrowsingData & {
       type: "clear_browsing_data";
     })
@@ -123,6 +133,18 @@ export type AppRequest =
   | {
       host: string;
       type: "clear_site_data";
+    }
+  | {
+      type: "engine_flags";
+    }
+  | (FlagChoice & {
+      type: "set_engine_flag";
+    })
+  | {
+      type: "reset_engine_flags";
+    }
+  | {
+      type: "restart_engine";
     }
   | {
       type: "monitors";
@@ -181,15 +203,31 @@ export type ConfigKey = number | string;
 
 /**
  * One extension's chrome://extensions settings, in
- * [`HostMessage::Extensions`]. Each is left as the user set it when absent.
+ * [`HostMessage::Extensions`]. Each is left as the user set it when absent,
+ * as is a command `commands` leaves out.
  */
 export type ExtensionSettings = {
+  /**
+   * Keys for its commands, by command name, as Chrome spells them, such as
+   * `"Ctrl+Shift+K"`; `""` for none.
+   */
+  commands?: Record<string, string> | undefined;
   /** Runs on `file://` pages. */
   file_access?: boolean | null | undefined;
   /** Which sites it runs on. */
   site_access?: SiteAccess | null | undefined;
   /** May use `chrome.userScripts`. */
   user_scripts?: boolean | null | undefined;
+};
+
+/** The option to set a flag to. */
+export type FlagChoice = {
+  /** The flag's id. */
+  flag: string;
+  /** An index into its options. */
+  option: number;
+  /** The text of a flag that takes some. */
+  text?: string | null | undefined;
 };
 
 /**
@@ -260,6 +298,8 @@ export type SitePrivacyChange = {
         remove_tracking_from_links?: boolean | null | undefined;
       }
     | undefined;
+  /** The selectors of the site's hidden parts to show again. */
+  show?: readonly string[] | undefined;
   site: string;
 };
 

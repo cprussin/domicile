@@ -255,6 +255,11 @@ std::unique_ptr<permissions::PermissionPrompt> MakePrompt(
                                                  std::move(asked));
 }
 
+// Whether `contents` is an Electron window's page and its app still runs.
+bool IsElectronPage(content::WebContents* contents) {
+  return ElectronPage::SessionOf(*contents) != nullptr;
+}
+
 class ChromeMediaAccess : public MediaAccess {
  public:
   // No extension: a guest's page is a site, and an extension popup's
@@ -324,9 +329,13 @@ class ChromeMediaAccess : public MediaAccess {
 
 void AttachPermissionPrompts(content::WebContents& guest) {
   permissions::PermissionRequestManager::CreateForWebContents(&guest);
+  permissions::PermissionRequestManager* manager =
+      permissions::PermissionRequestManager::FromWebContents(&guest);
   // Patch 0103 adds the setter.
-  permissions::PermissionRequestManager::FromWebContents(&guest)
-      ->set_view_factory(base::BindRepeating(&MakePrompt));
+  manager->set_view_factory(base::BindRepeating(&MakePrompt));
+  // Patch 0400 adds this one. `guest` owns the manager, so outlives it.
+  manager->set_may_notify(
+      base::BindRepeating(&IsElectronPage, base::Unretained(&guest)));
 }
 
 void UseChromeForGuestMedia() {

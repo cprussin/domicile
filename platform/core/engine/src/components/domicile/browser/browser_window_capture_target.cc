@@ -5,6 +5,7 @@
 
 #include <utility>
 
+#include "base/callback_list.h"
 #include "base/no_destructor.h"
 #include "ui/gfx/geometry/size.h"
 
@@ -14,6 +15,14 @@ namespace {
 BrowserWindowCaptureTargetFinder& Finder() {
   static base::NoDestructor<BrowserWindowCaptureTargetFinder> finder;
   return *finder;
+}
+
+using PageWatchers =
+    base::RepeatingCallbackList<BrowserWindowPageSwapped::RunType>;
+
+PageWatchers& Watchers() {
+  static base::NoDestructor<PageWatchers> watchers;
+  return *watchers;
 }
 
 }  // namespace
@@ -38,6 +47,16 @@ void SetBrowserWindowCaptureTargetFinder(
 std::optional<BrowserWindowCaptureTarget> FindBrowserWindowCaptureTarget(
     const std::string& window_id) {
   return Finder() ? Finder().Run(window_id) : std::nullopt;
+}
+
+base::CallbackListSubscription WatchBrowserWindowPages(
+    BrowserWindowPageSwapped swapped) {
+  return Watchers().Add(std::move(swapped));
+}
+
+void NotifyBrowserWindowPageSwapped(const std::string& window_id,
+                                    const viz::FrameSinkId& frame_sink_id) {
+  Watchers().Notify(window_id, frame_sink_id);
 }
 
 }  // namespace domicile

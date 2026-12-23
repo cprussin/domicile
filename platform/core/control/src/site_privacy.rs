@@ -1,6 +1,6 @@
 //! What a site changed of its privacy in a browser profile, as the engine
-//! lists and sets it for the Settings app: its own ad blocking, and its own
-//! protections beside it.
+//! lists and sets it for the Settings app: its own ad blocking, its own
+//! protections beside it, and the parts of it the user hid.
 //!
 //! The same shape crosses three hops, as [`crate::site_permissions`] does:
 //! the engine's command socket ([`crate::command`]), the control socket
@@ -27,8 +27,17 @@ pub enum SiteProtection {
     BlockPopups,
 }
 
-/// One site with ad blocking or protections of its own in one browser
-/// profile.
+/// A part of a site the user hid from a browser window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HiddenElement {
+    /// The CSS selector whose matches are hidden.
+    pub selector: String,
+    /// What the user saw it called, such as "Newsletter".
+    pub name: String,
+}
+
+/// One site with ad blocking, protections or hidden parts of its own in one
+/// browser profile.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SitePrivacy {
     /// The browser profile's id.
@@ -36,11 +45,14 @@ pub struct SitePrivacy {
     /// The site, such as `nytimes.com`: a page's registrable domain, or its
     /// host when it has none.
     pub site: String,
-    /// `None` for a site with only protections of its own.
+    /// `None` for a site that keeps its profile's.
     pub block_ads_and_trackers: Option<AdBlocking>,
     /// Each protection the site has on or off of its own.
     #[serde(default)]
     pub protections: BTreeMap<SiteProtection, bool>,
+    /// What the user hid on the site, oldest first.
+    #[serde(default)]
+    pub hidden: Vec<HiddenElement>,
 }
 
 /// A change to one site in one browser profile. Whatever it leaves out is
@@ -59,6 +71,9 @@ pub struct SitePrivacyChange {
     pub block_ads_and_trackers: Option<Option<AdBlocking>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub protections: BTreeMap<SiteProtection, Option<bool>>,
+    /// The selectors of the site's hidden parts to show again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub show: Vec<String>,
 }
 
 /// A field that is there, even as `null`: `Some(None)`, where a missing one

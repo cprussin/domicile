@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Checks that the shell's own origin, `domicile://shell`, has notification
-# permission and can read a cross-origin fetch, as bar widgets need, and is
+# permission and can read a cross-origin fetch from an origin the shell names,
+# as bar widgets need, that it can read from no other, and that it is
 # cross-origin isolated with memory it shares with a worker, as threaded wasm
 # needs.
 #
@@ -15,13 +16,15 @@
 # tests where notifications go.
 #
 # Asserts that the shell paints its box, which it does only when notifications
-# are granted, a fetch of `/cors` on another origin succeeds, `crossOriginIsolated`
-# is true and a worker's write to a SharedArrayBuffer is seen.
+# are granted, a fetch of `/cors` on an origin `--domicile-shell-origins` names
+# succeeds in the page and in a worker, `crossOriginIsolated` is true and a worker's write to a SharedArrayBuffer is seen.
 #
-# NEGATIVE=1 runs two legs:
+# NEGATIVE=1 runs three legs:
 #
 #   1. the box painted without checking must show, proving the harness sees it
 #   2. a fetch of `/no-cors` must not show, proving CORS is enforced
+#   3. a fetch of `/cors` with no origin named must not show, whether the page
+#      or the worker asks, proving the Content-Security-Policy is enforced
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -85,11 +88,12 @@ command -v python3 >/dev/null || {
 
 # Runs the engine with a fresh profile and returns the probe's status. Runs
 # differ only in what the shell fetches.
-measure() { # $1 which run, $2 what it reads, $3 1 to paint unasked
-  local which="$1" api="$2" unasked="$3"
+measure() { # $1 which run, $2 what it reads, $3 a query parameter, $4... switches
+  local which="$1" api="$2" flag="$3"
+  shift 3
   local engine_log="/tmp/domicile-shell-web-apis-$which-engine.log"
   local probe_log="/tmp/domicile-shell-web-apis-$which-probe.log"
-  local query="witness=$WITNESS&color=$COLOR&api=$PAGES/$api&unasked=$unasked"
+  local query="witness=$WITNESS&color=$COLOR&api=$PAGES/$api&$flag=1"
   LAST_ENGINE_LOG="$engine_log"
 
   fresh_broker
@@ -102,7 +106,7 @@ measure() { # $1 which run, $2 what it reads, $3 1 to paint unasked
     --disable-gpu \
     --app="domicile://shell/?$query" \
     --domicile-shell-root="$SCRIPTS" \
-    --domicile-shell-module="guard-shell-web-apis.js" \
+    --domicile-shell-module="guard-shell-web-apis.js" "$@" \
     --no-sandbox --password-store=basic --no-first-run --disable-component-update \
     --user-data-dir="$PROFILE" \
     --window-size="$WIDTH,$HEIGHT" \
@@ -154,22 +158,26 @@ PORT="$(served_port "$SERVER_LOG")" || {
 PAGES="http://127.0.0.1:$PORT"
 echo "the other origin at $PAGES"
 
-# 2. The runs. The control's first leg must pass before the second means
+# 2. The runs. The control's first leg must pass before the others mean
 #    anything.
 if [ "$NEGATIVE" = "1" ]; then
   LEG_STARTED="$(date +%s)"
-  measure unasked cors 1
+  measure unasked cors unasked "--domicile-shell-origins=$PAGES"
   UNASKED_STATUS=$?
   if [ "$UNASKED_STATUS" -eq 0 ]; then
     budget_note shell-web-apis "$(($(date +%s) - LEG_STARTED))"
   fi
 
   FOR_SECONDS="$(budget_for shell-web-apis "$FOR_SECONDS")" \
-    measure no-cors no-cors 0
+    measure no-cors no-cors asked "--domicile-shell-origins=$PAGES"
   NO_CORS_STATUS=$?
-  MEASURED="control $UNASKED_STATUS $NO_CORS_STATUS"
+
+  FOR_SECONDS="$(budget_for shell-web-apis "$FOR_SECONDS")" \
+    measure unnamed cors either
+  UNNAMED_STATUS=$?
+  MEASURED="control $UNASKED_STATUS $NO_CORS_STATUS $UNNAMED_STATUS"
 else
-  measure granted cors 0
+  measure granted cors asked "--domicile-shell-origins=$PAGES"
   MEASURED="granted $?"
 fi
 
@@ -187,7 +195,8 @@ can notify and call a web API and a shell can run threaded wasm"
   ;;
 "granted 1")
   FAILURE="the shell drew but its box did not: notifications are not granted \
-to the shell's origin (patch 0105), the fetch of /cors was refused, or the \
+to the shell's origin (patch 0105), the page's or the worker's fetch of /cors \
+was refused (--domicile-shell-origins, ShellContentSecurityPolicy), or the \
 shell is not cross-origin isolated or shares no memory with a worker (patch \
 0225, IsCrossOriginIsolatedOrigin) -- the engine log's GUARD line says which, \
 and the server's log whether it was asked"
@@ -200,16 +209,30 @@ so the browser drew no shell at all. This is the harness, not the shell"
   FAILURE="the probe did not run for the claim ($MEASURED), so there is no \
 measurement here of any kind"
   ;;
-"control 0 1")
-  PASSED="the control is sharp: a box painted unasked showed, and one waiting \
-on an origin that shares nothing did not, so the claim's color is CORS \
-answering the shell"
+"control 0 1 1")
+  PASSED="the control is sharp: a box painted unasked showed, one waiting on \
+an origin that shares nothing did not, and neither did one waiting on an \
+origin the shell does not name"
   ;;
-"control 0 0")
+"control 0 1 0")
+  FAILURE="the page or its worker read an answer from an origin the shell does \
+not name, so the shell's Content-Security-Policy does not hold it to its own \
+files (ShellContentSecurityPolicy) -- the engine log's GUARD line says which \
+of the two read it"
+  ;;
+"control 0 1 2")
+  FAILURE="the unnamed leg measured nothing: its own shell never drew, so the \
+box being absent is not a reading. This is the harness"
+  ;;
+"control 0 1 "*)
+  FAILURE="the probe did not run for the control's unnamed leg ($MEASURED), \
+so nothing was measured against the first leg"
+  ;;
+"control 0 0 "*)
   FAILURE="the shell read an answer the other origin did not share, so a fetch \
 reads whatever it is pointed at and the claim's color says nothing about CORS"
   ;;
-"control 0 2")
+"control 0 2 "*)
   FAILURE="the no-cors leg measured nothing: its own shell never drew, so the \
 box being absent is not a reading. This is the harness"
   ;;
