@@ -817,6 +817,45 @@ describe("a command", () => {
     expect(host.screenshots).toEqual([{ call: "screenshot" }]);
   });
 
+  describe("a screenshot that fails", () => {
+    /** The notifications sent once the screenshot answers `error`. */
+    const notified = async (error: { kind: string; message: string }) => {
+      const { host, result } = desktop([LEFT, RIGHT]);
+      act(() => {
+        result.current.act(WindowAction.ScreenshotTaken());
+      });
+      await host.answers("screenshot", { error, kind: "failed" });
+      return host.fake.calls
+        .filter(([name]) => name === "callSystem")
+        .map(([, , request]) => JSON.parse(String(request)))
+        .filter((request) => request.member === "Notify")
+        .map((request) => JSON.parse(request.body));
+    };
+
+    it("says nothing when the user dismissed the dialog", async () => {
+      expect(
+        await notified({ kind: "canceled", message: "dismissed" }),
+      ).toEqual([]);
+    });
+
+    it("tells the user why", async () => {
+      expect(
+        await notified({ kind: "other", message: "No space left on device" }),
+      ).toEqual([
+        [
+          "Domicile",
+          0,
+          "dialog-error",
+          "Your screenshot wasn't saved",
+          "No space left on device",
+          [],
+          {},
+          -1,
+        ],
+      ]);
+    });
+  });
+
   describe("searching the clipboard", () => {
     const searched = (copied: readonly string[], onClipboard = true) => {
       const { host, result } = desktop([LEFT, RIGHT]);
