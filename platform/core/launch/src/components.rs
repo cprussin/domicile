@@ -168,13 +168,21 @@ pub fn app_module(
 
 /// Runs `domicile open --app` on Domicile's own app `name`, at `#<page>` when
 /// a page is given, in place of this process: what `domicile-history` and
-/// `domicile-settings` do. Returns only on failure, having said why on stderr
-/// as `command`.
+/// `domicile-settings` do. Given `--help`, prints `help` instead. Otherwise
+/// returns only on failure, having said why on stderr as `command`.
 #[allow(
     clippy::print_stderr,
-    reason = "a command: what it says on stderr is for the person or program that ran it"
+    clippy::print_stdout,
+    reason = "a command: what it says is for the person or program that ran it"
 )]
-pub fn open_own_app(command: &str, name: &str, page: Option<OsString>) -> ExitCode {
+pub fn open_own_app(command: &str, name: &str, help: &str, page: Option<OsString>) -> ExitCode {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|word| word == "--help" || word == "-h")
+    {
+        println!("{help}");
+        return ExitCode::SUCCESS;
+    }
     let binary = match std::env::current_exe() {
         Ok(binary) => binary,
         Err(why) => {

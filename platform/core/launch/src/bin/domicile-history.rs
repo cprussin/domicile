@@ -6,5 +6,10 @@ use std::process::ExitCode;
 use domicile_launch::components::open_own_app;
 
 fn main() -> ExitCode {
-    open_own_app("domicile-history", "history", None)
+    open_own_app(
+        "domicile-history",
+        "history",
+        "Usage  domicile-history\n\nOpens History.",
+        None,
+    )
 }

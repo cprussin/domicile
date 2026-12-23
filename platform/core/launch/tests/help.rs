@@ -141,3 +141,25 @@ fn the_version_labels_each_line() {
         "\x1b[1mdomicile\x1b[0m 1.2.0\n\x1b[2mcommit\x1b[0m   144a93c\n\x1b[2mengine\x1b[0m   s2ffe1826ced0, checked build\n"
     );
 }
+
+#[test]
+fn domicile_s_own_apps_say_what_they_do_instead_of_opening() {
+    for (binary, usage) in [
+        (
+            env!("CARGO_BIN_EXE_domicile-settings"),
+            "Usage  domicile-settings [<page>]",
+        ),
+        (
+            env!("CARGO_BIN_EXE_domicile-history"),
+            "Usage  domicile-history",
+        ),
+    ] {
+        let output = std::process::Command::new(binary)
+            .arg("--help")
+            .output()
+            .expect("the command runs");
+        assert!(output.status.success(), "{output:?}");
+        let said = String::from_utf8(output.stdout).expect("the help is UTF-8");
+        assert_eq!(said.lines().next(), Some(usage));
+    }
+}
