@@ -229,7 +229,9 @@ pub fn serve_following(
     let (lines, read) = mpsc::channel();
     // Read on a thread of its own, so the agent can let go while it waits.
     thread::spawn(move || {
-        for line in input.lines() {
+        for line in input.split(b'\n') {
+            // A line that is not text is answered as one that is not JSON.
+            let line = line.map(|line| String::from_utf8_lossy(&line).into_owned());
             if lines.send(line).is_err() {
                 return;
             }

@@ -791,6 +791,27 @@ fn a_line_that_is_not_json_is_a_parse_error() {
 }
 
 #[test]
+fn a_line_that_is_not_text_is_a_parse_error_and_the_next_is_answered() {
+    let ping = json!({"jsonrpc": "2.0", "id": 1, "method": "ping"});
+    let mut output = Vec::new();
+    serve(
+        Cursor::new([b"\xff\n".as_slice(), ping.to_string().as_bytes()].concat()),
+        &mut output,
+        never_run,
+        |_| panic!("nothing was called"),
+        LET_GO_AFTER,
+    )
+    .unwrap();
+    let replies: Vec<Value> = String::from_utf8(output)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(replies[0]["error"]["code"], -32700);
+    assert_eq!(replies[1]["result"], json!({}));
+}
+
+#[test]
 fn arguments_that_are_not_an_object_are_a_tool_error() {
     let replies = served(&[call("list_windows", json!("all"))], never_run);
     assert_eq!(replies[0]["result"]["isError"], true);
@@ -5305,4 +5326,111 @@ fn with_only_some_windows_an_app_act_takes_only_a_ref_read_there() {
         .collect();
     assert_eq!(refused, [true, false, true, false], "{replies:?}");
     assert_eq!(acted, [":1.7/w/1"]);
+}
+
+/// A page of `deep` elements of role `role`, each in the one before, around
+/// the text `within`.
+fn nested(deep: u64, role: &str, within: &str) -> Value {
+    let nodes: Vec<Value> = (1..=deep)
+        .map(|id| {
+            json!({
+                "nodeId": id.to_string(),
+                "ignored": id > 1 && role == "none",
+                "role": {"value": role},
+                "childIds": [(id + 1).to_string()],
+                "backendDOMNodeId": id,
+            })
+        })
+        .chain([json!({
+            "nodeId": (deep + 1).to_string(),
+            "ignored": false,
+            "role": {"value": "StaticText"},
+            "name": {"value": within},
+            "backendDOMNodeId": deep + 1,
+        })])
+        .collect();
+    json!({ "nodes": nodes })
+}
+
+/// What `tool` says of `tree`.
+fn read_as(tool: &str, tree: Value) -> String {
+    let replies = served(
+        &[call(tool, json!({"window": "w1", "query": "innermost"}))],
+        page(&[("Accessibility.getFullAXTree", tree)], &mut Vec::new()),
+    );
+    texts(&replies[0])
+}
+
+#[test]
+fn a_page_nested_past_what_a_stack_holds_is_read() {
+    for tool in ["browser_snapshot", "browser_text", "browser_find"] {
+        for role in ["none", "paragraph", "listitem", "cell"] {
+            // An outline cuts the ones it lists long before the text.
+            if tool == "browser_snapshot" && role != "none" {
+                assert!(read_as(tool, nested(200_000, role, "innermost")).contains("cut after"));
+            } else {
+                assert!(
+                    read_as(tool, nested(200_000, role, "innermost")).contains("innermost"),
+                    "{tool} of {role}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_page_whose_elements_hold_each_other_is_read_once() {
+    let mut tree = nested(3, "none", "innermost");
+    tree["nodes"][3]["role"] = json!({"value": "none"});
+    tree["nodes"][3]["ignored"] = json!(true);
+    tree["nodes"][3]["childIds"] = json!(["1", "5"]);
+    tree["nodes"].as_array_mut().unwrap().push(json!({
+        "nodeId": "5",
+        "ignored": false,
+        "role": {"value": "StaticText"},
+        "name": {"value": "innermost"},
+    }));
+    for tool in ["browser_snapshot", "browser_text", "browser_find"] {
+        let said = read_as(tool, tree.clone());
+        assert!(said.matches("innermost").count() <= 1, "{tool}: {said}");
+    }
+}
+
+/// An unnamed part that takes the focus says the words it holds.
+#[test]
+fn an_unnamed_field_that_holds_itself_says_its_words_once() {
+    let mut tree = nested(2, "generic", "innermost");
+    tree["nodes"][0]["properties"] = json!([{"name": "focusable", "value": {"value": true}}]);
+    tree["nodes"][1]["childIds"] = json!(["1", "2", "3"]);
+    let replies = served(
+        &[call(
+            "browser_snapshot",
+            json!({"window": "w1", "interactive": true}),
+        )],
+        page(&[("Accessibility.getFullAXTree", tree)], &mut Vec::new()),
+    );
+    assert_eq!(texts(&replies[0]), "- generic \"innermost\" [ref=1]\n\n");
+}
+
+#[test]
+fn a_heading_of_an_absurd_level_is_marked_as_the_deepest_one() {
+    let mut tree = nested(1, "heading", "Title");
+    tree["nodes"][0]["properties"] = json!([{"name": "level", "value": {"value": 2_000_000_000}}]);
+    assert_eq!(read_as("browser_text", tree), "###### Title\n\n");
+}
+
+#[test]
+fn a_snapshot_from_past_any_page_says_it_holds_fewer() {
+    let replies = served(
+        &[call(
+            "browser_snapshot",
+            json!({"window": "w1", "from": u64::MAX}),
+        )],
+        changing_page(vec![buttons(3)]),
+    );
+    assert!(
+        texts(&replies[0]).contains("so none from"),
+        "{}",
+        texts(&replies[0])
+    );
 }
