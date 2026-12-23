@@ -108,6 +108,7 @@
     "site/kit",
     "tools/*",
     "tools/testing/*",
+    "tools/testing/client/noise",
     "tools/testing/harnesses/*",
     "work"
   ]

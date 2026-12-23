@@ -315,6 +315,13 @@ impl DesktopState {
             .map(|(keys, options)| HostMessage::ShellConfig { keys, options })
     }
 
+    /// The evdev key that types the keysym named `name`, if any does. Asked
+    /// once for each emulated key, so it copies nothing.
+    pub fn key_typing(&self, name: &str) -> Option<u32> {
+        let (keys, _) = self.shell_config.as_ref()?;
+        keys.get(name)?.first().copied()
+    }
+
     /// Set the theme and return the messages to broadcast to every chrome:
     /// none if it did not change, else the theme, then the appearance if the
     /// new theme's differs.

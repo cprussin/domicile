@@ -3142,6 +3142,46 @@ mod virtual_monitors {
     }
 
     #[test]
+    fn a_monitor_of_no_size_or_past_any_is_refused() {
+        let (system, heard) = system_in(&std::env::temp_dir());
+        let (system, asked) = adding(system);
+        for (width, height, refresh_mhz) in [
+            (0, 1080, 60_000),
+            (1920, 0, 60_000),
+            (1, u32::MAX, 60_000),
+            (16_385, 1080, 60_000),
+            (1920, 1080, u32::MAX),
+        ] {
+            system.handle(
+                1,
+                SystemRequest::VirtualMonitor {
+                    name: "Pane".into(),
+                    width,
+                    height,
+                    refresh_mhz,
+                    scale: Scale::ONE,
+                },
+            );
+            assert!(matches!(
+                reply(&heard, 1),
+                SystemReply::Failed { error } if error.kind == SystemErrorKind::InvalidInput
+            ));
+        }
+        assert!(asked.added.try_recv().is_err());
+
+        system.handle(1, a_tv());
+        reply(&heard, 1);
+        let resize = SystemRequest::ResizeVirtualMonitor {
+            width: 0,
+            height: 720,
+            refresh_mhz: 30_000,
+            scale: Scale::ONE,
+        };
+        assert_eq!(system.handle(1, resize), Handled::Malformed);
+        assert!(asked.resized.try_recv().is_err());
+    }
+
+    #[test]
     fn a_page_resizes_its_monitor_in_place() {
         let (system, heard) = system_in(&std::env::temp_dir());
         let (system, asked) = adding(system);

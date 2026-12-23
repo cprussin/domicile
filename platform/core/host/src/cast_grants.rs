@@ -134,8 +134,8 @@ impl Shared {
         Some(Shared::Region {
             monitor: monitor.name.clone(),
             offset: (
-                position.0 - monitor.position.0,
-                position.1 - monitor.position.1,
+                position.0.saturating_sub(monitor.position.0),
+                position.1.saturating_sub(monitor.position.1),
             ),
             size,
         })
@@ -145,12 +145,16 @@ impl Shared {
 /// The monitor of `monitors` the region at `position` and `size` overlaps
 /// most, or `None` when it overlaps none.
 pub fn mostly_on(position: (i32, i32), size: (i32, i32), monitors: &[Placed]) -> Option<&Placed> {
+    // Wide enough for any rectangle: the shell says where the region is.
+    let along = |at: i32, length: i32, monitor_at: i32, monitor_length: i32| {
+        let end = |at: i32, length: i32| i64::from(at) + i64::from(length);
+        let shared =
+            end(at, length).min(end(monitor_at, monitor_length)) - i64::from(at.max(monitor_at));
+        shared.max(0)
+    };
     let overlap = |monitor: &Placed| {
-        let width = (position.0 + size.0).min(monitor.position.0 + monitor.size.0)
-            - position.0.max(monitor.position.0);
-        let height = (position.1 + size.1).min(monitor.position.1 + monitor.size.1)
-            - position.1.max(monitor.position.1);
-        i64::from(width.max(0)) * i64::from(height.max(0))
+        along(position.0, size.0, monitor.position.0, monitor.size.0)
+            * along(position.1, size.1, monitor.position.1, monitor.size.1)
     };
     monitors
         .iter()
@@ -476,6 +480,14 @@ mod tests {
                 size: (300, 200),
             }])
         );
+    }
+
+    #[test]
+    fn a_region_reaching_past_any_monitor_is_kept_on_one_it_covers() {
+        let region = Shared::region((i32::MIN, 0), (i32::MAX, 200), &monitors());
+        assert_eq!(region, None);
+        let region = Shared::region((10, 10), (i32::MAX, i32::MAX), &monitors());
+        assert!(matches!(region, Some(Shared::Region { offset, .. }) if offset.1 == 10));
     }
 
     #[test]

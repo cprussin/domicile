@@ -2055,6 +2055,10 @@
       "name": "@domicile-desktop/test-client",
       "version": "0.0.0",
     },
+    "tools/testing/client/noise": {
+      "name": "@domicile-desktop/test-noise",
+      "version": "0.0.0",
+    },
     "tools/testing/duplication": {
       "name": "@domicile-desktop/test-duplication",
       "version": "0.0.1",
@@ -2634,6 +2638,8 @@
     "@domicile-desktop/test-harness-popovers": ["@domicile-desktop/test-harness-popovers@workspace:tools/testing/harnesses/popovers"],
 
     "@domicile-desktop/test-harness-stories": ["@domicile-desktop/test-harness-stories@workspace:tools/testing/harnesses/stories"],
+
+    "@domicile-desktop/test-noise": ["@domicile-desktop/test-noise@workspace:tools/testing/client/noise"],
 
     "@domicile-desktop/test-runner": ["@domicile-desktop/test-runner@workspace:tools/testing/runner"],
 

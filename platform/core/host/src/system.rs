@@ -157,6 +157,20 @@ pub struct System {
     power_displays: Option<PowerDisplays>,
 }
 
+/// The most pixels a virtual monitor has across or down: past any real one,
+/// and as many as a GPU draws. The desk's coordinates hold many this wide.
+const WIDEST_MONITOR: u32 = 16_384;
+
+/// The most a virtual monitor refreshes, in thousandths of a hertz: past any
+/// real one.
+const FASTEST_MONITOR: u32 = 1_000_000;
+
+/// Whether a monitor can have `size` in pixels and refresh at `refresh_mhz`.
+fn is_a_monitors(size: (u32, u32), refresh_mhz: u32) -> bool {
+    let measures = 1..=WIDEST_MONITOR;
+    measures.contains(&size.0) && measures.contains(&size.1) && refresh_mhz <= FASTEST_MONITOR
+}
+
 /// Adds a virtual monitor. See [`SystemRequest::VirtualMonitor`].
 pub type AddVirtualMonitor =
     Arc<dyn Fn(VirtualMonitor) -> Result<AddedMonitor, SystemError> + Send + Sync>;
@@ -1097,6 +1111,11 @@ impl System {
                 refresh_mhz,
                 scale,
             } => match self.running.lock().unwrap().get(&id) {
+                Some(Running::VirtualMonitor(_))
+                    if !is_a_monitors((width, height), refresh_mhz) =>
+                {
+                    Handled::Malformed
+                }
                 Some(Running::VirtualMonitor(lease)) => {
                     lease.resize((width, height), refresh_mhz, scale);
                     Handled::Done
@@ -1342,6 +1361,16 @@ impl System {
                         kind: SystemErrorKind::InvalidInput,
                         message: "a monitor's name holds a NUL".into(),
                     }),
+                    (Entry::Vacant(_), _) if !is_a_monitors((width, height), refresh_mhz) => {
+                        failed(SystemError {
+                            kind: SystemErrorKind::InvalidInput,
+                            message: format!(
+                                "a monitor is from 1 to {WIDEST_MONITOR} pixels across and \
+                                 down and refreshes at {FASTEST_MONITOR} mHz at most, not \
+                                 {width}x{height} at {refresh_mhz} mHz"
+                            ),
+                        })
+                    }
                     (Entry::Vacant(_), None) => failed(SystemError {
                         kind: SystemErrorKind::Other,
                         message: "this desktop adds no virtual monitors".into(),

@@ -330,7 +330,7 @@ export type VirtualMonitorMode = {
   refreshMhz: number;
   /**
    * Device pixels per logical pixel, such as 1.5: windows on it draw that
-   * much finer. 1 when left out. Must be above zero.
+   * much finer. 1 when left out. From 0.01 to 100.
    */
   scale?: number;
 };

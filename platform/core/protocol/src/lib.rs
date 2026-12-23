@@ -2692,8 +2692,8 @@ pub enum PreviewedWindow {
     Browser { id: String },
 }
 
-/// A monitor's device pixels per logical pixel, such as 1.5. Always finite
-/// and above zero: a message with any other scale does not parse.
+/// A monitor's device pixels per logical pixel, such as 1.5. Always
+/// from 0.01 to 100: a message with any other does not parse.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd, Serialize, Deserialize, JsonSchema)]
 #[serde(try_from = "f64", into = "f64")]
 pub struct Scale(f64);
@@ -2720,12 +2720,11 @@ impl TryFrom<f64> for Scale {
     type Error = String;
 
     fn try_from(scale: f64) -> Result<Self, Self::Error> {
-        if scale.is_finite() && scale > 0.0 {
+        // Past any screen's, and what a size is still divided by safely.
+        if (0.01..=100.0).contains(&scale) {
             Ok(Scale(scale))
         } else {
-            Err(format!(
-                "a scale must be finite and above zero, not {scale}"
-            ))
+            Err(format!("a scale must be from 0.01 to 100, not {scale}"))
         }
     }
 }

@@ -618,12 +618,14 @@ dependencies = [
  "pipewire",
  "png",
  "reis",
+ "schemars",
  "serde",
  "serde_json",
  "smithay",
  "tempfile",
  "test-chrome",
  "test-client",
+ "test-noise",
  "thiserror",
  "tracing",
  "tracing-journald",
@@ -3023,6 +3025,13 @@ dependencies = [
  "wayland-protocols-misc",
  "wayland-scanner",
  "zbus",
+]
+
+[[package]]
+name = "test-noise"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

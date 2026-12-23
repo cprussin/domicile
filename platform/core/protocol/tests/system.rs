@@ -1208,8 +1208,8 @@ fn a_virtual_monitor_takes_a_fractional_scale() {
 
 /// A scale no monitor can have is no request at all.
 #[test]
-fn a_virtual_monitor_refuses_a_scale_of_nothing() {
-    for scale in [0.0, -1.5, f64::INFINITY] {
+fn a_virtual_monitor_refuses_a_scale_no_monitor_has() {
+    for scale in [0.0, -1.5, 0.009, 101.0, 1e30, f64::INFINITY, f64::NAN] {
         assert!(Scale::try_from(scale).is_err(), "{scale}");
     }
     let resize = |scale: &str| {
