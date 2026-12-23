@@ -15,3 +15,5 @@ avahi: Miracast casts to TVs on the LAN
 gst-plugins-bad: Miracast casts, and screen recordings encoded on the GPU
 gst-plugins-ugly: Miracast casts without a hardware H.264 encoder
 gst-libav: sound in Miracast casts
+sane: scanning
+sane-airscan: scanning with network scanners

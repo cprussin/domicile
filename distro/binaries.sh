@@ -23,10 +23,10 @@ cd "$ROOT"
 
 mapfile -t PROGRAMS < <(grep -v '^#' distro/programs)
 
-# `domicile-compositor` and `domicile-recorder` are named because
-# `default-members` omits them. Each binary is named so the test-only ones are
+# `domicile-compositor`, `domicile-recorder` and `domicile-scanner` are named
+# because `default-members` omits them. Each binary is named so the test-only ones are
 # not built.
-args=(-p domicile-compositor -p domicile-launch -p domicile-app-host -p domicile-miracast -p domicile-recorder)
+args=(-p domicile-compositor -p domicile-launch -p domicile-app-host -p domicile-miracast -p domicile-recorder -p domicile-scanner)
 for program in "${PROGRAMS[@]}"; do
   args+=(--bin "$program")
 done

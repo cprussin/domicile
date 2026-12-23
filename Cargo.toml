@@ -42,6 +42,7 @@ members = [
     "platform/media/casting",
     "platform/media/miracast",
     "platform/media/recorder",
+    "platform/media/scanner",
     "platform/agents/relay",
     "platform/system/xdg",
 ]
@@ -49,7 +50,8 @@ members = [
 # domicile-compositor needs Smithay and native Wayland libraries, so plain
 # `cargo test` in the core shell skips it. Build it in the full shell:
 # `nix develop .#full -c cargo build -p domicile-compositor`.
-# domicile-recorder links GStreamer, so it is built there too.
+# domicile-recorder links GStreamer, and domicile-scanner's tests load SANE,
+# so they are built there too.
 default-members = [
     "platform/core/config",
     "platform/core/scene",

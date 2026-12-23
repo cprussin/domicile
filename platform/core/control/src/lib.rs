@@ -8,6 +8,7 @@
 
 pub mod browser_profiles;
 pub mod extensions;
+pub mod framed_json;
 pub mod history;
 pub mod media_devices;
 pub mod site_data;

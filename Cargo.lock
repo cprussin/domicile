@@ -1044,6 +1044,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "domicile-scanner"
+version = "0.0.0"
+dependencies = [
+ "domicile-control",
+ "domicile-xdg",
+ "libloading 0.9.1",
+ "png",
+ "rustix",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "domicile-scene"
 version = "0.0.0"
 

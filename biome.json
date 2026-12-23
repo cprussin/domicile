@@ -37,6 +37,7 @@
       "!platform/core/protocol/wire/protocol.schema.json",
       "!platform/core/launch/wire/command.schema.json",
       "!platform/app-runtimes/host/wire/app-host.schema.json",
+      "!platform/media/scanner/wire/scanner.schema.json",
       "!**/*.tsbuildinfo"
     ]
   },
