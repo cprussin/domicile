@@ -4,6 +4,7 @@
 platform/sdk/core
 platform/sdk/vite
 platform/sdk/playwright
+platform/sdk/create-shell
 platform/sdk/react
 platform/system/installed-apps
 platform/system/audio

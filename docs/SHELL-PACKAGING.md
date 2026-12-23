@@ -7,7 +7,12 @@ How to build a shell into one module and ship it. Part of
 
 `domicile ./src/index.ts` builds a shell for you
 ([Distributing](#distributing)), so you need none of this to run one. To ship
-a built module, build it yourself with Vite. A complete project:
+a built module, build it yourself with Vite. This starts a complete project,
+the files below (`--no-react` for JavaScript):
+
+```sh
+bun create @domicile-desktop/shell my-desktop
+```
 
 ```
 my-desktop/

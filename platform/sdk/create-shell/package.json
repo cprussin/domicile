@@ -1,0 +1,45 @@
+{
+  "bin": "./src/main.ts",
+  "description": "Starts a Domicile shell: `bun create @domicile-desktop/shell my-desktop`.",
+  "devDependencies": {
+    "@cprussin/tsconfig": "catalog:",
+    "@domicile-desktop/sdk": "workspace:*",
+    "@domicile-desktop/sdk-react": "workspace:*",
+    "@domicile-desktop/sdk-vite": "workspace:*",
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  },
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "files": [
+    "src/**",
+    "!src/**/*.test.ts"
+  ],
+  "license": "MIT",
+  "name": "@domicile-desktop/create-shell",
+  "policy": {
+    "layer": "sdk"
+  },
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "directory": "platform/sdk/create-shell",
+    "type": "git",
+    "url": "git+https://github.com/cprussin/domicile.git"
+  },
+  "scripts": {
+    "test:types": "tsc --noEmit",
+    "test:unit": "bun test"
+  },
+  "type": "module",
+  "version": "0.0.0"
+}

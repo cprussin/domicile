@@ -490,6 +490,25 @@
         "typescript": "catalog:",
       },
     },
+    "platform/sdk/create-shell": {
+      "name": "@domicile-desktop/create-shell",
+      "version": "0.0.0",
+      "bin": "./src/main.ts",
+      "devDependencies": {
+        "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/sdk": "workspace:*",
+        "@domicile-desktop/sdk-react": "workspace:*",
+        "@domicile-desktop/sdk-vite": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+      },
+    },
     "platform/sdk/playwright": {
       "name": "@domicile-desktop/playwright",
       "version": "0.0.0",
@@ -2806,6 +2825,8 @@
     "@domicile-desktop/confine": ["@domicile-desktop/confine@workspace:platform/core/confine"],
 
     "@domicile-desktop/control": ["@domicile-desktop/control@workspace:platform/core/control"],
+
+    "@domicile-desktop/create-shell": ["@domicile-desktop/create-shell@workspace:platform/sdk/create-shell"],
 
     "@domicile-desktop/dev-shell": ["@domicile-desktop/dev-shell@workspace:tools/dev-shell"],
 

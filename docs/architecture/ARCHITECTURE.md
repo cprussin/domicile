@@ -224,6 +224,8 @@ Web side:
   module Domicile loads.
 - `platform/sdk/playwright`: drives a running desktop from a Playwright script,
   through the `domicile` command.
+- `platform/sdk/create-shell`: `bun create @domicile-desktop/shell`, which
+  starts a shell project.
 - `shells/manganese/shell`: the reference desktop, composed from the
   `shells/manganese/*` libraries: the bar and one package per bar item,
   window management, the browser UI, the launcher, notifications, clipboard,

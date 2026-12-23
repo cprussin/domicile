@@ -292,7 +292,8 @@ Then put `// @ts-check` at the top of `shell.js` and
   desktop also locks by itself before the machine sleeps, and then nothing here
   takes your password. Draw a password field while `session.locked` is `true`
   before you use the shell as your desktop.
-- [Ship it](SHELL-PACKAGING.md): bundle and distribute your shell.
+- [Ship it](SHELL-PACKAGING.md): `bun create @domicile-desktop/shell` starts a
+  project you can build, type-check and publish.
 - This shell is [`examples/shells/react`](/examples/shells/react) in React,
   [`examples/shells/vanilla`](/examples/shells/vanilla) in JavaScript and
   [`examples/shells/dioxus`](/examples/shells/dioxus) in Rust.

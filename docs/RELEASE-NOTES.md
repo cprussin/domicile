@@ -73,6 +73,7 @@ _Unreleased_
 - `<PortalDialogs />` styles only its dialogs. It used to reset your whole page. [Application dialogs](SHELL-DESKTOP-EVENTS.md#application-dialogs)
 ### Other changes
 - The component library styles your page only inside its `Provider`. If you use its components without one, add it. [With the component library](SHELL-DESKTOP-EVENTS.md#with-the-component-library)
+- `bun create @domicile-desktop/shell my-desktop` starts a shell project you can build, type-check and publish. [Packaging a shell](SHELL-PACKAGING.md#bundling)
 ## 1.4.0
 
 _December 28, 2026_
