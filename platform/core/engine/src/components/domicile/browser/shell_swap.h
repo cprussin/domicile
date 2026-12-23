@@ -16,6 +16,7 @@
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "components/domicile/browser/shell_source.h"
+#include "components/domicile/common/written_lines.h"
 
 namespace domicile {
 
@@ -72,10 +73,13 @@ class ShellSwap {
   // nullopt once the new shell ran, or why it did not.
   using Swapped = base::OnceCallback<void(const ShellOutcome& ran)>;
 
-  // `load` loads whatever `source` serves into the shell's window. `changed`
-  // runs before the swap loads a shell other than the one it serves now.
+  // `load` loads whatever `source` serves into the shell's window. `leaving`
+  // runs before `source` changes, while it still names the shell whose page
+  // is up. `changed` runs before the swap loads a shell other than the one it
+  // serves now.
   ShellSwap(ShellSource& source,
             base::RepeatingClosure load,
+            base::RepeatingClosure leaving,
             base::RepeatingClosure changed,
             base::TimeDelta patience);
   ShellSwap(const ShellSwap&) = delete;
@@ -83,14 +87,14 @@ class ShellSwap {
   ~ShellSwap();
 
   // Serves `module` out of `root`, as `files` says, lets it load from
-  // `origins`, loads it, and answers
-  // `swapped` once the page says whether it ran. A swap still waiting is
+  // `origins` and do what `package` lists, loads it, and answers `swapped` once the page says whether it ran. A swap still waiting is
   // answered first, as replaced; the shell to go back to stays the one that
   // last ran.
   void Swap(const base::FilePath& root,
             const std::string& module,
             ShellFiles files,
             const std::vector<std::string>& origins,
+            const std::optional<wire::ShellPackage>& package,
             Swapped swapped);
 
   // The shell's page served for ShellSource serial `serial` said whether its
@@ -106,6 +110,7 @@ class ShellSwap {
     std::string module;
     ShellFiles files = ShellFiles::kDirectory;
     std::vector<std::string> origins;
+    std::optional<wire::ShellPackage> package;
   };
 
   // Answers the waiting swap with `ran` and stops waiting.
@@ -116,6 +121,7 @@ class ShellSwap {
 
   const raw_ref<ShellSource> source_;
   const base::RepeatingClosure load_;
+  const base::RepeatingClosure leaving_;
   const base::RepeatingClosure changed_;
   const base::TimeDelta patience_;
 

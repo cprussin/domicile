@@ -311,7 +311,8 @@ ControlChannel::ControlChannel(
     ExtensionsSink extensions_sink,
     CursorThemeSink cursor_theme_sink,
     ForceDarkSink force_dark_sink,
-    const Page& page)
+    const Page& page,
+    std::optional<wire::ShellPackage> shell)
     : socket_path_(socket_path),
       keymap_sink_(std::move(keymap_sink)),
       warp_sink_(std::move(warp_sink)),
@@ -321,6 +322,7 @@ ControlChannel::ControlChannel(
       cursor_theme_sink_(std::move(cursor_theme_sink)),
       force_dark_sink_(std::move(force_dark_sink)),
       page_(page),
+      shell_(std::move(shell)),
       receiver_(this, std::move(receiver)),
       read_buffer_(
           base::MakeRefCounted<net::IOBufferWithSize>(kReadBufferSize)) {
@@ -429,7 +431,8 @@ void ControlChannel::OnConnect(int result) {
   // A checked build is much slower; the compositor tells the person.
   std::vector<std::string> greeting = {Line(wire::WriteLine(
       wire::ChromeLineHello{.checked = DCHECK_IS_ON(),
-                            .protocol_version = kProtocolVersion}))};
+                            .protocol_version = kProtocolVersion,
+                            .shell = shell_}))};
   // Then the pointer as it is, which the compositor otherwise hears only
   // when it next changes.
   if (const std::optional<ui::DeskCursorImage> cursor =
@@ -2235,7 +2238,8 @@ void BindControlChannel(mojo::PendingReceiver<mojom::ControlChannel> receiver,
                         ExtensionsSink extensions_sink,
                         CursorThemeSink cursor_theme_sink,
                         ForceDarkSink force_dark_sink,
-                        const Page& page) {
+                        const Page& page,
+                        std::optional<wire::ShellPackage> shell) {
   const std::string socket_path =
       base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
           kDomicileControlSocketSwitch);
@@ -2254,7 +2258,7 @@ void BindControlChannel(mojo::PendingReceiver<mojom::ControlChannel> receiver,
                      std::move(warp_sink), std::move(confine_sink),
                      std::move(theme_sink), std::move(extensions_sink),
                      std::move(cursor_theme_sink), std::move(force_dark_sink),
-                     page);
+                     page, std::move(shell));
 }
 
 }  // namespace domicile

@@ -60,8 +60,10 @@ namespace {
 // the compositor warns about.
 constexpr const char* kHello =
     DCHECK_IS_ON()
-        ? R"({"checked":true,"protocol_version":1,"type":"hello"})"
-        : R"({"checked":false,"protocol_version":1,"type":"hello"})";
+        ? R"({"checked":true,"protocol_version":1,)"
+          R"("shell":{"permissions":["sound"],"spec":"my-shell"},"type":"hello"})"
+        : R"({"checked":false,"protocol_version":1,)"
+          R"("shell":{"permissions":["sound"],"spec":"my-shell"},"type":"hello"})";
 
 // The page's end, recording the two members the test sends and nothing else.
 class FakeClient : public mojom::ControlChannelClient {
@@ -312,11 +314,6 @@ class ControlChannelTest : public testing::Test {
     ASSERT_EQ(server_.BindAndListen(path, /*backlog=*/1), net::OK);
 
     MakeChannel(Page{});
-
-    base::test::TestFuture<int> accepted;
-    ASSERT_EQ(
-        Settle(server_.Accept(&compositor_, accepted.GetCallback()), accepted),
-        net::OK);
   }
 
   void MakeChannel(const Page& page) {
@@ -333,7 +330,12 @@ class ControlChannelTest : public testing::Test {
                            }),
                        base::DoNothing(), base::DoNothing(),
                        cursor_theme_.GetRepeatingCallback(),
-                       force_dark_.GetRepeatingCallback(), page);
+                       force_dark_.GetRepeatingCallback(), page,
+:ShellPackage{
+                           .permissions =
+:vector<wire::Permission>{
+:Permission::kSound},
+                           .spec = "my-shell"});
 
     compositor_.Accept(server_);
   }
@@ -1207,7 +1209,6 @@ TEST_F(ControlChannelTest, KeysSentWithNoChannelWaitForTheNextOne) {
   control_.reset();
   base::RunLoop().RunUntilIdle();
   MakeChannel(after);
-  AcceptTheNextCompositor();
 
   EXPECT_EQ(Heard(), kHello);
   EXPECT_EQ(Heard(),

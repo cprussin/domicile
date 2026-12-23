@@ -58,6 +58,7 @@ struct Told {
   std::string module;
   std::optional<ShellFiles> files;
   std::vector<std::string> origins;
+  wire::ShellPackage package;
   bool ran = false;
   base::FilePath app_root;
   std::string app_module;
@@ -199,12 +200,14 @@ std::string Answer(std::string_view line,
                                        const std::string& module,
                                        ShellFiles files,
                                        const std::vector<std::string>& origins,
+                                       const wire::ShellPackage& package,
                                        ShellLoaded loaded) {
     told->asked = true;
     told->root = root;
     told->module = module;
     told->files = files;
     told->origins = origins;
+    told->package = package;
     if (told->hold_load) {
       told->held_load = std::move(loaded);
       return;
@@ -639,7 +642,8 @@ std::string WhyOf(const std::string& reply) {
 
 constexpr char kLoadOther[] =
     R"({"type":"load_shell","version":1,)"
-    R"("root":"/home/someone/desktop/dist","module":"desktop.js"})";
+    R"("root":"/home/someone/desktop/dist","module":"desktop.js",)"
+    R"("package":{"spec":"my-shell"}})";
 
 TEST(CommandProtocolTest, LoadsTheShellARequestNames) {
   Told told;
@@ -659,7 +663,8 @@ TEST(CommandProtocolTest, LoadsAShellFromTheDevServerARequestNames) {
   Told told;
   const std::string reply = Answer(
       R"({"type":"load_shell","version":1,"root":"/run/user/1000/dev.sock",)"
-      R"("module":"@domicile/shell.js","dev_server":true})",
+      R"("module":"@domicile/shell.js","dev_server":true,)"
+      R"("package":{"spec":"my-shell"}})",
       &told);
 
   EXPECT_EQ(TypeOf(reply), "loaded");
@@ -672,7 +677,8 @@ TEST(CommandProtocolTest, LoadsAShellWithTheOriginsItNames) {
   Told told;
   const std::string reply =
       Answer(R"({"type":"load_shell","version":1,"root":"/x/dist",)"
-             R"("module":"shell.js","origins":["https://api.example.com"]})",
+             R"("module":"shell.js","origins":["https://api.example.com"],)"
+             R"("package":{"spec":"my-shell"}})",
              &told);
 
   EXPECT_EQ(TypeOf(reply), "loaded");
@@ -684,11 +690,53 @@ TEST(CommandProtocolTest, RefusesAShellNamingWhatIsNotAnOrigin) {
   Told told;
   const std::string reply = Answer(
       R"({"type":"load_shell","version":1,"root":"/x/dist",)"
-      R"("module":"shell.js","origins":["https://a.test; script-src *"]})",
+      R"("module":"shell.js","origins":["https://a.test; script-src *"],)"
+      R"("package":{"spec":"my-shell"}})",
       &told);
 
   EXPECT_EQ(TypeOf(reply), "refused");
   EXPECT_THAT(WhyOf(reply), HasSubstr("script-src *"));
+  EXPECT_FALSE(told.asked);
+}
+
+TEST(CommandProtocolTest, LoadsAShellWithThePermissionsItsPackageLists) {
+  Told told;
+  const std::string reply = Answer(
+      R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+      R"("module":"shell.js",)"
+      R"("package":{"spec":"my-shell","permissions":["sound"]}})",
+      &told);
+
+  EXPECT_EQ(TypeOf(reply), "loaded");
+  EXPECT_EQ(told.package,
+            (wire::ShellPackage{.permissions = std::vector<wire::Permission>{
+                                    wire::Permission::kSound},
+                                .spec = "my-shell"}));
+}
+
+TEST(CommandProtocolTest, RefusesAShellListingWhatIsNotAPermission) {
+  Told told;
+  const std::string reply = Answer(
+      R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+      R"("module":"shell.js",)"
+      R"("package":{"spec":"my-shell","permissions":["everything"]}})",
+      &told);
+
+  EXPECT_EQ(TypeOf(reply), "refused");
+  EXPECT_THAT(WhyOf(reply), HasSubstr("everything"));
+  EXPECT_FALSE(told.asked);
+}
+
+TEST(CommandProtocolTest, RefusesAShellThatNamesNoPackage) {
+  // Taken as no list, it would allow the shell everything.
+  Told told;
+  const std::string reply = Answer(
+      R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+      R"("module":"shell.js"})",
+      &told);
+
+  EXPECT_EQ(TypeOf(reply), "refused");
+  EXPECT_THAT(WhyOf(reply), HasSubstr("package"));
   EXPECT_FALSE(told.asked);
 }
 
@@ -792,14 +840,16 @@ TEST(CommandProtocolTest, RefusesAVersionItDoesNotSpeak) {
   // refused with a reason.
   Told told;
   const std::string newer = Answer(
-      R"({"type":"load_shell","version":2,"root":"/x","module":"shell.js"})",
+      R"({"type":"load_shell","version":2,"root":"/x","module":"shell.js",)"
+      R"("package":{"spec":"my-shell"}})",
       &told);
   EXPECT_EQ(TypeOf(newer), "refused");
   EXPECT_THAT(WhyOf(newer), HasSubstr("version"));
 
   // A missing version is also a mismatch.
   EXPECT_EQ(
-      TypeOf(Answer(R"({"type":"load_shell","root":"/x","module":"s.js"})",
+      TypeOf(Answer(R"({"type":"load_shell","root":"/x","module":"s.js",)"
+                    R"("package":{"spec":"my-shell"}})",
                     &told)),
       "refused");
 
@@ -820,20 +870,24 @@ TEST(CommandProtocolTest, RefusesAShellThatIsMissingHalfOfItself) {
   // A shell needs both its root and its module; neither has a usable default.
   Told told;
   EXPECT_EQ(
-      TypeOf(Answer(R"({"type":"load_shell","version":1,"module":"s.js"})",
+      TypeOf(Answer(R"({"type":"load_shell","version":1,"module":"s.js",)"
+                    R"("package":{"spec":"my-shell"}})",
                     &told)),
       "refused");
   EXPECT_EQ(TypeOf(Answer(
-                R"({"type":"load_shell","version":1,"root":"/x/dist"})",
+                R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+                R"("package":{"spec":"my-shell"}})",
                 &told)),
             "refused");
   // An empty field counts as missing.
   EXPECT_EQ(TypeOf(Answer(
-                R"({"type":"load_shell","version":1,"root":"","module":"s.js"})",
+                R"({"type":"load_shell","version":1,"root":"","module":"s.js",)"
+                R"("package":{"spec":"my-shell"}})",
                 &told)),
             "refused");
   EXPECT_EQ(TypeOf(Answer(
-                R"({"type":"load_shell","version":1,"root":"/x","module":""})",
+                R"({"type":"load_shell","version":1,"root":"/x","module":"",)"
+                R"("package":{"spec":"my-shell"}})",
                 &told)),
             "refused");
   EXPECT_FALSE(told.asked);
@@ -844,7 +898,8 @@ TEST(CommandProtocolTest, RefusesARootThatIsNotAbsolute) {
   // which the sender does not know.
   Told told;
   const std::string reply = Answer(
-      R"({"type":"load_shell","version":1,"root":"dist","module":"s.js"})",
+      R"({"type":"load_shell","version":1,"root":"dist","module":"s.js",)"
+      R"("package":{"spec":"my-shell"}})",
       &told);
   EXPECT_EQ(TypeOf(reply), "refused");
   EXPECT_THAT(WhyOf(reply), HasSubstr("absolute"));

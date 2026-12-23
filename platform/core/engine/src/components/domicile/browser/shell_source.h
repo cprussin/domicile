@@ -5,10 +5,12 @@
 #define COMPONENTS_DOMICILE_BROWSER_SHELL_SOURCE_H_
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "base/files/file_path.h"
+#include "components/domicile/common/written_lines.h"
 
 namespace base {
 class CommandLine;
@@ -28,7 +30,8 @@ enum class ShellFiles {
 // The shell this browser serves: its root directory and module.
 //
 // Seeded from `--domicile-shell-root`, `--domicile-shell-module`,
-// `--domicile-shell-dev-server` and `--domicile-shell-origins`, and
+// `--domicile-shell-dev-server`, `--domicile-shell-origins`,
+// `--domicile-shell-package` and `--domicile-shell-permissions`, and
 // mutable so `domicile load-shell` can switch shells without restarting the
 // engine, which would close every window. See
 // docs/architecture/THE-DOMICILE-BINARY.md#the-engine-command-socket.
@@ -62,13 +65,18 @@ class ShellSource {
   // as its package.json names them. See ShellContentSecurityPolicy.
   const std::vector<std::string>& Origins() const;
 
-  // Replaces the shell. Set all four together: a module only makes sense
-  // with its root, and one shell's origins are not another's. Takes effect on the next navigation or reload of the
-  // shell's window.
+  // The package the shell is and what it lists, as the launcher read it.
+  // nullopt when the browser was told of none, which allows everything.
+  const std::optional<wire::ShellPackage>& Package() const;
+
+  // Replaces the shell. Set all five together: a module only makes sense
+  // with its root, and one shell's origins and permissions are not another's.
+  // Takes effect on the next navigation or reload of the shell's window.
   void Set(const base::FilePath& root,
            const std::string& module,
            ShellFiles files,
-           const std::vector<std::string>& origins);
+           const std::vector<std::string>& origins,
+           const std::optional<wire::ShellPackage>& package);
 
   // Counts each Set, so a shell document can be told apart from one served
   // before the last Set. The document names it, and its page reports it back
@@ -80,6 +88,7 @@ class ShellSource {
   std::string module_;
   ShellFiles files_;
   std::vector<std::string> origins_;
+  std::optional<wire::ShellPackage> package_;
   uint64_t serial_ = 0;
 };
 

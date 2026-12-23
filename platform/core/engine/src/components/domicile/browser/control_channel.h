@@ -33,6 +33,7 @@
 #include "components/domicile/browser/spellcheck_settings.h"
 #include "components/domicile/browser/system_call.h"
 #include "components/domicile/common/host_lines.h"
+#include "components/domicile/common/written_lines.h"
 #include "components/domicile/mojom/control_channel.mojom.h"
 #include "mojo/public/cpp/bindings/message.h"
 #include "mojo/public/cpp/bindings/receiver.h"
@@ -223,6 +224,7 @@ class ControlChannel : public mojom::ControlChannel {
   // written to it.
   // `page` is the frame the channel was bound for, which is what a chord
   // pressed in one of its `<webview>`s is delivered by -- see ShortcutRegistry.
+  // `shell` is the package that page runs, which the compositor holds it to.
   ControlChannel(const std::string& socket_path,
                  mojo::PendingReceiver<mojom::ControlChannel> receiver,
                  KeymapSink keymap_sink,
@@ -232,7 +234,8 @@ class ControlChannel : public mojom::ControlChannel {
                  ExtensionsSink extensions_sink,
                  CursorThemeSink cursor_theme_sink,
                  ForceDarkSink force_dark_sink,
-                 const Page& page);
+                 const Page& page,
+                 std::optional<wire::ShellPackage> shell);
 
   ControlChannel(const ControlChannel&) = delete;
   ControlChannel& operator=(const ControlChannel&) = delete;
@@ -511,6 +514,8 @@ class ControlChannel : public mojom::ControlChannel {
   const ForceDarkSink force_dark_sink_;
   // The frame the channel was bound for, which BrowserProfilesSink is told.
   const Page page_;
+  // The package the page runs, for each compositor's `hello`.
+  const std::optional<wire::ShellPackage> shell_;
   mojo::Receiver<mojom::ControlChannel> receiver_;
   mojo::Remote<mojom::ControlChannelClient> client_;
 
@@ -599,7 +604,8 @@ class ControlChannel : public mojom::ControlChannel {
 // THIS IS NOT THE ACCESS CONTROL. The caller decides who may reach it, and
 // that decision -- registering the interface only for a document whose origin
 // is domicile:// -- is the whole of the security property. See
-// PopulateChromeFrameBinders.
+// PopulateChromeFrameBinders. Nor does the caller take `shell` from the page:
+// it is what the compositor holds the page to.
 void BindControlChannel(mojo::PendingReceiver<mojom::ControlChannel> receiver,
                         KeymapSink keymap_sink,
                         PointerWarpSink warp_sink,
@@ -608,7 +614,8 @@ void BindControlChannel(mojo::PendingReceiver<mojom::ControlChannel> receiver,
                         ExtensionsSink extensions_sink,
                         CursorThemeSink cursor_theme_sink,
                         ForceDarkSink force_dark_sink,
-                        const Page& page);
+                        const Page& page,
+                        std::optional<wire::ShellPackage> shell);
 
 }  // namespace domicile
 

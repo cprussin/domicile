@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: the compositor hears which shell a page runs
+
+The shell's control channel is bound with the package of the shell whose
+page asks, so its `hello` names what that package lists and the compositor
+holds the page to it (docs/SHELL-PERMISSIONS.md). The page can't say, and
+one that outlives its shell keeps its own (domicile_shell_package.h).
+---
+ chrome/browser/chrome_browser_interface_binders.cc | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/chrome/browser/chrome_browser_interface_binders.cc b/chrome/browser/chrome_browser_interface_binders.cc
+index 8a4999e..5231ba0 100644
+--- a/chrome/browser/chrome_browser_interface_binders.cc
++++ b/chrome/browser/chrome_browser_interface_binders.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/browser/domicile/domicile_pointer_confinement.h"
+ #include "chrome/browser/domicile/domicile_pointer_warp.h"
+ #include "chrome/browser/domicile/domicile_shell_fetch.h"
++#include "chrome/browser/domicile/domicile_shell_package.h"
+ #include "chrome/browser/domicile/domicile_tab_helpers.h"
+ #include "components/domicile/browser/app_channel.h"
+ #include "components/domicile/browser/app_roots.h"
+@@ -695,7 +696,10 @@ void PopulateChromeFrameBinders(
+                 // AND WHICH PAGE THIS IS, which is what a chord pressed in one
+                 // of its <webview>s is told to, and no other page.
+                 domicile::Page{frame->GetGlobalId().child_id.value(),
+-                               frame->GetGlobalId().frame_routing_id}));
++                               frame->GetGlobalId().frame_routing_id},
++                // AND WHICH SHELL IT RUNS, which the compositor holds it to.
++                // Taken here, on the UI thread, before another shell is served.
++                domicile::ShellPackageOf(*frame)));
+       }));
+ 
+   // Domicile's engine fork: a <webview> asking for a guest to put behind it.
+-- 
+2.43.0
+

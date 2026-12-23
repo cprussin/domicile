@@ -22,6 +22,7 @@
 #include "components/domicile/browser/shell_source.h"
 #include "components/domicile/browser/site_privacy.h"
 #include "components/domicile/common/command_replies.h"
+#include "components/domicile/common/written_lines.h"
 #include "components/domicile/mojom/browser_windows.mojom-shared.h"
 #include "components/domicile/mojom/web_view_guest.mojom-shared.h"
 #include "components/domicile/mojom/web_view_names.mojom-shared.h"
@@ -92,6 +93,7 @@ using LoadShell =
                            const std::string& module,
                            ShellFiles files,
                            const std::vector<std::string>& origins,
+                           const wire::ShellPackage& package,
                            ShellLoaded loaded)>;
 
 // Runs once with whether `run_app` opened its window: false if there is no

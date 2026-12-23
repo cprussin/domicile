@@ -413,4 +413,92 @@ std::string_view NameOf(Permission value) {
   NOTREACHED();
 }
 
+std::optional<Permission> PermissionNamed(std::string_view name) {
+  if (name == "battery") {
+    return Permission::kBattery;
+  }
+  if (name == "brightness") {
+    return Permission::kBrightness;
+  }
+  if (name == "sound") {
+    return Permission::kSound;
+  }
+  if (name == "bluetooth") {
+    return Permission::kBluetooth;
+  }
+  if (name == "network") {
+    return Permission::kNetwork;
+  }
+  if (name == "commands") {
+    return Permission::kCommands;
+  }
+  if (name == "apps") {
+    return Permission::kApps;
+  }
+  if (name == "casting") {
+    return Permission::kCasting;
+  }
+  if (name == "keep-awake") {
+    return Permission::kKeepAwake;
+  }
+  if (name == "notify") {
+    return Permission::kNotify;
+  }
+  if (name == "web-pages") {
+    return Permission::kWebPages;
+  }
+  if (name == "menus") {
+    return Permission::kMenus;
+  }
+  if (name == "icon-theme") {
+    return Permission::kIconTheme;
+  }
+  if (name == "media") {
+    return Permission::kMedia;
+  }
+  if (name == "hardware") {
+    return Permission::kHardware;
+  }
+  if (name == "displays") {
+    return Permission::kDisplays;
+  }
+  if (name == "links") {
+    return Permission::kLinks;
+  }
+  if (name == "search-files") {
+    return Permission::kSearchFiles;
+  }
+  if (name == "clipboard-history") {
+    return Permission::kClipboardHistory;
+  }
+  if (name == "notification-center") {
+    return Permission::kNotificationCenter;
+  }
+  if (name == "app-requests") {
+    return Permission::kAppRequests;
+  }
+  if (name == "agents") {
+    return Permission::kAgents;
+  }
+  if (name == "screen") {
+    return Permission::kScreen;
+  }
+  if (name == "screen-keyboard") {
+    return Permission::kScreenKeyboard;
+  }
+  if (name == "fill-logins") {
+    return Permission::kFillLogins;
+  }
+  if (name == "files") {
+    return Permission::kFiles;
+  }
+  if (name == "programs") {
+    return Permission::kPrograms;
+  }
+  if (name == "dbus") {
+    return Permission::kDbus;
+  }
+  return std::nullopt;
+}
+
 }  // namespace domicile::wire

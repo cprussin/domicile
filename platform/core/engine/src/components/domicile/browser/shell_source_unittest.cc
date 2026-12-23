@@ -3,6 +3,7 @@
 
 #include "components/domicile/browser/shell_source.h"
 
+#include <optional>
 #include <string>
 
 #include "base/command_line.h"
@@ -16,6 +17,7 @@ namespace {
 
 using ::testing::ElementsAre;
 using ::testing::IsEmpty;
+using ::testing::Optional;
 
 // The command line seeds the shell, no command line means no shell, and Set
 // replaces the shell at runtime.
@@ -62,12 +64,12 @@ TEST(ShellSourceTest, TakesANewShellWholesale) {
   // `domicile load-shell` changes both the root and the module.
   ShellSource source(WithShell("/opt/domicile/shell", "shell.js"));
   source.Set(base::FilePath("/home/someone/desktop/dist"), "desktop.js",
-             ShellFiles::kDirectory, {});
+             ShellFiles::kDirectory, {}, std::nullopt);
   EXPECT_EQ(source.Root(), base::FilePath("/home/someone/desktop/dist"));
   EXPECT_EQ(source.Module(), "desktop.js");
 
   source.Set(base::FilePath("/run/user/1000/domicile-dev.sock"),
-             "@domicile/shell.js", ShellFiles::kDevServer, {});
+             "@domicile/shell.js", ShellFiles::kDevServer, {}, std::nullopt);
   EXPECT_EQ(source.Files(), ShellFiles::kDevServer);
 }
 
@@ -85,10 +87,11 @@ TEST(ShellSourceTest, KeepsNoOriginOfTheShellBefore) {
   ShellSource source(WithShell("/opt/domicile/shell", "shell.js"));
   EXPECT_THAT(source.Origins(), IsEmpty());
   source.Set(base::FilePath("/home/someone/desktop/dist"), "desktop.js",
-             ShellFiles::kDirectory, {"https://api.example.com"});
+             ShellFiles::kDirectory, {"https://api.example.com"},
+             std::nullopt);
   EXPECT_THAT(source.Origins(), ElementsAre("https://api.example.com"));
   source.Set(base::FilePath("/opt/domicile/shell"), "shell.js",
-             ShellFiles::kDirectory, {});
+             ShellFiles::kDirectory, {}, std::nullopt);
   EXPECT_THAT(source.Origins(), IsEmpty());
 }
 
@@ -96,8 +99,29 @@ TEST(ShellSourceTest, CountsEachNewShell) {
   ShellSource source(WithShell("/opt/domicile/shell", "shell.js"));
   const uint64_t first = source.Serial();
   source.Set(base::FilePath("/opt/domicile/shell"), "shell.js",
-             ShellFiles::kDirectory, {});
+             ShellFiles::kDirectory, {}, std::nullopt);
   EXPECT_NE(source.Serial(), first);
+}
+
+TEST(ShellSourceTest, StartsWithThePackageTheCommandLineNamed) {
+  base::CommandLine command_line =
+      WithShell("/opt/domicile/shell", "shell.js");
+  EXPECT_EQ(ShellSource(command_line).Package(), std::nullopt);
+
+  command_line.AppendSwitchASCII(kDomicileShellPackageSwitch, "my-shell,1");
+  EXPECT_EQ(ShellSource(command_line).Package(),
+            std::make_optional(wire::ShellPackage{.spec = "my-shell,1"}));
+
+  // An empty list is not no list: it allows nothing.
+  command_line.AppendSwitchASCII(kDomicileShellPermissionsSwitch, "");
+  EXPECT_THAT(ShellSource(command_line).Package()->permissions,
+              Optional(IsEmpty()));
+
+  command_line.AppendSwitchASCII(kDomicileShellPermissionsSwitch,
+                                 "sound,keep-awake");
+  EXPECT_THAT(ShellSource(command_line).Package()->permissions,
+              Optional(ElementsAre(wire::Permission::kSound,
+                                   wire::Permission::kKeepAwake)));
 }
 
 }  // namespace

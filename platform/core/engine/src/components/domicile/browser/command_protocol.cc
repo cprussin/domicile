@@ -29,6 +29,7 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "components/domicile/browser/shell_content_security_policy.h"
+#include "components/domicile/browser/shell_package.h"
 #include "components/domicile/browser/site_permissions.h"
 #include "components/domicile/browser/site_privacy.h"
 #include "components/domicile/common/command_lines.h"
@@ -317,11 +318,18 @@ void Answer(const command_wire::CommandLoadShell& command,
     }
   }
 
+  const base::expected<wire::ShellPackage, std::string> package =
+      ShellPackageListing(command.package.spec, command.package.permissions);
+  if (!package.has_value()) {
+    std::move(reply).Run(RefusedCommand(package.error()));
+    return;
+  }
+
   // The root and module are not checked here. `domicile load-shell` validates
   // the path first (`shell_path` in domicile-launch), and a module that fails
   // to run is refused once the page says so.
   actions.load_shell(
-      shell_root, command.module, files, origins,
+      shell_root, command.module, files, origins, *package,
       base::BindOnce(
           [](CommandReply reply, base::expected<void, std::string> loaded) {
             std::move(reply).Run(DoneOr<command_wire::ReplyLoaded>(loaded));

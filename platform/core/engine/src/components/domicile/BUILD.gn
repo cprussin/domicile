@@ -631,6 +631,24 @@ source_set("shell_source") {
 
   public_deps = [
     ":common",
+    ":written_lines",
+    "//base",
+  ]
+
+  deps = [ ":shell_package" ]
+}
+
+# The package a shell is and the permissions it lists, read off the command
+# line and the command socket. Its own target because :shell_source and
+# :command_protocol both read one.
+source_set("shell_package") {
+  sources = [
+    "browser/shell_package.cc",
+    "browser/shell_package.h",
+  ]
+
+  public_deps = [
+    ":written_lines",
     "//base",
   ]
 }
@@ -661,6 +679,7 @@ source_set("shell_swap") {
 
   public_deps = [
     ":shell_source",
+    ":written_lines",
     "//base",
   ]
 }
@@ -708,6 +727,7 @@ source_set("command_protocol") {
     ":shell_source",
     # What a site changed, which `site_privacy` lists.
     ":site_privacy",
+    ":written_lines",
     "//base",
     "//components/domicile/mojom",
     "//ui/gfx/geometry",
@@ -718,6 +738,7 @@ source_set("command_protocol") {
   deps = [
     ":command_lines",
     ":shell_content_security_policy",
+    ":shell_package",
     ":site_permissions",
   ]
 }
@@ -2850,6 +2871,7 @@ source_set("control_channel") {
     ":spellcheck_settings",
     ":system_call",
     ":theme",
+    ":written_lines",
     "//base",
     "//components/domicile/mojom",
     "//mojo/public/cpp/bindings",
@@ -2862,8 +2884,6 @@ source_set("control_channel") {
     # DRM platform's cursor factory reads.
     "//ui/base/cursor/domicile:desk_cursor_theme",
   ]
-
-  deps = [ ":written_lines" ]
 }
 
 source_set("unit_tests") {
@@ -2977,6 +2997,7 @@ source_set("unit_tests") {
     "browser/session_bus_hold_unittest.cc",
     "browser/shell_content_security_policy_unittest.cc",
     "browser/tab_share_unittest.cc",
+    "browser/shell_package_unittest.cc",
     "browser/shell_source_unittest.cc",
     "browser/shell_url_loader_factory_unittest.cc",
     "browser/shell_fetch_unittest.cc",
@@ -3143,6 +3164,7 @@ source_set("unit_tests") {
     ":shell_death",
     ":shell_oom_score",
     ":shell_content_security_policy",
+    ":shell_package",
     ":shell_scheme",
     ":shell_source",
     ":shell_swap",

@@ -245,6 +245,7 @@ TOGETHER=(
   guard-clean-exit
   guard-console-log
   guard-desk-state
+  guard-shell-package
   guard-shell-script-src
   guard-shell-stays
   guard-app-only-in-shell
@@ -318,6 +319,7 @@ ONCE=(
   guard-session-bus-restart
   guard-shell-handover
   guard-shell-pdf
+  guard-shell-package
   guard-shell-script-src
   guard-shell-stays
   guard-shell-workers

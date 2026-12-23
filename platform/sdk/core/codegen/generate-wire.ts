@@ -229,6 +229,8 @@ const WRITTEN_LINES: Omit<WriterOptions, "header" | "beside"> = {
     },
     { name: HOST_LINES.name, union: HOST_LINES.union, writes: ["app_closed"] },
   ],
+  // The shell's, off the engine's command line and command socket.
+  named: ["Permission"],
   path: "components/domicile/common/written_lines.h",
 };
 

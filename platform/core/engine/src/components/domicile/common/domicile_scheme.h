@@ -72,6 +72,15 @@ inline constexpr char kDomicileShellModuleSwitch[] = "domicile-shell-module";
 inline constexpr char kDomicileShellOriginsSwitch[] =
     "domicile-shell-origins";
 
+// The package the shell is: a package's spec, or its directory. Absent when
+// the browser is started without the launcher.
+inline constexpr char kDomicileShellPackageSwitch[] = "domicile-shell-package";
+
+// The permissions that package lists, separated by commas. Absent when it has
+// no list, which allows everything; empty when it lists none.
+inline constexpr char kDomicileShellPermissionsSwitch[] =
+    "domicile-shell-permissions";
+
 }  // namespace domicile
 
 #endif  // COMPONENTS_DOMICILE_COMMON_DOMICILE_SCHEME_H_

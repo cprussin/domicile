@@ -145,6 +145,8 @@ source_set("domicile") {
     "domicile_prompts.h",
     "domicile_shell_fetch.cc",
     "domicile_shell_fetch.h",
+    "domicile_shell_package.cc",
+    "domicile_shell_package.h",
     "domicile_shell_windows.cc",
     "domicile_shell_windows.h",
     "domicile_sign_in.cc",
@@ -269,6 +271,7 @@ source_set("domicile") {
     # An engine that is exiting outlives its shell's renderer.
     "//components/domicile:shell_death",
     "//components/domicile:shell_source",
+    "//components/domicile:written_lines",
     "//components/domicile:shell_swap",
     "//components/domicile:shell_window_wait",
     "//components/domicile:shell_windows",

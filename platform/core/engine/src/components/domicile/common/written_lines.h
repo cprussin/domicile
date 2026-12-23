@@ -251,6 +251,9 @@ struct ChromeLineLockAndAnswer {
 // Each enum's value by its name on the wire.
 std::string_view NameOf(Permission value);
 
+// The value a name stands for, if any.
+std::optional<Permission> PermissionNamed(std::string_view name);
+
 // Each line as its reader reads it, tag and all.
 base::DictValue WriteLine(const ChromeLineHello& line);
 base::DictValue WriteLine(const ChromeLineAppHello& line);

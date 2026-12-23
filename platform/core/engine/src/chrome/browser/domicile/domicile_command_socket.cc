@@ -35,6 +35,7 @@
 #include "chrome/browser/domicile/domicile_flags.h"
 #include "chrome/browser/domicile/domicile_history.h"
 #include "chrome/browser/domicile/domicile_media_devices.h"
+#include "chrome/browser/domicile/domicile_shell_package.h"
 #include "chrome/browser/domicile/domicile_site_data.h"
 #include "chrome/browser/profiles/profile.h"
 #include "base/task/bind_post_task.h"
@@ -59,6 +60,7 @@
 #include "components/permissions/permissions_client.h"
 #include "components/prefs/pref_service.h"
 #include "components/domicile/common/domicile_scheme.h"
+#include "components/domicile/common/written_lines.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
@@ -197,6 +199,8 @@ void LoadTheServedShell() {
 ShellSwap& TheShellSwap() {
   static base::NoDestructor<ShellSwap> swap(
       ShellSource::Get(), base::BindRepeating(&LoadTheServedShell),
+      // The old shell's page keeps what the old shell lists.
+      base::BindRepeating(&PinShellPages),
       // Drops the old shell's shortcut claims on a swap to another shell.
       base::BindRepeating(&ShortcutRegistry::ShellChanged,
                           base::Unretained(&ShortcutRegistry::Get())),
@@ -204,8 +208,8 @@ ShellSwap& TheShellSwap() {
   return *swap;
 }
 
-// Swaps in the shell at `root`/`module`, as `files` says and loading from
-// `origins`, and answers once it ran or the old one is back, or refuses when
+// Swaps in the shell at `root`/`module`, as `files` says, loading from
+// `origins` and doing what `package` lists, and answers once it ran or the old one is back, or refuses when
 // there is no page to load it into.
 //
 // The source is set before the navigation because the navigation reads it.
@@ -213,6 +217,7 @@ void LoadShellIntoAPage(const base::FilePath& root,
                         const std::string& module,
                         ShellFiles files,
                         const std::vector<std::string>& origins,
+                        const wire::ShellPackage& package,
                         ShellLoaded loaded,
                         bool has_a_page) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
@@ -220,7 +225,7 @@ void LoadShellIntoAPage(const base::FilePath& root,
     std::move(loaded).Run(base::unexpected(kNoShellWindow));
     return;
   }
-  TheShellSwap().Swap(root, module, files, origins,
+  TheShellSwap().Swap(root, module, files, origins, package,
                       base::BindOnce(
                           [](ShellLoaded loaded, const ShellOutcome& ran) {
                             if (ran.has_value()) {
@@ -239,9 +244,11 @@ void LoadShellIntoTheShellWindow(const base::FilePath& root,
                                  const std::string& module,
                                  ShellFiles files,
                                  const std::vector<std::string>& origins,
+                                 const wire::ShellPackage& package,
                                  ShellLoaded loaded) {
   WhenTheShellWindowCanTakeIt(base::BindOnce(
-      &LoadShellIntoAPage, root, module, files, origins, std::move(loaded)));
+      &LoadShellIntoAPage, root, module, files, origins, package,
+      std::move(loaded)));
 }
 
 // Serves the app module `module` under `root` and opens an app window pinned
