@@ -1,0 +1,160 @@
+//! A native window's drag, dropped on another.
+
+mod running;
+
+use domicile_protocol::touch::Touch;
+use domicile_protocol::{ChromeMessage, HostMessage};
+
+use crate::running::{Client, Compositor};
+
+const ONE_DISPLAY: &str = r#"
+{ "output": { "displays": [{ "name": "left", "size": [1920, 1080] }] } }
+"#;
+
+const TEXT: &str = "text/plain;charset=utf-8";
+const BTN_LEFT: u32 = 0x110;
+
+#[test]
+fn a_window_drags_what_was_pressed_in_it_to_another() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut from = compositor.client_with("from", &["--drag-out", "a word"]);
+    let from_app = appeared(&mut chrome);
+    let mut to = compositor.client_with("to", &["--take-drag", TEXT]);
+    let to_app = appeared(&mut chrome);
+
+    press(&mut chrome, &from_app);
+    traces(&mut from, "drag out handled");
+    point(&mut chrome, &to_app);
+    traces(&mut to, "drag entered: a word");
+    release(&mut chrome, &to_app);
+    traces(&mut to, "drag dropped");
+}
+
+/// The window under a drag wasn't pressed, so it can't put its own drag in
+/// its place.
+#[test]
+fn a_window_under_anothers_drag_cannot_take_it_over() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut from = compositor.client_with("from", &["--drag-out", "a word"]);
+    let from_app = appeared(&mut chrome);
+    let mut over = compositor.client_with(
+        "over",
+        &["--drag-out", "its own", "--drag-out-when-entered"],
+    );
+    let over_app = appeared(&mut chrome);
+    let mut to = compositor.client_with("to", &["--take-drag", TEXT]);
+    let to_app = appeared(&mut chrome);
+
+    press(&mut chrome, &from_app);
+    traces(&mut from, "drag out handled");
+    point(&mut chrome, &over_app);
+    traces(&mut over, "drag out handled");
+    point(&mut chrome, &to_app);
+    traces(&mut to, "drag entered: a word");
+}
+
+#[test]
+fn a_window_drags_what_was_touched_in_it() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut client = compositor.client_with("app", &["--drag-out", "a word"]);
+    let app = appeared(&mut chrome);
+
+    touch(&mut chrome, &app, DOWN);
+    traces(&mut client, "drag out handled");
+    touch(&mut chrome, &app, MOVED);
+    traces(&mut client, "drag_enter(");
+}
+
+/// A finger on one window can't drag out of another.
+#[test]
+fn a_window_cannot_drag_with_a_finger_on_another() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut touched = compositor.client("touched");
+    let touched_app = appeared(&mut chrome);
+    let mut other = compositor.client_with(
+        "other",
+        &["--drag-out", "its own", "--drag-out-when-entered"],
+    );
+    let other_app = appeared(&mut chrome);
+
+    touch(&mut chrome, &touched_app, DOWN);
+    traces(&mut touched, "down(");
+    point(&mut chrome, &other_app);
+    traces(&mut other, "drag out handled");
+    touch(&mut chrome, &touched_app, MOVED);
+    traces(&mut touched, "touch_motion(");
+}
+
+const DOWN: Touch = Touch::Down {
+    id: 0,
+    time: 0,
+    x: 10.0,
+    y: 10.0,
+};
+const MOVED: Touch = Touch::Motion {
+    id: 0,
+    time: 1,
+    x: 20.0,
+    y: 20.0,
+};
+
+fn touch(chrome: &mut test_chrome::Chrome, app_id: &str, touch: Touch) {
+    chrome
+        .say(&ChromeMessage::Touch {
+            app_id: app_id.to_string(),
+            touch,
+        })
+        .expect("the chrome can touch");
+}
+
+fn press(chrome: &mut test_chrome::Chrome, app_id: &str) {
+    point(chrome, app_id);
+    button(chrome, app_id, true);
+}
+
+fn release(chrome: &mut test_chrome::Chrome, app_id: &str) {
+    button(chrome, app_id, false);
+}
+
+fn point(chrome: &mut test_chrome::Chrome, app_id: &str) {
+    chrome
+        .say(&ChromeMessage::PointerMotion {
+            app_id: app_id.to_string(),
+            x: 10.0,
+            y: 10.0,
+            moved: true,
+        })
+        .expect("the chrome can move");
+}
+
+fn button(chrome: &mut test_chrome::Chrome, app_id: &str, pressed: bool) {
+    chrome
+        .say(&ChromeMessage::PointerButton {
+            app_id: app_id.to_string(),
+            button: BTN_LEFT,
+            pressed,
+        })
+        .expect("the chrome can press");
+}
+
+fn appeared(chrome: &mut test_chrome::Chrome) -> String {
+    let appeared = chrome
+        .wait_for(|message| matches!(message, HostMessage::AppAppeared { .. }))
+        .expect("a client that opened a window is announced to the chrome");
+    let HostMessage::AppAppeared { app_id, .. } = appeared else {
+        unreachable!("the wait matched on this variant")
+    };
+    app_id
+}
+
+fn traces(client: &mut Client, line: &str) {
+    assert!(
+        client.wait_for_trace(line, 1),
+        "the client never traced `{line}`; it traced:\n{}",
+        client.trace()
+    );
+}

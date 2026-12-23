@@ -233,6 +233,9 @@ const TEXT_MIME: &str = "text/plain;charset=utf-8";
 /// drawing.
 const PASTE_PATIENCE: Duration = Duration::from_secs(5);
 
+/// How many serials `--drag-out-when-entered` goes back for a press or touch.
+const EVENTS_SINCE_A_PRESS: u32 = 20;
+
 /// The `wl_shm` format for a window.
 ///
 /// `Xrgb8888` has no alpha, so an ordinary window is always opaque (see the
@@ -481,6 +484,14 @@ struct Client {
     paste: bool,
     /// See [`Arguments::take_drag`].
     take_drag: Option<String>,
+    /// See [`Arguments::keep_drops`].
+    keep_drops: bool,
+    /// The offer of the last drop, under `--keep-drops`.
+    kept_drop: Option<wl_data_offer::WlDataOffer>,
+    /// See [`Arguments::drag_out`].
+    drag_out: Option<String>,
+    /// See [`Arguments::drag_out_when_entered`].
+    drag_out_when_entered: bool,
     /// The offer of the drag over the window.
     drag: Option<wl_data_offer::WlDataOffer>,
     /// See [`Arguments::notify`]. Taken when sent.
@@ -611,6 +622,10 @@ struct Selections {
 /// User data for the `wl_display.sync` that ends a copy. See
 /// [`Client::copy_what_was_asked_for`].
 struct CopyRole;
+
+/// User data for the source of a `--drag-out`, and for the `wl_display.sync`
+/// after it starts, whose `done` traces `drag out handled`.
+struct DragRole;
 
 /// User data for the `wl_display.sync` after asking again for client-side
 /// decorations. See the `org_kde_kwin_server_decoration` dispatch.
@@ -855,6 +870,10 @@ impl Client {
             copy_primary: asked.copy_primary.clone(),
             paste: asked.paste,
             take_drag: asked.take_drag.clone(),
+            keep_drops: asked.keep_drops,
+            kept_drop: None,
+            drag_out: asked.drag_out.clone(),
+            drag_out_when_entered: asked.drag_out_when_entered,
             drag: None,
             notify: asked.notify.clone(),
             notified_on: None,
@@ -1180,6 +1199,7 @@ impl Client {
             && self.copy_primary.is_none()
             && !self.paste
             && self.take_drag.is_none()
+            && self.drag_out.is_none()
         {
             return Ok(());
         }
@@ -1253,6 +1273,25 @@ impl Client {
         if self.copy.is_some() || self.copy_primary.is_some() {
             connection.display().sync(handle, CopyRole);
         }
+    }
+
+    /// Start dragging `--drag-out`'s text out of the window, as the press of
+    /// `serial`. The caller syncs with [`DragRole`].
+    fn start_dragging(&self, handle: &QueueHandle<Client>, serial: u32) {
+        let source = self
+            .globals
+            .clipboard
+            .as_ref()
+            .expect("a device was taken, so there was a manager to take it from")
+            .create_data_source(handle, DragRole);
+        source.offer(TEXT_MIME.to_string());
+        source.set_actions(DndAction::Copy);
+        let selections = self.selections.as_ref().expect("--drag-out takes a device");
+        let window = self.window.as_ref().expect("the pointer is over a window");
+        selections
+            .clipboard
+            .start_drag(Some(&source), &window.surface, None, serial);
+        crate::say!(selections.clipboard.id(), "start_drag({})", serial);
     }
 
     /// Request an activation token for this window's surface, made for the
@@ -2706,6 +2745,22 @@ impl Dispatch<wl_callback::WlCallback, CopyRole> for Client {
     }
 }
 
+/// The compositor has handled a `--drag-out`'s `start_drag` requests.
+impl Dispatch<wl_callback::WlCallback, DragRole> for Client {
+    fn event(
+        _: &mut Client,
+        _: &wl_callback::WlCallback,
+        event: wl_callback::Event,
+        _: &DragRole,
+        _: &Connection,
+        _: &QueueHandle<Client>,
+    ) {
+        if let wl_callback::Event::Done { .. } = event {
+            crate::trace::say(format_args!("drag out handled"));
+        }
+    }
+}
+
 /// The compositor has handled an insisting ask for client-side decorations.
 impl Dispatch<wl_callback::WlCallback, InsistRole> for Client {
     fn event(
@@ -2829,11 +2884,11 @@ impl Dispatch<xdg_activation_token_v1::XdgActivationTokenV1, wl_surface::WlSurfa
 impl Dispatch<wl_data_device::WlDataDevice, ()> for Client {
     fn event(
         client: &mut Client,
-        _: &wl_data_device::WlDataDevice,
+        device: &wl_data_device::WlDataDevice,
         event: wl_data_device::Event,
         (): &(),
         connection: &Connection,
-        _: &QueueHandle<Client>,
+        handle: &QueueHandle<Client>,
     ) {
         match event {
             wl_data_device::Event::Selection { id: Some(offer) } if client.paste => {
@@ -2846,7 +2901,14 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for Client {
                 id: Some(offer),
                 ..
             } => {
+                crate::say!(device.id(), "drag_enter({})", serial);
                 if let Some(mime_type) = client.take_drag.clone() {
+                    if let Some(kept) = client.kept_drop.take() {
+                        paste("kept drop", connection, |fd| {
+                            kept.receive(mime_type.clone(), fd)
+                        });
+                        kept.destroy();
+                    }
                     offer.accept(serial, Some(mime_type.clone()));
                     offer.set_actions(DndAction::Copy, DndAction::Copy);
                     paste("drag entered", connection, |fd| {
@@ -2854,6 +2916,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for Client {
                     });
                     client.drag = Some(offer);
                 }
+                drag_out_as_another(client, connection, handle, serial);
             }
             wl_data_device::Event::Leave => {
                 if let Some(offer) = client.drag.take() {
@@ -2864,8 +2927,12 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for Client {
             wl_data_device::Event::Drop => {
                 if let Some(offer) = client.drag.take() {
                     crate::trace::say(format_args!("drag dropped"));
-                    offer.finish();
-                    offer.destroy();
+                    if client.keep_drops {
+                        client.kept_drop = Some(offer);
+                    } else {
+                        offer.finish();
+                        offer.destroy();
+                    }
                 }
             }
             _ => {}
@@ -2929,6 +2996,26 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for Client {
     }
 }
 
+/// Serves the text of a `--drag-out`.
+impl Dispatch<wl_data_source::WlDataSource, DragRole> for Client {
+    fn event(
+        client: &mut Client,
+        _: &wl_data_source::WlDataSource,
+        event: wl_data_source::Event,
+        _: &DragRole,
+        _: &Connection,
+        _: &QueueHandle<Client>,
+    ) {
+        if let wl_data_source::Event::Send { mime_type, fd } = event {
+            let text = client
+                .drag_out
+                .as_ref()
+                .expect("nothing drags without something to drag");
+            serve(&mime_type, fd, text);
+        }
+    }
+}
+
 /// Serves pastes of the primary selection text.
 impl Dispatch<zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1, ()> for Client {
     fn event(
@@ -2947,6 +3034,30 @@ impl Dispatch<zwp_primary_selection_source_v1::ZwpPrimarySelectionSourceV1, ()> 
                 .expect("nothing makes a source without something to copy");
             serve(&mime_type, fd, copy);
         }
+    }
+}
+
+/// Start a `--drag-out` at the press or touch of `serial`.
+fn drag_out(client: &Client, connection: &Connection, handle: &QueueHandle<Client>, serial: u32) {
+    if client.drag_out.is_some() && !client.drag_out_when_entered {
+        client.start_dragging(handle, serial);
+        connection.display().sync(handle, DragRole);
+    }
+}
+
+/// Start a `--drag-out-when-entered` at `serial`, guessing the press or touch
+/// that another window holds.
+fn drag_out_as_another(
+    client: &Client,
+    connection: &Connection,
+    handle: &QueueHandle<Client>,
+    serial: u32,
+) {
+    if client.drag_out_when_entered {
+        for before in 1..=EVENTS_SINCE_A_PRESS {
+            client.start_dragging(handle, serial.wrapping_sub(before));
+        }
+        connection.display().sync(handle, DragRole);
     }
 }
 
@@ -3551,7 +3662,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Client {
         pointer: &wl_pointer::WlPointer,
         event: wl_pointer::Event,
         (): &(),
-        _: &Connection,
+        connection: &Connection,
         handle: &QueueHandle<Client>,
     ) {
         match event {
@@ -3571,6 +3682,7 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Client {
                 );
                 constrain_the_pointer(client, handle, pointer, &surface);
                 client.pointer_over = Some(surface);
+                drag_out_as_another(client, connection, handle, serial);
                 if client.cursor_surface {
                     draw_the_cursor(client, handle, Some((pointer, serial)), (4, 4));
                 } else {
@@ -3623,6 +3735,9 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Client {
                 let pressed = state == WEnum::Value(wl_pointer::ButtonState::Pressed);
                 if on_the_bubble && pressed {
                     hide_bubble(client);
+                }
+                if pressed {
+                    drag_out(client, connection, handle, serial);
                 }
                 if client.sliding_menu && pressed {
                     open_a_sliding_menu(client, handle);
@@ -3945,24 +4060,25 @@ mod tests {
 
 impl Dispatch<wl_touch::WlTouch, ()> for Client {
     fn event(
-        _: &mut Client,
+        client: &mut Client,
         touch: &wl_touch::WlTouch,
         event: wl_touch::Event,
         _: &(),
-        _: &Connection,
-        _: &QueueHandle<Client>,
+        connection: &Connection,
+        handle: &QueueHandle<Client>,
     ) {
         use wl_touch::Event;
         match event {
             Event::Down {
+                serial,
                 time,
                 surface,
                 id,
                 x,
                 y,
-                ..
             } => {
                 crate::say!(touch.id(), "down({time}, {}, {id}, {x}, {y})", surface.id());
+                drag_out(client, connection, handle, serial);
             }
             Event::Motion { time, id, x, y } => {
                 crate::say!(touch.id(), "touch_motion({time}, {id}, {x}, {y})");
