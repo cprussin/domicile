@@ -964,8 +964,8 @@ impl Streams {
         let Region { position, size } = region;
         let (x, y, width, height) = region::intersection(
             (
-                monitor.0 + position.0,
-                monitor.1 + position.1,
+                monitor.0.saturating_add(position.0),
+                monitor.1.saturating_add(position.1),
                 size.0,
                 size.1,
             ),
@@ -3126,6 +3126,12 @@ mod tests {
         );
         assert!(streams.monitor_region("drm-1", region(1, 0, 1, 1)).is_err());
         assert!(streams.monitor_region("drm-3", region(0, 0, 1, 1)).is_err());
+        assert!(
+            streams
+                .monitor_region("drm-2", region(i32::MAX, i32::MAX, 1, 1))
+                .is_err(),
+            "a client's region may start at the last coordinate"
+        );
     }
 
     #[test]
