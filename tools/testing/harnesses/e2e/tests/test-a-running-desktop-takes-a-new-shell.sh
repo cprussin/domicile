@@ -54,7 +54,7 @@ mkdir -p "$WORK/first" "$WORK/second"
 
 # The user agreed to the first before, so nothing is asked.
 mkdir -p "$WORK/state/domicile"
-printf '{"%s":{}}' "$WORK/first" >"$WORK/state/domicile/shell-answers.json"
+printf '{"shells":{"%s":{}}}' "$WORK/first" >"$WORK/state/domicile/shell-answers.json"
 # The app modules `domicile-settings` and `domicile-history` run.
 for app in settings history; do
   mkdir -p "$WORK/app-modules/$app"

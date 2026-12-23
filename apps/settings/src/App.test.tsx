@@ -2895,6 +2895,35 @@ describe(App, () => {
       expect(host.state.shells?.[0]?.permissions[0]?.allowed).toBe(false);
     });
 
+    it("takes back a folder a shell may see", async () => {
+      const lake = "/home/ada/Pictures/Lake";
+      const { host, user } = await renderApp("What shells can do", {
+        shells: [{ ...HARBOR, folders: [lake, "/home/ada/Garden"] }],
+      });
+      await screen.findByText("See the folder “Lake”");
+      expect(screen.getByText(lake)).toBeVisible();
+      await user.click(
+        screen.getByRole("button", { name: `Take back ${lake}` }),
+      );
+      await waitFor(() => {
+        expect(screen.queryByText(lake)).toBeNull();
+      });
+      expect(host.state.shells?.[0]?.folders).toEqual(["/home/ada/Garden"]);
+    });
+
+    it("shows a folder of a shell that asks for nothing else", async () => {
+      const { user } = await renderApp("What shells can do", {
+        shells: [
+          { ...TIDEPOOL, folders: ["/home/ada/Garden"], permissions: [] },
+        ],
+      });
+      await screen.findByText("Sees 1 folder you picked");
+      await user.click(
+        await screen.findByRole("button", { name: "Show tidepool-shell" }),
+      );
+      await screen.findByText("See the folder “Garden”");
+    });
+
     it("shows a change that holds though it could not be saved", async () => {
       const { user } = await renderApp("What shells can do", {
         refuse: "the disk is full",

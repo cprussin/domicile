@@ -790,12 +790,20 @@ export const keyModifiersSchema = z.object({
  */
 export const themeSchema = z.enum(["dark", "light"]);
 
-/** A switch the user flipped in Settings. */
-export const shellPermissionChangeSchema = z.object({
-  allowed: z.boolean(),
-  permission: permissionSchema,
-  shell: z.string(),
-});
+/** What the user changed in Settings about a shell, by [`KnownShell::spec`]. */
+export const shellPermissionChangeSchema = z.union([
+  z.object({
+    allowed: z.boolean(),
+    kind: z.literal("switch"),
+    permission: permissionSchema,
+    shell: z.string(),
+  }),
+  z.object({
+    folder: z.string(),
+    kind: z.literal("take_folder"),
+    shell: z.string(),
+  }),
+]);
 
 /** What a [`ChromeMessage::Watch`] hears about. */
 export const watchTopicSchema = z.enum([
@@ -1527,6 +1535,16 @@ export const systemRequestSchema = z.union([
   }),
   z.object({
     call: z.literal("permissions"),
+  }),
+  z.object({
+    call: z.literal("ask_folder"),
+    reason: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    call: z.literal("folders"),
   }),
   z.object({
     call: z.literal("unlock_refusals"),
@@ -2436,6 +2454,7 @@ export const permissionSwitchSchema = z.object({
  */
 export const knownShellSchema = z.object({
   bundled: z.boolean(),
+  folders: z.array(z.string()).optional(),
   name: z
     .string()
     .nullish()
@@ -3135,6 +3154,17 @@ export const systemReplySchema = z.union([
     kind: z.literal("permissions"),
   }),
   z.object({
+    kind: z.literal("folder"),
+    path: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    kind: z.literal("folders"),
+    paths: z.array(z.string()),
+  }),
+  z.object({
     apps: z.array(installedAppSchema),
     kind: z.literal("apps"),
   }),
@@ -3710,6 +3740,7 @@ export const hostMessageSchema = z.union([
   z.object({
     apps: z.record(z.string(), z.string()).optional(),
     asker: z.string().optional(),
+    for_a_shell: z.boolean().optional(),
     offers: z.array(castOfferSchema).optional(),
     request: portalRequestSchema
       .nullish()

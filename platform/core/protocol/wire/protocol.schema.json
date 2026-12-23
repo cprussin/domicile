@@ -5779,7 +5779,7 @@
           ]
         },
         {
-          "description": "The application's request that Domicile's own screen asks the user\nabout, since no shell may answer it, or `None` to take the screen down.\n\nRead by the browser process alone. [`ChromeMessage::AnswerForApp`]\nanswers it.",
+          "description": "The application's request that Domicile's own screen asks the user\nabout, since no shell may answer it, or `None` to take the screen down.\nA shell that wants a folder asks here too.\n\nRead by the browser process alone. [`ChromeMessage::AnswerForApp`]\nanswers it.",
           "type": "object",
           "properties": {
             "apps": {
@@ -5792,6 +5792,10 @@
             "asker": {
               "description": "The application's name, from its desktop file. Empty when unknown.",
               "type": "string"
+            },
+            "for_a_shell": {
+              "description": "Whether a shell asks, for a folder it may read. `asker` is its name\nfor itself, and the request's `app_id` the spec it is run by.",
+              "type": "boolean"
             },
             "offers": {
               "description": "What a [`PortalKind::ScreenCast`] may share. Its `desk` is left\nout, since these have the pictures.",
@@ -6577,6 +6581,13 @@
         "bundled": {
           "description": "Whether it is trusted with all it lists, as [`ShellPackage::bundled`].",
           "type": "boolean"
+        },
+        "folders": {
+          "description": "The folders the user picked for it, which it can read.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "name": {
           "description": "The shell's name for itself, while it runs.",
@@ -9140,24 +9151,54 @@
       ]
     },
     "ShellPermissionChange": {
-      "description": "A switch the user flipped in Settings.",
-      "type": "object",
-      "properties": {
-        "allowed": {
-          "type": "boolean"
+      "description": "What the user changed in Settings about a shell, by [`KnownShell::spec`].",
+      "oneOf": [
+        {
+          "description": "A switch they flipped.",
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "const": "switch"
+            },
+            "permission": {
+              "$ref": "#/$defs/Permission"
+            },
+            "shell": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "shell",
+            "permission",
+            "allowed"
+          ]
         },
-        "permission": {
-          "$ref": "#/$defs/Permission"
-        },
-        "shell": {
-          "description": "[`KnownShell::spec`].",
-          "type": "string"
+        {
+          "description": "One of [`KnownShell::folders`] it may no longer read.",
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "take_folder"
+            },
+            "shell": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "shell",
+            "folder"
+          ]
         }
-      },
-      "required": [
-        "shell",
-        "permission",
-        "allowed"
       ]
     },
     "ShellQuestion": {
@@ -10324,6 +10365,45 @@
           },
           "required": [
             "kind"
+          ]
+        },
+        {
+          "description": "The folder the user picked, with every link resolved, or `None` when\nthey picked none.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "folder"
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The folders the user picked, with every link resolved.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "folders"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "paths"
           ]
         },
         {
@@ -11533,6 +11613,38 @@
             "call": {
               "type": "string",
               "const": "permissions"
+            }
+          },
+          "required": [
+            "call"
+          ]
+        },
+        {
+          "description": "Ask the user to pick a folder this shell may read, on Domicile's own\nscreen. Answered with [`SystemReply::Folder`] once they answer. Refused\nafter they say no three times in a row, until they pick one or the\ndesktop restarts.\n\n`reason` is shown to them in the shell's own words.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "ask_folder"
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "call"
+          ]
+        },
+        {
+          "description": "The folders the user picked for this shell. Answered with\n[`SystemReply::Folders`].",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "folders"
             }
           },
           "required": [

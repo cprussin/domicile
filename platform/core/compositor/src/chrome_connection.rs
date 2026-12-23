@@ -675,6 +675,7 @@ fn read_chrome_messages(
                             asker: String::new(),
                             apps: BTreeMap::new(),
                             offers: vec![],
+                            for_a_shell: false,
                             request: None,
                         },
                     ]
@@ -903,7 +904,9 @@ fn read_chrome_messages(
             }],
             Ok(ChromeMessage::SystemRequest {
                 id,
-                request: ref request @ SystemRequest::AskPermission { .. },
+                request:
+                    ref
+                    request @ (SystemRequest::AskPermission { .. } | SystemRequest::AskFolder { .. }),
             }) if hub.the_desk_is_locked() => locked_out(id, request).into_iter().collect(),
             Ok(ChromeMessage::SystemRequest {
                 id,
@@ -911,6 +914,24 @@ fn read_chrome_messages(
             }) => ask_the_user(hub, &shell, writer, id, permission, reason)
                 .into_iter()
                 .collect(),
+            Ok(ChromeMessage::SystemRequest {
+                id,
+                request: SystemRequest::AskFolder { reason },
+            }) => ask_for_a_folder(hub, &shell, writer, id, reason)
+                .into_iter()
+                .collect(),
+            Ok(ChromeMessage::SystemRequest {
+                id,
+                request: SystemRequest::Folders,
+            }) => vec![HostMessage::SystemReply {
+                id,
+                reply: SystemReply::Folders {
+                    paths: shell
+                        .package()
+                        .map(|package| hub.shell_permissions.folders(&package.spec))
+                        .unwrap_or_default(),
+                },
+            }],
             Ok(ChromeMessage::SystemRequest { id, request }) => {
                 // Only a shell's menu click: an app's page draws no tray. The
                 // click waits until the app holds its token.
@@ -1341,6 +1362,49 @@ fn ask_the_user(
             None
         }
     }
+}
+
+/// Ask the user to pick a folder `shell` may read, or say why they are not
+/// asked.
+fn ask_for_a_folder(
+    hub: &Arc<ChromeHub>,
+    shell: &Shell,
+    writer: &Arc<Mutex<UnixStream>>,
+    id: u32,
+    reason: Option<String>,
+) -> Option<HostMessage> {
+    let asked = match shell.package() {
+        // The user's own command line, which reads any.
+        None => Err("only a shell asks for a folder".to_string()),
+        Some(package) => {
+            let give = {
+                let writer = writer.clone();
+                let hub = hub.clone();
+                move |path| {
+                    let reply = SystemReply::Folder { path };
+                    // A failed write means the page is gone.
+                    write_responses(&hub, &writer, vec![HostMessage::SystemReply { id, reply }]);
+                }
+            };
+            let home = home_directory().unwrap_or_else(|| "/".into());
+            hub.shell_permissions.ask_for_folder(
+                chrome_key(writer),
+                package,
+                reason,
+                &home,
+                Box::new(give),
+            )
+        }
+    };
+    asked.err().map(|message| HostMessage::SystemReply {
+        id,
+        reply: SystemReply::Failed {
+            error: SystemError {
+                kind: SystemErrorKind::PermissionDenied,
+                message,
+            },
+        },
+    })
 }
 
 /// The output name of the monitor a shell or the CLI called `display`, which

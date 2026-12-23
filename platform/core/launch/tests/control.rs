@@ -1116,6 +1116,7 @@ fn a_desktop_asked_its_shells_asks_the_compositor() {
         running: true,
         bundled: false,
         permissions: vec![],
+        folders: vec!["/home/ada/Lake".to_string()],
     };
     assert_eq!(
         reply_to(
@@ -1134,7 +1135,7 @@ fn a_desktop_asked_its_shells_asks_the_compositor() {
 #[test]
 fn a_desktop_changes_what_a_shell_may_use_and_says_when_it_could_not() {
     let said = "{\"type\":\"set_shell_permission\",\"change\":{\
-                \"shell\":\"github:harbor/shell\",\"permission\":\"screen\",\"allowed\":false}}";
+                \"kind\":\"switch\",\"shell\":\"github:harbor/shell\",\"permission\":\"screen\",\"allowed\":false}}";
     let asked = RefCell::new(vec![]);
     assert_eq!(
         reply_to(
@@ -1151,7 +1152,7 @@ fn a_desktop_changes_what_a_shell_may_use_and_says_when_it_could_not() {
     );
     assert_eq!(
         asked.into_inner(),
-        [ShellPermissionChange {
+        [ShellPermissionChange::Switch {
             shell: "github:harbor/shell".to_string(),
             permission: domicile_protocol::Permission::Screen,
             allowed: false,

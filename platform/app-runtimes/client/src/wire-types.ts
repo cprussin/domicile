@@ -321,13 +321,19 @@ export type Permission2 =
  */
 export type Setting = "ask" | "allow" | "block";
 
-/** A switch the user flipped in Settings. */
-export type ShellPermissionChange = {
-  allowed: boolean;
-  permission: Permission2;
-  /** [`KnownShell::spec`]. */
-  shell: string;
-};
+/** What the user changed in Settings about a shell, by [`KnownShell::spec`]. */
+export type ShellPermissionChange =
+  | {
+      allowed: boolean;
+      kind: "switch";
+      permission: Permission2;
+      shell: string;
+    }
+  | {
+      folder: string;
+      kind: "take_folder";
+      shell: string;
+    };
 
 /**
  * Which sites an extension runs on: a mode, or only the hosts listed (each

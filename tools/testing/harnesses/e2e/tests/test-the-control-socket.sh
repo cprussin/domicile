@@ -66,7 +66,7 @@ mkdir -p "$WORK/first" "$WORK/second"
 
 # The user agreed to both before, so nothing is asked.
 mkdir -p "$WORK/state/domicile"
-printf '{"%s":{},"%s":{}}' "$WORK/first" "$WORK/second" >"$WORK/state/domicile/shell-answers.json"
+printf '{"shells":{"%s":{},"%s":{}}}' "$WORK/first" "$WORK/second" >"$WORK/state/domicile/shell-answers.json"
 
 # The engine: creates the broker socket it is given, then stays alive.
 mkdir -p "$WORK/engine"

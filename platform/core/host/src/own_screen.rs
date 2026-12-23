@@ -1,13 +1,18 @@
 //! What Domicile's own screen shows: one thing at a time, above the shell.
 //!
-//! It asks what a shell may do ([`crate::shell_questions`]), and it asks what
+//! It asks what a shell may do and which folder it may read
+//! ([`crate::shell_questions`]), and it asks what
 //! applications want of the user when no shell may answer them. Questions about
 //! a shell come first. See `docs/architecture/OWN-SCREEN.md`.
+
+use std::collections::BTreeMap;
 
 use domicile_protocol::{
     CastOffer, HostMessage, PortalAnswer, PortalKind, PortalRequest, ScreenCastDialog,
     ShellQuestion, WindowKind,
 };
+
+use crate::shell_questions::{FolderQuestion, Question};
 
 /// Whether Domicile has a dialog of its own for `kind`. An application is
 /// refused the others when no shell may answer it.
@@ -76,6 +81,8 @@ enum Offers {
 pub struct OwnScreen {
     name_app: NameApp,
     question: Option<ShellQuestion>,
+    /// The folder a shell asks for. Never with a `question`.
+    folder: Option<FolderQuestion>,
     /// The first unanswered request that [`draws`] takes.
     request: Option<PortalRequest>,
     offers: Offers,
@@ -90,6 +97,7 @@ impl OwnScreen {
         OwnScreen {
             name_app: Box::new(name_app),
             question: None,
+            folder: None,
             request: None,
             offers: Offers::Unwanted,
             answers_apps: false,
@@ -97,13 +105,21 @@ impl OwnScreen {
         }
     }
 
-    /// The question about a shell to ask now. Returns what to tell the browser.
-    pub fn ask_about_shell(&mut self, question: Option<ShellQuestion>) -> Vec<HostMessage> {
+    /// What to ask about a shell now. Returns what to tell the browser.
+    pub fn ask_about_shell(&mut self, question: Option<Question>) -> Vec<HostMessage> {
+        let (question, folder) = match question {
+            Some(Question::Shell(question)) => (Some(question), None),
+            Some(Question::Folder(folder)) => (None, Some(*folder)),
+            None => (None, None),
+        };
         let asks = HostMessage::AskAboutShell {
             question: question.clone(),
         };
         let taken = question.is_none();
-        let mut told = self.change(|screen| screen.question = question);
+        let mut told = self.change(|screen| {
+            screen.question = question;
+            screen.folder = folder;
+        });
         // The browser takes one thing down before it puts another up.
         told.insert(if taken { 0 } else { told.len() }, asks);
         told
@@ -153,8 +169,18 @@ impl OwnScreen {
 
     /// What asks the application's request on the screen, or takes it down.
     pub fn ask_for_app(&self) -> HostMessage {
+        if let Some(FolderQuestion { name, request, .. }) = self.asking_for_folder() {
+            return HostMessage::AskForApp {
+                asker: name.clone(),
+                apps: BTreeMap::new(),
+                offers: vec![],
+                for_a_shell: true,
+                request: Some(Box::new(request.clone())),
+            };
+        }
         let request = self.asking_for_app();
         HostMessage::AskForApp {
+            for_a_shell: false,
             asker: request
                 .filter(|request| !request.app_id.is_empty())
                 .map(|request| (self.name_app)(&request.app_id))
@@ -175,11 +201,17 @@ impl OwnScreen {
         }
     }
 
+    /// The folder a shell asks for on the screen.
+    fn asking_for_folder(&self) -> Option<&FolderQuestion> {
+        self.folder.as_ref().filter(|_| !self.locked)
+    }
+
     /// The application's request on the screen.
     pub fn asking_for_app(&self) -> Option<&PortalRequest> {
         self.request
             .as_ref()
-            .filter(|_| self.answers_apps && !self.locked && self.question.is_none())
+            .filter(|_| self.answers_apps && !self.locked)
+            .filter(|_| self.question.is_none() && self.folder.is_none())
             .filter(|request| match (&request.kind, &self.offers) {
                 (PortalKind::ScreenCast(_), Offers::Drawn(id, _)) => *id == request.id,
                 (PortalKind::ScreenCast(_), _) => false,
@@ -202,9 +234,15 @@ impl OwnScreen {
 
     /// Apply `change`, and return the line about applications if it changed.
     fn change(&mut self, change: impl FnOnce(&mut Self)) -> Vec<HostMessage> {
-        let before = self.asking_for_app().cloned();
+        let asking = |screen: &Self| {
+            (
+                screen.asking_for_folder().cloned(),
+                screen.asking_for_app().cloned(),
+            )
+        };
+        let before = asking(self);
         change(self);
-        if self.asking_for_app() == before.as_ref() {
+        if asking(self) == before {
             Vec::new()
         } else {
             vec![self.ask_for_app()]
@@ -252,6 +290,7 @@ mod tests {
             asker: request.iter().map(|_| "Call").collect(),
             apps: BTreeMap::new(),
             offers: vec![],
+            for_a_shell: false,
             request: request.map(Box::new),
         }
     }
@@ -297,6 +336,7 @@ mod tests {
                 asker: String::new(),
                 apps: BTreeMap::new(),
                 offers: vec![],
+                for_a_shell: false,
                 request: Some(Box::new(nameless)),
             }]
         );
@@ -334,6 +374,7 @@ mod tests {
                     "the name of com.example.Notes".into(),
                 )]),
                 offers: vec![],
+                for_a_shell: false,
                 request: Some(Box::new(asks)),
             }]
         );
@@ -378,6 +419,7 @@ mod tests {
                 asker: "Call".into(),
                 apps: BTreeMap::new(),
                 offers,
+                for_a_shell: false,
                 request: Some(Box::new(request)),
             }]
         );
@@ -432,6 +474,36 @@ mod tests {
     }
 
     #[test]
+    fn it_asks_for_a_shells_folder_before_an_application() {
+        let mut screen = asking();
+        let folder = FolderQuestion {
+            name: "Harbor".into(),
+            request: PortalRequest {
+                app_id: "github:harbor/shell".into(),
+                ..request(9)
+            },
+            home: "/home/ada".into(),
+        };
+        let asks_for_it = HostMessage::AskForApp {
+            asker: "Harbor".into(),
+            apps: BTreeMap::new(),
+            offers: vec![],
+            for_a_shell: true,
+            request: Some(Box::new(folder.request.clone())),
+        };
+        assert_eq!(
+            screen.ask_about_shell(Some(Question::Folder(Box::new(folder)))),
+            vec![asks_about(None), asks_for_it.clone()]
+        );
+        assert_eq!(screen.locked(true), vec![asks(None)]);
+        assert_eq!(screen.locked(false), vec![asks_for_it]);
+        assert_eq!(
+            screen.ask_about_shell(None),
+            vec![asks_about(None), asks(Some(request(1)))]
+        );
+    }
+
+    #[test]
     fn it_skips_what_it_has_no_dialog_for() {
         let mut screen = screen();
         screen.answer_apps(true);
@@ -452,7 +524,7 @@ mod tests {
     fn a_question_about_a_shell_comes_first() {
         let mut screen = asking();
         assert_eq!(
-            screen.ask_about_shell(Some(question())),
+            screen.ask_about_shell(Some(Question::Shell(question()))),
             vec![asks(None), asks_about(Some(question()))]
         );
         assert_eq!(

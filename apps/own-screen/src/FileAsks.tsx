@@ -1,12 +1,10 @@
 import type { FileChooserBody } from "@domicile-desktop/sdk/portal";
 import { FileChooserMode } from "@domicile-desktop/sdk/portal";
-import { FilePicker } from "@domicile-desktop/sdk-component-library/FilePicker";
 import type { Folders } from "@domicile-desktop/sdk-component-library/folders";
 import { useFileChooser } from "@domicile-desktop/sdk-component-library/useFileChooser";
-import { useEffect, useRef } from "react";
 
-import { css } from "../styled-system/css";
 import type { AppAnswer } from "./app-request";
+import { Picker } from "./Picker";
 
 type Props = {
   asker: string;
@@ -17,10 +15,6 @@ type Props = {
 
 /** Asks which files an application may open, or where it saves. */
 export const FileAsks = ({ asker, body, folders, onAnswer }: Props) => {
-  const box = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    box.current?.focus();
-  }, []);
   const request = useFileChooser({
     body,
     folders,
@@ -37,18 +31,14 @@ export const FileAsks = ({ asker, body, folders, onAnswer }: Props) => {
     },
   });
   return (
-    <div className={pickerStyles}>
-      <FilePicker
-        ref={box}
-        request={{
-          ...request,
-          subtitle:
-            body.title === "" ? undefined : `In its own words: “${body.title}”`,
-          title: titleFor(asker, body),
-        }}
-        scrim={false}
-      />
-    </div>
+    <Picker
+      request={{
+        ...request,
+        subtitle:
+          body.title === "" ? undefined : `In its own words: “${body.title}”`,
+        title: titleFor(asker, body),
+      }}
+    />
   );
 };
 
@@ -83,9 +73,3 @@ const titleFor = (
       return `Pick where ${asker} saves`;
   }
 };
-
-const pickerStyles = css({
-  blockSize: "full",
-  inlineSize: "full",
-  position: "relative",
-});

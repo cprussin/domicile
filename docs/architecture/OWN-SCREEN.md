@@ -42,7 +42,7 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 |---|---|
 | `chrome.send("ready")` | it can take a question |
 | `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse`, `starting` and `permissions` |
-| `askForApp(request)` | the same for an application, with its name (`asker`), its `PortalRequest`, the names of the applications whose windows that offers (`apps`), and what it may share (`offers`) |
+| `askForApp(request)` | the same for an application, with its name (`asker`), its `PortalRequest`, the names of the applications whose windows that offers (`apps`), and what it may share (`offers`). With `for_a_shell`, a shell asks for a folder |
 | `askForSite(request)` | the same for a website, with `id`, `origin` and `permissions` |
 | `chrome.send("folders", [n, ask])` | the file dialog asks for something in the user's folders |
 | `hearFolders(n, reply)` | what the browser found |
@@ -80,6 +80,10 @@ in line.
 - It tells the browser of a yes (`shell_permissions`) before the page, so what
   the page does next is not refused. The browser keeps it for that page alone
   (`WhatTheUserAllows` in `domicile_shell_package.h`).
+- A shell's question about a folder waits in the same line. It is asked as an
+  application's file dialog is, with an id past any of theirs, and answered with
+  the folder every link resolved. The folder is kept with the answers, and
+  `domicile_host::permissions` lets the shell read what resolves to a path in it.
 - Emulated input, from the RemoteDesktop portal or an agent, goes to windows
   through the seat on a desk with real devices, so it never reaches the screen.
   On a headless desk it does, so an agent there can answer.
@@ -153,5 +157,6 @@ told to run: a package's name and version, or a path.
 - [x] its dialog for an agent
 - [x] its dialog for sharing the screen
 - [x] its dialog for files
+- [x] let a shell ask for a folder
 - [x] what websites ask permission for
 - [ ] what else the browser asks, such as which certificate or device to use

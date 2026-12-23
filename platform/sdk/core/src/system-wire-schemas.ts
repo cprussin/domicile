@@ -312,6 +312,17 @@ export const systemReplySchema = z.union([
     kind: z.literal("permissions"),
   }),
   z.object({
+    kind: z.literal("folder"),
+    path: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    kind: z.literal("folders"),
+    paths: z.array(z.string()),
+  }),
+  z.object({
     apps: z.array(installedAppSchema),
     kind: z.literal("apps"),
   }),

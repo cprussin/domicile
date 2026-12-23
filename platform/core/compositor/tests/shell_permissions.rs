@@ -10,9 +10,9 @@ use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use domicile_protocol::{
-    ChromeMessage, HostMessage, Permission, Settled, ShellAnswer, ShellPackage,
-    ShellPermissionChange, ShellQuestion, SystemErrorKind, SystemReply, SystemRequest,
-    PROTOCOL_VERSION,
+    ChromeMessage, FileChooserAnswer, HostMessage, Permission, PortalAnswer, Settled, ShellAnswer,
+    ShellPackage, ShellPermissionChange, ShellQuestion, SystemErrorKind, SystemReply,
+    SystemRequest, PROTOCOL_VERSION,
 };
 use test_chrome::{hear, say};
 
@@ -449,7 +449,7 @@ fn settings_lists_the_shells_and_changes_what_one_may_use() {
 
     let mut settings = Page::connected(&compositor);
     settings.say(&ChromeMessage::SetShellPermission {
-        change: ShellPermissionChange {
+        change: ShellPermissionChange::Switch {
             shell: harbor().spec,
             permission: Permission::Files,
             allowed: false,
@@ -468,4 +468,118 @@ fn settings_lists_the_shells_and_changes_what_one_may_use() {
     });
     let (_, reply) = page.asked(the_home());
     assert!(matches!(reply, SystemReply::Failed { .. }), "{reply:?}");
+}
+
+/// A folder to pick, holding `boat.jpg`.
+fn a_folder() -> (tempfile::TempDir, String) {
+    let folder = tempfile::tempdir().expect("a folder");
+    std::fs::write(folder.path().join("boat.jpg"), "a boat").expect("written");
+    let real = folder.path().canonicalize().expect("it is there");
+    let real = real.to_str().expect("UTF-8").to_string();
+    (folder, real)
+}
+
+/// The id of the folder question on the screen, and who asks.
+fn folder_question(message: &HostMessage) -> Option<(u32, String)> {
+    match message {
+        HostMessage::AskForApp {
+            asker,
+            for_a_shell: true,
+            request: Some(request),
+            ..
+        } => Some((request.id, asker.clone())),
+        _ => None,
+    }
+}
+
+fn given(message: &HostMessage) -> Option<Option<String>> {
+    match message {
+        HostMessage::SystemReply {
+            reply: SystemReply::Folder { path },
+            ..
+        } => Some(path.clone()),
+        _ => None,
+    }
+}
+
+fn picks(id: u32, folder: &str) -> ChromeMessage {
+    ChromeMessage::AnswerForApp {
+        id,
+        answer: PortalAnswer::FileChooser(FileChooserAnswer {
+            paths: vec![folder.into()],
+            choices: Default::default(),
+            current_filter: None,
+        }),
+    }
+}
+
+#[test]
+fn a_shell_reads_a_folder_the_user_picks_until_they_take_it_back() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut page = Page::running_a(&compositor, harbor());
+    let (_folder, folder) = a_folder();
+    let boat = SystemRequest::ReadFile {
+        path: format!("{folder}/boat.jpg"),
+        offset: 0,
+        length: None,
+    };
+    let (_, reply) = page.asked(boat.clone());
+    assert!(matches!(reply, SystemReply::Failed { .. }), "{reply:?}");
+
+    page.say(&ChromeMessage::SystemRequest {
+        id: 7,
+        request: SystemRequest::AskFolder {
+            reason: Some("Pictures for your desktop".into()),
+        },
+    });
+    let (id, asker) = page.hears(folder_question);
+    assert_eq!(asker, "Harbor");
+    page.say(&picks(id, &folder));
+    assert_eq!(page.hears(given), Some(folder.clone()));
+
+    let (_, reply) = page.asked(boat.clone());
+    assert!(matches!(reply, SystemReply::Read { .. }), "{reply:?}");
+    let (_, reply) = page.asked(SystemRequest::WriteFile {
+        path: format!("{folder}/new.jpg"),
+        data: String::new(),
+        atomic: false,
+    });
+    assert!(matches!(reply, SystemReply::Failed { .. }), "{reply:?}");
+    let (_, reply) = page.asked(the_home());
+    assert!(matches!(reply, SystemReply::Failed { .. }), "{reply:?}");
+    let (_, reply) = page.asked(SystemRequest::Folders);
+    assert_eq!(
+        reply,
+        SystemReply::Folders {
+            paths: vec![folder.clone()]
+        }
+    );
+
+    let mut settings = Page::connected(&compositor);
+    settings.say(&ChromeMessage::SetShellPermission {
+        change: ShellPermissionChange::TakeFolder {
+            shell: harbor().spec,
+            folder,
+        },
+    });
+    let refused = settings.hears(|message| match message {
+        HostMessage::ShellPermissionSet { refused } => Some(refused.clone()),
+        _ => None,
+    });
+    assert_eq!(refused, None);
+    let (_, reply) = page.asked(boat);
+    assert!(matches!(reply, SystemReply::Failed { .. }), "{reply:?}");
+}
+
+#[test]
+fn no_folder_is_asked_for_while_the_desk_is_locked() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut page = Page::running_a(&compositor, harbor());
+    page.say(&ChromeMessage::Lock);
+    page.hears(|message| matches!(message, HostMessage::Locked { locked: true }).then_some(()));
+    let (_, reply) = page.asked(SystemRequest::AskFolder { reason: None });
+    let SystemReply::Failed { error } = reply else {
+        panic!("the user was asked: {reply:?}");
+    };
+    assert_eq!(error.kind, SystemErrorKind::Locked);
 }

@@ -490,6 +490,7 @@ fn the_compositor_is_asked_its_shells_and_says_what_each_may_use() {
                 permission: Permission::Screen,
                 allowed: true,
             }],
+            folders: vec![],
         }])
     );
     heard.join().expect("the compositor was listening");
@@ -497,7 +498,7 @@ fn the_compositor_is_asked_its_shells_and_says_what_each_may_use() {
 
 #[test]
 fn a_shells_permission_is_changed_unless_the_compositor_says_why_not() {
-    let change = ShellPermissionChange {
+    let change = ShellPermissionChange::Switch {
         shell: "github:harbor/shell".to_string(),
         permission: Permission::Screen,
         allowed: false,

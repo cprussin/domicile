@@ -1,11 +1,12 @@
-//! What the user answered when each shell asked for its permissions.
+//! What the user answered when each shell asked for its permissions, and the
+//! folders they picked for it.
 //!
 //! Saved to one file under `$XDG_STATE_HOME/domicile/`. Shells are named by
 //! the spec they are run by, so an update keeps its answers. Permissions are
 //! kept by name: a name this version doesn't know is kept for the one that
 //! does, and grants nothing here.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -30,7 +31,16 @@ pub type Answers = BTreeMap<String, Answer>;
 pub struct ShellAnswers {
     /// `None` when there is nowhere to keep them past this run.
     file: Option<PathBuf>,
+    saved: Saved,
+}
+
+/// What the file holds, by shell. A shell with a folder is not one the user
+/// agreed to run: that takes an entry in `shells`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Saved {
     shells: BTreeMap<String, Answers>,
+    folders: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// Where the answers are kept, in Domicile's state directory
@@ -42,22 +52,37 @@ pub fn saved_file(domicile_state: PathBuf) -> PathBuf {
 impl ShellAnswers {
     /// The answers saved in `file`, which may not exist yet.
     pub fn load(file: PathBuf) -> io::Result<ShellAnswers> {
-        let shells = read(&file)?;
+        let saved = read(&file)?;
         Ok(ShellAnswers {
             file: Some(file),
-            shells,
+            saved,
         })
     }
 
     /// The answer about `permission` for `shell`, or `None` when the user was
     /// never asked.
     pub fn answer(&self, shell: &str, permission: &str) -> Option<Answer> {
-        self.shells.get(shell)?.get(permission).copied()
+        self.saved.shells.get(shell)?.get(permission).copied()
     }
 
     /// Every shell the user agreed to run, with its answers, by name.
     pub fn shells(&self) -> &BTreeMap<String, Answers> {
-        &self.shells
+        &self.saved.shells
+    }
+
+    /// The folders the user picked for `shell`.
+    pub fn folders(&self, shell: &str) -> impl Iterator<Item = &str> {
+        self.saved
+            .folders
+            .get(shell)
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+    }
+
+    /// Every shell the user picked a folder for.
+    pub fn shells_with_folders(&self) -> impl Iterator<Item = &String> {
+        self.saved.folders.keys()
     }
 
     /// Record that the user agreed to run `shell`, and gave it `answers`.
@@ -66,15 +91,47 @@ impl ShellAnswers {
     /// The answers hold at once, even when saving them fails: a permission
     /// turned off is off, and the error says it may be back after a restart.
     pub fn record(&mut self, shell: &str, answers: Answers) -> io::Result<()> {
+        self.change(|saved| {
+            saved
+                .shells
+                .entry(shell.to_string())
+                .or_default()
+                .extend(answers);
+        })
+    }
+
+    /// Record that the user picked `folder` for `shell`. It holds at once, as
+    /// an answer does.
+    pub fn give_folder(&mut self, shell: &str, folder: String) -> io::Result<()> {
+        self.change(|saved| {
+            saved
+                .folders
+                .entry(shell.to_string())
+                .or_default()
+                .insert(folder);
+        })
+    }
+
+    /// Take `folder` back from `shell`, at once.
+    pub fn take_folder(&mut self, shell: &str, folder: &str) -> io::Result<()> {
+        self.change(|saved| {
+            if let Some(folders) = saved.folders.get_mut(shell) {
+                folders.remove(folder);
+                if folders.is_empty() {
+                    saved.folders.remove(shell);
+                }
+            }
+        })
+    }
+
+    /// Apply `change` to what is saved, and save it.
+    fn change(&mut self, change: impl FnOnce(&mut Saved)) -> io::Result<()> {
         // Another desktop may have saved since this one read the file.
         let latest = self.file.as_deref().map(read).transpose();
         if let Ok(Some(latest)) = &latest {
-            self.shells.clone_from(latest);
+            self.saved.clone_from(latest);
         }
-        self.shells
-            .entry(shell.to_string())
-            .or_default()
-            .extend(answers);
+        change(&mut self.saved);
         latest.and_then(|_| self.save())
     }
 
@@ -94,16 +151,16 @@ impl ShellAnswers {
             .truncate(true)
             .mode(0o600)
             .open(&temporary)?;
-        writing.write_all(&serde_json::to_vec(&self.shells)?)?;
+        writing.write_all(&serde_json::to_vec(&self.saved)?)?;
         writing.sync_all()?;
         fs::rename(&temporary, file)
     }
 }
 
-fn read(file: &Path) -> io::Result<BTreeMap<String, Answers>> {
+fn read(file: &Path) -> io::Result<Saved> {
     match fs::read(file) {
         Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-        Err(why) if why.kind() == io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+        Err(why) if why.kind() == io::ErrorKind::NotFound => Ok(Saved::default()),
         Err(why) => Err(why),
     }
 }
@@ -180,6 +237,29 @@ mod tests {
 
         let again = ShellAnswers::load(file).expect("read");
         assert!(again.shells().contains_key(HARBOR));
+    }
+
+    #[test]
+    fn a_folder_outlives_the_desktop_until_it_is_taken_back() {
+        let (_directory, file) = desk();
+        let mut kept = ShellAnswers::load(file.clone()).expect("no file yet");
+        for folder in ["/home/ada/Lake", "/home/ada/Garden"] {
+            kept.give_folder(HARBOR, folder.into()).expect("saved");
+        }
+
+        let mut again = ShellAnswers::load(file.clone()).expect("read");
+        assert_eq!(
+            again.folders(HARBOR).collect::<Vec<_>>(),
+            ["/home/ada/Garden", "/home/ada/Lake"]
+        );
+        assert!(!again.shells().contains_key(HARBOR), "not agreed to run");
+        for folder in ["/home/ada/Lake", "/home/ada/Garden"] {
+            again.take_folder(HARBOR, folder).expect("saved");
+        }
+
+        let last = ShellAnswers::load(file).expect("read");
+        assert_eq!(last.folders(HARBOR).count(), 0);
+        assert_eq!(last.shells_with_folders().count(), 0);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 import type { DomicileAppHost } from "../domicile-host";
 import type { Dbus } from "./dbus";
 import { dbus } from "./dbus";
-import type { Files } from "./files";
+import type { Files, OfAShell } from "./files";
 import { fileCalls } from "./files";
 import type { NetworkSettings } from "./network";
 import { network } from "./network";
@@ -17,8 +17,8 @@ import { system } from "./system-calls";
 /** What the compositor answers an app: anything else fails `permission_denied`. */
 export type AppDomicile = {
   readonly dbus: Dbus;
-  /** {@link Files} without `search`, which only a shell has. */
-  readonly files: Omit<Files, "search">;
+  /** {@link Files} without what only a shell has. */
+  readonly files: Omit<Files, OfAShell>;
   /** {@link Processes} without `launch`, which only a shell has. */
   readonly network: NetworkSettings;
   readonly processes: Omit<Processes, "launch">;

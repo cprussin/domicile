@@ -149,6 +149,7 @@ export const appRequestSchema = z.object({
     .default({})
     .transform((names) => new Map(Object.entries(names))),
   asker: optionalText.transform((name) => name ?? "an app"),
+  for_a_shell: z.boolean().default(false),
   offers: z.array(offerSchema).default([]),
   request: z.discriminatedUnion("kind", [
     z.object({

@@ -547,6 +547,7 @@ pub fn reach(request: &SystemRequest) -> Reach {
         | SystemRequest::Bells
         | SystemRequest::Keymaps
         | SystemRequest::Permissions
+        | SystemRequest::Folders
         | SystemRequest::ScreenKeyboard => Reach::Listens,
         SystemRequest::SetWindowStates { .. } | SystemRequest::ResizeVirtualMonitor { .. } => {
             Reach::Arranges
@@ -578,7 +579,8 @@ pub fn reach(request: &SystemRequest) -> Reach {
         | SystemRequest::Agents
         | SystemRequest::ForgetAgent { .. }
         // Asked of whoever unlocked it, not whoever finds it locked.
-        | SystemRequest::AskPermission { .. } => Reach::Acts,
+        | SystemRequest::AskPermission { .. }
+        | SystemRequest::AskFolder { .. } => Reach::Acts,
     }
 }
 
@@ -664,7 +666,9 @@ pub fn refused(
         | SystemRequest::ScreenKeyboardInput { .. }
         | SystemRequest::ScreenKeyboardKey { .. }
         | SystemRequest::AskPermission { .. }
+        | SystemRequest::AskFolder { .. }
         | SystemRequest::Permissions
+        | SystemRequest::Folders
         | SystemRequest::ShortcutsInhibitor { .. } => Some(refusal(id, kind, why)),
         SystemRequest::Unwatch
         | SystemRequest::Stdin { .. }
@@ -750,7 +754,9 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::SelectKeymap { .. }
         // An app has what its user starts it with, not what a shell may do.
         | SystemRequest::AskPermission { .. }
+        | SystemRequest::AskFolder { .. }
         | SystemRequest::Permissions
+        | SystemRequest::Folders
         | SystemRequest::ShortcutsInhibitor { .. } => Some(refusal(
             id,
             SystemErrorKind::PermissionDenied,
@@ -1968,7 +1974,10 @@ impl System {
                 (self.tell)(HostMessage::SystemReply { id, reply });
                 Handled::Done
             }
-            SystemRequest::AskPermission { .. } | SystemRequest::Permissions => {
+            SystemRequest::AskPermission { .. }
+            | SystemRequest::Permissions
+            | SystemRequest::AskFolder { .. }
+            | SystemRequest::Folders => {
                 unreachable!("the page's connection answers these: it knows the shell")
             }
             SystemRequest::ShortcutsInhibitor { action } => {

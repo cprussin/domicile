@@ -156,7 +156,7 @@ export const FilePicker = ({ ref, request, scrim = true }: Props) => {
   const highlighted = highlightOf(rows, saving, stepped);
   const current = highlighted === undefined ? undefined : rows[highlighted];
   const multiple = request.mode === ChooserMode.OpenMultiple;
-  const answer = answerOf({
+  const picked = answerOf({
     clash,
     current,
     directory,
@@ -165,6 +165,10 @@ export const FilePicker = ({ ref, request, scrim = true }: Props) => {
     mode: request.mode,
     name,
   });
+  const answer =
+    picked === undefined || request.takes?.(picked) === false
+      ? undefined
+      : picked;
   const asksFirst =
     clash === Clash.File || request.mode === ChooserMode.UploadFolder;
   const asking = confirming && asksFirst;
@@ -651,14 +655,14 @@ export const FilePicker = ({ ref, request, scrim = true }: Props) => {
                 />
               )}
               <Button onClick={request.cancel} variant="ghost">
-                Cancel
+                {request.cancelLabel ?? "Cancel"}
               </Button>
               <Button
                 disabled={answer === undefined}
                 onClick={confirm}
                 variant="accent"
               >
-                {request.acceptLabel ?? confirmOf(request.mode)}
+                {acceptLabelOf(request, answer ?? [])}
               </Button>
             </div>
           </footer>
@@ -1630,6 +1634,14 @@ const titleOf = ({ mode, site }: FileRequest): string => {
     }
   }
 };
+
+const acceptLabelOf = (
+  { acceptLabel, mode }: FileRequest,
+  paths: readonly string[],
+): string =>
+  typeof acceptLabel === "function"
+    ? acceptLabel(paths)
+    : (acceptLabel ?? confirmOf(mode));
 
 const confirmOf = (mode: ChooserMode): string => {
   switch (mode) {

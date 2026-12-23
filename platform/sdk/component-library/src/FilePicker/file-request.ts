@@ -29,9 +29,14 @@ export type FileFilter = {
 export type FileRequest = {
   /** Accepted extensions, lowercase and without the dot; empty accepts any. */
   accept: readonly string[];
-  /** The confirm button's label; one for `mode` if unset. */
-  acceptLabel?: string | undefined;
+  /**
+   * The confirm button's label, which can name the paths it would answer with;
+   * one for `mode` if unset.
+   */
+  acceptLabel?: string | ((paths: readonly string[]) => string) | undefined;
   cancel: () => void;
+  /** The cancel button's label; "Cancel" if unset. */
+  cancelLabel?: string | undefined;
   /** `filter` is the index in `filters` in use, if any. */
   choose: (paths: readonly string[], filter?: number | undefined) => void;
   /** Shown beside the buttons, such as an application's extra questions. */
@@ -53,9 +58,11 @@ export type FileRequest = {
   /** Who an `UploadFolder` goes to, such as `example.com`, if it is known. */
   site?: string | undefined;
   /** A line under the title, such as an application's own words. */
-  subtitle?: string | undefined;
+  subtitle?: ReactNode | undefined;
   /** The suggested file name for a save; `""` otherwise. */
   suggestedName: string;
+  /** Whether these paths may be chosen; any may if unset. */
+  takes?: ((paths: readonly string[]) => boolean) | undefined;
   /** The dialog's title; one for `mode` if unset. */
   title?: string | undefined;
 };

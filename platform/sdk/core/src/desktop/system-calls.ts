@@ -389,6 +389,12 @@ export type System = {
     permission: Permission,
     options?: { reason?: string | undefined },
   ) => Promise<Result<boolean, SystemError>>;
+  /** Ask the user for a folder the shell may read; the one they picked. */
+  askForFolder: (options?: {
+    reason?: string | undefined;
+  }) => Promise<Result<Option<string>, SystemError>>;
+  /** The folders the user picked for the shell. */
+  pickedFolders: () => Promise<Result<readonly string[], SystemError>>;
   /** The agents let in now, and those let in without asking. */
   agents: () => Promise<Result<KnownAgents, SystemError>>;
   /**
@@ -533,6 +539,13 @@ export const system = (host: SystemHost): System => {
         reply.kind === "apps"
           ? reply.apps.map(installedApp)
           : unexpected(reply),
+      ),
+    askForFolder: (options) =>
+      oneShot(
+        calls,
+        { call: "ask_folder", ...optional("reason", options?.reason) },
+        (reply) =>
+          reply.kind === "folder" ? someIfSet(reply.path) : unexpected(reply),
       ),
     askPermission: (permission, options) =>
       oneShot(
@@ -728,6 +741,10 @@ export const system = (host: SystemHost): System => {
       }),
     openTerminal: (from) =>
       opening(calls, { call: "open_terminal", ...optional("from", from) }),
+    pickedFolders: () =>
+      oneShot(calls, { call: "folders" }, (reply) =>
+        reply.kind === "folders" ? reply.paths : unexpected(reply),
+      ),
     previewWindow: (window) =>
       oneShot(
         calls,

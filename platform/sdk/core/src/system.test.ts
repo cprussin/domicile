@@ -1067,6 +1067,26 @@ describe("permissions", () => {
     ]);
   });
 
+  it("asks for a folder, with the shell's reason", async () => {
+    const host = new FakeHost();
+    const { askForFolder, pickedFolders } = system(host);
+    const asking = askForFolder({ reason: "Pictures for your desktop" });
+    host.reply(1, { kind: "folder", path: "/home/ada/Lake" });
+    const refused = askForFolder();
+    host.reply(2, { kind: "folder" });
+    const picked = pickedFolders();
+    host.reply(3, { kind: "folders", paths: ["/home/ada/Lake"] });
+
+    expect(await asking).toStrictEqual(Ok(Some("/home/ada/Lake")));
+    expect(await refused).toStrictEqual(Ok(None()));
+    expect(await picked).toStrictEqual(Ok(["/home/ada/Lake"]));
+    expect(host.calls).toStrictEqual([
+      [1, { call: "ask_folder", reason: "Pictures for your desktop" }],
+      [2, { call: "ask_folder" }],
+      [3, { call: "folders" }],
+    ]);
+  });
+
   it.each([
     { allowed: ["sound", "screen"], may: true },
     { allowed: ["sound"], may: false },

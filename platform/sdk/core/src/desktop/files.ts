@@ -48,11 +48,31 @@ export type Files = {
    * search rejects the older with an AbortError.
    */
   search: (query: string) => Promise<FileSearch>;
+  /**
+   * Ask the user to pick a folder, on a screen Domicile draws. The shell may
+   * read what is in the one they pick, and list, stat and watch it, by absolute
+   * path. It needs no permission. Resolves with the folder's path, with every
+   * link resolved, or `None` when they picked none.
+   *
+   * It holds until they take it back in Settings, so look in
+   * {@link Files.pickedFolders} first. Ask when the user reaches for it, such as
+   * with a "Pick a folder" button.
+   *
+   * `reason` is shown to them as your words, such as "Pictures for your
+   * desktop". Fails {@link SystemErrorKind.Locked} while the desk is locked,
+   * and {@link SystemErrorKind.PermissionDenied} once they picked none three
+   * times in a row, until the desktop restarts.
+   */
+  askForFolder: System["askForFolder"];
+  /** The folders the user picked for the shell with `askForFolder`. */
+  pickedFolders: System["pickedFolders"];
 };
 
 export type FileCalls = Pick<
   System,
+  | "askForFolder"
   | "createDir"
+  | "pickedFolders"
   | "readDir"
   | "readFile"
   | "readTextFile"
@@ -67,11 +87,18 @@ export const files = (
   calls: FileCalls,
 ): Files => ({
   ...fileCalls(calls),
+  askForFolder: (options) => calls.askForFolder(options),
+  pickedFolders: () => calls.pickedFolders(),
   search: (query) => host.searchFiles(query),
 });
 
+/** What only a shell has, which is asked for its files. */
+export type OfAShell = "askForFolder" | "pickedFolders" | "search";
+
 /** The file calls, which an app module has too. */
-export const fileCalls = (calls: FileCalls): Omit<Files, "search"> => ({
+export const fileCalls = (
+  calls: Omit<FileCalls, OfAShell>,
+): Omit<Files, OfAShell> => ({
   createDir: (path) => calls.createDir(path),
   read: (path, range) => calls.readFile(path, range),
   readDir: (path) => calls.readDir(path),

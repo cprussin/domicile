@@ -189,6 +189,9 @@ pub struct KnownShell {
     /// What the user is asked about, in the order its package lists it. Empty
     /// for a bundled one.
     pub permissions: Vec<PermissionSwitch>,
+    /// The folders the user picked for it, which it can read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub folders: Vec<String>,
 }
 
 /// Whether a shell may use `permission`.
@@ -198,13 +201,27 @@ pub struct PermissionSwitch {
     pub allowed: bool,
 }
 
-/// A switch the user flipped in Settings.
+/// What the user changed in Settings about a shell, by [`KnownShell::spec`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ShellPermissionChange {
-    /// [`KnownShell::spec`].
-    pub shell: String,
-    pub permission: Permission,
-    pub allowed: bool,
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ShellPermissionChange {
+    /// A switch they flipped.
+    Switch {
+        shell: String,
+        permission: Permission,
+        allowed: bool,
+    },
+    /// One of [`KnownShell::folders`] it may no longer read.
+    TakeFolder { shell: String, folder: String },
+}
+
+impl ShellPermissionChange {
+    /// The shell the change is about.
+    pub fn shell(&self) -> &str {
+        match self {
+            Self::Switch { shell, .. } | Self::TakeFolder { shell, .. } => shell,
+        }
+    }
 }
 
 impl ShellPackage {

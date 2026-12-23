@@ -18,6 +18,7 @@ import type {
   Monitor,
   SettingsFiles,
   SettingsHost,
+  ShellPermissionChange,
   SiteData,
   SitePrivacy,
   SiteProtection,
@@ -357,16 +358,9 @@ export const fakeHost = (initial: FakeHostState) => {
       state.media = { ...state.media, [list]: [...preferred, ...others] };
       return Promise.resolve();
     },
-    setShellPermission: ({ allowed, permission, shell }) => {
+    setShellPermission: (change) => {
       state.shells = state.shells?.map((known) =>
-        known.spec === shell
-          ? {
-              ...known,
-              permissions: known.permissions.map((each) =>
-                each.permission === permission ? { allowed, permission } : each,
-              ),
-            }
-          : known,
+        known.spec === change.shell ? changed(known, change) : known,
       );
       return state.refuse === undefined
         ? Promise.resolve()
@@ -520,3 +514,26 @@ const atDefault = (flag: EngineFlag): EngineFlag => ({
   chosen: 0,
   text: undefined,
 });
+
+/** `known` after the user's `change`. */
+const changed = (
+  known: KnownShell,
+  change: ShellPermissionChange,
+): KnownShell => {
+  switch (change.kind) {
+    case "switch": {
+      const { allowed, permission } = change;
+      return {
+        ...known,
+        permissions: known.permissions.map((each) =>
+          each.permission === permission ? { allowed, permission } : each,
+        ),
+      };
+    }
+    case "take_folder":
+      return {
+        ...known,
+        folders: known.folders?.filter((folder) => folder !== change.folder),
+      };
+  }
+};

@@ -209,6 +209,7 @@ describe(spawnedHost, () => {
 
       const change = {
         allowed: false,
+        kind: "switch" as const,
         permission: "screen" as const,
         shell: "github:harbor/shell",
       };

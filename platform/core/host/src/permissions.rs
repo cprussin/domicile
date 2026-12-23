@@ -4,6 +4,8 @@
 //! [`needs`] names every message, with no wildcard, so a new one does not
 //! build until someone decides. See `docs/SHELL-PERMISSIONS.md`.
 
+use std::path::Path;
+
 use domicile_protocol::{
     ChromeMessage, ConfigKey, HostMessage, Permission, ShellPackage, SystemErrorKind, SystemRequest,
 };
@@ -52,7 +54,11 @@ impl Shell {
     /// Why `message` may not be acted on, or `None` when it may.
     pub fn refusal(&self, message: &ChromeMessage) -> Option<Refusal> {
         match (&self.package, needs(message)) {
-            (Some(shell), Needs::AnyOf(any)) if !any.iter().any(|&one| self.allows(one)) => {
+            (Some(shell), Needs::AnyOf(any))
+                if !any.iter().any(|&one| self.allows(one))
+                    && !read_by(message)
+                        .is_some_and(|path| self.permissions.gave(shell, Path::new(path))) =>
+            {
                 let why = lacks(shell, &any);
                 Some(Refusal {
                     answer: answer(message, &why),
@@ -312,6 +318,21 @@ pub fn needs(message: &ChromeMessage) -> Needs {
     }
 }
 
+/// The path `message` reads, which the user may have picked for the shell.
+fn read_by(message: &ChromeMessage) -> Option<&str> {
+    match message {
+        ChromeMessage::SystemRequest {
+            request:
+                SystemRequest::ReadFile { path, .. }
+                | SystemRequest::ReadDir { path }
+                | SystemRequest::Stat { path }
+                | SystemRequest::Watch { path },
+            ..
+        } => Some(path),
+        _ => None,
+    }
+}
+
 /// Whether `path` is the setting that says which installed extensions a
 /// browser profile has on.
 fn is_a_profiles_extensions(path: &[ConfigKey]) -> bool {
@@ -340,6 +361,8 @@ fn system_needs(request: &SystemRequest) -> Needs {
         | SystemRequest::UnlockRefusals
         | SystemRequest::AskPermission { .. }
         | SystemRequest::Permissions
+        | SystemRequest::AskFolder { .. }
+        | SystemRequest::Folders
         | SystemRequest::SetWindowStates { .. }
         | SystemRequest::WindowRequests
         | SystemRequest::Bells

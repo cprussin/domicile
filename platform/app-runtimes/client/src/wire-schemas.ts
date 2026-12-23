@@ -439,6 +439,7 @@ export const permissionSwitchSchema = z.object({
  */
 export const knownShellSchema = z.object({
   bundled: z.boolean(),
+  folders: z.array(z.string()).optional(),
   name: z
     .string()
     .nullish()

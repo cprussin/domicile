@@ -92,6 +92,9 @@ sent.match({
 - `files.watchDevices(subsystems)` streams the kernel's changes to devices, by
   their `/sys/class` names (`sound`, `power_supply`). `files.watch()` can't
   hear those under `/sys`.
+- `files.askForFolder()` has the user pick a folder the shell may read with no
+  permission, and `files.pickedFolders()` lists those they picked; see
+  [SHELL-PERMISSIONS.md](SHELL-PERMISSIONS.md#ask-for-one-folder).
 - `dbus.call()` and `dbus.match()` reach the session and system buses. A body is
   an array with one value for each complete type in its D-Bus signature:
   numbers, booleans and strings as they are, `a{…}` an object, other arrays and

@@ -9,6 +9,7 @@ import type { HearFolders, Send, SiteAnswer } from "./browser";
 import { answer, answerApp, answerSite, drew, ready } from "./browser";
 import { browserFolders } from "./browser-folders";
 import { FileAsks, wantsOf } from "./FileAsks";
+import { FolderAsks } from "./FolderAsks";
 import { QuestionScreen } from "./QuestionScreen";
 import { questionSchema } from "./question";
 import { Screen } from "./Screen";
@@ -102,12 +103,14 @@ export const mountPage = (
   ready(send);
 };
 
-const whyFor = ({ asker, request }: AppRequest): string => {
+const whyFor = ({ asker, for_a_shell, request }: AppRequest): string => {
   switch (request.kind) {
     case "agent":
       return `because ${request.body.agent} wants to use your desktop`;
     case "file_chooser":
-      return `because ${asker} ${wantsOf(request.body)}`;
+      return for_a_shell
+        ? `because ${asker} wants to see a folder`
+        : `because ${asker} ${wantsOf(request.body)}`;
     case "screen_cast":
       return request.app_id === SHELL_APP_ID
         ? "because your shell wants to record your screen"
@@ -120,6 +123,7 @@ const whyFor = ({ asker, request }: AppRequest): string => {
 const AppQuestion = ({
   apps,
   folders,
+  for_a_shell,
   offers,
   request,
   ...props
@@ -139,7 +143,15 @@ const AppQuestion = ({
         />
       );
     case "file_chooser":
-      return (
+      return for_a_shell ? (
+        <FolderAsks
+          asker={props.asker}
+          body={request.body}
+          folders={folders}
+          onAnswer={props.onAnswer}
+          shell={request.app_id}
+        />
+      ) : (
         <FileAsks
           asker={props.asker}
           body={request.body}

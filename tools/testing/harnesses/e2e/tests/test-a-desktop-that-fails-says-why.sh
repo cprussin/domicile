@@ -37,7 +37,7 @@ mkdir -p "$WORK/dist"
 
 # The user agreed to it before, so nothing is asked.
 mkdir -p "$WORK/state/domicile"
-printf '{"%s":{}}' "$WORK/dist" >"$WORK/state/domicile/shell-answers.json"
+printf '{"shells":{"%s":{}}}' "$WORK/dist" >"$WORK/state/domicile/shell-answers.json"
 
 # Stub engine: creates the broker socket, then stays alive.
 mkdir -p "$WORK/engine"

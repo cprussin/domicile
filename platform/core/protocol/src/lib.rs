@@ -1491,6 +1491,7 @@ pub enum HostMessage {
 
     /// The application's request that Domicile's own screen asks the user
     /// about, since no shell may answer it, or `None` to take the screen down.
+    /// A shell that wants a folder asks here too.
     ///
     /// Read by the browser process alone. [`ChromeMessage::AnswerForApp`]
     /// answers it.
@@ -1506,6 +1507,10 @@ pub enum HostMessage {
         /// out, since these have the pictures.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         offers: Vec<CastOffer>,
+        /// Whether a shell asks, for a folder it may read. `asker` is its name
+        /// for itself, and the request's `app_id` the spec it is run by.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        for_a_shell: bool,
         request: Option<Box<PortalRequest>>,
     },
 
@@ -3437,6 +3442,19 @@ pub enum SystemRequest {
     /// What this shell may use now. Answered with
     /// [`SystemReply::Permissions`].
     Permissions,
+    /// Ask the user to pick a folder this shell may read, on Domicile's own
+    /// screen. Answered with [`SystemReply::Folder`] once they answer. Refused
+    /// after they say no three times in a row, until they pick one or the
+    /// desktop restarts.
+    ///
+    /// `reason` is shown to them in the shell's own words.
+    AskFolder {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    /// The folders the user picked for this shell. Answered with
+    /// [`SystemReply::Folders`].
+    Folders,
     /// Report each passphrase the lock did not take. Answered with
     /// [`SystemReply::Started`], then a [`SystemEvent::UnlockRefused`] per
     /// refusal, to every page listening. [`SystemRequest::Unwatch`] ends it.
@@ -3783,6 +3801,11 @@ pub enum SystemReply {
     Permitted { allowed: bool },
     /// What the shell may use, or `None` for everything.
     Permissions { allowed: Option<Vec<Permission>> },
+    /// The folder the user picked, with every link resolved, or `None` when
+    /// they picked none.
+    Folder { path: Option<String> },
+    /// The folders the user picked, with every link resolved.
+    Folders { paths: Vec<String> },
     /// The applications installed on the desk, by desktop file id, an id in
     /// an earlier data directory hiding the same id in later ones. Entries
     /// with an unreadable `Exec`, and `Terminal` ones on a desk whose config

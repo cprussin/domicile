@@ -9,12 +9,17 @@
 //!
 //! The first question about a shell comes before any of its code runs: whether
 //! to use it at all, with everything it lists beyond the everyday.
+//!
+//! A running shell can also ask for a folder. The user picks which, so it needs
+//! no permission, and it may read what is in there from then on.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use domicile_protocol::{
-    AskedPermission, KnownShell, Permission, PermissionSwitch, Settled, ShellAnswer, ShellPackage,
+    AskedPermission, FileChooserAnswer, FileChooserDialog, FileChooserMode, KnownShell, Permission,
+    PermissionSwitch, PortalAnswer, PortalKind, PortalRequest, Settled, ShellAnswer, ShellPackage,
     ShellPermissionChange, ShellQuestion,
 };
 
@@ -29,8 +34,37 @@ pub type Asker = usize;
 /// Told what the user answered.
 pub type Settle = Box<dyn FnOnce(Settled) + Send>;
 
+/// Told the folder the user picked, or `None` when they picked none.
+pub type Give = Box<dyn FnOnce(Option<String>) + Send>;
+
+/// Folder questions are answered as applications' requests are, so their ids
+/// start past any those reach.
+const FOLDER_IDS: u32 = 1 << 30;
+
+/// How many times in a row the user says no to a folder before the shell may
+/// no longer ask.
+const NOES: u32 = 3;
+
+/// A question for Domicile's own screen.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Question {
+    Shell(ShellQuestion),
+    Folder(Box<FolderQuestion>),
+}
+
+/// A shell wants the user to pick a folder it may read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FolderQuestion {
+    /// The shell's name for itself.
+    pub name: String,
+    /// The dialog, from the shell's spec, titled with its reason.
+    pub request: PortalRequest,
+    /// The user's home, with every link resolved.
+    pub home: PathBuf,
+}
+
 /// Shows a question on Domicile's own screen, or takes the screen down.
-type Show = Arc<dyn Fn(Option<ShellQuestion>) + Send + Sync>;
+type Show = Arc<dyn Fn(Option<Question>) + Send + Sync>;
 
 /// Every shell's permissions, and the questions waiting for the user. Clones
 /// share them.
@@ -44,12 +78,50 @@ struct State {
     questions: VecDeque<Waiting>,
     last_id: u32,
     locked: bool,
+    /// How many times in a row the user picked no folder for each shell.
+    noes: BTreeMap<String, u32>,
 }
 
 /// A question, and who waits for its answer.
-struct Waiting {
-    question: ShellQuestion,
-    settle: Vec<(Asker, Settle)>,
+enum Waiting {
+    Shell {
+        question: ShellQuestion,
+        settle: Vec<(Asker, Settle)>,
+    },
+    Folder {
+        question: Box<FolderQuestion>,
+        give: Vec<(Asker, Give)>,
+    },
+}
+
+impl Waiting {
+    fn id(&self) -> u32 {
+        match self {
+            Waiting::Shell { question, .. } => question.id,
+            Waiting::Folder { question, .. } => question.request.id,
+        }
+    }
+
+    fn question(&self) -> Question {
+        match self {
+            Waiting::Shell { question, .. } => Question::Shell(question.clone()),
+            Waiting::Folder { question, .. } => Question::Folder(question.clone()),
+        }
+    }
+
+    /// Forget the page `asker`. Whether another still waits.
+    fn waits_without(&mut self, asker: Asker) -> bool {
+        match self {
+            Waiting::Shell { settle, .. } => {
+                settle.retain(|(who, _)| *who != asker);
+                !settle.is_empty()
+            }
+            Waiting::Folder { give, .. } => {
+                give.retain(|(who, _)| *who != asker);
+                !give.is_empty()
+            }
+        }
+    }
 }
 
 /// What an answer changed. The pages that asked wait for
@@ -86,7 +158,7 @@ impl ShellPermissions {
     /// wait or call back in here.
     pub fn new(
         answers: ShellAnswers,
-        show: impl Fn(Option<ShellQuestion>) + Send + Sync + 'static,
+        show: impl Fn(Option<Question>) + Send + Sync + 'static,
     ) -> ShellPermissions {
         ShellPermissions(Arc::new(Mutex::new(State {
             answers,
@@ -94,6 +166,7 @@ impl ShellPermissions {
             questions: VecDeque::new(),
             last_id: 0,
             locked: false,
+            noes: BTreeMap::new(),
         })))
     }
 
@@ -121,8 +194,25 @@ impl ShellPermissions {
         )
     }
 
-    /// The `running` shells, then the others the user agreed to, with a switch
-    /// for each permission they are asked about.
+    /// Whether the user picked a folder for `shell` that `path`, with every link
+    /// resolved, is in. A relative path is in none.
+    pub fn gave(&self, shell: &ShellPackage, path: &Path) -> bool {
+        path.is_absolute()
+            && path.canonicalize().is_ok_and(|path| {
+                let state = self.0.lock().unwrap();
+                let mut folders = state.answers.folders(&shell.spec);
+                folders.any(|folder| path.starts_with(folder))
+            })
+    }
+
+    /// The folders the user picked for `shell`.
+    pub fn folders(&self, shell: &str) -> Vec<String> {
+        let state = self.0.lock().unwrap();
+        state.answers.folders(shell).map(str::to_string).collect()
+    }
+
+    /// The `running` shells, then the others the user agreed to or picked a
+    /// folder for, with a switch for each permission they are asked about.
     pub fn known(&self, running: &[ShellPackage]) -> Vec<KnownShell> {
         let mut shells: Vec<KnownShell> = Vec::new();
         for shell in running {
@@ -142,18 +232,27 @@ impl ShellPermissions {
                             allowed: self.allows(shell, permission),
                         })
                         .collect(),
+                    folders: self.folders(&shell.spec),
                 });
             }
         }
         let state = self.0.lock().unwrap();
-        for (spec, answers) in state.answers.shells() {
+        let agreed = state.answers.shells();
+        let given = state.answers.shells_with_folders();
+        for spec in agreed.keys().chain(given) {
             if !shells.iter().any(|known| known.spec == *spec) {
                 shells.push(KnownShell {
                     spec: spec.clone(),
                     name: None,
                     running: false,
                     bundled: false,
-                    permissions: answers.iter().filter_map(switch).collect(),
+                    permissions: agreed
+                        .get(spec)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(switch)
+                        .collect(),
+                    folders: state.answers.folders(spec).map(str::to_string).collect(),
                 });
             }
         }
@@ -163,20 +262,29 @@ impl ShellPermissions {
     /// Make the user's `change` from Settings. One that can't be saved holds
     /// until the desktop restarts.
     pub fn set(&self, change: &ShellPermissionChange) -> Result<(), String> {
-        let answer = match change.allowed {
-            true => Answer::Allowed,
-            false => Answer::Refused,
-        };
-        let answers = Answers::from([(change.permission.to_string(), answer)]);
         let mut state = self.0.lock().unwrap();
-        // An answer is also what lets a shell run unasked.
-        if !state.answers.shells().contains_key(&change.shell) {
-            return Err(format!("{} is no shell you agreed to run", change.shell));
-        }
-        state
-            .answers
-            .record(&change.shell, answers)
-            .map_err(|why| format!("it holds until you restart, but could not be saved: {why}"))
+        let saved = match change {
+            ShellPermissionChange::Switch {
+                shell,
+                permission,
+                allowed,
+            } => {
+                // An answer is also what lets a shell run unasked.
+                if !state.answers.shells().contains_key(shell) {
+                    return Err(format!("{shell} is no shell you agreed to run"));
+                }
+                let answer = match allowed {
+                    true => Answer::Allowed,
+                    false => Answer::Refused,
+                };
+                let answers = Answers::from([(permission.to_string(), answer)]);
+                state.answers.record(shell, answers)
+            }
+            ShellPermissionChange::TakeFolder { shell, folder } => {
+                state.answers.take_folder(shell, folder)
+            }
+        };
+        saved.map_err(|why| format!("it holds until you restart, but could not be saved: {why}"))
     }
 
     /// Ask the user to let `shell` run, and for what it lists beyond the
@@ -239,16 +347,127 @@ impl ShellPermissions {
         }
     }
 
+    /// Ask the user to pick a folder that `shell` may read, starting in `home`.
+    /// `give` hears which. Fails once they have said no too often.
+    pub fn ask_for_folder(
+        &self,
+        asker: Asker,
+        shell: &ShellPackage,
+        reason: Option<String>,
+        home: &Path,
+        give: Give,
+    ) -> Result<(), String> {
+        let real_home = home.canonicalize().unwrap_or_else(|_| home.into());
+        let mut state = self.0.lock().unwrap();
+        let spec = &shell.spec;
+        if state.noes.get(spec).is_some_and(|&noes| noes >= NOES) {
+            return Err(format!(
+                "the user picked no folder for {spec} {NOES} times in a row, so it may ask again \
+                 once the desktop restarts"
+            ));
+        }
+        let same = state
+            .questions
+            .iter_mut()
+            .find_map(|waiting| match waiting {
+                Waiting::Folder { question, give } if question.request.app_id == *spec => {
+                    Some(give)
+                }
+                _ => None,
+            });
+        if let Some(waiting) = same {
+            waiting.push((asker, give));
+            return Ok(());
+        }
+        state.last_id += 1;
+        let question = Box::new(FolderQuestion {
+            home: real_home,
+            name: name_of(shell),
+            request: PortalRequest {
+                id: FOLDER_IDS + state.last_id,
+                app_id: spec.clone(),
+                parent_app_id: None,
+                kind: PortalKind::FileChooser(FileChooserDialog {
+                    mode: FileChooserMode::Open,
+                    title: reason.unwrap_or_default(),
+                    accept_label: None,
+                    multiple: false,
+                    directory: true,
+                    filters: vec![],
+                    current_filter: None,
+                    current_folder: None,
+                    home: home.to_string_lossy().into_owned(),
+                    current_name: None,
+                    files: vec![],
+                    choices: vec![],
+                }),
+            },
+        });
+        state.wait(Waiting::Folder {
+            question,
+            give: vec![(asker, give)],
+        });
+        Ok(())
+    }
+
+    /// Whether `id` is a folder question's, not an application's request.
+    pub fn is_for_a_folder(id: u32) -> bool {
+        id >= FOLDER_IDS
+    }
+
+    /// Take the user's `answer` to the folder question `id`, tell the pages that
+    /// asked, and show the next. Says when the folder was not saved, or when
+    /// nothing asks `id`.
+    pub fn folder_answered(&self, id: u32, answer: PortalAnswer) -> Result<(), String> {
+        let folder = picked(&answer);
+        let mut state = self.0.lock().unwrap();
+        let (question, waiting) = match state.questions.pop_front() {
+            Some(Waiting::Folder { question, give }) if question.request.id == id => {
+                (question, give)
+            }
+            other => {
+                state.put_back(other);
+                return Err(format!("no question {id} is being asked"));
+            }
+        };
+        let shell = question.request.app_id;
+        // A folder with the whole home in it takes the `files` permission.
+        let folder = folder.filter(|folder| !question.home.starts_with(folder));
+        let saved = match &folder {
+            Some(folder) => {
+                state.noes.remove(&shell);
+                state.answers.give_folder(&shell, folder.clone())
+            }
+            // The screen failing says nothing of what the user wants.
+            None => {
+                if answer == PortalAnswer::Canceled {
+                    *state.noes.entry(shell.clone()).or_default() += 1;
+                }
+                Ok(())
+            }
+        };
+        state.show_the_first();
+        drop(state);
+        for (_, give) in waiting {
+            give(folder.clone());
+        }
+        saved.map_err(|why| {
+            format!(
+                "the folder picked for {shell} was not saved, so it is gone after a restart: {why}"
+            )
+        })
+    }
+
     /// Take the user's `answer` to the question `id`, and show the next.
     pub fn answered(&self, id: u32, answer: ShellAnswer) -> Result<Answered, String> {
         let mut state = self.0.lock().unwrap();
-        if state.questions.front().map(|first| first.question.id) != Some(id) {
-            return Err(format!("no question {id} is being asked"));
-        }
-        let Waiting {
-            question,
-            settle: waiting,
-        } = state.questions.pop_front().expect("checked above");
+        let (question, waiting) = match state.questions.pop_front() {
+            Some(Waiting::Shell { question, settle }) if question.id == id => (question, settle),
+            other => {
+                state.put_back(other);
+                return Err(format!("no question {id} is being asked"));
+            }
+        };
         let (settled, given) = settled(&question, &answer);
         let unsaved = given.and_then(|answers| {
             state
@@ -270,10 +489,9 @@ impl ShellPermissions {
     pub fn withdraw(&self, asker: Asker) {
         let mut state = self.0.lock().unwrap();
         let first = state.first_id();
-        for waiting in &mut state.questions {
-            waiting.settle.retain(|(who, _)| *who != asker);
-        }
-        state.questions.retain(|waiting| !waiting.settle.is_empty());
+        state
+            .questions
+            .retain_mut(|waiting| waiting.waits_without(asker));
         if state.first_id() != first {
             state.show_the_first();
         }
@@ -289,9 +507,13 @@ impl ShellPermissions {
         }
     }
 
-    /// The question on the screen, for a page's channel that just connected.
+    /// The question about what a shell may do that is on the screen, for a
+    /// page's channel that just connected.
     pub fn asking(&self) -> Option<ShellQuestion> {
-        self.0.lock().unwrap().asking()
+        match self.0.lock().unwrap().asking() {
+            Some(Question::Shell(question)) => Some(question),
+            Some(Question::Folder(_)) | None => None,
+        }
     }
 }
 
@@ -302,38 +524,56 @@ impl State {
 
     /// Put `question` in line, or wait for the same one with who asked first.
     fn question(&mut self, asker: Asker, question: ShellQuestion, settle: Settle) {
-        let same = self.questions.iter_mut().find(|waiting| {
-            let asked = &waiting.question;
-            asked.shell == question.shell
+        let same = self.questions.iter_mut().find_map(|waiting| match waiting {
+            Waiting::Shell {
+                question: asked,
+                settle,
+            } if asked.shell == question.shell
                 && asked.first_use == question.first_use
-                && names(asked).eq(names(&question))
+                && names(asked).eq(names(&question)) =>
+            {
+                Some(settle)
+            }
+            _ => None,
         });
         if let Some(waiting) = same {
-            waiting.settle.push((asker, settle));
+            waiting.push((asker, settle));
             return;
         }
         self.last_id += 1;
-        self.questions.push_back(Waiting {
+        self.wait(Waiting::Shell {
             question: ShellQuestion {
                 id: self.last_id,
                 ..question
             },
             settle: vec![(asker, settle)],
         });
+    }
+
+    /// Put `waiting` last in line.
+    fn wait(&mut self, waiting: Waiting) {
+        self.questions.push_back(waiting);
         if self.questions.len() == 1 {
             self.show_the_first();
         }
     }
 
-    fn first_id(&self) -> Option<u32> {
-        self.questions.front().map(|first| first.question.id)
+    /// Return `first` to the front of the line.
+    fn put_back(&mut self, first: Option<Waiting>) {
+        if let Some(first) = first {
+            self.questions.push_front(first);
+        }
     }
 
-    fn asking(&self) -> Option<ShellQuestion> {
+    fn first_id(&self) -> Option<u32> {
+        self.questions.front().map(Waiting::id)
+    }
+
+    fn asking(&self) -> Option<Question> {
         self.questions
             .front()
             .filter(|_| !self.locked)
-            .map(|first| first.question.clone())
+            .map(Waiting::question)
     }
 
     // Under the lock, so two threads cannot show theirs in the wrong order.
@@ -358,11 +598,33 @@ fn switch((name, answer): (&String, &Answer)) -> Option<PermissionSwitch> {
     })
 }
 
+/// What `shell` calls itself, or where it comes from.
+fn name_of(shell: &ShellPackage) -> String {
+    shell.name.clone().unwrap_or_else(|| shell.spec.clone())
+}
+
+/// The folder `answer` picks, with every link resolved. `None` when it picks
+/// none, or one that is gone.
+fn picked(answer: &PortalAnswer) -> Option<String> {
+    let PortalAnswer::FileChooser(FileChooserAnswer { paths, .. }) = answer else {
+        return None;
+    };
+    let [path] = paths.as_slice() else {
+        return None;
+    };
+    let folder = Path::new(path)
+        .canonicalize()
+        .ok()
+        .filter(|folder| folder.is_dir())?;
+    // A shell names a path in text, so it could reach no other.
+    folder.to_str().map(str::to_string)
+}
+
 /// A question about a running `shell`, before it has an id.
 fn about(shell: &ShellPackage, permissions: Vec<AskedPermission>) -> ShellQuestion {
     ShellQuestion {
         id: 0,
-        name: shell.name.clone().unwrap_or_else(|| shell.spec.clone()),
+        name: name_of(shell),
         shell: shell.spec.clone(),
         first_use: false,
         starting: false,
@@ -422,7 +684,7 @@ mod tests {
     /// A desk, what its screen was told to show, and the answers pages heard.
     struct Desk {
         permissions: ShellPermissions,
-        shown: Receiver<Option<ShellQuestion>>,
+        shown: Receiver<Option<Question>>,
     }
 
     fn desk() -> Desk {
@@ -472,7 +734,48 @@ mod tests {
 
         /// The question shown last, if the screen is up.
         fn on_the_screen(&self) -> Option<ShellQuestion> {
-            self.shown.try_iter().last().expect("the screen changed")
+            match self.shown.try_iter().last().expect("the screen changed") {
+                Some(Question::Shell(question)) => Some(question),
+                Some(Question::Folder(question)) => panic!("asks for a folder: {question:?}"),
+                None => None,
+            }
+        }
+
+        /// Have `shell` ask for a folder, and hear what it is given.
+        fn ask_for_folder(
+            &self,
+            asker: Asker,
+            shell: &ShellPackage,
+            home: &Path,
+        ) -> Result<Receiver<Option<String>>, String> {
+            let (give, given) = channel();
+            self.permissions
+                .ask_for_folder(
+                    asker,
+                    shell,
+                    Some("Pictures for your desktop".into()),
+                    home,
+                    Box::new(move |folder| give.send(folder).expect("the test listens")),
+                )
+                .map(|()| given)
+        }
+
+        /// The folder question shown last.
+        fn folder_on_the_screen(&self) -> FolderQuestion {
+            match self.shown.try_iter().last() {
+                Some(Some(Question::Folder(question))) => *question,
+                other => panic!("asks for no folder: {other:?}"),
+            }
+        }
+
+        /// Ask for a folder and pick `path`.
+        fn pick(&self, shell: &ShellPackage, path: &Path) -> Option<String> {
+            let home = path.parent().expect("in a home");
+            let given = self.ask_for_folder(1, shell, home).expect("asked");
+            let id = self.folder_on_the_screen().request.id;
+            // Fails only for want of a file to save in.
+            let _ = self.permissions.folder_answered(id, picks(path));
+            given.try_recv().expect("an answer")
         }
 
         fn answer(&self, id: u32, answer: ShellAnswer) {
@@ -746,8 +1049,180 @@ mod tests {
         assert!(desk.unchanged());
     }
 
+    fn picks(path: &Path) -> PortalAnswer {
+        PortalAnswer::FileChooser(FileChooserAnswer {
+            paths: vec![path.to_string_lossy().into_owned()],
+            choices: BTreeMap::new(),
+            current_filter: None,
+        })
+    }
+
+    /// A home with `Lake/boat.jpg`, `Lake2/` and `Lake/out`, a link to `Lake2`.
+    fn home() -> tempfile::TempDir {
+        let home = tempfile::tempdir().expect("a directory");
+        for folder in ["Lake", "Lake2"] {
+            std::fs::create_dir(home.path().join(folder)).expect("made");
+        }
+        std::fs::write(home.path().join("Lake/boat.jpg"), "a boat").expect("written");
+        std::os::unix::fs::symlink(home.path().join("Lake2"), home.path().join("Lake/out"))
+            .expect("linked");
+        home
+    }
+
+    #[test]
+    fn a_shell_reads_the_folder_the_user_picked_and_no_other() {
+        let desk = desk();
+        let home = home();
+        let lake = home.path().join("Lake");
+        assert!(!desk.permissions.gave(&harbor(), &lake));
+
+        let given = desk.pick(&harbor(), &lake).expect("a folder");
+        assert_eq!(desk.permissions.folders(&harbor().spec), [given]);
+
+        let gave = |path: &str| desk.permissions.gave(&harbor(), &home.path().join(path));
+        assert!(gave("Lake"));
+        assert!(gave("Lake/boat.jpg"));
+        assert!(gave("Lake2/../Lake/boat.jpg"));
+        assert!(!gave("Lake2"));
+        assert!(!gave("Lake/../Lake2"));
+        assert!(!gave("Lake/out"), "a link leads out of it");
+        assert!(!gave("Lake/gone.jpg"));
+        assert!(!desk.permissions.gave(&harbor(), Path::new("Lake")));
+
+        let other = ShellPackage::unlisted("github:tide/pool");
+        assert!(!desk.permissions.gave(&other, &lake));
+    }
+
+    #[test]
+    fn a_folder_question_says_who_asks_and_why() {
+        let desk = desk();
+        desk.ask_for_folder(1, &harbor(), Path::new("/home/ada"))
+            .expect("asked");
+        let FolderQuestion { name, request, .. } = desk.folder_on_the_screen();
+        assert_eq!(name, "Harbor");
+        assert_eq!(request.app_id, "github:harbor/shell");
+        assert!(ShellPermissions::is_for_a_folder(request.id));
+        let PortalKind::FileChooser(dialog) = request.kind else {
+            panic!("no file dialog: {:?}", request.kind);
+        };
+        assert_eq!(dialog.title, "Pictures for your desktop");
+        assert!(dialog.directory);
+        assert!(!dialog.multiple);
+    }
+
+    #[test]
+    fn a_folder_waits_its_turn_and_goes_with_the_page_that_asked() {
+        let desk = desk();
+        desk.ask(1, &harbor(), Permission::Screen);
+        let question = desk.on_the_screen().expect("a question");
+        let given = desk
+            .ask_for_folder(2, &harbor(), Path::new("/home/ada"))
+            .expect("asked");
+        assert!(desk.unchanged());
+        assert!(desk
+            .permissions
+            .answered(FOLDER_IDS + 2, ShellAnswer::Declined)
+            .is_err());
+        desk.answer(question.id, ShellAnswer::Declined);
+        desk.folder_on_the_screen();
+
+        desk.permissions.withdraw(2);
+        assert_eq!(desk.on_the_screen(), None);
+        assert!(given.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_or_a_file_is_not_given() {
+        let desk = desk();
+        let home = home();
+        assert_eq!(desk.pick(&harbor(), &home.path().join("Gone")), None);
+        assert_eq!(
+            desk.pick(&harbor(), &home.path().join("Lake/boat.jpg")),
+            None
+        );
+        assert!(desk.permissions.folders(&harbor().spec).is_empty());
+    }
+
+    #[test]
+    fn a_folder_with_the_whole_home_in_it_is_not_given() {
+        let desk = desk();
+        let home = home();
+        for folder in [
+            home.path(),
+            home.path().parent().expect("one"),
+            Path::new("/"),
+        ] {
+            let given = desk
+                .ask_for_folder(1, &harbor(), home.path())
+                .expect("asked");
+            let id = desk.folder_on_the_screen().request.id;
+            desk.permissions
+                .folder_answered(id, picks(folder))
+                .expect("nothing to save");
+            assert_eq!(given.try_recv(), Ok(None), "{folder:?}");
+        }
+    }
+
+    #[test]
+    fn a_shell_may_not_ask_after_three_noes_in_a_row() {
+        let desk = desk();
+        let home = home();
+        let answers = |answer: PortalAnswer| {
+            let given = desk
+                .ask_for_folder(1, &harbor(), Path::new("/home/ada"))
+                .expect("asked");
+            let id = desk.folder_on_the_screen().request.id;
+            // Fails only for want of a file to save in.
+            let _ = desk.permissions.folder_answered(id, answer);
+            given.try_recv().expect("an answer")
+        };
+        for _ in 0..2 {
+            assert_eq!(answers(PortalAnswer::Canceled), None);
+        }
+        // The screen failed: that is no answer of the user's.
+        assert_eq!(answers(PortalAnswer::Refused), None);
+        assert!(answers(picks(&home.path().join("Lake"))).is_some());
+        for _ in 0..3 {
+            assert_eq!(answers(PortalAnswer::Canceled), None);
+        }
+
+        let why = desk
+            .ask_for_folder(1, &harbor(), Path::new("/home/ada"))
+            .expect_err("refused");
+        assert!(why.contains("3 times"), "{why}");
+        let other = ShellPackage::unlisted("github:tide/pool");
+        assert!(desk
+            .ask_for_folder(1, &other, Path::new("/home/ada"))
+            .is_ok());
+    }
+
+    #[test]
+    fn settings_lists_a_shells_folders_and_takes_one_back() {
+        let desk = desk();
+        let home = home();
+        let lake = home.path().join("Lake");
+        let given = desk.pick(&harbor(), &lake).expect("a folder");
+
+        assert_eq!(
+            desk.permissions.known(&[harbor()])[0].folders,
+            std::slice::from_ref(&given)
+        );
+        let known = desk.permissions.known(&[]);
+        assert_eq!(known.len(), 1, "one that ran before is listed too");
+        assert_eq!(known[0].folders, std::slice::from_ref(&given));
+
+        desk.permissions
+            .set(&ShellPermissionChange::TakeFolder {
+                shell: harbor().spec,
+                folder: given,
+            })
+            .expect_err("nowhere to save it");
+        assert!(!desk.permissions.gave(&harbor(), &lake));
+        assert!(desk.permissions.known(&[]).is_empty());
+    }
+
     fn change(shell: &str, permission: Permission, allowed: bool) -> ShellPermissionChange {
-        ShellPermissionChange {
+        ShellPermissionChange::Switch {
             shell: shell.into(),
             permission,
             allowed,

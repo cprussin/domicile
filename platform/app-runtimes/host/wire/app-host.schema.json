@@ -2163,6 +2163,13 @@
           "description": "Whether it is trusted with all it lists, as [`ShellPackage::bundled`].",
           "type": "boolean"
         },
+        "folders": {
+          "description": "The folders the user picked for it, which it can read.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "name": {
           "description": "The shell's name for itself, while it runs.",
           "type": [
@@ -2584,24 +2591,54 @@
       ]
     },
     "ShellPermissionChange": {
-      "description": "A switch the user flipped in Settings.",
-      "type": "object",
-      "properties": {
-        "allowed": {
-          "type": "boolean"
+      "description": "What the user changed in Settings about a shell, by [`KnownShell::spec`].",
+      "oneOf": [
+        {
+          "description": "A switch they flipped.",
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "const": "switch"
+            },
+            "permission": {
+              "$ref": "#/$defs/Permission2"
+            },
+            "shell": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "shell",
+            "permission",
+            "allowed"
+          ]
         },
-        "permission": {
-          "$ref": "#/$defs/Permission2"
-        },
-        "shell": {
-          "description": "[`KnownShell::spec`].",
-          "type": "string"
+        {
+          "description": "One of [`KnownShell::folders`] it may no longer read.",
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "take_folder"
+            },
+            "shell": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "shell",
+            "folder"
+          ]
         }
-      },
-      "required": [
-        "shell",
-        "permission",
-        "allowed"
       ]
     },
     "ShownExtension": {

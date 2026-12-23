@@ -427,6 +427,7 @@ fn what_a_shell_may_use_is_the_desktops_to_say_and_change() {
                 "running": true,
                 "bundled": false,
                 "permissions": [{"permission": "screen", "allowed": true}],
+                "folders": ["/home/ada/Lake"],
             }],
         })
     );
@@ -434,7 +435,7 @@ fn what_a_shell_may_use_is_the_desktops_to_say_and_change() {
         host.answer(&json!({
             "id": 21,
             "type": "set_shell_permission",
-            "change": {"shell": "github:harbor/shell", "permission": "screen", "allowed": false},
+            "change": {"kind": "switch", "shell": "github:harbor/shell", "permission": "screen", "allowed": false},
         })),
         json!({"id": 21, "type": "stored"})
     );
@@ -1427,6 +1428,7 @@ impl Fake {
                                     permission: domicile_protocol::Permission::Screen,
                                     allowed: true,
                                 }],
+                                folders: vec!["/home/ada/Lake".to_string()],
                             }],
                         },
                         Request::SetShellPermission { .. } => Response::Stored,

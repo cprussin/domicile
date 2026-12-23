@@ -452,6 +452,12 @@ impl ChromeHub {
 
     /// Take the user's answer on Domicile's own screen to request `id`.
     pub fn app_answered(&self, id: u32, answer: PortalAnswer) {
+        if ShellPermissions::is_for_a_folder(id) {
+            if let Err(why) = self.shell_permissions.folder_answered(id, answer) {
+                warn!("an answer about a shell's folder: {why}");
+            }
+            return;
+        }
         let answer = self.own_screen.lock().unwrap().answered(id, answer);
         match answer {
             Some(answer) => self.send_request(ClientRequest::AnswerPortalRequest { id, answer }),
@@ -496,7 +502,7 @@ impl ChromeHub {
     pub fn set_shell_permission(&self, change: &ShellPermissionChange) -> Result<(), String> {
         let set = self.shell_permissions.set(change);
         // One that was not saved holds too.
-        self.tell_the_shell_what_it_may_use(&change.shell);
+        self.tell_the_shell_what_it_may_use(change.shell());
         set
     }
 

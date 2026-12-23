@@ -76,7 +76,8 @@ export const ShellPermissionsPage = ({
                   key={shell.spec}
                   title={nameOf(shell)}
                 >
-                  {shell.permissions.length > 0 && (
+                  {(shell.permissions.length > 0 ||
+                    foldersOf(shell).length > 0) && (
                     <Button
                       label={`Show ${nameOf(shell)}`}
                       onClick={() => {
@@ -105,10 +106,14 @@ type SwitchesProps = {
   title?: string;
 };
 
-/** A switch for each permission `shell` is asked about, or why there are none. */
+/**
+ * A switch for each permission `shell` is asked about, or why there are none,
+ * and the folders the user picked for it.
+ */
 const Switches = ({ end, onSet, shell, title }: SwitchesProps) => {
   const { permissions, running, spec } = shell;
-  return permissions.length === 0 ? (
+  const folders = foldersOf(shell);
+  return permissions.length === 0 && folders.length === 0 ? (
     <RowGroup end={end} title={title}>
       <p className={unaskedStyles}>{summaryOf(shell)}</p>
     </RowGroup>
@@ -128,25 +133,55 @@ const Switches = ({ end, onSet, shell, title }: SwitchesProps) => {
             checked={allowed}
             key={permission}
             onCheckedChange={(next) => {
-              onSet({ allowed: next, permission, shell: spec });
+              onSet({ allowed: next, kind: "switch", permission, shell: spec });
             }}
             permission={permission}
           />
         ))}
       </div>
+      {folders.map((folder) => (
+        <SettingRow
+          hint={folder}
+          key={folder}
+          title={`See the folder “${lastPart(folder)}”`}
+        >
+          <Button
+            label={`Take back ${folder}`}
+            onClick={() => {
+              onSet({ folder, kind: "take_folder", shell: spec });
+            }}
+            size="sm"
+            variant="outline"
+          >
+            Take back
+          </Button>
+        </SettingRow>
+      ))}
     </RowGroup>
   );
 };
+
+/** The folders the user picked for `shell`, which it can read. */
+const foldersOf = ({ folders }: KnownShell): readonly string[] => folders ?? [];
+
+const lastPart = (path: string): string =>
+  path.slice(path.lastIndexOf("/") + 1);
 
 /** What `shell` calls itself, or where it came from if that isn't known. */
 const nameOf = ({ name, spec }: KnownShell): string => name ?? spec;
 
 /** How much of what it asked for `shell` may do. */
-const summaryOf = ({ bundled, permissions, spec }: KnownShell): string => {
+const summaryOf = (shell: KnownShell): string => {
+  const { bundled, permissions, spec } = shell;
+  const folders = foldersOf(shell).length;
   if (bundled) {
     return spec.startsWith("@domicile-desktop/")
       ? "Comes with Domicile, so it doesn't ask."
       : "It's your own, so it doesn't ask.";
+  } else if (permissions.length === 0 && folders > 0) {
+    return folders === 1
+      ? "Sees 1 folder you picked"
+      : `Sees ${folders.toString()} folders you picked`;
   } else if (permissions.length === 0) {
     return "Hasn't asked for anything.";
   } else {

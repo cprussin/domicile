@@ -143,10 +143,45 @@ const record = async (domicile: Domicile) => {
 - `permissions.allows("screen")` says whether the shell may use it now, and asks
   nobody. Use it to leave out a button that would do nothing.
 
+## Ask for one folder
+
+A shell that shows pictures, notes or music needs one folder, not `files`. Ask
+the user to pick it, which takes no permission:
+
+```ts
+import { None, Some } from "@cprussin/option-result";
+import type { Domicile } from "@domicile-desktop/sdk";
+
+const pictures = async ({ files }: Domicile) => {
+  const picked = await files.pickedFolders();
+  const [folder] = picked.unwrapOr([]);
+  if (folder === undefined) {
+    const asked = await files.askForFolder({
+      reason: "Pictures for your desktop",
+    });
+    return asked.unwrapOr(None());
+  } else {
+    return Some(folder);
+  }
+};
+```
+
+- The dialog is on Domicile's own screen, and says who asks and why.
+- `read()`, `readText()`, `readDir()`, `stat()` and `watch()` work in the folder
+  from then on, by absolute path. Nothing else does, such as writing, or a link
+  that leads out of it.
+- `domicile://home/` still needs `files`. Show a picture from the bytes `read()`
+  gives, as a blob URL.
+- The user can't pick a folder with their whole home in it.
+- It holds until they take it back in Settings.
+- Ask when they press something for it. After they pick none three times in a
+  row, `askForFolder()` fails with `PermissionDenied` until the desktop restarts.
+
 ## What the user changes later
 
 Settings › Privacy › **What shells can do** has the same switches, for the
-running shell and each other one the user agreed to run.
+running shell and each other one the user agreed to run, and the folders they
+picked for each.
 
 - A change holds at once, with your shell running. Nothing tells it, so call
   `permissions.allows()` each time rather than keeping the answer.

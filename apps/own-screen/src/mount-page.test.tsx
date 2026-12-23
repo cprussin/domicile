@@ -516,6 +516,32 @@ describe(mountPage, () => {
         await answerFolders();
       };
 
+      const askForFolder = async (reason: string) => {
+        await act(async () => {
+          showApp({
+            asker: "Harbor",
+            for_a_shell: true,
+            request: {
+              app_id: "github:harbor/shell",
+              body: {
+                choices: [],
+                directory: true,
+                files: [],
+                filters: [],
+                home: HOME,
+                mode: "open",
+                multiple: false,
+                title: reason,
+              },
+              id: 5,
+              kind: "file_chooser",
+            },
+          });
+          await Promise.resolve();
+        });
+        await answerFolders();
+      };
+
       it("says who wants a file, and hands over the one picked", async () => {
         await choose({ title: "Attach something" });
         expect(
@@ -590,6 +616,38 @@ describe(mountPage, () => {
             },
           ],
         ]);
+      });
+
+      it("lets a shell see a folder the user picks", async () => {
+        await askForFolder("Pictures for your desktop");
+        expect(
+          screen.getByText("because Harbor wants to see a folder"),
+        ).toBeVisible();
+        expect(heading("Pick a folder for Harbor")).toBeVisible();
+        expect(
+          screen.getByText("Harbor says: “Pictures for your desktop”"),
+        ).toBeVisible();
+        expect(screen.getByText(/github:harbor\/shell/)).toBeVisible();
+        expect(
+          screen.getByRole("button", { name: "Use this folder" }),
+        ).toBeDisabled();
+        await press("Pictures");
+        await answerFolders();
+        await press("Use Pictures");
+        expect(sent.at(-1)).toEqual([
+          "answer",
+          [
+            5,
+            { choices: {}, kind: "file_chooser", paths: [`${HOME}/Pictures`] },
+          ],
+        ]);
+      });
+
+      it("keeps folders from a shell", async () => {
+        await askForFolder("");
+        expect(screen.queryByText(/says/)).toBeNull();
+        await press("Don't allow");
+        expect(sent.at(-1)).toEqual(["answer", [5, { kind: "canceled" }]]);
       });
 
       it("says when a folder can't be read", async () => {
