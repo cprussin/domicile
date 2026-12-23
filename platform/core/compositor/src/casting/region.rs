@@ -154,14 +154,22 @@ fn frame_scale(logical: (i32, i32), content: Rect) -> (f64, f64) {
 pub fn intersection(a: Rect, b: Rect) -> Option<Rect> {
     let left = a.0.max(b.0);
     let top = a.1.max(b.1);
-    let right = (a.0 + a.2).min(b.0 + b.2);
-    let bottom = (a.1 + a.3).min(b.1 + b.3);
-    (right > left && bottom > top).then_some((left, top, right - left, bottom - top))
+    // A client's rectangle may reach past the last coordinate.
+    let right = a.0.saturating_add(a.2).min(b.0.saturating_add(b.2));
+    let bottom = a.1.saturating_add(a.3).min(b.1.saturating_add(b.3));
+    (right > left && bottom > top).then_some((
+        left,
+        top,
+        right.saturating_sub(left),
+        bottom.saturating_sub(top),
+    ))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{damage_in_stream, in_frame, layout, Layout, LayoutError, Piece, Screen};
+    use super::{
+        damage_in_stream, in_frame, intersection, layout, Layout, LayoutError, Piece, Screen,
+    };
 
     /// A 1920x1080 monitor at 1x, and a 2560x1600 one at 2x to its right.
     fn desk() -> [Screen; 2] {
@@ -181,6 +189,18 @@ mod tests {
                 framerate: 60,
             },
         ]
+    }
+
+    #[test]
+    fn a_rectangle_past_the_last_coordinate_still_overlaps() {
+        assert_eq!(
+            intersection((10, 10, i32::MAX, i32::MAX), (0, 0, 1920, 1080)),
+            Some((10, 10, 1910, 1070))
+        );
+        assert_eq!(
+            intersection((i32::MIN, 0, i32::MAX, 5), (i32::MIN, 0, i32::MAX, 5)),
+            Some((i32::MIN, 0, i32::MAX, 5))
+        );
     }
 
     #[test]

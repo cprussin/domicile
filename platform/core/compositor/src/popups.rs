@@ -15,11 +15,17 @@ use smithay::wayland::{
 use tracing::debug;
 
 use crate::buffer_transform::upright_size;
+use crate::refused_requests::DEEPEST;
 use crate::surface_commit::{committed_buffer, Role};
 use crate::viewport::{surface_size, Viewport};
 use crate::DomicileCompositor;
 
 impl DomicileCompositor {
+    /// Whether the new `popup` is in more menus than a client may nest.
+    pub fn is_nested_too_deep(&self, popup: &PopupSurface) -> bool {
+        self.menus_from(popup.wl_surface()).count() > DEEPEST
+    }
+
     /// Whether the new `popup`'s parent is `popup` itself or a popup opened
     /// from it, which Smithay does not check.
     pub fn is_over_itself(&self, popup: &PopupSurface) -> bool {
@@ -33,9 +39,9 @@ impl DomicileCompositor {
     ///
     /// Smithay keeps the popup until the client's objects are cleaned up, so
     /// its parent is cleared for [`DomicileCompositor::menus_from`] to end.
-    pub fn refuse_its_parent(&self, popup: &PopupSurface) {
+    pub fn refuse_its_parent(&self, popup: &PopupSurface, why: &'static str) {
         let surface = popup.wl_surface();
-        debug!(surface = ?surface.id(), "a popup is its own ancestor -> refused");
+        debug!(surface = ?surface.id(), why, "refused a popup's parent");
         with_states(surface, |states| {
             states
                 .data_map
@@ -45,10 +51,8 @@ impl DomicileCompositor {
                 .unwrap()
                 .parent = None;
         });
-        self.xdg_wm_base_of(surface).post_error(
-            xdg_wm_base::Error::InvalidPopupParent,
-            "a popup's parent is the popup itself or one opened from it",
-        );
+        self.xdg_wm_base_of(surface)
+            .post_error(xdg_wm_base::Error::InvalidPopupParent, why);
     }
 
     /// The `xdg_wm_base` of the client that owns `surface`, an xdg surface.
