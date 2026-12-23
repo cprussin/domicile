@@ -2159,6 +2159,7 @@ fn agent_pipe_sends_a_method_and_its_params_to_a_window() {
             request: Request::DevTools {
                 window: Some("Xy7p".to_string()),
                 agent: None,
+                only_shared: false,
                 view: None,
                 site: None,
                 method: "DOM.getBoxModel".to_string(),
@@ -2193,6 +2194,7 @@ fn agent_pipe_sends_a_method_and_its_params_to_a_window() {
             request: Request::DevTools {
                 window: Some("Xy7p".to_string()),
                 agent: None,
+                only_shared: false,
                 view: Some("9".to_string()),
                 site: None,
                 method: "Page.reload".to_string(),
@@ -2215,6 +2217,7 @@ fn agent_pipe_sends_a_method_and_its_params_to_a_window() {
             request: Request::DevTools {
                 window: Some("Xy7p".to_string()),
                 agent: Some(3),
+                only_shared: false,
                 view: Some("9".to_string()),
                 site: None,
                 method: "Page.reload".to_string(),
@@ -2229,6 +2232,30 @@ fn agent_pipe_sends_a_method_and_its_params_to_a_window() {
             request: Request::DevTools {
                 window: None,
                 agent: Some(3),
+                only_shared: false,
+                view: None,
+                site: None,
+                method: "Page.reload".to_string(),
+                params: serde_json::json!({}),
+            },
+        })
+    );
+    // For an agent the user shared only some windows with.
+    assert_eq!(
+        run(&[
+            "agent-pipe",
+            "--agent",
+            "3",
+            "--only-shared",
+            "--window",
+            "Xy7p",
+            "Page.reload"
+        ]),
+        Ok(Invocation::Ask {
+            request: Request::DevTools {
+                window: Some("Xy7p".to_string()),
+                agent: Some(3),
+                only_shared: true,
                 view: None,
                 site: None,
                 method: "Page.reload".to_string(),
@@ -2250,6 +2277,7 @@ fn agent_pipe_sends_a_method_and_its_params_to_a_window() {
             request: Request::DevTools {
                 window: Some("Xy7p".to_string()),
                 agent: None,
+                only_shared: false,
                 view: None,
                 site: Some("https://example.com".to_string()),
                 method: "Page.reload".to_string(),

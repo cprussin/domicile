@@ -336,7 +336,9 @@ pub const COMMANDS: &[Command] = &[
         takes: "[--json]",
         summary: "List the shell's keys and gestures",
         forms: &[],
-        about: &["Prints the running shell's keys and gestures in each binding mode, and what each runs."],
+        about: &[
+            "Prints the running shell's keys and gestures in each binding mode, and what each runs.",
+        ],
         sections: &[JSON],
         examples: &[],
         see_also: &["send-shell"],
@@ -374,7 +376,10 @@ pub const COMMANDS: &[Command] = &[
                     "Open a site or app module as an app: its own window, without an address bar. \
                      Open a folder in Files",
                 ),
-                ("--id <id>", "With `--app`, make a site's window app `<id>`'s"),
+                (
+                    "--id <id>",
+                    "With `--app`, make a site's window app `<id>`'s",
+                ),
                 (
                     "--reuse new|focus|navigate",
                     "With `--id`, bring app `<id>`'s open window to the front, \
@@ -389,10 +394,7 @@ pub const COMMANDS: &[Command] = &[
                     "--with <app>",
                     "Open with that app, by its desktop file id, as `--which` prints it",
                 ),
-                (
-                    "--in-folder",
-                    "Show a file in its folder, picked in Files",
-                ),
+                ("--in-folder", "Show a file in its folder, picked in Files"),
                 (
                     "--terminal",
                     "Open the terminal your config names in that folder",
@@ -915,7 +917,10 @@ pub const COMMANDS: &[Command] = &[
                 ),
             ],
         }],
-        examples: &["domicile screenshot", "domicile screenshot --fit 1280 desk.png"],
+        examples: &[
+            "domicile screenshot",
+            "domicile screenshot --fit 1280 desk.png",
+        ],
         see_also: &["screen-record", "pointer"],
     },
     Command {
@@ -986,7 +991,10 @@ pub const COMMANDS: &[Command] = &[
             title: "Options",
             entries: &[
                 ("--seconds <n>", "Record for `<n>` seconds instead of 20"),
-                ("--category <c>", "Also record trace category `<c>`; repeatable"),
+                (
+                    "--category <c>",
+                    "Also record trace category `<c>`; repeatable",
+                ),
             ],
         }],
         examples: &["domicile trace switch.pftrace"],
@@ -1079,7 +1087,10 @@ pub const COMMANDS: &[Command] = &[
                     "--http <address>",
                     "Serve it over HTTP, for agents that sign in",
                 ),
-                ("--url <url>", "The address agents reach it at, if not `<address>`"),
+                (
+                    "--url <url>",
+                    "The address agents reach it at, if not `<address>`",
+                ),
                 (
                     "--relay [<relay>]",
                     "Serve it to agents on the web, such as claude.ai, through a relay",
@@ -1233,6 +1244,11 @@ pub const COMMANDS: &[Command] = &[
                     "--agent <session>",
                     "Send it for that agent session: the page's copies and pastes then \
                      use that agent's own clipboard",
+                ),
+                (
+                    "--only-shared",
+                    "Send it for an agent the user shared only some windows with: from a \
+                     local file it reaches no other",
                 ),
                 (
                     "--window <id>",

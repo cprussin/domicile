@@ -574,6 +574,10 @@ fn takes(verb: &str) -> Option<Takes> {
                     value: Some(Value::AgentSession),
                 },
                 Flag {
+                    name: "--only-shared",
+                    value: None,
+                },
+                Flag {
                     name: "--window",
                     value: Some(Value::WindowOrShell),
                 },

@@ -798,6 +798,15 @@ class WebViewGuest : public mojom::WebViewGuest,
   // where it is going. A WebContentsObserver hears only of navigations.
   base::CallbackListSubscription OnFirstAddress(base::RepeatingClosure changed);
 
+  // The agent that just gave this page input (NoteAgentInput) is one the user
+  // shared only some windows with. Until a person's input, or another
+  // agent's, the page goes to no other local file: see
+  // AgentLocalFilesThrottle.
+  void KeepAgentToFile() { agent_keeps_to_file_ = true; }
+
+  // Whether KeepAgentToFile() holds.
+  bool agent_keeps_to_file() const { return agent_keeps_to_file_; }
+
   // Whether the shell draws this page where nobody sees it (the element's
   // `unseen`). A popup the page opens then is not drawn: see
   // content::SetDomicileUnseenPageTest.
@@ -1995,6 +2004,8 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // See KeepAgentOn.
   std::optional<url::Origin> agent_site_;
+  // See KeepAgentToFile().
+  bool agent_keeps_to_file_ = false;
 
   // The element's `unseen`. See unseen().
   bool unseen_ = false;

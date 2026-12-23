@@ -599,10 +599,13 @@ pub fn set_log_levels_line(min_level: i32, vmodule: &str) -> String {
 /// window `window`, by its id in the engine, for agent session `agent` when
 /// given: the page it drives copies to that seat's clipboard. With `site`, the
 /// engine keeps the page on that origin; see its `command_protocol.h`.
+/// `only_shared` is for an agent the user shared only some windows with, which
+/// reaches no other local file from one.
 pub fn devtools_line(
     window: &str,
     agent: Option<u32>,
     site: Option<&str>,
+    only_shared: bool,
     method: &str,
     params: &serde_json::Value,
 ) -> String {
@@ -611,6 +614,7 @@ pub fn devtools_line(
         window,
         agent: agent.map(|session| format!("agent-{session}")),
         site,
+        only_shared,
         method,
         params,
     })
@@ -900,6 +904,9 @@ enum Command<'a> {
         // The origin the page has to be on and is kept on; left out for any.
         #[serde(skip_serializing_if = "Option::is_none")]
         site: Option<&'a str>,
+        // Left out for no.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        only_shared: bool,
         method: &'a str,
         // Left out for none: the engine sends an empty object.
         #[serde(skip_serializing_if = "serde_json::Value::is_null")]

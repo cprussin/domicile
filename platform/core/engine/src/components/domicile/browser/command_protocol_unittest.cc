@@ -105,6 +105,7 @@ struct Told {
   std::string inspected_window;
   std::optional<std::string> devtools_agent;
   std::optional<url::Origin> devtools_site;
+  bool devtools_only_shared = false;
   std::string devtools_method;
   std::optional<base::DictValue> devtools_params;
   std::optional<DebugPipe> debug_pipe;
@@ -525,11 +526,12 @@ std::string Answer(std::string_view line,
                            const std::string& window,
                            const std::optional<std::string>& agent,
                            const std::optional<url::Origin>& site,
-                           const std::string& method, base::DictValue params,
-                           DevToolsAnswered answered) {
+                           bool only_shared, const std::string& method,
+                           base::DictValue params, DevToolsAnswered answered) {
     told->devtools_window = window;
     told->devtools_agent = agent;
     told->devtools_site = site;
+    told->devtools_only_shared = only_shared;
     told->devtools_method = method;
     told->devtools_params = std::move(params);
     if (!has_window) {
@@ -2194,6 +2196,18 @@ TEST(CommandProtocolTest, SendsADevToolsMethodForAnAgentSeat) {
                           &told)),
             "devtools");
   EXPECT_EQ(told.devtools_agent, "agent-3");
+  EXPECT_FALSE(told.devtools_only_shared);
+}
+
+// An agent the user shared only some windows with, which the page it drives
+// takes to no other local file.
+TEST(CommandProtocolTest, SendsADevToolsMethodForAnAgentWithOnlySomeWindows) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"devtools","version":1,"window":"w1",)"
+                          R"("only_shared":true,"method":"Page.reload"})",
+                          &told)),
+            "devtools");
+  EXPECT_TRUE(told.devtools_only_shared);
 }
 
 // What the agent's input gives the page is the agent's: a file chooser or a
@@ -2217,6 +2231,15 @@ TEST(CommandProtocolTest, APressAKeyATapOrASwipeGivesUserActivation) {
   EXPECT_TRUE(
       GivesUserActivation("Input.synthesizeScrollGesture", base::DictValue()));
   EXPECT_FALSE(GivesUserActivation("Page.reload", base::DictValue()));
+}
+
+TEST(CommandProtocolTest, AHoverTextOrAFocusRunsAPagesHandlers) {
+  EXPECT_TRUE(RunsPageHandlers("Input.dispatchMouseEvent"));
+  EXPECT_TRUE(RunsPageHandlers("Input.insertText"));
+  EXPECT_TRUE(RunsPageHandlers("DOM.focus"));
+  EXPECT_TRUE(RunsPageHandlers("DOM.scrollIntoViewIfNeeded"));
+  EXPECT_FALSE(RunsPageHandlers("Accessibility.getFullAXTree"));
+  EXPECT_FALSE(RunsPageHandlers("Page.captureScreenshot"));
 }
 
 // A tap or a swipe, each a whole gesture, so a page made for fingers can be

@@ -377,12 +377,14 @@ pub type AskingForAWindow<'a> = &'a dyn Fn(u32, &str, &str) -> Result<(), String
 /// engine, and returns its result. The second argument is the agent session
 /// it is sent for, if any: a page it drives copies to that seat's clipboard.
 /// The third is the origin the page is kept on, if any.
+/// The third is whether the user shared only some windows with that agent.
 ///
 /// [`crate::command_socket::devtools`] in a desktop; a closure in tests.
 pub type SendDevTools<'a> = &'a dyn Fn(
     &str,
     Option<u32>,
     Option<&str>,
+    bool,
     &str,
     &serde_json::Value,
 ) -> Result<serde_json::Value, String>;
@@ -1064,6 +1066,7 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
         Ok(Request::DevTools {
             window,
             agent,
+            only_shared,
             view,
             site,
             method,
@@ -1072,6 +1075,7 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
             desktop,
             window.as_deref(),
             agent,
+            only_shared,
             view.as_deref(),
             site.as_deref(),
             &method,
@@ -1292,7 +1296,7 @@ fn told_of_a_browser_window(
     method: &str,
 ) -> Result<(), String> {
     unlocked(desktop)?;
-    (desktop.devtools)(engine_id, None, None, method, &serde_json::json!({})).map(|_| ())
+    (desktop.devtools)(engine_id, None, None, false, method, &serde_json::json!({})).map(|_| ())
 }
 
 /// Refuses while the desktop is locked.
@@ -1322,7 +1326,9 @@ fn shot_of_the_desk(
         return (desktop.shoot_desk)(file, fit, area);
     }
     let unknown = |why: String| {
-        format!("no screenshot: where private windows are drawn is unknown, so they can't be hidden: {why}")
+        format!(
+            "no screenshot: where private windows are drawn is unknown, so they can't be hidden: {why}"
+        )
     };
     let unwritten =
         |why: std::io::Error| format!("cannot write the shot {}: {why}", file.display());
@@ -1509,10 +1515,12 @@ fn powered(power: DisplayPower, display: Option<String>, set: PowerDisplays) -> 
 /// `window`, or to its view `view`, or to the shell's own page as window
 /// [`SHELL_WINDOW`], while the desktop is unlocked. A listed window must not be
 /// private.
+#[allow(clippy::too_many_arguments)] // Each is a separate part of the command.
 fn driven(
     desktop: &Desktop,
     window: Option<&str>,
     agent: Option<u32>,
+    only_shared: bool,
     view: Option<&str>,
     site: Option<&str>,
     method: &str,
@@ -1525,7 +1533,7 @@ fn driven(
             page.window
         ));
     }
-    (desktop.devtools)(&page.id, agent, site, method, params)
+    (desktop.devtools)(&page.id, agent, site, only_shared, method, params)
 }
 
 /// Opens Chrome DevTools for the user on the page [`engine_page`] finds for
@@ -1586,18 +1594,18 @@ fn engine_page(
             Some(view) => {
                 return Err(format!(
                     "window {window} holds no view {view}; list-windows lists its views"
-                ))
+                ));
             }
         },
         (WindowKind::Browser, None) => {
             return Err(format!(
                 "the compositor listed browser window {window} without its id in the engine"
-            ))
+            ));
         }
         (WindowKind::Native, _) => {
             return Err(format!(
                 "window {window} is a native window; DevTools reaches browser windows"
-            ))
+            ));
         }
     };
     Ok(EnginePage {

@@ -43,10 +43,14 @@
 #include "content/public/browser/devtools_agent_host_client.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
+#include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 #include "url/origin.h"
+#include "url/gurl.h"
+#include "url/origin.h"
+#include "url/url_constants.h"
 
 namespace domicile {
 namespace {
@@ -64,6 +68,9 @@ constexpr std::string_view kShellKeeps[] = {
 
 // The DevTools method that takes a page's picture.
 constexpr char kCaptureScreenshot[] = "Page.captureScreenshot";
+
+// The DevTools method that runs script in a page.
+constexpr char kEvaluate[] = "Runtime.evaluate";
 
 // The id of the one method a client sends, and of the one it sends first when
 // that one needs its answer.
@@ -537,10 +544,19 @@ void HoldToSite(WebViewGuest& guest, const std::optional<url::Origin>& site) {
   }
 }
 
+// Whether `page` shows a local file, or a blank page one opened, whose script
+// could read other files as pictures and styles.
+bool ReadsLocalFiles(content::WebContents& page) {
+  return page.GetLastCommittedURL().SchemeIsFile() ||
+         page.GetPrimaryMainFrame()->GetLastCommittedOrigin().scheme() ==
+             url::kFileScheme;
+}
+
 // SendDevToolsToBrowserWindow, past asking where private windows are drawn.
 void SendDevToolsNow(const std::string& window,
                      const std::optional<std::string>& agent,
                      const std::optional<url::Origin>& site,
+                     bool only_shared,
                      const std::string& method,
                      base::DictValue params,
                      DevToolsAnswered answered) {
@@ -660,6 +676,21 @@ void SendDevToolsNow(const std::string& window,
     std::move(answered).Run(base::ok(std::move(loading)));
     return;
   }
+  // An Electron app's pages are local files, and going between them is how
+  // the app works.
+  WebViewGuest* kept = only_shared && window != kShellWindow
+                           ? WebViewGuest::FromWebContents(page)
+                           : nullptr;
+  if (kept != nullptr && kept->is_app_page()) {
+    kept = nullptr;
+  }
+  if (kept != nullptr && method == kEvaluate && ReadsLocalFiles(*page)) {
+    std::move(answered).Run(base::unexpected(base::StrCat(
+        {"browser window ", window,
+         " shows a local file, where script could read other files: it takes "
+         "the whole desktop"})));
+    return;
+  }
   WebViewGuest* guest =
       window == kShellWindow ? nullptr : WebViewGuest::FromWebContents(page);
   if (guest != nullptr && guest->shown_dialog().has_value()) {
@@ -674,6 +705,10 @@ void SendDevToolsNow(const std::string& window,
   }
   if (guest != nullptr && CanNavigate(method)) {
     HoldToSite(*guest, site);
+  }
+  // After NoteAgentDrove, which lets the page go.
+  if (kept != nullptr && RunsPageHandlers(method)) {
+    kept->KeepAgentToFile();
   }
   // A window on a workspace nobody is looking at is hidden, and a hidden page
   // runs no frames for what an act sets off. Agents drive windows nobody
@@ -727,6 +762,7 @@ void PictureShellUnlessPrivate(
     std::string window,
     std::optional<std::string> agent,
     std::optional<url::Origin> site,
+    bool only_shared,
     std::string method,
     base::DictValue params,
     DevToolsAnswered answered,
@@ -737,7 +773,7 @@ void PictureShellUnlessPrivate(
     return;
   }
   SendDevToolsNow(
-      window, agent, site, method, std::move(params),
+      window, agent, site, only_shared, method, std::move(params),
       base::BindOnce(
           [](DevToolsAnswered answered,
              base::expected<base::DictValue, std::string> answer) {
@@ -752,20 +788,21 @@ void PictureShellUnlessPrivate(
 void SendDevToolsToBrowserWindow(const std::string& window,
                                  const std::optional<std::string>& agent,
                                  const std::optional<url::Origin>& site,
+                                 bool only_shared,
                                  const std::string& method,
                                  base::DictValue params,
                                  DevToolsAnswered answered) {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
   if (window != kShellWindow || method != kCaptureScreenshot) {
-    SendDevToolsNow(window, agent, site, method, std::move(params),
+    SendDevToolsNow(window, agent, site, only_shared, method, std::move(params),
                     std::move(answered));
     return;
   }
   // The shell's page draws a private window's tabs and address bar, and the
   // window's page with them, so its picture is refused while one is shown.
   FindShellPrivateAreas(base::BindOnce(&PictureShellUnlessPrivate, window,
-                                       agent, site, method, std::move(params),
-                                       std::move(answered)));
+                                       agent, site, only_shared, method,
+                                       std::move(params), std::move(answered)));
 }
 
 std::optional<std::string> ShellShowsPrivate(

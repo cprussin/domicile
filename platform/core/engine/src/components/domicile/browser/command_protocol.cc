@@ -1198,7 +1198,8 @@ void Answer(const command_wire::CommandDevtools& command,
     return;
   }
   actions.send_devtools(
-      command.window, command.agent, site, command.method, std::move(params),
+      command.window, command.agent, site, command.only_shared.value_or(false),
+      command.method, std::move(params),
       base::BindOnce(
           [](CommandReply reply,
              base::expected<base::DictValue, std::string> answered) {
@@ -1296,6 +1297,12 @@ bool GivesUserActivation(std::string_view method,
   return (method == "Input.dispatchMouseEvent" && *type == "mousePressed") ||
          (method == "Input.dispatchKeyEvent" &&
           (*type == "keyDown" || *type == "rawKeyDown"));
+}
+
+bool RunsPageHandlers(std::string_view method) {
+  return method.starts_with("Input.") || method == "DOM.focus" ||
+         method == "DOM.scrollIntoViewIfNeeded" ||
+         method == "DOM.setFileInputFiles";
 }
 
 ListedBrowserProfile::ListedBrowserProfile() = default;

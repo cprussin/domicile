@@ -359,7 +359,9 @@ fn the_engine_is_asked_for_the_sites_ad_blocking_and_lists_them() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
-        Some("{\"type\":\"site_privacy\",\"sites\":[{\"profile\":\"work\",\"site\":\"nytimes.com\",\"block_ads_and_trackers\":\"off\",\"protections\":{\"hide_device_details\":false}}]}\n"),
+        Some(
+            "{\"type\":\"site_privacy\",\"sites\":[{\"profile\":\"work\",\"site\":\"nytimes.com\",\"block_ads_and_trackers\":\"off\",\"protections\":{\"hide_device_details\":false}}]}\n",
+        ),
     );
 
     assert_eq!(
@@ -383,7 +385,9 @@ fn the_engine_is_asked_for_site_permissions_and_lists_them() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
-        Some("{\"type\":\"site_permissions\",\"defaults\":{\"camera\":\"ask\"},\"sites\":[{\"origin\":\"https://meet.example\",\"permission\":\"camera\",\"setting\":\"allow\"}]}\n"),
+        Some(
+            "{\"type\":\"site_permissions\",\"defaults\":{\"camera\":\"ask\"},\"sites\":[{\"origin\":\"https://meet.example\",\"permission\":\"camera\",\"setting\":\"allow\"}]}\n",
+        ),
     );
 
     assert_eq!(
@@ -439,7 +443,9 @@ fn the_engine_lists_media_devices() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
-        Some("{\"type\":\"media_devices\",\"cameras\":[],\"microphones\":[{\"id\":\"default\",\"name\":\"Default\"}]}\n"),
+        Some(
+            "{\"type\":\"media_devices\",\"cameras\":[],\"microphones\":[{\"id\":\"default\",\"name\":\"Default\"}]}\n",
+        ),
     );
 
     assert_eq!(
@@ -463,7 +469,9 @@ fn the_engine_lists_the_desks_browser_profiles() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
-        Some("{\"type\":\"browser_profiles\",\"default_profile\":\"personal\",\"default_private_profile\":\"private\",\"profiles\":[{\"id\":\"work\",\"name\":\"Work\",\"color\":\"#3b82f6\",\"private\":false,\"extensions\":[{\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"enabled\":true,\"locked\":true}]}],\"sites\":[{\"site\":\"github.com/acme\",\"profile\":\"work\",\"pinned\":true}]}\n"),
+        Some(
+            "{\"type\":\"browser_profiles\",\"default_profile\":\"personal\",\"default_private_profile\":\"private\",\"profiles\":[{\"id\":\"work\",\"name\":\"Work\",\"color\":\"#3b82f6\",\"private\":false,\"extensions\":[{\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"enabled\":true,\"locked\":true}]}],\"sites\":[{\"site\":\"github.com/acme\",\"profile\":\"work\",\"pinned\":true}]}\n",
+        ),
     );
 
     assert_eq!(
@@ -578,7 +586,9 @@ fn the_engine_lists_every_installed_extension() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
-        Some("{\"type\":\"extensions\",\"extensions\":[{\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"name\":\"Tabs\",\"description\":\"\",\"version\":\"1.0\",\"enabled\":true,\"settings\":{}}]}\n"),
+        Some(
+            "{\"type\":\"extensions\",\"extensions\":[{\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"name\":\"Tabs\",\"description\":\"\",\"version\":\"1.0\",\"enabled\":true,\"settings\":{}}]}\n",
+        ),
     );
 
     assert_eq!(
@@ -761,7 +771,9 @@ fn the_engine_lists_its_flags() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
-        Some("{\"type\":\"engine_flags\",\"left_out\":true,\"flags\":[{\"id\":\"overlay-scrollbars\",\"name\":\"Overlay Scrollbars\",\"description\":\"\",\"options\":[\"Default\",\"Enabled\"],\"chosen\":1,\"running\":0,\"on\":false}]}\n"),
+        Some(
+            "{\"type\":\"engine_flags\",\"left_out\":true,\"flags\":[{\"id\":\"overlay-scrollbars\",\"name\":\"Overlay Scrollbars\",\"description\":\"\",\"options\":[\"Default\",\"Enabled\"],\"chosen\":1,\"running\":0,\"on\":false}]}\n",
+        ),
     );
 
     assert_eq!(
@@ -829,7 +841,9 @@ fn the_engine_lists_site_data() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
-        Some("{\"type\":\"site_data\",\"sites\":[{\"host\":\"a.example\",\"bytes\":2048.0,\"cookies\":1}]}\n"),
+        Some(
+            "{\"type\":\"site_data\",\"sites\":[{\"host\":\"a.example\",\"bytes\":2048.0,\"cookies\":1}]}\n",
+        ),
     );
 
     assert_eq!(
@@ -888,6 +902,7 @@ fn the_engine_sends_a_devtools_method_and_answers_its_result() {
             "w7",
             Some(3),
             None,
+            false,
             "Page.navigate",
             &params,
             BRIEFLY
@@ -897,7 +912,7 @@ fn the_engine_sends_a_devtools_method_and_answers_its_result() {
     );
     assert_eq!(
         heard.join().expect("the engine was listening"),
-        devtools_line("w7", Some(3), None, "Page.navigate", &params)
+        devtools_line("w7", Some(3), None, false, "Page.navigate", &params)
     );
 }
 

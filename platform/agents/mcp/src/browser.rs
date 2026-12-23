@@ -164,7 +164,7 @@ pub(super) fn described(tool: Browser) -> (&'static str, Value, Vec<&'static str
             vec![],
         ),
         Browser::Evaluate => (
-            "Run JavaScript in a browser window's page or view, or in the shell's own page as window \"shell\" when you reach the whole desktop and no private window is open, and answer its value as JSON, once a promise it gives settles. Prefer the other browser tools: use this only for what they can't do, such as reading a page's state or calling its own functions. Answers what it changed in the window.",
+            "Run JavaScript in a browser window's page or view, or in the shell's own page as window \"shell\" when you reach the whole desktop and no private window is open, and answer its value as JSON, once a promise it gives settles. Prefer the other browser tools: use this only for what they can't do, such as reading a page's state or calling its own functions. Refused on a local file when the user shared only some windows. Answers what it changed in the window.",
             json!({"window": window, "view": view, "expression": {"type": "string", "description": "The JavaScript to run, such as document.title. Its last expression's value is the answer."}}),
             vec!["expression"],
         ),
@@ -197,13 +197,15 @@ pub(super) fn described(tool: Browser) -> (&'static str, Value, Vec<&'static str
 /// read notes the title of the page the window shows in `titles`. Its methods
 /// are sent for agent session `seat`, so a page it drives copies to and pastes
 /// from that agent's own clipboard. With `hold`, the agent session's seat
-/// holds the window before the page is sent anything.
+/// holds the window before the page is sent anything. `only_shared` says the
+/// user shared only some windows with it.
 #[allow(clippy::too_many_arguments)] // Each is a separate part of the session.
 pub(super) fn called(
     tool: Browser,
     arguments: &Map<String, Value>,
     seat: u32,
     hold: Option<u32>,
+    only_shared: bool,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
     read: &mut HashMap<String, String>,
     titles: &mut HashMap<String, String>,
@@ -221,6 +223,7 @@ pub(super) fn called(
     let mut page = Page {
         window,
         agent: Some(seat),
+        only_shared,
         view,
         domicile,
         title: None,
@@ -251,7 +254,7 @@ pub(super) fn called(
         .expect("a browser tool answers text");
     std::thread::sleep(SETTLE);
     let did = match presses(tool) {
-        true => match chooser_note(&page.window, page.view.clone(), page.domicile)? {
+        true => match chooser_note(&page.window, page.view.clone(), only_shared, page.domicile)? {
             Some(note) => format!("{did}\n{note}"),
             None => did.to_string(),
         },
@@ -306,21 +309,24 @@ pub(super) fn presses(tool: Browser) -> bool {
 
 /// That browser window `window`'s page, or its view `view`, waits on a file
 /// chooser, or that whether it does could not be read, if either.
+/// `only_shared` is as [`called`] has it.
 pub(super) fn chooser_note(
     window: &str,
     view: Option<String>,
+    only_shared: bool,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
 ) -> io::Result<Option<String>> {
     let mut page = Page {
         window: window.to_string(),
         agent: None,
+        only_shared: false,
         view,
         domicile,
         title: None,
         hold: None,
         refused: false,
     };
-    Ok(match waiting_chooser(&mut page)? {
+    Ok(match waiting_chooser(&mut page, only_shared)? {
         Ok(chooser) => chooser,
         Err(why) => Some(format!(
             "Whether it opened a file chooser could not be read: {why}"
@@ -339,6 +345,7 @@ pub(super) fn read_again(
     let mut page = Page {
         window: window.to_string(),
         agent: None,
+        only_shared: false,
         view: None,
         domicile,
         title: None,
@@ -368,6 +375,9 @@ struct Page<'a, D> {
     /// The agent session its input methods are sent for, for an act; none
     /// for a read.
     agent: Option<u32>,
+    /// Whether the user shared only some windows with the agent. The engine
+    /// then keeps it on the local file the page shows.
+    only_shared: bool,
     view: Option<String>,
     domicile: &'a mut D,
     /// The title of the window's page as last read, if it was.
@@ -402,6 +412,7 @@ impl<D: FnMut(&[String]) -> io::Result<Ran>> Page<'_, D> {
             .filter(|_| method.starts_with("Input."))
             .into_iter()
             .flat_map(|agent| ["--agent".to_string(), agent.to_string()]);
+        let only_shared = self.only_shared.then(|| "--only-shared".to_string());
         let view = self
             .view
             .iter()
@@ -409,6 +420,7 @@ impl<D: FnMut(&[String]) -> io::Result<Ran>> Page<'_, D> {
         let ran = (self.domicile)(
             &std::iter::once("agent-pipe".to_string())
                 .chain(agent)
+                .chain(only_shared)
                 .chain(["--window".to_string(), self.window.clone()])
                 .chain(view)
                 .chain([method.to_string(), params.to_string()])
@@ -626,9 +638,11 @@ fn frames_of(snapshot: &Value) -> HashMap<u64, String> {
 }
 
 /// The file chooser the page or view waits on for the agent, said for the
-/// agent, or nothing when none waits. The shell's own page asks no agent.
+/// agent, or nothing when none waits. The shell's own page asks no agent. An
+/// agent the user shared only some windows with may only cancel it.
 fn waiting_chooser<D: FnMut(&[String]) -> io::Result<Ran>>(
     page: &mut Page<'_, D>,
+    only_shared: bool,
 ) -> io::Result<Result<Option<String>, String>> {
     if page.window == SHELL {
         return Ok(Ok(None));
@@ -647,7 +661,7 @@ fn waiting_chooser<D: FnMut(&[String]) -> io::Result<Ran>>(
         _ => {
             return Ok(Err(format!(
                 "the engine described a chooser it can't: {chooser}"
-            )))
+            )));
         }
     };
     let Some(accept) = chooser["accept"].as_array().and_then(|accept| {
@@ -667,7 +681,7 @@ fn waiting_chooser<D: FnMut(&[String]) -> io::Result<Ran>>(
         None => {
             return Ok(Err(format!(
                 "the engine described a chooser it can't: {chooser}"
-            )))
+            )));
         }
     }
     if !accept.is_empty() {
@@ -679,10 +693,14 @@ fn waiting_chooser<D: FnMut(&[String]) -> io::Result<Ran>>(
         None => {
             return Ok(Err(format!(
                 "the engine described a chooser it can't: {chooser}"
-            )))
+            )));
         }
     }
-    said.push_str(": answer it with browser_choose_files.");
+    said.push_str(if only_shared {
+        ": cancel it with browser_choose_files, or ask the user to choose."
+    } else {
+        ": answer it with browser_choose_files."
+    });
     Ok(Ok(Some(said)))
 }
 
@@ -746,13 +764,13 @@ fn loaded<D: FnMut(&[String]) -> io::Result<Ran>>(
                 return Ok(Ok(Some(format!(
                     "It still loads after {} s, so it may show more when read again.",
                     LOADS_WITHIN.as_secs()
-                ))))
+                ))));
             }
             Some(true) => std::thread::sleep(ASKS_EVERY),
             None => {
                 return Ok(Err(format!(
                     "the engine answered {LOADING} with {answer}, not whether the page loads"
-                )))
+                )));
             }
         }
     }
@@ -1256,7 +1274,7 @@ pub(super) fn showed(
                 return Ok(Opened {
                     window: None,
                     said: format!("Its window could not be listed: {why}"),
-                })
+                });
             }
         };
         if let Some(window) = windows.into_iter().find(|window| {
@@ -1296,6 +1314,7 @@ pub(super) fn opened(
     let mut page = Page {
         window: id.clone(),
         agent: None,
+        only_shared: false,
         view: None,
         domicile,
         title: None,
@@ -1383,6 +1402,7 @@ pub(super) fn elements_at(
     let mut page = Page {
         window: window.to_string(),
         agent: None,
+        only_shared: false,
         view,
         domicile,
         title: None,
@@ -1700,7 +1720,7 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                 _ => {
                     return Ok(Err(
                         "browser_navigate takes a url, or a way to go".to_string()
-                    ))
+                    ));
                 }
             };
             let navigated = sent!(page, "Page.navigate", json!({"url": url}));
@@ -1757,7 +1777,7 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                     return Ok(Err(format!(
                         "browser_answer_dialog takes accept, true or false, not {}",
                         other.unwrap_or(&Value::Null)
-                    )))
+                    )));
                 }
             };
             let text = match string(arguments, "text") {
@@ -1792,7 +1812,7 @@ fn carried_out<D: FnMut(&[String]) -> io::Result<Ran>>(
                         return Ok(Err(
                             "browser_eval in the shell is refused while a private window is open"
                                 .to_string(),
-                        ))
+                        ));
                     }
                     Ok(_) => {}
                     Err(why) => return Ok(Err(why)),
@@ -2714,7 +2734,9 @@ impl PrivateMarks {
 /// under their hosts.
 fn private_nodes(snapshot: &Value) -> Result<HashSet<u64>, String> {
     let unreadable = |what: &str| {
-        format!("the shell's page answered a DOM snapshot with {what}, so what it shows of private windows can't be hidden")
+        format!(
+            "the shell's page answered a DOM snapshot with {what}, so what it shows of private windows can't be hidden"
+        )
     };
     let mark = snapshot["strings"]
         .as_array()

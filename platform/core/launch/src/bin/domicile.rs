@@ -3933,9 +3933,18 @@ fn answer_a_command(
                         )
                         .map_err(|why| why.to_string())?
                     },
-                    devtools: &|window, agent, site, method, params| {
-                        devtools(engine, window, agent, site, method, params, DEVTOOLS_WITHIN)
-                            .map_err(|why| why.to_string())
+                    devtools: &|window, agent, site, only_shared, method, params| {
+                        devtools(
+                            engine,
+                            window,
+                            agent,
+                            site,
+                            only_shared,
+                            method,
+                            params,
+                            DEVTOOLS_WITHIN,
+                        )
+                        .map_err(|why| why.to_string())
                     },
                     open_devtools: &|window| {
                         open_devtools(engine, window, DEVTOOLS_WITHIN)

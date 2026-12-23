@@ -168,6 +168,7 @@ TOGETHER=(
   guard-webview-passkey-extension
   guard-agent-file-chooser
   guard-agent-dialog
+  guard-agent-local-file
   guard-agent-load-and-close
   guard-agent-stays-on-site
   guard-extension-reload

@@ -986,7 +986,7 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                         return Err(CliError::Extra {
                             verb: format!("{first} {point} {action}"),
                             extra,
-                        })
+                        });
                     }
                 };
                 emulated(
@@ -1055,6 +1055,7 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
             Verb::Piping => {
                 let mut args = args.peekable();
                 let agent = agent_flag(&mut args)?;
+                let only_shared = args.next_if(|said| said == "--only-shared").is_some();
                 let window = window_flag(&mut args, &first)?;
                 let view = match args.next_if(|said| said == "--view") {
                     Some(_) => Some(args.next().ok_or(CliError::NotDevTools)?),
@@ -1077,6 +1078,7 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                             request: Request::DevTools {
                                 window,
                                 agent,
+                                only_shared,
                                 view,
                                 site,
                                 method,
@@ -1226,7 +1228,7 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                             return Err(CliError::Extra {
                                 extra: extra.to_string(),
                                 verb: first,
-                            })
+                            });
                         }
                     };
                     match args.next() {
@@ -1649,7 +1651,7 @@ fn scripted_recording(
                 return Err(CliError::Extra {
                     extra: flag,
                     verb: verb.to_string(),
-                })
+                });
             }
         }
     }

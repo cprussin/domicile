@@ -1497,6 +1497,7 @@ void WebViewGuest::NoteAgentInput(std::optional<std::string> seat) {
   agent_drove_last_ = true;
   agent_site_.reset();
   own_sign_in_refused_ = false;
+  agent_keeps_to_file_ = false;
   agent_seat_driving_ = std::move(seat);
 }
 
@@ -1512,6 +1513,7 @@ void WebViewGuest::NotePersonInput() {
   agent_drove_last_ = false;
   agent_site_.reset();
   own_sign_in_refused_ = false;
+  agent_keeps_to_file_ = false;
   agent_seat_driving_.reset();
   DropAgentFileRequest();
 }

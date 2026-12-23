@@ -1245,6 +1245,7 @@ fn batched(
     }
     // Read again only what the user still lets the agent reach.
     let reach = session.held().map(|grant| (grant.reach)());
+    let only_shared = matches!(reach, Some(AgentReach::Windows { .. }));
     acted.retain(|(window, _, _)| match &reach {
         Some(AgentReach::Desk) => true,
         Some(AgentReach::Windows { windows }) => windows.iter().any(|shared| shared.id == *window),
@@ -1275,7 +1276,7 @@ fn batched(
         let mut notes = String::new();
         for view in pressed {
             let place = view.as_ref().map(|view| format!("In view {view}: "));
-            if let Some(note) = browser::chooser_note(&window, view, domicile)? {
+            if let Some(note) = browser::chooser_note(&window, view, only_shared, domicile)? {
                 notes.push_str(&format!("{}{note}\n", place.unwrap_or_default()));
             }
         }
@@ -1374,7 +1375,7 @@ fn admitted<'g>(
                     "{name} is not in yet: the desktop could not ask the user ({}). Try again \
                      in a moment.",
                     why.trim()
-                ))
+                ));
             }
         });
     }
@@ -1453,7 +1454,7 @@ fn within(
             return Err(format!(
                 "The user shared only some windows with {name}, and choosing files takes the \
                  whole desktop. Cancel the chooser, or ask the user to choose."
-            ))
+            ));
         }
         Tool::Browser(_) | Tool::AppSnapshot | Tool::AppAct(_) => arguments.get("window"),
         _ => {
@@ -1461,7 +1462,7 @@ fn within(
                 "The user shared only some windows with {name}, and this tool reaches the \
                  whole desktop. Use list_windows, then the browser_ and app_ tools on the \
                  windows it lists."
-            ))
+            ));
         }
     };
     match window.and_then(Value::as_str) {
@@ -1648,7 +1649,7 @@ fn kept_on_site<'a>(
                 if !goes {
                     match address(window, view, domicile)? {
                         Ok(now) if domicile_protocol::pinned_origin(&now).is_none() => {
-                            return domicile(args)
+                            return domicile(args);
                         }
                         Ok(_) => {}
                         Err(refused) => return Ok(refused),
@@ -1890,7 +1891,15 @@ fn called(
         Tool::Browser(browser) => {
             let hold = held.is_some().then_some(seat);
             let answer = browser::called(
-                browser, arguments, seat, hold, domicile, read, titles, quiet,
+                browser,
+                arguments,
+                seat,
+                hold,
+                !on_the_desk,
+                domicile,
+                read,
+                titles,
+                quiet,
             )?;
             return holding(tool, arguments, seat, domicile, answer);
         }

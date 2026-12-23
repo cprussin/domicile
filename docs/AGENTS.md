@@ -119,6 +119,11 @@ desktop is full control. Blocking script there
 would protect nothing, since the whole desktop already lets an agent start
 any program.
 
+With only some windows, an agent stays on the local file a browser window
+shows: the engine cancels a link its input follows to another file, in the page
+or a frame, and refuses `browser_eval` there. An Electron app's pages, which are
+local files too, work as usual.
+
 A file chooser an agent's click or key opens, such as an upload button's,
 goes to the agent, never to a picker in the user's shell. The act says the
 page waits on it, and `browser_choose_files` answers it with absolute paths

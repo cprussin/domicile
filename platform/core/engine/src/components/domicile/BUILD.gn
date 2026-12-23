@@ -1358,6 +1358,7 @@ source_set("browser_page_throttle") {
   public_deps = [ "//content/public/browser" ]
 
   deps = [
+    ":agent_local_files_throttle",
     ":agent_site_throttle",
     ":app_navigation_throttle",
     ":browser_pages",
@@ -2096,6 +2097,36 @@ source_set("agent_site_throttle") {
     ":web_view_guest",
     "//base",
     "//third_party/blink/public/common",
+  ]
+}
+
+# Which navigations show a local file the page did not. Its own target beside
+# :agent_local_files_throttle for the reason :file_choice is one: it needs no
+# browser, which is where its tests are.
+source_set("agent_local_files") {
+  sources = [
+    "browser/agent_local_files.cc",
+    "browser/agent_local_files.h",
+  ]
+
+  deps = [ "//url" ]
+}
+
+# The throttle that keeps an agent the user shared only some windows with on
+# the local file a window shows. :browser_page_throttle adds it.
+source_set("agent_local_files_throttle") {
+  sources = [
+    "browser/agent_local_files_throttle.cc",
+    "browser/agent_local_files_throttle.h",
+  ]
+
+  public_deps = [ "//content/public/browser" ]
+
+  deps = [
+    ":agent_local_files",
+    ":web_view_guest",
+    "//base",
+    "//url",
   ]
 }
 
@@ -3042,6 +3073,7 @@ source_set("unit_tests") {
     "browser/identity_dialog_unittest.cc",
     "browser/agent_clipboards_unittest.cc",
     "browser/agent_input_lines_unittest.cc",
+    "browser/agent_local_files_unittest.cc",
     "browser/agent_seat_takeover_unittest.cc",
     "browser/input_method_lines_unittest.cc",
     "browser/line_framer_unittest.cc",
@@ -3214,6 +3246,7 @@ source_set("unit_tests") {
     ":identity_dialog",
     ":agent_clipboards",
     ":agent_input_lines",
+    ":agent_local_files",
     ":agent_seat_takeover",
     ":input_method_lines",
     ":keyboard_layout",

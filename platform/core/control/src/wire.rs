@@ -355,13 +355,17 @@ pub enum Request {
     /// `view`, for agent session `agent` when given. Without `window`, to
     /// the window `agent`'s keyboard is in, or the user's. See `domicile
     /// agent-pipe`. With `site`, only while the page is on that origin, and
-    /// what it sets off can't take the page to another.
+    /// what it sets off can't take the page to another. `only_shared` is for
+    /// an agent the user shared only some windows with: from a local file it
+    /// reaches no other.
     #[serde(rename = "devtools")]
     DevTools {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         window: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        only_shared: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         view: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

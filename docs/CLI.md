@@ -301,7 +301,7 @@ the keyboard focus, or replace its text. Clicking runs the element's own
 click, press or activate action, so it works on a window the desk hides. A
 ref of another process is refused.
 
-## `domicile agent-pipe [--agent <session>] [--window <id>] [--view <view>] [--site <origin>] <method> [params]`
+## `domicile agent-pipe [--agent <session>] [--only-shared] [--window <id>] [--view <view>] [--site <origin>] <method> [params]`
 
 Send one [DevTools Protocol](https://chromedevtools.github.io/devtools-protocol/)
 method to a browser window's page, with its params as a JSON object, and print
@@ -310,7 +310,10 @@ for the shell's own page: its bars, panels and dialogs. `--view` sends
 it to one of the window's views instead, by the id `list-windows --json`
 lists. `--agent` sends it for that agent session: a press or key it sends
 makes the page copy to and paste from that agent's own clipboard, never the
-user's. `domicile mcp` drives browser windows with it.
+user's. `--only-shared` sends it for an agent the user shared only some windows
+with: a press or key it sends takes the page to no local file but the one it
+shows, and `Runtime.evaluate` is refused on a local file. `domicile mcp` drives
+browser windows with it.
 
 `--site` names the one origin the page may be on, such as
 `https://example.com`. Off it, or to go off it, the method is refused. A press,

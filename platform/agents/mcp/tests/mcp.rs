@@ -1098,9 +1098,15 @@ const AGENTS_METHODS: [&str; 27] = [
 
 /// `domicile agent-pipe` arguments without the agent session, which every input
 /// method names and no other does: the page it drives copies to that agent's
-/// own clipboard.
+/// own clipboard. Nor with `--only-shared`, which every method says while the
+/// user lets the agent reach only some windows.
 fn for_the_agent(args: &[String]) -> Vec<String> {
-    match args {
+    let args: Vec<String> = args
+        .iter()
+        .filter(|arg| *arg != "--only-shared")
+        .cloned()
+        .collect();
+    match &args[..] {
         [devtools, flag, session, rest @ ..] if devtools == "agent-pipe" && flag == "--agent" => {
             assert_eq!(session, "7", "sent for the agent's own session");
             assert!(
@@ -1116,9 +1122,9 @@ fn for_the_agent(args: &[String]) -> Vec<String> {
                 !args.iter().any(|arg| arg.starts_with("Input.")),
                 "input names the agent: {args:?}"
             );
-            args.to_vec()
+            args
         }
-        _ => args.to_vec(),
+        _ => args,
     }
 }
 
@@ -4251,6 +4257,68 @@ fn with_only_some_windows_a_chooser_takes_no_file_and_can_be_canceled() {
             .any(|args| args.iter().any(|arg| arg == r#"{"cancel":true}"#)),
         "{ran:?}"
     );
+}
+
+/// The engine keeps such an agent on the local file a window shows, so every
+/// method an act sends says it is one's.
+#[test]
+fn with_only_some_windows_an_acts_methods_say_so() {
+    let act = || [call("browser_key", json!({"window": "w1", "key": "Enter"}))];
+    let said = |reach: fn() -> AgentReach| {
+        let mut ran: Vec<Vec<String>> = Vec::new();
+        served_letting(
+            &act(),
+            |args: &[String]| {
+                ran.push(args.to_vec());
+                match args[0].as_str() {
+                    "agent-pipe" => printed(&format!("{}\n", unasked(method_of(args)))),
+                    "list-windows" => printed(&one_window_at("https://example.com/")),
+                    _ => printed(""),
+                }
+            },
+            |_| Ok(reaching(reach()).0),
+        );
+        ran.into_iter()
+            .filter(|args| args.iter().any(|arg| arg == "Input.dispatchKeyEvent"))
+            .map(|args| args.iter().any(|arg| arg == "--only-shared"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(said(two_windows), [true; 2]);
+    assert_eq!(said(|| AgentReach::Desk), [false; 2]);
+}
+
+/// Such an agent answers no chooser, so it is only told how to cancel one.
+#[test]
+fn with_only_some_windows_a_waiting_chooser_is_only_offered_a_cancel() {
+    let chooser = json!({"chooser": {"origin": "", "mode": "open", "accept": [], "suggestedName": "", "folder": ""}});
+    let key = json!({"window": "w1", "key": "Enter"});
+    for asked in [
+        call("browser_key", key.clone()),
+        call(
+            "batch",
+            json!({"steps": [{"tool": "browser_key", "arguments": key.clone()}]}),
+        ),
+    ] {
+        let replies = served_letting(
+            &[asked],
+            |args: &[String]| match args[0].as_str() {
+                "agent-pipe" if method_of(args) == "Domicile.fileChooser" => {
+                    printed(&format!("{chooser}\n"))
+                }
+                "agent-pipe" => printed(&format!("{}\n", unasked(method_of(args)))),
+                _ => printed("[]"),
+            },
+            |_| Ok(reaching(two_windows()).0),
+        );
+        let text = texts(&replies[0]);
+        assert!(
+            text.contains(
+                "The page waits on a file chooser for a file: cancel it with \
+                 browser_choose_files, or ask the user to choose."
+            ),
+            "{text}"
+        );
+    }
 }
 
 #[test]

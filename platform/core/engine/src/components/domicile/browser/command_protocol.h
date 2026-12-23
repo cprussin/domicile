@@ -635,6 +635,9 @@ bool GivesUserActivation(std::string_view method,
 // script, what a page's own script hears (a focus, a scroll), or a navigation
 // itself. A read can't.
 bool CanNavigate(std::string_view method);
+// Whether `method` can run a page's own handlers for input, focus or scrolling:
+// a hover, inserted text and a focus as well as a press.
+bool RunsPageHandlers(std::string_view method);
 
 // Runs once with a `devtools` method's result, or why there is none: no such
 // window, a private one, or the method's own error.
@@ -643,11 +646,14 @@ using DevToolsAnswered =
 
 // Carries out `devtools`: sends `method` with `params` to browser window
 // `window`'s page, for agent seat `agent` when one is named, kept on `site`
-// when one is. Runs `answered` once, possibly after returning.
+// when one is. `only_shared` is for an agent the user shared only some windows
+// with, which reaches no other local file from one. Runs `answered` once,
+// possibly after returning.
 using SendDevTools =
     base::FunctionRef<void(const std::string& window,
                            const std::optional<std::string>& agent,
                            const std::optional<url::Origin>& site,
+                           bool only_shared,
                            const std::string& method,
                            base::DictValue params,
                            DevToolsAnswered answered)>;

@@ -152,7 +152,11 @@ fn a_run_app_names_the_apps_root_and_module() {
 #[test]
 fn a_run_app_at_a_fragment_names_it() {
     assert_eq!(
-        run_app_line(Path::new("/opt/notes"), Path::new("notes.js"), Some("today")),
+        run_app_line(
+            Path::new("/opt/notes"),
+            Path::new("notes.js"),
+            Some("today")
+        ),
         "{\"type\":\"run_app\",\"version\":1,\"root\":\"/opt/notes\",\"module\":\"notes.js\",\"fragment\":\"today\"}\n"
     );
 }
@@ -767,7 +771,12 @@ fn a_host_s_site_data_is_cleared() {
 #[test]
 fn an_open_app_names_its_browser_profile_when_it_has_one() {
     assert_eq!(
-        open_app_line("https://example.com/", Some("mail"), AppReuse::Focus, Some("work")),
+        open_app_line(
+            "https://example.com/",
+            Some("mail"),
+            AppReuse::Focus,
+            Some("work")
+        ),
         "{\"type\":\"open_url\",\"version\":1,\"url\":\"https://example.com/\",\"profile\":\"work\",\"app\":true,\"app_id\":\"mail\",\"reuse\":\"focus\"}\n"
     );
 }
@@ -779,6 +788,7 @@ fn devtools_sends_a_method_to_a_browser_window() {
             "w7",
             None,
             None,
+            false,
             "DOM.getBoxModel",
             &serde_json::json!({"backendNodeId": 4})
         ),
@@ -787,8 +797,27 @@ fn devtools_sends_a_method_to_a_browser_window() {
     // For an agent session, its seat: the page it drives copies to the seat's
     // clipboard. With a site, the one the page is kept on.
     assert_eq!(
-        devtools_line("w7", Some(3), Some("https://example.com"), "Page.reload", &serde_json::json!({})),
+        devtools_line(
+            "w7",
+            Some(3),
+            Some("https://example.com"),
+            false,
+            "Page.reload",
+            &serde_json::json!({})
+        ),
         "{\"type\":\"devtools\",\"version\":1,\"window\":\"w7\",\"agent\":\"agent-3\",\"site\":\"https://example.com\",\"method\":\"Page.reload\",\"params\":{}}\n"
+    );
+    // For an agent the user shared only some windows with.
+    assert_eq!(
+        devtools_line(
+            "w7",
+            None,
+            None,
+            true,
+            "Page.reload",
+            &serde_json::json!({})
+        ),
+        "{\"type\":\"devtools\",\"version\":1,\"window\":\"w7\",\"only_shared\":true,\"method\":\"Page.reload\",\"params\":{}}\n"
     );
     assert_eq!(
         reply("{\"type\":\"devtools\",\"result\":{\"nodes\":[]}}").unwrap(),

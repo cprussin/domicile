@@ -526,19 +526,21 @@ pub fn disable_while_typing(
 /// Sends DevTools Protocol `method` with `params` to browser window `window`
 /// of the engine at `socket`, by its id there, for agent session `agent` when
 /// given, keeping the page on the origin `site` when given, and returns the
-/// method's result.
+/// method's result. `only_shared` is as [`devtools_line`] has it.
+#[allow(clippy::too_many_arguments)] // Each is a separate part of the command.
 pub fn devtools(
     socket: &Path,
     window: &str,
     agent: Option<u32>,
     site: Option<&str>,
+    only_shared: bool,
     method: &str,
     params: &serde_json::Value,
     patience: Duration,
 ) -> Result<serde_json::Value, CommandError> {
     match answered(
         socket,
-        &devtools_line(window, agent, site, method, params),
+        &devtools_line(window, agent, site, only_shared, method, params),
         patience,
     )? {
         Reply::DevTools { result } => Ok(result),
