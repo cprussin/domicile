@@ -233,6 +233,14 @@
       "name": "@domicile-desktop/scanner",
       "version": "0.0.0",
     },
+    "platform/media/speech": {
+      "name": "@domicile-desktop/speech",
+      "version": "0.0.0",
+    },
+    "platform/media/speech-model": {
+      "name": "@domicile-desktop/speech-model",
+      "version": "0.0.0",
+    },
     "platform/portals/access": {
       "name": "@domicile-desktop/portal-access",
       "version": "0.0.0",
@@ -1159,6 +1167,32 @@
         "typescript": "catalog:",
       },
     },
+    "shells/manganese/dictation": {
+      "name": "@domicile-desktop/manganese-dictation",
+      "version": "0.0.0",
+      "dependencies": {
+        "@cprussin/option-result": "catalog:",
+        "@domicile-desktop/sdk": "workspace:*",
+        "@domicile-desktop/sdk-component-library": "workspace:*",
+        "@domicile-desktop/sdk-react": "workspace:*",
+        "@pandacss/dev": "catalog:",
+        "@phosphor-icons/react": "catalog:",
+        "react": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/test-support": "workspace:*",
+        "@pandacss/preset-panda": "catalog:",
+        "@testing-library/react": "catalog:",
+        "@testing-library/user-event": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "postcss": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "shells/manganese/inboxes/gmail": {
       "name": "@domicile-desktop/manganese-inbox-gmail",
       "version": "0.2.0",
@@ -1728,6 +1762,7 @@
         "@domicile-desktop/manganese-bar-module-workspace-switcher": "workspace:*",
         "@domicile-desktop/manganese-browser": "workspace:*",
         "@domicile-desktop/manganese-clipboard": "workspace:*",
+        "@domicile-desktop/manganese-dictation": "workspace:*",
         "@domicile-desktop/manganese-inbox-gmail": "workspace:*",
         "@domicile-desktop/manganese-inbox-google-messages": "workspace:*",
         "@domicile-desktop/manganese-launcher": "workspace:*",
@@ -2495,6 +2530,8 @@
 
     "@domicile-desktop/manganese-clipboard": ["@domicile-desktop/manganese-clipboard@workspace:shells/manganese/clipboard"],
 
+    "@domicile-desktop/manganese-dictation": ["@domicile-desktop/manganese-dictation@workspace:shells/manganese/dictation"],
+
     "@domicile-desktop/manganese-inbox-gmail": ["@domicile-desktop/manganese-inbox-gmail@workspace:shells/manganese/inboxes/gmail"],
 
     "@domicile-desktop/manganese-inbox-google-messages": ["@domicile-desktop/manganese-inbox-google-messages@workspace:shells/manganese/inboxes/google-messages"],
@@ -2618,6 +2655,10 @@
     "@domicile-desktop/site": ["@domicile-desktop/site@workspace:site"],
 
     "@domicile-desktop/site-kit": ["@domicile-desktop/site-kit@workspace:site/kit"],
+
+    "@domicile-desktop/speech": ["@domicile-desktop/speech@workspace:platform/media/speech"],
+
+    "@domicile-desktop/speech-model": ["@domicile-desktop/speech-model@workspace:platform/media/speech-model"],
 
     "@domicile-desktop/system-apps": ["@domicile-desktop/system-apps@workspace:platform/system/installed-apps"],
 

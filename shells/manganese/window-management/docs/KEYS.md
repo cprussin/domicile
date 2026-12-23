@@ -33,6 +33,7 @@ replaces them.
 | Meta+Shift+Space | Open the copied URL, or search Google for the copied text. Private from a private window. |
 | Meta+Return | `terminal`: open the config's terminal. Nothing without one. |
 | Meta+Shift+Return | Lock. Does nothing if the config has no `lock`. |
+| Meta+M, held | Dictate: the microphone is on while it is held, and what you said is typed into the focused window once you let go. Escape throws it away. |
 | Print | Take a screenshot: pick the area in the screenshot dialog. Ctrl+C there copies it instead of saving. |
 | XF86AudioRaiseVolume / XF86AudioLowerVolume | Raise or lower the default output's volume by 5%, between 0 and 100%. |
 | XF86AudioMute / XF86AudioMicMute | Toggle the mute of the default output / the default microphone. |
@@ -80,11 +81,12 @@ Manganese-only commands:
 | `address-bar toggle/show/hide` | Show or hide the browser window's address bar on the same page, with no reload. An app window shows the full bar, and hiding it again restores the app's origin. A window whose bar is hidden shows a read-only address once its page leaves the origin it was hidden at, as an app window does. Does nothing on a client's window or an extension popup. Unbound by default. |
 | `launcher [<text>]` | Toggle the launcher, its box starting with `<text>` and a space, as `launcher !t` does for the open pages. Closes the overview. |
 | `reopen` | Bring back the window closed last, on its workspace beside the window it was next to. A browser window comes back with its page, back and forward history and profile, its address bar shown or hidden as it was; an app's window relaunches the app, which restores its own state. Private windows, dialogs, popups and windows of apps that can't be relaunched are skipped. Remembers 25, and forgets them when the desktop restarts. |
-| `overview` | Toggle the overview: each screen's workspaces with windows, and the shown one, at once. Closes the launcher and clipboard. While it is open, `focus <way>` moves between its workspaces and `move <way>` swaps them; no other key's command runs but `lock`, `screenshot`, the volume and brightness commands, `launcher`, `clipboard`, `layer` and `overview` itself. |
+| `overview` | Toggle the overview: each screen's workspaces with windows, and the shown one, at once. Closes the launcher and clipboard. While it is open, `focus <way>` moves between its workspaces and `move <way>` swaps them; no other key's command runs but `lock`, `screenshot`, `dictation stop`, the volume and brightness commands, `launcher`, `clipboard`, `layer` and `overview` itself. |
 | `overview show` / `overview hide` | Open / close the overview. |
 | `layer up` / `layer down` | Step from the scratchpad to the desk to the overview: up runs `scratchpad hide` while a scratchpad window is out, else `overview show`; down runs `overview hide` while the overview is open, else `scratchpad bring`. Both run while the overview is open. |
 | `clipboard` | Toggle the clipboard history. |
 | `screenshot` | Take a screenshot, as Print does. |
+| `dictation start\|stop` | Turn the microphone on to dictate into the focused window, or off to type what was said. Bind both to one chord with `dictation()`, which holds it. |
 | `search-clipboard` | Open the newest copy in a browser window: as a site if it is a URL, else as a search. The window is private when the active one is. Reads the first 480 characters. |
 | `resize grow left/right/up/down` | Grow the window that way: a tiled window by 1/50 of its container, a floating one by 10 px. Unbound by default. |
 | `volume up/down/mute` | Step the default output's volume, or toggle its mute. |

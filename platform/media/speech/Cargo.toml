@@ -1,0 +1,23 @@
+[package]
+name = "domicile-speech"
+description = "Turns what the microphone hears into text on this computer, for dictation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+domicile-xdg = { path = "../../system/xdg" }
+# Runs the speech model. Pure Rust, so it links no native library. The default
+# features read ONNX files and the operators onnxruntime's quantizer writes.
+rten = "0.28"
+rten-tensor = "0.28"
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

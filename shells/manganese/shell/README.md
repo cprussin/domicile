@@ -30,6 +30,7 @@ your own.
 | [`manganese-launcher`](../launcher/README.md) | The launcher |
 | [`manganese-notifications`](../notifications/README.md) | Toasts and the drawer |
 | [`manganese-clipboard`](../clipboard/README.md) | Clipboard history |
+| [`manganese-dictation`](../dictation/README.md) | Speech typed into the focused window |
 | [`manganese-lock`](../lock/README.md) | The lock screen |
 | [`manganese-wallpaper`](../wallpaper/README.md) | The wallpaper |
 | [`manganese-address`](../address/README.md) | Typed text as a web address or a search |
