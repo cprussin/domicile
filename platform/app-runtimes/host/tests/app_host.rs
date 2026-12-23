@@ -458,6 +458,15 @@ fn agents_on_the_web_are_read_and_signed_out_from_mcps_files() {
         host.answer(&json!({"id": 25, "type": "web_agents"}))["signed_in"],
         json!([])
     );
+    assert_eq!(
+        host.asked.take(),
+        [Request::ForgetAgent {
+            agent: "Claude (claude.ai)".to_string()
+        }],
+        "signed out, it asks again"
+    );
+    host.answer(&json!({"id": 26, "type": "sign_out_web_agent", "client": "unknown"}));
+    assert_eq!(host.asked.take(), []);
 }
 
 #[test]

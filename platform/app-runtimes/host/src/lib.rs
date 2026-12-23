@@ -625,10 +625,7 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
             Response::Done => Ok(AppReply::Done),
             other => Err(refusal_or_surprise(other)),
         },
-        AppRequest::ForgetAgent { agent } => match (host.ask)(&Request::ForgetAgent { agent })? {
-            Response::Done => Ok(AppReply::Done),
-            other => Err(refusal_or_surprise(other)),
-        },
+        AppRequest::ForgetAgent { agent } => forget(host, agent),
         AppRequest::WebAgents => Ok(AppReply::WebAgents {
             status: host.web_status.and_then(domicile_mcp::web::WebStatus::load),
             signed_in: host
@@ -679,9 +676,13 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
             let path = host
                 .signed_in
                 .ok_or("there is no state directory to sign agents out of")?;
-            domicile_mcp::sign_out(path, &client)
+            let name = domicile_mcp::sign_out(path, &client)
                 .map_err(|why| format!("could not sign {client} out: {why}"))?;
-            Ok(AppReply::Done)
+            match name {
+                Some(name) => forget(host, name)
+                    .map_err(|why| format!("signed it out, but could not forget it: {why}")),
+                None => Ok(AppReply::Done),
+            }
         }
         AppRequest::RetryWebAgents => {
             let path = host
@@ -691,6 +692,14 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                 .map_err(|why| format!("could not ask the desk to try again: {why}"))?;
             Ok(AppReply::Done)
         }
+    }
+}
+
+/// Has the desk ask before it lets `agent` in again.
+fn forget(host: &Host, agent: String) -> Result<AppReply, String> {
+    match (host.ask)(&Request::ForgetAgent { agent })? {
+        Response::Done => Ok(AppReply::Done),
+        other => Err(refusal_or_surprise(other)),
     }
 }
 

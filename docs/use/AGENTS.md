@@ -91,7 +91,7 @@ number in the bar shows an agent is working there.
 
 **Settings › Agents** lists every agent connected or remembered. **Stop** ends
 it, **Forget** makes it ask again, and **Sign out** makes an agent on the web
-ask to sign in again.
+sign in and ask again.
 
 ## Good to know
 
