@@ -19,6 +19,9 @@ export type SiteFiles = z.infer<typeof filesSchema>;
 /** Which device a website may use. */
 export type SiteDevice = z.infer<typeof deviceSchema>;
 
+/** A link a website opens in an application. */
+export type SiteLink = z.infer<typeof linkSchema>;
+
 /** What the browser asks for a website, in place of a dialog of its own. */
 export type SitePrompt = z.infer<typeof promptSchema>;
 
@@ -48,6 +51,13 @@ const deviceSchema = z.object({
     .optional(),
   /** Chrome's question, naming the site and the kind of device. */
   title: z.string().transform(plainText),
+});
+
+const linkSchema = z.object({
+  /** Whether such links may open unasked from then on. */
+  mayRemember: z.boolean(),
+  /** Such as `zoommtg://zoom.us/join?confno=1`. */
+  url: z.url(),
 });
 
 const promptSchema = z.object({
@@ -85,6 +95,9 @@ export const siteRequestSchema = z.union([
   z
     .object({ files: filesSchema, id: z.number(), origin: originSchema })
     .transform((asked) => ({ kind: "files" as const, ...asked })),
+  z
+    .object({ id: z.number(), link: linkSchema, origin: originSchema })
+    .transform((asked) => ({ kind: "link" as const, ...asked })),
   z
     .object({ id: z.number(), origin: originSchema, prompt: promptSchema })
     .transform((asked) => ({ kind: "prompt" as const, ...asked })),

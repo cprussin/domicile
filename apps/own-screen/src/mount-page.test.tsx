@@ -148,6 +148,17 @@ const askForDevice = async (devices?: readonly unknown[]) => {
   });
 };
 
+const askToOpenLink = async (origin: string, mayRemember: boolean) => {
+  await act(async () => {
+    showSite({
+      id: 3,
+      link: { mayRemember, url: "zoommtg://zoom.us/join?confno=1" },
+      origin,
+    });
+    await Promise.resolve();
+  });
+};
+
 beforeEach(() => {
   root = document.createElement("div");
   document.body.append(root);
@@ -883,6 +894,36 @@ describe(mountPage, () => {
       await askForDevice([]);
       expect(screen.getByText("No devices found")).toBeVisible();
       await press("Cancel");
+      expect(sent.at(-1)).toEqual(["answer", [3, "deny"]]);
+    });
+
+    it("opens a link in its app, this time or from now on", async () => {
+      await askToOpenLink("https://zoom.us/", true);
+      expect(
+        screen.getByText("because a website wants to open an app"),
+      ).toBeVisible();
+      expect(heading("Let zoom.us open an app?")).toBeVisible();
+      expect(screen.getByText("zoommtg://zoom.us/join?confno=1")).toBeVisible();
+      const always = screen.getByRole("switch", {
+        name: "Always let zoom.us open zoommtg links",
+      });
+      expect(always).not.toBeChecked();
+      await userEvent.click(always);
+      await press("Open");
+      expect(sent.at(-1)).toEqual(["answer", [3, "allow", 1, ""]]);
+    });
+
+    it("offers no more than once to a site that may not be trusted", async () => {
+      await askToOpenLink("", false);
+      expect(heading("Let a website open an app?")).toBeVisible();
+      expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+      await press("Open");
+      expect(sent.at(-1)).toEqual(["answer", [3, "allow", 0, ""]]);
+    });
+
+    it("opens nothing when the user says no", async () => {
+      await askToOpenLink("https://zoom.us/", true);
+      await press("Don't open");
       expect(sent.at(-1)).toEqual(["answer", [3, "deny"]]);
     });
 

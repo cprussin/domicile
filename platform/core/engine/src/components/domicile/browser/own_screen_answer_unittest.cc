@@ -204,7 +204,7 @@ TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswerAboutFiles) {
 }
 
 OwnScreenQuestion Certificate() {
-  return ForSitePrompt(3, "https://example.com/",
+  return ForSitePrompt(3, "https://example.com/", kSitePrompt,
                        base::DictValue().Set("kind", "client-certificate"));
 }
 
@@ -233,7 +233,7 @@ TEST(OwnScreenAnswerTest, APromptHearsWhatTheUserPickedAndTyped) {
 
 TEST(OwnScreenAnswerTest, AWebsiteGetsTheDeviceTheUserPicked) {
   const OwnScreenQuestion question =
-      ForSiteDevice(3, "https://example.com/",
+      ForSitePrompt(3, "https://example.com/", kSiteDevice,
                     base::DictValue().Set("title", "Pick a USB device"));
   EXPECT_EQ(question.page, base::test::ParseJsonDict(R"({
     "id": 3,

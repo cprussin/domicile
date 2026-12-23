@@ -29,7 +29,10 @@ export type SiteFilesAnswer = "cancel" | readonly string[];
 /** The user's answer to what the browser asks for a website. */
 export type SitePromptAnswer =
   | {
-      /** The entry picked, where one is; the id of a device. */
+      /**
+       * The entry picked, where one is; the id of a device; 1 to open links
+       * like one unasked from then on.
+       */
       choice: number;
       kind: "allow";
       /** What the user typed, where they type. */

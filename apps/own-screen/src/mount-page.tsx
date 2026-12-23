@@ -24,6 +24,7 @@ import { browserFolders } from "./browser-folders";
 import { DeviceAsks, whyDevice } from "./DeviceAsks";
 import { FileAsks, wantsOf } from "./FileAsks";
 import { FolderAsks } from "./FolderAsks";
+import { LinkAsks, whyLink } from "./LinkAsks";
 import { PromptAsks, whyPrompt } from "./PromptAsks";
 import { QuestionScreen } from "./QuestionScreen";
 import { questionSchema } from "./question";
@@ -173,6 +174,20 @@ const SiteQuestion = ({
               onAnswer={onAnswer}
               origin={origin}
             />
+          )}
+        </Screen>
+      );
+    case "link":
+      return (
+        <Screen
+          about={whyLink(origin)}
+          onAnswer={(given: SitePromptAnswer) => {
+            answerSitePrompt(send, id, given);
+          }}
+          onDrawn={onDrawn}
+        >
+          {(settle) => (
+            <LinkAsks {...settle} link={site.link} origin={origin} />
           )}
         </Screen>
       );

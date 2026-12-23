@@ -341,6 +341,17 @@ using AskOwnScreenPromptCallback =
         base::OnceCallback<void(bool accepted, int choice, std::string text)>
             answered)>;
 
+// Asks the user, on Domicile's own screen, whether `origin`'s page may open
+// `url` in its application, as `AskToOpenExternalApp` does the shell.
+// `answered` runs with no if they never see it. Asks until what this returns is
+// destroyed. Provided by //chrome, as above.
+using AskOwnScreenToOpenLinkCallback =
+    base::RepeatingCallback<base::ScopedClosureRunner(
+        const GURL& url,
+        const GURL& origin,
+        bool may_remember,
+        base::OnceCallback<void(bool open, bool remember)> answered)>;
+
 // A device request on Domicile's own screen.
 struct OwnScreenDeviceRequest {
   // Replaces the devices to pick from, as OfferDevices does.
@@ -598,6 +609,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // asks for when the shell may not answer for the user.
   static void SetAskOwnScreenForDevice(AskOwnScreenForDeviceCallback ask);
 
+  // Set once by //chrome, before any guest exists. Runs for a link that opens
+  // an application when the shell may not answer for the user.
+  static void SetAskOwnScreenToOpenLink(AskOwnScreenToOpenLinkCallback ask);
+
   // Set once by //chrome, before any guest exists. See MediaAccess.
   static void SetMediaAccess(MediaAccess* access);
 
@@ -831,7 +846,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // element went away.
   void AskToNavigate(const GURL& url, base::OnceCallback<void(bool)> answered);
 
-  // Asks the shell whether to open `url` in its scheme's application. See
+  // Asks the shell whether to open `url` in its scheme's application, or the
+  // user on Domicile's own screen when the shell may not answer. See
   // ExternalAppRequested in the mojom and
   // //chrome/browser/domicile/domicile_external_apps.h.
   //
@@ -1935,6 +1951,9 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // Takes back the prompt Domicile's own screen has, if any.
   base::ScopedClosureRunner own_screen_prompt_;
+
+  // Takes back the link Domicile's own screen asks to open, if any.
+  base::ScopedClosureRunner own_screen_link_;
 
   // The device request Domicile's own screen has, if any.
   std::optional<OwnScreenDeviceRequest> own_screen_device_;

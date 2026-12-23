@@ -379,6 +379,12 @@ AskOwnScreenForDeviceCallback& AskOwnScreenForDeviceSlot() {
   return *ask;
 }
 
+// Storage for SetAskOwnScreenToOpenLink's callback.
+AskOwnScreenToOpenLinkCallback& AskOwnScreenToOpenLinkSlot() {
+  static base::NoDestructor<AskOwnScreenToOpenLinkCallback> ask;
+  return *ask;
+}
+
 // Whether a yes to a prompt gives a site or an extension something, rather than
 // only says what the page does next.
 bool HandsSomethingOver(mojom::WebViewPromptKind kind) {
@@ -1397,6 +1403,13 @@ void WebViewGuest::SetAskOwnScreenForDevice(AskOwnScreenForDeviceCallback ask) {
 }
 
 // static
+void WebViewGuest::SetAskOwnScreenToOpenLink(
+    AskOwnScreenToOpenLinkCallback ask) {
+  CHECK(AskOwnScreenToOpenLinkSlot().is_null());
+  AskOwnScreenToOpenLinkSlot() = std::move(ask);
+}
+
+// static
 void WebViewGuest::SetMediaAccess(MediaAccess* access) {
   CHECK(!g_media_access);
   g_media_access = access;
@@ -1693,20 +1706,29 @@ void WebViewGuest::AskToOpenExternalApp(
     const std::optional<url::Origin>& origin,
     bool may_remember,
     ExternalAppAnswered answered) {
+  // Wrapped, as in AskPermission: unanswered opens nothing.
+  ExternalAppAnswered once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+      std::move(answered), false, false);
+  const GURL site = origin.has_value() ? origin->GetURL() : GURL();
+  // Takes back the last one, as the element does.
+  own_screen_link_.RunAndReset();
+  if (!may_.Run(wire::Permission::kAppRequests)) {
+    LOG(INFO) << "domicile: a <webview>'s page asked to open a "
+              << url.GetScheme() << ": link; asking on Domicile's own screen.";
+    own_screen_link_ = AskOwnScreenToOpenLinkSlot().Run(
+        url, site, may_remember, std::move(once));
+    return;
+  }
   // Logged before asking; the external app guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s page asked to open a "
             << url.GetScheme() << ": link; asking the shell.";
-  // Wrapped, as in AskPermission: unanswered opens nothing.
   AskOnceShown(base::BindOnce(
       [](WebViewGuest* guest, const GURL& url, const GURL& origin,
          bool may_remember, ExternalAppAnswered answered) {
         guest->client_->ExternalAppRequested(url, origin, may_remember,
                                              std::move(answered));
       },
-      base::Unretained(this), url,
-      origin.has_value() ? origin->GetURL() : GURL(), may_remember,
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(answered), false,
-                                                  false)));
+      base::Unretained(this), url, site, may_remember, std::move(once)));
 }
 
 void WebViewGuest::CloseIfNothingLoaded() {

@@ -76,19 +76,20 @@ OwnScreenQuestion ForSiteFiles(uint32_t id,
                                const std::string& origin,
                                base::DictValue files);
 
+// What the page's `site-request.ts` calls each question `ForSitePrompt` asks.
+// A device's choice is its id. A link's is 1 to open such links unasked from
+// then on.
+inline constexpr std::string_view kSiteDevice = "device";
+inline constexpr std::string_view kSiteLink = "link";
+inline constexpr std::string_view kSitePrompt = "prompt";
+
 // What the browser asks for the website at `origin`, such as which certificate
-// signs the user in. `prompt` is as the page's `site-request.ts` has it. The
-// page answers `[id, "allow", choice, text]` or `[id, "deny"]`.
+// signs the user in. `what` is one of the above, and `asked` is as the page
+// reads it. The page answers `[id, "allow", choice, text]` or `[id, "deny"]`.
 OwnScreenQuestion ForSitePrompt(uint32_t id,
                                 const std::string& origin,
-                                base::DictValue prompt);
-
-// Which device the website at `origin` may use. `device` is as the page's
-// `site-request.ts` has it. The page answers as for `ForSitePrompt`, with the
-// device's id as the choice.
-OwnScreenQuestion ForSiteDevice(uint32_t id,
-                                const std::string& origin,
-                                base::DictValue device);
+                                std::string_view what,
+                                base::DictValue asked);
 
 // Whether the user allowed a website what it asked, from the line that answers
 // `ForSite`. Empty when they never saw the question.
@@ -104,8 +105,8 @@ struct SitePromptAccepted {
   std::string text;
 };
 
-// The user's yes, from the line that answers `ForSitePrompt` or
-// `ForSiteDevice`. Empty when they said no, or never saw the question.
+// The user's yes, from the line that answers `ForSitePrompt`. Empty when they
+// said no, or never saw the question.
 std::optional<SitePromptAccepted> SitePromptAnswer(const base::DictValue& line);
 
 }  // namespace domicile

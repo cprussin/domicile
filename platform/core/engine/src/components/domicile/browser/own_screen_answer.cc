@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -235,7 +236,8 @@ OwnScreenQuestion ForSiteFiles(uint32_t id,
 
 OwnScreenQuestion ForSitePrompt(uint32_t id,
                                 const std::string& origin,
-                                base::DictValue prompt) {
+                                std::string_view what,
+                                base::DictValue asked) {
   const int page_id = static_cast<int>(id);
   return {.ask = kAskForSite,
           .id = id,
@@ -243,22 +245,7 @@ OwnScreenQuestion ForSitePrompt(uint32_t id,
           .page = base::DictValue()
                       .Set("id", page_id)
                       .Set("origin", origin)
-                      .Set("prompt", std::move(prompt)),
-          .read = base::BindRepeating(&ReadSitePrompt, page_id),
-          .unanswered = base::DictValue()};
-}
-
-OwnScreenQuestion ForSiteDevice(uint32_t id,
-                                const std::string& origin,
-                                base::DictValue device) {
-  const int page_id = static_cast<int>(id);
-  return {.ask = kAskForSite,
-          .id = id,
-          .about = origin,
-          .page = base::DictValue()
-                      .Set("id", page_id)
-                      .Set("origin", origin)
-                      .Set("device", std::move(device)),
+                      .Set(what, std::move(asked)),
           .read = base::BindRepeating(&ReadSitePrompt, page_id),
           .unanswered = base::DictValue()};
 }
