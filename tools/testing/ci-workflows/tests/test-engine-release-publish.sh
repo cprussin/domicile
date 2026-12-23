@@ -250,6 +250,23 @@ case "$body" in
   (*) fail "engine-nightly's body does not name the commit it was built from" ;;
 esac
 
+echo "a series named for it is published, not the checkout's"
+# writeback.yml publishes a pull request's series from main's checkout.
+named="$WORK/named"
+other="$(printf 'ab%.0s' $(seq 32))"
+publish "$named" DOMICILE_ENGINE_IDENTITY="$other" \
+  DOMICILE_ENGINE_CHROMIUM_PIN=chromium-pin DOMICILE_ENGINE_COMMIT=that-commit ||
+  { cat "$named/out" >&2; fail "publisher exited nonzero"; }
+[ -f "$named/created-engine-s${other:0:12}.json" ] || fail "the named series was not published"
+[ -f "$named/created-engine-nightly.json" ] && fail "a pull request's series replaced the nightly"
+body="$(jq -r .body "$named/created-engine-s${other:0:12}.json")"
+for want in "series identity: \`$other\`" "domicile commit: \`that-commit\`" "chromium pin: \`chromium-pin\`"; do
+  case "$body" in
+    (*"$want"*) ;;
+    (*) fail "the release's body does not say $want" ;;
+  esac
+done
+
 echo "without the builds token the publisher fails before calling GitHub"
 notoken="$WORK/notoken"
 publish "$notoken" DOMICILE_BUILDS_TOKEN= &&
