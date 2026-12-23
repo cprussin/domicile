@@ -103,6 +103,15 @@ describe("TopBar", () => {
     expect(bar?.className).toContain(css({ textShadow: "textOverPhoto" }));
   });
 
+  it("gives its icons the dark theme's colors in both, as its scrim is dark", () => {
+    const { container } = render(<TopBar layout={EMPTY} />);
+
+    expect(container.querySelector("header")).toHaveAttribute(
+      "data-tone",
+      "overPhoto",
+    );
+  });
+
   it("hangs a scrim below itself so the text survives a bright wallpaper", () => {
     // The text shadow alone is too thin for a bright wallpaper. The scrim
     // extends below the bar so the gradient is not weakest under the text,

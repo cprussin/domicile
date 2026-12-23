@@ -166,6 +166,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A bar panel you open right after clicking in a browser window no longer shuts as it opens.
 - Text files no app claims open in your text editor.
 - The desktop uses less CPU when no sound server is running.
+- In light mode, warnings in the bar, such as Bluetooth being unavailable, are easy to see.
 - After an update from your package manager, a desktop with its own config runs the new manganese at the next start, instead of keeping the old one until you edit the config.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - If the browser crashes and its restart fails too, the desktop starts the browser again instead of restarting itself and closing your apps.
