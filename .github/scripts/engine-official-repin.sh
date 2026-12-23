@@ -6,7 +6,7 @@
 #
 # engine-release.yml builds the official engine (PGO, ThinLTO, no DCHECKs)
 # from main after merge. Pull requests pin the checked engine instead
-# (engine-release-repin.sh).
+# (writeback-engine.sh).
 #
 # Main requires pull requests, so this force-pushes its own branch off main and
 # enables auto-merge. It reuses a pull request left open by an earlier run.

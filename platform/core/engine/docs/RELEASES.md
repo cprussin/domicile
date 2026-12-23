@@ -13,8 +13,8 @@ How CI publishes prebuilt engines and how the flake picks one.
 - `engine-pin.nix` uses the official build only when it was built from the
   same series as the checked build. Between a merge that changes the fork and
   the next nightly, `main` runs the checked build.
-- `/platform/core/engine/build/update-engine-release.sh` moves `engine-release.nix` to the newest
-  release.
+- `/platform/core/engine/build/update-engine-release.sh` points `engine-release.nix` at the
+  release of this checkout's series.
 
 ## Which Chromium ships
 
@@ -40,11 +40,8 @@ How CI publishes prebuilt engines and how the flake picks one.
   [`cprussin/domicile-builds`](https://github.com/cprussin/domicile-builds),
   not here, so people watching this repository hear only of real releases.
 - `DOMICILE_BUILDS_REPO` overrides the repository.
-- Workflows on main publish there as the
-  [`domicile-ci` app](/docs/contributing/RELEASING.md#secrets). `engine.yml`
-  publishes a pull request's engine with the repository secret
-  `DOMICILE_BUILDS_TOKEN`, a fine-grained token with Contents read and write
-  on that repository.
+- Only workflows running main's code publish there, as the
+  [`domicile-ci` app](/docs/contributing/RELEASING.md#secrets).
 - Releases there are tagged on its default branch; the body names the
   Domicile commit.
 - `builds-prune.yml` deletes builds older than a week each day, except what
@@ -85,18 +82,21 @@ Both stay in the build directory on `crux` (`$CHROMIUM/out/Release`).
 On a pull request that changes the series, `engine.yml`:
 
 1. builds the release configuration,
-2. publishes it,
-3. pushes the regenerated `engine-release.nix` onto the branch.
+2. hands it to `writeback.yml`, which runs main's code once the run completes.
+
+`writeback.yml` publishes it, then pushes the regenerated `engine-release.nix`
+onto the branch. If it fails, re-run it within a day, while the build's
+artifact lasts.
 
 | Script | Role |
 |---|---|
 | `.github/scripts/engine-release-needed.sh` | decides whether this run must publish a release |
-| `.github/scripts/engine-release-repin.sh` | commits `engine-release.nix` onto the branch tip |
+| `.github/scripts/writeback-engine.sh` | publishes the build and commits `engine-release.nix` onto the branch tip |
 | `/tools/testing/ci-workflows/tests/test-the-pinned-engine-is-this-series.sh` | checks the pinned engine matches the series; runs on `ubuntu-latest` |
 
 - The engine's hash is known only after CI builds it, so CI writes
   `engine-release.nix` back instead of the author.
-- The last check is red on a fork change until the engine job writes back.
+- The last check is red on a fork change until `writeback.yml` pushes the pin.
   Red after that is a real failure.
 - Force-pushing over the written-back commit is safe. The next run finds the
   release already published, skips the build, and writes the same file.
@@ -113,7 +113,7 @@ because a pull request opened by `GITHUB_TOKEN` starts no checks. The
 repository allows auto-merge (Settings → General → Pull Requests).
 
 The app's key lives in the `publish` environment, which only main may use, so
-no pull request's own workflow can read it. A pull request's write-back (`engine.yml`,
-`docs-media.yml`, `renovate-fixup.yml`) bundles its commit, and `writeback.yml`,
+no pull request's own workflow can read it. A pull request's write-back
+(`docs-media.yml`, `renovate-fixup.yml`) bundles its commit, and `writeback.yml`,
 running main's code, pushes it as the app, so the push starts CI
 (`.github/scripts/writeback-apply.sh`).

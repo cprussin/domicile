@@ -11,6 +11,9 @@
 # See config/machines/crux/domicile-ci.nix in cprussin/dotfiles for the
 # runner's PATH.
 #
+# With DOMICILE_ENGINE_IDENTITY set, publishes only that series' immutable
+# release: writeback-engine.sh names a pull request's, which may replace nothing.
+#
 # A tag push publishes that tag. Otherwise this recreates `engine-nightly` so
 # it always holds the newest build, and also publishes an immutable release
 # named after the series for pins.
@@ -97,9 +100,15 @@ api_retryable() { # status, body file
 # Every release body states the series. `update-engine-release.sh` copies it
 # into `engine-release.nix`, so a checkout can verify its pin without
 # downloading the engine.
-IDENTITY="$(.github/scripts/engine-series-stamp.sh identity)"
+#
+# writeback-engine.sh publishes a pull request's series from main's checkout, so
+# it names the series, its Chromium pin and its commit itself.
+IDENTITY="${DOMICILE_ENGINE_IDENTITY:-$(.github/scripts/engine-series-stamp.sh identity)}"
 
-if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+if [ -n "${DOMICILE_ENGINE_IDENTITY:-}" ]; then
+  TAG=""
+  PINNABLE="$PREFIX-s${IDENTITY:0:12}"
+elif [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
   TAG="$GITHUB_REF_NAME"
   PRERELEASE=false
   # A pushed tag is already immutable, so no second release is needed.
@@ -117,7 +126,7 @@ fi
 
 # Delete any existing release for this tag, so the old assets do not remain
 # beside the new ones.
-if existing=$(api "$API/releases/tags/$TAG" 2>/dev/null); then
+if [ -n "$TAG" ] && existing=$(api "$API/releases/tags/$TAG" 2>/dev/null); then
   id=$(echo "$existing" | jq -r .id)
   echo "replacing release $TAG ($id)"
   api -X DELETE "$API/releases/$id" >/dev/null
@@ -127,13 +136,13 @@ if existing=$(api "$API/releases/tags/$TAG" 2>/dev/null); then
   fi
 fi
 
-PIN="$(grep -v '^#' platform/core/engine/CHROMIUM_PIN | tr -d '[:space:]')"
+PIN="${DOMICILE_ENGINE_CHROMIUM_PIN:-$(grep -v '^#' platform/core/engine/CHROMIUM_PIN | tr -d '[:space:]')}"
 BODY=$(cat <<BODY
 A patched Chromium, built on crux, that \`domicile-compositor\` can use as its
 engine without anybody building one.
 
 - series identity: \`$IDENTITY\`
-- domicile commit: \`$GITHUB_SHA\`
+- domicile commit: \`${DOMICILE_ENGINE_COMMIT:-$GITHUB_SHA}\`
 - chromium pin: \`$PIN\`
 - build: \`${DOMICILE_ENGINE_BUILD:-checked}\`
 - gn args: \`.github/scripts/engine-release-build.sh\` at that commit${PINNABLE:+
@@ -162,10 +171,6 @@ create_release() { # tag, prerelease
     api "$API/releases/tags/$1"
   }
 }
-
-echo "creating release $TAG"
-release=$(create_release "$TAG" "$PRERELEASE")
-id=$(echo "$release" | jq -r .id)
 
 # The tarball and its digest.
 ASSETS=("$TARBALL" "$TARBALL.sha256")
@@ -233,8 +238,12 @@ complete_assets() {
   done
 }
 
-upload_assets "$id"
-echo "published $(echo "$release" | jq -r .html_url)"
+if [ -n "$TAG" ]; then
+  echo "creating release $TAG"
+  release=$(create_release "$TAG" "$PRERELEASE")
+  upload_assets "$(echo "$release" | jq -r .id)"
+  echo "published $(echo "$release" | jq -r .html_url)"
+fi
 
 # The immutable release, which pins point at. It is never deleted.
 if [ -n "$PINNABLE" ]; then

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Point the flake's `engine` package at the engine CI published most recently.
+# Point the flake's `engine` package at the engine CI published for this series.
 #
 #   platform/core/engine/build/update-engine-release.sh
 #
@@ -23,7 +23,9 @@ ROOT="$(cd "$(dirname "$0")/../../../.." && pwd)"
 # Engines are published in the builds repository; see
 # .github/scripts/engine-release-publish.sh.
 REPO="${DOMICILE_BUILDS_REPO:-cprussin/domicile-builds}"
-TAG="${DOMICILE_ENGINE_TAG:-engine-nightly}"
+# This checkout's own series, unless told another.
+SERIES="$("$ROOT/.github/scripts/engine-series-stamp.sh" identity)" || exit 1
+TAG="${DOMICILE_ENGINE_TAG:-engine-s${SERIES:0:12}}"
 # Set to `engine-official.nix` for the production build, which
 # engine-release.yml pins. engine-pin.nix picks which pin is used.
 OUT="${DOMICILE_ENGINE_PIN_FILE:-$ROOT/platform/core/engine/engine-release.nix}"

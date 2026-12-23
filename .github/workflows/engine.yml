@@ -800,17 +800,18 @@ jobs:
         if: ${{ always() && env.DOMICILE_JOB_TMP != '' }}
         run: .github/scripts/engine-job-tmp.sh drop "$DOMICILE_JOB_TMP"
 
-  # Publishes what the engine job built and checked, writes it back onto the
-  # branch and records the proof, on GitHub's machines. It never runs on crux,
-  # so the builds token and a token that writes never meet code a pull
-  # request brought there. See platform/core/engine/docs/BUILD-MACHINE.md#secrets-stay-off-crux.
+  # Hands what the engine job built and checked to writeback.yml, which
+  # publishes it and pins it on the branch, and records the proof. This run may
+  # be a pull request's, so it holds no publishing key: writeback.yml runs
+  # main's code. See
+  # platform/core/engine/docs/BUILD-MACHINE.md#secrets-stay-off-crux.
   release:
     needs: [gate, build, engine, checks]
     # `checks` runs for main only; a pull request's checks are the engine
     # job's.
     if: ${{ !cancelled() && needs.engine.result == 'success' && (needs.checks.result == 'success' || needs.checks.result == 'skipped') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 10
     permissions:
       # `engine-proof.sh record` pushes the proof's tag.
       contents: write
@@ -819,82 +820,31 @@ jobs:
         with:
           persist-credentials: true
 
-      - name: The release the engine job built
-        if: ${{ needs.build.outputs.build == 'true' }}
-        # By id: an artifact uploaded again under the same name has another.
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          artifact-ids: ${{ needs.engine.outputs.artifact }}
-          path: ${{ runner.temp }}/stage
-
-      # And by hash: the engine job's outputs are its own, whatever ran after
-      # it uploaded the release.
-      - name: The release is the one the engine job built
-        if: ${{ needs.build.outputs.build == 'true' }}
+      # The release by artifact id and hash, which only the engine job sets:
+      # main's `checks` job runs code no signature covers on the sandbox, and
+      # could upload another under the same name.
+      - name: Describe the engine for writeback.yml
+        if: ${{ needs.build.outputs.write == 'true' }}
         env:
-          STAGE: ${{ runner.temp }}/stage
-          TARBALL: ${{ needs.engine.outputs.tarball }}
+          ARTIFACT: ${{ needs.engine.outputs.artifact }}
           SHA256: ${{ needs.engine.outputs.sha256 }}
         run: |
-          sum="$(sha256sum "$STAGE/$TARBALL")"
-          if [ -z "$SHA256" ] || [ "${sum%% *}" != "$SHA256" ]; then
-            echo "::error::$TARBALL is not the release the engine job built (expected '$SHA256', got '${sum%% *}')" >&2
-            exit 1
-          fi
-          echo "$SHA256  $TARBALL" >"$STAGE/$TARBALL.sha256"
-
-      - name: Publish the release
-        if: ${{ needs.build.outputs.build == 'true' }}
-        env:
-          # Builds are published in cprussin/domicile-builds, so watchers
-          # of this repository are not notified of each.
-          DOMICILE_BUILDS_TOKEN: ${{ secrets.DOMICILE_BUILDS_TOKEN }}
-          STAGE: ${{ runner.temp }}/stage
-          TARBALL: ${{ needs.engine.outputs.tarball }}
-        run: .github/scripts/engine-release-publish.sh "$STAGE" "$TARBALL"
-
-      # `update-engine-release.sh` hashes the published tarball with nix.
-      - if: >-
-          ${{ needs.build.outputs.write == 'true'
-              && github.event_name == 'pull_request'
-              && github.event.pull_request.head.repo.full_name == github.repository }}
-        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
-
-      # Only for a pull request from this repository: this job never commits to
-      # main, and a fork's branch is not writable. On main,
-      # tools/testing/ci-workflows/tests/test-the-pinned-engine-is-this-series.sh fails instead.
-      #
-      # Commits onto the branch tip, not the merge ref, so main is not merged
-      # into the branch. If main changed the series during the run, this
-      # writes the merge's series, so the check goes red and the next run
-      # corrects it. A force-push over it is harmless: the next run finds the
-      # release published and writes the same file.
-      - name: Write engine-release.nix back onto this branch
-        if: >-
-          ${{ needs.build.outputs.write == 'true'
-              && github.event_name == 'pull_request'
-              && github.event.pull_request.head.repo.full_name == github.repository }}
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # This series' tag; `engine-nightly` may be a different series.
-          DOMICILE_ENGINE_TAG: ${{ needs.build.outputs.tag }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          # Bundled; writeback.yml pushes it from main, where the token is.
-          DOMICILE_WRITEBACK_OUT: ${{ runner.temp }}/writeback
-        run: .github/scripts/engine-release-repin.sh "$HEAD_REF"
-      - if: >-
-          ${{ needs.build.outputs.write == 'true'
-              && github.event_name == 'pull_request'
-              && github.event.pull_request.head.repo.full_name == github.repository }}
+          mkdir "$RUNNER_TEMP/engine"
+          cd "$RUNNER_TEMP/engine"
+          "$GITHUB_WORKSPACE/.github/scripts/engine-series-stamp.sh" identity >identity
+          grep -v '^#' "$GITHUB_WORKSPACE/platform/core/engine/CHROMIUM_PIN" | tr -d '[:space:]' >pin
+          echo "$ARTIFACT" >artifact
+          echo "$SHA256" >sha256
+      - if: ${{ needs.build.outputs.write == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: writeback
-          path: ${{ runner.temp }}/writeback/
-          if-no-files-found: ignore
+          name: writeback-engine
+          path: ${{ runner.temp }}/engine/
+          if-no-files-found: error
 
-      # Last, so a proof means the write-back was bundled too. writeback.yml
-      # pushes it once this run completes, so the run that push starts sees
-      # the tag.
+      # Last, so a proof means the engine was handed over too. writeback.yml
+      # pushes the pin once this run completes, so the run that push starts
+      # sees the tag.
       - name: Record the proof
         if: ${{ needs.gate.outputs.key != '' }}
         env:

@@ -123,7 +123,7 @@ for what in 'test:engine' 'engine-release-package\.sh' 'check-the-packaged-relea
 done
 # Crux runs pull requests' code, so what needs a secret or writes is the
 # release job's, off crux (BUILD-MACHINE.md#secrets-stay-off-crux).
-for what in 'engine-release-publish\.sh' 'engine-release-repin\.sh' 'engine-proof\.sh record' 'secrets\.'; do
+for what in 'engine-proof\.sh record' 'secrets\.'; do
   lacks "and leaves $what to the release job" "$what" "$engine"
 done
 has "and hands the release on" 'name: engine-release$' "$engine"
@@ -153,22 +153,16 @@ has "the trusted engine job runs them only for a pull request" \
 has "on GitHub's machines, not crux" 'runs-on: ubuntu-latest' "$release"
 # Main's checks job runs code no signature covers after the engine job uploads
 # the release, so what is published is pinned to what the engine job built.
-has "fetches the release by the engine job's artifact id" \
-  'artifact-ids: \$\{\{ needs\.engine\.outputs\.artifact \}\}' "$release"
+has "names the release by the engine job's artifact id" \
+  'ARTIFACT: \$\{\{ needs\.engine\.outputs\.artifact \}\}' "$release"
 lacks "never by name" '^          name: engine-release$' "$release"
-has "and checks its hash against the engine job's" \
+has "and by the engine job's hash" \
   'SHA256: \$\{\{ needs\.engine\.outputs\.sha256 \}\}' "$release"
-hashed="$(line_of "$release" 'needs\.engine\.outputs\.sha256')"
-published="$(line_of "$release" 'engine-release-publish\.sh')"
-if [ "$hashed" -gt 0 ] && [ "$hashed" -lt "$published" ]; then
-  ok "before it publishes"
-else
-  fail "before it publishes" "hash at line $hashed, publish at line $published"
-fi
 has "the engine job hashes the release itself" 'sha256: \$\{\{ steps\.hash\.outputs\.sha256 \}\}' "$engine"
-for what in 'engine-release-publish\.sh' 'engine-release-repin\.sh' 'engine-proof\.sh record'; do
-  has "runs $what" "$what" "$release"
-done
+has "hands both to writeback.yml" '^          name: writeback-engine$' "$release"
+has "and records the proof" 'engine-proof\.sh record' "$release"
+# It runs on pull requests, which must reach no publishing key.
+lacks "holding no secret" 'secrets\.' "$release"
 has "drops the tree whatever happened" \
   'if: \$\{\{ always\(\)' "$(step_running "$engine" 'engine-tree-lock\.sh drop')"
 

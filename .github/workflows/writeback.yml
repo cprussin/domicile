@@ -1,11 +1,16 @@
 name: Write back
 
-# Pushes the commit a pull request's run bundled for its branch
-# (.github/scripts/writeback-push.sh): retaken docs media, a Renovate fixup, an
-# engine repin. Runs main's code, in the `publish` environment where
-# the domicile-ci app's key is, so no pull request's own workflow holds the
-# key. The bundle is the pull request's data: writeback-apply.sh pushes only
-# one commit on top of the commit the run ran, while that is the branch's tip.
+# Does what a pull request's run may not, since it holds no key: runs main's
+# code, in the `publish` environment where the domicile-ci app's key is.
+#
+# - `push` pushes the commit a run bundled for its branch
+#   (.github/scripts/writeback-push.sh): retaken docs media or a Renovate
+#   fixup. The bundle is the pull request's data: writeback-apply.sh pushes
+#   only one commit on top of the commit the run ran, while that is the
+#   branch's tip.
+# - `engine` publishes the engine an Engine run built and pins it on the
+#   branch (.github/scripts/writeback-engine.sh). The tarball is the pull
+#   request's data too: it can add a series' release, never replace one.
 #
 # Then the `stamp` job marks the pushed commit with a `domicile-writeback`
 # status from the domicile-gate app and runs the security gate again, which
@@ -27,10 +32,10 @@ jobs:
     # Not after a skipped run, which bundled nothing: Renovate fixup skips on
     # every pull request but Renovate's, and each of those would otherwise
     # take a runner here to find nothing. A canceled or failed run may still
-    # have bundled one (Engine uploads it before its last steps), so only
-    # `skipped` is passed over.
+    # have bundled one, so only `skipped` is passed over.
     if: >-
       github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.name != 'Engine'
       && github.event.workflow_run.head_repository.full_name == github.repository
       && github.event.workflow_run.conclusion != 'skipped'
     runs-on: ubuntu-latest
@@ -71,11 +76,103 @@ jobs:
           DOMICILE_WRITEBACK_TOKEN: ${{ steps.writeback.outputs.token }}
         run: .github/scripts/writeback-apply.sh "$RUNNER_TEMP/writeback" "$BRANCH" "$RAN"
 
+  # A pull request's engine, and main's own when main's series has no release.
+  engine:
+    outputs:
+      commit: ${{ steps.pin.outputs.commit }}
+    if: >-
+      github.event.workflow_run.name == 'Engine'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.conclusion != 'skipped'
+    runs-on: ubuntu-latest
+    environment: publish
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The newest by id: a re-run attempt leaves its own beside an older one.
+      - name: Find the engine
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          id="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts?name=writeback-engine" \
+            --jq '.artifacts[].id' | sort -n | tail -n 1)"
+          [ -n "$id" ] || echo "the run handed over no engine"
+          echo "id=$id" >>"$GITHUB_OUTPUT"
+      - if: steps.find.outputs.id != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ steps.find.outputs.id }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/engine
+      - name: Check what it says
+        id: check
+        if: steps.find.outputs.id != ''
+        run: .github/scripts/writeback-engine.sh check "$RUNNER_TEMP/engine"
+      - name: The release the engine job built
+        if: steps.check.outputs.artifact != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ steps.check.outputs.artifact }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/stage
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: builds
+        if: steps.check.outputs.artifact != ''
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          owner: cprussin
+          repositories: domicile-builds
+          permission-contents: write
+      # In cprussin/domicile-builds, so watchers of this repository are not
+      # notified of each.
+      - name: Publish the release
+        if: steps.check.outputs.artifact != ''
+        env:
+          DOMICILE_BUILDS_TOKEN: ${{ steps.builds.outputs.token }}
+          RAN: ${{ github.event.workflow_run.head_sha }}
+        run: .github/scripts/writeback-engine.sh publish "$RUNNER_TEMP/engine" "$RUNNER_TEMP/stage" "$RAN"
+
+      # `update-engine-release.sh` hashes the published tarball with nix. A
+      # pull request's only: this never commits to main, where
+      # tools/testing/ci-workflows/tests/test-the-pinned-engine-is-this-series.sh
+      # fails instead.
+      - if: steps.find.outputs.id != '' && github.event.workflow_run.event == 'pull_request'
+        uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31.11.5
+      # Contents alone: the pin is one file.
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: writeback
+        if: steps.find.outputs.id != '' && github.event.workflow_run.event == 'pull_request'
+        with:
+          client-id: ${{ vars.CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Pin it on the branch
+        id: pin
+        if: steps.find.outputs.id != '' && github.event.workflow_run.event == 'pull_request'
+        env:
+          # From GitHub, not from the run's files.
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RAN: ${{ github.event.workflow_run.head_sha }}
+          DOMICILE_WRITEBACK_TOKEN: ${{ steps.writeback.outputs.token }}
+          # Unauthenticated, the API's shared per-address limit on hosted
+          # runners refuses reading the release (403) now and then.
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/writeback-engine.sh pin "$RUNNER_TEMP/engine" "$BRANCH" "$RAN"
+
   # In `gate`, whose app the security gate trusts for the stamp: no pull
   # request's workflow can post it, as none can post `security-gate`.
   stamp:
-    needs: push
-    if: needs.push.outputs.commit != ''
+    needs: [push, engine]
+    # One of the two is skipped on every run.
+    if: ${{ !cancelled() && (needs.push.outputs.commit || needs.engine.outputs.commit) }}
     runs-on: ubuntu-latest
     environment: gate
     permissions:
@@ -91,7 +188,7 @@ jobs:
       - name: Mark the commit as this workflow's write-back
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          COMMIT: ${{ needs.push.outputs.commit }}
+          COMMIT: ${{ needs.push.outputs.commit || needs.engine.outputs.commit }}
           RAN: ${{ github.event.workflow_run.head_sha }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" \
