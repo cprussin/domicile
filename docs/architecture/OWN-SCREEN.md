@@ -44,7 +44,7 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 | `chrome.send("ready")` | it can take a question |
 | `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse`, `starting` and `permissions` |
 | `askForApp(request)` | the same for an application, with its name (`asker`), its `PortalRequest`, the names of the applications whose windows that offers (`apps`), and what it may share (`offers`). With `for_a_shell`, a shell asks for a folder |
-| `askForSite(request)` | the same for a website, with `id`, `origin`, and `permissions` or what its file dialog needs (`files`) |
+| `askForSite(request)` | the same for a website, with `id`, `origin`, and `permissions`, what its file dialog needs (`files`), or another question of the browser's (`prompt`) |
 | `chrome.send("folders", [n, ask])` | the file dialog asks for something in the user's folders |
 | `hearFolders(n, reply)` | what the browser found |
 | `chrome.send("drew")` | the question is drawn |
@@ -129,6 +129,11 @@ the screen (`domicile_permissions.h`), by whether the shell may use
   answers `[id, [path, …]]` or `[id, "cancel"]`. A page's newer request replaces
   its last, and the question goes when its window closes. One an agent's input
   set off still goes to the agent.
+- What Chrome would ask with a dialog of its own is asked here when a yes hands
+  something over: a file, a certificate, a paired device or an extension
+  (`HandsSomethingOver` in `web_view_guest.cc`). The page answers
+  `[id, "allow", choice, text]` or `[id, "deny"]`. The shell still asks what only
+  its page is about, such as sending a form again.
 - A shell that may not answer cannot allow a site ahead of time either:
   `setSitePermission` drops an `allow`.
 
@@ -168,4 +173,6 @@ told to run: a package's name and version, or a path.
 - [x] let a shell ask for a folder
 - [x] what websites ask permission for
 - [x] which files a website gets, or where it saves one
-- [ ] what else the browser asks, such as which certificate or device to use
+- [x] certificates, risky files, Bluetooth pairing and extensions
+- [ ] which device a website may use (#4069)
+- [ ] opening an app and signing in from a website (#4070)

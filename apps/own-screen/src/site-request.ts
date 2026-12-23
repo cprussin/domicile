@@ -1,8 +1,11 @@
 import {
   WEBVIEW_FILE_CHOOSER_MODES,
   WEBVIEW_PERMISSIONS,
+  WEBVIEW_PROMPT_KINDS,
 } from "@domicile-desktop/sdk/webview-element";
 import { z } from "zod";
+
+import { plainText } from "./plain-text";
 
 /** What a website asks for, as the browser sends it. */
 export type SiteRequest = z.infer<typeof siteRequestSchema>;
@@ -12,6 +15,9 @@ export type SitePermissions = z.infer<typeof permissionsSchema>;
 
 /** What a website's file dialog needs. */
 export type SiteFiles = z.infer<typeof filesSchema>;
+
+/** What the browser asks for a website, in place of a dialog of its own. */
+export type SitePrompt = z.infer<typeof promptSchema>;
 
 const permissionSchema = z.enum(WEBVIEW_PERMISSIONS);
 const permissionsSchema = z.tuple([permissionSchema], permissionSchema);
@@ -25,6 +31,24 @@ const filesSchema = z.object({
   mode: z.enum(WEBVIEW_FILE_CHOOSER_MODES),
   /** `""` for none. */
   suggestedName: z.string(),
+});
+
+const promptSchema = z.object({
+  details: z.array(
+    // A certificate is its name and its issuer, a line each.
+    z.string().transform((detail) =>
+      detail
+        .split("\n")
+        .map((line) => plainText(line))
+        .join("\n"),
+    ),
+  ),
+  /** The rest hand nothing over, so the shell asks them. */
+  kind: z
+    .enum(WEBVIEW_PROMPT_KINDS)
+    .exclude(["file-restricted", "resend-form", "unresponsive"]),
+  pin: z.string().transform(plainText),
+  subject: z.string().transform(plainText),
 });
 
 /** `""` for a page that has none, such as one a website wrote itself. */
@@ -41,4 +65,7 @@ export const siteRequestSchema = z.union([
   z
     .object({ files: filesSchema, id: z.number(), origin: originSchema })
     .transform((asked) => ({ kind: "files" as const, ...asked })),
+  z
+    .object({ id: z.number(), origin: originSchema, prompt: promptSchema })
+    .transform((asked) => ({ kind: "prompt" as const, ...asked })),
 ]);

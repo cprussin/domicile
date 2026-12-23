@@ -332,6 +332,15 @@ using AskOwnScreenForFilesCallback =
         base::OnceCallback<void(const std::optional<std::vector<std::string>>&)>
             answered)>;
 
+// Asks the user `prompt` on Domicile's own screen, as `AskPrompt` does the
+// shell. `answered` runs with no if they never see it. Asks until what this
+// returns is destroyed. Provided by //chrome, as above.
+using AskOwnScreenPromptCallback =
+    base::RepeatingCallback<base::ScopedClosureRunner(
+        const mojom::WebViewPrompt& prompt,
+        base::OnceCallback<void(bool accepted, int choice, std::string text)>
+            answered)>;
+
 // Answers a guest page's camera and microphone requests. Implemented in
 // //chrome (//chrome/browser/domicile/domicile_permissions.h), whose
 // MediaCaptureDevicesDispatcher asks through the guest's permission prompt.
@@ -561,6 +570,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Set once by //chrome, before any guest exists. Runs for files a page asks
   // for when its shell may not read the user's.
   static void SetAskOwnScreenForFiles(AskOwnScreenForFilesCallback ask);
+
+  // Set once by //chrome, before any guest exists. Runs for a prompt that hands
+  // something over when the shell may not answer for the user.
+  static void SetAskOwnScreenPrompt(AskOwnScreenPromptCallback ask);
 
   // Set once by //chrome, before any guest exists. See MediaAccess.
   static void SetMediaAccess(MediaAccess* access);
@@ -831,7 +844,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // answered or a newer request replaced it.
   void WithdrawSignIn(int id);
 
-  // Asks the shell `prompt`. See PromptRequested in the mojom and
+  // Asks the shell `prompt`, or the user on Domicile's own screen when it hands
+  // something over and the shell may not. See PromptRequested in the mojom and
   // //chrome/browser/domicile/domicile_prompts.h.
   //
   // `answered` gets whether it was accepted, the choice and the text; no if
@@ -841,7 +855,7 @@ class WebViewGuest : public mojom::WebViewGuest,
       base::OnceCallback<void(bool accepted, int choice, std::string text)>;
   int AskPrompt(mojom::WebViewPromptPtr prompt, PromptAnswered answered);
 
-  // Tells the shell to stop asking prompt `id`. Does nothing once it was
+  // Stops asking prompt `id`. Does nothing once it was
   // answered or a newer prompt replaced it.
   void WithdrawPrompt(int id);
 
@@ -1894,6 +1908,9 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // Takes back the file request Domicile's own screen has, if any.
   base::ScopedClosureRunner own_screen_files_;
+
+  // Takes back the prompt Domicile's own screen has, if any.
+  base::ScopedClosureRunner own_screen_prompt_;
 
   mojo::Receiver<mojom::WebViewGuest> receiver_;
 

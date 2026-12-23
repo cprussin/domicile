@@ -367,6 +367,35 @@ AskOwnScreenForFilesCallback& AskOwnScreenForFilesSlot() {
   return *ask;
 }
 
+// Storage for SetAskOwnScreenPrompt's callback.
+AskOwnScreenPromptCallback& AskOwnScreenPromptSlot() {
+  static base::NoDestructor<AskOwnScreenPromptCallback> ask;
+  return *ask;
+}
+
+// Whether a yes to a prompt gives a site or an extension something, rather than
+// only says what the page does next.
+bool HandsSomethingOver(mojom::WebViewPromptKind kind) {
+  switch (kind) {
+    case mojom::WebViewPromptKind::kFileView:
+    case mojom::WebViewPromptKind::kFileEdit:
+    case mojom::WebViewPromptKind::kFileDangerous:
+    case mojom::WebViewPromptKind::kFileInsecure:
+    case mojom::WebViewPromptKind::kClientCertificate:
+    case mojom::WebViewPromptKind::kBluetoothPin:
+    case mojom::WebViewPromptKind::kBluetoothConfirm:
+    case mojom::WebViewPromptKind::kExtensionPermissions:
+    case mojom::WebViewPromptKind::kExtensionInstall:
+    case mojom::WebViewPromptKind::kExtensionReEnable:
+      return true;
+    case mojom::WebViewPromptKind::kFileRestricted:
+    case mojom::WebViewPromptKind::kResendForm:
+    case mojom::WebViewPromptKind::kUnresponsive:
+      return false;
+  }
+  NOTREACHED();
+}
+
 // The guests' camera and microphone. See SetMediaAccess.
 MediaAccess* g_media_access = nullptr;
 
@@ -1350,6 +1379,12 @@ void WebViewGuest::SetAskOwnScreenForFiles(AskOwnScreenForFilesCallback ask) {
 }
 
 // static
+void WebViewGuest::SetAskOwnScreenPrompt(AskOwnScreenPromptCallback ask) {
+  CHECK(AskOwnScreenPromptSlot().is_null());
+  AskOwnScreenPromptSlot() = std::move(ask);
+}
+
+// static
 void WebViewGuest::SetMediaAccess(MediaAccess* access) {
   CHECK(!g_media_access);
   g_media_access = access;
@@ -1508,10 +1543,11 @@ void WebViewGuest::AskForFiles(const url::Origin& origin,
       std::move(answered), std::nullopt);
   // A sandboxed frame's origin is opaque: named for the site it came from.
   const url::SchemeHostPort& site = origin.GetTupleOrPrecursorTupleIfOpaque();
+  // Takes back the last one, which is canceled, as a shell's picker does.
+  own_screen_files_.RunAndReset();
   if (!agent_drove_last_ && !may_.Run(wire::Permission::kFiles)) {
     LOG(INFO) << "domicile: the shell may not read the user's files; asking "
                  "for the page's on Domicile's own screen.";
-    // Takes back the last one, which is canceled, as a shell's picker does.
     own_screen_files_ = AskOwnScreenForFilesSlot().Run(
         site.GetURL(), mode, accept,
         suggested_name, folder,
@@ -1709,28 +1745,41 @@ int WebViewGuest::AskPrompt(mojom::WebViewPromptPtr prompt,
                             PromptAnswered answered) {
   const int id = ++last_prompt_;
   open_prompt_ = id;
-  // Logged before asking; the prompt guard greps for it.
-  LOG(INFO) << "domicile: a <webview> needs an answer to a "
-            << prompt->kind << " prompt; asking the shell.";
+  own_screen_prompt_.RunAndReset();
   // Wrapped, as in AskToSignIn: unanswered is no.
+  PromptAnswered once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+      base::BindOnce(
+          [](base::WeakPtr<WebViewGuest> guest, int id, PromptAnswered answered,
+             bool accepted, int choice, std::string text) {
+            if (guest && guest->open_prompt_ == id) {
+              guest->open_prompt_ = 0;
+            }
+            // Logged for the prompt guard. Never the text, which may be a PIN.
+            LOG(INFO) << "domicile: a <webview>'s prompt was answered: "
+                      << (accepted ? "yes." : "no.");
+            std::move(answered).Run(accepted, choice, std::move(text));
+          },
+          weak_factory_.GetWeakPtr(), id, std::move(answered)),
+      false, 0, std::string());
+  if (HandsSomethingOver(prompt->kind) &&
+      !may_.Run(wire::Permission::kAppRequests)) {
+    LOG(INFO) << "domicile: a <webview> needs an answer to a " << prompt->kind
+              << " prompt; asking on Domicile's own screen.";
+    own_screen_prompt_ =
+        AskOwnScreenPromptSlot().Run(*prompt, std::move(once));
+    return id;
+  }
+  // Logged before asking; the prompt guard greps for it.
+  LOG(INFO) << "domicile: a <webview> needs an answer to a " << prompt->kind
+            << " prompt; asking the shell.";
   client_->PromptRequested(
       std::move(prompt),
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-          base::BindOnce(
-              [](base::WeakPtr<WebViewGuest> guest, int id,
-                 PromptAnswered answered, bool accepted, int32_t choice,
-                 const std::string& text) {
-                if (guest && guest->open_prompt_ == id) {
-                  guest->open_prompt_ = 0;
-                }
-                // Logged for the prompt guard. Never the text, which may be a
-                // PIN.
-                LOG(INFO) << "domicile: a <webview>'s prompt was answered: "
-                          << (accepted ? "yes." : "no.");
-                std::move(answered).Run(accepted, choice, text);
-              },
-              weak_factory_.GetWeakPtr(), id, std::move(answered)),
-          false, 0, std::string()));
+      base::BindOnce(
+          [](PromptAnswered answered, bool accepted, int32_t choice,
+             const std::string& text) {
+            std::move(answered).Run(accepted, choice, text);
+          },
+          std::move(once)));
   return id;
 }
 
@@ -1739,6 +1788,10 @@ void WebViewGuest::WithdrawPrompt(int id) {
     return;
   }
   open_prompt_ = 0;
+  if (own_screen_prompt_) {
+    own_screen_prompt_.RunAndReset();
+    return;
+  }
   client_->PromptWithdrawn();
 }
 

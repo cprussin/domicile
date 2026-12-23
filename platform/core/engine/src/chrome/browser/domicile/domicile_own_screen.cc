@@ -41,6 +41,7 @@
 #include "components/domicile/browser/web_view_guest.h"
 #include "components/domicile/common/host_lines.h"
 #include "components/domicile/common/web_view_names.h"
+#include "components/domicile/mojom/web_view_guest.mojom.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/domicile_desk.h"
@@ -401,6 +402,8 @@ class Asking : public OwnScreenPageListener,
 
 using SiteFilesPicked =
     base::OnceCallback<void(const std::optional<std::vector<std::string>>&)>;
+using SitePromptAnswered =
+    base::OnceCallback<void(bool accepted, int choice, std::string text)>;
 
 // The screen: at most one question at a time.
 class OwnScreen {
@@ -441,6 +444,28 @@ class OwnScreen {
                             std::move(picked).Run(SiteFiles(line));
                           },
                           std::move(picked)));
+    Show();
+    return id;
+  }
+
+  uint32_t AskForSitePrompt(const std::string& origin,
+                            base::DictValue prompt,
+                            SitePromptAnswered answered) {
+    const uint32_t id = next_site_++;
+    queue_.AskForSite(
+        ForSitePrompt(id, origin, std::move(prompt)),
+        base::BindOnce(
+            [](SitePromptAnswered answered, base::DictValue line) {
+              std::optional<SitePromptAccepted> accepted =
+                  SitePromptAnswer(line);
+              if (accepted) {
+                std::move(answered).Run(true, accepted->choice,
+                                        std::move(accepted->text));
+              } else {
+                std::move(answered).Run(false, 0, std::string());
+              }
+            },
+            std::move(answered)));
     Show();
     return id;
   }
@@ -527,12 +552,30 @@ base::ScopedClosureRunner AskWhichFiles(const GURL& origin,
   return base::ScopedClosureRunner(base::BindOnce(&StopAskingForSite, id));
 }
 
+base::ScopedClosureRunner AskPromptOfUser(const mojom::WebViewPrompt& prompt,
+                                          SitePromptAnswered answered) {
+  base::ListValue details;
+  for (const std::string& detail : prompt.details) {
+    details.Append(detail);
+  }
+  const uint32_t id = Screen().AskForSitePrompt(
+      prompt.origin.spec(),
+      base::DictValue()
+          .Set("kind", WebViewPromptKindName(prompt.kind))
+          .Set("subject", prompt.subject)
+          .Set("details", std::move(details))
+          .Set("pin", prompt.pin),
+      std::move(answered));
+  return base::ScopedClosureRunner(base::BindOnce(&StopAskingForSite, id));
+}
+
 }  // namespace
 
 void StartOwnScreen() {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
   RegisterOwnScreenPage();
   WebViewGuest::SetAskOwnScreenForFiles(base::BindRepeating(&AskWhichFiles));
+  WebViewGuest::SetAskOwnScreenPrompt(base::BindRepeating(&AskPromptOfUser));
   SetShellQuestionSink(base::BindPostTask(
       content::GetUIThreadTaskRunner({}),
       base::BindRepeating([](std::optional<wire::ShellQuestion> question,

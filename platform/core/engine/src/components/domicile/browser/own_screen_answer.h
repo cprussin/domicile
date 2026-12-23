@@ -76,6 +76,13 @@ OwnScreenQuestion ForSiteFiles(uint32_t id,
                                const std::string& origin,
                                base::DictValue files);
 
+// What the browser asks for the website at `origin`, such as which certificate
+// signs the user in. `prompt` is as the page's `site-request.ts` has it. The
+// page answers `[id, "allow", choice, text]` or `[id, "deny"]`.
+OwnScreenQuestion ForSitePrompt(uint32_t id,
+                                const std::string& origin,
+                                base::DictValue prompt);
+
 // Whether the user allowed a website what it asked, from the line that answers
 // `ForSite`. Empty when they never saw the question.
 std::optional<bool> SiteAllowed(const base::DictValue& line);
@@ -83,6 +90,16 @@ std::optional<bool> SiteAllowed(const base::DictValue& line);
 // The paths the user picked, from the line that answers `ForSiteFiles`. Empty
 // when they canceled, or never saw the question.
 std::optional<std::vector<std::string>> SiteFiles(const base::DictValue& line);
+
+// The entry the user picked and what they typed, for the prompts that take one.
+struct SitePromptAccepted {
+  int choice = 0;
+  std::string text;
+};
+
+// The user's yes, from the line that answers `ForSitePrompt`. Empty when they
+// said no, or never saw the question.
+std::optional<SitePromptAccepted> SitePromptAnswer(const base::DictValue& line);
 
 }  // namespace domicile
 

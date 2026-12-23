@@ -20,6 +20,8 @@ constexpr size_t kId = 0;
 constexpr size_t kKind = 1;
 constexpr size_t kAllowed = 2;
 constexpr size_t kAnswer = 1;
+constexpr size_t kChoice = 2;
+constexpr size_t kText = 3;
 
 constexpr char kAgreed[] = "agreed";
 constexpr char kDeclined[] = "declined";
@@ -33,6 +35,9 @@ constexpr char kSiteAllowed[] = "allowed";
 
 constexpr char kCancel[] = "cancel";
 constexpr char kSitePaths[] = "paths";
+
+constexpr char kSiteChoice[] = "choice";
+constexpr char kSiteText[] = "text";
 
 bool AsksFor(const wire::ShellQuestion& question,
              const std::string& permission) {
@@ -94,6 +99,23 @@ std::optional<base::DictValue> ReadSiteFiles(int id,
     return std::nullopt;
   }
   return base::DictValue().Set(kSitePaths, args[kAnswer].GetList().Clone());
+}
+
+std::optional<base::DictValue> ReadSitePrompt(int id,
+                                              const base::ListValue& args) {
+  if (args.size() <= kAnswer || args[kId] != id) {
+    return std::nullopt;
+  }
+  if (args[kAnswer] == kDeny) {
+    return base::DictValue();
+  }
+  if (args[kAnswer] != kAllow || args.size() <= kText ||
+      !args[kChoice].is_int() || !args[kText].is_string()) {
+    return std::nullopt;
+  }
+  return base::DictValue()
+      .Set(kSiteChoice, args[kChoice].GetInt())
+      .Set(kSiteText, args[kText].GetString());
 }
 
 }  // namespace
@@ -211,6 +233,21 @@ OwnScreenQuestion ForSiteFiles(uint32_t id,
           .unanswered = base::DictValue()};
 }
 
+OwnScreenQuestion ForSitePrompt(uint32_t id,
+                                const std::string& origin,
+                                base::DictValue prompt) {
+  const int page_id = static_cast<int>(id);
+  return {.ask = kAskForSite,
+          .id = id,
+          .about = origin,
+          .page = base::DictValue()
+                      .Set("id", page_id)
+                      .Set("origin", origin)
+                      .Set("prompt", std::move(prompt)),
+          .read = base::BindRepeating(&ReadSitePrompt, page_id),
+          .unanswered = base::DictValue()};
+}
+
 std::optional<bool> SiteAllowed(const base::DictValue& line) {
   return line.FindBool(kSiteAllowed);
 }
@@ -225,6 +262,16 @@ std::optional<std::vector<std::string>> SiteFiles(const base::DictValue& line) {
     paths.push_back(path.GetString());
   }
   return paths;
+}
+
+std::optional<SitePromptAccepted> SitePromptAnswer(
+    const base::DictValue& line) {
+  const std::optional<int> choice = line.FindInt(kSiteChoice);
+  const std::string* text = line.FindString(kSiteText);
+  if (!choice || text == nullptr) {
+    return std::nullopt;
+  }
+  return SitePromptAccepted{.choice = *choice, .text = *text};
 }
 
 }  // namespace domicile

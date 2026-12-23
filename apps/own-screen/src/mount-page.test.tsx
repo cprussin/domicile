@@ -120,6 +120,20 @@ const askForSiteFiles = async (
   await answerFolders();
 };
 
+const askPrompt = async (
+  prompt: Record<string, unknown>,
+  origin = "https://example.com/",
+) => {
+  await act(async () => {
+    showSite({
+      id: 3,
+      origin,
+      prompt: { details: [], pin: "", subject: "", ...prompt },
+    });
+    await Promise.resolve();
+  });
+};
+
 beforeEach(() => {
   root = document.createElement("div");
   document.body.append(root);
@@ -785,6 +799,45 @@ describe(mountPage, () => {
       await askForSiteFiles(origin);
       expect(heading(`Pick a file for ${who}`)).toBeVisible();
       expect(screen.getByText(`because ${who} wants a file`)).toBeVisible();
+    });
+
+    it("signs in with the certificate the user picks", async () => {
+      await askPrompt({
+        details: ["Ada\nExample CA", "Ada (work)\nWork CA"],
+        kind: "client-certificate",
+      });
+      expect(screen.getByText("because a website needs your OK")).toBeVisible();
+      expect(heading("Choose a certificate")).toBeVisible();
+      expect(screen.getByText("Issued by Work CA")).toBeVisible();
+      await userEvent.click(screen.getByText("Ada (work)"));
+      await press("Sign in");
+      expect(sent.at(-1)).toEqual(["answer", [3, "allow", 1, ""]]);
+    });
+
+    it("takes the keyboard for a device's PIN", async () => {
+      await askPrompt({ kind: "bluetooth-pin", subject: "Keyboard K380" });
+      await userEvent.keyboard("0000{Enter}");
+      expect(sent.at(-1)).toEqual(["answer", [3, "allow", 0, "0000"]]);
+    });
+
+    it("says what an extension could do", async () => {
+      await askPrompt({
+        details: ["Read your browsing\u202E history"],
+        kind: "extension-install",
+        subject: "Dark\u200B Reader",
+      });
+      expect(
+        screen.getByText("because an extension needs your OK"),
+      ).toBeVisible();
+      expect(heading("Add Dark Reader?")).toBeVisible();
+      expect(screen.getByText("Read your browsing history")).toBeVisible();
+      await press("Cancel");
+      expect(sent.at(-1)).toEqual(["answer", [3, "deny"]]);
+    });
+
+    it("draws nothing for a prompt that is the shell's to ask", async () => {
+      await expect(askPrompt({ kind: "resend-form" })).rejects.toThrow();
+      expect(sent).toEqual([["ready"]]);
     });
 
     it("draws nothing for a permission it can't read", async () => {

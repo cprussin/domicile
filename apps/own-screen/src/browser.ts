@@ -26,6 +26,17 @@ export type SiteAnswer = "allow" | "deny";
 /** The absolute paths a website gets or saves to. */
 export type SiteFilesAnswer = "cancel" | readonly string[];
 
+/** The user's answer to what the browser asks for a website. */
+export type SitePromptAnswer =
+  | {
+      /** The entry picked, where one is. */
+      choice: number;
+      kind: "allow";
+      /** What the user typed, where they type. */
+      text: string;
+    }
+  | { kind: "deny" };
+
 /** Says the page can take a question. */
 export const ready = (send: Send): void => {
   send("ready");
@@ -60,6 +71,22 @@ export const answerSite = (
   given: SiteAnswer | SiteFilesAnswer,
 ): void => {
   send("answer", [id, given]);
+};
+
+/** Answers the browser's question `id` for a website. */
+export const answerSitePrompt = (
+  send: Send,
+  id: number,
+  given: SitePromptAnswer,
+): void => {
+  switch (given.kind) {
+    case "allow":
+      send("answer", [id, given.kind, given.choice, given.text]);
+      break;
+    case "deny":
+      send("answer", [id, given.kind]);
+      break;
+  }
 };
 
 /** Answers the application whose request `id` names. */

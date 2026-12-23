@@ -203,5 +203,44 @@ TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswerAboutFiles) {
   }
 }
 
+OwnScreenQuestion Certificate() {
+  return ForSitePrompt(3, "https://example.com/",
+                       base::DictValue().Set("kind", "client-certificate"));
+}
+
+TEST(OwnScreenAnswerTest, ThePageReadsWhatTheBrowserAsksForAWebsite) {
+  EXPECT_EQ(Certificate().ask, kAskForSite);
+  EXPECT_FALSE(Certificate().picks_files);
+  EXPECT_EQ(Certificate().page, base::test::ParseJsonDict(R"({
+    "id": 3,
+    "origin": "https://example.com/",
+    "prompt": {"kind": "client-certificate"}
+  })"));
+}
+
+TEST(OwnScreenAnswerTest, APromptHearsWhatTheUserPickedAndTyped) {
+  const OwnScreenQuestion question = Certificate();
+  const std::optional<SitePromptAccepted> accepted =
+      SitePromptAnswer(*question.read.Run(
+          base::test::ParseJsonList(R"([3, "allow", 1, "0000"])")));
+  ASSERT_TRUE(accepted);
+  EXPECT_EQ(accepted->choice, 1);
+  EXPECT_EQ(accepted->text, "0000");
+  EXPECT_FALSE(SitePromptAnswer(
+      *question.read.Run(base::test::ParseJsonList(R"([3, "deny"])"))));
+  EXPECT_FALSE(SitePromptAnswer(question.unanswered));
+}
+
+TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswerToAPrompt) {
+  for (const std::string_view args :
+       {"[]", "[3]", R"([3, "allow"])", R"([3, "allow", 1])",
+        R"([3, "allow", "1", ""])", R"([3, "allow", 1, 2])",
+        R"([2, "deny"])", R"([3, "yes", 0, ""])"}) {
+    EXPECT_EQ(Certificate().read.Run(base::test::ParseJsonList(args)),
+              std::nullopt)
+        << args;
+  }
+}
+
 }  // namespace
 }  // namespace domicile

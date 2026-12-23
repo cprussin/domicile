@@ -62,6 +62,7 @@ Each export is `@domicile-desktop/sdk-component-library/<name>`.
 | `PanelHeader` | A panel's title, with a back button when one level in and controls at the end. |
 | `PanelNote` | One line on how a panel stands beside its rows; `warning` says a refusal plainly, with the service's words in its tooltip. |
 | `PanelSection` | A group in a panel under a small label, such as Inboxes or Paired. |
+| `PagePromptDetails` | What a dialog shows when it asks a question for the browser, such as which certificate to sign in with. `page-prompt-words` has its words. |
 | `Popover` | Non-modal panel anchored to the control that opened it. `tone="overPhoto"` is a see-through panel for the bar, dark in either theme. |
 | `PopupBoundary` | Keeps every popup inside it (tooltips, popovers, menus, lists) within a box, such as a window's frame, and closes them when the box moves. Outside one, popups stay on their `Screen`. `Popover` and `Tooltip` take `spansWindows` to leave it. |
 | `PopupScene` | Closes every popup inside it when its `scene` key changes. A shell keys it on what moves or covers its windows: an overview, a fullscreen window, a workspace switch. |
