@@ -2,12 +2,11 @@
 // signal, kept current. See docs/SHELL-SYSTEM-ACCESS.md.
 
 import { Err, Ok, Result } from "@cprussin/option-result";
+import type { Reading } from "@domicile-desktop/sdk/desktop/dbus-properties";
 import { variant } from "@domicile-desktop/sdk/desktop/dbus-properties";
 import type { DbusSignal, SystemError } from "@domicile-desktop/sdk/system";
 import { Bus } from "@domicile-desktop/sdk/system";
 import { z } from "zod";
-
-import type { Reading } from "./follow";
 import { followBus } from "./follow";
 import type { Network, NetworkDesktop } from "./network-state";
 import { Connectivity, Link } from "./network-state";

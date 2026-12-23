@@ -1271,8 +1271,14 @@ describe("Shell", () => {
       await renderCountedShell([LEFT, RIGHT]);
       await act(() => new Promise((settled) => setTimeout(settled, 0)));
 
+      // Each service's watch hears the bus's names for itself, to see the
+      // service stop and start.
       const requests = domicile.calls.flatMap(([method, , request]) =>
-        method === "callSystem" && typeof request === "string" ? [request] : [],
+        method === "callSystem" &&
+        typeof request === "string" &&
+        !request.includes("NameOwnerChanged")
+          ? [request]
+          : [],
       );
 
       expect(requests).toContainEqual(expect.stringContaining('"pactl"'));

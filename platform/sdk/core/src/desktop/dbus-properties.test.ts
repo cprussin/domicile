@@ -1,13 +1,19 @@
 import { describe, expect, it, mock } from "bun:test";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
+import { nameOwners } from "@domicile-desktop/test-support/recorded-requests";
 import { z } from "zod";
 
 import type { DbusSignal, Listening, SystemError } from "../system";
 import { Bus, Listened, SystemErrorKind } from "../system";
 import type { Dbus } from "./dbus";
 import type { Properties } from "./dbus-properties";
-import { allProperties, variant, watchProperties } from "./dbus-properties";
+import {
+  allProperties,
+  matchService,
+  variant,
+  watchProperties,
+} from "./dbus-properties";
 
 describe("allProperties", () => {
   const of = {
@@ -74,6 +80,7 @@ describe("watchProperties", () => {
       Promise.withResolvers<
         ReadableStreamDefaultController<Listened<DbusSignal>>
       >();
+    const owners = nameOwners(Listened.Heard<DbusSignal>);
     const dbus: Pick<Dbus, "call" | "match"> = {
       call: (call) => {
         asked.push(call.member);
@@ -89,6 +96,11 @@ describe("watchProperties", () => {
         );
       },
       match: (match) => {
+        if (owners.is(match)) {
+          return Promise.resolve(
+            Ok<Listening<Listened<DbusSignal>>, SystemError>(owners.listening),
+          );
+        }
         asked.push(match.member ?? "");
         return Promise.resolve(
           Ok({
@@ -104,7 +116,7 @@ describe("watchProperties", () => {
     const hear = async (listened: Listened<DbusSignal>) => {
       (await heard).enqueue(listened);
     };
-    return { asked, dbus, hear, reads, stops };
+    return { asked, dbus, hear, owners, reads, stops };
   };
 
   const watching = (result: Result<Listening<Properties>, SystemError>) =>
@@ -170,7 +182,26 @@ describe("watchProperties", () => {
     expect((await reader.read()).value).toEqual(level(3));
   });
 
-  it("fails the items when a read after a restart fails", async () => {
+  it("waits for its service again when a read after a restart finds it gone", async () => {
+    const service = bus(
+      Ok(level(1)),
+      Err({
+        kind: SystemErrorKind.Dbus,
+        message: "org.freedesktop.DBus.Error.ServiceUnknown: no such name",
+      }),
+      Ok(level(3)),
+    );
+    const reader = watching(await watchProperties(service.dbus, of));
+    await reader.read();
+
+    await service.owners.change(of.destination, ":1.8");
+    await service.owners.change(of.destination, ":1.9");
+
+    expect((await reader.read()).value).toEqual(level(3));
+    expect(service.stops.count).toBe(0);
+  });
+
+  it("stops listening and fails the items when a read after a restart fails", async () => {
     const service = bus(
       Ok(level(1)),
       Err({ kind: SystemErrorKind.Locked, message: "locked" }),
@@ -184,6 +215,7 @@ describe("watchProperties", () => {
       kind: SystemErrorKind.Locked,
       message: "locked",
     });
+    expect(service.stops.count).toBe(1);
   });
 
   it("stops listening and fails when the first read fails", async () => {
@@ -191,5 +223,67 @@ describe("watchProperties", () => {
     const service = bus(Err(locked));
     expect(await watchProperties(service.dbus, of)).toEqual(Err(locked));
     expect(service.stops.count).toBe(1);
+  });
+
+  it("reads again once its service is back, and not while it is gone", async () => {
+    const service = bus(Ok(level(1)), Ok(level(2)));
+    const reader = watching(await watchProperties(service.dbus, of));
+    await reader.read();
+
+    await service.owners.change("org.example.Other", ":1.8");
+    await service.owners.change(of.destination, "");
+    await service.owners.change(of.destination, ":1.9");
+
+    expect((await reader.read()).value).toEqual(level(2));
+    expect(service.asked).toEqual(["PropertiesChanged", "GetAll", "GetAll"]);
+  });
+});
+
+describe("matchService", () => {
+  const service = async (signals: Listening<Listened<DbusSignal>>) => {
+    const owners = nameOwners(Listened.Heard<DbusSignal>);
+    const match: Dbus["match"] = (asked) =>
+      Promise.resolve(Ok(owners.is(asked) ? owners.listening : signals));
+    const matched = await matchService(
+      { match },
+      { bus: Bus.System, sender: "org.example.Service" },
+    );
+    return matched.unwrapOrElse((error) => {
+      throw new Error(error.message);
+    });
+  };
+  const listening = (
+    items: ReadableStream<Listened<DbusSignal>>,
+  ): Listening<Listened<DbusSignal>> => ({
+    ended: Promise.resolve(Ok("stopped" as const)),
+    items,
+    stop: () => undefined,
+  });
+
+  it("ends without an error when its reader cancels", async () => {
+    const watch = await service(listening(new ReadableStream()));
+
+    await watch.items.cancel();
+    // An unhandled rejection is told a turn later, and fails the test.
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(await watch.ended).toEqual(Ok("stopped"));
+  });
+
+  it("stops both matches when one fails", async () => {
+    const stop = mock();
+    const watch = await service({
+      ...listening(
+        new ReadableStream({
+          start: (controller) => {
+            controller.error(new Error("cut off"));
+          },
+        }),
+      ),
+      stop,
+    });
+
+    await expect(watch.items.getReader().read()).rejects.toThrow("cut off");
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 });

@@ -60,7 +60,7 @@ export const watchAmbientLight = async (
     Ok: async (read) =>
       read.HasAmbientLight
         ? (
-            await watchProperties(restartsMissed(bus.dbus), SENSORS, () =>
+            await watchProperties(sensorsMissed(bus.dbus), SENSORS, () =>
               claimed(bus),
             )
           ).map((watch) =>
@@ -77,10 +77,10 @@ export const watchAmbientLight = async (
   });
 
 /**
- * `dbus`, whose matches count iio-sensor-proxy's restarts as missed signals, so
- * a watch claims the sensor again.
+ * `dbus`, whose matches count a light sensor being plugged in as missed
+ * signals, so a watch claims it.
  */
-const restartsMissed = (dbus: SensorBus["dbus"]): SensorBus["dbus"] => ({
+const sensorsMissed = (dbus: SensorBus["dbus"]): SensorBus["dbus"] => ({
   call: dbus.call,
   match: async (match) =>
     (await dbus.match(match)).map((heard) => ({
@@ -96,14 +96,19 @@ const restartsMissed = (dbus: SensorBus["dbus"]): SensorBus["dbus"] => ({
 });
 
 /**
- * Whether iio-sensor-proxy says it has a light sensor, which it does when it
- * starts and when one is plugged in. A new level leaves `HasAmbientLight` out.
+ * Whether iio-sensor-proxy says it has a light sensor, which it does when one
+ * is plugged in and when it starts. A new level leaves `HasAmbientLight` out.
  */
 const announcesLight = (item: Listened<DbusSignal>): boolean => {
   switch (item.kind) {
     case ListenedKind.Heard: {
-      const [, changed] = propertiesChangedSchema.parse(item.item.body);
-      return changed.HasAmbientLight === true;
+      // The watch also matches the bus's own signals.
+      if (item.item.member === "PropertiesChanged") {
+        const [, changed] = propertiesChangedSchema.parse(item.item.body);
+        return changed.HasAmbientLight === true;
+      } else {
+        return false;
+      }
     }
     case ListenedKind.Missed: {
       return false;
