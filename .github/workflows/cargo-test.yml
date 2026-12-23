@@ -25,6 +25,7 @@ on:
       - platform/core/control/**
       - platform/core/eis/**
       - platform/core/engine-abi/**
+      - platform/core/give-up/**
       - platform/core/host/**
       - platform/core/launch/**
       - platform/core/log/**
