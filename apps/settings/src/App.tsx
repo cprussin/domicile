@@ -46,6 +46,7 @@ import { AdvancedPage } from "./pages/AdvancedPage";
 import { AgentsPage } from "./pages/AgentsPage";
 import { AppearancePage } from "./pages/AppearancePage";
 import { AppsPage } from "./pages/AppsPage";
+import { AssistantPage } from "./pages/AssistantPage";
 import { DisplaysPage } from "./pages/DisplaysPage";
 import { ExtensionsPage } from "./pages/ExtensionsPage";
 import { FlagsPage } from "./pages/FlagsPage";
@@ -472,6 +473,22 @@ const PageContent = ({
           key={flag}
           linked={flag}
           report={report}
+        />
+      );
+    case PageId.Assistant:
+      return (
+        <AssistantPage
+          {...named}
+          host={host}
+          readOnly={
+            editor === undefined && state !== undefined
+              ? whyReadOnly(state)
+              : editor?.readOnly
+          }
+          report={report}
+          shellOptions={
+            editor === undefined ? undefined : withOptions(editor).shellOptions
+          }
         />
       );
     case PageId.Agents:

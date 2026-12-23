@@ -205,6 +205,12 @@ export type AppRequest =
     }
   | {
       type: "retry_web_agents";
+    }
+  | {
+      type: "assistant";
+    }
+  | {
+      type: "sign_out_assistant";
     };
 
 /** Which browsing data to clear. */

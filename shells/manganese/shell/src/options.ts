@@ -12,13 +12,13 @@ const HALF_HOURS = Array.from(
  * Settings app's pages. See `docs/WRITING-A-SHELL.md#options`.
  */
 export const options = defineOptions({
-  assistant: {
+  assistant: onPage("assistant", {
     // An OpenAI model id; empty for the assistant's own pick.
-    model: option.text("Model", ""),
+    model: option.text("Model (empty for the default)", ""),
     programs: option.toggle("Run programs and change files", true),
     // The user can say no each time, too.
     shareWindow: option.toggle("Share the window I'm in", true),
-  },
+  }),
   brightness: onPage("displays", {
     automatic: option.toggle("Adjust brightness automatically", true),
   }),

@@ -101,11 +101,13 @@ Limits:
 
 `com.domicile_desktop.Assistant` on the session bus, object
 `/com/domicile_desktop/Assistant`, interface `com.domicile_desktop.Assistant1`.
-D-Bus starts it on the first call. Only the desktop's own process may call it.
+D-Bus starts it on the first call. Only the desktop's own process may call it,
+but for `Account` and `SignOut`, which Settings calls.
 
 | Member | What |
 |---|---|
 | `State() → s` | What to show, in JSON. |
+| `Account() → s` | `State`'s `account`, in JSON. |
 | `Changed` | Signal: read `State` again. It carries nothing, since any program can hear it. |
 | `SignIn() → s` | Starts signing in and answers the page to open. |
 | `CancelSignIn()` | Gives it up. |

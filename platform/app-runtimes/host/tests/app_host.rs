@@ -6,6 +6,7 @@ use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
+use domicile_app_host::assistant::AssistantAccount;
 use domicile_app_host::{answer, downloads, edited, replace, watched, Host, Rereads};
 use domicile_config::{AdBlocking, SystemKeyboard};
 use domicile_control::browser_profiles::{
@@ -530,6 +531,28 @@ fn try_again_touches_the_retry_file_beside_the_status() {
         json!({"id": 24, "type": "done"})
     );
     assert!(dir.path().join("domicile/web-agents.retry").exists());
+}
+
+#[test]
+fn the_assistant_says_who_is_signed_in_until_it_is_signed_out() {
+    let host = a_host(FILES.clone());
+    let account = || host.answer(&json!({"id": 26, "type": "assistant"}));
+    assert_eq!(
+        account(),
+        json!({"id": 26, "type": "assistant", "account": null})
+    );
+    host.assistant.replace(Some(AssistantAccount::SignedIn {
+        email: Some("you@example.com".to_string()),
+    }));
+    assert_eq!(
+        account()["account"],
+        json!({"kind": "signed-in", "email": "you@example.com"})
+    );
+    assert_eq!(
+        host.answer(&json!({"id": 27, "type": "sign_out_assistant"})),
+        json!({"id": 27, "type": "done"})
+    );
+    assert_eq!(account()["account"], json!({"kind": "signed-out"}));
 }
 
 #[test]
@@ -1216,6 +1239,7 @@ struct Fake {
     setup_pending: Option<PathBuf>,
     /// The commands the shell runs.
     shell_commands: Vec<&'static str>,
+    assistant: RefCell<Option<AssistantAccount>>,
     downloads: Option<PathBuf>,
     icon_dirs: Vec<PathBuf>,
     system_keyboard: Option<SystemKeyboard>,
@@ -1237,6 +1261,7 @@ impl Fake {
             written: RefCell::new(Vec::new()),
             web_status: None,
             signed_in: None,
+            assistant: RefCell::new(None),
             setup_pending: None,
             shell_commands: vec!["tour", "fullscreen toggle [global]"],
             downloads: None,
@@ -1490,6 +1515,11 @@ impl Fake {
                 signed_in: self.signed_in.as_deref(),
                 setup_pending: self.setup_pending.as_deref(),
                 clock: &|| 10,
+                assistant_account: &|| Ok(self.assistant.borrow().clone()),
+                sign_out_assistant: &|| {
+                    self.assistant.replace(Some(AssistantAccount::SignedOut));
+                    Ok(())
+                },
                 downloads: self.downloads.as_deref(),
                 icon_dirs: &self.icon_dirs,
                 system_keyboard: &|| self.system_keyboard.clone(),

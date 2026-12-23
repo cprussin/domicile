@@ -143,6 +143,9 @@ export type WebAgents = {
   status: Reply<"web_agents">["status"];
 };
 
+/** Whose ChatGPT plan the assistant uses. */
+export type AssistantAccount = NonNullable<Reply<"assistant">["account"]>;
+
 /** A camera or microphone. */
 export type MediaDevice = Reply<"media_devices">["cameras"][number];
 
@@ -360,6 +363,10 @@ export type SettingsHost = {
   webAgents: () => Promise<WebAgents>;
   /** Signs agent `client` on the web out, so the user must allow it again. */
   signOutWebAgent: (client: string) => Promise<void>;
+  /** The assistant's sign-in, or `undefined` where it is not installed. */
+  assistantAccount: () => Promise<AssistantAccount | undefined>;
+  /** Signs the user out of the assistant. */
+  signOutAssistant: () => Promise<void>;
   /** Has the desk try for its certificate again now, not when it would. */
   retryWebAgents: () => Promise<void>;
   /** Whether the desktop logs everything at debug, until it restarts. */
@@ -419,6 +426,10 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
           lastUsedMs: last_used_ms,
         })),
       };
+    },
+    assistantAccount: async () => {
+      const reply = await ask({ type: "assistant" }, "assistant");
+      return reply.account;
     },
     browserProfiles: async () => {
       const reply = await ask({ type: "browser_profiles" }, "browser_profiles");
@@ -627,6 +638,9 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
     shells: async () => {
       const reply = await ask({ type: "shells" }, "shells");
       return reply.shells;
+    },
+    signOutAssistant: async () => {
+      await ask({ type: "sign_out_assistant" }, "done");
     },
     signOutWebAgent: async (client) => {
       await ask({ client, type: "sign_out_web_agent" }, "done");

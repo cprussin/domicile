@@ -104,7 +104,7 @@ fn another_process_is_the_desktop() {
 }
 
 #[test]
-fn the_desktop_alone_may_call_it() {
+fn the_desktop_alone_may_ask_it() {
     let bus = Bus::started();
     let openai = OpenAi::started();
     let serving = bus.client();
@@ -144,6 +144,15 @@ fn the_desktop_alone_may_call_it() {
             .to_string()
             .contains("only the desktop"));
     }
+    // Settings is another program, and may see and end the sign-in.
+    until("the keyring says who it is", || {
+        let account: String = call(&shell, "Account", &())
+            .unwrap()
+            .body()
+            .deserialize()
+            .unwrap();
+        account.contains("signed-in").then_some(())
+    });
     other.kill().unwrap();
     other.wait().unwrap();
     until("this process is the desktop", || {
@@ -177,6 +186,14 @@ fn the_desktop_alone_may_call_it() {
             break;
         }
     }
+    let anyone = bus.client();
+    call(&anyone, "SignOut", &()).unwrap();
+    let account: String = call(&anyone, "Account", &())
+        .unwrap()
+        .body()
+        .deserialize()
+        .unwrap();
+    assert_eq!(account, r#"{"kind":"signed-out"}"#);
 }
 
 /// A Secret Service that starts locked, unlocked through a prompt the user

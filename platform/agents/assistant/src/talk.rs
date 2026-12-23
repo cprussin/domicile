@@ -117,11 +117,22 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
         }
     }
 
-    /// Signs out, and forgets the conversation.
-    pub fn sign_out(&self) {
+    /// Signs out, and forgets the conversation. OpenAI hears of it after.
+    pub fn sign_out(self: &Arc<Self>) {
         self.clear();
-        let failure = self.accounts.sign_out().err();
-        self.settle_account(failure);
+        match self.accounts.sign_out() {
+            Ok(None) => self.settle_account(None),
+            Ok(Some(account)) => {
+                self.settle_account(None);
+                let talk = Arc::clone(self);
+                thread::spawn(move || {
+                    if let Err(why) = talk.accounts.revoke(&account) {
+                        talk.settle_account(Some(why));
+                    }
+                });
+            }
+            Err(why) => self.settle_account(Some(why)),
+        }
     }
 
     /// Does what the user asks, or tells the turn under way.

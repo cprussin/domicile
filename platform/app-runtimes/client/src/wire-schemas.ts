@@ -513,6 +513,26 @@ export const webStatusSchema = z.object({
   ready: z.boolean(),
 });
 
+/** Who is signed in. */
+export const assistantAccountSchema = z.union([
+  z.object({
+    kind: z.literal("unknown"),
+  }),
+  z.object({
+    kind: z.literal("signed-out"),
+  }),
+  z.object({
+    kind: z.literal("signing-in"),
+  }),
+  z.object({
+    email: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("signed-in"),
+  }),
+]);
+
 /** The host's answer to one request, beside the request's `id`. */
 export const appReplySchema = z.union([
   z.object({
@@ -650,6 +670,12 @@ export const appReplySchema = z.union([
     signed_in: z.array(signedInSchema),
     status: webStatusSchema.nullish().transform((value) => value ?? undefined),
     type: z.literal("web_agents"),
+  }),
+  z.object({
+    account: assistantAccountSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
+    type: z.literal("assistant"),
   }),
   z.object({
     on: z.boolean(),

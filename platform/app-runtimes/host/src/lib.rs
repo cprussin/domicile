@@ -19,6 +19,7 @@
 //! is their schema, which the apps' client is generated from
 //! (`platform/app-runtimes/client/src/wire-schemas.ts` and `wire-types.ts`).
 
+pub mod assistant;
 pub mod folder_chooser;
 mod history_import;
 mod shell_options;
@@ -28,6 +29,7 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use assistant::AssistantAccount;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use domicile_config::Config;
@@ -99,6 +101,11 @@ pub struct Host<'a> {
     /// The file that says setup opens at the next login
     /// ([`domicile_xdg::base_dirs::setup_pending`]), if anywhere.
     pub setup_pending: Option<&'a Path>,
+    /// Who is signed in to the assistant, or `None` where it is not installed.
+    /// [`assistant::account`] outside tests.
+    pub assistant_account: &'a dyn Fn() -> Result<Option<AssistantAccount>, String>,
+    /// [`assistant::sign_out`] outside tests.
+    pub sign_out_assistant: &'a dyn Fn() -> Result<(), String>,
     /// Opens a folder as `domicile open` does.
     pub open: &'a dyn Fn(&Path) -> Result<(), String>,
     /// Where History's import looks and writes, if there is a home.
@@ -307,6 +314,8 @@ enum AppRequest {
         client: String,
     },
     RetryWebAgents,
+    Assistant,
+    SignOutAssistant,
 }
 
 /// Which file a write replaces.
@@ -411,6 +420,10 @@ enum AppReply {
         /// None until `domicile mcp --relay` runs.
         status: Option<WebStatus>,
         signed_in: Vec<SignedIn>,
+    },
+    Assistant {
+        /// None where the assistant is not installed.
+        account: Option<AssistantAccount>,
     },
     /// Whether everything logs at debug or more.
     DetailedLogging {
@@ -787,6 +800,13 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                     .map_err(|why| format!("signed it out, but could not forget it: {why}")),
                 None => Ok(AppReply::Done),
             }
+        }
+        AppRequest::Assistant => Ok(AppReply::Assistant {
+            account: (host.assistant_account)()?,
+        }),
+        AppRequest::SignOutAssistant => {
+            (host.sign_out_assistant)()?;
+            Ok(AppReply::Done)
         }
         AppRequest::RetryWebAgents => {
             let path = host

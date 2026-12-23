@@ -13,6 +13,7 @@ export enum PageId {
   Profiles,
   Privacy,
   Extensions,
+  Assistant,
   Agents,
   Advanced,
   Shell,
@@ -93,6 +94,11 @@ export const PAGES: Readonly<Record<PageId, PageInfo>> = {
     title: "Extensions",
     words: "browser add-ons chrome",
   },
+  [PageId.Assistant]: {
+    sections: [],
+    title: "Assistant",
+    words: "ai chatgpt voice speech ask",
+  },
   [PageId.Agents]: {
     sections: [["agents"]],
     title: "Agents",
@@ -149,7 +155,7 @@ export const SIDEBAR: readonly (readonly PageId[])[] = [
     PageId.Apps,
   ],
   [PageId.Profiles, PageId.Privacy, PageId.Extensions],
-  [PageId.Agents, PageId.Advanced],
+  [PageId.Assistant, PageId.Agents, PageId.Advanced],
 ];
 
 /** Names that open the page holding what they name. */

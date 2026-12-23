@@ -726,6 +726,30 @@
           ]
         },
         {
+          "type": "object",
+          "properties": {
+            "account": {
+              "description": "None where the assistant is not installed.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AssistantAccount"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "const": "assistant"
+            }
+          },
+          "required": [
+            "type",
+            "account"
+          ]
+        },
+        {
           "description": "Whether everything logs at debug or more.",
           "type": "object",
           "properties": {
@@ -1563,6 +1587,92 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "assistant"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "sign_out_assistant"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        }
+      ]
+    },
+    "AssistantAccount": {
+      "description": "Who is signed in.",
+      "oneOf": [
+        {
+          "description": "The keyring has not said yet.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "unknown"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "signed-out"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "The sign-in page is open.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "signing-in"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "type": "string",
+              "const": "signed-in"
+            }
+          },
+          "required": [
+            "kind",
+            "email"
           ]
         }
       ]

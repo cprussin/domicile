@@ -39,7 +39,7 @@ uses the same one.
 
 ## Settings
 
-On the Shell page of Settings, or in the config:
+On the Assistant page of Settings, where you also sign out, or in the config:
 
 ```json
 {

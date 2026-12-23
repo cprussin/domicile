@@ -1225,7 +1225,7 @@ watchShellOptions(domicile, options, (values) => {
   label and a default. `defineOptions` throws on a default that its own
   choices or limits refuse.
 - `onPage(page, entry)` puts an option or a group on the Settings page it goes
-  with: `appearance`, `apps`, `displays`, `keyboard`, `pointer` or `power`. The
+  with: `appearance`, `apps`, `assistant`, `displays`, `keyboard`, `pointer` or `power`. The
   rest are on **Desktop options**, which Appearance opens.
 - Export it from the shell's entry as `options`. The builder writes it to
   `options.json` beside `shell.js`. A prebuilt shell passes it to `shellBuild`

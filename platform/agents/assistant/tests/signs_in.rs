@@ -233,10 +233,13 @@ fn signing_out_forgets_the_user_even_when_openai_cannot_be_told() {
         let pocket = Pocket::signed_in(3600);
         let accounts = Accounts::new(pocket.clone(), openai.endpoints.clone());
         openai.answers(status, "{}");
-        assert_eq!(accounts.sign_out().is_ok(), status == 200);
-        assert_eq!(openai.asked()[0].path, "/revoke");
+        let account = accounts.sign_out().unwrap().unwrap();
+        assert!(openai.asked().is_empty());
         assert_eq!(pocket.kept()["account"], Value::Null);
         assert_eq!(pocket.kept()["install"]["client"], "oaiapp_1");
         assert_eq!(accounts.who(), Ok(None));
+        assert_eq!(accounts.revoke(&account).is_ok(), status == 200);
+        assert_eq!(openai.asked()[0].path, "/revoke");
+        assert!(matches!(accounts.sign_out(), Ok(None)));
     }
 }

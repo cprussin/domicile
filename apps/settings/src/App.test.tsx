@@ -17,6 +17,7 @@ import { hostExtensions } from "./extensions";
 import type { FakeHostState } from "./fake-host";
 import { fakeHost } from "./fake-host";
 import type {
+  AssistantAccount,
   BrowserProfiles,
   DeskKeys,
   EngineFlags,
@@ -204,6 +205,7 @@ const renderApp = async (
   page: string,
   {
     agents,
+    assistant,
     chosen = "/home/me/src/my-extension",
     config = {},
     configExtensions = [],
@@ -228,6 +230,8 @@ const renderApp = async (
     /** The installed icon and cursor themes; none by default. */
     themes?: InstalledThemes;
     webAgents?: WebAgents;
+    /** The assistant's sign-in; not installed by default. */
+    assistant?: AssistantAccount;
     /** The agents in now and remembered; none by default. */
     agents?: KnownAgents;
     /** The browser profiles the engine runs. */
@@ -258,6 +262,7 @@ const renderApp = async (
 ) => {
   const host = fakeHost({
     agents: structuredClone(agents),
+    assistant: structuredClone(assistant),
     chosen: chosen ?? undefined,
     configExtensions,
     deskKeys: structuredClone(deskKeys),
@@ -470,7 +475,7 @@ describe(App, () => {
           "Apps",
         ],
         ["Profiles", "Privacy", "Extensions"],
-        ["Agents", "Advanced"],
+        ["Assistant", "Agents", "Advanced"],
       ]);
     });
 
@@ -3492,6 +3497,77 @@ describe(App, () => {
         expect(screen.queryByText("claude.ai")).toBeNull();
       });
       expect(host.state.webAgents?.signedIn).toEqual([]);
+    });
+  });
+
+  describe("the assistant", () => {
+    const ASSISTANT_OPTIONS = defineOptions({
+      assistant: onPage("assistant", {
+        programs: option.toggle("Run programs", true),
+      }),
+      clock: { seconds: option.toggle("Show seconds", true) },
+    });
+
+    it("says whose plan it uses, and signs out", async () => {
+      const { user } = await renderApp("Assistant", {
+        assistant: { email: "you@example.com", kind: "signed-in" },
+      });
+      expect(
+        await screen.findByText(
+          "Signed in as you@example.com. Uses your ChatGPT plan.",
+        ),
+      ).toBeVisible();
+      await user.click(
+        screen.getByRole("button", { name: "Sign out of ChatGPT" }),
+      );
+      expect(
+        await screen.findByText(
+          "Not signed in. Open the assistant to sign in.",
+        ),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Sign out of ChatGPT" }),
+      ).toBeNull();
+    });
+
+    it("says when it isn't installed", async () => {
+      await renderApp("Assistant");
+      expect(
+        await screen.findByText(
+          "The assistant isn't installed on this desktop.",
+        ),
+      ).toBeVisible();
+    });
+
+    it("has the shell's options for it, which Desktop options leaves out", async () => {
+      const { host, user } = await renderApp("Assistant", {
+        options: ASSISTANT_OPTIONS,
+      });
+      expect(screen.queryByText("Show seconds")).toBeNull();
+      await user.click(screen.getByRole("switch", { name: "Run programs" }));
+      await waitFor(() => {
+        expect(written(host.writes).shell_options).toEqual({
+          assistant: { programs: false },
+        });
+      });
+      await user.click(screen.getByRole("button", { name: "Appearance" }));
+      await user.click(screen.getByRole("button", { name: "Desktop options" }));
+      expect(screen.getByText("Show seconds")).toBeVisible();
+      expect(screen.queryByText("Run programs")).toBeNull();
+    });
+
+    it("counts its temporary changes on its own page alone", async () => {
+      const { user } = await renderApp("Assistant", {
+        options: ASSISTANT_OPTIONS,
+        writable: false,
+      });
+      await user.click(screen.getByRole("switch", { name: "Run programs" }));
+      expect(
+        await screen.findByRole("button", { name: "Reset all" }),
+      ).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "Appearance" }));
+      await user.click(screen.getByRole("button", { name: "Desktop options" }));
+      expect(screen.queryByRole("button", { name: "Reset all" })).toBeNull();
     });
   });
 

@@ -12,6 +12,7 @@ const label = z.string().min(1);
 const pageSchema = z.enum([
   "appearance",
   "apps",
+  "assistant",
   "displays",
   "keyboard",
   "pointer",

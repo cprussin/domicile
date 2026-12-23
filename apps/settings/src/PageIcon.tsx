@@ -12,6 +12,7 @@ import { PuzzlePieceIcon } from "@phosphor-icons/react/dist/ssr/PuzzlePiece";
 import { RobotIcon } from "@phosphor-icons/react/dist/ssr/Robot";
 import { ShieldCheckIcon } from "@phosphor-icons/react/dist/ssr/ShieldCheck";
 import { SlidersHorizontalIcon } from "@phosphor-icons/react/dist/ssr/SlidersHorizontal";
+import { SparkleIcon } from "@phosphor-icons/react/dist/ssr/Sparkle";
 import { ToggleRightIcon } from "@phosphor-icons/react/dist/ssr/ToggleRight";
 import { UserCircleIcon } from "@phosphor-icons/react/dist/ssr/UserCircle";
 
@@ -38,6 +39,8 @@ export const PageIcon = ({ page }: { page: PageId }) => {
       return <ShieldCheckIcon size={18} />;
     case PageId.Extensions:
       return <PuzzlePieceIcon size={18} />;
+    case PageId.Assistant:
+      return <SparkleIcon size={18} />;
     case PageId.Agents:
       return <RobotIcon size={18} />;
     case PageId.Advanced:

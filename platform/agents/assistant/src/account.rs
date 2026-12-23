@@ -145,15 +145,19 @@ impl<K: Keyring> Accounts<K> {
         self.keep(&mut kept, next)
     }
 
-    /// Forgets the user, and ends their sign-in at OpenAI. Forgotten here even
-    /// when OpenAI can't be told, which is the error then.
-    pub fn sign_out(&self) -> Result<(), Failure> {
+    /// Forgets the user, answering whom, for [`Accounts::revoke`].
+    pub fn sign_out(&self) -> Result<Option<Account>, Failure> {
         let mut kept = self.lock();
         let mut next = self.read(&mut kept)?.clone();
-        let Some(account) = next.account.take() else {
-            return Ok(());
-        };
-        self.keep(&mut kept, next)?;
+        let account = next.account.take();
+        if account.is_some() {
+            self.keep(&mut kept, next)?;
+        }
+        Ok(account)
+    }
+
+    /// Tells OpenAI that `account`, already forgotten here, is signed out.
+    pub fn revoke(&self, account: &Account) -> Result<(), Failure> {
         let (status, answer) = self.http.form(
             &self.endpoints.revoke,
             &[

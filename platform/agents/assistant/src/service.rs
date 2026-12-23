@@ -28,7 +28,8 @@ const INTERFACE: &str = "com.domicile_desktop.Assistant1";
 /// both come from one process.
 const DESKTOP: &str = "org.freedesktop.impl.portal.desktop.domicile";
 
-/// The object the shell calls.
+/// The object the shell calls. Any program may ask who is signed in and sign
+/// them out, as Settings does; the rest is the desktop's alone.
 pub struct Assistant<K, W>(pub Arc<Talk<K, W>>);
 
 #[zbus::interface(name = "com.domicile_desktop.Assistant1")]
@@ -43,6 +44,12 @@ impl<K: Keyring + 'static, W: Works + 'static> Assistant<K, W> {
         from_the_desktop(bus, &call).await?;
         let state = self.aside(|talk| talk.state()).await?;
         serde_json::to_string(&state).map_err(|why| Error::Failed(why.to_string()))
+    }
+
+    /// Who is signed in, in JSON ([`crate::state::Who`]).
+    async fn account(&self) -> Result<String> {
+        let state = self.aside(|talk| talk.state()).await?;
+        serde_json::to_string(&state.account).map_err(|why| Error::Failed(why.to_string()))
     }
 
     /// Starts signing in, answering the page to open.
@@ -66,12 +73,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Assistant<K, W> {
         self.aside(|talk| talk.cancel_sign_in()).await
     }
 
-    async fn sign_out(
-        &self,
-        #[zbus(connection)] bus: &Connection,
-        #[zbus(header)] call: Header<'_>,
-    ) -> Result<()> {
-        from_the_desktop(bus, &call).await?;
+    async fn sign_out(&self) -> Result<()> {
         self.aside(|talk| talk.sign_out()).await
     }
 

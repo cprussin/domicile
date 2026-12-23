@@ -19,6 +19,7 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
 
+use domicile_app_host::assistant;
 use domicile_app_host::folder_chooser::{choose_folder, connected};
 use domicile_app_host::{
     answer, edited, event_message, replace, takes_long, watched, AppEvent, Host, ImportPlaces,
@@ -88,15 +89,17 @@ fn run() -> Result<(), String> {
         })
     });
     let cursor_dirs = domicile_xdg::data_dirs::cursor_dirs(&env);
+    let session_bus = || {
+        connected(zbus::connection::Builder::session())
+            .map_err(|why| format!("cannot reach the session bus: {why}"))
+    };
     let answering = move |message: &serde_json::Value| {
         let host = Host {
             ask: &asking,
             home: home.as_deref(),
-            choose_folder: &|| {
-                let bus = connected(zbus::connection::Builder::session())
-                    .map_err(|why| format!("cannot reach the session bus: {why}"))?;
-                choose_folder(&bus, "Load an unpacked extension")
-            },
+            choose_folder: &|| choose_folder(&session_bus()?, "Load an unpacked extension"),
+            assistant_account: &|| assistant::account(&session_bus()?),
+            sign_out_assistant: &|| assistant::sign_out(&session_bus()?),
             read: &|path| std::fs::read_to_string(path),
             read_bytes: &|path| std::fs::read(path),
             writable: &writable,

@@ -3,6 +3,7 @@
 import type { ConfigPath } from "./config-document";
 import { parseDocument, valueAt } from "./config-document";
 import type {
+  AssistantAccount,
   BrowserProfiles,
   ConfigOverride,
   DeskKeys,
@@ -56,6 +57,8 @@ export type FakeHostState = {
   agents?: KnownAgents | undefined;
   /** Agents on the web; no status and nobody signed in by default. */
   webAgents?: WebAgents | undefined;
+  /** The assistant's sign-in; not installed by default. */
+  assistant?: AssistantAccount | undefined;
   /** The browser profiles the engine runs; one default profile if unset. */
   profiles?: BrowserProfiles | undefined;
   /** Whether detailed logging is on; off by default. */
@@ -116,6 +119,7 @@ export const fakeHost = (initial: FakeHostState) => {
       Promise.resolve(
         structuredClone(state.agents ?? { connected: [], remembered: [] }),
       ),
+    assistantAccount: () => Promise.resolve(structuredClone(state.assistant)),
     browserProfiles: () =>
       Promise.resolve(
         structuredClone(
@@ -420,6 +424,10 @@ export const fakeHost = (initial: FakeHostState) => {
       return Promise.resolve();
     },
     shells: () => Promise.resolve(structuredClone(state.shells ?? [])),
+    signOutAssistant: () => {
+      state.assistant = { kind: "signed-out" };
+      return Promise.resolve();
+    },
     signOutWebAgent: (client) => {
       if (state.webAgents !== undefined) {
         state.webAgents = {

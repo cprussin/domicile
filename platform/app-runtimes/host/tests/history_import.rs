@@ -325,6 +325,8 @@ impl Desk {
                 read_bytes: &|_| panic!("an import reads no icon"),
                 home: None,
                 choose_folder: &|| panic!("an import shows no picker"),
+                assistant_account: &|| Ok(None),
+                sign_out_assistant: &|| Ok(()),
                 writable: &|_| panic!("an import writes no settings"),
                 write: &|_, _| panic!("an import writes no settings"),
                 web_status: None,
