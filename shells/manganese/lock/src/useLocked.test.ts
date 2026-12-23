@@ -51,6 +51,18 @@ describe("useLocked", () => {
     expect(result.current.locked).toBe(false);
   });
 
+  it("is locked from the first render on a desk that is", () => {
+    const host = client();
+    host.says(true);
+    const rendered: boolean[] = [];
+
+    renderHook(() => {
+      rendered.push(useLocked(host.domicile).locked);
+    });
+
+    expect(rendered).not.toContain(false);
+  });
+
   it("is whichever the compositor last said, both ways round", () => {
     // Both directions in one test because the likely bug is an inversion, which
     // each direction alone would not catch.
