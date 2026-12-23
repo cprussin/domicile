@@ -1,5 +1,6 @@
 //! What the app and the service say. Each request is a [`FilesRequest`]
-//! beside an `id`, which its [`FilesReply`] carries. `wire/files.schema.json`
+//! beside an `id`, which its [`FilesReply`] carries; a [`FilesEvent`] comes
+//! unasked, with none. `wire/files.schema.json`
 //! is their schema.
 
 use std::path::PathBuf;
@@ -18,6 +19,23 @@ pub enum FilesRequest {
     /// Gives the item at `path` a new name in the same folder. Refused as
     /// [`Trouble::Taken`] when another item has it.
     Rename { path: PathBuf, name: String },
+    /// Moves each item into the folder `into`, telling a
+    /// [`FilesEvent::Progress`] as it copies to another drive.
+    Move {
+        paths: Vec<PathBuf>,
+        into: PathBuf,
+        clash: Clash,
+    },
+    /// Copies each item into the folder `into`, as [`FilesRequest::Move`]
+    /// does. A copy beside its original always gets a new name.
+    Copy {
+        paths: Vec<PathBuf>,
+        into: PathBuf,
+        clash: Clash,
+    },
+    /// Stops the move or copy the request with the id `request` asked for. Its
+    /// reply says what was done by then.
+    Cancel { request: u64 },
     /// Puts each item in the trash of the drive it is on. `at` is the local
     /// time, as `2026-12-22T21:30:00`.
     Trash { paths: Vec<PathBuf>, at: String },
@@ -29,6 +47,19 @@ pub enum FilesRequest {
     /// Deletes each item forever, in the trash or not. Refuses a folder that
     /// holds a mounted drive or the trash itself.
     Delete { paths: Vec<PathBuf> },
+}
+
+/// What to do with an item whose name is taken where it goes.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Clash {
+    /// Leave it where it is, as [`Trouble::Taken`].
+    Refuse,
+    /// Give it a new name, such as `photo (2).jpg`.
+    KeepBoth,
+    /// Put what has the name in the trash. `at` is the local time, as
+    /// `2026-12-22T21:30:00`.
+    Replace { at: String },
 }
 
 /// The reply to one request.
@@ -57,10 +88,33 @@ pub enum FilesReply {
         moved: Vec<Move>,
         failed: Vec<Failure>,
     },
+    /// Each item was moved or copied to `moved`'s `to`, or is in `failed`. A
+    /// copied folder's `failed` can name items in it, left out of the copy.
+    Transferred {
+        moved: Vec<Move>,
+        /// What was in the way, now in the trash.
+        replaced: Vec<Move>,
+        failed: Vec<Failure>,
+    },
+    /// The request was told to stop, if it was still going.
+    Canceled,
     /// Each item is gone, but those in `failed`.
     Deleted { failed: Vec<Failure> },
     /// Not done. `why` is for the logs; `trouble` is for the user.
     Refused { trouble: Trouble, why: String },
+}
+
+/// A message the service sends unasked.
+#[derive(Clone, Copy, Debug, JsonSchema, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum FilesEvent {
+    /// How many bytes of the `total` the request with the id `transfer` has
+    /// copied.
+    Progress {
+        transfer: u64,
+        done: u64,
+        total: u64,
+    },
 }
 
 /// One thing in a folder.
@@ -130,6 +184,14 @@ pub enum Trouble {
     Missing,
     /// The drive has no trash this user can use.
     NoTrash,
+    /// The drive is full.
+    NoRoom,
+    /// The drive takes no file this large.
+    TooBig,
+    /// A folder cannot go into itself, or an item replace the folder it is in.
+    IntoItself,
+    /// The app canceled it.
+    Canceled,
     /// It holds a mounted drive, or the trash.
     InUse,
     /// This user may not, or the drive is read-only.
@@ -142,8 +204,8 @@ pub enum Trouble {
 pub fn schema() -> Schema {
     both_ways(
         "FilesMessage",
-        "A message between the Files app and `domicile-files`: a request, or the service's reply to it.",
-        |writing| vec![writing.subschema_for::<FilesReply>()],
+        "A message between the Files app and `domicile-files`: a request, the service's reply to it, or an event.",
+        |writing| vec![writing.subschema_for::<FilesReply>(), writing.subschema_for::<FilesEvent>()],
         |reading| vec![reading.subschema_for::<FilesRequest>()],
     )
 }

@@ -5,15 +5,16 @@
 //! at the top of its own, so trashing never copies.
 
 use std::ffi::{OsStr, OsString};
-use std::fs::{self, DirBuilder, OpenOptions, Permissions};
+use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write as _};
-use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
 use std::path::{Component, Path, PathBuf};
 
 use domicile_host::uri::{percent_decoded, percent_encoded, PATH};
 
 use crate::listing::{list, Listing};
 use crate::mounts::holds_a_mount;
+use crate::removing::remove;
 use crate::rename::move_to_free;
 use crate::trouble::FilesError;
 use crate::wire::TrashedItem;
@@ -128,17 +129,7 @@ impl Trashes {
     /// a mounted drive or this user's trash.
     pub fn delete(&self, path: &Path) -> std::result::Result<(), FilesError> {
         let item = self.free_to_go(path)?;
-        if fs::symlink_metadata(&item)?.is_dir() {
-            match fs::remove_dir_all(&item) {
-                Err(why) if why.kind() == ErrorKind::PermissionDenied => {
-                    unlock(&item)?;
-                    fs::remove_dir_all(&item)?;
-                }
-                deleted => deleted?,
-            }
-        } else {
-            fs::remove_file(&item)?;
-        }
+        remove(&item)?;
         match self.holding(path) {
             Some((trash, name)) => match fs::remove_file(trash.info_file(name)) {
                 Err(why) if why.kind() == ErrorKind::NotFound => Ok(()),
@@ -150,11 +141,8 @@ impl Trashes {
 
     /// `path`, reached through no link, unless a drive is mounted in it or it
     /// holds the home trash.
-    fn free_to_go(&self, path: &Path) -> std::result::Result<PathBuf, FilesError> {
-        let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
-            return Err(FilesError::InUse);
-        };
-        let item = folder.canonicalize()?.join(name);
+    pub fn free_to_go(&self, path: &Path) -> std::result::Result<PathBuf, FilesError> {
+        let item = without_links(path)?;
         let home_trash = existing(&self.home)?.canonicalize()?;
         if holds_a_mount(&item, &self.mounts) || home_trash.starts_with(&item) {
             Err(FilesError::InUse)
@@ -238,6 +226,14 @@ impl Trashes {
         let files = item.parent()?;
         let trash = self.all().find(|trash| trash.path.join("files") == files)?;
         Some((trash, item.file_name()?))
+    }
+}
+
+/// `path`, reached through no link. It can be one itself.
+pub fn without_links(path: &Path) -> Result<PathBuf> {
+    match (path.parent(), path.file_name()) {
+        (Some(folder), Some(name)) => Ok(folder.canonicalize()?.join(name)),
+        _ => path.canonicalize(),
     }
 }
 
@@ -352,23 +348,10 @@ fn existing(path: &Path) -> Result<&Path> {
         .ok_or_else(|| ErrorKind::NotFound.into())
 }
 
-/// Lets this user change `folder` and every folder in it, so they delete.
-fn unlock(folder: &Path) -> Result<()> {
-    let mode = fs::symlink_metadata(folder)?.mode();
-    fs::set_permissions(folder, Permissions::from_mode(mode | 0o700))?;
-    for entry in fs::read_dir(folder)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            unlock(&entry.path())?;
-        }
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
-    use std::fs::{create_dir_all, read_to_string, set_permissions, write};
-    use std::os::unix::fs::symlink;
+    use std::fs::{create_dir_all, read_to_string, set_permissions, write, Permissions};
+    use std::os::unix::fs::{symlink, PermissionsExt as _};
 
     use tempfile::{tempdir, TempDir};
 

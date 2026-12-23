@@ -1,10 +1,11 @@
 //! Why the service did not do as asked.
 
 use std::io::ErrorKind;
+use std::path::PathBuf;
 
 use thiserror::Error;
 
-use crate::wire::Trouble;
+use crate::wire::{Failure, Trouble};
 
 #[derive(Debug, Error)]
 pub enum FilesError {
@@ -16,6 +17,12 @@ pub enum FilesError {
     NoTrash(std::io::Error),
     #[error("it holds a mounted drive or the trash")]
     InUse,
+    #[error("an item cannot go into itself, or in place of what holds it")]
+    IntoItself,
+    #[error("a device, pipe or socket is no file to copy")]
+    NoFile,
+    #[error("the app canceled it")]
+    Canceled,
     #[error("it is not in the trash, or the trash does not say where it was")]
     NotTrashed,
     #[error(transparent)]
@@ -23,11 +30,22 @@ pub enum FilesError {
 }
 
 impl FilesError {
+    /// This, as what kept the item at `path` from being done.
+    pub fn about(self, path: PathBuf) -> Failure {
+        Failure {
+            path,
+            trouble: self.trouble(),
+            why: self.to_string(),
+        }
+    }
+
     /// What the app tells the user.
     pub fn trouble(&self) -> Trouble {
         match self {
             Self::BadName(_) => Trouble::BadName,
-            Self::Unread(_) => Trouble::Other,
+            Self::Unread(_) | Self::NoFile => Trouble::Other,
+            Self::IntoItself => Trouble::IntoItself,
+            Self::Canceled => Trouble::Canceled,
             Self::NoTrash(_) => Trouble::NoTrash,
             Self::InUse => Trouble::InUse,
             Self::NotTrashed => Trouble::Missing,
@@ -35,6 +53,8 @@ impl FilesError {
                 ErrorKind::AlreadyExists | ErrorKind::DirectoryNotEmpty => Trouble::Taken,
                 ErrorKind::NotFound => Trouble::Missing,
                 ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => Trouble::NotAllowed,
+                ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Trouble::NoRoom,
+                ErrorKind::FileTooLarge => Trouble::TooBig,
                 ErrorKind::InvalidFilename => Trouble::BadName,
                 _ => Trouble::Other,
             },
@@ -60,6 +80,9 @@ mod tests {
         assert_eq!(told(rustix::io::Errno::PERM), Trouble::NotAllowed);
         assert_eq!(told(rustix::io::Errno::ROFS), Trouble::NotAllowed);
         assert_eq!(told(rustix::io::Errno::NAMETOOLONG), Trouble::BadName);
+        assert_eq!(told(rustix::io::Errno::NOSPC), Trouble::NoRoom);
+        assert_eq!(told(rustix::io::Errno::DQUOT), Trouble::NoRoom);
+        assert_eq!(told(rustix::io::Errno::FBIG), Trouble::TooBig);
         assert_eq!(told(rustix::io::Errno::IO), Trouble::Other);
         assert_eq!(FilesError::BadName("..".into()).trouble(), Trouble::BadName);
         assert_eq!(FilesError::Unread("no".into()).trouble(), Trouble::Other);
