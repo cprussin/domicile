@@ -125,7 +125,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
             "screen_saver",
             "lock",
             "locking",
-            "unlock_backoff",
+            "console_check",
             "pam",
         ],
     ),
