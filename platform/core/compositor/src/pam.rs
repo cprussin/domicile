@@ -7,7 +7,8 @@
 //! `security.pam.services.swaylock`); a home-manager module cannot. Without
 //! the file, Linux-PAM would fall back to the `other` stack: a deny on NixOS,
 //! the login stack on Debian. So the file is checked on every lock and every
-//! attempt. A desk without it does not lock, since nothing could open it.
+//! attempt. A service the config names and the machine lacks gives way to
+//! `domicile`. A desk with neither does not lock, since nothing could open it.
 //!
 //! libpam is loaded at run time rather than linked, so a missing one is
 //! reported by name at startup. The flake puts `pam` on the compositor's
@@ -77,11 +78,17 @@ pub enum NoPam {
 }
 
 /// [`Pam::for_this_user`], logging an error when the machine does not declare
-/// the service.
+/// the service `service` names.
 pub fn for_the_desk(service: &str, confdir: &Path) -> Result<Pam, NoPam> {
     let pam = Pam::for_this_user(service, confdir)?;
     if let Some(why) = pam.undeclared() {
         error!(%why, "this desktop does not lock until the file is added");
+    } else if !pam.named.declared() {
+        error!(
+            file = %pam.named.file.display(),
+            "the PAM service the config names is not on this machine; `domicile` checks \
+             passphrases until its file is added"
+        );
     }
     Ok(pam)
 }
@@ -101,13 +108,33 @@ pub struct Undeclared {
     file: PathBuf,
 }
 
-/// PAM, for the user this process runs as, through one service.
+/// A PAM service, and the file that declares it.
+struct Service {
+    name: CString,
+    /// Checked before every attempt (see the module docs).
+    file: PathBuf,
+}
+
+impl Service {
+    fn of(name: &str, confdir: &Path) -> Service {
+        Service {
+            name: CString::new(name).expect("the config refuses a service with a NUL in it"),
+            file: confdir.join(name),
+        }
+    }
+
+    fn declared(&self) -> bool {
+        self.file.exists()
+    }
+}
+
+/// PAM, for the user this process runs as.
 pub struct Pam {
     libpam: Libpam,
-    service: CString,
-    /// The service's file, checked before every attempt (see the module
-    /// docs).
-    file: PathBuf,
+    /// The service the config names.
+    named: Service,
+    /// `domicile`, for a machine that lacks the one named.
+    fallback: Service,
     confdir: CString,
     user: CString,
 }
@@ -127,21 +154,33 @@ impl Pam {
         let user = user_named_by(unsafe { libc::getuid() })?;
         Ok(Pam {
             libpam: Libpam::load()?,
-            service: CString::new(service).expect("the config refuses a service with a NUL in it"),
-            file: confdir.join(service),
+            named: Service::of(service, confdir),
+            fallback: Service::of(domicile_config::LockConfig::default().service(), confdir),
             confdir: CString::new(confdir.as_os_str().as_encoded_bytes())
                 .expect("a command-line argument holds no NUL"),
             user,
         })
     }
 
-    /// Why nothing would unlock the desk, when the machine does not declare the
+    /// The service that checks passphrases now, or `None` when the machine
+    /// declares neither.
+    fn service(&self) -> Option<&Service> {
+        [&self.named, &self.fallback]
+            .into_iter()
+            .find(|service| service.declared())
+    }
+
+    /// Why nothing would unlock the desk, when the machine declares neither
     /// service.
     pub fn undeclared(&self) -> Option<Undeclared> {
-        (!self.file.exists()).then(|| Undeclared {
-            service: self.service.to_string_lossy().into_owned(),
-            file: self.file.clone(),
-        })
+        self.service().is_none().then(|| self.undeclared_named())
+    }
+
+    fn undeclared_named(&self) -> Undeclared {
+        Undeclared {
+            service: self.named.name.to_string_lossy().into_owned(),
+            file: self.named.file.clone(),
+        }
     }
 }
 
@@ -162,16 +201,16 @@ impl Verifier for Pam {
             // desk. No real password contains a NUL.
             Ok(false)
         } else {
-            match self.undeclared() {
-                Some(why) => Err(CouldNotCheck(why.to_string())),
-                None => self.libpam.authenticate(self, typed),
+            match self.service() {
+                None => Err(CouldNotCheck(self.undeclared_named().to_string())),
+                Some(service) => self.libpam.authenticate(self, service, typed),
             }
         }
     }
 
-    /// Whether the machine declares the service.
+    /// Whether the machine declares a service.
     fn checks_passphrases(&self) -> bool {
-        self.undeclared().is_none()
+        self.service().is_some()
     }
 }
 
@@ -238,7 +277,7 @@ impl Libpam {
     }
 
     /// One `pam_start_confdir`, `pam_authenticate` and `pam_end`.
-    fn authenticate(&self, pam: &Pam, typed: &str) -> Verdict {
+    fn authenticate(&self, pam: &Pam, service: &Service, typed: &str) -> Verdict {
         let conversation = PamConv {
             conv: converse,
             appdata_ptr: &typed as *const &str as *mut c_void,
@@ -248,7 +287,7 @@ impl Libpam {
         // conversation above, which outlives the handle -- `pam_end` is below.
         let started = unsafe {
             (self.start)(
-                pam.service.as_ptr(),
+                service.name.as_ptr(),
                 pam.user.as_ptr(),
                 &conversation,
                 pam.confdir.as_ptr(),
@@ -588,6 +627,27 @@ mod tests {
         assert!(pam.undeclared().is_none());
         assert!(pam.checks_passphrases(), "and the next lock happens");
         assert_eq!(pam.opens_the_desk(&Passphrase::from("friend")), Ok(true));
+    }
+
+    #[test]
+    fn a_service_the_machine_lacks_gives_way_to_domicile() {
+        let confdir = tempfile::tempdir().expect("a directory");
+        std::fs::write(
+            confdir.path().join("domicile"),
+            "auth required pam_permit.so\n",
+        )
+        .expect("the default service");
+        let pam = Pam::for_this_user(SERVICE, confdir.path()).expect("PAM, for this user");
+        assert!(pam.checks_passphrases());
+        assert_eq!(pam.opens_the_desk(&Passphrase::from("friend")), Ok(true));
+
+        std::fs::write(confdir.path().join(SERVICE), "auth required pam_deny.so\n")
+            .expect("the service");
+        assert_eq!(
+            pam.opens_the_desk(&Passphrase::from("friend")),
+            Ok(false),
+            "the one the config names comes first once it is there"
+        );
     }
 
     #[test]
