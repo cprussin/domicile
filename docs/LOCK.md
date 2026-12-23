@@ -127,8 +127,10 @@ library sends; the libraries' tests and the allowlist's both check it.
 - **`loginctl lock-session`:** logind sends the session's `Lock` signal, and
   the compositor locks. `loginctl unlock-session` does nothing; only the
   passphrase unlocks.
-- **No logind**, or a compositor in no session: the log says so and the
-  desktop runs as usual, without that lock.
+- **No logind**: the log says so and the desktop runs as usual, without that
+  lock, asking again at least once a minute.
+- **A compositor in no session** still locks before sleep, not on
+  `loginctl lock-session`.
 
 ## Verifiers
 
@@ -280,7 +282,7 @@ nothing holds this desktop awake now; it locks itself
 the machine is going to sleep, so this desktop locks
 this desktop is locked; the machine can sleep
 logind asked for this desktop to be locked
-this desktop does not hear logind, so it does not lock before the machine sleeps
+this desktop does not hear logind, so it does not lock before the machine sleeps until logind answers
 this desktop does not hear its logind session, so `loginctl lock-session` does not lock it
 this desktop is locked; what the shell forwarded reaches no client
 this desktop is locked; what the shell asked for is not done
