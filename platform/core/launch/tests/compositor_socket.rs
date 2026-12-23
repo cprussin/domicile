@@ -11,7 +11,7 @@ use domicile_launch::cli::MonitorMode;
 use domicile_launch::compositor_socket::{
     act_on_window, agent, agents, complete_shell, displays, forget_agent, inputs, launch, lock,
     monitors, power_displays, screen_record, screenshot, send_shell, set_log_levels,
-    shell_bindings, shell_commands, status, stop_agent, theme, virtual_monitor, windows,
+    shell_bindings, shell_commands, status, stop_agent, theme, virtual_monitor, windows, AgentTold,
     CompositorError,
 };
 use domicile_launch::control::Shot;
@@ -860,7 +860,12 @@ fn a_held_agent_hears_each_change_then_its_end() {
     assert_eq!(held.session(), 12);
     assert_eq!(
         held.changed(),
-        Some(AgentReach::Windows { windows: vec![] })
+        AgentTold::Reach(AgentReach::Windows { windows: vec![] })
     );
-    assert_eq!(held.changed(), None);
+    assert_eq!(held.changed(), AgentTold::Stopped);
+    assert_eq!(
+        held.changed(),
+        AgentTold::Gone,
+        "the compositor hung up with no end"
+    );
 }

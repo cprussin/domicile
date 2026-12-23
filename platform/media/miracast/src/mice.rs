@@ -3,7 +3,7 @@
 //! it, over TCP, that it is ready, and the display opens the RTSP session to
 //! the source as it would over Wi-Fi Direct.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::io::{self, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::time::Duration;
@@ -79,7 +79,7 @@ pub fn find(connection: &Connection, changed: impl Fn(Vec<Display>)) -> Result<(
         &(ANY_INTERFACE, IPV4, SERVICE, "", 0u32),
     ))
     .map_err(MiceError::NoAvahi)?;
-    let mut displays: HashMap<String, Display> = HashMap::new();
+    let mut seen = Seen::default();
     changed(Vec::new());
     for message in std::iter::from_fn(|| zbus::block_on(signals.next())) {
         let message = message?;
@@ -95,30 +95,48 @@ pub fn find(connection: &Connection, changed: impl Fn(Vec<Display>)) -> Result<(
             Ok(item) => item,
             Err(_) => continue,
         };
-        let before = displays.len();
+        let before = seen.listed();
+        let display = Display {
+            name,
+            interface,
+            domain,
+        };
         match member.as_deref() {
-            Some("ItemNew") => {
-                displays.insert(
-                    name.clone(),
-                    Display {
-                        name,
-                        interface,
-                        domain,
-                    },
-                );
-            }
-            Some("ItemRemove") => {
-                displays.remove(&name);
-            }
+            Some("ItemNew") => seen.came(display),
+            Some("ItemRemove") => seen.went(&display),
             _ => continue,
         }
-        if displays.len() != before {
-            let mut listed: Vec<Display> = displays.values().cloned().collect();
-            listed.sort_by(|a, b| a.name.cmp(&b.name));
+        let listed = seen.listed();
+        if listed != before {
             changed(listed);
         }
     }
     Ok(())
+}
+
+/// The displays Avahi has announced and not taken back.
+#[derive(Default)]
+struct Seen(HashSet<Display>);
+
+impl Seen {
+    fn came(&mut self, display: Display) {
+        self.0.insert(display);
+    }
+
+    fn went(&mut self, display: &Display) {
+        self.0.remove(display);
+    }
+
+    /// Each name once, though Avahi announces a TV on every network that
+    /// reaches it.
+    fn listed(&self) -> Vec<Display> {
+        let mut listed: Vec<Display> = self.0.iter().cloned().collect();
+        listed.sort_by(|a, b| {
+            (&a.name, a.interface, &a.domain).cmp(&(&b.name, b.interface, &b.domain))
+        });
+        listed.dedup_by(|a, b| a.name == b.name);
+        listed
+    }
 }
 
 /// `ResolveService`'s reply: interface, protocol, name, type, domain, host,
@@ -251,6 +269,25 @@ fn stop_projection(name: &str, id: &[u8; 16]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tv_on_two_networks_is_listed_once_until_both_lose_it() {
+        let on = |interface| Display {
+            name: "Living Room".into(),
+            interface,
+            domain: "local".into(),
+        };
+        let mut seen = Seen::default();
+        seen.came(on(2));
+        seen.came(on(3));
+        assert_eq!(seen.listed(), [on(2)]);
+
+        seen.went(&on(2));
+        assert_eq!(seen.listed(), [on(3)]);
+
+        seen.went(&on(3));
+        assert_eq!(seen.listed(), []);
+    }
 
     #[test]
     fn says_the_source_is_ready_on_the_rtsp_port() {

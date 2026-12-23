@@ -32,7 +32,7 @@ use domicile_control::socket::{
     NotInADesktop, PATIENCE as ANSWER_WITHIN, VARIABLE,
 };
 use domicile_control::{ExportTo, Request, Response, SettingsFiles, EXPORT_WITHIN};
-use domicile_launch::agent_lending::{admit, forward_actions, DECIDING_WITHIN};
+use domicile_launch::agent_lending::{admit, forward_actions, DECIDING_WITHIN, STOPPED};
 use domicile_launch::app_entry::app_entry;
 use domicile_launch::build_progress::{bar, heard, Heard as BuilderHeard, Step};
 use domicile_launch::cli::{invocation, CliError, Invocation, Listing, MonitorMode};
@@ -1801,15 +1801,17 @@ fn let_in(
             return Err(why.trim().trim_start_matches("domicile: ").to_string());
         }
     };
-    // Each later line is a change the user made; its output ending is the
-    // user stopping it.
+    // Each later line is a change the user made. Its output ends as it exits,
+    // which says whether the user stopped it.
     let stopped = Arc::new(AtomicBool::new(false));
+    let gone = Arc::new(AtomicBool::new(false));
     let reach = Arc::new(Mutex::new(reach));
     // It runs until the grant is dropped, as this process or its session
     // ends, which closes its stdin and lets the agent go.
     let mut actions = agent.stdin.take().expect("stdin is piped");
     std::thread::spawn({
-        let (stopped, reach) = (Arc::clone(&stopped), Arc::clone(&reach));
+        let (stopped, gone) = (Arc::clone(&stopped), Arc::clone(&gone));
+        let reach = Arc::clone(&reach);
         move || {
             for line in said.lines() {
                 let Ok(changed) = line.map_err(|_| ()).and_then(|line| {
@@ -1820,17 +1822,24 @@ fn let_in(
                 };
                 *reach.lock().unwrap() = changed;
             }
-            stopped.store(true, Ordering::SeqCst);
-            // `--http` outlives many agents; none is left a zombie.
-            let _ = agent.wait();
+            // Waited for also so `--http`, which outlives many agents, leaves
+            // none a zombie.
+            let code = agent.wait().ok().and_then(|exit| exit.code());
+            let ended = if code == Some(STOPPED.into()) {
+                stopped
+            } else {
+                gone
+            };
+            ended.store(true, Ordering::SeqCst);
         }
     });
     Ok(mcp::Grant {
         session,
         reach: Box::new(move || reach.lock().unwrap().clone()),
         stopped: Box::new(move || stopped.load(Ordering::SeqCst)),
+        gone: Box::new(move || gone.load(Ordering::SeqCst)),
         did: Box::new(move |said| {
-            // Gone once the user stopped it, which the next call says.
+            // Gone once it ended, which the next call finds.
             let _ = writeln!(actions, "{}", said.replace('\n', " "));
         }),
     })
@@ -1994,7 +2003,8 @@ fn monitored(name: String, mode: MonitorMode) -> Result<ExitCode, String> {
 
 /// Asks the user to let agent `name` in and prints what they allowed as a
 /// JSON line, then lists each line of stdin as what it did. Ends when stdin
-/// does, which lets it go; fails when the user refuses, or stops it first.
+/// does, which lets it go; fails when the user refuses, or the desktop goes
+/// away, and exits with [`STOPPED`] when the user stops it first.
 fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
     let socket = this_desktop().map_err(|why| why.to_string())?;
     // As long as the user may take to decide.
@@ -2026,14 +2036,20 @@ fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
         .try_clone()
         .map_err(|why| format!("cannot keep the agent in: {why}"))?;
     // Each change the user makes comes as another reach, printed as the
-    // first was; anything else, or a hang-up, is the user stopping it.
+    // first was, and the user stopping it as a refusal. Anything else, or a
+    // hang-up, is the desktop going away.
     std::thread::spawn(move || {
         for line in BufReader::new(told).lines() {
-            let Ok(Response::Agent { reach, session }) = line
+            let (reach, session) = match line
                 .map_err(|_| ())
                 .and_then(|line| serde_json::from_str(&line).map_err(|_| ()))
-            else {
-                break;
+            {
+                Ok(Response::Agent { reach, session }) => (reach, session),
+                Ok(Response::Refused { why }) => {
+                    eprint!("{}", error(err(), &why));
+                    std::process::exit(STOPPED.into());
+                }
+                _ => break,
             };
             let mut stdout = std::io::stdout().lock();
             let _ = writeln!(
@@ -2043,7 +2059,7 @@ fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
             )
             .and_then(|()| stdout.flush());
         }
-        eprint!("{}", error(err(), "the agent was stopped from the desktop"));
+        eprint!("{}", error(err(), "the desktop went away"));
         std::process::exit(1);
     });
     forward_actions(std::io::stdin().lock(), &held)

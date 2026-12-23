@@ -357,7 +357,8 @@ pub enum Request {
     /// Let agent `agent` see and use the desk for as long as the connection
     /// is open, as the user allows in the shell's dialog. Answered with
     /// [`Response::Agent`]; each later line is a [`Request::AgentDid`]. The
-    /// desktop hangs up when the shell stops it. See `domicile agent`.
+    /// desktop answers [`Response::Refused`] and hangs up when the shell stops
+    /// it. See `domicile agent`.
     /// `sign_in` is as in [`domicile_protocol::SystemRequest::Agent`].
     Agent {
         agent: String,

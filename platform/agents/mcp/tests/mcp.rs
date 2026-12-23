@@ -1074,6 +1074,7 @@ fn a_batch_reads_nothing_again_once_the_user_stops_it() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(move || stopped.get()),
+                gone: Box::new(|| false),
                 did: Box::new(|_| {}),
             })
         },
@@ -2234,6 +2235,7 @@ fn reaching(reach: AgentReach) -> (Grant, Rc<RefCell<Vec<String>>>) {
             session: 7,
             reach: Box::new(move || reach.clone()),
             stopped: Box::new(|| false),
+            gone: Box::new(|| false),
             did: Box::new(move |said| told.borrow_mut().push(said.to_string())),
         },
         did,
@@ -2314,11 +2316,110 @@ fn an_agent_the_user_stopped_is_refused() {
             session: 7,
             reach: Box::new(|| AgentReach::Desk),
             stopped: Box::new(|| true),
+            gone: Box::new(|| false),
             did: Box::new(|_| ()),
         })
     });
     let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
     assert!(text.contains("stopped"), "{text}");
+}
+
+#[test]
+fn an_agent_whose_grant_went_without_a_stop_asks_again() {
+    let asked = Cell::new(0);
+    let gone = Rc::new(Cell::new(false));
+    let replies = served_letting(
+        &[
+            call("status", json!({})),
+            call("status", json!({})),
+            call("ask_to_use_desktop", json!({})),
+            call("stop_using_desktop", json!({})),
+        ],
+        |_| {
+            // The compositor goes after each call.
+            gone.set(true);
+            printed("{}")
+        },
+        |_| {
+            asked.set(asked.get() + 1);
+            gone.set(false);
+            let gone = Rc::clone(&gone);
+            Ok(Grant {
+                session: 7,
+                reach: Box::new(|| AgentReach::Desk),
+                stopped: Box::new(|| false),
+                gone: Box::new(move || gone.get()),
+                did: Box::new(|_| {}),
+            })
+        },
+    );
+    for reply in &replies {
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+    }
+    assert_eq!(asked.get(), 3);
+}
+
+#[test]
+fn asking_again_after_the_desktop_restarted_forgets_what_was_read_before() {
+    let gone = Rc::new(Cell::new(false));
+    let replies = served_letting(
+        &[
+            call("app_snapshot", json!({"window": "n1"})),
+            call("ask_to_use_desktop", json!({})),
+            call("app_click", json!({"window": "n1", "ref": ":1.7/w/1"})),
+        ],
+        |_| {
+            gone.set(true);
+            printed("- frame [ref=:1.7/w/1]\n")
+        },
+        |_| {
+            gone.set(false);
+            let gone = Rc::clone(&gone);
+            Ok(Grant {
+                session: 7,
+                reach: Box::new(|| AgentReach::Desk),
+                stopped: Box::new(|| false),
+                gone: Box::new(move || gone.get()),
+                did: Box::new(|_| {}),
+            })
+        },
+    );
+    let text = texts(&replies[2]);
+    assert!(!text.contains("Nothing in the window changed"), "{text}");
+}
+
+#[test]
+fn a_tool_that_could_not_run_answers_why_and_serving_goes_on() {
+    let replies = served(
+        &[
+            call("type_text", json!({"text": "a very long text"})),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}),
+        ],
+        |_| Err(io::ErrorKind::ArgumentListTooLong.into()),
+    );
+    assert_eq!(replies[0]["result"]["isError"], true);
+    let text = texts(&replies[0]);
+    assert!(text.contains("argument list too long"), "{text}");
+    assert_eq!(replies[1]["id"], 2);
+}
+
+#[test]
+fn a_batch_says_which_step_could_not_run() {
+    let replies = served(
+        &[call(
+            "batch",
+            json!({"steps": [
+                {"tool": "status"},
+                {"tool": "type_text", "arguments": {"text": "a very long text"}},
+            ]}),
+        )],
+        |args| match args[0].as_str() {
+            "status" => printed("{}"),
+            _ => Err(io::ErrorKind::ArgumentListTooLong.into()),
+        },
+    );
+    assert_eq!(replies[0]["result"]["isError"], true);
+    assert_eq!(texts(&replies[0]), "1. {}\n2. argument list too long\n");
 }
 
 #[test]
@@ -2342,6 +2443,7 @@ fn a_stopped_agent_asks_again_only_through_ask_to_use_desktop() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(move || stopped),
+                gone: Box::new(|| false),
                 did: Box::new(|_| ()),
             })
         },
@@ -2431,6 +2533,7 @@ fn stop_using_desktop_lets_go_of_the_grant_and_the_next_call_asks_again() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(|| false),
+                gone: Box::new(|| false),
                 did: Box::new(move |_| {
                     let _ = &ends;
                 }),
@@ -2480,6 +2583,7 @@ fn an_agent_that_calls_nothing_for_a_while_lets_go_and_its_next_call_asks_again(
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(|| false),
+                gone: Box::new(|| false),
                 did: Box::new(move |_| {
                     let _ = &ends;
                 }),
@@ -2524,6 +2628,7 @@ fn an_agent_the_user_stopped_is_still_told_so_after_a_while() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(move || stopped.get()),
+                gone: Box::new(|| false),
                 did: Box::new(|_| {}),
             })
         },
@@ -2773,6 +2878,7 @@ fn a_change_the_user_makes_applies_from_the_next_call() {
         session: 7,
         reach: Box::new(move || changing.borrow().clone()),
         stopped: Box::new(|| false),
+        gone: Box::new(|| false),
         did: Box::new(|_| ()),
     });
     let narrowed = Rc::clone(&reach);
@@ -3347,6 +3453,25 @@ fn a_window_tool_naming_no_window_acts_on_the_one_the_agents_keyboard_is_in() {
     });
     assert_eq!(replies[0]["result"]["isError"], false);
     assert_eq!(ran[1], ["accessibility", "--window", "n2"]);
+}
+
+#[test]
+fn a_batch_naming_no_window_answers_what_changed_in_the_agents() {
+    let replies = served(
+        &[call(
+            "batch",
+            json!({"steps": [{"tool": "app_click", "arguments": {"ref": ":1.7/w/1"}}]}),
+        )],
+        |args: &[String]| match args[0].as_str() {
+            "list-windows" => printed(
+                r#"[{"id": "n2", "kind": "native", "title": "Editor", "app": null, "pid": 5, "size": null, "focused": false, "urgent": false, "focused_by": "agent-7", "url": null, "private": false, "engine_id": null}]"#,
+            ),
+            _ => printed("[frame] Editor :1.7/w/1\n"),
+        },
+    );
+    assert_eq!(replies[0]["result"]["isError"], false);
+    let text = texts(&replies[0]);
+    assert!(text.contains("In n2: "), "{text}");
 }
 
 #[test]

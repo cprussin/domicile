@@ -1,9 +1,11 @@
 //! Tests for reading native windows' accessibility trees and acting on them.
 
 use std::collections::HashMap;
+use std::os::unix::net::UnixStream;
 
 use domicile_atspi::{
-    act_on, lists, outline, state, window, Accessible, Act, Described, Element, MOST,
+    act_on, lists, outline, state, window, Accessible, Act, AtSpi, Described, Element, Unreadable,
+    MOST,
 };
 
 /// An accessibility bus held in memory.
@@ -13,6 +15,8 @@ struct Bus {
     processes: HashMap<String, u32>,
     children: HashMap<Element, Vec<Element>>,
     described: HashMap<Element, Described>,
+    /// Elements whose children can't be listed, and why.
+    unlisted: HashMap<Element, Unreadable>,
     acted: Vec<(Element, Act)>,
 }
 
@@ -26,14 +30,17 @@ impl Accessible for Bus {
             .copied()
             .ok_or_else(|| format!("no {bus}"))
     }
-    fn children(&mut self, element: &Element) -> Result<Vec<Element>, String> {
-        Ok(self.children.get(element).cloned().unwrap_or_default())
+    fn children(&mut self, element: &Element) -> Result<Vec<Element>, Unreadable> {
+        match self.unlisted.get(element) {
+            Some(why) => Err(why.clone()),
+            None => Ok(self.children.get(element).cloned().unwrap_or_default()),
+        }
     }
-    fn describe(&mut self, element: &Element) -> Result<Described, String> {
+    fn describe(&mut self, element: &Element) -> Result<Described, Unreadable> {
         self.described
             .get(element)
             .cloned()
-            .ok_or_else(|| format!("no {}", element.reference()))
+            .ok_or_else(|| Unreadable::Element(format!("no {}", element.reference())))
     }
     fn act(&mut self, element: &Element, act: &Act) -> Result<(), String> {
         self.acted.push((element.clone(), act.clone()));
@@ -199,6 +206,91 @@ fn an_outline_lists_an_element_by_its_ref_not_by_what_it_says() {
     for unlisted in [":1.7/w/2", ":1.7/w/1/hidden", ":1.7/w", ""] {
         assert!(!lists(&outline, unlisted), "{unlisted}");
     }
+}
+
+#[test]
+fn an_outline_leaves_out_an_element_gone_since_it_was_listed() {
+    let mut bus = editor();
+    bus.described.remove(&at(":1.7", "/w/1/save"));
+    assert_eq!(
+        outline(&mut bus, &at(":1.7", "/w/1")),
+        Ok("\
+- frame \"notes.txt\" [ref=:1.7/w/1]
+  - text [ref=:1.7/w/1/text] text=\"hello\" focused
+  - password text \"Password\" [ref=:1.7/w/1/password]
+"
+        .to_string())
+    );
+    assert_eq!(
+        outline(&mut bus, &at(":1.7", "/w/1/save")),
+        Err("no :1.7/w/1/save".to_string())
+    );
+}
+
+#[test]
+fn an_outline_says_where_children_cant_be_listed() {
+    let mut bus = editor();
+    let save = at(":1.7", "/w/1/save");
+    bus.unlisted.insert(
+        save,
+        Unreadable::Element("70000 children exceed the maximum".to_string()),
+    );
+    assert_eq!(
+        outline(&mut bus, &at(":1.7", "/w/1")),
+        Ok("\
+- frame \"notes.txt\" [ref=:1.7/w/1]
+  - push button \"Save\" [ref=:1.7/w/1/save]
+    … its children can't be listed: 70000 children exceed the maximum
+  - text [ref=:1.7/w/1/text] text=\"hello\" focused
+  - password text \"Password\" [ref=:1.7/w/1/password]
+"
+        .to_string())
+    );
+}
+
+#[test]
+fn an_outline_ends_once_its_app_stops_answering() {
+    let mut bus = editor();
+    bus.unlisted.insert(
+        at(":1.7", "/w/1/save"),
+        Unreadable::Unanswered("the app is not answering".to_string()),
+    );
+    assert_eq!(
+        outline(&mut bus, &at(":1.7", "/w/1")),
+        Err("the app is not answering".to_string())
+    );
+}
+
+/// An app whose main loop is stuck.
+struct Frozen;
+
+#[zbus::interface(name = "org.a11y.atspi.Accessible")]
+impl Frozen {
+    async fn get_children(&self) -> Vec<(String, zbus::OwnedObjectPath)> {
+        std::future::pending().await
+    }
+}
+
+#[test]
+fn an_app_that_never_answers_is_said_not_waited_for() {
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    let app = std::thread::spawn(move || {
+        zbus::block_on(
+            zbus::connection::Builder::unix_stream(theirs)
+                .server(zbus::Guid::generate())
+                .p2p()
+                .serve_at("/w/1", Frozen)
+                .build(),
+        )
+        .unwrap()
+    });
+    let mut bus = AtSpi::over(zbus::connection::Builder::unix_stream(ours).p2p()).unwrap();
+    let _app = app.join().unwrap();
+
+    let Err(Unreadable::Unanswered(why)) = bus.children(&at(":1.7", "/w/1")) else {
+        panic!("a frozen app answered");
+    };
+    assert!(why.contains(":1.7 is not answering"), "{why}");
 }
 
 #[test]
