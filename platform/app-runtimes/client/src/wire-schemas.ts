@@ -533,6 +533,31 @@ export const assistantAccountSchema = z.union([
   }),
 ]);
 
+/** Whose choice the shell a desktop serves is. */
+export const trialStateSchema = z.enum(["configured", "trying", "kept"]);
+
+/**
+ * The shell a desktop serves and what going back would serve, each by a name
+ * for a person to read.
+ */
+export const shellTrialSchema = z.object({
+  back_to: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  shell: z.string(),
+  state: trialStateSchema,
+});
+
+/** A desktop the assistant wrote. */
+export const madeDesktopSchema = z.object({
+  name: z.string(),
+  picture: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
 /** The host's answer to one request, beside the request's `id`. */
 export const appReplySchema = z.union([
   z.object({
@@ -688,6 +713,15 @@ export const appReplySchema = z.union([
       .string()
       .nullish()
       .transform((value) => value ?? undefined),
+  }),
+  shellTrialSchema.extend(
+    z.object({
+      type: z.literal("shell_trial"),
+    }).shape,
+  ),
+  z.object({
+    desktops: z.array(madeDesktopSchema),
+    type: z.literal("made_desktops"),
   }),
   z.object({
     type: z.literal("refused"),

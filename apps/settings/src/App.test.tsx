@@ -26,6 +26,7 @@ import type {
   InstalledThemes,
   KnownAgents,
   KnownShell,
+  MadeDesktop,
   Monitor,
   SettingsFiles,
   ShellTrial,
@@ -219,6 +220,7 @@ const renderApp = async (
     monitors,
     options,
     profiles,
+    madeDesktops,
     refuse,
     shells,
     sitePrivacy,
@@ -228,6 +230,8 @@ const renderApp = async (
     webAgents,
     writable = true,
   }: {
+    /** The desktops the assistant wrote; none by default. */
+    madeDesktops?: MadeDesktop[];
     /** The desktop's shell; Manganese by default. */
     trial?: ShellTrial;
     /** Reads the shell gallery. */
@@ -278,6 +282,7 @@ const renderApp = async (
     flags: structuredClone(flags),
     heldKeys,
     installed: structuredClone(installed),
+    madeDesktops,
     media: structuredClone(MEDIA),
     monitors,
     profiles: structuredClone(profiles),
@@ -3151,6 +3156,39 @@ describe(App, () => {
       expect(
         await within(await desktop()).findByText("Manganese"),
       ).toBeInTheDocument();
+    });
+
+    it("lists the desktops the assistant made, with no connection too", async () => {
+      const { host, user } = await renderApp("Shells", {
+        gallery: () => Promise.reject(new Error("offline")),
+        madeDesktops: [
+          { name: "rainy-library", picture: "data:image/png;base64,cG5n" },
+          { name: "harbor", picture: undefined },
+        ],
+      });
+      await screen.findByText("Couldn't load the shells");
+      const made = within(
+        await screen.findByRole("region", { name: "Desktops you made" }),
+      );
+      expect(made.getByText("Rainy library")).toBeInTheDocument();
+      const [files] = made.getAllByRole("button", { name: "Show files" });
+      const [, harbor] = made.getAllByRole("button", { name: "Try it" });
+      if (files === undefined || harbor === undefined) {
+        throw new Error("each desktop has both buttons");
+      }
+      await user.click(files);
+      expect(host.foldersOpened).toEqual(["rainy-library"]);
+      await user.click(harbor);
+      expect(host.tried).toEqual(["harbor"]);
+      expect(
+        await within(await desktop()).findByText(/the card on your screen/),
+      ).toBeInTheDocument();
+    });
+
+    it("has no list of made desktops before the first", async () => {
+      await renderApp("Shells");
+      await screen.findByRole("button", { name: /Harbor/ });
+      expect(screen.queryByText("Desktops you made")).toBeNull();
     });
 
     it("opens its code in a browser window", async () => {

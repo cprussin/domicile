@@ -55,6 +55,7 @@ use domicile_control::{
     site_privacy::{SitePrivacy, SitePrivacyChange},
     {ExportTo, Request, Response, SettingsFiles, ShellTrial},
 };
+use domicile_host::made_desktops;
 use domicile_mcp::web::WebStatus;
 use domicile_mcp::SignedIn;
 use domicile_protocol::{
@@ -108,9 +109,11 @@ pub struct Host<'a> {
     pub sign_out_assistant: &'a dyn Fn() -> Result<(), String>,
     /// Opens a folder as `domicile open` does.
     pub open: &'a dyn Fn(&Path) -> Result<(), String>,
-    /// Builds a package, named with its version, and has the desktop try it,
-    /// as `domicile try-shell` does.
+    /// Builds a package, named with its version, or a desktop's entry, and has
+    /// the desktop try it, as `domicile try-shell` does.
     pub try_shell: &'a dyn Fn(&str) -> Result<(), String>,
+    /// Where the desktops the assistant wrote are, if there is a home.
+    pub desktops: Option<&'a Path>,
     /// Where History's import looks and writes, if there is a home.
     pub imports: Option<&'a ImportPlaces>,
     pub now: &'a dyn Fn() -> SystemTime,
@@ -329,6 +332,15 @@ enum AppRequest {
         version: String,
     },
     LeaveShell,
+    /// The desktops the assistant wrote.
+    MadeDesktops,
+    TryMadeDesktop {
+        name: String,
+    },
+    /// Opens the folder a desktop's files are in.
+    OpenMadeDesktop {
+        name: String,
+    },
 }
 
 /// Which file a write replaces.
@@ -449,6 +461,9 @@ enum AppReply {
     },
     /// The desktop's shell, after the request.
     ShellTrial(ShellTrial),
+    MadeDesktops {
+        desktops: Vec<MadeDesktop>,
+    },
     /// The host could not do the request, and why.
     Refused {
         why: String,
@@ -473,6 +488,14 @@ struct HostFile {
     text: String,
     /// Whether this user may write it.
     writable: bool,
+}
+
+/// A desktop the assistant wrote.
+#[derive(Serialize, JsonSchema)]
+struct MadeDesktop {
+    name: String,
+    /// A picture of it as a `data:` URL, or none before it was first shown.
+    picture: Option<String>,
 }
 
 /// An installed extension with its icon, which a page's sandbox cannot read
@@ -837,6 +860,26 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
             trial(host, &Request::ShellTrial)
         }
         AppRequest::LeaveShell => trial(host, &Request::LeaveShell),
+        AppRequest::MadeDesktops => {
+            let desktops = made_desktops(host)?
+                .into_iter()
+                .map(|(name, project)| MadeDesktop {
+                    name,
+                    picture: icon_data_url(&project.join(made_desktops::PICTURE), host),
+                })
+                .collect();
+            Ok(AppReply::MadeDesktops { desktops })
+        }
+        AppRequest::TryMadeDesktop { name } => {
+            let entry = made_desktop(host, &name)?.join(made_desktops::ENTRY);
+            let entry = entry.to_str().ok_or("its path is not text")?;
+            (host.try_shell)(entry)?;
+            trial(host, &Request::ShellTrial)
+        }
+        AppRequest::OpenMadeDesktop { name } => {
+            (host.open)(&made_desktop(host, &name)?)?;
+            Ok(AppReply::Opened)
+        }
     }
 }
 
@@ -871,6 +914,28 @@ fn overrides(host: &Host, request: &Request) -> Result<AppReply, String> {
         Response::ConfigOverrides { overrides } => Ok(AppReply::ConfigOverrides { overrides }),
         other => Err(refusal_or_surprise(other)),
     }
+}
+
+/// The desktops the assistant wrote, and their projects.
+fn made_desktops(host: &Host) -> Result<Vec<(String, PathBuf)>, String> {
+    let Some(directory) = host.desktops else {
+        return Ok(Vec::new());
+    };
+    let names = made_desktops::names(directory)
+        .map_err(|why| format!("cannot read {}: {why}", directory.display()))?;
+    Ok(names
+        .into_iter()
+        .map(|name| (name.clone(), directory.join(name)))
+        .collect())
+}
+
+/// The project of the desktop `name`. Only one in the list, so an app can't
+/// name a file elsewhere.
+fn made_desktop(host: &Host, name: &str) -> Result<PathBuf, String> {
+    made_desktops(host)?
+        .into_iter()
+        .find_map(|(listed, project)| (listed == name).then_some(project))
+        .ok_or_else(|| format!("there is no desktop named {name}"))
 }
 
 /// The desktop's shell after `request`.

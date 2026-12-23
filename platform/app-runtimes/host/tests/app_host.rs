@@ -1245,6 +1245,8 @@ struct Fake {
     system_keyboard: Option<SystemKeyboard>,
     cursor_dirs: Vec<PathBuf>,
     opened: RefCell<Vec<PathBuf>>,
+    /// Where the desktops the assistant wrote are.
+    desktops: Option<PathBuf>,
     /// Each shell `domicile try-shell` was run with.
     tried: RefCell<Vec<String>>,
     /// Why `domicile try-shell` fails, if it does.
@@ -1273,6 +1275,7 @@ impl Fake {
             system_keyboard: None,
             cursor_dirs: Vec::new(),
             opened: RefCell::new(Vec::new()),
+            desktops: None,
             tried: RefCell::new(Vec::new()),
             broken: None,
         }
@@ -1517,7 +1520,7 @@ impl Fake {
                 },
                 read_bytes: &|path| match path.to_str() {
                     Some(ICON) => Ok(vec![0x89, b'P', b'N', b'G']),
-                    _ => Err(std::io::Error::from(std::io::ErrorKind::NotFound)),
+                    _ => std::fs::read(path),
                 },
                 home: Some(Path::new("/home/me")),
                 choose_folder: &|| Ok(self.chosen.clone()),
@@ -1549,6 +1552,7 @@ impl Fake {
                     self.tried.borrow_mut().push(shell.to_string());
                     self.broken.clone().map_or(Ok(()), Err)
                 },
+                desktops: self.desktops.as_deref(),
                 imports: None,
                 now: &|| panic!("only an import asks the time"),
                 tell: &|_| panic!("only an import tells the app of an event"),
@@ -1656,6 +1660,46 @@ fn only_a_package_at_a_version_can_be_tried() {
         assert_eq!(reply["type"], "refused", "{package}@{version}: {reply}");
     }
     assert!(host.tried.take().is_empty());
+}
+
+#[test]
+fn desktops_the_assistant_wrote_are_listed_tried_and_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["rainy-library", "harbor"] {
+        std::fs::create_dir(dir.path().join(name)).unwrap();
+        std::fs::write(dir.path().join(name).join("package.json"), "{}").unwrap();
+    }
+    std::fs::write(dir.path().join("harbor/picture.png"), "png").unwrap();
+    std::fs::create_dir(dir.path().join("not-one")).unwrap();
+    let mut host = a_host(FILES.clone());
+    assert_eq!(
+        host.answer(&json!({"id": 36, "type": "made_desktops"})),
+        json!({"id": 36, "type": "made_desktops", "desktops": []})
+    );
+
+    host.desktops = Some(dir.path().to_path_buf());
+    assert_eq!(
+        host.answer(&json!({"id": 37, "type": "made_desktops"})),
+        json!({"id": 37, "type": "made_desktops", "desktops": [
+            {"name": "harbor", "picture": "data:image/png;base64,cG5n"},
+            {"name": "rainy-library", "picture": null},
+        ]})
+    );
+    let reply = host.answer(&json!({"id": 38, "type": "try_made_desktop", "name": "harbor"}));
+    assert_eq!(reply["type"], "shell_trial");
+    let entry = dir.path().join("harbor/src/index.tsx");
+    assert_eq!(host.tried.take(), [entry.to_str().unwrap()]);
+    host.answer(&json!({"id": 39, "type": "open_made_desktop", "name": "harbor"}));
+    assert_eq!(host.opened.take(), [dir.path().join("harbor")]);
+
+    for name in ["../harbor", "", "not-one", "/etc", "harbor/src"] {
+        for ask in ["try_made_desktop", "open_made_desktop"] {
+            let reply = host.answer(&json!({"id": 40, "type": ask, "name": name}));
+            assert_eq!(reply["type"], "refused", "{ask} {name:?}: {reply}");
+        }
+    }
+    assert!(host.tried.take().is_empty());
+    assert!(host.opened.take().is_empty());
 }
 
 #[test]

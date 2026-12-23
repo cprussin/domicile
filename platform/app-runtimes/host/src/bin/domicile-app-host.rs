@@ -29,6 +29,7 @@ use domicile_control::framed_json::{read_message, write_message};
 use domicile_control::history::CLEAR_WITHIN;
 use domicile_control::socket::{ask, listen, this_desktop, PATIENCE};
 use domicile_control::{Request, Response, EXPORT_WITHIN};
+use domicile_host::made_desktops;
 use domicile_host::system_keyboard::system_keyboard;
 use domicile_protocol::WatchTopic;
 use domicile_xdg::base_dirs::BaseDir;
@@ -80,6 +81,8 @@ fn run() -> Result<(), String> {
     let user_dirs = domicile_xdg::base_dirs::home(BaseDir::Config, &env)
         .and_then(|config| std::fs::read_to_string(config.join("user-dirs.dirs")).ok());
     let downloads = domicile_app_host::downloads(&env, user_dirs.as_deref(), home.as_deref());
+    let desktops = domicile_xdg::base_dirs::home(BaseDir::Data, &env)
+        .map(|data| made_desktops::directory(&data));
     let imports = import_places(&env, home.as_deref());
     let icon_dirs: Vec<PathBuf> = domicile_xdg::data_dirs::data_dirs(&env)
         .into_iter()
@@ -151,6 +154,7 @@ fn run() -> Result<(), String> {
                     _ => Err(said.strip_prefix("error: ").unwrap_or(said).to_string()),
                 }
             },
+            desktops: desktops.as_deref(),
             imports: imports.as_ref(),
             now: &SystemTime::now,
             tell: &|event| say(&output, &event_message(event)),

@@ -39,7 +39,10 @@ impl Tries for Screen {
     fn try_out(&self, project: &Path) -> Result<Tried, String> {
         match look(project).contains("oops") {
             true => Err("line 1: oops".into()),
-            false => Ok(Tried::default()),
+            false => Ok(Tried {
+                errors: Vec::new(),
+                picture: stand_ins::picture(),
+            }),
         }
     }
 

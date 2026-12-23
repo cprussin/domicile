@@ -53,7 +53,7 @@ Reading the clipboard's history, recording the screen or starting any program no
 - The card takes changes too, from a program that makes them: type what should be different, stop it, or undo the last one. [Trying a shell](architecture/TRYING-A-SHELL.md)
 [Commands](CLI.md) · [Design](architecture/TRYING-A-SHELL.md)
 ### Describe a desktop, and get it
-Tell the assistant what you want your desktop to look like. It writes one, tests it out of sight, and shows it to you with your windows still open. Then type what to change on its card. [Making a desktop](ASSISTANT.md#making-a-desktop)
+Tell the assistant what you want your desktop to look like. It writes one, tests it out of sight, and shows it to you with your windows still open. Then type what to change on its card. Settings lists the ones you made, to go back to later. [Making a desktop](ASSISTANT.md#making-a-desktop)
 - `"installs": false` under `domicile` in a shell's `package.json` stops its build from installing anything. [Packaging](SHELL-PACKAGING.md#distributing)
 ### Lock screens
 - **Breaking:** a lock screen no longer gets the keys that type the passphrase; Domicile takes them. Draw it from `session.passphraseLength` and `session.checkingPassphrase`, or `usePassphrase()` in React, and call `session.unlock()` to offer it. [Drawing the lock screen](SHELL-IDLE-AND-LOCK.md#drawing-the-lock-screen)

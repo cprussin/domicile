@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Report } from "./config-editor";
 import type { SettingsHost, ShellTrial } from "./host";
 
-type Asked = "back" | "try";
+type Asked = "back" | "try" | { made: string };
 
 /**
  * The desktop's shell and what changes it. `busy` is the change under way:
@@ -46,6 +46,11 @@ export const useShellTrial = (host: SettingsHost, report: Report) => {
       change("back", "Couldn't go back", host.leaveShell);
     },
     trial,
+    tryMade: (name: string) => {
+      change({ made: name }, "Couldn't switch to this desktop", () =>
+        host.tryMadeDesktop(name),
+      );
+    },
     tryShell: (name: string, version: string) => {
       change("try", "Couldn't try this shell", () =>
         host.tryShell(name, version),

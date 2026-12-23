@@ -109,7 +109,8 @@ see it, and shows it to them. Its tools for that, beside the desk's:
 | `show_desktop` | [Tries it](architecture/TRYING-A-SHELL.md) on the user's desk, with their windows open. |
 
 - Each is a shell of its own in `~/.local/share/domicile/desktops/`, which
-  `domicile` runs like any other.
+  `domicile` runs like any other. Settings lists them under Shells, with the
+  picture taken when each was last shown.
 - **Changes** the user types on the card over it start a turn with these tools
   alone, for that desktop alone. Showing the result asks nothing.
   - The user sees whole changes only: when one fails or they press **Stop**, its

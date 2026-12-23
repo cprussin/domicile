@@ -24,7 +24,9 @@ not in the Extensions page or any extension list.
   `domicile-settings shells/<shell>` opens one. Its **Try it** switches the desk
   to it until the user keeps it or goes back
   ([TRYING-A-SHELL.md](architecture/TRYING-A-SHELL.md)). Domicile's own card has
-  Keep and Back, and the page has Back once a shell is kept.
+  Keep and Back, and the page has Back once a shell is kept. Above them are the
+  desktops [the assistant made](ASSISTANT.md#making-a-desktop), each with **Try
+  it** and **Show files**.
 - **Config pages:** Appearance, Displays, Keyboard, Touchpad & mouse,
   Power & lock, Apps, Privacy and Desktop options change the config
   ([SHELL-CONFIG.md](SHELL-CONFIG.md)). A change is written to the file as soon

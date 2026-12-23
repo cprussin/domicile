@@ -791,6 +791,39 @@
           ]
         },
         {
+          "description": "The desktop's shell, after the request.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "shell_trial"
+            }
+          },
+          "$ref": "#/$defs/ShellTrial",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "desktops": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/MadeDesktop"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "made_desktops"
+            }
+          },
+          "required": [
+            "type",
+            "desktops"
+          ]
+        },
+        {
           "description": "The host could not do the request, and why.",
           "type": "object",
           "properties": {
@@ -1612,6 +1645,98 @@
           "required": [
             "type"
           ]
+        },
+        {
+          "description": "Whether the desktop's shell is the configured one, on trial or kept.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "shell_trial"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Try an npm package's shell. Only an exact version, so what runs is the\none the user read about.",
+          "type": "object",
+          "properties": {
+            "package": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "try_shell"
+            },
+            "version": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "package",
+            "version"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "leave_shell"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "The desktops the assistant wrote.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "made_desktops"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "try_made_desktop"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ]
+        },
+        {
+          "description": "Opens the folder a desktop's files are in.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "open_made_desktop"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ]
         }
       ]
     },
@@ -2363,6 +2488,26 @@
         "pinned"
       ]
     },
+    "MadeDesktop": {
+      "description": "A desktop the assistant wrote.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "picture": {
+          "description": "A picture of it as a `data:` URL, or none before it was first shown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "picture"
+      ]
+    },
     "MediaDevice": {
       "description": "One camera or microphone.",
       "type": "object",
@@ -2788,6 +2933,28 @@
         }
       ]
     },
+    "ShellTrial": {
+      "description": "The shell a desktop serves and what going back would serve, each by a name\nfor a person to read.",
+      "type": "object",
+      "properties": {
+        "back_to": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shell": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/$defs/TrialState"
+        }
+      },
+      "required": [
+        "state",
+        "shell"
+      ]
+    },
     "ShownExtension": {
       "description": "An installed extension with its icon, which a page's sandbox cannot read\nfrom its file.",
       "type": "object",
@@ -3162,6 +3329,26 @@
       "enum": [
         "config",
         "shell"
+      ]
+    },
+    "TrialState": {
+      "description": "Whose choice the shell a desktop serves is.",
+      "oneOf": [
+        {
+          "description": "The config's, or the command line's.",
+          "type": "string",
+          "const": "configured"
+        },
+        {
+          "description": "The user is trying it.",
+          "type": "string",
+          "const": "trying"
+        },
+        {
+          "description": "The user tried it and kept it in place of the configured one.",
+          "type": "string",
+          "const": "kept"
+        }
       ]
     },
     "WebStatus": {

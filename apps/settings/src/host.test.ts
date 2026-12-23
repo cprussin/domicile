@@ -618,6 +618,43 @@ describe(spawnedHost, () => {
       }
     });
 
+    it("lists, tries and opens the desktops the assistant wrote", async () => {
+      const { asked, host, hosts } = await started((host) =>
+        host.madeDesktops(),
+      );
+      hosts[0]?.answer({
+        desktops: [{ name: "harbor", picture: null }],
+        id: 1,
+        type: "made_desktops",
+      });
+      expect(await asked).toEqual([{ name: "harbor", picture: undefined }]);
+
+      const trying = host.tryMadeDesktop("harbor");
+      await settled();
+      expect(hosts[0]?.sent.at(-1)).toEqual({
+        id: 2,
+        name: "harbor",
+        type: "try_made_desktop",
+      });
+      hosts[0]?.answer({
+        id: 2,
+        shell: "Harbor",
+        state: "trying",
+        type: "shell_trial",
+      });
+      expect((await trying).state).toBe("trying");
+
+      const opened = host.openMadeDesktop("harbor");
+      await settled();
+      expect(hosts[0]?.sent.at(-1)).toEqual({
+        id: 3,
+        name: "harbor",
+        type: "open_made_desktop",
+      });
+      hosts[0]?.answer({ id: 3, type: "opened" });
+      await opened;
+    });
+
     it("saves the logs and opens Downloads", async () => {
       const { asked, host, hosts } = await started((host) =>
         host.exportLogs(false),

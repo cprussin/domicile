@@ -14,11 +14,12 @@ use domicile_assistant::service::{self, Assistant};
 use domicile_assistant::showing::{self, Showing};
 use domicile_assistant::talk::{End, Purpose, Talk};
 use domicile_assistant::tryout::TryOut;
+use domicile_host::made_desktops;
 use domicile_xdg::base_dirs::{home, process_env, BaseDir};
 
 fn main() -> Result<(), zbus::Error> {
     let bus = zbus::block_on(zbus::Connection::session())?;
-    let desktops = Desktops::at(in_home(BaseDir::Data).join("domicile/desktops"));
+    let desktops = Desktops::at(made_desktops::directory(&in_home(BaseDir::Data)));
     let (asks, asked) = mpsc::channel();
     let showing = Showing::new(Arc::new(domicile), desktops.clone(), asks);
     let talk = Talk::new(

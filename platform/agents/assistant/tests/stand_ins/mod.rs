@@ -14,6 +14,7 @@ use domicile_assistant::desk::{Outcome, Step, Works};
 use domicile_assistant::http::Endpoints;
 use domicile_assistant::keyring::Keyring;
 use domicile_assistant::Failure;
+use domicile_host::screenshot;
 
 /// How long anything a test waits for gets.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -258,6 +259,15 @@ impl Works for Tools {
             failed: false,
         })
     }
+}
+
+/// A PNG of a gray desktop.
+pub fn picture() -> Vec<u8> {
+    screenshot::encode(&screenshot::Shot {
+        width: 2,
+        height: 1,
+        bgra: vec![128; 8],
+    })
 }
 
 /// The model saying `text`.

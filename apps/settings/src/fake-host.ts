@@ -15,6 +15,7 @@ import type {
   InstalledThemes,
   KnownAgents,
   KnownShell,
+  MadeDesktop,
   MediaDevices,
   Monitor,
   SettingsFiles,
@@ -72,6 +73,8 @@ export type FakeHostState = {
   historySources?: HistorySource[] | undefined;
   /** Whether the shell has a tour; it has none by default. */
   tour?: boolean | undefined;
+  /** The desktops the assistant wrote; none by default. */
+  madeDesktops?: MadeDesktop[] | undefined;
   /** The desktop's shell; Manganese, as configured, by default. */
   trial?: ShellTrial | undefined;
   /** The reason every write is refused, if any. */
@@ -117,7 +120,9 @@ export const fakeHost = (initial: FakeHostState) => {
   const imported: string[] = [];
   /** How many times Downloads was opened. */
   const downloadsOpened = { times: 0 };
-  /** Each shell tried, by its package and version. */
+  /** Each made desktop whose folder was opened. */
+  const foldersOpened: string[] = [];
+  /** Each shell tried, by its package and version, or a made one's name. */
   const tried: string[] = [];
   const trial = (): ShellTrial =>
     state.trial ?? {
@@ -260,6 +265,8 @@ export const fakeHost = (initial: FakeHostState) => {
       }
       return Promise.resolve(id);
     },
+    madeDesktops: () =>
+      Promise.resolve(structuredClone(state.madeDesktops ?? [])),
     mediaDevices: () => Promise.resolve(structuredClone(state.media)),
     monitors: () => Promise.resolve(structuredClone(state.monitors ?? [])),
     onChange: (listener) => {
@@ -270,6 +277,10 @@ export const fakeHost = (initial: FakeHostState) => {
     },
     openDownloads: () => {
       downloadsOpened.times += 1;
+      return Promise.resolve();
+    },
+    openMadeDesktop: (name) => {
+      foldersOpened.push(name);
       return Promise.resolve();
     },
     openUrl: (url) => {
@@ -485,6 +496,12 @@ export const fakeHost = (initial: FakeHostState) => {
         structuredClone(state.themes ?? { cursors: [], icons: [] }),
       ),
     tourOffered: () => Promise.resolve(state.tour ?? false),
+    tryMadeDesktop: (name) => {
+      tried.push(name);
+      return state.refuse === undefined
+        ? onTrial({ backTo: trial().shell, shell: name, state: "trying" })
+        : Promise.reject(new Error(state.refuse));
+    },
     tryShell: (name, version) => {
       tried.push(`${name}@${version}`);
       return state.refuse === undefined
@@ -526,6 +543,7 @@ export const fakeHost = (initial: FakeHostState) => {
     configured,
     downloadsOpened,
     exported,
+    foldersOpened,
     host,
     imported,
     loaded,

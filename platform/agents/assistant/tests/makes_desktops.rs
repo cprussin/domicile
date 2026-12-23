@@ -9,6 +9,7 @@ use std::process::Command;
 use std::rc::Rc;
 use std::sync::{mpsc, Arc};
 
+use base64::prelude::{Engine, BASE64_STANDARD};
 use serde_json::{json, Value};
 
 use domicile_assistant::desk::{Kind, Outcome, Step, Works};
@@ -71,7 +72,7 @@ fn bench_for(goes: Result<Tried, String>, job: impl FnOnce(Tools) -> Job<Tools>)
 fn fine() -> Result<Tried, String> {
     Ok(Tried {
         errors: Vec::new(),
-        picture: b"png".to_vec(),
+        picture: stand_ins::picture(),
     })
 }
 
@@ -178,7 +179,11 @@ fn trying_answers_a_picture_and_what_went_wrong() {
     assert!(said(&outcome).contains("no errors"));
     assert_eq!(
         outcome.content[1],
-        json!({"type": "image", "mimeType": "image/png", "data": "cG5n"})
+        json!({
+            "type": "image",
+            "mimeType": "image/png",
+            "data": BASE64_STANDARD.encode(stand_ins::picture()),
+        })
     );
 
     let mut errs = bench(Ok(Tried {
@@ -217,6 +222,9 @@ fn a_desktop_is_shown_once_it_ran_as_it_is_and_the_user_says_yes() {
         *bench.shown.borrow(),
         [bench.home.path().join("desktops/harbor")]
     );
+    // For Settings' list.
+    let picture = bench.home.path().join("desktops/harbor/picture.png");
+    assert!(std::fs::read(picture).unwrap().starts_with(b"\x89PNG"));
 
     bench.writes();
     assert_eq!(

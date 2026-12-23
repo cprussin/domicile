@@ -155,6 +155,9 @@ export type ShellTrial = {
   state: Reply<"shell_trial">["state"];
 };
 
+/** A desktop the assistant wrote, and a picture of it once it was shown. */
+export type MadeDesktop = { name: string; picture: string | undefined };
+
 /** A camera or microphone. */
 export type MediaDevice = Reply<"media_devices">["cameras"][number];
 
@@ -414,6 +417,12 @@ export type SettingsHost = {
   tryShell: (name: string, version: string) => Promise<ShellTrial>;
   /** Goes back from the shell the user kept. */
   leaveShell: () => Promise<ShellTrial>;
+  /** The desktops the assistant wrote. */
+  madeDesktops: () => Promise<MadeDesktop[]>;
+  /** {@link tryShell} for one of them. */
+  tryMadeDesktop: (name: string) => Promise<ShellTrial>;
+  /** Opens the folder one of them is in. */
+  openMadeDesktop: (name: string) => Promise<void>;
   /** Calls `listener` when a file changes on disk. Returns an unsubscribe. */
   onChange: (listener: () => void) => () => void;
 };
@@ -560,6 +569,10 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
       );
       return reply.extension;
     },
+    madeDesktops: async () => {
+      const reply = await ask({ type: "made_desktops" }, "made_desktops");
+      return reply.desktops;
+    },
     mediaDevices: async () => {
       const reply = await ask({ type: "media_devices" }, "media_devices");
       return { cameras: reply.cameras, microphones: reply.microphones };
@@ -577,6 +590,9 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
     },
     openDownloads: async () => {
       await ask({ type: "open_downloads" }, "opened");
+    },
+    openMadeDesktop: async (name) => {
+      await ask({ name, type: "open_made_desktop" }, "opened");
     },
     openUrl: async (url) => {
       await ask({ type: "open_url", url }, "opened");
@@ -695,6 +711,8 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
       const reply = await ask({ type: "tour_offered" }, "tour_offered");
       return reply.offered;
     },
+    tryMadeDesktop: async (name) =>
+      trialOf(await ask({ name, type: "try_made_desktop" }, "shell_trial")),
     tryShell: async (name, version) =>
       trialOf(
         await ask({ package: name, type: "try_shell", version }, "shell_trial"),

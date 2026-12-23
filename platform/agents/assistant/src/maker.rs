@@ -1,9 +1,10 @@
 //! The tools that make a desktop, beside the desk's own.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use base64::prelude::{Engine, BASE64_STANDARD};
+use domicile_host::screenshot;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -14,6 +15,12 @@ use crate::guide;
 use crate::showing::Showing;
 use crate::tryout::Tries;
 use crate::Failure;
+
+/// The size of the pictures Settings shows, for a dense screen.
+const LONGEST_SIDE: u32 = 480;
+
+/// The most pixels a hidden desk's picture has, with room to spare.
+const MOST_PIXELS: u64 = 4_000_000;
 
 /// What the model works on.
 pub enum Job<W> {
@@ -31,8 +38,9 @@ pub struct Maker<W, T> {
     desktops: Desktops,
     showing: Arc<Showing>,
     guide: String,
-    /// The desktops that ran as they are now. Only those are shown.
-    ran: BTreeSet<String>,
+    /// The desktops that ran as they are now, and their pictures. Only those
+    /// are shown.
+    ran: BTreeMap<String, Vec<u8>>,
 }
 
 #[derive(Deserialize)]
@@ -79,7 +87,7 @@ impl<W: Works, T: Tries> Maker<W, T> {
             desktops,
             showing,
             guide,
-            ran: BTreeSet::new(),
+            ran: BTreeMap::new(),
         }
     }
 
@@ -155,7 +163,7 @@ impl<W: Works, T: Tries> Maker<W, T> {
     fn try_out(&mut self, desktop: &str) -> Result<Vec<Value>, String> {
         let project = self.desktops.project(desktop).map_err(told)?;
         let tried = self.tries.try_out(&project)?;
-        self.ran.insert(desktop.to_string());
+        self.ran.insert(desktop.to_string(), tried.picture.clone());
         let said = match tried.errors.as_slice() {
             [] => "It runs, with no errors. This is it with three websites open:".to_string(),
             errors => format!(
@@ -181,9 +189,9 @@ impl<W: Works, T: Tries> Maker<W, T> {
     ) -> Result<Vec<Value>, String> {
         self.may_touch(desktop)?;
         let project = self.desktops.project(desktop).map_err(told)?;
-        if !self.ran.contains(desktop) {
+        let Some(picture) = self.ran.get(desktop) else {
             return Err("Try it first, as it is now.".to_string());
-        }
+        };
         let name = desktop.replace('-', " ");
         // It takes over the screen and hears the keyboard, so it is only for a
         // user who asked for one. The first time, Domicile asks them too.
@@ -201,6 +209,9 @@ impl<W: Works, T: Tries> Maker<W, T> {
             return Err("The user said no.".to_string());
         }
         self.tries.show(&project)?;
+        self.desktops
+            .pictured(desktop, &small(picture)?)
+            .map_err(told)?;
         self.showing.shown(desktop)?;
         Ok(text(
             "The user sees it now, with a card to keep it, go back or ask for a change."
@@ -323,6 +334,12 @@ fn tool(name: &str, does: &str, properties: Value, required: &[&str]) -> Value {
 /// `arguments` as the tool takes them.
 fn taken<A: DeserializeOwned>(arguments: &Value) -> Result<A, String> {
     A::deserialize(arguments).map_err(|why| format!("Its arguments are wrong: {why}."))
+}
+
+/// `picture`, a PNG, as small as Settings shows it.
+fn small(picture: &[u8]) -> Result<Vec<u8>, String> {
+    let shot = screenshot::decode(picture, MOST_PIXELS)?;
+    Ok(screenshot::encode(&screenshot::fit(&shot, LONGEST_SIDE)))
 }
 
 fn text(text: String) -> Vec<Value> {

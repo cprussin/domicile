@@ -20,6 +20,7 @@ import { Notice } from "../Notice";
 import { Page } from "../Page";
 import { useGallery } from "../useGallery";
 import { useShellTrial } from "../useShellTrial";
+import { MadeDesktops } from "./MadeDesktops";
 import { ShellDetail } from "./ShellDetail";
 import { ShellPicture } from "./ShellPicture";
 import { YourDesktop } from "./YourDesktop";
@@ -61,7 +62,25 @@ export const ShellsPage = ({
         trying={trying}
       />
     );
-  } else if (takenDown !== undefined) {
+  } else if (takenDown === undefined) {
+    return (
+      <Page title={title}>
+        {trying.trial !== undefined && (
+          <YourDesktop trial={trying.trial} trying={trying} />
+        )}
+        <MadeDesktops host={host} report={report} trying={trying} />
+        {index !== undefined && slug !== undefined && (
+          <Notice>That shell isn't in the gallery.</Notice>
+        )}
+        <GalleryShells
+          failure={failure}
+          index={index}
+          onShell={onShell}
+          reload={reload}
+        />
+      </Page>
+    );
+  } else {
     return (
       <Page onBack={onBack} title={takenDown.name}>
         <Notice tone="danger">
@@ -69,40 +88,38 @@ export const ShellsPage = ({
         </Notice>
       </Page>
     );
-  } else if (failure !== undefined) {
+  }
+};
+
+type GalleryShellsProps = Omit<ReturnType<typeof useGallery>, "index"> & {
+  index: GalleryIndex | undefined;
+  onShell: (slug: string) => void;
+};
+
+const GalleryShells = ({
+  failure,
+  index,
+  onShell,
+  reload,
+}: GalleryShellsProps) => {
+  if (failure !== undefined) {
     return (
-      <Page title={title}>
-        <EmptyState
-          action={
-            <Button onClick={reload} size="sm" variant="outline">
-              Try again
-            </Button>
-          }
-          detail={failure instanceof Error ? failure.message : String(failure)}
-          hint="Check your connection."
-          title="Couldn't load the shells"
-          tone="warning"
-        />
-      </Page>
+      <EmptyState
+        action={
+          <Button onClick={reload} size="sm" variant="outline">
+            Try again
+          </Button>
+        }
+        detail={failure instanceof Error ? failure.message : String(failure)}
+        hint="Check your connection."
+        title="Couldn't load the shells"
+        tone="warning"
+      />
     );
   } else if (index === undefined) {
-    return (
-      <Page title={title}>
-        <Loading>Loading shells…</Loading>
-      </Page>
-    );
+    return <Loading>Loading shells…</Loading>;
   } else {
-    return (
-      <Page title={title}>
-        {slug !== undefined && (
-          <Notice>That shell isn't in the gallery.</Notice>
-        )}
-        {trying.trial !== undefined && (
-          <YourDesktop trial={trying.trial} trying={trying} />
-        )}
-        <Shells index={index} onShell={onShell} />
-      </Page>
-    );
+    return <Shells index={index} onShell={onShell} />;
   }
 };
 

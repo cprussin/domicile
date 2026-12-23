@@ -211,6 +211,28 @@ export type AppRequest =
     }
   | {
       type: "sign_out_assistant";
+    }
+  | {
+      type: "shell_trial";
+    }
+  | {
+      package: string;
+      type: "try_shell";
+      version: string;
+    }
+  | {
+      type: "leave_shell";
+    }
+  | {
+      type: "made_desktops";
+    }
+  | {
+      name: string;
+      type: "try_made_desktop";
+    }
+  | {
+      name: string;
+      type: "open_made_desktop";
     };
 
 /** Which browsing data to clear. */

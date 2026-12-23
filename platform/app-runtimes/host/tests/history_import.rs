@@ -339,6 +339,7 @@ impl Desk {
                 setup_pending: None,
                 open: &|_| panic!("an import opens nothing"),
                 try_shell: &|_| panic!("an import tries no shell"),
+                desktops: None,
             },
         )
     }

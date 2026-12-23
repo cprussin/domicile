@@ -7,10 +7,10 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use domicile_host::made_desktops::{names, PICTURE};
 use serde_json::{json, Value};
 
-/// What a desktop's build starts from.
-pub const ENTRY: &str = "src/index.tsx";
+pub use domicile_host::made_desktops::ENTRY;
 
 /// The longest file, in bytes. The model reads them back.
 const LONGEST: usize = 256 * 1024;
@@ -74,6 +74,7 @@ impl From<io::Error> for Mistake {
 pub struct Version {
     permissions: Vec<String>,
     files: Vec<(String, String)>,
+    picture: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone)]
@@ -88,13 +89,7 @@ impl Desktops {
 
     /// Their names, in order.
     pub fn list(&self) -> Result<Vec<String>, Mistake> {
-        let mut names: Vec<String> = entries(&self.root)?
-            .into_iter()
-            .filter_map(|path| path.file_name()?.to_str().map(str::to_string))
-            .filter(|name| self.root.join(name).join("package.json").is_file())
-            .collect();
-        names.sort();
-        Ok(names)
+        Ok(names(&self.root)?)
     }
 
     /// `name`'s sources, by path.
@@ -191,7 +186,16 @@ impl Desktops {
     pub fn version(&self, name: &str) -> Result<Version, Mistake> {
         let (_, permissions) = self.ours(name)?;
         let files = self.read(name)?;
-        Ok(Version { permissions, files })
+        let picture = match std::fs::read(self.root.join(name).join(PICTURE)) {
+            Ok(picture) => Some(picture),
+            Err(why) if why.kind() == io::ErrorKind::NotFound => None,
+            Err(why) => return Err(why.into()),
+        };
+        Ok(Version {
+            permissions,
+            files,
+            picture,
+        })
     }
 
     /// Makes `name` what it was at `version`.
@@ -202,7 +206,18 @@ impl Desktops {
                 std::fs::remove_file(project.join(path))?;
             }
         }
-        self.write(name, Some(&version.permissions), &version.files)
+        self.write(name, Some(&version.permissions), &version.files)?;
+        match &version.picture {
+            Some(picture) => self.pictured(name, picture),
+            None => Ok(()),
+        }
+    }
+
+    /// Keeps `picture`, a PNG, as how `name` looks.
+    pub fn pictured(&self, name: &str, picture: &[u8]) -> Result<(), Mistake> {
+        let (project, _) = self.ours(name)?;
+        std::fs::write(project.join(PICTURE), picture)?;
+        Ok(())
     }
 
     /// The project of `name`, for `domicile` to run its [`ENTRY`].
