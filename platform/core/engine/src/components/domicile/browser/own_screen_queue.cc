@@ -26,6 +26,15 @@ void OwnScreenQueue::AskForSite(OwnScreenQuestion question, Tell tell) {
   sites_.emplace_back(std::move(question), std::move(tell));
 }
 
+void OwnScreenQueue::ReviseForSite(uint32_t id, base::DictValue page) {
+  const auto site = std::ranges::find_if(sites_, [id](const Waiting& waiting) {
+    return waiting.question.id == id;
+  });
+  if (site != sites_.end()) {
+    site->question.page = std::move(page);
+  }
+}
+
 void OwnScreenQueue::StopAskingForSite(uint32_t id) {
   std::erase_if(sites_, [id](const Waiting& waiting) {
     return waiting.question.id == id;

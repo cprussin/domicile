@@ -373,6 +373,12 @@ AskOwnScreenPromptCallback& AskOwnScreenPromptSlot() {
   return *ask;
 }
 
+// Storage for SetAskOwnScreenForDevice's callback.
+AskOwnScreenForDeviceCallback& AskOwnScreenForDeviceSlot() {
+  static base::NoDestructor<AskOwnScreenForDeviceCallback> ask;
+  return *ask;
+}
+
 // Whether a yes to a prompt gives a site or an extension something, rather than
 // only says what the page does next.
 bool HandsSomethingOver(mojom::WebViewPromptKind kind) {
@@ -1385,6 +1391,12 @@ void WebViewGuest::SetAskOwnScreenPrompt(AskOwnScreenPromptCallback ask) {
 }
 
 // static
+void WebViewGuest::SetAskOwnScreenForDevice(AskOwnScreenForDeviceCallback ask) {
+  CHECK(AskOwnScreenForDeviceSlot().is_null());
+  AskOwnScreenForDeviceSlot() = std::move(ask);
+}
+
+// static
 void WebViewGuest::SetMediaAccess(MediaAccess* access) {
   CHECK(!g_media_access);
   g_media_access = access;
@@ -1623,24 +1635,41 @@ void WebViewGuest::WithdrawPermissionRequest() {
       base::Unretained(this)));
 }
 
-void WebViewGuest::AskForDevice(const std::string& title,
+void WebViewGuest::AskForDevice(const GURL& origin,
+                                const std::string& title,
                                 bool multiple,
                                 DeviceAnswered answered) {
+  // Wrapped, as in AskPermission.
+  DeviceAnswered once = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+      std::move(answered), std::nullopt);
+  // The last one was answered or withdrawn.
+  own_screen_device_.reset();
+  if (!may_.Run(wire::Permission::kAppRequests)) {
+    LOG(INFO) << "domicile: a <webview>'s page asked for a device; asking on "
+                 "Domicile's own screen.";
+    own_screen_device_ =
+        AskOwnScreenForDeviceSlot().Run(origin, title, std::move(once));
+    return;
+  }
   // Logged before asking; the device guard greps for it.
   LOG(INFO) << "domicile: a <webview>'s page asked for a device; asking the "
                "shell.";
-  // Wrapped, as in AskPermission.
-  client_->DeviceRequested(
-      title, multiple,
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(answered),
-                                                  std::nullopt));
+  client_->DeviceRequested(title, multiple, std::move(once));
 }
 
 void WebViewGuest::OfferDevices(std::vector<mojom::WebViewDevicePtr> devices) {
+  if (own_screen_device_) {
+    own_screen_device_->offer.Run(devices);
+    return;
+  }
   client_->DevicesOffered(std::move(devices));
 }
 
 void WebViewGuest::WithdrawDeviceRequest() {
+  if (own_screen_device_) {
+    own_screen_device_.reset();
+    return;
+  }
   client_->DeviceRequestWithdrawn();
 }
 

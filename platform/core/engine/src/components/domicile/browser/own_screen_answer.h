@@ -83,6 +83,13 @@ OwnScreenQuestion ForSitePrompt(uint32_t id,
                                 const std::string& origin,
                                 base::DictValue prompt);
 
+// Which device the website at `origin` may use. `device` is as the page's
+// `site-request.ts` has it. The page answers as for `ForSitePrompt`, with the
+// device's id as the choice.
+OwnScreenQuestion ForSiteDevice(uint32_t id,
+                                const std::string& origin,
+                                base::DictValue device);
+
 // Whether the user allowed a website what it asked, from the line that answers
 // `ForSite`. Empty when they never saw the question.
 std::optional<bool> SiteAllowed(const base::DictValue& line);
@@ -97,8 +104,8 @@ struct SitePromptAccepted {
   std::string text;
 };
 
-// The user's yes, from the line that answers `ForSitePrompt`. Empty when they
-// said no, or never saw the question.
+// The user's yes, from the line that answers `ForSitePrompt` or
+// `ForSiteDevice`. Empty when they said no, or never saw the question.
 std::optional<SitePromptAccepted> SitePromptAnswer(const base::DictValue& line);
 
 }  // namespace domicile

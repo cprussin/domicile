@@ -134,6 +134,20 @@ const askPrompt = async (
   });
 };
 
+const askForDevice = async (devices?: readonly unknown[]) => {
+  await act(async () => {
+    showSite({
+      device: {
+        devices,
+        title: "wallet.example wants to connect to a HID device",
+      },
+      id: 3,
+      origin: "https://wallet.example/",
+    });
+    await Promise.resolve();
+  });
+};
+
 beforeEach(() => {
   root = document.createElement("div");
   document.body.append(root);
@@ -831,6 +845,43 @@ describe(mountPage, () => {
       ).toBeVisible();
       expect(heading("Add Dark Reader?")).toBeVisible();
       expect(screen.getByText("Read your browsing history")).toBeVisible();
+      await press("Cancel");
+      expect(sent.at(-1)).toEqual(["answer", [3, "deny"]]);
+    });
+
+    it("connects the device the user picks, as devices come and go", async () => {
+      await askForDevice();
+      expect(
+        screen.getByText("because a website wants to use a device"),
+      ).toBeVisible();
+      expect(
+        heading("wallet.example wants to connect to a HID device"),
+      ).toBeVisible();
+      expect(screen.getByText("Looking for devices…")).toBeVisible();
+
+      await askForDevice([{ id: 1, name: "Keyboard" }]);
+      await userEvent.click(screen.getByRole("radio", { name: "Keyboard" }));
+      await askForDevice([
+        { id: 1, name: "Keyboard" },
+        { id: 2, name: "Nano X" },
+      ]);
+      expect(screen.getByRole("radio", { name: "Keyboard" })).toBeChecked();
+
+      await askForDevice([{ id: 2, name: "Nano X" }]);
+      expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
+      await userEvent.click(screen.getByRole("radio", { name: "Nano X" }));
+      await press("Connect");
+      // Drawn once: the screen is up from then on.
+      expect(sent).toEqual([
+        ["ready"],
+        ["drew"],
+        ["answer", [3, "allow", 2, ""]],
+      ]);
+    });
+
+    it("gives a website no device when the user cancels", async () => {
+      await askForDevice([]);
+      expect(screen.getByText("No devices found")).toBeVisible();
       await press("Cancel");
       expect(sent.at(-1)).toEqual(["answer", [3, "deny"]]);
     });

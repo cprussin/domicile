@@ -111,6 +111,19 @@ TEST_F(OwnScreenQueueTest, ASiteThatStopsAskingIsNotAsked) {
   EXPECT_EQ(told_, "");
 }
 
+TEST_F(OwnScreenQueueTest, ASitesQuestionCanChangeWhileItWaits) {
+  AskForSite(1);
+  AskForSite(2);
+  queue_.ReviseForSite(2, base::DictValue().Set("devices", 1));
+  EXPECT_EQ(queue_.Next()->page, base::DictValue());
+  Answer(kAskForSite, 1);
+  EXPECT_EQ(queue_.Next()->page, base::DictValue().Set("devices", 1));
+  Answer(kAskForSite, 2);
+  // The answer and the change crossed.
+  queue_.ReviseForSite(2, base::DictValue());
+  EXPECT_EQ(Up(), "");
+}
+
 TEST_F(OwnScreenQueueTest, ASiteWaitsForTheDeskToUnlock) {
   AskForSite(1);
   queue_.SetLocked(true);

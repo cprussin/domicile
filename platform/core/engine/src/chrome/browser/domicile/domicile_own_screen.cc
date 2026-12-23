@@ -131,8 +131,17 @@ class Asking : public OwnScreenPageListener,
   // Null until the page has drawn the question.
   aura::Window* window() const { return window_.get(); }
 
+  // Has the page show `page` in place of what it was asked.
+  void Revise(base::DictValue page) {
+    question_.page = std::move(page);
+    if (ready_) {
+      AskOwnScreenPage(*contents_, question_.ask, question_.page);
+    }
+  }
+
   // OwnScreenPageListener:
   void PageReady() override {
+    ready_ = true;
     AskOwnScreenPage(*contents_, question_.ask, question_.page);
   }
   void PageDrewQuestion() override {
@@ -378,13 +387,15 @@ class Asking : public OwnScreenPageListener,
     }
   }
 
-  const OwnScreenQuestion question_;
+  OwnScreenQuestion question_;
   const base::WeakPtr<content::WebContents> shell_;
   Done done_;
   std::unique_ptr<content::WebContents> contents_;
   base::OneShotTimer patience_;
   OwnScreenInput input_;
   bool painted_ = false;
+  // Whether the page takes questions.
+  bool ready_ = false;
 
   // Set while the screen is up.
   raw_ptr<aura::Window> root_ = nullptr;
@@ -452,22 +463,39 @@ class OwnScreen {
                             base::DictValue prompt,
                             SitePromptAnswered answered) {
     const uint32_t id = next_site_++;
-    queue_.AskForSite(
-        ForSitePrompt(id, origin, std::move(prompt)),
-        base::BindOnce(
-            [](SitePromptAnswered answered, base::DictValue line) {
-              std::optional<SitePromptAccepted> accepted =
-                  SitePromptAnswer(line);
-              if (accepted) {
-                std::move(answered).Run(true, accepted->choice,
-                                        std::move(accepted->text));
-              } else {
-                std::move(answered).Run(false, 0, std::string());
-              }
-            },
-            std::move(answered)));
+    queue_.AskForSite(ForSitePrompt(id, origin, std::move(prompt)),
+                      TellPrompt(std::move(answered)));
     Show();
     return id;
+  }
+
+  // Asks for a device, with none listed yet.
+  uint32_t AskForSiteDevice(const std::string& origin,
+                            const std::string& title,
+                            SitePromptAnswered answered) {
+    const uint32_t id = next_site_++;
+    queue_.AskForSite(
+        ForSiteDevice(id, origin, base::DictValue().Set("title", title)),
+        TellPrompt(std::move(answered)));
+    Show();
+    return id;
+  }
+
+  // Replaces the devices the question `id` offers.
+  void OfferSiteDevices(uint32_t id,
+                        const std::string& origin,
+                        const std::string& title,
+                        base::ListValue devices) {
+    base::DictValue page =
+        ForSiteDevice(id, origin,
+                      base::DictValue()
+                          .Set("title", title)
+                          .Set("devices", std::move(devices)))
+            .page;
+    if (asking_ != nullptr && asking_->IsAsking(kAskForSite, id)) {
+      asking_->Revise(page.Clone());
+    }
+    queue_.ReviseForSite(id, std::move(page));
   }
 
   void StopAskingForSite(uint32_t id) {
@@ -485,6 +513,20 @@ class OwnScreen {
   }
 
  private:
+  static OwnScreenQueue::Tell TellPrompt(SitePromptAnswered answered) {
+    return base::BindOnce(
+        [](SitePromptAnswered answered, base::DictValue line) {
+          std::optional<SitePromptAccepted> accepted = SitePromptAnswer(line);
+          if (accepted) {
+            std::move(answered).Run(true, accepted->choice,
+                                    std::move(accepted->text));
+          } else {
+            std::move(answered).Run(false, 0, std::string());
+          }
+        },
+        std::move(answered));
+  }
+
   // Puts up the next question, if another is up or none is.
   void Show() {
     const OwnScreenQuestion* next = queue_.Next();
@@ -569,6 +611,39 @@ base::ScopedClosureRunner AskPromptOfUser(const mojom::WebViewPrompt& prompt,
   return base::ScopedClosureRunner(base::BindOnce(&StopAskingForSite, id));
 }
 
+OwnScreenDeviceRequest AskWhichDevice(
+    const GURL& origin,
+    const std::string& title,
+    base::OnceCallback<void(const std::optional<std::vector<int32_t>>&)>
+        answered) {
+  const uint32_t id = Screen().AskForSiteDevice(
+      origin.spec(), title,
+      base::BindOnce(
+          [](base::OnceCallback<void(
+                 const std::optional<std::vector<int32_t>>&)> answered,
+             bool accepted, int device, std::string) {
+            std::move(answered).Run(
+                accepted ? std::make_optional(std::vector<int32_t>{device})
+                         : std::nullopt);
+          },
+          std::move(answered)));
+  return {
+      .offer = base::BindRepeating(
+          [](uint32_t id, const std::string& origin, const std::string& title,
+             const std::vector<mojom::WebViewDevicePtr>& devices) {
+            base::ListValue offered;
+            for (const mojom::WebViewDevicePtr& device : devices) {
+              offered.Append(base::DictValue()
+                                 .Set("id", device->id)
+                                 .Set("name", device->name));
+            }
+            Screen().OfferSiteDevices(id, origin, title, std::move(offered));
+          },
+          id, origin.spec(), title),
+      .asking =
+          base::ScopedClosureRunner(base::BindOnce(&StopAskingForSite, id))};
+}
+
 }  // namespace
 
 void StartOwnScreen() {
@@ -576,6 +651,7 @@ void StartOwnScreen() {
   RegisterOwnScreenPage();
   WebViewGuest::SetAskOwnScreenForFiles(base::BindRepeating(&AskWhichFiles));
   WebViewGuest::SetAskOwnScreenPrompt(base::BindRepeating(&AskPromptOfUser));
+  WebViewGuest::SetAskOwnScreenForDevice(base::BindRepeating(&AskWhichDevice));
   SetShellQuestionSink(base::BindPostTask(
       content::GetUIThreadTaskRunner({}),
       base::BindRepeating([](std::optional<wire::ShellQuestion> question,

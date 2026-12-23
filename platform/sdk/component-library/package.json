@@ -72,6 +72,7 @@
     "./CountBadge": "./src/CountBadge/CountBadge.tsx",
     "./control-sizes": "./src/control-sizes.ts",
     "./DetailList": "./src/DetailList/DetailList.tsx",
+    "./DevicePicker": "./src/DevicePicker/DevicePicker.tsx",
     "./DisplayProvider": "./src/Screen/DisplayProvider.tsx",
     "./Drilldown": "./src/Drilldown/Drilldown.tsx",
     "./display-source": "./src/Screen/display-source.ts",

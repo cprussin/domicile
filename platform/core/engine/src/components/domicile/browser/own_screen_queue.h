@@ -39,6 +39,9 @@ class OwnScreenQueue {
   void TakeBack(std::string_view ask);
 
   void AskForSite(OwnScreenQuestion question, Tell tell);
+  // Changes what the page reads for the website's question `id`, if it still
+  // waits.
+  void ReviseForSite(uint32_t id, base::DictValue page);
   // Drops the website's question `id`, if it still waits.
   void StopAskingForSite(uint32_t id);
 

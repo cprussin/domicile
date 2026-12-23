@@ -26,6 +26,9 @@
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_user_data.h"
 #include "mojo/public/cpp/bindings/message.h"
+#include "url/gurl.h"
+#include "url/origin.h"
+#include "url/scheme_host_port.h"
 
 namespace domicile {
 namespace {
@@ -34,8 +37,9 @@ constexpr char kNotAnAnswer[] =
     "domicile: a <webview> answered a device request with devices it was not "
     "offered.";
 
-// A chooser the shell draws, for one guest. Owned by the guest's WebContents,
-// so a guest has at most one; it deletes itself when the chooser ends.
+// A chooser the shell or Domicile's own screen draws, for one guest. Owned by
+// the guest's WebContents, so a guest has at most one; it deletes itself when
+// the chooser ends.
 //
 // Every answer is acted on in a later task. Acting deletes the controller, and
 // an answer can arrive while the controller is still making this chooser: a
@@ -54,9 +58,14 @@ class ShellDeviceChooser
     }
   }
 
-  // Asks the shell. Returns the closure Chrome closes the chooser with.
+  // Asks for a device. Returns the closure Chrome closes the chooser with.
   base::OnceClosure Ask() {
-    guest_->AskForDevice(base::UTF16ToUTF8(controller_->GetTitle()),
+    guest_->AskForDevice(GetWebContents()
+                             .GetPrimaryMainFrame()
+                             ->GetLastCommittedOrigin()
+                             .GetTupleOrPrecursorTupleIfOpaque()
+                             .GetURL(),
+                         base::UTF16ToUTF8(controller_->GetTitle()),
                          controller_->AllowMultipleSelection(),
                          base::BindOnce(&ShellDeviceChooser::Answered,
                                         weak_factory_.GetWeakPtr()));
@@ -64,7 +73,7 @@ class ShellDeviceChooser
                           weak_factory_.GetWeakPtr());
   }
 
-  // Ends the chooser unanswered and tells the shell. Deletes this.
+  // Ends the chooser unanswered and says so. Deletes this.
   void Withdraw() {
     // Gone only while its WebContents is destroyed, which destroys the page
     // waiting on this chooser too.
@@ -117,7 +126,7 @@ class ShellDeviceChooser
     Offer();
   }
 
-  // Sends the shell the devices, by id, once listed.
+  // Lists the devices for the user, by id, once listed.
   void Offer() {
     // Web Serial adds devices as they appear, before its list. Guest: see
     // Withdraw.
@@ -133,15 +142,18 @@ class ShellDeviceChooser
   }
 
   // Runs as the shell's answer arrives, so a bad one is reported against the
-  // message that carried it.
+  // message that carried it. Domicile's own screen answers in no message.
   void Answered(const std::optional<std::vector<int32_t>>& chosen) {
     std::vector<int32_t> ids;
     if (chosen.has_value()) {
       if (choices_.IndicesOf(*chosen, controller_->AllowMultipleSelection())
               .has_value()) {
         ids = *chosen;
-      } else {
+      } else if (mojo::IsInMessageDispatch()) {
         mojo::ReportBadMessage(kNotAnAnswer);
+      } else {
+        LOG(ERROR) << "domicile: Domicile's own screen picked a device it was "
+                      "not offered; the page gets none.";
       }
     }
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(

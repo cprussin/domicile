@@ -33,6 +33,7 @@ Each export is `@domicile-desktop/sdk-component-library/<name>`.
 | `ChoiceRow` | Rows of a pick list, with icon, name and detail, framed while picked: `RadioRow` in `ChoiceList` for one, `CheckboxRow` for several. Take the panel's white text in an `overPhoto` popover. |
 | `CountBadge` | Unread count in an accent pill, pinned to the corner of its positioned parent, or `inline` beside text. Shows "9+" past nine. |
 | `DetailList` | Terms and values in two columns, such as a connection's addresses. Long values wrap in their column. |
+| `DevicePicker` | The devices a website may be given, one of which is picked. |
 | `Drilldown` | View that slides a second `Panel` in from the side, with a back button. |
 | `EmptyState` | A panel or section with nothing to show: an icon in a soft circle, what is missing, a hint on what would fill it, and a button that would if there is one. |
 | `Field` | Label, control and validation message. |

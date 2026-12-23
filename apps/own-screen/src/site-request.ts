@@ -16,6 +16,9 @@ export type SitePermissions = z.infer<typeof permissionsSchema>;
 /** What a website's file dialog needs. */
 export type SiteFiles = z.infer<typeof filesSchema>;
 
+/** Which device a website may use. */
+export type SiteDevice = z.infer<typeof deviceSchema>;
+
 /** What the browser asks for a website, in place of a dialog of its own. */
 export type SitePrompt = z.infer<typeof promptSchema>;
 
@@ -31,6 +34,20 @@ const filesSchema = z.object({
   mode: z.enum(WEBVIEW_FILE_CHOOSER_MODES),
   /** `""` for none. */
   suggestedName: z.string(),
+});
+
+const deviceSchema = z.object({
+  /** Absent until the browser has looked. Sent again as they come and go. */
+  devices: z
+    .array(
+      z.object({
+        id: z.number(),
+        name: z.string().transform(plainText),
+      }),
+    )
+    .optional(),
+  /** Chrome's question, naming the site and the kind of device. */
+  title: z.string().transform(plainText),
 });
 
 const promptSchema = z.object({
@@ -62,6 +79,9 @@ export const siteRequestSchema = z.union([
       permissions: permissionsSchema,
     })
     .transform((asked) => ({ kind: "permissions" as const, ...asked })),
+  z
+    .object({ device: deviceSchema, id: z.number(), origin: originSchema })
+    .transform((asked) => ({ kind: "device" as const, ...asked })),
   z
     .object({ files: filesSchema, id: z.number(), origin: originSchema })
     .transform((asked) => ({ kind: "files" as const, ...asked })),

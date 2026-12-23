@@ -7,7 +7,7 @@
 namespace domicile {
 
 // Device choosers for WebHID, WebUSB, Web Serial and Web Bluetooth, answered
-// by the shell.
+// by the shell, or on Domicile's own screen when the shell may not answer.
 //
 // Chrome draws a chooser as a bubble anchored to a browser window. A <webview>
 // guest has no browser window, so the page was given no device. This sets

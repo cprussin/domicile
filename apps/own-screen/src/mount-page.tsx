@@ -21,6 +21,7 @@ import {
   ready,
 } from "./browser";
 import { browserFolders } from "./browser-folders";
+import { DeviceAsks, whyDevice } from "./DeviceAsks";
 import { FileAsks, wantsOf } from "./FileAsks";
 import { FolderAsks } from "./FolderAsks";
 import { PromptAsks, whyPrompt } from "./PromptAsks";
@@ -144,6 +145,18 @@ const SiteQuestion = ({
 }) => {
   const { id, origin } = site;
   switch (site.kind) {
+    case "device":
+      return (
+        <Screen
+          about={whyDevice(origin)}
+          onAnswer={(given: SitePromptAnswer) => {
+            answerSitePrompt(send, id, given);
+          }}
+          onDrawn={onDrawn}
+        >
+          {(settle) => <DeviceAsks {...settle} device={site.device} />}
+        </Screen>
+      );
     case "files":
       return (
         <Screen

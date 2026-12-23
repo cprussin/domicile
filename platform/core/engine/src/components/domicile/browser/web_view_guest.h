@@ -341,6 +341,25 @@ using AskOwnScreenPromptCallback =
         base::OnceCallback<void(bool accepted, int choice, std::string text)>
             answered)>;
 
+// A device request on Domicile's own screen.
+struct OwnScreenDeviceRequest {
+  // Replaces the devices to pick from, as OfferDevices does.
+  base::RepeatingCallback<void(const std::vector<mojom::WebViewDevicePtr>&)>
+      offer;
+  // Asks until this is destroyed.
+  base::ScopedClosureRunner asking;
+};
+
+// Asks the user, on Domicile's own screen, for a device for `origin`'s page, as
+// `AskForDevice` does the shell. `answered` gets at most one. Provided by
+// //chrome, as above.
+using AskOwnScreenForDeviceCallback =
+    base::RepeatingCallback<OwnScreenDeviceRequest(
+        const GURL& origin,
+        const std::string& title,
+        base::OnceCallback<void(const std::optional<std::vector<int32_t>>&)>
+            answered)>;
+
 // Answers a guest page's camera and microphone requests. Implemented in
 // //chrome (//chrome/browser/domicile/domicile_permissions.h), whose
 // MediaCaptureDevicesDispatcher asks through the guest's permission prompt.
@@ -575,6 +594,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   // something over when the shell may not answer for the user.
   static void SetAskOwnScreenPrompt(AskOwnScreenPromptCallback ask);
 
+  // Set once by //chrome, before any guest exists. Runs for a device a page
+  // asks for when the shell may not answer for the user.
+  static void SetAskOwnScreenForDevice(AskOwnScreenForDeviceCallback ask);
+
   // Set once by //chrome, before any guest exists. See MediaAccess.
   static void SetMediaAccess(MediaAccess* access);
 
@@ -783,21 +806,22 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Tells the shell the request AskPermission sent is gone unanswered.
   void WithdrawPermissionRequest();
 
-  // Asks the shell to pick a device for the page. See DeviceRequested in the
-  // mojom.
+  // Asks the shell to pick a device for `origin`'s page. See DeviceRequested in
+  // the mojom. Asks on Domicile's own screen when the shell may not answer.
   //
   // `answered` gets WebViewDevice ids, or nothing if the shell canceled,
   // ignored the request or the element went away.
   using DeviceAnswered =
       base::OnceCallback<void(const std::optional<std::vector<int32_t>>&)>;
-  void AskForDevice(const std::string& title,
+  void AskForDevice(const GURL& origin,
+                    const std::string& title,
                     bool multiple,
                     DeviceAnswered answered);
 
-  // Sends the devices the request AskForDevice sent offers.
+  // Lists the devices the request AskForDevice made offers.
   void OfferDevices(std::vector<mojom::WebViewDevicePtr> devices);
 
-  // Tells the shell the request AskForDevice sent is gone unanswered.
+  // Takes back the request AskForDevice made, unanswered.
   void WithdrawDeviceRequest();
 
   // Asks the shell whether the page may navigate its main frame to `url`. See
@@ -1911,6 +1935,9 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // Takes back the prompt Domicile's own screen has, if any.
   base::ScopedClosureRunner own_screen_prompt_;
+
+  // The device request Domicile's own screen has, if any.
+  std::optional<OwnScreenDeviceRequest> own_screen_device_;
 
   mojo::Receiver<mojom::WebViewGuest> receiver_;
 

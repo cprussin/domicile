@@ -248,6 +248,21 @@ OwnScreenQuestion ForSitePrompt(uint32_t id,
           .unanswered = base::DictValue()};
 }
 
+OwnScreenQuestion ForSiteDevice(uint32_t id,
+                                const std::string& origin,
+                                base::DictValue device) {
+  const int page_id = static_cast<int>(id);
+  return {.ask = kAskForSite,
+          .id = id,
+          .about = origin,
+          .page = base::DictValue()
+                      .Set("id", page_id)
+                      .Set("origin", origin)
+                      .Set("device", std::move(device)),
+          .read = base::BindRepeating(&ReadSitePrompt, page_id),
+          .unanswered = base::DictValue()};
+}
+
 std::optional<bool> SiteAllowed(const base::DictValue& line) {
   return line.FindBool(kSiteAllowed);
 }

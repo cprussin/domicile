@@ -231,6 +231,24 @@ TEST(OwnScreenAnswerTest, APromptHearsWhatTheUserPickedAndTyped) {
   EXPECT_FALSE(SitePromptAnswer(question.unanswered));
 }
 
+TEST(OwnScreenAnswerTest, AWebsiteGetsTheDeviceTheUserPicked) {
+  const OwnScreenQuestion question =
+      ForSiteDevice(3, "https://example.com/",
+                    base::DictValue().Set("title", "Pick a USB device"));
+  EXPECT_EQ(question.page, base::test::ParseJsonDict(R"({
+    "id": 3,
+    "origin": "https://example.com/",
+    "device": {"title": "Pick a USB device"}
+  })"));
+  const std::optional<SitePromptAccepted> accepted = SitePromptAnswer(
+      *question.read.Run(base::test::ParseJsonList(R"([3, "allow", 2, ""])")));
+  ASSERT_TRUE(accepted);
+  EXPECT_EQ(accepted->choice, 2);
+  EXPECT_FALSE(SitePromptAnswer(
+      *question.read.Run(base::test::ParseJsonList(R"([3, "deny"])"))));
+  EXPECT_FALSE(SitePromptAnswer(question.unanswered));
+}
+
 TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswerToAPrompt) {
   for (const std::string_view args :
        {"[]", "[3]", R"([3, "allow"])", R"([3, "allow", 1])",

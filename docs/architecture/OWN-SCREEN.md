@@ -44,7 +44,7 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 | `chrome.send("ready")` | it can take a question |
 | `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse`, `starting` and `permissions` |
 | `askForApp(request)` | the same for an application, with its name (`asker`), its `PortalRequest`, the names of the applications whose windows that offers (`apps`), and what it may share (`offers`). With `for_a_shell`, a shell asks for a folder |
-| `askForSite(request)` | the same for a website, with `id`, `origin`, and `permissions`, what its file dialog needs (`files`), or another question of the browser's (`prompt`) |
+| `askForSite(request)` | the same for a website, with `id`, `origin`, and `permissions`, what its file dialog needs (`files`), the devices it may use (`device`), or another question of the browser's (`prompt`) |
 | `chrome.send("folders", [n, ask])` | the file dialog asks for something in the user's folders |
 | `hearFolders(n, reply)` | what the browser found |
 | `chrome.send("drew")` | the question is drawn |
@@ -134,6 +134,9 @@ the screen (`domicile_permissions.h`), by whether the shell may use
   (`HandsSomethingOver` in `web_view_guest.cc`). The page answers
   `[id, "allow", choice, text]` or `[id, "deny"]`. The shell still asks what only
   its page is about, such as sending a form again.
+- Which USB, Bluetooth, HID or serial device a page may use is asked here too.
+  The browser sends the question again under the same `id` as devices come and
+  go, and the page answers `[id, "allow", device, ""]` or `[id, "deny"]`.
 - A shell that may not answer cannot allow a site ahead of time either:
   `setSitePermission` drops an `allow`.
 
@@ -174,5 +177,5 @@ told to run: a package's name and version, or a path.
 - [x] what websites ask permission for
 - [x] which files a website gets, or where it saves one
 - [x] certificates, risky files, Bluetooth pairing and extensions
-- [ ] which device a website may use (#4069)
+- [x] which device a website may use
 - [ ] opening an app and signing in from a website (#4070)
