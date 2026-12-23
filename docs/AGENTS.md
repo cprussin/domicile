@@ -88,7 +88,9 @@ window, such as `workspace 2`, is refused.
 `open` and `exec` open what they open on the agent's own workspace, one the
 user isn't on, unless the agent passes `show_to_user`: each sends the shell
 `workspace own` or `workspace with_user` first, so the rule holds for clients
-that never show the server's instructions.
+that never show the server's instructions. One that shows the user a window
+answers with its id once it opens, and sends `workspace own` then, so only that
+window opens beside the user's.
 The `browser_` and `app_` tools act by ref and run any time. The `browser_`
 tools reach a browser window through DevTools on its own page, which gives
 that page focus of its own: the user's focus stays where it is, and typed

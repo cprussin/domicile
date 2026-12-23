@@ -277,7 +277,8 @@ domicile.seats.answer(seatId, windowId, handOver); // an agent's `asking`
   that chose none gets the last empty workspace no screen shows, so one that
   never read the MCP instructions keeps out of the way too. `workspace
   with_user` opens its windows beside the user's instead; the MCP's `open`
-  and `exec` send it for `show_to_user`, and `workspace own` otherwise.
+  and `exec` send it for `show_to_user`, then `workspace own` once the window
+  shows, and `workspace own` otherwise.
 - `list_windows` adds `heldBy` and `focusedBy`.
 
 ## Key decisions
