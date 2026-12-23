@@ -9,8 +9,8 @@ nothing: any shell could draw one, or cover it. A fake drawn by a shell grants
 nothing either, since only this screen's answer reaches the compositor. The
 screen never asks for a password.
 
-It also asks what an application wants of the user, such as a camera, when no
-shell may answer it (`app-requests`).
+It also asks what an application or a website wants of the user, such as a
+camera, when no shell may answer it (`app-requests`).
 
 ## Design
 
@@ -43,6 +43,7 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 | `chrome.send("ready")` | it can take a question |
 | `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse`, `starting` and `permissions` |
 | `askForApp(request)` | the same for an application, with its name (`asker`), its `PortalRequest`, the names of the applications whose windows that offers (`apps`), and what it may share (`offers`) |
+| `askForSite(request)` | the same for a website, with `id`, `origin` and `permissions` |
 | `chrome.send("drew")` | the question is drawn |
 | `chrome.send("answer", [id, "agreed", […]])` | the user allowed these permissions, all of them asked for |
 | `chrome.send("answer", [id, "declined"])` | the user said no |
@@ -97,6 +98,22 @@ in line.
 - The page answers `[id, answer]`, a `PortalAnswer`. One that does not fit, or a
   page that fails, refuses the application, which would wait for good.
 
+## What websites ask
+
+The browser process asks these itself: a site's prompt goes to the shell or to
+the screen (`domicile_permissions.h`), by whether the shell may use
+`app-requests`.
+
+- `own_screen_queue.h` puts the compositor's questions first, then each site's
+  in turn, and none of a site's while the desk is locked. A site's question that
+  makes way is asked again from the start.
+- The page answers `[id, "allow"]` or `[id, "deny"]`, which Chrome keeps for the
+  site. A page that fails keeps nothing, so the site can ask again.
+- The site's question goes when its page does, or when its window is hidden, and
+  is asked again once the window shows.
+- A shell that may not answer cannot allow a site ahead of time either:
+  `setSitePermission` drops an `allow`.
+
 ## Before a shell first runs
 
 `domicile` decides whether to ask, before the engine loads the shell
@@ -130,4 +147,5 @@ told to run: a package's name and version, or a path.
 - [x] its dialog for an agent
 - [x] its dialog for sharing the screen
 - [ ] its dialog for files
-- [ ] what websites ask
+- [x] what websites ask permission for
+- [ ] what else the browser asks, such as which certificate or device to use

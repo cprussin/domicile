@@ -229,6 +229,11 @@ using AppRequestSink =
                                  ShellAnswerTell)>;
 void SetAppRequestSink(AppRequestSink sink);
 
+// How the same screen hears that the desk locked or unlocked, since it asks for
+// no website on a locked desk. Set as ShellQuestionSink is.
+using DeskLockSink = base::RepeatingCallback<void(bool locked)>;
+void SetDeskLockSink(DeskLockSink sink);
+
 // How what the shell on this channel may use (`shell_permissions`) reaches the
 // page the channel was bound for. A callback for KeymapSink's reason: what a
 // page is allowed belongs to the UI thread. See

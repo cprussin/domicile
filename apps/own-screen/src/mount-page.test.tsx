@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { WEBVIEW_PERMISSIONS } from "@domicile-desktop/sdk/webview-element";
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -9,6 +10,7 @@ let root: HTMLElement;
 let sent: unknown[][];
 let show: Ask;
 let showApp: Ask;
+let showSite: Ask;
 
 const ask = async (question: Record<string, unknown>) => {
   await act(async () => {
@@ -36,6 +38,13 @@ const askForApp = async (kind: string, body: unknown, asker = "Call") => {
   });
 };
 
+const askForSite = async (origin: string, ...permissions: string[]) => {
+  await act(async () => {
+    showSite({ id: 3, origin, permissions });
+    await Promise.resolve();
+  });
+};
+
 const press = async (name: string) => {
   await userEvent.click(screen.getByRole("button", { name }));
 };
@@ -55,6 +64,9 @@ beforeEach(() => {
       },
       listenForShells: (each) => {
         show = each;
+      },
+      listenForSites: (each) => {
+        showSite = each;
       },
       send: (...message) => {
         sent.push(message);
@@ -444,6 +456,69 @@ describe(mountPage, () => {
 
     it("draws nothing for what it has no dialog for", async () => {
       await expect(askForApp("print", {})).rejects.toThrow();
+      expect(sent).toEqual([["ready"]]);
+    });
+  });
+
+  describe("for a website", () => {
+    it("asks for everything it wants at once", async () => {
+      await askForSite("https://meet.example.com/", "camera", "microphone");
+      expect(
+        screen.getByRole("heading", {
+          name: "Let meet.example.com use your camera and microphone?",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "It could see and hear you whenever its page is open.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText("because a website wants your camera and microphone"),
+      ).toBeInTheDocument();
+    });
+
+    it("allows it", async () => {
+      await askForSite("https://maps.example.com/", "location");
+      await press("Allow");
+      expect(sent.at(-1)).toEqual(["answer", [3, "allow"]]);
+    });
+
+    it("denies it", async () => {
+      await askForSite("https://news.example.com/", "notifications");
+      await press("Don't allow");
+      expect(sent.at(-1)).toEqual(["answer", [3, "deny"]]);
+    });
+
+    it("asks in words of its own for each permission", async () => {
+      for (const permission of WEBVIEW_PERMISSIONS) {
+        await askForSite("https://example.com/", permission);
+        expect(
+          screen.getByRole("heading", { name: /^Let example\.com .+\?$/ }),
+        ).toBeInTheDocument();
+      }
+    });
+
+    it("shows the whole address of a site that anyone could pose as", async () => {
+      await askForSite("http://example.com:8080/", "location");
+      expect(
+        screen.getByRole("heading", {
+          name: "Let http://example.com:8080 see where you are?",
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("says an extension is one", async () => {
+      await askForSite("chrome-extension://abcdefgh/", "clipboard");
+      expect(
+        screen.getByRole("heading", {
+          name: "Let an extension see what you copied?",
+        }),
+      ).toBeInTheDocument();
+    });
+
+    it("draws nothing for a permission it can't read", async () => {
+      await expect(askForSite("https://example.com/", "fly")).rejects.toThrow();
       expect(sent).toEqual([["ready"]]);
     });
   });

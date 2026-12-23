@@ -23,6 +23,10 @@ constexpr size_t kAnswer = 1;
 constexpr char kAgreed[] = "agreed";
 constexpr char kDeclined[] = "declined";
 
+constexpr char kAllow[] = "allow";
+constexpr char kDeny[] = "deny";
+constexpr char kSiteAllowed[] = "allowed";
+
 bool AsksFor(const wire::ShellQuestion& question,
              const std::string& permission) {
   return std::ranges::find(question.permissions, permission,
@@ -61,7 +65,25 @@ std::optional<base::DictValue> ReadAppAnswer(int id,
   return AppLine(id, args[kAnswer].GetDict().Clone());
 }
 
+std::optional<base::DictValue> ReadSiteAnswer(int id,
+                                              const base::ListValue& args) {
+  if (args.size() <= kAnswer || args[kId] != id ||
+      (args[kAnswer] != kAllow && args[kAnswer] != kDeny)) {
+    return std::nullopt;
+  }
+  return base::DictValue().Set(kSiteAllowed, args[kAnswer] == kAllow);
+}
+
 }  // namespace
+
+OwnScreenQuestion OwnScreenQuestion::Clone() const {
+  return {.ask = ask,
+          .id = id,
+          .about = about,
+          .page = page.Clone(),
+          .read = read,
+          .unanswered = unanswered.Clone()};
+}
 
 base::DictValue QuestionForPage(const wire::ShellQuestion& question) {
   base::ListValue permissions;
@@ -95,8 +117,7 @@ std::optional<wire::ShellAnswer> AnswerFromPage(
   if (kind == kDeclined) {
     return wire::ShellAnswerDeclined{};
   }
-  if (kind != kAgreed || args.size() <= kAllowed ||
-      !args[kAllowed].is_list()) {
+  if (kind != kAgreed || args.size() <= kAllowed || !args[kAllowed].is_list()) {
     return std::nullopt;
   }
   wire::ShellAnswerAgreed agreed;
@@ -131,6 +152,25 @@ std::optional<OwnScreenQuestion> ForApp(base::DictValue line) {
       .page = std::move(line),
       .read = base::BindRepeating(&ReadAppAnswer, *id),
       .unanswered = AppLine(*id, base::DictValue().Set("kind", "refused"))};
+}
+
+OwnScreenQuestion ForSite(uint32_t id,
+                          const std::string& origin,
+                          base::ListValue permissions) {
+  const int page_id = static_cast<int>(id);
+  return {.ask = kAskForSite,
+          .id = id,
+          .about = origin,
+          .page = base::DictValue()
+                      .Set("id", page_id)
+                      .Set("origin", origin)
+                      .Set("permissions", std::move(permissions)),
+          .read = base::BindRepeating(&ReadSiteAnswer, page_id),
+          .unanswered = base::DictValue()};
+}
+
+std::optional<bool> SiteAllowed(const base::DictValue& line) {
+  return line.FindBool(kSiteAllowed);
 }
 
 }  // namespace domicile

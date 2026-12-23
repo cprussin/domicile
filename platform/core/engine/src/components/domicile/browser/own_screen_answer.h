@@ -27,12 +27,15 @@ std::optional<wire::ShellAnswer> AnswerFromPage(
     const base::ListValue& args,
     const wire::ShellQuestion& question);
 
-// One thing Domicile's own page asks: about a shell, or for an application.
+// One thing Domicile's own page asks: about a shell, or for an application or a
+// website.
 struct OwnScreenQuestion {
-  // Reads what the page sent into the line that answers the compositor. Empty
-  // when it is no answer.
+  // Reads what the page sent into the line that answers who asked. Empty when
+  // it is no answer.
   using Read = base::RepeatingCallback<std::optional<base::DictValue>(
       const base::ListValue&)>;
+
+  OwnScreenQuestion Clone() const;
 
   // The function the page defines to be asked this.
   std::string_view ask;
@@ -47,12 +50,24 @@ struct OwnScreenQuestion {
 
 inline constexpr std::string_view kAskAboutShell = "askAboutShell";
 inline constexpr std::string_view kAskForApp = "askForApp";
+inline constexpr std::string_view kAskForSite = "askForSite";
 
 OwnScreenQuestion AboutShell(wire::ShellQuestion question);
 
 // What the `ask_for_app` line `line` asks. The page parses it, and answers with
 // `[id, answer]`, a `PortalAnswer`. Empty for one with no request or id.
 std::optional<OwnScreenQuestion> ForApp(base::DictValue line);
+
+// What the website at `origin` asks to use, each named as the SDK's
+// `WEBVIEW_PERMISSIONS` has it. The page answers `[id, "allow"]` or
+// `[id, "deny"]`.
+OwnScreenQuestion ForSite(uint32_t id,
+                          const std::string& origin,
+                          base::ListValue permissions);
+
+// Whether the user allowed a website what it asked, from the line that answers
+// `ForSite`. Empty when they never saw the question.
+std::optional<bool> SiteAllowed(const base::DictValue& line);
 
 }  // namespace domicile
 

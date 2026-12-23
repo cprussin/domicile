@@ -3,6 +3,8 @@
 
 #include "chrome/browser/domicile/domicile_permissions.h"
 
+#include <stdint.h>
+
 #include <memory>
 #include <optional>
 #include <string>
@@ -21,8 +23,10 @@
 #include "base/notreached.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/types/expected.h"
+#include "base/values.h"
 #include "chrome/browser/domicile/domicile_electron_page.h"
 #include "chrome/browser/domicile/domicile_media_devices.h"
+#include "chrome/browser/domicile/domicile_own_screen.h"
 #include "chrome/browser/media/webrtc/media_capture_devices_dispatcher.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/content_settings/core/common/content_settings_types.h"
@@ -30,6 +34,8 @@
 #include "components/domicile/browser/electron_app.h"
 #include "components/domicile/browser/site_permissions.h"
 #include "components/domicile/browser/web_view_guest.h"
+#include "components/domicile/common/host_lines.h"
+#include "components/domicile/common/web_view_names.h"
 #include "components/domicile/mojom/web_view_guest.mojom.h"
 #include "components/permissions/permission_prompt.h"
 #include "components/permissions/permission_request.h"
@@ -46,7 +52,27 @@
 namespace domicile {
 namespace {
 
-// A prompt the shell answers. Lives while PermissionRequestManager shows it.
+// The user's answer on Domicile's own screen, as a shell would give it.
+std::optional<mojom::WebViewPermissionAnswer> AnswerFor(
+    std::optional<bool> allowed) {
+  if (!allowed.has_value()) {
+    return std::nullopt;
+  }
+  return *allowed ? mojom::WebViewPermissionAnswer::kAllow
+                  : mojom::WebViewPermissionAnswer::kDeny;
+}
+
+base::ListValue NamesOf(
+    const std::vector<mojom::WebViewPermission>& permissions) {
+  base::ListValue names;
+  for (const mojom::WebViewPermission permission : permissions) {
+    names.Append(WebViewPermissionName(permission));
+  }
+  return names;
+}
+
+// A prompt the shell answers, or Domicile's own screen when the shell may not.
+// Lives while PermissionRequestManager shows it.
 //
 // Every answer is acted on in a later task. Acting deletes this prompt, and an
 // answer can arrive while the manager is still making it: a closed pipe
@@ -66,6 +92,14 @@ class ShellPermissionPrompt : public permissions::PermissionPrompt {
       Answered(std::nullopt);
       return;
     }
+    if (!guest.ShellMay(wire::Permission::kAppRequests)) {
+      own_question_ = AskForSite(
+          delegate.GetRequestingOrigin().spec(), NamesOf(*permissions),
+          base::BindOnce(&AnswerFor)
+              .Then(base::BindOnce(&ShellPermissionPrompt::Answered,
+                                   weak_factory_.GetWeakPtr())));
+      return;
+    }
     asking_ = true;
     guest.AskPermission(delegate.GetRequestingOrigin(),
                         std::move(*permissions),
@@ -77,8 +111,11 @@ class ShellPermissionPrompt : public permissions::PermissionPrompt {
   ShellPermissionPrompt& operator=(const ShellPermissionPrompt&) = delete;
 
   // The manager drops a prompt for a navigation, a hidden tab or a decision.
-  // Only the first two leave the shell holding a request.
+  // Only the first two leave the shell or the screen holding a request.
   ~ShellPermissionPrompt() override {
+    if (own_question_.has_value()) {
+      StopAskingForSite(*own_question_);
+    }
     if (asking_ && guest_) {
       guest_->WithdrawPermissionRequest();
     }
@@ -141,6 +178,8 @@ class ShellPermissionPrompt : public permissions::PermissionPrompt {
   const raw_ptr<Delegate> delegate_;
   // Whether the shell holds the request.
   bool asking_ = false;
+  // The question on Domicile's own screen, if it was asked there.
+  std::optional<uint32_t> own_question_;
   base::WeakPtrFactory<ShellPermissionPrompt> weak_factory_{this};
 };
 

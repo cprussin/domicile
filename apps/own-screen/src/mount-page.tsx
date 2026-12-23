@@ -4,12 +4,14 @@ import { AgentAsks } from "./AgentAsks";
 import { AppAsks } from "./AppAsks";
 import type { AppAnswer, AppRequest } from "./app-request";
 import { appRequestSchema } from "./app-request";
-import type { Send } from "./browser";
-import { answer, answerApp, drew, ready } from "./browser";
+import type { Send, SiteAnswer } from "./browser";
+import { answer, answerApp, answerSite, drew, ready } from "./browser";
 import { QuestionScreen } from "./QuestionScreen";
 import { questionSchema } from "./question";
 import { Screen } from "./Screen";
 import { ShareAsks } from "./ShareAsks";
+import { SiteAsks, whySite } from "./SiteAsks";
+import { siteRequestSchema } from "./site-request";
 
 /** Shows a question, as the browser sent it. */
 export type Ask = (question: unknown) => void;
@@ -20,6 +22,8 @@ export type Browser = {
   listenForApps: (ask: Ask) => void;
   /** Has the browser call `ask` for each question about a shell. */
   listenForShells: (ask: Ask) => void;
+  /** Has the browser call `ask` for each thing a website wants. */
+  listenForSites: (ask: Ask) => void;
   send: Send;
 };
 
@@ -29,7 +33,7 @@ export type Browser = {
  */
 export const mountPage = (
   root: HTMLElement,
-  { listenForApps, listenForShells, send }: Browser,
+  { listenForApps, listenForShells, listenForSites, send }: Browser,
 ): void => {
   const react = createRoot(root);
   const drawn = () => {
@@ -62,6 +66,23 @@ export const mountPage = (
         onDrawn={drawn}
       >
         {(settle) => <AppQuestion {...settle} {...app} />}
+      </Screen>,
+    );
+  });
+  listenForSites((asked) => {
+    const { id, origin, permissions } = siteRequestSchema.parse(asked);
+    react.render(
+      <Screen
+        about={whySite({ origin, permissions })}
+        key={`site ${id.toString()}`}
+        onAnswer={(given: SiteAnswer) => {
+          answerSite(send, id, given);
+        }}
+        onDrawn={drawn}
+      >
+        {(settle) => (
+          <SiteAsks {...settle} origin={origin} permissions={permissions} />
+        )}
       </Screen>,
     );
   });

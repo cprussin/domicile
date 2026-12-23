@@ -374,10 +374,12 @@ TEST_F(ControlChannelTest, AKeyThatTypesTextIsBoundOnlyByAShellThatMay) {
   constexpr uint32_t kZ = 44;
   control_->GrabShortcut(mojom::Shortcut::New(kZ, /*alt=*/false, /*ctrl=*/false,
                                               /*shift=*/false,
-                                              /*meta=*/false));
+                                              /*meta=*/false),
+                         /*while_inhibited=*/false);
   control_->GrabShortcut(mojom::Shortcut::New(kZ, /*alt=*/true, /*ctrl=*/false,
                                               /*shift=*/false,
-                                              /*meta=*/false));
+                                              /*meta=*/false),
+                         /*while_inhibited=*/false);
   control_.FlushForTesting();
 
   EXPECT_FALSE(ShortcutRegistry::Get().Press(Chord{.keycode = kZ}, Page{}));
@@ -878,6 +880,18 @@ TEST_F(ControlChannelTest, AnApplicationsRequestIsAskedByTheBrowserAlone) {
   Say("{\"type\":\"ask_for_app\",\"request\":null}\n");
   EXPECT_EQ(std::get<0>(heard.Take()), std::nullopt);
   SetAppRequestSink(AppRequestSink());
+}
+
+// It hears the lock too, since it asks for no website on a locked desk.
+TEST_F(ControlChannelTest, TheOwnScreenHearsTheDeskLockAndUnlock) {
+  base::test::TestFuture<bool> heard;
+  SetDeskLockSink(heard.GetRepeatingCallback<bool>());
+
+  Say("{\"type\":\"locked\",\"locked\":true}\n");
+  EXPECT_TRUE(heard.Take());
+  Say("{\"type\":\"locked\",\"locked\":false}\n");
+  EXPECT_FALSE(heard.Take());
+  SetDeskLockSink(DeskLockSink());
 }
 
 // The desk's browser profiles are this process's too, and reach it with the

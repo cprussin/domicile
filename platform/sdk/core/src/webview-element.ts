@@ -421,6 +421,9 @@ export type WebViewMediaType = (typeof WEBVIEW_MEDIA_TYPES)[number];
  * Fired when the page asks for a permission its site has no stored choice
  * for, such as the camera in a video call. Bubbles.
  *
+ * Not fired for a shell that may not use `app-requests`: Domicile asks the user
+ * itself.
+ *
  * The browser draws no prompt. Call `preventDefault()` to handle it, then
  * answer with {@link DomicilePermissionRequestEvent.allow},
  * {@link DomicilePermissionRequestEvent.deny} or
@@ -1132,6 +1135,7 @@ declare global {
      * {@link WEBVIEW_SITE_PERMISSIONS_CHANGE_EVENT}. Throws a `TypeError` for
      * an unknown name, and an `InvalidStateError` when
      * {@link HTMLWebViewElement.sitePermissions} is empty.
+     * Storing `allow` does nothing for a shell that may not use `app-requests`.
      */
     setSitePermission(
       permission: WebViewPermission,

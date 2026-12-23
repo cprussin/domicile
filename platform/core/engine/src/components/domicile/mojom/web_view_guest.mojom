@@ -892,7 +892,8 @@ interface WebViewGuest {
 
   // Stores `setting` for `permission` on the page's site. Reported back as
   // WebViewGuestClient.SitePermissionsChanged. Dropped, and logged, when the
-  // page has no site, which happens when it navigates as the shell sends.
+  // page has no site, which happens when it navigates as the shell sends, or
+  // when it allows one and the shell may not answer what is asked of the user.
   SetSitePermission(WebViewPermission permission,
                     WebViewPermissionSetting setting);
 

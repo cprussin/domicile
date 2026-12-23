@@ -147,6 +147,12 @@ AppRequestSink& AppRequestSlot() {
   return *sink;
 }
 
+// Storage for SetDeskLockSink's callback.
+DeskLockSink& DeskLockSlot() {
+  static base::NoDestructor<DeskLockSink> sink;
+  return *sink;
+}
+
 // Storage for SetSpellcheckSink's callback.
 SpellcheckSink& SpellcheckSlot() {
   static base::NoDestructor<SpellcheckSink> sink;
@@ -1974,6 +1980,9 @@ void ControlChannel::Handle(wire::HostLineLocked line) {
   if (!DeskLockedSlot().is_null()) {
     DeskLockedSlot().Run(page_, line.locked);
   }
+  if (DeskLockSlot()) {
+    DeskLockSlot().Run(line.locked);
+  }
   client_->Locked(line.locked);
 }
 
@@ -2304,6 +2313,11 @@ void SetShellQuestionSink(ShellQuestionSink sink) {
 void SetAppRequestSink(AppRequestSink sink) {
   CHECK(AppRequestSlot().is_null() || sink.is_null());
   AppRequestSlot() = std::move(sink);
+}
+
+void SetDeskLockSink(DeskLockSink sink) {
+  CHECK(DeskLockSlot().is_null() || sink.is_null());
+  DeskLockSlot() = std::move(sink);
 }
 
 void SetSpellcheckSink(SpellcheckSink sink) {

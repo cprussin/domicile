@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <string_view>
+#include <utility>
 
 #include "base/json/json_reader.h"
 #include "base/test/values_test_util.h"
@@ -117,6 +118,42 @@ TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswerForAnApplication) {
         << args;
   }
   EXPECT_FALSE(ForApp(base::test::ParseJsonDict(R"({"request": {"kind": "usb"}})")));
+}
+
+OwnScreenQuestion Meet() {
+  base::ListValue permissions;
+  permissions.Append("camera");
+  permissions.Append("microphone");
+  return ForSite(3, "https://meet.example.com/", std::move(permissions));
+}
+
+TEST(OwnScreenAnswerTest, ThePageReadsWhatAWebsiteAsks) {
+  EXPECT_EQ(Meet().ask, kAskForSite);
+  EXPECT_EQ(Meet().page, base::test::ParseJsonDict(R"({
+    "id": 3,
+    "origin": "https://meet.example.com/",
+    "permissions": ["camera", "microphone"]
+  })"));
+}
+
+TEST(OwnScreenAnswerTest, AWebsiteIsAllowedOnlyWhatTheUserAllowed) {
+  const OwnScreenQuestion question = Meet();
+  EXPECT_EQ(SiteAllowed(*question.read.Run(
+                base::test::ParseJsonList(R"([3, "allow"])"))),
+            true);
+  EXPECT_EQ(SiteAllowed(*question.read.Run(
+                base::test::ParseJsonList(R"([3, "deny"])"))),
+            false);
+  EXPECT_EQ(SiteAllowed(question.unanswered), std::nullopt);
+}
+
+TEST(OwnScreenAnswerTest, AnythingElseIsNoAnswerForAWebsite) {
+  for (const std::string_view args :
+       {"[]", "[3]", "[3, true]", R"([2, "allow"])", R"([3, "agreed"])",
+        R"([3, {"kind": "allow"}])"}) {
+    EXPECT_EQ(Meet().read.Run(base::test::ParseJsonList(args)), std::nullopt)
+        << args;
+  }
 }
 
 }  // namespace

@@ -29,8 +29,10 @@
 #include "chrome/browser/domicile/domicile_own_screen_page.h"
 #include "chrome/browser/domicile/domicile_shell_windows.h"
 #include "components/domicile/browser/control_channel.h"
+#include "components/domicile/browser/desk_lock.h"
 #include "components/domicile/browser/own_screen_answer.h"
 #include "components/domicile/browser/own_screen_input.h"
+#include "components/domicile/browser/own_screen_queue.h"
 #include "components/domicile/common/host_lines.h"
 #include "content/public/browser/browser_task_traits.h"
 #include "content/public/browser/browser_thread.h"
@@ -69,8 +71,8 @@ constexpr base::TimeDelta kPatience = base::Seconds(10);
 // Domicile's charcoal, which covers the shell even before the page draws.
 constexpr SkColor4f kBackdrop = {0.09f, 0.09f, 0.1f, 1.0f};
 
-// The desk as a picture in the screen: smaller, gray and dim, so the question is
-// plainly in front of the desk and not on it.
+// The desk as a picture in the screen: smaller, gray and dim, so the question
+// is plainly in front of the desk and not on it.
 constexpr float kDeskScale = 0.85f;
 constexpr float kDeskTop = 0.12f;
 constexpr float kDeskOpacity = 0.35f;
@@ -116,7 +118,6 @@ class Asking : public OwnScreenPageListener,
   bool IsAsking(std::string_view ask, uint32_t id) const {
     return question_.ask == ask && question_.id == id;
   }
-  std::string_view ask() const { return question_.ask; }
 
   // Null until the page has drawn the question.
   aura::Window* window() const { return window_.get(); }
@@ -187,8 +188,8 @@ class Asking : public OwnScreenPageListener,
     // A page asked for the keyboard. Its keys are dropped until this has it
     // back, which waits because focus cannot move while it is moving.
     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
-        FROM_HERE, base::BindOnce(&Asking::TakeKeyboard,
-                                  weak_factory_.GetWeakPtr()));
+        FROM_HERE,
+        base::BindOnce(&Asking::TakeKeyboard, weak_factory_.GetWeakPtr()));
   }
 
   // aura::WindowObserver, on the host's root window and its other children:
@@ -379,39 +380,40 @@ class Asking : public OwnScreenPageListener,
 // The screen: at most one question at a time.
 class OwnScreen {
  public:
-  // Takes down what `ask` put up.
-  void TakeBack(std::string_view ask) {
-    if (asking_ != nullptr && asking_->ask() == ask) {
-      asking_.reset();
-    }
+  void Ask(OwnScreenQuestion question, ShellAnswerTell tell) {
+    // The one already up when another page's channel brings it, or the same one
+    // after a reconnect. The channel that asked first may be gone.
+    queue_.AskForCompositor(std::move(question), std::move(tell));
+    Show();
   }
 
-  void Ask(OwnScreenQuestion question, ShellAnswerTell tell) {
-    if (asking_ != nullptr && asking_->IsAsking(question.ask, question.id)) {
-      // Another page's channel, or the same one after a reconnect. The one that
-      // asked first may be gone.
-      tell_ = std::move(tell);
-      return;
-    }
-    // The compositor asks one question at a time, so a new one means it gave up
-    // on the last.
-    asking_.reset();
-    tell_ = std::move(tell);
-    content::WebContents* shell = DeskShellContents();
-    if (shell == nullptr) {
-      LOG(ERROR) << "domicile: question " << question.id << " about "
-                 << question.about
-                 << " went unanswered: no shell is up to ask it above";
-      tell_.Run(std::move(question.unanswered));
-      return;
-    }
-    // Unretained: this is a NoDestructor. A question taken back has no answer:
-    // its `Asking` may be gone when this runs, and another may be up.
-    const std::string_view ask = question.ask;
-    const uint32_t id = question.id;
-    asking_ = std::make_unique<Asking>(
-        std::move(question), *shell,
-        base::BindOnce(&OwnScreen::Answered, base::Unretained(this), ask, id));
+  void TakeBack(std::string_view ask) {
+    queue_.TakeBack(ask);
+    Show();
+  }
+
+  uint32_t AskForSite(const std::string& origin,
+                      base::ListValue permissions,
+                      SiteAnswered answered) {
+    const uint32_t id = next_site_++;
+    queue_.AskForSite(ForSite(id, origin, std::move(permissions)),
+                      base::BindOnce(
+                          [](SiteAnswered answered, base::DictValue line) {
+                            std::move(answered).Run(SiteAllowed(line));
+                          },
+                          std::move(answered)));
+    Show();
+    return id;
+  }
+
+  void StopAskingForSite(uint32_t id) {
+    queue_.StopAskingForSite(id);
+    Show();
+  }
+
+  void SetLocked(bool locked) {
+    queue_.SetLocked(locked);
+    Show();
   }
 
   aura::Window* window() const {
@@ -419,16 +421,44 @@ class OwnScreen {
   }
 
  private:
-  void Answered(std::string_view ask, uint32_t id, base::DictValue answer) {
-    if (asking_ == nullptr || !asking_->IsAsking(ask, id)) {
+  // Puts up the next question, if another is up or none is.
+  void Show() {
+    const OwnScreenQuestion* next = queue_.Next();
+    if (next == nullptr) {
+      asking_.reset();
+      return;
+    }
+    if (asking_ != nullptr && asking_->IsAsking(next->ask, next->id)) {
       return;
     }
     asking_.reset();
-    tell_.Run(std::move(answer));
+    content::WebContents* shell = DeskShellContents();
+    if (shell == nullptr) {
+      LOG(ERROR) << "domicile: question " << next->id << " about "
+                 << next->about
+                 << " went unanswered: no shell is up to ask it above";
+      Answered(next->ask, next->id, next->unanswered.Clone());
+      return;
+    }
+    // Unretained: this is a NoDestructor. A question taken back has no answer:
+    // its `Asking` may be gone when this runs, and another may be up.
+    asking_ = std::make_unique<Asking>(
+        next->Clone(), *shell,
+        base::BindOnce(&OwnScreen::Answered, base::Unretained(this), next->ask,
+                       next->id));
   }
 
+  void Answered(std::string_view ask, uint32_t id, base::DictValue answer) {
+    OwnScreenQueue::Tell tell = queue_.Answered(ask, id);
+    Show();
+    if (tell) {
+      std::move(tell).Run(std::move(answer));
+    }
+  }
+
+  OwnScreenQueue queue_{DeskLock::IsLocked()};
   std::unique_ptr<Asking> asking_;
-  ShellAnswerTell tell_;
+  uint32_t next_site_ = 1;
 };
 
 OwnScreen& Screen() {
@@ -467,6 +497,22 @@ void StartOwnScreen() {
         }
         Screen().Ask(*std::move(question), std::move(tell));
       })));
+  SetDeskLockSink(base::BindPostTask(
+      content::GetUIThreadTaskRunner({}),
+      base::BindRepeating([](bool locked) { Screen().SetLocked(locked); })));
+}
+
+uint32_t AskForSite(const std::string& origin,
+                    base::ListValue permissions,
+                    SiteAnswered answered) {
+  CHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  return Screen().AskForSite(origin, std::move(permissions),
+                             std::move(answered));
+}
+
+void StopAskingForSite(uint32_t id) {
+  CHECK_CURRENTLY_ON(content::BrowserThread::UI);
+  Screen().StopAskingForSite(id);
 }
 
 aura::Window* OwnScreenWindow() {

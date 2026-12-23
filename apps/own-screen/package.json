@@ -40,12 +40,18 @@
           "src/engine.ts": 1
         },
         "why": "The page of Domicile's own screen: the browser process asks a question by calling this function by name, as chrome:// pages are called. The page keeps it for that call alone; no other page can reach it."
+      },
+      "globalThis.askForSite = ask": {
+        "files": {
+          "src/engine.ts": 1
+        },
+        "why": "The page of Domicile's own screen: the browser process asks a question by calling this function by name, as chrome:// pages are called. The page keeps it for that call alone; no other page can reach it."
       }
     },
     "layer": "app",
     "network": {
       "files": {
-        "src/engine.ts": 2
+        "src/engine.ts": 3
       },
       "why": "The page makes no request. The reader counts a function put on the global object here, since any script of the page can call it: see `globals`."
     }

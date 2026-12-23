@@ -1515,6 +1515,10 @@ void WebViewGuest::AskForFiles(const url::Origin& origin,
   }
 }
 
+bool WebViewGuest::ShellMay(wire::Permission permission) const {
+  return may_.Run(permission);
+}
+
 void WebViewGuest::AskPermission(
     const GURL& origin,
     std::vector<mojom::WebViewPermission> permissions,
@@ -2709,6 +2713,13 @@ void WebViewGuest::SetSitePermission(
   if (!HasSitePermissions(site)) {
     LOG(WARNING) << "domicile: the shell set a site permission for a page "
                     "with no site; it is dropped.";
+    return;
+  }
+  // What it could not answer, it cannot answer ahead of time either.
+  if (setting == mojom::WebViewPermissionSetting::kAllow &&
+      !may_.Run(wire::Permission::kAppRequests)) {
+    LOG(WARNING) << "domicile: the shell allowed a site a permission, and may "
+                    "not answer what is asked of the user; it is dropped.";
     return;
   }
   StoreSitePermission(*guest_contents_->GetBrowserContext(), site, permission,

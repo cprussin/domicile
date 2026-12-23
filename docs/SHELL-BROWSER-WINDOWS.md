@@ -1193,7 +1193,9 @@ Manganese draws the list as a bar item: `@domicile-desktop/manganese-bar-module-
 ## Permissions
 
 The browser draws no permission prompt. A site asking for a permission it has
-no stored choice for fires `domicile-permission-request`:
+no stored choice for fires `domicile-permission-request`, if your shell may
+[answer for the user](SHELL-PERMISSIONS.md) (`app-requests`). Without it,
+Domicile asks the user itself.
 
 <!-- tab: React -->
 
@@ -1245,8 +1247,10 @@ frame.addEventListener(WEBVIEW_PERMISSION_REQUEST_EVENT, (event) => {
 - **Site settings:** `view.sitePermissions()` maps each permission to `ask`,
   `allow` or `block` for the page's site, `{}` for a page that is not `http`,
   `https` or `chrome-extension`. An extension's pages share one origin, so a
-  choice made in a browser window holds in its action popup. `view.setSitePermission(permission, setting)` stores one, and
-  lets a site ask again that Chrome blocked for unanswered requests.
+  choice made in a browser window holds in its action popup.
+  `view.setSitePermission(permission, setting)` stores one, and lets a site ask
+  again that Chrome blocked for unanswered requests. Storing `allow` needs
+  `app-requests`.
   `domicile-site-permissions-change` signals a change.
 - **Camera and microphone device:** `view.mediaDevices()` resolves with
   `{cameras, microphones}`, each `{id, name}`, most preferred first. A page

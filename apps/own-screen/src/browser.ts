@@ -11,6 +11,9 @@ export type Send = (message: string, args?: readonly unknown[]) => void;
 export type Answer =
   { kind: "agreed"; allowed: readonly Permission[] } | { kind: "declined" };
 
+/** The user's answer to a website. */
+export type SiteAnswer = "allow" | "deny";
+
 /** Says the page can take a question. */
 export const ready = (send: Send): void => {
   send("ready");
@@ -31,6 +34,11 @@ export const answer = (send: Send, id: number, given: Answer): void => {
       send("answer", [id, given.kind]);
       break;
   }
+};
+
+/** Answers the website whose question `id` names. */
+export const answerSite = (send: Send, id: number, given: SiteAnswer): void => {
+  send("answer", [id, given]);
 };
 
 /** Answers the application whose request `id` names. */

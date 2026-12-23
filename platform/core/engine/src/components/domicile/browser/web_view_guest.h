@@ -735,6 +735,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   base::expected<void, std::string> AnswerAgentFileRequest(
       std::optional<std::vector<std::string>> paths);
 
+  // Whether the shell showing this page may do what `permission` allows.
+  bool ShellMay(wire::Permission permission) const;
+
   // Asks the shell to answer a permission prompt for `origin`. See
   // PermissionRequested in the mojom.
   //

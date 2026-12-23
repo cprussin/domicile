@@ -10,14 +10,16 @@ class WebContents;
 
 namespace domicile {
 
-// Permission prompts for <webview> guests, answered by the shell.
+// Permission prompts for <webview> guests, answered by the shell, or on
+// Domicile's own screen when the shell may not answer (`app-requests`).
 //
 // Chrome draws a prompt as a bubble anchored to a browser window's location
 // bar. A guest has no browser window, so a request went unanswered. This gives
 // `guest` Chrome's PermissionRequestManager, with a prompt that asks the
 // element through PermissionRequested (see
-// components/domicile/mojom/web_view_guest.mojom). Chrome's settings, embargo
-// and request grouping are unchanged.
+// components/domicile/mojom/web_view_guest.mojom), or the screen through
+// AskForSite (domicile_own_screen.h). Chrome's settings, embargo and request
+// grouping are unchanged.
 //
 // A request the shell has no kind for (components/domicile/browser/
 // site_permissions.h) is ignored: no grant, nothing stored.

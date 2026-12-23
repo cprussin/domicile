@@ -260,6 +260,7 @@ source_set("domicile") {
     "//components/domicile:host_lines",
     "//components/domicile:own_screen_answer",
     "//components/domicile:own_screen_input",
+    "//components/domicile:own_screen_queue",
     "//components/domicile:written_lines",
     # Hears a tap of Super alone for the shell, from aura's own events.
     "//components/domicile:desk_modifier_taps",
