@@ -25,6 +25,16 @@
     "typescript": "catalog:",
     "vite": "catalog:"
   },
+  "domicile": {
+    "permissions": [
+      "agents",
+      "app-requests",
+      "apps",
+      "files",
+      "programs",
+      "screen"
+    ]
+  },
   "engines": {
     "bun": ">=1.4.2"
   },
