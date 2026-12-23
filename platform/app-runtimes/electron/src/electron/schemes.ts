@@ -4,7 +4,15 @@
 // start and the app doesn't open this time. See "Requests" in
 // docs/architecture/ELECTRON-APPS.md.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname } from "node:path";
 import { z } from "zod";
 import type { CustomScheme } from "./protocol.ts";
@@ -137,7 +145,17 @@ const keep = (path: string, app: string, schemes: CustomScheme[]) => {
   }
   kept[app] = [...theirs.values()];
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(kept, null, 2)}\n`);
+  // Renamed over it, so a full disk doesn't cut short what it held, and over
+  // the file itself when the path is a link.
+  const file = existsSync(path) ? realpathSync(path) : path;
+  const fresh = `${file}.${process.pid.toString()}`;
+  try {
+    writeFileSync(fresh, `${JSON.stringify(kept, null, 2)}\n`);
+    renameSync(fresh, file);
+  } catch (error) {
+    rmSync(fresh, { force: true });
+    throw error;
+  }
 };
 
 /** The record at `path`, empty when there is none yet. */
