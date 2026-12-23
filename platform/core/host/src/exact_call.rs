@@ -1,0 +1,171 @@
+//! A system call written out field by field, and whether a request is it. See
+//! `crate::system_parts`, which lists them.
+
+use std::collections::BTreeMap;
+
+use domicile_protocol::{Bus, SystemRequest};
+use serde_json::Value as Json;
+
+/// One word of an argv, or one value of a D-Bus body.
+#[derive(Clone, Copy)]
+pub(crate) enum Word {
+    Is(&'static str),
+    OneOf(&'static [&'static str]),
+    /// Any non-empty string.
+    Name,
+    /// A whole number: ASCII digits in an argv, an unsigned integer in a body.
+    Whole,
+    /// A well-known bus name that starts with this prefix and has at least one
+    /// more element. See [`is_name_elements`].
+    Under(&'static str),
+}
+
+/// A system call, field by field: every request that differs from it anywhere is
+/// another call.
+pub(crate) enum ExactCall {
+    Call {
+        bus: Bus,
+        destination: Word,
+        path: &'static str,
+        interface: &'static str,
+        member: &'static str,
+        signature: &'static str,
+        body: &'static [Word],
+    },
+    /// A match. Each field must equal the request's; `None` matches only a
+    /// request that leaves the field out.
+    Match {
+        bus: Bus,
+        sender: Option<&'static str>,
+        path: Option<&'static str>,
+        interface: Option<&'static str>,
+        member: Option<&'static str>,
+    },
+    /// A process from `PATH` with no `cwd` or `stdin`, run with exactly `env`.
+    Spawn {
+        argv: &'static [Word],
+        env: &'static [(&'static str, &'static str)],
+    },
+}
+
+/// Whether `request` is `call`.
+pub(crate) fn fits(call: &ExactCall, request: &SystemRequest) -> bool {
+    match (call, request) {
+        (
+            ExactCall::Call {
+                bus,
+                destination,
+                path,
+                interface,
+                member,
+                signature,
+                body,
+            },
+            SystemRequest::DbusCall {
+                bus: on,
+                destination: called,
+                path: at,
+                interface: through,
+                member: calling,
+                signature: typed,
+                body: with,
+            },
+        ) => {
+            on == bus
+                && word_fits(*destination, called)
+                && at == path
+                && through == interface
+                && calling == member
+                && typed == signature
+                && body_fits(body, with)
+        }
+        (
+            ExactCall::Match {
+                bus,
+                sender,
+                path,
+                interface,
+                member,
+            },
+            SystemRequest::DbusMatch {
+                bus: on,
+                sender: from,
+                path: at,
+                interface: through,
+                member: heard,
+            },
+        ) => {
+            on == bus
+                && from.as_deref() == *sender
+                && at.as_deref() == *path
+                && through.as_deref() == *interface
+                && heard.as_deref() == *member
+        }
+        (
+            ExactCall::Spawn { argv, env },
+            SystemRequest::Spawn {
+                argv: run,
+                cwd: None,
+                env: with,
+                stdin: false,
+            },
+        ) => {
+            argv.len() == run.len()
+                && argv
+                    .iter()
+                    .zip(run)
+                    .all(|(word, arg)| word_fits(*word, arg))
+                && *with == environment(env)
+        }
+        _ => false,
+    }
+}
+
+fn word_fits(word: Word, arg: &str) -> bool {
+    match word {
+        Word::Is(is) => arg == is,
+        Word::OneOf(words) => words.contains(&arg),
+        Word::Name => !arg.is_empty(),
+        Word::Whole => !arg.is_empty() && arg.bytes().all(|byte| byte.is_ascii_digit()),
+        Word::Under(prefix) => {
+            arg.len() <= MAX_NAME && arg.strip_prefix(prefix).is_some_and(is_name_elements)
+        }
+    }
+}
+
+/// The D-Bus specification's longest bus name.
+const MAX_NAME: usize = 255;
+
+/// Whether `rest` is the dot-separated elements of a well-known bus name: each
+/// one non-empty, of `[A-Za-z0-9_-]`, and not starting with a digit.
+fn is_name_elements(rest: &str) -> bool {
+    rest.split('.').all(|element| {
+        element
+            .bytes()
+            .next()
+            .is_some_and(|first| !first.is_ascii_digit())
+            && element
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    })
+}
+
+/// Whether `body`, JSON text, holds one value per word that fits it.
+fn body_fits(words: &[Word], body: &str) -> bool {
+    match serde_json::from_str::<Json>(body) {
+        Ok(Json::Array(values)) => {
+            values.len() == words.len()
+                && words.iter().zip(&values).all(|(word, value)| match word {
+                    Word::Whole => value.is_u64(),
+                    _ => value.as_str().is_some_and(|text| word_fits(*word, text)),
+                })
+        }
+        _ => false,
+    }
+}
+
+fn environment(env: &[(&str, &str)]) -> BTreeMap<String, String> {
+    env.iter()
+        .map(|(name, value)| (name.to_string(), value.to_string()))
+        .collect()
+}

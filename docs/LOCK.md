@@ -68,8 +68,9 @@ Why some requests are allowed:
 
 Each call reads state or changes what a laptop's brightness, volume and media
 keys change, so someone at a locked desktop learns or does nothing more.
-`domicile_host::lock_screen_readouts` lists each one field by field; `reach`
-judges a request `Reach::Readout` only on a full match.
+`domicile_host::system_parts` lists each one field by field, under the part of
+the system it reaches; `reach` judges a request `Reach::Readout` only on a full
+match.
 `platform/core/protocol/wire/lock-screen-readouts.jsonl` records what each
 library sends; the libraries' tests and the allowlist's both check it.
 

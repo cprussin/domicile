@@ -56,12 +56,12 @@ use crate::idle_holds::{self, IdleHolds};
 use crate::idle_watches::{IdleWatches, Mark};
 use crate::keymaps::Keymaps;
 use crate::links::{claimable, Links};
-use crate::lock_screen_readouts::is_a_readout;
 use crate::open_files;
 use crate::priority;
 use crate::screen_keyboard::{self, Claim, ScreenKeyboard, Type, Typed};
 use crate::sessions;
 use crate::shell_commands::{Heard, Sent, ShellCommands};
+use crate::system_parts::runs_while_locked;
 use crate::unlock_refusals::UnlockRefusals;
 use crate::white_point::{white_point, WhitePoint, NEUTRAL, WARMEST};
 use crate::window_requests::WindowRequests;
@@ -460,7 +460,7 @@ pub enum Reach {
 /// [`Reach::Acts`].
 ///
 /// A spawn or D-Bus call is a [`Reach::Readout`] only when it is one of the
-/// calls `crate::lock_screen_readouts` lists.
+/// calls `crate::system_parts` lists for a locked desktop.
 pub fn reach(request: &SystemRequest) -> Reach {
     match request {
         SystemRequest::Unwatch
@@ -491,7 +491,7 @@ pub fn reach(request: &SystemRequest) -> Reach {
         | SystemRequest::DeskTerminal => Reach::Acts,
         SystemRequest::Spawn { .. }
         | SystemRequest::DbusCall { .. }
-        | SystemRequest::DbusMatch { .. } => match is_a_readout(request) {
+        | SystemRequest::DbusMatch { .. } => match runs_while_locked(request) {
             true => Reach::Readout,
             false => Reach::Acts,
         },
