@@ -26,6 +26,11 @@ pub const BYTES_PER_PIXEL: u32 = 4;
 /// consumer, and slack so a slow consumer does not starve the producer.
 pub const BUFFERS: u32 = 4;
 
+/// The most buffers a stream makes for a consumer that asks for more, each a
+/// whole frame. `pipewiresrc` of PipeWire 1.0, which Ubuntu 24.04 has, takes
+/// no fewer than 8.
+pub const MOST_BUFFERS: u32 = 8;
+
 /// The highest frame rate a stream offers. Consumers may ask for less.
 pub const MAX_FRAMERATE: u32 = 60;
 

@@ -431,6 +431,38 @@ fn a_recording_stopped_while_paused_is_finished() {
     assert_recorded(&file, paused_at, 0);
 }
 
+/// A cast of something still sends one frame, and no more until it draws.
+#[test]
+fn a_recording_of_something_still_is_as_long_as_it_ran() {
+    gst::init().expect("GStreamer starts");
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let file = dir.path().join("recording.webm");
+    let clock = gst_check::TestClock::new();
+    let draws_again = 10 * gst::ClockTime::SECOND;
+    let sources = Sources {
+        video: "videotestsrc is-live=true ! video/x-raw,width=64,height=48,framerate=1/10"
+            .to_string(),
+        sound: None,
+        microphone: None,
+    };
+    let recording = Recording::start_on(
+        &description(&sources, Encoder::Cpu, &file),
+        clock.upcast_ref(),
+    )
+    .expect("the recording starts");
+    while clock.wait_for_next_pending_id().time() < draws_again {
+        clock.crank();
+    }
+    clock.set_time(2 * gst::ClockTime::SECOND);
+
+    recording.stop().expect("the recording finishes");
+
+    assert_eq!(
+        frames_in(&file),
+        [gst::ClockTime::ZERO, 2 * gst::ClockTime::SECOND]
+    );
+}
+
 #[test]
 fn a_recording_without_sound_is_video_alone() {
     let dir = tempfile::tempdir().expect("a temporary directory");
