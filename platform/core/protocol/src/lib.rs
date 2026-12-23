@@ -1428,6 +1428,12 @@ pub enum HostMessage {
     /// [`ChromeMessage::AnswerAboutShell`] answers it.
     AskAboutShell { question: Option<ShellQuestion> },
 
+    /// What the shell on this connection may use, or `None` for everything.
+    ///
+    /// Read by the browser process alone, for the calls it answers itself.
+    /// Always the full list. Sent with the handshake and when it changes.
+    ShellPermissions { allowed: Option<Vec<Permission>> },
+
     /// Host names of sites the browser draws dark while the theme is dark.
     ///
     /// The config's `theme.force_dark`. Always the full list. Sent with the
@@ -3318,6 +3324,20 @@ pub enum SystemRequest {
     /// so a shell can dim or count down. Silent on a desktop whose screens
     /// never blank, or blank sooner than `seconds`.
     IdleBeforeBlanking { seconds: u64 },
+    /// Ask the user to let this shell use `permission`, which its package
+    /// lists, on Domicile's own screen. Answered with
+    /// [`SystemReply::Permitted`] once they answer. They are asked once: after
+    /// that the answer they gave comes back at once.
+    ///
+    /// `reason` is shown to them in the shell's own words.
+    AskPermission {
+        permission: Permission,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reason: Option<String>,
+    },
+    /// What this shell may use now. Answered with
+    /// [`SystemReply::Permissions`].
+    Permissions,
     /// Report each passphrase the lock did not take. Answered with
     /// [`SystemReply::Started`], then a [`SystemEvent::UnlockRefused`] per
     /// refusal, to every page listening. [`SystemRequest::Unwatch`] ends it.
@@ -3660,6 +3680,10 @@ pub enum SystemReply {
     Agent { reach: AgentReach, session: u32 },
     /// The agents the desk knows.
     Agents(KnownAgents),
+    /// Whether the user lets the shell use what it asked for.
+    Permitted { allowed: bool },
+    /// What the shell may use, or `None` for everything.
+    Permissions { allowed: Option<Vec<Permission>> },
     /// The applications installed on the desk, by desktop file id, an id in
     /// an earlier data directory hiding the same id in later ones. Entries
     /// with an unreadable `Exec`, and `Terminal` ones on a desk whose config

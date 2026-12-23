@@ -37,6 +37,7 @@ import { importGraph, mergedGraph } from "./graph";
 import { onceItReads } from "./once-it-reads";
 import {
   installedName,
+  nameOf,
   noModule,
   originsOf,
   packageProject,
@@ -101,7 +102,11 @@ const manifestOf = (
 /** What the `package.json` in `project` lets its shell do. */
 const allowedIn = (project: string) => {
   const text = readFile(path.join(project, "package.json")) ?? "{}";
-  return { origins: originsOf(text), permissions: permissionsOf(text) };
+  return {
+    name: nameOf(text),
+    origins: originsOf(text),
+    permissions: permissionsOf(text),
+  };
 };
 
 /**
@@ -123,6 +128,7 @@ const allowedFor = (
   return {
     origins: union(own.origins, manganese.origins),
     shell: {
+      name: own.name,
       permissions:
         own.permissions === undefined
           ? undefined
@@ -476,14 +482,14 @@ const buildPackage = async (
     if (readFile(module) === undefined) {
       throw new Error(unpublished(name, prebuilt));
     }
-    const { origins, permissions } = allowedIn(installed);
+    const { name: called, origins, permissions } = allowedIn(installed);
     say(
       Step.Built({
         cached: true,
         module: path.basename(module),
         origins,
         root: path.dirname(module),
-        shell: { permissions, spec },
+        shell: { name: called, permissions, spec },
       }),
     );
   }

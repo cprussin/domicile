@@ -78,6 +78,8 @@ fn a_load_shell_names_the_permissions_its_package_lists() {
             origins: Vec::new(),
             package: ShellPackage {
                 spec: "my-shell@1.2.0".to_string(),
+                name: None,
+                bundled: false,
                 permissions: Some(permissions),
             },
             module: PathBuf::from("shell.js"),

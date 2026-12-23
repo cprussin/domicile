@@ -55,13 +55,21 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 
 ## The compositor's part
 
-The browser cannot check these, so the compositor must:
+`domicile_host::shell_questions` holds what each shell may do and the questions
+in line.
 
-- Never ask while the desk is locked, and take the question back when it locks.
-- Send an open question again to a channel that reconnects. The same `id` keeps
-  the screen up.
-- Refuse emulated input, from the RemoteDesktop portal or an agent, while a
-  question is up on a desk with real devices.
+- It never asks while the desk is locked, and takes the question back when it
+  locks.
+- It sends an open question again to a channel that reconnects. The same `id`
+  keeps the screen up.
+- It drops a question once every page that asked it is gone.
+- It asks a running shell's question once. A no is kept as a yes is, and only
+  Settings changes either.
+- It tells the browser of a yes (`shell_permissions`) before the page, so what
+  the page does next is not refused.
+- Emulated input, from the RemoteDesktop portal or an agent, goes to windows
+  through the seat on a desk with real devices, so it never reaches the screen.
+  On a headless desk it does, so an agent there can answer.
 
 ## Limits
 
@@ -74,4 +82,4 @@ The browser cannot check these, so the compositor must:
 - [x] remember the user's answers (`shell_answers.rs`)
 - [ ] the page
 - [ ] ask before a shell runs for the first time
-- [ ] let a running shell ask for more
+- [x] let a running shell ask for more

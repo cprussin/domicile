@@ -14,6 +14,7 @@ use crate::shell_path::ShellPathError;
 
 #[derive(Deserialize)]
 struct Manifest {
+    name: Option<String>,
     domicile: Option<Domicile>,
 }
 
@@ -87,20 +88,19 @@ fn without_parents(path: &Path) -> PathBuf {
         })
 }
 
-/// The `domicile` field of the `package.json` in `directory`. `None` when
-/// there is no file or no field. Refuses one that does not parse.
+/// The `package.json` in `directory`. `None` when there is no file. Refuses one
+/// that does not parse.
 fn declared(
     directory: &Path,
     read: &dyn Fn(&Path) -> io::Result<String>,
-) -> Result<Option<Domicile>, ShellPathError> {
-    let manifest = manifest_text(directory, read)?
+) -> Result<Option<Manifest>, ShellPathError> {
+    manifest_text(directory, read)?
         .map(|text| serde_json::from_str::<Manifest>(&text))
         .transpose()
         .map_err(|why| ShellPathError::Manifest {
             file: directory.join("package.json").display().to_string(),
             why: why.to_string(),
-        })?;
-    Ok(manifest.and_then(|manifest| manifest.domicile))
+        })
 }
 
 /// The module the `package.json` in `directory` names, absolute.
@@ -112,7 +112,7 @@ pub fn declared_shell(
     read: &dyn Fn(&Path) -> io::Result<String>,
 ) -> Result<Option<PathBuf>, ShellPathError> {
     Ok(declared(directory, read)?
-        .and_then(|domicile| domicile.shell)
+        .and_then(|manifest| manifest.domicile?.shell)
         .map(|shell| directory.join(shell).components().collect()))
 }
 
@@ -123,7 +123,9 @@ pub fn allowed_in(
     directory: &Path,
     read: &dyn Fn(&Path) -> io::Result<String>,
 ) -> Result<Allowed, ShellPathError> {
-    let domicile = declared(directory, read)?;
+    let (name, domicile) = declared(directory, read)?
+        .map(|manifest| (manifest.name, manifest.domicile))
+        .unwrap_or_default();
     let (origins, permissions) = domicile
         .map(|domicile| (domicile.origins, domicile.permissions))
         .unwrap_or_default();
@@ -131,6 +133,8 @@ pub fn allowed_in(
         origins,
         package: ShellPackage {
             spec: directory.display().to_string(),
+            name,
+            bundled: false,
             permissions,
         },
     })

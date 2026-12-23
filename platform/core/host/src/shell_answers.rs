@@ -26,17 +26,27 @@ pub enum Answer {
 pub type Answers = BTreeMap<String, Answer>;
 
 /// Every shell's answers.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct ShellAnswers {
-    file: PathBuf,
+    /// `None` when there is nowhere to keep them past this run.
+    file: Option<PathBuf>,
     shells: BTreeMap<String, Answers>,
+}
+
+/// Where the answers are kept, in Domicile's state directory
+/// ([`domicile_xdg::base_dirs::domicile_state`]).
+pub fn saved_file(domicile_state: PathBuf) -> PathBuf {
+    domicile_state.join("shell-answers.json")
 }
 
 impl ShellAnswers {
     /// The answers saved in `file`, which may not exist yet.
     pub fn load(file: PathBuf) -> io::Result<ShellAnswers> {
         let shells = read(&file)?;
-        Ok(ShellAnswers { file, shells })
+        Ok(ShellAnswers {
+            file: Some(file),
+            shells,
+        })
     }
 
     /// The answer about `permission` for `shell`, or `None` when the user was
@@ -57,8 +67,8 @@ impl ShellAnswers {
     /// turned off is off, and the error says it may be back after a restart.
     pub fn record(&mut self, shell: &str, answers: Answers) -> io::Result<()> {
         // Another desktop may have saved since this one read the file.
-        let latest = read(&self.file);
-        if let Ok(latest) = &latest {
+        let latest = self.file.as_deref().map(read).transpose();
+        if let Ok(Some(latest)) = &latest {
             self.shells.clone_from(latest);
         }
         self.shells
@@ -71,10 +81,13 @@ impl ShellAnswers {
     /// Write every answer, through a temporary file so a reader never sees
     /// half of one.
     fn save(&self) -> io::Result<()> {
-        if let Some(directory) = self.file.parent() {
+        let Some(file) = &self.file else {
+            return Err(io::Error::other("there is nowhere to keep them"));
+        };
+        if let Some(directory) = file.parent() {
             fs::create_dir_all(directory)?;
         }
-        let temporary = self.file.with_extension("tmp");
+        let temporary = file.with_extension("tmp");
         let mut writing = OpenOptions::new()
             .write(true)
             .create(true)
@@ -83,7 +96,7 @@ impl ShellAnswers {
             .open(&temporary)?;
         writing.write_all(&serde_json::to_vec(&self.shells)?)?;
         writing.sync_all()?;
-        fs::rename(&temporary, &self.file)
+        fs::rename(&temporary, file)
     }
 }
 

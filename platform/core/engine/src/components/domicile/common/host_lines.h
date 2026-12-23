@@ -358,6 +358,56 @@ struct HostLineAskAboutShell {
                          const HostLineAskAboutShell&) = default;
 };
 
+// Something a shell may do beyond drawing the desktop, as its package lists
+// it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
+enum class Permission {
+  kBattery,
+  kBrightness,
+  kSound,
+  kBluetooth,
+  kNetwork,
+  kCommands,
+  kApps,
+  kCasting,
+  kKeepAwake,
+  kNotify,
+  kWebPages,
+  kMenus,
+  kIconTheme,
+  kMedia,
+  kHardware,
+  kDisplays,
+  kLinks,
+  kSearchFiles,
+  kClipboardHistory,
+  kNotificationCenter,
+  kAppRequests,
+  kAgents,
+  kScreen,
+  kScreenKeyboard,
+  kFillLogins,
+  kBrowser,
+  kReadPages,
+  kSignedInPages,
+  kExtensions,
+  kDownloads,
+  kPlainKeys,
+  kFiles,
+  kPrograms,
+  kDbus,
+};
+
+// What the shell on this connection may use, or `None` for everything.
+//
+// Read by the browser process alone, for the calls it answers itself.
+// Always the full list. Sent with the handshake and when it changes.
+struct HostLineShellPermissions {
+  std::optional<std::vector<Permission>> allowed;
+
+  friend bool operator==(const HostLineShellPermissions&,
+                         const HostLineShellPermissions&) = default;
+};
+
 // Text being composed, in [`HostMessage::Composition`]: shown in place,
 // with the cursor from `cursor_begin` to `cursor_end`, byte offsets into
 // `text`. Both `-1` hides the cursor.
@@ -1301,6 +1351,7 @@ using HostLine = std::variant<
     HostLineInputMethod,
     HostLineAgentInput,
     HostLineAskAboutShell,
+    HostLineShellPermissions,
     HostLineComposition,
     HostLineKeyPassed,
     HostLineWelcome,
@@ -1341,6 +1392,7 @@ using HostLine = std::variant<
 // Each enum's value by its name on the wire.
 std::string_view NameOf(SiteAccessMode value);
 std::string_view NameOf(AdBlocking value);
+std::string_view NameOf(Permission value);
 std::string_view NameOf(CursorShape value);
 std::string_view NameOf(PointerConstraint value);
 std::string_view NameOf(AdaptiveSync value);
@@ -1385,6 +1437,9 @@ inline constexpr std::string_view kTypeOf<HostLineAgentInput> =
 template <>
 inline constexpr std::string_view kTypeOf<HostLineAskAboutShell> =
     "ask_about_shell";
+template <>
+inline constexpr std::string_view kTypeOf<HostLineShellPermissions> =
+    "shell_permissions";
 template <>
 inline constexpr std::string_view kTypeOf<HostLineComposition> =
     "composition";

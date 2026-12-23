@@ -641,6 +641,7 @@ bool ForThisProcess(const wire::HostLine& line) {
          std::holds_alternative<wire::HostLineInputMethod>(line) ||
          std::holds_alternative<wire::HostLineAgentInput>(line) ||
          std::holds_alternative<wire::HostLineAskAboutShell>(line) ||
+         std::holds_alternative<wire::HostLineShellPermissions>(line) ||
          std::holds_alternative<wire::HostLineComposition>(line) ||
          std::holds_alternative<wire::HostLineKeyPassed>(line) ||
          std::holds_alternative<wire::HostLineLockAnswered>(line) ||
@@ -1563,6 +1564,11 @@ void ControlChannel::Handle(wire::HostLineAskAboutShell line) {
                          base::BindRepeating(&ControlChannel::SendMessage,
                                              weak_factory_.GetWeakPtr())));
 }
+
+// What the shell may use, for this process like the question that changed it.
+// The page asks with `permissions` instead. Nothing here goes by it yet.
+template <>
+void ControlChannel::Handle(wire::HostLineShellPermissions line) {}
 
 // The input method's too: what was composed in the field focused on the desk's
 // input method. Every page's channel hears these, and the desk's input method

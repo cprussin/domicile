@@ -5617,6 +5617,28 @@
           ]
         },
         {
+          "description": "What the shell on this connection may use, or `None` for everything.\n\nRead by the browser process alone, for the calls it answers itself.\nAlways the full list. Sent with the handshake and when it changes.",
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/$defs/Permission"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "shell_permissions"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "description": "Host names of sites the browser draws dark while the theme is dark.\n\nThe config's `theme.force_dark`. Always the full list. Sent with the\nhandshake and on reloads that change it.",
           "type": "object",
           "properties": {
@@ -8803,6 +8825,17 @@
       "description": "The package a shell's page runs from.",
       "type": "object",
       "properties": {
+        "bundled": {
+          "description": "Whether it came with Domicile, by where it was loaded from. The user is\nnever asked about such a shell.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The shell's name for itself, which could say anything.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "permissions": {
           "description": "The permissions its package lists. `None` when it has no list, which\nallows everything.",
           "type": [
@@ -9941,6 +9974,45 @@
             }
           },
           "$ref": "#/$defs/KnownAgents",
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "Whether the user lets the shell use what it asked for.",
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": "boolean"
+            },
+            "kind": {
+              "type": "string",
+              "const": "permitted"
+            }
+          },
+          "required": [
+            "kind",
+            "allowed"
+          ]
+        },
+        {
+          "description": "What the shell may use, or `None` for everything.",
+          "type": "object",
+          "properties": {
+            "allowed": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/$defs/Permission"
+              }
+            },
+            "kind": {
+              "type": "string",
+              "const": "permissions"
+            }
+          },
           "required": [
             "kind"
           ]
@@ -11120,6 +11192,42 @@
           "required": [
             "call",
             "seconds"
+          ]
+        },
+        {
+          "description": "Ask the user to let this shell use `permission`, which its package\nlists, on Domicile's own screen. Answered with\n[`SystemReply::Permitted`] once they answer. They are asked once: after\nthat the answer they gave comes back at once.\n\n`reason` is shown to them in the shell's own words.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "ask_permission"
+            },
+            "permission": {
+              "$ref": "#/$defs/Permission"
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "call",
+            "permission"
+          ]
+        },
+        {
+          "description": "What this shell may use now. Answered with\n[`SystemReply::Permissions`].",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "permissions"
+            }
+          },
+          "required": [
+            "call"
           ]
         },
         {

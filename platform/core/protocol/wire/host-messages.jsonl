@@ -50,6 +50,8 @@
 {"type":"extensions","web_store":["ddkjiahejlhfcafbddmgiahcphecmpfh"],"unpacked":["/home/you/src/my-extension"],"settings":{"ddkjiahejlhfcafbddmgiahcphecmpfh":{"file_access":false,"site_access":["github.com","*.example.com"]},"eimadpbcbfnmbkopoojfekhnkhdbieeh":{"user_scripts":true,"site_access":"on_click"}}}
 {"type":"ask_about_shell","question":{"id":7,"name":"Harbor","shell":"github:harbor/shell","first_use":true,"permissions":[{"permission":"clipboard-history","reason":"For the clipboard list"},{"permission":"programs"}]}}
 {"type":"ask_about_shell","question":null}
+{"type":"shell_permissions","allowed":["sound","clipboard-history"]}
+{"type":"shell_permissions","allowed":null}
 {"type":"force_dark","sites":["mail.google.com"]}
 {"type":"spellcheck","enabled":true,"languages":["en-US","de-DE"]}
 {"type":"input_method","composing":true}

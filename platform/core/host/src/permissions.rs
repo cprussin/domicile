@@ -8,13 +8,17 @@ use domicile_protocol::{
     ChromeMessage, ConfigKey, HostMessage, Permission, ShellPackage, SystemErrorKind, SystemRequest,
 };
 
+use crate::shell_questions::ShellPermissions;
 use crate::system::refused;
 use crate::system_parts::{is_in_sys, parts_of};
 
 /// The shell on a connection, and what it may do. One the browser named no
 /// package for may do everything.
-#[derive(Clone, Debug, Default)]
-pub struct Shell(Option<ShellPackage>);
+#[derive(Clone, Default)]
+pub struct Shell {
+    package: Option<ShellPackage>,
+    permissions: ShellPermissions,
+}
 
 /// A message a shell may not send.
 #[derive(Clone, Debug, PartialEq)]
@@ -26,16 +30,30 @@ pub struct Refusal {
 }
 
 impl Shell {
-    /// The shell `hello` named.
-    pub fn named(package: Option<ShellPackage>) -> Self {
-        Self(package)
+    /// The shell `hello` named, which may use what `permissions` says, as it
+    /// says it when asked.
+    pub fn named(package: Option<ShellPackage>, permissions: ShellPermissions) -> Self {
+        Self {
+            package,
+            permissions,
+        }
+    }
+
+    /// The package the browser named.
+    pub fn package(&self) -> Option<&ShellPackage> {
+        self.package.as_ref()
+    }
+
+    /// Everything the shell may use now, for the browser and the page.
+    pub fn allowed(&self) -> Option<Vec<Permission>> {
+        self.permissions.allowed(self.package.as_ref()?)
     }
 
     /// Why `message` may not be acted on, or `None` when it may.
     pub fn refusal(&self, message: &ChromeMessage) -> Option<Refusal> {
-        match (&self.0, needs(message)) {
+        match (&self.package, needs(message)) {
             (Some(shell), Needs::AnyOf(any)) if !any.iter().any(|&one| self.allows(one)) => {
-                let why = lacks(&shell.spec, &any);
+                let why = lacks(shell, &any);
                 Some(Refusal {
                     answer: answer(message, &why),
                     why,
@@ -51,20 +69,35 @@ impl Shell {
     }
 
     fn allows(&self, permission: Permission) -> bool {
-        self.0
+        self.package
             .as_ref()
-            .and_then(|shell| shell.permissions.as_ref())
-            .is_none_or(|listed| listed.contains(&permission))
+            .is_none_or(|shell| self.permissions.allows(shell, permission))
     }
 }
 
-/// `spec` lacks each of `any`, in words a shell's author can act on.
-fn lacks(spec: &str, any: &[Permission]) -> String {
-    let names: Vec<String> = any.iter().map(|one| format!("\"{one}\"")).collect();
-    format!(
-        "{spec} needs {} in its package.json's domicile.permissions",
+/// `shell` lacks each of `any`, in words its author can act on.
+fn lacks(shell: &ShellPackage, any: &[Permission]) -> String {
+    let named = |any: &[Permission]| {
+        let names: Vec<String> = any.iter().map(|one| format!("\"{one}\"")).collect();
         names.join(" or ")
-    )
+    };
+    let listed: Vec<Permission> = any
+        .iter()
+        .copied()
+        .filter(|&one| shell.lists(one))
+        .collect();
+    let spec = &shell.spec;
+    if listed.is_empty() {
+        format!(
+            "{spec} needs {} in its package.json's domicile.permissions",
+            named(any)
+        )
+    } else {
+        format!(
+            "{spec} has not been allowed {} by the user; domicile.permissions.ask() asks them",
+            named(&listed)
+        )
+    }
 }
 
 /// What the page that sent `message` is told, when it waits for an answer.
@@ -155,8 +188,10 @@ fn hearing_needs(message: &HostMessage) -> Option<Permission> {
         | HostMessage::SystemReply { .. }
         | HostMessage::SystemEvent { .. }
         | HostMessage::SystemEnd { .. }
-        // The browser keeps this from the page.
-        | HostMessage::LockAnswered { .. } => None,
+        // The browser keeps these from the page.
+        | HostMessage::AskAboutShell { .. }
+        | HostMessage::LockAnswered { .. }
+        | HostMessage::ShellPermissions { .. } => None,
     }
 }
 
@@ -226,6 +261,7 @@ pub fn needs(message: &ChromeMessage) -> Needs {
         | ChromeMessage::AgentInputReached { .. }
         | ChromeMessage::PersonInAgentsWindow { .. }
         | ChromeMessage::LockAndAnswer { .. }
+        | ChromeMessage::AnswerAboutShell { .. }
         | ChromeMessage::TextInput { .. }
         | ChromeMessage::KeyForInputMethod { .. } => Needs::Nothing,
 
@@ -291,6 +327,8 @@ fn system_needs(request: &SystemRequest) -> Needs {
         | SystemRequest::CompleteShell { .. }
         | SystemRequest::AnswerShellCommand { .. }
         | SystemRequest::UnlockRefusals
+        | SystemRequest::AskPermission { .. }
+        | SystemRequest::Permissions
         | SystemRequest::SetWindowStates { .. }
         | SystemRequest::WindowRequests
         | SystemRequest::Bells

@@ -36,6 +36,8 @@ import type { NetworkSettings } from "./network";
 import { network } from "./network";
 import type { Notifications } from "./notifications";
 import { notifications } from "./notifications";
+import type { Permissions } from "./permissions";
+import { permissions } from "./permissions";
 import type { PictureInPicture } from "./picture-in-picture";
 import { pictureInPicture } from "./picture-in-picture";
 import type { Pointer } from "./pointer";
@@ -93,6 +95,8 @@ export type Domicile = {
   readonly googleCast: GoogleCast;
   readonly keyboard: Keyboard;
   readonly notifications: Notifications;
+  /** What this shell may do, and asking the user for more. */
+  readonly permissions: Permissions;
   readonly pictureInPicture: PictureInPicture;
   readonly pointer: Pointer;
   readonly portals: Portals;
@@ -149,6 +153,7 @@ const build = (host: DomicileHost): Domicile => {
       compositorreplaced: (listener) =>
         hostEvent(host, "compositorreplaced", () => listener()),
     }),
+    permissions: permissions(calls),
     pictureInPicture: pictureInPicture(host),
     pointer: pointer(host),
     portals: portals(host, calls),

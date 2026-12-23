@@ -390,6 +390,14 @@ describe("writerOfLines", () => {
       '  if (name == "rotate-90") {\n    return Tilt::kRotate90;\n  }\n  return std::nullopt;\n}',
     );
     expect(writerOfLines(written, options).header).not.toContain("TiltNamed");
+    // The reader's header declares the enum, and no lookup of it.
+    const besideTheReader = writerOfLines(written, {
+      ...options,
+      beside: { path: "components/test/test_lines.h", reader },
+      named: ["Tilt"],
+    });
+    expect(besideTheReader.header).toContain("TiltNamed");
+    expect(besideTheReader.source).toContain("TiltNamed");
   });
 
   it("reuses a type the reader beside it declares", () => {

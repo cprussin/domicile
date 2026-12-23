@@ -546,6 +546,7 @@ pub fn reach(request: &SystemRequest) -> Reach {
         | SystemRequest::WindowRequests
         | SystemRequest::Bells
         | SystemRequest::Keymaps
+        | SystemRequest::Permissions
         | SystemRequest::ScreenKeyboard => Reach::Listens,
         SystemRequest::SetWindowStates { .. } | SystemRequest::ResizeVirtualMonitor { .. } => {
             Reach::Arranges
@@ -575,7 +576,9 @@ pub fn reach(request: &SystemRequest) -> Reach {
         | SystemRequest::Agent { .. }
         | SystemRequest::AgentDid { .. }
         | SystemRequest::Agents
-        | SystemRequest::ForgetAgent { .. } => Reach::Acts,
+        | SystemRequest::ForgetAgent { .. }
+        // Asked of whoever unlocked it, not whoever finds it locked.
+        | SystemRequest::AskPermission { .. } => Reach::Acts,
     }
 }
 
@@ -660,6 +663,8 @@ pub fn refused(
         | SystemRequest::ScreenKeyboard
         | SystemRequest::ScreenKeyboardInput { .. }
         | SystemRequest::ScreenKeyboardKey { .. }
+        | SystemRequest::AskPermission { .. }
+        | SystemRequest::Permissions
         | SystemRequest::ShortcutsInhibitor { .. } => Some(refusal(id, kind, why)),
         SystemRequest::Unwatch
         | SystemRequest::Stdin { .. }
@@ -743,6 +748,9 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::ForgetAgent { .. }
         | SystemRequest::Keymaps
         | SystemRequest::SelectKeymap { .. }
+        // An app has what its user starts it with, not what a shell may do.
+        | SystemRequest::AskPermission { .. }
+        | SystemRequest::Permissions
         | SystemRequest::ShortcutsInhibitor { .. } => Some(refusal(
             id,
             SystemErrorKind::PermissionDenied,
@@ -1959,6 +1967,9 @@ impl System {
                 };
                 (self.tell)(HostMessage::SystemReply { id, reply });
                 Handled::Done
+            }
+            SystemRequest::AskPermission { .. } | SystemRequest::Permissions => {
+                unreachable!("the page's connection answers these: it knows the shell")
             }
             SystemRequest::ShortcutsInhibitor { action } => {
                 let reply = match &self.shortcuts_inhibitor {

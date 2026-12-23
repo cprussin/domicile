@@ -16,12 +16,15 @@ use domicile_host::ipc::{apply_chrome_message, to_line};
 use domicile_host::keymaps::Keymaps;
 use domicile_host::permissions::Shell;
 use domicile_host::screen_keyboard::ScreenKeyboard;
+use domicile_host::shell_answers::ShellAnswers;
 use domicile_host::shell_commands::ShellCommands;
+use domicile_host::shell_questions::ShellPermissions;
 use domicile_host::unlock_refusals::UnlockRefusals;
 use domicile_host::window_requests::WindowRequests;
 use domicile_host::Host;
-use domicile_protocol::{ChromeMessage, HostMessage, Theme, WatchTopic};
+use domicile_protocol::{ChromeMessage, HostMessage, ShellAnswer, Theme, WatchTopic};
 use smithay::reexports::calloop::channel::Sender;
+use tracing::{error, warn};
 
 use crate::client_requests::ClientRequest;
 use crate::file_indexing::Offered;
@@ -100,6 +103,8 @@ pub struct ChromeHub {
     /// The pages listening for `domicile send-shell`, shared by every
     /// connection's `System`.
     pub shell_commands: ShellCommands,
+    /// What the user lets each shell do, and the questions that ask them.
+    pub shell_permissions: ShellPermissions,
     /// The pages watching for the desk to go idle, shared by every
     /// connection's `System`. Settled by the compositor's idle clock.
     pub idle_watches: IdleWatches,
@@ -196,6 +201,19 @@ impl LastInput {
     }
 }
 
+/// Tell the browser on `writer` what its page's `shell` may use.
+///
+/// Read with the writer held, so an answer given meanwhile is not followed by
+/// what held before it.
+pub fn tell_what_it_may_use(writer: &Mutex<UnixStream>, shell: &Shell) {
+    let mut writer = writer.lock().unwrap();
+    let line = to_line(&HostMessage::ShellPermissions {
+        allowed: shell.allowed(),
+    });
+    // A failed write means the page is gone, as its reader hears.
+    let _ = writer.write_all(line.as_bytes());
+}
+
 impl ChromeHub {
     pub fn new(
         request_tx: Sender<ClientRequest>,
@@ -210,6 +228,10 @@ impl ChromeHub {
             move || {
                 let _ = request_tx.lock().unwrap().send(ClientRequest::IdleWatched);
             }
+        });
+        let shell_permissions = ShellPermissions::new(ShellAnswers::default(), {
+            let outbound = outbound.clone();
+            move |question| outbound.message(HostMessage::AskAboutShell { question })
         });
         let hub = Arc::new(ChromeHub {
             host: Mutex::new(Host::new()),
@@ -228,6 +250,7 @@ impl ChromeHub {
             notifications: OnceLock::new(),
             eis: OnceLock::new(),
             shell_commands: ShellCommands::default().reading_bindings_with(key_names::check),
+            shell_permissions,
             idle_watches,
             idle_holds: IdleHolds::default(),
             unlock_refusals: UnlockRefusals::default(),
@@ -315,6 +338,51 @@ impl ChromeHub {
                 chrome.shell = shell.clone();
             }
         }
+    }
+
+    /// Take the user's answer to question `id` about a shell.
+    pub fn shell_answered(&self, id: u32, answer: ShellAnswer) {
+        let answered = match self.shell_permissions.answered(id, answer) {
+            Ok(answered) => answered,
+            // It was taken back as the user answered.
+            Err(why) => {
+                warn!("dropped an answer about a shell: {why}");
+                return;
+            }
+        };
+        if let Some(why) = &answered.unsaved {
+            error!(
+                shell = answered.shell,
+                why, "an answer about a shell was not saved, so it is asked again after a restart"
+            );
+        }
+        self.tell_the_shell_what_it_may_use(&answered.shell);
+        answered.settle();
+    }
+
+    /// Tell every page that runs `shell` what it may use now, and what it may
+    /// hear for the first time.
+    fn tell_the_shell_what_it_may_use(&self, shell: &str) {
+        for chrome in self.chromes.lock().unwrap().iter() {
+            let package = chrome.shell.package();
+            if package.is_some_and(|package| package.spec == shell) {
+                tell_what_it_may_use(&chrome.writer, &chrome.shell);
+            }
+        }
+        // Each is only sent when it changes. Hearing one again is harmless, so
+        // the other pages may.
+        let told = {
+            let desktop = &self.host.lock().unwrap().desktop;
+            [
+                desktop.describe_tray(),
+                desktop.describe_notifications(),
+                desktop.describe_portal_requests(),
+            ]
+        };
+        for message in told.into_iter().flatten() {
+            self.broadcast(message);
+        }
+        self.send_request(ClientRequest::TellTheClipboard);
     }
 
     /// How the desktop is, answering `which_status`.
@@ -618,10 +686,15 @@ mod tests {
             hub.chromes.lock().unwrap().push(Chrome {
                 writer: Arc::new(Mutex::new(writer)),
                 syncs_frames: false,
-                shell: Shell::named(Some(ShellPackage {
-                    spec: "a-shell".into(),
-                    permissions: Some(permissions),
-                })),
+                shell: Shell::named(
+                    Some(ShellPackage {
+                        spec: "a-shell".into(),
+                        name: None,
+                        bundled: true,
+                        permissions: Some(permissions),
+                    }),
+                    hub.shell_permissions.clone(),
+                ),
             });
             BufReader::new(page)
         };

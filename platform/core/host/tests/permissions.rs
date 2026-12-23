@@ -2,6 +2,7 @@
 //! it is told.
 
 use domicile_host::permissions::{needs, Needs, Refusal, Shell};
+use domicile_host::shell_questions::ShellPermissions;
 use domicile_protocol::{
     ChromeMessage, ConfigKey, HostMessage, Permission, PortalAnswer, RecordedSource,
     ScriptedRecording, ShellPackage, Signal, SystemError, SystemErrorKind, SystemReply,
@@ -243,10 +244,15 @@ fn answering_for_the_user_needs_a_permission_of_its_own() {
 }
 
 fn shell(permissions: Option<Vec<Permission>>) -> Shell {
-    Shell::named(Some(ShellPackage {
-        spec: "a-shell@1.0.0".into(),
-        permissions,
-    }))
+    Shell::named(
+        Some(ShellPackage {
+            spec: "a-shell@1.0.0".into(),
+            name: None,
+            bundled: true,
+            permissions,
+        }),
+        ShellPermissions::default(),
+    )
 }
 
 fn asking(request: SystemRequest) -> ChromeMessage {
@@ -315,4 +321,39 @@ fn a_shell_is_told_only_what_it_may_know() {
     assert!(!reader.hears(&notifications));
     assert!(reader.hears(&HostMessage::Locked { locked: true }));
     assert!(shell(None).hears(&clipboard));
+}
+
+/// The log and the page say to ask, not to list it again.
+#[test]
+fn a_shell_the_user_has_not_answered_about_is_told_to_ask() {
+    let shell = Shell::named(
+        Some(ShellPackage {
+            spec: "a-shell@1.0.0".into(),
+            name: None,
+            bundled: false,
+            permissions: Some(vec![Permission::Sound, Permission::Files]),
+        }),
+        ShellPermissions::default(),
+    );
+    let refused = shell
+        .refusal(&asking(read("notes.txt")))
+        .expect("the user has not allowed it");
+    assert_eq!(
+        refused.why,
+        r#"a-shell@1.0.0 has not been allowed "files" by the user; domicile.permissions.ask() asks them"#
+    );
+    assert_eq!(shell.allowed(), Some(vec![Permission::Sound]));
+}
+
+#[test]
+fn asking_for_a_permission_needs_none() {
+    for request in [
+        SystemRequest::Permissions,
+        SystemRequest::AskPermission {
+            permission: Permission::Screen,
+            reason: None,
+        },
+    ] {
+        assert_eq!(asks(request.clone()), Needs::Nothing, "{request:?}");
+    }
 }

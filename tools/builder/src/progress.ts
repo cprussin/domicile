@@ -14,6 +14,8 @@ export enum StepKind {
 
 /** The package a shell is: what the user ran, and what its package lists. */
 export type ShellPackage = {
+  /** What its `package.json` calls itself, if anything. */
+  name: string | undefined;
   /** `undefined` means it has no list, which allows everything. */
   permissions: readonly string[] | undefined;
   /** A package's spec, or the project's directory. */

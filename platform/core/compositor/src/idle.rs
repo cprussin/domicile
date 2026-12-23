@@ -520,6 +520,7 @@ pub fn somebody_is_here(
         | ClientRequest::CloseApp { .. }
         | ClientRequest::Spawn { .. }
         | ClientRequest::ChromeHello { .. }
+        | ClientRequest::TellTheClipboard
         // Clients can copy without input, and a real Ctrl+C was already
         // counted as a `Key`. Clipboard history picks, like the other shell
         // actions below, come from clicks on the shell's own page, which do

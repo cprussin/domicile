@@ -144,7 +144,7 @@ const WIRE_ENUMS = [CURSOR_SHAPE, DISPLAY_TRANSFORM, THEME];
  * They have a file of their own: the engine's layer bundles `wire-enums.ts`,
  * and a zod enum there is in the bundle whether or not the layer reads it.
  */
-const SHELL_ENUMS = ["PointerConstraint"];
+const SHELL_ENUMS = ["Permission", "PointerConstraint"];
 
 const ENGINE = "platform/core/engine/src";
 
@@ -164,6 +164,7 @@ const HOST_LINES: Omit<ReaderOptions, "header"> = {
     "input_method",
     "agent_input",
     "ask_about_shell",
+    "shell_permissions",
     "composition",
     "key_passed",
     "welcome",

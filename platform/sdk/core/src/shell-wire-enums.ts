@@ -8,5 +8,46 @@
 
 import { z } from "zod";
 
+/**
+ * Something a shell may do beyond drawing the desktop, as its package lists
+ * it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
+ */
+export const permissionSchema = z.enum([
+  "battery",
+  "brightness",
+  "sound",
+  "bluetooth",
+  "network",
+  "commands",
+  "apps",
+  "casting",
+  "keep-awake",
+  "notify",
+  "web-pages",
+  "menus",
+  "icon-theme",
+  "media",
+  "hardware",
+  "displays",
+  "links",
+  "search-files",
+  "clipboard-history",
+  "notification-center",
+  "app-requests",
+  "agents",
+  "screen",
+  "screen-keyboard",
+  "fill-logins",
+  "browser",
+  "read-pages",
+  "signed-in-pages",
+  "extensions",
+  "downloads",
+  "plain-keys",
+  "files",
+  "programs",
+  "dbus",
+]);
+
 /** What a client asked the pointer to do over its window. */
 export const pointerConstraintSchema = z.enum(["lock", "confine"]);

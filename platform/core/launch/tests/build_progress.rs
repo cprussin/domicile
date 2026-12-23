@@ -29,13 +29,15 @@ fn each_step_is_read_off_its_line() {
 fn a_build_ends_with_the_module_or_why_not() {
     assert_eq!(
         heard(
-            r#"{"cached":true,"module":"shell.js","origins":["https://api.example.com"],"package":{"permissions":["sound"],"spec":"my-shell"},"root":"/c/k","step":"built"}"#
+            r#"{"cached":true,"module":"shell.js","origins":["https://api.example.com"],"package":{"name":"harbor","permissions":["sound"],"spec":"my-shell"},"root":"/c/k","step":"built"}"#
         ),
         Heard::Built(Shell {
             files: ShellFiles::Directory,
             origins: vec![origin("https://api.example.com")],
             package: ShellPackage {
                 spec: "my-shell".to_string(),
+                name: Some("harbor".to_string()),
+                bundled: false,
                 permissions: Some(vec![Permission::Sound]),
             },
             root: PathBuf::from("/c/k"),

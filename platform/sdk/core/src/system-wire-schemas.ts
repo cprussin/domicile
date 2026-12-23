@@ -40,6 +40,47 @@ export const appNameSchema = z.object({
   name: z.string(),
 });
 
+/**
+ * Something a shell may do beyond drawing the desktop, as its package lists
+ * it in `domicile.permissions`. See `docs/SHELL-PERMISSIONS.md`.
+ */
+export const permissionSchema = z.enum([
+  "battery",
+  "brightness",
+  "sound",
+  "bluetooth",
+  "network",
+  "commands",
+  "apps",
+  "casting",
+  "keep-awake",
+  "notify",
+  "web-pages",
+  "menus",
+  "icon-theme",
+  "media",
+  "hardware",
+  "displays",
+  "links",
+  "search-files",
+  "clipboard-history",
+  "notification-center",
+  "app-requests",
+  "agents",
+  "screen",
+  "screen-keyboard",
+  "fill-logins",
+  "browser",
+  "read-pages",
+  "signed-in-pages",
+  "extensions",
+  "downloads",
+  "plain-keys",
+  "files",
+  "programs",
+  "dbus",
+]);
+
 /** The text around a field's cursor, in [`TextField`]. */
 export const surroundingSchema = z.object({
   anchor: z.number().int().min(0).max(4_294_967_295),
@@ -259,6 +300,17 @@ export const systemReplySchema = z.union([
       kind: z.literal("agents"),
     }).shape,
   ),
+  z.object({
+    allowed: z.boolean(),
+    kind: z.literal("permitted"),
+  }),
+  z.object({
+    allowed: z
+      .array(permissionSchema)
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("permissions"),
+  }),
   z.object({
     apps: z.array(installedAppSchema),
     kind: z.literal("apps"),

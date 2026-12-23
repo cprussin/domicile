@@ -387,6 +387,8 @@ fn a_module_has_the_permissions_the_nearest_package_json_lists() {
     let listing = |text| ("/home/me/desk/package.json", text);
     let of_the_desk = |permissions| ShellPackage {
         spec: "/home/me/desk".to_string(),
+        name: None,
+        bundled: false,
         permissions,
     };
     assert_eq!(
@@ -401,6 +403,13 @@ fn a_module_has_the_permissions_the_nearest_package_json_lists() {
         of_the_desk(Some(Vec::new()))
     );
     assert_eq!(package(&[module, listing("{}")]), of_the_desk(None));
+    assert_eq!(
+        package(&[module, listing(r#"{"name":"harbor"}"#)]),
+        ShellPackage {
+            name: Some("harbor".to_string()),
+            ..of_the_desk(None)
+        }
+    );
     // With no package.json, the shell is its own folder.
     assert_eq!(
         package(&[module]),

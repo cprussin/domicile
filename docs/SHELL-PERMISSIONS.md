@@ -77,6 +77,33 @@ These allow nearly everything. Use one only when no other covers the call:
 | `files` | read and write any of the user's files, show them from `domicile://home/`, and give them to web pages |
 | `programs` | start any program, and change settings, which can name one |
 
+## Ask the user
+
+The user is also asked before a shell they installed may use `agents`,
+`app-requests`, `clipboard-history`, `commands`, `dbus`, `files`,
+`fill-logins`, `notification-center`, `programs`, `read-pages`, `screen`,
+`screen-keyboard`, `signed-in-pages` or `web-pages`.
+Domicile draws the question on a screen of its own, which no shell can cover or
+answer. A shell that comes with Domicile is not asked about.
+
+```ts
+const record = async (domicile: Domicile) => {
+  const allowed = await domicile.permissions.ask("screen", {
+    reason: "For the Record button",
+  });
+  if (allowed.unwrapOr(false)) {
+    await domicile.capture.screenRecord();
+  }
+};
+```
+
+- Ask when the user reaches for the feature. They are asked once; after that
+  `ask()` resolves with the answer they gave.
+- List the permission in `package.json` first: `ask()` fails with
+  `PermissionDenied` for one that is not there.
+- `permissions.allows("screen")` says whether the shell may use it now, and asks
+  nobody. Use it to leave out a button that would do nothing.
+
 ## Which calls need which
 
 - The SDK's libraries, such as `@domicile-desktop/system-audio`, need only the

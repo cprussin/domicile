@@ -82,6 +82,8 @@ pub fn lay_out(bundle: &Path, splash: &Path) -> io::Result<Shell> {
 fn splash_package(splash: &Path) -> ShellPackage {
     ShellPackage {
         spec: splash.display().to_string(),
+        name: None,
+        bundled: true,
         permissions: Some(vec![Permission::Files, Permission::Programs]),
     }
 }

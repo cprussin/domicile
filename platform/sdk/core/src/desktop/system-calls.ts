@@ -16,6 +16,7 @@ import { wireInhibitorAction } from "../inhibitor-action";
 import type { KeymapChoice, Keymaps } from "../keymap-choice";
 import { wireKeymapChoice } from "../keymap-choice";
 import type { FilledLogin, LoginForm } from "../login-form";
+import type { Permission } from "../permission";
 import type { DrawnPrint, KnownAgents, PrintOptions } from "../portal";
 import type { PreviewedWindow } from "../previewed-window";
 import { PreviewedWindowKind } from "../previewed-window";
@@ -379,6 +380,15 @@ export type System = {
    * docs/IDLE.md#sleeping-on-demand.
    */
   sleepDisplays: (display?: string) => Promise<Result<"set", SystemError>>;
+  /** Whether the shell may use `permission` now. */
+  allowsPermission: (
+    permission: Permission,
+  ) => Promise<Result<boolean, SystemError>>;
+  /** Ask the user to let the shell use `permission`; whether they do. */
+  askPermission: (
+    permission: Permission,
+    options?: { reason?: string | undefined },
+  ) => Promise<Result<boolean, SystemError>>;
   /** The agents let in now, and those let in without asking. */
   agents: () => Promise<Result<KnownAgents, SystemError>>;
   /**
@@ -492,6 +502,13 @@ export const system = (host: SystemHost): System => {
             }
           : unexpected(reply),
       ),
+    allowsPermission: (permission) =>
+      oneShot(calls, { call: "permissions" }, (reply) =>
+        reply.kind === "permissions"
+          ? // Left out when it may use everything.
+            (reply.allowed?.includes(permission) ?? true)
+          : unexpected(reply),
+      ),
     answerShellCommand: (sent, ran) =>
       oneShot(
         calls,
@@ -516,6 +533,17 @@ export const system = (host: SystemHost): System => {
         reply.kind === "apps"
           ? reply.apps.map(installedApp)
           : unexpected(reply),
+      ),
+    askPermission: (permission, options) =>
+      oneShot(
+        calls,
+        {
+          call: "ask_permission",
+          permission,
+          ...optional("reason", options?.reason),
+        },
+        (reply) =>
+          reply.kind === "permitted" ? reply.allowed : unexpected(reply),
       ),
     bells: () =>
       listening(calls, { call: "bells" }, (event) =>

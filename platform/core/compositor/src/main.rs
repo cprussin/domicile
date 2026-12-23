@@ -242,6 +242,7 @@ use domicile_config::{ConfigError, ConfigStore, Written};
 use domicile_eis::barriers::Zone;
 use domicile_host::clipboard::History;
 use domicile_host::keymaps::Listed;
+use domicile_host::shell_answers::{self, ShellAnswers};
 use domicile_host::{open_files, priority};
 use domicile_launch::arguments::arguments;
 use domicile_launch::handshake::{silence, Handshake, WAIT_FOR_A_PAGE};
@@ -715,6 +716,29 @@ fn main() -> ExitCode {
     }
 }
 
+/// Go by the answers the user gave about shells before.
+fn keep_the_answers_about_shells(hub: &ChromeHub) {
+    let state = domicile_xdg::base_dirs::domicile_state(&domicile_xdg::base_dirs::process_env);
+    let answers = match state {
+        Some(state) => ShellAnswers::load(shell_answers::saved_file(state)),
+        None => {
+            warn!(
+                "neither XDG_STATE_HOME nor HOME is an absolute path; what the user lets \
+                 a shell do is asked again after a restart"
+            );
+            return;
+        }
+    };
+    match answers {
+        Ok(answers) => hub.shell_permissions.keep(answers),
+        // Never replaced: the user can still mend the file.
+        Err(why) => error!(
+            %why,
+            "cannot read what the user lets each shell do, so every shell asks again"
+        ),
+    }
+}
+
 /// Starts tracing, at `RUST_LOG`'s levels or `INFO`, and returns the filter
 /// `domicile set-log-level` reloads.
 ///
@@ -1034,6 +1058,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             },
         ),
     );
+    keep_the_answers_about_shells(&hub);
     // Before any chrome connects, so a page that asks hears them at once and
     // there is none to tell.
     *hub.commands.lock().unwrap() = config.commands.clone();

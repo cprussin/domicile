@@ -252,6 +252,7 @@ impl Compositor {
             // waits for.
             .env("XDG_STATE_HOME", directory.path().join("state"))
             .env("XDG_CACHE_HOME", directory.path().join("cache"))
+            .env("XDG_STATE_HOME", directory.path().join("state"))
             // Read icons from the test home only, not the machine's.
             .env_remove("XDG_DATA_HOME")
             .env("XDG_DATA_DIRS", directory.path().join("no-data"))

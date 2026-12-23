@@ -515,6 +515,11 @@ export const permissionSchema = z.enum([
 
 /** The package a shell's page runs from. */
 export const shellPackageSchema = z.object({
+  bundled: z.boolean().optional(),
+  name: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
   permissions: z
     .array(permissionSchema)
     .nullish()
@@ -1305,6 +1310,17 @@ export const systemRequestSchema = z.union([
   z.object({
     call: z.literal("idle_before_blanking"),
     seconds: z.number().int().min(0),
+  }),
+  z.object({
+    call: z.literal("ask_permission"),
+    permission: permissionSchema,
+    reason: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
+    call: z.literal("permissions"),
   }),
   z.object({
     call: z.literal("unlock_refusals"),
@@ -2686,6 +2702,17 @@ export const systemReplySchema = z.union([
     }).shape,
   ),
   z.object({
+    allowed: z.boolean(),
+    kind: z.literal("permitted"),
+  }),
+  z.object({
+    allowed: z
+      .array(permissionSchema)
+      .nullish()
+      .transform((value) => value ?? undefined),
+    kind: z.literal("permissions"),
+  }),
+  z.object({
     apps: z.array(installedAppSchema),
     kind: z.literal("apps"),
   }),
@@ -3572,6 +3599,13 @@ export const hostMessageSchema = z.union([
       .nullish()
       .transform((value) => value ?? undefined),
     type: z.literal("ask_about_shell"),
+  }),
+  z.object({
+    allowed: z
+      .array(permissionSchema)
+      .nullish()
+      .transform((value) => value ?? undefined),
+    type: z.literal("shell_permissions"),
   }),
   z.object({
     sites: z.array(z.string()),

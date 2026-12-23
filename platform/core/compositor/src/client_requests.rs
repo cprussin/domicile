@@ -340,6 +340,8 @@ pub enum ClientRequest {
     ChromeHello {
         served_by: Option<i32>,
     },
+    /// A shell may hear the clipboard history now, so tell it what is there.
+    TellTheClipboard,
     /// A client's copy, read from its pipe.
     ///
     /// Sent by the reader thread, not a chrome, because a client may write
@@ -951,6 +953,7 @@ impl DomicileCompositor {
                 // otherwise show an unlocked desktop.
                 self.tell_a_new_chrome_whether_the_desk_is_locked();
             }
+            ClientRequest::TellTheClipboard => self.tell_the_chromes_the_clipboard(),
             ClientRequest::SetOutputScale { ratio, scale } => {
                 // Keep the ratio even if the scale is refused: the engine
                 // reports boxes in the page's device pixels regardless.

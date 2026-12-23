@@ -10,8 +10,8 @@ use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use domicile_protocol::{
-    ChromeMessage, HostMessage, Permission, ShellPackage, SystemErrorKind, SystemReply,
-    SystemRequest, PROTOCOL_VERSION,
+    ChromeMessage, HostMessage, Permission, ShellAnswer, ShellPackage, ShellQuestion,
+    SystemErrorKind, SystemReply, SystemRequest, PROTOCOL_VERSION,
 };
 use test_chrome::{hear, say};
 
@@ -30,6 +30,18 @@ struct Page {
 
 impl Page {
     fn running(compositor: &Compositor, permissions: Option<Vec<Permission>>) -> Page {
+        Page::running_a(
+            compositor,
+            ShellPackage {
+                spec: "a-shell@1.0.0".into(),
+                name: None,
+                bundled: true,
+                permissions,
+            },
+        )
+    }
+
+    fn running_a(compositor: &Compositor, shell: ShellPackage) -> Page {
         let said = UnixStream::connect(compositor.socket()).expect("the compositor's socket");
         said.set_read_timeout(Some(AS_LONG_AS_AN_ANSWER_TAKES))
             .expect("a read that can time out");
@@ -40,16 +52,25 @@ impl Page {
         page.say(&ChromeMessage::Hello {
             protocol_version: PROTOCOL_VERSION,
             checked: false,
-            shell: Some(ShellPackage {
-                spec: "a-shell@1.0.0".into(),
-                permissions,
-            }),
+            shell: Some(shell),
         });
         page
     }
 
     fn say(&mut self, message: &ChromeMessage) {
         say(&mut self.said, message).expect("the socket takes a message");
+    }
+
+    /// The next message `wanted` takes, skipping others.
+    fn hears<T>(&mut self, mut wanted: impl FnMut(&HostMessage) -> Option<T>) -> T {
+        loop {
+            let message = hear(&mut self.heard)
+                .expect("a message")
+                .expect("the compositor stays");
+            if let Some(found) = wanted(&message) {
+                return found;
+            }
+        }
     }
 
     /// Everything heard up to the reply to a call the page makes now, and it.
@@ -130,4 +151,188 @@ fn a_shell_is_caught_up_only_on_what_its_package_lists() {
     let mut with = Page::running(&compositor, Some(vec![files, Permission::AppRequests]));
     assert_eq!(portals(&without.asked(the_home()).0), 0);
     assert_eq!(portals(&with.asked(the_home()).0), 1);
+}
+
+/// A shell the user installed, which lists what they are asked about.
+fn harbor() -> ShellPackage {
+    ShellPackage {
+        spec: "github:harbor/shell".into(),
+        name: Some("Harbor".into()),
+        bundled: false,
+        permissions: Some(vec![Permission::ClipboardHistory, Permission::Files]),
+    }
+}
+
+fn wants(permission: Permission) -> ChromeMessage {
+    ChromeMessage::SystemRequest {
+        id: 2,
+        request: SystemRequest::AskPermission {
+            permission,
+            reason: Some("For the clipboard list".into()),
+        },
+    }
+}
+
+fn question(message: &HostMessage) -> Option<ShellQuestion> {
+    match message {
+        HostMessage::AskAboutShell { question } => question.clone(),
+        _ => None,
+    }
+}
+
+fn permitted(message: &HostMessage) -> Option<bool> {
+    match message {
+        HostMessage::SystemReply {
+            id: 2,
+            reply: SystemReply::Permitted { allowed },
+        } => Some(*allowed),
+        _ => None,
+    }
+}
+
+/// The answer reaches the browser first, so a page told yes can go ahead, and
+/// the page hears what it was not told before.
+#[test]
+fn a_shell_uses_what_the_user_lets_it_as_soon_as_they_do() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut page = Page::running_a(&compositor, harbor());
+    page.say(&wants(Permission::ClipboardHistory));
+    let question = page.hears(question);
+    assert_eq!(question.name, "Harbor");
+    assert_eq!(question.permissions[0].permission, "clipboard-history");
+
+    page.say(&ChromeMessage::AnswerAboutShell {
+        id: question.id,
+        answer: ShellAnswer::Agreed {
+            allowed: vec!["clipboard-history".into()],
+        },
+    });
+    let allowed = page.hears(|message| match message {
+        HostMessage::ShellPermissions { allowed } => {
+            allowed.clone().filter(|allowed| !allowed.is_empty())
+        }
+        HostMessage::SystemReply { .. } => panic!("the page was told before the browser"),
+        _ => None,
+    });
+    assert_eq!(allowed, [Permission::ClipboardHistory]);
+    // The clipboard's history comes from another thread, so in either order.
+    let mut told = None;
+    let mut caught_up = false;
+    while told.is_none() || !caught_up {
+        page.hears(|message| {
+            told = told.or(permitted(message));
+            caught_up |= matches!(message, HostMessage::Clipboard { .. });
+            Some(())
+        });
+    }
+    assert_eq!(told, Some(true));
+
+    let (_, reply) = page.asked(SystemRequest::Permissions);
+    assert_eq!(
+        reply,
+        SystemReply::Permissions {
+            allowed: Some(vec![Permission::ClipboardHistory])
+        }
+    );
+}
+
+#[test]
+fn a_shell_the_user_refused_is_told_no_and_stays_refused() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut page = Page::running_a(&compositor, harbor());
+    page.say(&wants(Permission::Files));
+    let id = page.hears(question).id;
+    page.say(&ChromeMessage::AnswerAboutShell {
+        id,
+        answer: ShellAnswer::Declined,
+    });
+    assert!(!page.hears(permitted));
+
+    // Another page of the same shell hears it at once.
+    let mut page = Page::running_a(&compositor, harbor());
+    page.say(&wants(Permission::Files));
+    assert!(!page.hears(|message| {
+        assert_eq!(question(message), None, "the user was asked again");
+        permitted(message)
+    }));
+    let (_, reply) = page.asked(the_home());
+    assert!(matches!(reply, SystemReply::Failed { .. }), "{reply:?}");
+}
+
+#[test]
+fn a_shell_may_not_ask_for_what_its_package_does_not_list() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut page = Page::running_a(&compositor, harbor());
+    let (heard, reply) = page.asked(SystemRequest::AskPermission {
+        permission: Permission::Programs,
+        reason: None,
+    });
+    let SystemReply::Failed { error } = reply else {
+        panic!("the user was asked: {reply:?}");
+    };
+    assert_eq!(error.kind, SystemErrorKind::PermissionDenied);
+    assert_eq!(heard.iter().find_map(question), None);
+}
+
+#[test]
+fn a_question_goes_when_the_page_that_asked_does() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut other = Page::running_a(&compositor, harbor());
+    let mut page = Page::running_a(&compositor, harbor());
+    page.say(&wants(Permission::Files));
+    other.hears(question);
+    drop(page);
+    other.hears(|message| {
+        matches!(message, HostMessage::AskAboutShell { question: None }).then_some(())
+    });
+}
+
+#[test]
+fn an_answer_outlives_the_desktop() {
+    let state = tempfile::tempdir().expect("a state directory");
+    let kept = [("XDG_STATE_HOME", state.path().to_str().expect("UTF-8"))];
+    {
+        let compositor = Compositor::started_with_env(A_DESK, None, &kept);
+        let mut page = Page::running_a(&compositor, harbor());
+        page.say(&wants(Permission::Files));
+        let id = page.hears(question).id;
+        page.say(&ChromeMessage::AnswerAboutShell {
+            id,
+            answer: ShellAnswer::Agreed {
+                allowed: vec!["files".into()],
+            },
+        });
+        assert!(page.hears(permitted));
+    }
+
+    let compositor = Compositor::started_with_env(A_DESK, None, &kept);
+    let mut page = Page::running_a(&compositor, harbor());
+    let (_, reply) = page.asked(SystemRequest::Permissions);
+    assert_eq!(
+        reply,
+        SystemReply::Permissions {
+            allowed: Some(vec![Permission::Files])
+        }
+    );
+}
+
+/// Whoever is at a locked desk may not be its user.
+#[test]
+fn nothing_is_asked_while_the_desk_is_locked() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut page = Page::running_a(&compositor, harbor());
+    page.say(&wants(Permission::Files));
+    page.hears(question);
+    page.say(&ChromeMessage::Lock);
+    page.hears(|message| {
+        matches!(message, HostMessage::AskAboutShell { question: None }).then_some(())
+    });
+    let (_, reply) = page.asked(SystemRequest::AskPermission {
+        permission: Permission::ClipboardHistory,
+        reason: None,
+    });
+    let SystemReply::Failed { error } = reply else {
+        panic!("the user was asked: {reply:?}");
+    };
+    assert_eq!(error.kind, SystemErrorKind::Locked);
 }

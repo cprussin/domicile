@@ -272,7 +272,7 @@ describe("domicile-builder", () => {
       const entry = join(desk, "domicile.ts");
       await writeFile(
         join(desk, "package.json"),
-        '{"domicile":{"origins":["https://api.example.com"],"permissions":["dbus"]}}',
+        '{"name":"my-desk","domicile":{"origins":["https://api.example.com"],"permissions":["dbus"]}}',
       );
       await writeFile(
         entry,
@@ -295,6 +295,7 @@ describe("domicile-builder", () => {
       const { origins, package: shell } = JSON.parse(
         steps.trim().split("\n").at(-1) ?? "",
       );
+      expect(shell.name).toBe("my-desk");
       expect(shell.spec).toBe(desk);
       expect(shell.permissions).toContain("dbus");
       expect(origins).toContain("https://api.example.com");

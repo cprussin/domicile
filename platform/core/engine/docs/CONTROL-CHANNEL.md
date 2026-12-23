@@ -68,7 +68,9 @@ The engine has two channels to the rest of Domicile:
   [LOCK.md](/docs/LOCK.md#who-has-the-passphrase).
 - **Between the compositor and the browser, never the page:**
   `ask_about_shell` and `answer_about_shell`, the question on Domicile's own
-  screen ([OWN-SCREEN.md](/docs/architecture/OWN-SCREEN.md)).
+  screen ([OWN-SCREEN.md](/docs/architecture/OWN-SCREEN.md)), and
+  `shell_permissions`, what the shell may use, sent after `hello` and each time
+  the user changes it.
 - **Not from the compositor:** `browserwindowschanged`, the desk's browser
   windows, which the browser owns
   (`components/domicile/mojom/browser_windows.mojom`),

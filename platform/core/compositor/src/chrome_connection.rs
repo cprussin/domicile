@@ -18,7 +18,7 @@ use domicile_host::system::{
 use domicile_launch::handshake::Handshake;
 use domicile_protocol::{
     named_window, negotiate, AgentReach, ChromeMessage, DeskRect, DeskShot, DisplayChange,
-    EmulatedInput, HostMessage, KnownAgents, RecordedSource, ShellPackage, SystemError,
+    EmulatedInput, HostMessage, KnownAgents, Permission, RecordedSource, ShellPackage, SystemError,
     SystemErrorKind, SystemReply, SystemRequest, Theme, WindowAct, ASKING_FOR_A_WINDOW,
     PROTOCOL_VERSION, WINDOW_FLAG,
 };
@@ -26,7 +26,9 @@ use tracing::{debug, error, info, warn};
 
 use crate::agent_seats::AgentStep;
 use crate::app_logins::AppLogins;
-use crate::chrome_hub::{broadcast_focus_change, broadcast_focus_request, Chrome, ChromeHub};
+use crate::chrome_hub::{
+    broadcast_focus_change, broadcast_focus_request, tell_what_it_may_use, Chrome, ChromeHub,
+};
 use crate::client_requests::ClientRequest;
 use crate::config_overrides::ConfigChange;
 use crate::configured_displays::Answer;
@@ -138,6 +140,9 @@ fn freshened(hub: &ChromeHub, message: HostMessage) -> HostMessage {
             HostMessage::PortalRequests { .. } => {
                 host.desktop.describe_portal_requests().expect(HELD)
             }
+            HostMessage::AskAboutShell { .. } => HostMessage::AskAboutShell {
+                question: hub.shell_permissions.asking(),
+            },
             other => other,
         }
     };
@@ -203,6 +208,7 @@ fn chrome_connection(
     handshake: Arc<Handshake>,
 ) {
     read_chrome_messages(&hub, stream, &writer, &handshake);
+    hub.shell_permissions.withdraw(chrome_key(&writer));
     hub.chromes
         .lock()
         .unwrap()
@@ -571,7 +577,9 @@ fn read_chrome_messages(
                 checked,
                 shell: package,
             }) => {
-                shell = Shell::named(package.clone());
+                shell = Shell::named(package.clone(), hub.shell_permissions.clone());
+                // The page that asked is gone.
+                hub.shell_permissions.withdraw(chrome_key(writer));
                 // Scoped so the `host` guard drops before `chromes` is locked
                 // below. Otherwise this can deadlock: `serve_outbound` locks
                 // `chromes` then a `writer`, and `write_responses` locks a
@@ -646,10 +654,20 @@ fn read_chrome_messages(
                         "chrome took its protocol agreement back; it no longer gets the desktop"
                     );
                 }
-                responses
+                let heard = responses
                     .into_iter()
                     .filter(|told| shell.hears(told))
-                    .collect()
+                    .collect();
+                if !write_responses(hub, writer, heard) {
+                    return;
+                }
+                if ready && shell.package().is_some() {
+                    tell_what_it_may_use(writer, &shell);
+                    // A browser that started again shows no question.
+                    vec![HostMessage::AskAboutShell { question: None }]
+                } else {
+                    Vec::new()
+                }
             }
             // Never joins the broadcast list and is not announced as a
             // chrome, so an app hears nothing of the desktop.
@@ -833,6 +851,25 @@ fn read_chrome_messages(
             Ok(ChromeMessage::SearchFiles { query }) => {
                 answer_on_the_connection(hub, ConnectionRequest::SearchFiles { query })
             }
+            Ok(ChromeMessage::SystemRequest {
+                id,
+                request: SystemRequest::Permissions,
+            }) => vec![HostMessage::SystemReply {
+                id,
+                reply: SystemReply::Permissions {
+                    allowed: shell.allowed(),
+                },
+            }],
+            Ok(ChromeMessage::SystemRequest {
+                id,
+                request: ref request @ SystemRequest::AskPermission { .. },
+            }) if hub.the_desk_is_locked() => locked_out(id, request).into_iter().collect(),
+            Ok(ChromeMessage::SystemRequest {
+                id,
+                request: SystemRequest::AskPermission { permission, reason },
+            }) => ask_the_user(hub, &shell, writer, id, permission, reason)
+                .into_iter()
+                .collect(),
             Ok(ChromeMessage::SystemRequest { id, request }) => {
                 // Only a shell's menu click: an app's page draws no tray. The
                 // click waits until the app holds its token.
@@ -1096,7 +1133,7 @@ fn read_chrome_messages(
                 Vec::new()
             }
             Ok(ChromeMessage::AnswerAboutShell { id, answer }) => {
-                error!("the engine answered question {id} about a shell, which nothing asked: {answer:?}");
+                hub.shell_answered(id, answer);
                 Vec::new()
             }
             // Held per connection, since every chrome hears each move. See
@@ -1176,10 +1213,15 @@ fn read_chrome_messages(
                 if is_a_hello(&line) {
                     // Its page still speaks after it, and a connection that
                     // names no shell may do everything.
-                    shell = Shell::named(Some(ShellPackage {
-                        spec: "a shell whose hello could not be read".to_string(),
-                        permissions: Some(Vec::new()),
-                    }));
+                    shell = Shell::named(
+                        Some(ShellPackage {
+                            spec: "a shell whose hello could not be read".to_string(),
+                            name: None,
+                            bundled: false,
+                            permissions: Some(Vec::new()),
+                        }),
+                        hub.shell_permissions.clone(),
+                    );
                 }
                 system
                     .refuse_unreadable(line.trim(), &err)
@@ -1200,6 +1242,58 @@ fn read_chrome_messages(
 fn is_a_hello(line: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(line)
         .is_ok_and(|said| said.get("type").is_some_and(|kind| kind == "hello"))
+}
+
+/// Have Domicile ask the user to let `shell` use `permission`. The page's call
+/// `id` is answered once they do; this answers one nothing is asked for.
+fn ask_the_user(
+    hub: &Arc<ChromeHub>,
+    shell: &Shell,
+    writer: &Arc<Mutex<UnixStream>>,
+    id: u32,
+    permission: Permission,
+    reason: Option<String>,
+) -> Option<HostMessage> {
+    let permitted = move |allowed| HostMessage::SystemReply {
+        id,
+        reply: SystemReply::Permitted { allowed },
+    };
+    match shell.package() {
+        // The user's own command line.
+        None => Some(permitted(true)),
+        Some(package) if !package.lists(permission) => Some(HostMessage::SystemReply {
+            id,
+            reply: SystemReply::Failed {
+                error: SystemError {
+                    kind: SystemErrorKind::PermissionDenied,
+                    message: format!(
+                        "{} asked for {:?}, which its package.json's domicile.permissions does \
+                         not list",
+                        package.spec,
+                        permission.to_string()
+                    ),
+                },
+            },
+        }),
+        Some(package) => {
+            let answer = {
+                let writer = writer.clone();
+                let hub = hub.clone();
+                move |allowed| {
+                    // A failed write means the page is gone.
+                    write_responses(&hub, &writer, vec![permitted(allowed)]);
+                }
+            };
+            hub.shell_permissions.ask(
+                chrome_key(writer),
+                package,
+                permission,
+                reason,
+                Box::new(answer),
+            );
+            None
+        }
+    }
 }
 
 /// The output name of the monitor a shell or the CLI called `display`, which

@@ -1691,7 +1691,8 @@ export const writerOfLines = (
       ? ""
       : `#include "${options.beside.path}"\n`;
   const ownEnums = enumsOf(own);
-  const named = ownEnums.filter(
+  // The header beside it has no such lookup of an enum it declares.
+  const named = enumsOf(declarations).filter(
     ({ name }) => options.named?.includes(name) ?? false,
   );
   const header = `${headerComment(options.header)}
@@ -1782,7 +1783,7 @@ ${roots
 }`,
   )
   .join("\n\n")}
-${ownEnums.length === 0 ? "" : `\n${[...ownEnums.map(nameOfDefinition), ...named.map(namedDefinition)].join("\n\n")}\n`}
+${ownEnums.length + named.length === 0 ? "" : `\n${[...ownEnums.map(nameOfDefinition), ...named.map(namedDefinition)].join("\n\n")}\n`}
 }  // namespace ${namespace}
 `;
   return { header, source };

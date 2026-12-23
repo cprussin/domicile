@@ -16,11 +16,11 @@ describe("line", () => {
           module: "shell.js",
           origins: ["https://api.example.com"],
           root: "/c/k",
-          shell: { permissions: ["sound"], spec: "my-shell" },
+          shell: { name: "harbor", permissions: ["sound"], spec: "my-shell" },
         }),
       ),
     ).toBe(
-      '{"cached":true,"module":"shell.js","origins":["https://api.example.com"],"package":{"permissions":["sound"],"spec":"my-shell"},"root":"/c/k","step":"built"}',
+      '{"cached":true,"module":"shell.js","origins":["https://api.example.com"],"package":{"name":"harbor","permissions":["sound"],"spec":"my-shell"},"root":"/c/k","step":"built"}',
     );
     expect(line(Step.Evaluated("/c/k.json", true, false))).toBe(
       '{"cached":false,"config":"/c/k.json","shell":true,"step":"evaluated"}',
@@ -30,7 +30,7 @@ describe("line", () => {
         Step.Serving({
           module: "domicile-dev-shell.js",
           origins: [],
-          shell: { permissions: undefined, spec: "/desk" },
+          shell: { name: undefined, permissions: undefined, spec: "/desk" },
           socket: "/run/d.sock",
         }),
       ),

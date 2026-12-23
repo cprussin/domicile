@@ -46,7 +46,12 @@ const shellManifestSchema = z.looseObject({
       shell: z.string().min(1).optional(),
     })
     .optional(),
+  name: z.string().optional(),
 });
+
+/** What a `package.json` calls its package, if anything. */
+export const nameOf = (text: string): string | undefined =>
+  shellManifestSchema.parse(JSON.parse(text)).name;
 
 /**
  * The prebuilt module a package's `package.json` names in

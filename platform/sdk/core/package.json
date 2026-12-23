@@ -130,6 +130,10 @@
       "types": "./dist/desktop/keyboard.d.ts",
       "default": "./dist/desktop/keyboard.js"
     },
+    "./desktop/permissions": {
+      "types": "./dist/desktop/permissions.d.ts",
+      "default": "./dist/desktop/permissions.js"
+    },
     "./desktop/notifications": {
       "types": "./dist/desktop/notifications.d.ts",
       "default": "./dist/desktop/notifications.js"
@@ -285,6 +289,10 @@
     "./pointer-confinement": {
       "types": "./dist/pointer-confinement.d.ts",
       "default": "./dist/pointer-confinement.js"
+    },
+    "./permission": {
+      "types": "./dist/permission.d.ts",
+      "default": "./dist/permission.js"
     },
     "./pointer-constraint": {
       "types": "./dist/pointer-constraint.d.ts",

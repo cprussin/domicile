@@ -61,6 +61,7 @@ pub mod screenshot;
 pub mod sessions;
 pub mod shell_answers;
 pub mod shell_commands;
+pub mod shell_questions;
 pub mod system;
 pub mod system_keyboard;
 pub mod system_parts;

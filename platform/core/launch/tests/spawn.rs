@@ -189,6 +189,8 @@ fn an_engine_is_told_the_package_its_shell_is_and_what_it_lists() {
             &Shell {
                 package: ShellPackage {
                     spec: "github:me/shell,1".to_string(),
+                    name: None,
+                    bundled: false,
                     permissions,
                 },
                 ..shell()

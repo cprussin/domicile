@@ -142,6 +142,9 @@ bool Read(const base::Value& value, AskedPermission& out, Path& at);
 bool ReadFields(const base::DictValue& dict, ShellQuestion& out, Path& at);
 bool Read(const base::Value& value, ShellQuestion& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineAskAboutShell& out, Path& at);
+bool Named(std::string_view name, Permission& out);
+bool Read(const base::Value& value, Permission& out, Path& at);
+bool ReadFields(const base::DictValue& dict, HostLineShellPermissions& out, Path& at);
 bool ReadFields(const base::DictValue& dict, Preedit& out, Path& at);
 bool Read(const base::Value& value, Preedit& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineComposition& out, Path& at);
@@ -692,6 +695,160 @@ bool ReadFields(const base::DictValue& dict, ShellQuestion& out, Path& at) {
 
 bool ReadFields(const base::DictValue& dict, HostLineAskAboutShell& out, Path& at) {
   return Optional(dict, "question", out.question, at);
+}
+
+bool Named(std::string_view name, Permission& out) {
+  if (name == "battery") {
+    out = Permission::kBattery;
+    return true;
+  }
+  if (name == "brightness") {
+    out = Permission::kBrightness;
+    return true;
+  }
+  if (name == "sound") {
+    out = Permission::kSound;
+    return true;
+  }
+  if (name == "bluetooth") {
+    out = Permission::kBluetooth;
+    return true;
+  }
+  if (name == "network") {
+    out = Permission::kNetwork;
+    return true;
+  }
+  if (name == "commands") {
+    out = Permission::kCommands;
+    return true;
+  }
+  if (name == "apps") {
+    out = Permission::kApps;
+    return true;
+  }
+  if (name == "casting") {
+    out = Permission::kCasting;
+    return true;
+  }
+  if (name == "keep-awake") {
+    out = Permission::kKeepAwake;
+    return true;
+  }
+  if (name == "notify") {
+    out = Permission::kNotify;
+    return true;
+  }
+  if (name == "web-pages") {
+    out = Permission::kWebPages;
+    return true;
+  }
+  if (name == "menus") {
+    out = Permission::kMenus;
+    return true;
+  }
+  if (name == "icon-theme") {
+    out = Permission::kIconTheme;
+    return true;
+  }
+  if (name == "media") {
+    out = Permission::kMedia;
+    return true;
+  }
+  if (name == "hardware") {
+    out = Permission::kHardware;
+    return true;
+  }
+  if (name == "displays") {
+    out = Permission::kDisplays;
+    return true;
+  }
+  if (name == "links") {
+    out = Permission::kLinks;
+    return true;
+  }
+  if (name == "search-files") {
+    out = Permission::kSearchFiles;
+    return true;
+  }
+  if (name == "clipboard-history") {
+    out = Permission::kClipboardHistory;
+    return true;
+  }
+  if (name == "notification-center") {
+    out = Permission::kNotificationCenter;
+    return true;
+  }
+  if (name == "app-requests") {
+    out = Permission::kAppRequests;
+    return true;
+  }
+  if (name == "agents") {
+    out = Permission::kAgents;
+    return true;
+  }
+  if (name == "screen") {
+    out = Permission::kScreen;
+    return true;
+  }
+  if (name == "screen-keyboard") {
+    out = Permission::kScreenKeyboard;
+    return true;
+  }
+  if (name == "fill-logins") {
+    out = Permission::kFillLogins;
+    return true;
+  }
+  if (name == "browser") {
+    out = Permission::kBrowser;
+    return true;
+  }
+  if (name == "read-pages") {
+    out = Permission::kReadPages;
+    return true;
+  }
+  if (name == "signed-in-pages") {
+    out = Permission::kSignedInPages;
+    return true;
+  }
+  if (name == "extensions") {
+    out = Permission::kExtensions;
+    return true;
+  }
+  if (name == "downloads") {
+    out = Permission::kDownloads;
+    return true;
+  }
+  if (name == "plain-keys") {
+    out = Permission::kPlainKeys;
+    return true;
+  }
+  if (name == "files") {
+    out = Permission::kFiles;
+    return true;
+  }
+  if (name == "programs") {
+    out = Permission::kPrograms;
+    return true;
+  }
+  if (name == "dbus") {
+    out = Permission::kDbus;
+    return true;
+  }
+  return false;
+}
+
+bool Read(const base::Value& value, Permission& out, Path& at) {
+  const std::string* name = value.GetIfString();
+  if (!name) {
+    return at.Fail("is not a string");
+  }
+  return Named(*name, out) ||
+         at.Fail(base::StrCat(
+             {"is `", *name, "`, which names no Permission"}));
+}
+
+bool ReadFields(const base::DictValue& dict, HostLineShellPermissions& out, Path& at) {
+  return Optional(dict, "allowed", out.allowed, at);
 }
 
 bool Read(const base::Value& value, Preedit& out, Path& at) {
@@ -1426,6 +1583,9 @@ bool ReadFields(const base::DictValue& dict, HostLine& out, Path& at) {
   if (*tag == "ask_about_shell") {
     return ReadFields(dict, out.emplace<HostLineAskAboutShell>(), at);
   }
+  if (*tag == "shell_permissions") {
+    return ReadFields(dict, out.emplace<HostLineShellPermissions>(), at);
+  }
   if (*tag == "composition") {
     return ReadFields(dict, out.emplace<HostLineComposition>(), at);
   }
@@ -1568,6 +1728,80 @@ std::string_view NameOf(AdBlocking value) {
       return "strict";
     case AdBlocking::kOff:
       return "off";
+  }
+  NOTREACHED();
+}
+
+std::string_view NameOf(Permission value) {
+  switch (value) {
+    case Permission::kBattery:
+      return "battery";
+    case Permission::kBrightness:
+      return "brightness";
+    case Permission::kSound:
+      return "sound";
+    case Permission::kBluetooth:
+      return "bluetooth";
+    case Permission::kNetwork:
+      return "network";
+    case Permission::kCommands:
+      return "commands";
+    case Permission::kApps:
+      return "apps";
+    case Permission::kCasting:
+      return "casting";
+    case Permission::kKeepAwake:
+      return "keep-awake";
+    case Permission::kNotify:
+      return "notify";
+    case Permission::kWebPages:
+      return "web-pages";
+    case Permission::kMenus:
+      return "menus";
+    case Permission::kIconTheme:
+      return "icon-theme";
+    case Permission::kMedia:
+      return "media";
+    case Permission::kHardware:
+      return "hardware";
+    case Permission::kDisplays:
+      return "displays";
+    case Permission::kLinks:
+      return "links";
+    case Permission::kSearchFiles:
+      return "search-files";
+    case Permission::kClipboardHistory:
+      return "clipboard-history";
+    case Permission::kNotificationCenter:
+      return "notification-center";
+    case Permission::kAppRequests:
+      return "app-requests";
+    case Permission::kAgents:
+      return "agents";
+    case Permission::kScreen:
+      return "screen";
+    case Permission::kScreenKeyboard:
+      return "screen-keyboard";
+    case Permission::kFillLogins:
+      return "fill-logins";
+    case Permission::kBrowser:
+      return "browser";
+    case Permission::kReadPages:
+      return "read-pages";
+    case Permission::kSignedInPages:
+      return "signed-in-pages";
+    case Permission::kExtensions:
+      return "extensions";
+    case Permission::kDownloads:
+      return "downloads";
+    case Permission::kPlainKeys:
+      return "plain-keys";
+    case Permission::kFiles:
+      return "files";
+    case Permission::kPrograms:
+      return "programs";
+    case Permission::kDbus:
+      return "dbus";
   }
   NOTREACHED();
 }
@@ -1727,6 +1961,7 @@ bool ReadsHostLine(std::string_view type) {
          type == "input_method" ||
          type == "agent_input" ||
          type == "ask_about_shell" ||
+         type == "shell_permissions" ||
          type == "composition" ||
          type == "key_passed" ||
          type == "welcome" ||

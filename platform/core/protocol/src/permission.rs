@@ -103,12 +103,62 @@ impl fmt::Display for Permission {
     }
 }
 
+impl Permission {
+    /// Whether every desktop needs it, so that listing it is enough. The user
+    /// is asked about the rest.
+    pub fn is_everyday(self) -> bool {
+        match self {
+            Permission::Battery
+            | Permission::Brightness
+            | Permission::Sound
+            | Permission::Bluetooth
+            | Permission::Network
+            | Permission::Apps
+            | Permission::Casting
+            | Permission::KeepAwake
+            | Permission::Notify
+            | Permission::Menus
+            | Permission::IconTheme
+            | Permission::Media
+            | Permission::Hardware
+            | Permission::Displays
+            | Permission::Links
+            | Permission::SearchFiles
+            | Permission::Browser
+            | Permission::Extensions
+            | Permission::Downloads
+            | Permission::PlainKeys => true,
+            Permission::Commands
+            | Permission::WebPages
+            | Permission::ClipboardHistory
+            | Permission::NotificationCenter
+            | Permission::AppRequests
+            | Permission::Agents
+            | Permission::Screen
+            | Permission::ScreenKeyboard
+            | Permission::FillLogins
+            | Permission::ReadPages
+            | Permission::SignedInPages
+            | Permission::Files
+            | Permission::Programs
+            | Permission::Dbus => false,
+        }
+    }
+}
+
 /// The package a shell's page runs from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ShellPackage {
     /// What the desktop was told to run: a package's name and version, or a
     /// path.
     pub spec: String,
+    /// The shell's name for itself, which could say anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Whether it came with Domicile, by where it was loaded from. The user is
+    /// never asked about such a shell.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bundled: bool,
     /// The permissions its package lists. `None` when it has no list, which
     /// allows everything.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -120,7 +170,16 @@ impl ShellPackage {
     pub fn unlisted(spec: impl Into<String>) -> Self {
         Self {
             spec: spec.into(),
+            name: None,
+            bundled: false,
             permissions: None,
         }
+    }
+
+    /// Whether the package lists `permission`, or has no list.
+    pub fn lists(&self, permission: Permission) -> bool {
+        self.permissions
+            .as_ref()
+            .is_none_or(|listed| listed.contains(&permission))
     }
 }

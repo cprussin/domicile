@@ -1048,6 +1048,7 @@ fn wanted(shell: &str, handed_in: Option<&str>, from: Option<&Path>) -> Result<W
                     origins,
                     package: ShellPackage {
                         spec: shell.to_string(),
+                        bundled: true,
                         ..package
                     },
                 }))

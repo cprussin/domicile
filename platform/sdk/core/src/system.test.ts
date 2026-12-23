@@ -1046,6 +1046,42 @@ describe("Wi-Fi", () => {
   });
 });
 
+describe("permissions", () => {
+  it("asks the user, with the shell's reason", async () => {
+    const host = new FakeHost();
+    const asking = system(host).askPermission("screen", {
+      reason: "For the Record button",
+    });
+    host.reply(1, { allowed: false, kind: "permitted" });
+
+    expect(await asking).toStrictEqual(Ok(false));
+    expect(host.calls).toStrictEqual([
+      [
+        1,
+        {
+          call: "ask_permission",
+          permission: "screen",
+          reason: "For the Record button",
+        },
+      ],
+    ]);
+  });
+
+  it.each([
+    { allowed: ["sound", "screen"], may: true },
+    { allowed: ["sound"], may: false },
+    // Everything.
+    { allowed: null, may: true },
+  ] as const)("reads $allowed", async ({ allowed, may }) => {
+    const host = new FakeHost();
+    const reading = system(host).allowsPermission("screen");
+    host.reply(1, { allowed, kind: "permissions" });
+
+    expect(await reading).toStrictEqual(Ok(may));
+    expect(host.calls).toStrictEqual([[1, { call: "permissions" }]]);
+  });
+});
+
 describe("loudness", () => {
   it("streams how loud a microphone is, from 0 to 1", async () => {
     const host = new FakeHost();
