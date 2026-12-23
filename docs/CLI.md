@@ -107,7 +107,8 @@ window ([LAUNCHER.md](LAUNCHER.md#opening-files)).
   ([APP-MODULES.md](architecture/APP-MODULES.md#own-addresses)).
 - A link of a scheme the shell claims, such as manganese's `mailto:`, goes to
   the shell instead of an app ([Links](WRITING-A-SHELL.md#links)).
-- `domicile open --which <file|url>` prints the app `open` would use.
+- `domicile open --which <file|url>` prints the app `open` would use. It
+  prints nothing for what Domicile opens itself, such as a link.
 - `domicile open --agent <session> <file|folder|url>` opens a file or folder
   for that agent session, as [`exec --agent`](#domicile-exec---agent-session-program-arg)
   does: its app's windows open held by the agent's seat and never take the

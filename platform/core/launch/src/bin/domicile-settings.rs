@@ -8,5 +8,11 @@ use std::process::ExitCode;
 use domicile_launch::components::open_own_app;
 
 fn main() -> ExitCode {
-    open_own_app("domicile-settings", "settings", std::env::args_os().nth(1))
+    open_own_app(
+        "domicile-settings",
+        "settings",
+        "Usage  domicile-settings [<page>]\n\n\
+         Opens Settings, on <page> when given, such as privacy.",
+        std::env::args_os().nth(1),
+    )
 }
