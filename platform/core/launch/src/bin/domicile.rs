@@ -100,8 +100,8 @@ use domicile_launch::profile_path::profile_directory;
 use domicile_launch::recent_log::{self, from_the_journal};
 use domicile_launch::restart::{
     both_down, clear_the_last_compositor, clear_the_last_engine, clear_the_last_one,
-    keep_a_desktop_up, keep_the_parts_up, restarts, Attempt, BothDown,
-    Ending, PartAttempt, Policy, Started, CLEANLY,
+    keep_a_desktop_up, keep_the_parts_up, restarts, Attempt, BothDown, Ending, PartAttempt, Policy,
+    Started, CLEANLY,
 };
 use domicile_launch::serving::{serve, serve_in_place_of, Replaced, Serving};
 use domicile_launch::session::Session;
@@ -2618,7 +2618,15 @@ fn one_part(
         // The part being replaced was let go of, so this is the other one.
         if let Some(exit) = running.exited() {
             let lived = running.lived(exit.what);
-            return match both_down(&exit, lived, desktop.platform, desktop.policy) {
+            // Asked first: a flag chosen in Settings may be why it can't draw.
+            let down = match engine_verdict(desktop, &exit) {
+                Some(Verdict::Asked | Verdict::LeavingOut) => BothDown::NewDesktop,
+                Some(Verdict::CannotDraw) => BothDown::RendererUnavailable,
+                Some(Verdict::Failed) | None => {
+                    both_down(&exit, lived, desktop.platform, desktop.policy)
+                }
+            };
+            return match down {
                 BothDown::NewDesktop => {
                     *over = Some(Err(exit.to_string()));
                     PartAttempt::Ended

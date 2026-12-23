@@ -28,9 +28,12 @@ fn program(at: &Path, script: &str) {
     std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).expect("it can run");
 }
 
-/// Runs a desktop with a flag chosen, on an engine that `status` ends, until
-/// the engine starts without the flags. Returns every start.
-fn starts_until_without(status: i32) -> String {
+/// A compositor that never comes up.
+const STARTING: &str = "#!/bin/sh\nexec sleep 600\n";
+
+/// Runs a desktop with a flag chosen, on `engine` and `compositor`, until the
+/// engine starts without the flags. Returns every start.
+fn starts_until_without(engine: impl Fn(&Path) -> String, compositor: &str) -> String {
     let desk = tempfile::tempdir().expect("a directory");
     let at = |name: &str| desk.path().join(name);
     let profile = at("state/domicile/profile");
@@ -44,8 +47,8 @@ fn starts_until_without(status: i32) -> String {
     .expect("the engine's preferences");
     std::fs::write(at("shell/shell.js"), "export {};\n").expect("a shell");
     let starts = at("starts");
-    program(&at("engine/chrome"), &an_engine(&starts, status));
-    program(&at("compositor"), "#!/bin/sh\nexec sleep 600\n");
+    program(&at("engine/chrome"), &engine(&starts));
+    program(&at("compositor"), compositor);
 
     let mut desktop = Command::new(env!("CARGO_BIN_EXE_domicile"))
         .arg(at("shell/shell.js"))
@@ -78,10 +81,30 @@ fn starts_until_without(status: i32) -> String {
 
 #[test]
 fn an_engine_that_cannot_draw_as_the_compositor_starts_starts_without_the_flags() {
-    assert_eq!(starts_until_without(69), "with\nwithout\n");
+    assert_eq!(
+        starts_until_without(|starts| an_engine(starts, 69), STARTING),
+        "with\nwithout\n"
+    );
 }
 
 #[test]
 fn an_engine_that_crashes_twice_as_the_compositor_starts_starts_without_the_flags() {
-    assert_eq!(starts_until_without(1), "with\nwith\nwithout\n");
+    assert_eq!(
+        starts_until_without(|starts| an_engine(starts, 1), STARTING),
+        "with\nwith\nwithout\n"
+    );
+}
+
+#[test]
+fn an_engine_that_cannot_draw_while_the_compositor_is_replaced_starts_without_the_flags() {
+    // Comes up, then crashes. The engine dies in the wait before the next one.
+    let compositor = r#"#!/bin/sh
+while [ "$1" != --session ]; do shift; done
+: >"$2"
+sleep 0.5
+exit 1
+"#;
+    let engine = |starts: &Path| an_engine(starts, 69).replace("sleep 0.3", "sleep 1");
+
+    assert_eq!(starts_until_without(engine, compositor), "with\nwithout\n");
 }
