@@ -72,6 +72,16 @@ expect "findings names the head, the finding and what to check" "$ci sensitive-p
   "$(bun "$ROOT/src/findings.ts" --checkout "$ROOT/../.." --base "$base" --head "$ci" \
     | jq -r '"\(.head) \(.held[0].rule) \(.held[0].path) \(.held[0].verify | test("Read every changed line") | if . then "yes" else "no" end) \(.refused | length)"')"
 
+# From a subfolder git takes the paths the gate names as relative to it.
+mkdir -p below
+at_root="run the security gate from the repository's root, not from below/"
+expect "it judges nothing from below the repository's root" "1" \
+  "$(cd below && gate "$ci" '[[]]' 2>&1 | grep -c "error: $at_root")"
+expect "nor does findings" "1" \
+  "$(cd below && bun "$ROOT/src/findings.ts" --checkout "$ROOT/../.." --base "$base" --head "$ci" 2>&1 \
+    | grep -c "error: $at_root")"
+rmdir below
+
 printf 'domicile-gate approve\nrepository o/r\npull-request 7\nhead %s\n' "$ci" \
   | gpg --batch --armor --detach-sign > "$WORK/sig.asc"
 comments="$(jq -n --rawfile sig "$WORK/sig.asc" '[[{body: "lgtm"}], [{body: $sig}]]')"
