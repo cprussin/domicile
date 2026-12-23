@@ -59,6 +59,7 @@ pub mod recording;
 pub mod screen_keyboard;
 pub mod screenshot;
 pub mod sessions;
+pub mod shell_answers;
 pub mod shell_commands;
 pub mod system;
 pub mod system_keyboard;
