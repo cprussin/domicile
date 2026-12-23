@@ -677,6 +677,7 @@ export const system = (host: SystemHost): System => {
         reply.kind === "openers"
           ? {
               contentType: reply.content_type,
+              known: reply.known,
               openers: reply.openers.map(({ app, command }) => ({
                 app: installedApp(app),
                 command,

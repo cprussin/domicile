@@ -101,7 +101,7 @@ sent.match({
   desktop entries in its XDG data directories, each with the argv that starts
   it (in the desk's terminal for a `Terminal` one). `apps.openers(path)` names
   what opens a file, the application `domicile open` runs first, with the argv
-  each opens it with, or every listed application that takes a file when none opens it;
+  each opens it with, or every listed application that takes a file when none opens it (`known` is false);
   `apps.defaults(type)` names `mimeapps.list`'s defaults
   for a type. `apps.names(ids)` names and draws app IDs, as a window, portal
   or notification names an application, by their desktop entries;

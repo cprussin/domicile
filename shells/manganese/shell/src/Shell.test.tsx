@@ -5619,7 +5619,7 @@ describe("the launcher", () => {
     await act(settled);
 
     expect(asked("apps.openFile")).toEqual([
-      ["./Notes/today.org"],
+      ["Notes/today.org", { app: undefined }],
     ]);
     expect(launcherBox()).toBeNull();
   });
@@ -5630,6 +5630,7 @@ describe("the launcher", () => {
     domicile.fake.answer("apps.openers", () =>
       Ok({
         contentType: "text/plain",
+        known: true,
         openers: [{ app: EDITOR, command: ["editor", "/home/me/todo.txt"] }],
       }),
     );

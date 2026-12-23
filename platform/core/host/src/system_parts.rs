@@ -3,8 +3,8 @@
 //!
 //! [`PARTS`] lists each call that `@domicile-desktop/system-battery`,
 //! `system-backlight`, `system-audio`, `system-bluetooth`, `system-network`,
-//! `system-media`, the SDK's Miracast, tray menus and icon theme, and
-//! Manganese's idle inhibitor and mail notices make, field by field. A request no part lists is broad: it can reach
+//! `system-media`, the SDK's Miracast, tray menus and icon theme,
+//! `system-apps`' site icons, and Manganese's idle inhibitor and mail notices make, field by field. A request no part lists is broad: it can reach
 //! anything a file, a program or D-Bus can.
 //!
 //! A locked desktop still runs the calls under `always`, so a lock screen can
@@ -45,6 +45,8 @@ pub enum Part {
     KeepingAwake,
     /// Notifying the user, hearing the notification pressed and taking it down.
     Notifying,
+    /// Reading any web page, one on the local network too, with no cookies.
+    WebPages,
     /// The menus applications show from their tray icons: reading and clicking
     /// them.
     Menus,
@@ -92,6 +94,9 @@ const PORTAL_REQUESTS: &str = "/org/freedesktop/portal/desktop/request";
 const IDLE: i64 = 8;
 const NOTIFICATIONS: &str = "org.freedesktop.Notifications";
 const NOTIFICATIONS_PATH: &str = "/org/freedesktop/Notifications";
+/// The browser a site is told asks for its page. See
+/// `platform/system/installed-apps/src/curl.ts`.
+const BROWSER: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
 const DBUSMENU: &str = "com.canonical.dbusmenu";
 /// Domicile's own Settings portal backend.
 const SETTINGS: &str = "org.freedesktop.impl.portal.desktop.domicile";
@@ -116,13 +121,20 @@ const C_LOCALE: &[(&str, &str)] = &[("LC_ALL", "C")];
 /// The system bus's names that come and go, so a service that stops or starts
 /// again is seen. Hears every program that joins or leaves, and nothing they
 /// say.
-const SERVICES_COME_AND_GO: ExactCall = ExactCall::Match {
-    bus: Bus::System,
-    sender: Some(BUS_DAEMON),
-    path: Some(BUS_PATH),
-    interface: Some(BUS_DAEMON),
-    member: Some("NameOwnerChanged"),
-};
+const SERVICES_COME_AND_GO: ExactCall = names_come_and_go(Bus::System);
+
+/// The session bus's, so a media player or the Miracast service is.
+const APPLICATIONS_COME_AND_GO: ExactCall = names_come_and_go(Bus::Session);
+
+const fn names_come_and_go(bus: Bus) -> ExactCall {
+    ExactCall::Match {
+        bus,
+        sender: Some(Word::Is(BUS_DAEMON)),
+        path: Some(Word::Is(BUS_PATH)),
+        interface: Some(BUS_DAEMON),
+        member: Some("NameOwnerChanged"),
+    }
+}
 
 /// Every part, and each call that reaches it. A system bus call names its
 /// service, and a spawn runs from `PATH`, so a page names no service or
@@ -419,7 +431,7 @@ const PARTS: &[Listed] = &[
     },
     Listed {
         part: Part::Network,
-        always: &[],
+        always: &[SERVICES_COME_AND_GO],
         unlocked: &[
             // Which network service runs.
             ExactCall::Call {
@@ -749,7 +761,7 @@ const PARTS: &[Listed] = &[
     },
     Listed {
         part: Part::Casting,
-        always: &[],
+        always: &[APPLICATIONS_COME_AND_GO],
         unlocked: &[
             // The TVs `domicile-miracast` finds, and a cast to one. What it sends is
             // picked in the screen share dialog.
@@ -873,6 +885,36 @@ const PARTS: &[Listed] = &[
         ],
     },
     Listed {
+        part: Part::WebPages,
+        always: &[],
+        unlocked: &[
+            // One address, and where it redirects, to standard output. `--` stops
+            // it being read as an option, `--globoff` as a list of addresses.
+            ExactCall::Spawn {
+                argv: &[
+                    Word::Is("curl"),
+                    Word::Is("--silent"),
+                    Word::Is("--fail"),
+                    Word::Is("--location"),
+                    Word::Is("--globoff"),
+                    Word::Is("--proto"),
+                    Word::Is("=http,https"),
+                    Word::Is("--proto-redir"),
+                    Word::Is("=http,https"),
+                    Word::Is("--max-time"),
+                    Word::Is("10"),
+                    Word::Is("--user-agent"),
+                    Word::Is(BROWSER),
+                    Word::Is("--write-out"),
+                    Word::Is("%{stderr}%{url_effective}\n%{content_type}"),
+                    Word::Is("--"),
+                    Word::WebAddress,
+                ],
+                env: &[],
+            },
+        ],
+    },
+    Listed {
         part: Part::Menus,
         always: &[],
         unlocked: &[
@@ -956,14 +998,7 @@ const PARTS: &[Listed] = &[
                 signature: "",
                 body: &[],
             },
-            // Names that come and go, so a player that starts or quits is seen.
-            ExactCall::Match {
-                bus: Bus::Session,
-                sender: Some(Word::Is(BUS_DAEMON)),
-                path: Some(Word::Is(BUS_PATH)),
-                interface: Some(BUS_DAEMON),
-                member: Some("NameOwnerChanged"),
-            },
+            APPLICATIONS_COME_AND_GO,
             // What a player plays: its name, track, status and position. Reads only.
             ExactCall::Call {
                 bus: Bus::Session,

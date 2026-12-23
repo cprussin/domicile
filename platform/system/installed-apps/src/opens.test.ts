@@ -1,17 +1,21 @@
 import { describe, expect, it } from "bun:test";
-
-import { fakeDesktop, installedApp } from "./fake-desktop";
-import { nothingOpens, opens, pickAnyApp } from "./opens";
 import { Err, Ok } from "@cprussin/option-result";
 import type { Openers, SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
+import { fakeDesktop, installedApp } from "./fake-desktop";
+import { nothingOpens, opens, pickAnyApp } from "./opens";
 
 const viewer = installedApp("viewer.desktop", "Viewer");
 const DESKTOP = fakeDesktop({}, undefined, undefined, {
   openers: {
-    "a.kra": { contentType: "application/x-krita", openers: [] },
+    "a.kra": {
+      contentType: "application/x-krita",
+      known: false,
+      openers: [{ app: viewer, command: ["viewer", "a.kra"] }],
+    },
     "a.pdf": {
       contentType: "application/pdf",
+      known: true,
       openers: [{ app: viewer, command: ["viewer", "a.pdf"] }],
     },
   },
@@ -22,7 +26,7 @@ describe(opens, () => {
     expect(await opens(DESKTOP, "a.pdf")).toStrictEqual(Ok(true));
   });
 
-  it("is false when none does", async () => {
+  it("is false when none does, though it offers every app", async () => {
     expect(await opens(DESKTOP, "a.kra")).toStrictEqual(Ok(false));
   });
 

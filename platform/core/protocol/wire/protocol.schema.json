@@ -9444,7 +9444,7 @@
           ]
         },
         {
-          "description": "The window's states were replaced, the color temperature set, or the\nlogin filled.",
+          "description": "The window's states were replaced, the color temperature or a Wi-Fi\nnetwork's automatic joining set, or the\nlogin filled.",
           "type": "object",
           "properties": {
             "kind": {
@@ -9531,7 +9531,7 @@
           ]
         },
         {
-          "description": "What opens a file: its content type, and the applications for it, the\none `domicile open` runs first, then each type's defaults and the rest\nthat declare it, nearest type first. `NoDisplay` applications are\noffered only when `domicile open` runs one. A text file nothing opens\nby its type offers `text/plain`'s.",
+          "description": "What opens a file: its content type, and the applications for it, the\none `domicile open` runs first, then each type's defaults and the rest\nthat declare it, nearest type first. `NoDisplay` applications are\noffered only when `domicile open` runs one. A text file nothing opens\nby its type offers `text/plain`'s. One nothing opens offers every\nlisted application that takes a file.",
           "type": "object",
           "properties": {
             "content_type": {
@@ -9540,6 +9540,10 @@
             "kind": {
               "type": "string",
               "const": "openers"
+            },
+            "known": {
+              "description": "Whether an application opens it.",
+              "type": "boolean"
             },
             "openers": {
               "type": "array",
@@ -9551,6 +9555,7 @@
           "required": [
             "kind",
             "content_type",
+            "known",
             "openers"
           ]
         },
@@ -10097,6 +10102,27 @@
           "required": [
             "call",
             "source"
+          ]
+        },
+        {
+          "description": "Set whether NetworkManager joins a saved Wi-Fi network by itself.\n`profile` is its object path under\n`/org/freedesktop/NetworkManager/Settings`. Answered with\n[`SystemReply::Set`].",
+          "type": "object",
+          "properties": {
+            "auto_join": {
+              "type": "boolean"
+            },
+            "call": {
+              "type": "string",
+              "const": "wifi_auto_join"
+            },
+            "profile": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "call",
+            "profile",
+            "auto_join"
           ]
         },
         {

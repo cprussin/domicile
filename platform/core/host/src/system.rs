@@ -105,17 +105,41 @@ impl StartEnvironment {
     }
 }
 
+/// How the desk's processes start.
+struct Starts {
+    /// See [`System::with_live_environment`].
+    environment: StartEnvironment,
+    /// What processes start at, rather than the spawning thread's nice
+    /// value; see [`crate::priority::starting_at`].
+    nice: i32,
+}
+
+impl Starts {
+    /// `program`, started as the desktop's processes are.
+    fn command(&self, program: &str) -> Command {
+        let mut command = Command::new(program);
+        for (name, value) in self.environment.changes() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        // Its own session, so a kill reaches what it started too, and a prompt
+        // on the compositor's tty can't stop the compositor.
+        sessions::in_its_own_session(&mut command);
+        priority::starting_at(&mut command, self.nice);
+        open_files::as_started_with(&mut command);
+        command
+    }
+}
+
 /// The calls one chrome connection has running.
 ///
 /// Dropping it kills its processes and ends its watches, so a page that goes
 /// away leaves nothing behind.
 pub struct System {
     home: PathBuf,
-    /// See [`System::with_live_environment`].
-    environment: StartEnvironment,
-    /// What processes start at, rather than the spawning thread's nice
-    /// value; see [`crate::priority::starting_at`].
-    nice: i32,
+    starts: Starts,
     tell: Tell,
     running: Arc<Mutex<HashMap<u32, Running>>>,
     connect: Connect,
@@ -726,11 +750,13 @@ impl System {
     ) -> System {
         System {
             home,
-            environment: StartEnvironment {
-                fixed: environment,
-                live: None,
+            starts: Starts {
+                environment: StartEnvironment {
+                    fixed: environment,
+                    live: None,
+                },
+                nice,
             },
-            nice,
             tell: Arc::new(tell),
             running: Arc::new(Mutex::new(HashMap::new())),
             connect: Arc::new(|bus| match bus {
@@ -825,7 +851,7 @@ impl System {
         mut self,
         live: impl Fn() -> Environment + Send + Sync + 'static,
     ) -> System {
-        self.environment.live = Some(Arc::new(live));
+        self.starts.environment.live = Some(Arc::new(live));
         self
     }
 
@@ -1149,7 +1175,7 @@ impl System {
                 let (program, args) = argv
                     .split_first()
                     .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "an empty argv"))?;
-                let mut command = system.command(program);
+                let mut command = system.starts.command(program);
                 command
                     .args(args)
                     .current_dir(system.home.join(cwd.unwrap_or_default()))
@@ -1938,7 +1964,7 @@ impl System {
     /// environment its processes start in: this process's, changed by the
     /// fixed and then the live [`Environment`], as a spawn's is.
     fn places(&self) -> Places {
-        let changed = self.environment.changes();
+        let changed = self.starts.environment.changes();
         Places::from_env(
             &|name| match changed.iter().rev().find(|(changed, _)| changed == name) {
                 Some((_, value)) => value
@@ -2323,54 +2349,41 @@ impl System {
         Ok((Running::Devices(watch), Box::new(|| {})))
     }
 
-    /// `program`, started as the desktop's processes are.
-    fn command(&self, program: &str) -> Command {
-        let mut command = Command::new(program);
-        for (name, value) in self.environment.changes() {
-            match value {
-                Some(value) => command.env(name, value),
-                None => command.env_remove(name),
-            };
-        }
-        // Its own session, so a kill reaches what it started too, and a prompt
-        // on the compositor's tty can't stop the compositor.
-        sessions::in_its_own_session(&mut command);
-        priority::starting_at(&mut command, self.nice);
-        open_files::as_started_with(&mut command);
-        command
-    }
-
     fn metered(&self, id: u32, source: &SoundSource) -> io::Result<(Running, Box<dyn FnOnce()>)> {
         let tell = self.tell.clone();
         let running = Arc::downgrade(&self.running);
-        let meter = loudness::meter(self.command(loudness::PROGRAM), source, move |heard| {
-            let Some(running) = running.upgrade() else {
-                return;
-            };
-            // Under the lock, so nothing is told after `Unwatch` ends it.
-            let mut running = running.lock().unwrap();
-            if !matches!(running.get(&id), Some(Running::Loudness(_))) {
-                return;
-            }
-            match heard {
-                loudness::Heard::Peak(peak) => tell(HostMessage::SystemEvent {
-                    id,
-                    event: SystemEvent::Loudness { peak },
-                }),
-                loudness::Heard::Ended(message) => {
-                    running.remove(&id);
-                    tell(HostMessage::SystemEnd {
-                        id,
-                        end: SystemEnd::Failed {
-                            error: SystemError {
-                                kind: SystemErrorKind::Other,
-                                message,
-                            },
-                        },
-                    });
+        let meter = loudness::meter(
+            self.starts.command(loudness::PROGRAM),
+            source,
+            move |heard| {
+                let Some(running) = running.upgrade() else {
+                    return;
+                };
+                // Under the lock, so nothing is told after `Unwatch` ends it.
+                let mut running = running.lock().unwrap();
+                if !matches!(running.get(&id), Some(Running::Loudness(_))) {
+                    return;
                 }
-            }
-        })?;
+                match heard {
+                    loudness::Heard::Peak(peak) => tell(HostMessage::SystemEvent {
+                        id,
+                        event: SystemEvent::Loudness { peak },
+                    }),
+                    loudness::Heard::Ended(message) => {
+                        running.remove(&id);
+                        tell(HostMessage::SystemEnd {
+                            id,
+                            end: SystemEnd::Failed {
+                                error: SystemError {
+                                    kind: SystemErrorKind::Other,
+                                    message,
+                                },
+                            },
+                        });
+                    }
+                }
+            },
+        )?;
         Ok((Running::Loudness(meter), Box::new(|| {})))
     }
 

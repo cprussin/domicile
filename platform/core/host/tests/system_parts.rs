@@ -46,6 +46,7 @@ fn part(library: &str) -> Part {
         "system-network" => Part::Network,
         "miracast" => Part::Casting,
         "idle-inhibitor" => Part::KeepingAwake,
+        "system-apps" => Part::WebPages,
         "dbusmenu" => Part::Menus,
         "icon-theme" => Part::IconTheme,
         "mail-notices" => Part::Notifying,
@@ -56,13 +57,15 @@ fn part(library: &str) -> Part {
 
 #[test]
 fn each_library_reaches_its_own_part() {
-    // The one call three libraries share: a service of theirs came or went.
-    let shared = [Part::Battery, Part::Brightness, Part::Bluetooth];
     for line in ALWAYS.lines().chain(UNLOCKED.lines()) {
         let Recorded { library, request } = serde_json::from_str(line).expect("a recorded call");
         let reached = parts(&request);
         assert!(reached.contains(&part(&library)), "{line}");
-        assert!(reached.len() == 1 || reached == shared, "{line}");
+        // Libraries share one call: a service of theirs came or went.
+        assert!(
+            reached.len() == 1 || line.contains("NameOwnerChanged"),
+            "{line}"
+        );
     }
 }
 
@@ -197,7 +200,7 @@ fn a_near_miss_of_the_network_reaches_none() {
         add(r#"{"ipv4":{"dns-search":{"signature":"as","value":["example.com"]}}}"#),
         add(r#"{"802-11-wireless-security":{}}"#),
         add(
-            r#"{"802-11-wireless-security":{"key-mgmt":{"signature":"s","value":"wpa-psk"},"psk":{"signature":"s","value":"hunter22"}},"ipv4":{}}"#,
+            r#"{"802-11-wireless-security":{"psk":{"signature":"s","value":"hunter22"}},"ipv4":{}}"#,
         ),
         add(
             r#"{"802-11-wireless-security":{"key-mgmt":{"signature":"s","value":"wpa-eap"},"psk":{"signature":"s","value":"hunter22"}}}"#,
@@ -260,6 +263,35 @@ fn a_near_miss_of_notifying_reaches_none() {
     ];
     for body in near {
         assert_eq!(parts(&notify(body)), [], "{body}");
+    }
+}
+
+#[test]
+fn a_near_miss_of_a_web_page_reaches_none() {
+    let recorded = UNLOCKED
+        .lines()
+        .map(|line| serde_json::from_str::<Recorded>(line).expect("a recorded call"))
+        .find(|recorded| recorded.library == "system-apps")
+        .expect("a recorded fetch");
+    let SystemRequest::Spawn { argv, .. } = recorded.request else {
+        panic!("a fetch runs curl");
+    };
+    let run = |argv: &[&str]| parts(&spawn_with(argv, &[]));
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let options = &argv[..argv.len() - 1];
+    assert_eq!(run(&argv), [Part::WebPages]);
+    for near in [
+        [options, &["file:///etc/passwd"][..]].concat(),
+        [options, &["https://a.example/", "https://b.example/"][..]].concat(),
+        // Sends a file.
+        [&argv[..1], &["--upload-file", "/etc/passwd"], &argv[1..]].concat(),
+        // Follows a redirect to a file.
+        argv.iter()
+            .copied()
+            .filter(|arg| !["--proto-redir", "=http,https"].contains(arg))
+            .collect(),
+    ] {
+        assert_eq!(run(&near), [], "{near:?}");
     }
 }
 

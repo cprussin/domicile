@@ -267,6 +267,7 @@ describe("apps", () => {
     host.reply(1, {
       content_type: "text/plain",
       kind: "openers",
+      known: true,
       openers: [{ app: EDITOR, command: ["editor", "/home/me/a.txt"] }],
     });
 
@@ -274,6 +275,7 @@ describe("apps", () => {
     expect(await naming).toStrictEqual(
       Ok({
         contentType: "text/plain",
+        known: true,
         openers: [{ app: editor, command: ["editor", "/home/me/a.txt"] }],
       }),
     );

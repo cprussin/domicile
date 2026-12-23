@@ -18,7 +18,7 @@ export const opens = async (
   (await apps.openers(path)).match<Result<boolean, SystemError>>({
     Err: (error) =>
       error.kind === SystemErrorKind.NotFound ? Ok(false) : Err(error),
-    Ok: ({ openers }) => Ok(openers.length > 0),
+    Ok: ({ known }) => Ok(known),
   });
 
 /**

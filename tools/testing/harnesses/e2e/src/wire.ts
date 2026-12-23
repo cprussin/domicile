@@ -2587,6 +2587,7 @@ export const systemReplySchema = z.union([
   z.object({
     content_type: z.string(),
     kind: z.literal("openers"),
+    known: z.boolean(),
     openers: z.array(openerSchema),
   }),
   z.object({

@@ -35,6 +35,7 @@ pub fn opening(path: &Path, places: &Places) -> io::Result<SystemReply> {
     let found = openers(path, places)?;
     Ok(SystemReply::Openers {
         content_type: found.content_type,
+        known: found.known,
         openers: found
             .apps
             .into_iter()

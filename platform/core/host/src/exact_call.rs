@@ -15,6 +15,8 @@ pub(crate) enum Word {
     Name,
     /// A whole number: ASCII digits in an argv, an unsigned integer in a body.
     Whole,
+    /// An `http` or `https` address.
+    WebAddress,
     /// A well-known bus name that starts with this prefix and has at least one
     /// more element. See [`is_name_elements`].
     Under(&'static str),
@@ -170,6 +172,7 @@ fn word_fits(word: Word, arg: &str) -> bool {
         Word::Under(prefix) => {
             arg.len() <= MAX_NAME && arg.strip_prefix(prefix).is_some_and(is_name_elements)
         }
+        Word::WebAddress => arg.starts_with("http://") || arg.starts_with("https://"),
         Word::Within(parent) => is_path_within(parent, arg),
         Word::Switch(_)
         | Word::Number(_)

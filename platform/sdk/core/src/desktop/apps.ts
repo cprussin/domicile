@@ -44,11 +44,41 @@ export type Apps = {
    * argv put after it. None when it names none.
    */
   terminal: System["deskTerminal"];
+  /**
+   * Starts the application whose desktop file id is `id`, `.desktop` included,
+   * as {@link Apps.installed} lists it. `from` names where the launch started,
+   * such as `"launcher"`; the window that answers it says so in its
+   * `launchedFrom`. Resolves once it is starting: the desktop itself says when
+   * one cannot.
+   */
   open: System["openApp"];
+  /**
+   * Opens the file or folder at `path`, relative to the home or absolute, with
+   * the application `domicile open` runs for it, or with `app`, the desktop
+   * file ID of one {@link Apps.openers} lists. `from` is as in
+   * {@link Apps.open}. `NotFound` when nothing opens it.
+   */
   openFile: System["openFile"];
+  /**
+   * Opens the address `url` as `domicile open` does: in a browser window, in
+   * the page that claims its scheme, or with the application for it. A `file:`
+   * address is refused; {@link Apps.openFile} opens files.
+   */
   openLink: System["openAddress"];
+  /**
+   * Starts the terminal the desk's config names; `NotFound` when it names none.
+   */
   openTerminal: System["openTerminal"];
+  /**
+   * The desktop file ID of the application that opens the address `url`: none
+   * when nothing installed does, or when it opens in a browser window or one of
+   * Domicile's own apps.
+   */
   linkOpener: System["addressOpener"];
+  /**
+   * Runs the program the config's `commands` names `name`. `from` is as in
+   * {@link Apps.open}. `NotFound` when the config has no such command.
+   */
   runCommand: System["runCommand"];
 };
 

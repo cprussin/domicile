@@ -9,6 +9,7 @@ export const answerOpening = (fake: FakeDesktop): void => {
   fake.answer("apps.openers", (path) =>
     Ok({
       contentType: "text/plain",
+      known: true,
       openers: [
         {
           app: {

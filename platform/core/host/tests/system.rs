@@ -4691,12 +4691,14 @@ mod desk_apps {
 
         let SystemReply::Openers {
             content_type,
+            known,
             openers,
         } = reply(&heard, 1)
         else {
             panic!("expected openers");
         };
         assert_eq!(content_type, "text/plain");
+        assert!(known);
         assert_eq!(
             openers
                 .into_iter()
@@ -4724,6 +4726,40 @@ mod desk_apps {
             SystemReply::DefaultApps {
                 ids: words(&["notes.desktop"])
             }
+        );
+    }
+
+    #[test]
+    fn a_file_nothing_opens_offers_every_application_and_says_so() {
+        let (_home, system, heard) = desk(
+            &[
+                (
+                    "data/applications/editor.desktop",
+                    &entry("Editor", "editor %f", "MimeType=text/plain;\n"),
+                ),
+                ("data/mime/globs2", "50:application/x-krita:*.kra\n"),
+                ("a.kra", "\0"),
+            ],
+            None,
+        );
+
+        system.handle(
+            1,
+            SystemRequest::Openers {
+                path: "a.kra".into(),
+            },
+        );
+
+        let SystemReply::Openers { known, openers, .. } = reply(&heard, 1) else {
+            panic!("expected openers");
+        };
+        assert!(!known);
+        assert_eq!(
+            openers
+                .into_iter()
+                .map(|opener| opener.app.id)
+                .collect::<Vec<_>>(),
+            ["editor.desktop"]
         );
     }
 

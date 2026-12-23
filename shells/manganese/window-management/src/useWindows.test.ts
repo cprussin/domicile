@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { Err, None, Ok, Some } from "@cprussin/option-result";
+import { Err } from "@cprussin/option-result";
 import type { BrowserWindow } from "@domicile-desktop/sdk/desktop/browser";
 import {
   FakeDesktop,
@@ -50,7 +50,9 @@ const client = () => {
     },
     /** What each call of `method` was given. */
     asked: (method: string) =>
-      fake.calls.filter(([name]) => name === method).map(([, ...given]) => given),
+      fake.calls
+        .filter(([name]) => name === method)
+        .map(([, ...given]) => given),
     get closed() {
       return called("browser.close");
     },

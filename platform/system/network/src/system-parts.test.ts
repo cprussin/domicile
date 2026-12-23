@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { appDesktop } from "@domicile-desktop/sdk/desktop/app-desktop";
 import {
+  lockScreenReadouts,
   recordingHost,
   unlockedCalls,
 } from "@domicile-desktop/test-support/lock-screen-readouts";
@@ -144,6 +145,7 @@ const WPA_SUPPLICANT: Answers = {
 
 const network = (path: string, profile: string | undefined): WifiNetwork => ({
   connected: false,
+  id: path,
   path,
   profile,
   secured: true,
@@ -244,7 +246,10 @@ describe("a network panel", () => {
     await checkPortal(domicile);
 
     expect(distinct([...sent, ...managed.sent])).toEqual(
-      distinct(unlockedCalls("system-network")),
+      distinct([
+        ...lockScreenReadouts("system-network"),
+        ...unlockedCalls("system-network"),
+      ]),
     );
   });
 });

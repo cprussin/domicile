@@ -26,3 +26,5 @@
 {"library":"system-media","request":{"call":"dbus_call","bus":"session","destination":"org.mpris.MediaPlayer2.mpv","path":"/org/mpris/MediaPlayer2","interface":"org.mpris.MediaPlayer2.Player","member":"PlayPause","signature":"","body":"[]"}}
 {"library":"system-media","request":{"call":"dbus_call","bus":"session","destination":"org.mpris.MediaPlayer2.mpv","path":"/org/mpris/MediaPlayer2","interface":"org.mpris.MediaPlayer2.Player","member":"Next","signature":"","body":"[]"}}
 {"library":"system-media","request":{"call":"dbus_call","bus":"session","destination":"org.mpris.MediaPlayer2.mpv","path":"/org/mpris/MediaPlayer2","interface":"org.mpris.MediaPlayer2.Player","member":"Previous","signature":"","body":"[]"}}
+{"library":"system-network","request":{"call":"dbus_match","bus":"system","sender":"org.freedesktop.DBus","path":"/org/freedesktop/DBus","interface":"org.freedesktop.DBus","member":"NameOwnerChanged"}}
+{"library":"miracast","request":{"call":"dbus_match","bus":"session","sender":"org.freedesktop.DBus","path":"/org/freedesktop/DBus","interface":"org.freedesktop.DBus","member":"NameOwnerChanged"}}

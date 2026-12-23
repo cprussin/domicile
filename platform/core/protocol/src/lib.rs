@@ -3572,9 +3572,12 @@ pub enum SystemReply {
     /// one `domicile open` runs first, then each type's defaults and the rest
     /// that declare it, nearest type first. `NoDisplay` applications are
     /// offered only when `domicile open` runs one. A text file nothing opens
-    /// by its type offers `text/plain`'s.
+    /// by its type offers `text/plain`'s. One nothing opens offers every
+    /// listed application that takes a file.
     Openers {
         content_type: String,
+        /// Whether an application opens it.
+        known: bool,
         openers: Vec<Opener>,
     },
     /// The application is starting. One that cannot start is said in a

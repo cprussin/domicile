@@ -4,8 +4,8 @@ import { act, renderHook } from "@testing-library/react";
 
 import { useLauncherPicks } from "./useLauncherPicks";
 
-const EDITOR = Launch.Ran(["gedit"]);
-const PAINT = Launch.Ran(["paint"]);
+const EDITOR = Launch.Ran("gedit");
+const PAINT = Launch.Ran("paint");
 
 /** The hook under a launcher that is open, with what it launched. */
 const opened = () => {

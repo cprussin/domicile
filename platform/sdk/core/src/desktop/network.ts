@@ -4,6 +4,10 @@
 import type { System } from "./system-calls";
 
 export type NetworkSettings = {
+  /**
+   * Sets whether NetworkManager joins the Wi-Fi network saved as `profile`, its
+   * object path, by itself. Refused while the desktop is locked.
+   */
   setAutoJoin: System["setWifiAutoJoin"];
 };
 

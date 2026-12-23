@@ -149,6 +149,7 @@ fn the_desk_lists_its_applications_and_what_opens_a_file() {
             id: 2,
             reply: SystemReply::Openers {
                 content_type: "text/plain".into(),
+                known: true,
                 openers: vec![Opener {
                     app: editor(),
                     command: vec!["editor".into(), "/home/me/a.txt".into()],
@@ -156,7 +157,7 @@ fn the_desk_lists_its_applications_and_what_opens_a_file() {
             },
         }),
         format!(
-            r#"{{"type":"system_reply","id":2,"reply":{{"kind":"openers","content_type":"text/plain","openers":[{{"app":{EDITOR},"command":["editor","/home/me/a.txt"]}}]}}}}"#
+            r#"{{"type":"system_reply","id":2,"reply":{{"kind":"openers","content_type":"text/plain","known":true,"openers":[{{"app":{EDITOR},"command":["editor","/home/me/a.txt"]}}]}}}}"#
         )
     );
     assert_eq!(
