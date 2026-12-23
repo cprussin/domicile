@@ -8,6 +8,7 @@ import type { Plugin } from "vite";
 import { build } from "vite";
 
 import { projectOf } from "./project";
+import { stylesheets } from "./stylesheets";
 import { withViteConfig } from "./vite-config";
 
 /** Imports resolved from Domicile's install instead of the user's project. */
@@ -57,7 +58,7 @@ export const bundle = async (
       base: "./",
       build: { ...shell.build, emptyOutDir: true, outDir: out },
       logLevel: "error",
-      plugins: [fromDomicile(domicile), ...shell.plugins],
+      plugins: [fromDomicile(domicile), stylesheets(project), ...shell.plugins],
       root: project,
     }),
   );

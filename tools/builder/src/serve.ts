@@ -20,6 +20,7 @@ import { createServer, DevEnvironment } from "vite";
 import { z } from "zod";
 
 import { fromDomicile, manganeseIn } from "./bundle";
+import { stylesheets } from "./stylesheets";
 import { withViteConfig } from "./vite-config";
 
 /**
@@ -505,7 +506,12 @@ export const serve = async ({
       // Scanned up front, so the first load does not stop to bundle a
       // dependency it finds late.
       optimizeDeps: { entries: [entry], holdUntilCrawlEnd: false },
-      plugins: [devModule(entry), fromDomicile(domicile), hmrOverRequests()],
+      plugins: [
+        devModule(entry),
+        fromDomicile(domicile),
+        stylesheets(project),
+        hmrOverRequests(),
+      ],
       // Plugins ask Vite to prebundle React by name, which it looks up from the
       // project, where it may not be installed. It is Domicile's, as in a build.
       resolve: { alias: reactFrom(domicile) },

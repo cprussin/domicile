@@ -204,6 +204,53 @@ describe("domicile-builder", () => {
     60_000,
   );
 
+  it("builds Sass and Less in the sandbox with the shell's own compilers", async () => {
+    const { code, files, stderr, steps } = await build(
+      await viteShell({
+        "a.module.scss": `@import "parts/oak";`,
+        "b.less": `@import "parts/ash";`,
+        "node_modules/less/index.js": `
+          export default {
+            FileManager: class {
+              loadFile() {}
+            },
+            render: async (text, { filename, plugins }) => {
+              const files = [];
+              for (const { install } of plugins) {
+                install(undefined, { addFileManager: (it) => files.push(it) });
+              }
+              const [, name] = /"(.+)"/.exec(text);
+              const { contents: css, filename: used } =
+                await files[0].loadFile(name, filename.replace(/[^/]+$/, ""));
+              return { css, imports: [used] };
+            },
+          };`,
+        "node_modules/less/package.json": `{ "type": "module" }`,
+        "node_modules/sass-embedded/index.js": `
+          export const compileStringAsync = async (text, { importer, url }) => {
+            const [, name] = /"(.+)"/.exec(text);
+            const used = await importer.canonicalize(name, { containingUrl: url });
+            const { contents: css } = await importer.load(used);
+            return { css, loadedUrls: [url, used] };
+          };`,
+        "node_modules/sass-embedded/package.json": `{ "type": "module" }`,
+        "package.json": "{}",
+        "parts/_oak.scss": ".oak { background: url('oak.svg') }",
+        "parts/ash.less": ".ash { color: tan }",
+        "parts/oak.svg": "<svg/>",
+        "shell.ts": `
+          import styles from "./a.module.scss";
+          import "./b.less";
+          export const Shell = () => styles.oak;`,
+      }),
+      true,
+    );
+    expect({ code, stderr, steps }).toMatchObject({ code: 0, stderr: "" });
+    expect(Object.values(files).join("\n")).toMatch(
+      /\._oak_\w+{background:url\(.*data:image\/svg.*\.ash{color:tan}/,
+    );
+  }, 60_000);
+
   it("serves a shell with a vite config in the sandbox", async () => {
     const entry = await viteShell({
       "package.json": "{}",
