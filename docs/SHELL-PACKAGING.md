@@ -288,6 +288,8 @@ domicile @domicile-desktop/manganese     # Domicile's own, prebuilt
 - The build transpiles and bundles only. For other tools (Tailwind, Panda,
   PostCSS), add a `vite.config` to the project: see
   [Build config](#build-config).
+- Sass and Less work once the project has the compiler: `bun add --dev
+  sass-embedded` or `bun add --dev less`. The `sass` package and Stylus don't.
 - A package with a prebuilt module declares it in `package.json` as
   `"domicile": { "shell": "dist/shell.js" }` and is served as is. Otherwise it
   is built from its entry.

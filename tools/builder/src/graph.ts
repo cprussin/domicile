@@ -58,6 +58,38 @@ const SCRIPT_FILE =
 const STYLE_FILE = /(?:\burl\(\s*["']?|@import\s+["'])([^"')]+)/g;
 
 /**
+ * A file a Sass, Less or Stylus stylesheet may name: any quoted text or
+ * `url()`, or what an unquoted import names.
+ */
+const COMPILED_STYLE_FILE =
+  /["']([^"'\n]+)["']|\burl\(\s*([^"')]+)|@(?:import|require)\s+([^\s"'(;][^"';\n]*)/g;
+
+/** What a compiled stylesheet's import can leave out of a file's name. */
+const STYLE_SUFFIXES = [
+  "",
+  ".scss",
+  ".sass",
+  ".less",
+  ".styl",
+  ".stylus",
+  ".css",
+  "/_index.scss",
+  "/_index.sass",
+  "/index.scss",
+  "/index.sass",
+  "/index.styl",
+];
+
+/** Extensions of stylesheets that are compiled to CSS. */
+const COMPILED_STYLES = new Set([
+  ".less",
+  ".sass",
+  ".scss",
+  ".styl",
+  ".stylus",
+]);
+
+/**
  * Every file `entry` reaches, and every package those files import. A file is
  * reached by a relative import, by its URL in a script, or from a stylesheet.
  *
@@ -129,6 +161,21 @@ const mentioned = (file: string, text: string): readonly string[] => {
     return named(STYLE_FILE);
   } else if (SCRIPTS.has(extension)) {
     return named(SCRIPT_FILE);
+  } else if (COMPILED_STYLES.has(extension)) {
+    return [...text.matchAll(COMPILED_STYLE_FILE)]
+      .flatMap(([, quoted, url, bare = ""]) => [
+        quoted ?? url ?? "",
+        ...bare.split(",").map((name) => name.trim()),
+      ])
+      .filter((name) => name !== "")
+      .flatMap((name) => {
+        const { base, dir } = path.parse(
+          path.resolve(path.dirname(file), withoutQuery(name)),
+        );
+        return [base, `_${base}`].flatMap((start) =>
+          STYLE_SUFFIXES.map((suffix) => path.join(dir, `${start}${suffix}`)),
+        );
+      });
   } else {
     return [];
   }
