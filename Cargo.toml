@@ -144,6 +144,12 @@ oxc_span = "0.162"
 lto = "thin"
 codegen-units = 1
 
+# As in a release. Smithay asserts in debug that no client sends a negative
+# size, which one can, and which it then handles.
+[profile.dev.package.smithay]
+debug-assertions = false
+overflow-checks = false
+
 # Smithay 0.7.0 with Smithay/smithay#2217 backported: `wl_keyboard.keymap` is
 # sent read-only, so SELinux lets confined clients such as wezterm receive it.
 # Branch `agent-seats-shared-resources` of the fork: `domicile-0.7` plus seats

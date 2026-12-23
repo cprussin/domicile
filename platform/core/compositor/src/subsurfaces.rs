@@ -232,7 +232,10 @@ impl DomicileCompositor {
                 let location = subsurface_location(&child);
                 Some(Child {
                     app_id,
-                    position: (f64::from(location.x - x), f64::from(location.y - y)),
+                    position: (
+                        f64::from(location.x) - f64::from(x),
+                        f64::from(location.y) - f64::from(y),
+                    ),
                     size,
                     above,
                 })

@@ -53,6 +53,7 @@ use smithay::wayland::virtual_keyboard::{
 };
 use tracing::debug;
 
+use crate::refused_requests::copied_keymap;
 use crate::surface_commit::Role;
 use crate::DomicileCompositor;
 
@@ -641,6 +642,16 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData<DomicileCompositor>>
                 return;
             }
         }
+        let request = match request {
+            zwp_virtual_keyboard_v1::Request::Keymap { format, fd, size } => {
+                let Some(fd) = copied_keymap(fd, size) else {
+                    debug!(size, "virtual keyboard: no keymap in its file -> dropped");
+                    return;
+                };
+                zwp_virtual_keyboard_v1::Request::Keymap { format, fd, size }
+            }
+            request => request,
+        };
         <VirtualKeyboardManagerState as Dispatch<ZwpVirtualKeyboardV1, _, Self>>::request(
             state, client, keyboard, request, data, display, init,
         );
