@@ -182,6 +182,7 @@ TOGETHER=(
   guard-electron-node
   guard-electron-message-box
   guard-notification-window
+  guard-session-bus-restart
   guard-extension-kept-key
   guard-webview-media-devices
   guard-webview-count-matches
@@ -276,6 +277,7 @@ ONCE=(
   guard-pdf-zoom
   guard-popup-blocking
   guard-portal-requests
+  guard-session-bus-restart
   guard-shell-handover
   guard-shell-pdf
   guard-shell-script-src

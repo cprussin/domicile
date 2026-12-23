@@ -15,7 +15,7 @@ namespace domicile {
 //
 // GLib raises SIGTERM in a process whose shared connection the bus drops. This
 // turns that off: the desktop outlives a session bus that restarts. Chrome's
-// own connection to it is libdbus's, and patch 0396 keeps the engine. The
+// own connection to it is libdbus's, and patch 0413 joins it again. The
 // closed connection has to be released, because GLib hands it out as the shared
 // one for as long as anyone holds it.
 void HoldSessionBus(GDBusConnection* bus, base::OnceClosure closed);

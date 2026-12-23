@@ -5,7 +5,7 @@ Subject: [PATCH] domicile: a call on a lost D-Bus connection fails
 
 libdbus gives no pending call for one sent once the connection is lost, and
 StartAsyncMethodCall handed that null to dbus_pending_call_set_notify, which
-ends the process. The browser outlives its session bus (patch 0396), so such a
+ends the process. The browser outlives its session bus (patch 0413), so such a
 call now runs its callback with no response, as one on a bus it could not
 connect to does.
 

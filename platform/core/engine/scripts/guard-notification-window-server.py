@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""A notification server and the page that guard-notification-window.sh and
-guard-notification-site-icon.sh load.
+"""A notification server for guard-notification-window.sh,
+guard-notification-site-icon.sh and guard-session-bus-restart.sh, and the page
+that the first two load.
 
 Two jobs, so each guard starts one helper:
 
@@ -10,6 +11,7 @@ Two jobs, so each guard starts one helper:
     `NOTIFY <summary> <hints>`, hints as JSON;
     `ICON <summary> <color>`, the color at the center of its application
     icon's file: `red`, `other`, or `none` when it names no PNG file.
+  With `--close`, it then closes the notification.
   Speaks the D-Bus wire protocol itself, because the guards' shell has no
   D-Bus module for Python.
 - Serves `/notify`, a page that shows a notification named by its `?summary=`
@@ -350,7 +352,7 @@ def color_of(app_icon):
     return "red" if red > 200 and green < 60 and blue < 60 else "other"
 
 
-def serve_notifications(address):
+def serve_notifications(address, closes):
     bus = Bus(address)
     bus.call_bus("Hello")
     name = Writer()
@@ -386,8 +388,22 @@ def serve_notifications(address):
             print(f"ICON {summary} {color_of(app_icon)}", flush=True)
             body = Writer()
             body.uint32(next_id)
-            next_id += 1
             bus.reply(message, "u", bytes(body.data))
+            if closes:
+                closed = Writer()
+                closed.uint32(next_id)
+                closed.uint32(2)  # Dismissed by the user.
+                bus.send(
+                    SIGNAL,
+                    [
+                        (PATH_FIELD, "o", PATH),
+                        (INTERFACE_FIELD, "s", NAME),
+                        (MEMBER_FIELD, "s", "NotificationClosed"),
+                    ],
+                    "uu",
+                    bytes(closed.data),
+                )
+            next_id += 1
 
 
 def handler_for():
@@ -427,12 +443,13 @@ def handler_for():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=0)
+    parser.add_argument("--close", action="store_true")
     args = parser.parse_args()
     address = os.environ.get("DBUS_SESSION_BUS_ADDRESS", "")
     if "unix:path=" not in address:
         print("DBUS_SESSION_BUS_ADDRESS names no unix:path= bus", file=sys.stderr)
         return 1
-    threading.Thread(target=serve_notifications, args=(address,), daemon=True).start()
+    threading.Thread(target=serve_notifications, args=(address, args.close), daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler_for())
     print(f"serving the page on 127.0.0.1:{server.server_address[1]}", flush=True)
     server.serve_forever()

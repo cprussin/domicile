@@ -124,6 +124,7 @@ Headless.
 | `guard-shell-local-network.sh` | the shell loads an image from a loopback origin it names, with no Local Network Access prompt (patch 0066), and none from one it does not |
 | `guard-shell-web-apis.sh` | the shell may show notifications and read cross-origin responses from an origin it names and no other, in the page and in a worker (patches 0066, 0105), and is cross-origin isolated with memory shared with a worker (patch 0225) |
 | `guard-notification-server-late.sh` | the browser connects to a notification server that takes its name after the browser looked, on a private bus (patch 0134) |
+| `guard-session-bus-restart.sh` | the engine outlives its session bus: when a private one stops and another starts, a page's notification reaches the new bus's server, the page hears it close, and the shell never reloads (patch 0410) |
 | `guard-notification-window.sh` | a page's notification names its browser window in `x-domicile-browser-window`, and the shell's names none, on a private bus with a stand-in server (patch 0172) |
 | `guard-notification-site-icon.sh` | a site's notification carries the site's favicon as its application icon, in place of the browser's logo, on a private bus with a stand-in server (patch 0239); `NEGATIVE=1` notifies from a site with no favicon and must keep the logo |
 | `guard-console-log.sh` | a `console` message is one line of the engine's log, and only a `domicile://` page's names `DOMICILE_CONSOLE` as its file (patch 0409) |
