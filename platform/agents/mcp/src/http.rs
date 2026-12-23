@@ -72,7 +72,7 @@ type Maker = Arc<dyn Fn(&str) -> Agent<'static> + Send + Sync>;
 type Random = Arc<Mutex<Box<dyn FnMut() -> [u8; 32] + Send>>>;
 
 /// A message for a session's thread, and where its answer goes.
-type Asked = (Value, Sender<io::Result<Option<Value>>>);
+type Asked = (Value, Sender<Option<Value>>);
 
 struct Session {
     asks: Sender<Asked>,
@@ -383,7 +383,7 @@ fn mcp(
     }
     let answered = answer
         .recv()
-        .map_err(|_| io::Error::other("the session ended mid-call"))??;
+        .map_err(|_| io::Error::other("the session ended mid-call"))?;
     let response = match answered {
         Some(answer) => {
             let answer = serde_json::to_vec(&answer).expect("an answer serializes");

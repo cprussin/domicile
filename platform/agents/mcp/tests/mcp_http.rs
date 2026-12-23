@@ -132,6 +132,7 @@ fn desk_letting_go_after(let_go_after: Duration) -> Desk {
                             let _ = &held;
                             false
                         }),
+                        gone: Box::new(|| false),
                         did: Box::new(|_: &str| {}),
                     })
                 },
