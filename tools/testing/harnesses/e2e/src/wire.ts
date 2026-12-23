@@ -820,8 +820,8 @@ export const windowStateSchema = z.enum([
 ]);
 
 /**
- * A monitor's device pixels per logical pixel, such as 1.5. Always finite
- * and above zero: a message with any other scale does not parse.
+ * A monitor's device pixels per logical pixel, such as 1.5. Always
+ * from 0.01 to 100: a message with any other does not parse.
  */
 export const scaleSchema = z.number();
 

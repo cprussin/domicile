@@ -469,15 +469,17 @@ fn pixels_of(shot: &Shot, whole: DeskRect, area: DeskRect) -> Result<ShotRect, S
             rect.position.0, rect.position.1, rect.size.0, rect.size.1
         )
     };
+    // Wide enough for any area: whoever asks says where it is.
+    let from = |at: i32, whole_at: i32| i64::from(at) - i64::from(whole_at);
     let (left, top) = (
-        area.position.0 - whole.position.0,
-        area.position.1 - whole.position.1,
+        from(area.position.0, whole.position.0),
+        from(area.position.1, whole.position.1),
     );
-    let (right, bottom) = (left + area.size.0, top + area.size.1);
+    let (right, bottom) = (left + i64::from(area.size.0), top + i64::from(area.size.1));
     if left < 0
         || top < 0
-        || right > whole.size.0
-        || bottom > whole.size.1
+        || right > i64::from(whole.size.0)
+        || bottom > i64::from(whole.size.1)
         || area.size.0 < 1
         || area.size.1 < 1
     {
@@ -488,8 +490,8 @@ fn pixels_of(shot: &Shot, whole: DeskRect, area: DeskRect) -> Result<ShotRect, S
         ));
     }
     // Logical pixels to the shot's, rounding outward so the area is all in.
-    let across = |at: i32| u64::from(shot.width) * at as u64;
-    let down = |at: i32| u64::from(shot.height) * at as u64;
+    let across = |at: i64| u64::from(shot.width) * at as u64;
+    let down = |at: i64| u64::from(shot.height) * at as u64;
     let (width, height) = (whole.size.0 as u64, whole.size.1 as u64);
     let x = (across(left) / width) as u32;
     let y = (down(top) / height) as u32;
@@ -830,6 +832,13 @@ mod tests {
                 width: 1,
                 height: 1,
             }
+        );
+        let past_any_desk = DeskRect {
+            position: (1, 0),
+            size: (i32::MAX, 1),
+        };
+        assert!(
+            zbus::block_on(for_an_agent(&shots, file.clone(), 8, Some(past_any_desk))).is_err()
         );
         let off_the_desk = DeskRect {
             position: (0, 0),

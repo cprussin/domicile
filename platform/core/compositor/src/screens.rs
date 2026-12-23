@@ -380,7 +380,12 @@ impl Screens {
     /// The single output that follows Domicile's own window.
     ///
     /// Always named `domicile-0`, so clients stay on it across resizes.
+    ///
+    /// `logical` is what the page says it measures, so one no output can have
+    /// is brought to the nearest that can.
     pub fn following_the_window(logical: (i32, i32), scale: i32) -> Screens {
+        let largest = i32::MAX / scale;
+        let logical = (logical.0.clamp(1, largest), logical.1.clamp(1, largest));
         Screens {
             follows_the_window: true,
             scanout: Vec::new(),
@@ -1061,9 +1066,8 @@ fn id_of(name: &str, displays: &[Display]) -> i64 {
 /// A logical size times an integer scale, in physical pixels.
 ///
 /// Panics on overflow instead of wrapping to a wrong mode. Callers keep it in
-/// range: `DisplayConfig::validate` bounds described displays,
-/// [`UNDESCRIBED_DESKTOP`] is at scale 1, and `adopt_window_scale` divides the
-/// window size by the scale first.
+/// range: `DisplayConfig::validate` bounds described displays, and
+/// [`Screens::following_the_window`] bounds the window.
 fn multiplied(logical: (i32, i32), scale: i32) -> (i32, i32) {
     let times = |measure: i32| {
         measure
@@ -1073,21 +1077,21 @@ fn multiplied(logical: (i32, i32), scale: i32) -> (i32, i32) {
     (times(logical.0), times(logical.1))
 }
 
-/// A config `u32` as an `i32` coordinate.
-///
-/// `domicile_config` bounds the desktop extent and `size × scale <= i32::MAX`,
-/// so this never fails for a `Desktop`. Asserting beats a cast that would
-/// silently go negative.
 /// A virtual monitor's logical size: `pixels` divided by `scale`, from one
-/// pixel to the largest coordinate. Clamped rather than refused, as a
-/// profile's is, since the page asking has no config to fix.
+/// pixel to more than any desk uses. A row of them still fits a coordinate.
+/// Clamped rather than refused, since the page asking has no config to fix.
 fn logical_of(pixels: (u32, u32), scale: f64) -> (u32, u32) {
-    let largest = f64::from(i32::MAX);
+    let largest = 1_000_000.0;
     // In range before the cast, so it neither saturates nor truncates.
     let divide = |measure: u32| (f64::from(measure) / scale).round().clamp(1.0, largest) as u32;
     (divide(pixels.0), divide(pixels.1))
 }
 
+/// A config `u32` as an `i32` coordinate.
+///
+/// `domicile_config` bounds the desktop extent and `size × scale <= i32::MAX`,
+/// so this never fails for a `Desktop`. Asserting beats a cast that would
+/// silently go negative.
 fn as_coordinate(measure: u32) -> i32 {
     i32::try_from(measure).expect("a validated desktop measures within an i32")
 }
@@ -1237,16 +1241,17 @@ mod tests {
     }
 
     #[test]
-    fn a_mode_too_big_to_describe_says_so_rather_than_wrapping() {
-        // The window-following path is unvalidated, so overflow must panic
-        // instead of wrapping to a negative size.
-        let panicked =
-            std::panic::catch_unwind(|| Screens::following_the_window((2_000_000_000, 1080), 2))
-                .expect_err("a mode past a coordinate must not be advertised");
+    fn a_window_no_output_can_measure_gets_the_nearest_that_one_can() {
+        // The page says what its window measures, and a page can be wrong.
+        let measured = |logical, scale| {
+            let screens = Screens::following_the_window(logical, scale);
+            let output = screens.outputs().next().expect("the one display").clone();
+            (output.logical, output.mode)
+        };
+        assert_eq!(measured((-5, 0), 2), ((1, 1), (2, 2)));
         assert_eq!(
-            panicked.downcast_ref::<String>().map(String::as_str),
-            Some("a display's mode fits a coordinate"),
-            "the panic should name the invariant rather than be an incidental overflow"
+            measured((2_000_000_000, 1080), 2),
+            ((1_073_741_823, 1080), (2_147_483_646, 2160))
         );
     }
 
