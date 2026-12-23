@@ -251,7 +251,8 @@ agent ── MCP (stdio) ── domicile mcp ── domicile agent <name> ──
   that one ask busy, but not get past it. A token only reaches `/mcp`;
   each session is an `Agent`, as on stdio, on a thread of its own, and asks
   at its first tool call. Access tokens last an hour and refresh tokens
-  rotate.
+  rotate: one works until its client uses either token it got for it, so an
+  answer lost on the way signs nobody out.
 - **A conversation is one agent, however many sessions it opens.** ChatGPT
   opens a session for each tool call, and names its chat in the call's
   `_meta["openai/session"]`. A tool call that names a conversation goes to
