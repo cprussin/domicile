@@ -1,6 +1,13 @@
 import { describe, expect, it } from "bun:test";
 
-import { cacheKey, missingPackages, projectOf, viteConfigOf } from "./project";
+import {
+  cacheKey,
+  missingPackages,
+  projectOf,
+  settingsOf,
+  uninstalledPackages,
+  viteConfigOf,
+} from "./project";
 
 describe("projectOf", () => {
   it("is the nearest directory above the entry with a package.json", () => {
@@ -14,6 +21,29 @@ describe("projectOf", () => {
     expect(projectOf("/home/me/desk/domicile.tsx", () => false)).toBe(
       "/home/me/desk",
     );
+  });
+});
+
+describe("settingsOf", () => {
+  it("is the project's env files and its tools' configs", () => {
+    const settings = [
+      ".env",
+      ".env.production",
+      "panda.config.mjs",
+      "tailwind.config.cjs",
+      "tsconfig.app.json",
+      "uno.config.ts",
+    ];
+
+    expect(
+      settingsOf("/desk", [
+        ...settings,
+        ".environment",
+        "config.ts",
+        "package.json",
+        "shell.tsx",
+      ]),
+    ).toEqual(settings.map((name) => `/desk/${name}`));
   });
 });
 
@@ -74,6 +104,23 @@ describe("missingPackages", () => {
     expect(
       missingPackages(new Set(["node:path", "path", "bun"]), undefined),
     ).toEqual([]);
+  });
+});
+
+describe("uninstalledPackages", () => {
+  it("is what a package imports that was not installed with it", () => {
+    const has = new Set([
+      "/cache/node_modules/zod/package.json",
+      "/cache/node_modules/desk/node_modules/vite/package.json",
+    ]);
+    expect(
+      uninstalledPackages(
+        new Set(["zod", "vite", "a-plugin", "date-fns"]),
+        "/cache/node_modules/desk",
+        { devDependencies: { "a-plugin": "^4" } },
+        (file) => has.has(file),
+      ),
+    ).toEqual(["a-plugin@^4", "date-fns"]);
   });
 });
 
