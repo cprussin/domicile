@@ -136,6 +136,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
             "locking",
             "console_check",
             "pam",
+            "passphrase_check",
         ],
     ),
     (

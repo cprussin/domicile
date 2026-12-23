@@ -147,6 +147,7 @@ mod outbound;
 mod outputs;
 mod page_drag;
 mod pam;
+mod passphrase_check;
 mod peer_process;
 mod pinch;
 mod pnp_ids;
@@ -229,6 +230,7 @@ use crate::lock::{Lock, Verdict, Verifier};
 use crate::modifiers::Held;
 use crate::once_per_window::OncePerWindow;
 use crate::outputs::{advertise_output, screens_at_startup, LiveOutput};
+use crate::passphrase_check::CheckedApart;
 use crate::portals::{shell_appearance, Selection};
 use crate::screens::{Advertised, Screens};
 use crate::spawning::{chrome_display, home_directory, start_client};
@@ -696,7 +698,13 @@ fn main() -> ExitCode {
             }
         };
     }
-    match run() {
+    let ran = match passphrase_check::asked_for(std::env::args_os().skip(1)) {
+        // With logging, which PAM's modules report to.
+        Some((service, confdir)) => start_logging(std::io::stdout)
+            .and_then(|_filter| passphrase_check::check(&service, &confdir)),
+        None => run(),
+    };
+    match ran {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("domicile-compositor: {why}");
@@ -1213,7 +1221,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .pam_confdir
         .clone()
         .unwrap_or_else(|| PathBuf::from(pam::SERVICES));
-    let verifier = pam::for_the_desk(config.lock.service(), &pam_confdir)?;
+    let verifier = CheckedApart::for_the_desk(config.lock.service(), &pam_confdir)?;
     let checks_passphrases = verifier.checks_passphrases();
     let lock = Lock::held_by(Box::new(verifier), move |verdict| {
         verdicts

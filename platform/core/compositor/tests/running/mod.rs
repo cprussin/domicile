@@ -31,6 +31,10 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// The passphrase the run's `domicile` PAM service takes.
 pub const THE_PASSPHRASE: &str = "open sesame";
 
+/// The passphrase that crashes the process checking it, as a broken PAM module
+/// would.
+pub const THE_CRASHING_PASSPHRASE: &str = "crash";
+
 /// A compositor process and the directory it was given.
 pub struct Compositor {
     child: Child,
@@ -636,7 +640,11 @@ pub fn declare_the_service(scripts: &std::path::Path, confdir: &std::path::Path)
     // gives the verdict.
     std::fs::write(
         &script,
-        format!("#!/bin/sh\nIFS= read -r typed\n[ \"$typed\" = '{THE_PASSPHRASE}' ]\n"),
+        format!(
+            "#!/bin/sh\nIFS= read -r typed\n\
+             [ \"$typed\" = '{THE_CRASHING_PASSPHRASE}' ] && kill -KILL $PPID\n\
+             [ \"$typed\" = '{THE_PASSPHRASE}' ]\n"
+        ),
     )
     .expect("the script");
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))

@@ -16,7 +16,7 @@ use domicile_protocol::{
     SystemRequest, UnlockRefusal,
 };
 
-use crate::running::{Compositor, THE_PASSPHRASE};
+use crate::running::{Compositor, THE_CRASHING_PASSPHRASE, THE_PASSPHRASE};
 
 /// `a`, in evdev codes. The client traces `key(serial, time, code, state)`, so
 /// the end of that line identifies the key and whether it was pressed.
@@ -253,6 +253,34 @@ fn a_passphrase_the_desk_refuses_leaves_it_shut_says_so_and_stays_out_of_the_log
         !said.contains(THE_PASSPHRASE),
         "the desk's own passphrase is in the log:\n{said}"
     );
+}
+
+/// A PAM module that crashes ends the check, not the desktop: the desk stays
+/// locked, and the next passphrase is checked.
+#[test]
+fn a_check_that_crashes_leaves_the_desk_shut_and_running() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut chrome = compositor.chrome();
+    lock_the_desk(&compositor, &mut chrome);
+
+    chrome
+        .say(&ChromeMessage::Unlock {
+            passphrase: Passphrase::from(THE_CRASHING_PASSPHRASE),
+        })
+        .expect("the chrome socket takes an unlock");
+    chrome
+        .wait_for(|message| matches!(message, HostMessage::Locked { locked: true }))
+        .expect("the page is told the desk stayed locked");
+    compositor.wait_for_log("the passphrase check ended without an answer (signal: 9 (SIGKILL))");
+
+    chrome
+        .say(&ChromeMessage::Unlock {
+            passphrase: Passphrase::from(THE_PASSPHRASE),
+        })
+        .expect("the chrome socket takes an unlock");
+    chrome
+        .wait_for(|message| matches!(message, HostMessage::Locked { locked: false }))
+        .expect("the desk's passphrase still opens it");
 }
 
 /// A page listening while locked hears why a passphrase was refused, before

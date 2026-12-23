@@ -144,7 +144,9 @@ library sends; the libraries' tests and the allowlist's both check it.
 
 `crate::lock::Verifier` checks a passphrase. On a desk it is `crate::pam`:
 `pam_authenticate` for the compositor's uid, through `lock.pam_service`, or
-`domicile` when unset.
+`domicile` when unset. Each check runs in a process of its own
+(`crate::passphrase_check`), so a PAM module that crashes ends that check and
+not the desktop.
 
 The machine declares the service; a home-manager module cannot:
 

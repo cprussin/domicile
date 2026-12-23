@@ -22,11 +22,12 @@ use crate::file_indexing::Heard;
 use crate::idle::Idle;
 use crate::keymap::{compiled_keymap, listed_keymaps};
 use crate::lock::Verifier;
+use crate::passphrase_check::CheckedApart;
 use crate::portals::shell_appearance;
 use crate::restatement::Restatement;
 use crate::scale::output_scale;
+use crate::shell_config;
 use crate::{grepped, DomicileCompositor};
-use crate::{pam, shell_config};
 
 /// Give the host the config's `extensions`, for chromes that connect later.
 ///
@@ -588,7 +589,7 @@ impl DomicileCompositor {
     /// service this machine lacks while the current one works: the desk could
     /// no longer lock.
     pub fn rekey_the_lock(&mut self, lock: &LockConfig) {
-        match pam::for_the_desk(lock.service(), &self.locking.pam_confdir) {
+        match CheckedApart::for_the_desk(lock.service(), &self.locking.pam_confdir) {
             Err(why) => error!(%why, "the reloaded lock cannot be used; the current one stays"),
             Ok(verifier)
                 if !verifier.checks_passphrases() && self.locking.lock.checks_passphrases() =>
