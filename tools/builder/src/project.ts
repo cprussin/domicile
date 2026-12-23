@@ -60,6 +60,23 @@ const VITE_CONFIGS = [
   "vite.config.cts",
 ];
 
+/**
+ * A name in a project's directory that sets how its build runs, whatever
+ * imports it: `.env` files, `tsconfig.json`, and the config of a tool a vite
+ * plugin runs, such as `uno.config.ts`.
+ */
+const SETTINGS =
+  /^(\.env(\..+)?|tsconfig.*\.json|.+\.config\.[cm]?[jt]s(on)?)$/;
+
+/** The files of the project's directory, named by `names`, that are settings. */
+export const settingsOf = (
+  project: string,
+  names: readonly string[],
+): string[] =>
+  names
+    .filter((name) => SETTINGS.test(name))
+    .map((name) => path.join(project, name));
+
 /** The project's own vite config, if it has one. */
 export const viteConfigOf = (
   project: string,
@@ -103,20 +120,58 @@ export const missingPackages = (
   imported: ReadonlySet<string>,
   manifest: Manifest | undefined,
 ): readonly string[] => {
-  const listed = new Set(
+  const listed = listedPackages(manifest);
+  return neededPackages(imported).filter((name) => !listed.has(name));
+};
+
+/** Every package `manifest` lists, by name, with the version it asks for. */
+export const listedPackages = (
+  manifest: Manifest | undefined,
+): ReadonlyMap<string, string> =>
+  new Map(
     [
       manifest?.dependencies,
       manifest?.devDependencies,
       manifest?.optionalDependencies,
       manifest?.peerDependencies,
-    ].flatMap((packages) => Object.keys(packages ?? {})),
+    ].flatMap((packages) => Object.entries(packages ?? {})),
   );
-  return neededPackages(imported).filter((name) => !listed.has(name));
+
+/**
+ * The {@link neededPackages} an installed package in `directory` can't reach,
+ * such as a tool for its vite config, each at the version `manifest` asks for.
+ */
+export const uninstalledPackages = (
+  imported: ReadonlySet<string>,
+  directory: string,
+  manifest: Manifest | undefined,
+  exists: Exists,
+): readonly string[] => {
+  const listed = listedPackages(manifest);
+  return neededPackages(imported)
+    .filter((name) => !isInstalled(name, directory, exists))
+    .map((name) => {
+      const version = listed.get(name);
+      return version === undefined ? name : `${name}@${version}`;
+    });
+};
+
+/** Whether `directory` or one above it has the package `name` installed. */
+const isInstalled = (
+  name: string,
+  directory: string,
+  exists: Exists,
+): boolean => {
+  const parent = path.dirname(directory);
+  return (
+    exists(path.join(directory, "node_modules", name, "package.json")) ||
+    (parent !== directory && isInstalled(name, parent, exists))
+  );
 };
 
 /**
- * The build cache key: a hash of the user's files, the lockfile and the
- * Domicile install: its path and its version. A package upgrade replaces the
+ * The build cache key: a hash of the user's files and settings, the lockfile and
+ * the Domicile install: its path and its version. A package upgrade replaces the
  * install at the same path.
  */
 export const cacheKey = (
