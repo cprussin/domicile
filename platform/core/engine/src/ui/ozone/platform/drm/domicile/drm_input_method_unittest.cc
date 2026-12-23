@@ -23,8 +23,10 @@
 #include "ui/base/ime/domicile/desk_input_method.h"
 #include "ui/base/ime/linux/linux_input_method_context.h"
 #include "ui/base/ime/text_input_client.h"
+#include "ui/events/base_event_utils.h"
 #include "ui/events/event.h"
 #include "ui/events/keycodes/dom/dom_code.h"
+#include "ui/events/keycodes/dom/dom_key.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/events/ozone/layout/scoped_keyboard_layout_engine.h"
 #include "ui/events/ozone/layout/stub/stub_keyboard_layout_engine.h"
@@ -194,6 +196,21 @@ TEST_F(DrmInputMethodTest, AKeyAnotherProgramTypedReachesTheFocusedField) {
   EXPECT_EQ(redispatched_[0]->code(), DomCode::US_A);
   EXPECT_EQ(redispatched_[0]->key_code(), VKEY_A);
   EXPECT_TRUE(DrmInputMethod::IsPassed(*redispatched_[0]));
+}
+
+// A native window hears its keys as typed: neither the browser's composing nor
+// the desk's input method for a field left focused takes them.
+TEST_F(DrmInputMethodTest, AWindowsKeysAreNotComposed) {
+  Focus();
+  method_.SetComposing(true);
+  DeskInputMethod::Get().SetWindowHasKeys(true);
+  KeyEvent acute(EventType::kKeyPressed, VKEY_OEM_6, DomCode::BRACKET_RIGHT,
+                 EF_NONE, DomKey::DeadKeyFromCombiningCharacter(0x0301),
+                 EventTimeForNow());
+  EXPECT_FALSE(context_->DispatchKeyEvent(acute));
+  DeskInputMethod::Get().ResetForTesting();
+  EXPECT_TRUE(keys_.empty());
+  EXPECT_TRUE(delegate_.heard.empty());
 }
 
 TEST_F(DrmInputMethodTest, APreeditShowsAndACommitReplacesIt) {

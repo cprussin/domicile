@@ -3,6 +3,12 @@
 What's new in manganese, the desktop, in each release. What's new for people
 building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
+### Typing goes where you click
+- Keys typed right after a click or a shortcut go to the window it brought you to.
+- Clicking a window while a browser window has the focus always focuses it.
+- Reload, Back and buttons in the bar leave the focus in the page you were in.
+- Clicking the lock screen's background keeps your typing in the password field.
+- Keys you type into an app while manganese reloads reach the app.
 ### A Files app
 Browse your folders with a preview beside them, search what is in your files, and drag to move or copy, with Undo for each change. USB sticks show up with their free space and an Eject button, and ones locked with a password ask for it. "Show in folder" in any app picks the file there, and a right click opens a terminal in a folder, pins it to the sidebar, or makes and unpacks zips. It has vim-style keys too, down to `3dd`, marks and `:%s/old/new/` renames: press `?` for the list.
 [Files](../FILES.md)

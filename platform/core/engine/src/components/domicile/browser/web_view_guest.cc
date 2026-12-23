@@ -50,6 +50,7 @@
 #include "components/domicile/browser/favicon_candidates.h"
 #include "components/domicile/browser/file_choice.h"
 #include "components/domicile/browser/frame_edits.h"
+#include "components/domicile/browser/held_modifiers.h"
 #include "components/domicile/browser/history_menu.h"
 #include "components/domicile/browser/page_matches.h"
 #include "components/domicile/browser/placeholder_stage.h"
@@ -2280,13 +2281,7 @@ content::KeyboardEventProcessingResult WebViewGuest::PreHandleKeyboardEvent(
   const auto rest = locked ? content::KeyboardEventProcessingResult::HANDLED
                            : content::KeyboardEventProcessingResult::NOT_HANDLED;
 
-  const int modifiers = event.GetModifiers();
-  const Modifiers held{
-      (modifiers & blink::WebInputEvent::kAltKey) != 0,
-      (modifiers & blink::WebInputEvent::kControlKey) != 0,
-      (modifiers & blink::WebInputEvent::kShiftKey) != 0,
-      (modifiers & blink::WebInputEvent::kMetaKey) != 0,
-  };
+  const Modifiers held = HeldModifiers(event);
 
   // Every event, including releases: the shell tracks modifier state (Alt to
   // drag, Shift to resize). The registry drops unchanged states. Done before
@@ -2332,7 +2327,8 @@ content::KeyboardEventProcessingResult WebViewGuest::PreHandleKeyboardEvent(
       (held.alt || held.ctrl || held.meta)) {
     run_extension_command = ExtensionKeys().Run(*guest_contents_, event);
   }
-  if (!pressed || (modifiers & blink::WebInputEvent::kIsAutoRepeat) != 0) {
+  if (!pressed ||
+      (event.GetModifiers() & blink::WebInputEvent::kIsAutoRepeat) != 0) {
     return run_extension_command
                ? content::KeyboardEventProcessingResult::HANDLED
                : rest;

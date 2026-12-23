@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The desk's state attributes on the desktop -- idle, lock, both themes,
-# clipboard, tray, modifiers -- say what the compositor said, to a shell that
+# clipboard, tray -- say what the compositor said, to a shell that
 # reads them without listening for their events. Also that the pointer theme
 # on `appearance` reaches the browser process.
 #

@@ -1,0 +1,33 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+#ifndef CHROME_BROWSER_DOMICILE_DOMICILE_DESK_FOCUS_H_
+#define CHROME_BROWSER_DOMICILE_DOMICILE_DESK_FOCUS_H_
+
+namespace content {
+class WebContents;
+}  // namespace content
+
+namespace domicile {
+
+// Makes `contents`, a shell page, the owner of its own focus and that of every
+// `<webview>` in it: a press moves the focus in input order, and a key waits
+// for a press still settling. A press on the shell settles by what the shell's
+// document answers on its ack. Once per page; later calls do nothing. See
+// components/domicile/browser/desk_focus.h.
+void OwnShellPageFocus(content::WebContents* contents);
+
+// Browser window `closed` left the desk. The shell may then give another window
+// the keys though its newest input is older than the press that closed it.
+void BrowserWindowClosed(const content::WebContents& closed);
+
+// Has the control channel tell each shell page's owner when the desk locks or
+// opens. At a locked desk the owner focuses its shell page at once and no
+// press gives a browser window's page the keys: on this desk the engine is
+// where keys come from, so the compositor's lock does not stop them reaching a
+// page. Once, from StartDesk, before a shell can bind a channel.
+void StartDeskFocus();
+
+}  // namespace domicile
+
+#endif  // CHROME_BROWSER_DOMICILE_DOMICILE_DESK_FOCUS_H_

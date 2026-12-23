@@ -553,14 +553,15 @@ const warpedTo = (): readonly [x: number, y: number] => {
   }
 };
 
-/** Sets the page's held modifiers. Meta held hands the shell the pointer. */
-const pageHolds = (held: { meta?: boolean; shift?: boolean }): void => {
-  const meta = held.meta ?? false;
-  (meta ? fireEvent.keyDown : fireEvent.keyUp)(document, {
-    code: "MetaLeft",
-    key: "Meta",
-    metaKey: meta,
-    shiftKey: held.shift ?? false,
+/** Sets the held modifiers. Meta held hands the shell the pointer. */
+const userHolds = (held: { meta?: boolean; shift?: boolean }): void => {
+  act(() => {
+    domicile.fake.set({
+      altKey: false,
+      ctrlKey: false,
+      metaKey: held.meta ?? false,
+      shiftKey: held.shift ?? false,
+    });
   });
 };
 
@@ -4291,25 +4292,20 @@ describe("Shell", () => {
       press("Tab", true);
 
       // The floating chord held the modifier; release it first.
-      pageHolds({});
+      userHolds({});
       expect(grabSheets(container)).toHaveLength(0);
 
-      pageHolds({ meta: true });
+      userHolds({ meta: true });
       expect(grabSheets(container)).toHaveLength(1);
     });
 
     it("takes the sheet down when Meta comes up", async () => {
-      // Chromium on Wayland reports Meta's release with `metaKey` still set,
-      // so the flag alone would leave the modifier stuck.
       const { container } = await renderShell();
       clientAppears("term");
       press("Tab", true);
+      userHolds({ meta: true });
 
-      fireEvent.keyUp(document, {
-        code: "MetaLeft",
-        key: "Meta",
-        metaKey: true,
-      });
+      userHolds({});
 
       expect(grabSheets(container)).toHaveLength(0);
     });
@@ -4334,7 +4330,7 @@ describe("Shell", () => {
       const { container } = await renderShell();
       clientAppears("term");
       press("Tab", true);
-      pageHolds({ meta: true, shift: true });
+      userHolds({ meta: true, shift: true });
       const [sheet] = grabSheets(container);
 
       fireEvent.pointerDown(sheet as HTMLElement, {
@@ -4350,7 +4346,7 @@ describe("Shell", () => {
       const { container } = await renderShell();
       clientAppears("term");
       press("Tab", true);
-      pageHolds({});
+      userHolds({});
       const was = Number.parseFloat(floatShadow(container).style.inlineSize);
 
       fireEvent.pointerDown(rightBorder(container), {
@@ -4374,7 +4370,7 @@ describe("Shell", () => {
       const { container } = await renderShell();
       clientAppears("term");
       press("Tab", true);
-      pageHolds({});
+      userHolds({});
 
       fireEvent.pointerDown(rightBorder(container), {
         clientX: 100,
@@ -4408,7 +4404,7 @@ describe("Shell", () => {
         const { container } = await renderShell();
         clientAppears("term");
         press("Tab", true);
-        pageHolds({});
+        userHolds({});
 
         fireEvent.pointerDown(rightBorder(container), {
           clientX: 100,
@@ -4449,7 +4445,7 @@ describe("Shell", () => {
       const { container } = await renderShell();
       clientAppears("term");
       press("Tab", true);
-      pageHolds({});
+      userHolds({});
       // A window plays its motion out before it settles.
       motionsPlayOut(container);
 
@@ -5006,7 +5002,7 @@ describe("Shell", () => {
         clientAppears("one");
         clientAppears("two");
         press("Tab", true);
-        pageHolds({ meta: true });
+        userHolds({ meta: true });
         return container;
       };
 

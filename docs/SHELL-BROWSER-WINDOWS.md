@@ -610,8 +610,8 @@ keyboard focus to and from them:
   Otherwise the last focused client keeps receiving keys. See
   [Taking the keyboard](WRITING-A-SHELL.md#taking-the-keyboard-for-your-own-ui).
 - **Give it back:** blur the focused element in the browser window when the
-  user switches away. While a guest page has focus, keys never reach your
-  document, so `windows.focus` cannot forward them and other windows get no keys.
+  user switches away. While a guest page has focus, it gets every key, and other
+  windows get none.
 - **Keep the caret:** do not focus the page if the window already has focus.
   The click that activated the window may have been in the address bar.
 

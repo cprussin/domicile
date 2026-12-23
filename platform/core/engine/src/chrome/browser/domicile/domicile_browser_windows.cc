@@ -45,6 +45,7 @@
 #include "base/types/expected.h"
 #include "chrome/browser/domicile/domicile_browser_profiles.h"
 #include "chrome/browser/domicile/domicile_desk.h"
+#include "chrome/browser/domicile/domicile_desk_focus.h"
 #include "chrome/browser/domicile/domicile_electron_loader.h"
 #include "chrome/browser/domicile/domicile_electron_page.h"
 #include "chrome/browser/domicile/domicile_electron_page_events.h"
@@ -863,6 +864,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
     // <webview> shows the page only while the page exists. Muted meanwhile,
     // since the window is closed as far as anyone hears.
     found->guest->contents().SetAudioMuted(true);
+    BrowserWindowClosed(found->guest->contents());
     KeepClosed(*found);
     // Its message boxes answer with their cancel buttons, as the app waits on
     // each.

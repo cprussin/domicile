@@ -43,6 +43,10 @@ source_set("browser") {
     # Public for the same reason: //content gives a page an image dragged
     # from another page under the same view.
     ":dropped_image",
+    # Public for the same reason: //content names the shell frame an element
+    # is in, and tells the focus owner when a frame shows a window nowhere.
+    ":shortcut_registry",
+    ":window_left_page",
     # Public for the same reason: //content gives the shell's restriction
     # targets the id captures of the desk leave out.
     "//components/viz/service/display/domicile:hidden_from_captures_id",
@@ -419,12 +423,6 @@ source_set("window_frame") {
     "//components/viz/common",
     "//ui/gfx/geometry",
   ]
-}
-
-# Which of a page's focus asks the compositor has answered. Header-only and
-# without dependencies, so Blink can include it.
-source_set("focus_asks") {
-  sources = [ "common/focus_asks.h" ]
 }
 
 # Where each forwarded key's release goes, and which presses were taken as
@@ -805,6 +803,22 @@ source_set("shortcut_registry") {
   public_deps = [ "//base" ]
 }
 
+# Which modifiers a key leaves held, for a guest's keys and the shell's alike.
+source_set("held_modifiers") {
+  sources = [
+    "browser/held_modifiers.cc",
+    "browser/held_modifiers.h",
+  ]
+
+  public_deps = [ ":shortcut_registry" ]
+
+  deps = [
+    "//components/input",
+    "//third_party/blink/public/common:headers",
+    "//ui/events:dom_keycode_converter",
+  ]
+}
+
 # What a shell's answer to a <webview>'s file chooser means to the browser: a
 # home-relative path resolved, a count checked against what was asked, and an
 # `accept` list -- or a dialog's file types -- turned into the extensions a
@@ -1079,6 +1093,7 @@ source_set("web_view_guest") {
     # What the shell let the page capture (CheckMediaAccessPermission).
     ":given_captures",
     ":guest_dialogs",
+    ":held_modifiers",
     ":history_menu",
     ":login_page",
     ":newest_sender",
@@ -2523,6 +2538,31 @@ source_set("desk_lock") {
   ]
 }
 
+# The serial of the newest input the desk's focus owner numbered: written by
+# //chrome/browser/domicile, read by :control_channel. Its own target for
+# :desk_lock's reason.
+source_set("desk_serial") {
+  sources = [
+    "browser/desk_serial.cc",
+    "browser/desk_serial.h",
+  ]
+}
+
+# A shell page that shows a window nowhere any more, from //content's broker to
+# the focus owner in //chrome/browser/domicile. Its own target for
+# :desk_lock's reason.
+source_set("window_left_page") {
+  sources = [
+    "browser/window_left_page.cc",
+    "browser/window_left_page.h",
+  ]
+
+  public_deps = [
+    ":shortcut_registry",
+    "//base",
+  ]
+}
+
 # Somebody at the desk, from the browser's own input to every control channel.
 # Its own target for :shortcut_registry's reason: the control channel listens
 # and //chrome/browser/domicile reports, and neither should depend on the
@@ -2583,6 +2623,26 @@ source_set("desk_gestures") {
 
   # A gesture the shell takes is no tap of the modifier held through it.
   deps = [ ":desk_modifier_taps" ]
+}
+
+# Where a desk's keys go: one owner of the focus, in input order. The owner
+# needs no browser, so a test drives it as content would.
+source_set("desk_focus") {
+  sources = [
+    "browser/desk_focus.cc",
+    "browser/desk_focus.h",
+    "browser/desk_focus_owner.cc",
+    "browser/desk_focus_owner.h",
+    "browser/window_keys.cc",
+    "browser/window_keys.h",
+  ]
+
+  public_deps = [
+    ":forwarded_keys",
+    ":shortcut_registry",
+    "//base",
+  ]
+  deps = [ ":desk_serial" ]
 }
 
 # The lone modifier taps the shell grabs (a tap of Super alone), from aura's
@@ -2759,6 +2819,7 @@ source_set("control_channel") {
     ":desk_modifier_taps",
     ":desk_pointer",
     ":desk_pointer_hiding",
+    ":desk_serial",
     ":display_transform",
     ":extension_installer",
     ":host_lines",
@@ -2811,6 +2872,9 @@ source_set("unit_tests") {
     "browser/desk_modifier_taps_unittest.cc",
     "browser/desk_pointer_hiding_unittest.cc",
     "browser/desk_pointer_unittest.cc",
+    "browser/desk_focus_owner_unittest.cc",
+    "browser/desk_focus_unittest.cc",
+    "browser/window_keys_unittest.cc",
     "browser/desk_geometry_unittest.cc",
     "browser/desk_tabs_unittest.cc",
     "browser/desktop_prefs_unittest.cc",
@@ -2857,6 +2921,7 @@ source_set("unit_tests") {
     "browser/given_captures_unittest.cc",
     "browser/guest_dialogs_unittest.cc",
     "browser/history_import_unittest.cc",
+    "browser/held_modifiers_unittest.cc",
     "browser/history_menu_unittest.cc",
     "browser/identity_dialog_unittest.cc",
     "browser/agent_clipboards_unittest.cc",
@@ -2920,7 +2985,6 @@ source_set("unit_tests") {
     "common/desk_scroll_unittest.cc",
     "common/display_transform_unittest.cc",
     "common/edge_swipe_unittest.cc",
-    "common/focus_asks_unittest.cc",
     "common/forwarded_keys_unittest.cc",
     "common/host_lines_unittest.cc",
     "common/held_chords_unittest.cc",
@@ -2971,6 +3035,8 @@ source_set("unit_tests") {
     ":desk_activity",
     ":desk_activity_reporter",
     ":desk_faults",
+    ":desk_focus",
+    ":desk_serial",
     ":desk_geometry",
     ":desk_gestures",
     ":desk_modifier_taps",
@@ -3010,11 +3076,11 @@ source_set("unit_tests") {
     ":favicon_candidates",
     ":file_choice",
     ":force_dark",
+    ":held_modifiers",
     ":host_lines",
     ":engine_flags",
     ":spellcheck_settings",
     ":spelling_dictionary",
-    ":focus_asks",
     ":forwarded_keys",
     ":given_captures",
     ":guest_dialogs",

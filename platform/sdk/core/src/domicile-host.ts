@@ -1080,8 +1080,8 @@ export type DomicileHost = {
    */
   replyToNotification(id: number, text: string): void;
   /**
-   * Which window has the keyboard: the compositor's seat, and where the keys
-   * this page hears are sent. focusChrome() takes it back to the page.
+   * Which window has the keyboard, and so the keys. focusChrome() takes it
+   * back to the page.
    */
   focusApp(appId: string): void;
   focusChrome(): void;
@@ -1203,9 +1203,9 @@ export type DomicileHost = {
   /**
    * Offer a passphrase at a locked desk.
    *
-   * While the desk is locked, the compositor passes nothing this page forwards
-   * to the Wayland seat, and this call is the only way to unlock it. The page
-   * still gets its own keys, so a lock screen can take a passphrase.
+   * While the desk is locked, the compositor passes no input to the Wayland
+   * seat, and this call is the only way to unlock it. The page gets every key,
+   * so a lock screen can take a passphrase.
    *
    * Answered with `lockedchanged` to every chrome, and only when the desk
    * unlocked. A wrong passphrase produces no event; the compositor logs it,
@@ -1233,8 +1233,8 @@ export type DomicileHost = {
    * name: `grabShortcut("Meta+Shift+l")`, in sway's grammar. The
    * engine finds the key the keysym is on, from the keyboard the compositor
    * describes, and finds it again whenever the layout changes. The press comes
-   * back as a `shortcut` event whose `chord` is this string -- pressed in a
-   * `<webview>` or on this page, where it is taken from the page.
+   * back as a `shortcut` event whose `chord` is this string, whichever window
+   * has the keyboard. Pressed on this page, it is taken from the page.
    *
    * Throws a SyntaxError for a chord written wrong, and a NotFoundError for a
    * keysym the keyboard cannot type; before any keyboard is described, that
@@ -1264,8 +1264,8 @@ export type DomicileHost = {
    * is a no-op. Throws a SyntaxError for a chord written wrong.
    *
    * While the window with the keyboard holds a shortcuts inhibitor
-   * (`DomicileWindow.inhibitsShortcuts`), a grabbed chord pressed on this
-   * page is its key, not a `shortcut`, unless a grab of it passed
+   * (`DomicileWindow.inhibitsShortcuts`), a grabbed chord is that window's
+   * key, not a `shortcut`, unless a grab of it passed
    * `whileInhibited`, as sway's `bindsym --inhibited` does.
    */
   ungrabShortcut(chord: string): void;
@@ -1770,8 +1770,7 @@ export type DomicileHost = {
   readonly theme: DomicileTheme | null;
   readonly windowsTheme: DomicileTheme | null;
   /**
-   * The compositor seat's modifiers, which count only keys forwarded to a
-   * client. Read a page's own key events instead; see "Reading held
+   * The modifiers held, whichever window has the keyboard. See "Reading held
    * modifiers" in platform/sdk/core/docs/ELEMENTS.md.
    */
   readonly altKey: boolean | null;
@@ -2184,6 +2183,12 @@ export type DomicileWindow = {
    * names the parent's own parent.
    */
   readonly transientFor: string | null;
+  /**
+   * The window was open before this page started: the page heard of it in
+   * the compositor's catch-up, as after a reload, and not as it opened. A
+   * shell that gives each new window the keyboard leaves this one alone.
+   */
+  readonly alreadyOpen: boolean;
   /**
    * The page anchor the client asked to lay the window out at
    * (domicile_toplevel_anchor_v1), following every change; null for none, and

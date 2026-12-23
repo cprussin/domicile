@@ -50,7 +50,7 @@ The engine has two channels to the rest of Domicile:
   `app_urgent`, `app_launched_from`, `app_inhibits_shortcuts`,
   `app_pointer_constraint`, `app_anchored`, `input_method`, `composition`,
   `key_passed`, `agent_input`, `browser_profiles`,
-  `browser_toplevel_ids`, `modifiers`,
+  `browser_toplevel_ids`, `modifiers` (unused),
   `found_files`,
   `clipboard`, `seats`, `theme`,
   `windows_theme`, `appearance`, `focus_changed`, `focus_requested`,
@@ -140,9 +140,12 @@ The engine has two channels to the rest of Domicile:
   dictionaries ship packed in the engine's `dictionaries/` folder, are unpacked
   into the user data folder as languages are used, and are never downloaded
   (patch 0246).
+- **`key`**: the browser process writes it (`DeskFocusOwner`), so the shell's page
+  sees no key typed into a native window. See
+  [KEYBINDINGS.md](/docs/architecture/KEYBINDINGS.md#key-decisions).
 - **`grab_shortcut`**: the browser holds the grabbed set and matches it in
-  `WebViewGuest::PreHandleKeyboardEvent`. The compositor cannot do this: keys
-  typed into a `<webview>` guest never reach it. A match comes back as a
+  `WebViewGuest::PreHandleKeyboardEvent` and `DeskFocusOwner`. The compositor cannot
+  do this: keys typed into a `<webview>` guest never reach it. A match comes back as a
   `shortcut` event. A guest's release of a grabbed key or a modifier comes
   back as `ShortcutReleased`, which the page pairs with the press as
   `shortcutrelease`. Chromium drops key-ups after a key-down the delegate
@@ -283,8 +286,8 @@ The engine has two channels to the rest of Domicile:
 
 - **Sizes are `double`.** The compositor sends `f64`, so `800.0` arrives with
   a decimal point. Reading it as an integer gives zero.
-- **Modifiers** are `altKey`, `ctrlKey`, `shiftKey`, `metaKey`. The compositor
-  has already resolved xkb's masks against the keymap.
+- **Modifiers** are `altKey`, `ctrlKey`, `shiftKey`, `metaKey`, from the
+  browser process, which hears every key (`ShortcutRegistry`).
 - **Shortcuts** are grabbed by chord name, `grabShortcut("Meta+Shift+l")`. A
   `shortcut` event carries the `chord`, `keycode`, `altKey`, `ctrlKey`,
   `shiftKey` and `metaKey`. `keycode` is an evdev code.

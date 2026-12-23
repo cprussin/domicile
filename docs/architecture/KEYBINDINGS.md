@@ -101,7 +101,31 @@ Settings › Keyboard         ─▶ ... ─▶ both, and which_global_shortcuts
   flows one way, so it needs no reply message. The engine reads the table, so
   a chord is resolved where its press is matched.
 - **The engine matches.** The compositor never sees the press: the browser
-  process matches a grabbed chord in a `<webview>` or on the page.
+  process matches a grabbed chord in a `<webview>` or a native window, and the
+  page's engine code matches one on the page.
+- **One owner decides each press and key.** `DeskFocusOwner`, in the browser
+  process, has one instance per shell page. It takes presses, keys and the
+  shell's asks for the keyboard in input order, so a key typed right after a
+  click or a chord goes where that sends the focus.
+  - The shell answers a press from its own hit test, on the press's
+    acknowledgment. What takes the focus:
+    [WRITING-A-SHELL.md](../WRITING-A-SHELL.md#a-press-on-your-own-ui).
+  - A key waits for the shell a second at most. After one such wait no key
+    waits for it until it answers again.
+  - An ask carries the serial of the newest input the shell had handled. One
+    older than the newest press that moved the focus is refused.
+  - The owner alone moves the compositor's keyboard.
+- **The browser process sends a native window's keys.** The shell's page gets
+  its grabbed chords, the modifiers held and an event that names no key
+  (`domicile-key-delivered`).
+  - A release goes to the window its press went to, wherever the keyboard has
+    moved.
+  - The engine's own input method composes none of them: the window has one
+    from the compositor.
+  - A window keeps the keyboard while the shell's page reloads. Keys typed
+    then go out once the new page connects, or nowhere after ten seconds.
+- **A key that waits while the desk locks or opens goes nowhere.** It was
+  typed for what the person saw then.
 - **The SDK owns modes.** It reports the current mode through `onModeChanged`
   so the shell can display it. The shell never interprets keys.
 - **Applications' global shortcuts are grabs too.** The GlobalShortcuts
@@ -134,7 +158,7 @@ Settings › Keyboard         ─▶ ... ─▶ both, and which_global_shortcuts
   `zwp_keyboard_shortcuts_inhibitor_v1` (a VM, a remote desktop viewer) gets
   grabbed chords as keys while it has the keyboard. The compositor activates
   every inhibitor and sends `app_inhibits_shortcuts`; the engine skips the
-  grab in `DomicileHost::PageKeyDown`; shells read
+  grab in `ShortcutRegistry::Press`; shells read
   `DomicileWindow.inhibitsShortcuts`. `Ctrl+Alt+F<n>` still switches consoles:
   the engine's DRM platform takes it below the page. A `<webview>` has no
   inhibitor, so chords pressed in one are always the shell's. The shell's
@@ -144,7 +168,7 @@ Settings › Keyboard         ─▶ ... ─▶ both, and which_global_shortcuts
   --inhibited`: a shell's way back to the desktop from a VM. `bindKeys` grabs
   a chord written `--inhibited Meta+Escape` with
   `keyboard.grab(chord, { whileInhibited: true })`, and the engine fires it
-  while the keyboard window inhibits (`DomicileHost::StaysWhileInhibited`).
+  while the keyboard window inhibits.
   Gestures take no flag; an inhibiting window gets them anyway.
 - **A tap is heard in the browser process.** A modifier alone has no key for
   the shell to take, and a tap is only a tap once the key comes up with

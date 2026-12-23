@@ -12,8 +12,8 @@ VERDICT="$ROOT/platform/core/engine/scripts/guard-desk-state-verdict.py"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-PARTIAL='{"altKey":null,"clipboard":null,"ctrlKey":null,"idle":true,"locked":false,"pointerWatch":"never answered","shellOptions":null,"shiftKey":null,"theme":"light","tray":null,"windowsTheme":"dark"}'
-COMPLETE='{"altKey":true,"clipboard":[{"current":true,"id":7,"image":false,"preview":"hello","thumbnail":""},{"current":false,"id":8,"image":true,"preview":"Image, 3 × 2","thumbnail":"data:image/png;base64,iVBORw0KGgo="}],"ctrlKey":false,"idle":true,"locked":false,"pointerWatch":"answered, then null","shellOptions":"{\"gaps\":4}","shiftKey":true,"theme":"light","tray":[{"bus":":1.42","id":"nm","itemIsMenu":false,"menu":"/MenuBar","title":"Network"},{"bus":"org.kde.StatusNotifierItem-7-1","id":"sync","itemIsMenu":true,"menu":"","title":"Sync"}],"windowsTheme":"dark"}'
+PARTIAL='{"clipboard":null,"idle":true,"locked":false,"pointerWatch":"never answered","shellOptions":null,"theme":"light","tray":null,"windowsTheme":"dark"}'
+COMPLETE='{"clipboard":[{"current":true,"id":7,"image":false,"preview":"hello","thumbnail":""},{"current":false,"id":8,"image":true,"preview":"Image, 3 × 2","thumbnail":"data:image/png;base64,iVBORw0KGgo="}],"idle":true,"locked":false,"pointerWatch":"answered, then null","shellOptions":"{\"gaps\":4}","theme":"light","tray":[{"bus":":1.42","id":"nm","itemIsMenu":false,"menu":"/MenuBar","title":"Network"},{"bus":"org.kde.StatusNotifierItem-7-1","id":"sync","itemIsMenu":true,"menu":"","title":"Sync"}],"windowsTheme":"dark"}'
 
 FAILED=0
 expect() { # what, want, got
@@ -57,8 +57,8 @@ expect "the latest reading is judged, not the first" \
 
 names "a reading missing the last messages" \
   "$(python3 "$VERDICT" "$(log partial "$PARTIAL")")" \
-  "altKey is null, wanted true" "clipboard is null" "tray is null" \
-  "shiftKey is null, wanted true" "shellOptions is null"
+  "clipboard is null" "tray is null" \
+  "shellOptions is null"
 
 names "a log with no reading" \
   "$(python3 "$VERDICT" "$(log none)")" \

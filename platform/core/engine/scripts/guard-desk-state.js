@@ -47,7 +47,6 @@ export const HostShell = (_root, desktop) => {
 };
 
 const readState = (host) => ({
-  altKey: host.altKey,
   clipboard: host.clipboard?.map(
     ({ current, id, image, preview, thumbnail }) => ({
       current,
@@ -57,11 +56,9 @@ const readState = (host) => ({
       thumbnail,
     }),
   ),
-  ctrlKey: host.ctrlKey,
   idle: host.idle,
   locked: host.locked,
   shellOptions: host.shellOptions,
-  shiftKey: host.shiftKey,
   theme: host.theme,
   tray: host.tray?.map(({ bus, id, itemIsMenu, menu, title }) => ({
     bus,

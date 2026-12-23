@@ -137,6 +137,16 @@ bool DeskInputMethod::SendKey(uint32_t evdev_code, bool pressed) {
   return true;
 }
 
+void DeskInputMethod::SetWindowHasKeys(bool has) {
+  base::AutoLock hold(lock_);
+  window_has_keys_ = has;
+}
+
+bool DeskInputMethod::WindowHasKeys() {
+  base::AutoLock hold(lock_);
+  return window_has_keys_;
+}
+
 void DeskInputMethod::ResetForTesting() {
   base::AutoLock hold(lock_);
   next_id_ = 1;
@@ -145,6 +155,7 @@ void DeskInputMethod::ResetForTesting() {
   composing_ = false;
   last_serial_.reset();
   field_.reset();
+  window_has_keys_ = false;
 }
 
 bool DeskInputMethod::Fresh(uint64_t serial) {

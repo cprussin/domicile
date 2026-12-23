@@ -170,6 +170,9 @@ class DrmInputMethod::Context : public LinuxInputMethodContext {
     if (IsPassed(key_event) || !owner_) {
       return false;
     }
+    if (DeskInputMethod::Get().WindowHasKeys()) {
+      return false;
+    }
     return owner_->TakesKey(this, key_event);
   }
 

@@ -33,6 +33,12 @@ Reach one part of the system instead of running a program for it, so a shell can
 - `domicile.apps.openFile(path)` and `domicile.apps.openLink(url)` open what the user picks, and `domicile.apps.linkOpener(url)` names the app a link opens, without running `xdg-open`. [Page API](SHELL-SYSTEM-ACCESS.md#page-api)
 - Name programs in the config's `commands`, and bind one with `KeyAction.Run("music")`, manganese's `run("music")` or `domicile.apps.runCommand("music")`. [The config file](SHELL-CONFIG.md#commands)
 - Manganese opens apps, files, Settings and History through these calls. **Breaking:** `NewTabButton`'s `run` and `useTabRail().run` name one of the config's `commands` instead of a `domicile` command. [Windows](use/WINDOWS.md)
+### Keyboard focus
+- **Breaking:** a press on your shell moves the keyboard focus only onto a text field, an editable region, an `<app>` or an element marked `domicile-focus="takes"`. `domicile-focus="keeps"` stops an element taking it. Drop any `mousedown` handler that only kept a button from taking the focus. [A press on your own UI](WRITING-A-SHELL.md#a-press-on-your-own-ui)
+- **Breaking:** `domicile-focus-release-requested` can't be canceled. Mark a decoration that must leave its window the keys `domicile-focus="keeps"`.
+- **Breaking:** your page hears no `keydown` for a native window's keys. A chord you grab still comes first, as `shortcut`. Listen for `modifierschange` on `domicile.keyboard` to know which modifiers are held, wherever the keys go.
+- A key typed right after a click or a chord goes to the window it focused, however busy your shell is.
+- `DomicileWindow.alreadyOpen` says a window was open before your page loaded, as after a reload.
 ### The `domicile` command
 - `domicile pointer` clicks the side buttons: `back-click` and `forward-click`.
 - Sharing or recording a large monitor with an app that can't take frames on the GPU no longer holds up the desktop: the compositor reads and copies those frames beside its main thread.

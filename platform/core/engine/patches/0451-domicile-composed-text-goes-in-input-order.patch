@@ -1,0 +1,138 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: domicile CI <ci@domicile.invalid>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: composed text goes in input order
+
+Keys for the shell's page wait for the presses and keys before them
+(patch 0450). Text an input method composed did not: it went to the
+widget with the text input at once. So an accented letter could overtake
+the key typed before it, or land in the page a click had just left while
+the window got the keys.
+
+A preedit and a commit now take a key's turn, go to the widget that has
+the text input then, and go nowhere when a native window has the keys.
+The end of a preedit takes its turn too, and always goes.
+
+A page without an owner behaves as upstream.
+---
+ content/browser/renderer_host/render_widget_host_view_aura.cc | 61 +++++++++++++++++++++++++++++++++++++++++++++++++++----------
+ content/browser/renderer_host/render_widget_host_view_aura.h  |  6 ++++++
+ 2 files changed, 57 insertions(+), 10 deletions(-)
+
+diff --git a/content/browser/renderer_host/render_widget_host_view_aura.cc b/content/browser/renderer_host/render_widget_host_view_aura.cc
+index 926b872..35668c2 100644
+--- a/content/browser/renderer_host/render_widget_host_view_aura.cc
++++ b/content/browser/renderer_host/render_widget_host_view_aura.cc
+@@ -1877,9 +1877,17 @@ void RenderWidgetHostViewAura::SetCompositionText(
+   // Historically we haven't supported selection range with composition string
+   // due to prior bugs. Introducing support for it can reveal issues as seen
+   // with Korean IME in Windows for instance. See crbug.com/363266897
+-  text_input_manager_->GetActiveWidget()->ImeSetComposition(
+-      composition.text, composition.ime_text_spans, gfx::Range::InvalidRange(),
+-      composition.selection.end(), composition.selection.end());
++  DomicileSendTextToActiveWidget(
++      /*adds=*/true,
++      base::BindOnce(
++          [](const ui::CompositionText& composition,
++             RenderWidgetHostImpl* widget) {
++            widget->ImeSetComposition(
++                composition.text, composition.ime_text_spans,
++                gfx::Range::InvalidRange(), composition.selection.end(),
++                composition.selection.end());
++          },
++          composition));
+ 
+   has_composition_text_ = !composition.text.empty();
+ }
+@@ -1887,8 +1895,13 @@ void RenderWidgetHostViewAura::SetCompositionText(
+ size_t RenderWidgetHostViewAura::ConfirmCompositionText(bool keep_selection) {
+   if (text_input_manager_ && text_input_manager_->GetActiveWidget() &&
+       has_composition_text_) {
+-    text_input_manager_->GetActiveWidget()->ImeFinishComposingText(
+-        keep_selection);
++    DomicileSendTextToActiveWidget(
++        /*adds=*/false, base::BindOnce(
++                            [](bool keep_selection,
++                               RenderWidgetHostImpl* widget) {
++                              widget->ImeFinishComposingText(keep_selection);
++                            },
++                            keep_selection));
+   }
+   has_composition_text_ = false;
+   // TODO(crbug.com/40141817): Return the number of characters committed by this
+@@ -1898,8 +1911,12 @@ size_t RenderWidgetHostViewAura::ConfirmCompositionText(bool keep_selection) {
+ 
+ void RenderWidgetHostViewAura::ClearCompositionText() {
+   if (text_input_manager_ && text_input_manager_->GetActiveWidget() &&
+-      has_composition_text_)
+-    text_input_manager_->GetActiveWidget()->ImeCancelComposition();
++      has_composition_text_) {
++    DomicileSendTextToActiveWidget(
++        /*adds=*/false, base::BindOnce([](RenderWidgetHostImpl* widget) {
++          widget->ImeCancelComposition();
++        }));
++  }
+   has_composition_text_ = false;
+ }
+ 
+@@ -1913,9 +1930,16 @@ void RenderWidgetHostViewAura::InsertText(
+         cursor_behavior == InsertTextCursorBehavior::kMoveCursorBeforeText
+             ? -text.length()
+             : 0;
+-    text_input_manager_->GetActiveWidget()->ImeCommitText(
+-        text, std::vector<ui::ImeTextSpan>(), gfx::Range::InvalidRange(),
+-        relative_cursor_position);
++    DomicileSendTextToActiveWidget(
++        /*adds=*/true,
++        base::BindOnce(
++            [](const std::u16string& text, int relative_cursor_position,
++               RenderWidgetHostImpl* widget) {
++              widget->ImeCommitText(text, std::vector<ui::ImeTextSpan>(),
++                                    gfx::Range::InvalidRange(),
++                                    relative_cursor_position);
++            },
++            text, relative_cursor_position));
+   }
+   has_composition_text_ = false;
+ }
+@@ -4143,6 +4167,23 @@ void RenderWidgetHostViewAura::ForwardKeyboardEventWithLatencyInfo(
+   DomicileForwardKeyboardEvent(event, latency, update_event);
+ }
+ 
++void RenderWidgetHostViewAura::DomicileSendTextToActiveWidget(
++    bool adds,
++    base::OnceCallback<void(RenderWidgetHostImpl*)> send) {
++  DomicileSendText(
++      host(), adds,
++      base::BindOnce(
++          [](base::WeakPtr<RenderWidgetHostViewAura> view,
++             base::OnceCallback<void(RenderWidgetHostImpl*)> send) {
++            if (view && view->text_input_manager_ &&
++                view->text_input_manager_->GetActiveWidget()) {
++              std::move(send).Run(
++                  view->text_input_manager_->GetActiveWidget());
++            }
++          },
++          weak_ptr_factory_.GetWeakPtr(), std::move(send)));
++}
++
+ void RenderWidgetHostViewAura::DomicileForwardKeyboardEvent(
+     const input::NativeWebKeyboardEvent& event,
+     const ui::LatencyInfo& latency,
+diff --git a/content/browser/renderer_host/render_widget_host_view_aura.h b/content/browser/renderer_host/render_widget_host_view_aura.h
+index bb393d7..9e9c2bb 100644
+--- a/content/browser/renderer_host/render_widget_host_view_aura.h
++++ b/content/browser/renderer_host/render_widget_host_view_aura.h
+@@ -459,6 +459,12 @@ class CONTENT_EXPORT RenderWidgetHostViewAura
+       const input::NativeWebKeyboardEvent& event,
+       const ui::LatencyInfo& latency,
+       bool* update_event) override;
++  // Domicile: text an input method composed goes in input order, as keys do,
++  // to the widget with the text input when its turn comes. See
++  // DomicileSendText.
++  void DomicileSendTextToActiveWidget(
++      bool adds,
++      base::OnceCallback<void(RenderWidgetHostImpl*)> send);
+   // Domicile: ForwardKeyboardEventWithLatencyInfo past the owner of the
+   // page's focus, which runs it for a key that waited.
+   void DomicileForwardKeyboardEvent(const input::NativeWebKeyboardEvent& event,
