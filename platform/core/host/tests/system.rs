@@ -2861,6 +2861,26 @@ mod dbus {
     }
 
     #[test]
+    fn a_call_after_the_bus_closed_goes_to_the_one_that_replaced_it() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard, services) = connected(home.path());
+        system.handle(1, call("Greet", "su", r#"["ada", 1]"#));
+        reply(&heard, 1);
+
+        let bus = services.lock().unwrap().remove(0);
+        zbus::block_on(bus.close()).expect("the bus closes");
+
+        // A call that is made before the system has heard of it fails.
+        let until = Instant::now() + Duration::from_secs(10);
+        let returned = (2..).any(|id| {
+            assert!(Instant::now() < until, "every call failed");
+            system.handle(id, call("Greet", "su", r#"["bob", 1]"#));
+            matches!(reply(&heard, id), SystemReply::Returned { .. })
+        });
+        assert!(returned);
+    }
+
+    #[test]
     fn a_method_error_is_named() {
         let home = tempfile::tempdir().unwrap();
         let (system, heard, _services) = connected(home.path());
