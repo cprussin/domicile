@@ -40,5 +40,8 @@ tiny_http = "0.12"
 # ACME's HTTPS, from the desk.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 
+[dev-dependencies]
+test-noise = { path = "../../../tools/testing/client/noise" }
+
 [lints]
 workspace = true
