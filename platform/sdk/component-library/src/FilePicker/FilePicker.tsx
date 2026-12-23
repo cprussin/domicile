@@ -4,33 +4,18 @@ import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { ArrowBendLeftUpIcon } from "@phosphor-icons/react/dist/ssr/ArrowBendLeftUp";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/ssr/CaretRight";
 import { CheckIcon } from "@phosphor-icons/react/dist/ssr/Check";
-import { DesktopIcon } from "@phosphor-icons/react/dist/ssr/Desktop";
-import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/ssr/DownloadSimple";
 import { EyeIcon } from "@phosphor-icons/react/dist/ssr/Eye";
 import { EyeSlashIcon } from "@phosphor-icons/react/dist/ssr/EyeSlash";
-import { FileIcon } from "@phosphor-icons/react/dist/ssr/File";
 import { FileArrowUpIcon } from "@phosphor-icons/react/dist/ssr/FileArrowUp";
-import { FileAudioIcon } from "@phosphor-icons/react/dist/ssr/FileAudio";
-import { FileCodeIcon } from "@phosphor-icons/react/dist/ssr/FileCode";
-import { FileDashedIcon } from "@phosphor-icons/react/dist/ssr/FileDashed";
-import { FileImageIcon } from "@phosphor-icons/react/dist/ssr/FileImage";
-import { FilePdfIcon } from "@phosphor-icons/react/dist/ssr/FilePdf";
 import { FilesIcon } from "@phosphor-icons/react/dist/ssr/Files";
-import { FileTextIcon } from "@phosphor-icons/react/dist/ssr/FileText";
-import { FileVideoIcon } from "@phosphor-icons/react/dist/ssr/FileVideo";
-import { FileZipIcon } from "@phosphor-icons/react/dist/ssr/FileZip";
-import { FilmStripIcon } from "@phosphor-icons/react/dist/ssr/FilmStrip";
 import { FloppyDiskIcon } from "@phosphor-icons/react/dist/ssr/FloppyDisk";
 import { FolderIcon } from "@phosphor-icons/react/dist/ssr/Folder";
 import { FolderOpenIcon } from "@phosphor-icons/react/dist/ssr/FolderOpen";
 import { FolderPlusIcon } from "@phosphor-icons/react/dist/ssr/FolderPlus";
 import { HardDrivesIcon } from "@phosphor-icons/react/dist/ssr/HardDrives";
 import { HouseIcon } from "@phosphor-icons/react/dist/ssr/House";
-import { ImageIcon } from "@phosphor-icons/react/dist/ssr/Image";
 import { LockIcon } from "@phosphor-icons/react/dist/ssr/Lock";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
-import { MusicNotesIcon } from "@phosphor-icons/react/dist/ssr/MusicNotes";
-import { UsersIcon } from "@phosphor-icons/react/dist/ssr/Users";
 import { WarningIcon } from "@phosphor-icons/react/dist/ssr/Warning";
 import type { FocusEvent, KeyboardEvent, ReactNode, Ref } from "react";
 import { useId, useMemo, useRef, useState } from "react";
@@ -50,6 +35,7 @@ import { Clash, clashOf } from "./clash";
 import { FileKind, fileKindOf, kindLabel } from "./file-kind";
 import type { FileRequest } from "./file-request";
 import { ChooserMode } from "./file-request";
+import { fileGlyphOf, USER_FOLDER_GLYPHS } from "./glyphs";
 import { onScreen } from "./on-screen";
 import { pathIn } from "./path-in";
 import type { Row } from "./rows";
@@ -57,7 +43,6 @@ import { RowKind, rowsIn } from "./rows";
 import { stemEnd } from "./stem";
 import { ListingState, useListing } from "./useListing";
 import type { UserPlace } from "./user-folders";
-import { UserFolder } from "./user-folders";
 import { useScrolledPage } from "./useScrolledPage";
 import { useUserFolders } from "./useUserFolders";
 import { crumbsOf, parentOf, shownPath, walked } from "./walk-path";
@@ -79,18 +64,6 @@ const ROW_ICON_SIZE = 20;
 
 /** The icon size for empty-state placeholders. */
 const PLACEHOLDER_ICON_SIZE = 40;
-
-/** Each user folder's sidebar icon. */
-const USER_FOLDER_GLYPHS: Record<UserFolder, typeof FolderIcon> = {
-  [UserFolder.Desktop]: DesktopIcon,
-  [UserFolder.Documents]: FileTextIcon,
-  [UserFolder.Downloads]: DownloadSimpleIcon,
-  [UserFolder.Music]: MusicNotesIcon,
-  [UserFolder.Pictures]: ImageIcon,
-  [UserFolder.Public]: UsersIcon,
-  [UserFolder.Templates]: FileDashedIcon,
-  [UserFolder.Videos]: FilmStripIcon,
-};
 
 type Props = {
   /**
@@ -1148,7 +1121,7 @@ const CrumbGlyph = ({ label }: { label: string }) =>
 
 /** The name box's icon: the kind of file the name makes. */
 const NameGlyph = ({ name }: { name: string }) => {
-  const Glyph = glyphOf(fileKindOf(name));
+  const Glyph = fileGlyphOf(fileKindOf(name));
   return <Glyph size={ICON_SIZE} weight="duotone" />;
 };
 
@@ -1311,7 +1284,7 @@ const RowGlyph = ({
         );
       }
       case RowKind.File: {
-        const Glyph = glyphOf(fileKindOf(row.name));
+        const Glyph = fileGlyphOf(fileKindOf(row.name));
         return (
           <Glyph
             size={ROW_ICON_SIZE}
@@ -1566,35 +1539,6 @@ const describe = (row: Row): string => {
     }
     case RowKind.File: {
       return kindLabel(row.name);
-    }
-  }
-};
-
-const glyphOf = (kind: FileKind): typeof FileIcon => {
-  switch (kind) {
-    case FileKind.Archive: {
-      return FileZipIcon;
-    }
-    case FileKind.Audio: {
-      return FileAudioIcon;
-    }
-    case FileKind.Code: {
-      return FileCodeIcon;
-    }
-    case FileKind.Document: {
-      return FileTextIcon;
-    }
-    case FileKind.Image: {
-      return FileImageIcon;
-    }
-    case FileKind.Pdf: {
-      return FilePdfIcon;
-    }
-    case FileKind.Video: {
-      return FileVideoIcon;
-    }
-    case FileKind.Other: {
-      return FileIcon;
     }
   }
 };

@@ -1,4 +1,5 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
+import { byteSize } from "@domicile-desktop/sdk-component-library/byte-size";
 import { EmptyState } from "@domicile-desktop/sdk-component-library/EmptyState";
 import { ModalDialog } from "@domicile-desktop/sdk-component-library/ModalDialog";
 import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
@@ -7,9 +8,7 @@ import { DatabaseIcon } from "@phosphor-icons/react/dist/ssr/Database";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
 import { TrashIcon } from "@phosphor-icons/react/dist/ssr/Trash";
 import { useState } from "react";
-
 import { css } from "../../styled-system/css";
-import { byteSize } from "../byte-size";
 import type { Report } from "../config-editor";
 import type { SettingsHost, SiteData } from "../host";
 import { Notice } from "../Notice";

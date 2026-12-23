@@ -1,4 +1,4 @@
-// A size on disk as the Site data page shows it.
+// A size on disk, as people read it.
 
 /** Decimal units, as the system's file managers count. */
 const UNITS = ["B", "kB", "MB", "GB", "TB"] as const;

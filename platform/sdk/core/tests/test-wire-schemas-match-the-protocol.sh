@@ -11,7 +11,8 @@
 # `command_replies.{h,cc}`), and the app host's client's
 # `src/wire-schemas.ts` and `src/wire-types.ts`, from its schema, the Scanner
 # app's `src/scanner-wire-schemas.ts` and `src/scanner-wire-types.ts`, from the
-# scanner service's, and both
+# scanner service's, the Files app's `src/files-wire-schemas.ts` and
+# `src/files-wire-types.ts`, from the files service's, and both
 # sides of the Electron socket from electron-host's schema: its
 # `src/engine-wire-schemas.ts` and `src/engine-wire-types.ts`, and the
 # engine's `electron_lines.{h,cc}` and `electron_events.{h,cc}`. And, from
@@ -38,6 +39,8 @@ CHECKED_IN=(
   "$ROOT/platform/app-runtimes/client/src/wire-types.ts"
   "$ROOT/apps/scanner/src/scanner-wire-schemas.ts"
   "$ROOT/apps/scanner/src/scanner-wire-types.ts"
+  "$ROOT/apps/files/src/files-wire-schemas.ts"
+  "$ROOT/apps/files/src/files-wire-types.ts"
   "$ROOT/platform/app-runtimes/electron/src/engine-wire-schemas.ts"
   "$ROOT/platform/app-runtimes/electron/src/engine-wire-types.ts"
   "$ROOT/platform/core/engine/src/components/domicile/common/wire_enums.h"

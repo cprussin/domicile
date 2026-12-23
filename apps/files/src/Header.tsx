@@ -1,0 +1,172 @@
+import { Button } from "@domicile-desktop/sdk-component-library/Button";
+import { IconButton } from "@domicile-desktop/sdk-component-library/IconButton";
+import { Menu } from "@domicile-desktop/sdk-component-library/Menu";
+import { ToggleGroup } from "@domicile-desktop/sdk-component-library/ToggleGroup";
+import { ArrowLeftIcon } from "@phosphor-icons/react/dist/ssr/ArrowLeft";
+import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowRight";
+import { CaretDownIcon } from "@phosphor-icons/react/dist/ssr/CaretDown";
+import { SortAscendingIcon } from "@phosphor-icons/react/dist/ssr/SortAscending";
+
+import { css } from "../styled-system/css";
+import { hstack } from "../styled-system/patterns";
+import { Crumbs } from "./Crumbs";
+import { Sort } from "./entry";
+import type { Place } from "./place";
+import type { PlaceItem } from "./place-items";
+import type { Look } from "./store";
+import { View } from "./store";
+
+const SORTS = [
+  { label: "Name", sort: Sort.Name },
+  { label: "Newest", sort: Sort.Newest },
+  { label: "Largest", sort: Sort.Largest },
+  { label: "Kind", sort: Sort.Kind },
+] as const;
+
+const VIEWS = [
+  { label: "Grid", value: View.Grid },
+  { label: "List", value: View.List },
+];
+
+type Props = {
+  at: Place;
+  home: string;
+  items: readonly (readonly PlaceItem[])[];
+  look: Look;
+  onLook: (look: Look) => void;
+  onPlace: (place: Place) => void;
+  onStep: (by: -1 | 1) => void;
+  /** Which ways Back and Forward go. */
+  steps: { back: boolean; forward: boolean };
+};
+
+/** Where the window is, and how it shows files. */
+export const Header = ({
+  at,
+  home,
+  items,
+  look,
+  onLook,
+  onPlace,
+  onStep,
+  steps,
+}: Props) => (
+  <header className={headerStyles}>
+    <span className={stepStyles}>
+      <IconButton
+        disabled={!steps.back}
+        label="Back"
+        onClick={() => {
+          onStep(-1);
+        }}
+      >
+        <ArrowLeftIcon size={14} />
+      </IconButton>
+      <IconButton
+        disabled={!steps.forward}
+        label="Forward"
+        onClick={() => {
+          onStep(1);
+        }}
+      >
+        <ArrowRightIcon size={14} />
+      </IconButton>
+    </span>
+    <Crumbs at={at} home={home} onPlace={onPlace} />
+    <span className={placesStyles}>
+      <Menu
+        trigger={
+          <Button
+            afterIcon={<CaretDownIcon size={12} />}
+            size="sm"
+            variant="outline"
+          >
+            Places
+          </Button>
+        }
+      >
+        {items.flat().map(({ icon: Icon, label, place }) => (
+          <Menu.Item
+            icon={<Icon />}
+            key={label}
+            onClick={() => {
+              onPlace(place);
+            }}
+          >
+            {label}
+          </Menu.Item>
+        ))}
+      </Menu>
+    </span>
+    <SortMenu look={look} onLook={onLook} />
+    <ToggleGroup
+      label="View"
+      onValueChange={(view) => {
+        if (view !== undefined) {
+          onLook({ ...look, view });
+        }
+      }}
+      options={VIEWS}
+      value={look.view}
+    />
+  </header>
+);
+
+const SortMenu = ({ look, onLook }: Pick<Props, "look" | "onLook">) => (
+  <Menu
+    trigger={
+      <Button
+        beforeIcon={<SortAscendingIcon size={14} />}
+        label={`Sort by: ${labelOf(look.sort)}`}
+        size="sm"
+        variant="ghost"
+      >
+        {labelOf(look.sort)}
+      </Button>
+    }
+  >
+    <Menu.RadioGroup value={look.sort}>
+      {SORTS.map(({ label, sort }) => (
+        <Menu.RadioItem
+          closeOnClick
+          key={label}
+          onClick={() => {
+            onLook({ ...look, sort });
+          }}
+          value={sort}
+        >
+          {label}
+        </Menu.RadioItem>
+      ))}
+    </Menu.RadioGroup>
+    <Menu.Separator />
+    <Menu.CheckboxItem
+      checked={look.hidden}
+      closeOnClick
+      onCheckedChange={(hidden) => {
+        onLook({ ...look, hidden });
+      }}
+    >
+      Hidden files
+    </Menu.CheckboxItem>
+  </Menu>
+);
+
+const labelOf = (sort: Sort): string =>
+  SORTS.find((each) => each.sort === sort)?.label ?? "";
+
+/** As `App`'s: too narrow for the sidebar. */
+const NARROW = "@container (max-width: 42rem)";
+
+const headerStyles = hstack({
+  [NARROW]: { paddingInline: 3 },
+  borderBlockEnd: "1px solid {colors.divider}",
+  flexShrink: 0,
+  gap: 2,
+  minBlockSize: 14,
+  paddingInline: 4,
+});
+
+const stepStyles = css({ display: "flex", flexShrink: 0 });
+
+const placesStyles = css({ [NARROW]: { display: "block" }, display: "none" });

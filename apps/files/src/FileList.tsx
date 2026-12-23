@@ -1,0 +1,173 @@
+import { byteSize } from "@domicile-desktop/sdk-component-library/byte-size";
+import { memo } from "react";
+
+import { css, cx } from "../styled-system/css";
+import { EntryIcon } from "./EntryIcon";
+import type { Entry } from "./entry";
+import { EntryKind, kindOf, Sort } from "./entry";
+import type { FilesProps } from "./Files";
+import type { FileAct } from "./file-act";
+import { optionProps } from "./file-act";
+import { when } from "./when";
+
+const ICON_SIZE = 22;
+
+/** The columns, and how pressing each sorts. */
+const COLUMNS = [
+  { label: "Name", sort: Sort.Name },
+  { label: "Changed", sort: Sort.Newest },
+  { label: "Size", sort: Sort.Largest },
+  { label: "Kind", sort: Sort.Kind },
+] as const;
+
+type Props = FilesProps & {
+  now: number;
+  onSort: (sort: Sort) => void;
+  sort: Sort;
+};
+
+/** The files as rows, under columns that sort them. */
+export const FileList = ({
+  act,
+  entries,
+  focusable,
+  now,
+  onSort,
+  paths,
+  sort,
+}: Props) => (
+  <div className={listStyles}>
+    <div className={cx(columnStyles, headStyles)}>
+      {COLUMNS.map((column) => (
+        <button
+          aria-pressed={column.sort === sort}
+          className={columnHeadStyles}
+          data-column={column.label}
+          key={column.label}
+          onClick={(event) => {
+            event.stopPropagation();
+            onSort(column.sort);
+          }}
+          type="button"
+        >
+          {column.label}
+        </button>
+      ))}
+    </div>
+    <div aria-label="Files" aria-multiselectable role="listbox">
+      {entries.map((entry) => (
+        <Row
+          act={act}
+          entry={entry}
+          focusable={entry.path === focusable}
+          key={entry.path}
+          now={now}
+          picked={paths.has(entry.path)}
+        />
+      ))}
+    </div>
+  </div>
+);
+
+type RowProps = {
+  act: FileAct;
+  entry: Entry;
+  focusable: boolean;
+  now: number;
+  picked: boolean;
+};
+
+const Row = memo(({ act, entry, focusable, now, picked }: RowProps) => (
+  <div
+    className={cx(columnStyles, rowStyles)}
+    {...optionProps(entry, { focusable, picked }, act)}
+  >
+    <span className={nameStyles}>
+      <EntryIcon entry={entry} size={ICON_SIZE} />
+      <span className={cutStyles}>{entry.name}</span>
+    </span>
+    <span className={cx(cutStyles, detailStyles)}>
+      {entry.changed === undefined ? "" : when(entry.changed, now)}
+    </span>
+    <span className={detailStyles} data-column="Size">
+      {entry.kind === EntryKind.File ? byteSize(entry.size) : ""}
+    </span>
+    <span className={cx(cutStyles, detailStyles)}>{kindOf(entry)}</span>
+  </div>
+));
+
+/** Too narrow for more than the name and when it changed. */
+const SNUG = "@container list (max-width: 40rem)";
+
+const listStyles = css({
+  containerName: "list",
+  containerType: "inline-size",
+  fontSize: "ui",
+});
+
+const columnStyles = css({
+  [SNUG]: {
+    "& > :nth-child(n + 3)": { display: "none" },
+    gridTemplateColumns: "minmax(0, 1fr) {spacing.36}",
+  },
+  "& > [data-column=Size]": { textAlign: "end" },
+  alignItems: "center",
+  columnGap: 4,
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr) {spacing.36} {spacing.20} {spacing.32}",
+  paddingInline: 3,
+});
+
+const headStyles = css({
+  backgroundColor: "page",
+  blockSize: 8,
+  borderBlockEnd: "1px solid {colors.divider}",
+  insetBlockStart: 0,
+  position: "sticky",
+  zIndex: 1,
+});
+
+const columnHeadStyles = css({
+  _focusVisible: { outline: "{spacing.0.5} solid {colors.accent}" },
+  "&[aria-pressed=true]": { color: "foreground", fontWeight: "medium" },
+  backgroundColor: "transparent",
+  borderRadius: "sm",
+  borderStyle: "none",
+  color: { _hover: "foreground", base: "muted" },
+  cursor: "pointer",
+  font: "inherit",
+  padding: 0,
+  textAlign: "start",
+});
+
+const rowStyles = css({
+  "&:hover:not([aria-selected=true])": { backgroundColor: "fillSubtle" },
+  "&[aria-selected=true]": { backgroundColor: "accentTint" },
+  borderRadius: "lg",
+  // Only the rows in sight are laid out and drawn.
+  containIntrinsicBlockSize: "auto {spacing.10}",
+  contentVisibility: "auto",
+  cursor: "default",
+  marginBlockStart: 0.5,
+  minBlockSize: 10,
+  outlineStyle: "none",
+});
+
+const nameStyles = css({
+  alignItems: "center",
+  display: "flex",
+  gap: 3,
+  minInlineSize: 0,
+});
+
+const cutStyles = css({
+  minInlineSize: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
+
+const detailStyles = css({
+  color: "muted",
+  fontVariantNumeric: "tabular-nums",
+});

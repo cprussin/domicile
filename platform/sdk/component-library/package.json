@@ -65,6 +65,7 @@
     "./Avatar": "./src/Avatar/Avatar.tsx",
     "./appearance": "./src/ThemeSwitch/appearance.ts",
     "./Button": "./src/Button/Button.tsx",
+    "./byte-size": "./src/byte-size.ts",
     "./Card": "./src/Card/Card.tsx",
     "./ChoiceRow": "./src/ChoiceRow/ChoiceRow.tsx",
     "./ContextMenu": "./src/ContextMenu/ContextMenu.tsx",
@@ -78,6 +79,8 @@
     "./Field": "./src/Field/Field.tsx",
     "./FilePicker": "./src/FilePicker/FilePicker.tsx",
     "./FluidItem": "./src/FluidItem/FluidItem.tsx",
+    "./file-glyphs": "./src/FilePicker/glyphs.ts",
+    "./file-kind": "./src/FilePicker/file-kind.ts",
     "./file-request": "./src/FilePicker/file-request.ts",
     "./folders": "./src/FilePicker/folders.ts",
     "./font": "./src/fonts/font.ts",
@@ -112,6 +115,7 @@
     "./Provider": "./src/Provider/Provider.tsx",
     "./panda-package-config": "./src/panda-package-config.ts",
     "./pandacss-preset": "./src/pandacss-preset.ts",
+    "./path-in": "./src/FilePicker/path-in.ts",
     "./portal-appearance": "./src/ThemeSwitch/portal-appearance.ts",
     "./portal-theme": "./src/ThemeSwitch/portal-theme.ts",
     "./QuickTile": "./src/QuickTile/QuickTile.tsx",
@@ -144,7 +148,9 @@
     "./useLeavingRows": "./src/LeavingRows/useLeavingRows.ts",
     "./usePictureUrl": "./src/usePictureUrl/usePictureUrl.ts",
     "./usePortalWallpaper": "./src/usePortalWallpaper/usePortalWallpaper.ts",
-    "./useSpringFrom": "./src/ModalDialog/useSpringFrom.ts"
+    "./user-folders": "./src/FilePicker/user-folders.ts",
+    "./useSpringFrom": "./src/ModalDialog/useSpringFrom.ts",
+    "./useUserFolders": "./src/FilePicker/useUserFolders.ts"
   },
   "files": [
     "src/**",

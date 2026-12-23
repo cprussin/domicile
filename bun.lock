@@ -10,6 +10,38 @@
         "turbo": "catalog:",
       },
     },
+    "apps/files": {
+      "name": "@domicile-desktop/app-files",
+      "version": "0.0.0",
+      "dependencies": {
+        "@base-ui/react": "catalog:",
+        "@cprussin/option-result": "catalog:",
+        "@domicile-desktop/app-host-client": "workspace:*",
+        "@domicile-desktop/sdk": "workspace:*",
+        "@domicile-desktop/sdk-component-library": "workspace:*",
+        "@domicile-desktop/sdk-react": "workspace:*",
+        "@phosphor-icons/react": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/sdk-vite": "workspace:*",
+        "@domicile-desktop/test-support": "workspace:*",
+        "@pandacss/dev": "catalog:",
+        "@pandacss/preset-panda": "catalog:",
+        "@testing-library/react": "catalog:",
+        "@testing-library/user-event": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "@vitejs/plugin-react": "catalog:",
+        "postcss": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+      },
+    },
     "apps/history": {
       "name": "@domicile-desktop/app-history",
       "version": "0.0.5",
@@ -2645,6 +2677,8 @@
     "@cprussin/tsconfig": ["@cprussin/tsconfig@5.0.0", "", { "peerDependencies": { "typescript": "^6.0.3" } }, "sha512-2n2pUP9oIilDUqD0jN/SfINzIMd1Kdnb97aWakPunJXlf3oKrzufl6c7gglHxF1gSJHV9XdWAELwqN9JAJLlIw=="],
 
     "@domicile-desktop/agents": ["@domicile-desktop/agents@workspace:platform/agents/core"],
+
+    "@domicile-desktop/app-files": ["@domicile-desktop/app-files@workspace:apps/files"],
 
     "@domicile-desktop/app-history": ["@domicile-desktop/app-history@workspace:apps/history"],
 

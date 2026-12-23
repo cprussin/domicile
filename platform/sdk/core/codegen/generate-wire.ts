@@ -88,6 +88,18 @@ const SCANNER: Source = {
   schema: path.join(ROOT, "platform/media/scanner/wire/scanner.schema.json"),
 };
 
+const FILES: Source = {
+  generated: [
+    "Generated from `platform/system/files/wire/files.schema.json` by",
+    "`platform/sdk/core/codegen/generate-wire.ts`. Do not edit. Change",
+    "`platform/system/files/src/wire.rs`, write its schema afresh (see",
+    "`tests/files_schema.rs` there) and run `bun run generate` in",
+    "`platform/sdk/core`.",
+    "",
+  ],
+  schema: path.join(ROOT, "platform/system/files/wire/files.schema.json"),
+};
+
 /** Written by hand: only TypeScript and C++ speak the Electron socket. */
 const ELECTRON: Source = {
   generated: [
@@ -459,6 +471,35 @@ const OUTPUTS: readonly Output[] = [
   },
   {
     about: [
+      "What `domicile-files` answers and tells the Files app, which parses it. A",
+      "parse drops keys it does not know, so a newer service can add fields.",
+    ],
+    from: FILES,
+    target: "apps/files/src/files-wire-schemas.ts",
+    write: (root, header) =>
+      jsonSchemaToZod(root, {
+        header,
+        only: ["FilesEvent", "FilesReply"],
+        reading: WIRE,
+      }),
+  },
+  {
+    about: [
+      "What the Files app asks `domicile-files`, as the service reads it. Types",
+      "only: the service checks each request.",
+    ],
+    from: FILES,
+    target: "apps/files/src/files-wire-types.ts",
+    write: (root, header) =>
+      jsonSchemaToTypeScript(root, {
+        header,
+        only: ["FilesRequest"],
+        optionalMayBeUndefined: true,
+        readonlyArrays: true,
+      }),
+  },
+  {
+    about: [
       "The chrome socket's lines, both ways. A parse drops keys it does not know,",
       "so a newer compositor can add fields.",
     ],
@@ -650,7 +691,7 @@ const isTypeScript = (target: string): boolean => target.endsWith(".ts");
 
 const generate = (directory: string | undefined): void => {
   const roots = new Map(
-    [PROTOCOL, COMMAND, APP_HOST, SCANNER, ELECTRON].map((source) => [
+    [PROTOCOL, COMMAND, APP_HOST, SCANNER, FILES, ELECTRON].map((source) => [
       source,
       parseRootSchema(JSON.parse(readFileSync(source.schema, "utf8"))),
     ]),
