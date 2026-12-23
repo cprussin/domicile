@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, jest } from "bun:test";
 import { choose } from "@domicile-desktop/test-support/choose";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import { loadEmittedStylesheet } from "@domicile-desktop/test-support/emitted-stylesheet";
@@ -11,6 +11,7 @@ import {
 import { restOn } from "@domicile-desktop/test-support/rest-on";
 import {
   act,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -487,33 +488,50 @@ describe(Popover, () => {
       errors.mockRestore();
     });
 
-    it("says what took focus when that shuts it as it opens", async () => {
-      const errors = spyOnConsoleError().mockImplementation(() => undefined);
-      try {
-        render(
-          <>
-            <Popover title="Connection" trigger={<Button>Details</Button>}>
-              Body
-            </Popover>
-            <button className="thief" id="elsewhere" type="button">
-              Elsewhere
-            </button>
-          </>,
-        );
-        await userEvent.click(screen.getByRole("button", { name: "Details" }));
+    describe("what it says when focus leaves", () => {
+      /** Opens it, moves focus out `after` ms later, and gives what it logged. */
+      const loggedWhenFocusLeaves = async (after: number) => {
+        const errors = spyOnConsoleError().mockImplementation(() => undefined);
+        // Holds `performance.now` too, which the popover times this by.
+        jest.useFakeTimers();
+        try {
+          render(
+            <>
+              <Popover title="Connection" trigger={<Button>Details</Button>}>
+                Body
+              </Popover>
+              <button className="thief" id="elsewhere" type="button">
+                Elsewhere
+              </button>
+            </>,
+          );
+          // `userEvent` would move the clock.
+          fireEvent.click(screen.getByRole("button", { name: "Details" }));
+          act(() => {
+            jest.advanceTimersByTime(after);
+          });
+          act(() => {
+            screen.getByRole("button", { name: "Elsewhere" }).focus();
+          });
+          jest.useRealTimers();
 
-        act(() => {
-          screen.getByRole("button", { name: "Elsewhere" }).focus();
-        });
+          await waitForElementToBeRemoved(() => screen.queryByText("Body"));
+          return errors.mock.calls.map(([line]) => String(line));
+        } finally {
+          jest.useRealTimers();
+          errors.mockRestore();
+        }
+      };
 
-        await waitForElementToBeRemoved(() => screen.queryByText("Body"));
-        expect(errors).toHaveBeenCalledTimes(1);
-        expect(String(errors.mock.calls[0]?.[0])).toContain(
-          "button#elsewhere.thief took focus",
-        );
-      } finally {
-        errors.mockRestore();
-      }
+      it("names what took focus when that shuts it as it opens", async () => {
+        expect(await loggedWhenFocusLeaves(299)).toStrictEqual([
+          "Popover: button#elsewhere.thief took focus 299 ms after the panel opened, which shut it",
+        ]);
+      });
+
+      it("says nothing when the user moves on later", async () => {
+        expect(await loggedWhenFocusLeaves(300)).toStrictEqual([]);
+      });
     });
 
     it("asks nothing of its owner when focus moves while it is closed", () => {
