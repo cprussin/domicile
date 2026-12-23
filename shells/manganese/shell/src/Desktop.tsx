@@ -35,6 +35,7 @@ import {
 import { appSearch } from "@domicile-desktop/manganese-launcher/app-search";
 import type { ApplicationsConfig } from "@domicile-desktop/manganese-launcher/applications-config";
 import { PAGES_TAG } from "@domicile-desktop/manganese-launcher/choices";
+import type { WebApp } from "@domicile-desktop/manganese-launcher/found-apps";
 import { Launcher } from "@domicile-desktop/manganese-launcher/Launcher";
 import type { Launch } from "@domicile-desktop/manganese-launcher/launch";
 import { LaunchKind } from "@domicile-desktop/manganese-launcher/launch";
@@ -189,6 +190,7 @@ import { HintLayer } from "./hints/HintLayer";
 import {
   backgroundAppsOf,
   launcherAppsOf,
+  openWebApp,
   useInboxDrawer,
 } from "./inbox-drawer";
 import { KeymapNotice } from "./KeymapNotice";
@@ -831,6 +833,12 @@ export const Desktop = ({
     [act, displays, follow, pointing],
   );
 
+  const openedAsWebApp = useCallback(
+    (app: Parameters<typeof openWebApp>[1]) => {
+      openWebApp(domicile, app);
+    },
+    [domicile],
+  );
   // A pick waits until the launcher has closed and the screen shows it gone,
   // so nothing it opens sees it. A screenshot app would shoot it.
   const { asks, launchPicks, picked } = useLauncherPicks(
@@ -839,14 +847,14 @@ export const Desktop = ({
       (pick: Launch) => {
         if (pick.kind === LaunchKind.OpenedWith) {
           // At once, so no window takes the keyboard before the dialog.
-          launch(pick, act, setOpeningWith);
+          launch(pick, act, setOpeningWith, openedAsWebApp);
         } else {
           afterAFramePainted(() => {
-            launch(pick, act, setOpeningWith);
+            launch(pick, act, setOpeningWith, openedAsWebApp);
           });
         }
       },
-      [act],
+      [act, openedAsWebApp],
     ),
   );
 
@@ -1264,9 +1272,9 @@ export const Desktop = ({
                 onClose={() => {
                   setOpeningWith(undefined);
                 }}
-                onOpen={(argv) => {
+                onOpen={(app) => {
                   setOpeningWith(undefined);
-                  act(WindowAction.AppLaunched(argv));
+                  act(WindowAction.FileOpened(openingWith, app));
                 }}
                 path={openingWith}
                 screen={pinned ?? windows.focused}
@@ -1597,10 +1605,15 @@ const launch = (
   picked: Launch,
   act: (action: WindowAction) => void,
   openWith: (path: string) => void,
+  openWebApp: (app: WebApp) => void,
 ) => {
   switch (picked.kind) {
     case LaunchKind.Ran: {
-      act(WindowAction.AppLaunched(picked.command));
+      act(WindowAction.AppLaunched(picked.desktopFileId));
+      break;
+    }
+    case LaunchKind.WebAppOpened: {
+      openWebApp(picked.app);
       break;
     }
     case LaunchKind.Opened: {
@@ -1729,8 +1742,8 @@ const stageActionsOf = (
   onNewTab: (id: string) => {
     act(WindowAction.NewTabPressed(id));
   },
-  onNewTabRun: (id: string, args: readonly string[]) => {
-    act(WindowAction.NewTabRun(id, args));
+  onNewTabRun: (id: string, command: string) => {
+    act(WindowAction.NewTabRun(id, command));
   },
   onPageFullscreen: (id: string, fullscreen: boolean) => {
     act(WindowAction.PageFullscreened(id, fullscreen));

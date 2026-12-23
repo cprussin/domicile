@@ -1,4 +1,5 @@
 import { describe, expect, it, jest } from "bun:test";
+import { Ok } from "@cprussin/option-result";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { DomicilePointedElement } from "@domicile-desktop/sdk/domicile-host";
 import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
@@ -2002,7 +2003,7 @@ describe("BrowserWindow", () => {
     // `AddressBar` tests the menus. This checks they read the view's history
     // and open the History app.
     it("opens the History app from Back's menu", async () => {
-      const launched = new Promise<readonly string[]>((resolve) => {
+      const launched = new Promise<string>((resolve) => {
         const { container } = render(
           <BrowserWindow
             behindPanel={false}
@@ -2011,7 +2012,13 @@ describe("BrowserWindow", () => {
             depth={0}
             domicile={{
               ...silentDomicile,
-              processes: { ...silentDomicile.processes, launch: resolve },
+              apps: {
+                ...silentDomicile.apps,
+                openLink: (address) => {
+                  resolve(address);
+                  return Promise.resolve(Ok("opened"));
+                },
+              },
             }}
             dragging={false}
             focused
@@ -2053,7 +2060,7 @@ describe("BrowserWindow", () => {
         await screen.findByRole("menuitem", { name: "Show full history" }),
       );
 
-      expect(await launched).toStrictEqual(["domicile-history"]);
+      expect(await launched).toBe("domicile://history");
     });
   });
 
@@ -2629,12 +2636,13 @@ describe("BrowserWindow", () => {
   describe("a link for an application its page opens", () => {
     it("asks over the page, naming the application, and opens it", async () => {
       const answers: string[] = [];
-      const apps = fakeDesktop(
-        {},
-        () => ({ code: 0, stderr: "", stdout: "zoom.desktop\n" }),
-        undefined,
-        { installed: [installedApp("zoom.desktop", "Zoom")] },
-      );
+      const apps = fakeDesktop({}, undefined, undefined, {
+        installed: [installedApp("zoom.desktop", "Zoom")],
+        linkOpeners: {
+          "zoommtg://zoom.us/join?confno=1": "zoom.desktop",
+          "zoommtg://zoom.us/join?confno=2": "zoom.desktop",
+        },
+      });
       const { container } = render(
         <BrowserWindow
           barHiddenAt="https://zoom.us"
@@ -5738,12 +5746,10 @@ describe("a request that replaces another before it is drawn", () => {
   });
 
   it("remembers no site for a link it did not ask about", async () => {
-    const apps = fakeDesktop(
-      {},
-      () => ({ code: 0, stderr: "", stdout: "zoom.desktop\n" }),
-      undefined,
-      { installed: [installedApp("zoom.desktop", "Zoom")] },
-    );
+    const apps = fakeDesktop({}, undefined, undefined, {
+      installed: [installedApp("zoom.desktop", "Zoom")],
+      linkOpeners: { "zoommtg://zoom.us/join?confno=1": "zoom.desktop" },
+    });
     const element = drawn({
       ...silentDomicile,
       apps: apps.apps,

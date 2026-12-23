@@ -781,11 +781,11 @@ export const WindowAction = {
   }),
 
   /**
-   * The user picked an application in the launcher. The compositor runs
-   * `command`; the reducer only closes the launcher.
+   * The user picked an application in the launcher, by its desktop file ID.
+   * `useWindows` starts it; the reducer only closes the launcher.
    */
-  AppLaunched: (command: readonly string[]) => ({
-    command,
+  AppLaunched: (desktopFileId: string) => ({
+    desktopFileId,
     kind: WindowActionKind.AppLaunched as const,
   }),
 
@@ -923,14 +923,14 @@ export const WindowAction = {
   }),
 
   /**
-   * The user picked a file in the launcher; the compositor opens it with the
-   * default application.
+   * The user picked a file in the launcher; the compositor opens it with
+   * `app`, a desktop file ID, or the default application.
    *
    * Only closes the launcher; the app's window arrives from the host. `path`
-   * is relative to the home directory or absolute (see
-   * `open-command.ts`).
+   * is relative to the home directory or absolute.
    */
-  FileOpened: (path: string) => ({
+  FileOpened: (path: string, app?: string) => ({
+    app,
     kind: WindowActionKind.FileOpened as const,
     path,
   }),
@@ -1144,12 +1144,12 @@ export const WindowAction = {
    * the launcher.
    */
   /**
-   * A control on the strip that holds tab `id` ran `domicile <args>`, such as
-   * `open <url>`. Focuses the strip's open tab, so a window the command opens
+   * A control on the strip that holds tab `id` ran `command`, one the desk's
+   * config names. Focuses the strip's open tab, so a window the command opens
    * joins the strip beside it. `useWindows` runs it.
    */
-  NewTabRun: (id: string, args: readonly string[]) => ({
-    args,
+  NewTabRun: (id: string, command: string) => ({
+    command,
     id,
     kind: WindowActionKind.NewTabRun as const,
   }),

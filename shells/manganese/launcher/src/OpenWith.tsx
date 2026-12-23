@@ -14,7 +14,7 @@ const log = logger("launcher");
 type Props = {
   onClose: () => void;
   /** Called with the argv that opens the file with the application picked. */
-  onOpen: (argv: readonly string[]) => void;
+  onOpen: (desktopFileId: string) => void;
   /** The file, relative to home or absolute. */
   path: string;
   screen: string | undefined;
@@ -67,7 +67,7 @@ const AskedOf = ({ onClose, onOpen, path, screen, domicile }: Props) => {
           if (opener === undefined) {
             throw new Error(`${id} was not offered to open ${path} with`);
           } else {
-            onOpen(opener.command);
+            onOpen(opener.app.id);
           }
         }}
         opened={opened}

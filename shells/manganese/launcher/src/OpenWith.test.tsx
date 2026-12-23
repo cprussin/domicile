@@ -49,10 +49,8 @@ const opened = (argv: readonly string[]) =>
     ? { code: 1, stderr: "", stdout: "" }
     : { code: 0, stderr: "", stdout: "pager.desktop\n" };
 
-/** What the dialog answered: an argv, or `undefined` when closed. */
-const answered = (
-  path = "Notes/today.txt",
-): Promise<readonly string[] | undefined> =>
+/** What the dialog answered: a desktop file ID, or `undefined` when closed. */
+const answered = (path = "Notes/today.txt"): Promise<string | undefined> =>
   new Promise((resolve) => {
     render(
       <OpenWith
@@ -76,7 +74,7 @@ describe("OpenWith", () => {
       screen.getByRole("dialog", { name: "Choose an app to open today.txt" }),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Open" }));
-    expect(await answer).toStrictEqual(["pager", "/home/me/Notes/today.txt"]);
+    expect(await answer).toBe("pager.desktop");
   });
 
   it("runs the application picked with the file", async () => {
@@ -85,7 +83,7 @@ describe("OpenWith", () => {
       await screen.findByRole("option", { name: "Editor" }),
     );
 
-    expect(await answer).toStrictEqual(["editor", "/home/me/Notes/today.txt"]);
+    expect(await answer).toBe("editor.desktop");
   });
 
   it("says when no app is set up for the file, and filters every app", async () => {

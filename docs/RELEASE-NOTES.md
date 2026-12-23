@@ -32,6 +32,7 @@ Reach one part of the system instead of running a program for it, so a shell can
 - `domicile.apps.open(id)` starts an installed application, and `domicile.apps.openTerminal()` the config's terminal, without naming a program to run. [Page API](SHELL-SYSTEM-ACCESS.md#page-api)
 - `domicile.apps.openFile(path)` and `domicile.apps.openLink(url)` open what the user picks, and `domicile.apps.linkOpener(url)` names the app a link opens, without running `xdg-open`. [Page API](SHELL-SYSTEM-ACCESS.md#page-api)
 - Name programs in the config's `commands`, and bind one with `KeyAction.Run("music")`, manganese's `run("music")` or `domicile.apps.runCommand("music")`. [The config file](SHELL-CONFIG.md#commands)
+- Manganese opens apps, files, Settings and History through these calls. **Breaking:** `NewTabButton`'s `run` and `useTabRail().run` name one of the config's `commands` instead of a `domicile` command. [Windows](use/WINDOWS.md)
 - Sharing or recording a large monitor with an app that can't take frames on the GPU no longer holds up the desktop: the compositor reads and copies those frames beside its main thread.
 - Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](architecture/ELECTRON-APPS.md)
 ## 1.5.0

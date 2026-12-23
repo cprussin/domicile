@@ -603,9 +603,14 @@ describe("launchOf", () => {
     );
   });
 
-  it("runs an application's command", () => {
-    expect(launchOf(Choice.App(EDITOR))).toStrictEqual(
-      Launch.Ran(["gedit", "--new-window"]),
+  it("starts an application by its id", () => {
+    expect(launchOf(Choice.App(EDITOR))).toStrictEqual(Launch.Ran(EDITOR.id));
+  });
+
+  it("opens a web app's window", () => {
+    const webApp = { appId: "sms", name: "SMS", url: "https://sms.example/" };
+    expect(launchOf(Choice.App({ ...EDITOR, webApp }))).toStrictEqual(
+      Launch.WebAppOpened(webApp),
     );
   });
 

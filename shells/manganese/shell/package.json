@@ -110,19 +110,19 @@
   "name": "@domicile-desktop/manganese",
   "policy": {
     "layer": "app",
-    "network": {
-      "files": {
-        "src/inbox-drawer.ts": 2
-      },
-      "why": "Opens an inbox the user picks in the inbox drawer in its app window (inbox-drawer.ts)."
-    },
     "programs": {
       "{}": {
         "files": {
-          "src/Desktop.tsx": 3
+          "src/Desktop.tsx": 2
         },
         "why": "Starts what the user picked: an app or command in the launcher, an app in Open With, or the domicile command a tab rail control in the config names."
       }
+    },
+    "network": {
+      "files": {
+        "src/inbox-drawer.ts": 1
+      },
+      "why": "Opens an inbox the user picks in the inbox drawer in its app window (inbox-drawer.ts)."
     }
   },
   "private": false,

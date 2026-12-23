@@ -1,7 +1,9 @@
+import type { Result } from "@cprussin/option-result";
 import { typedAddress } from "@domicile-desktop/manganese-address/typed-address";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { ClientWindow } from "@domicile-desktop/sdk/desktop/windows";
 import { logger } from "@domicile-desktop/sdk/logger";
+import type { SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import type { WindowRequest } from "@domicile-desktop/sdk/window-state";
 import { WindowRequestKind } from "@domicile-desktop/sdk/window-state";
@@ -19,7 +21,6 @@ import type { FloatingRules } from "./floating/floating-rules";
 import type { HandedDrag } from "./handed-drag";
 import { followPresses } from "./handed-drag";
 import { heldByAnAgent, openedForAnAgent } from "./held-by-an-agent";
-import { pathArgument } from "./open-command";
 import type { ClosedWindow } from "./recently-closed";
 import { ClosedKind, REOPEN_WAIT_MS } from "./recently-closed";
 import { reopened } from "./reopen";
@@ -138,18 +139,24 @@ export const useWindows = (
         });
       }
       if (action.kind === WindowActionKind.TerminalOpened) {
-        openTerminal(domicile);
+        // Domicile has no default terminal, so a config that names none opens
+        // nothing.
+        reportOpening("the terminal", domicile.apps.openTerminal());
       }
       if (action.kind === WindowActionKind.FileOpened) {
-        // `xdg-open` picks the application from the user's MIME
-        // associations; in a desktop it is `domicile open`.
-        domicile.processes.launch(["xdg-open", pathArgument(action.path)]);
+        reportOpening(
+          action.path,
+          domicile.apps.openFile(action.path, { app: action.app }),
+        );
       }
       if (action.kind === WindowActionKind.AppLaunched) {
-        launchApp(domicile, action.command);
+        reportOpening(
+          action.desktopFileId,
+          domicile.apps.open(action.desktopFileId),
+        );
       }
       if (action.kind === WindowActionKind.NewTabRun) {
-        launchApp(domicile, ["domicile", ...action.args]);
+        reportOpening(action.command, domicile.apps.runCommand(action.command));
       }
       if (action.kind === WindowActionKind.ClipboardSearched) {
         const url = clipboardUrl(domicile);
@@ -371,32 +378,24 @@ const placedOf = (displays: readonly Display[]): readonly PlacedScreen[] =>
   }));
 
 /**
- * Launches the terminal the desk's config names. A desk that names none has
- * no terminal to open: Domicile has no default.
+ * Logs why `opening`, of `what`, failed. The desktop itself tells the user of
+ * a program that does not start.
  */
-const openTerminal = (domicile: Domicile) => {
-  domicile.apps
-    .terminal()
-    .then((found) => {
-      found.match({
+const reportOpening = (
+  what: string,
+  opening: Promise<Result<"opened", SystemError>>,
+) => {
+  opening
+    .then((opened) => {
+      opened.match({
         Err: (error) => {
-          log.error("The terminal could not be found", error);
+          log.error(`could not open ${what}: ${error.message}`);
         },
-        Ok: (terminal) => {
-          terminal.match({
-            None: () => {
-              // biome-ignore lint/suspicious/noConsole: a binding with nothing to do
-              console.warn(
-                "No terminal to open: set `terminal` in the desk's config",
-              );
-            },
-            Some: (argv) => domicile.processes.launch(argv),
-          });
-        },
+        Ok: () => undefined,
       });
     })
     .catch((error: unknown) => {
-      log.error("The terminal could not be found", error);
+      log.error(`could not open ${what}`, error);
     });
 };
 
@@ -459,8 +458,8 @@ const reopenFrom = (
       domicile,
       first,
       () => state().windows,
-      (command) => {
-        launchApp(domicile, command);
+      (desktopFileId) => {
+        reportOpening(desktopFileId, domicile.apps.open(desktopFileId));
       },
     )
       .then((reopening) => {
@@ -478,18 +477,6 @@ const reopenFrom = (
         log.error(`reopening ${describedClosed(first)} failed`, error);
       });
   }
-};
-
-/**
- * Starts `command`: a launcher entry's, for the launcher and for `reopen`
- * starting a closed window's app again, or a tab rail control's `domicile`
- * command.
- */
-const launchApp = (
-  domicile: Pick<Domicile, "processes">,
-  command: readonly string[],
-) => {
-  domicile.processes.launch(command);
 };
 
 /** A closed window, for the log. */

@@ -567,6 +567,12 @@ const pageHolds = (held: { meta?: boolean; shift?: boolean }): void => {
 /** Lets the calls just answered reach the shell. */
 const settled = () => new Promise((done) => setTimeout(done, 0));
 
+/** What each call of `method` the shell made was given. */
+const asked = (method: string): unknown[][] =>
+  domicile.calls
+    .filter(([name]) => name === method)
+    .map(([, ...given]) => given);
+
 /** The visible windows, by app ID or window label. */
 const windowsOnScreen = (container: HTMLElement): string[] =>
   [
@@ -2860,22 +2866,16 @@ describe("Shell", () => {
       ).toBeVisible();
     });
 
-    it("runs the domicile command the config's new-tab button names", async () => {
+    it("runs the command the config's new-tab button names", async () => {
       const user = userEvent.setup();
       await renderingShell([LEFT], undefined, MANGANESE_KEYS, undefined, true, {
-        afterTabs: [
-          <NewTabButton key="new" run={["open", "file:///start.html"]} />,
-        ],
+        afterTabs: [<NewTabButton key="new" run="start" />],
       });
       clientAppears("term");
 
       await user.click(screen.getByRole("button", { name: "New tab" }));
 
-      expect(
-        domicile.calls.flatMap(([kind, argv]) =>
-          kind === "processes.launch" ? [argv] : [],
-        ),
-      ).toEqual([["domicile", "open", "file:///start.html"]]);
+      expect(asked("apps.runCommand")).toEqual([["start"]]);
       expect(
         screen.queryByRole("combobox", {
           name: "Open an app, a file, a URL, or search",
@@ -5606,23 +5606,20 @@ describe("the launcher", () => {
     unmount();
   });
 
-  it("opens a file nothing claims with xdg-open and puts the panel away", async () => {
-    // The compositor starts it in the home, which the path is relative to.
-    // See window management's `open-command.ts`.
+  it("opens a file with what opens it and puts the panel away", async () => {
     await renderShell();
     answerOpening(domicile.fake);
     press("space");
     await homeHolds("Notes/today.org");
 
     await userEvent.setup().click(screen.getByRole("option"));
-    // First asks `domicile open --which`, then opens it once the panel has
+    // First asks whether anything opens it, then opens it once the panel has
     // gone.
     await launched();
     await act(settled);
 
-    expect(domicile.calls).toContainEqual([
-      "processes.launch",
-      ["xdg-open", "./Notes/today.org"],
+    expect(asked("apps.openFile")).toEqual([
+      ["./Notes/today.org"],
     ]);
     expect(launcherBox()).toBeNull();
   });
@@ -5651,9 +5648,8 @@ describe("the launcher", () => {
 
     await userEvent.click(await screen.findByRole("button", { name: "Open" }));
 
-    expect(domicile.calls).toContainEqual([
-      "processes.launch",
-      ["editor", "/home/me/todo.txt"],
+    expect(asked("apps.openFile")).toEqual([
+      ["todo.txt", { app: "editor.desktop" }],
     ]);
     expect(screen.queryByRole("dialog", { name: /todo\.txt/u })).toBeNull();
   });

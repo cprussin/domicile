@@ -11,10 +11,10 @@ type NewTabProps = {
   /** Its tooltip and accessible name. Defaults to "New tab". */
   label?: string | undefined;
   /**
-   * A `domicile` command to run, such as `["open", "file:///start.html"]` or
-   * `["exec", "foot"]`. Opens the launcher when left out.
+   * The name of the program to run, in the config's `commands`. Opens the
+   * launcher when left out.
    */
-  run?: readonly string[] | undefined;
+  run?: string | undefined;
 };
 
 /** Opens a tab in the rail's group: the launcher, or what `run` opens. */

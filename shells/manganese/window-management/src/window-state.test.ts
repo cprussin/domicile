@@ -3994,7 +3994,7 @@ describe("the launcher", () => {
       WindowAction.AppAppeared("mail", "mail"),
       WindowAction.FocusStepped(Direction.Left),
       WindowAction.FocusStepped(Direction.Left),
-      WindowAction.NewTabRun(APP("mail"), ["open", "https://example.com/"]),
+      WindowAction.NewTabRun(APP("mail"), "start"),
     );
 
     expect(state.launcherOpen).toBe(false);
@@ -4031,7 +4031,7 @@ describe("the launcher", () => {
     const launched = reduce(
       NO_WINDOWS,
       WindowAction.LauncherToggled(),
-      WindowAction.AppLaunched(["gedit"]),
+      WindowAction.AppLaunched("gedit.desktop"),
     );
 
     expect(launched.launcherOpen).toBe(false);

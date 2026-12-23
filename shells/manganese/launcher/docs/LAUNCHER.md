@@ -65,7 +65,7 @@ Browser address bars use the same rule.
 
 ## Opening a file
 
-- **Enter** runs `xdg-open` on the file (`shells/manganese/window-management/src/open-command.ts`).
+- **Enter** opens the file with `domicile.apps.openFile`.
   In a desktop that is `domicile open`, which opens it as a terminal or an
   app would: see [docs/LAUNCHER.md](../../../../docs/LAUNCHER.md#opening-files).
   When nothing opens it, Enter asks, as Shift+Enter does.

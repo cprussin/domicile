@@ -37,15 +37,7 @@
   "license": "MIT",
   "name": "@domicile-desktop/manganese-bar-module-downloads",
   "policy": {
-    "layer": "manganese",
-    "programs": {
-      "xdg-open": {
-        "files": {
-          "src/bar-item.tsx": 2
-        },
-        "why": "Opens a finished download, or its folder, when the user clicks it."
-      }
-    }
+    "layer": "manganese"
   },
   "private": false,
   "publishConfig": {

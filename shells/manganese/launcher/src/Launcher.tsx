@@ -921,7 +921,9 @@ const AppCard = ({ entry }: { entry: DesktopEntry }) => (
     note={
       <span className={appNoteStyles}>
         {entry.comment !== "" && <span>{entry.comment}</span>}
-        <code className={commandStyles}>{entry.command.join(" ")}</code>
+        <code className={commandStyles}>
+          {entry.webApp?.url ?? entry.command.join(" ")}
+        </code>
       </span>
     }
     picture={entry.icon}

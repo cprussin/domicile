@@ -1,5 +1,9 @@
 /// <reference types="@domicile-desktop/sdk-react/elements" />
 
+import {
+  openHistory,
+  openSettings,
+} from "@domicile-desktop/manganese-bar/own-apps";
 import { AddressBar } from "@domicile-desktop/manganese-browser/AddressBar";
 import { AppAddress } from "@domicile-desktop/manganese-browser/AppAddress";
 import { AppMenuBar } from "@domicile-desktop/manganese-browser/AppMenuBar";
@@ -1467,7 +1471,7 @@ const PageAddressBar = memo(
           });
         }}
         onOpenPrivacySettings={() => {
-          domicile.processes.launch(["domicile-settings", "privacy"]);
+          openSettings(domicile, "privacy");
         }}
         onReload={drive((loaded) => {
           loaded.reload();
@@ -1502,7 +1506,7 @@ const PageAddressBar = memo(
           });
         }}
         onShowAllHistory={() => {
-          domicile.processes.launch(["domicile-history"]);
+          openHistory(domicile);
         }}
         onShowHidden={() => {
           withView((loaded) => {

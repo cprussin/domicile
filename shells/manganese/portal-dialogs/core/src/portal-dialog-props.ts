@@ -24,7 +24,13 @@ import type { ShownWindow } from "./shown-windows";
 export type DialogDesktop = {
   readonly apps: Pick<
     Apps,
-    "defaults" | "icons" | "installed" | "names" | "openers" | "terminal"
+    | "defaults"
+    | "icons"
+    | "installed"
+    | "linkOpener"
+    | "names"
+    | "openers"
+    | "terminal"
   >;
   readonly capture: Pick<Capture, "preview">;
   readonly dbus: Pick<Dbus, "call">;

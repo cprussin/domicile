@@ -1,19 +1,34 @@
-// A desk with no applications or icons installed, whose `domicile open` opens
-// every file with `xdg-open`.
+// A desk with no icons installed, whose editor opens every file.
 
 import { Ok } from "@cprussin/option-result";
 import type { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import { FileType } from "@domicile-desktop/sdk/system";
 
-/** What `domicile open --which` prints. */
-const OPENER = "xdg-open.desktop\n";
-
 /** Answers what opening a file asks of `fake`. */
 export const answerOpening = (fake: FakeDesktop): void => {
-  fake.answer("processes.run", (argv) =>
-    argv.slice(0, 3).join(" ") === "domicile open --which"
-      ? Ok({ code: 0, signal: undefined, stderr: "", stdout: OPENER })
-      : new Promise<never>(() => undefined),
+  fake.answer("apps.openers", (path) =>
+    Ok({
+      contentType: "text/plain",
+      openers: [
+        {
+          app: {
+            command: ["editor"],
+            comment: undefined,
+            genericName: undefined,
+            icon: undefined,
+            id: "editor.desktop",
+            keywords: [],
+            mimeTypes: ["text/plain"],
+            name: "Editor",
+            noDisplay: false,
+            preview: undefined,
+            terminal: false,
+            windowClass: undefined,
+          },
+          command: ["editor", path],
+        },
+      ],
+    }),
   );
   fake.answer("files.stat", () =>
     Ok({

@@ -172,8 +172,8 @@ type Props = {
   onMove: (id: string, x: number, y: number) => void;
   /** The new-tab button past the last tab of the strip holding tab `id`. */
   onNewTab: (id: string) => void;
-  /** A control on the strip holding tab `id` ran `domicile <args>`. */
-  onNewTabRun: (id: string, args: readonly string[]) => void;
+  /** A control on the strip holding tab `id` ran `command`. */
+  onNewTabRun: (id: string, command: string) => void;
   /** Browser window `id`'s page entered or left fullscreen. */
   onPageFullscreen: (id: string, fullscreen: boolean) => void;
   /** Ctrl+Shift+A in a browser window. See `BrowserWindow`. */
@@ -1806,7 +1806,7 @@ type GroupStripProps = {
   onHover: (id: string, at: Spot) => void;
   onMove: (id: string, x: number, y: number) => void;
   onNewTab: (id: string) => void;
-  onNewTabRun: (id: string, args: readonly string[]) => void;
+  onNewTabRun: (id: string, command: string) => void;
   onPull: () => void;
   restack: Restack | undefined;
   rewound: number;
@@ -1890,8 +1890,8 @@ const GroupStrip = memo(
       onNewTab(id);
     }, [id, onNewTab]);
     const ran = useCallback(
-      (args: readonly string[]) => {
-        onNewTabRun(id, args);
+      (command: string) => {
+        onNewTabRun(id, command);
       },
       [id, onNewTabRun],
     );
