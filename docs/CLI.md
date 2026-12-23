@@ -115,6 +115,8 @@ window ([LAUNCHER.md](LAUNCHER.md#opening-files)).
   the shell instead of an app ([Links](WRITING-A-SHELL.md#links)).
 - `domicile open --which <file|url>` prints the app `open` would use. It
   prints nothing for what Domicile opens itself, such as a link.
+- `domicile open --with <app> <file|folder>` opens it with that app, by the
+  id `--which` prints.
 - `domicile open --agent <session> <file|folder|url>` opens a file or folder
   for that agent session, as [`exec --agent`](#domicile-exec---agent-session-program-arg)
   does: its app's windows open held by the agent's seat and never take the

@@ -348,6 +348,33 @@ fn open_with_which_asks_what_would_open_it() {
 }
 
 #[test]
+fn open_with_an_app_takes_its_id_and_one_file() {
+    assert_eq!(
+        run(&["open", "--with", "gimp.desktop", "a.png"]).unwrap(),
+        Invocation::OpenWith {
+            app: "gimp.desktop".to_string(),
+            target: "a.png".to_string()
+        }
+    );
+    assert_eq!(
+        run(&["open", "--with"]),
+        Err(CliError::FlagWithoutValue {
+            flag: "--with".to_string()
+        })
+    );
+    assert_eq!(
+        run(&["open", "--with", "gimp"]),
+        Err(CliError::NothingToOpen)
+    );
+    assert_eq!(
+        run(&["open", "--with", "gimp", "a.png", "b.png"]),
+        Err(CliError::ExtraToOpen {
+            extra: "b.png".to_string()
+        })
+    );
+}
+
+#[test]
 fn open_with_electron_takes_an_app_and_its_command() {
     assert_eq!(
         run(&["open", "--electron", "slack.desktop"]).unwrap(),

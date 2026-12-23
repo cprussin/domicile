@@ -4,8 +4,8 @@ use std::fs;
 use std::path::Path;
 
 use domicile_launch::open::{
-    app_opening, check_own_app, claimable, opener, opening, own_app, AppOpening, OpenError,
-    Opening, OwnApp, Places,
+    app_opening, check_own_app, claimable, opener, opening, opening_with, own_app, AppOpening,
+    OpenError, Opening, OwnApp, Places,
 };
 
 /// A directory holding `files`, as relative paths and text.
@@ -58,6 +58,24 @@ fn a_web_address_opens_in_a_browser_window() {
     assert_eq!(
         opening("https://example.com/a", Path::new("/"), &places),
         Ok(Opening::Browse("https://example.com/a".into()))
+    );
+}
+
+#[test]
+fn a_file_opens_with_the_app_named() {
+    let desk = desk();
+    let places = places(desk.path(), "");
+    let with = |app: &str| opening_with(app, "a.png", Path::new("/home/me"), &places);
+
+    assert_eq!(
+        with("editor.desktop"),
+        Ok(vec!["editor".into(), "-c".into(), "/home/me/a.png".into()])
+    );
+    assert_eq!(
+        with("paint.desktop"),
+        Err(OpenError::NoSuchApp {
+            id: "paint.desktop".to_string()
+        })
     );
 }
 

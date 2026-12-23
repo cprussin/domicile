@@ -285,6 +285,7 @@ pub const COMMANDS: &[Command] = &[
             "open --profile <id> <url>",
             "open --app [<option>...] <url|module>",
             "open --which <file|url>",
+            "open --with <app> <file|folder>",
             "open --electron <entry|path> [-- <command>...]",
         ],
         about: &[
@@ -313,6 +314,10 @@ pub const COMMANDS: &[Command] = &[
                     "--which",
                     "Print the app `open` would use, or nothing if Domicile \
                      opens it itself, as it does a link. Opens nothing",
+                ),
+                (
+                    "--with <app>",
+                    "Open with that app, by its desktop file id, as `--which` prints it",
                 ),
                 (
                     "--agent <session>",

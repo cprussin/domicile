@@ -103,7 +103,8 @@ use domicile_launch::milestones::{reach, Milestone, Stalled};
 use domicile_launch::monitor_lending::{forward_sizes, lend};
 use domicile_launch::notification;
 use domicile_launch::open::{
-    app_opening, check_own_app, claimable, opener, opening, AppOpening, Opening, OwnApp, Places,
+    app_opening, check_own_app, claimable, opener, opening, opening_with, AppOpening, Opening,
+    OwnApp, Places,
 };
 use domicile_launch::paint::{Paint, Style};
 use domicile_launch::platform::platform;
@@ -314,6 +315,11 @@ fn run() -> Result<ExitCode, String> {
                 println!("{id}");
             }
             Ok(ExitCode::SUCCESS)
+        }
+        Invocation::OpenWith { app, target } => {
+            let command = opening_with(&app, &target, &typed_in()?, &Places::of_this_process())
+                .map_err(|why| why.to_string())?;
+            launched(command, None)
         }
         Invocation::OpenElectron { target, command } => electron_opened(&target, &command),
         Invocation::OpenAsApp {
@@ -668,11 +674,14 @@ fn opened(target: &str, profile: Option<String>, agent: Option<u32>) -> Result<E
             target: target.to_string(),
         }
         .to_string()),
-        // The compositor starts it, as the launcher would: whoever asked,
-        // such as the engine's `xdg-open`, may lack the desktop's
-        // environment.
-        Opening::Run(command) => asked(&Request::Launch { command, agent }),
+        Opening::Run(command) => launched(command, agent),
     }
+}
+
+/// Has the compositor start `command`, as the launcher would: whoever asked,
+/// such as the engine's `xdg-open`, may lack the desktop's environment.
+fn launched(command: Vec<String>, agent: Option<u32>) -> Result<ExitCode, String> {
+    asked(&Request::Launch { command, agent })
 }
 
 /// Hands `url` to the shell page that claims its scheme: true when one took

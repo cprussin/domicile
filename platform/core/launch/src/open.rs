@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use domicile_host::links;
 use domicile_host::uri::{percent_decoded, scheme};
+use domicile_xdg::desktop_entry::installed;
 use domicile_xdg::mime_apps::Handler;
 use domicile_xdg::opening::{file_handler, handler, hands_back, NoOpener};
 pub use domicile_xdg::opening::{Places, DESKTOP};
@@ -76,6 +77,10 @@ pub enum OpenError {
          and it starts held by no agent"
     )]
     OwnAppTakesNoProfileOrAgent { target: String },
+    #[error("no installed application is {id}")]
+    NoSuchApp { id: String },
+    #[error("{id} opens no files, so not {target}")]
+    OpensNoFiles { id: String, target: String },
     #[error("{target} names a page its app does not have")]
     NoSuchPage { target: String },
 }
@@ -178,6 +183,28 @@ pub fn opener(target: &str, here: &Path, places: &Places) -> Result<Option<Strin
         Resolved::Browse(_) | Resolved::OwnApp(_) => None,
         Resolved::Run { id, .. } => Some(id),
     })
+}
+
+/// The argv that opens the file or folder `target`, relative to `here`, with
+/// the application whose desktop file id is `id`, as "Open with" does.
+pub fn opening_with(
+    id: &str,
+    target: &str,
+    here: &Path,
+    places: &Places,
+) -> Result<Vec<String>, OpenError> {
+    let entry = installed(&places.application_dirs())
+        .into_iter()
+        .find(|entry| entry.id == id)
+        .ok_or_else(|| OpenError::NoSuchApp { id: id.to_string() })?;
+    entry
+        .takes_file()
+        .then(|| here.join(target))
+        .and_then(|path| entry.file_command(&path.to_string_lossy(), places.terminal.as_deref()))
+        .ok_or_else(|| OpenError::OpensNoFiles {
+            id: id.to_string(),
+            target: target.to_string(),
+        })
 }
 
 /// Whether a shell page may claim `target`, an address whose scheme is

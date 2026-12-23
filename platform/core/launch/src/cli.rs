@@ -387,6 +387,9 @@ pub enum Invocation {
     /// would run for this, or nothing for a web address. The launcher lists
     /// it first under "Open with".
     Opener { target: String },
+    /// Open the file or folder `target` with the application whose desktop
+    /// file id is `app`, as "Open with" does.
+    OpenWith { app: String, target: String },
     /// Run the installed Electron app `target`, a desktop entry id or a
     /// path, on the engine ([`crate::electron_app`]). `command`, when given,
     /// is the app's own command line, as its entry's `Exec` gave it.
@@ -531,7 +534,7 @@ impl Listing {
 ///   `shell_path` treats a bare word as a path when such a file exists. Use
 ///   `./which-shell` to run a shell with a verb's name.
 /// - Each verb has a closed argument list and takes no flags but `open`'s
-///   `--app`, `--id` and `--reuse`, and `--which`. The running desktop already read its config, so a `--config`
+///   `--app`, `--id` and `--reuse`, `--which` and `--with`. The running desktop already read its config, so a `--config`
 ///   would be silently ignored.
 /// - `--config` may come before or after the shell. Any other flag in a run is
 ///   refused, rather than taken as the shell.
@@ -685,6 +688,17 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                         command: args.collect(),
                     }),
                     Some(extra) => Err(CliError::ExtraToOpen { extra }),
+                }
+            }
+            Verb::Opening if args.peek().is_some_and(|word| word == WITH) => {
+                args.next();
+                let app = args.next().ok_or_else(|| CliError::FlagWithoutValue {
+                    flag: WITH.to_string(),
+                })?;
+                match (args.next(), args.next()) {
+                    (None, _) => Err(CliError::NothingToOpen),
+                    (Some(_), Some(extra)) => Err(CliError::ExtraToOpen { extra }),
+                    (Some(target), None) => Ok(Invocation::OpenWith { app, target }),
                 }
             }
             Verb::Opening if args.peek().is_some_and(|word| word == PROFILE) => {
@@ -1425,6 +1439,9 @@ const JSON: &str = "--json";
 
 /// `open`'s flag for printing what would open it, without opening it.
 const WHICH: &str = "--which";
+
+/// `open`'s flag that names the application to open a file with.
+const WITH: &str = "--with";
 
 /// The config file flag. Matches the compositor's flag in `arguments.rs`,
 /// which receives it.

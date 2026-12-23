@@ -227,6 +227,31 @@
           ]
         },
         {
+          "type": "object",
+          "properties": {
+            "apps": {
+              "description": "The one to open it with first, or every app that opens files when\nnone is for its type.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Opener"
+              }
+            },
+            "known": {
+              "description": "Whether any is for its type.",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "openers"
+            }
+          },
+          "required": [
+            "type",
+            "apps",
+            "known"
+          ]
+        },
+        {
           "description": "Each item was moved to `moved`'s `to`, or is in `failed`.",
           "type": "object",
           "properties": {
@@ -536,6 +561,23 @@
           ]
         },
         {
+          "description": "The apps that open the item at `path`.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "openers"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
           "description": "Moves each trashed item, by its [`TrashedItem::path`], back to where\nit was.",
           "type": "object",
           "properties": {
@@ -673,6 +715,23 @@
       "required": [
         "from",
         "to"
+      ]
+    },
+    "Opener": {
+      "description": "An app that opens a file.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Its desktop file id, which `domicile open --with` takes.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
       ]
     },
     "Query": {

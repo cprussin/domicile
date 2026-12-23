@@ -333,6 +333,10 @@ fn takes(verb: &str) -> Option<Takes> {
                     value: None,
                 },
                 Flag {
+                    name: "--with",
+                    value: Some(Value::Free),
+                },
+                Flag {
                     name: "--agent",
                     value: Some(Value::AgentSession),
                 },

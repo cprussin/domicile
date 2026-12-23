@@ -4,8 +4,9 @@
 use std::io::{stdin, stdout, Error, ErrorKind};
 use std::process::ExitCode;
 
-use domicile_files::service::serve;
+use domicile_files::service::{serve, Desk};
 use domicile_xdg::base_dirs::{home, process_env, BaseDir};
+use domicile_xdg::opening::Places;
 
 fn main() -> ExitCode {
     match run() {
@@ -23,5 +24,9 @@ fn main() -> ExitCode {
 fn run() -> std::io::Result<()> {
     let data = home(BaseDir::Data, &process_env)
         .ok_or_else(|| Error::new(ErrorKind::NotFound, "HOME is not set to a folder"))?;
-    serve(&data.join("Trash"), &mut stdin().lock(), &mut stdout())
+    let desk = Desk {
+        home_trash: data.join("Trash"),
+        places: Places::of_this_process(),
+    };
+    serve(&desk, &mut stdin().lock(), &mut stdout())
 }

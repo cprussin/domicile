@@ -9,6 +9,7 @@ use std::thread::scope;
 use std::time::{Duration, Instant};
 
 use domicile_control::framed_json::{read_message, write_message};
+use domicile_xdg::opening::{openers, Places};
 use rustix::process::getuid;
 use serde_json::Value;
 
@@ -19,7 +20,7 @@ use crate::search::search;
 use crate::transfer::{transfer, Manner, Transferred};
 use crate::trash::{device_of, InTheTrash, Trashes};
 use crate::trouble::FilesError;
-use crate::wire::{Clash, FilesEvent, FilesReply, FilesRequest, Hit, Move, Query};
+use crate::wire::{Clash, FilesEvent, FilesReply, FilesRequest, Hit, Move, Opener, Query};
 
 /// The most a search finds.
 const MOST_FOUND: usize = 2000;
@@ -27,14 +28,16 @@ const MOST_FOUND: usize = 2000;
 /// How often the app hears how far a copy is, or what a search found.
 const TOLD_EVERY: Duration = Duration::from_millis(100);
 
+/// Where the desk keeps what the service reads besides the user's folders.
+pub struct Desk {
+    /// `$XDG_DATA_HOME/Trash`.
+    pub home_trash: PathBuf,
+    /// Its applications.
+    pub places: Places,
+}
+
 /// Answers every request `input` holds, then waits for those under way.
-///
-/// `home_trash` is `$XDG_DATA_HOME/Trash`.
-pub fn serve(
-    home_trash: &Path,
-    input: &mut impl Read,
-    output: &mut (impl Write + Send),
-) -> Result<()> {
+pub fn serve(desk: &Desk, input: &mut impl Read, output: &mut (impl Write + Send)) -> Result<()> {
     let app = App {
         output: Mutex::new(output),
         lost: Mutex::new(Ok(())),
@@ -54,7 +57,7 @@ pub fn serve(
             .then(|| under_way.begin(id));
             let service = Service {
                 app: &app,
-                home_trash,
+                desk,
                 id,
                 stop: stop.unwrap_or_default(),
                 under_way: &under_way,
@@ -123,7 +126,7 @@ impl UnderWay {
 /// What one request is carried out with.
 struct Service<'a, Output> {
     app: &'a App<Output>,
-    home_trash: &'a Path,
+    desk: &'a Desk,
     id: u64,
     /// Whether this request was canceled.
     stop: Arc<AtomicBool>,
@@ -152,7 +155,7 @@ impl<Output: Write> Service<'_, Output> {
                 Ok(FilesReply::Canceled)
             }
             FilesRequest::Trash { paths, at } => {
-                let trashes = trashes(self.home_trash)?;
+                let trashes = trashes(&self.desk.home_trash)?;
                 Ok(moved(paths, |path| trashes.put(path, &at)))
             }
             FilesRequest::ListTrash => {
@@ -160,19 +163,33 @@ impl<Output: Write> Service<'_, Output> {
                     items,
                     unnamed,
                     folders,
-                } = trashes(self.home_trash)?.list()?;
+                } = trashes(&self.desk.home_trash)?.list()?;
                 Ok(FilesReply::Trash {
                     items,
                     unnamed,
                     folders,
                 })
             }
+            FilesRequest::Openers { path } => {
+                let found = openers(&path, &self.desk.places)?;
+                Ok(FilesReply::Openers {
+                    known: found.known,
+                    apps: found
+                        .apps
+                        .into_iter()
+                        .map(|opener| Opener {
+                            id: opener.entry.id,
+                            name: opener.entry.name,
+                        })
+                        .collect(),
+                })
+            }
             FilesRequest::PutBack { paths } => {
-                let trashes = trashes(self.home_trash)?;
+                let trashes = trashes(&self.desk.home_trash)?;
                 Ok(moved(paths, |path| trashes.put_back(path)))
             }
             FilesRequest::Delete { paths } => {
-                let trashes = trashes(self.home_trash)?;
+                let trashes = trashes(&self.desk.home_trash)?;
                 let failed = paths
                     .into_iter()
                     .filter_map(|path| Some(trashes.delete(&path).err()?.about(path)))
@@ -236,7 +253,7 @@ impl<Output: Write> Service<'_, Output> {
             }
             !self.stop.load(Ordering::Relaxed)
         };
-        let trashes = trashes(self.home_trash)?;
+        let trashes = trashes(&self.desk.home_trash)?;
         let Transferred {
             moved,
             replaced,
@@ -283,19 +300,69 @@ mod tests {
 
     use super::*;
 
+    #[test]
+    fn a_file_is_told_with_the_apps_that_open_it() {
+        let data = tempdir().expect("a folder");
+        let write = |path: &str, text: &str| {
+            let path = data.path().join(path);
+            std::fs::create_dir_all(path.parent().expect("a parent")).expect("a folder");
+            std::fs::write(path, text).expect("a file");
+        };
+        write("mime/globs2", "50:image/png:*.png\n");
+        write(
+            "applications/viewer.desktop",
+            "[Desktop Entry]\nType=Application\nName=Viewer\nExec=viewer %f\nMimeType=image/png;\n",
+        );
+        write("a.png", "");
+        let desk = Desk {
+            home_trash: data.path().join("Trash"),
+            places: Places {
+                data_dirs: vec![data.path().to_path_buf()],
+                lists: Vec::new(),
+                terminal: None,
+            },
+        };
+
+        let path = data.path().join("a.png");
+        assert_eq!(
+            replies_on(&desk, &[json!({"id": 1, "type": "openers", "path": path})]),
+            vec![json!({
+                "id": 1,
+                "type": "openers",
+                "apps": [{"id": "viewer.desktop", "name": "Viewer"}],
+                "known": true,
+            })]
+        );
+    }
+
     /// The replies to `requests`, by id.
     fn replies(requests: &[Value]) -> Vec<Value> {
         replies_with(Path::new("/no/such/trash"), requests)
     }
 
     fn replies_with(home_trash: &Path, requests: &[Value]) -> Vec<Value> {
+        replies_on(&bare_desk(home_trash), requests)
+    }
+
+    /// A desk with no applications.
+    fn bare_desk(home_trash: &Path) -> Desk {
+        Desk {
+            home_trash: home_trash.to_path_buf(),
+            places: Places {
+                data_dirs: Vec::new(),
+                lists: Vec::new(),
+                terminal: None,
+            },
+        }
+    }
+
+    fn replies_on(desk: &Desk, requests: &[Value]) -> Vec<Value> {
         let mut input = Vec::new();
         for request in requests {
             write_message(&mut input, request).expect("a Vec takes any write");
         }
         let mut output = Vec::new();
-        serve(home_trash, &mut input.as_slice(), &mut output)
-            .expect("the service ends with its input");
+        serve(desk, &mut input.as_slice(), &mut output).expect("the service ends with its input");
         let mut output = output.as_slice();
         let mut replies: Vec<Value> =
             std::iter::from_fn(|| read_message(&mut output).expect("whole messages")).collect();
@@ -381,7 +448,7 @@ mod tests {
         }
         let mut output = Vec::new();
         serve(
-            Path::new("/no/such/trash"),
+            &bare_desk(Path::new("/no/such/trash")),
             &mut input.as_slice(),
             &mut output,
         )
@@ -494,8 +561,8 @@ mod tests {
         }
         let mut input = Vec::new();
         write_message(&mut input, &json!({"id": 1, "type": "dance"})).expect("a Vec");
-        let why =
-            serve(Path::new("/"), &mut input.as_slice(), &mut Gone).expect_err("no one to answer");
+        let why = serve(&bare_desk(Path::new("/")), &mut input.as_slice(), &mut Gone)
+            .expect_err("no one to answer");
         assert_eq!(why.kind(), std::io::ErrorKind::BrokenPipe);
     }
 }

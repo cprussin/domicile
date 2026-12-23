@@ -93,6 +93,12 @@ export const trashedItemSchema = z.object({
     .transform((value) => value ?? undefined),
 });
 
+/** An app that opens a file. */
+export const openerSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+});
+
 /** Where an item was and where it is. */
 export const moveSchema = z.object({
   from: z.string(),
@@ -115,6 +121,11 @@ export const filesReplySchema = z.union([
     items: z.array(trashedItemSchema),
     type: z.literal("trash"),
     unnamed: z.number().int().min(0).max(4_294_967_295),
+  }),
+  z.object({
+    apps: z.array(openerSchema),
+    known: z.boolean(),
+    type: z.literal("openers"),
   }),
   z.object({
     failed: z.array(failureSchema),

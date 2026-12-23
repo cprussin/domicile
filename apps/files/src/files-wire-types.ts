@@ -64,6 +64,10 @@ export type FilesRequest =
       type: "list_trash";
     }
   | {
+      path: string;
+      type: "openers";
+    }
+  | {
       paths: readonly string[];
       type: "put_back";
     }

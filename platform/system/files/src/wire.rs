@@ -44,6 +44,8 @@ pub enum FilesRequest {
     Trash { paths: Vec<PathBuf>, at: String },
     /// What the trash holds, on every drive.
     ListTrash,
+    /// The apps that open the item at `path`.
+    Openers { path: PathBuf },
     /// Moves each trashed item, by its [`TrashedItem::path`], back to where
     /// it was.
     PutBack { paths: Vec<PathBuf> },
@@ -98,6 +100,13 @@ pub enum FilesReply {
         unnamed: u32,
         /// The folders the items are in, to watch.
         folders: Vec<PathBuf>,
+    },
+    Openers {
+        /// The one to open it with first, or every app that opens files when
+        /// none is for its type.
+        apps: Vec<Opener>,
+        /// Whether any is for its type.
+        known: bool,
     },
     /// Each item was moved to `moved`'s `to`, or is in `failed`.
     Moved {
@@ -159,6 +168,14 @@ pub struct Item {
     /// When its contents last changed, in milliseconds since 1970, if the
     /// drive says.
     pub modified_ms: Option<i64>,
+}
+
+/// An app that opens a file.
+#[derive(Clone, Debug, JsonSchema, PartialEq, Serialize)]
+pub struct Opener {
+    /// Its desktop file id, which `domicile open --with` takes.
+    pub id: String,
+    pub name: String,
 }
 
 /// One thing in the trash.
