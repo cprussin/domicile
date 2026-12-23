@@ -1378,9 +1378,11 @@ describe(createBrowserWindow, () => {
     const { BrowserWindow, ipcMain, say, sent } = setUp();
     void new BrowserWindow().loadURL("https://a.test/").catch(() => undefined);
     sent.length = 0;
-    ipcMain.handle("size", () => ({ size: 1n }));
+    // A BigInt itself is tagged; one a toJSON gives is not.
+    const unsendable = { toJSON: () => 1n };
+    ipcMain.handle("size", () => ({ size: unsendable }));
     ipcMain.on("size", (event: { returnValue: unknown }) => {
-      event.returnValue = 1n;
+      event.returnValue = unsendable;
     });
 
     for (const [invoke, type] of [
