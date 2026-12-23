@@ -367,7 +367,10 @@ impl Auth {
         let redirect_uri = field("redirect_uri");
         // Kept clients are checked too, not only new registrations.
         if !redirectable(redirect_uri)
-            || !client.redirect_uris.iter().any(|uri| uri == redirect_uri)
+            || !client
+                .redirect_uris
+                .iter()
+                .any(|uri| same_place(uri, redirect_uri))
         {
             return Authorized::Refused(format!(
                 "{} asked to go back to an address it didn't register.",
@@ -750,14 +753,31 @@ fn refusal(error: &str, description: &str) -> Value {
 /// computer, at a plain host and port, so the site the dialog names is where
 /// a browser goes. It goes back in a header, so it is printable ASCII.
 fn redirectable(uri: &str) -> bool {
-    let loopback = ["http://localhost", "http://127.0.0.1", "http://[::1]"];
     uri.bytes().all(|byte| byte.is_ascii_graphic())
         && plain(authority(uri))
-        && (uri.starts_with("https://")
-            || loopback.iter().any(|base| {
-                uri.strip_prefix(base)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/']))
-            }))
+        && (uri.starts_with("https://") || on_this_computer(uri))
+}
+
+/// Whether `uri` goes to this computer over http.
+fn on_this_computer(uri: &str) -> bool {
+    ["http://localhost", "http://127.0.0.1", "http://[::1]"]
+        .iter()
+        .any(|base| {
+            uri.strip_prefix(base)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/']))
+        })
+}
+
+/// Whether a client that registered `registered` may go back to `asked`: the
+/// same address, but for the port of one on this computer, which an agent
+/// picks as it runs (RFC 8252, 7.3).
+fn same_place(registered: &str, asked: &str) -> bool {
+    let portless = |uri: &str| uri.replacen(authority(uri), site(uri), 1);
+    if on_this_computer(registered) && on_this_computer(asked) {
+        portless(registered) == portless(asked)
+    } else {
+        registered == asked
+    }
 }
 
 /// Whether `authority` is a host name or address and maybe a port, with
@@ -1473,6 +1493,46 @@ mod tests {
         }
         for port in [":", ":+80", ":80:90", ":65536"] {
             assert!(!plain(&format!("site.example{port}")), "{port}");
+        }
+    }
+
+    #[test]
+    fn a_client_on_this_computer_goes_back_to_any_port() {
+        let mut desk = desk(None);
+        let mut goes_back = |registered: &str, asked: &str| {
+            let client = desk
+                .auth
+                .register(&json!({"redirect_uris": [registered]}))
+                .unwrap()["client_id"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let mut asking = asking(&client);
+            asking.insert("redirect_uri".into(), asked.into());
+            asking.insert("response_type".into(), "none".into());
+            // Sent back for its response type, once its address passes.
+            match desk.auth.authorize(&asking) {
+                Authorized::Redirect(to) => to.starts_with(asked),
+                _ => false,
+            }
+        };
+        for (registered, asked) in [
+            ("http://127.0.0.1/back", "http://127.0.0.1:4567/back"),
+            ("http://127.0.0.1:80/back", "http://127.0.0.1:4567/back"),
+            ("http://localhost:1/back?a=b", "http://localhost/back?a=b"),
+            ("http://[::1]:1/back", "http://[::1]:4567/back"),
+        ] {
+            assert!(goes_back(registered, asked), "{registered} {asked}");
+        }
+        for (registered, asked) in [
+            ("http://127.0.0.1:1/back", "http://127.0.0.1:1/other"),
+            ("http://127.0.0.1:1/back", "http://localhost:1/back"),
+            ("http://127.0.0.1:1/back", "https://127.0.0.1:1/back"),
+            ("https://127.0.0.1:1/back", "https://127.0.0.1:2/back"),
+            ("https://a.example/back", "https://a.example:2/back"),
+            ("https://a.example/back", "http://127.0.0.1:2/back"),
+        ] {
+            assert!(!goes_back(registered, asked), "{registered} {asked}");
         }
     }
 
