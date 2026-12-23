@@ -197,10 +197,9 @@ describe("a shell build", () => {
       await readFile(path.join(out, "shell.js.map"), "utf8"),
     );
     // A `;` ends each of the module's lines, and the CSS's lines map nowhere.
-    expect(
-      String(mappings)
-        .split(";")
-        .findIndex((line) => line !== ""),
-    ).toBe(lines.findIndex((line) => line.includes("boom")));
+    const mapped = String(mappings).split(";");
+    const at = lines.findIndex((line) => line.includes("boom"));
+    expect(mapped).toHaveLength(at + 1);
+    expect(mapped[at]).not.toBe("");
   });
 });

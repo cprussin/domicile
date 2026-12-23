@@ -4,7 +4,8 @@ The [package policy](../PACKAGE-POLICY.md) gate reads what code could do. The
 runtime sandbox makes the running code match: each file of Domicile's own
 packages, and each dependency, runs in its own
 [SES](https://github.com/endojs/endo/tree/master/packages/ses) compartment,
-which gets only what its policy lists.
+which gets only what its policy lists. A shell's page has a sandbox of its
+own: see [The shell page](#the-shell-page).
 
 ## Where it runs
 
@@ -449,6 +450,90 @@ Known differences from plain Bun, besides frozen built-ins:
   `http` request's `path` can't change once it is made; a request head set
   as `_header` for another path or host, or a `Host` header that names
   another host than the URL's, is `{}`.
+
+## The shell page
+
+A shell is one bundle in one page, whose packages share a DOM and React, so
+compartments can't part them. `shellBuild`
+([`platform/sdk/vite/src/sandbox/`](/platform/sdk/vite/src/sandbox/plugin.ts))
+puts its own code ahead of every package's instead, in shells and app modules
+alike:
+
+- **Shared things are frozen.** SES's `lockdown` freezes the language's
+  built-ins, and the sandbox the page's classes and the window's members. A
+  CommonJS module's exports are frozen once it has run.
+- **Powers are checked.** The desktop, `fetch`, sockets, workers, storage and
+  the like are replaced by views that ask who is calling. `powers.ts` lists the
+  window's.
+- **Who is calling** is the package of the innermost frame on the stack, by
+  V8's call sites. The build writes which package each stretch of the bundle
+  came from into its first line, from the source maps. A map a dependency ships
+  is not read, so don't add a plugin that loads them: a package could then name
+  another's file as its own.
+
+What each package gets:
+
+| Use | A tree package | A dependency |
+|---|---|---|
+| The desktop, storage, `<webview>` and frames, most of `navigator` | Yes | No |
+| Starting a program | Those in its `programs` | Those granted, and only through a function it was handed |
+| Opening an address in a window | With `network` | No |
+| `fetch`, `WebSocket`, `EventSource` | Its `endpoints`, with `network` | With `network` granted |
+| The bundle's own files | Yes | Yes |
+| `XMLHttpRequest`, WebRTC, WebTransport | No | No |
+| `window.open`, `documentPictureInPicture`, `fetchLater` | No | No |
+
+- A policy that lists its uses by file grants each to that file alone.
+- A project with no policy, or one that lists only `dependencies`, is the
+  user's own code, and may use anything a window has.
+- Handing on a desktop function lends it, as `onClear={downloads.clear}` does.
+  Where a call takes a program, app, file, command or address, its caller needs
+  the grant too, since the caller chooses which.
+- Opening an app, a file or one of the config's commands needs the desktop
+  alone: none names a program to start.
+- Code no package owns, or a stack too deep to tell, may use nothing.
+- A refused use throws, and logs `domicile-sandbox: refused: …` once.
+
+Not covered here:
+
+- The DOM and React's own state, which every package shares.
+- What the page's elements load: the page's Content-Security-Policy bounds
+  that.
+- A worker, which starts with none of this. Only a tree package may start
+  one, on the bundle's own files.
+- Files and D-Bus: policies don't name them, so every tree package has them.
+- `domicile dev`, and a module built without `shellBuild`.
+
+The security gate reads what the tree's packages use before they merge, so for
+them this is a second check. For a dependency, whose code no review reads, it
+is the only one.
+
+### Whose code is whose
+
+The build decides which package owns each module
+([`module-owners.ts`](/platform/sdk/vite/src/module-owners.ts)):
+
+- A file under `node_modules` belongs to its dependency, which gets only what
+  the tree's packages and the project grant it by name, whatever its own
+  policy says. Domicile's packages have their own policy where the build
+  depends on them, or one of them does.
+- The project is the nearest `package.json` at or above the real path of the
+  build's root.
+- Every `package.json` is a package's, whether it names one or not, so a
+  dependency can't leave its name out to pass as the package above it.
+- A file in the project belongs to the nearest `package.json` above it. One
+  that isn't the project's is a dependency unless a trusted workspace (below)
+  lists it: a package manager may link one in from a cache there.
+- A file a link under the project leads to, as home-manager or stow links a
+  desk config, is the project's as the link is. No package above a link's
+  target is read.
+- Any other file belongs to the nearest named package above it only if a
+  trusted workspace lists that package: the `workspaces` of a `package.json`
+  at or above the project, as a monorepo's, or of the Domicile install the
+  builder builds with. Hidden directories are left out, as bun leaves them. A
+  module's own path never adds a workspace, so anything else, such as a
+  dependency linked in from bun's cache, fails the build.
+- The build fails on a module no package owns.
 
 ## Testing a sandboxed entry
 

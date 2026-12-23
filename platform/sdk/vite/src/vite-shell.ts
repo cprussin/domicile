@@ -21,8 +21,9 @@ import type { Plugin, Rollup } from "vite";
 import { z } from "zod";
 
 import { knownImports } from "./known-imports";
-import type { Link } from "./module-policies";
-import { policiesFile } from "./module-policies";
+import type { Link } from "./module-owners";
+import { moduleOwners } from "./module-owners";
+import { asciiLiteral, prependLines, sandbox } from "./sandbox/plugin";
 import { sharedStyling } from "./shared-styling";
 
 export { noSuchImport } from "./known-imports";
@@ -51,7 +52,7 @@ const cssInTheModule = (): Plugin => ({
     },
   }),
   enforce: "post",
-  generateBundle(_options, bundle) {
+  generateBundle: (_options, bundle) => {
     const styles = stylesIn(bundle);
     if (styles.length === 0) {
       return;
@@ -69,19 +70,11 @@ const cssInTheModule = (): Plugin => ({
       }
     }
     // Prepend so the styles are in place before the shell reads its theme.
-    const install = `${installStyles(styles.map((style) => style.css).join("\n"))}\n`;
-    entry.code = `${install}${entry.code}`;
-    const map = Object.values(bundle).find(
-      ({ fileName }) => fileName === `${entry.fileName}.map`,
+    prependLines(
+      bundle,
+      entry,
+      installStyles(styles.map((style) => style.css).join("\n")),
     );
-    if (map?.type === "asset") {
-      delete bundle[map.fileName];
-      this.emitFile({
-        fileName: map.fileName,
-        source: movedDown(String(map.source), install.split("\n").length - 1),
-        type: "asset",
-      });
-    }
   },
   name: "domicile:css-in-the-module",
 });
@@ -121,38 +114,15 @@ const stylesIn = (bundle: Rollup.OutputBundle) => {
       );
 };
 
-/** The source map `map`, for its module moved down by `lines`. */
-const movedDown = (map: string, lines: number): string => {
-  const { mappings, ...rest } = sourceMap.parse(JSON.parse(map));
-  return JSON.stringify({
-    ...rest,
-    mappings: `${";".repeat(lines)}${mappings}`,
-  });
-};
-
-/** The part of a source map read here: a `;` in `mappings` ends each line. */
-const sourceMap = z.looseObject({ mappings: z.string() });
-
 /** Code that adds `css` to the document as a `<style>`. */
 const installStyles = (css: string): string =>
   [
     "(() => {",
     `  const style = document.createElement("style");`,
-    `  style.textContent = ${asciiString(css)};`,
+    `  style.textContent = ${asciiLiteral(css)};`,
     "  document.head.append(style);",
     "})();",
   ].join("\n");
-
-/**
- * `text` as a JavaScript string literal in ASCII, as the bundler writes the
- * rest of the module.
- */
-const asciiString = (text: string): string =>
-  JSON.stringify(text).replace(
-    /[\u0080-\uffff]/g,
-    (character) =>
-      `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
 
 /** Options for {@link shellBuild}. */
 export type ShellBuild = {
@@ -168,8 +138,8 @@ export type ShellBuild = {
   readonly options?: Options;
   /**
    * Monorepo roots, besides those at or above the build, whose `workspaces`
-   * own the files outside the build that `policies.json` grants: the
-   * builder's Domicile install. See docs/PACKAGE-POLICY.md#at-run-time.
+   * own files outside the build: the builder's Domicile install. See
+   * docs/architecture/RUNTIME-SANDBOX.md#whose-code-is-whose.
    */
   readonly workspaces?: readonly string[];
 };
@@ -208,7 +178,14 @@ export const shellBuild = ({
     knownImports(),
     sharedStyling(),
     cssInTheModule(),
-    policiesFile(readManifest, readLinks, workspaces),
+    sandbox((root) =>
+      moduleOwners(
+        realpathSync(root),
+        readManifest,
+        readLinks,
+        workspaces.map((workspace) => realpathSync(workspace)),
+      ),
+    ),
     allowedFile(),
     ...(options === undefined ? [] : [shellOptions(options)]),
   ],

@@ -1,33 +1,12 @@
-// What each package in a shell's bundle may use, for the runtime loader: every
-// module of the bundle, by the package that owns it, and that package's
-// grants. See docs/PACKAGE-POLICY.md#at-run-time.
+// Which package each module of a shell's bundle belongs to, and what that
+// package may use while it runs. See
+// docs/architecture/RUNTIME-SANDBOX.md#whose-code-is-whose.
 
-import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 import type { Grants } from "@domicile-desktop/sdk/policy-schema";
 import { grantsOf, policySchema } from "@domicile-desktop/sdk/policy-schema";
-import type { Plugin } from "vite";
 import { z } from "zod";
-
-/** The modules of a bundle, by owner, as `policies.json` holds them. */
-export type ModulePolicies = {
-  /**
-   * The modules that are no file: the bundler's own and those a plugin makes
-   * up. No package owns them, and they get nothing.
-   */
-  readonly generated: readonly string[];
-  /**
-   * Each package, by `name@version`: its modules and its grants. The build's
-   * own files that no package names are `.`, with the build root's policy.
-   */
-  readonly packages: Readonly<
-    Record<
-      string,
-      { readonly modules: readonly string[]; readonly policy: Grants }
-    >
-  >;
-};
 
 /** The `package.json` text in a directory, if it has one. */
 export type ReadManifest = (directory: string) => string | undefined;
@@ -38,135 +17,201 @@ export type Link = { readonly target: string; readonly directory: boolean };
 /** The links under a directory, outside `node_modules`, links in links too. */
 export type ReadLinks = (directory: string) => readonly Link[];
 
+/** Who owns a module, and what its package may use while it runs. */
+export type ModuleOwner = {
+  /** Whether no review read its code: a dependency's. */
+  readonly dependency: boolean;
+  /** Whether it is where an install put it, not in another package's own. */
+  readonly installed: boolean;
+  /** `name@version`, or its path where it names none. */
+  readonly key: string;
+  /** The name its importers use. */
+  readonly name: string;
+  readonly root: string;
+  readonly policy: Grants;
+  /**
+   * Whether it may use anything: a user's own code, whose project lists no
+   * policy but its dependencies'.
+   */
+  readonly unlimited: boolean;
+};
+
+/** The owner of the module in a file, by its real path. */
+export type OwnerOf = (file: string) => ModuleOwner;
+
+/** Domicile's own packages on npm, which carry the policies reviewed here. */
+const PUBLISHED = "@domicile-desktop/";
+
 /**
- * The owner and grants of each of `moduleIds`, as a bundler names them.
+ * {@link OwnerOf} for a build at `root`:
  *
- * - A file under `node_modules` belongs to its dependency, which gets nothing,
- *   whatever its own policy says.
  * - The build is the nearest `package.json` at or above `root`'s real path.
+ *   It is the user's own choice to run, even under `node_modules`.
+ * - A file under `node_modules` belongs to its dependency, which gets nothing,
+ *   whatever its own policy says. Domicile's packages have the policy they
+ *   list where the build, or one of them the build has, depends on them by
+ *   name.
  * - Every `package.json` is a package's, whether it names one or not, so a
  *   dependency can't leave its name out to pass as the package above it.
- * - A file in the build belongs to the nearest `package.json` above it. The
- *   build's own files get its policy's grants, keyed by its name or `.`.
- *   Another package's get its grants only if a trusted workspace (below)
- *   lists it, else nothing: it could be a dependency a package manager links
- *   in from a cache in the build. One that names no package is keyed by its
- *   path, as `./cache/x`.
+ * - A file in the build belongs to the nearest `package.json` above it. A
+ *   package that isn't the build's own is a dependency unless a trusted
+ *   workspace (below) lists it: a package manager may link one in from a cache
+ *   in the build. One that names no package is keyed by its path, `./cache/x`.
  * - A file a link under the build leads to, such as a desk config's files
  *   linked into the nix store, is the build's as the link is: a linked file
  *   is `.`, and a file in a linked directory belongs to the nearest package
  *   in that directory, as in the build, or else `.`. Nothing above a link's
  *   target is read, so whatever package holds it there can't take it.
- * - Any other file belongs to the nearest package above it, with its grants,
- *   only if a trusted workspace lists that package: the `workspaces` of a
- *   `package.json` at or above the build, as a monorepo's, or of one of
- *   `workspaces`, as Domicile's own for the builder. Only these are read,
- *   never a manifest a module's own path leads to, so a dependency a package
- *   manager links in from its cache can't list itself.
+ * - Any other file belongs to the nearest package above it only if a trusted
+ *   workspace lists that package: the `workspaces` of a `package.json` at or
+ *   above the build, as a monorepo's, or of one of `workspaces`, as Domicile's
+ *   own for the builder. Only these are read, never a manifest a module's own
+ *   path leads to, so a dependency a package manager links in from its cache
+ *   can't list itself.
  *
- * Throws on a file no package owns.
+ * Throws on a module no package owns.
  */
-export const modulePolicies = (
-  moduleIds: readonly string[],
-  readManifest: ReadManifest,
+export const moduleOwners = (
   root: string,
-  readLinks: ReadLinks = () => [],
-  workspaces: readonly string[] = [],
-  isFile: (file: string) => boolean = path.isAbsolute,
-): ModulePolicies => {
-  const build = buildOf(root, readManifest, readLinks, workspaces);
-  const generated: string[] = [];
-  const packages = new Map<
-    string,
-    { dependency: boolean; root: string; modules: string[]; policy: Grants }
-  >();
-  for (const id of moduleIds) {
-    const file = id.replace(/\?.*$/u, "");
-    if (!isFile(file)) {
-      generated.push(id);
-      continue;
-    }
-    const owner = ownerOf(file, readManifest, build);
-    const known = packages.get(owner.key);
-    if (
-      known !== undefined &&
-      known.root !== owner.root &&
-      !(known.dependency && owner.dependency)
-    ) {
-      throw new Error(
-        `${owner.key} is in both ${known.root} and ${owner.root}`,
-      );
-    }
-    const entry = known ?? {
-      dependency: owner.dependency,
-      modules: [],
-      policy: owner.policy,
-      root: owner.root,
-    };
-    entry.modules.push(path.relative(owner.root, file));
-    packages.set(owner.key, entry);
-  }
-  return {
-    generated: generated.sort(),
-    packages: Object.fromEntries(
-      [...packages]
-        .sort(([a], [b]) => (a < b ? -1 : 1))
-        .map(([key, { modules, policy }]) => [
-          key,
-          { modules: [...new Set(modules)].sort(), policy },
-        ]),
-    ),
-  };
-};
-
-/** Writes `policies.json` beside the module: see {@link modulePolicies}. */
-export const policiesFile = (
   readManifest: ReadManifest,
   readLinks: ReadLinks,
   workspaces: readonly string[],
-): Plugin => {
-  let root: string;
-  return {
-    configResolved(config) {
-      // Vite names modules by their real paths, so the build is its root's.
-      root = realpathSync(config.root);
-    },
-    generateBundle(_options, bundle) {
-      const chunks = Object.values(bundle).flatMap((output) =>
-        output.type === "chunk" ? [output] : [],
-      );
-      // By real path, as a plugin may resolve a module through a link.
-      const moduleIds = chunks.flatMap(({ moduleIds }) => moduleIds).map(real);
-      this.emitFile({
-        fileName: "policies.json",
-        source: `${JSON.stringify(
-          modulePolicies(
-            moduleIds,
-            readManifest,
-            root,
-            readLinks,
-            workspaces.map((workspace) => realpathSync(workspace)),
-            isModuleFile,
-          ),
-          undefined,
-          2,
-        )}\n`,
-        type: "asset",
-      });
-    },
-    name: "domicile:policies-file",
+): OwnerOf => {
+  const build = buildOf(root, readManifest, readLinks, workspaces);
+  const own = manifestIn(build.root, readManifest);
+  const published = publishedFor(build.root, readManifest);
+  const known = new Map<string, ModuleOwner>();
+  const find = (file: string): ModuleOwner => {
+    const dependency = dependencyOf(file);
+    if (dependency !== undefined && dependency.root === build.root) {
+      return {
+        dependency: false,
+        installed: true,
+        key: packageKey(own?.name ?? ".", own?.version),
+        name: own?.name ?? ".",
+        policy: grantsOf(own?.policy ?? {}),
+        root: build.root,
+        unlimited: isUnlimited(own?.policy),
+      };
+    } else if (dependency !== undefined) {
+      const installed = isInstalled(dependency, build.root);
+      const isOurs = installed && published.has(dependency.folder);
+      const manifest = isOurs
+        ? manifestIn(dependency.root, readManifest)
+        : undefined;
+      const text = readManifest(dependency.root);
+      if (text === undefined) {
+        throw new Error(`${dependency.root} has no package.json`);
+      }
+      const { version } = DEPENDENCY.parse(JSON.parse(text));
+      return {
+        dependency: !isOurs,
+        installed,
+        // By its folder, which the install names: a dependency's own name for
+        // itself could be another's.
+        key: installed
+          ? packageKey(dependency.folder, version)
+          : dependency.root,
+        name: dependency.folder,
+        policy: grantsOf(manifest?.policy ?? {}),
+        root: dependency.root,
+        unlimited: false,
+      };
+    }
+    const owner = ownerOf(file, readManifest, build);
+    const isTree =
+      owner.root === build.root ||
+      build.workspaces.some((workspace) => lists(workspace, owner.root));
+    const listed =
+      owner.root === build.root
+        ? own?.policy
+        : manifestIn(owner.root, readManifest)?.policy;
+    return {
+      dependency: !isTree,
+      installed: false,
+      key: owner.key,
+      name: owner.key,
+      policy: owner.policy,
+      root: owner.root,
+      unlimited: isTree && isUnlimited(listed) && isUnlimited(own?.policy),
+    };
+  };
+  return (file) => {
+    const found = known.get(file) ?? find(file);
+    known.set(file, found);
+    return found;
   };
 };
 
-/** A module id's file by its real path, its query kept, if it is a file. */
-const real = (id: string): string => {
-  const [file = id, query] = id.split(/(?=\?)/u, 2);
-  return isModuleFile(file) ? `${realpathSync(file)}${query ?? ""}` : id;
+const isUnlimited = (policy: object | undefined): boolean =>
+  Object.keys(policy ?? {}).every((key) => key === "dependencies");
+
+/** What this reads of a `package.json` to find what it depends on. */
+const DEPENDS = z.object({
+  dependencies: z.record(z.string(), z.string()).optional(),
+  devDependencies: z.record(z.string(), z.string()).optional(),
+  peerDependencies: z.record(z.string(), z.string()).optional(),
+});
+
+/**
+ * Domicile's packages that the project at `root` depends on, or that one of
+ * those does. One only another dependency names could be any package, under
+ * an alias.
+ */
+const publishedFor = (
+  root: string,
+  readManifest: ReadManifest,
+): ReadonlySet<string> => {
+  const found = new Set<string>();
+  const pending = [root];
+  for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
+    const { dependencies, devDependencies, peerDependencies } = DEPENDS.parse(
+      JSON.parse(readManifest(at) ?? "{}"),
+    );
+    const names = Object.keys({
+      ...dependencies,
+      ...peerDependencies,
+      ...(at === root ? devDependencies : {}),
+    });
+    for (const name of names) {
+      if (name.startsWith(PUBLISHED) && !found.has(name)) {
+        found.add(name);
+        const directory = ancestors(root)
+          .map((above) => path.join(above, "node_modules", name))
+          .find((candidate) => readManifest(candidate) !== undefined);
+        if (directory !== undefined) {
+          pending.push(directory);
+        }
+      }
+    }
+  }
+  return found;
 };
 
-/** Whether a module's id names a file. A plugin may make up a path as one. */
-const isModuleFile = (file: string): boolean =>
-  path.isAbsolute(file) && existsSync(file);
+/** A package manager's own store, one folder for each package and version. */
+const STORE = /(?:^|\/)node_modules\/\.(?:bun|pnpm)\/([^/]+)\/node_modules$/u;
+
+/**
+ * Whether an install put `dependency` there: in a `node_modules` of no other
+ * package, or in the folder a store keeps for its name.
+ */
+const isInstalled = (
+  { folder, root }: { readonly folder: string; readonly root: string },
+  build: string,
+): boolean => {
+  const holder = root
+    .slice(0, -folder.length - 1)
+    .split(path.sep)
+    .join("/");
+  const stored = STORE.exec(holder)?.[1];
+  return stored === undefined
+    ? !holder
+        .slice(0, -"/node_modules".length)
+        .split("/")
+        .includes("node_modules") ||
+        ancestors(build).includes(path.dirname(holder))
+    : stored.startsWith(`${folder.replace("/", "+")}@`);
+};
 
 /** What this reads of a `package.json`. */
 const MANIFEST = z.object({
@@ -184,12 +229,8 @@ const DEPENDENCY = z.object({
   version: z.string().nullish(),
 });
 
-/**
- * A module's package: its key, its directory, its grants, and whether it is a
- * dependency, whose copies are one package since none gets anything.
- */
+/** The package of a module in no `node_modules`. */
 type Owner = {
-  readonly dependency: boolean;
   readonly key: string;
   readonly root: string;
   readonly policy: Grants;
@@ -255,26 +296,12 @@ const projectOf = (
   }
 };
 
-/** `file`'s package: see {@link modulePolicies}. */
+/** `file`'s package: see {@link moduleOwners}. */
 const ownerOf = (
   file: string,
   readManifest: ReadManifest,
   build: Build,
 ): Owner => {
-  const dependency = dependencyOf(file);
-  if (dependency !== undefined) {
-    const text = readManifest(dependency.root);
-    if (text === undefined) {
-      throw new Error(`${dependency.root} has no package.json`);
-    }
-    const { name, version } = DEPENDENCY.parse(JSON.parse(text));
-    return {
-      dependency: true,
-      key: packageKey(name ?? dependency.folder, version),
-      policy: {},
-      root: dependency.root,
-    };
-  }
   // A workspace's package first, so most builds never walk their links.
   const workspace = isUnder(file, build.root)
     ? undefined
@@ -292,7 +319,6 @@ const ownerOf = (
       : packageAbove(path.dirname(file), readManifest, within.stop));
   if (holder === undefined || holder.root === build.root) {
     return {
-      dependency: false,
       key:
         holder?.name === undefined
           ? "."
@@ -302,7 +328,6 @@ const ownerOf = (
     };
   }
   return {
-    dependency: false,
     // A `package.json` that names no package is still one, so a dependency
     // can't leave its name out to pass as the package above it.
     key:

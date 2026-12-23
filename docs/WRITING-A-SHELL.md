@@ -247,6 +247,43 @@ the severity you logged them. `logger("name")` from
 ([A shell's logs](LOGGING.md#a-shells-logs)). Invalid calls (an empty argv, a keycode of zero, a malformed chord)
 throw, because they are bugs in the page.
 
+### Dependencies and what they may use
+
+A shell built by `domicile` or `shellBuild` runs its npm dependencies without
+the desktop, the network or what the shell stored, so a bad update of one
+can't use them. Your own code gets everything. A refused use throws, and the
+console says which package wanted what:
+
+```
+domicile-sandbox: refused: some-weather@2.1.0 uses network fetch
+```
+
+Grant a dependency the network by name, in your `package.json`:
+
+```json
+{
+  "dependencies": { "some-weather": "2.1.0" },
+  "policy": {
+    "dependencies": {
+      "some-weather": { "network": { "why": "Fetches the forecast." } }
+    }
+  }
+}
+```
+
+- A dependency has the network through `fetch`, `WebSocket` and
+  `EventSource`. `XMLHttpRequest`, WebRTC and `window.open` are refused.
+- To let one use the desktop, call the desktop yourself and pass it what it
+  needs, or a function that does the one thing.
+- List more than `dependencies` in your policy, and your own code is held to
+  [it](PACKAGE-POLICY.md) too.
+- The page's built-ins are frozen: a polyfill that writes to
+  `Array.prototype` throws.
+- `domicile dev` doesn't sandbox, so try the built shell before you ship it.
+
+How it works:
+[The shell page](architecture/RUNTIME-SANDBOX.md#the-shell-page).
+
 ## With React
 
 `@domicile-desktop/sdk-react`, on npm, mounts a React shell and follows the

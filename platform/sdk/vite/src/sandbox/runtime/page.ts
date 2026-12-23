@@ -1,0 +1,70 @@
+// Runs before any package's code in a shell's page: makes what the packages
+// share safe to share, and gives each what its policy grants. See
+// docs/architecture/RUNTIME-SANDBOX.md#the-shell-page.
+
+import "ses";
+
+import type { Attribution, Unit } from "../attribution";
+import { refusing } from "./check";
+import { checkedDesktop } from "./desktop";
+import type { Asked } from "./frames";
+import { askInJsx, guardFrames } from "./frames";
+import { givePowers } from "./globals";
+import { runningUnit, sitesOnStack } from "./who";
+import {
+  freezePage,
+  giveOnWindow,
+  keepFromDependencies,
+  takePowers,
+} from "./window";
+
+/** Put before the bundle's code by the build: see `attribution.ts`. */
+declare const __DOMICILE_ATTRIBUTION__: Attribution;
+
+const base = import.meta.url.slice(0, import.meta.url.lastIndexOf("/") + 1);
+
+const who = (): Unit =>
+  runningUnit(sitesOnStack(), __DOMICILE_ATTRIBUTION__, base);
+
+const { error } = console;
+const check = refusing((line) => {
+  error(line);
+});
+
+const powers = takePowers();
+const asked: Asked = new Set();
+guardFrames(asked, who, check);
+
+// biome-ignore lint/correctness/noUndeclaredVariables: a global of ses, imported above
+lockdown({
+  consoleTaming: "unsafe",
+  errorTaming: "unsafe",
+  errorTrapping: "none",
+  // The page's own policy refuses every `eval`.
+  evalTaming: "unsafe-eval",
+  localeTaming: "unsafe",
+  overrideTaming: "moderate",
+  regExpTaming: "unsafe",
+  reporting: "none",
+  stackFiltering: "verbose",
+});
+
+// Last, as freezing reads the window's members.
+keepFromDependencies(who, check);
+givePowers(giveOnWindow, powers, new URL("/", base).href, who, check);
+freezePage();
+
+/** `main`, a module's `Shell` or an app's `main`, given a checked desktop. */
+export const entering = (main: unknown): unknown =>
+  typeof main === "function"
+    ? (root: unknown, desktop: object) =>
+        main(root, checkedDesktop(desktop, who, check))
+    : main;
+
+/** A JSX factory that asks, for its caller, for each frame it makes. */
+export const askingJsx =
+  (jsx: (type: unknown, props: unknown, ...rest: unknown[]) => unknown) =>
+  (type: unknown, props: unknown, ...rest: unknown[]): unknown => {
+    askInJsx(type, props, asked, who, check);
+    return jsx(type, props, ...rest);
+  };

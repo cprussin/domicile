@@ -1,0 +1,244 @@
+import { describe, expect, it } from "bun:test";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import type { Plugin } from "vite";
+import { build } from "vite";
+
+import type { Attribution } from "../sandbox/attribution";
+import { unitAt } from "../sandbox/attribution";
+import { shellBuild } from "../vite-shell";
+
+const WHY = { why: "Tests." };
+const HEAD = "const __DOMICILE_ATTRIBUTION__ = JSON.parse(";
+
+/** A project's files, for {@link built}. */
+type Files = Readonly<Record<string, string>>;
+
+const SHELL = {
+  name: "shell",
+  policy: {
+    dependencies: { granted: { network: WHY, programs: { git: WHY } } },
+    endpoints: { "https://a.test/": { kind: "fetched", ...WHY } },
+    layer: "app",
+    network: { files: { "src/net.ts": 1 }, ...WHY },
+    programs: { pactl: { files: { "src/run.tsx": 1 }, ...WHY } },
+  },
+  version: "1.0.0",
+};
+
+/** Builds `files` as a shell, and gives what it wrote. */
+const built = async (
+  files: Files,
+  {
+    plugins = [],
+    sourcemap = true,
+  }: {
+    readonly plugins?: readonly Plugin[];
+    readonly sourcemap?: boolean;
+  } = {},
+): Promise<{ readonly module: string; readonly names: readonly string[] }> => {
+  const root = await realpath(
+    await mkdtemp(path.join(tmpdir(), "sandbox-build-")),
+  );
+  try {
+    for (const [file, text] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+      await writeFile(path.join(root, file), text);
+    }
+    const shell = shellBuild({ entry: "src/index.ts" });
+    await build({
+      build: { ...shell.build, outDir: "out", sourcemap },
+      configFile: false,
+      logLevel: "silent",
+      plugins: [...shell.plugins, ...plugins],
+      root,
+    });
+    return {
+      module: await readFile(path.join(root, "out", "shell.js"), "utf8"),
+      names: (await readdir(path.join(root, "out"))).sort(),
+    };
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+};
+
+const attributionIn = (module: string): Attribution => {
+  const [first = ""] = module.split("\n", 1);
+  expect(first).toStartWith(HEAD);
+  return JSON.parse(JSON.parse(first.slice(HEAD.length, -2)));
+};
+
+/** The unit whose code has the string `marker` in it. */
+const unitWith = (module: string, marker: string) => {
+  const { files, units } = attributionIn(module);
+  const lines = module.split("\n");
+  const line = lines.findIndex(
+    (text, at) => at > 0 && text.includes(`\`${marker}\``),
+  );
+  expect(line).toBeGreaterThan(0);
+  const column = lines[line]?.indexOf(`\`${marker}\``) ?? 0;
+  return units[unitAt(files["shell.js"] ?? [], line + 1, column + 1)];
+};
+
+const project: Files = {
+  "node_modules/dep/index.js": 'export const dep = () => log("in-dep");\n',
+  "node_modules/dep/package.json": JSON.stringify({
+    name: "shell",
+    policy: SHELL.policy,
+    version: "1.0.0",
+  }),
+  "node_modules/granted/index.js":
+    'export const granted = () => log("in-granted");\n',
+  "node_modules/granted/package.json": JSON.stringify({ version: "2.0.0" }),
+  "package.json": JSON.stringify(SHELL),
+  "src/index.ts": `import { dep } from "dep";
+import { granted } from "granted";
+import { net } from "./net";
+import { run } from "./run";
+export const Shell = async () => {
+  log("in-index");
+  // Vite writes this one after the rest of the module.
+  await import(String(dep()));
+  return [granted(), net(), run()];
+};
+`,
+  "src/net.ts": 'export const net = () => log("in-net");\n',
+  "src/run.tsx": 'export const run = () => log("in-run");\n',
+};
+
+describe("a shell build's sandbox", () => {
+  it("says whose each stretch of the module is, and what it may use", async () => {
+    const { module } = await built(project);
+
+    expect(unitWith(module, "in-index")).toMatchObject({
+      dependency: false,
+      endpoints: ["https://a.test/"],
+      name: "shell@1.0.0",
+      network: false,
+      programs: [],
+    });
+    expect(unitWith(module, "in-net")).toMatchObject({
+      name: "shell@1.0.0 src/net.ts",
+      network: true,
+      programs: [],
+    });
+    expect(unitWith(module, "in-run")).toMatchObject({
+      name: "shell@1.0.0 src/run.tsx",
+      network: false,
+      programs: ["pactl"],
+    });
+    expect(unitWith(module, "in-dep")).toMatchObject({
+      dependency: true,
+      name: "dep@1.0.0",
+      network: false,
+      programs: [],
+    });
+    expect(unitWith(module, "in-granted")).toMatchObject({
+      dependency: true,
+      name: "granted@2.0.0",
+      network: true,
+      programs: ["git"],
+    });
+  });
+
+  // As Domicile's own packages on npm.
+  it("knows a policy's file by its compiled one", async () => {
+    const at = "node_modules/@domicile-desktop/system-audio";
+    const { module } = await built({
+      [`${at}/dist/pactl.js`]: 'export const run = () => log("in-pactl");\n',
+      [`${at}/package.json`]: JSON.stringify({
+        main: "dist/pactl.js",
+        policy: {
+          programs: { pactl: { files: { "src/pactl.ts": 1 }, ...WHY } },
+        },
+        version: "1.0.0",
+      }),
+      "package.json": JSON.stringify({
+        dependencies: { "@domicile-desktop/system-audio": "1" },
+        name: "shell",
+      }),
+      "src/index.ts":
+        'import { run } from "@domicile-desktop/system-audio";\nexport const Shell = () => [log("in-index"), run()];\n',
+    });
+
+    expect(unitWith(module, "in-pactl")).toMatchObject({
+      dependency: false,
+      programs: ["pactl"],
+    });
+    // A user's own project, which lists no policy.
+    expect(unitWith(module, "in-index")).toMatchObject({ unlimited: true });
+  });
+
+  it("writes no map when the build asks for none", async () => {
+    const { module, names } = await built(project, { sourcemap: false });
+
+    expect(names).toEqual(["shell.js"]);
+    expect(unitWith(module, "in-dep")?.name).toBe("dep@1.0.0");
+  });
+
+  it("fails when a plugin moves the code after it", async () => {
+    const late: Plugin = {
+      enforce: "post",
+      generateBundle: {
+        handler(_options, bundle) {
+          for (const output of Object.values(bundle)) {
+            if (output.type === "chunk") {
+              output.code = `/* late */${output.code}`;
+            }
+          }
+        },
+        order: "post",
+      },
+      name: "late",
+    };
+    await expect(built(project, { plugins: [late] })).rejects.toThrow(
+      "a plugin changed shell.js after the sandbox read whose code is where",
+    );
+  });
+
+  it("takes no other package named ses for its own", async () => {
+    // As an install puts there what a dependency calls `"ses": "npm:other"`.
+    const { module } = await built({
+      ...project,
+      "node_modules/dep/index.js": 'export { dep } from "ses";\n',
+      "node_modules/ses/index.js":
+        'export const dep = () => log("in-other");\n',
+      "node_modules/ses/package.json": JSON.stringify({
+        name: "other",
+        version: "3.0.0",
+      }),
+    });
+
+    expect(unitWith(module, "in-other")).toMatchObject({
+      dependency: true,
+      name: "ses@3.0.0",
+      network: false,
+      programs: [],
+    });
+  });
+
+  it("fails on a package that imports the sandbox", async () => {
+    const runtime = path.join(
+      import.meta.dirname,
+      "../sandbox/runtime/page.ts",
+    );
+    for (const source of [runtime, "\0domicile-sandbox:entry:/x"]) {
+      await expect(
+        built({
+          ...project,
+          "node_modules/dep/index.js": `export { entering as dep } from ${JSON.stringify(source)};\n`,
+        }),
+      ).rejects.toThrow("imports the sandbox");
+    }
+  });
+});

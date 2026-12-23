@@ -55,6 +55,12 @@ Reading the clipboard's history, recording the screen or starting any program no
 ### Describe a desktop, and get it
 Tell the assistant what you want your desktop to look like. It writes one, tests it out of sight, and shows it to you with your windows still open. Then type what to change on its card. Settings lists the ones you made, to go back to later. [Making a desktop](ASSISTANT.md#making-a-desktop)
 - `"installs": false` under `domicile` in a shell's `package.json` stops its build from installing anything. [Packaging](SHELL-PACKAGING.md#distributing)
+### A shell's dependencies run with only what you grant
+An npm dependency in your shell can no longer use the desktop, the network or what your shell stored, so a bad update of one can't either. Your own code still can.
+- Grant a dependency the network by name in your `package.json`'s `policy`.
+- The page's built-ins are frozen, so a polyfill that writes to them throws.
+- A module `shellBuild` or `domicile` builds is sandboxed. `domicile dev` isn't.
+[Dependencies and what they may use](WRITING-A-SHELL.md#dependencies-and-what-they-may-use) · [The shell page](architecture/RUNTIME-SANDBOX.md#the-shell-page)
 ### Lock screens
 - **Breaking:** a lock screen no longer gets the keys that type the passphrase; Domicile takes them. Draw it from `session.passphraseLength` and `session.checkingPassphrase`, or `usePassphrase()` in React, and call `session.unlock()` to offer it. [Drawing the lock screen](SHELL-IDLE-AND-LOCK.md#drawing-the-lock-screen)
 ### The `domicile` command

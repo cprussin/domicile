@@ -1,0 +1,388 @@
+// Builds a shell's or an app's module so each package in it runs with only
+// what its policy grants. See
+// docs/architecture/RUNTIME-SANDBOX.md#the-shell-page.
+
+import { existsSync, realpathSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import type { Plugin, Rollup } from "vite";
+
+import type { ModuleOwner, OwnerOf } from "../module-owners";
+import type { Attribution, Unit } from "./attribution";
+import { NO_UNIT, SANDBOX_UNIT } from "./attribution";
+import { stretchesOf } from "./stretches";
+
+const PREFIX = "\0domicile-sandbox:";
+const ENTRY = `${PREFIX}entry:`;
+const JSX = `${PREFIX}jsx:`;
+
+/** The page's side, whose file ends as this one's does: `dist/` holds `.js`. */
+const RUNTIME = path.join(
+  import.meta.dirname,
+  "runtime",
+  `page${path.extname(import.meta.filename)}`,
+);
+const OWN = `${import.meta.dirname}${path.sep}`;
+
+/** The one `ses` the page's side imports. A dependency may install another. */
+const SES = `${path.dirname(
+  realpathSync(fileURLToPath(import.meta.resolve("ses/package.json"))),
+)}${path.sep}`;
+
+/** The bundler's own module, with how it runs a CommonJS one. */
+const BUNDLER_RUNTIME = "\0rolldown/runtime.js";
+
+const JSX_MODULES: ReadonlySet<string> = new Set([
+  "react/jsx-dev-runtime",
+  "react/jsx-runtime",
+]);
+
+/** Each unit's identity, with who owns it. */
+type Known = { readonly file: string; readonly owner: ModuleOwner };
+
+export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
+  let ownerOf: OwnerOf;
+  const units = new Map<string, { index: number; known: Known }>();
+  let keepsMaps = true;
+  /** Each file's code as its attribution has it. */
+  let written: ReadonlyMap<string, string> = new Map();
+
+  /** The index of the unit `id`'s code runs as. */
+  const unitOf = (id: string): number => {
+    const file = realFile(fileOf(id));
+    if (id.startsWith("\0") || file.startsWith(OWN) || file.startsWith(SES)) {
+      return SANDBOX_UNIT;
+    } else if (!(path.isAbsolute(file) && existsSync(file))) {
+      // One a plugin makes up.
+      return NO_UNIT;
+    }
+    const owner = ownerOf(file);
+    // By folder too, as a copy elsewhere could take a package's name.
+    const key = `${owner.root}\0${unitName({ file, owner })}`;
+    const known = units.get(key) ?? {
+      index: units.size,
+      known: { file, owner },
+    };
+    units.set(key, known);
+    return known.index;
+  };
+
+  return {
+    buildStart() {
+      units.clear();
+    },
+    configResolved(config) {
+      ownerOf = owners(config.root);
+    },
+    enforce: "post",
+    generateBundle: {
+      handler({ dir }, bundle) {
+        const chunks = Object.values(bundle).flatMap((output) =>
+          output.type === "chunk" ? [output] : [],
+        );
+        const files = Object.fromEntries(
+          chunks.map((chunk) => [
+            chunk.fileName,
+            stretchesOf(
+              mappingsOf(chunk),
+              sourceUnits(chunk, dir ?? "", unitOf),
+            ),
+          ]),
+        );
+        const holder = chunks.find(({ moduleIds }) =>
+          moduleIds.includes(RUNTIME),
+        );
+        if (holder === undefined) {
+          this.error("domicile-sandbox: the bundle has no sandbox in it");
+        }
+        // Beside the entry, where the page finds each file by its address.
+        if (path.dirname(holder.fileName) !== ".") {
+          this.error(
+            `domicile-sandbox: ${holder.fileName} is not beside the entry`,
+          );
+        }
+        const attribution: Attribution = {
+          files: {
+            ...files,
+            // One line further down, for the line this adds.
+            [holder.fileName]: (files[holder.fileName] ?? []).map(
+              (field, at) => (at % 3 === 0 ? field + 1 : field),
+            ),
+          },
+          units: unitsOf([...units.values()].map(({ known }) => known)),
+        };
+        prependLines(
+          bundle,
+          holder,
+          `const __DOMICILE_ATTRIBUTION__ = JSON.parse(${asciiLiteral(JSON.stringify(attribution))});`,
+        );
+        written = new Map(chunks.map(({ code, fileName }) => [fileName, code]));
+        if (!keepsMaps) {
+          for (const { fileName } of chunks) {
+            const map = `${fileName}.map`;
+            delete bundle[map];
+          }
+        }
+      },
+      // After the plugins that change the code, whose columns this reads.
+      order: "post",
+    },
+    load(id) {
+      if (id.startsWith(ENTRY)) {
+        const entry = JSON.stringify(id.slice(ENTRY.length));
+        return [
+          // First, so it runs before any package's code.
+          `import { entering } from ${JSON.stringify(RUNTIME)};`,
+          `import * as entry from ${entry};`,
+          `export * from ${entry};`,
+          // A name written out wins over the same one from \`export *\`.
+          `export const Shell = entering(Reflect.get(entry, "Shell"));`,
+          `export const main = entering(Reflect.get(entry, "main"));`,
+        ].join("\n");
+      } else if (id.startsWith(JSX)) {
+        const real = JSON.stringify(id.slice(JSX.length));
+        return [
+          `import { askingJsx } from ${JSON.stringify(RUNTIME)};`,
+          `import * as real from ${real};`,
+          `export const Fragment = real.Fragment;`,
+          ...(id.endsWith("jsx-dev-runtime.js")
+            ? [`export const jsxDEV = askingJsx(real.jsxDEV);`]
+            : [
+                `export const jsx = askingJsx(real.jsx);`,
+                `export const jsxs = askingJsx(real.jsxs);`,
+              ]),
+        ].join("\n");
+      } else {
+        return null;
+      }
+    },
+    name: "domicile:sandbox",
+    outputOptions(options) {
+      // The maps say whose code is where, so there are always some.
+      keepsMaps =
+        options.sourcemap !== undefined && options.sourcemap !== false;
+      return keepsMaps ? options : { ...options, sourcemap: "hidden" };
+    },
+    resolveId: {
+      async handler(source, importer, options) {
+        if (importer === undefined) {
+          const entry = await this.resolve(source, undefined, {
+            ...options,
+            skipSelf: true,
+          });
+          return entry === null ? null : `${ENTRY}${entry.id}`;
+        } else if (
+          source.startsWith(PREFIX) ||
+          (fileOf(
+            path.resolve(path.dirname(fileOf(importer)), source),
+          ).startsWith(OWN) &&
+            unitOf(importer) !== SANDBOX_UNIT)
+        ) {
+          return this.error(`${importer} imports the sandbox: ${source}`);
+        } else if (JSX_MODULES.has(source) && !importer.startsWith(JSX)) {
+          const real = await this.resolve(source, importer, {
+            ...options,
+            skipSelf: true,
+          });
+          // Another plugin may have come back here for it.
+          return real === null || real.id.startsWith(JSX)
+            ? real
+            : `${JSX}${real.id}`;
+        } else {
+          return null;
+        }
+      },
+      order: "pre",
+    },
+    transform: (code, id) =>
+      id === BUNDLER_RUNTIME
+        ? { code: withFrozenExports(code), map: null }
+        : null,
+    writeBundle(_options, bundle) {
+      for (const output of Object.values(bundle)) {
+        if (
+          output.type === "chunk" &&
+          written.get(output.fileName) !== output.code
+        ) {
+          this.error(
+            `domicile-sandbox: a plugin changed ${output.fileName} after the sandbox read whose code is where`,
+          );
+        }
+      }
+    },
+  };
+};
+
+/**
+ * The bundler's runtime, with each CommonJS module's exports frozen once it
+ * has run: every package that imports one shares the same object.
+ */
+const withFrozenExports = (runtime: string): string => {
+  const renamed = runtime.replaceAll(
+    /export var (__commonJS(?:Min)?)\b/gu,
+    "var $1$open",
+  );
+  if (renamed.split("$open").length !== 3) {
+    throw new Error(
+      "domicile-sandbox: the bundler runs a CommonJS module another way",
+    );
+  }
+  return `${renamed}
+var $frozen = (run) => (exports, module, ...rest) => {
+  run(exports, module, ...rest);
+  Object.freeze(module.exports);
+};
+export var __commonJS = (modules, module) =>
+  __commonJS$open(
+    Object.fromEntries(
+      Object.entries(modules).map(([name, run]) => [name, $frozen(run)]),
+    ),
+    module,
+  );
+export var __commonJSMin = (run, module) =>
+  __commonJSMin$open($frozen(run), module);
+`;
+};
+
+/** Adds whole lines of `code` over a chunk's own, and to its map. */
+export const prependLines = (
+  bundle: Rollup.OutputBundle,
+  chunk: Rollup.OutputChunk,
+  code: string,
+) => {
+  const lines = ";".repeat(code.split("\n").length);
+  chunk.code = `${code}\n${chunk.code}`;
+  if (chunk.map !== null) {
+    chunk.map.mappings = `${lines}${chunk.map.mappings}`;
+  }
+  const name = `${chunk.fileName}.map`;
+  const map = bundle[name];
+  if (map?.type === "asset") {
+    // The file's own copy, which the build has already written out.
+    map.source = String(map.source).replace(
+      /"mappings":"/u,
+      `"mappings":"${lines}`,
+    );
+  }
+};
+
+const mappingsOf = ({ fileName, map }: Rollup.OutputChunk): string => {
+  if (map === null) {
+    throw new Error(
+      `domicile-sandbox: ${fileName} has no source map, which says whose code is where`,
+    );
+  }
+  return map.mappings;
+};
+
+/** The unit of each source of `chunk`'s map, by its index there. */
+const sourceUnits = (
+  { fileName, map, moduleIds }: Rollup.OutputChunk,
+  directory: string,
+  unitOf: (id: string) => number,
+): readonly number[] => {
+  const modules = new Map(moduleIds.map((id) => [fileOf(id), id]));
+  const at = path.dirname(path.join(directory, fileName));
+  return (map?.sources ?? []).map((source) => {
+    if (source === null) {
+      return NO_UNIT;
+    } else if (source.includes("\0")) {
+      return SANDBOX_UNIT;
+    }
+    // Only a module of the chunk: a map a dependency ships names what it likes.
+    const id = modules.get(path.resolve(at, source));
+    return id === undefined ? NO_UNIT : unitOf(id);
+  });
+};
+
+/** Each unit as the page reads it. */
+const unitsOf = (known: readonly Known[]): readonly Unit[] => {
+  const granted = known.flatMap(({ owner }) =>
+    owner.dependency ? [] : [owner.policy.dependencies ?? {}],
+  );
+  return known.map(({ file, owner }) => {
+    if (owner.dependency) {
+      const grants = owner.installed
+        ? granted.flatMap((names) =>
+            Object.hasOwn(names, owner.name) ? [names[owner.name]] : [],
+          )
+        : [];
+      return {
+        dependency: true,
+        endpoints: [],
+        name: owner.key,
+        network: grants.some((grant) => grant?.network !== undefined),
+        programs: [
+          ...new Set(
+            grants.flatMap((grant) => Object.keys(grant?.programs ?? {})),
+          ),
+        ],
+        renderer: owner.installed && owner.name === "react-dom",
+        unlimited: false,
+      };
+    }
+    const { policy } = owner;
+    const lists = ({ files }: { readonly files: object }) =>
+      isListed(files, { file, owner });
+    return {
+      dependency: false,
+      endpoints: Object.entries(policy.endpoints ?? {}).flatMap(
+        ([endpoint, { files, kind }]) =>
+          kind === "fetched" && (files === undefined || lists({ files }))
+            ? [endpoint]
+            : [],
+      ),
+      name: unitName({ file, owner }),
+      network: policy.network !== undefined && lists(policy.network),
+      programs: Object.entries(policy.programs ?? {}).flatMap(
+        ([program, entry]) => (lists(entry) ? [program] : []),
+      ),
+      renderer: false,
+      unlimited: owner.unlimited,
+    };
+  });
+};
+
+/**
+ * A unit's name: its package, and the file too where the package's policy
+ * names files, since what it grants one it doesn't grant the next.
+ */
+const unitName = ({ file, owner }: Known): string => {
+  const { network, programs } = owner.policy;
+  const named = [network, ...Object.values(programs ?? {})].some(
+    (entry) => entry !== undefined && isListed(entry.files, { file, owner }),
+  );
+  return !owner.dependency && named
+    ? `${owner.key} ${pathIn({ file, owner })}`
+    : owner.key;
+};
+
+const pathIn = ({ file, owner }: Known): string =>
+  path.relative(owner.root, file).split(path.sep).join("/");
+
+/**
+ * Whether a policy's `files` name a unit's: by its own path, or by its
+ * source's where the package ships the compiled `dist/`.
+ */
+const isListed = (files: object, known: Known): boolean => {
+  const at = pathIn(known);
+  const source = at.replace(/^dist\/(.*)\.js$/u, "src/$1");
+  return [at, `${source}.ts`, `${source}.tsx`].some((name) =>
+    Object.hasOwn(files, name),
+  );
+};
+
+const fileOf = (id: string): string => id.replace(/\?.*$/u, "");
+
+/** `file`'s real path, as a plugin may resolve a module through a link. */
+const realFile = (file: string): string =>
+  existsSync(file) ? realpathSync(file) : file;
+
+/** `text` as a JavaScript string literal in ASCII. */
+export const asciiLiteral = (text: string): string =>
+  JSON.stringify(text).replace(
+    /[\u0080-\uffff]/g,
+    (character) =>
+      `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );

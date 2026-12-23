@@ -228,8 +228,6 @@ It also writes, beside the module:
 
 - `options.json`, which the Settings app draws your
   [options](WRITING-A-SHELL.md#options) from.
-- `policies.json`: each bundled module's package and what that package may use
-  ([Package policy](PACKAGE-POLICY.md#at-run-time)).
 - `package.json`, if yours names [origins](#network).
 
 `base: "./"` is yours to set: it makes emitted URLs relative to Domicile's
@@ -238,6 +236,10 @@ document. `outDir` is up to you.
 `domicile`'s builder sets all of these itself, and resolves
 `@domicile-desktop/*` and React from the running Domicile. A standalone build
 bundles its own copies.
+
+`shellBuild` also gives each package in the module only what it was granted
+([Dependencies and what they may use](WRITING-A-SHELL.md#dependencies-and-what-they-may-use)).
+A module built without it runs whole, with every power.
 
 Other rules:
 
