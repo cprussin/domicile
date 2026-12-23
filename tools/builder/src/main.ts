@@ -125,11 +125,24 @@ const keyOf = (
       ...settingsOf(project, readdirSync(project)).map(
         (file) => [file, readFile(file) ?? ""] as const,
       ),
+      ...assetsOf(project),
     ]),
     readFile(path.join(installer ?? project, "bun.lock")) ?? "",
     domicile,
     readFile(versionFileOf(domicile)) ?? "",
   );
+
+/** The files of `project` that a build copies as they are, with their bytes. */
+const assetsOf = (project: string): readonly (readonly [string, string])[] => {
+  const assets = path.join(project, "public");
+  return existsSync(assets)
+    ? readdirSync(assets, { encoding: "utf8", recursive: true })
+        .map((name) => path.join(assets, name))
+        .filter((file) => statSync(file).isFile())
+        // A character for each byte, so any change to one reads as a change.
+        .map((file) => [file, readFileSync(file, "latin1")])
+    : [];
+};
 
 /**
  * What names the commit an install was built from, beside its workspace
