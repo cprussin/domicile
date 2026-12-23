@@ -250,7 +250,7 @@ std::string RefOf(const TargetElement& element) {
 std::optional<TargetElement> ElementFor(std::string_view ref) {
   const std::vector<std::string_view> parts = base::SplitStringPiece(
       ref, ":", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
-  if (parts.size() > 2) {
+  if (parts.empty() || parts.size() > 2) {
     return std::nullopt;
   }
   const std::optional<int32_t> node = IdFrom(parts.back());

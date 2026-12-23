@@ -2715,6 +2715,7 @@ TEST_F(ElectronAppTest, AnAppThatGoesCancelsItsSignInsAndRefusesCertificates) {
 TEST_F(ElectronAppTest, AWindowThatClosesDropsItsPagesQuestions) {
   Hello();
   app_->Take(kOpenOwn);
+  app_->Take(R"({"type":"permission_handler","session":"","handle":true})");
   ElectronSession& session = *desk_.sessions.at("10");
   std::optional<bool> granted;
   std::optional<ElectronLoginAnswer> login;

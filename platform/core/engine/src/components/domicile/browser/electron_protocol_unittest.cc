@@ -596,7 +596,7 @@ TEST(ElectronProtocolTest, OpenWindowMayGiveItsPageNode) {
             "open_window: `node.integration` is not true or false");
   EXPECT_EQ(WhyRefused(R"({"type":"open_window","window":1,)"
                        R"("url":"file:///a/","node":{"preloads":["/app/a.js","p.js"]}})"),
-            "\"node\"'s \"preload\" must be an absolute path");
+            "\"node\"'s \"preloads\" must be absolute paths");
   EXPECT_EQ(WhyRefused(R"({"type":"open_window","window":1,)"
                        R"("url":"file:///a/","node":{"env":{"A":1}}})"),
             "open_window: `node.env[A]` is not a string");
