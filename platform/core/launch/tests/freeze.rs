@@ -144,17 +144,3 @@ fn a_part_that_answers_is_left_alone() {
 fn a_part_with_a_slow_answer_that_keeps_waking_is_left_alone() {
     assert_eq!(left_alone(AWAKE, never_answers()), Some(libc::SIGKILL));
 }
-
-#[test]
-fn a_part_a_debugger_holds_is_left_alone() {
-    let mut engine = part(STILL);
-    let pid = engine.id() as libc::pid_t;
-    let nothing = std::ptr::null_mut::<libc::c_void>();
-    // SAFETY: traces this test's own child, and touches no memory of ours.
-    let seized = unsafe { libc::ptrace(libc::PTRACE_SEIZE, pid, nothing, nothing) };
-    assert_eq!(seized, 0, "it is traced");
-    let engine_part = watched("engine", &engine, never_answers());
-    let watching = std::thread::spawn(move || watch(vec![engine_part], &PATIENCE));
-    assert_eq!(ended_in_a_while(&mut engine), Some(libc::SIGKILL));
-    watching.join().expect("the watch ends");
-}

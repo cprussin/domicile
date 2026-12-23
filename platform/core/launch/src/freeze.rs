@@ -142,7 +142,11 @@ fn asked(ask: &Ask) -> Receiver<()> {
 /// How often the main thread of `pid` has gone to sleep. `None` for a process
 /// a debugger holds, which stands still for it, and for one that ended.
 fn sleeps(pid: u32) -> Option<u64> {
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
+    sleeps_in(&std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?)
+}
+
+/// The same, from what `/proc/<pid>/status` says.
+fn sleeps_in(status: &str) -> Option<u64> {
     let field = |name: &str| {
         status
             .lines()
@@ -189,5 +193,28 @@ fn signal(pid_fd: &OwnedFd, signal: libc::c_int) {
             std::ptr::null::<libc::siginfo_t>(),
             0,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sleeps_in;
+
+    fn status(tracer: u32) -> String {
+        format!(
+            "Name:\tsleep\nState:\tS (sleeping)\nPid:\t812\nTracerPid:\t{tracer}\n\
+             voluntary_ctxt_switches:\t7\nnonvoluntary_ctxt_switches:\t3\n"
+        )
+    }
+
+    #[test]
+    fn a_part_nothing_traces_says_how_often_it_slept() {
+        assert_eq!(sleeps_in(&status(0)), Some(7));
+    }
+
+    // Never known to stand still, so the watch leaves it alone.
+    #[test]
+    fn a_part_a_debugger_holds_says_nothing() {
+        assert_eq!(sleeps_in(&status(4242)), None);
     }
 }

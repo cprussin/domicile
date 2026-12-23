@@ -561,13 +561,13 @@ impl Said<'_> {
     }
 
     /// A file of any kind: one that never ends, holds nothing, or can't be
-    /// read.
+    /// read or mapped.
     fn file(&mut self) -> OwnedFd {
         let name = self.random.of(&[
             "/dev/null",
             "/dev/zero",
             "/",
-            "/proc/self/mem",
+            "/proc/self/maps",
             "/etc/passwd",
         ]);
         std::fs::File::open(name)
