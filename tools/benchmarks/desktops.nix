@@ -124,12 +124,12 @@ let
   };
 
   # The 25 programs holding the most proportional memory, as JSON: by name,
-  # Chromium's processes by their type, and bun's by the script they run
-  # (Domicile runs each Electron app's main process, and its children, in
-  # bun), so a sum says which part holds it.
+  # Chromium's processes by their type, and Domicile's Node hosts by the
+  # script they run (Domicile runs each Electron app's main process, and its
+  # children, on its engine's Node), so a sum says which part holds it.
   top = pkgs.writeShellApplication {
     name = "bench-top";
-    runtimeInputs = [ pkgs.coreutils pkgs.gawk pkgs.gnugrep pkgs.jq ];
+    runtimeInputs = [ pkgs.coreutils pkgs.gawk pkgs.gnugrep pkgs.gnused pkgs.jq ];
     text = ''
       for dir in /proc/[0-9]*; do
         # PSS, and the part of it files don't back (anonymous and shared
@@ -145,8 +145,13 @@ let
         # A utility process by its service: the network, storage, audio.
         service=$(grep -o -- '--utility-sub-type=[^ ]*' <<<"$args" | head -1 | cut -d= -f2) || true
         type="$type''${service:+:$service}"
-        if [ "$name" = bun ]; then
-          type=$(grep -oE '[^ /]+\.(ts|js|mjs|cjs)( |$)' <<<"$args" | tail -1 | tr -d ' ') || true
+        # Node processes: Domicile's Electron hosts and the processes they
+        # fork (the engine's program run as Node names its main thread
+        # node-MainThread), and any other Electron run as Node; bun, for
+        # runs from before the hosts moved off it.
+        if [ "$name" = bun ] || [ "$name" = node-MainThread ]; then
+          # The script it runs, not the sandbox loader it imports.
+          type=$(sed -E 's/--import=[^ ]*//g' <<<"$args" | grep -oE '[^ /]+\.(ts|js|mjs|cjs)( |$)' | tail -1 | tr -d ' ') || true
           # Whose: Domicile's Slack host and editor host both run main.ts.
           app=$(grep -oE -m1 'slack|codium|vscode' <<<"$args" | head -1) || true
           type="$type''${app:+:$app}"
@@ -174,9 +179,9 @@ let
         # the type is found among spaces as well as NULs.
         type=$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null | grep -o -- '--type=[^ ]*' | head -1) || true
         label="$program''${type:+[''${type#--type=}]}"
-        if [ "$program" = bun ]; then
+        if [ "$program" = bun ] || [ "$program" = node-MainThread ]; then
           # Whose, as bench-top tells them: Domicile's Slack host and editor
-          # host are both bun.
+          # host are both the engine's Node (bun before).
           app=$(tr '\0' ' ' <"$dir/cmdline" 2>/dev/null | grep -oE -m1 'slack|codium|vscode' | head -1) || true
           label="$program''${app:+[$app]}"
         fi
