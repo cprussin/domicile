@@ -34,6 +34,16 @@ describe("evaluate", () => {
       input: { keyboard: { xkb_variant: "dvp" } },
     });
   }, 60_000);
+
+  it("refuses a `shell`, which would be ignored", async () => {
+    const desk = mkdtempSync(path.join(tmpdir(), "domicile-evaluate-"));
+    const config = path.join(desk, "domicile.ts");
+    writeFileSync(config, `export const shell = "./shell.js";`);
+
+    await expect(
+      evaluate(config, path.join(desk, "config.json"), DOMICILE),
+    ).rejects.toThrow("Export the shell itself, as `Shell`.");
+  }, 60_000);
 });
 
 describe("extractOptions", () => {
