@@ -224,6 +224,9 @@ fn status_when(path: &std::path::Path, wanted: impl Fn(&WebStatus) -> bool) -> W
 /// certificates come from an authority that hangs up on each request, which
 /// is counted.
 fn reaching(home: &std::path::Path, relay: &TcpListener) -> (Reach, Arc<AtomicU8>) {
+    // A desk dials for as long as this process runs. Were its port freed when
+    // the test ends, it would dial whichever test's listener took it next.
+    std::mem::forget(relay.try_clone().unwrap());
     let authority = TcpListener::bind("127.0.0.1:0").unwrap();
     let directory = format!("http://{}/directory", authority.local_addr().unwrap());
     let asked = Arc::new(AtomicU8::new(0));
