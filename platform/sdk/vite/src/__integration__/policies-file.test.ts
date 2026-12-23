@@ -74,6 +74,45 @@ describe("a shell build", () => {
     }
   });
 
+  it("builds a shell that imports a Node built-in and a plugin's own modules", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "policies-file-"));
+    try {
+      await write(root, {
+        "package.json": "{}",
+        "src/index.ts": `
+          import { hostname } from "node:os";
+          import icon from "~icons/home";
+          import font from "/@fonts/sans";
+          export const Shell = () => [hostname, icon, font];`,
+      });
+      const shell = shellBuild({ entry: "src/index.ts" });
+      const made = /^(~icons|\/@fonts)\//;
+      await build({
+        build: { ...shell.build, outDir: "out" },
+        configFile: false,
+        logLevel: "error",
+        plugins: [
+          {
+            load: (id) => (made.test(id) ? `export default "${id}";` : null),
+            name: "makes-modules",
+            resolveId: (id) => (made.test(id) ? id : null),
+          },
+          ...shell.plugins,
+        ],
+        root,
+      });
+
+      const { generated } = JSON.parse(
+        await readFile(path.join(root, "out", "policies.json"), "utf8"),
+      );
+      expect(generated).toContain("/@fonts/sans");
+      expect(generated).toContain("~icons/home");
+      expect(generated).toContain("__vite-browser-external:node:os");
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  });
+
   // As home-manager's `recursive = true` and stow link a desk config.
   it("gives the build the files linked into it from elsewhere", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "policies-file-"));

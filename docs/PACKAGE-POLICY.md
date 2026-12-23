@@ -322,8 +322,9 @@ shell or app module, for the runtime loader:
   builder builds with, hidden directories left out as bun leaves them. A
   module's own path never adds a workspace, so anything else, such as a
   dependency bun's symlink backend links in from its cache, fails the build.
-- The build fails on a module no package owns.
-- `generated` lists the bundler's own modules. They get nothing.
+- The build fails on a file no package owns.
+- `generated` lists the modules that are no file: the bundler's own, and those
+  a plugin makes up. They get nothing.
 - Nothing reads it yet. The page loader will give each package only these
   grants.
 
