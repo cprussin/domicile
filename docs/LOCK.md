@@ -223,6 +223,9 @@ The compositor that replaces a crashed one starts as the last one was left.
 - The lock is made before the chrome socket is bound, and a page hears `locked`
   before any window.
 - A compositor started by hand has no launcher, and starts unlocked.
+- Killing the launcher ends the desktop, and its lock with it: a login screen
+  shows, or the tty's shell if `domicile` was typed there without `exec`. Any
+  process of the user's could do the same.
 
 ## Failures fail closed
 
