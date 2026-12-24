@@ -2,8 +2,9 @@
 
 An app is a JavaScript module whose `main` export Domicile calls with a root
 element and the desktop, as it calls a shell's `Shell`. `domicile open --app
-/path/to/entry.js` opens it in an app window. History and Settings are app
-modules ([HISTORY.md](/docs/HISTORY.md), [SETTINGS.md](/docs/SETTINGS.md)),
+/path/to/entry.js` opens it in an app window. History, Settings and Scanner
+are app modules ([HISTORY.md](/docs/HISTORY.md),
+[SETTINGS.md](/docs/SETTINGS.md), [SCANNING.md](/docs/SCANNING.md)),
 so Domicile installs no extensions of its own.
 
 ## Design
@@ -88,6 +89,7 @@ Domicile's own apps have fixed addresses, as Chrome's pages have
 | `domicile://settings/<page>` | Settings on `<page>`, its name in kebab case: `privacy`, `site-data` |
 | `domicile://settings/flags/<id>` | Settings on one Chromium flag |
 | `domicile://history/` | History |
+| `domicile://scanner/` | Scanner |
 
 - `domicile open` and `domicile open --app` run the app on the address's page,
   as `domicile-settings <page>` does: `run_app` with `fragment: "<page>"`.
@@ -98,7 +100,7 @@ Domicile's own apps have fixed addresses, as Chrome's pages have
 - The scheme and name are not case-sensitive. A query and fragment are
   dropped.
 - A page is refused unless it is letters and `-`, one path segment; History
-  takes none.
+  and Scanner take none.
 - A shell cannot claim `domicile:` links.
 - The engine serves neither host, so a page, `target="_blank"` and an
   extension's `tabs.update` cannot reach them ([Windows](#windows)).
@@ -174,8 +176,9 @@ An app reaches Domicile's own state through programs it spawns. Each inherits
 |---|---|---|
 | Settings | `domicile-app-host`, over stdio | config and shell files, site permissions, site data, media devices, extensions |
 | History | `domicile-app-host`, over stdio | history, favicons, importing other browsers' history, clearing browsing data |
+| Scanner | `domicile-scanner`, over stdio | scanners, making files ([SCANNING.md](/docs/SCANNING.md)) |
 
-- Both spawn `domicile-app-host`, framed as a 4-byte length and JSON
+- Settings and History spawn `domicile-app-host`, framed as a 4-byte length and JSON
   (`domicile_app_host`). It asks the desktop over `DOMICILE_SOCK`, and
   the supervisor relays engine requests over the command socket.
 - New engine commands:

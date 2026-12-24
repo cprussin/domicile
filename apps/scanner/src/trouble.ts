@@ -1,0 +1,73 @@
+// What went wrong with the scanner, in the user's words.
+
+import type { Trouble } from "./scanner-service";
+import { troubleOf } from "./scanner-service";
+
+/** What to tell the user, and the service's own words. */
+export type Failure = {
+  title: string;
+  hint: string;
+  detail: string;
+};
+
+/**
+ * `error` as the user reads it. `doing` says what failed otherwise, and `hint`
+ * what to do. The error itself is logged.
+ */
+export const failureOf = (
+  error: unknown,
+  doing: string,
+  hint = "Try again. If it keeps happening, restart it.",
+): Failure => {
+  const trouble = troubleOf(error);
+  // biome-ignore lint/suspicious/noConsole: the app carries on; say why it failed
+  console.error(doing, error);
+  return {
+    detail: error instanceof Error ? error.message : String(error),
+    ...(trouble === undefined || trouble === "other"
+      ? { hint, title: doing }
+      : WORDS[trouble]),
+  };
+};
+
+const WORDS: Record<
+  Exclude<Trouble, "other">,
+  Pick<Failure, "title" | "hint">
+> = {
+  access_denied: {
+    hint: "Add your user to the group that may use scanners, often “scanner”, then sign in again.",
+    title: "You can't use this scanner",
+  },
+  busy: {
+    hint: "Another app may be using it. Close that app, then try again.",
+    title: "The scanner is busy",
+  },
+  cover_open: {
+    hint: "Close it, then try again.",
+    title: "The scanner's cover is open",
+  },
+  disk_full: {
+    hint: "Free some space, or save to another disk.",
+    title: "There isn't enough room to save",
+  },
+  folder_closed: {
+    hint: "Choose another folder.",
+    title: "You can't save in this folder",
+  },
+  jammed: {
+    hint: "Take the paper out of the feeder, put it back, then try again.",
+    title: "Paper is jammed",
+  },
+  no_sane: {
+    hint: "Install SANE, the scanner drivers, from your system's packages.",
+    title: "Scanning isn't set up on this computer",
+  },
+  unreachable: {
+    hint: "Check that it is on and connected, then try again.",
+    title: "The scanner doesn't answer",
+  },
+  unsupported: {
+    hint: "Change the settings, then try again.",
+    title: "The scanner can't scan with these settings",
+  },
+};

@@ -48,6 +48,8 @@
     "platform/core/engine/src/components/domicile/common/command_replies.cc",
     "platform/app-runtimes/client/src/wire-schemas.ts",
     "platform/app-runtimes/client/src/wire-types.ts",
+    "apps/scanner/src/scanner-wire-schemas.ts",
+    "apps/scanner/src/scanner-wire-types.ts",
     "platform/app-runtimes/electron/src/engine-wire-schemas.ts",
     "platform/app-runtimes/electron/src/engine-wire-types.ts",
     "platform/core/engine/src/components/domicile/common/electron_lines.h",

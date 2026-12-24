@@ -1,0 +1,565 @@
+import { Button } from "@domicile-desktop/sdk-component-library/Button";
+import { Input } from "@domicile-desktop/sdk-component-library/Input";
+import { Select } from "@domicile-desktop/sdk-component-library/Select";
+import { useCallback, useMemo, useState } from "react";
+
+import { css } from "../styled-system/css";
+import { flex, grid } from "../styled-system/patterns";
+import type { Point } from "./boxes";
+import { scanCommand } from "./command";
+import { deviceTitle } from "./device";
+import { glassOf, sourcesOf } from "./driver";
+import { ExactArea } from "./ExactArea";
+import { FailureNotice } from "./FailureNotice";
+import { FeederBed } from "./FeederBed";
+import { Glass } from "./Glass";
+import { Inspector } from "./Inspector";
+import type { Picking } from "./LevelsControl";
+import { LevelsControl } from "./LevelsControl";
+import { bytesText, scanBytes, sizeText } from "./measure";
+import { Section } from "./option-row";
+import { optionRows } from "./options";
+import { PresetList } from "./PresetList";
+import type { PageFiles } from "./page-files";
+import { plural } from "./plural";
+import type { Preset } from "./presets";
+import { DOCUMENT_PRESET, PRESETS, presetNamed } from "./presets";
+import { saveRows } from "./save-options";
+import type { Device, ScannerOption, ScannerService } from "./scanner-service";
+import { PLAIN_LEVELS } from "./settings";
+import type { Color } from "./tone-picker";
+import { pickedLevels } from "./tone-picker";
+import { previewRecipe, usePreviewPictures } from "./usePreviewPictures";
+import type { Busy, ScanSession } from "./useScanSession";
+import { BusyKind } from "./useScanSession";
+
+/** A paper-sized glass, drawn for a scanner that does not say its size. */
+const SOME_GLASS = { height: 297, width: 216 };
+
+/** The spot of a page a color is picked from, at most this many pixels. */
+const PICK_LONGEST = 1200;
+
+type Props = {
+  device: Device;
+  session: ScanSession;
+  service: ScannerService;
+  files: PageFiles;
+  /** Reads a spot's color, from a picture's bytes. */
+  readColor: (bytes: Uint8Array, spot: Point) => Promise<Color>;
+  copy: (text: string) => Promise<void>;
+  ownPresets: readonly Preset[];
+  onOwnPresets: (presets: Preset[]) => void;
+  /** The pages scanned so far. */
+  pageCount: number;
+  /** Leaves for the pages scanned. */
+  onArrange: () => void;
+  onOtherScanner: () => void;
+};
+
+/** Ready to scan: what to scan, the glass, and how to scan it. */
+export const ScanView = ({
+  copy,
+  device,
+  files,
+  onArrange,
+  onOtherScanner,
+  onOwnPresets,
+  ownPresets,
+  pageCount,
+  readColor,
+  service,
+  session,
+}: Props) => {
+  const { boxes, busy, fail, options, preview, selected, settings } = session;
+  const [zoomed, setZoomed] = useState(false);
+  const [picking, setPicking] = useState<Picking>();
+  const [copied, setCopied] = useState(false);
+  const pictures = usePreviewPictures({
+    boxes,
+    onFailure: useCallback(
+      (error: unknown) => {
+        fail(error, "Can't show the preview");
+      },
+      [fail],
+    ),
+    preview,
+    service,
+    settings,
+  });
+  const glass = glassOf(options) ?? preview?.glass ?? SOME_GLASS;
+  const idle = busy.kind === BusyKind.Idle;
+  const fed = settings.source === "feeder";
+  const presets = useMemo(
+    () => [...presetsFor(options), ...ownPresets],
+    [options, ownPresets],
+  );
+  const rows = [
+    ...optionRows({
+      change: session.change,
+      options,
+      press: session.press,
+      setDriver: session.setDriver,
+      setDriverAutomatic: session.setDriverAutomatic,
+      settings,
+    }),
+    ...saveRows(settings.save, (save) => {
+      session.change({ save: { ...settings.save, ...save } });
+    }),
+  ];
+
+  const scan = async () => {
+    if (await session.scan()) {
+      onArrange();
+    }
+  };
+
+  /** Reads the spot as the levels see it, then sets them by it. */
+  const pick = async ({ channel, tone }: Picking, spot: Point) => {
+    setPicking(undefined);
+    if (preview !== undefined && selected !== undefined) {
+      const { page } = await service.develop(
+        preview.page.path,
+        previewRecipe(
+          {
+            ...settings,
+            brightness: 0,
+            colors: "color",
+            contrast: 0,
+            hue: 0,
+            levels: {
+              all: PLAIN_LEVELS,
+              blue: PLAIN_LEVELS,
+              green: PLAIN_LEVELS,
+              red: PLAIN_LEVELS,
+            },
+            saturation: 0,
+            sharpen: 0,
+          },
+          preview,
+          selected,
+        ),
+        PICK_LONGEST,
+      );
+      const bytes = (await files.read(page.path)).match({
+        Err: (error) => {
+          throw new Error("The picture can't be read", { cause: error });
+        },
+        Ok: (read) => read,
+      });
+      await service.remove([page.path]);
+      session.change({
+        levels: pickedLevels(
+          settings.levels,
+          channel,
+          tone,
+          await readColor(new Uint8Array(bytes), spot),
+        ),
+      });
+    }
+  };
+
+  return (
+    <div className={layoutStyles}>
+      <nav aria-label="Presets" className={sideStyles}>
+        <Select
+          aria-label="Scanner"
+          disabled={!idle}
+          onValueChange={(value) => {
+            if (value === OTHER) {
+              onOtherScanner();
+            }
+          }}
+          options={[
+            { label: deviceTitle(device), value: device.name },
+            { label: "Other scanner…", value: OTHER },
+          ]}
+          size="sm"
+          value={device.name}
+        />
+        <PresetList
+          chosen={session.preset}
+          onChoose={session.choose}
+          onRemove={(preset) => {
+            onOwnPresets(ownPresets.filter(({ id }) => id !== preset.id));
+            if (preset.id === session.preset.id) {
+              session.choose(DOCUMENT_PRESET);
+            }
+          }}
+          presets={presets}
+        />
+      </nav>
+      <main className={mainStyles}>
+        <header className={headStyles}>
+          <h1 className={titleStyles}>{session.preset.name}</h1>
+          {session.changed && (
+            <SavePreset
+              onReset={() => {
+                session.choose(session.preset);
+              }}
+              onSave={(name) => {
+                const preset = presetNamed(name, settings, crypto.randomUUID());
+                onOwnPresets([...ownPresets, preset]);
+                session.choose(preset);
+              }}
+            />
+          )}
+        </header>
+        {session.failure !== undefined && (
+          <FailureNotice
+            failure={session.failure}
+            onDismiss={session.dismiss}
+          />
+        )}
+        {fed ? (
+          <FeederBed />
+        ) : (
+          <Glass
+            boxes={boxes}
+            files={files}
+            glass={glass}
+            lamp={idle ? undefined : (busy.percent ?? 0)}
+            onDraw={session.draw}
+            onPick={
+              picking === undefined
+                ? undefined
+                : (spot) => {
+                    pick(picking, spot).catch((error: unknown) => {
+                      fail(error, "Can't read that spot");
+                    });
+                  }
+            }
+            onSelect={session.select}
+            pictures={pictures}
+            preview={preview}
+            selected={selected}
+            zoom={zoomed ? 2 : 1}
+          />
+        )}
+        <div className={footStyles}>
+          <span className={statusStyles} role="status">
+            {statusText(session)}
+          </span>
+          {!fed && (
+            <>
+              <Button
+                disabled={!idle || preview === undefined}
+                onClick={session.findAgain}
+                size="sm"
+                variant="ghost"
+              >
+                Find edges
+              </Button>
+              <Button
+                onClick={() => {
+                  setZoomed(!zoomed);
+                }}
+                size="sm"
+                variant="ghost"
+              >
+                {zoomed ? "Zoom out" : "Zoom in"}
+              </Button>
+            </>
+          )}
+        </div>
+        {pageCount > 0 && (
+          <div className={stripStyles}>
+            {plural(pageCount, "page")} scanned
+            <Button onClick={onArrange} size="sm" variant="outline">
+              Arrange and save
+            </Button>
+          </div>
+        )}
+      </main>
+      <aside aria-label="Scan settings" className={asideStyles} inert={!idle}>
+        <Inspector
+          advanced={{
+            copied,
+            onCopyCommand: () => {
+              copy(scanCommand(device.name, options)).then(
+                () => {
+                  setCopied(true);
+                },
+                (error: unknown) => {
+                  fail(error, "Can't copy the command");
+                },
+              );
+            },
+          }}
+          area={
+            <ExactArea
+              box={selected}
+              dpi={settings.dpi}
+              glass={glass}
+              onChange={(box) => {
+                session.draw(
+                  boxes.map((other) => (other.id === box.id ? box : other)),
+                );
+              }}
+              units={settings.units}
+            />
+          }
+          levels={
+            <LevelsControl
+              histogram={
+                selected === undefined
+                  ? undefined
+                  : pictures.get(selected.id)?.histogram
+              }
+              levels={settings.levels}
+              onChange={(levels) => {
+                session.change({ levels });
+              }}
+              onPicking={setPicking}
+              picking={picking}
+            />
+          }
+          rows={rows}
+          sections={[Section.Scan, Section.Look]}
+        />
+      </aside>
+      <footer className={actionsStyles}>
+        {idle ? (
+          <Button
+            disabled={fed}
+            onClick={session.takePreview}
+            size="lg"
+            variant="outline"
+          >
+            Preview
+          </Button>
+        ) : (
+          <Button onClick={session.cancel} size="lg" variant="outline">
+            Stop
+          </Button>
+        )}
+        <Button disabled={!idle} onClick={scan} size="lg" variant="accent">
+          {scanLabel(busy, { boxes: boxes.length, fed, pageCount })}
+        </Button>
+      </footer>
+    </div>
+  );
+};
+
+/** The presets this scanner can use: film needs its light. */
+const presetsFor = (options: readonly ScannerOption[]): Preset[] => {
+  const film = sourcesOf(options).some(({ source }) => source === "film");
+  return PRESETS.filter(({ settings }) => film || settings.source !== "film");
+};
+
+const statusText = ({
+  boxes,
+  busy,
+  selected,
+  settings,
+}: ScanSession): string => {
+  switch (busy.kind) {
+    case BusyKind.Previewing: {
+      return "Taking a preview…";
+    }
+    case BusyKind.Scanning: {
+      const page =
+        settings.source === "feeder" ? ` page ${String(busy.pages + 1)}` : "";
+      return `Scanning${page} at ${String(settings.dpi)} dpi…`;
+    }
+    case BusyKind.Idle: {
+      if (settings.source === "feeder") {
+        return "Every page in the feeder";
+      } else if (selected === undefined) {
+        return "Pages and photos are found by themselves";
+      } else {
+        const size =
+          boxes.length > 1
+            ? plural(boxes.length, "box", "boxes")
+            : sizeText(selected, settings.units, settings.dpi);
+        return `${size}, ${bytesText(scanBytes(boxes, settings))} before saving`;
+      }
+    }
+  }
+};
+
+const scanLabel = (
+  busy: Busy,
+  { boxes, fed, pageCount }: { boxes: number; fed: boolean; pageCount: number },
+): string => {
+  if (busy.kind === BusyKind.Scanning) {
+    return "Scanning…";
+  } else if (fed) {
+    return "Scan all";
+  } else if (boxes > 1) {
+    return `Scan ${String(boxes)}`;
+  } else {
+    return pageCount > 0 ? "Scan next" : "Scan";
+  }
+};
+
+type SaveProps = { onReset: () => void; onSave: (name: string) => void };
+
+/** Keeps changed settings as a preset, or puts them back. */
+const SavePreset = ({ onReset, onSave }: SaveProps) => {
+  const [name, setName] = useState<string>();
+  return name === undefined ? (
+    <div className={saveStyles}>
+      <Button onClick={onReset} size="sm" variant="ghost">
+        Reset
+      </Button>
+      <Button
+        onClick={() => {
+          setName("");
+        }}
+        size="sm"
+        variant="outline"
+      >
+        Save as preset
+      </Button>
+    </div>
+  ) : (
+    <form
+      className={saveStyles}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (name.trim() !== "") {
+          onSave(name.trim());
+        }
+      }}
+    >
+      <Input
+        aria-label="Preset name"
+        autoFocus
+        onChange={(event) => {
+          setName(event.target.value);
+        }}
+        placeholder="Preset name"
+        size="sm"
+        value={name}
+        width={36}
+      />
+      <Button size="sm" type="submit" variant="outline">
+        Save
+      </Button>
+      <Button
+        onClick={() => {
+          setName(undefined);
+        }}
+        size="sm"
+        variant="ghost"
+      >
+        Cancel
+      </Button>
+    </form>
+  );
+};
+
+/** The scanner list's last choice. No SANE name is empty. */
+const OTHER = "";
+
+/** Too narrow for the settings beside the glass. */
+const NARROW = "@media (max-width: 54rem)";
+
+const layoutStyles = grid({
+  [NARROW]: {
+    blockSize: "auto",
+    gridTemplateAreas: '"side" "main" "aside" "actions"',
+    gridTemplateColumns: "minmax(0, 1fr)",
+    gridTemplateRows: "auto",
+    minBlockSize: "100%",
+  },
+  backgroundColor: "page",
+  blockSize: "100%",
+  color: "foreground",
+  gap: 0,
+  gridTemplateAreas: '"side main aside" "side main actions"',
+  gridTemplateColumns: "{spacing.60} minmax(0, 1fr) {spacing.80}",
+  gridTemplateRows: "minmax(0, 1fr) auto",
+});
+
+const sideStyles = flex({
+  [NARROW]: { borderInlineEnd: "none" },
+  borderInlineEnd: "1px solid {colors.divider}",
+  direction: "column",
+  gap: 4,
+  gridArea: "side",
+  overflowY: "auto",
+  padding: 3,
+});
+
+const mainStyles = flex({
+  [NARROW]: { blockSize: 150 },
+  direction: "column",
+  gap: 3,
+  gridArea: "main",
+  minBlockSize: 0,
+  minInlineSize: 0,
+  padding: 5,
+});
+
+const headStyles = flex({
+  align: "center",
+  gap: 2,
+  justify: "space-between",
+  minBlockSize: 9,
+});
+
+const titleStyles = css({
+  fontSize: "2xl",
+  fontWeight: "semibold",
+  letterSpacing: "tight",
+  margin: 0,
+  minInlineSize: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
+
+const saveStyles = flex({ align: "center", flexShrink: 0, gap: 1 });
+
+const footStyles = flex({
+  align: "center",
+  gap: 2,
+  minBlockSize: 7,
+  wrap: "wrap",
+});
+
+const statusStyles = css({
+  color: "muted",
+  // Beside the buttons, in two lines if it must.
+  flex: "1 1 0",
+  fontSize: "ui",
+  fontVariantNumeric: "tabular-nums",
+  minInlineSize: 40,
+});
+
+const stripStyles = flex({
+  align: "center",
+  backgroundColor: "accentTint",
+  borderRadius: "xl",
+  flexShrink: 0,
+  fontSize: "sm",
+  justify: "space-between",
+  paddingBlock: 2.5,
+  paddingInlineEnd: 2.5,
+  paddingInlineStart: 4,
+});
+
+const asideStyles = flex({
+  [NARROW]: { borderInlineStart: "none" },
+  _inert: { opacity: "disabled" },
+  borderInlineStart: "1px solid {colors.divider}",
+  direction: "column",
+  gridArea: "aside",
+  minBlockSize: 0,
+});
+
+const actionsStyles = grid({
+  [NARROW]: {
+    backgroundColor: "page",
+    borderInlineStart: "none",
+    insetBlockEnd: 0,
+    position: "sticky",
+  },
+  borderBlockStart: "1px solid {colors.divider}",
+  borderInlineStart: "1px solid {colors.divider}",
+  columns: 2,
+  gap: 2,
+  gridArea: "actions",
+  padding: 4,
+});

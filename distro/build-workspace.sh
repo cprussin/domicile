@@ -19,4 +19,5 @@ bun run turbo build:vite --no-daemon \
   --filter ./shells/simple \
   --filter ./shells/splash \
   --filter ./apps/history \
-  --filter ./apps/settings
+  --filter ./apps/settings \
+  --filter ./apps/scanner

@@ -103,7 +103,8 @@ window ([LAUNCHER.md](LAUNCHER.md#opening-files)).
     need `--id`. `new`, the default, always opens a window.
 - `domicile open domicile://settings/<page>` opens Settings on that page, and
   `domicile open domicile://history` opens History, as `domicile-settings
-  <page>` and `domicile-history` do
+  <page>` and `domicile-history` do. `domicile open domicile://scanner` opens
+  Scanner
   ([APP-MODULES.md](architecture/APP-MODULES.md#own-addresses)).
 - A link of a scheme the shell claims, such as manganese's `mailto:`, goes to
   the shell instead of an app ([Links](WRITING-A-SHELL.md#links)).

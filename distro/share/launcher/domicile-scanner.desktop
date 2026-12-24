@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Scanner
+Comment=Scan pages and photos, arrange them and save them
+Keywords=scan;scanner;document;photo;PDF;OCR;copy;fax;
+Exec=@bin@/domicile open --app domicile://scanner
+Icon=@icon@
+X-Domicile-Preview=@preview@
+Terminal=false

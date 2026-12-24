@@ -48,6 +48,12 @@ Set the desktop's colors, corners and spacing with the `theme` option. The bar, 
 
 [Your own colors](APPEARANCE.md#your-own-colors)
 
+### Scan documents and photos
+
+The new Scanner app finds each page or photo on the glass, straightens it and shrinks it into a small PDF you can search. Drag pages to reorder them or split them into documents. Every option your scanner has is there, down to its driver's own.
+
+[Scanning](../SCANNING.md)
+
 ### Faster and lighter
 
 - When memory runs low, tabs and windows you can't see unload, and reload where you left off when you return.

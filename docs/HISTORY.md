@@ -88,6 +88,7 @@ Snap. It imports one when asked, and never on its own.
 |---|---|
 | `domicile-history.desktop` | `domicile-history` |
 | `domicile-settings.desktop` | `domicile-settings` ([SETTINGS.md](SETTINGS.md)) |
+| `domicile-scanner.desktop` | `domicile open --app domicile://scanner` ([SCANNING.md](SCANNING.md)) |
 | `domicile-screenshot.desktop` | `domicile screenshot` |
 | `domicile-screen-record.desktop` | `domicile screen-record` ([PORTALS.md](PORTALS.md#screen-recording)) |
 | `domicile-shutdown.desktop` | `domicile power-off`: `systemctl poweroff` after a yes in Domicile's Access dialog |

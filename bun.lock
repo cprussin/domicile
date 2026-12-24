@@ -41,6 +41,38 @@
         "vite": "catalog:",
       },
     },
+    "apps/scanner": {
+      "name": "@domicile-desktop/app-scanner",
+      "version": "0.0.0",
+      "dependencies": {
+        "@base-ui/react": "catalog:",
+        "@cprussin/option-result": "catalog:",
+        "@domicile-desktop/app-host-client": "workspace:*",
+        "@domicile-desktop/sdk": "workspace:*",
+        "@domicile-desktop/sdk-component-library": "workspace:*",
+        "@domicile-desktop/sdk-react": "workspace:*",
+        "@phosphor-icons/react": "catalog:",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+        "zod": "catalog:",
+      },
+      "devDependencies": {
+        "@cprussin/tsconfig": "catalog:",
+        "@domicile-desktop/sdk-vite": "workspace:*",
+        "@domicile-desktop/test-support": "workspace:*",
+        "@pandacss/dev": "catalog:",
+        "@pandacss/preset-panda": "catalog:",
+        "@testing-library/react": "catalog:",
+        "@testing-library/user-event": "catalog:",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "@vitejs/plugin-react": "catalog:",
+        "postcss": "catalog:",
+        "typescript": "catalog:",
+        "vite": "catalog:",
+      },
+    },
     "apps/settings": {
       "name": "@domicile-desktop/app-settings",
       "version": "0.2.0",
@@ -160,6 +192,7 @@
       "version": "1.3.1",
       "dependencies": {
         "@domicile-desktop/app-history": "workspace:*",
+        "@domicile-desktop/app-scanner": "workspace:*",
         "@domicile-desktop/app-settings": "workspace:*",
         "@domicile-desktop/builder": "workspace:*",
         "@domicile-desktop/manganese": "workspace:*",
@@ -2441,6 +2474,8 @@
     "@domicile-desktop/app-host-client": ["@domicile-desktop/app-host-client@workspace:platform/app-runtimes/client"],
 
     "@domicile-desktop/app-host-electron": ["@domicile-desktop/app-host-electron@workspace:platform/app-runtimes/electron"],
+
+    "@domicile-desktop/app-scanner": ["@domicile-desktop/app-scanner@workspace:apps/scanner"],
 
     "@domicile-desktop/app-settings": ["@domicile-desktop/app-settings@workspace:apps/settings"],
 
