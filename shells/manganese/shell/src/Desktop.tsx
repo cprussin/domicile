@@ -34,6 +34,7 @@ import {
 } from "@domicile-desktop/manganese-dictation/useDictation";
 import { appSearch } from "@domicile-desktop/manganese-launcher/app-search";
 import type { ApplicationsConfig } from "@domicile-desktop/manganese-launcher/applications-config";
+import { PAGES_TAG } from "@domicile-desktop/manganese-launcher/choices";
 import { Launcher } from "@domicile-desktop/manganese-launcher/Launcher";
 import type { Launch } from "@domicile-desktop/manganese-launcher/launch";
 import { LaunchKind } from "@domicile-desktop/manganese-launcher/launch";
@@ -113,9 +114,9 @@ import {
 import { usePointerWarp } from "@domicile-desktop/manganese-window-management/usePointerWarp";
 import { useWindows } from "@domicile-desktop/manganese-window-management/useWindows";
 import {
+  applicationOf,
   browserIdOf,
   browserWindowId,
-  WindowKind,
 } from "@domicile-desktop/manganese-window-management/window";
 import {
   activeIsPrivate,
@@ -181,6 +182,7 @@ import { KeymapNotice } from "./KeymapNotice";
 import type { LevelPress } from "./LevelNotice";
 import { LevelNotice } from "./LevelNotice";
 import { launcherGlancesOf } from "./launcher-glances";
+import { launcherWindowsOf } from "./launcher-windows";
 import { pressMediaKey } from "./media-keys";
 import { options } from "./options";
 import { usePageDuplicates } from "./page-duplicates";
@@ -260,9 +262,7 @@ export const Desktop = ({
   const clientIcons = useClientIcons(
     domicile,
     // An app window draws its app's icon, when its app has one.
-    windows.windows.map((window) =>
-      window.kind === WindowKind.App ? window.desktopId : window.appId,
-    ),
+    windows.windows.map(applicationOf),
     desktopClientIcons,
   );
 
@@ -861,6 +861,19 @@ export const Desktop = ({
     [windows],
   );
   const workspaceBoxes = useMemo(() => workspaceBoxesOf(screens), [screens]);
+  // The windows the launcher offers to switch to.
+  const { activeId, recent, windows: openWindows } = windows;
+  const nameOfApp = useApps(domicile, openWindows.map(applicationOf));
+  const launcherWindows = useMemo(
+    () =>
+      launcherWindowsOf(
+        { activeId, recent, windows: openWindows },
+        workspaceOf,
+        clientIcons,
+        (id) => nameOfApp(id).name,
+      ),
+    [activeId, clientIcons, nameOfApp, openWindows, recent, workspaceOf],
+  );
   // Frames with their bars; the page's own boxes leave those out and still
   // count a hidden tab.
   const shownWindows = useCallback(() => shownWindowsOf(screens), [screens]);
@@ -1126,6 +1139,7 @@ export const Desktop = ({
             <Launcher
               fromPrivate={activeIsPrivate(windows)}
               glances={glances}
+              line={windows.launcherLine}
               onClosed={launcherClosed}
               onDismiss={launcherDismissed}
               onLaunch={launched}
@@ -1138,6 +1152,7 @@ export const Desktop = ({
               screen={pinned ?? windows.focused}
               search={search}
               searchApps={apps.search}
+              windows={launcherWindows}
             />
           )}
         </PinnedDialog>
@@ -1466,6 +1481,10 @@ const launch = (
       );
       break;
     }
+    case LaunchKind.Switched: {
+      act(WindowAction.LauncherWindowPicked(picked.id));
+      break;
+    }
   }
 };
 
@@ -1585,6 +1604,9 @@ const stageActionsOf = (
         y: box.y - on.screen.y,
       }),
     );
+  },
+  onSearchPages: () => {
+    act(WindowAction.LauncherToggled(`${PAGES_TAG} `));
   },
   onSelect: (id: string) => {
     act(WindowAction.WindowSelected(id));

@@ -59,6 +59,7 @@ import {
   WEBVIEW_DESCRIPTION_CHANGE_EVENT,
   WEBVIEW_FAVICON_CHANGE_EVENT,
   WEBVIEW_GUEST_FOCUS_EVENT,
+  WEBVIEW_GUEST_KEYDOWN_EVENT,
   WEBVIEW_PAGE_FULLSCREEN_CHANGE_EVENT,
 } from "@domicile-desktop/sdk/webview-element";
 import { standaloneThemeSource } from "@domicile-desktop/sdk-component-library/standalone-theme-source";
@@ -5362,6 +5363,95 @@ describe("the launcher", () => {
     // The URL shows the search engine and escaping used.
     expect(browsing()).toStrictEqual([
       "https://en.wikipedia.org/wiki/Special:Search?search=mesa",
+    ]);
+  });
+
+  it("switches to the open window whose title is typed, on its workspace", async () => {
+    await renderShell();
+    clientAppears("one", "Quarterly report");
+    clientAppears("two");
+    press("parenright");
+    press("space");
+
+    await typeIntoLauncher("quarterly{Enter}");
+    await launched();
+
+    // Closing the launcher gives "two" the keyboard back first.
+    expect(
+      domicile.calls.filter(([call]) => call === "windows.focus").at(-1),
+    ).toStrictEqual(["windows.focus", "one"]);
+    expect(screen.getByRole("button", { name: "1" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
+  it("switches to a window an agent's seat holds, since the user picked it", async () => {
+    // A request from the window itself would be held; the pick is the user's.
+    await renderShell();
+    clientAppears("one", "Quarterly report");
+    clientAppears("two");
+    press("parenright");
+    domicile.set({
+      seats: {
+        list: [
+          {
+            asking: undefined,
+            focused: undefined,
+            holds: ["one"],
+            id: "agent-3",
+            name: "Claude Code",
+            pointer: undefined,
+            taken: [],
+          },
+        ],
+      },
+    });
+    press("space");
+
+    await typeIntoLauncher("quarterly{Enter}");
+    await launched();
+
+    expect(
+      domicile.calls.filter(([call]) => call === "windows.focus").at(-1),
+    ).toStrictEqual(["windows.focus", "one"]);
+    expect(
+      screen.getByRole("button", { name: "1, an agent is working here" }),
+    ).toHaveAttribute("aria-current", "true");
+  });
+
+  it("lists the open pages on Ctrl+Shift+A in one, the last used first and it last", async () => {
+    const { container } = await renderShell();
+    for (const address of ["one", "two", "three"]) {
+      press("space");
+      await typeIntoLauncher(`${address}.example.com{Enter}`);
+      await launched();
+    }
+    clientAppears("terminal", "fish");
+    press("h");
+    const page = container.querySelector("webview[window='3']");
+    if (page === null) {
+      throw new Error("test: no browser window");
+    }
+
+    fireEvent(
+      page,
+      new KeyboardEvent(WEBVIEW_GUEST_KEYDOWN_EVENT, {
+        bubbles: true,
+        code: "KeyA",
+        ctrlKey: true,
+        key: "A",
+        shiftKey: true,
+      }),
+    );
+
+    expect(launcherBox()).toHaveValue("!t ");
+    expect(
+      screen.getAllByRole("option").map((row) => row.textContent),
+    ).toStrictEqual([
+      "two.example.com Workspace 1",
+      "one.example.com Workspace 1",
+      "three.example.com Workspace 1",
     ]);
   });
 
