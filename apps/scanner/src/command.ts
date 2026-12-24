@@ -50,7 +50,7 @@ const argument = (
       return `-y ${rounded(position("br-y") - position("tl-y"))}`;
     }
     default: {
-      return `--${name}=${quoted(worded(value))}`;
+      return quoted(`--${name}=${worded(value)}`);
     }
   }
 };
@@ -77,4 +77,4 @@ const rounded = (number: number): string =>
 
 /** `text` as one word of a shell command. */
 const quoted = (text: string): string =>
-  /^[\w./:,-]+$/u.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
+  /^[\w./:,=-]+$/u.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
