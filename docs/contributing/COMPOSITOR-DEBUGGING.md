@@ -17,8 +17,7 @@ commits commit_ms idle_ms response_ms response_worst_ms present_ms chromes
   to the engine.
 - **`idle_ms`:** the gap between one commit finishing and the next arriving.
   Large means waiting on clients.
-- **`response_ms`:** keystroke to the client's next commit. Subtract it from
-  the chrome's `rt_ms` for the time a key takes to reach the client.
+- **`response_ms`:** keystroke to the client's next commit.
 - **`present_ms`:** a commit to its frame reaching the screen, from viz's
   presentation feedback. Zero when no frame was presented: an engine without
   `domicile_engine_reports_frames`, or frames viz discarded.

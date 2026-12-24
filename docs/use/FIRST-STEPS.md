@@ -10,10 +10,11 @@ again from Settings › Advanced. Here is how to get around.
   shortcut is listed in [Keys](KEYS.md).
 - **Open anything** with Meta+Space: apps, files, websites and searches. See
   [The launcher](LAUNCHER.md).
-- **Windows tile.** Each new window takes a share of the screen. See
+- **Windows tile in tab groups.** Each new window opens as a tab beside the
+  one you are in; split a group to see them side by side. See
   [Windows and workspaces](WINDOWS.md).
 - **The browser is built in.** Type a web address or a search into the
-  launcher and it opens as a window, tiled beside your apps. See
+  launcher and it opens as a window, like your apps. See
   [Browsing](BROWSER.md).
 - **The top bar** shows your workspaces, the clock, quick settings
   and notifications. See [The top bar](TOP-BAR.md).

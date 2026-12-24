@@ -44,9 +44,7 @@ pub struct FrameTimings {
     pub idle: TimingWindow,
     /// Time from injecting a keystroke into a client to its next commit.
     ///
-    /// Subtract this from the chrome's `rt_ms` to get the time a keystroke
-    /// takes to reach the client. Measured from the oldest unanswered
-    /// keystroke, as the chrome does, so the two compare.
+    /// Measured from the oldest unanswered keystroke.
     pub response: TimingWindow,
     /// Time from a commit to its frame reaching the screen, as viz reports
     /// it (`wp_presentation`).

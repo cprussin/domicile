@@ -155,6 +155,9 @@ An edit applies to the running desktop, and windows stay open:
 | `files.omit` | Launcher file index rebuilt |
 | `electron.apps` | Starting a newly listed app runs it on the engine; apps already running stay as they are |
 | `extensions` | Extensions installed or removed ([EXTENSIONS.md](/docs/architecture/EXTENSIONS.md)) |
+| `browser` | Profiles, sites, protections and block lists updated ([BROWSER-PROFILES.md](/docs/architecture/BROWSER-PROFILES.md)) |
+| `agents.web` | Agents on the web connect, or are cut off ([AGENTS.md](AGENTS.md#agents-on-the-web)) |
+| `shell_options` | The shell reads its new options |
 | `lockdown` | Applications told through the Lockdown portal |
 | `terminal` | Processes started from then on get the new terminal: the launcher's next opening, the next `domicile open` from a new window, and Meta+Return |
 | `lock` | The next passphrase is checked through the new PAM service. The desktop never unlocks from a reload ([LOCK.md](LOCK.md#reloading)) |
@@ -226,7 +229,7 @@ when the config names one:
 ## Keyboard
 
 `input.keyboard` takes sway's `xkb_*` fields: `xkb_layout`, `xkb_variant`,
-`xkb_options` and the rest.
+`xkb_options`, `xkb_model` and `xkb_rules`.
 
 - With no layout set, the desktop types on the one the computer was set up
   with (`localectl`, from systemd-localed), on the lock screen too. Where
@@ -584,9 +587,10 @@ Text fields in pages, web apps and Electron apps underline misspelled words.
 
 `output` has two ways to describe displays:
 
-- **`output.displays`** lists the desktop's displays outright: name, size,
-  position and scale. Use it for nested runs, where there are no monitors to
-  detect.
+- **`output.displays`** lists the desktop's displays outright. Use it for
+  nested runs, where there are no monitors to detect. Each has a `name`, a
+  `size` (`[width, height]`, in logical units), and may have a `position`
+  (`[0, 0]` unless set) and a whole-number `scale` (`1` unless set).
 - **`output.profiles`** arranges the monitors that are plugged in. The first
   profile whose displays are all connected applies. Matching reruns on every
   hotplug and reload.
@@ -706,4 +710,27 @@ More: [DISPLAYS.md](DISPLAYS.md) and [RUNNING-A-DESKTOP.md](RUNNING-A-DESKTOP.md
 
 ## Extensions
 
-See [SHELL-EXTENSIONS.md](SHELL-EXTENSIONS.md#the-config).
+`extensions.web_store` and `extensions.unpacked` list what to install
+([SHELL-EXTENSIONS.md](SHELL-EXTENSIONS.md#the-config)).
+
+`extensions.settings` holds each extension's settings, by its id:
+
+```json
+{
+  "extensions": {
+    "settings": {
+      "eimadpbcbfnmbkopoojfekhnkhdbieeh": {
+        "site_access": ["github.com", "*.example.com"]
+      }
+    }
+  }
+}
+```
+
+- `site_access`: the sites it runs on: `"all_sites"`, `"on_click"` or a list
+  of hosts.
+- `file_access`: whether it runs on local files.
+- `user_scripts`: whether it may run user scripts you add to it.
+
+A setting left out is yours to change in the Settings app, and starts as
+Chrome has it: every site, no local files and no user scripts.

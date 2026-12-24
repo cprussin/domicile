@@ -195,6 +195,38 @@ fn notifications_get_no_reply() {
 }
 
 #[test]
+fn the_cli_reference_lists_the_tools_there_are() {
+    let replies = served(
+        &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})],
+        never_run,
+    );
+    let mut tools: Vec<&str> = replies[0]["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    let reference = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/CLI.md"),
+    )
+    .expect("docs/CLI.md is the CLI reference");
+    let (_, table) = reference
+        .split_once("| Tool | Runs |\n|---|---|\n")
+        .expect("docs/CLI.md has a table of the tools");
+    let mut documented: Vec<&str> = table
+        .lines()
+        .take_while(|line| line.starts_with('|'))
+        .flat_map(|row| {
+            let names = row.split(" | ").next().expect("a row has a first cell");
+            names.split('`').skip(1).step_by(2)
+        })
+        .collect();
+    tools.sort_unstable();
+    documented.sort_unstable();
+    assert_eq!(documented, tools);
+}
+
+#[test]
 fn tools_list_describes_each_tool() {
     let replies = served(
         &[json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})],

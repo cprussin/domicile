@@ -83,7 +83,8 @@ logic on that side of the line and out of the Smithay backend wherever the
 choice exists.
 
 Unit tests live in the crate they test; cross-module behavior goes in
-`tests/`. The end-to-end scripts in `/scripts` cover what unit tests cannot —
+`tests/`. The end-to-end scripts, each package's
+`tests/e2e-*.sh`, cover what unit tests cannot —
 a real Wayland client talking to a real compositor — and are not a substitute
 for either.
 
