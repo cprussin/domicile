@@ -38,6 +38,8 @@ login. For users:
 - Nothing is asked for or filled without the keys or the command.
 - The panel names the app. An address is a real site's only when the engine says
   it loaded that site.
+- A login goes only to the site it was asked for: the page is looked at again
+  before it is filled, and nothing is filled once another site shows.
 - An app with no app id gets no login, since any app could share its address.
 - It is called off when another window takes the keyboard or the desktop locks.
 - The panel is marked `data-domicile-private`, and nothing typed is logged.

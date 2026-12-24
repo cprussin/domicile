@@ -201,6 +201,61 @@ describe(findLogin, () => {
       ).toMatchObject({ site: "chat.example.com" });
     });
 
+    it.each([
+      ["another site", "https://other.example/login"],
+      ["the app's own page", ""],
+    ])("fills nothing once the page is %s", async (_, url) => {
+      const { typed, view } = viewShowing("4", {
+        password: true,
+        url: "https://chat.example/login",
+        username: true,
+      });
+      const found = await findLogin(desktop({}), electron("com.example.Chat"));
+
+      Object.assign(view, {
+        loginForm: () =>
+          Promise.resolve({ password: true, url, username: true }),
+      });
+
+      expect(await found?.fill({ password: "pw" })).toBe(false);
+      expect(typed).toEqual([]);
+    });
+
+    it("fills nothing once the page shows no form", async () => {
+      const { typed, view } = viewShowing("4", {
+        password: true,
+        url: "https://chat.example/login",
+        username: true,
+      });
+      const found = await findLogin(desktop({}), electron("com.example.Chat"));
+
+      Object.assign(view, { loginForm: () => Promise.resolve(null) });
+
+      expect(await found?.fill({ password: "pw" })).toBe(false);
+      expect(typed).toEqual([]);
+    });
+
+    it("fills a form that moved to another page of its site", async () => {
+      const { typed, view } = viewShowing("4", {
+        password: true,
+        url: "https://chat.example/login",
+        username: true,
+      });
+      const found = await findLogin(desktop({}), electron("com.example.Chat"));
+
+      Object.assign(view, {
+        loginForm: () =>
+          Promise.resolve({
+            password: true,
+            url: "https://chat.example/login/password",
+            username: false,
+          }),
+      });
+
+      expect(await found?.fill({ password: "pw" })).toBe(true);
+      expect(typed).toEqual([{ password: "pw" }]);
+    });
+
     it("finds none in a page that shows none", async () => {
       viewShowing("4", null);
 
