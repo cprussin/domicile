@@ -508,8 +508,8 @@ struct DomicileCompositor {
     /// Clients whose shm frame could not be copied, already logged. Logged once
     /// per client, not per frame.
     shm_refused: OncePerWindow,
-    /// Shm frames an engine on the GPU could not take, kept for when it falls
-    /// back to the CPU. See [`frame_publishing::KeptFrame`].
+    /// Each window's shm frame the engine did not take, kept until it does. See
+    /// [`frame_publishing::KeptFrame`].
     kept_frames: HashMap<String, frame_publishing::KeptFrame>,
     /// The buffers shm frames are copied into: GPU buffers, so the engine gets
     /// a dmabuf, or memfds for an engine on the CPU. See [`crate::uploads`].

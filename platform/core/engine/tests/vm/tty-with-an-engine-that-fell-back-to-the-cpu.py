@@ -11,6 +11,9 @@ def colors_on_the_screen(name):
     assert colors is not None
     return {color: count / pixels for count, color in colors}
 
+def window_is_up(_):
+    return colors_on_the_screen("window").get((0x33, 0x66, 0xCC), 0) > 0.04
+
 def the_desktop_shows_a_window():
     machine.wait_until_succeeds("ls /run/user/1000/wayland-[0-9]", timeout=dt.timedelta(seconds=120))
 
@@ -27,12 +30,21 @@ def the_desktop_shows_a_window():
         return shares[color] > 0.5 and color != (0, 0, 0)
     retry(page_is_up, timeout=dt.timedelta(seconds=300))
 
-    def window_is_up(_):
-        return colors_on_the_screen("window").get((0x33, 0x66, 0xCC), 0) > 0.04
     retry(window_is_up, timeout=dt.timedelta(seconds=300))
 
     # Falling back is a bug, so it is loud.
     machine.succeed("grep -qE 'ERROR.*fell back to software compositing' /tmp/domicile.log")
+
+def the_window_outlives_the_engine():
+    # The browser is the oldest process with its flag.
+    machine.succeed("pkill -KILL -u alice -o -f domicile-broker-socket")
+    # The new engine's page has laid the window out, so the screen is its own
+    # and not what the old one left there.
+    machine.wait_until_succeeds(
+        "sed -n '/has been replaced; rejoining it/,$p' /tmp/domicile.log "
+        "| grep -q 'engine configure -> client'",
+        timeout=dt.timedelta(seconds=300))
+    retry(window_is_up, timeout=dt.timedelta(seconds=300))
 
 # When the engine imported foot's frame against the embed and the
 # fallback, for a miss: viz once found no image for it.
@@ -46,6 +58,7 @@ def print_the_timeline():
 machine.wait_for_unit("multi-user.target")
 try:
     the_desktop_shows_a_window()
+    the_window_outlives_the_engine()
 except Exception:
     print_the_timeline()
     shares = colors_on_the_screen("failed")

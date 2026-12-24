@@ -305,6 +305,11 @@ vkms) gives the GPU process no GL. The desktop is composited on the CPU instead.
   engine says it composites in memory. foot draws once and waits, so without
   this it stayed blank. The VM check
   `tty-with-an-engine-that-fell-back-to-the-cpu` covers both.
+- **An engine that restarts after the fallback** starts on the GPU and refuses
+  the windows in memory. The compositor keeps each refused frame with its crop.
+  It copies it to the GPU, or hands it over in memory again if the engine
+  falls back too. `tests/engine_restarts.rs` covers the refusal on a fake
+  engine, which has no GPU to copy to.
 - **Mesa in the GPU sandbox:** every card reaches the GPU process after its
   sandbox is up, so `gbm_create_device` runs inside it. Desktop Linux's broker
   allows only `/dev/dri/card*` and refuses the rest with `EACCES` (`no GBM for

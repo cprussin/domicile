@@ -219,9 +219,16 @@ last frame.
 
 Fail: `blank=` above zero, or an `on the page with nothing in it` line.
 
+Then the same after a fallback to the CPU, with an idle `wl_shm` client such as
+foot open. Kill the engine's GPU process until the compositor logs `fell back to
+software compositing`, make foot draw once, and kill the browser as above. Pass:
+`a restarted engine composites on the GPU again`, `the engine took this window's
+kept frame ... in_memory=false` at info, and foot shows without drawing again.
+
 Elsewhere, `tools/testing/harnesses/e2e/tests/test-a-desktop-that-fails-says-why.sh` covers the
 launcher against fake components, and unit tests cover the compositor's
-decisions. Only this run covers the real `dlopen`, reconnect and re-import.
+decisions and, on a fake engine, the reconnect (`tests/engine_restarts.rs`).
+Only this run covers the real library, the re-import and the copy to the GPU.
 
 ## Float dragged across monitors
 

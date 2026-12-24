@@ -92,6 +92,23 @@ impl Compositor {
         Compositor::started(Some(config), home, env, true, None, None, &[])
     }
 
+    /// The same, joined to the engine at `socket` that `env` has it load.
+    pub fn started_on_an_engine(
+        config: &str,
+        socket: &std::path::Path,
+        env: &[(&str, &str)],
+    ) -> Compositor {
+        Compositor::started(
+            Some(config),
+            None,
+            env,
+            true,
+            None,
+            None,
+            &[OsStr::new("--engine-socket"), socket.as_os_str()],
+        )
+    }
+
     /// The same, on a machine that declares no PAM service.
     pub fn started_where_pam_declares_nothing(config: &str) -> Compositor {
         Compositor::started(Some(config), None, &[], false, None, None, &[])
@@ -176,6 +193,7 @@ impl Compositor {
     /// Every run reads PAM services from its own directory, never the
     /// runner's `/etc/pam.d`. When `declared`, it holds a `domicile` service
     /// that takes [`THE_PASSPHRASE`].
+    #[allow(clippy::too_many_arguments)] // One run's worth.
     fn started(
         config: Option<&str>,
         home: Option<&std::path::Path>,
