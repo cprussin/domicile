@@ -163,6 +163,32 @@ describe(arranger, () => {
     ).toEqual({ failed, paths: [], undo: undefined });
   });
 
+  it("renames many, each out of the next one's way, and undoes it", async () => {
+    const { arrange, asked, undone } = arranging();
+    const { paths, undo } = await arrange.renameAll([
+      { name: "2", path: "/f/1" },
+      { name: "3", path: "/f/2" },
+      { name: "b", path: "/f/a" },
+    ]);
+    expect(paths).toEqual(["/f/3", "/f/2", "/f/b"]);
+    expect(asked).toEqual([
+      ["rename", "/f/2", "3"],
+      ["rename", "/f/1", "2"],
+      ["rename", "/f/a", "b"],
+    ]);
+    expect(await undone(undo)).toEqual([
+      ["rename", "/f/b", "a"],
+      ["rename", "/f/2", "1"],
+      ["rename", "/f/3", "2"],
+    ]);
+  });
+
+  it("makes a folder with a name, unless something has it", async () => {
+    const { arrange } = arranging(["/f/a"]);
+    expect((await arrange.newFolder("/f", "b")).paths).toEqual(["/f/b"]);
+    await expect(arrange.newFolder("/f", "a")).rejects.toThrow("taken");
+  });
+
   it("renames, and undoes it", async () => {
     const { arrange, undone } = arranging();
     const { paths, undo } = await arrange.rename("/f/a", "b");

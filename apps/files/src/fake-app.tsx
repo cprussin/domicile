@@ -11,14 +11,17 @@ import type { Drives } from "./drives";
 import type { Tree } from "./fake-files";
 import { fakeContents, fakeDrive, fakeStorage } from "./fake-files";
 import type { FilesService } from "./files-service";
+import { marksIn } from "./marks";
 import { pinsIn } from "./pins";
 import type { Start } from "./start";
+import type { Look } from "./store";
 import { storeIn } from "./store";
 
 type Over = {
   drives?: Drives;
   contents?: Parameters<typeof fakeContents>[0];
   folders?: Folders;
+  look?: Look;
   service?: Partial<FilesService>;
   start?: Start;
 };
@@ -35,6 +38,7 @@ export const renderApp = (tree: Tree, over: Over = {}) => {
   const drive = fakeDrive(tree);
   const { folders, service } = drive;
   const desk = {
+    close: mock(() => undefined),
     copyText: mock((_text: string) => Promise.resolve()),
     open: mock((_path: string, _app?: string) => Promise.resolve()),
     openTerminal: mock((_folder: string) => Promise.resolve()),
@@ -42,6 +46,9 @@ export const renderApp = (tree: Tree, over: Over = {}) => {
   const storage = fakeStorage();
   const pins = pinsIn(storage);
   const store = storeIn(storage);
+  if (over.look !== undefined) {
+    store.write(over.look);
+  }
   render(
     <App
       clip={clipIn(storage)}
@@ -49,6 +56,7 @@ export const renderApp = (tree: Tree, over: Over = {}) => {
       drives={over.drives ?? NO_DRIVES}
       folders={over.folders ?? folders}
       home="/home/me"
+      marks={marksIn(storage)}
       pins={pins}
       previews={{
         files: fakeContents(over.contents ?? {}, ""),

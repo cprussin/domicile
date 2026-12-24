@@ -8,12 +8,16 @@ import type { Previews } from "./InsideView";
 import { InsideView } from "./InsideView";
 import { OpenWith } from "./OpenWith";
 
-/** Which way each arrow goes through the files. */
+/** Which way each arrow, and each vim-style key, goes through the files. */
 const STEPS: Partial<Record<string, -1 | 1>> = {
   ArrowDown: 1,
   ArrowLeft: -1,
   ArrowRight: 1,
   ArrowUp: -1,
+  h: -1,
+  j: 1,
+  k: -1,
+  l: 1,
 };
 
 type Props = {
@@ -39,11 +43,14 @@ export const QuickPreview = ({
     // On the way down: the dialog keeps the arrows from coming back up.
     onKeyDownCapture={(event) => {
       if (!isTakenBy(event)) {
-        const by = STEPS[event.key];
+        const by =
+          event.ctrlKey || event.altKey || event.metaKey
+            ? undefined
+            : STEPS[event.key];
         if (by !== undefined) {
           event.preventDefault();
           onStep(by);
-        } else if (event.key === " ") {
+        } else if (event.key === " " || event.key === "q") {
           event.preventDefault();
           onClose();
         }

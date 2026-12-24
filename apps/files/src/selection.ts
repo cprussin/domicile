@@ -4,7 +4,7 @@ export type Selection = {
   readonly paths: ReadonlySet<string>;
   /** Where a range starts: the entry last picked without Shift. */
   readonly anchor: string | undefined;
-  /** The entry picked last, which the arrows move from. */
+  /** The entry the keys move from: the one picked last, or none picked. */
   readonly at: string | undefined;
 };
 
@@ -18,6 +18,13 @@ export const pickedOnly = (path: string): Selection => ({
   anchor: path,
   at: path,
   paths: new Set([path]),
+});
+
+/** None picked, but with `path` where the keys move from. */
+export const cursorAt = (path: string | undefined): Selection => ({
+  anchor: path,
+  at: path,
+  paths: NONE_PICKED.paths,
 });
 
 /** All of `order`, with its last as the one picked last. */
@@ -57,7 +64,10 @@ export const within = (
   order: readonly string[],
 ): Selection => {
   const there = new Set(order);
-  if (selection.paths.isSubsetOf(there)) {
+  if (
+    selection.paths.isSubsetOf(there) &&
+    (selection.at === undefined || there.has(selection.at))
+  ) {
     return selection;
   } else {
     const paths = selection.paths.intersection(there);

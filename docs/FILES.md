@@ -16,6 +16,31 @@ domicile://files`, opens it. It is an app module
   password (LUKS, BitLocker) is unlocked first, and locked again on eject.
 - Source and design: [`apps/files`](/apps/files/README.md).
 
+## Vim-style keys
+
+Always on. `?` lists them all, and stopping partway through one, such as `g`,
+shows how it can go on.
+
+| Keys | Does |
+|---|---|
+| `h` `j` `k` `l`, `gg`, `G`, `H` `M` `L`, Ctrl+D, Ctrl+U, `fa` | Move, with counts: `5j`, `12G` |
+| `v`, `t` | Pick a range, or files one by one |
+| `yy`, `dd`, `y` or `d` and a motion, `p` | Copy, cut and paste: `3dd`, `yG` |
+| `D`, `r`, `a`, `A`, `I`, `cc` | Move to the trash, and rename |
+| `u`, Ctrl+R, `.` | Undo, redo, do it again |
+| `/`, `n`, `N` | Find in this folder. Ctrl+F searches everywhere |
+| `ma`, `'a` | Mark a folder and go back to it, in any window |
+| `-`, `gh`, `gd`, `gt`, Ctrl+O, Ctrl+I | Go to the parent, Home, Downloads, Trash, back, forward |
+| `zh`, `zv`, `zp`, `sn` `sm` `ss` `sk` | Hidden files, grid or list, preview, sort |
+| `:` | The command line. Tab completes, and Up goes back through it |
+
+Commands take a range, as in vim, or what is picked:
+
+- `:%s/IMG_(\d+)/Alps \1/` renames every file that matches. The pattern is a
+  JavaScript regular expression, and one Undo takes all of it back.
+- `:cd ~/Pictures`, `:mkdir Alps`, `:2,5mv Alps`, `:pick *.jpg`, `:trash`,
+  `:sort newest`, `:set hidden`, `:zip`, `:terminal`, `:q`.
+
 ## Folders other apps open
 
 - `domicile open <folder>`, `xdg-open` and an app's "Show in folder" open

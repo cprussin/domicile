@@ -7,6 +7,7 @@ import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGl
 import { TrashIcon } from "@phosphor-icons/react/dist/ssr/Trash";
 
 import { css } from "../styled-system/css";
+import type { Caret } from "./EntryName";
 import type { Entry, Sort } from "./entry";
 import { FileGrid } from "./FileGrid";
 import { FileList } from "./FileList";
@@ -22,14 +23,17 @@ import { unreadable } from "./trouble";
 import type { Contents } from "./usePlace";
 import { ContentsKind } from "./usePlace";
 
+/** The path of a file being given a new name, and how that starts. */
+export type Naming = { caret: Caret; path: string };
+
 /** What the grid and the list show. */
 export type FilesProps = {
   act: FileAct;
   entries: readonly Entry[];
   /** The path of the one entry Tab goes to. */
   focusable: string | undefined;
-  /** The path of the one being given a new name. */
-  naming: string | undefined;
+  /** The one being given a new name. */
+  naming: Naming | undefined;
   /** The paths picked. */
   paths: ReadonlySet<string>;
   /** The search these were found by, if one. */
@@ -146,7 +150,7 @@ const Shown = ({
 };
 
 /** Words found show in a list, which has room for the lines they are in. */
-const viewOf = ({ view }: Look, search: Search | undefined): View =>
+export const viewOf = ({ view }: Look, search: Search | undefined): View =>
   hasWords(search) ? View.List : view;
 
 const Empty = ({ place }: { place: Place }) => {

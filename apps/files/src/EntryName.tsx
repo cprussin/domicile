@@ -9,9 +9,21 @@ import { EntryKind } from "./entry";
 import { Marked } from "./Found";
 import type { FileAct } from "./file-act";
 
+/** What a new name starts with picked, or where typing adds to the old one. */
+export enum Caret {
+  All,
+  End,
+  Start,
+  /** The name but its ending. */
+  Stem,
+  /** Just before the ending. */
+  StemEnd,
+}
+
 type Props = {
   entry: Entry;
-  naming: boolean;
+  /** How its new name starts, while it is given one. */
+  naming: Caret | undefined;
   /** Marked in it. */
   words?: readonly string[] | undefined;
   onName: FileAct["onName"];
@@ -19,13 +31,17 @@ type Props = {
 
 /** A file's name, or while `naming` a field for a new one. */
 export const EntryName = ({ entry, naming, onName, words = [] }: Props) =>
-  naming ? (
-    <NameField entry={entry} onName={onName} />
-  ) : (
+  naming === undefined ? (
     <Marked text={entry.name} words={words} />
+  ) : (
+    <NameField caret={naming} entry={entry} onName={onName} />
   );
 
-const NameField = ({ entry, onName }: Pick<Props, "entry" | "onName">) => {
+const NameField = ({
+  caret,
+  entry,
+  onName,
+}: Pick<Props, "entry" | "onName"> & { caret: Caret }) => {
   const { kind, name } = entry;
   const canceled = useRef(false);
   const named = (typed: string) => {
@@ -51,20 +67,52 @@ const NameField = ({ entry, onName }: Pick<Props, "entry" | "onName">) => {
             currentTarget.blur();
           }
         }}
-        ref={focusStem(kind === EntryKind.Folder ? name.length : stemEnd(name))}
+        ref={focusFrom(
+          ...pickOf(
+            caret,
+            name.length,
+            kind === EntryKind.Folder ? name.length : stemEnd(name),
+          ),
+        )}
         size="sm"
       />
     </span>
   );
 };
 
-/** Focuses the field as it appears, with the name but not its ending picked. */
-const focusStem = (end: number) => (input: HTMLInputElement | null) => {
-  if (input !== null && document.activeElement !== input) {
-    input.focus();
-    input.setSelectionRange(0, end);
+/** Where what `caret` picks starts and ends, in a name whose ending is at `stem`. */
+const pickOf = (
+  caret: Caret,
+  end: number,
+  stem: number,
+): readonly [number, number] => {
+  switch (caret) {
+    case Caret.All: {
+      return [0, end];
+    }
+    case Caret.End: {
+      return [end, end];
+    }
+    case Caret.Start: {
+      return [0, 0];
+    }
+    case Caret.Stem: {
+      return [0, stem];
+    }
+    case Caret.StemEnd: {
+      return [stem, stem];
+    }
   }
 };
+
+/** Focuses the field as it appears, with `start` to `end` picked. */
+const focusFrom =
+  (start: number, end: number) => (input: HTMLInputElement | null) => {
+    if (input !== null && document.activeElement !== input) {
+      input.focus();
+      input.setSelectionRange(start, end);
+    }
+  };
 
 const fieldStyles = css({
   display: "block",

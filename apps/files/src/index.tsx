@@ -19,6 +19,7 @@ import { domicileDesk } from "./desk";
 import { drawThumbnail } from "./draw-thumbnail";
 import { systemDrives } from "./drives";
 import { spawnedFilesService } from "./files-service";
+import { marksIn } from "./marks";
 import { pinsIn } from "./pins";
 import { startAt } from "./start";
 import { storeIn } from "./store";
@@ -65,6 +66,7 @@ export const main: AppMain = async (root, domicile) => {
         drives={drives}
         folders={folders}
         home={home}
+        marks={marksIn(localStorage)}
         pins={pinsIn(localStorage)}
         previews={previews}
         service={service}

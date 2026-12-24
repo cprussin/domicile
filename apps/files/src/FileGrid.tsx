@@ -3,13 +3,14 @@ import { memo } from "react";
 import { css } from "../styled-system/css";
 import { grid } from "../styled-system/patterns";
 import { DROPPING } from "./drop-props";
+import type { Caret } from "./EntryName";
 import { EntryName } from "./EntryName";
 import type { Entry } from "./entry";
 import type { FilesProps } from "./Files";
 import type { Search } from "./Found";
 import { Whereabouts } from "./Found";
 import type { FileAct } from "./file-act";
-import { optionProps } from "./file-act";
+import { CURSOR, optionProps } from "./file-act";
 import { Thumb, ThumbSize } from "./Thumb";
 import type { Thumbnails } from "./thumbnails";
 
@@ -35,7 +36,7 @@ export const FileGrid = ({
         entry={entry}
         focusable={entry.path === focusable}
         key={entry.path}
-        naming={entry.path === naming}
+        naming={entry.path === naming?.path ? naming.caret : undefined}
         picked={paths.has(entry.path)}
         search={search}
         thumbnails={thumbnails}
@@ -48,7 +49,7 @@ type TileProps = {
   act: FileAct;
   entry: Entry;
   focusable: boolean;
-  naming: boolean;
+  naming: Caret | undefined;
   picked: boolean;
   search: Search | undefined;
   thumbnails: Thumbnails;
@@ -66,7 +67,11 @@ const Tile = memo(
   }: TileProps) => (
     <div
       className={tileStyles}
-      {...optionProps(entry, { focusable, naming, picked }, act)}
+      {...optionProps(
+        entry,
+        { focusable, naming: naming !== undefined, picked },
+        act,
+      )}
     >
       <span className={pictureStyles}>
         <Thumb entry={entry} size={ThumbSize.Tile} thumbnails={thumbnails} />
@@ -86,6 +91,7 @@ const gridStyles = grid({
 });
 
 const tileStyles = css({
+  ...CURSOR,
   ...DROPPING,
   "&:hover:not([aria-selected=true])": { backgroundColor: "fillSubtle" },
   "&[aria-selected=true]": { backgroundColor: "accentTint" },
@@ -97,7 +103,6 @@ const tileStyles = css({
   display: "grid",
   fontSize: "ui",
   gap: 2,
-  outlineStyle: "none",
   padding: 2.5,
 });
 

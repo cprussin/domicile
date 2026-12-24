@@ -1,5 +1,6 @@
 // Moves, copies, renames and trashes files, each with what undoes it.
 
+import { RefusedError } from "@domicile-desktop/app-host-client/framed-client";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import type { Folders } from "@domicile-desktop/sdk-component-library/folders";
 import { pathIn } from "@domicile-desktop/sdk-component-library/path-in";
@@ -13,6 +14,7 @@ import type {
   Transfer,
   Transferring,
 } from "./files-service";
+import { troubleOf } from "./files-service";
 import { nameOf, parentOf } from "./place";
 
 /** What was done, and what undoes it, if anything was. */
@@ -38,13 +40,18 @@ export type Arranger = {
   ) => Arranging;
   /** What is in the zip at `path`, beside it. */
   extract: (path: string, onProgress: OnProgress) => Arranging;
-  /** A new folder in `folder`, with a name nothing there has. */
-  newFolder: (folder: string) => Promise<Arranged>;
+  /** A new folder in `folder`, with a name nothing there has unless given. */
+  newFolder: (folder: string, name?: string) => Promise<Arranged>;
   putBack: (paths: readonly string[]) => Promise<Arranged>;
   rename: (path: string, name: string) => Promise<Arranged>;
+  /** Gives each a new name, and tells of those it could not. */
+  renameAll: (renames: readonly Rename[]) => Promise<Arranged>;
   transfer: (transfer: Transfer, onProgress: OnProgress) => Arranging;
   trash: (paths: readonly string[]) => Promise<Arranged>;
 };
+
+/** An item to give the name `name`. */
+export type Rename = { name: string; path: string };
 
 type Options = {
   /** The time now, in milliseconds since 1970. */
@@ -102,12 +109,27 @@ export const arranger = ({ clock, folders, service }: Options): Arranger => {
     ),
   });
 
+  const rename = async (path: string, name: string): Promise<Arranged> => {
+    const to = await service.rename(path, name);
+    return {
+      failed: [],
+      paths: [to],
+      undo: async () => {
+        await service.rename(to, nameOf(path));
+        return [];
+      },
+    };
+  };
+
   return {
     compress: (paths, name, onProgress) =>
       making(service.compress(paths, name, onProgress)),
     extract: (path, onProgress) => making(service.extract(path, onProgress)),
-    newFolder: async (folder) => {
-      const path = await createFree(folders, folder);
+    newFolder: async (folder, name) => {
+      const path =
+        name === undefined
+          ? await createFree(folders, folder)
+          : await create(folders, pathIn(folder, name));
       return {
         failed: [],
         paths: [path],
@@ -119,16 +141,27 @@ export const arranger = ({ clock, folders, service }: Options): Arranger => {
         await service.putBack(paths),
         (moved) => async () => (await trash(moved.map(({ to }) => to))).failed,
       ),
-    rename: async (path, name) => {
-      const to = await service.rename(path, name);
-      return {
-        failed: [],
-        paths: [to],
-        undo: async () => {
-          await service.rename(to, nameOf(path));
-          return [];
-        },
-      };
+    rename,
+    renameAll: async (renames) => {
+      const done: Arranged[] = [];
+      for (const { name, path } of outOfTheWay(renames)) {
+        done.push(
+          await rename(path, name).catch(
+            (error: unknown): Arranged => ({
+              failed: [
+                {
+                  path,
+                  trouble: troubleOf(error) ?? "other",
+                  why: String(error),
+                },
+              ],
+              paths: [],
+              undo: undefined,
+            }),
+          ),
+        );
+      }
+      return joined(done);
     },
     transfer: (transfer, onProgress) => {
       const { cancel, done } = service.transfer(transfer, onProgress);
@@ -161,11 +194,65 @@ const arranged = (
   undo: moved.length === 0 ? undefined : undo(moved),
 });
 
+/** All of `parts` as one, undone last first. */
+export const joined = (parts: readonly Arranged[]): Arranged => {
+  const undos = parts
+    .flatMap(({ undo }) => (undo === undefined ? [] : [undo]))
+    .toReversed();
+  return {
+    failed: parts.flatMap(({ failed }) => failed),
+    paths: parts.flatMap(({ paths }) => paths),
+    undo:
+      undos.length === 0
+        ? undefined
+        : async () => {
+            const failed: Failure[] = [];
+            for (const undo of undos) {
+              failed.push(...(await undo()));
+            }
+            return failed;
+          },
+  };
+};
+
+/**
+ * `renames` with each after the one that has its new name now, as in a run of
+ * numbers that all go up by one.
+ */
+const outOfTheWay = (renames: readonly Rename[]): readonly Rename[] => {
+  const left = new Map(renames.map((rename) => [rename.path, rename]));
+  const inOrder: Rename[] = [];
+  for (const rename of renames) {
+    const waiting: Rename[] = [];
+    let next: Rename | undefined = left.get(rename.path);
+    while (next !== undefined) {
+      left.delete(next.path);
+      waiting.push(next);
+      next = left.get(pathIn(parentOf(next.path) ?? "/", next.name));
+    }
+    inOrder.push(...waiting.toReversed());
+  }
+  return inOrder;
+};
+
 /** `moved` by the folder each item was in. */
 const byFolder = (
   moved: readonly Move[],
 ): ReadonlyMap<string, readonly Move[]> =>
   Map.groupBy(moved, ({ from }) => parentOf(from) ?? "/");
+
+const create = async (
+  folders: Pick<Folders, "create">,
+  path: string,
+): Promise<string> =>
+  (await folders.create(path)).match({
+    Err: ({ kind, message }) => {
+      throw kind === SystemErrorKind.AlreadyExists
+        ? new RefusedError({ trouble: "taken", type: "refused", why: message })
+        : new Error(`cannot create ${path}: ${message}`);
+    },
+    Ok: () => path,
+  });
 
 /** Creates "New folder" in `folder`, or "New folder (2)" and so on. */
 const createFree = async (

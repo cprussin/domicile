@@ -3,6 +3,8 @@
 import type { AppDomicile } from "@domicile-desktop/sdk/desktop/app-desktop";
 
 export type Desk = {
+  /** Closes the window. */
+  close: () => void;
   copyText: (text: string) => Promise<void>;
   /** Opens a file in the user's app for it, or in the one with the id `app`. */
   open: (path: string, app?: string) => Promise<void>;
@@ -27,6 +29,9 @@ export const domicileDesk = (
     });
   };
   return {
+    close: () => {
+      window.close();
+    },
     copyText: (text) => clipboard.writeText(text),
     open: (path, app) =>
       app === undefined ? open(path) : open("--with", app, path),

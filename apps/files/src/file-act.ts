@@ -26,6 +26,18 @@ export type FileAct = {
 /** How one file is shown among the others. */
 export type Standing = { focusable: boolean; naming: boolean; picked: boolean };
 
+/**
+ * A ring on the file the keys move from, when its color does not tell: it is
+ * not picked, or one of many that the keys pick.
+ */
+export const CURSOR = {
+  "&:focus-visible:not([aria-selected=true]), [data-picking] &:focus-visible": {
+    outline: "{spacing.0.5} solid {colors.accent}",
+    outlineOffset: "calc({spacing.0.5} * -1)",
+  },
+  outlineStyle: "none",
+} as const;
+
 /** What every tile and row has to be picked, opened, dragged and dropped on. */
 export const optionProps = (
   entry: Entry,

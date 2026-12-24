@@ -22,7 +22,7 @@ describe("searching", () => {
   it("finds files in every folder, narrows them, and ends at Escape", async () => {
     const { user } = renderApp(TREE);
     await listed("Pictures", "lake plan.txt", "notes.txt");
-    await user.keyboard("/lake");
+    await user.keyboard("{Control>}f{/Control}lake");
     await listed("lake plan.txt", "lake.jpg");
     await screen.findByText("2 results");
     const found = await option("lake.jpg");

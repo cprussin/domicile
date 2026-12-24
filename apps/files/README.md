@@ -15,6 +15,11 @@ domicile open --app .vite/app/files.js
   Ctrl+Z, until the window closes.
 - Files are cut, copied and dragged between its windows only: other apps get
   their paths as text.
+- Vim-style keys are always on: they are letters that did nothing before, and
+  what they change can be undone. They go by the character typed, so they are
+  the same on every layout. There are no registers or macros.
+- `p` pastes the files last copied in Files, whatever the clipboard holds since.
+- Marks are kept in `localStorage`, for every window.
 - Search looks in the home, or from the folder shown when it is elsewhere.
 - A zip that needs a password isn't unpacked. One item in a zip unpacks as
   itself, and more in a folder with the zip's name.
@@ -38,6 +43,9 @@ domicile open --app .vite/app/files.js
 | `src/arrange.ts` | Moves, renames, zips and trashes files, each with what undoes it. |
 | `src/useArrange.ts` | The same, with toasts and questions. |
 | `src/drag.ts`, `src/clip.ts` | Files dragged, and files cut or copied. |
+| `src/vim-keys.ts` | The vim-style keys, and what the list of them says. |
+| `src/vim-line.ts` | The command line: its commands, ranges, renames and completion. |
+| `src/vim-motion.ts`, `src/useVim.ts` | Where a motion goes, and what each key does to the window. |
 | `src/search.ts`, `src/useSearch.ts` | What is searched for, and what it finds. |
 | `src/pins.ts`, `src/PinItem.tsx` | The folders pinned to the sidebar. |
 | `src/drives.ts`, `src/UnlockDialog.tsx` | The drives plugged in, unlocked, mounted and ejected. |

@@ -6,6 +6,7 @@ import {
   TextToaster,
   Toaster,
 } from "@domicile-desktop/sdk-component-library/Toaster";
+import { UserFolder } from "@domicile-desktop/sdk-component-library/user-folders";
 import { useUserFolders } from "@domicile-desktop/sdk-component-library/useUserFolders";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -20,16 +21,21 @@ import type { Drive, Drives } from "./drives";
 import { isBusy } from "./drives";
 import type { Dropped } from "./drop-props";
 import { DROPPING, takingIn } from "./drop-props";
+import { Caret } from "./EntryName";
 import type { Entry } from "./entry";
 import { EntryKind, sorted, visible, zipNameOf } from "./entry";
 import { FileMenu } from "./FileMenu";
-import { Files } from "./Files";
+import type { Naming } from "./Files";
+import { Files, viewOf } from "./Files";
 import { Filters } from "./Filters";
 import { hasWords } from "./Found";
 import type { Held } from "./file-act";
 import type { FilesService } from "./files-service";
 import { Header } from "./Header";
 import type { Previews } from "./InsideView";
+import { KeysDialog } from "./KeysDialog";
+import type { Marks } from "./marks";
+import { columnsShown, fileAt } from "./on-screen";
 import { Pane } from "./Pane";
 import type { Pins } from "./pins";
 import type { Crumb } from "./place";
@@ -56,6 +62,7 @@ import type { Sought } from "./search";
 import { isSearch, NOTHING_SOUGHT, sortedFinds, wordsOf } from "./search";
 import type { Selection } from "./selection";
 import {
+  cursorAt,
   extendedTo,
   NONE_PICKED,
   pickedAll,
@@ -65,6 +72,7 @@ import {
 } from "./selection";
 import type { Start } from "./start";
 import type { Look, Store } from "./store";
+import { View } from "./store";
 import { UnlockDialog } from "./UnlockDialog";
 import { useArrange } from "./useArrange";
 import { useClipboard } from "./useClipboard";
@@ -74,6 +82,8 @@ import { usePins } from "./usePins";
 import { ContentsKind, usePlace } from "./usePlace";
 import type { Finds } from "./useSearch";
 import { useSearch } from "./useSearch";
+import { Mode, useVim } from "./useVim";
+import { VimBar } from "./VimBar";
 
 /** How long a toast stays. */
 const TOAST_MS = 6000;
@@ -99,6 +109,7 @@ type Props = {
   folders: Folders;
   /** The user's home. */
   home: string;
+  marks: Marks;
   pins: Pins;
   previews: Previews;
   service: FilesService;
@@ -118,6 +129,7 @@ export const App = ({
   drives: source,
   folders,
   home,
+  marks,
   pins,
   previews,
   service,
@@ -133,7 +145,9 @@ export const App = ({
     start.pick === undefined ? NONE_PICKED : pickedOnly(start.pick),
   );
   const [large, setLarge] = useState(false);
-  const [naming, setNaming] = useState<string | undefined>(undefined);
+  const [naming, setNaming] = useState<Naming | undefined>(undefined);
+  /** What moving with the keys does to what is picked. */
+  const [mode, setMode] = useState(Mode.Normal);
   const [menu, setMenu] = useState<MenuShown | undefined>(undefined);
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -182,6 +196,7 @@ export const App = ({
   const selection = useMemo(() => within(picked, order), [order, picked]);
 
   const chosen = entries.filter(({ path }) => selection.paths.has(path));
+  const chosenPaths: readonly string[] = chosen.map(({ path }) => path);
   const shownFolder = searching ? undefined : folderOf(trail.at);
   const inTrash = !searching && trail.at.kind === PlaceKind.Trash;
   const single = chosen.length === 1 ? chosen[0] : undefined;
@@ -193,7 +208,9 @@ export const App = ({
 
   const onArranged = useCallback(
     (paths: readonly string[]) => {
-      setPicked(pickedAll(paths));
+      setPicked((current) =>
+        paths.length === 0 ? cursorAt(current.at) : pickedAll(paths),
+      );
       // A search does not hear of changes, so it looks again.
       setSought((current) => ({ ...current }));
       measure();
@@ -232,17 +249,17 @@ export const App = ({
     },
     [arrange, roots],
   );
-  const paste = (carried: Carried) => {
-    if (shownFolder !== undefined) {
-      drop(Place.Folder(shownFolder), carried);
+  const paste = (carried: Carried, folder = shownFolder) => {
+    if (folder !== undefined) {
+      drop(Place.Folder(folder), carried);
       // What was cut is not there to paste again.
       if (carried.cut) {
         clip.write(undefined);
       }
     }
   };
-  const carry = (cut: boolean) => {
-    const carried = { cut, paths: chosen.map(({ path }) => path) };
+  const carry = (cut: boolean, paths = chosenPaths) => {
+    const carried = { cut, paths: [...paths] };
     clip.write(carried);
     copyText(clipText(carried));
   };
@@ -257,21 +274,30 @@ export const App = ({
       });
     });
   };
-  const newFolder = () => {
+  /** Makes one called `name`, or one to be named now. */
+  const newFolder = (name?: string) => {
     if (shownFolder !== undefined) {
-      arrange.newFolder(shownFolder).then(setNaming, (error: unknown) => {
-        // biome-ignore lint/suspicious/noConsole: a bug, which nothing else tells
-        console.error("making a folder broke", error);
-      });
+      arrange.newFolder(shownFolder, name).then(
+        (path) => {
+          if (path !== undefined && name === undefined) {
+            setNaming({ caret: Caret.Stem, path });
+          }
+        },
+        (error: unknown) => {
+          // biome-ignore lint/suspicious/noConsole: a bug, which nothing else tells
+          console.error("making a folder broke", error);
+        },
+      );
     }
   };
-  /** Trashes the picks: what is in the trash, or `forever`, is deleted. */
-  const remove = (forever: boolean) => {
-    if (chosen.length > 0) {
-      const paths = chosen.map(({ path }) => path);
+  /** Trashes files: what is in the trash, or `forever`, is deleted. */
+  const remove = (forever: boolean, paths = chosenPaths) => {
+    if (paths.length > 0) {
       if (forever || inTrash) {
         arrange.deleteForever(paths);
       } else {
+        // The keys go on from the next one.
+        setPicked(cursorAt(besideAll(order, paths)));
         arrange.trash(paths);
       }
     }
@@ -282,6 +308,7 @@ export const App = ({
 
   const go = useCallback((place: Place, pick: Selection = NONE_PICKED) => {
     setTrail((current) => visited(current, place));
+    setMode(Mode.Normal);
     setPicked(pick);
     setSought(NOTHING_SOUGHT);
     scroller.current?.scrollTo({ top: 0 });
@@ -341,21 +368,31 @@ export const App = ({
       },
     );
   };
-  const step = (by: -1 | 1) => {
-    setTrail(stepped(trail, by));
+  const step = (by: -1 | 1, times = 1) => {
+    setTrail((current) =>
+      repeated(current, times, (each) => stepped(each, by)),
+    );
+    setMode(Mode.Normal);
     setPicked(NONE_PICKED);
     setSought(NOTHING_SOUGHT);
   };
-  const up = () => {
-    const folder = folderOf(trail.at);
-    const parent = folder === undefined ? undefined : parentOf(folder);
-    if (
-      folder !== undefined &&
-      parent !== undefined &&
-      // A drive is the top of its files.
-      driveAt(folder, roots) !== folder
-    ) {
-      go(Place.Folder(parent), pickedOnly(folder));
+  const up = (times = 1) => {
+    const from = folderOf(trail.at);
+    if (from !== undefined) {
+      const { came, folder } = repeated(
+        { came: undefined, folder: from },
+        times,
+        (at: { came: string | undefined; folder: string }) => {
+          const parent = parentOf(at.folder);
+          // A drive is the top of its files.
+          return parent === undefined || driveAt(at.folder, roots) === at.folder
+            ? at
+            : { came: at.folder, folder: parent };
+        },
+      );
+      if (came !== undefined) {
+        go(Place.Folder(folder), pickedOnly(came));
+      }
     }
   };
 
@@ -399,6 +436,7 @@ export const App = ({
 
   const pick = useCallback(
     (path: string, { ctrlKey, metaKey, shiftKey }: Held) => {
+      setMode(Mode.Normal);
       setPicked((current) => {
         if (shiftKey) {
           return extendedTo(current, order, path);
@@ -449,7 +487,21 @@ export const App = ({
     setMenu((shown) => shown && { ...shown, after, open: false });
   };
   const rename = () => {
-    setNaming(single?.was === undefined ? single?.path : undefined);
+    if (single !== undefined) {
+      nameAnew(single.path, Caret.Stem);
+    }
+  };
+  const nameAnew = (path: string, caret: Caret) => {
+    // What is in the trash keeps its name.
+    if (!inTrash) {
+      setNaming({ caret, path });
+    }
+  };
+  const compress = (files: readonly Entry[], name = zipNameOf(files)) => {
+    arrange.compress(
+      files.map(({ path }) => path),
+      name.toLowerCase().endsWith(".zip") ? name : `${name}.zip`,
+    );
   };
 
   const walk = (by: number, extend: boolean) => {
@@ -462,7 +514,63 @@ export const App = ({
     }
   };
 
+  const vim = useVim({
+    act: {
+      carry,
+      copyText,
+      go,
+      look: show,
+      makeFolder: newFolder,
+      open,
+      paste: (folder) => {
+        const carried = clip.read();
+        if (carried !== undefined) {
+          paste(carried, folder);
+        }
+        return carried !== undefined;
+      },
+      pick: setPicked,
+      quit: desk.close,
+      redo: arrange.redo,
+      rename: nameAnew,
+      renameAll: arrange.renameAll,
+      search: (text) => {
+        if (text === undefined) {
+          document.querySelector<HTMLElement>('input[type="search"]')?.focus();
+        } else {
+          seek({ ...NOTHING_SOUGHT, text });
+        }
+      },
+      step,
+      terminal: () => {
+        openTerminal(shownFolder);
+      },
+      transfer: arrange.transfer,
+      trash: (paths, forever) => {
+        remove(forever, paths);
+      },
+      undo: arrange.undo,
+      unzip: arrange.extract,
+      up,
+      zip: compress,
+    },
+    downloads: found.find(({ folder }) => folder === UserFolder.Downloads)
+      ?.path,
+    entries,
+    folder: shownFolder,
+    home,
+    list: viewOf(look, search) === View.List,
+    look,
+    marks,
+    mode,
+    onMode: setMode,
+    scroller,
+    searching,
+    selection,
+    service,
+  });
   useFileKeys({
+    columns: () => columnsShown(scroller.current),
     onAll: () => {
       setPicked(pickedAll(order));
     },
@@ -472,7 +580,7 @@ export const App = ({
     },
     onNewFolder: newFolder,
     onNone: () => {
-      setPicked(NONE_PICKED);
+      setPicked(cursorAt(selection.at));
     },
     onOpen: () => {
       for (const entry of chosen) {
@@ -482,34 +590,34 @@ export const App = ({
     onPreview: () => {
       setLarge(single !== undefined);
     },
+    onRedo: arrange.redo,
     onRename: rename,
     onStep: walk,
     onTrail: step,
     onUndo: arrange.undo,
     onUp: up,
+    onVim: vim.press,
   });
   useClipboard({
     clip,
     onPaste: paste,
-    paths: inTrash ? [] : chosen.map(({ path }) => path),
+    paths: inTrash ? [] : chosenPaths,
   });
 
+  const typing = vim.line !== undefined;
   // The focus goes with the pick, from another file or from nowhere.
   useEffect(() => {
     const { activeElement } = document;
     if (
       naming === undefined &&
+      !typing &&
       selection.at !== undefined &&
       (activeElement === document.body ||
         activeElement?.getAttribute("role") === "option")
     ) {
-      scroller.current
-        ?.querySelector<HTMLElement>(
-          `[data-path="${CSS.escape(selection.at)}"]`,
-        )
-        ?.focus();
+      fileAt(scroller.current, selection.at)?.focus();
     }
-  }, [naming, selection.at]);
+  }, [naming, selection.at, typing]);
 
   return (
     <Toaster.Provider toastManager={toasts}>
@@ -557,7 +665,13 @@ export const App = ({
               }
               onItem={goToItem}
               onLook={show}
-              onNewFolder={shownFolder === undefined ? undefined : newFolder}
+              onNewFolder={
+                shownFolder === undefined
+                  ? undefined
+                  : () => {
+                      newFolder();
+                    }
+              }
               onPlace={go}
               onStep={step}
               roots={roots}
@@ -580,8 +694,10 @@ export const App = ({
             {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions lint/a11y/noStaticElementInteractions lint/a11y/useKeyWithClickEvents: a press beside the files picks none, as Escape does */}
             <div
               className={scrollerStyles}
+              data-picking={mode === Mode.Normal ? undefined : ""}
               onClick={() => {
                 setPicked(NONE_PICKED);
+                setMode(Mode.Normal);
               }}
               onContextMenu={(event) => {
                 if (shownFolder !== undefined) {
@@ -621,6 +737,7 @@ export const App = ({
                 thumbnails={previews.thumbnails}
               />
             </div>
+            <VimBar vim={vim} />
           </main>
           {look.preview && (
             <div className={paneStyles}>
@@ -663,10 +780,7 @@ export const App = ({
           <FileMenu
             act={{
               onCompress: () => {
-                arrange.compress(
-                  chosen.map(({ path }) => path),
-                  zipNameOf(chosen),
-                );
+                compress(chosen);
               },
               onCopy: () => {
                 carry(false);
@@ -685,7 +799,9 @@ export const App = ({
                   arrange.extract(single.path);
                 }
               },
-              onNewFolder: afterMenu(newFolder),
+              onNewFolder: afterMenu(() => {
+                newFolder();
+              }),
               onOpen: (app) => {
                 for (const entry of chosen) {
                   open(entry, app);
@@ -747,6 +863,12 @@ export const App = ({
             service={service}
           />
         )}
+        <KeysDialog
+          onClose={() => {
+            vim.onKeysShown(false);
+          }}
+          open={vim.keysShown}
+        />
         {question !== undefined && <QuestionDialog question={question} />}
         {unlocking !== undefined && (
           <UnlockDialog
@@ -769,6 +891,32 @@ export const App = ({
       </div>
     </Toaster.Provider>
   );
+};
+
+/** The one after `paths` in `order`, or else before, for when they go. */
+const besideAll = (
+  order: readonly string[],
+  paths: readonly string[],
+): string | undefined => {
+  const going = new Set(paths);
+  const last = order.findLastIndex((path) => going.has(path));
+  return (
+    order.slice(last + 1).find((path) => !going.has(path)) ??
+    order.slice(0, Math.max(last, 0)).findLast((path) => !going.has(path))
+  );
+};
+
+/** What `act` makes of `from`, done `times` times. */
+const repeated = <T,>(from: T, times: number, act: (each: T) => T): T => {
+  let at = from;
+  for (let time = 0; time < times; time++) {
+    const to = act(at);
+    if (to === at) {
+      break;
+    }
+    at = to;
+  }
+  return at;
 };
 
 const rootsOf = (home: string, drives: readonly Drive[]): readonly Crumb[] => [
@@ -874,6 +1022,7 @@ const mainStyles = vstack({
   gap: 0,
   minBlockSize: 0,
   minInlineSize: 0,
+  position: "relative",
 });
 
 const paneStyles = css({ [SNUG]: { display: "none" }, minBlockSize: 0 });
@@ -884,5 +1033,10 @@ const scrollerStyles = css({
   minBlockSize: 0,
   overflowY: "auto",
   padding: 4,
+  // The last files scroll clear of the bar over them, and a list's first of
+  // its column names.
+  paddingBlockEnd: 16,
   position: "relative",
+  scrollPaddingBlockEnd: 16,
+  scrollPaddingBlockStart: 9,
 });

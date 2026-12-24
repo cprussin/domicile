@@ -3,6 +3,7 @@ import { memo } from "react";
 
 import { css, cx } from "../styled-system/css";
 import { DROPPING } from "./drop-props";
+import type { Caret } from "./EntryName";
 import { EntryName } from "./EntryName";
 import type { Entry } from "./entry";
 import { EntryKind, kindOf, Sort } from "./entry";
@@ -10,7 +11,7 @@ import type { FilesProps } from "./Files";
 import type { Search } from "./Found";
 import { Reason } from "./Found";
 import type { FileAct } from "./file-act";
-import { optionProps } from "./file-act";
+import { CURSOR, optionProps } from "./file-act";
 import { Thumb, ThumbSize } from "./Thumb";
 import type { Thumbnails } from "./thumbnails";
 import { when } from "./when";
@@ -43,7 +44,7 @@ export const FileList = ({
   thumbnails,
 }: Props) => (
   <div className={listStyles}>
-    <div className={cx(columnStyles, headStyles)}>
+    <div className={cx(columnStyles, headStyles)} data-head="">
       {COLUMNS.map((column) => (
         <button
           aria-pressed={column.sort === sort}
@@ -67,7 +68,7 @@ export const FileList = ({
           entry={entry}
           focusable={entry.path === focusable}
           key={entry.path}
-          naming={entry.path === naming}
+          naming={entry.path === naming?.path ? naming.caret : undefined}
           now={now}
           picked={paths.has(entry.path)}
           search={search}
@@ -82,7 +83,7 @@ type RowProps = {
   act: FileAct;
   entry: Entry;
   focusable: boolean;
-  naming: boolean;
+  naming: Caret | undefined;
   now: number;
   picked: boolean;
   search: Search | undefined;
@@ -102,7 +103,11 @@ const Row = memo(
   }: RowProps) => (
     <div
       className={cx(columnStyles, rowStyles)}
-      {...optionProps(entry, { focusable, naming, picked }, act)}
+      {...optionProps(
+        entry,
+        { focusable, naming: naming !== undefined, picked },
+        act,
+      )}
     >
       <span className={nameStyles}>
         <Thumb entry={entry} size={ThumbSize.Row} thumbnails={thumbnails} />
@@ -172,6 +177,7 @@ const columnHeadStyles = css({
 });
 
 const rowStyles = css({
+  ...CURSOR,
   ...DROPPING,
   "&:hover:not([aria-selected=true])": { backgroundColor: "fillSubtle" },
   "&[aria-selected=true]": { backgroundColor: "accentTint" },
@@ -182,7 +188,6 @@ const rowStyles = css({
   cursor: "default",
   marginBlockStart: 0.5,
   minBlockSize: 10,
-  outlineStyle: "none",
 });
 
 const nameStyles = css({

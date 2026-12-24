@@ -2,8 +2,8 @@ import type { Folders } from "@domicile-desktop/sdk-component-library/folders";
 import type { ToastManager } from "@domicile-desktop/sdk-component-library/Toaster";
 import { useMemo, useState } from "react";
 
-import type { Arranged, Arranging, Undo } from "./arrange";
-import { arranger, localTime } from "./arrange";
+import type { Arranged, Arranging, Rename, Undo } from "./arrange";
+import { arranger, joined, localTime } from "./arrange";
 import type {
   Failure,
   FilesService,
@@ -39,9 +39,14 @@ export type Arrange = {
   compress: (paths: readonly string[], name: string) => void;
   deleteForever: (paths: readonly string[]) => void;
   extract: (path: string) => void;
-  newFolder: (folder: string) => Promise<string | undefined>;
+  /** Makes one called `name`, or "New folder", and gives its path. */
+  newFolder: (folder: string, name?: string) => Promise<string | undefined>;
   putBack: (paths: readonly string[]) => void;
+  /** Does the last undone again, or the last few. */
+  redo: (times?: number) => void;
   rename: (path: string, name: string) => void;
+  /** Renames many, undone as one. */
+  renameAll: (renames: readonly Rename[]) => void;
   /** Moves or copies files into a folder: none already there are moved. */
   transfer: (
     type: Transfer["type"],
@@ -49,8 +54,8 @@ export type Arrange = {
     into: string,
   ) => void;
   trash: (paths: readonly string[]) => void;
-  /** Undoes the last of these not yet undone. */
-  undo: () => void;
+  /** Undoes the last of these not yet undone, or the last few. */
+  undo: (times?: number) => void;
 };
 
 /**
@@ -107,7 +112,28 @@ const arrangeWith = ({
 }: With): Arrange => {
   const arranging = arranger({ clock, folders, service });
   /** What can be undone, the last last, each with its toast. */
-  const undos: { toast: string | undefined; undo: Undo }[] = [];
+  const undos: {
+    again: Again;
+    toast: string | undefined;
+    undo: Undo;
+  }[] = [];
+  /** What was undone and can be done again, the last last. */
+  const redos: (() => Promise<unknown>)[] = [];
+  /** The undoing and redoing so far, which the next waits for. */
+  let turn = Promise.resolve();
+  const inTurn = (times: number, act: () => Promise<unknown>) => {
+    for (let time = 0; time < times; time++) {
+      turn = turn.then(async () => {
+        await act();
+      });
+    }
+    run(turn);
+  };
+  /** Does something new, after which what was undone stays so. */
+  const doing = (act: () => Promise<unknown>) => {
+    redos.length = 0;
+    run(act());
+  };
 
   const failedToast = (title: string, reason: string | undefined) => {
     toasts.add({
@@ -163,16 +189,20 @@ const arrangeWith = ({
     }
     const failed = await attempt("undo that", undo);
     if (failed !== undefined) {
+      if (done?.again !== undefined) {
+        redos.push(done.again);
+      }
       onArranged([]);
       tellFailed("put back", failed);
     }
   };
 
-  /** Tells what was done, with Undo, and what was not. */
+  /** Tells what was done, with Undo, and what was not. `again` redoes it. */
   const tell = (
     what: string,
     { failed, paths, undo }: Arranged,
     did: string | undefined,
+    again: Again,
   ) => {
     if (undo !== undefined) {
       const toast =
@@ -183,14 +213,14 @@ const arrangeWith = ({
                 action: {
                   label: "Undo",
                   onClick: () => {
-                    run(undoing(undo));
+                    inTurn(1, () => undoing(undo));
                   },
                 },
               },
               timeout: UNDO_TOAST_MS,
               title: did,
             });
-      undos.push({ toast, undo });
+      undos.push({ again, toast, undo });
       onArranged(paths);
     }
     tellFailed(what, failed);
@@ -264,23 +294,25 @@ const arrangeWith = ({
               answered,
             ),
           );
-    return joined(
+    return joined([
       {
         ...first,
         failed: first.failed.filter(({ trouble }) => trouble !== "taken"),
       },
-      answer === ClashAnswer.Skip
-        ? NOTHING_DONE
-        : await transferShown({
-            clash:
-              answer === ClashAnswer.Replace
-                ? { at: localTime(clock()), type: "replace" }
-                : { type: "keep_both" },
-            into,
-            paths: taken,
-            type,
-          }),
-    );
+      ...(answer === ClashAnswer.Skip
+        ? []
+        : [
+            await transferShown({
+              clash:
+                answer === ClashAnswer.Replace
+                  ? { at: localTime(clock()), type: "replace" }
+                  : { type: "keep_both" },
+              into,
+              paths: taken,
+              type,
+            }),
+          ]),
+    ]);
   };
 
   const deleteForever = async (paths: readonly string[], noTrash: boolean) => {
@@ -311,8 +343,9 @@ const arrangeWith = ({
       );
       tell(
         "delete",
-        { ...done, failed },
+        { ...done, failed, paths: [] },
         `${subjectAt(paths)} moved to the trash`,
+        () => trash(paths),
       );
       if (noTrash.length > 0) {
         await deleteForever(
@@ -323,20 +356,35 @@ const arrangeWith = ({
     }
   };
 
+  /** Runs `act`, tells of it, and gives where the files are. */
+  const change = async (
+    what: string,
+    subject: string,
+    act: () => Promise<Arranged>,
+    did: (done: Arranged) => string | undefined,
+  ): Promise<readonly string[]> => {
+    const done = await attempt(`${what} ${subject}`, act);
+    if (done === undefined) {
+      return [];
+    } else {
+      tell(what, done, did(done), () => change(what, subject, act, did));
+      return done.paths;
+    }
+  };
+
   /** Makes something new, and tells its name. */
   const make = (
     [what, making]: readonly [string, string],
     paths: readonly string[],
     begin: (onProgress: OnProgress) => Arranging,
   ) => {
-    run(
-      attempt(`${what} ${subjectAt(paths)}`, () =>
-        shown(`${making} ${subjectAt(paths)}`, begin),
-      ).then((done) => {
-        if (done !== undefined) {
-          tell(what, done, `Made ${subjectAt(done.paths)}`);
-        }
-      }),
+    doing(() =>
+      change(
+        what,
+        subjectAt(paths),
+        () => shown(`${making} ${subjectAt(paths)}`, begin),
+        (done) => `Made ${subjectAt(done.paths)}`,
+      ),
     );
   };
 
@@ -347,44 +395,62 @@ const arrangeWith = ({
       );
     },
     deleteForever: (paths) => {
-      run(deleteForever(paths, false));
+      doing(() => deleteForever(paths, false));
     },
     extract: (path) => {
       make(["extract", "Extracting"], [path], (onProgress) =>
         arranging.extract(path, onProgress),
       );
     },
-    newFolder: async (folder) => {
-      const made = await attempt("make a folder", () =>
-        arranging.newFolder(folder),
+    newFolder: async (folder, name) => {
+      redos.length = 0;
+      const [path] = await change(
+        "make",
+        name ?? "a folder",
+        () => arranging.newFolder(folder, name),
+        () => undefined,
       );
-      if (made === undefined) {
-        return undefined;
-      } else {
-        tell("make", made, undefined);
-        return made.paths[0];
-      }
+      return path;
     },
     putBack: (paths) => {
-      run(
-        attempt(`put back ${subjectAt(paths)}`, () =>
+      doing(async () => {
+        const done = await attempt(`put back ${subjectAt(paths)}`, () =>
           arranging.putBack(paths),
-        ).then((done) => {
-          if (done !== undefined) {
-            tell("put back", done, `${countOf(done.paths.length)} put back`);
-          }
-        }),
-      );
+        );
+        if (done !== undefined) {
+          // Undone, they can have other names in the trash.
+          tell(
+            "put back",
+            done,
+            `${countOf(done.paths.length)} put back`,
+            undefined,
+          );
+        }
+      });
+    },
+    redo: (times = 1) => {
+      inTurn(Math.min(times, redos.length), async () => {
+        await redos.pop()?.();
+      });
     },
     rename: (path, name) => {
-      run(
-        attempt(`rename ${nameOf(path)}`, () =>
-          arranging.rename(path, name),
-        ).then((done) => {
-          if (done !== undefined) {
-            tell("rename", done, `Renamed to ${name}`);
-          }
-        }),
+      doing(() =>
+        change(
+          "rename",
+          nameOf(path),
+          () => arranging.rename(path, name),
+          () => `Renamed to ${name}`,
+        ),
+      );
+    },
+    renameAll: (renames) => {
+      doing(() =>
+        change(
+          "rename",
+          subjectAt(renames.map(({ path }) => path)),
+          () => arranging.renameAll(renames),
+          ({ paths }) => `${countOf(paths.length)} renamed`,
+        ),
       );
     },
     transfer: (type, paths, into) => {
@@ -392,53 +458,33 @@ const arrangeWith = ({
         (path) => path !== into && (type === "copy" || parentOf(path) !== into),
       );
       if (going.length > 0) {
-        run(
-          attempt(`${type} ${subjectAt(going)}`, () =>
-            transferAsking(type, going, into),
-          ).then((done) => {
-            if (done !== undefined) {
-              tell(
-                type,
-                done,
-                `${subjectAt(done.paths)} ${type === "move" ? "moved" : "copied"} to ${folderNameOf(into, roots)}`,
-              );
-            }
-          }),
+        doing(() =>
+          change(
+            type,
+            subjectAt(going),
+            () => transferAsking(type, going, into),
+            (done) =>
+              `${subjectAt(done.paths)} ${type === "move" ? "moved" : "copied"} to ${folderNameOf(into, roots)}`,
+          ),
         );
       }
     },
     trash: (paths) => {
-      run(trash(paths));
+      doing(() => trash(paths));
     },
-    undo: () => {
-      const last = undos.at(-1);
-      if (last !== undefined) {
-        run(undoing(last.undo));
-      }
+    undo: (times = 1) => {
+      inTurn(Math.min(times, undos.length), async () => {
+        const last = undos.at(-1);
+        if (last !== undefined) {
+          await undoing(last.undo);
+        }
+      });
     },
   };
 };
 
-const NOTHING_DONE: Arranged = { failed: [], paths: [], undo: undefined };
-
-/** Both as one, undone last first. */
-const joined = (first: Arranged, second: Arranged): Arranged => {
-  const undos = [second.undo, first.undo].filter((undo) => undo !== undefined);
-  return {
-    failed: [...first.failed, ...second.failed],
-    paths: [...first.paths, ...second.paths],
-    undo:
-      undos.length === 0
-        ? undefined
-        : async () => {
-            const failed: Failure[] = [];
-            for (const undo of undos) {
-              failed.push(...(await undo()));
-            }
-            return failed;
-          },
-  };
-};
+/** Does something undone again, if it can be. */
+type Again = (() => Promise<unknown>) | undefined;
 
 /** Lets `act` go on by itself. What can go wrong in it is told already. */
 const run = (act: Promise<unknown>) => {

@@ -30,5 +30,6 @@ export const SearchBox = ({ onDone, onFinds, onText, text }: Props) => (
     onSearch={onText}
     placeholder="Search"
     search={text}
+    slash={false}
   />
 );
