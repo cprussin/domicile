@@ -1,5 +1,5 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { css } from "../styled-system/css";
 import { flex } from "../styled-system/patterns";
@@ -38,13 +38,17 @@ export const PageView = ({
   place,
 }: Props) => {
   const path = useLargePicture({ maker, onFailure, page });
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    back.current?.focus();
+  }, []);
   return (
     <>
       <div className={roomStyles}>
         <PagePicture files={files} label={place} page={page} path={path} />
       </div>
       <div className={footStyles}>
-        <Button onClick={onBack} size="sm" variant="ghost">
+        <Button onClick={onBack} ref={back} size="sm" variant="ghost">
           All pages
         </Button>
         <span className={placeStyles}>{place}</span>

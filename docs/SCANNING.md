@@ -12,6 +12,8 @@ domicile://scanner`, opens it. It is an app module
 - Saves PDF, TIFF, PostScript, JPEG, PNG, WebP, PNM or plain text. Documents
   are always shrunk and searchable unless **File options** says otherwise.
 - Prints, mails, faxes and copies without saving first.
+- Works from the keyboard. On the glass and in **Crop**, arrow keys move a box,
+  with Ctrl they size it, and with Shift they go further.
 - Source and design: [`apps/scanner`](/apps/scanner/README.md).
 
 ## What it needs
