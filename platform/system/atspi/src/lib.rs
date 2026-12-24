@@ -131,6 +131,27 @@ impl From<Unreadable> for String {
     }
 }
 
+/// Why a process's window was not found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoWindow {
+    /// The process has no window on the bus.
+    NothingShown { pid: u32 },
+    /// Which of its windows it is can't be told, or they can't be read.
+    Unclear(String),
+}
+
+impl From<NoWindow> for String {
+    fn from(why: NoWindow) -> String {
+        match why {
+            NoWindow::NothingShown { pid } => format!(
+                "process {pid} shows nothing on the accessibility bus: the app may \
+                 not support accessibility, or the bus may not be running"
+            ),
+            NoWindow::Unclear(why) => why,
+        }
+    }
+}
+
 /// The accessibility bus, injected so the outline and matching can be tested
 /// without one. [`AtSpi`] in a desktop.
 pub trait Accessible {
@@ -141,7 +162,7 @@ pub trait Accessible {
     fn children(&mut self, element: &Element) -> Result<Vec<Element>, Unreadable>;
     fn describe(&mut self, element: &Element) -> Result<Described, Unreadable>;
     /// Where `element` is in its window.
-    fn place(&mut self, element: &Element) -> Result<Place, String>;
+    fn place(&mut self, element: &Element) -> Result<Place, Unreadable>;
     fn act(&mut self, element: &Element, act: &Act) -> Result<(), String>;
 }
 
@@ -169,29 +190,33 @@ const GROUPING: [&str; 6] = [
 const LONGEST: usize = 200;
 
 /// The window of process `pid` titled `title`: the one top-level element of
-/// its application that has that name, or its only one.
-pub fn window(bus: &mut impl Accessible, pid: u32, title: &str) -> Result<Element, String> {
+/// its application that has that name, or its only one. A top-level element that
+/// can't be read, as a tooltip that has gone, is passed over.
+pub fn window(bus: &mut impl Accessible, pid: u32, title: &str) -> Result<Element, NoWindow> {
     let mut windows = Vec::new();
-    for application in bus.applications()? {
+    for application in bus.applications().map_err(NoWindow::Unclear)? {
         if bus.process(&application.bus).ok() != Some(pid) {
             continue;
         }
-        for window in bus.children(&application)? {
-            let name = bus.describe(&window)?.name;
-            windows.push((window, name));
+        let children = bus
+            .children(&application)
+            .map_err(|why| NoWindow::Unclear(why.into()))?;
+        for window in children {
+            match bus.describe(&window) {
+                Ok(described) => windows.push((window, described.name)),
+                Err(Unreadable::Element(_)) => {}
+                Err(why) => return Err(NoWindow::Unclear(why.into())),
+            }
         }
     }
     if windows.is_empty() {
-        return Err(format!(
-            "process {pid} shows nothing on the accessibility bus: the app may \
-             not support accessibility, or the bus may not be running"
-        ));
+        return Err(NoWindow::NothingShown { pid });
     }
     let titled: Vec<&(Element, String)> =
         windows.iter().filter(|(_, name)| name == title).collect();
     match (titled.as_slice(), windows.as_slice()) {
         ([(window, _)], _) | ([], [(window, _)]) => Ok(window.clone()),
-        _ => Err(format!(
+        _ => Err(NoWindow::Unclear(format!(
             "process {pid} has {} accessible windows and {} titled {title:?}, so \
              which is this one is unclear: {}",
             windows.len(),
@@ -201,7 +226,7 @@ pub fn window(bus: &mut impl Accessible, pid: u32, title: &str) -> Result<Elemen
                 .map(|(_, name)| format!("{name:?}"))
                 .collect::<Vec<_>>()
                 .join(", ")
-        )),
+        ))),
     }
 }
 
@@ -624,7 +649,7 @@ impl Accessible for AtSpi {
         Ok(described)
     }
 
-    fn place(&mut self, element: &Element) -> Result<Place, String> {
+    fn place(&mut self, element: &Element) -> Result<Place, Unreadable> {
         let (x, y, _, _): (i32, i32, i32, i32) = self.call(
             element,
             "org.a11y.atspi.Component",

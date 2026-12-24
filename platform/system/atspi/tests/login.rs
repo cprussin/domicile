@@ -4,7 +4,7 @@ mod bus;
 
 use bus::{at, Bus};
 use domicile_atspi::login::{fill, login_form, LoginForm, Place};
-use domicile_atspi::{state, Act, Element};
+use domicile_atspi::{state, Act, Element, Unreadable};
 
 const FIELD: [u32; 2] = [state::EDITABLE, state::SHOWING];
 
@@ -140,6 +140,52 @@ fn a_field_that_isnt_showing_is_left_out() {
         &[state::EDITABLE],
     );
     assert_eq!(login_form(&mut bus, &window), Ok(None));
+}
+
+/// A sign-in form with another field, `/odd`, listed first.
+fn form_beside_an_odd_element() -> (Bus, Element) {
+    form(&[
+        ("/odd", "text", (10, 10), &[]),
+        ("/user", "text", (10, 40), &[]),
+        ("/pass", "password text", (10, 80), &[]),
+    ])
+}
+
+#[test]
+fn an_element_its_app_cant_answer_for_doesnt_hide_the_form() {
+    let odd = at(":1.7", "/odd");
+    let refused = || Unreadable::Element("no such object".to_string());
+
+    let (mut gone, window) = form_beside_an_odd_element();
+    gone.described.remove(&odd);
+    assert_eq!(login_form(&mut gone, &window), Ok(both("/user", "/pass")));
+
+    let (mut unlisted, window) = form_beside_an_odd_element();
+    unlisted.unlisted.insert(odd.clone(), refused());
+    assert_eq!(
+        login_form(&mut unlisted, &window),
+        Ok(both("/user", "/pass"))
+    );
+
+    let (mut unplaced, window) = form_beside_an_odd_element();
+    unplaced.unplaced.insert(odd, refused());
+    assert_eq!(
+        login_form(&mut unplaced, &window),
+        Ok(both("/user", "/pass"))
+    );
+}
+
+#[test]
+fn a_form_whose_app_stops_answering_is_read_no_further() {
+    let (mut bus, window) = form_beside_an_odd_element();
+    bus.unlisted.insert(
+        at(":1.7", "/odd"),
+        Unreadable::Unanswered("the app is not answering".to_string()),
+    );
+    assert_eq!(
+        login_form(&mut bus, &window),
+        Err("the app is not answering".to_string())
+    );
 }
 
 #[test]

@@ -1,11 +1,12 @@
-//! Switches apps' accessibility trees on while an agent is in, on a thread of
-//! its own: a stop comes on the compositor's Wayland thread, which must not
-//! wait on another process.
+//! Switches apps' accessibility trees on while an agent is in, or until the
+//! desktop ends once a login form needed them, on a thread of its own: a stop
+//! comes on the compositor's Wayland thread, which must not wait on another
+//! process.
 //!
 //! AT-SPI keeps the setting across logins, so a file marks that the desk
-//! turned it on. A compositor that dies with an agent in leaves it, and the
-//! next turns the trees off. The file is locked while its compositor lives, so
-//! a desktop nested in another leaves the other's alone.
+//! turned it on. A compositor that ends with the trees on leaves it, and the
+//! next turns them off. The file is locked while its compositor lives, so a
+//! desktop nested in another leaves the other's alone.
 
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -19,6 +20,7 @@ pub struct Switch(Sender<Asked>);
 
 enum Asked {
     On { done: Sender<()> },
+    Keep { done: Sender<bool> },
     Off,
 }
 
@@ -31,6 +33,7 @@ impl Switch {
             let marked = mark.as_deref().and_then(left_behind);
             let mut trees = Trees {
                 turned_on: marked.is_some(),
+                kept: false,
                 accessibility,
                 mark,
                 marked,
@@ -42,6 +45,10 @@ impl Switch {
                         trees.on();
                         // Unheard once whoever asked is gone.
                         let _ = done.send(());
+                    }
+                    Asked::Keep { done } => {
+                        trees.kept = true;
+                        let _ = done.send(trees.on());
                     }
                     Asked::Off => trees.off(),
                 }
@@ -56,7 +63,16 @@ impl Switch {
         self.ask(Asked::On { done });
     }
 
-    /// Turns them off if this turned them on. Doesn't wait.
+    /// Turns the trees on, and has [`Switch::off`] leave them. Answers, once
+    /// they are on, whether they were off.
+    pub fn keep(&self) -> bool {
+        let (done, were_off) = channel();
+        self.ask(Asked::Keep { done });
+        were_off.recv().expect("the switch answers each ask")
+    }
+
+    /// Turns them off if this turned them on and isn't keeping them. Doesn't
+    /// wait.
     pub fn off(&self) {
         self.ask(Asked::Off);
     }
@@ -73,12 +89,15 @@ struct Trees {
     marked: Option<File>,
     /// Whether the desk turned them on, rather than the user.
     turned_on: bool,
+    /// Whether they stay on until the desktop ends.
+    kept: bool,
 }
 
 impl Trees {
-    fn on(&mut self) {
+    /// Answers whether they were off.
+    fn on(&mut self) -> bool {
         if (self.accessibility.enabled)() {
-            return;
+            return false;
         }
         if let (Some(mark), None) = (&self.mark, &self.marked) {
             match marked(mark) {
@@ -90,10 +109,11 @@ impl Trees {
         }
         (self.accessibility.enable)(true);
         self.turned_on = true;
+        true
     }
 
     fn off(&mut self) {
-        if !self.turned_on {
+        if !self.turned_on || self.kept {
             return;
         }
         (self.accessibility.enable)(false);

@@ -16,6 +16,8 @@ pub struct Bus {
     pub places: HashMap<Element, Place>,
     /// Elements whose children can't be listed, and why.
     pub unlisted: HashMap<Element, Unreadable>,
+    /// Elements whose place can't be read, and why.
+    pub unplaced: HashMap<Element, Unreadable>,
     pub acted: Vec<(Element, Act)>,
 }
 
@@ -41,8 +43,11 @@ impl Accessible for Bus {
             .cloned()
             .ok_or_else(|| Unreadable::Element(format!("no {}", element.reference())))
     }
-    fn place(&mut self, element: &Element) -> Result<Place, String> {
-        Ok(self.places.get(element).copied().unwrap_or_default())
+    fn place(&mut self, element: &Element) -> Result<Place, Unreadable> {
+        match self.unplaced.get(element) {
+            Some(why) => Err(why.clone()),
+            None => Ok(self.places.get(element).copied().unwrap_or_default()),
+        }
     }
     fn act(&mut self, element: &Element, act: &Act) -> Result<(), String> {
         self.acted.push((element.clone(), act.clone()));
