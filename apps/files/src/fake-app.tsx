@@ -26,6 +26,7 @@ type Over = {
 const NO_DRIVES: Drives = {
   eject: () => Promise.reject(new Error("no drive")),
   mount: () => Promise.reject(new Error("no drive")),
+  unlock: () => Promise.reject(new Error("no drive")),
   watch: () => () => undefined,
 };
 

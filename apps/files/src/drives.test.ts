@@ -13,7 +13,7 @@ import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error"
 import { waitFor } from "@testing-library/react";
 
 import type { Drive } from "./drives";
-import { isBusy, systemDrives } from "./drives";
+import { isBusy, systemDrives, WrongPasswordError } from "./drives";
 
 const UDISKS = "org.freedesktop.UDisks2";
 const STICK = "/org/freedesktop/UDisks2/drives/Stick";
@@ -28,6 +28,7 @@ const block = (
   over: Record<string, unknown> = {},
 ) => ({
   [`${UDISKS}.Block`]: {
+    CryptoBackingDevice: v("o", "/"),
     Drive: v("o", drive),
     HintIgnore: v("b", false),
     HintSystem: v("b", drive === DISK),
@@ -63,10 +64,33 @@ const OBJECTS = {
   [DISK]: drive(false),
 };
 
+/** A stick locked with a password. */
+const LOCKED_OBJECTS = {
+  [at("sdb1")]: {
+    [`${UDISKS}.Block`]: block(STICK, undefined)[`${UDISKS}.Block`],
+    [`${UDISKS}.Encrypted`]: {},
+  },
+  [STICK]: drive(true),
+};
+
+/** The same, unlocked and mounted. UDisks ties what is in it to no drive. */
+const UNLOCKED_OBJECTS = {
+  ...LOCKED_OBJECTS,
+  [at("dm_2d0")]: block("/", "/run/media/me/Secrets", {
+    CryptoBackingDevice: v("o", at("sdb1")),
+    HintSystem: v("b", true),
+    IdLabel: v("s", "Secrets"),
+  }),
+};
+
 type Answer = (call: DbusCall) => Result<DbusBody, SystemError>;
 
-const managed: Answer = () =>
-  Ok({ body: [OBJECTS], signature: "a{oa{sa{sv}}}" });
+const holding =
+  (objects: Record<string, unknown>): Answer =>
+  () =>
+    Ok({ body: [objects], signature: "a{oa{sa{sv}}}" });
+
+const managed = holding(OBJECTS);
 
 const bus = (answer: Answer = managed) => {
   const calls: string[] = [];
@@ -100,14 +124,41 @@ const bus = (answer: Answer = managed) => {
   };
 };
 
+/** The drives `objects` hold. */
+const drivesOf = async (objects: Record<string, unknown>) => {
+  const { dbus } = bus(holding(objects));
+  const told = Promise.withResolvers<readonly Drive[]>();
+  const stop = systemDrives(dbus).watch(told.resolve);
+  const drives = await told.promise;
+  stop();
+  return drives;
+};
+
 const refused = (name: string): Result<DbusBody, SystemError> =>
   Err({ kind: SystemErrorKind.Dbus, message: `${name}: no` });
 
 const BACKUP: Drive = {
   hardware: STICK,
   id: at("sda1"),
+  locked: false,
   name: "Backup",
   path: "/run/media/me/Backup",
+};
+
+const LOCKED: Drive = {
+  hardware: STICK,
+  id: at("sdb1"),
+  locked: true,
+  name: "32 GB drive",
+  path: undefined,
+};
+
+const SECRETS: Drive = {
+  hardware: STICK,
+  id: at("dm_2d0"),
+  locked: false,
+  name: "Secrets",
+  path: "/run/media/me/Secrets",
 };
 
 describe(systemDrives, () => {
@@ -122,6 +173,7 @@ describe(systemDrives, () => {
       {
         hardware: STICK,
         id: at("sda2"),
+        locked: false,
         name: "32 GB drive",
         path: undefined,
       },
@@ -129,6 +181,7 @@ describe(systemDrives, () => {
       {
         hardware: undefined,
         id: at("nvme0n1p2"),
+        locked: false,
         name: "Games",
         path: "/mnt/games",
       },
@@ -172,6 +225,65 @@ describe(systemDrives, () => {
     await systemDrives(dbus).eject(BACKUP);
     expect(calls.slice(1)).toEqual([
       `Unmount ${at("sda1")}`,
+      `PowerOff ${STICK}`,
+    ]);
+  });
+
+  it("tells a locked one, and what is in it once it is unlocked", async () => {
+    expect(await drivesOf(LOCKED_OBJECTS)).toEqual([LOCKED]);
+    expect(await drivesOf(UNLOCKED_OBJECTS)).toEqual([SECRETS]);
+  });
+
+  it("unlocks one, mounts what is in it, and gives where", async () => {
+    const asked: DbusCall[] = [];
+    const { dbus } = bus((call) => {
+      asked.push(call);
+      return call.member === "Unlock"
+        ? Ok({ body: [at("dm_2d0")], signature: "o" })
+        : Ok({ body: ["/run/media/me/Secrets"], signature: "s" });
+    });
+    expect(await systemDrives(dbus).unlock(LOCKED, "open sesame")).toBe(
+      "/run/media/me/Secrets",
+    );
+    expect(
+      asked.map(({ body, member, path, signature }) => [
+        member,
+        path,
+        signature,
+        body,
+      ]),
+    ).toEqual([
+      ["Unlock", at("sdb1"), "sa{sv}", ["open sesame", {}]],
+      ["Mount", at("dm_2d0"), "a{sv}", [{}]],
+    ]);
+  });
+
+  it("tells a wrong password from another failure", async () => {
+    const unlock = (message: string) =>
+      systemDrives(bus(() => Err({ kind: SystemErrorKind.Dbus, message })).dbus)
+        .unlock(LOCKED, "no")
+        .catch((error: unknown) => error);
+    const failed = `${UDISKS}.Error.Failed`;
+    expect(
+      await unlock(
+        `${failed}: Error unlocking /dev/sdb1: Incorrect passphrase`,
+      ),
+    ).toBeInstanceOf(WrongPasswordError);
+    expect(
+      await unlock(`${failed}: Device /dev/sdb1 is already unlocked`),
+    ).not.toBeInstanceOf(WrongPasswordError);
+  });
+
+  it("locks one again before it is turned off", async () => {
+    const { calls, dbus } = bus((call) =>
+      call.member === "GetManagedObjects"
+        ? holding(UNLOCKED_OBJECTS)(call)
+        : Ok({ body: [], signature: "" }),
+    );
+    await systemDrives(dbus).eject(SECRETS);
+    expect(calls.slice(1)).toEqual([
+      `Unmount ${at("dm_2d0")}`,
+      `Lock ${at("sdb1")}`,
       `PowerOff ${STICK}`,
     ]);
   });

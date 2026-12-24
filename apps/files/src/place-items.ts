@@ -7,6 +7,7 @@ import { ClockIcon } from "@phosphor-icons/react/dist/ssr/Clock";
 import { FolderIcon } from "@phosphor-icons/react/dist/ssr/Folder";
 import { HardDrivesIcon } from "@phosphor-icons/react/dist/ssr/HardDrives";
 import { HouseIcon } from "@phosphor-icons/react/dist/ssr/House";
+import { LockIcon } from "@phosphor-icons/react/dist/ssr/Lock";
 import { TrashIcon } from "@phosphor-icons/react/dist/ssr/Trash";
 
 import type { Drive } from "./drives";
@@ -63,7 +64,7 @@ export const placeItems = (
     : [
         drives.map((drive) => ({
           drive,
-          icon: HardDrivesIcon,
+          icon: drive.locked ? LockIcon : HardDrivesIcon,
           label: drive.name,
           place:
             drive.path === undefined ? undefined : Place.Folder(drive.path),

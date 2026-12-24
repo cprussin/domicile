@@ -65,6 +65,7 @@ import {
 } from "./selection";
 import type { Start } from "./start";
 import type { Look, Store } from "./store";
+import { UnlockDialog } from "./UnlockDialog";
 import { useArrange } from "./useArrange";
 import { useClipboard } from "./useClipboard";
 import { useDrives } from "./useDrives";
@@ -139,6 +140,8 @@ export const App = ({
   const found = useUserFolders(folders, home);
   const { act: pinAct, pinned } = usePins(pins);
   const { drives, measure, room } = useDrives(source, service);
+  /** The drive whose password is asked for. */
+  const [unlocking, setUnlocking] = useState<Drive | undefined>(undefined);
   const items = useMemo(
     () => placeItems(home, found, drives, pinned),
     [drives, found, home, pinned],
@@ -304,6 +307,8 @@ export const App = ({
   const goToItem = ({ drive, place }: PlaceItem) => {
     if (place !== undefined) {
       go(place);
+    } else if (drive?.locked === true) {
+      setUnlocking(drive);
     } else if (drive !== undefined) {
       source.mount(drive).then(
         (path) => {
@@ -743,6 +748,23 @@ export const App = ({
           />
         )}
         {question !== undefined && <QuestionDialog question={question} />}
+        {unlocking !== undefined && (
+          <UnlockDialog
+            drive={unlocking}
+            onClose={() => {
+              setUnlocking(undefined);
+            }}
+            onFailed={(error) => {
+              setUnlocking(undefined);
+              tellFailed(`Couldn't open ${unlocking.name}`, error);
+            }}
+            onOpened={(path) => {
+              setUnlocking(undefined);
+              go(Place.Folder(path));
+            }}
+            unlock={source.unlock}
+          />
+        )}
         <TextToaster label="Messages" />
       </div>
     </Toaster.Provider>

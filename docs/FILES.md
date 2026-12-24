@@ -12,7 +12,8 @@ domicile://files`, opens it. It is an app module
 - Searches names and what is in text files.
 - Opens your config's `terminal` in a folder, from its right-click menu.
 - Keeps folders you pin in the sidebar, in the order you drag them to.
-- Mounts USB sticks and other drives, and ejects them.
+- Mounts USB sticks and other drives, and ejects them. A drive locked with a
+  password (LUKS, BitLocker) is unlocked first, and locked again on eject.
 - Source and design: [`apps/files`](/apps/files/README.md).
 
 ## Folders other apps open

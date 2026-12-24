@@ -4,7 +4,7 @@ What's new in manganese, the desktop, in each release. What's new for people
 building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
 ### A Files app
-Browse your folders with a preview beside them, search what is in your files, and drag to move or copy, with Undo for each change. USB sticks show up with their free space and an Eject button. "Show in folder" in any app picks the file there, and a right click opens a terminal in a folder, pins it to the sidebar, or makes and unpacks zips.
+Browse your folders with a preview beside them, search what is in your files, and drag to move or copy, with Undo for each change. USB sticks show up with their free space and an Eject button, and ones locked with a password ask for it. "Show in folder" in any app picks the file there, and a right click opens a terminal in a folder, pins it to the sidebar, or makes and unpacks zips.
 [Files](../FILES.md)
 - A floating window you reopen floats again when it closed on another workspace.
 - The tray menu's warning about an extension is gone the next time you open the menu.

@@ -18,6 +18,7 @@ import { z } from "zod";
 const SERVICE = "org.freedesktop.UDisks2";
 const BLOCK = `${SERVICE}.Block`;
 const DRIVE = `${SERVICE}.Drive`;
+const ENCRYPTED = `${SERVICE}.Encrypted`;
 const FILESYSTEM = `${SERVICE}.Filesystem`;
 
 /** Where the drives a system mounts by itself are the user's to browse. */
@@ -29,6 +30,8 @@ export type Drive = {
   id: string;
   /** What it is taken out by, if it can be. */
   hardware: string | undefined;
+  /** Whether it needs its password before it can be mounted. */
+  locked: boolean;
   name: string;
   /** The folder it is at, once mounted. */
   path: string | undefined;
@@ -39,12 +42,21 @@ export type Drives = {
   eject: (drive: Drive) => Promise<void>;
   /** Mounts `drive`, and gives the folder it is at. */
   mount: (drive: Drive) => Promise<string>;
+  /**
+   * Unlocks `drive`, mounts what is in it, and gives the folder it is at.
+   * Rejects with a `WrongPasswordError` when `password` doesn't open it.
+   */
+  unlock: (drive: Drive, password: string) => Promise<string>;
   /** Hears the drives now and after each change, until stopped. */
   watch: (onDrives: (drives: readonly Drive[]) => void) => () => void;
 };
 
 export const systemDrives = (dbus: Pick<Dbus, "call" | "match">): Drives => {
   const read = async () => objectsOf(await dbus.call(MANAGED));
+  const mount = async (id: string) =>
+    pathReply.parse(
+      answered(await dbus.call(asking(id, FILESYSTEM, "Mount"))).body,
+    )[0];
   return {
     eject: async ({ hardware, name }) => {
       if (hardware === undefined) {
@@ -52,8 +64,17 @@ export const systemDrives = (dbus: Pick<Dbus, "call" | "match">): Drives => {
       } else {
         const objects = await read();
         for (const { id, path } of drivesIn(objects)) {
-          if (path !== undefined && objects[id]?.[BLOCK]?.Drive === hardware) {
+          if (path !== undefined && plainOf(objects, id)?.Drive === hardware) {
             answered(await dbus.call(asking(id, FILESYSTEM, "Unmount")));
+          }
+        }
+        for (const [id, held] of Object.entries(objects)) {
+          if (
+            held[BLOCK]?.Drive === hardware &&
+            held[ENCRYPTED] !== undefined &&
+            !isLocked(objects, id)
+          ) {
+            answered(await dbus.call(asking(id, ENCRYPTED, "Lock")));
           }
         }
         const { CanPowerOff: off, Ejectable: ejects } =
@@ -67,12 +88,15 @@ export const systemDrives = (dbus: Pick<Dbus, "call" | "match">): Drives => {
         }
       }
     },
-    mount: async ({ id }) =>
-      z
-        .tuple([z.string()])
-        .parse(
-          answered(await dbus.call(asking(id, FILESYSTEM, "Mount"))).body,
-        )[0],
+    mount: ({ id }) => mount(id),
+    unlock: async ({ id }, password) => {
+      const reply = await dbus.call({
+        ...asking(id, ENCRYPTED, "Unlock"),
+        body: [password, {}],
+        signature: "sa{sv}",
+      });
+      return mount(pathReply.parse(unlocked(reply).body)[0]);
+    },
     watch: (onDrives) => {
       const watch = new WatchState<Listened<DbusSignal>>();
       const tell = async () => {
@@ -108,6 +132,24 @@ class CallError extends Error {
     super(refused.message);
   }
 }
+
+/** The password doesn't open the drive. */
+export class WrongPasswordError extends Error {}
+
+/** What a call to unlock answered. */
+const unlocked = <T extends NonNullable<unknown>>(
+  reply: Result<T, SystemError>,
+): T => {
+  try {
+    return answered(reply);
+  } catch (error) {
+    // UDisks names no error for a wrong password.
+    throw error instanceof CallError &&
+      error.message.startsWith(`${SERVICE}.Error.Failed: Error unlocking`)
+      ? new WrongPasswordError(error.message, { cause: error })
+      : error;
+  }
+};
 
 /** Whether `error` says that no UDisks runs here. */
 const isMissing = (error: unknown): boolean =>
@@ -159,6 +201,9 @@ const asking = (path: string, iface: string, member: string): DbusCall => ({
   signature: "a{sv}",
 });
 
+/** A reply of one path: a folder, or an object on the bus. */
+const pathReply = z.tuple([z.string()]);
+
 /** The bytes of a path, ended by a zero. */
 const pathSchema = z
   .array(z.number())
@@ -173,6 +218,7 @@ const objectsSchema = z.record(
   z.object({
     [BLOCK]: z
       .object({
+        CryptoBackingDevice: variant(z.string()),
         Drive: variant(z.string()),
         HintIgnore: variant(z.boolean()),
         HintSystem: variant(z.boolean()),
@@ -187,6 +233,7 @@ const objectsSchema = z.record(
         Removable: variant(z.boolean()),
       })
       .optional(),
+    [ENCRYPTED]: z.object({}).optional(),
     [FILESYSTEM]: z
       .object({ MountPoints: variant(z.array(pathSchema)) })
       .optional(),
@@ -199,28 +246,53 @@ const objectsOf = (
   reply: Result<{ body: readonly unknown[] }, SystemError>,
 ): Objects => z.tuple([objectsSchema]).parse(answered(reply).body)[0];
 
+/**
+ * The block at `id`, or for what an unlocked one holds, the locked one it came
+ * from: UDisks ties only that one to its hardware, and knows if it's the
+ * system's.
+ */
+const plainOf = (objects: Objects, id: string) => {
+  const block = objects[id]?.[BLOCK];
+  return block === undefined
+    ? undefined
+    : (objects[block.CryptoBackingDevice]?.[BLOCK] ?? block);
+};
+
+/** Whether the encrypted block at `id` is still to be unlocked. */
+const isLocked = (objects: Objects, id: string): boolean =>
+  !Object.values(objects).some(
+    (held) => held[BLOCK]?.CryptoBackingDevice === id,
+  );
+
 /** The drives in `objects` the user would look for, by name. */
 const drivesIn = (objects: Objects): readonly Drive[] =>
   Object.entries(objects)
     .flatMap(([id, held]) => {
       const { [BLOCK]: block, [FILESYSTEM]: filesystem } = held;
-      if (block === undefined || filesystem === undefined) {
+      const plain = plainOf(objects, id);
+      const locked = held[ENCRYPTED] !== undefined && isLocked(objects, id);
+      if (
+        block === undefined ||
+        plain === undefined ||
+        (filesystem === undefined && !locked)
+      ) {
         return [];
       } else {
-        const path = filesystem.MountPoints[0];
-        const shown = block.HintSystem
+        const path = filesystem?.MountPoints[0];
+        const shown = plain.HintSystem
           ? BROWSED.some((folder) => path?.startsWith(folder) === true)
-          : !block.HintIgnore;
-        const drive = objects[block.Drive]?.[DRIVE];
+          : !plain.HintIgnore;
+        const drive = objects[plain.Drive]?.[DRIVE];
         return shown
           ? [
               {
                 hardware:
                   drive !== undefined &&
                   (drive.CanPowerOff || drive.Ejectable || drive.Removable)
-                    ? block.Drive
+                    ? plain.Drive
                     : undefined,
                 id,
+                locked,
                 name:
                   block.IdLabel === ""
                     ? `${byteSize(block.Size)} drive`

@@ -3,6 +3,7 @@ import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error"
 import { screen, waitFor } from "@testing-library/react";
 import { drag } from "./drag.fixture";
 import type { Drive } from "./drives";
+import { WrongPasswordError } from "./drives";
 import { listed, option, options, renderApp } from "./fake-app";
 import { item } from "./fake-files";
 
@@ -19,14 +20,18 @@ const TREE = {
 const BACKUP: Drive = {
   hardware: "stick",
   id: "sda1",
+  locked: false,
   name: "Backup",
   path: STICK,
 };
+
+const LOCKED: Drive = { ...BACKUP, locked: true, path: undefined };
 
 const rendered = async (drive: Drive) => {
   const drives = {
     eject: mock((_drive: Drive) => Promise.resolve()),
     mount: mock((_drive: Drive) => Promise.resolve(STICK)),
+    unlock: mock((_drive: Drive, _password: string) => Promise.resolve(STICK)),
     watch: (onDrives: (drives: readonly Drive[]) => void) => {
       onDrives([drive]);
       return () => undefined;
@@ -56,6 +61,50 @@ describe("drives", () => {
     await user.click(sidebar("Backup"));
     await listed("Old", "photo.jpg");
     expect(drives.mount).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for a locked one's password, again after a wrong one", async () => {
+    const { drives, user } = await rendered(LOCKED);
+    drives.unlock.mockRejectedValueOnce(new WrongPasswordError("no"));
+    await user.click(sidebar("Backup"));
+    await waitFor(() => {
+      expect(screen.getByLabelText("Password")).toHaveFocus();
+    });
+    expect(sidebar("Unlock")).toBeDisabled();
+    await user.keyboard("sesame{Enter}");
+    await screen.findByText("That password didn't unlock it.");
+    await user.keyboard("!{Enter}");
+    await listed("Old", "photo.jpg");
+    expect(drives.unlock.mock.calls.map(([, given]) => given)).toEqual([
+      "sesame",
+      "sesame!",
+    ]);
+    expect(drives.mount).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("Password")).toBeNull();
+  });
+
+  it("can leave a locked one be", async () => {
+    const { drives, user } = await rendered(LOCKED);
+    await user.click(sidebar("Backup"));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Password")).toBeNull();
+    });
+    expect(drives.unlock).not.toHaveBeenCalled();
+    expect(options()).toEqual(["notes.txt"]);
+  });
+
+  it("says when a locked one can't be opened", async () => {
+    const consoleError = spyOnConsoleError().mockImplementation(
+      () => undefined,
+    );
+    const { drives, user } = await rendered(LOCKED);
+    drives.unlock.mockRejectedValue(new Error("no"));
+    await user.click(sidebar("Backup"));
+    await user.type(await screen.findByLabelText("Password"), "sesame{Enter}");
+    await screen.findByText("Couldn't open Backup");
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    consoleError.mockRestore();
   });
 
   it("leaves one before it is ejected, and says it is safe", async () => {

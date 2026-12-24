@@ -19,7 +19,7 @@ domicile open --app .vite/app/files.js
 - A zip that needs a password isn't unpacked. One item in a zip unpacks as
   itself, and more in a folder with the zip's name.
 - Drives come from UDisks (`udisks2`) on the system bus. Without it the sidebar
-  has none. Locked drives are left out.
+  has none.
 - Files dropped on another drive are copied. Shift moves them.
 - Folders pinned to the sidebar are kept in `localStorage`. One renamed or moved
   stays pinned at its old path.
@@ -40,7 +40,7 @@ domicile open --app .vite/app/files.js
 | `src/drag.ts`, `src/clip.ts` | Files dragged, and files cut or copied. |
 | `src/search.ts`, `src/useSearch.ts` | What is searched for, and what it finds. |
 | `src/pins.ts`, `src/PinItem.tsx` | The folders pinned to the sidebar. |
-| `src/drives.ts` | The drives plugged in, mounted and ejected. |
+| `src/drives.ts`, `src/UnlockDialog.tsx` | The drives plugged in, unlocked, mounted and ejected. |
 | `icons/` | The app icon and the launcher preview. |
 
 ## Build and test
