@@ -20,7 +20,7 @@ use crate::engine;
 use crate::engine_session::EngineSession;
 use crate::frame_callbacks::{FrameCallbacks, Presented, Unreported};
 use crate::held_frames::{BEAT, TRICKLE};
-use crate::{CalloopData, DomicileCompositor};
+use crate::{refresh, CalloopData, DomicileCompositor};
 
 /// Frame callbacks and presentation feedback waiting for the engine to
 /// report their frame, the deadline that answers them anyway, and the clock
@@ -32,6 +32,9 @@ pub struct FramePacing {
     /// Whether the timer that answers frames past
     /// [`crate::frame_callbacks::DEADLINE`] is armed.
     pub deadline_armed: bool,
+    /// Frame callbacks no engine report answers, waiting for the next refresh.
+    /// Its timer runs while there are any. See [`crate::refresh`].
+    pub undrawn: Vec<WlCallback>,
     /// `wp_presentation`'s clock, which the engine's presentation times use.
     pub clock: Clock<Monotonic>,
 }
@@ -48,7 +51,7 @@ impl DomicileCompositor {
     /// Sends a commit's frame callbacks once the engine reports its frame, and
     /// its presentation feedback once the frame reaches the screen. A held
     /// frame waits until it goes up. Without a frame the engine reports, sends
-    /// the callbacks now and discards the feedback. See
+    /// the callbacks at the next refresh and discards the feedback now. See
     /// [`crate::frame_callbacks`].
     pub fn answer_when_shown(
         &mut self,
@@ -76,11 +79,44 @@ impl DomicileCompositor {
                 self.answer_unreported(replaced);
                 self.watch_the_frame_deadline();
             }
-            None => self.answer_unreported(Unreported {
-                callbacks,
-                discarded: feedback,
-            }),
+            None => {
+                self.answer_at_the_next_refresh(callbacks);
+                for feedback in feedback {
+                    feedback.discarded();
+                }
+            }
         }
+    }
+
+    /// Sends `callbacks` at the next refresh of the fastest screen. See
+    /// [`crate::refresh`].
+    pub fn answer_at_the_next_refresh(&mut self, callbacks: Vec<WlCallback>) {
+        if callbacks.is_empty() {
+            return;
+        }
+        let waiting = !self.frame_pacing.undrawn.is_empty();
+        self.frame_pacing.undrawn.extend(callbacks);
+        if waiting {
+            return;
+        }
+        let rates = self
+            .outputs
+            .iter()
+            .filter_map(|live| live.output.current_mode())
+            .map(|mode| mode.refresh);
+        let wait = refresh::until_the_next(self.monotonic(), refresh::shortest(rates));
+        self.loop_handle
+            .insert_source(
+                Timer::from_duration(wait),
+                |_, _, data: &mut CalloopData| {
+                    let undrawn = std::mem::take(&mut data.state.frame_pacing.undrawn);
+                    data.state.send_frames(undrawn);
+                    TimeoutAction::Drop
+                },
+            )
+            // Timers register nothing with the kernel, so inserting cannot
+            // fail.
+            .expect("the compositor's own loop takes a timer");
     }
 
     /// Answers frames the engine will not report.

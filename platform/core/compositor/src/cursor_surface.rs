@@ -4,8 +4,9 @@
 //! The engine draws the pointer, so each committed image goes to the chrome as
 //! a PNG on [`HostMessage::AppCursor`], for the app's element. The image is
 //! kept on the surface: a client may commit it before or after it sets it.
-//! Each commit's buffer is released and its frame callbacks answered at once,
-//! since nothing waits on the engine for it.
+//! Each commit's buffer is released at once, since nothing waits on the engine
+//! for it, and its frame callbacks go out at the next refresh (see
+//! [`crate::refresh`]).
 
 use std::cell::RefCell;
 
@@ -80,10 +81,7 @@ impl DomicileCompositor {
             Some(BufferAssignment::Removed) => keep(surface, None),
             None => false,
         };
-        let time = self.now_ms();
-        for callback in callbacks {
-            callback.done(time);
-        }
+        self.answer_at_the_next_refresh(callbacks);
         if changed && self.pointer.cursor_surface.as_ref() == Some(surface) {
             if let Some(app_id) = self.pointer.app.clone() {
                 self.tell_the_cursor(app_id, image_of(surface));

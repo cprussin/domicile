@@ -150,6 +150,7 @@ mod portals;
 mod presentations;
 mod primary_node;
 mod protocol_trace;
+mod refresh;
 mod refused_requests;
 mod relative_pointer;
 mod restatement;
@@ -1405,6 +1406,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         frame_pacing: frame_pacing::FramePacing {
             callbacks: FrameCallbacks::new(),
             deadline_armed: false,
+            undrawn: Vec::new(),
             clock: Clock::new(),
         },
         popups: Vec::new(),
