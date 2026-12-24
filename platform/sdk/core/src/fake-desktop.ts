@@ -248,6 +248,42 @@ const CALLS: {
   "windows.syncFrames": Returns.Nothing,
 };
 
+/** Every event, checked against `Domicile`'s types. */
+const EVENTS: { readonly [E in EventName]: true } = {
+  "appearance.change": true,
+  "browser.change": true,
+  "browser.memoryShort": true,
+  "browser.profilesChange": true,
+  "clipboard.change": true,
+  compositorreplaced: true,
+  "displays.change": true,
+  "downloads.change": true,
+  "effects.lost": true,
+  "extensions.change": true,
+  "extensions.commandPressed": true,
+  "extensions.commands": true,
+  "extensions.installed": true,
+  "extensions.popup": true,
+  "gestures.gesture": true,
+  "googleCast.change": true,
+  "keyboard.modifierschange": true,
+  "keyboard.shortcut": true,
+  "keyboard.shortcutrelease": true,
+  "notifications.change": true,
+  "pictureInPicture.change": true,
+  "portals.change": true,
+  "seats.change": true,
+  "session.idlechange": true,
+  "session.lockchange": true,
+  "shell.optionschange": true,
+  "theme.change": true,
+  "theme.windowschange": true,
+  "tray.change": true,
+  "windows.change": true,
+  "windows.focuschange": true,
+  "windows.focusrequest": true,
+};
+
 /** Every attribute's event, checked against `Domicile`'s types. */
 const CHANGED: {
   readonly [N in NamespaceName]: {
@@ -675,33 +711,45 @@ export class FakeDesktop {
 
   /** The calls the desk carries out whatever the shell, until answered. */
   #actAsTheDesk(): void {
-    this.answer("browser.open", (url, options) => {
-      this.openBrowser(url, options);
-    });
+    this.answer(
+      "browser.open",
+      (url, { partition = "", profile = "" } = {}) => {
+        this.openBrowser(url, {
+          partition,
+          ...(profile === "" ? {} : { profile }),
+        });
+      },
+    );
     this.answer("browser.openPrivate", (url) => {
       this.openBrowser(url, { isPrivate: true });
     });
-    this.answer("browser.openApp", (url, { id = "", profile, reuse } = {}) => {
-      const open =
-        id === "" || (reuse ?? AppReuse.New) === AppReuse.New
-          ? undefined
-          : this.domicile.browser.windows?.find(({ appId }) => appId === id);
-      if (open === undefined) {
-        // In a profile, as a site's app window is. The fake routes no site.
-        this.openBrowser(url, {
-          appId: id,
-          isApp: true,
-          profile: profile ?? this.#defaultProfile(false),
-        });
-      } else if (reuse === AppReuse.Navigate) {
-        this.changeBrowser(open.id, { url });
-      }
-    });
+    this.answer(
+      "browser.openApp",
+      (url, { id = "", profile = "", reuse } = {}) => {
+        const open =
+          id === "" || (reuse ?? AppReuse.New) === AppReuse.New
+            ? undefined
+            : this.domicile.browser.windows?.find(({ appId }) => appId === id);
+        if (open === undefined) {
+          // In a profile, as a site's app window is. The fake routes no site.
+          this.openBrowser(url, {
+            appId: id,
+            isApp: true,
+            profile: profile === "" ? this.#defaultProfile(false) : profile,
+          });
+        } else if (reuse === AppReuse.Navigate) {
+          this.changeBrowser(open.id, { url });
+        }
+      },
+    );
     this.answer("browser.reopen", (id, profile) => {
       this.#changeIfOpen(id, { profile });
     });
     this.answer("browser.discard", (id) => {
       this.#changeIfOpen(id, { isDiscarded: true });
+    });
+    this.answer("browser.stopSharing", (id) => {
+      this.#changeIfOpen(id, { isCaptured: false, isShared: false });
     });
     this.answer("browser.close", (id) => {
       if (this.#browsers().some((window) => window.id === id)) {
@@ -870,16 +918,26 @@ export class FakeDesktop {
     );
   }
 
+  /** The `on` of the namespace `prefix` names, or the desktop's own for `""`. */
   #on(prefix: string) {
+    const types = Object.keys(EVENTS)
+      .filter((event) => event.slice(0, event.indexOf(".") + 1) === prefix)
+      .map((event) => event.slice(prefix.length));
     return (type: string, heard: AnyFunction): Unsubscribe => {
-      const event = `${prefix}${type}`;
-      const listeners = this.#listeners.get(event) ?? new Set();
-      const listener = { heard };
-      listeners.add(listener);
-      this.#listeners.set(event, listeners);
-      return () => {
-        listeners.delete(listener);
-      };
+      if (types.includes(type)) {
+        const event = `${prefix}${type}`;
+        const listeners = this.#listeners.get(event) ?? new Set();
+        const listener = { heard };
+        listeners.add(listener);
+        this.#listeners.set(event, listeners);
+        return () => {
+          listeners.delete(listener);
+        };
+      } else {
+        throw new TypeError(
+          `no event ${type} here; there is ${types.join(", ")}`,
+        );
+      }
     };
   }
 
