@@ -46,6 +46,24 @@ describe(configState, () => {
     );
   });
 
+  it("cannot show a module that did not evaluate", () => {
+    const state = configState({
+      config: {
+        path: "/home/me/.config/domicile/domicile.tsx",
+        text: "export const theme = {",
+        writable: true,
+      },
+      evaluated: undefined,
+      options: undefined,
+      shell: undefined,
+      systemKeyboard: undefined,
+    });
+    expect(state.kind).toBe(ConfigKind.Unreadable);
+    expect(whyReadOnly(state)).toBe(
+      "/home/me/.config/domicile/domicile.tsx can't be read: the desktop started without it, because of a mistake in it.",
+    );
+  });
+
   it("shows the defaults of a desktop with no config", () => {
     const state = configState({
       config: undefined,

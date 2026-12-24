@@ -316,7 +316,7 @@ enum AppReply {
     /// The files Settings edits, each none where the desktop has none.
     Files {
         config: Option<HostFile>,
-        /// The JSON a module config evaluated to.
+        /// The JSON a module config evaluated to, or none if it has not.
         evaluated: Option<String>,
         shell: Option<HostFile>,
         /// The shell's declared options, or none if it declares none.
@@ -472,8 +472,9 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                 evaluated: files
                     .evaluated
                     .as_deref()
-                    .map(|path| read(path, host))
-                    .transpose()?,
+                    .map(|path| read_if_there(path, host))
+                    .transpose()?
+                    .flatten(),
                 shell: files
                     .shell
                     .as_deref()
