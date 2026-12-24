@@ -3,22 +3,9 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import type { User } from "./fake-app";
 import { press, renderApp } from "./fake-app";
+import { renderArrange, SCANNED } from "./fake-arrange";
 import type { AddedPage, ScannerService } from "./scanner-service";
 import { Saved } from "./scanner-service";
-
-/** The app with `count` pages scanned, on the page that arranges them. */
-const renderPages = async (
-  count: number,
-  over: Partial<ScannerService> = {},
-) => {
-  const app = renderApp(over);
-  await press(app.user, "Scan");
-  for (let page = 1; page < count; page += 1) {
-    await press(app.user, "Scan another page");
-    await screen.findByRole("button", { name: `Page ${String(page + 1)}` });
-  }
-  return app;
-};
 
 const pageButton = (number: number, card = 0) =>
   within(documentCards()[card] as HTMLElement).getByRole("button", {
@@ -29,6 +16,11 @@ const documentCards = () =>
   screen
     .getAllByRole("textbox", { name: "Document name" })
     .map((field) => field.closest("section"));
+
+const menuOf = (at: number) =>
+  within(documentCards()[at] as HTMLElement).getByRole("button", {
+    name: /^Actions for/,
+  });
 
 /** How many pages each document says it has. */
 const counts = () =>
@@ -55,15 +47,18 @@ const TRANSFER = { effectAllowed: "", setData: mock() };
 
 describe("ArrangeView", () => {
   it("shows what was scanned, in one document", async () => {
-    await renderPages(3);
-    expect(counts()).toEqual(["3 pages"]);
+    const { user } = renderApp();
+    await press(user, "Scan");
+    await press(user, "Scan another page");
+    await screen.findByRole("button", { name: "Page 2" });
+    expect(counts()).toEqual(["2 pages"]);
     expect(
       screen.getByDisplayValue(/^\d{4}-\d\d-\d\d Scan$/),
     ).toBeInTheDocument();
   });
 
   it("splits a document, and undoes it from the keyboard", async () => {
-    const { user } = await renderPages(3);
+    const { user } = renderArrange([3]);
     await press(user, "Start a new document at page 2");
     expect(counts()).toEqual(["1 page", "2 pages"]);
     await user.keyboard("{Control>}z{/Control}");
@@ -72,17 +67,15 @@ describe("ArrangeView", () => {
     expect(counts()).toEqual(["1 page", "2 pages"]);
   });
 
-  it("joins and removes documents from their menu", async () => {
-    const { user } = await renderPages(3);
-    await press(user, "Start a new document at page 3");
-    await press(user, "Start a new document at page 2");
-    const menuOf = (at: number) =>
-      within(documentCards()[at] as HTMLElement).getByRole("button", {
-        name: /^Actions for/,
-      });
+  it("joins a document with the one above from its menu", async () => {
+    const { user } = renderArrange([1, 1, 1]);
     await user.click(menuOf(1));
     await choose(user, "Join with the one above");
     expect(counts()).toEqual(["2 pages", "1 page"]);
+  });
+
+  it("picks and removes a document's pages from its menu", async () => {
+    const { user } = renderArrange([2, 1]);
     await user.click(menuOf(0));
     await choose(user, "Select all pages");
     expect(screen.getByText("2 pages selected")).toBeInTheDocument();
@@ -91,8 +84,8 @@ describe("ArrangeView", () => {
     expect(counts()).toEqual(["1 page"]);
   });
 
-  it("picks pages by click, Ctrl and Shift, and all of them", async () => {
-    const { user } = await renderPages(4);
+  it("picks pages by click, Ctrl and Shift", async () => {
+    const { user } = renderArrange([3]);
     await user.click(pageButton(1));
     expect(screen.getByText("1 page selected")).toBeInTheDocument();
     await user.keyboard("{Shift>}");
@@ -103,14 +96,18 @@ describe("ArrangeView", () => {
     expect(pageButton(1)).toHaveAttribute("aria-pressed", "true");
     expect(pageButton(2)).toHaveAttribute("aria-pressed", "false");
     expect(pageButton(3)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("picks every page with Ctrl+A, and none with Escape", async () => {
+    const { user } = renderArrange([3]);
+    await user.keyboard("{Control>}a{/Control}");
+    expect(screen.getByText("3 pages selected")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByText(/selected/)).toBeNull();
-    await user.keyboard("{Control>}a{/Control}");
-    expect(screen.getByText("4 pages selected")).toBeInTheDocument();
   });
 
   it("removes the pages picked with Delete, but not while typing", async () => {
-    const { user } = await renderPages(3);
+    const { user } = renderArrange([3]);
     await user.click(pageButton(1));
     await user.click(screen.getByRole("textbox", { name: "Document name" }));
     await user.keyboard("{Delete}");
@@ -121,7 +118,7 @@ describe("ArrangeView", () => {
   });
 
   it("acts on every page picked from the right-click menu", async () => {
-    const { user } = await renderPages(3);
+    const { user } = renderArrange([3]);
     await user.keyboard("{Control>}a{/Control}");
     await rightClick(user, pageButton(1));
     expect(screen.queryByRole("menuitem", { name: "Open" })).toBeNull();
@@ -130,14 +127,14 @@ describe("ArrangeView", () => {
   });
 
   it("picks the page right-clicked, and starts a document there", async () => {
-    const { user } = await renderPages(3);
+    const { user } = renderArrange([3]);
     await rightClick(user, pageButton(2));
     await choose(user, "Start a new document here");
     expect(counts()).toEqual(["1 page", "2 pages"]);
   });
 
   it("splits a page in half", async () => {
-    const { service, user } = await renderPages(1);
+    const { service, user } = renderArrange([1]);
     await rightClick(user, pageButton(1));
     await choose(user, "Split in half");
     await waitFor(() => {
@@ -152,7 +149,7 @@ describe("ArrangeView", () => {
   });
 
   it("moves pages by drag, into a document or a new one", async () => {
-    await renderPages(3);
+    renderArrange([3]);
     fireEvent.dragStart(pageButton(3), { dataTransfer: TRANSFER });
     const strip = await screen.findByText("Drop here for a new document");
     fireEvent.dragOver(strip);
@@ -168,7 +165,7 @@ describe("ArrangeView", () => {
   });
 
   it("opens a page, and crops it", async () => {
-    const { service, user } = await renderPages(1);
+    const { service, user } = renderArrange([1]);
     await user.dblClick(pageButton(1));
     expect(screen.getByText("Page 1 of 1")).toBeInTheDocument();
     await press(user, "Crop");
@@ -187,32 +184,36 @@ describe("ArrangeView", () => {
   });
 
   it("names a document, and saves it where the user says", async () => {
-    const { chooser, desk, service, store, user } = await renderPages(2);
+    const { chooser, onFolder, onSaved, service, user } = renderArrange([2]);
     const name = screen.getByRole("textbox", { name: "Document name" });
     await user.clear(name);
-    await user.type(name, "Lease{Enter}");
+    await user.paste("Lease");
+    await user.keyboard("{Enter}");
     expect(
       await screen.findByText("Shrunk from 2.0 MB, text is searchable"),
     ).toBeInTheDocument();
     expect(screen.getByText("2 pages, 200 KB")).toBeInTheDocument();
     await press(user, "Save PDF");
-    expect(await screen.findByText("Saved Lease.pdf")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledWith([
+        expect.objectContaining({ path: "/home/me/Scans/Lease.pdf" }),
+      ]);
+    });
     expect(chooser.saveOne).toHaveBeenCalledWith({
       folder: undefined,
       name: "Lease.pdf",
     });
     expect(service.save).toHaveBeenCalledTimes(1);
     expect(counts()).toEqual(["2 pages, saved"]);
-    expect(store.folder.read()).toBe("/home/me/Scans");
-    await press(user, "Show in folder");
-    expect(desk.open).toHaveBeenCalledWith("/home/me/Scans");
+    expect(onFolder).toHaveBeenCalledWith("/home/me/Scans");
   });
 
   it("saves each document as a file of one folder", async () => {
-    const { chooser, user } = await renderPages(2);
-    await press(user, "Start a new document at page 2");
+    const { chooser, onSaved, user } = renderArrange([1, 1]);
     await press(user, "Save 2 PDFs");
-    expect(await screen.findByText("Saved 2 files")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledTimes(1);
+    });
     expect(chooser.saveAll.mock.calls[0]?.[0].names).toEqual([
       expect.stringMatching(/ Scan 1\.pdf$/) as unknown as string,
       expect.stringMatching(/ Scan 2\.pdf$/) as unknown as string,
@@ -225,18 +226,21 @@ describe("ArrangeView", () => {
         ? Saved.Saved(files.map(({ path }) => ({ bytes: 1, path })))
         : Saved.NameTaken(["/home/me/Scans/1.pdf"]),
     );
-    const { user } = await renderPages(2, { save });
-    await press(user, "Start a new document at page 2");
+    const { onSaved, user } = renderArrange([1, 1], { save });
     await press(user, "Save 2 PDFs");
     expect(
       await screen.findByText("“1.pdf” is there already."),
     ).toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
     await press(user, "Replace");
-    expect(await screen.findByText("Saved 2 files")).toBeInTheDocument();
+    await waitFor(() => {
+      expect(onSaved).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("starts anew at once when all is saved, and asks when not", async () => {
-    const { service, user } = await renderPages(1);
+    const { service, user } = renderApp();
+    await press(user, "Scan");
     await press(user, "New scan");
     expect(
       await screen.findByText("One document isn't saved yet."),
@@ -252,9 +256,9 @@ describe("ArrangeView", () => {
     expect(service.remove).toHaveBeenCalledWith(["/pages/2.png"]);
   });
 
-  it("adds the user's files and blank paper after the page picked", async () => {
+  it("adds the user's files after the page picked, and picks them", async () => {
     const reading = Promise.withResolvers<AddedPage[]>();
-    const { chooser, service, user } = await renderPages(2, {
+    const { chooser, user } = renderArrange([2], {
       add: () => reading.promise,
     });
     await user.click(pageButton(1));
@@ -270,20 +274,25 @@ describe("ArrangeView", () => {
     expect(chooser.open).toHaveBeenCalledTimes(1);
     expect(pageButton(2)).toHaveAttribute("aria-pressed", "true");
     expect(pageButton(3)).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("adds blank paper of the size of the page picked", async () => {
+    const { service, user } = renderArrange([2]);
+    await user.click(pageButton(1));
     await press(user, "More");
     await choose(user, "Add a blank page");
     await waitFor(() => {
-      expect(counts()).toEqual(["5 pages"]);
+      expect(counts()).toEqual(["3 pages"]);
     });
     expect(service.blank).toHaveBeenCalledWith({
-      dpi: 300,
-      height: 3300,
-      width: 2550,
+      dpi: SCANNED.dpi,
+      height: SCANNED.height,
+      width: SCANNED.width,
     });
   });
 
   it("adds nothing when no file is chosen, and says why one can't be", async () => {
-    const { chooser, service, user } = await renderPages(1, {
+    const { chooser, service, user } = renderArrange([1], {
       add: mock(() => Promise.reject(new Error("not a picture"))),
     });
     chooser.open.mockResolvedValueOnce(undefined);
@@ -299,7 +308,7 @@ describe("ArrangeView", () => {
   });
 
   it("mails the pages picked", async () => {
-    const { desk, service, user } = await renderPages(2);
+    const { desk, service, user } = renderArrange([2]);
     await user.click(pageButton(2));
     await press(user, "Print or share");
     await choose(user, "Email…");
@@ -319,7 +328,7 @@ describe("ArrangeView", () => {
   });
 
   it("opens the pages in their app", async () => {
-    const { desk, user } = await renderPages(1);
+    const { desk, user } = renderArrange([1]);
     await press(user, "Print or share");
     await choose(user, "Open in its app");
     await waitFor(() => {
@@ -328,16 +337,16 @@ describe("ArrangeView", () => {
   });
 
   it("faxes with the user's program, which it remembers", async () => {
-    const { desk, store, user } = await renderPages(1);
+    const { desk, store, user } = renderApp();
+    await press(user, "Scan");
     await press(user, "Print or share");
     await choose(user, "Fax…");
-    await user.type(
+    await user.click(
       await screen.findByRole("textbox", { name: "Fax number" }),
-      "555'0199",
     );
-    const program = screen.getByRole("textbox", { name: "Send with" });
-    await user.clear(program);
-    await user.type(program, "efax -t {{number}");
+    await user.paste("555'0199");
+    await user.clear(screen.getByRole("textbox", { name: "Send with" }));
+    await user.paste("efax -t {number}");
     await press(user, "Send fax");
     await waitFor(() => {
       expect(desk.run).toHaveBeenCalledWith("efax -t '555'\\''0199'", [
@@ -348,7 +357,7 @@ describe("ArrangeView", () => {
   });
 
   it("copies the text, or the one picture", async () => {
-    const { desk, service, user } = await renderPages(2);
+    const { desk, service, user } = renderArrange([2]);
     await press(user, "Print or share");
     expect(
       screen.queryByRole("menuitem", { name: "Copy the picture" }),
@@ -371,7 +380,7 @@ describe("ArrangeView", () => {
   });
 
   it("prints every page once they are drawn", async () => {
-    const { desk, user } = await renderPages(2);
+    const { desk, user } = renderArrange([2]);
     await press(user, "Print or share");
     await choose(user, "Print…");
     const sheets = await waitFor(() => {
@@ -387,14 +396,19 @@ describe("ArrangeView", () => {
     expect(document.querySelector("[data-print]")).toBeNull();
   });
 
-  it("keeps unsaved pages for the next time, until they are saved", async () => {
-    const { store, user } = await renderPages(2);
+  it("keeps pages for the next time until they are saved, and shows where", async () => {
+    const { desk, store, user } = renderApp();
+    await press(user, "Scan");
+    await screen.findByRole("heading", { name: "Arrange pages" });
     expect(store.unsaved?.read()).toMatchObject([
-      { pages: [{ dpi: 300, turned: 0 }, { turned: 0 }] },
+      { pages: [{ dpi: 300, turned: 0 }] },
     ]);
     await press(user, "Save PDF");
     await screen.findByText(/^Saved /);
     expect(store.unsaved?.read()).toEqual([]);
+    expect(store.folder.read()).toBe("/home/me/Scans");
+    await press(user, "Show in folder");
+    expect(desk.open).toHaveBeenCalledWith("/home/me/Scans");
   });
 
   it("comes back with the pages left unsaved", async () => {
@@ -417,7 +431,8 @@ describe("ArrangeView", () => {
   });
 
   it("goes back once every page is removed", async () => {
-    const { user } = await renderPages(1);
+    const { user } = renderApp();
+    await press(user, "Scan");
     await user.click(pageButton(1));
     await press(user, "Remove");
     expect(
@@ -426,7 +441,7 @@ describe("ArrangeView", () => {
   });
 
   it("says why it can't save", async () => {
-    const { user } = await renderPages(1, {
+    const { user } = renderArrange([1], {
       save: () => Promise.reject(new Error("full")),
     });
     await press(user, "Save PDF");

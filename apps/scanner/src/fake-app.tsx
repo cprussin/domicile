@@ -18,6 +18,27 @@ const LAST = {
   vendor: "Epson",
 };
 
+/** What the desk does for the app: nothing real. */
+export const fakeDesk = () => ({
+  copyPicture: mock(async (_bytes: Uint8Array) => undefined),
+  copyText: mock(async (_text: string) => undefined),
+  email: mock(async (_subject: string, _paths: readonly string[]) => undefined),
+  open: mock(async (_path: string) => undefined),
+  print: mock(() => undefined),
+  run: mock(async (_command: string, _paths: readonly string[]) => undefined),
+});
+
+/** A user who opens a letter, and saves in their Scans folder. */
+export const fakeChooser = () => ({
+  open: mock(
+    async (): Promise<readonly string[] | undefined> => ["/home/me/letter.pdf"],
+  ),
+  saveAll: mock(async ({ names }: { names: readonly string[] }) =>
+    names.map((name) => `/home/me/Scans/${name}`),
+  ),
+  saveOne: mock(async ({ name }: { name: string }) => `/home/me/Scans/${name}`),
+});
+
 const NO_FILE = { kind: 0, message: "no file" } as never;
 
 /** The app, over a scanner used before unless `fresh`. */
@@ -31,32 +52,11 @@ export const renderApp = (
     store.scanner.write(LAST);
   }
   store.unsaved?.write(unsaved);
-  const desk = {
-    copyPicture: mock(async (_bytes: Uint8Array) => undefined),
-    copyText: mock(async (_text: string) => undefined),
-    email: mock(
-      async (_subject: string, _paths: readonly string[]) => undefined,
-    ),
-    open: mock(async (_path: string) => undefined),
-    print: mock(() => undefined),
-    run: mock(async (_command: string, _paths: readonly string[]) => undefined),
-  };
+  const desk = fakeDesk();
+  const chooser = fakeChooser();
   const readColor = mock(() =>
     Promise.resolve({ blue: 0.5, green: 0.6, red: 0.7 }),
   );
-  const chooser = {
-    open: mock(
-      async (): Promise<readonly string[] | undefined> => [
-        "/home/me/letter.pdf",
-      ],
-    ),
-    saveAll: mock(async ({ names }: { names: readonly string[] }) =>
-      names.map((name) => `/home/me/Scans/${name}`),
-    ),
-    saveOne: mock(
-      async ({ name }: { name: string }) => `/home/me/Scans/${name}`,
-    ),
-  };
   let readable = true;
   render(
     <App
