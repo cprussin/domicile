@@ -304,7 +304,6 @@
         "src/electron/wire-values.ts": 1,
         "src/engine.ts": 1,
         "src/host-hand-offs.ts": 2,
-        "src/png.ts": 1,
         "src/run-app.ts": 3,
         "src/wayland-bell.ts": 1
       },
@@ -346,12 +345,6 @@
           "src/run-app.ts": 1
         },
         "why": "The same, for Menu, MenuItem, NativeImage and Session, whose prototypes run-app.ts reaches through one instance of each."
-      },
-      "process.argv = [process.execPath, ...args]": {
-        "files": {
-          "src/run-app.ts": 1
-        },
-        "why": "Gives the Electron app's main the argv Electron would: the executable, then the app's own arguments."
       },
       "process.argv = [process.execPath, modulePath, ...args]": {
         "files": {

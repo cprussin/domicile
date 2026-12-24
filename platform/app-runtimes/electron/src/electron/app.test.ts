@@ -1,4 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { electronPaths } from "../paths.ts";
 import type { AppOptions } from "./app.ts";
@@ -56,7 +59,49 @@ describe(createApp, () => {
     });
   });
 
+  it("takes a new version, as Electron does, and has the user agent follow it", () => {
+    const { app, hooks } = make();
+    let renamed = 0;
+    hooks.userAgentFallback = {
+      get: () => "",
+      renamed: () => {
+        renamed += 1;
+      },
+      set: () => undefined,
+    };
+
+    app.setVersion("6.0.0");
+
+    expect(app.getVersion()).toBe("6.0.0");
+    expect(renamed).toBe(1);
+  });
+
+  it("shows its about panel, with what the app set", () => {
+    const { app, hooks } = make();
+    const shown: unknown[] = [];
+    hooks.showAbout = (box) => shown.push(box);
+
+    app.setAboutPanelOptions({ copyright: "© 2026" });
+    app.showAboutPanel();
+
+    expect(shown).toMatchObject([
+      { detail: "Version 5.1.0\n© 2026", message: "Claude" },
+    ]);
+  });
+
   describe("paths", () => {
+    it("makes the crash and logs folders as the app asks for them, as Electron does", () => {
+      const { app } = make();
+      const home = mkdtempSync(join(tmpdir(), "electron-app-paths-"));
+      for (const name of ["crashDumps", "logs", "userData"]) {
+        app.setPath(name, join(home, name));
+        app.getPath(name);
+      }
+
+      expect(readdirSync(home).sort()).toEqual(["crashDumps", "logs"]);
+      rmSync(home, { recursive: true });
+    });
+
     it("answers and overrides paths, and throws on a name Electron doesn't know", () => {
       const { app } = make();
 

@@ -49,7 +49,11 @@ export const setUp = ({ refuse }: { refuse?: (why: string) => never } = {}) => {
   };
   const network: Network = { connect: refused, fetch: refused };
   const sessions = createSessions(
-    createProtocols((request) => sent.push(request), network),
+    createProtocols(
+      (request) => sent.push(request),
+      network,
+      () => undefined,
+    ),
     createWebRequests(
       (message) => sent.push(message),
       () => undefined,

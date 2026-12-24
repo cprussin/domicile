@@ -229,7 +229,7 @@ export const prepareApp = async (
       }),
     });
     const { ipcMain, ...ipc } = createIpcMain();
-    const protocols = createProtocols(engine.send, network);
+    const protocols = createProtocols(engine.send, network, warn);
     engine.events.on("protocol", (request) => {
       void protocols.answer(request);
     });
@@ -322,9 +322,14 @@ export const prepareApp = async (
       focusedWindow: (): MenuWindow | null => BaseWindow.getFocusedWindow(),
       popup: (window, entries, at, closed) =>
         window.popupMenu(entries, at, closed),
-      roles: windowRoles(() => {
-        app.quit();
-      }),
+      roles: windowRoles(
+        () => {
+          app.quit();
+        },
+        () => {
+          app.showAboutPanel();
+        },
+      ),
       // Electron gives every window the app's menu, as each new one starts with.
       setApplicationMenu: (menu) => {
         for (const window of BaseWindow.getAllWindows()) {
@@ -367,6 +372,9 @@ export const prepareApp = async (
     );
     engine.events.on("signIn", signIns.hear);
     const messageBoxes = createMessageBoxes(engine.send);
+    hooks.showAbout = (box) => {
+      void messageBoxes.askAlone(takeWindowNumber(), app.getName(), box);
+    };
     engine.events.on("window", (event) => {
       if (event.type === "message_box_answered") {
         messageBoxes.hear(event);
@@ -541,6 +549,10 @@ export const prepareApp = async (
       afterMain: () => {
         // Before the app's windows, under the name its main gave it.
         userAgentFallback.announce();
+        // The first asks the app to quit, as Electron does; another ends it.
+        for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"] as const) {
+          process.once(signal, () => app.quit());
+        }
         // In a task of its own, where what a `ready` listener throws is an
         // uncaught exception the app runs on past, not a failed start.
         setImmediate(() => {
@@ -559,7 +571,9 @@ export const prepareApp = async (
           chrome: engine.browser.chromeVersion,
           electron: ELECTRON_VERSION,
         });
-        process.argv = [process.execPath, ...args];
+        // In place: the app freezes Node's own array, as WebCord does, and
+        // can't freeze one the sandbox made.
+        process.argv.splice(0, process.argv.length, process.execPath, ...args);
         // Electron's Chromium has made it before the app's main runs, and
         // apps write there at once: Slack's first local settings did not save.
         await mkdir(app.getPath("userData"), { recursive: true });
@@ -671,12 +685,21 @@ const reachDesktop = async (env: Environment) => {
   }
 };
 
-/** Electron's order: an unpacked `app` directory, then `app.asar`. */
+/**
+ * Electron's order: an unpacked `app` directory, then `app.asar`. Then
+ * `mirror` itself, as a generic Electron is given an app's own directory.
+ */
 const appDirectory = async (mirror: string) => {
-  const unpacked = join(mirror, "app");
-  return (await readOptional(join(unpacked, "package.json"))) === undefined
-    ? join(mirror, "app.asar")
-    : unpacked;
+  for (const directory of [
+    join(mirror, "app"),
+    join(mirror, "app.asar"),
+    mirror,
+  ]) {
+    if ((await readOptional(join(directory, "package.json"))) !== undefined) {
+      return directory;
+    }
+  }
+  return join(mirror, "app.asar");
 };
 
 const readOptional = async (path: string) => {

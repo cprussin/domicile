@@ -36,7 +36,9 @@ domicile open --electron claude-desktop.desktop [-- <its Exec>]
   The entry's program, or the command's when one is given, is followed
   through symlinks and through the paths each wrapper names until one is a
   directory holding `app.asar` or `app/`, or a program beside a `resources/`
-  that does. Packages wrap Electron in scripts (`makeWrapper` on NixOS,
+  that does; else until one is an app's own directory, or its `main`, as a
+  generic Electron is given. Packages wrap Electron in scripts (`makeWrapper`
+  on NixOS,
   shell scripts in `/usr/bin`), so the `Exec` rarely names it. On NixOS the
   wrapper is often compiled (`makeBinaryWrapper`, which wrapGAppsHook3 and
   wrapQtAppsHook use, as Claude's and ChatGPT's packages do); a compiled
@@ -108,7 +110,8 @@ own type stripping runs the host's sources as they are.
   directory of the same name, everything else a symlink. The key is the
   archives' paths, sizes and times, so an update makes a new mirror. Each
   start deletes the mirrors no app has started from in 30 days, unless a host
-  that still runs marks one in use (`<key>.host-<pid>`).
+  that still runs marks one in use (`<key>.host-<pid>`). An install with no
+  archive runs where it is, with no mirror.
 - Runs `package.json`'s `main` from the mirror.
 - Node's module hooks (`registerHooks`, in
   [`host-hand-offs.ts`](../../platform/app-runtimes/electron/src/host-hand-offs.ts))
@@ -769,8 +772,10 @@ The host carries out the webContents members that act on the page with
   the handshake's headers and origin and, with `useSessionCookies`, the
   session's cookies (`src/electron/web-socket.ts`). Cookies the handshake's
   answer sets are not kept.
-- **Not yet:** `setSSLConfig` (the profile's SSL settings reach each
-  partition's network), extensions (they belong to a Chrome profile, and an
+- **`setSSLConfig`** takes what the engine already does, TLS 1.2 and up with
+  its own ciphers, and throws on a narrower choice: the profile's SSL settings
+  reach each partition's network.
+- **Not yet:** extensions (they belong to a Chrome profile, and an
   app's sessions are partitions of the shell's, which holds the user's own:
   one an app loaded would reach the user's browsing, and the user's
   [don't reach an app's windows](EXTENSIONS.md#electron-apps-windows)), the device choosers'
@@ -786,7 +791,7 @@ The host carries out the webContents members that act on the page with
 |---|---|
 | `Menu.setApplicationMenu`, `win.setMenu` | a menu bar under the window's tab, drawn by the shell. The host (`src/electron/browser-window.ts`) sends each window's menu model with `set_menu_bar` once the window opens and again whenever the menu changes, and runs the entry a `menu_clicked` names for that window. As on Electron for Linux, `setApplicationMenu` sets every window's menu and each new window starts with it; `autoHideMenuBar`, `setAutoHideMenuBar`, `setMenuBarVisibility` and `removeMenu` go along with it. Electron's default menu isn't made: an app with no menu has no bar |
 | `Menu.popup`, `Menu.closePopup` | a menu the shell draws over the window, with the menu bar's entries and look. The host sends the menu's model with `popup_menu`, at the app's `x` and `y` or, without them, where the user last pressed in the page (a menu button's click). The entry chosen runs as a menu bar click does, then `menu-will-close` and the `callback`. One popup at a time per window: a new one replaces the last, which closes with nothing chosen, as does one whose window closes. `positioningItem`, `sourceType` and `frame` are other platforms' and are not used |
-| `Menu`, `MenuItem` | built in the host (`src/electron/menu.ts`): roles get Electron's Linux labels and accelerators, and role menus (`editMenu`, `viewMenu`, …) expand as Electron's do; macOS-only roles are hidden. The tray and the menu bar draw a menu's model and click its entries by number; a click toggles a checkbox or picks a radio first. The Edit menu's roles act on the clicked window's page. A role the host doesn't carry out yet throws when clicked, naming it. `before`/`after` place items; group positions keep template order |
+| `Menu`, `MenuItem` | built in the host (`src/electron/menu.ts`): roles get Electron's Linux labels and accelerators, and role menus (`editMenu`, `viewMenu`, …) expand as Electron's do; macOS-only roles are hidden. The tray and the menu bar draw a menu's model and click its entries by number; a click toggles a checkbox or picks a radio first. The Edit and View menus' roles act on the clicked window's page, and About shows a message box. A role Electron doesn't have draws its item and runs its `click`. `before`/`after` place items; group positions keep template order |
 | `Tray` | a StatusNotifierItem on D-Bus, as Electron does on Linux ([SYSTEM-TRAY.md](SYSTEM-TRAY.md)), built in the host (`src/electron/tray.ts`). Each tray has its own bus connection, so `destroy` takes the icon down. The icon goes as `IconPixmap`, the tooltip as `ToolTip`'s title, and the context menu as a `com.canonical.dbusmenu` at `/MenuBar` that the shell draws and clicks; a change anywhere in the menu sends `LayoutUpdated`. `Activate` is `click`, `SecondaryActivate` `middle-click` and `ContextMenu` `right-click`. The click's activation token isn't needed: the engine raises the app's windows itself. Balloons, pressed images, `setTitle` and `getBounds` are other platforms' and do nothing |
 | `Notification` | `org.freedesktop.Notifications`, as Electron does on Linux ([NOTIFICATIONS.md](NOTIFICATIONS.md)): a click is the `default` action, buttons are actions numbered from 0, `hasReply` is `inline-reply`, labeled with `replyPlaceholder` or else "Reply", and `desktop-entry` names the app. An icon is a file path; a `nativeImage` icon throws until the host has `nativeImage`. `sound` is the `sound-file` hint for a path, else `sound-name`; `closeButtonText` is kept, as the desktop's notifications have no close button text. Every one shown closes once one of the app's windows takes the keyboard, as the compositor reads a native app's |
 | `dialog` | file dialogs through the file chooser portal ([PORTALS.md](/docs/PORTALS.md)), built in the host (`src/electron/dialog.ts`): Electron's properties, filters, button label and default path become the portal's options, and its URIs come back as paths. The `Sync` calls block on a child process that asks the portal (`src/choose-file.ts`), as Electron's block the main process. Dialogs aren't tied to the app's window yet: Electron windows are the shell's pages, not toplevels a portal can name. `showMessageBox` sends `show_message_box` over the window the app names, or its most recent open one, and resolves with the `message_box_answered` the shell's answer brings (`src/electron/message-boxes.ts`); with no window open it rejects. As Electron, no buttons is one OK, and the cancel button the app names none for is the first labeled Cancel or No. `showMessageBoxSync` throws, as nothing can block for the shell's answer; `showErrorBox` writes to the host's log |

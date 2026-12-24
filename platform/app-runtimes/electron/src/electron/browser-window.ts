@@ -7,7 +7,7 @@
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { format, pathToFileURL } from "node:url";
 import type {
   EditCommand,
   Engine,
@@ -282,6 +282,25 @@ type PendingLoad = {
   readonly resolve: () => void;
   readonly reject: (why: Error) => void;
 };
+
+/** What `loadFile` adds to the file's address, as `url.format` takes it. */
+type LoadFileOptions = {
+  readonly hash?: string;
+  readonly query?: Record<string, string>;
+  readonly search?: string;
+};
+
+/** What the engine doesn't take with a load: each is said to be left out. */
+const UNSENT_LOAD_OPTIONS = [
+  "baseURLForDataURL",
+  "extraHeaders",
+  "httpReferrer",
+  "postData",
+] as const;
+
+type LoadURLOptions = {
+  readonly [name in (typeof UNSENT_LOAD_OPTIONS)[number]]?: unknown;
+} & { readonly userAgent?: string };
 
 /** Chromium's longest address (`url::kMaxURLChars`). */
 const MAX_URL_LENGTH = 2 * 1024 * 1024;
@@ -1075,8 +1094,10 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       this.pageEvents.sendInputEvent(event);
     readonly getURL = () => this.owner.url;
     readonly isDestroyed = () => this.owner.isDestroyed();
-    readonly loadFile = (path: string) => this.owner.loadFile(path);
-    readonly loadURL = (url: string) => this.owner.loadURL(url);
+    readonly loadFile = (path: string, options?: LoadFileOptions) =>
+      this.owner.loadFile(path, options);
+    readonly loadURL = (url: string, options?: LoadURLOptions) =>
+      this.owner.loadURL(url, options);
     /** Closes the page at once: a window's ends the window. */
     readonly close = () => {
       this.owner.destroy();
@@ -1342,8 +1363,19 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     };
 
     /** Shows `url`. Resolves once the page loads, as Electron's does. */
-    readonly loadURL = (url: string) => {
+    readonly loadURL = (url: string, options: LoadURLOptions = {}) => {
       const loaded = this.#load(url);
+      if (options.userAgent !== undefined) {
+        this.webContents.setUserAgent(options.userAgent);
+      }
+      for (const name of UNSENT_LOAD_OPTIONS) {
+        if (options[name] !== undefined) {
+          warnOnce(
+            `loadURL ${name}`,
+            `the engine loads pages without loadURL's ${name}`,
+          );
+        }
+      }
       if (this.opened) {
         toEngine({ type: "load_url", url, window: this.id });
       } else {
@@ -1498,10 +1530,13 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     };
 
     /** Shows a file of the app, by its path from the app's root. */
-    readonly loadFile = (path: string) =>
+    readonly loadFile = (
+      path: string,
+      { hash, query, search }: LoadFileOptions = {},
+    ) =>
       this.loadURL(
         pathToFileURL(isAbsolute(path) ? path : join(app.getAppPath(), path))
-          .href,
+          .href + format({ hash, query, search }),
       );
 
     /** Closes the page without asking it or any listener. */
@@ -1686,8 +1721,9 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
                 }
               },
               emit: (name, ...args) => this.webContents.emit(name, ...args),
+              // A listener that heard of it may have started another load.
               failed: (error) => {
-                for (const load of this.#loads.splice(0)) {
+                for (const load of this.#takeStarted()) {
                   load.reject(error);
                 }
               },
@@ -2370,14 +2406,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       windows.set(this.id, this);
       this.#holdParent();
       if (!ownPage) {
-        // The app has no promise to hear of it: a window closed before its
-        // blank page loads is the app's own doing, and the log says why else.
-        this.loadURL(BLANK_PAGE).catch((error: unknown) => {
-          say(
-            Priority.Debug,
-            `electron-host: a BaseWindow didn't open: ${String(error)}`,
-          );
-        });
+        this.#openBlank();
       }
     }
 
@@ -2513,6 +2542,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         if (this.opened) {
           toEngine({ hidden, type: "set_hidden", window: this.id });
         }
+        this.placeViews();
         this.#holdParent();
         this.emit(hidden ? "hide" : "show");
       }
@@ -2545,6 +2575,12 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     };
 
     readonly isVisible = () => this.#shown && !this.#hidden && !this.destroyed;
+    override get title() {
+      return super.title;
+    }
+    override set title(title: string) {
+      this.setTitle(title);
+    }
     /** The title the desktop shows for the window, over its page's. */
     readonly setTitle = (title: string) => {
       this.retitle(title);
@@ -2854,7 +2890,41 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           this.#placed = placed;
           toEngine({ type: "set_views", views, window: this.id });
         }
+      } else if (this.#onlyViews()) {
+        // Once the app has had its turn to load the page itself.
+        setImmediate(() => {
+          if (this.#onlyViews()) {
+            this.#openBlank();
+          }
+        });
       }
+    };
+
+    /**
+     * Whether it shows open views and no page: Electron shows such a window
+     * too, and AFFiNE's main one is.
+     */
+    readonly #onlyViews = () =>
+      !this.opened &&
+      this.isShowing() &&
+      this.#contentView.placements(0, 0, false).length > 0;
+
+    #blank = false;
+    /** Whether its page is still the blank one it opened as. */
+    protected readonly showsOnlyViews = () =>
+      this.#blank && this.url === BLANK_PAGE;
+
+    /** Opens the window as a blank page, which the app didn't load. */
+    readonly #openBlank = () => {
+      this.#blank = true;
+      // The app has no promise to hear of it: a window closed before its
+      // blank page loads is the app's own doing, and the log says why else.
+      this.loadURL(BLANK_PAGE).catch((error: unknown) => {
+        say(
+          Priority.Debug,
+          `electron-host: window ${this.id} didn't open: ${String(error)}`,
+        );
+      });
     };
 
     /** Asks the shell to make the window `wants`, once it is open. */
@@ -3001,6 +3071,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
 
     protected override titled(_title: string) {
       // A BaseWindow's blank page is no page of the app's: it keeps its title.
+      this.setTitle(this.title);
     }
 
     /** Its window is the one the mouse's back and forward buttons were for. */
@@ -3154,6 +3225,11 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     }
 
     protected override titled(title: string) {
+      if (this.showsOnlyViews()) {
+        // Its blank page's title is no title of the app's.
+        this.setTitle(this.title);
+        return;
+      }
       const titleEvent = eventObject();
       this.emit("page-title-updated", titleEvent, title, false);
       if (!titleEvent.defaultPrevented) {

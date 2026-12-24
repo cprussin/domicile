@@ -119,14 +119,57 @@ describe(decodePng, () => {
   it("refuses what it can't read, saying what", () => {
     expect(() => decodePng(new Uint8Array([1, 2, 3]))).toThrow("not a PNG");
     expect(() =>
-      decodePng(
-        png({ colorType: 2, height: 1, interlace: 1, width: 1 }, [
-          [0, 1, 2, 3],
-        ]),
-      ),
-    ).toThrow("interlaced PNGs aren't read yet");
+      decodePng(png({ colorType: 2, depth: 4, height: 1, width: 1 }, [[0, 0]])),
+    ).toThrow("color type 2 at 4 bits, which PNG has not");
     expect(() =>
-      decodePng(png({ colorType: 0, depth: 4, height: 1, width: 1 }, [[0, 0]])),
-    ).toThrow("4-bit gray PNGs aren't read yet");
+      decodePng(
+        png({ colorType: 0, height: 1, interlace: 2, width: 1 }, [[0, 0]]),
+      ),
+    ).toThrow("interlace method 2, which PNG has not");
+  });
+
+  it("reads an interlaced picture, whose small passes have no pixels", () => {
+    // 3x3, each pixel its place in reading order: Adam7's passes hold pixel
+    // 0; none; none; 2; 6 and 8; 1 and 7; and the middle row.
+    const bytes = png({ colorType: 0, height: 3, interlace: 1, width: 3 }, [
+      [0, 0],
+      [0, 2],
+      [0, 6, 8],
+      [0, 1],
+      // The Up filter, from the row above it in its own pass.
+      [2, 6],
+      [0, 3, 4, 5],
+    ]);
+
+    expect(
+      [...decodePng(bytes).rgba].filter((_, index) => index % 4 === 0),
+    ).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it("reads samples below 8 bits, which start each row at a byte", () => {
+    const gray = png({ colorType: 0, depth: 2, height: 2, width: 3 }, [
+      [0, 0b0001_1000],
+      [0, 0b1100_0100],
+    ]);
+    const palette = png(
+      { colorType: 3, depth: 1, height: 1, width: 2 },
+      [[0, 0b1000_0000]],
+      [["PLTE", [1, 2, 3, 4, 5, 6]]],
+    );
+
+    expect(
+      [...decodePng(gray).rgba].filter((_, index) => index % 4 === 0),
+    ).toEqual([0, 85, 170, 255, 0, 85]);
+    expect([...decodePng(palette).rgba]).toEqual([4, 5, 6, 255, 1, 2, 3, 255]);
+  });
+
+  it("clears the one color a picture without alpha names", () => {
+    const bytes = png(
+      { colorType: 2, height: 1, width: 2 },
+      [[0, 1, 2, 3, 1, 2, 4]],
+      [["tRNS", [0, 1, 0, 2, 0, 3]]],
+    );
+
+    expect([...decodePng(bytes).rgba]).toEqual([1, 2, 3, 0, 1, 2, 4, 255]);
   });
 });

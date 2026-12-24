@@ -291,6 +291,59 @@ describe("electron-host", () => {
     expect(seen.appPath).toBe(join(seen.resourcesPath, "app.asar"));
   });
 
+  it("runs an app given as its own directory, where it is, with arguments it can freeze", async () => {
+    const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
+    const app = join(home, "lib/webcord");
+    await mkdir(app, { recursive: true });
+    await writeFile(
+      join(app, "package.json"),
+      `{"main":"main.js","name":"webcord","version":"4.14.0"}`,
+    );
+    await writeFile(
+      join(app, "main.js"),
+      `const { app } = require("electron");
+console.log(JSON.stringify({ appPath: app.getAppPath(), argv: Object.freeze(process.argv).slice(1), name: app.getName() }));
+app.quit();
+`,
+    );
+
+    engine = await startFakeEngine();
+    desktopBus = await startFakeDesktopBus({ colorScheme: 1, contrast: 0 });
+    const { code, stdout } = await run(app, home, ["-m"], engine);
+
+    expect(JSON.parse(stdout)).toEqual({
+      appPath: app,
+      argv: ["-m"],
+      name: "webcord",
+    });
+    expect(code).toBe(0);
+  });
+
+  it("quits an app told to stop, so that it saves its work", async () => {
+    const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
+    const resources = join(home, "install/resources");
+    await writeAsar(join(resources, "app.asar"), {
+      "main.js": {
+        content: `const { app } = require("electron");
+app.on("before-quit", () => console.log("before-quit"));
+app.on("will-quit", () => console.log("will-quit"));
+app.whenReady().then(() => process.kill(process.pid, "SIGTERM"));
+`,
+      },
+      "package.json": {
+        content: `{"main":"main.js","name":"notes","version":"1.0.0"}`,
+      },
+    });
+
+    engine = await startFakeEngine();
+    desktopBus = await startFakeDesktopBus({ colorScheme: 1, contrast: 0 });
+    const { code, stderr, stdout } = await run(resources, home, [], engine);
+
+    expect(stderr).toBe("");
+    expect(stdout).toBe("before-quit\nwill-quit\n");
+    expect(code).toBe(0);
+  });
+
   it("gives up on an app known to need Node in its pages, before its main runs", async () => {
     const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
     const resources = join(home, "install/resources");

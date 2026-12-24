@@ -12,6 +12,7 @@ import type { IncomingPreconnect } from "../engine.ts";
 import { Priority, say } from "../journal.ts";
 import type { DisplayMediaRequestHandler } from "./desktop-capturer.ts";
 import { setDisplayMediaRequestHandler } from "./desktop-capturer.ts";
+import { EXTENSIONS } from "./extensions.ts";
 import { fetchWithFiles } from "./file-fetch.ts";
 import type { Network } from "./network.ts";
 import type { NetworkEmulationOptions } from "./network-emulation.ts";
@@ -71,6 +72,15 @@ type PreloadScriptRegistration = {
   readonly includeGlobs?: readonly string[];
   readonly excludeGlobs?: readonly string[];
 };
+
+/** Electron's SSLConfigConfig. */
+type SSLConfig = {
+  readonly disabledCipherSuites?: readonly number[];
+  readonly maxVersion?: TLSVersion;
+  readonly minVersion?: TLSVersion;
+};
+
+type TLSVersion = "tls1" | "tls1.1" | "tls1.2" | "tls1.3";
 
 /** Electron's `Session`, as far as the host has it. */
 export class Session extends EventEmitter {
@@ -136,6 +146,12 @@ export class Session extends EventEmitter {
       ),
     stopLogging: () => Promise.resolve(),
   };
+
+  readonly extensions = EXTENSIONS;
+  readonly getAllExtensions = EXTENSIONS.getAllExtensions;
+  readonly getExtension = EXTENSIONS.getExtension;
+  readonly loadExtension = EXTENSIONS.loadExtension;
+  readonly removeExtension = EXTENSIONS.removeExtension;
 
   #spellCheckEnabled = true;
   #spellCheckLanguages = ["en-US"];
@@ -424,6 +440,24 @@ export class Session extends EventEmitter {
   }
   setUSBProtectedClassesHandler(_handler: unknown): void {
     // Nothing to do on Domicile: see above.
+  }
+
+  /**
+   * Takes what the engine's own TLS already does: TLS 1.2 and up, with its own
+   * ciphers. WebCord asks for that. Throws on anything narrower, so an app
+   * never believes it has it.
+   */
+  setSSLConfig(config: SSLConfig): void {
+    const { disabledCipherSuites = [], maxVersion, minVersion } = config;
+    if (
+      minVersion === "tls1.3" ||
+      (maxVersion !== undefined && maxVersion !== "tls1.3") ||
+      disabledCipherSuites.length > 0
+    ) {
+      throw new Error(
+        `Domicile's engine takes TLS 1.2 and 1.3 with its own ciphers, and can't narrow them for an app: ${JSON.stringify(config)}`,
+      );
+    }
   }
 
   setPermissionRequestHandler(handler: PermissionRequestHandler | null) {
