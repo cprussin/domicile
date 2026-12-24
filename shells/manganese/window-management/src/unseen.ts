@@ -1,7 +1,9 @@
 // Where the stage lays out a browser window that no screen shows but whose
 // page must draw: one a capture is taking, or one an agent may drive.
 
+import { besideShownOf } from "./overview/overview";
 import type { Seen } from "./overview/sight";
+import { tilesOf } from "./overview/tiles";
 import type { Placement } from "./placement";
 import { placementsOf, UNSEEN } from "./placement";
 import type { StageScreen } from "./screens/stage-screens";
@@ -16,17 +18,6 @@ import { windowsOn } from "./workspace";
 export type Unseen = { placement: Placement; screen: string; seen: Seen };
 
 /**
- * How an unseen window is seen: where it is, and never by the pointer, which
- * the wallpaper over it lets through.
- */
-const SEEN: Seen = {
-  arriving: undefined,
-  fading: false,
-  shut: true,
-  view: { scale: 1, x: 0, y: 0 },
-};
-
-/**
  * Where each of the `drawing` windows that a hidden workspace holds is laid
  * out, by id: as it would be on its workspace's screen, under the wallpaper.
  *
@@ -36,6 +27,10 @@ const SEEN: Seen = {
  * background tab is laid out under the tab in front of it (see `contentsOf`);
  * a hidden workspace has nothing in front, so these windows go under the
  * wallpaper. A hidden tab among them is drawn at its tab's place.
+ *
+ * Each is held in place from where the overview brings its workspace in from
+ * (see `Seen.inPlace`), so it arrives with the windows that nothing drew. The
+ * pointer never reaches it: the wallpaper over it lets the pointer through.
  */
 export const unseenOf = (
   state: Pick<WindowState, "homes" | "workspaces">,
@@ -45,34 +40,44 @@ export const unseenOf = (
   new Map(
     drawing.size === 0
       ? []
-      : screens.flatMap(({ current, geometry }) =>
-          workspacesOn(state, geometry.name)
+      : screens.flatMap((screen) => {
+          const { current, geometry } = screen;
+          const names = workspacesOn(state, geometry.name);
+          const tiles = tilesOf(geometry.workspace, geometry.screen, names);
+          return names
             .filter((name) => name !== current)
-            .map((name) => workspaceNamed(state, name))
-            .filter((workspace) =>
+            .map((name) => ({ name, workspace: workspaceNamed(state, name) }))
+            .filter(({ workspace }) =>
               windowsOn(workspace).some((id) => drawing.has(id)),
             )
-            .flatMap(
-              (workspace) => placementsOf(workspace, geometry, 0).placements,
-            )
-            .filter(({ id }) => drawing.has(id))
-            .map(
-              (placement) =>
-                [
-                  placement.id,
-                  {
-                    placement: {
-                      ...placement,
-                      behind: undefined,
-                      depth: UNSEEN,
-                      surface: placement.surface ?? placement.behind,
-                    },
-                    screen: geometry.name,
-                    seen: SEEN,
-                  },
-                ] as const,
-            ),
-        ),
+            .flatMap(({ name, workspace }) => {
+              const seen: Seen = {
+                arriving: undefined,
+                fading: false,
+                inPlace: true,
+                shut: true,
+                view: besideShownOf({ screen, tiles }, name),
+              };
+              return placementsOf(workspace, geometry, 0)
+                .placements.filter(({ id }) => drawing.has(id))
+                .map(
+                  (placement) =>
+                    [
+                      placement.id,
+                      {
+                        placement: {
+                          ...placement,
+                          behind: undefined,
+                          depth: UNSEEN,
+                          surface: placement.surface ?? placement.behind,
+                        },
+                        screen: geometry.name,
+                        seen,
+                      },
+                    ] as const,
+                );
+            });
+        }),
   );
 
 /**
