@@ -33,16 +33,25 @@ const DESK: FrozenDesk = {
 };
 
 /** What a drawn marked-up shot was drawn from. */
+/** A desk the size of the test page. */
+const PAGE_DESK: FrozenDesk = {
+  ...DESK,
+  desk: { position: [0, 0], size: [1024, 768] },
+  height: 1536,
+  width: 2048,
+};
+
 type Drawn = { crop: ShotRect; marks: readonly Mark[]; picture: string };
 
 /**
- * The dialog, the answers it gives and the marked-up shots it draws, each
- * drawn as `draw` answers. It offers the browser windows `open` titles, which
- * `show` changes.
+ * The dialog over `desk`, the answers it gives and the marked-up shots it
+ * draws, each drawn as `draw` answers. It offers the browser windows `open`
+ * titles, which `show` changes.
  */
 const dialog = (
   draw: () => Promise<string> = () => Promise.resolve("bWFya2Vk"),
   open: readonly string[] = [],
+  desk: FrozenDesk = DESK,
 ) => {
   const answers: PortalAnswer[] = [];
   const drawn: Drawn[] = [];
@@ -53,7 +62,7 @@ const dialog = (
       }}
       apps={() => ({ icon: undefined, name: "Kitty" })}
       asker={undefined}
-      body={DESK}
+      body={desk}
       browserWindows={titles.map(browserWindow)}
       drawMarkedUp={(picture, crop, marks) => {
         drawn.push({ crop, marks, picture });
@@ -334,7 +343,7 @@ describe(ScreenshotDialog, () => {
       expect(answers).toMatchObject([{ copy: false, png: "bWFya2Vk" }]);
     });
 
-    it("draws where the pointer is on an area that runs off the desk", async () => {
+    it("draws where the pointer is on an area dragged past the desk's end", async () => {
       const { drawn } = dialog();
       await userEvent.click(
         screen.getByRole("button", { name: "Select on screen" }),
@@ -346,7 +355,7 @@ describe(ScreenshotDialog, () => {
       );
       await userEvent.click(screen.getByRole("button", { name: "Arrow" }));
       drag(
-        placed(surface(), { height: 50, left: 100, top: 30, width: 100 }),
+        placed(surface(), { height: 20, left: 100, top: 30, width: 50 }),
         [110, 40],
         [120, 45],
       );
@@ -354,7 +363,7 @@ describe(ScreenshotDialog, () => {
 
       expect(drawn).toStrictEqual([
         {
-          // Only what is on the desk is kept.
+          // The area stops at the desk's end.
           crop: { height: 40, width: 100, x: 200, y: 60 },
           marks: [Marks.Arrow([220, 80], [240, 90], "#ef4444", 8)],
           picture: DESK.frame,
@@ -385,8 +394,8 @@ describe(ScreenshotDialog, () => {
 
     describe("from the keyboard", () => {
       /** The picker of an area, with the keyboard, and the area it selects. */
-      const selecting = async () => {
-        const { answers } = dialog();
+      const selecting = async (desk = PAGE_DESK) => {
+        const { answers } = dialog(undefined, undefined, desk);
         await userEvent.click(
           screen.getByRole("button", { name: "Select on screen" }),
         );
@@ -422,7 +431,6 @@ describe(ScreenshotDialog, () => {
         expect(screen.getByRole("status")).toHaveTextContent(
           "511 by 394 selected, 257 from the left, 182 from the top",
         );
-        // The desk drawn is small, and at the page's corner.
         await userEvent.keyboard(
           "{Shift>}{ArrowLeft>30}{ArrowUp>30}{/Shift}{Enter}",
         );
@@ -447,6 +455,24 @@ describe(ScreenshotDialog, () => {
         expect(selected()).toHaveStyle({ height: "1px", width: "1024px" });
       });
 
+      it("selects on the desk as it froze when a screen joined since", async () => {
+        const { answers, selected } = await selecting({
+          ...PAGE_DESK,
+          desk: { position: [1024, 0], size: [200, 100] },
+        });
+        await userEvent.keyboard("{Enter}");
+        expect(selected()).toHaveStyle({ left: "1074px", width: "100px" });
+        await userEvent.keyboard("{Enter}");
+        expect(answers).toHaveLength(1);
+      });
+
+      it("takes nothing while an area is being drawn", async () => {
+        const { answers, picker } = await selecting();
+        fireEvent.pointerDown(picker, { clientX: 10, clientY: 10 });
+        await userEvent.keyboard("{Enter}{Control>}c{/Control}");
+        expect(answers).toStrictEqual([]);
+      });
+
       it("keeps Tab in the picker", async () => {
         const { picker } = await selecting();
         await userEvent.tab();
@@ -462,6 +488,31 @@ describe(ScreenshotDialog, () => {
         await userEvent.tab({ shift: true });
         expect(picker).toHaveFocus();
       });
+    });
+
+    it("keeps an area dragged past the frozen desk on it", async () => {
+      const { answers } = dialog();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Select on screen" }),
+      );
+      const picker = screen.getByRole("application", {
+        name: "Drag to select an area",
+      });
+      // Drawn on a screen that joined since the desk froze.
+      drag(picker, [300, 10], [400, 40]);
+      expect(screen.queryByRole("group", { name: "Selected area" })).toBeNull();
+
+      drag(picker, [10, 10], [60, 40]);
+      drag(
+        screen.getByRole("group", { name: "Selected area" }),
+        [20, 20],
+        [400, 400],
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(answers).toMatchObject([
+        { area: { height: 60, width: 100, x: 200, y: 40 }, copy: false },
+      ]);
     });
 
     it("saves the area as it is when nothing is drawn", async () => {

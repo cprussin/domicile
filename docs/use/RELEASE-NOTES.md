@@ -261,6 +261,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Printing some of an app's pages prints those pages, instead of the wrong ones or none, and a document with a very long title prints.
 - Offline, the screenshot and screen sharing pickers show a plain icon for a site whose icon can't load, instead of a broken image.
 - File dialogs keep an app's "All files (*.*)" filter, start its options at their first choice, and save files whose names aren't UTF-8 under their own names.
+- An area you select for a screenshot stays on the desktop, also when a monitor joins meanwhile, so Save always saves it.
 - Sandboxed apps' notifications show formatted text instead of an empty body, and can carry their own icons.
 - The screen blanks and locks again after the desktop portal service restarts while an app, such as a video player, kept it awake.
 - Plugging in a monitor while the screens are off no longer keeps your computer busy until they wake.
