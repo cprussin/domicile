@@ -1,17 +1,21 @@
 import { describe, expect, it } from "bun:test";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import {
   fakeDesktop,
   installedApp,
 } from "@domicile-desktop/system-apps/fake-desktop";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 
 import { useApps } from "./useApps";
 
 // Created outside render, since a new system reads again.
-const system = fakeDesktop({}, undefined, undefined, {
-  icons: { zoom: "data:image/svg+xml;base64,c3Zn" },
-  installed: [installedApp("us.zoom.Zoom.desktop", "Zoom", { icon: "zoom" })],
-});
+const system = {
+  ...fakeDesktop({}, undefined, undefined, {
+    icons: { zoom: "data:image/svg+xml;base64,c3Zn" },
+    installed: [installedApp("us.zoom.Zoom.desktop", "Zoom", { icon: "zoom" })],
+  }),
+  session: new FakeDesktop().domicile.session,
+};
 
 describe("useApps", () => {
   it("names an application by its desktop entry, with its icon", async () => {
@@ -42,6 +46,34 @@ describe("useApps", () => {
       icon: undefined,
       name: "Unknown",
     });
+  });
+
+  it("names an application asked for while locked once the desktop unlocks", async () => {
+    const fake = new FakeDesktop();
+    fake.set({ session: { locked: true } });
+    const reads: (boolean | undefined)[] = [];
+    const locking = {
+      ...system,
+      apps: {
+        ...system.apps,
+        names: (ids: readonly string[]) => {
+          reads.push(fake.domicile.session.locked);
+          return system.apps.names(ids);
+        },
+      },
+      session: fake.domicile.session,
+    };
+    const { result } = renderHook(() => useApps(locking, ["us.zoom.Zoom"]));
+    expect(result.current("us.zoom.Zoom").icon).toBeUndefined();
+
+    act(() => {
+      fake.set({ session: { locked: false } });
+    });
+
+    await waitFor(() => {
+      expect(result.current("us.zoom.Zoom").icon).toBeDefined();
+    });
+    expect(reads).not.toContain(true);
   });
 
   it("names an application with no id", () => {

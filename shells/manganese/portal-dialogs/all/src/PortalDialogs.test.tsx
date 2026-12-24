@@ -4251,6 +4251,57 @@ describe("screen cast", () => {
   });
 });
 
+describe("while the desktop is locked", () => {
+  const camera = () => screen.queryByRole("dialog", { hidden: true });
+
+  it("holds back a new question until the unlock, so what it reads is not refused", () => {
+    const host = new FakeHost();
+    render(<PortalDialogs domicile={host.domicile} />);
+    act(() => {
+      host.fake.set({ session: { locked: true } });
+    });
+    host.push([access(1)]);
+    expect(camera()).toBeNull();
+
+    act(() => {
+      host.fake.set({ session: { locked: false } });
+    });
+    expect(camera()).toBeInTheDocument();
+  });
+
+  it("holds back a question that waited behind one withdrawn", () => {
+    const host = new FakeHost();
+    render(<PortalDialogs domicile={host.domicile} />);
+    host.push([access(1), access(2, { title: "Use the microphone?" })]);
+    act(() => {
+      host.fake.set({ session: { locked: true } });
+    });
+
+    host.push([access(2, { title: "Use the microphone?" })]);
+
+    expect(
+      screen.queryByRole("heading", {
+        hidden: true,
+        name: "Use the microphone?",
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps a question already up", () => {
+    const host = new FakeHost();
+    render(<PortalDialogs domicile={host.domicile} />);
+    host.push([access(1)]);
+    const asked = camera();
+
+    act(() => {
+      host.fake.set({ session: { locked: true } });
+    });
+
+    expect(asked).toBeInTheDocument();
+    expect(camera()).toBe(asked);
+  });
+});
+
 describe("region selection from the keyboard", () => {
   it("starts in the middle of the user's screen", async () => {
     const host = new FakeHost();

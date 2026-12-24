@@ -259,6 +259,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Shift+Tab leaves the filter box when you pick several files.
 - Text files no app claims open in your text editor.
 - Printing some of an app's pages prints those pages, instead of the wrong ones or none, and a document with a very long title prints.
+- What an app asks for while the desktop is locked waits for you to unlock, so its name, icon and choices are all there.
 - Offline, the screenshot and screen sharing pickers show a plain icon for a site whose icon can't load, instead of a broken image.
 - File dialogs keep an app's "All files (*.*)" filter, start its options at their first choice, and save files whose names aren't UTF-8 under their own names.
 - Sandboxed apps' notifications show formatted text instead of an empty body, and can carry their own icons.
