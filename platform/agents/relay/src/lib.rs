@@ -864,9 +864,12 @@ mod tests {
         let (stuck, _unread) = dialed_in(desks, 1);
         let control = Arc::clone(&relay.desks.lock().unwrap()[&stuck].control);
         let mut control = &control.stream;
-        control.set_nonblocking(true).unwrap();
+        // Not by making it nonblocking: the relay reads the same connection,
+        // and would take a read that waits for nothing as the desk going.
+        let patience = control.write_timeout().unwrap();
+        control.set_write_timeout(Some(ms(50))).unwrap();
         while control.write(&[b' '; 64 * 1024]).is_ok() {}
-        control.set_nonblocking(false).unwrap();
+        control.set_write_timeout(patience).unwrap();
         let _waits = client(public, &stuck);
         while relay.waiting.lock().unwrap().is_empty() {
             thread::sleep(ms(1));
