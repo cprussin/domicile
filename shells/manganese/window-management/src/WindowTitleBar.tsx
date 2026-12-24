@@ -200,9 +200,9 @@ const doesNotStretch = () => {
 };
 
 /**
- * The drag handlers for a bar: a lone float's, which moves it; a tiled
- * window's or a tab pulled out of a floating group (primary button only); or
- * none for a fullscreen window.
+ * The drag handlers for a bar, for the primary button: a lone float's, which
+ * moves it; a tiled window's or a tab pulled out of a floating group; or none
+ * for a fullscreen window.
  *
  * As in a browser, a tab of a floating group of several moves only itself, and
  * the strip's empty end moves the group (see `StripEnd`).
@@ -210,7 +210,7 @@ const doesNotStretch = () => {
 const dragOf = (
   float: Float | undefined,
   fullscreen: boolean,
-  { drag: _floatDrag, ...floatHandlers }: FloatDrag,
+  floatDrag: FloatDrag,
   tileDrag: TileDrag,
   isTab: boolean,
 ): {
@@ -218,16 +218,22 @@ const dragOf = (
   onPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
 } => {
   if (float !== undefined && !(isTab && windowsIn(float.root).length > 1)) {
-    return floatHandlers;
+    return {
+      onContextMenu: floatDrag.onContextMenu,
+      onPointerDown: onPrimary(floatDrag.onPointerDown),
+    };
   } else if (fullscreen) {
     return {};
   } else {
-    return {
-      onPointerDown: (event) => {
-        if (event.button === PRIMARY_BUTTON) {
-          tileDrag.onPointerDown(event);
-        }
-      },
-    };
+    return { onPointerDown: onPrimary(tileDrag.onPointerDown) };
   }
 };
+
+/** `press` for the primary button alone. The secondary one would resize. */
+const onPrimary =
+  (press: (event: ReactPointerEvent<HTMLElement>) => void) =>
+  (event: ReactPointerEvent<HTMLElement>) => {
+    if (event.button === PRIMARY_BUTTON) {
+      press(event);
+    }
+  };
