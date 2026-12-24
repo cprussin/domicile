@@ -1321,11 +1321,11 @@ declare global {
      */
     loginForm(): Promise<WebViewLoginForm | null>;
     /**
-     * Types `login` in the fields {@link HTMLWebViewElement.loginForm} finds,
-     * as Chrome's autofill does, so the page hears it. Resolves whether it
-     * did: `false`, with nothing typed, when the page no longer shows a field
-     * `login` names. Rejects with an `InvalidStateError` before the view has a
-     * page.
+     * Types `login` in the form {@link HTMLWebViewElement.loginForm} last
+     * found, as Chrome's autofill does, so the page hears it. Resolves whether
+     * it did: `false`, with nothing typed, when the view shows another page
+     * since, or the page no longer shows a field `login` names. Rejects with an
+     * `InvalidStateError` before the view has a page.
      */
     fillLogin(login: WebViewLogin): Promise<boolean>;
     /**

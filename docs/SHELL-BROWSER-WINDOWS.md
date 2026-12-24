@@ -440,8 +440,9 @@ only pages:
 - **`view.loginForm()`** finds the login form a page shows: which fields it has,
   and the https address the engine loaded it from, or `""` for the page's own
   form with no such address. `null` for none.
-- **`view.fillLogin({ username, password })`** types a login in it. It resolves
-  `false`, with nothing typed, when the page no longer shows a field you name.
+- **`view.fillLogin({ username, password })`** types a login in the form
+  `loginForm()` last found. It resolves `false`, with nothing typed, when the
+  page went elsewhere since, or no longer shows a field you name.
 - **`view.askForLogin(request)`** shows a login form the engine serves itself, at
   an https address of your choosing, by which the password manager matches
   logins. It resolves what the form holds once filled, or once the user types in

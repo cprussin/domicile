@@ -3360,6 +3360,9 @@ void WebViewGuest::PrimaryPageChanged(content::Page& page) {
   for (auto& [id, waiter] : std::exchange(match_waiters_, {})) {
     std::move(waiter.callback).Run(std::nullopt);
   }
+  // A login picked for the page before is not for this one, nor for that page
+  // once it is back from the back/forward cache.
+  login_frame_.reset();
   // A login form's page was replaced: its ask, if one waits, is over.
   login_page_frame_.reset();
   linked_favicon_ = GURL();
@@ -3539,18 +3542,10 @@ void WebViewGuest::BindLoginAgent(
   agent.reset_on_disconnect();
 }
 
-mojom::PageLogin& WebViewGuest::LoginAgentOf(content::RenderFrameHost& frame) {
-  // Not bound again for the same frame: that drops the ask it is answering.
-  if (!login_frame_.is_bound() || login_frame_id_ != frame.GetGlobalId()) {
-    login_frame_id_ = frame.GetGlobalId();
-    BindLoginAgent(frame, login_frame_);
-  }
-  return *login_frame_;
-}
-
 void WebViewGuest::FindLogin(FindLoginCallback callback) {
   content::RenderFrameHost& frame = LoginFrame();
   if (!frame.IsRenderFrameLive()) {
+    login_frame_.reset();
     std::move(callback).Run(nullptr);
     return;
   }
@@ -3561,10 +3556,17 @@ void WebViewGuest::FindLogin(FindLoginCallback callback) {
       frame.GetLastCommittedOrigin(),
       guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin());
   if (!url.has_value()) {
+    login_frame_.reset();
     std::move(callback).Run(nullptr);
     return;
   }
-  LoginAgentOf(frame).Find(base::BindOnce(
+  // Not bound again for the same document: that drops the ask it is answering.
+  if (!login_frame_.is_bound() ||
+      login_document_.AsRenderFrameHostIfValid() != &frame) {
+    login_document_ = frame.GetWeakDocumentPtr();
+    BindLoginAgent(frame, login_frame_);
+  }
+  login_frame_->Find(base::BindOnce(
       [](FindLoginCallback callback, const GURL& url,
          mojom::PageLoginFormPtr form) {
         std::move(callback).Run(form ? mojom::WebViewLoginForm::New(
@@ -3578,12 +3580,13 @@ void WebViewGuest::FindLogin(FindLoginCallback callback) {
 void WebViewGuest::FillLogin(const std::optional<std::string>& username,
                              const std::optional<std::string>& password,
                              FillLoginCallback callback) {
-  content::RenderFrameHost& frame = LoginFrame();
-  if (!frame.IsRenderFrameLive()) {
+  // Not LoginFrame, which may show another site by now. The document is checked
+  // too: a FindLogin sent as its frame goes elsewhere reaches the next one.
+  if (!login_frame_.is_bound() || !login_document_.AsRenderFrameHostIfValid()) {
     std::move(callback).Run(false);
     return;
   }
-  LoginAgentOf(frame).Fill(
+  login_frame_->Fill(
       username, password,
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback), false));
 }

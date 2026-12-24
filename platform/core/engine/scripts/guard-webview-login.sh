@@ -8,6 +8,8 @@
 # - `loginForm()` finds the username and password of the page at /login, whose
 #   http address it must not name, and `fillLogin()` fills only those two,
 #   which the page hears.
+# - A login is filled only in the document its form was found in: not in another
+#   site's page the view went to, nor in the page around a frame that is gone.
 # - `askForLogin()` refuses an http address, answers null once a newer ask
 #   replaces it, and serves its form at an address no server has. The
 #   extension in `guard-webview-login-extension/` fills that form, and the
@@ -101,13 +103,17 @@ PORT="$(served_port "$HTTP_LOG")" || {
   exit 1
 }
 SUBJECT="http://127.0.0.1:$PORT/login"
+# Another site to the browser, from the same server.
+ELSEWHERE="http://localhost:$PORT/login"
+FRAMED="http://127.0.0.1:$PORT/login-framed"
 
 # 2. The engine, showing the shell module as a domicile:// document.
 rm -f "$ENGINE_LOG" "$NET_LOG"
 "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
-  --app="domicile://shell/?src=$SUBJECT" \
+  --app="domicile://shell/?src=$SUBJECT&elsewhere=$ELSEWHERE&framed=$FRAMED" \
+  --host-resolver-rules="MAP localhost 127.0.0.1" \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-webview-login.js" \
   --disable-features=DisableLoadExtensionCommandLineSwitch \
@@ -152,6 +158,9 @@ FILLED=$(saw "GUARD filled=true")
 HEARD_USERNAME=$(saw "GUARD page-heard input user=alex")
 HEARD_PASSWORD=$(saw 'GUARD page-heard change secret=pä$$ <1>')
 HEARD_OTHERS=$(($(heard search) + $(heard step) + $(heard remark)))
+MOVED=$(saw "GUARD moved found=true filled=false.")
+UNFRAMED=$(saw "GUARD unframed found=true filled=false.")
+HEARD_LATE=$(grep -c "GUARD page-heard [a-z]* [a-z]*=late" "$ENGINE_LOG")
 REFUSED_HTTP=$(saw "GUARD bad-address name=TypeError")
 REPLACED=$(saw "GUARD replaced login=null")
 REMOVED=$(saw "GUARD removed loginForm=InvalidStateError \
@@ -168,6 +177,8 @@ echo
 echo "shell=$SAW_SHELL found=$FOUND filled=$FILLED"
 echo "the page heard username=$HEARD_USERNAME password=$HEARD_PASSWORD \
 others=$HEARD_OTHERS (want 0)"
+echo "refused on another site=$MOVED after its frame went=$UNFRAMED \
+heard late=$HEARD_LATE (want 0)"
 echo "http refused=$REFUSED_HTTP replaced=$REPLACED removed=$REMOVED asked=$ASKED \
 unanswered=$UNANSWERED"
 echo "visits of the form=${LOGIN_VISITS:-?} (want 0) of the page=${SITE_VISITS:-?}"
@@ -191,6 +202,11 @@ page did not hear it: PageLoginAgent::Fill"
 elif [ "$HEARD_OTHERS" != "0" ]; then
   FAILURE="fillLogin() filled a field that is not the login's: \
 FindLoginFields picked the wrong ones"
+elif [ "$MOVED" != "1" ] || [ "$UNFRAMED" != "1" ] ||
+  [ "$HEARD_LATE" != "0" ]; then
+  FAILURE="fillLogin() filled a document its form was not found in, or the \
+harness could not show one: WebViewGuest::FillLogin, whose connection \
+PrimaryPageChanged and PageLoginAgent::DidCreateNewDocument end"
 elif [ "$REFUSED_HTTP" != "1" ]; then
   FAILURE="askForLogin() took an http address: \
 HTMLWebViewElement::askForLogin must throw a TypeError"

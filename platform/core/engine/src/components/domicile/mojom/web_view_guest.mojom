@@ -977,9 +977,9 @@ interface WebViewGuest {
   // https address.
   FindLogin() => (WebViewLoginForm? form);
 
-  // Fills that form's fields, as Chrome's autofill does. Null leaves a field
-  // alone. False, and nothing filled, when the frame does not show a field
-  // given a value.
+  // Fills the form in the document the last FindLogin looked in, as Chrome's
+  // autofill does. Null leaves a field alone. False, and nothing filled, when
+  // that document is gone or does not show a field given a value.
   FillLogin(string? username, string? password) => (bool filled);
 
   // Shows a login form of Domicile's own in place of the page, for the user's

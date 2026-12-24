@@ -1049,8 +1049,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   void OutlinesChanged(mojom::PageOutlinesPtr outlines,
                        base::OnceClosure heard) override;
 
-  // Through LoginFrame's PageLoginAgent. A newer ask answers an older one
-  // that is still waiting with nothing.
+  // Through PageLoginAgent. Looks in LoginFrame, and fills only the document it
+  // last looked in. Looking in another answers an older ask that is still
+  // waiting with nothing.
   void FindLogin(FindLoginCallback callback) override;
   void FillLogin(const std::optional<std::string>& username,
                  const std::optional<std::string>& password,
@@ -1824,20 +1825,18 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Answers ask `id` with `next` and forgets it; nothing for one already
   // answered.
   void MatchCountAnswered(int id, std::optional<int32_t> next);
-  // The frame FindLogin and FillLogin ask: the focused one, or the main one.
+  // The frame FindLogin looks in: the focused one, or the main one.
   content::RenderFrameHost& LoginFrame();
   // Binds `agent` to `frame`'s PageLoginAgent. The frame going resets it,
   // which answers its asks with nothing.
   static void BindLoginAgent(content::RenderFrameHost& frame,
                              mojo::AssociatedRemote<mojom::PageLogin>& agent);
-  // The agent FindLogin and FillLogin ask `frame` through.
-  mojom::PageLogin& LoginAgentOf(content::RenderFrameHost& frame);
   // Answers AskForLogin, if it is waiting.
   void AnswerLogin(mojom::PageLoginValuesPtr login);
 
   mojo::AssociatedRemote<mojom::PageLogin> login_frame_;
-  // The frame `login_frame_` was bound to last.
-  content::GlobalRenderFrameHostId login_frame_id_;
+  // The document `login_frame_` was bound for last.
+  content::WeakDocumentPtr login_document_;
   std::optional<LoginPage> login_page_;
   mojo::AssociatedRemote<mojom::PageLogin> login_page_frame_;
   AskForLoginCallback login_callback_;
