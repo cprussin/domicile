@@ -30,14 +30,29 @@ export type AudioTags = {
   title: string | undefined;
 };
 
+/** How many files and subdirectories a directory holds. */
+export type Holds = { files: number; folders: number };
+
+const holdsOf = (entries: readonly string[]): Holds => {
+  const folders = entries.filter(isFolder).length;
+  return { files: entries.length - folders, folders };
+};
+
+/** Whether an entry of a preview is a subdirectory. */
+const isFolder = (entry: string): boolean => entry.endsWith("/");
+
 export const FilePreview = {
   /** An audio file and its tags. */
   Audio: (tags: AudioTags) => ({ kind: FilePreviewKind.Audio as const, tags }),
   /** A non-text file with nothing to preview. */
   Binary: () => ({ kind: FilePreviewKind.Binary as const }),
-  /** The first entries of a directory. Subdirectories end in `/`. */
-  Directory: (entries: readonly string[]) => ({
+  /**
+   * The first entries of a directory, and how many it holds in all, by
+   * default those listed. Subdirectories end in `/`.
+   */
+  Directory: (entries: readonly string[], holds: Holds = holdsOf(entries)) => ({
     entries,
+    holds,
     kind: FilePreviewKind.Directory as const,
   }),
   /** The start of a text file. */
@@ -72,22 +87,30 @@ export const previewFile = async (
         : contents(domicile, path),
   });
 
-/** A directory's entry names, sorted, with directories ending in `/`. */
+/**
+ * A directory's entry names, directories first and ending in `/`, each kind
+ * sorted.
+ */
 const listed = async (
   domicile: PreviewDesktop,
   path: string,
 ): Promise<FilePreview> =>
   (await domicile.files.readDir(path)).match<FilePreview>({
     Err: FilePreview.Unreadable,
-    Ok: (entries) =>
-      FilePreview.Directory(
-        entries
-          .map(({ fileType, name }) =>
-            fileType === FileType.Directory ? `${name}/` : name,
-          )
-          .toSorted()
-          .slice(0, PREVIEW_ENTRIES),
-      ),
+    Ok: (entries) => {
+      const names = entries
+        .map(({ fileType, name }) =>
+          fileType === FileType.Directory ? `${name}/` : name,
+        )
+        .toSorted();
+      return FilePreview.Directory(
+        [
+          ...names.filter(isFolder),
+          ...names.filter((name) => !isFolder(name)),
+        ].slice(0, PREVIEW_ENTRIES),
+        holdsOf(names),
+      );
+    },
   });
 
 const contents = async (
