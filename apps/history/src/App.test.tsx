@@ -204,6 +204,33 @@ describe(App, () => {
         await screen.findByRole("link", { name: /Dogs/ }),
       ).toBeInTheDocument();
     });
+
+    it("keeps offering every site while they load again, or can't", async () => {
+      const { browser } = fakeBrowser(HISTORY);
+      const again = Promise.withResolvers<never>();
+      const searches: Browser["search"][] = [
+        browser.search,
+        browser.search,
+        () => again.promise,
+      ];
+      const { user } = renderApp(HISTORY, {
+        search: (query) => (searches.shift() ?? browser.search)(query),
+      });
+      await user.click(
+        await screen.findByRole("button", { name: "cats.test" }),
+      );
+      await waitFor(() => {
+        expect(rows()).toEqual(["Cats"]);
+      });
+      await user.click(screen.getByRole("button", { name: "Show every site" }));
+      expect(rows()).toEqual([]);
+      const offered = () => screen.queryByRole("button", { name: "dogs.test" });
+      expect(offered()).toBeInTheDocument();
+
+      again.reject(new Error("the desktop is locked"));
+      await screen.findByText("the desktop is locked");
+      expect(offered()).toBeInTheDocument();
+    });
   });
 
   it("names the panel of days and sites", async () => {
@@ -526,7 +553,8 @@ describe(App, () => {
             changed();
             return Promise.resolve(1);
           },
-          importSources: () => Promise.resolve([CHROME]),
+          importSources: () =>
+            Promise.resolve({ imported: false, sources: [CHROME] }),
         }}
         now={NOW}
       />,
@@ -550,7 +578,8 @@ describe(App, () => {
 
   it("removes imported history from the import dialog", async () => {
     const { user } = renderApp(HISTORY, {
-      importSources: () => Promise.resolve([{ ...CHROME, lastImport: NOW() }]),
+      importSources: () =>
+        Promise.resolve({ imported: true, sources: [CHROME] }),
       removeImportedHistory: () => Promise.resolve(),
     });
     await user.click(screen.getByRole("button", { name: "Import" }));

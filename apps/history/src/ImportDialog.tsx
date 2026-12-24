@@ -14,7 +14,11 @@ import { useEffect, useState } from "react";
 import { css } from "../styled-system/css";
 import { flex, hstack } from "../styled-system/patterns";
 import type { Browser } from "./browser";
-import type { ImportProgress, ImportSource } from "./import-source";
+import type {
+  ImportProgress,
+  ImportSource,
+  ImportSources,
+} from "./import-source";
 import { sourceDetail } from "./import-source";
 
 type Props = {
@@ -46,9 +50,12 @@ export const ImportDialog = ({
   open,
   removeImportedHistory,
 }: Props) => {
-  const found = useSources(importSources, open);
   const [picked, setPicked] = useState<string | undefined>(undefined);
   const [task, setTask] = useState<Task>(Task.Choosing());
+  const found = useSources(
+    importSources,
+    open && task.kind === TaskKind.Choosing,
+  );
 
   const sources = found.status === Finding.Found ? found.sources : [];
   const source =
@@ -86,7 +93,7 @@ export const ImportDialog = ({
         <ModalDialog
           footer={
             <>
-              {sources.some(({ lastImport }) => lastImport !== undefined) && (
+              {found.status === Finding.Found && found.imported && (
                 <span className={removeStyles}>
                   <Button
                     onClick={() => {
@@ -202,8 +209,8 @@ enum Finding {
 
 const Found = {
   Failed: (error: unknown) => ({ error, status: Finding.Failed as const }),
-  Found: (sources: readonly ImportSource[]) => ({
-    sources,
+  Found: (found: ImportSources) => ({
+    ...found,
     status: Finding.Found as const,
   }),
   Looking: () => ({ status: Finding.Looking as const }),
@@ -211,15 +218,18 @@ const Found = {
 
 type Found = ReturnType<(typeof Found)[keyof typeof Found]>;
 
-/** The other browsers' profiles, looked for each time the dialog opens. */
+/**
+ * The other browsers' profiles, looked for each time `choosing` starts: as the
+ * dialog opens, and after an import that failed partway.
+ */
 const useSources = (
   importSources: Browser["importSources"],
-  open: boolean,
+  choosing: boolean,
 ): Found => {
   const [found, setFound] = useState<Found>(Found.Looking());
   useEffect(() => {
     let current = true;
-    if (open) {
+    if (choosing) {
       importSources().then(
         (sources) => {
           if (current) {
@@ -236,7 +246,7 @@ const useSources = (
     return () => {
       current = false;
     };
-  }, [importSources, open]);
+  }, [choosing, importSources]);
   return found;
 };
 

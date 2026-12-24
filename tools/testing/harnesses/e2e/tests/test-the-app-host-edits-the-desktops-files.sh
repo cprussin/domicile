@@ -55,7 +55,8 @@ def desktop():
     while True:
         conn, _ = server.accept()
         request = json.loads(conn.makefile().readline())
-        if request == {"type": "subscribe", "topics": ["config-overrides", "status"]}:
+        if request == {"type": "subscribe", "topics": [
+                "config-overrides", "config-taken-up", "displays", "status"]}:
             conn.sendall(heard([]))
             following.append(conn)
             followed.set()

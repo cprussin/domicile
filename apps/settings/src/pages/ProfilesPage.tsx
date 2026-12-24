@@ -24,10 +24,10 @@ import { circle, flex, grid } from "../../styled-system/patterns";
 import { AddRow } from "../AddRow";
 import type { BrowserConfig } from "../browser-profiles";
 import {
-  asWritten,
   isProfileSite,
   PROFILE_COLOR_NAMES,
   PROFILE_COLORS,
+  withChanges,
   withDefault,
   withNewProfile,
   withoutProfile,
@@ -36,6 +36,7 @@ import {
   withSite,
 } from "../browser-profiles";
 import { ColorWell } from "../ColorWell";
+import { sectionAt } from "../config-document";
 import type { ConfigEditor, Report } from "../config-editor";
 import { ExtensionIcon } from "../ExtensionIcon";
 import type { Extensions } from "../extensions";
@@ -164,11 +165,13 @@ export const ProfilesPage = ({
           }
         }
       : undefined;
-  /** Writes the config's `browser` as `change` makes it, if it can change. */
+  /** Writes what `next` changes of the config's `browser`, if it can change. */
   const change = configurable
     ? (next: (browser: BrowserConfig) => BrowserConfig) => {
         try {
-          editor.set(["browser"], asWritten(next(editor.settings.browser)));
+          const { browser } = editor.settings;
+          const written = sectionAt(editor.document, ["browser"]);
+          editor.set(["browser"], withChanges(written, browser, next(browser)));
         } catch (error) {
           report("Couldn't change the profiles")(error);
         }

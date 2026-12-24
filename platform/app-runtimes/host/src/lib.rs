@@ -58,7 +58,7 @@ use domicile_mcp::SignedIn;
 use domicile_protocol::{
     ConfigKey, ConfigOverride, HostMessage, KnownAgents, LogLevel, LogLevels, MonitorInfo,
 };
-use domicile_xdg::icon_theme::{installed, Installed, Named};
+use domicile_xdg::icon_theme::{installed, Named};
 
 /// What the host reaches outside itself, injected for tests.
 pub struct Host<'a> {
@@ -88,11 +88,13 @@ pub struct Host<'a> {
     pub clock: &'a dyn Fn() -> u64,
     /// Where Save logs writes ([`downloads`]), if anywhere.
     pub downloads: Option<&'a Path>,
-    /// Where icon and cursor themes are installed, highest priority first.
+    /// Where icon themes are installed, highest priority first.
     pub icon_dirs: &'a [PathBuf],
     /// The keyboard the computer was set up with
     /// ([`domicile_host::system_keyboard`]), if any.
     pub system_keyboard: &'a dyn Fn() -> Option<SystemKeyboard>,
+    /// Where cursor themes are.
+    pub cursor_dirs: &'a [PathBuf],
     /// Opens a folder as `domicile open` does.
     pub open: &'a dyn Fn(&Path) -> Result<(), String>,
     /// Where History's import looks and writes, if there is a home.
@@ -149,11 +151,14 @@ pub fn answer(message: &Value, host: &Host) -> Value {
 
 /// Whether `message` asks for what may take minutes, which the host answers
 /// beside the requests after it: the folder picker, open until the user
-/// chooses, and a log export.
+/// chooses, a log export, an import of a history and its removal.
 pub fn takes_long(message: &Value) -> bool {
     matches!(
         serde_json::from_value(message.clone()),
-        Ok(AppRequest::ChooseFolder | AppRequest::ExportLogs { .. })
+        Ok(AppRequest::ChooseFolder
+            | AppRequest::ExportLogs { .. }
+            | AppRequest::ImportHistory { .. }
+            | AppRequest::RemoveImportedHistory)
     )
 }
 
@@ -350,6 +355,9 @@ enum AppReply {
     /// The other browsers' profiles whose history can be imported.
     ImportSources {
         sources: Vec<ImportSource>,
+        /// Whether the history may hold visits an import added, which
+        /// `remove_imported_history` deletes.
+        imported: bool,
     },
     /// How many visits an import added.
     ImportedHistory {
@@ -528,10 +536,10 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
             other => Err(refusal_or_surprise(other)),
         },
         AppRequest::Themes => {
-            let Installed { icons, cursors } = installed(host.icon_dirs);
+            let named = |themes: Vec<Named>| themes.into_iter().map(InstalledTheme::from).collect();
             Ok(AppReply::Themes {
-                icons: icons.into_iter().map(InstalledTheme::from).collect(),
-                cursors: cursors.into_iter().map(InstalledTheme::from).collect(),
+                icons: named(installed(host.icon_dirs).icons),
+                cursors: named(installed(host.cursor_dirs).cursors),
             })
         }
         AppRequest::SetMediaDevice { kind, device } => {
@@ -606,9 +614,8 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                 other => Err(refusal_or_surprise(other)),
             }
         }
-        AppRequest::ImportSources => {
-            import_sources(host).map(|sources| AppReply::ImportSources { sources })
-        }
+        AppRequest::ImportSources => import_sources(host)
+            .map(|(sources, imported)| AppReply::ImportSources { sources, imported }),
         AppRequest::ImportHistory { source } => {
             import_history(&source, host).map(|added| AppReply::ImportedHistory { added })
         }
@@ -987,22 +994,29 @@ pub struct Rereads {
     /// Whether the temporary changes as they stood were heard, which the app
     /// asks for itself.
     overrides_heard: bool,
+    /// Whether the displays as they stood were heard.
+    displays_heard: bool,
+    /// Whether how often the config was taken up was heard, as it stood.
+    taken_up_heard: bool,
     locked: bool,
 }
 
 impl Rereads {
-    /// Whether `message`, from the `ConfigOverrides` and `Status` topics,
-    /// means so: the temporary changes changed, or the desk unlocked. What
-    /// the app asks while the desk is locked is dropped (`docs/LOCK.md`).
+    /// Whether `message`, from a topic the host follows, means so: the
+    /// temporary changes or the displays changed, the desktop has taken a
+    /// changed config up, or the desk unlocked. What the app asks while the
+    /// desk is locked is dropped (`docs/LOCK.md`).
     pub fn on(&mut self, message: &HostMessage) -> bool {
         match message {
             HostMessage::ConfigOverrides { .. } => {
                 std::mem::replace(&mut self.overrides_heard, true)
             }
+            HostMessage::DisplayList { .. } => std::mem::replace(&mut self.displays_heard, true),
+            HostMessage::ConfigTakenUp { .. } => std::mem::replace(&mut self.taken_up_heard, true),
             HostMessage::Status(status) => {
                 std::mem::replace(&mut self.locked, status.locked) && !status.locked
             }
-            other => unreachable!("neither topic answers {other:?}"),
+            other => unreachable!("no topic the host follows answers {other:?}"),
         }
     }
 }

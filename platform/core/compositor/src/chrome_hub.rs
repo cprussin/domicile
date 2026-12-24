@@ -4,7 +4,7 @@
 use std::ffi::OsString;
 use std::io::Write;
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicBool, AtomicU32};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
@@ -133,6 +133,10 @@ pub struct ChromeHub {
     /// and sets this as it takes up each change
     /// ([`crate::config_overrides`]).
     pub config_overrides: Mutex<Vec<domicile_protocol::ConfigOverride>>,
+    /// How many times a changed config was taken up, for
+    /// [`WatchTopic::ConfigTakenUp`]. The writer thread counts each once it has
+    /// sent the chromes what the change made.
+    pub config_taken_up: AtomicU64,
     /// Where the user's keyboard is, for `domicile key|type --window`. The
     /// Wayland thread says each move.
     pub keyboard: KeyboardPlace,
@@ -228,6 +232,7 @@ impl ChromeHub {
             keymaps: Keymaps::default(),
             watchers: Watchers::default(),
             config_overrides: Mutex::new(Vec::new()),
+            config_taken_up: AtomicU64::new(0),
             keyboard: KeyboardPlace::default(),
             last_input: Mutex::new(LastInput::at(Instant::now())),
         });
@@ -314,6 +319,9 @@ impl ChromeHub {
             WatchTopic::ConfigOverrides => HostMessage::ConfigOverrides {
                 overrides: self.config_overrides.lock().unwrap().clone(),
                 refused: None,
+            },
+            WatchTopic::ConfigTakenUp => HostMessage::ConfigTakenUp {
+                times: self.config_taken_up.load(Ordering::Relaxed),
             },
         }
     }

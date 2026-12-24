@@ -660,6 +660,17 @@ describe(App, () => {
       });
     });
 
+    it("leaves the pointer's temporary changes to Touchpad & mouse", async () => {
+      const { user } = await renderApp("Touchpad & mouse", { writable: false });
+      await choose(user, "Pointer size", "Large");
+      await screen.findByRole("button", { name: "Reset Pointer size" });
+      await user.click(screen.getByRole("button", { name: "Appearance" }));
+      await screen.findByRole("heading", { level: 1, name: "Appearance" });
+      expect(
+        screen.queryByRole("button", { name: "Reset all" }),
+      ).not.toBeInTheDocument();
+    });
+
     it("says why the desktop refused a change", async () => {
       const { user } = await renderApp("Appearance", {
         refuse: "the compositor would refuse this: theme.mode",
@@ -1013,6 +1024,24 @@ describe(App, () => {
         });
       });
 
+      it("keeps how keys repeat on the keyboard when a keymap is added", async () => {
+        const repeat = { delay_ms: 300, rate: 30 };
+        const { host, user } = await renderApp("Keyboard", {
+          config: { input: { keyboard: { repeat, xkb_variant: "dvp" } } },
+        });
+        await user.type(
+          screen.getByRole("textbox", { name: "New keymap name" }),
+          "us",
+        );
+        await user.click(screen.getByRole("button", { name: "Add keymap" }));
+        await waitFor(() => {
+          expect(written(host.writes).input.keyboard).toEqual({
+            ...TWO.input.keyboard,
+            repeat,
+          });
+        });
+      });
+
       it("refuses a keymap name the keyboard already has", async () => {
         const { host, user } = await renderApp("Keyboard", { config: TWO });
         await user.type(
@@ -1095,6 +1124,20 @@ describe(App, () => {
           });
         });
       });
+
+      it("keeps how keys repeat when one keymap is left", async () => {
+        const repeat = { rate: 40 };
+        const { host, user } = await renderApp("Keyboard", {
+          config: { input: { keyboard: { ...TWO.input.keyboard, repeat } } },
+        });
+        await user.click(screen.getByRole("button", { name: "Remove us" }));
+        await waitFor(() => {
+          expect(written(host.writes).input.keyboard).toEqual({
+            repeat,
+            xkb_variant: "dvp",
+          });
+        });
+      });
     });
 
     it("picks an installed icon theme", async () => {
@@ -1166,6 +1209,25 @@ describe(App, () => {
             cursor_theme: { dark: "Snow", light: "Ink" },
           });
         });
+      });
+
+      it("says which mode's pointer theme a temporary change differs on", async () => {
+        const { user } = await renderApp("Touchpad & mouse", {
+          config: { theme: { cursor_theme: { dark: "Ice", light: "Ink" } } },
+          themes: { cursors: [{ name: "Snow", title: "Snow" }], icons: [] },
+          writable: false,
+        });
+        await choose(user, "Pointer theme when dark", "Snow");
+        expect(
+          await screen.findByRole("button", {
+            name: "Reset Pointer theme when dark",
+          }),
+        ).toBeInTheDocument();
+        expect(
+          screen.queryByRole("button", {
+            name: "Reset Pointer theme when light",
+          }),
+        ).not.toBeInTheDocument();
       });
 
       it("writes a change, and removes it once it is the default again", async () => {
@@ -1341,7 +1403,10 @@ describe(App, () => {
         }),
       );
       await waitFor(() => {
-        const { profiles } = written(host.writes).browser;
+        const { browser } = written(host.writes);
+        const { profiles } = browser;
+        // The rest of `browser` stays at whatever the desktop's defaults are.
+        expect(Object.keys(browser)).toEqual(["profiles"]);
         expect(profiles.default.protections).toEqual({
           global_privacy_control: false,
         });
@@ -1399,8 +1464,9 @@ describe(App, () => {
       const { host, user } = await renderApp("Privacy");
       await choose(user, "Block ads and trackers", "Strict");
       await waitFor(() => {
-        const { profiles } = written(host.writes).browser;
-        expect(profiles.default.protections).toEqual({
+        const { browser } = written(host.writes);
+        expect(Object.keys(browser)).toEqual(["profiles"]);
+        expect(browser.profiles.default.protections).toEqual({
           block_ads_and_trackers: "strict",
         });
       });
@@ -1818,6 +1884,37 @@ describe(App, () => {
       await waitFor(() => {
         expect(written(host.writes).output.profiles).toEqual([
           { displays: [{ display: "DEL DELL U3219Q 2ZLS413" }], name: "desk" },
+        ]);
+      });
+    });
+
+    it("starts a new profile with a monitor plugged in since the page opened", async () => {
+      const left = "DEL DELL U3219Q 2ZLS413";
+      const right = "DEL DELL U3219Q 7XKQ213";
+      const monitor = (name: string): Monitor => ({
+        hdr: "off",
+        mode: [3840, 2160],
+        names: [name],
+      });
+      const { host, user } = await renderApp("Displays", {
+        monitors: [monitor(left)],
+      });
+      host.state.monitors = [monitor(left), monitor(right)];
+      host.change();
+      await act(async () => {
+        await host.host.monitors();
+      });
+      await user.type(
+        screen.getByRole("textbox", { name: "New profile name" }),
+        "desk",
+      );
+      await user.click(screen.getByRole("button", { name: "Add profile" }));
+      await waitFor(() => {
+        expect(written(host.writes).output.profiles).toEqual([
+          {
+            displays: [{ display: left }, { display: right }],
+            name: "desk",
+          },
         ]);
       });
     });
@@ -3336,6 +3433,23 @@ describe(App, () => {
       });
     });
 
+    it("writes only what a change changes, keeping the rest as the file has it", async () => {
+      const browser = { ...BROWSER, scriptlet_resources: null };
+      const { host, user } = await renderApp("Profiles", {
+        config: { browser },
+        profiles: PROFILES,
+      });
+      const work = await profileCard("Work");
+      await user.click(work.getByRole("button", { name: "Make default" }));
+      await waitFor(() => {
+        expect(written(host.writes).browser).toEqual({
+          ...browser,
+          default_profile: "work",
+          sites: {},
+        });
+      });
+    });
+
     it("adds and removes a profile in the config", async () => {
       const { host, user } = await openProfiles();
       await user.type(
@@ -3413,6 +3527,42 @@ describe(App, () => {
       expect(
         await screen.findByRole("textbox", { name: CONFIG_PATH }),
       ).toHaveValue('{ "mine": 1 }');
+    });
+
+    it("shows the file's new text after an edit that was undone", async () => {
+      const { host } = await renderApp("Advanced");
+      const editor = screen.getByRole("textbox", { name: CONFIG_PATH });
+      fireEvent.change(editor, { target: { value: "{} " } });
+      fireEvent.change(editor, { target: { value: "{}" } });
+      host.state.files = files({ theme: { mode: "light" } });
+      host.change();
+      await waitFor(() => {
+        expect(editor).toHaveValue('{"theme":{"mode":"light"}}');
+      });
+      expect(screen.getByText("Saved")).toBeInTheDocument();
+    });
+
+    it("keeps an edit undone while a save is under way", async () => {
+      const { host, user } = await renderApp("Advanced");
+      const editor = screen.getByRole("textbox", { name: CONFIG_PATH });
+      const { write } = host.host;
+      const saving = Promise.withResolvers<void>();
+      host.host.write = async (file, text) => {
+        await saving.promise;
+        await write(file, text);
+      };
+      fireEvent.change(editor, { target: { value: "{} " } });
+      await user.click(screen.getByRole("button", { name: "Save" }));
+      fireEvent.change(editor, { target: { value: "{}" } });
+      saving.resolve();
+      await waitFor(() => {
+        expect(host.writes).toEqual([{ file: "config", text: "{} " }]);
+      });
+      await act(async () => {
+        await host.host.read();
+      });
+      expect(editor).toHaveValue("{}");
+      expect(screen.getByText("Edited")).toBeInTheDocument();
     });
 
     it("still warns of an edit made elsewhere after another tab", async () => {

@@ -38,6 +38,8 @@ export type History = {
   failure: Failure | undefined;
   /** Rows whose visits are gone, on their way out until {@link settle}. */
   leaving: ReadonlySet<string>;
+  /** What the rows were loaded for, once a load succeeds. */
+  loaded: Loaded | undefined;
   loading: boolean;
   /** Loads the next page, unless one is loading or none is left. */
   loadMore: () => void;
@@ -49,10 +51,14 @@ export type History = {
   settle: (id: string) => void;
 };
 
+/** The site the rows are of; every site's if `undefined`. */
+type Loaded = { site: string | undefined };
+
 type State = {
   entries: Entry[];
   failure: Failure | undefined;
   leaving: ReadonlySet<string>;
+  loaded: Loaded | undefined;
   loading: boolean;
   next: number | undefined;
   /** Rows removed since the rows were last replaced. */
@@ -63,6 +69,7 @@ const LOADING: State = {
   entries: [],
   failure: undefined,
   leaving: new Set(),
+  loaded: undefined,
   loading: true,
   next: undefined,
   removed: new Set(),
@@ -121,6 +128,7 @@ export const useHistory = ({
                 leaving: current.leaving.intersection(
                   new Set(entries.map((entry) => entry.id)),
                 ),
+                loaded: { site },
                 loading: false,
                 next: page.next,
                 removed,
@@ -257,6 +265,7 @@ export const useHistory = ({
     entries: state.entries,
     failure,
     leaving: state.leaving,
+    loaded: state.loaded,
     loading: state.loading,
     loadMore,
     remove,

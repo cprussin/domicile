@@ -1187,6 +1187,11 @@ pub enum HostMessage {
         refused: Option<String>,
     },
 
+    /// How many times the desktop has taken up a changed config, sent to
+    /// [`WatchTopic::ConfigTakenUp`]'s watchers after every chrome has been
+    /// sent what the change made.
+    ConfigTakenUp { times: u64 },
+
     /// Answers [`ChromeMessage::SetLogLevels`] on the asking connection only:
     /// why they were not set, or nothing.
     LogLevelsSet {
@@ -4129,6 +4134,9 @@ pub enum WatchTopic {
     /// [`HostMessage::ConfigOverrides`], for the Settings app to show a
     /// temporary change another chrome made.
     ConfigOverrides,
+    /// [`HostMessage::ConfigTakenUp`], for the Settings app to list again what
+    /// the engine makes of the config.
+    ConfigTakenUp,
 }
 
 /// An input device as `domicile list-inputs` prints it. See

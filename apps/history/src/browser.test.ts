@@ -24,7 +24,7 @@ const fakeHost = (
       onProgress({ done: 1, total: 2 });
       return Promise.resolve(2);
     },
-    importSources: () => Promise.resolve([]),
+    importSources: () => Promise.resolve({ imported: false, sources: [] }),
     openUrl: record("openUrl"),
     removeImportedHistory: record("removeImportedHistory"),
     visits: answers.visits ?? (() => Promise.resolve([])),
@@ -92,6 +92,36 @@ describe(hostBrowser, () => {
     const { count } = counted(browser);
     await browser.deleteVisits([1000, 2000]);
     expect(calls).toEqual([["deleteHistory", [1000, 2000]]]);
+    expect(count.changes).toBe(1);
+  });
+
+  it("deletes many visits in requests the engine takes", async () => {
+    const visits = Array.from({ length: 5000 }, (_, at) => at);
+    const asked: (readonly number[])[] = [];
+    await browserOver({
+      ...fakeHost().host,
+      deleteHistory: (batch) => {
+        asked.push(batch);
+        return Promise.resolve();
+      },
+    }).deleteVisits(visits);
+    expect(asked.map((batch) => batch.length)).toEqual([2000, 2000, 1000]);
+    expect(asked.flat()).toEqual(visits);
+  });
+
+  it("reports a change when only some visits could be deleted", async () => {
+    const answers = [
+      () => Promise.resolve(),
+      () => Promise.reject(new Error("the disk is full")),
+    ];
+    const browser = browserOver({
+      ...fakeHost().host,
+      deleteHistory: () => answers.shift()?.() ?? Promise.resolve(),
+    });
+    const { count } = counted(browser);
+    await expect(
+      browser.deleteVisits(Array.from({ length: 5000 }, (_, at) => at)),
+    ).rejects.toThrow("the disk is full");
     expect(count.changes).toBe(1);
   });
 

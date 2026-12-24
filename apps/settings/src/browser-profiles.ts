@@ -1,10 +1,13 @@
 // The config's `browser`, as the Profiles page changes it: each change
-// returns the whole `browser` to write, which the config accepts. The rules
+// returns the whole `browser` it makes, which the config accepts, and
+// `withChanges` puts what it changed in the file's own. The rules
 // are `domicile-config`'s `BrowserConfig::validate`: the default profile is
 // never private, the default private one always is, and no site opens in the
 // default profile.
 
+import type { ConfigDocument } from "./config-document";
 import type { Settings } from "./config-schema";
+import { sameJson } from "./same-json";
 import { isSite } from "./sites";
 
 /** The config's `browser`, with its defaults filled in. */
@@ -241,8 +244,29 @@ export const withProfileMoved = (
 };
 
 /**
- * `browser` as the config file should have it: each profile's protections
- * only where one is not its default, so a file never spells out a default.
+ * `written`, the file's `browser`, with each key that differs between `shown`
+ * and `next`. The rest stay as the file has them, so a default the file leaves
+ * out still follows the desktop's.
+ */
+export const withChanges = (
+  written: ConfigDocument,
+  shown: BrowserConfig,
+  next: BrowserConfig,
+): ConfigDocument => {
+  const before = new Map<string, unknown>(Object.entries(asWritten(shown)));
+  return {
+    ...written,
+    ...Object.fromEntries(
+      Object.entries(asWritten(next)).filter(
+        ([key, value]) => !sameJson(before.get(key), value),
+      ),
+    ),
+  };
+};
+
+/**
+ * `browser` with its profiles as the config file should have them: each one's
+ * protections only where one is not its default.
  * Every switch is on, and ads are blocked as {@link adBlockingOf} has it,
  * unless the config says otherwise.
  */
