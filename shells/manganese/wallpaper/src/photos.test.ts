@@ -4,6 +4,7 @@ import { THEMES } from "@domicile-desktop/sdk-component-library/theme-core";
 import {
   commonsPhoto,
   DEFAULT_WALLPAPERS,
+  imageUrl,
   photoSizes,
   sourceSet,
 } from "./photos";
@@ -70,5 +71,19 @@ describe("photoSizes", () => {
 
   it("is the whole page's width before the screens are known", () => {
     expect(photoSizes(undefined)).toBe("100vw");
+  });
+});
+
+describe("imageUrl", () => {
+  it("takes a bundler's URL for an image as it is", () => {
+    expect(imageUrl("/assets/fallback-dark.jpg")).toBe(
+      "/assets/fallback-dark.jpg",
+    );
+  });
+
+  it("takes Next's picture of an image by its src", () => {
+    expect(imageUrl({ src: "/_next/static/media/fallback-dark.jpg" })).toBe(
+      "/_next/static/media/fallback-dark.jpg",
+    );
   });
 });

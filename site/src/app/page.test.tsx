@@ -6,27 +6,27 @@ import DomicilePage from "./page";
 
 const html = renderToStaticMarkup(<DomicilePage />);
 
-test("the page tells its story in order: the idea, why, what it makes possible, building, manganese, trying it, questions", () => {
+test("the page tells its story in order: what it is, faster, Electron, proof, what's different, trying it, questions, docs", () => {
   const sections = [...html.matchAll(/<section[^>]* id="([^"]+)"/g)].map(
     ([, id]) => id,
   );
   expect(sections).toEqual([
-    "top",
-    "why",
-    "possible",
+    "compositor",
+    "faster",
     "electron",
-    "build",
-    "make",
-    "swap",
-    "npm",
-    "manganese",
-    "batteries",
+    "proof",
+    "different",
     "quickstart",
-    "apps",
-    "explore",
     "faq",
     "docs",
   ]);
+});
+
+test("the page's one h1 says what Domicile is", () => {
+  expect([...html.matchAll(/<h1[ >]/g)]).toHaveLength(1);
+  expect(html).toContain(
+    "Domicile is a Wayland compositor and desktop platform made from Chromium",
+  );
 });
 
 test("every link on the page goes to a section or a docs page that exists", () => {
