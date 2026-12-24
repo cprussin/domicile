@@ -58,17 +58,23 @@ export const rowsIn = ({
         (hidden || !name.startsWith(".") || filter.startsWith(".")) &&
         (kind === RowKind.Directory || offersFile(mode, accept, name)),
     )
+    .map((row) => ({ row, starts: startsWith(row, lowered) }))
     .toSorted(
       (a, b) =>
-        a.kind - b.kind ||
-        Number(!startsWith(a, lowered)) - Number(!startsWith(b, lowered)) ||
-        a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
-    );
+        a.row.kind - b.row.kind ||
+        Number(b.starts) - Number(a.starts) ||
+        byName.compare(a.row.name, b.row.name),
+    )
+    .map(({ row }) => row);
   const parent = parentOf(directory);
   return parent !== undefined && "..".startsWith(filter)
     ? [{ kind: RowKind.Parent, name: "..", path: parent }, ...rows]
     : rows;
 };
+
+// One for all rows: `localeCompare` makes one per call, which took seconds in
+// a big folder.
+const byName = new Intl.Collator(undefined, { sensitivity: "base" });
 
 const rowOf = (directory: string, entry: string): Row => {
   const isDirectory = entry.endsWith("/");

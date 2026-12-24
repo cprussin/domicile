@@ -33,7 +33,7 @@ import { MusicNotesIcon } from "@phosphor-icons/react/dist/ssr/MusicNotes";
 import { UsersIcon } from "@phosphor-icons/react/dist/ssr/Users";
 import { WarningIcon } from "@phosphor-icons/react/dist/ssr/Warning";
 import type { FocusEvent, KeyboardEvent, ReactNode, Ref } from "react";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 
 import { css } from "../../styled-system/css";
 import { flex, grid, hstack, vstack } from "../../styled-system/patterns";
@@ -49,6 +49,7 @@ import { Clash, clashOf } from "./clash";
 import { FileKind, fileKindOf, kindLabel } from "./file-kind";
 import type { FileFilter, FileRequest } from "./file-request";
 import { ChooserMode } from "./file-request";
+import { onScreen } from "./on-screen";
 import { pathIn } from "./path-in";
 import type { Row } from "./rows";
 import { RowKind, rowsIn } from "./rows";
@@ -56,6 +57,7 @@ import { stemEnd } from "./stem";
 import { ListingState, useListing } from "./useListing";
 import type { UserPlace } from "./user-folders";
 import { UserFolder } from "./user-folders";
+import { useScrolledPage } from "./useScrolledPage";
 import { useUserFolders } from "./useUserFolders";
 import { crumbsOf, parentOf, shownPath, walked } from "./walk-path";
 import "../stylesheet";
@@ -102,6 +104,9 @@ type Props = {
 /** A sidebar entry. */
 type Place = { glyph: typeof FolderIcon; label: string; path: string };
 
+/** The entries of a directory not listed yet. */
+const NO_ENTRIES: readonly string[] = [];
+
 /** A folder being named, and why the last try to make it failed. */
 type NewFolder = { failure: string | undefined; name: string };
 
@@ -125,6 +130,7 @@ export const FilePicker = ({ ref, request }: Props) => {
   const titleId = useId();
   const listId = useId();
   const results = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const replaceTitleId = useId();
   const replaceNoteId = useId();
   const failureId = useId();
@@ -155,17 +161,18 @@ export const FilePicker = ({ ref, request }: Props) => {
 
   const saving = request.mode === ChooserMode.Save;
   const listing = useListing(request.folders, directory);
-  const entries = listing.state === ListingState.Listed ? listing.entries : [];
+  const entries =
+    listing.state === ListingState.Listed ? listing.entries : NO_ENTRIES;
   const userFolders = useUserFolders(request.folders, request.home);
   const clash = saving ? clashOf(entries, name) : Clash.None;
-  const rows = rowsIn({
-    accept: filter === undefined ? request.accept : filter.extensions,
-    directory,
-    entries,
-    filter: query,
-    hidden,
-    mode: request.mode,
-  });
+  const accept = filter === undefined ? request.accept : filter.extensions;
+  const { mode } = request;
+  // Kept, so a key or a scroll doesn't sort a big folder again.
+  const rows = useMemo(
+    () => rowsIn({ accept, directory, entries, filter: query, hidden, mode }),
+    [accept, directory, entries, query, hidden, mode],
+  );
+  const page = useScrolledPage(results, list, rows.length);
   const highlighted =
     saving && stepped === undefined
       ? undefined
@@ -525,18 +532,22 @@ export const FilePicker = ({ ref, request }: Props) => {
               aria-multiselectable={multiple}
               className={listStyles}
               id={listId}
+              ref={list}
               role="listbox"
+              style={{ blockSize: placeOf(rows.length) }}
             >
-              {rows.map((row, at) => {
+              {onScreen(rows, page, highlighted).map(({ at, row }) => {
                 const marked = marks.includes(row.path);
                 return (
                   // biome-ignore lint/a11y/useKeyWithClickEvents: the combobox handles the keyboard via `aria-activedescendant`
                   <div
                     // Excludes the kind column.
                     aria-label={row.name}
+                    aria-posinset={at + 1}
                     // In multi-select, the marks are the selection; the
                     // highlight is only the cursor.
                     aria-selected={multiple ? marked : at === highlighted}
+                    aria-setsize={rows.length}
                     className={rowStyles}
                     data-highlighted={at === highlighted ? "" : undefined}
                     data-marked={marked ? "" : undefined}
@@ -564,6 +575,7 @@ export const FilePicker = ({ ref, request }: Props) => {
                     }}
                     ref={at === highlighted ? keepInView : undefined}
                     role="option"
+                    style={{ insetBlockStart: placeOf(at) }}
                     tabIndex={-1}
                   >
                     <span className={rowTileStyles} data-row-tile="">
@@ -879,9 +891,10 @@ const columnsStyles = grid({
   zIndex: 1,
 });
 
-const listStyles = flex({
-  direction: "column",
-  gap: 0.5,
+const listStyles = css({
+  // A row's height, and the gap below it.
+  "--row-pitch": "calc({spacing.10} + {spacing.0.5})",
+  position: "relative",
 });
 
 const rowStyles = grid({
@@ -908,13 +921,15 @@ const rowStyles = grid({
   "&[data-tone=folder]": { "--tone": "{colors.accent}" },
   "&[data-tone=parent]": { color: "muted" },
   alignItems: "center",
+  blockSize: 10,
   borderRadius: "md",
   color: "foreground",
   columnGap: 3,
   cursor: "pointer",
   gridTemplateColumns: "auto minmax(0, 1fr) {spacing.32}",
-  paddingBlock: 1.5,
+  insetInline: 0,
   paddingInline: 2,
+  position: "absolute",
   transition: "background-color {durations.fast} {easings.out}",
   userSelect: "none",
 });
@@ -1354,6 +1369,10 @@ const placesOf = (
   })),
   { glyph: HardDrivesIcon, label: "Computer", path: "/" },
 ];
+
+/** How far down the list the row at `at` starts. */
+const placeOf = (at: number): string =>
+  `calc(${at.toString()} * var(--row-pitch))`;
 
 /** The default highlight: the first row below `..`. */
 const firstOf = (rows: readonly Row[]): number =>
