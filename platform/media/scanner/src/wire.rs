@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use domicile_control::wire_schema::both_ways;
 use schemars::{JsonSchema, Schema};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// A request from the app. Requests are answered in order, except
 /// [`ScannerRequest::Cancel`], which stops the scan under way.
@@ -47,9 +47,17 @@ pub enum ScannerRequest {
     },
     /// Finds the pages and photos in the PNG at `from`, a scan of the glass
     /// at `dpi`.
-    FindThings { from: PathBuf, dpi: f64 },
+    FindThings {
+        from: PathBuf,
+        #[serde(deserialize_with = "dpi")]
+        dpi: f64,
+    },
     /// Finds which way is up on the page at `from`, by its text.
-    FindUpright { from: PathBuf, dpi: f64 },
+    FindUpright {
+        from: PathBuf,
+        #[serde(deserialize_with = "dpi")]
+        dpi: f64,
+    },
     /// Looks for an IT8 color card on the page at `from`, whose maker's data
     /// file is at `data`.
     FindCard { from: PathBuf, data: PathBuf },
@@ -78,7 +86,12 @@ pub enum ScannerRequest {
     /// Adds the pages of a picture or PDF the user has.
     Add { path: PathBuf },
     /// Makes a page of blank paper, `width` by `height` pixels.
-    Blank { width: u32, height: u32, dpi: f64 },
+    Blank {
+        width: u32,
+        height: u32,
+        #[serde(deserialize_with = "dpi")]
+        dpi: f64,
+    },
     /// Makes a page ready for the files `making` asks for, so that saving it
     /// is quick and its size is known.
     Prepare { page: PageToSave, making: Making },
@@ -280,6 +293,7 @@ pub enum Value {
 #[serde(default)]
 pub struct Recipe {
     /// The detail the page was scanned at, which sizes the filters.
+    #[serde(deserialize_with = "dpi")]
     pub dpi: f64,
     /// The scanner's own colors, an ICC profile. sRGB's if unset.
     pub profile: Option<PathBuf>,
@@ -371,6 +385,7 @@ pub struct AddedPage {
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq)]
 pub struct PageToSave {
     pub path: PathBuf,
+    #[serde(deserialize_with = "dpi")]
     pub dpi: f64,
     pub turns: Turns,
 }
@@ -514,7 +529,9 @@ pub struct Area {
 /// A point on a page, in shares of its width and height.
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
 pub struct Spot {
+    #[serde(deserialize_with = "share")]
     pub x: f64,
+    #[serde(deserialize_with = "share")]
     pub y: f64,
 }
 
@@ -669,6 +686,34 @@ pub enum Trouble {
     Other,
 }
 
+/// The dots an inch a page has. No scanner sees more, and a picture of one
+/// pixel, as large as paper, has a tenth of one.
+pub const DPI: std::ops::RangeInclusive<f64> = 0.1..=100_000.0;
+
+fn dpi<'de, D: Deserializer<'de>>(from: D) -> Result<f64, D::Error> {
+    let dpi = f64::deserialize(from)?;
+    if DPI.contains(&dpi) {
+        Ok(dpi)
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "no page has {dpi} dots an inch"
+        )))
+    }
+}
+
+/// How far across a page a spot is. A card that runs off the page has corners
+/// beyond its edges, but not a whole page beyond.
+fn share<'de, D: Deserializer<'de>>(from: D) -> Result<f64, D::Error> {
+    let share = f64::deserialize(from)?;
+    if (-1.0..=2.0).contains(&share) {
+        Ok(share)
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "{share} is nowhere near the page"
+        )))
+    }
+}
+
 /// The JSON Schema of the protocol, for `wire/scanner.schema.json`.
 pub fn schema() -> Schema {
     both_ways(
@@ -677,4 +722,30 @@ pub fn schema() -> Schema {
         |writing| vec![writing.subschema_for::<ScannerReply>(), writing.subschema_for::<ScannerEvent>()],
         |reading| vec![reading.subschema_for::<ScannerRequest>()],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_has_dots_an_inch() {
+        let blank = |dpi: &str| {
+            serde_json::from_str::<ScannerRequest>(&format!(
+                r#"{{"type":"blank","width":1,"height":1,"dpi":{dpi}}}"#
+            ))
+        };
+        assert!(blank("300").is_ok());
+        for none in ["0", "-300", "1e30"] {
+            assert!(blank(none).is_err(), "{none}");
+        }
+    }
+    #[test]
+    fn a_cards_corners_are_near_the_page() {
+        let spot = |x: &str| serde_json::from_str::<Spot>(&format!(r#"{{"x":{x},"y":0.5}}"#));
+        assert!(spot("-0.1").is_ok());
+        for far in ["-3", "1e30"] {
+            assert!(spot(far).is_err(), "{far}");
+        }
+    }
 }

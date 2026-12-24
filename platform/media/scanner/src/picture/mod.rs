@@ -25,6 +25,10 @@ pub struct Picture {
     samples: Vec<u16>,
 }
 
+/// The most pixels a picture has: more than the largest paper, A0, at 600
+/// dots an inch.
+const MOST_PIXELS: usize = 600_000_000;
+
 #[derive(Debug, Error)]
 pub enum BadPicture {
     #[error("the picture could not be read: {0}")]
@@ -35,6 +39,8 @@ pub enum BadPicture {
     NoProfile(std::io::Error),
     #[error("the color profile is not one for a scanner: {0}")]
     Profile(moxcms::CmsError),
+    #[error("the picture has no pixels")]
+    Empty,
 }
 
 /// A page made as its recipe says.
@@ -84,6 +90,15 @@ pub fn develop(
     })
 }
 
+/// Whether a picture may be so large. A small file can claim any size.
+pub fn fits(width: usize, height: usize) -> Result<(), BadPicture> {
+    match width.checked_mul(height) {
+        Some(1..=MOST_PIXELS) => Ok(()),
+        Some(0) => Err(BadPicture::Empty),
+        _ => Err(BadPicture::Large),
+    }
+}
+
 impl Picture {
     /// Reads a page this service made: gray or RGB.
     pub fn read_png(input: impl BufRead + Seek) -> Result<Self, BadPicture> {
@@ -97,6 +112,7 @@ impl Picture {
         // 1-bit samples come as whole bytes, and a palette's as its colors.
         decoder.set_transformations(png::Transformations::EXPAND);
         let mut reader = decoder.read_info()?;
+        fits(reader.info().width as usize, reader.info().height as usize)?;
         let mut bytes = vec![0; reader.output_buffer_size().ok_or(BadPicture::Large)?];
         let info = reader.next_frame(&mut bytes)?;
         let channels = info.color_type.samples();
@@ -154,8 +170,10 @@ impl Picture {
     }
 
     /// Blank white paper.
-    pub fn blank(width: usize, height: usize) -> Self {
-        Self::of_samples(width, height, 1, vec![u16::MAX; width * height])
+    pub fn blank(width: usize, height: usize) -> Result<Self, BadPicture> {
+        fits(width, height)?;
+        let samples = vec![u16::MAX; width * height];
+        Ok(Self::of_samples(width, height, 1, samples))
     }
 
     /// Writes the picture as a PNG, compressed for speed. `deep` keeps 16
@@ -419,6 +437,20 @@ mod tests {
             .expect("a Vec takes it");
         let read = Picture::read_png(std::io::Cursor::new(shallow)).expect("a PNG");
         assert_eq!(bytes(&read), [0, 0, 0, 255, 156, 0]);
+    }
+
+    #[test]
+    fn no_picture_is_larger_than_any_paper() {
+        assert!(matches!(
+            Picture::blank(1, u32::MAX as usize),
+            Err(BadPicture::Large)
+        ));
+        assert!(matches!(
+            Picture::blank(usize::MAX, 2),
+            Err(BadPicture::Large)
+        ));
+        assert!(matches!(Picture::blank(0, 9), Err(BadPicture::Empty)));
+        assert!(Picture::blank(9, 9).is_ok());
     }
 
     #[test]

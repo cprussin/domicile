@@ -54,8 +54,10 @@ pub fn sharpened(picture: Picture, amount: f32, dpi: f64) -> Picture {
 }
 
 /// `picture` blurred as by a Gaussian of `spread` pixels: three box blurs
-/// each way, whose time does not grow with the spread.
+/// each way, whose time does not grow with the spread. Past the picture's own
+/// size it is all one color.
 pub fn blurred(picture: &Picture, spread: f64) -> Picture {
+    let spread = spread.min(picture.width.max(picture.height) as f64);
     // A box's own spread, squared: three add up to the one asked for.
     let square = spread * spread / 3.0;
     let whole = (((12.0 * square + 1.0).sqrt() - 1.0) / 2.0).floor();
@@ -220,6 +222,12 @@ mod tests {
     fn an_even_picture_blurs_to_itself() {
         let page = gray(&[[100; 9]; 4]);
         assert_eq!(blurred(&page, 7.3), page);
+    }
+
+    #[test]
+    fn a_blur_wider_than_the_picture_ends() {
+        let page = gray(&[[100; 9]; 4]);
+        assert_eq!(blurred(&page, 1e30), page);
     }
 
     #[test]

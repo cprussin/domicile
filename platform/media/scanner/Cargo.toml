@@ -43,5 +43,8 @@ tiff = "0.11.3"
 weezl = "0.2"
 zune-jpeg = "0.5.17"
 
+[dev-dependencies]
+test-noise = { path = "../../../tools/testing/client/noise" }
+
 [lints]
 workspace = true
