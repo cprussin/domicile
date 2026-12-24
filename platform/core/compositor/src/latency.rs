@@ -100,7 +100,7 @@ impl Spread {
     /// `None` when `interval` is zero, which means no refresh rate was
     /// reported.
     pub fn median_frames(&self, interval: Duration) -> Option<f64> {
-        (!interval.is_zero()).then(|| self.median.as_secs_f64() / interval.as_secs_f64())
+        (!interval.is_zero()).then_some(self.median.as_secs_f64() / interval.as_secs_f64())
     }
 
     /// The log line for this spread.
