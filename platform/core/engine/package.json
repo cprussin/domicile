@@ -381,6 +381,7 @@
         "scripts/guard-webview-count-matches.js": 1,
         "scripts/guard-webview-crash-redrawn.js": 2,
         "scripts/guard-webview-crash.js": 2,
+        "scripts/guard-webview-undrawn-popup.js": 1,
         "scripts/guard-webview-device-request.js": 1,
         "scripts/guard-webview-dialog.js": 1,
         "scripts/guard-webview-discard.js": 3,

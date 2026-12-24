@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a page's new window has a view before it is drawn
+
+Content makes no RenderWidgetHostView for a window a guest's page opens: a
+GuestView embedder makes one as it attaches the window. Domicile's shell
+draws a window once it is listed, and its page runs before that. Anything of
+the page's that reaches for the view crashed the browser: a dark background,
+fullscreen, WebXR.
+
+Such a window now gets the view an attach would give it, when it is made. A
+noopener window has had one all along, from its own navigation.
+
+guard-webview-undrawn-popup.sh covers it.
+---
+ content/browser/web_contents/web_contents_impl.cc | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+index 059565e..2b8aae5 100644
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -6257,6 +6257,12 @@ FrameTree* WebContentsImpl::CreateNewWindow(
+           return nullptr;
+         }
+       }
++    } else if (!guest_site_instance) {
++      // DOMICILE: a <webview>'s new window is a guest, and its page runs before
++      // the shell draws it in a <webview>. Its view is the one an attach makes,
++      // which AttachInnerWebContentsImpl() then keeps.
++      new_contents_impl->CreateRenderWidgetHostViewForRenderManager(
++          new_contents_impl->GetRenderViewHost());
+     }
+     // Save the created window associated with the route so we can show it
+     // later.
