@@ -112,8 +112,9 @@ own type stripping runs the host's sources as they are.
 - Runs `package.json`'s `main` from the mirror.
 - Node's module hooks (`registerHooks`, in
   [`host-hand-offs.ts`](../../platform/app-runtimes/electron/src/host-hand-offs.ts))
-  answer `require` and `import` of `electron` with the stand-in, which
-  implements Electron's main-process API over the Electron socket, and
+  answer `require` and `import` of `electron`, and of Electron's other names
+  for it (`electron/common`, `electron/main` and so on), with the stand-in,
+  which implements Electron's main-process API over the Electron socket, and
   `original-fs` with Node's `fs`: the mirror is plain files. The app's own
   `module.registerHooks` (VS Code's extension host answers an extension's
   `vscode` with one) is Node's, chained after these.

@@ -337,7 +337,11 @@ registerHooks({ resolve: (specifier, context, next) => {
 } });
 createRequire(import.meta.url).resolve("node:fs");
 const { default: extension } = await import("./extension.mjs");
-console.log(JSON.stringify({ conditions, dependency, exists: existsSync("/"), extension }));
+// Electron answers each process with its own module by every name.
+const names = await Promise.all(["common", "main", "renderer", "utility"].map(
+  async (name) => (await import("electron/" + name)).app === app,
+));
+console.log(JSON.stringify({ conditions, dependency, exists: existsSync("/"), extension, names }));
 app.quit();
 `,
       },
@@ -359,6 +363,7 @@ app.quit();
       dependency: { from: "commonjs" },
       exists: true,
       extension: 42,
+      names: [true, true, true, true],
     });
   });
 

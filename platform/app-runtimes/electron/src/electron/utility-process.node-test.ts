@@ -95,13 +95,14 @@ describe("utilityProcess.fork", () => {
           electron.net === net,
           utilityNet === net,
           require("electron").net === net,
+          require("electron/common").net === net,
           require("original-fs") === require("node:fs"),
         ]);`,
       ),
     );
     const [message] = await next<[unknown]>(child, "message");
 
-    assert.deepEqual(message, ["function", true, true, true, true]);
+    assert.deepEqual(message, ["function", true, true, true, true, true]);
     child.kill();
   });
 
