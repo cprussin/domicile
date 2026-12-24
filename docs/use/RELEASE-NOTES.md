@@ -222,6 +222,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Settings keeps your changes on a desktop with no config file: the first one creates it. [Configure](CONFIGURE.md#the-settings-app)
 - The launcher finds files you just saved, and previews sites signed in to the row's profile.
 - Bar panels stay on their own screen and resize smoothly.
+- After you press something in the top bar, typing goes to your window again without clicking it first.
 - Small gray text in the bar's panels is brighter, so it reads over a bright wallpaper or page.
 - After you unplug a monitor you changed with `domicile configure-display`, the monitors you plug in next work again.
 - The launcher, clipboard and dialogs stay on the monitor they opened on, instead of jumping between monitors with your pointer, and your other monitors stay usable. The screenshot picker covers every monitor. [Windows](WINDOWS.md#tiling)

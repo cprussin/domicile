@@ -1,12 +1,62 @@
 import { describe, expect, it } from "bun:test";
-import { act, render, screen } from "@testing-library/react";
+import { Button } from "@domicile-desktop/sdk-component-library/Button";
+import { Popover } from "@domicile-desktop/sdk-component-library/Popover";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
+import type { ReactNode } from "react";
+import { Fragment } from "react";
 import { css } from "../styled-system/css";
 import { TopBar } from "./TopBar";
 
 const EMPTY = { center: [], left: [], right: [] };
 
 describe("TopBar", () => {
+  // The window with the keyboard takes the focus back only from nothing.
+  describe("the focus after a press", () => {
+    const item = (shown: ReactNode) => (
+      <TopBar
+        layout={{ ...EMPTY, right: [<Fragment key="item">{shown}</Fragment>] }}
+      />
+    );
+
+    it("leaves a button that opens nothing", async () => {
+      render(item(<Button>2</Button>));
+
+      await userEvent.click(screen.getByRole("button", { name: "2" }));
+
+      expect(document.body).toHaveFocus();
+    });
+
+    it("stays in the panel a button opens, then goes with it", async () => {
+      render(item(<Popover trigger={<Button>Sound</Button>}>Volume</Popover>));
+
+      await userEvent.click(screen.getByRole("button", { name: "Sound" }));
+      expect(screen.getByRole("dialog")).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      });
+      expect(document.body).toHaveFocus();
+    });
+
+    it("stays on a control pressed in a panel", async () => {
+      render(
+        item(
+          <Popover trigger={<Button>Sound</Button>}>
+            <Button>Mute</Button>
+          </Popover>,
+        ),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Sound" }));
+
+      await userEvent.click(screen.getByRole("button", { name: "Mute" }));
+
+      expect(screen.getByRole("button", { name: "Mute" })).toHaveFocus();
+    });
+  });
+
   it("lays out each column's items in order", () => {
     render(
       <TopBar

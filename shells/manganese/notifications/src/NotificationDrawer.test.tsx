@@ -7,7 +7,14 @@ import { sharedWatch } from "@domicile-desktop/sdk-react/shared-watch";
 import { loadEmittedStylesheet } from "@domicile-desktop/test-support/emitted-stylesheet";
 import { ChatCircleTextIcon } from "@phosphor-icons/react/dist/ssr/ChatCircleText";
 import { EnvelopeSimpleIcon } from "@phosphor-icons/react/dist/ssr/EnvelopeSimple";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Inbox, InboxReading } from "./inbox";
 import type { DrawerInboxes } from "./NotificationDrawer";
@@ -182,6 +189,19 @@ const rowOf = (text: string): HTMLElement => {
 };
 
 describe("NotificationDrawer", () => {
+  // The window with the keyboard takes the focus back only from nothing.
+  it("leaves the focus on nothing as it closes, not on the bell", async () => {
+    const { update } = await drawer([]);
+    screen.getByRole("button", { name: "Pause" }).focus();
+
+    await update([], { open: false });
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(document.body).toHaveFocus();
+  });
+
   it("opens under the bell pressed, and says on which screen", async () => {
     const asked: Asked = [];
     await drawer([], asked, { open: false, screen: undefined });
