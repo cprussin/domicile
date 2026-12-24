@@ -47,13 +47,21 @@ describe("boxFor", () => {
     expect(box.box_type).toBe("none");
   });
 
-  it("shows no mark of a button's access key when the app says it has them", () => {
-    const buttons = ["&Save", "Save && Quit", "Cancel"];
+  it("shows no `&` marking a button's access key when the app says it has them", () => {
+    const buttons = ["&Save", "Save && Quit", "snake_case", "Cancel"];
 
     expect(
       boxFor(1, 1, { buttons, message: "", normalizeAccessKeys: true }).buttons,
-    ).toEqual(["Save", "Save & Quit", "Cancel"]);
-    expect(boxFor(1, 1, { buttons, message: "" }).buttons).toEqual(buttons);
+    ).toEqual(["Save", "Save & Quit", "snake_case", "Cancel"]);
+  });
+
+  it("shows no `_` marking a button's access key otherwise, as GTK does", () => {
+    expect(
+      boxFor(1, 1, {
+        buttons: ["_Save All", "Do_n't Save", "snake__case", "R&D", "Cancel"],
+        message: "",
+      }).buttons,
+    ).toEqual(["Save All", "Don't Save", "snake_case", "R&D", "Cancel"]);
   });
 
   it("finds the cancel button as Electron does when the app names none", () => {
