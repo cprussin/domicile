@@ -267,6 +267,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The screen blanks and locks again after the desktop portal service restarts while an app, such as a video player, kept it awake.
 - Plugging in a monitor while the screens are off no longer keeps your computer busy until they wake.
 - Dialogs, screen shares, remote control and app shortcuts end when the desktop portal service stops, instead of staying up until you log out.
+- A monitor you plug in again gets back the workspaces it had, and a new one starts on an empty workspace. [Windows and workspaces](WINDOWS.md)
 - One printer that doesn't answer no longer empties the print dialog's list.
 - An app's print, account or shortcuts dialog no longer appears or stays up after the app gave up on it.
 - An app can change your wallpaper after the last picture's copy was deleted.

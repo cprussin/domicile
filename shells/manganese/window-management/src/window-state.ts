@@ -138,6 +138,15 @@ export type DeskScreen = PlacedScreen & {
   current: string;
 };
 
+/** What a screen had when it was unplugged. */
+type UnpluggedScreen = {
+  name: string;
+  /** The workspace shown on it. */
+  current: string;
+  /** Every workspace that belonged to it, with {@link current}. */
+  workspaces: readonly string[];
+};
+
 export type WindowState = {
   /**
    * The desk's screens, in order, and the workspace each shows. Never empty
@@ -161,6 +170,8 @@ export type WindowState = {
    * opens on the focused screen next time.
    */
   homes: Readonly<Partial<Record<string, string>>>;
+  /** What each screen unplugged had, by name, for it to get back. */
+  unplugged: Readonly<Partial<Record<string, UnpluggedScreen>>>;
   /**
    * The floating window being dragged, or `undefined`.
    *
@@ -318,6 +329,7 @@ export const NO_WINDOWS: WindowState = {
   replayed: false,
   scratchpad: [],
   screens: [{ box: NOWHERE, current: "1", name: UNDESCRIBED_SCREEN }],
+  unplugged: {},
   windows: [],
   workspaces: WORKSPACES.map((name) => emptyWorkspace(name)),
 };
@@ -3320,12 +3332,15 @@ const sameFields = <Fields extends object>(
  *
  * Runs on every hotplug, so workspaces must stay put. An existing screen
  * keeps its workspace. A new display takes over a removed screen's workspace
- * (a different dock renames every monitor), else the lowest unused one.
+ * (a different dock renames every monitor), else the one it had when it was
+ * unplugged, else the lowest unused one. One plugged in again also gets back
+ * the hidden workspaces it had.
  * New displays are numbered in reading order (see `readingOrder`), whatever
  * order the host lists them in. No two screens show one workspace.
  *
  * With no displays, keeps one {@link UNDESCRIBED_SCREEN} so open windows
- * still have a workspace.
+ * still have a workspace. The first display back takes over from it only when
+ * it had none itself, since several can return one at a time.
  */
 const describeScreens = (
   state: WindowState,
@@ -3336,14 +3351,17 @@ const describeScreens = (
       ? [{ box: NOWHERE, name: UNDESCRIBED_SCREEN }]
       : described;
   const names = kept.map(({ name }) => name);
-  // Workspaces of removed screens, in order, for new displays to inherit.
-  const replaced = state.screens
-    .filter((screen) => !names.includes(screen.name))
-    .map(({ current }) => current);
+  const removed = state.screens.filter(({ name }) => !names.includes(name));
+  const returned = names.flatMap((name) => {
+    const had = state.unplugged[name];
+    return had === undefined || state.screens.some((was) => was.name === name)
+      ? []
+      : [had];
+  });
   const numbered = readingOrder(kept).reduce<readonly DeskScreen[]>(
     (placed, { box, name }) => [
       ...placed,
-      { box, current: showing(state, placed, replaced, name), name },
+      { box, current: showing(state, placed, removed, returned, name), name },
     ],
     [],
   );
@@ -3353,34 +3371,70 @@ const describeScreens = (
   return {
     ...state,
     focused: focusedAmong(numbered, state.focused),
+    // `rehomed` leaves one that another screen shows with that screen.
+    homes: Object.fromEntries([
+      ...Object.entries(state.homes),
+      ...returned.flatMap(({ name, workspaces }) =>
+        workspaces.map((workspace) => [workspace, name]),
+      ),
+    ]),
     screens,
+    unplugged: Object.fromEntries([
+      ...Object.entries(state.unplugged),
+      ...removed
+        .filter(({ name }) => name !== UNDESCRIBED_SCREEN)
+        .map(({ current, name }) => [
+          name,
+          { current, name, workspaces: workspacesOn(state, name) },
+        ]),
+    ]),
   };
 };
 
-/** The workspace a screen shows after the desk is re-described. */
+/**
+ * The workspace screen `name` shows after the desk is re-described, once
+ * `placed` have theirs: `removed` are the screens gone from it, and `returned`
+ * what those plugged in again had.
+ */
 const showing = (
   state: WindowState,
   placed: readonly DeskScreen[],
-  replaced: readonly string[],
+  removed: readonly DeskScreen[],
+  returned: readonly UnpluggedScreen[],
   name: string,
 ): string => {
   const before = state.screens.find((screen) => screen.name === name);
-  const taken = placed.map(({ current }) => current);
-  const inherited = replaced.find((workspace) => !taken.includes(workspace));
-  const free = WORKSPACES.find(
-    (workspace) =>
-      !taken.includes(workspace) &&
-      !state.screens.some((screen) => screen.current === workspace),
+  const taken = [
+    ...placed,
+    ...state.screens.filter((screen) => !removed.includes(screen)),
+  ].map(({ current }) => current);
+  // Not one a monitor plugged in with this one is to get back.
+  const unclaimed = WORKSPACES.filter(
+    (workspace) => !returned.some(({ current }) => current === workspace),
   );
+  const next = [
+    ...removed
+      .filter((screen) => screen.name !== UNDESCRIBED_SCREEN)
+      .map(({ current }) => current),
+    ...returned
+      .filter((screen) => screen.name === name)
+      .map(({ current }) => current),
+    // Left by the undescribed screen.
+    ...unclaimed.filter((workspace) =>
+      removed.some(({ current }) => current === workspace),
+    ),
+    ...unclaimed.filter(
+      (workspace) => windowsOn(workspaceNamed(state, workspace)).length === 0,
+    ),
+    ...WORKSPACES,
+  ].find((workspace) => !taken.includes(workspace));
   if (before !== undefined) {
     return before.current;
-  } else if (inherited !== undefined) {
-    return inherited;
-  } else if (free === undefined) {
+  } else if (next === undefined) {
     // More than ten monitors. Showing a workspace twice is not allowed.
     throw new Error(`shell: no workspace left for screen ${name}`);
   } else {
-    return free;
+    return next;
   }
 };
 
