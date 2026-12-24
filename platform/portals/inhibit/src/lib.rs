@@ -40,8 +40,8 @@ const LISTED: [(u32, Inhibited); 3] = [
 #[derive(Default)]
 pub struct Inhibitors {
     /// Idle inhibitors held: each one's handle, and the application holding
-    /// it.
-    idle: Mutex<Vec<(OwnedObjectPath, String)>>,
+    /// it once its name is known.
+    idle: Mutex<Vec<(OwnedObjectPath, Option<String>)>>,
     hold_idle: OnceLock<Box<dyn Fn(Vec<String>) + Send + Sync>>,
     /// Sessions that hear `StateChanged`.
     monitors: Mutex<Vec<OwnedObjectPath>>,
@@ -56,11 +56,25 @@ impl Inhibitors {
         }
     }
 
-    /// `app` took an idle inhibitor under `handle`.
-    fn idle_held(&self, handle: OwnedObjectPath, app: String) {
+    /// `app` took an idle inhibitor under `handle`. With no name for it yet,
+    /// the desk hears of it from [`Self::idle_named`].
+    fn idle_held(&self, handle: OwnedObjectPath, app: Option<String>) {
         let mut held = self.idle.lock().unwrap();
+        let named = app.is_some();
         held.push((handle, app));
-        self.tell(&held);
+        if named {
+            self.tell(&held);
+        }
+    }
+
+    /// `app` is what took the idle inhibitor under `handle`, unless that
+    /// ended while its name was looked up.
+    fn idle_named(&self, handle: &OwnedObjectPath, app: String) {
+        let mut held = self.idle.lock().unwrap();
+        if let Some((_, name)) = held.iter_mut().find(|(holding, _)| holding == handle) {
+            *name = Some(app);
+            self.tell(&held);
+        }
     }
 
     /// The idle inhibitor under `handle` ended.
@@ -70,9 +84,9 @@ impl Inhibitors {
         self.tell(&held);
     }
 
-    fn tell(&self, held: &[(OwnedObjectPath, String)]) {
+    fn tell(&self, held: &[(OwnedObjectPath, Option<String>)]) {
         match self.hold_idle.get() {
-            Some(hold) => hold(held.iter().map(|(_, app)| app.clone()).collect()),
+            Some(hold) => hold(held.iter().filter_map(|(_, app)| app.clone()).collect()),
             None => tracing::error!("an idle inhibitor reached a desk not listening for one"),
         }
     }
@@ -105,11 +119,9 @@ impl Inhibit {
             .remove("reason")
             .and_then(|value| String::try_from(value).ok());
         let idle = flags & IDLE != 0;
+        let unnamed = app_id.is_empty();
         if idle {
-            let app = match app_id.is_empty() {
-                true => process_of(connection, &handle).await,
-                false => app_id.clone(),
-            };
+            let app = (!unnamed).then(|| app_id.clone());
             self.inhibitors.idle_held(handle.clone(), app);
         }
         let listed = inhibition(flags, reason)
@@ -126,6 +138,11 @@ impl Inhibit {
             }
         })
         .await?;
+        // Once the request is up, so the application can close it meanwhile.
+        if idle && unnamed {
+            let app = process_of(connection, &handle).await;
+            self.inhibitors.idle_named(&handle, app);
+        }
         Ok(())
     }
 
@@ -297,7 +314,83 @@ mod tests {
     use zbus::message::Type;
     use zbus::MessageStream;
 
-    use domicile_portal::testing::{connected, listened_queue, next, options, path};
+    use domicile_portal::reply::{reply, Reply};
+    use domicile_portal::testing::{
+        call, connected, connected_both, listened_queue, next, options, path,
+    };
+
+    /// A bus that says which process a name is only once `found` does.
+    struct SlowBus {
+        looked: std::sync::mpsc::Sender<()>,
+        found: Mutex<Option<Reply<u32>>>,
+    }
+
+    #[zbus::interface(name = "org.freedesktop.DBus")]
+    impl SlowBus {
+        #[zbus(name = "GetConnectionUnixProcessID")]
+        async fn process(&self, _name: String) -> u32 {
+            self.looked.send(()).expect("the test listens");
+            let found = self.found.lock().unwrap().take().expect("one lookup");
+            found.await.expect("the test answers")
+        }
+    }
+
+    #[test]
+    fn an_inhibitor_closed_while_its_application_is_looked_up_holds_nothing() {
+        const HANDLE: &str = "/org/freedesktop/portal/desktop/request/1_7/film";
+        let inhibitors = Arc::new(Inhibitors::default());
+        let (told, idle) = std::sync::mpsc::channel();
+        inhibitors.hold_idle_through(move |by| told.send(by).expect("the test listens"));
+        let (find, found) = reply();
+        let (looked, looking) = std::sync::mpsc::channel();
+        let (_server, client) = connected_both(
+            |builder| {
+                builder.serve_at(
+                    OBJECT_PATH,
+                    Inhibit {
+                        queue: Arc::default(),
+                        inhibitors,
+                        screensaver_active: false,
+                    },
+                )
+            },
+            |builder| {
+                builder.serve_at(
+                    "/org/freedesktop/DBus",
+                    SlowBus {
+                        looked,
+                        found: Mutex::new(Some(found)),
+                    },
+                )
+            },
+        );
+        let calling = client.clone();
+        let asking = std::thread::spawn(move || {
+            call(
+                &calling,
+                "org.freedesktop.impl.portal.Inhibit",
+                "Inhibit",
+                &(path(HANDLE), "", "", IDLE, options(vec![])),
+            )
+            .expect("answered");
+        });
+        looking
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the application is looked up");
+
+        let closed = zbus::block_on(client.call_method(
+            None::<&str>,
+            HANDLE,
+            Some("org.freedesktop.impl.portal.Request"),
+            "Close",
+            &(),
+        ));
+        find.send(std::process::id());
+        asking.join().expect("answered");
+
+        assert_eq!(idle.try_iter().last().unwrap_or_default(), [""; 0]);
+        closed.expect("the request is there to close");
+    }
 
     #[test]
     fn logout_user_switching_and_suspend_are_listed_and_idle_is_not() {
@@ -319,8 +412,8 @@ mod tests {
         let film = OwnedObjectPath::try_from("/request/1_7/film").expect("a path");
         let call = OwnedObjectPath::try_from("/request/1_9/call").expect("a path");
 
-        inhibitors.idle_held(film.clone(), "mpv".into());
-        inhibitors.idle_held(call.clone(), "slack".into());
+        inhibitors.idle_held(film.clone(), Some("mpv".into()));
+        inhibitors.idle_held(call.clone(), Some("slack".into()));
         inhibitors.idle_released(&film);
         inhibitors.idle_released(&call);
 

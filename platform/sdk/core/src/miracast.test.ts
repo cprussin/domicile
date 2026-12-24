@@ -137,6 +137,7 @@ class FakeService {
 }
 
 const LOUD = { silent: false };
+const SERVICE = "com.domicile_desktop.Miracast";
 
 /** The lists `watchTargets` reports, read one at a time. */
 const lists = (service: FakeService) => {
@@ -333,6 +334,47 @@ describe("miracastCast", () => {
     service.emit("Ended", ["cast-0", ""]);
     await settle();
     expect(heard).toEqual(["ended"]);
+  });
+
+  it("ends a cast whose service stopped", async () => {
+    const service = new FakeService();
+    const sending = miracastCast(service).send("p2p:/peer/1", LOUD);
+    await settle();
+    service.emit("NameOwnerChanged", [SERVICE, "", ":1.5"]);
+    service.emit("Started", ["cast-0"]);
+    const heard: string[] = [];
+    (await sending).match({
+      Err: () => undefined,
+      Ok: (sent: Sending) => {
+        void sent.ended.then(() => {
+          heard.push("ended");
+        });
+      },
+    });
+    service.emit("NameOwnerChanged", ["org.example.Other", ":1.3", ""]);
+    await settle();
+    expect(heard).toEqual([]);
+
+    service.emit("NameOwnerChanged", [SERVICE, ":1.5", ""]);
+    await settle();
+    expect(heard).toEqual(["ended"]);
+    expect(
+      ["Started", "Ended", "NameOwnerChanged"].map(
+        (member) => service.listeners.get(member)?.size,
+      ),
+    ).toEqual([0, 0, 0]);
+  });
+
+  it("says the service stopped before a cast played", async () => {
+    const service = new FakeService();
+    const sending = miracastCast(service).send("p2p:/peer/1", LOUD);
+    await settle();
+
+    service.emit("NameOwnerChanged", [SERVICE, ":1.5", ""]);
+
+    expect(
+      await Promise.race([sending, settle().then(() => "still pending")]),
+    ).toStrictEqual(Err("The Miracast service stopped"));
   });
 
   it("ends and stops a cast whose compositor restarted", async () => {

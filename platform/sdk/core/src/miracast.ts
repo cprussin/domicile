@@ -237,10 +237,17 @@ const isTheService = (heard: Listened<DbusSignal>): boolean =>
   heard.kind === ListenedKind.Heard &&
   NAME_OWNER_CHANGED.parse(heard.item.body)[0] === SERVICE;
 
-/** The service's `Started` and `Ended`, heard for one cast. */
+/** Whether the service stopped, rather than started. */
+const isTheServiceStopping = (heard: Listened<DbusSignal>): boolean =>
+  heard.kind === ListenedKind.Heard &&
+  isTheService(heard) &&
+  NAME_OWNER_CHANGED.parse(heard.item.body)[1] !== "";
+
+/** The service's `Started` and `Ended`, and its name, heard for one cast. */
 type CastSignals = {
   started: Listening<Listened<DbusSignal>>;
   ended: Listening<Listened<DbusSignal>>;
+  names: Listening<Listened<DbusSignal>>;
 };
 
 const UNAVAILABLE = "Miracast isn't available on this computer";
@@ -254,25 +261,39 @@ const reason = ({ message }: SystemError): string =>
     ? UNAVAILABLE
     : message.replace(/^[\w.]+: /, "");
 
-/** Listens for `Started` and `Ended`, before the cast, so neither is missed. */
+/** Listens for a cast's signals, before the cast, so none is missed. */
 const castSignals = async (
   domicile: MiracastDesktop,
-): Promise<Result<CastSignals, string>> =>
-  (await listen(domicile, "Started")).match({
-    Err: () => Promise.resolve(Err<CastSignals, string>(UNAVAILABLE)),
-    Ok: async (started) =>
-      (await listen(domicile, "Ended")).match({
-        Err: () => {
-          started.stop();
-          return Err<CastSignals, string>(UNAVAILABLE);
-        },
-        Ok: (ended) => Ok<CastSignals, string>({ ended, started }),
-      }),
-  });
+): Promise<Result<CastSignals, string>> => {
+  const matched = await Promise.all([
+    listen(domicile, "Started"),
+    listen(domicile, "Ended"),
+    listenForNames(domicile),
+  ]);
+  const [started, ended, names] = matched;
+  return started
+    .andThen((started) =>
+      ended.andThen((ended) =>
+        names.map((names): CastSignals => ({ ended, names, started })),
+      ),
+    )
+    .mapErr(() => {
+      for (const each of matched) {
+        each.match({
+          Err: () => undefined,
+          Ok: (listening) => {
+            listening.stop();
+          },
+        });
+      }
+      return UNAVAILABLE;
+    });
+};
 
 /**
  * Starts a cast: resolves once the TV plays, or with why it never did.
- * `Ended` for the cast settles {@link Sending.ended}.
+ * `Ended` for the cast, or the service stopping, settles
+ * {@link Sending.ended}.
  */
 const send = async (
   domicile: MiracastDesktop,
@@ -291,6 +312,7 @@ const send = async (
         Err: (why) => {
           signals.started.stop();
           signals.ended.stop();
+          signals.names.stop();
           return Promise.resolve(Err<Sending, string>(why));
         },
         Ok: (id) => playing(domicile, signals, id),
@@ -310,11 +332,20 @@ const playing = async (
       },
     );
   };
-  const ended = endOf(signals.ended, id, stop).finally(() => {
+  const ended = Promise.race([
+    endOf(signals.ended, id, stop),
+    // A service that stopped sends no `Ended`.
+    first(signals.names, isTheServiceStopping).then(
+      () => "The Miracast service stopped",
+    ),
+  ]).finally(() => {
     signals.ended.stop();
+    signals.names.stop();
   });
   const outcome = await Promise.race([
-    startOf(signals.started, id).then(() => Ok<"started", string>("started")),
+    first(signals.started, (heard) => isStartOf(heard, id)).then(() =>
+      Ok<"started", string>("started"),
+    ),
     ended.then((reason) =>
       Err<"started", string>(reason || "The TV stopped the cast"),
     ),
@@ -326,17 +357,19 @@ const playing = async (
   }));
 };
 
-/** Settles when `Started` names `id`. */
-const startOf = async (
+/** Whether `heard` is `Started` for the cast `id`. */
+const isStartOf = (heard: Listened<DbusSignal>, id: string): boolean =>
+  heard.kind === ListenedKind.Heard &&
+  CAST.safeParse(heard.item.body).data?.[0] === id;
+
+/** Settles at the first signal `matters` picks. */
+const first = async (
   listening: Listening<Listened<DbusSignal>>,
-  id: string,
+  matters: (heard: Listened<DbusSignal>) => boolean,
 ): Promise<void> => {
   const reader = listening.items.getReader();
   for (let next = await reader.read(); !next.done; next = await reader.read()) {
-    if (
-      next.value.kind === ListenedKind.Heard &&
-      CAST.safeParse(next.value.item.body).data?.[0] === id
-    ) {
+    if (matters(next.value)) {
       return;
     }
   }

@@ -8,7 +8,7 @@ use std::time::Duration;
 use domicile_miracast::cast::Buses;
 use domicile_miracast::service::{self, Miracast, State};
 use domicile_miracast::{
-    mice,
+    mice::{self, MiceError},
     p2p::{self, P2pError},
 };
 
@@ -64,15 +64,20 @@ fn main() -> Result<(), zbus::Error> {
         {
             let (state, served) = (state.clone(), served.clone());
             thread::spawn(move || {
-                let found = mice::find(&system, |displays| {
-                    service::displays_found(&state, &served, displays)
-                });
                 #[expect(
                     clippy::print_stderr,
                     reason = "domicile-miracast has no log levels; cast finding no TVs is an error"
                 )]
-                if let Err(why) = found {
+                let failed = |why: &MiceError| {
                     eprintln!("domicile-miracast: no TVs over the LAN: {why}");
+                };
+                let found = mice::find(
+                    &system,
+                    |displays| service::displays_found(&state, &served, displays),
+                    failed,
+                );
+                if let Err(why) = found {
+                    failed(&why);
                 }
             })
         },
