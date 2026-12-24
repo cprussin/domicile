@@ -244,6 +244,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The screen still locks when `lock.pam_service` names a service this computer lacks. [Locking and sleep](LOCK-AND-IDLE.md)
 - Switching workspaces right after login sticks.
 - The overview opens without a hitch the first time, also with an empty bar.
+- `domicile send-shell` commands that name a window, such as `kill --window <id>`, work while the overview is open.
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
 - Settings keeps your changes on a desktop with no config file: the first one creates it. [Configure](CONFIGURE.md#the-settings-app)
 - The launcher finds files you just saved, and previews sites signed in to the row's profile.
