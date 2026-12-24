@@ -199,6 +199,23 @@ fn a_module_config_comes_with_the_json_it_evaluated_to() {
     assert_eq!(reply["shell"], Value::Null);
 }
 
+/// A login whose module has a mistake starts without it.
+#[test]
+fn a_module_config_that_did_not_evaluate_comes_without_its_json() {
+    let host = a_host(SettingsFiles {
+        config: Some(PathBuf::from("/home/me/.config/domicile/domicile.ts")),
+        evaluated: Some(PathBuf::from("/run/d/missing.json")),
+        shell: None,
+        options: None,
+    });
+    let reply = host.answer(&json!({"id": 1, "type": "read"}));
+    assert_eq!(reply["evaluated"], Value::Null);
+    assert_eq!(
+        reply["config"]["path"],
+        json!("/home/me/.config/domicile/domicile.ts")
+    );
+}
+
 #[test]
 fn a_built_shell_is_no_file_to_edit() {
     // Manganese's bundle is 7 MB, and Settings reads the files again on every

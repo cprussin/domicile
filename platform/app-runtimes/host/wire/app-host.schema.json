@@ -183,7 +183,7 @@
               ]
             },
             "evaluated": {
-              "description": "The JSON a module config evaluated to.",
+              "description": "The JSON a module config evaluated to, or none if it has not.",
               "type": [
                 "string",
                 "null"
