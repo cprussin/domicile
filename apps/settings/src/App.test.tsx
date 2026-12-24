@@ -547,27 +547,31 @@ describe(App, () => {
 
     it("lists only settings that are on their pages", async () => {
       await renderApp("Appearance");
-      const missing: string[] = [];
-      for (const { page, title } of SETTINGS) {
-        location.hash = `#${pageName(page)}`;
-        act(() => {
-          dispatchEvent(new HashChangeEvent("hashchange"));
-        });
-        await screen.findByRole("heading", {
-          level: 1,
-          name: PAGES[page].title,
-        });
-        await waitFor(() => {
-          expect(
-            document.querySelector("main [data-row], main h2"),
-          ).not.toBeNull();
-        });
-        if (screen.queryAllByText(title).length === 0) {
-          missing.push(title);
+      const main = within(screen.getByRole("main"));
+      try {
+        // Each page is opened once, as drawing one is what takes the time.
+        for (const [page, settings] of Map.groupBy(
+          SETTINGS,
+          ({ page }) => page,
+        )) {
+          location.hash = `#${pageName(page)}`;
+          act(() => {
+            dispatchEvent(new HashChangeEvent("hashchange"));
+          });
+          await waitFor(() => {
+            expect(
+              main.getByText(PAGES[page].title, { selector: "h1" }),
+            ).toBeVisible();
+            expect(
+              settings.filter(
+                ({ title }) => main.queryAllByText(title).length === 0,
+              ),
+            ).toEqual([]);
+          });
         }
+      } finally {
+        location.hash = "";
       }
-      location.hash = "";
-      expect(missing).toEqual([]);
     });
   });
 
