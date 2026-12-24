@@ -5,7 +5,10 @@ import {
 } from "@domicile-desktop/manganese-window-management/window";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import { logger } from "@domicile-desktop/sdk/logger";
-import type { WebViewLogin } from "@domicile-desktop/sdk/webview-element";
+import type {
+  WebViewLogin,
+  WebViewLoginForm,
+} from "@domicile-desktop/sdk/webview-element";
 
 import { loginAddress } from "./login-address";
 
@@ -91,7 +94,11 @@ const inClient = async (
   }
 };
 
-/** The form the page in `view` shows, at `ownUrl` unless a site served it. */
+/**
+ * The form the page in `view` shows, at `ownUrl` unless a site served it. It
+ * is filled only while the page is still that site's, since the page may go to
+ * another one while the login is asked for.
+ */
 const inPage = async (
   view: HTMLWebViewElement,
   ownUrl: string | undefined,
@@ -101,13 +108,22 @@ const inPage = async (
   return form === null || url === undefined
     ? undefined
     : {
-        fill: (login) => view.fillLogin(saidBy(login)),
+        fill: async (login) => {
+          const now = await view.loginForm();
+          return now !== null && siteOf(now) === siteOf(form)
+            ? view.fillLogin(saidBy(login))
+            : false;
+        },
         password: form.password,
         site: form.url === "" ? undefined : new URL(form.url).hostname,
         url,
         username: form.username,
       };
 };
+
+/** The origin that served `form`, or `undefined` for a page of the app's own. */
+const siteOf = ({ url }: WebViewLoginForm): string | undefined =>
+  url === "" ? undefined : new URL(url).origin;
 
 /**
  * The view with the keyboard, since an app may lay views of its own over its
