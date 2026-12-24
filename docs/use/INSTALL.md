@@ -129,6 +129,24 @@ Installed already? From a terminal on your current Wayland desktop:
 domicile @domicile-desktop/manganese
 ```
 
+## Going back to an older version
+
+An older version empties the databases websites saved in a newer one, for
+good. Element keeps its encryption keys in one. Before you update, log out of
+Domicile and keep a copy, from a console:
+
+```sh
+cp -a ~/.local/state/domicile/profile ~/domicile-profile-before
+```
+
+To go back, log out, install the older version, and put the copy back before
+you log in:
+
+```sh
+mv ~/.local/state/domicile/profile ~/domicile-profile-newer
+cp -a ~/domicile-profile-before ~/.local/state/domicile/profile
+```
+
 ## The newest build
 
 To run the newest `stable` build before it is released, download its package
