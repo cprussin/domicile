@@ -273,6 +273,9 @@ Calls (compositor → engine):
 | `domicile_surface_submit_fenced(…, transform, acquire_fence)` | the same, read once `acquire_fence` signals, like `zwp_linux_surface_synchronization_v1`'s acquire fence. The compositor's shm copies use it ([WINDOW-COMPOSITING.md](WINDOW-COMPOSITING.md#wl_shm-clients-on-a-gpu)). |
 | `domicile_surface_sync(engine, surface, frame)` | a commit whose popup or bubble the page moves: later submits go up at synced frame `frame` ([Synced frames](WINDOW-COMPOSITING.md#synced-frames)) |
 | `domicile_displays_configure(layout, count)` | output configuration |
+| `domicile_displays_configure_modes`, `_adaptive`, `_hdr` | the same, each adding to the one before: a mode, adaptive sync, HDR |
+| `domicile_displays_set_color_matrix(…)` | none: one monitor's color matrix |
+| `domicile_virtual_displays_configure(…)` | none: monitors with no connector ([CASTING-TO-TVS.md](../CASTING-TO-TVS.md)) |
 | `domicile_displays_set_gamma(engine, display, ramp, size)` | `wlr-gamma-control`'s `set_gamma`: one monitor's ramp, for the night light or a client ([DISPLAYS.md](../DISPLAYS.md#night-light-and-gamma-control)) |
 | `domicile_input_inject(engine, input)` | none: emulated input (EIS) delivered as the engine's own devices' would be, on a headless desk ([A-HEADLESS-DESKTOP.md](A-HEADLESS-DESKTOP.md)) |
 | `domicile_pointers_configure(targets, count)` | input-to-output mapping, as sway's `map_to_output` ([DISPLAYS.md](../DISPLAYS.md#tablets-and-touchscreens)) |
@@ -293,8 +296,9 @@ Callbacks (engine → compositor):
 | `showing(surface, showing)` | none: whether an `<app>` in the page shows the surface. A closed window's last frame stays until none does, up to 10 s. An older engine never calls it, and the frame stays the 10 s |
 | `configure(surface, width, height)`, `configure_at(…, scale)`, `configure_box(…, box)`, `configure_zoomed(…, zoom, box)` | `xdg_toplevel.configure` |
 | `ramped_displays(displays, count)` | `wl_output`. Primary first, never empty. Each display with its connector and gamma ramp size. `connected_displays` is the form without ramp sizes and `displays` the form without connectors, each called when the ones before it are unset. |
+| `moded_displays`, `adaptive_displays`, `hdr_displays` | Called instead of `ramped_displays`, the newest one set: each adds to the one before it the modes, adaptive sync, then HDR |
 | `copied_items(clipboard, items, count)` | `wl_data_device.set_selection` for a copy made in a page: its text and its image. `copied(clipboard, text, length)` is the text-only form, called when `copied_items` is unset. |
-| `captured(capture, frame, record)`, `capture_ended(capture)` | none: a monitor's frame for a screen cast, and the browser ending the capture |
+| `captured(capture, frame, record)`, `capture_ended(capture)` | none: a monitor's frame for a screen cast, and the browser ending the capture. `capture_failed`, called instead when set for one that failed, says why |
 | `frame_done(surface, frame)` | `wl_surface.frame`'s `done`: viz acked the frame |
 | `presented(surface, frame, time_ns, refresh_ns, flags)` | `wp_presentation_feedback`: from the frame's `FrameTimingDetails`, or discarded |
 | `presented_timed(surface, frame, time_ns, refresh_ns, flags, draw_start_ns, swap_end_ns)` | Called instead of `presented` when set: adds when viz started the draw that drew the frame and when its swap ended, for `guard-latency.sh`. An older engine ignores it |
@@ -378,10 +382,10 @@ Decisions:
   but no GPU channel. A mailbox lets the producer sample an existing image. It
   cannot create new ones. This takes the browser off the per-frame path.
 - **The browser keeps each buffer's handle**, to import it again. That holds
-  open a descriptor per plane for the buffer's life; the browser raises its
-  descriptor limit and the compositor does not. It keeps up to 64 a window, and
-  a quarter of the limit but at most 4096 in all (`KeptFds`): a buffer past those is drawn, but its window stays
-  blank after a GPU restart until its client draws in a new one.
+  open a descriptor per plane for the buffer's life; the browser and the
+  compositor each raise their descriptor limit. It keeps up to 64 a window, and
+  a quarter of the limit but at most 4096 in all (`KeptFds`): a buffer past
+  those is drawn, but its window stays blank after a GPU restart until its client draws in a new one.
 - `ImportBuffer` refuses a DRM fourcc it cannot map. Guessing swaps color
   channels (`ARGB8888` vs `ABGR8888`).
 - **A buffer's color is fixed at import.** Viz reads a resource's color space
@@ -452,9 +456,11 @@ items:
       and submits it like a dmabuf. The compositing guards drive a `wl_shm`
       client on `crux`'s render node
       ([WINDOW-COMPOSITING.md](WINDOW-COMPOSITING.md#wl_shm-clients-on-a-gpu)).
-- [ ] **Presentation, measured.** Every measurement reads pixels from
-      a `CopyOutputRequest`. Nothing reads a lit CRTC yet, so overlay
-      promotion, damage and the presentation half of latency are unmeasured.
+- [ ] **Presentation, measured.** Measurements read pixels from a
+      `CopyOutputRequest`, and only `commit to present` is timed on a lit
+      screen
+      ([ENGINE-FORK-MEASUREMENTS.md](ENGINE-FORK-MEASUREMENTS.md#on-a-tty)).
+      Overlay promotion and damage are unmeasured.
 
 ## Open questions
 

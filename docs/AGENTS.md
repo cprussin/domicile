@@ -60,11 +60,11 @@ it, as `domicile pointer --agent <session>` and the like:
 - One seat drives an app at a time. They are refused in an app the user's
   keyboard is in, or for the pointer tools, their pointer. A browser window
   the user's keyboard is in, or another agent holds, refuses them too.
-- The user wins. Their pointer entering an app takes it from the agent's
-  pointer, and their keyboard, from both. In a browser window, the user's
-  press or key takes it. A window the user's keyboard took
-  from the agent, or the shell took with `domicile.seats.takeOver`, refuses
-  the agent's pointer and keys until the shell gives it back.
+- The user wins, on real use only: their click, touch or key in a window
+  takes it from the agent. Focus alone takes nothing, nor does their pointer
+  passing or scrolling over it, which only moves the agent's pointer off a
+  native window meanwhile. A window the user took, or the shell took with
+  `domicile.seats.takeOver`, refuses the agent until the shell gives it back.
 - An agent refused a window the user is in, or took from it, can ask for it
   with `ask_for_window`, saying why. The shell shows the ask on the window.
   **Hand over** moves the user's keyboard off it and lets the agent's pointer
@@ -86,7 +86,9 @@ does, so a window the user is in is refused.
 the shell only a command on a window the agent's seat holds, and Manganese runs
 its window commands, such as `move container to workspace <name>` or
 `floating toggle`, that way. A command that acts on the desk rather than a
-window, such as `workspace 2`, is refused.
+window is refused, except one the shell marks `agent: true`, which acts on the
+agent's own windows: Manganese's `workspace 9` opens the agent's next windows
+there and changes no screen.
 `open` and `exec` open what they open on the agent's own workspace, one the
 user isn't on, unless the agent passes `show_to_user`: each sends the shell
 `workspace own` or `workspace with_user` first, so the rule holds for clients

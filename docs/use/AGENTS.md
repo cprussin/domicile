@@ -119,8 +119,9 @@ sign in and ask again.
   agent work there until you click or type in it again. **Not now** turns it
   away, and it can't ask for that window again for a minute. Unanswered, the
   ask goes after two minutes.
-- An agent waits to run shell commands, like switching workspaces, until
-  you've left the keyboard and mouse alone for 30 seconds.
+- An agent works on a workspace of its own, one you aren't on, unless what it
+  opens is meant for you. Its workspace commands never change what you're
+  looking at.
 - Private browser windows are never offered to an agent, and an agent's
   screenshots black them out, title, address and menus included.
 - An agent you cancel or stop asks again the next time it tries.

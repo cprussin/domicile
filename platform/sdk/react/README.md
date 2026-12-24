@@ -68,8 +68,9 @@ export const Shell = mount(Focused);
   - `./follow-devices`: `followDevices(domicile, subsystems, read, onValue)`
     reads `/sys` again whenever the kernel says a device of `subsystems`
     changed, and calls `onValue` when what it finds differs.
-  - `./watch-presence`: `isAbsent(present)` says whether to hide for want of
-    hardware that `followDevices` looked for.
+  - `./watch-presence`: `isAbsent(present)` says whether to hide an item for
+    want of its hardware: not looked for yet, or not there. A failed look
+    shows it.
   - The `system-*` packages' `/react` use these: `useBattery`,
     `useBluetooth`, `useNetwork`, `useAudio` and more.
 - `./fake-domicile`: `<FakeDomicile fake>` for tests. `fake` is a

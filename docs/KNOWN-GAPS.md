@@ -41,10 +41,8 @@ the detail, when there is one. Remove a gap when it's fixed.
 
 ## Displays
 
-- **Presentation is unmeasured.** Every measurement reads a
-  `CopyOutputRequest`; nothing reads a lit CRTC. So overlay promotion
-  (including that viz declines it under `backdrop-filter`), damage and
-  presentation latency are unmeasured. Revisit if real hardware shows a
+- **Overlay promotion and damage are unmeasured** on a lit screen, including
+  that viz declines promotion under `backdrop-filter`. Revisit if real hardware shows a
   performance problem. [ENGINE-FORK.md](/docs/architecture/ENGINE-FORK.md#plan).
 - **The desk rasters what no monitor shows.**
   [DISPLAY-TILINGS.md](/docs/architecture/DISPLAY-TILINGS.md#cost).
