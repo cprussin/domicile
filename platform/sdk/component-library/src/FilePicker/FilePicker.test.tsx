@@ -3,7 +3,7 @@ import { Err, Ok } from "@cprussin/option-result";
 import type { SystemError } from "@domicile-desktop/sdk/system";
 import { SystemErrorKind } from "@domicile-desktop/sdk/system";
 import { choose } from "@domicile-desktop/test-support/choose";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FilePicker } from "./FilePicker";
 import type { FileRequest } from "./file-request";
@@ -786,6 +786,86 @@ describe("FilePicker", () => {
       expect(box()).toHaveFocus();
       expect(await unanswered(answered)).toBe(true);
       await cancel(answered);
+    });
+  });
+
+  // Drawing them all froze the desktop.
+  describe("in a folder of thousands", () => {
+    const COUNT = 3000;
+    const ROW = 40;
+    const nameAt = (at: number) => `file ${at.toString().padStart(4, "0")}.txt`;
+    const many = () => {
+      const { change, folders } = foldersOf();
+      change(
+        `${HOME}/Scratch`,
+        Array.from({ length: COUNT }, (_, at) => nameAt(at)),
+      );
+      return picker(ChooserMode.Open, {
+        currentFolder: `${HOME}/Scratch`,
+        folders,
+      });
+    };
+
+    it("draws only the files near those in view, and says how many there are", async () => {
+      const answered = many();
+      const drawn = await rows();
+
+      expect(drawn.slice(0, 2)).toStrictEqual(["..", nameAt(0)]);
+      expect(drawn.length).toBeLessThan(200);
+      const first = screen.getByRole("option", { name: nameAt(0) });
+      expect(first).toHaveAttribute("aria-setsize", (COUNT + 1).toString());
+      expect(first).toHaveAttribute("aria-posinset", "2");
+      await cancel(answered);
+    });
+
+    /** Lays the list out with ten rows in view, scrolled `down` rows. */
+    const scrolledTo = (down: number) => {
+      const list = screen.getByRole("listbox", { name: /^Contents of / });
+      const scroller = list.parentElement;
+      if (scroller === null) {
+        throw new Error("The list has no scroller");
+      } else {
+        const sized = (element: HTMLElement, side: string, rows: number) => {
+          Object.defineProperty(element, side, { value: rows * ROW });
+        };
+        sized(list, "clientHeight", COUNT + 1);
+        sized(scroller, "clientHeight", 10);
+        sized(
+          within(list).getByRole("option", { name: ".." }),
+          "offsetHeight",
+          1,
+        );
+        scroller.scrollTop = down * ROW;
+        fireEvent.scroll(scroller);
+      }
+    };
+
+    it("draws the files it is scrolled to", async () => {
+      const answered = many();
+      await rows();
+      scrolledTo(1500);
+
+      const drawn = await rows();
+      expect(drawn).toContain(nameAt(1500));
+      expect(drawn).toContain(nameAt(1510));
+      expect(drawn).not.toContain(nameAt(100));
+      expect(drawn).not.toContain(nameAt(COUNT - 1));
+      await cancel(answered);
+    });
+
+    it("picks a file far from those in view", async () => {
+      const answered = many();
+      await rows();
+      scrolledTo(0);
+
+      await userEvent.type(box(), "{PageDown>5/}");
+      expect(await rows()).not.toContain(nameAt(49));
+      const picked = screen.getByRole("option", { selected: true });
+      expect(picked).toHaveAccessibleName(nameAt(50));
+      expect(box()).toHaveAttribute("aria-activedescendant", picked.id);
+      await userEvent.keyboard("{Enter}");
+
+      expect(await answered).toStrictEqual([`${HOME}/Scratch/${nameAt(50)}`]);
     });
   });
 

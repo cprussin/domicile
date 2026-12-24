@@ -265,6 +265,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
 - Settings keeps your changes on a desktop with no config file: the first one creates it. [Configure](CONFIGURE.md#the-settings-app)
 - Opening a file the launcher can't read, such as a mistyped path, says so instead of doing nothing.
+- Choosing a file from a folder of thousands no longer freezes the desktop.
 - The launcher finds files you just saved, and previews sites signed in to the row's profile.
 - Bar panels stay on their own screen and resize smoothly.
 - After you press something in the top bar, typing goes to your window again without clicking it first.
