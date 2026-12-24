@@ -15,8 +15,8 @@ use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 use zune_jpeg::JpegDecoder;
 
-use crate::picture::{BadPicture, Picture};
-use crate::wire::Turns;
+use crate::picture::{fits, BadPicture, Picture};
+use crate::wire::{Turns, DPI};
 
 /// The detail a PDF's pages are drawn at.
 const PDF_DPI: f64 = 300.0;
@@ -27,7 +27,7 @@ const LEAST_DPI: f64 = 100.0;
 
 /// The most pixels a picture may have: as many as the largest JPEG read. A
 /// file of a few kilobytes can claim enough to fill the memory.
-const MOST_PIXELS: u64 = 1 << 28;
+const MOST_PIXELS: usize = 1 << 28;
 
 /// A page read from a file.
 pub struct Added {
@@ -131,15 +131,23 @@ fn drawing(page: &Path) -> Result<Picture, BadFile> {
     Ok(Picture::read_png(BufReader::new(File::open(page)?))?)
 }
 
+/// Whether a file's picture may be as large as it claims.
+fn may_be(width: usize, height: usize) -> Result<(), BadPicture> {
+    fits(width, height)?;
+    if width * height > MOST_PIXELS {
+        Err(BadPicture::Large)
+    } else {
+        Ok(())
+    }
+}
+
 fn png(mut input: BufReader<File>) -> Result<Added, BadFile> {
     let (width, height) = png::Decoder::new(&mut input)
         .read_info()
         .map_err(BadPicture::Read)?
         .info()
         .size();
-    if u64::from(width) * u64::from(height) > MOST_PIXELS {
-        return Err(BadPicture::Large.into());
-    }
+    may_be(width as usize, height as usize)?;
     input.rewind()?;
     let (picture, dots_a_meter) = Picture::read_any_png(input)?;
     Ok(added(
@@ -153,6 +161,8 @@ fn jpeg(mut input: BufReader<File>) -> Result<Added, BadFile> {
     input.read_to_end(&mut bytes)?;
     let mut decoder = JpegDecoder::new(ZCursor::new(&bytes));
     decoder.decode_headers()?;
+    let (width, height) = decoder.dimensions().ok_or(BadFile::Kind)?;
+    may_be(width, height)?;
     let gray = decoder.input_colorspace() == Some(ColorSpace::Luma);
     let (wanted, channels) = if gray {
         (ColorSpace::Luma, 1)
@@ -161,7 +171,6 @@ fn jpeg(mut input: BufReader<File>) -> Result<Added, BadFile> {
     };
     decoder.set_options(DecoderOptions::default().jpeg_set_out_colorspace(wanted));
     let samples = decoder.decode()?;
-    let (width, height) = decoder.dimensions().ok_or(BadFile::Kind)?;
     let turns = decoder.exif().map_or(Turns::None, |exif| exif_turns(exif));
     let picture = Picture::of_bytes(width, height, channels, &samples).turned(turns);
     Ok(added(picture, jfif_dpi(&bytes)))
@@ -170,6 +179,7 @@ fn jpeg(mut input: BufReader<File>) -> Result<Added, BadFile> {
 fn webp(input: BufReader<File>) -> Result<Added, BadFile> {
     let mut decoder = image_webp::WebPDecoder::new(input)?;
     let (width, height) = decoder.dimensions();
+    may_be(width as usize, height as usize)?;
     let channels = if decoder.has_alpha() { 4 } else { 3 };
     let mut samples = vec![0; decoder.output_buffer_size().ok_or(BadPicture::Large)?];
     decoder.read_image(&mut samples)?;
@@ -196,6 +206,7 @@ fn tiff<E: From<BadFile>>(
 fn tiff_page(decoder: &mut Decoder<BufReader<File>>) -> Result<Added, BadFile> {
     let (width, height) = decoder.dimensions()?;
     let (width, height) = (width as usize, height as usize);
+    may_be(width, height)?;
     let colors = decoder.colortype()?;
     let dpi = match decoder.find_tag(Tag::XResolution)? {
         Some(Value::Rational(over, under)) if under > 0 => Some(f64::from(over) / f64::from(under)),
@@ -240,7 +251,8 @@ fn tiff_page(decoder: &mut Decoder<BufReader<File>>) -> Result<Added, BadFile> {
 /// `picture` at the detail it was scanned at, or else as large as a letter
 /// page holds.
 fn added(picture: Picture, dpi: Option<f64>) -> Added {
-    let dpi = dpi.filter(|dpi| *dpi >= LEAST_DPI).unwrap_or_else(|| {
+    let claimed = LEAST_DPI..=*DPI.end();
+    let dpi = dpi.filter(|dpi| claimed.contains(dpi)).unwrap_or_else(|| {
         let (width, height) = (f64::from(picture.width()), f64::from(picture.height()));
         (width.min(height) / 8.5).max(width.max(height) / 11.0)
     });
@@ -351,6 +363,12 @@ mod tests {
     #[test]
     fn a_picture_for_a_screen_fills_a_page() {
         let file = png(png::ColorType::Grayscale, &[0; 2200], Some(2_835));
+        assert_eq!(read_bytes(&file).expect("a PNG")[0].dpi, 200.0);
+    }
+
+    #[test]
+    fn a_picture_that_claims_more_detail_than_a_scanner_sees_fills_a_page() {
+        let file = png(png::ColorType::Grayscale, &[0; 2200], Some(u32::MAX));
         assert_eq!(read_bytes(&file).expect("a PNG")[0].dpi, 200.0);
     }
 

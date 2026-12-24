@@ -270,7 +270,7 @@ impl Service {
             ScannerRequest::Refresh => self.options(),
             ScannerRequest::Add { path } => self.add(&path),
             ScannerRequest::Blank { width, height, dpi } => {
-                let blank = Picture::blank(width as usize, height as usize);
+                let blank = Picture::blank(width as usize, height as usize)?;
                 Ok(ScannerReply::Added {
                     pages: vec![self.kept(&blank, dpi)?],
                 })
