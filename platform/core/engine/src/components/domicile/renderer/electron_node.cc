@@ -54,9 +54,10 @@ constexpr char kNodeInit[] = R"JS(
   const timers = builtinRequire('timers');
   const world = globalThis;
 
-  // require('electron') is the preload's contextBridge and ipcRenderer.
-  const electronIds = new Set(['electron', 'electron/renderer',
-                               'electron/common']);
+  // require('electron') is the preload's contextBridge and ipcRenderer, and so
+  // is each of its other names, as in Electron.
+  const electronIds = new Set(['electron', 'electron/common', 'electron/main',
+                               'electron/renderer', 'electron/utility']);
   const load = Module._load;
   Module._load = function (request, parent, isMain) {
     if (electronIds.has(request)) return electron;
@@ -259,10 +260,15 @@ void StartNodeOnce() {
       << "domicile: Node.js did not start in this renderer";
   // V8 asks one hook of the isolate about every import() and import.meta, and
   // Blink stops the renderer on a module or a script that isn't its own. As
-  // Electron does, Node is asked first.
+  // Electron does, Node is asked first. A context with Node compiles
+  // WebAssembly whatever its page's Content Security Policy says, as in
+  // Electron; strings stay under the policy.
   blink::WebV8Features::SetModuleHost(
       {.initialize_import_meta = &node::InitializeImportMetaIfNodeModule,
-       .import_dynamically = &node::ImportModuleDynamicallyIfNodeCode});
+       .import_dynamically = &node::ImportModuleDynamicallyIfNodeCode,
+       .compiles_wasm_past_csp = [](v8::Local<v8::Context> context) {
+         return node::GetCurrentEnvironment(context) != nullptr;
+       }});
 }
 
 std::string Describe(v8::Isolate* isolate, const v8::TryCatch& try_catch) {

@@ -32,11 +32,12 @@
 # engine runs with --no-sandbox here, as every guard does, so the sandbox
 # itself is not what this measures.
 #   integrated  window 1's page has Node's require, its relative requires
-#               from the app's directory, and keeps its own Worker and
-#               EventSource
+#               from the app's directory, keeps its own Worker and
+#               EventSource, and compiles WebAssembly but no string though
+#               its Content Security Policy allows neither, as in Electron
 #   looped      a Node timer and a file read in window 1's preload called back
 #   isolated    window 2's preload had Node; its page has neither require nor
-#               process
+#               process, and its policy still refuses it WebAssembly
 #   stripped    window 3's page, in the preload's world, lost Node's globals
 #               once the preload ran, though a listener of the preload's for
 #               process's "loaded" threw, which ends no page
@@ -264,12 +265,15 @@ print("measured: %d %d %d %d %d %d %d %d %d" % (
                   "helper": 42, "isolated": False, "linked": True,
                   "modules": "function function", "node": "string",
                   "session": True, "type": "renderer"},
-    page_1 == {"dirname": "string", "events": "function", "helper": 42,
-               "joined": "a/b", "process": "object", "worker": "function"},
+    page_1 == {"dirname": "string", "evals": False,
+               "events": "function", "helper": 42,
+               "joined": "a/b", "main": "object", "process": "object",
+               "wasm": True, "worker": "function"},
     ticked is True and read is True,
     preload_2 is not None and preload_2.get("isolated") is True and
     preload_2.get("node") == "string" and
-    page_2 == {"process": "undefined", "require": "undefined"},
+    page_2 == {"process": "undefined", "require": "undefined",
+               "wasm": False},
     page_3 == {"buffer": "undefined", "process": "undefined",
                "require": "undefined"},
     control is not None,
@@ -337,7 +341,9 @@ preload -- the app's log has what the preload said, the engine's any Node error"
   FAILURE="window 1's page did not get Node's require with nodeIntegration and \
 no context isolation, or its relative require did not start from the app's \
 directory: kNodeInit's makeRequireFunction and the page's module paths; or \
-Node deleted the page's own Worker or EventSource: StartNodeOnce's arguments"
+Node deleted the page's own Worker or EventSource: StartNodeOnce's arguments; \
+or the page's Content Security Policy bound Node's own world: StartNodeOnce's \
+compiles_wasm_past_csp (patch 0413)"
   ;;
 "1 1 1 0 "*)
   FAILURE="Node's loop never called back in the page: \
@@ -347,7 +353,8 @@ Activate for a timer set from the page's side"
 "1 1 1 1 0 "*)
   FAILURE="WINDOW 2'S PAGE SAW NODE through context isolation, or its preload \
 had none: Node starts in the preload's isolated world, and the page gets only \
-what contextBridge exposed"
+what contextBridge exposed, and stays under its Content Security Policy \
+(compiles_wasm_past_csp, patch 0413)"
   ;;
 "1 1 1 1 1 0 "*)
   FAILURE="WINDOW 3'S PAGE KEPT NODE'S GLOBALS without nodeIntegration: \
