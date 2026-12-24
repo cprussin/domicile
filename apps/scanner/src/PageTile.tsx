@@ -24,6 +24,7 @@ export type PageTileProps = {
   onMenu: (at: Point) => void;
   /** Starts a document at this page, if it can. */
   onSplit: (() => void) | undefined;
+  onFocus: () => void;
   onDragStart: (event: DragEvent) => void;
   onDragEnd: () => void;
   onDragOver: (event: DragEvent) => void;
@@ -40,6 +41,7 @@ export const PageTile = ({
   onDragOver,
   onDragStart,
   onDrop,
+  onFocus,
   onMenu,
   onOpen,
   onPick,
@@ -58,6 +60,7 @@ export const PageTile = ({
     onDragOver={onDragOver}
     onDragStart={onDragStart}
     onDrop={onDrop}
+    onFocus={onFocus}
   >
     <button
       aria-label={`${noun} ${String(number)}`.replace(/^./u, (first) =>
@@ -65,6 +68,7 @@ export const PageTile = ({
       )}
       aria-pressed={picked}
       className={buttonStyles}
+      data-page=""
       onClick={onPick}
       onContextMenu={(event) => {
         event.preventDefault();
@@ -94,7 +98,7 @@ export const PageTile = ({
     {onSplit !== undefined && (
       <span className={splitStyles} data-split="">
         <Button
-          label={`Start a new document at ${noun} ${String(number)}`}
+          label={`Split here, at ${noun} ${String(number)}`}
           onClick={onSplit}
           size="xs"
           variant="ghost"
@@ -130,6 +134,11 @@ const buttonStyles = css({
   "&[aria-pressed=true]": {
     backgroundColor: "accentTint",
     outline: "{spacing.0.5} solid {colors.accent}",
+  },
+  // A second ring, as one alone says the page is picked.
+  "&[aria-pressed=true]:focus-visible": {
+    boxShadow: "inset 0 0 0 {spacing.0.5} {colors.accent}",
+    outlineOffset: 0.5,
   },
   aspectRatio: "0.82",
   background: "none",

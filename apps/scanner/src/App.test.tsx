@@ -96,6 +96,99 @@ describe(App, () => {
     });
   });
 
+  describe("keyboard focus", () => {
+    /** Presses the button `name` by keyboard, once it is there. */
+    const enter = async (user: User, name: string | RegExp) => {
+      const button = await screen.findByRole("button", { name });
+      button.focus();
+      await user.keyboard("{Enter}");
+    };
+
+    it("goes to the scanner opened, and to the list for another", async () => {
+      const { user } = renderApp({}, { fresh: true });
+      await enter(user, /Epson ET-3760/);
+      expect(
+        await screen.findByRole("heading", { name: "Document" }),
+      ).toHaveFocus();
+      await user.click(screen.getByRole("combobox", { name: "Scanner" }));
+      await user.click(
+        await screen.findByRole("option", { name: "Other scanner…" }),
+      );
+      expect(
+        await screen.findByRole("heading", { name: "Choose a scanner" }),
+      ).toHaveFocus();
+    });
+
+    it("stays put as the app starts", async () => {
+      renderApp();
+      await screen.findByRole("heading", { name: "Document" });
+      expect(document.body).toHaveFocus();
+    });
+
+    it("returns to the button that looks again", async () => {
+      const { user } = renderApp(
+        { devices: () => Promise.resolve([]) },
+        { fresh: true },
+      );
+      await enter(user, "Look again");
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: "Look again" }),
+        ).toHaveFocus();
+      });
+    });
+
+    it("returns to the button that asked for an address", async () => {
+      const { user } = renderApp({}, { fresh: true });
+      await enter(user, "Add by address");
+      await user.keyboard("nowhere at all{Enter}");
+      expect(
+        screen.getByRole("textbox", { name: "Scanner's address" }),
+      ).toHaveAccessibleDescription("That isn't an address.");
+      await enter(user, "Cancel");
+      expect(
+        screen.getByRole("button", { name: "Add by address" }),
+      ).toHaveFocus();
+    });
+
+    it("returns to the button that asked for a preset's name", async () => {
+      const { user } = renderApp();
+      await user.click(await screen.findByRole("radio", { name: "Gray" }));
+      await enter(user, "Save as preset");
+      await enter(user, "Cancel");
+      expect(
+        screen.getByRole("button", { name: "Save as preset" }),
+      ).toHaveFocus();
+      await enter(user, "Reset");
+      expect(screen.getByRole("heading", { name: "Document" })).toHaveFocus();
+    });
+
+    it("goes to the pages scanned, and back", async () => {
+      const { user } = renderApp();
+      await enter(user, "Scan");
+      expect(
+        await screen.findByRole("heading", { name: "Arrange pages" }),
+      ).toHaveFocus();
+      await enter(user, "Scan settings");
+      expect(screen.getByRole("heading", { name: "Document" })).toHaveFocus();
+    });
+
+    it("stays on the button that scans while it scans", async () => {
+      const { user } = renderApp({
+        scan: () => ({ cancel: mock(), done: new Promise(() => undefined) }),
+      });
+      await enter(user, "Scan");
+      expect(
+        await screen.findByRole("button", { name: "Scanning…" }),
+      ).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(screen.getByRole("button", { name: "Scanning…" })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
+    });
+  });
+
   describe("the glass", () => {
     it("moves, sizes and removes a box", async () => {
       const { user } = renderApp({
@@ -112,6 +205,24 @@ describe(App, () => {
       box.focus();
       await user.keyboard("{Shift>}{ArrowLeft}{/Shift}{Delete}");
       expect(screen.queryByRole("button", { name: "Box 1" })).toBeNull();
+    });
+
+    it("sizes a box with Ctrl and the arrows, in larger steps with Shift", async () => {
+      const { user } = renderApp({
+        findThings: () =>
+          Promise.resolve([
+            { angle: 0, height: 0.5, width: 0.5, x: 0.1, y: 0.1 },
+          ]),
+      });
+      const box = await preview(user);
+      expect(box).toHaveAccessibleDescription(/Ctrl/);
+      box.focus();
+      await user.keyboard("{Control>}{ArrowRight}{ArrowUp}{/Control}");
+      expect(screen.getByRole("status")).toHaveTextContent("4.0 × 3.9 in");
+      await user.keyboard(
+        "{Control>}{Shift>}{ArrowLeft}{ArrowDown}{/Shift}{/Control}",
+      );
+      expect(screen.getByRole("status")).toHaveTextContent("3.6 × 4.3 in");
     });
 
     it("draws a second box", async () => {

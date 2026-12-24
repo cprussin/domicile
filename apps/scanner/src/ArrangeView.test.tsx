@@ -59,7 +59,7 @@ describe("ArrangeView", () => {
 
   it("splits a document, and undoes it from the keyboard", async () => {
     const { user } = renderArrange([3]);
-    await press(user, "Start a new document at page 2");
+    await press(user, "Split here, at page 2");
     expect(counts()).toEqual(["1 page", "2 pages"]);
     await user.keyboard("{Control>}z{/Control}");
     expect(counts()).toEqual(["3 pages"]);
@@ -183,6 +183,79 @@ describe("ArrangeView", () => {
     );
   });
 
+  it("crops a page from the keyboard, and returns to it", async () => {
+    const { service, user } = renderArrange([2]);
+    pageButton(2).focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "All pages" })).toHaveFocus();
+    screen.getByRole("button", { name: "Crop" }).focus();
+    await user.keyboard("{Enter}");
+    const box = await screen.findByRole("button", { name: "Box 1" });
+    expect(box).toHaveFocus();
+    await user.keyboard("{Control>}{Shift>}{ArrowLeft}");
+    await user.keyboard("{/Shift}{/Control}");
+    expect(box.style.inlineSize).not.toBe("100%");
+    await press(user, "Crop");
+    await waitFor(() => {
+      expect(pageButton(2)).toHaveFocus();
+    });
+    expect(counts()).toEqual(["2 pages"]);
+    expect(service.develop).toHaveBeenCalled();
+  });
+
+  it("keeps the page being cropped from Delete, drawn or not", async () => {
+    const drawn =
+      Promise.withResolvers<Awaited<ReturnType<ScannerService["develop"]>>>();
+    const { user } = renderArrange([1], { develop: () => drawn.promise });
+    await user.click(pageButton(1));
+    await press(user, "More for these pages");
+    await choose(user, "Crop…");
+    await user.keyboard("{Delete}");
+    drawn.resolve({
+      blank: false,
+      histogram: { blue: [], green: [], red: [] },
+      page: SCANNED,
+    });
+    expect(await screen.findByRole("button", { name: "Box 1" })).toHaveFocus();
+    await user.keyboard("{Delete}{Escape}");
+    expect(counts()).toEqual(["1 page"]);
+  });
+
+  it("keeps focus on the pages as they come and go", async () => {
+    const { user } = renderArrange([3]);
+    pageButton(2).focus();
+    await user.keyboard(" {Delete}");
+    expect(counts()).toEqual(["2 pages"]);
+    expect(pageButton(2)).toHaveFocus();
+    await user.keyboard(" {Delete}");
+    expect(pageButton(1)).toHaveFocus();
+  });
+
+  it("keeps focus as a document is split, and that is undone", async () => {
+    const { user } = renderArrange([3]);
+    screen.getByRole("button", { name: "Split here, at page 2" }).focus();
+    await user.keyboard("{Enter}");
+    expect(pageButton(1, 1)).toHaveFocus();
+    const undo = screen.getByRole("button", { name: "Undo" });
+    undo.focus();
+    await user.keyboard("{Enter}");
+    expect(undo).toHaveFocus();
+    expect(undo).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("keeps focus on Save as it saves", async () => {
+    const { user } = renderArrange([1], {
+      save: () => new Promise(() => undefined),
+    });
+    const save = screen.getByRole("button", { name: "Save PDF" });
+    save.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(save).toHaveAttribute("aria-disabled", "true");
+    });
+    expect(save).toHaveFocus();
+  });
+
   it("names a document, and saves it where the user says", async () => {
     const { chooser, onFolder, onSaved, service, user } = renderArrange([2]);
     const name = screen.getByRole("textbox", { name: "Document name" });
@@ -266,7 +339,7 @@ describe("ArrangeView", () => {
     await choose(user, "Add files…");
     expect(
       await screen.findByRole("button", { name: "Adding…" }),
-    ).toBeDisabled();
+    ).toHaveAttribute("aria-disabled", "true");
     reading.resolve([ADDED, { ...ADDED, path: "/pages/letter-2.png" }]);
     await waitFor(() => {
       expect(counts()).toEqual(["4 pages"]);
@@ -459,7 +532,7 @@ describe("ArrangeView", () => {
     ).toBeInTheDocument();
     await press(user, "Scan another picture");
     await screen.findByRole("button", { name: "Picture 2" });
-    expect(screen.queryByRole("button", { name: /new document/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Split here/ })).toBeNull();
     expect(
       screen.getByRole("button", { name: "Save 2 JPEGs" }),
     ).toBeInTheDocument();
