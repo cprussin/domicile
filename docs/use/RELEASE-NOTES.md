@@ -191,6 +191,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A video player in a huge window no longer uses all your memory on a computer with no graphics card.
 - The desktop no longer restarts when a page changes site as its window moves to another monitor.
 - Clicking an app window at the moment it closes no longer restarts the desktop.
+- Closing many windows at once, such as a group of tabs, no longer freezes the desktop.
 - Many ways for a misbehaving web page, app or extension to crash or freeze the desktop are fixed.
 - `domicile open --profile private` works right after the desktop starts.
 - A window that draws faster than your screen, such as a game, no longer keeps stale patches where it skipped a frame.

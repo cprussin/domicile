@@ -10,6 +10,7 @@ import { ShellWindow } from "./window";
 const TERMINAL = ShellWindow.App("term", "kitty");
 const EDITOR = ShellWindow.App("nvim", "nvim");
 const MAIL = ShellWindow.App("mail", "mail");
+const CHAT = ShellWindow.App("chat", "chat");
 
 const placementOf = (id: string): Placement => ({
   bar: { height: 30, width: 1200, x: 0, y: 32 },
@@ -111,12 +112,12 @@ describe("departed", () => {
     ).toStrictEqual([[tab.bar, tab.surface]]);
   });
 
-  it("remembers where it was in the list", () => {
+  it("remembers the windows ahead of it in the list", () => {
     expect(
       departed(shown([TERMINAL, EDITOR, MAIL]), [TERMINAL, MAIL]).map(
-        ({ at }) => at,
+        ({ ahead }) => [...ahead],
       ),
-    ).toStrictEqual([1]);
+    ).toStrictEqual([[TERMINAL.id]]);
   });
 
   it("says nothing about the windows that are still open", () => {
@@ -143,8 +144,8 @@ describe("departed", () => {
   });
 });
 
-// A closing window keeps its index: moving a `<webview>` in the document
-// reloads its page.
+// A closing window keeps its place: moving a window in the document is
+// slow, and can reload its page.
 describe("withClosing", () => {
   it("draws a closing window where it was in the list", () => {
     const closing = departed(shown([TERMINAL, EDITOR, MAIL]), [TERMINAL, MAIL]);
@@ -165,4 +166,50 @@ describe("withClosing", () => {
       MAIL,
     ]);
   });
+
+  // Every open window drawn out of its place moves in the document, at each
+  // close.
+  it.each([
+    ["the first, then the last", [TERMINAL, CHAT]],
+    ["the last, then the first", [CHAT, TERMINAL]],
+    ["from the first on", [TERMINAL, EDITOR, MAIL, CHAT]],
+    ["from the last back", [CHAT, MAIL, EDITOR, TERMINAL]],
+    ["from the middle out", [EDITOR, MAIL, TERMINAL, CHAT]],
+  ])("keeps every window in place as they close %s", (_, closes) => {
+    expect(drawnThrough(closes)).toStrictEqual(
+      closes.map(() => [TERMINAL, EDITOR, MAIL, CHAT]),
+    );
+  });
+
+  it("keeps the place of one whose neighbor closed later but left first", () => {
+    const first = departed(shown([TERMINAL, EDITOR, MAIL]), [TERMINAL, EDITOR]);
+
+    // Another window opened and the terminal closed since.
+    expect(withClosing([EDITOR, CHAT], first)).toStrictEqual([
+      EDITOR,
+      MAIL,
+      CHAT,
+    ]);
+  });
 });
+
+/**
+ * What is drawn after each of `closes`, one at a time, from four open windows,
+ * while none has finished leaving.
+ */
+const drawnThrough = (
+  closes: readonly ShellWindow[],
+): readonly (readonly ShellWindow[])[] =>
+  closes.map((_, last) => {
+    const gone = closes.slice(0, last + 1);
+    const closing = gone.flatMap((__, at) =>
+      departed(
+        shown(without(gone.slice(0, at))),
+        without(gone.slice(0, at + 1)),
+      ),
+    );
+    return withClosing(without(gone), closing);
+  });
+
+const without = (gone: readonly ShellWindow[]): readonly ShellWindow[] =>
+  [TERMINAL, EDITOR, MAIL, CHAT].filter((window) => !gone.includes(window));
