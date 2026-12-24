@@ -15,6 +15,7 @@ tracing = "0.1"
 zbus.workspace = true
 
 [dev-dependencies]
+test-noise = { path = "../../../tools/testing/client/noise" }
 domicile-portal = { path = "../core", features = ["testing"] }
 tempfile.workspace = true
 zbus = { workspace = true, features = ["p2p"] }

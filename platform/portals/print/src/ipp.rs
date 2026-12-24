@@ -72,8 +72,9 @@ pub enum Value {
 pub struct Malformed(&'static str);
 
 impl Message {
-    /// The message as sent, followed by `data`.
-    pub fn encoded(&self, data: &[u8]) -> Vec<u8> {
+    /// The message as sent, followed by `data`. An error for a name or value
+    /// IPP can't hold.
+    pub fn encoded(&self, data: &[u8]) -> Result<Vec<u8>, Malformed> {
         let mut bytes = VERSION.to_vec();
         bytes.extend(self.code.to_be_bytes());
         bytes.extend(self.request_id.to_be_bytes());
@@ -84,14 +85,14 @@ impl Message {
                     let name = if at == 0 { attribute.name.as_str() } else { "" };
                     let (tag, value) = value.encoded();
                     bytes.push(tag);
-                    bytes.extend(sized(name.as_bytes()));
-                    bytes.extend(sized(&value));
+                    bytes.extend(sized(name.as_bytes())?);
+                    bytes.extend(sized(&value)?);
                 }
             }
         }
         bytes.push(END_OF_ATTRIBUTES);
         bytes.extend(data);
-        bytes
+        Ok(bytes)
     }
 
     /// The message at the start of `bytes`, and the data after it.
@@ -222,9 +223,9 @@ impl Value {
 }
 
 /// `bytes` after their two-byte length.
-fn sized(bytes: &[u8]) -> Vec<u8> {
-    let length = u16::try_from(bytes.len()).expect("an IPP value is under 64 KiB");
-    [&length.to_be_bytes()[..], bytes].concat()
+fn sized(bytes: &[u8]) -> Result<Vec<u8>, Malformed> {
+    let length = u16::try_from(bytes.len()).map_err(|_| Malformed("a value of 64 KiB or more"))?;
+    Ok([&length.to_be_bytes()[..], bytes].concat())
 }
 
 /// Reads a message front to back.
@@ -284,7 +285,7 @@ mod tests {
 
     #[test]
     fn a_request_is_encoded_as_rfc_8010_lays_it_out() {
-        let bytes = get_printer_attributes().encoded(b"%PDF");
+        let bytes = get_printer_attributes().encoded(b"%PDF").unwrap();
 
         let mut expected = vec![1, 1, 0x00, 0x0b, 0, 0, 0, 7, OPERATION];
         expected.extend([0x47, 0, 18]);
@@ -351,14 +352,22 @@ mod tests {
         };
 
         assert_eq!(
-            Message::decoded(&message.encoded(b"rest")),
+            Message::decoded(&message.encoded(b"rest").unwrap()),
             Ok((message, &b"rest"[..]))
         );
     }
 
     #[test]
+    fn a_value_ipp_cannot_hold_is_malformed() {
+        let mut message = get_printer_attributes();
+        message.groups[0].attributes[0].values = vec![Value::Name("a".repeat(1 << 16))];
+
+        assert!(message.encoded(&[]).is_err());
+    }
+
+    #[test]
     fn a_message_cut_short_is_malformed() {
-        let bytes = get_printer_attributes().encoded(&[]);
+        let bytes = get_printer_attributes().encoded(&[]).unwrap();
 
         for end in [3, 12, bytes.len() - 1] {
             assert!(Message::decoded(&bytes[..end]).is_err(), "{end}");

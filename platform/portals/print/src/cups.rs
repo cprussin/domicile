@@ -235,7 +235,7 @@ impl Cups {
             request_id: 1,
             groups,
         };
-        let body = request.encoded(data);
+        let body = request.encoded(data)?;
         let mut stream = self.connected()?;
         let sent = write!(
             stream,
@@ -383,12 +383,15 @@ fn printer(attributes: &Group) -> Printer {
 }
 
 /// The job attributes for `options`. An absent option is left to the
-/// printer.
+/// printer. A number past the most IPP holds is that most.
 fn job(options: &PrintOptions) -> Vec<Attribute> {
+    let number = |count: u32| i32::try_from(count).unwrap_or(i32::MAX);
     let keyword = |text: &str| vec![Value::Keyword(text.into())];
-    let copies = i32::try_from(options.copies).expect("the shell asks for a sane number of copies");
     [
-        Some(Attribute::new("copies", vec![Value::Integer(copies)])),
+        Some(Attribute::new(
+            "copies",
+            vec![Value::Integer(number(options.copies))],
+        )),
         options
             .media
             .as_deref()
@@ -418,8 +421,8 @@ fn job(options: &PrintOptions) -> Vec<Attribute> {
                     .pages
                     .iter()
                     .map(|range| Value::Range {
-                        lower: i32::try_from(range.first).expect("a page number fits IPP"),
-                        upper: i32::try_from(range.last).expect("a page number fits IPP"),
+                        lower: number(range.first),
+                        upper: number(range.last),
                     })
                     .collect(),
             )
@@ -504,11 +507,12 @@ fn dechunked(mut body: &[u8]) -> Result<Vec<u8>, CupsError> {
         if size == 0 {
             return Ok(joined);
         }
-        let chunk = body
-            .get(line_end + 2..line_end + 2 + size)
-            .ok_or(CupsError::NotHttp)?;
+        let chunk = body[line_end + 2..]
+            .split_at_checked(size)
+            .and_then(|(chunk, rest)| Some((chunk, rest.get(2..)?)));
+        let (chunk, rest) = chunk.ok_or(CupsError::NotHttp)?;
         joined.extend(chunk);
-        body = body.get(line_end + 4 + size..).ok_or(CupsError::NotHttp)?;
+        body = rest;
     }
 }
 
