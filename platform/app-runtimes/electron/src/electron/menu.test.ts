@@ -101,22 +101,59 @@ describe("Menu.buildFromTemplate", () => {
     expect(services?.visible).toBe(false);
   });
 
-  it("takes a role in any case, as Electron does", () => {
-    const { Menu, model } = setUp();
+  it("takes a role in any case, and names it in lower case, as Electron does", () => {
+    const { did, Menu, model } = setUp();
 
-    const [paste] = model(
-      Menu.buildFromTemplate([{ role: "pasteandmatchstyle" as never }]),
-    );
+    const menu = Menu.buildFromTemplate([
+      { role: "pasteandmatchstyle" },
+      { role: "COPY" },
+    ]);
+    menu.items[1]?.click();
 
-    expect(paste?.label).toBe("Paste and Match Style");
+    expect(model(menu)[0]?.label).toBe("Paste and Match Style");
+    expect(menu.items.map(({ role }) => role)).toEqual([
+      "pasteandmatchstyle",
+      "copy",
+    ]);
+    expect(did).toEqual(["copy"]);
   });
 
-  it("refuses a role Electron has not", () => {
-    const { Menu } = setUp();
+  it("draws no keys for an accelerator that isn't text, and any state as true or false, as Electron does", () => {
+    const { Menu, model } = setUp();
 
-    expect(() =>
-      Menu.buildFromTemplate([{ role: "launchRockets" as never }]),
-    ).toThrow('"launchRockets" is not a menu item role');
+    // Logseq's Close entry, whose `false` undoes its role's keys.
+    const [close, sync] = model(
+      Menu.buildFromTemplate([
+        { accelerator: false, role: "close" },
+        {
+          checked: 1 as never,
+          enabled: "" as never,
+          label: "Sync",
+          visible: "yes" as never,
+        },
+      ]),
+    );
+
+    expect(close).not.toHaveProperty("accelerator");
+    expect(sync).toMatchObject({
+      checked: true,
+      enabled: false,
+      visible: true,
+    });
+  });
+
+  it("draws an item whose role Electron has not, and runs its click, as Electron does", () => {
+    const { Menu, model } = setUp();
+    const clicked: string[] = [];
+
+    // Headlamp's View menu starts with one.
+    const menu = Menu.buildFromTemplate([
+      { click: () => clicked.push("home"), label: "Home", role: "homescreen" },
+    ]);
+    menu.items[0]?.click();
+
+    expect(model(menu)[0]).toMatchObject({ label: "Home", visible: true });
+    expect(clicked).toEqual(["home"]);
   });
 
   it("puts an item before or after the one it names", () => {
@@ -194,17 +231,21 @@ describe("a click", () => {
     ]);
   });
 
-  it("runs a role's action, and fails loudly for one not carried out yet", () => {
+  it("runs a role's action before the item's own click, as Electron does", () => {
     const { click, did, Menu, model } = setUp();
-    const menu = Menu.buildFromTemplate([{ role: "quit" }, { role: "zoomIn" }]);
-    const [quit, zoom] = model(menu);
+    const clicked: string[] = [];
+    const menu = Menu.buildFromTemplate([
+      { click: () => clicked.push("quit"), role: "quit" },
+      { click: () => clicked.push("help"), role: "help" },
+      { role: "front" },
+    ]);
 
-    click(menu, quit?.id ?? 0);
+    for (const { id } of model(menu)) {
+      click(menu, id);
+    }
 
     expect(did).toEqual(["quit"]);
-    expect(() => click(menu, zoom?.id ?? 0)).toThrow(
-      'the "zoomIn" menu role is not carried out on Domicile yet',
-    );
+    expect(clicked).toEqual(["help"]);
   });
 
   it("finds an item in a submenu", () => {

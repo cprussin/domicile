@@ -126,12 +126,14 @@ export type MenuItemOptions<Window> = {
     window: Window | null,
     event: ClickEvent,
   ) => void;
-  role?: Role;
+  /** A `Role`, in any case. */
+  role?: string;
   type?: MenuItemType;
   label?: string;
   sublabel?: string;
   toolTip?: string;
-  accelerator?: string;
+  /** Electron takes anything here, `false` for none. */
+  accelerator?: unknown;
   icon?: NativeImage | string;
   enabled?: boolean;
   visible?: boolean;
@@ -167,10 +169,12 @@ export type MenuEntry = {
 export type MenuItem<Window> = {
   readonly id: string;
   readonly commandId: number;
-  readonly role: Role | undefined;
+  /** In lower case, as Electron names it. */
+  readonly role: string | undefined;
   readonly type: MenuItemType;
   readonly submenu: Menu<Window> | undefined;
-  readonly accelerator: string | undefined;
+  /** As the app gave it. */
+  readonly accelerator: unknown;
   readonly icon: NativeImage | undefined;
   /** The menu it was last put in. */
   readonly menu: Menu<Window> | undefined;
@@ -227,7 +231,7 @@ export type MenuDependencies<Window> = {
     at: { x: number; y: number } | undefined,
     closed: (command: number) => void,
   ) => () => void;
-  /** What each role does, for those the host carries out. */
+  /** What each role does, for those that do something on Linux. */
   readonly roles: Partial<Record<Role, (window: Window | null) => void>>;
   /** Shows the app's menu bar, or none. */
   readonly setApplicationMenu: (menu: Menu<Window> | null) => void;
@@ -236,18 +240,6 @@ export type MenuDependencies<Window> = {
 const ROLES_BY_LOWER_CASE = new Map(
   (Object.keys(ROLES) as Role[]).map((role) => [role.toLowerCase(), role]),
 );
-
-/** The role `name` stands for: Electron takes one written in any case. */
-const roleNamed = (name: string): Role => {
-  const role = ROLES_BY_LOWER_CASE.get(name.toLowerCase());
-  if (role === undefined) {
-    throw new TypeError(
-      `${JSON.stringify(name)} is not a menu item role Electron has`,
-    );
-  } else {
-    return role;
-  }
-};
 
 const NO_KEYS: ClickEvent = {
   altKey: false,
@@ -324,13 +316,14 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
   class MenuItemImpl implements MenuItem<Window> {
     readonly id: string;
     readonly commandId = nextCommand++;
-    readonly role: Role | undefined;
+    readonly role: string | undefined;
     readonly type: MenuItemType;
     readonly submenu: Menu<Window> | undefined;
-    readonly accelerator: string | undefined;
+    readonly accelerator: unknown;
     readonly icon: NativeImage | undefined;
     readonly menus = new Set<Menu<Window>>();
     registerAccelerator: boolean;
+    readonly #role: Role | undefined;
     readonly #onClick: MenuItemOptions<Window>["click"];
     #label: string;
     #sublabel: string;
@@ -340,20 +333,19 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
     #checked: boolean;
 
     constructor(options: MenuItemOptions<Window>) {
-      const role =
-        options.role === undefined ? undefined : roleNamed(options.role);
+      // One Electron doesn't have does nothing there: Headlamp names some.
+      const role = ROLES_BY_LOWER_CASE.get(options.role?.toLowerCase() ?? "");
       const spec: RoleSpec | undefined =
         role === undefined ? undefined : ROLES[role];
       const submenu =
         options.submenu ??
         spec?.submenu?.map(
           (entry): MenuItemOptions<Window> =>
-            entry === "separator"
-              ? { type: "separator" }
-              : { role: entry as Role },
+            entry === "separator" ? { type: "separator" } : { role: entry },
         );
       this.id = options.id ?? `${this.commandId}`;
-      this.role = role;
+      this.#role = role;
+      this.role = options.role?.toLowerCase();
       this.submenu = submenuOf(submenu);
       this.type =
         options.type ?? (this.submenu === undefined ? "normal" : "submenu");
@@ -391,15 +383,12 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
           radio.checked = radio === this;
         }
       }
-      if (this.#onClick !== undefined) {
-        this.#onClick(this, window, event);
-      } else if (this.role !== undefined) {
-        const action = dependencies.roles[this.role];
-        if (action === undefined) {
-          throw new Error(
-            `the ${JSON.stringify(this.role)} menu role is not carried out on Domicile yet`,
-          );
-        }
+      // Electron runs an item's role, and its own click only without one that acts.
+      const action =
+        this.#role === undefined ? undefined : dependencies.roles[this.#role];
+      if (action === undefined) {
+        this.#onClick?.(this, window, event);
+      } else {
         action(window);
       }
     };
@@ -548,17 +537,18 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
   /** The entries the tray and the menu bar draw, numbered for a click. */
   const model = (menu: Menu<Window>): MenuEntry[] =>
     menu.items.map((item) => ({
-      checked: item.checked,
-      enabled: item.enabled,
+      // Electron reads each as JavaScript would.
+      checked: Boolean(item.checked),
+      enabled: Boolean(item.enabled),
       id: item.commandId,
       label: item.label,
       sublabel: item.sublabel,
       toolTip: item.toolTip,
       type: item.type,
-      visible: item.visible,
-      ...(item.accelerator === undefined
-        ? {}
-        : { accelerator: item.accelerator }),
+      visible: Boolean(item.visible),
+      ...(typeof item.accelerator === "string"
+        ? { accelerator: item.accelerator }
+        : {}),
       ...(item.icon === undefined || item.icon.isEmpty()
         ? {}
         : { icon: item.icon.toDataURL() }),

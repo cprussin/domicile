@@ -9,8 +9,13 @@ import { createProtocols } from "./protocol.ts";
 
 const setUp = () => {
   const sent: ProtocolRequest[] = [];
-  const protocols = createProtocols((request) => sent.push(request), NETWORK);
-  return { protocols, sent };
+  const warned: string[] = [];
+  const protocols = createProtocols(
+    (request) => sent.push(request),
+    NETWORK,
+    (why) => warned.push(why),
+  );
+  return { protocols, sent, warned };
 };
 
 const get = (url: string, session = "") => ({
@@ -415,6 +420,20 @@ describe(createProtocols, () => {
     expect(sent).toEqual([
       { scheme: "https", session: "", type: "handle_protocol" },
       { scheme: "https", session: "", type: "unhandle_protocol" },
+    ]);
+  });
+
+  it("keeps an interceptor for a scheme the engine answers itself, without asking for it", () => {
+    const { protocols, sent, warned } = setUp();
+    const protocol = protocols.forSession("");
+
+    expect(protocol.interceptFileProtocol("about", () => undefined)).toBe(true);
+    expect(protocol.isProtocolIntercepted("about")).toBe(true);
+    expect(protocol.uninterceptProtocol("about")).toBe(true);
+
+    expect(types(sent)).toEqual(["handle_protocol"]);
+    expect(warned).toEqual([
+      "the app's handler for about: never runs: the engine answers that scheme itself",
     ]);
   });
 

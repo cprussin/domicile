@@ -6,6 +6,8 @@ import { windowRoles } from "./menu-roles.ts";
 /** A window that records what its menu's roles asked of it. */
 const recordingWindow = (fullscreen: boolean) => {
   const asked: string[] = [];
+  const spelling: boolean[] = [];
+  let zoomed = 0;
   const edit = (name: string) => () => {
     asked.push(name);
   };
@@ -20,19 +22,33 @@ const recordingWindow = (fullscreen: boolean) => {
       copy: edit("copy"),
       cut: edit("cut"),
       delete: edit("delete"),
+      getZoomLevel: () => zoomed,
       paste: edit("paste"),
       pasteAndMatchStyle: edit("pasteAndMatchStyle"),
       redo: edit("redo"),
       reload: edit("reload"),
       selectAll: edit("selectAll"),
+      session: {
+        isSpellCheckerEnabled: () => spelling.at(-1) ?? true,
+        setSpellCheckerEnabled: (enabled) => {
+          spelling.push(enabled);
+        },
+      },
+      setZoomLevel: (level) => {
+        zoomed = level;
+      },
+      toggleDevTools: edit("toggleDevTools"),
       undo: edit("undo"),
     },
   };
-  return { asked, window };
+  return { asked, spelling, window };
 };
 
 describe(windowRoles, () => {
-  const roles = windowRoles(() => undefined);
+  const roles = windowRoles(
+    () => undefined,
+    () => undefined,
+  );
 
   it("makes a window fullscreen from Toggle Full Screen", () => {
     const { asked, window } = recordingWindow(false);
@@ -75,9 +91,43 @@ describe(windowRoles, () => {
 
   it("quits the app from Quit", () => {
     const quits: string[] = [];
-    windowRoles(() => {
-      quits.push("quit");
-    }).quit();
+    windowRoles(
+      () => {
+        quits.push("quit");
+      },
+      () => {
+        quits.push("about");
+      },
+    ).quit();
     expect(quits).toEqual(["quit"]);
+  });
+
+  it("shows the about panel from About", () => {
+    const shown: string[] = [];
+    windowRoles(
+      () => undefined,
+      () => {
+        shown.push("about");
+      },
+    ).about();
+    expect(shown).toEqual(["about"]);
+  });
+
+  it("zooms the page by Electron's step, and back to none", () => {
+    const { window } = recordingWindow(false);
+    roles.zoomIn(window);
+    roles.zoomIn(window);
+    expect(window.webContents.getZoomLevel()).toBe(1);
+    roles.zoomOut(window);
+    expect(window.webContents.getZoomLevel()).toBe(0.5);
+    roles.resetZoom(window);
+    expect(window.webContents.getZoomLevel()).toBe(0);
+  });
+
+  it("turns spelling off and on from its role", () => {
+    const { spelling, window } = recordingWindow(false);
+    roles.toggleSpellChecker(window);
+    roles.toggleSpellChecker(window);
+    expect(spelling).toEqual([false, true]);
   });
 });

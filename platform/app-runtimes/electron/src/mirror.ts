@@ -21,7 +21,8 @@ import { Ok } from "@cprussin/option-result";
 import { extractAsar } from "./asar.ts";
 
 /**
- * The mirror of `resources` under `cache`, made if missing. Each `*.asar` in
+ * The mirror of `resources` under `cache`, made if missing; `resources` itself
+ * when it holds no archive, as Node can load it. Each `*.asar` in
  * `resources` is extracted to a directory of the same name, and every other
  * entry is a symlink. The install directory holding `resources` is mirrored
  * the same way one level up, so a path the app builds with `..` resolves.
@@ -30,7 +31,7 @@ import { extractAsar } from "./asar.ts";
  * gets a new mirror and an unchanged one reuses its old one. Each start marks
  * its mirror as started and in use, for `sweepMirrors`.
  *
- * @returns The mirrored `resources` directory, or why an archive couldn't be
+ * @returns The `resources` directory to run from, or why an archive couldn't be
  *   read.
  */
 export const mirrorResources = async (
@@ -40,6 +41,9 @@ export const mirrorResources = async (
   const archives = (await readdir(resources)).filter((name) =>
     name.endsWith(".asar"),
   );
+  if (archives.length === 0) {
+    return Ok(resources);
+  }
   const root = join(cache, await mirrorKey(resources, archives));
   await mkdir(cache, { recursive: true });
   // Before looking for the mirror, so no sweep deletes it once it is found.

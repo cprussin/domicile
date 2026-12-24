@@ -1,6 +1,5 @@
 // Reads and writes PNGs, for `nativeImage`: what a resize, a crop or a bitmap
-// needs, with no image library. Interlaced files and gray below 8 bits are
-// refused, loudly, until an app needs them.
+// needs, with no image library.
 
 import { crc32, deflateSync, inflateSync } from "node:zlib";
 
@@ -37,20 +36,37 @@ const chunks = function* (bytes: Uint8Array) {
   }
 };
 
-/** Channels a pixel has, by color type. */
-const CHANNELS: Readonly<Record<number, number>> = {
-  0: 1,
-  2: 3,
-  3: 1,
-  4: 2,
-  6: 4,
+/** Channels a pixel has and the bits a sample may take, by color type. */
+const COLOR_TYPES: Readonly<
+  Record<number, { readonly channels: number; readonly depths: number[] }>
+> = {
+  0: { channels: 1, depths: [1, 2, 4, 8, 16] },
+  2: { channels: 3, depths: [8, 16] },
+  3: { channels: 1, depths: [1, 2, 4, 8] },
+  4: { channels: 2, depths: [8, 16] },
+  6: { channels: 4, depths: [8, 16] },
 };
-const KINDS: Readonly<Record<number, string>> = {
-  0: "gray",
-  2: "RGB",
-  3: "palette",
-  4: "gray and alpha",
-  6: "RGBA",
+
+/** Where a pass's first pixel is, and how far apart its pixels are. */
+type Pass = {
+  readonly x: number;
+  readonly y: number;
+  readonly dx: number;
+  readonly dy: number;
+};
+
+/** The passes of each interlace method: the whole picture, or Adam7's seven. */
+const PASSES: Readonly<Record<number, readonly Pass[]>> = {
+  0: [{ dx: 1, dy: 1, x: 0, y: 0 }],
+  1: [
+    { dx: 8, dy: 8, x: 0, y: 0 },
+    { dx: 8, dy: 8, x: 4, y: 0 },
+    { dx: 4, dy: 8, x: 0, y: 4 },
+    { dx: 4, dy: 4, x: 2, y: 0 },
+    { dx: 2, dy: 4, x: 0, y: 2 },
+    { dx: 2, dy: 2, x: 1, y: 0 },
+    { dx: 1, dy: 2, x: 0, y: 1 },
+  ],
 };
 
 const paeth = (left: number, up: number, upLeft: number) => {
@@ -134,45 +150,106 @@ export const decodePng = (bytes: Uint8Array): Bitmap => {
   const height = view.getUint32(4);
   const depth = header[8] ?? 0;
   const colorType = header[9] ?? 0;
-  const channels = CHANNELS[colorType];
-  if (channels === undefined) {
-    throw new Error(`this PNG has color type ${colorType}, which PNG has not`);
-  } else if (header[12] !== 0) {
-    throw new Error("interlaced PNGs aren't read yet");
-  } else if (depth !== 8 && !(depth === 16 && colorType !== 3)) {
+  const { channels, depths } = COLOR_TYPES[colorType] ?? {
+    channels: 0,
+    depths: [],
+  };
+  const passes = PASSES[header[12] ?? 0];
+  if (!depths.includes(depth)) {
     throw new Error(
-      `${depth}-bit ${KINDS[colorType]} PNGs aren't read yet: only 8 bits, or 16 outside a palette`,
+      `this PNG has color type ${colorType} at ${depth} bits, which PNG has not`,
+    );
+  } else if (passes === undefined) {
+    throw new Error(
+      `this PNG has interlace method ${header[12]}, which PNG has not`,
     );
   }
-  const bytesPerSample = depth / 8;
-  const step = channels * bytesPerSample;
-  const rows = unfilter(
-    inflateSync(Buffer.concat(data)),
-    height,
-    width * step,
-    step,
-  );
+  const color = colorOf(colorType, depth, palette, transparency);
+  const inflated = inflateSync(Buffer.concat(data));
+  const pixelBits = channels * depth;
   const rgba = new Uint8Array(width * height * 4);
-  for (let pixel = 0; pixel < width * height; pixel += 1) {
-    // The high byte of each sample.
-    const sample = (channel: number) =>
-      rows[pixel * step + channel * bytesPerSample] ?? 0;
-    const out = pixel * 4;
-    if (colorType === 3) {
-      const index = sample(0);
-      rgba.set(palette.subarray(index * 3, index * 3 + 3), out);
-      rgba[out + 3] = transparency[index] ?? 255;
-    } else if (colorType === 0 || colorType === 4) {
-      rgba.fill(sample(0), out, out + 3);
-      rgba[out + 3] = colorType === 4 ? sample(1) : 255;
-    } else {
-      rgba[out] = sample(0);
-      rgba[out + 1] = sample(1);
-      rgba[out + 2] = sample(2);
-      rgba[out + 3] = colorType === 6 ? sample(3) : 255;
+  let read = 0;
+  for (const { dx, dy, x, y } of passes) {
+    const columns = Math.ceil((width - x) / dx);
+    const lines = Math.ceil((height - y) / dy);
+    // A small picture leaves some passes with no pixel, and no rows.
+    if (columns > 0 && lines > 0) {
+      const stride = Math.ceil((columns * pixelBits) / 8);
+      const rows = unfilter(
+        inflated.subarray(read),
+        lines,
+        stride,
+        Math.max(1, pixelBits / 8),
+      );
+      read += lines * (stride + 1);
+      for (let line = 0; line < lines; line += 1) {
+        const row = rows.subarray(line * stride, (line + 1) * stride);
+        for (let column = 0; column < columns; column += 1) {
+          const samples = Array.from({ length: channels }, (_, channel) =>
+            sampleAt(row, column * channels + channel, depth),
+          );
+          rgba.set(
+            color(samples),
+            ((y + line * dy) * width + x + column * dx) * 4,
+          );
+        }
+      }
     }
   }
   return { height, rgba, width };
+};
+
+/** A row's sample `index`, of `depth` bits, the first in a byte's high bits. */
+const sampleAt = (row: Uint8Array, index: number, depth: number) => {
+  if (depth === 16) {
+    return ((row[index * 2] ?? 0) << 8) | (row[index * 2 + 1] ?? 0);
+  } else {
+    const bit = index * depth;
+    return (
+      ((row[bit >> 3] ?? 0) >> (8 - depth - (bit % 8))) & ((1 << depth) - 1)
+    );
+  }
+};
+
+/** How a pixel's samples make its R, G, B and A. */
+const colorOf = (
+  colorType: number,
+  depth: number,
+  palette: Uint8Array,
+  transparency: Uint8Array,
+) => {
+  const most = 2 ** depth - 1;
+  const byte = (sample = 0) => Math.round((sample * 255) / most);
+  // The one color tRNS makes clear, outside a palette: a sample is 2 bytes.
+  const clear = Array.from({ length: transparency.length / 2 }, (_, index) =>
+    sampleAt(transparency, index, 16),
+  );
+  const isClear = (samples: readonly number[]) =>
+    clear.length > 0 && samples.every((sample, at) => sample === clear[at]);
+  return (samples: readonly number[]) => {
+    const [first = 0, second, third, fourth] = samples;
+    switch (colorType) {
+      case 3: {
+        const [red = 0, green = 0, blue = 0] = palette.subarray(first * 3);
+        return [red, green, blue, transparency[first] ?? 255];
+      }
+      case 0: {
+        const gray = byte(first);
+        return [gray, gray, gray, isClear(samples) ? 0 : 255];
+      }
+      case 4: {
+        const gray = byte(first);
+        return [gray, gray, gray, byte(second)];
+      }
+      case 2: {
+        const alpha = isClear(samples) ? 0 : 255;
+        return [byte(first), byte(second), byte(third), alpha];
+      }
+      default: {
+        return [byte(first), byte(second), byte(third), byte(fourth)];
+      }
+    }
+  };
 };
 
 const chunk = (type: string, data: Uint8Array) => {
