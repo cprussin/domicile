@@ -64,7 +64,11 @@ const RowContent = ({ detail, icon, name }: Content) => (
     {icon}
     <span className={textStyles}>
       <span className={nameStyles}>{name}</span>
-      {detail !== undefined && <span className={detailStyles}>{detail}</span>}
+      {detail !== undefined && (
+        <span className={detailStyles} data-detail="">
+          {detail}
+        </span>
+      )}
     </span>
   </>
 );
@@ -111,7 +115,12 @@ const rowRaw = css.raw({
   transition: "background-color {durations.fast} {easings.out}",
 });
 
-const rowStyles = css(rowRaw);
+const rowStyles = css(rowRaw, {
+  // Brighter on the picked row's tint, where `muted` is hard to read.
+  "&[data-checked]:not([data-tone=overPhoto] *) [data-detail]": {
+    color: "color-mix(in oklab, {colors.foreground} 45%, {colors.muted})",
+  },
+});
 
 // A row's look without the picked frame; the box shows the check.
 const checkboxRowStyles = css(rowRaw, {

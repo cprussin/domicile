@@ -352,9 +352,9 @@ const sourceKey = (source: Captured): string => {
 // Red, as recording lights are, so it stands out from the bar's white icons.
 const triggerStyles = hstack({
   _hover: {
-    backgroundColor: "color-mix(in oklab, {colors.danger} 85%, black)",
+    backgroundColor: "color-mix(in oklab, {colors.dangerFill} 85%, black)",
   },
-  backgroundColor: "danger",
+  backgroundColor: "dangerFill",
   blockSize: 6,
   borderRadius: "lg",
   borderStyle: "none",
