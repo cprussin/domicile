@@ -38,6 +38,9 @@ impl XdgShellHandler for DomicileCompositor {
     }
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
+        if self.refuses_the_surface(surface.xdg_toplevel(), surface.wl_surface()) {
+            return;
+        }
         // The chrome's own window is the desktop, not a window on it.
         // Announcing it would make the chrome embed itself.
         if is_chrome_surface(surface.wl_surface()) {
@@ -206,6 +209,9 @@ impl XdgShellHandler for DomicileCompositor {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, positioner: PositionerState) {
+        if self.refuses_the_surface(surface.xdg_popup(), surface.wl_surface()) {
+            return;
+        }
         if self.is_over_itself(&surface) {
             self.refuse_its_parent(
                 &surface,
