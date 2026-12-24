@@ -91,8 +91,12 @@ describe("usePrepared", () => {
     await waitFor(() => {
       expect(onFailure).toHaveBeenCalledTimes(1);
     });
+    // The failure is told outside React, maybe before the page that is ready
+    // is drawn.
+    await waitFor(() => {
+      expect(hook.result.current.of(page("b"))).toEqual(READY);
+    });
     expect(hook.result.current.of(page("a"))).toBeUndefined();
-    expect(hook.result.current.of(page("b"))).toEqual(READY);
     act(() => {
       hook.result.current.retry();
     });

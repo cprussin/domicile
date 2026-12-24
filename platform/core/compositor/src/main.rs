@@ -185,6 +185,7 @@ mod waiting_commits;
 mod watchers;
 mod web_agents;
 mod which_engine;
+mod window_drag;
 mod window_geometry;
 mod windows;
 mod xdg_foreign;
@@ -395,6 +396,8 @@ struct DomicileCompositor {
     selections: selections::Selections,
     /// A page's drag over the native windows. See [`crate::page_drag`].
     page_drag: page_drag::PageDrag,
+    /// A native window's drag. See [`crate::window_drag`].
+    window_drag: window_drag::WindowDrag,
     /// The display handle, for paths that do not start at the event loop:
     /// moving clipboard focus with the keyboard (a `SeatHandler` callback) and
     /// restoring a history entry (a chrome request).
@@ -1376,6 +1379,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             replaced: [0, 0],
         },
         page_drag: page_drag::PageDrag::default(),
+        window_drag: window_drag::WindowDrag::default(),
         display_handle: dh.clone(),
         seat,
         outputs,

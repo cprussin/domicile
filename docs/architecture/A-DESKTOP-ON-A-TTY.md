@@ -212,6 +212,16 @@ A page's drag goes on into a native window:
 - The compositor holds a `wl_data_device` drag of its own on the seat while
   the drag is over a window (`platform/core/compositor/src/page_drag.rs`).
 
+A native window's drag goes on into another native window:
+
+- The page captures the pointer for the window that was pressed, so it names
+  that window until the release.
+- The compositor finds the window under the pointer from the boxes the shell
+  reports with `windows.setBounds`
+  (`platform/core/compositor/src/window_drag.rs`).
+- It doesn't hear how windows stack. Where they overlap, a menu wins, then a
+  floating window, then the one with the keyboard, then the smaller.
+
 A native window's drag into a page is a [known gap](/docs/KNOWN-GAPS.md#drag-and-drop).
 
 ## The window has to be the size of the CRTC

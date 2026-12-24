@@ -575,6 +575,11 @@ impl DomicileCompositor {
             ClientRequest::DragContents { items } => self.a_page_drag_carries(items),
             ClientRequest::Drag { app_id, drag } => self.a_page_drags(&app_id, drag),
             ClientRequest::PointerMotion { app_id, x, y, .. } => {
+                let Some((app_id, (x, y))) = self.pointed_at(app_id, (x, y)) else {
+                    // A window's drag is over the shell or a page.
+                    self.handle_client_request(ClientRequest::PointerLeave);
+                    return;
+                };
                 if self.pointer.app.as_deref() != Some(&app_id) {
                     self.cancel_pinch();
                     self.cancel_swipe();

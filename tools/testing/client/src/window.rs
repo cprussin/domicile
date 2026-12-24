@@ -2898,10 +2898,12 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for Client {
             }
             wl_data_device::Event::Enter {
                 serial,
+                x,
+                y,
                 id: Some(offer),
                 ..
             } => {
-                crate::say!(device.id(), "drag_enter({})", serial);
+                crate::say!(device.id(), "drag_enter({}, {}, {})", serial, x, y);
                 if let Some(mime_type) = client.take_drag.clone() {
                     if let Some(kept) = client.kept_drop.take() {
                         paste("kept drop", connection, |fd| {
