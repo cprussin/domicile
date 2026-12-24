@@ -16,13 +16,13 @@ second tray icon's, move too.
 The system bus still ends the browser: logind's hold on the screens and input
 goes with it.
 ---
- components/dbus/thread_linux/dbus_thread_linux.cc |   3 +
- components/dbus/thread_linux/dbus_thread_linux.h  |   3 +
- dbus/bus.cc                                       | 174 ++++++++++++++++++++--
- dbus/bus.h                                        |  60 +++++++-
- dbus/object_proxy.cc                              |  46 +++++-
- dbus/object_proxy.h                               |   4 +
- 6 files changed, 271 insertions(+), 19 deletions(-)
+ .../dbus/thread_linux/dbus_thread_linux.cc      |   3 +
+ .../dbus/thread_linux/dbus_thread_linux.h       |   3 +
+ dbus/bus.cc                                     | 176 +++++++++++++++++--
+ dbus/bus.h                                      |  60 ++++++-
+ dbus/object_proxy.cc                            |  46 ++++-
+ dbus/object_proxy.h                             |   4 +
+ 6 files changed, 273 insertions(+), 19 deletions(-)
 
 diff --git a/components/dbus/thread_linux/dbus_thread_linux.cc b/components/dbus/thread_linux/dbus_thread_linux.cc
 index 16d6e8d..dcda82e 100644
@@ -53,7 +53,7 @@ index 71f6e1e..21a01e7 100644
  void Initialize(base::RepeatingClosure disconnected_callback = {});
  
 diff --git a/dbus/bus.cc b/dbus/bus.cc
-index 8e0644e..2fb33e9 100644
+index 8e0644e..a9ffe78 100644
 --- a/dbus/bus.cc
 +++ b/dbus/bus.cc
 @@ -6,6 +6,7 @@
@@ -204,7 +204,7 @@ index 8e0644e..2fb33e9 100644
  }
  
  bool Bus::IsConnected() {
-@@ -1159,12 +1198,125 @@ void Bus::OnDispatchStatusChanged(DBusConnection* connection,
+@@ -1159,12 +1198,127 @@ void Bus::OnDispatchStatusChanged(DBusConnection* connection,
  
  void Bus::OnConnectionDisconnected() {
    AssertOnDBusThread();
@@ -254,7 +254,9 @@ index 8e0644e..2fb33e9 100644
 +  dbus_connection_close(lost);
 +  // libdbus forgets the calls in flight on a lost connection without a word.
 +  while (!awaited_replies_.empty()) {
-+    const auto [pending_call, on_complete] = *awaited_replies_.begin();
++    // Plain pointers, as running it frees both.
++    DBusPendingCall* const pending_call = awaited_replies_.begin()->first;
++    PendingCallback* const on_complete = awaited_replies_.begin()->second;
 +    std::move(*on_complete).Run(pending_call);
 +  }
 +
@@ -331,7 +333,7 @@ index 8e0644e..2fb33e9 100644
    DCHECK(message);
    AssertOnDBusThread();
 diff --git a/dbus/bus.h b/dbus/bus.h
-index e403bcd..f3941a9 100644
+index e403bcd..69154c0 100644
 --- a/dbus/bus.h
 +++ b/dbus/bus.h
 @@ -19,8 +19,11 @@
@@ -437,8 +439,8 @@ index e403bcd..f3941a9 100644
 +
 +  // Domicile.
 +  const bool rejoins_;
-+  std::set<ObjectProxy*> told_of_rejoin_;
-+  std::map<DBusPendingCall*, PendingCallback*> awaited_replies_;
++  std::set<raw_ptr<ObjectProxy>> told_of_rejoin_;
++  std::map<raw_ptr<DBusPendingCall>, raw_ptr<PendingCallback>> awaited_replies_;
 +  // Domicile: names asked for while the connection was lost.
 +  std::vector<base::OnceClosure> ownership_requests_;
 +
