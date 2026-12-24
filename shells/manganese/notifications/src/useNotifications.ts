@@ -8,6 +8,7 @@ import type { PauseLength } from "./pause";
 import { pauseEnd } from "./pause";
 import type { Pause } from "./stored-pause";
 import { storedPause, storePause } from "./stored-pause";
+import { storedToasted, storeToasted } from "./stored-toasted";
 import { toastTimeout } from "./toast-timeout";
 import { unchanged } from "./unchanged";
 
@@ -41,8 +42,8 @@ type Desk = {
   /** As the compositor sent them: oldest first. */
   items: readonly Notification[];
   /**
-   * The latest `time` the user has seen, or `undefined` before the first list,
-   * which counts as seen.
+   * The latest `time` the user has seen, or `undefined` before the first list.
+   * What an earlier page was told of counts as seen.
    */
   readUpTo: number | undefined;
 };
@@ -53,7 +54,7 @@ type Desk = {
  * Like `useTray`, it reads the full list from the host once for the whole
  * desktop and again on every change. The compositor owns the list, so it
  * survives a reload; `arrivals` decides what is new, so a reload toasts
- * nothing.
+ * only what came while no page was there, as at login.
  *
  * A toast only interrupts. Closing it or timing out leaves the notification in
  * place. Clearing the notification (on any page) or its application closing it
@@ -96,11 +97,13 @@ export const useNotifications = (
       if (duplicates.length > 0) {
         domicile.notifications.dismiss(duplicates);
       }
+      // Not past now, or a clock turned back would hide what comes next.
+      const toasted = Math.min(storedToasted(), clock());
       const items = unchanged(
         told.current ?? [],
         sent.filter(({ id }) => !duplicates.includes(id)),
       );
-      for (const arrived of arrivals(told.current, items).filter(
+      for (const arrived of arrivals(told.current ?? { toasted }, items).filter(
         ({ urgency }) => !quiet.current || urgency === "critical",
       )) {
         toasts.add({
@@ -118,9 +121,10 @@ export const useNotifications = (
         toasts.close(String(gone.id));
       }
       told.current = items;
+      storeToasted(Math.max(toasted, latest(items)));
       setDesk((previous) => ({
         items,
-        readUpTo: previous.readUpTo ?? latest(items),
+        readUpTo: previous.readUpTo ?? toasted,
       }));
     };
     const { notifications } = domicile;
@@ -129,7 +133,7 @@ export const useNotifications = (
       () => notifications.list,
       heard,
     );
-  }, [domicile, replaced, toasts]);
+  }, [clock, domicile, replaced, toasts]);
 
   const read = useCallback(() => {
     setDesk((previous) => ({ ...previous, readUpTo: latest(previous.items) }));
