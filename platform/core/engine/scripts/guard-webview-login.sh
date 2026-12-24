@@ -15,6 +15,8 @@
 # - A call a removed `<webview>` had not answered is rejected. One left with no
 #   answer kills the shell.
 # - The form's address is not in the profile's history, where the page's is.
+# - The engine never connects to the form's address, which would tell the
+#   network which app is being signed in to. Its net log names the page's.
 # - Headless: nothing here is read from the screen.
 # - Control (`NEGATIVE=1`): the same without the extension. The ask must go
 #   unanswered, or the positive run's login proves nothing.
@@ -55,6 +57,7 @@ WHICH=""
 [ "$NEGATIVE" = "1" ] && WHICH="-negative"
 ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-webview-login$WHICH-engine.log}"
 HTTP_LOG="${HTTP_LOG:-/tmp/domicile-webview-login$WHICH-http.log}"
+NET_LOG="${NET_LOG:-/tmp/domicile-webview-login$WHICH-net.json}"
 
 STARTED=()
 cleanup() {
@@ -100,7 +103,7 @@ PORT="$(served_port "$HTTP_LOG")" || {
 SUBJECT="http://127.0.0.1:$PORT/login"
 
 # 2. The engine, showing the shell module as a domicile:// document.
-rm -f "$ENGINE_LOG"
+rm -f "$ENGINE_LOG" "$NET_LOG"
 "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
@@ -112,9 +115,11 @@ rm -f "$ENGINE_LOG"
   --no-sandbox --password-store=basic --no-first-run --disable-component-update \
   --user-data-dir="$PROFILE" \
   --window-size="$WIDTH,$HEIGHT" \
+  --log-net-log="$NET_LOG" \
   --enable-logging=stderr --log-level=0 \
   --domicile-broker-socket="$BROKER" >"$ENGINE_LOG" 2>&1 &
-STARTED+=($!)
+ENGINE=$!
+STARTED+=("$ENGINE")
 
 TRIES=$((FOR_SECONDS * 4))
 wait_for_line "$TRIES" "GUARD shell-loaded" "$ENGINE_LOG" ||
@@ -127,6 +132,12 @@ done
 # The extension reads the history a few seconds after it fills the form.
 [ "$NEGATIVE" = "1" ] || wait_for_line 60 "GUARD visits" "$ENGINE_LOG" ||
   echo "the extension never read the history" >&2
+# The net log is written out as the engine exits.
+kill "$ENGINE" 2>/dev/null
+for _ in $(seq 1 80); do
+  kill -0 "$ENGINE" 2>/dev/null || break
+  sleep 0.25
+done
 
 saw() { # $1 pattern
   grep -qF "$1" "$ENGINE_LOG" && echo 1 || echo 0
@@ -149,6 +160,8 @@ elementAt=InvalidStateError.")
 ASKED=$(saw 'GUARD asked username=alex password=pä$$ <1>.')
 UNANSWERED=$(saw "GUARD unanswered")
 LOGIN_VISITS="$(grep -o 'GUARD visits login=[0-9]*' "$ENGINE_LOG" | head -1 | cut -d= -f2)"
+FORM_ASKS="$(grep -oF '"url":"https://mail.example' "$NET_LOG" | wc -l)"
+PAGE_ASKS="$(grep -oF "\"url\":\"$SUBJECT" "$NET_LOG" | wc -l)"
 SITE_VISITS="$(grep -o 'GUARD visits .*site=[0-9]*' "$ENGINE_LOG" | head -1 | sed 's/.*site=//')"
 
 echo
@@ -158,6 +171,7 @@ others=$HEARD_OTHERS (want 0)"
 echo "http refused=$REFUSED_HTTP replaced=$REPLACED removed=$REMOVED asked=$ASKED \
 unanswered=$UNANSWERED"
 echo "visits of the form=${LOGIN_VISITS:-?} (want 0) of the page=${SITE_VISITS:-?}"
+echo "asks of the network for the form=$FORM_ASKS (want 0) for the page=$PAGE_ASKS"
 echo
 
 # The verdict. `platform/core/engine/tests/test-webview-login-guard.sh` runs this block.
@@ -186,6 +200,12 @@ WebViewGuest::AskForLogin"
 elif [ "$REMOVED" != "1" ]; then
   FAILURE="a call a removed <webview> had not answered was not rejected: \
 HTMLWebViewElement must bind its answer with RejectUnanswered"
+elif [ "$PAGE_ASKS" = "0" ]; then
+  FAILURE="the net log has no request for the ordinary page, so the form's \
+missing one proves nothing: the harness, not the engine"
+elif [ "$FORM_ASKS" != "0" ]; then
+  FAILURE="the engine connected to the login form's address, which no server \
+has: ChromeContentBrowserClient::ShouldPreconnectNavigation (patch 0412)"
 elif [ "$NEGATIVE" = "1" ]; then
   if [ "$UNANSWERED" = "1" ]; then
     PASSED="with no extension to fill the form, the ask goes unanswered"

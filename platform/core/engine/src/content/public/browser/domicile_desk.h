@@ -108,7 +108,8 @@ CONTENT_EXPORT base::ScopedClosureRunner AddDomicileFrameSinkChild(
 // once its page has drawn a new frame, as DevTools' Page.captureScreenshot
 // does. A page in a <webview> draws only when it changes, and a plain
 // CopyFromSurface waits for its next frame, so tabs.captureVisibleTab on an
-// idle desk tab never answered. `done` gets an empty bitmap on failure.
+// idle desk tab never answered. `done` gets an empty bitmap on failure, as
+// when the page closes first.
 CONTENT_EXPORT void CopyDomicileViewAfterRedraw(
     RenderWidgetHostView& view,
     const gfx::Rect& source,

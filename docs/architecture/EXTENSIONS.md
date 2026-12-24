@@ -527,7 +527,8 @@ the tab's own frame tree.
 for the page's next frame, and a page in a `<webview>` draws only when it
 changes, so a capture of an idle tab never answered and Claude in Chrome's
 GIF recorder hung. Patch 0308 asks the page to draw first, as DevTools'
-`Page.captureScreenshot` does (`content::CopyDomicileViewAfterRedraw`).
+`Page.captureScreenshot` does (`content::CopyDomicileViewAfterRedraw`). A tab
+that closes first fails the capture.
 
 ### Popup windows
 

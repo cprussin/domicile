@@ -46,6 +46,8 @@ run_block() { # $1 NEGATIVE, then NAME=value overrides
     UNANSWERED=0
     LOGIN_VISITS=0
     SITE_VISITS=1
+    FORM_ASKS=0
+    PAGE_ASKS=1
     NEGATIVE="$1"
     [ "$NEGATIVE" = "1" ] && ASKED=0 && UNANSWERED=1 && LOGIN_VISITS="" &&
       SITE_VISITS=""
@@ -108,6 +110,12 @@ expect "a history never read is a failure" "fail" \
   "$(verdict 0 LOGIN_VISITS= SITE_VISITS=)"
 expect "and blames the harness" "yes" \
   "$(blames "the harness" 0 LOGIN_VISITS= SITE_VISITS=)"
+expect "a connection to the form's address is a failure" "fail" \
+  "$(verdict 0 FORM_ASKS=1)"
+expect "and names what stops it" "yes" \
+  "$(blames "ShouldPreconnectNavigation" 0 FORM_ASKS=1)"
+expect "a net log without the page is a failure" "fail" \
+  "$(verdict 0 PAGE_ASKS=0)"
 
 echo
 echo "the control run -- no extension"
