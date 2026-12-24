@@ -40,13 +40,23 @@ describe("defineOptions", () => {
     });
   });
 
-  it("refuses a default its own limits or choices refuse", () => {
+  it("refuses a default its own limits or choices refuse, and says which", () => {
     expect(() =>
       defineOptions({ gaps: option.number("Gaps", 80, { max: 64 }) }),
-    ).toThrow();
+    ).toThrow(new Error("defineOptions: gaps: the default 80 is above 64"));
     expect(() =>
-      defineOptions({ side: option.choice("Side", ["top"], "left" as "top") }),
-    ).toThrow();
+      defineOptions({
+        bar: { side: option.choice("Side", ["top"], "left" as "top") },
+      }),
+    ).toThrow(
+      new Error(
+        'defineOptions: bar.side: the default "left" is not one of top',
+      ),
+    );
+  });
+
+  it("refuses an option with no label", () => {
+    expect(() => defineOptions({ gaps: option.number("", 8) })).toThrow();
   });
 });
 

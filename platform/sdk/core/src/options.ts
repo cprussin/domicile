@@ -312,6 +312,10 @@ export const defineOptions = <const T extends OptionsInput>(
   input: T,
 ): Declared<T> => {
   const declared = declare(input);
+  const refused = refusedDefaults(declared, "");
+  if (refused.length > 0) {
+    throw new Error(`defineOptions: ${refused.join("; ")}`);
+  }
   optionsSchema.parse(declared);
   return declared;
 };
@@ -422,6 +426,21 @@ const declareEntry = (
 const isDeclared = (
   entry: Option | GroupOption | OptionsInput,
 ): entry is Option | GroupOption => typeof entry.kind === "string";
+
+/** Each default in `declared` its own option refuses: where it is, and why. */
+const refusedDefaults = (declared: Options, at: string): readonly string[] =>
+  Object.entries(declared).flatMap(([key, entry]) => {
+    if (entry.kind === "group") {
+      return refusedDefaults(entry.options, `${at}${key}.`);
+    } else {
+      const problem = optionProblem(entry, entry.default);
+      return problem === undefined
+        ? []
+        : [
+            `${at}${key}: the default ${JSON.stringify(entry.default)} ${problem}`,
+          ];
+    }
+  });
 
 type Read = { values: Record<string, unknown>; dropped: string[] };
 
