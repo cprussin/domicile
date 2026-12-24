@@ -614,6 +614,13 @@ impl Client {
     /// A new menu over `parent`, an `xdg_surface`, as its own `xdg_surface`.
     pub fn open_a_menu_from(&mut self, parent: u32) -> Result<u32, Ended> {
         let compositor = self.one("wl_compositor").expect("a compositor");
+        let place = self.a_place_for_a_menu()?;
+        let surface = self.call(compositor, "create_surface", |_| {})?;
+        self.show(surface, "get_popup", parent, place)
+    }
+
+    /// A small `xdg_positioner`.
+    pub fn a_place_for_a_menu(&mut self) -> Result<u32, Ended> {
         let shell = self.one("xdg_wm_base").expect("a shell");
         let positioner = self.call(shell, "create_positioner", |_| {})?;
         let made = self.known(positioner).expect("just made");
@@ -623,15 +630,41 @@ impl Client {
         self.call(made, "set_anchor_rect", |body| {
             body.int(0).int(0).int(1).int(1);
         })?;
-        let surface = self.call(compositor, "create_surface", |_| {})?;
-        let menu = self.call(shell, "get_xdg_surface", |body| {
+        Ok(positioner)
+    }
+
+    /// Make `surface` a window with `get_toplevel`, or with `get_popup` a menu
+    /// over `parent` at `place`. Returns its new `xdg_surface`.
+    pub fn show(
+        &mut self,
+        surface: u32,
+        request: &str,
+        parent: u32,
+        place: u32,
+    ) -> Result<u32, Ended> {
+        let shell = self.one("xdg_wm_base").expect("a shell");
+        let shown = self.call(shell, "get_xdg_surface", |body| {
             body.uint(surface);
         })?;
-        let made = self.known(menu).expect("just made");
-        self.call(made, "get_popup", |body| {
-            body.uint(parent).uint(positioner);
+        self.show_as(shown, request, parent, place)?;
+        Ok(shown)
+    }
+
+    /// As [`Client::show`], of an `xdg_surface` it has.
+    pub fn show_as(
+        &mut self,
+        shown: u32,
+        request: &str,
+        parent: u32,
+        place: u32,
+    ) -> Result<(), Ended> {
+        let shown = self.known(shown).expect("an xdg_surface it has");
+        self.call(shown, request, |body| {
+            if request == "get_popup" {
+                body.uint(parent).uint(place);
+            }
         })?;
-        Ok(menu)
+        Ok(())
     }
 
     fn draw(&mut self) -> Result<(), Ended> {

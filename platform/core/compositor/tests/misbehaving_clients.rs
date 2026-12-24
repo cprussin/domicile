@@ -231,6 +231,98 @@ fn menus_opened_from_menus_without_end_end_their_client() {
     assert!(answers(&compositor.wayland_socket(), PATIENCE));
 }
 
+/// Nothing can draw on such a window or menu, or take its input.
+#[test]
+fn a_window_or_menu_on_a_destroyed_surface_ends_its_client() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    for request in ["get_toplevel", "get_popup"] {
+        let mut client = Client::with_everything(&compositor.wayland_socket(), PATIENCE);
+        let compositing = client.one("wl_compositor").expect("a compositor");
+        let surface = client
+            .call(compositing, "create_surface", |_| {})
+            .expect("a surface");
+        let shell = client.one("xdg_wm_base").expect("windows");
+        let shown = client
+            .call(shell, "get_xdg_surface", |body| {
+                body.uint(surface);
+            })
+            .expect("sent");
+        let place = client.a_place_for_a_menu().expect("sent");
+        let surface = client.known(surface).expect("just made");
+        client.call(surface, "destroy", |_| {}).expect("sent");
+        client
+            .show_as(shown, request, 0, place)
+            .expect("the request is sent");
+
+        let error = client.error();
+        assert!(
+            error
+                .as_ref()
+                .is_some_and(|why| why.contains("surface was destroyed")),
+            "the client is told why: {error:?}"
+        );
+        assert!(answers(&compositor.wayland_socket(), PATIENCE));
+    }
+}
+
+/// Only one of the two would close with the surface.
+#[test]
+fn a_second_window_or_menu_on_a_surface_ends_its_client() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    for request in ["get_toplevel", "get_popup"] {
+        let mut client = Client::with_everything(&compositor.wayland_socket(), PATIENCE);
+        let compositing = client.one("wl_compositor").expect("a compositor");
+        let surface = client
+            .call(compositing, "create_surface", |_| {})
+            .expect("a surface");
+        let place = client.a_place_for_a_menu().expect("sent");
+        for _ in 0..2 {
+            client.show(surface, request, 0, place).expect("sent");
+        }
+
+        let error = client.error();
+        assert!(
+            error.as_ref().is_some_and(|why| why.contains("already")),
+            "the client is told why: {error:?}"
+        );
+        assert!(answers(&compositor.wayland_socket(), PATIENCE));
+    }
+}
+
+/// Looking for the window under such a menu would never end.
+#[test]
+fn a_menu_opened_again_from_itself_ends_its_client() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut client = Client::with_everything(&compositor.wayland_socket(), PATIENCE);
+    client.open_a_window().expect("a window");
+    let window = client.one("xdg_surface").expect("the window's").id;
+    let compositing = client.one("wl_compositor").expect("a compositor");
+    let surface = client
+        .call(compositing, "create_surface", |_| {})
+        .expect("a surface");
+    let place = client.a_place_for_a_menu().expect("sent");
+    let menu = client
+        .show(surface, "get_popup", window, place)
+        .expect("sent");
+    let seat = client.one("wl_seat").expect("a seat").id;
+    let popup = client.one("xdg_popup").expect("the menu's");
+    client
+        .call(popup, "grab", |body| {
+            body.uint(seat).uint(0);
+        })
+        .expect("sent");
+    client
+        .show(surface, "get_popup", menu, place)
+        .expect("the request is sent");
+
+    let error = client.error();
+    assert!(
+        error.as_ref().is_some_and(|why| why.contains("already")),
+        "the client is told why: {error:?}"
+    );
+    assert!(answers(&compositor.wayland_socket(), PATIENCE));
+}
+
 /// `DRM_FORMAT_BIG_ENDIAN` is a flag, which is a format to the crate that names
 /// them, but one with no name.
 #[test]
