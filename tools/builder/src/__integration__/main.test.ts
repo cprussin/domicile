@@ -426,6 +426,18 @@ describe("domicile-builder", () => {
     );
   }, 60_000);
 
+  it("says to move a PostCSS config to the vite config, as the sandbox refuses it", async () => {
+    const { code, steps } = await build(
+      await viteShell({
+        "package.json": "{}",
+        "postcss.config.js": "module.exports = { plugins: [] };",
+      }),
+      true,
+    );
+    expect(code).toBe(1);
+    expect(steps).toContain("Move it to `css.postcss` in a vite.config");
+  }, 60_000);
+
   it("serves a shell with a vite config in the sandbox", async () => {
     const modules = await servedModules(
       await viteShell({

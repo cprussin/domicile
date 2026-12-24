@@ -9,6 +9,7 @@ import { build } from "vite";
 
 import type { Found } from "./found-files";
 import { findFiles } from "./found-files";
+import { postcssConfigLoads } from "./postcss-config";
 import { manganeseIn, projectOf } from "./project";
 import { stylesheets } from "./stylesheets";
 import { pluginsWithout, withViteConfig } from "./vite-config";
@@ -68,6 +69,7 @@ export const bundle = async (
       // takes Domicile's packages from the project.
       ...(await pluginsWithout(merged.plugins, shell.plugins)),
       fromDomicile(domicile),
+      postcssConfigLoads(),
       stylesheets(project),
       ...shell.plugins,
     ],
