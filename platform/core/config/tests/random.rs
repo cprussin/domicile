@@ -2,15 +2,12 @@
 //! is taken up or refused, and what is taken up can be used.
 
 use std::panic::AssertUnwindSafe;
+use std::time::Instant;
 
 use domicile_config::{ConfigKey, ConfigStore, Connected, DisplayOverride, Written};
 use domicile_protocol::DisplayTransform;
 use serde_json::{json, Map, Value};
-use test_noise::{text, words_in, Lines, Random};
-
-fn number(name: &str, otherwise: u64) -> u64 {
-    std::env::var(name).map_or(otherwise, |set| set.parse().expect(name))
-}
+use test_noise::{each_seed, number, text, words_in, Lines, Random};
 
 /// Up to a few of the schema's sections: one that is refused refuses the file.
 fn config(random: &mut Random, lines: &Lines, sections: &[(String, Value)]) -> Value {
@@ -83,8 +80,10 @@ fn used(random: &mut Random, lines: &Lines, store: &ConfigStore) {
     }
     config.input.pointer_targets(&connected);
     config.input.keyboard.keymaps();
-    config.idle.blank_after();
-    config.idle.lock_after();
+    for after in [config.idle.blank_after(), config.idle.lock_after()] {
+        // As the idle clock counts.
+        let _ = Instant::now() + after.unwrap_or_default();
+    }
     config.lock.service();
     config.files.omit.omits(&text(random, lines.words()));
     config.browser.ordered_profiles().for_each(drop);
@@ -198,9 +197,7 @@ fn random_configs_are_taken_up_or_refused() {
 #[test]
 #[ignore = "long; run by hand"]
 fn random_configs_are_taken_up_or_refused_for_hours() {
-    let first = number("SEED", 1);
-    let failed: Vec<u64> = (first..first + number("RUNS", 50))
-        .filter(|seed| std::panic::catch_unwind(|| a_run(*seed, 20_000)).is_err())
-        .collect();
-    assert!(failed.is_empty(), "seeds {failed:?}");
+    each_seed(|seed| {
+        a_run(seed, 20_000);
+    });
 }

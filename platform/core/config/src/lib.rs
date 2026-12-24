@@ -641,17 +641,26 @@ pub struct IdleConfig {
     pub ignore_pointer_motion: bool,
 }
 
+/// The longest an idle timeout runs, which is as good as never. The clock
+/// can't count much further.
+const A_CENTURY: u64 = 100 * 365 * 24 * 60 * 60;
+
+/// An idle timeout of `seconds`.
+fn timeout(seconds: u64) -> Duration {
+    Duration::from_secs(seconds.min(A_CENTURY))
+}
+
 impl IdleConfig {
     /// How long the desktop goes without input before it blanks, or `None`
     /// for never.
     pub fn blank_after(&self) -> Option<Duration> {
-        self.blank_after_seconds.map(Duration::from_secs)
+        self.blank_after_seconds.map(timeout)
     }
 
     /// How long the desktop goes without input before it locks, or `None`
     /// for only when the shell asks.
     pub fn lock_after(&self) -> Option<Duration> {
-        self.lock_after_seconds.map(Duration::from_secs)
+        self.lock_after_seconds.map(timeout)
     }
 
     fn validate(&self) -> Result<(), ConfigError> {
