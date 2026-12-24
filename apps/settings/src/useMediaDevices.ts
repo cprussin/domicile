@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import type { Report } from "./config-editor";
 import type { MediaDevices, MediaKind, SettingsHost } from "./host";
+import { useReadOnFocus } from "./useReadOnFocus";
 
-/** The engine's cameras and microphones, listed again after each change. */
+/**
+ * The engine's cameras and microphones, listed again after each change and as
+ * the window gains focus.
+ */
 export const useMediaDevices = (host: SettingsHost, report: Report) => {
   const [devices, setDevices] = useState<MediaDevices | undefined>(undefined);
 
@@ -13,9 +17,7 @@ export const useMediaDevices = (host: SettingsHost, report: Report) => {
       .then(setDevices, report("Couldn't list cameras and microphones"));
   }, [host, report]);
 
-  useEffect(() => {
-    reload();
-  }, [reload]);
+  useReadOnFocus(reload);
 
   const prefer = useCallback(
     (kind: MediaKind, id: string) => {
