@@ -1,6 +1,6 @@
 // Pictures a song carries of itself, and the one a launcher shows.
 
-import { sized, u32be } from "./bytes";
+import { latin1, sized, u32be } from "./bytes";
 
 /** Largest cover sent to the page, in bytes. */
 export const COVER_BYTES = 1024 * 1024;
@@ -48,6 +48,6 @@ export const flacPicture = (bytes: Uint8Array): Picture | undefined => {
     : {
         data: data.bytes,
         kind: u32be(bytes, 0),
-        mime: String.fromCharCode(...mime.bytes),
+        mime: latin1(mime.bytes),
       };
 };
