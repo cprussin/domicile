@@ -154,8 +154,10 @@ export type Engine = {
 /**
  * Connects to the engine at `path` and says `hello`: the app's id, the
  * partition its pages keep their data in, and what its pages are told of their
- * Electron. Ready once the engine answers. A listener that throws on one line
- * loses none of the lines read with it: `rethrow` throws it apart.
+ * Electron. Ready once the engine answers. What the engine says next waits for
+ * a task of its own, so listeners added as this resolves hear all of it. A
+ * listener that throws on one line loses none of the lines read with it:
+ * `rethrow` throws it apart.
  */
 export const connectEngine = (
   path: string,
@@ -247,9 +249,24 @@ export const connectEngine = (
     };
 
     socket.setEncoding("utf8");
-    socket.on("data", (chunk: string) => {
-      for (const line of frame(chunk)) {
+    const takeAll = (lines: readonly string[]) => {
+      for (const line of lines) {
         apart(() => take(line), rethrow);
+      }
+    };
+    socket.on("data", (chunk: string) => {
+      const lines = frame(chunk);
+      if (ready) {
+        takeAll(lines);
+      } else {
+        // The engine may say more at once, such as its dictionaries: held
+        // until the caller has the engine and has added its listeners.
+        takeAll(lines.slice(0, 1));
+        socket.pause();
+        setImmediate(() => {
+          takeAll(lines.slice(1));
+          socket.resume();
+        });
       }
     });
     socket.on("error", (error) => {

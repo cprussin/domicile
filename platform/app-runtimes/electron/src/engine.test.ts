@@ -322,6 +322,32 @@ describe(connectEngine, () => {
     expect(await heard).toEqual([preconnect, dictionary, undefined]);
   });
 
+  it("holds what comes with its ready until the caller listens", async () => {
+    const dictionary = {
+      language: "en-US",
+      type: "spellcheck_dictionary_initialized",
+    };
+    const dir = await mkdtemp(join(tmpdir(), "electron-host-engine-"));
+    const path = join(dir, "electron.sock");
+    const server = createServer((socket) => {
+      socket.write(`${JSON.stringify(READY)}\n${JSON.stringify(dictionary)}\n`);
+    });
+    await new Promise<void>((resolve) => server.listen(path, resolve));
+
+    const engine = (await connectEngine(path, NOTES)).match({
+      Err: (why): Engine => {
+        throw new Error(why);
+      },
+      Ok: (value) => value,
+    });
+    const heard = new Promise((resolve) =>
+      engine.events.on("dictionaryInitialized", resolve),
+    );
+    server.close();
+
+    expect(await heard).toEqual(dictionary);
+  });
+
   it("passes on each session result, with its result or its error", async () => {
     fake = await startFakeEngine();
     const engine = await connected(fake);
