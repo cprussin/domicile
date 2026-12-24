@@ -10,6 +10,11 @@ use crate::running::Compositor;
 
 const A_12_HOUR_CLOCK: &str = r#"{ "shell_options": { "clock": "12h" } }"#;
 const A_24_HOUR_CLOCK: &str = r#"{ "shell_options": { "clock": "24h" } }"#;
+/// Parses, but xkb has no such layout.
+const AN_UNKNOWN_LAYOUT: &str = r#"{
+    "input": { "keyboard": { "xkb_layout": "nonsense" } },
+    "shell_options": { "clock": "24h" }
+}"#;
 const A_MISTAKE: &str = r#"{ "shell_options": { "clock": "#;
 
 #[test]
@@ -30,6 +35,22 @@ fn a_mistake_in_the_config_does_not_stop_the_next_compositor() {
     assert_eq!(clock(&mut chrome), "24h");
     next.reconfigure(A_12_HOUR_CLOCK);
     assert_eq!(clock(&mut chrome), "12h");
+}
+
+#[test]
+fn an_unknown_layout_does_not_stop_the_next_compositor() {
+    let directory = tempfile::tempdir().expect("a directory");
+    let kept = directory.path().join("kept-config.json");
+    let first = Compositor::started_keeping_its_config(A_12_HOUR_CLOCK, &kept);
+    let mut chrome = first.chrome();
+    assert_eq!(clock(&mut chrome), "12h");
+    first.reconfigure(AN_UNKNOWN_LAYOUT);
+    assert_eq!(clock(&mut chrome), "24h");
+    first.crash();
+
+    let next = Compositor::started_keeping_its_config(AN_UNKNOWN_LAYOUT, &kept);
+
+    assert_eq!(clock(&mut next.chrome()), "12h");
 }
 
 #[test]

@@ -742,7 +742,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // A config that will not load is fatal. Shells generate it, so a bad one
     // means a broken shell, and falling back to defaults would hide that. Only
     // a file Settings has yet to create may be missing. After a crash, the
-    // last config that parsed stands in for one that will not load.
+    // last config that worked stands in for one that will not load.
     let kept = arguments.kept_config.as_deref();
     let written = match &arguments.config {
         Some(path) if arguments.config_may_come_later => {
@@ -751,9 +751,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Some(path) => kept_config::or_kept(Written::load(path), kept)?,
         None => Written::default(),
     };
-    if let Some(kept) = kept {
-        kept_config::keep(kept, &written);
-    }
     let config = written.config().clone();
     // Every process started from here on is told it; see `desk_terminal`.
     domicile_xdg::desk_terminal::set(config.terminal.clone());
@@ -849,6 +846,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     // binding silently does nothing. A reload refuses instead; see
     // `rebind_the_keys`.
     let keys = shell_config::keys(keyboard)?;
+    // Kept only now that its keymaps have compiled.
+    if let Some(kept) = kept {
+        kept_config::keep(kept, &written);
+    }
     seat.add_pointer();
     // Always, so a client with touch support finds it before the first
     // finger; a client without it gets the pointer (see `touch`).
@@ -1725,7 +1726,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     // `Restatement`.
                     let was = data.state.config.current().clone();
                     if let (Some(kept), Ok(written)) = (&kept_config, &parsed) {
-                        kept_config::keep(kept, written);
+                        kept_config::keep_if_it_types(kept, written);
                     }
                     // A config that fails to parse keeps the live one and is
                     // recorded as the last error.
