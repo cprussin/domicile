@@ -1,5 +1,5 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { css } from "../styled-system/css";
 import { flex } from "../styled-system/patterns";
@@ -91,6 +91,7 @@ export const useLargePicture = ({
   turns?: Parameters<typeof cutRecipe>[2]["turns"];
 }): string | undefined => {
   const [made, setMade] = useState<string>();
+  const failed = useEffectEvent(onFailure);
   useEffect(() => {
     let current = true;
     let shown: string | undefined;
@@ -110,7 +111,7 @@ export const useLargePicture = ({
         }
       },
       (error: unknown) => {
-        onFailure(error);
+        failed(error);
       },
     );
     return () => {
@@ -120,7 +121,7 @@ export const useLargePicture = ({
         drop(shown);
       }
     };
-  }, [dpi, maker, onFailure, path, turns]);
+  }, [dpi, maker, path, turns]);
   return made;
 };
 
