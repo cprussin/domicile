@@ -130,7 +130,7 @@ Workspaces belong to the desktop, and screens show them, as in sway:
   (`useLentWindow.ts`): it stays focused and lit but leaves the keyboard on
   the page, until the user presses in it, the focus moves, or the agent
   goes.
-  Each sits at its window's raised depth; the pointer at `AGENT_POINTER`. Only windows at rest and shown are
+  Each sits at its window's popups' depth; the pointer at `AGENT_POINTER`. Only windows at rest and shown are
   marked (`holdable-windows.ts`), and none in the overview. A window that fills
   its screen is marked inside its edges, and a narrow one's tags drop their
   names. See
@@ -236,8 +236,9 @@ its own frame leaves out its shadow, rounded corners and resize border:
 - A float casts a shadow (`FloatShadow.tsx`), except when fullscreen.
 - Stacking order is the `z-index` of the window's element, so drawing order and
   hit-testing order match.
-- A window's open tab and popups draw one above the window (`raised`), so
-  tabs that swap slide under the open one. Floats are two apart to leave room.
+- A window's open tab draws one above the window (`raised`), so tabs that swap
+  slide under the open one. Its popups draw over that (`popupDepthOf`), so a
+  menu can reach over the strip. Floats are four apart to leave room.
 - A tiled window moving to another tab group draws over every tiled strip
   while it eases there, under every float (`crossing.ts`).
 - Raising a float over one it overlaps animates the two swapping places.

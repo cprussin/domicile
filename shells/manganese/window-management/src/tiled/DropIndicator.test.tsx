@@ -3,6 +3,7 @@ import { render } from "@testing-library/react";
 
 import { css } from "../../styled-system/css";
 import { Direction } from "../direction";
+import { popupDepthOf, TILED } from "../placement";
 import { recordedSettles } from "../recorded-settles.fixture";
 import { SettleHandoffs } from "../SettleHandoffs";
 import { Aim } from "./aim";
@@ -113,13 +114,15 @@ describe("DropIndicator", () => {
   });
 
   describe("depth", () => {
-    // An open tab is raised over its window.
+    // A popup reaches over the open tab, which is raised over its window.
     it("is drawn over the open tabs of tiled windows", () => {
       const { container } = render(
         <DropIndicator aim={Aim.Window("a", undefined, AIM)} />,
       );
 
-      expect(part(container, "box")?.style.zIndex).toBe("1");
+      expect(part(container, "box")?.style.zIndex).toBe(
+        popupDepthOf(TILED).toString(),
+      );
     });
 
     it("is drawn over the open tab of the strip it aims at", () => {
@@ -129,7 +132,9 @@ describe("DropIndicator", () => {
         />,
       );
 
-      expect(part(container, "line")?.style.zIndex).toBe("5");
+      expect(part(container, "line")?.style.zIndex).toBe(
+        popupDepthOf(4).toString(),
+      );
     });
   });
 });

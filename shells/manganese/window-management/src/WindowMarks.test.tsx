@@ -4,6 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 
+import { popupDepthOf } from "./placement";
 import { WindowMarks } from "./WindowMarks";
 import { appWindowId } from "./window";
 
@@ -79,7 +80,7 @@ describe("WindowMarks", () => {
     const { container } = render(marks({ seats: [seat()] }));
 
     const box = agentRing(container)?.parentElement;
-    expect(box?.style.zIndex).toBe("5");
+    expect(box?.style.zIndex).toBe(popupDepthOf(REPORT.depth).toString());
     expect(box?.style.insetInlineStart).toBe("500px");
     expect(box?.style.inlineSize).toBe("400px");
   });
