@@ -15,11 +15,8 @@ const QUESTIONS: readonly {
 }[] = [
   {
     answer:
-      "The goal is for Domicile to feel no slower than any other Wayland compositor, not to be the fastest or lightest one. Running Chromium has a natural overhead, but in most ways it's the same overhead as running Chromium inside another compositor.",
-    link: {
-      href: repoFile("docs/architecture/ENGINE-FORK-MEASUREMENTS.md"),
-      label: "See the measurements",
-    },
+      "In places. A web page is composited once instead of twice, and a browser opens much faster. Some things are slower, and memory is about even so far. The benchmarks above show every measure, losses included.",
+    link: { href: "#proof", label: "The benchmarks" },
     question: "Is it faster than my current desktop?",
   },
   {

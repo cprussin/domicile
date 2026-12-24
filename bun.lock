@@ -2003,6 +2003,7 @@
       "version": "0.3.0",
       "dependencies": {
         "@cprussin/option-result": "catalog:",
+        "@domicile-desktop/manganese": "workspace:*",
         "@domicile-desktop/sdk": "workspace:*",
         "@domicile-desktop/sdk-component-library": "workspace:*",
         "@domicile-desktop/sdk-react": "workspace:*",

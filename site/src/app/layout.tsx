@@ -6,7 +6,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
-  description: "You're already running two compositors. Why not make it one?",
+  description: "Chromium, turned into a compositor.",
   metadataBase: new URL("https://domicile-desktop.com"),
   title: { default: "Domicile", template: "%s · Domicile" },
 };
