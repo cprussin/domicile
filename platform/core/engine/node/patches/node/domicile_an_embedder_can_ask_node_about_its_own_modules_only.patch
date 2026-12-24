@@ -8,18 +8,30 @@ whose hooks for import.meta and import() are one each. These two functions
 do what Node's own hooks do for Node's modules and code, and say when a
 module or code isn't Node's, so the embedder can ask Blink instead.
 ---
- src/module_wrap.cc | 40 ++++++++++++++++++++++++++++++++++++++++
- src/node.h         | 17 +++++++++++++++++
- 2 files changed, 57 insertions(+)
+ src/module_wrap.cc | 51 ++++++++++++++++++++++++++++++++++++++++++++++
+ src/node.h         | 17 ++++++++++++++++
+ 2 files changed, 68 insertions(+)
 
 diff --git a/src/module_wrap.cc b/src/module_wrap.cc
-index 7045f5d..d5617c3 100644
+index 7045f5d..14c703a 100644
 --- a/src/module_wrap.cc
 +++ b/src/module_wrap.cc
-@@ -1704,6 +1704,46 @@ void ModuleWrap::RegisterExternalReferences(
+@@ -1704,6 +1704,57 @@ void ModuleWrap::RegisterExternalReferences(
    registry->Register(ThrowIfPromiseRejected);
  }
  }  // namespace loader
++
++using v8::Context;
++using v8::Data;
++using v8::FixedArray;
++using v8::Local;
++using v8::MaybeLocal;
++using v8::Module;
++using v8::ModuleImportPhase;
++using v8::Object;
++using v8::Promise;
++using v8::String;
++using v8::Value;
 +
 +bool InitializeImportMetaIfNodeModule(Local<Context> context,
 +                                      Local<Module> module,
@@ -41,8 +53,7 @@ index 7045f5d..d5617c3 100644
 +                                       ModuleImportPhase phase,
 +                                       Local<FixedArray> import_attributes,
 +                                       MaybeLocal<Promise>* promise) {
-+  // Node names all it compiles with one symbol. Blink's options are more, or
-+  // none.
++  // Node gives all it compiles kLength options. Blink gives five, or none.
 +  if (Environment::GetCurrent(context) == nullptr ||
 +      host_defined_options.IsEmpty() ||
 +      !host_defined_options->IsFixedArray()) {

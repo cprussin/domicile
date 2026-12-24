@@ -32,9 +32,10 @@ namespace domicile {
 class ElectronNodeEnvironment;
 
 // An Electron app window's preload, in the renderer. The browser sends the
-// preload before each navigation commits; this runs it in an isolated world
-// once the new document has its element, before any of the page's scripts,
-// with `require("electron")` giving it contextBridge and ipcRenderer. See
+// preload before each navigation commits; this runs it once the new document
+// has its element, before any of the page's scripts, in an isolated world or,
+// without context isolation, in the page's own, with `require("electron")`
+// giving it contextBridge and ipcRenderer. See
 // docs/architecture/ELECTRON-APPS.md.
 //
 // A window that isn't sandboxed has Node.js in its page instead: Node loads
