@@ -1,0 +1,86 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { css } from "../../styled-system/css";
+
+const Desk = dynamic(() => import("./Desk").then(({ Desk }) => Desk), {
+  ssr: false,
+});
+
+const PLAIN = "domicile-site:plain";
+/** Big enough for a desktop, with a mouse. */
+const ROOMY = "(min-width: 1024px) and (pointer: fine)";
+
+type Props = { chapters: readonly { slug: string; title: string }[] };
+
+/**
+ * The desk, over the plain page, on a big screen with a mouse unless the
+ * visitor left it before. The plain page stays for everyone else, and for
+ * search engines.
+ */
+export const DeskBoot = ({ chapters }: Props) => {
+  const [shown, setShown] = useState(false);
+  const here = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    setShown(
+      window.matchMedia(ROOMY).matches &&
+        window.localStorage.getItem(PLAIN) === null &&
+        !new URLSearchParams(window.location.search).has("plain"),
+    );
+  }, []);
+  useEffect(() => {
+    // The page under the desk is out of reach of the keyboard and screen
+    // readers while the desk is up.
+    const parent = here.current?.parentElement;
+    if (parent === null || parent === undefined) {
+      throw new Error("desk: no page to put the desk over");
+    } else {
+      for (const sibling of parent.children) {
+        if (sibling !== here.current) {
+          sibling.toggleAttribute("inert", shown);
+        }
+      }
+    }
+  }, [shown]);
+  // Manganese takes over the document (its global styles, the theme on
+  // `<html>`) and can't be unmounted, so the plain page comes back by reload.
+  const leave = useCallback(() => {
+    window.localStorage.setItem(PLAIN, "");
+    window.location.reload();
+  }, []);
+  const fail = useCallback(() => {
+    window.location.replace(`${window.location.pathname}?plain`);
+  }, []);
+  const enter = () => {
+    window.localStorage.removeItem(PLAIN);
+    setShown(true);
+  };
+  return (
+    <div ref={here}>
+      {shown ? (
+        <Desk chapters={chapters} onFail={fail} onLeave={leave} />
+      ) : (
+        <button className={enterStyles} onClick={enter} type="button">
+          Boot the desktop
+        </button>
+      )}
+    </div>
+  );
+};
+
+const enterStyles = css({
+  backgroundColor: "accent",
+  borderRadius: "full",
+  bottom: 6,
+  color: "background",
+  cursor: "pointer",
+  display: { base: "none", lg: "block" },
+  fontWeight: "semibold",
+  paddingBlock: 3,
+  paddingInline: 5,
+  position: "fixed",
+  right: 6,
+  zIndex: 40,
+});
