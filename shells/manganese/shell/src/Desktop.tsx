@@ -111,6 +111,7 @@ import { AimKind } from "@domicile-desktop/manganese-window-management/tiled/aim
 import type { NodeRef } from "@domicile-desktop/manganese-window-management/tree/path";
 import { unseenOf } from "@domicile-desktop/manganese-window-management/unseen";
 import { useClientIcons } from "@domicile-desktop/manganese-window-management/useClientIcons";
+import { useKeptTree } from "@domicile-desktop/manganese-window-management/useKeptTree";
 import {
   useAgentsOpenedWindows,
   useCapturedWindows,
@@ -270,6 +271,8 @@ export const Desktop = ({
   const launcherApps = useMemo(() => launcherAppsOf(inboxes), [inboxes]);
   const windows = useWindows(domicile, displays, floating, backgroundApps);
   const { act } = windows;
+  // Windows outlive this page: a reload, or the engine starting again.
+  useKeptTree(domicile, windows, act);
   const clientIcons = useClientIcons(
     domicile,
     // An app window draws its app's icon, when its app has one.
