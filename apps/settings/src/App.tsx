@@ -23,6 +23,7 @@ import {
 } from "./config-state";
 import type { Extensions } from "./extensions";
 import { FoundSetting } from "./found-setting";
+import { fillScreen, leaveFullscreen } from "./fullscreen";
 import type {
   ConfigOverride,
   SettingsFiles,
@@ -32,7 +33,14 @@ import type {
 import { Notice } from "./Notice";
 import { Page } from "./Page";
 import type { Place } from "./pages";
-import { PAGE_IDS, PAGES, PageId, placeAddressed, placeNamed } from "./pages";
+import {
+  namesSetup,
+  PAGE_IDS,
+  PAGES,
+  PageId,
+  placeAddressed,
+  placeNamed,
+} from "./pages";
 import { AdvancedPage } from "./pages/AdvancedPage";
 import { AgentsPage } from "./pages/AgentsPage";
 import { AppearancePage } from "./pages/AppearancePage";
@@ -52,6 +60,7 @@ import { SearchResults } from "./SearchResults";
 import { ShellOptionGroups } from "./ShellOptionGroups";
 import { Shortcuts } from "./Shortcuts";
 import { Sidebar } from "./Sidebar";
+import { Setup } from "./setup/Setup";
 import type { OptionGroup } from "./shell-options";
 import {
   groupsIn,
@@ -77,7 +86,15 @@ type Props = {
   extensions: Extensions;
   /** The time now, in epoch milliseconds. */
   clock?: () => number;
+  /** Closes the app's window. */
+  onClose?: () => void;
 };
+
+/** Where setup was opened from. */
+enum SetupFrom {
+  Address,
+  Settings,
+}
 
 /** What is open: a place, and the setting on it that a search found. */
 export type Opened = Place & {
@@ -88,7 +105,27 @@ export type Opened = Place & {
  * The Settings app: the sidebar, and the page it picks or what its search
  * finds. In a narrow window the two take turns.
  */
-export const App = ({ clock = Date.now, extensions, host }: Props) => {
+export const App = ({
+  clock = Date.now,
+  extensions,
+  host,
+  onClose = closeWindow,
+}: Props) => {
+  // The desktop opens the app on setup for someone new; Settings opens it over
+  // the page it is on.
+  const [setup, setSetup] = useState<SetupFrom | undefined>(() =>
+    namesSetup({ hash: location.hash, pathname: location.pathname })
+      ? SetupFrom.Address
+      : undefined,
+  );
+  const leaveSetup = useCallback(() => {
+    if (setup === SetupFrom.Address) {
+      onClose();
+    } else {
+      leaveFullscreen();
+      setSetup(undefined);
+    }
+  }, [setup, onClose]);
   const [toasts] = useState(createToastManager);
   // On the page its address names, by its hash or else its path, and on
   // another when the hash changes to name it.
@@ -125,6 +162,9 @@ export const App = ({ clock = Date.now, extensions, host }: Props) => {
       removeEventListener("hashchange", follow);
     };
   }, [openPlace]);
+  useEffect(() => {
+    document.title = setup === undefined ? "Settings" : "Welcome";
+  }, [setup]);
   // The code editors' unsaved edits, kept while another page is shown.
   const [drafts, setDrafts] = useState<Drafts>({});
   const { failure, files, write } = useSettingsFiles(host);
@@ -188,6 +228,23 @@ export const App = ({ clock = Date.now, extensions, host }: Props) => {
             overrides.set(path, value, valueAt(state.document, path)),
           temporary: editor.temporary,
         };
+
+  if (setup !== undefined) {
+    return (
+      <Toaster.Provider toastManager={toasts}>
+        {/* Nothing asks before the config says what is set already. */}
+        {state !== undefined && (
+          <Setup
+            editor={editor}
+            firstLogin={setup === SetupFrom.Address}
+            host={host}
+            onLeave={leaveSetup}
+          />
+        )}
+        <TextToaster label="Notifications" />
+      </Toaster.Provider>
+    );
+  }
 
   return (
     <Toaster.Provider toastManager={toasts}>
@@ -255,6 +312,10 @@ export const App = ({ clock = Date.now, extensions, host }: Props) => {
                     moreOptions={moreOptions}
                     onDrafts={setDrafts}
                     onPage={open}
+                    onSetup={() => {
+                      fillScreen();
+                      setSetup(SetupFrom.Settings);
+                    }}
                     onWrite={write}
                     page={page}
                     report={report}
@@ -291,6 +352,8 @@ type PageContentProps = {
   onDrafts: Dispatch<SetStateAction<Drafts>>;
   /** Opens another page. */
   onPage: (page: PageId) => void;
+  /** Runs setup again. */
+  onSetup: () => void;
   /** The time now, in epoch milliseconds. */
   clock: () => number;
 };
@@ -308,6 +371,7 @@ const PageContent = ({
   moreOptions,
   onDrafts,
   onPage,
+  onSetup,
   onWrite,
   page,
   report,
@@ -410,6 +474,7 @@ const PageContent = ({
           host={host}
           onDrafts={onDrafts}
           onPage={onPage}
+          onSetup={onSetup}
           onWrite={onWrite}
           report={report}
         />
@@ -473,6 +538,10 @@ const PageContent = ({
         <ShellPage {...opened} declared={declared} editor={ready} />
       ));
   }
+};
+
+const closeWindow = () => {
+  window.close();
 };
 
 /**

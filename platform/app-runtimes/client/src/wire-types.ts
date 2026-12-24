@@ -22,6 +22,18 @@ export type AppRequest =
       type: "read";
     }
   | {
+      type: "finish_setup";
+    }
+  | {
+      type: "fill_screen";
+    }
+  | {
+      type: "tour_offered";
+    }
+  | {
+      type: "start_tour";
+    }
+  | {
       file: Target;
       text: string;
       type: "write";

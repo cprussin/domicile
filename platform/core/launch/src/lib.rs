@@ -72,6 +72,7 @@ pub mod engine_log;
 pub mod engine_log_levels;
 pub mod engine_starts;
 pub mod environment;
+pub mod first_run;
 pub mod freeze;
 pub mod graphical_session;
 pub mod handshake;

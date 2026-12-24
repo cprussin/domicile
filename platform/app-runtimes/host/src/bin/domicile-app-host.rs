@@ -79,6 +79,7 @@ fn run() -> Result<(), String> {
         .into_iter()
         .map(|dir| dir.join("icons"))
         .collect();
+    let setup_pending = domicile_xdg::base_dirs::setup_pending(&env);
     // Read once, when an app first asks: the bus starts localed for it.
     let system_keyboard = LazyLock::new(|| {
         system_keyboard().unwrap_or_else(|why| {
@@ -112,6 +113,7 @@ fn run() -> Result<(), String> {
             icon_dirs: &icon_dirs,
             system_keyboard: &|| system_keyboard.clone(),
             cursor_dirs: &cursor_dirs,
+            setup_pending: setup_pending.as_deref(),
             // `domicile open`, beside this binary, picks the folder's handler.
             open: &|folder| {
                 let domicile = std::env::current_exe()

@@ -188,6 +188,15 @@ export const placeAddressed = ({
 }: Pick<Location, "hash" | "pathname">): Place | undefined =>
   placeNamed(hash) ?? placeCalled(pathname.replaceAll(/^\/+|\/+$/g, ""));
 
+/** Whether an address names setup, `#setup` or `domicile://settings/setup`. */
+export const namesSetup = ({
+  hash,
+  pathname,
+}: Pick<Location, "hash" | "pathname">): boolean =>
+  [hash.replace(/^#/, ""), pathname.replaceAll(/^\/+|\/+$/g, "")].some(
+    (name) => name.toLowerCase() === "setup",
+  );
+
 /** The place `name` names, in any case. */
 const placeCalled = (name: string): Place | undefined => {
   const lower = name.toLowerCase();

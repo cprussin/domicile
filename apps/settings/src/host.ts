@@ -235,6 +235,12 @@ export type InstalledThemes = Omit<Reply<"themes">, "type">;
 /** A theme: the name the config sets it by, and what it calls itself. */
 export type InstalledTheme = InstalledThemes["icons"][number];
 
+/** Another browser's profile, whose history setup can copy. */
+export type HistorySource = Pick<
+  Reply<"import_sources">["sources"][number],
+  "from" | "id" | "profile"
+>;
+
 /** What the app asks of the desktop. */
 export type SettingsHost = {
   read: () => Promise<SettingsFiles>;
@@ -347,6 +353,20 @@ export type SettingsHost = {
   exportLogs: (redact: boolean) => Promise<ExportedLogs>;
   /** Opens the Downloads folder Save logs writes to. */
   openDownloads: () => Promise<void>;
+  /** Setup was finished or skipped, so no login opens it again. */
+  finishSetup: () => Promise<void>;
+  /**
+   * Fills the screen with the focused window, on a shell with a command for
+   * it.
+   */
+  fillScreen: () => Promise<void>;
+  /** Whether the running shell has a tour. */
+  tourOffered: () => Promise<boolean>;
+  startTour: () => Promise<void>;
+  /** The other browsers' profiles on this computer. */
+  importSources: () => Promise<HistorySource[]>;
+  /** Copies `source`'s history here. Resolves with how many visits it added. */
+  importHistory: (source: string) => Promise<number>;
   /** Calls `listener` when a file changes on disk. Returns an unsubscribe. */
   onChange: (listener: () => void) => () => void;
 };
@@ -358,9 +378,12 @@ export type SettingsHost = {
 export const spawnedHost = (spawn: StartHost): SettingsHost => {
   const changes = new Set<() => void>();
   const { ask, start } = spawnedAppHost({
-    onEvent: () => {
-      for (const listener of changes) {
-        listener();
+    onEvent: (event) => {
+      // An import's progress is not a change to the settings.
+      if (event.type === "changed") {
+        for (const listener of changes) {
+          listener();
+        }
       }
     },
     spawn,
@@ -457,8 +480,25 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
         }),
       );
     },
+    fillScreen: async () => {
+      await ask({ type: "fill_screen" }, "done");
+    },
+    finishSetup: async () => {
+      await ask({ type: "finish_setup" }, "done");
+    },
     forgetAgent: async (agent) => {
       await ask({ agent, type: "forget_agent" }, "done");
+    },
+    importHistory: async (source) => {
+      const reply = await ask(
+        { source, type: "import_history" },
+        "imported_history",
+      );
+      return reply.added;
+    },
+    importSources: async () => {
+      const reply = await ask({ type: "import_sources" }, "import_sources");
+      return reply.sources;
     },
     loadUnpacked: async (directory) => {
       const reply = await ask(
@@ -576,12 +616,19 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
       const reply = await ask({ type: "site_privacy" }, "site_privacy");
       return reply.sites;
     },
+    startTour: async () => {
+      await ask({ type: "start_tour" }, "done");
+    },
     stopAgent: async (session) => {
       await ask({ session, type: "stop_agent" }, "done");
     },
     themes: async () => {
       const { cursors, icons } = await ask({ type: "themes" }, "themes");
       return { cursors, icons };
+    },
+    tourOffered: async () => {
+      const reply = await ask({ type: "tour_offered" }, "tour_offered");
+      return reply.offered;
     },
     uninstallExtension: async (extension) => {
       await ask({ extension, type: "uninstall_extension" }, "uninstalled");

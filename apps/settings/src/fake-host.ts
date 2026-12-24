@@ -9,6 +9,7 @@ import type {
   EngineFlag,
   EngineFlags,
   ExtensionSettings,
+  HistorySource,
   InstalledExtension,
   InstalledThemes,
   KnownAgents,
@@ -59,6 +60,10 @@ export type FakeHostState = {
   overrides?: ConfigOverride[] | undefined;
   /** Chromium's flags; none by default. */
   flags?: EngineFlags | undefined;
+  /** Other browsers' profiles; none by default. */
+  historySources?: HistorySource[] | undefined;
+  /** Whether the shell has a tour; it has none by default. */
+  tour?: boolean | undefined;
   /** The reason every write is refused, if any. */
   refuse?: string | undefined;
 };
@@ -96,6 +101,10 @@ export const fakeHost = (initial: FakeHostState) => {
   const retried = { times: 0 };
   /** Each Save logs, by whether it hid addresses and titles. */
   const exported: boolean[] = [];
+  /** What setup asked for, in order. */
+  const setupAsked: ("fill_screen" | "finish" | "tour")[] = [];
+  /** Each history source copied. */
+  const imported: string[] = [];
   /** How many times Downloads was opened. */
   const downloadsOpened = { times: 0 };
   const host: SettingsHost = {
@@ -171,6 +180,14 @@ export const fakeHost = (initial: FakeHostState) => {
       });
     },
     extensions: () => Promise.resolve(structuredClone(state.installed)),
+    fillScreen: () => {
+      setupAsked.push("fill_screen");
+      return Promise.resolve();
+    },
+    finishSetup: () => {
+      setupAsked.push("finish");
+      return Promise.resolve();
+    },
     forgetAgent: (agent) => {
       if (state.agents !== undefined) {
         state.agents = {
@@ -182,6 +199,16 @@ export const fakeHost = (initial: FakeHostState) => {
       }
       return Promise.resolve();
     },
+    importHistory: (source) => {
+      if (state.refuse === undefined) {
+        imported.push(source);
+        return Promise.resolve(1000);
+      } else {
+        return Promise.reject(new Error(state.refuse));
+      }
+    },
+    importSources: () =>
+      Promise.resolve(structuredClone(state.historySources ?? [])),
     // The folder holds one extension, which loads off in every profile.
     loadUnpacked: (directory) => {
       loaded.push(directory);
@@ -395,6 +422,10 @@ export const fakeHost = (initial: FakeHostState) => {
     sitePermissions: () => Promise.resolve(structuredClone(state.sites)),
     sitePrivacy: () =>
       Promise.resolve(structuredClone(state.sitePrivacy ?? [])),
+    startTour: () => {
+      setupAsked.push("tour");
+      return Promise.resolve();
+    },
     stopAgent: (session) => {
       if (state.agents !== undefined) {
         state.agents = {
@@ -410,6 +441,7 @@ export const fakeHost = (initial: FakeHostState) => {
       Promise.resolve(
         structuredClone(state.themes ?? { cursors: [], icons: [] }),
       ),
+    tourOffered: () => Promise.resolve(state.tour ?? false),
     uninstallExtension: (id) => {
       uninstalled.push(id);
       return Promise.resolve();
@@ -446,11 +478,13 @@ export const fakeHost = (initial: FakeHostState) => {
     downloadsOpened,
     exported,
     host,
+    imported,
     loaded,
     opened,
     pinned,
     restarted,
     retried,
+    setupAsked,
     state,
     switched,
     uninstalled,

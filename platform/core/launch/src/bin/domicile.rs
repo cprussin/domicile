@@ -33,7 +33,7 @@ use domicile_control::socket::{
 };
 use domicile_control::{ExportTo, Request, Response, SettingsFiles, EXPORT_WITHIN};
 use domicile_launch::agent_lending::{admit, forward_actions, DECIDING_WITHIN, STOPPED};
-use domicile_launch::app_entry::app_entry;
+use domicile_launch::app_entry::{app_entry, AppEntry};
 use domicile_launch::build_progress::{bar, heard, Heard as BuilderHeard, Step};
 use domicile_launch::cli::{invocation, CliError, Invocation, Listing, MonitorMode};
 use domicile_launch::command_socket::{
@@ -77,6 +77,7 @@ use domicile_launch::engine_log::EngineLog;
 use domicile_launch::engine_log_levels::{engine_levels, starting_switches};
 use domicile_launch::engine_starts::{flags_chosen, EngineStarts, Verdict, WITHOUT_FLAGS};
 use domicile_launch::environment::process_env;
+use domicile_launch::first_run::{opens_setup, Login};
 use domicile_launch::freeze::{watch, Part, Patience};
 use domicile_launch::graphical_session;
 use domicile_launch::heard::Heard;
@@ -135,7 +136,7 @@ use domicile_protocol::{
     focused_window, AgentReach, ChromeMessage, LogLevels, Theme, WatchTopic, WindowKind,
     ASKING_FOR_A_WINDOW,
 };
-use domicile_xdg::base_dirs::domicile_state;
+use domicile_xdg::base_dirs::{domicile_state, setup_pending};
 
 /// How long each startup milestone may take. A debug build on a loaded
 /// machine takes seconds.
@@ -2255,6 +2256,7 @@ fn desktop(
     // guess a location, so the user can always find and delete it.
     let kept = profile_directory(&env)
         .ok_or("nowhere to keep the engine's profile -- neither XDG_STATE_HOME nor HOME is set")?;
+    let ran_before = kept.exists();
     // Held for the whole run: two engines cannot share a profile.
     let profile = claim(&kept)
         .map_err(|why| format!("cannot claim a profile beside {}: {why}", kept.display()))?;
@@ -2316,6 +2318,14 @@ fn desktop(
     if agents_full_control {
         launcher_log::warn(FULL_CONTROL_WARNING);
     }
+
+    let setup = match setup_app(&binary, &config, shell.is_some(), &platform, ran_before) {
+        Ok(setup) => setup,
+        Err(why) => {
+            launcher_log::error(&format!("cannot open setup: {why}"));
+            None
+        }
+    };
 
     // With no config, the one Settings creates on the first change. The
     // compositor watches its directory, so that is made now.
@@ -2485,6 +2495,7 @@ fn desktop(
         kept_lock: &kept_lock,
         sink: &sink,
         up: &up,
+        setup: &Mutex::new(setup),
     };
     // The last desktop's compositor output, repeated if the run gives up.
     // Only the last, since each attempt usually fails the same way.
@@ -2573,6 +2584,8 @@ struct Desktop<'a> {
     /// What a desktop says when it is up, off a terminal; see
     /// `domicile_launch::startup`.
     up: &'a str,
+    /// Setup, for the first desktop of a run that opens it.
+    setup: &'a Mutex<Option<AppEntry>>,
 }
 
 /// Runs one desktop until it ends or one of its parts keeps failing.
@@ -2602,6 +2615,55 @@ fn one_desktop(desktop: &Desktop, said: &mut Option<String>) -> Attempt {
     attempt
 }
 
+/// The app that sets a new desktop up, if this login opens it.
+fn setup_app(
+    binary: &Path,
+    config: &ConfigFile,
+    names_shell: bool,
+    platform: &str,
+    ran_before: bool,
+) -> Result<Option<AppEntry>, String> {
+    let pending = setup_pending(&process_env).ok_or("there is no state directory")?;
+    let opens = opens_setup(&Login {
+        config,
+        names_shell,
+        platform,
+        ran_before,
+        pending: &pending,
+    })
+    .map_err(|why| format!("cannot use {}: {why}", pending.display()))?;
+    match opens {
+        true => {
+            let module = app_module(binary, "settings", &process_env, &|path| path.exists())
+                .map_err(|missing| missing.to_string())?;
+            app_entry(&module, Path::new("/")).map(Some)
+        }
+        false => Ok(None),
+    }
+}
+
+/// Opens setup, the first time a desktop of this run is up. One that restarts
+/// keeps its windows.
+fn open_setup(desktop: &Desktop) {
+    let setup = desktop
+        .setup
+        .lock()
+        .expect("nothing panics holding setup")
+        .take();
+    if let Some(app) = setup {
+        let opened = run_app(
+            &desktop.places.command,
+            &app.root,
+            &app.module,
+            Some("setup"),
+            ANSWER_WITHIN,
+        );
+        if let Err(why) = opened {
+            launcher_log::error(&format!("cannot open setup: {why}"));
+        }
+    }
+}
+
 /// Starts the engine, then the compositor, and restarts either one that dies
 /// under the other.
 fn up(desktop: &Desktop, heard: &Arc<Mutex<Heard>>) -> Result<(), Down> {
@@ -2621,6 +2683,7 @@ fn up(desktop: &Desktop, heard: &Arc<Mutex<Heard>>) -> Result<(), Down> {
         }
         false => println!("{}", desktop.up),
     }
+    open_setup(desktop);
 
     // Restart each part that dies; see `domicile_launch::restart`. `over`
     // records the exit that ended the desktop, because the loop's own result
