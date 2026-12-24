@@ -4217,6 +4217,29 @@ describe("screen cast", () => {
   });
 });
 
+describe("region selection from the keyboard", () => {
+  it("starts in the middle of the user's screen", async () => {
+    const host = new FakeHost();
+    render(
+      <DisplayProvider source={TWO_SCREENS}>
+        <PortalDialogs domicile={host.domicile} screen="right" />
+      </DisplayProvider>,
+    );
+    host.push([screenCast(false, MONITORS, true)]);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Select on screen" }),
+    );
+    await userEvent.keyboard("{Enter}");
+
+    expect(screen.getByRole("group", { name: "Selected area" })).toHaveStyle({
+      height: "540px",
+      left: "2400px",
+      top: "270px",
+      width: "960px",
+    });
+  });
+});
+
 describe("region selection motion", () => {
   loadStylesheets();
 

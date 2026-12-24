@@ -272,6 +272,7 @@ export const ScreenCastDialog = ({
             answer(Answer.Canceled());
           }}
           {...picker}
+          screen={screen}
         />
       )}
       <ModalDialog
