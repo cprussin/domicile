@@ -22,6 +22,10 @@ pub struct Arguments {
     /// Whether [`config`](Self::config) may be missing, which is the defaults
     /// until something creates it.
     pub config_may_come_later: bool,
+    /// Whether the desktop starts on the defaults when neither
+    /// [`config`](Self::config) nor [`kept_config`](Self::kept_config) loads,
+    /// instead of failing. See [`crate::last_config`].
+    pub config_may_not_load: bool,
     /// Socket for submitting client buffers to the forked engine instead of
     /// sending pixels to the chrome.
     ///
@@ -51,7 +55,7 @@ pub struct Arguments {
     /// that replaces this one after a crash. `None` keeps no record.
     pub launches: Option<PathBuf>,
     /// Where the last config the desktop took up is kept, for the compositor
-    /// that replaces this one after a crash. `None` keeps none.
+    /// that replaces this one after a crash, or at the next login. `None` keeps none.
     pub kept_config: Option<PathBuf>,
     /// The data directory, first on the clients' `XDG_DATA_DIRS`, where the
     /// config's `electron.apps` get the desktop entries that run them on the
@@ -97,6 +101,7 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
     let mut session = None;
     let mut config = None;
     let mut config_may_come_later = None;
+    let mut config_may_not_load = None;
     let mut engine_socket = None;
     let mut expect_a_page = None;
     let mut scope_clients = None;
@@ -126,6 +131,7 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
             SESSION => &mut session,
             CONFIG => &mut config,
             CONFIG_MAY_COME_LATER => &mut config_may_come_later,
+            CONFIG_MAY_NOT_LOAD => &mut config_may_not_load,
             ENGINE_SOCKET => &mut engine_socket,
             EXPECT_A_PAGE => &mut expect_a_page,
             SCOPE_CLIENTS => &mut scope_clients,
@@ -165,6 +171,10 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
             Some(value) => yes_or_no(CONFIG_MAY_COME_LATER, &value)?,
             None => false,
         },
+        config_may_not_load: match config_may_not_load {
+            Some(value) => yes_or_no(CONFIG_MAY_NOT_LOAD, &value)?,
+            None => false,
+        },
         engine_socket: engine_socket.map(PathBuf::from),
         expect_a_page: match expect_a_page {
             Some(value) => expected(&value)?,
@@ -198,6 +208,7 @@ const CHROME_SOCKET: &str = "--chrome-socket";
 const SESSION: &str = "--session";
 const CONFIG: &str = "--config";
 const CONFIG_MAY_COME_LATER: &str = "--config-may-come-later";
+const CONFIG_MAY_NOT_LOAD: &str = "--config-may-not-load";
 const ENGINE_SOCKET: &str = "--engine-socket";
 const EXPECT_A_PAGE: &str = "--expect-a-page";
 const SCOPE_CLIENTS: &str = "--scope-clients";

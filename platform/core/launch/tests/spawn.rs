@@ -6,8 +6,8 @@ use domicile_control::shell_origin::ShellOrigin;
 use domicile_launch::shell_path::{Shell, ShellFiles};
 use domicile_launch::spawn::{
     composite_on_the_cpu, compositor, engine, give_agents_full_control, let_the_config_come_later,
-    let_the_engine_open_links, let_the_engine_take_input, send_frames_in_memory,
-    the_engine_takes_input, Runtime,
+    let_the_config_not_load, let_the_engine_open_links, let_the_engine_take_input,
+    send_frames_in_memory, the_engine_takes_input, Runtime,
 };
 
 /// A built shell, split as `shell_path` returns it: the directory the engine
@@ -1044,6 +1044,27 @@ fn a_config_settings_creates_may_come_later() {
             "yes",
         ]
     );
+}
+
+#[test]
+fn a_config_the_launcher_can_tell_about_may_not_load() {
+    let config = Path::new("/home/me/.config/domicile/domicile.json");
+    let mut spawned = compositor(
+        Path::new("/b/domicile-compositor"),
+        Path::new("/l/engine"),
+        Path::new("/b/domicile-open-url"),
+        Path::new("/d/share"),
+        &runtime(),
+        Some(config),
+        false,
+        &|_| None,
+    );
+    assert!(!args_of(&spawned).contains(&"--config-may-not-load".to_string()));
+
+    let_the_config_not_load(&mut spawned);
+
+    let args = args_of(&spawned);
+    assert_eq!(args[args.len() - 2..], ["--config-may-not-load", "yes"]);
 }
 
 #[test]

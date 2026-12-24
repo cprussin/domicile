@@ -50,7 +50,8 @@ windows stay open.
 ```
 
 - `$schema` lets your editor complete and check it.
-- A mistake is logged, and the last good settings stay.
+- A mistake is logged, and the last good settings stay, also the next time you
+  log in. A notification then says what to fix.
 - `domicile check-config ~/.config/domicile/domicile.json` checks it.
 - If the file is read-only, as with home-manager, a change in Settings lasts
   until the desktop restarts or the file changes that setting. Settings marks

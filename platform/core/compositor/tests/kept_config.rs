@@ -1,5 +1,5 @@
-//! Tests that a compositor started after a crash runs on the last config the
-//! desktop took up when the config on disk has a mistake.
+//! Tests that a compositor started after a crash or at a login runs on the
+//! last config the desktop took up when the config on disk has a mistake.
 
 mod running;
 
@@ -51,6 +51,35 @@ fn an_unknown_layout_does_not_stop_the_next_compositor() {
     let next = Compositor::started_keeping_its_config(AN_UNKNOWN_LAYOUT, &kept);
 
     assert_eq!(clock(&mut next.chrome()), "12h");
+}
+
+#[test]
+fn a_first_login_with_a_mistake_starts_on_the_defaults() {
+    let directory = tempfile::tempdir().expect("a directory");
+    let kept = directory.path().join("last-config.json");
+
+    let compositor = Compositor::started_whatever_its_config(A_MISTAKE, &kept);
+
+    let mut chrome = compositor.chrome();
+    let compositor_took = std::fs::read_to_string(&kept).expect("it keeps the config it took");
+    assert_eq!(compositor_took, "{}");
+    compositor.reconfigure(A_12_HOUR_CLOCK);
+    chrome
+        .wait_for(|message| matches!(message, HostMessage::ShellConfig { options, .. } if options.contains("12h")))
+        .expect("the fixed config is taken up");
+}
+
+#[test]
+fn a_kept_config_that_does_not_load_gives_the_defaults_too() {
+    let directory = tempfile::tempdir().expect("a directory");
+    let kept = directory.path().join("last-config.json");
+    std::fs::write(&kept, A_MISTAKE).expect("the kept config is written");
+
+    let compositor = Compositor::started_whatever_its_config(AN_UNKNOWN_LAYOUT, &kept);
+
+    compositor.chrome();
+    let compositor_took = std::fs::read_to_string(&kept).expect("it keeps the config it took");
+    assert_eq!(compositor_took, "{}");
 }
 
 #[test]

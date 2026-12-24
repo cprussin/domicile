@@ -745,16 +745,16 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         false => None,
     };
 
-    // A config that will not load is fatal. Shells generate it, so a bad one
-    // means a broken shell, and falling back to defaults would hide that. Only
-    // a file Settings has yet to create may be missing. After a crash, the
-    // last config that worked stands in for one that will not load.
+    // The last config that worked stands in for one that will not load.
+    // Without one, that is fatal unless the launcher takes it on itself to
+    // tell the user. Only a file Settings has yet to create may be missing.
     let kept = arguments.kept_config.as_deref();
+    let or_defaults = arguments.config_may_not_load;
     let written = match &arguments.config {
         Some(path) if arguments.config_may_come_later => {
-            kept_config::or_kept(Written::load_if_there(path), kept)?
+            kept_config::or_kept(Written::load_if_there(path), kept, or_defaults)?
         }
-        Some(path) => kept_config::or_kept(Written::load(path), kept)?,
+        Some(path) => kept_config::or_kept(Written::load(path), kept, or_defaults)?,
         None => Written::default(),
     };
     let config = written.config().clone();

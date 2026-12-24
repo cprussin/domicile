@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::{Arc, Mutex, Once, OnceLock};
+use std::sync::{Arc, Mutex, Once, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use domicile_atspi::{self as accessibility, AtSpi, Element};
@@ -86,6 +86,7 @@ use domicile_launch::help::{command_help, error, overview, version_lines, with_u
 use domicile_launch::idle_inhibit::{exit_code, inhibit_idle};
 use domicile_launch::install_app::{data_home, install_app, Fetched};
 use domicile_launch::kept_lock::KeptLock;
+use domicile_launch::last_config::{last_config, passed_over};
 use domicile_launch::launcher_log;
 use domicile_launch::listing::{
     agents_table, bindings_table, displays_table, inputs_table, log_levels_table,
@@ -119,8 +120,8 @@ use domicile_launch::shims;
 use domicile_launch::software_compositing::{self, on_the_cpu};
 use domicile_launch::spawn::{
     composite_on_the_cpu, compositor, engine, give_agents_full_control, let_the_config_come_later,
-    let_the_engine_open_links, let_the_engine_take_input, send_frames_in_memory,
-    the_engine_takes_input, Runtime,
+    let_the_config_not_load, let_the_engine_open_links, let_the_engine_take_input,
+    send_frames_in_memory, the_engine_takes_input, Runtime,
 };
 use domicile_launch::splash::{lay_out, tell, the_page_ends, Progress, ENDED};
 use domicile_launch::startup::{self, at_home, built_in, done, heading, row, up_line, Chosen};
@@ -2207,6 +2208,22 @@ fn subscribed(topics: Vec<WatchTopic>) -> Result<ExitCode, String> {
     Ok(code)
 }
 
+/// Domicile's own shell, for a login whose config names one that does not
+/// build, as `why` says. `mistake` becomes what the desk says about it.
+///
+/// Without one in the install, `why` is the error.
+fn ours_instead(why: String, mistake: &mut Option<String>) -> Result<Shell, String> {
+    match wanted(DEFAULT_SHELL, None, None) {
+        Ok(Wanted::Ours(ours)) => {
+            *mistake = Some(format!(
+                "Its shell does not build, so the desktop started on Domicile's own:\n{why}"
+            ));
+            Ok(ours)
+        }
+        _ => Err(why),
+    }
+}
+
 /// Runs desktops on `shell`, restarting them while [`Policy`] allows.
 ///
 /// The config path is passed to the compositor without being read here, so
@@ -2225,17 +2242,37 @@ fn desktop(
         return Err(format!("config: {config}"));
     }
 
+    // One named with `--config` is refused instead: see `last_config`.
+    let last = match flag {
+        Some(_) => None,
+        None => last_config(&env),
+    };
+    // A mistake that keeps the config's module or shell out of the desktop,
+    // as the desk says it.
+    let mut mistake = None;
+
     let binary = std::env::current_exe().map_err(|why| format!("cannot find myself: {why}"))?;
     let (compositor_config, named) = match config.path() {
-        Some(path) if is_module(path) => (
-            Some(evaluated_json(&binary, path)?),
-            Some((path.display().to_string(), beside(path))),
-        ),
+        Some(path) if is_module(path) => match (evaluated_json(&binary, path), &last) {
+            (Ok(json), _) => (Some(json), Some((path.display().to_string(), beside(path)))),
+            (Err(why), Some(last)) => {
+                mistake = Some(format!(
+                    "The desktop started without it, and loads it once you fix it:\n{why}"
+                ));
+                (Some(last.clone()), None)
+            }
+            (Err(why), None) => return Err(why),
+        },
         Some(path) => (
             Some(path.to_path_buf()),
             match shell {
                 Some(_) => None,
-                None => shell_in(path)?.map(|named| (named, beside(path))),
+                None => match &last {
+                    // The desk says what the mistake is once it is up.
+                    Some(last) => shell_in(path).or_else(|_| shell_in(last)).unwrap_or(None),
+                    None => shell_in(path)?,
+                }
+                .map(|named| (named, beside(path))),
             },
         ),
         None => (None, None),
@@ -2249,7 +2286,11 @@ fn desktop(
     // desktops.
     let wanted = match (shell, named) {
         (Some(shell), _) => wanted(shell, env("DOMICILE_PAGE").as_deref(), None)?,
-        (None, Some((named, from))) => wanted(&named, None, Some(&from))?,
+        (None, Some((named, from))) => match (wanted(&named, None, Some(&from)), &last) {
+            (Ok(wanted), _) => wanted,
+            (Err(why), Some(_)) => Wanted::Ours(ours_instead(why, &mut mistake)?),
+            (Err(why), None) => return Err(why),
+        },
         (None, None) => wanted(DEFAULT_SHELL, None, None)?,
     };
 
@@ -2361,12 +2402,19 @@ fn desktop(
     };
 
     // A shell that builds quickly is built before anything starts, so a broken
-    // one starts nothing. A slower build continues behind the splash.
+    // one named at a terminal starts nothing, and the config's starts Domicile's
+    // own. A slower build continues behind the splash.
     let splash = runtime.join("splash");
     let (page, building) = match wanted {
         Wanted::Ready(page) | Wanted::Ours(page) => (page, None),
-        Wanted::Built(asked) => first_build(&binary, asked, &splash)?,
+        Wanted::Built(asked) => match first_build(&binary, asked, &splash) {
+            Err(why) if shell.is_none() && last.is_some() => {
+                (ours_instead(why, &mut mistake)?, None)
+            }
+            built => built?,
+        },
     };
+    let mistake = Mutex::new(mistake);
     let places = Runtime {
         broker: runtime.join("broker"),
         chrome_socket: runtime.join("chrome.sock"),
@@ -2378,7 +2426,9 @@ fn desktop(
         session: runtime.join("session.json"),
         electron_entries: runtime.join("share"),
         launches: runtime.join("launches.json"),
-        kept_config: runtime.join("kept-config.json"),
+        kept_config: last
+            .clone()
+            .unwrap_or_else(|| runtime.join("kept-config.json")),
         agents_full_control_ended: runtime.join("agents-full-control-ended"),
     };
     for (name, program) in shims::programs(&binary) {
@@ -2426,8 +2476,12 @@ fn desktop(
     let compositor_config = match (config.path(), compositor_config) {
         (Some(module_config), Some(evaluated)) if is_module(module_config) => {
             let stable = runtime.join("config.json");
-            std::fs::copy(&evaluated, &stable)
-                .map_err(|why| format!("cannot place the evaluated config: {why}"))?;
+            // The last config, which stands in for one that did not evaluate,
+            // is missing at a first login.
+            if evaluated.exists() {
+                std::fs::copy(&evaluated, &stable)
+                    .map_err(|why| format!("cannot place the evaluated config: {why}"))?;
+            }
             Some(stable)
         }
         (_, other) => other,
@@ -2482,6 +2536,8 @@ fn desktop(
         browser: &browser,
         components: &components,
         config: compositor_config.as_deref().or(to_create.as_deref()),
+        may_be_passed_over: last.as_ref().and(config.path()),
+        mistake: &mistake,
         config_may_come_later: to_create.is_some(),
         env: &env,
         places: &places,
@@ -2555,6 +2611,12 @@ struct Desktop<'a> {
     browser: &'a Path,
     components: &'a Components,
     config: Option<&'a Path>,
+    /// The user's file that `config` is or comes from, when a mistake in it
+    /// does not stop a login. See `domicile_launch::last_config`.
+    may_be_passed_over: Option<&'a Path>,
+    /// Why the desktop started without the config's module or shell, until the
+    /// desk has said so.
+    mistake: &'a Mutex<Option<String>>,
     /// Whether `config` is where Settings creates one, so may be missing.
     config_may_come_later: bool,
     env: &'a dyn Fn(&str) -> Option<String>,
@@ -2914,6 +2976,9 @@ fn start_a_compositor(
     if desktop.config_may_come_later {
         let_the_config_come_later(&mut spawn);
     }
+    if desktop.may_be_passed_over.is_some() {
+        let_the_config_not_load(&mut spawn);
+    }
     if desktop.on_the_cpu {
         send_frames_in_memory(&mut spawn);
     }
@@ -2979,6 +3044,22 @@ fn start_a_compositor(
             })?;
     }
     desktop.said.say(desktop.places);
+    if let (Some(written), Some(taken)) = (desktop.may_be_passed_over, desktop.config) {
+        let mistake = desktop
+            .mistake
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let why = mistake.or_else(|| {
+            passed_over(taken, &desktop.places.kept_config).map(|why| {
+                format!("The desktop is on the last settings that worked, until you fix it:\n{why}")
+            })
+        });
+        if let Some(why) = why {
+            launcher_log::error(&format!("{} has a mistake. {why}", written.display()));
+            say_on_the_desk(written, "has a mistake", &why);
+        }
+    }
     if std::io::stdout().is_terminal() {
         let display = format!(
             "WAYLAND_DISPLAY={}",
@@ -3545,21 +3626,21 @@ fn watching_the_config(
                     "{} did not reload, and the desk is as it was: {why}",
                     module_config.display()
                 ));
-                say_on_the_desk(&module_config, &why);
+                say_on_the_desk(&module_config, "did not reload", &why);
             }
         }
     })
 }
 
-/// Reports a failed reload as a notification, since the user is not watching
-/// the terminal.
-fn say_on_the_desk(config: &Path, why: &str) {
+/// Reports what is wrong with a config as a notification, since the user is
+/// not watching the terminal.
+fn say_on_the_desk(config: &Path, what: &str, why: &str) {
     let name = config
         .file_name()
         .unwrap_or(config.as_os_str())
         .to_string_lossy();
     let said = notification::session_bus()
-        .and_then(|bus| notification::notify(&bus, "", &format!("{name} did not reload"), why));
+        .and_then(|bus| notification::notify(&bus, "", &format!("{name} {what}"), why));
     if let Err(unsaid) = said {
         launcher_log::error(&format!("cannot say so on the desk: {unsaid}"));
     }
