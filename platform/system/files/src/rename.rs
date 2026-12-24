@@ -13,10 +13,7 @@ use crate::trouble::FilesError;
 /// Gives the item at `path` the name `name`, in the same folder, and says
 /// where it is. Fails with `AlreadyExists` when another item has it.
 pub fn rename(path: &Path, name: &str) -> std::result::Result<PathBuf, FilesError> {
-    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
-        return Err(FilesError::BadName(name.into()));
-    }
-    let to = path.with_file_name(name);
+    let to = path.with_file_name(file_name(name)?);
     match move_to_free(path, &to) {
         Err(why) if why.kind() == ErrorKind::AlreadyExists && same_item(path, &to)? => {
             fs::rename(path, &to)?;
@@ -24,6 +21,15 @@ pub fn rename(path: &Path, name: &str) -> std::result::Result<PathBuf, FilesErro
         moved => moved?,
     }
     Ok(to)
+}
+
+/// `name`, if an item can have it.
+pub fn file_name(name: &str) -> std::result::Result<&str, FilesError> {
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']) {
+        Err(FilesError::BadName(name.into()))
+    } else {
+        Ok(name)
+    }
 }
 
 /// Whether `one` and `other` are one item, whose names differ at most in

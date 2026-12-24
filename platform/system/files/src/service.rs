@@ -21,6 +21,7 @@ use crate::archive::{compress, extract};
 use crate::listing::{list, Listing};
 use crate::mounts::mounts;
 use crate::rename::rename;
+use crate::saving::{append, save};
 use crate::search::search;
 use crate::thumbnails::Thumbnails;
 use crate::transfer::{transfer, Manner, Transferred};
@@ -165,6 +166,17 @@ impl<Output: Write> Service<'_, Output> {
                 self.telling(|going| compress(&paths, &name, going))
             }
             FilesRequest::Extract { path } => self.telling(|going| extract(&path, going)),
+            FilesRequest::Save {
+                into,
+                name,
+                contents,
+            } => Ok(FilesReply::Saved {
+                path: save(&into, &name, &decoded(&contents)?)?,
+            }),
+            FilesRequest::Append { path, contents } => {
+                append(&path, &decoded(&contents)?)?;
+                Ok(FilesReply::Appended)
+            }
             FilesRequest::Search { folder, query } => self.search(&folder, &query),
             FilesRequest::Cancel { request } => {
                 self.under_way.cancel(request);
@@ -324,6 +336,13 @@ impl<Output: Write> Service<'_, Output> {
     }
 }
 
+/// What `contents` is base64 of.
+fn decoded(contents: &str) -> std::result::Result<Vec<u8>, FilesError> {
+    STANDARD
+        .decode(contents)
+        .map_err(|why| FilesError::Unread(why.to_string()))
+}
+
 /// This user's trashes, with the drives mounted now.
 fn trashes(home: &Path) -> Result<Trashes> {
     Ok(Trashes {
@@ -393,6 +412,23 @@ mod tests {
         let bytes = |field: &str| replies[0][field].as_u64().expect("a size");
         assert!(bytes("total") > 0);
         assert!(bytes("free") <= bytes("total"));
+    }
+
+    #[test]
+    fn a_file_is_saved_in_parts() {
+        let folder = tempdir().expect("a folder");
+        let path = folder.path().join("a.txt");
+        assert_eq!(
+            replies(&[
+                json!({"id": 1, "type": "save", "into": folder.path(), "name": "a.txt", "contents": "b25l"})
+            ]),
+            [json!({"id": 1, "type": "saved", "path": path})]
+        );
+        assert_eq!(
+            replies(&[json!({"id": 2, "type": "append", "path": path, "contents": "dHdv"})]),
+            [json!({"id": 2, "type": "appended"})]
+        );
+        assert_eq!(std::fs::read(&path).expect("the file"), b"onetwo");
     }
 
     #[test]

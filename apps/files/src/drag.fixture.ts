@@ -30,6 +30,24 @@ export const drag = (from: Element, to: Element, ctrlKey = false) => {
   expect(to.hasAttribute("data-dropping")).toBe(false);
 };
 
+/** Holds dragged files over each of `over` in turn. */
+export const dragThrough = (over: readonly Element[]) => {
+  const dataTransfer = { ...dragData(), types: ["Files"] };
+  for (const each of over) {
+    fireEvent.dragOver(each, { dataTransfer });
+  }
+};
+
+/** Drops `files` from another app on `to`, and says whether it took them. */
+export const dropFiles = (to: Element, files: readonly File[]): boolean => {
+  const dataTransfer = { ...dragData(), files, types: ["Files"] };
+  fireEvent.dragOver(to, { dataTransfer });
+  const takes = to.hasAttribute("data-dropping");
+  fireEvent.drop(to, { dataTransfer });
+  expect(to.hasAttribute("data-dropping")).toBe(false);
+  return takes;
+};
+
 /** Drags the pinned folder `from` onto `to`. */
 export const dragPin = (from: Element, to: Element) => {
   const dataTransfer = dragData();

@@ -3,7 +3,7 @@ import { RefusedError } from "@domicile-desktop/app-host-client/framed-client";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import { screen, waitFor, within } from "@testing-library/react";
 
-import { drag } from "./drag.fixture";
+import { drag, dragThrough, dropFiles } from "./drag.fixture";
 import { listed, option, options, picked, renderApp } from "./fake-app";
 import { item } from "./fake-files";
 
@@ -177,6 +177,14 @@ describe("moving and copying", () => {
     await listed("Pictures", "alps.jpg", "notes.txt");
   });
 
+  it("marks only the innermost place files are over", async () => {
+    await rendered();
+    const folder = await option("Pictures");
+    dragThrough([screen.getByRole("listbox"), folder]);
+    expect(document.querySelectorAll("[data-dropping]")).toHaveLength(1);
+    expect(folder).toHaveAttribute("data-dropping");
+  });
+
   it("copies with Ctrl, and trashes what is dropped on the trash", async () => {
     const app = await rendered();
     drag(await option("alps.jpg"), await option("Pictures"), true);
@@ -189,6 +197,20 @@ describe("moving and copying", () => {
       screen.getByRole("button", { name: "Trash" }),
     );
     await listed("Pictures", "alps.jpg");
+  });
+
+  it("saves a picture dropped from a web page, and undoes it", async () => {
+    const app = await rendered();
+    const cat = new File(["cat"], "cat.png");
+    expect(dropFiles(await option("Pictures"), [cat])).toBe(true);
+    await screen.findByText("cat.png saved to Pictures");
+    expect(await namesIn(app, "/home/me/Pictures")).toContain("cat.png");
+    await undo(app.user);
+    await waitFor(async () => {
+      expect(await namesIn(app, "/home/me/Pictures")).not.toContain("cat.png");
+    });
+    const trash = screen.getByRole("button", { name: "Trash" });
+    expect(dropFiles(trash, [cat])).toBe(false);
   });
 
   it("pastes what was cut in another folder, once", async () => {

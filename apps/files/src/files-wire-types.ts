@@ -56,6 +56,17 @@ export type FilesRequest =
       type: "extract";
     }
   | {
+      contents: string;
+      into: string;
+      name: string;
+      type: "save";
+    }
+  | {
+      contents: string;
+      path: string;
+      type: "append";
+    }
+  | {
       folder: string;
       query: Query;
       type: "search";

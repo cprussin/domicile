@@ -69,6 +69,9 @@ export type Trash = {
   unnamed: number;
 };
 
+/** A file on no drive yet, such as a picture from a web page. */
+export type Contents = Pick<File, "name" | "size" | "slice">;
+
 /** Bytes on a drive. */
 export type Space = { free: number; total: number };
 
@@ -133,6 +136,11 @@ export type FilesService = {
   putBack: (paths: readonly string[]) => Promise<Moved>;
   /** Gives an item a new name in its folder, and gives its new path. */
   rename: (path: string, name: string) => Promise<string>;
+  /**
+   * Makes a file of `contents` in the folder `into`, named as it is or by
+   * another name when that is taken, and gives its path.
+   */
+  save: (into: string, contents: Contents) => Promise<string>;
   /** Looks in `folder` and every folder in it, giving finds as they come. */
   search: (
     folder: string,
@@ -218,6 +226,34 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
     putBack: (paths) => ask({ paths, type: "put_back" }, "moved"),
     rename: async (path, name) =>
       (await ask({ name, path, type: "rename" }, "renamed")).path,
+    save: async (into, contents) => {
+      const { path } = await ask(
+        {
+          contents: await base64Of(contents.slice(0, PART)),
+          into,
+          name: contents.name,
+          type: "save",
+        },
+        "saved",
+      );
+      try {
+        for (let at = PART; at < contents.size; at += PART) {
+          await ask(
+            {
+              contents: await base64Of(contents.slice(at, at + PART)),
+              path,
+              type: "append",
+            },
+            "appended",
+          );
+        }
+      } catch (error) {
+        // Half a file is no use.
+        await ask({ paths: [path], type: "delete" }, "deleted");
+        throw error;
+      }
+      return path;
+    },
     search: (folder, query, onFound) => {
       const { id, reply } = send({ folder, query, type: "search" });
       searches.set(id, onFound);
@@ -251,6 +287,12 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
     trash: (paths, at) => ask({ at, paths, type: "trash" }, "moved"),
   };
 };
+
+/** How much of a file one message holds, in bytes: 16 MiB is the most it can. */
+const PART = 8 * 1024 * 1024;
+
+const base64Of = async (part: Blob): Promise<string> =>
+  new Uint8Array(await part.arrayBuffer()).toBase64();
 
 /** Why the service refused, or `undefined` for any other error. */
 export const troubleOf = (error: unknown): Trouble | undefined => {

@@ -192,6 +192,35 @@
           ]
         },
         {
+          "description": "The file was made, and is here.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "saved"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "appended"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "folders": {
@@ -586,6 +615,52 @@
           "required": [
             "type",
             "path"
+          ]
+        },
+        {
+          "description": "Makes a file called `name` in the folder `into` of `contents`, in\nbase64. It gets a new name when another item has it.",
+          "type": "object",
+          "properties": {
+            "contents": {
+              "type": "string"
+            },
+            "into": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "save"
+            }
+          },
+          "required": [
+            "type",
+            "into",
+            "name",
+            "contents"
+          ]
+        },
+        {
+          "description": "Adds `contents`, in base64, to the end of the file at `path`: the rest\nof one too large for a message.",
+          "type": "object",
+          "properties": {
+            "contents": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "append"
+            }
+          },
+          "required": [
+            "type",
+            "path",
+            "contents"
           ]
         },
         {

@@ -19,8 +19,7 @@ import type { Carried } from "./drag";
 import { carry as carryIn } from "./drag";
 import type { Drive, Drives } from "./drives";
 import { isBusy } from "./drives";
-import type { Dropped } from "./drop-props";
-import { DROPPING, takingIn } from "./drop-props";
+import { DROPPING, Dropped, DroppedKind, takingIn } from "./drop-props";
 import { Caret } from "./EntryName";
 import type { Entry } from "./entry";
 import { EntryKind, Sort, sorted, visible, zipNameOf } from "./entry";
@@ -246,18 +245,34 @@ export const App = ({
 
   /** Puts files in a place. */
   const drop = useCallback(
-    (place: Place, { cut, paths }: Dropped) => {
+    (place: Place, dropped: Dropped) => {
       switch (place.kind) {
         case PlaceKind.Folder: {
-          arrange.transfer(
-            (cut ?? staysOnDrive(paths, place.path, roots)) ? "move" : "copy",
-            paths,
-            place.path,
-          );
+          switch (dropped.kind) {
+            case DroppedKind.Contents: {
+              arrange.save(dropped.files, place.path);
+              break;
+            }
+            case DroppedKind.Paths: {
+              const { cut, paths } = dropped;
+              arrange.transfer(
+                (cut ?? staysOnDrive(paths, place.path, roots))
+                  ? "move"
+                  : "copy",
+                paths,
+                place.path,
+              );
+              break;
+            }
+          }
           break;
         }
         case PlaceKind.Trash: {
-          arrange.trash(paths);
+          if (dropped.kind === DroppedKind.Contents) {
+            throw new Error("the trash takes only files on a drive");
+          } else {
+            arrange.trash(dropped.paths);
+          }
           break;
         }
         case PlaceKind.Recent: {
@@ -269,7 +284,7 @@ export const App = ({
   );
   const paste = (carried: Carried, folder = shownFolder) => {
     if (folder !== undefined) {
-      drop(Place.Folder(folder), carried);
+      drop(Place.Folder(folder), Dropped.Paths(carried.cut, carried.paths));
       // What was cut is not there to paste again.
       if (carried.cut) {
         clip.write(undefined);

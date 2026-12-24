@@ -13,6 +13,7 @@ pub mod office;
 pub mod pdf;
 pub mod removing;
 pub mod rename;
+pub mod saving;
 pub mod search;
 pub mod service;
 #[cfg(test)]

@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import type { Arranged, Arranging, Rename, Undo } from "./arrange";
 import { arranger, joined, localTime } from "./arrange";
 import type {
+  Contents,
   Failure,
   FilesService,
   OnProgress,
@@ -15,7 +16,7 @@ import type { Crumb } from "./place";
 import { folderNameOf, nameOf, parentOf } from "./place";
 import { ClashAnswer, Question } from "./question";
 import { reasonOf } from "./trouble";
-import { countOf, subjectAt } from "./words";
+import { countOf, subjectAt, subjectOf } from "./words";
 
 /** How long a toast stays, longer when it offers Undo. */
 const TOAST_MS = 6000;
@@ -47,6 +48,8 @@ export type Arrange = {
   rename: (path: string, name: string) => void;
   /** Renames many, undone as one. */
   renameAll: (renames: readonly Rename[]) => void;
+  /** Makes files of `contents`, such as a picture from a web page. */
+  save: (contents: readonly Contents[], into: string) => void;
   /** Moves or copies files into a folder: none already there are moved. */
   transfer: (
     type: Transfer["type"],
@@ -450,6 +453,17 @@ const arrangeWith = ({
           subjectAt(renames.map(({ path }) => path)),
           () => arranging.renameAll(renames),
           ({ paths }) => `${countOf(paths.length)} renamed`,
+        ),
+      );
+    },
+    save: (contents, into) => {
+      doing(() =>
+        change(
+          "save",
+          subjectOf(contents.map(({ name }) => name)),
+          () => arranging.save(contents, into),
+          ({ paths }) =>
+            `${subjectAt(paths)} saved to ${folderNameOf(into, roots)}`,
         ),
       );
     },

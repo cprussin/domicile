@@ -16,6 +16,8 @@ domicile open --app .vite/app/files.js
 - Files are cut and copied between its windows only: other apps get their paths
   as text. Dragged ones reach any app
   ([how](/docs/architecture/APP-MODULES.md#dragging-files)).
+- A picture dragged from a web page is saved where it is dropped. Its bytes go
+  to the service in parts, as a message holds 16 MiB.
 - Vim-style keys are always on: they are letters that did nothing before, and
   what they change can be undone. They go by the character typed, so they are
   the same on every layout. There are no registers or macros.

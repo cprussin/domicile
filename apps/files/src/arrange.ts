@@ -7,6 +7,7 @@ import type { Folders } from "@domicile-desktop/sdk-component-library/folders";
 import { pathIn } from "@domicile-desktop/sdk-component-library/path-in";
 
 import type {
+  Contents,
   Failure,
   FilesService,
   Move,
@@ -48,6 +49,8 @@ export type Arranger = {
   rename: (path: string, name: string) => Promise<Arranged>;
   /** Gives each a new name, and tells of those it could not. */
   renameAll: (renames: readonly Rename[]) => Promise<Arranged>;
+  /** Makes files of `contents` in the folder `into`. */
+  save: (contents: readonly Contents[], into: string) => Promise<Arranged>;
   transfer: (transfer: Transfer, onProgress: OnProgress) => Arranging;
   trash: (paths: readonly string[]) => Promise<Arranged>;
 };
@@ -61,7 +64,13 @@ type Options = {
   folders: Pick<Folders, "create">;
   service: Pick<
     FilesService,
-    "compress" | "extract" | "putBack" | "rename" | "transfer" | "trash"
+    | "compress"
+    | "extract"
+    | "putBack"
+    | "rename"
+    | "save"
+    | "transfer"
+    | "trash"
   >;
 };
 
@@ -147,19 +156,21 @@ export const arranger = ({ clock, folders, service }: Options): Arranger => {
     renameAll: async (renames) => {
       const done: Arranged[] = [];
       for (const { name, path } of outOfTheWay(renames)) {
+        done.push(await rename(path, name).catch(failedAt(path)));
+      }
+      return joined(done);
+    },
+    save: async (contents, into) => {
+      const done: Arranged[] = [];
+      for (const each of contents) {
         done.push(
-          await rename(path, name).catch(
-            (error: unknown): Arranged => ({
-              failed: [
-                {
-                  path,
-                  trouble: troubleOf(error) ?? "other",
-                  why: String(error),
-                },
-              ],
-              paths: [],
-              undo: undefined,
+          await service.save(into, each).then(
+            (path) => ({
+              failed: [],
+              paths: [path],
+              undo: async () => (await trash([path])).failed,
             }),
+            failedAt(pathIn(into, each.name)),
           ),
         );
       }
@@ -195,6 +206,17 @@ const arranged = (
   paths: moved.map(({ to }) => to),
   undo: moved.length === 0 ? undefined : undo(moved),
 });
+
+/** What came of not doing something to the item at `path`. */
+const failedAt =
+  (path: string) =>
+  (error: unknown): Arranged => ({
+    failed: [
+      { path, trouble: troubleOf(error) ?? "other", why: String(error) },
+    ],
+    paths: [],
+    undo: undefined,
+  });
 
 /** All of `parts` as one, undone last first. */
 export const joined = (parts: readonly Arranged[]): Arranged => {

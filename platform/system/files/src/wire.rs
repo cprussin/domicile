@@ -40,6 +40,16 @@ pub enum FilesRequest {
     /// [`FilesEvent::Progress`]: one item as it is, more in a folder with the
     /// zip's name.
     Extract { path: PathBuf },
+    /// Makes a file called `name` in the folder `into` of `contents`, in
+    /// base64. It gets a new name when another item has it.
+    Save {
+        into: PathBuf,
+        name: String,
+        contents: String,
+    },
+    /// Adds `contents`, in base64, to the end of the file at `path`: the rest
+    /// of one too large for a message.
+    Append { path: PathBuf, contents: String },
     /// Finds what matches `query` in `folder` and every folder in it. Each
     /// [`FilesEvent::Found`] holds some, names before contents.
     Search { folder: PathBuf, query: Query },
@@ -115,6 +125,11 @@ pub enum FilesReply {
     Renamed {
         path: PathBuf,
     },
+    /// The file was made, and is here.
+    Saved {
+        path: PathBuf,
+    },
+    Appended,
     Trash {
         /// In no order.
         items: Vec<TrashedItem>,

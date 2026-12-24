@@ -58,6 +58,12 @@ const arranging = (
         asked.push(["rename", path, name]);
         return Promise.resolve(`/f/${name}`);
       },
+      save: (folder, { name }) => {
+        asked.push(["save", folder, name]);
+        return taken.includes(name)
+          ? Promise.reject(new Error("no room"))
+          : Promise.resolve(`${folder}/${name}`);
+      },
       transfer: ({ into: folder, paths, type }: Transfer) => {
         asked.push([type, folder, ...paths]);
         const first = !started;
@@ -211,6 +217,19 @@ describe(arranger, () => {
     const { paths, undo } = await arrange.rename("/f/a", "b");
     expect(paths).toEqual(["/f/b"]);
     expect(await undone(undo)).toEqual([["rename", "/f/b", "a"]]);
+  });
+
+  it("saves files from another app, tells of those it could not, and undoes it", async () => {
+    const { arrange, undone } = arranging(["b"]);
+    const { failed, paths, undo } = await arrange.save(
+      [new File([], "a"), new File([], "b")],
+      "/f",
+    );
+    expect(paths).toEqual(["/f/a"]);
+    expect(failed).toMatchObject([{ path: "/f/b", trouble: "other" }]);
+    expect(await undone(undo)).toEqual([
+      ["trash", "2026-12-22T21:05:09", "/f/a"],
+    ]);
   });
 
   it("makes a folder with a free name", async () => {

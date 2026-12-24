@@ -119,6 +119,13 @@ export const filesReplySchema = z.union([
     type: z.literal("renamed"),
   }),
   z.object({
+    path: z.string(),
+    type: z.literal("saved"),
+  }),
+  z.object({
+    type: z.literal("appended"),
+  }),
+  z.object({
     folders: z.array(z.string()),
     items: z.array(trashedItemSchema),
     type: z.literal("trash"),

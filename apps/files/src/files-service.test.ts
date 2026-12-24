@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { settled, started } from "@domicile-desktop/app-host-client/fake";
+import { waitFor } from "@testing-library/react";
 
 import type { FilesService } from "./files-service";
 import { spawnedFilesService, troubleOf } from "./files-service";
@@ -146,6 +147,59 @@ describe(spawnedFilesService, () => {
     hosts[0]?.answer({ id: 2, type: "thumbnail_kept" });
     expect(await asked.found).toEqual({ changed: 7, picture: undefined });
     await asked.kept;
+  });
+
+  it("saves a large file in parts", async () => {
+    const part = 8 * 1024 * 1024;
+    const file = new File([new Uint8Array(part), "end"], "a.png");
+    const { asked, hosts } = await asking((service) =>
+      service.save("/f", file),
+    );
+    await waitFor(() => {
+      expect(hosts[0]?.sent).toHaveLength(1);
+    });
+    expect(hosts[0]?.sent[0]).toMatchObject({
+      into: "/f",
+      name: "a.png",
+      type: "save",
+    });
+    hosts[0]?.answer({ id: 1, path: "/f/a (2).png", type: "saved" });
+    await waitFor(() => {
+      expect(hosts[0]?.sent).toHaveLength(2);
+    });
+    expect(hosts[0]?.sent[1]).toEqual({
+      contents: "ZW5k",
+      id: 2,
+      path: "/f/a (2).png",
+      type: "append",
+    });
+    hosts[0]?.answer({ id: 2, type: "appended" });
+    expect(await asked).toBe("/f/a (2).png");
+  });
+
+  it("deletes the half of a file it could not save the rest of", async () => {
+    const file = new File([new Uint8Array(8 * 1024 * 1024 + 1)], "a.png");
+    const { asked, hosts } = await asking((service) =>
+      service.save("/f", file),
+    );
+    const sent = async (count: number) => {
+      await waitFor(() => {
+        expect(hosts[0]?.sent).toHaveLength(count);
+      });
+    };
+    await sent(1);
+    hosts[0]?.answer({ id: 1, path: "/f/a.png", type: "saved" });
+    await sent(2);
+    hosts[0]?.answer({ id: 2, trouble: "no_room", type: "refused", why: "" });
+    await sent(3);
+    expect(hosts[0]?.sent[2]).toEqual({
+      id: 3,
+      paths: ["/f/a.png"],
+      type: "delete",
+    });
+    hosts[0]?.answer({ failed: [], id: 3, type: "deleted" });
+    const error: unknown = await asked.catch((cause: unknown) => cause);
+    expect(troubleOf(error)).toBe("no_room");
   });
 
   it("says why it was refused", async () => {

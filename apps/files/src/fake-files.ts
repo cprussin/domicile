@@ -58,6 +58,7 @@ export const fakeService = (
   openers: () => Promise.resolve({ apps: [], known: false }),
   putBack: refuse,
   rename: refuse,
+  save: refuse,
   search: (folder, { changed_since_ms, endings, text }, onFound) => {
     onFound(
       Object.entries(tree)
@@ -182,6 +183,11 @@ export const fakeDrive = (tree: Tree) => {
         putting(to, taking(path));
         return changed(to);
       }
+    },
+    save: (into, { name, size }) => {
+      const to = `${into}/${name}`;
+      putting(to, item(name, { size }));
+      return changed(to);
     },
     search: (folder, query, onFound) =>
       fakeService(Object.fromEntries(held)).search(folder, query, onFound),
