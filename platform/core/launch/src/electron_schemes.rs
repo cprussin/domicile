@@ -117,7 +117,7 @@ pub const KNOWN: &str = r#"{
   ],
   "@ant/desktop": [
     { "scheme": "app", "privileges": ["standard", "secure", "supportFetchAPI"] },
-    { "scheme": "claude-mcp-app", "privileges": ["standard", "secure"] },
+    { "scheme": "claude-mcp-app", "privileges": ["standard", "secure", "corsEnabled", "supportFetchAPI"] },
     { "scheme": "claude-media", "privileges": ["standard", "secure", "bypassCSP"] },
     { "scheme": "claude-preview", "privileges": ["standard", "secure", "supportFetchAPI"] },
     { "scheme": "claude-simulator", "privileges": ["standard", "secure", "bypassCSP", "corsEnabled", "supportFetchAPI"] },
