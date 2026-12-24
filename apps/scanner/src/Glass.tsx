@@ -59,7 +59,7 @@ type Drag = ReturnType<(typeof Drag)[keyof typeof Drag]>;
 /**
  * The scanner's glass, with a box round each page or picture that will be
  * scanned. A drag on the glass draws a box; its middle moves it and its edges
- * size it.
+ * size it. So do the arrow keys, alone and with Ctrl.
  */
 export const Glass = ({
   boxes,
@@ -131,7 +131,12 @@ export const Glass = ({
     if (by !== undefined) {
       event.preventDefault();
       const step = event.shiftKey ? 10 : 1;
-      replace(movedBox(box, { x: by.x * step, y: by.y * step }, glass));
+      const far = { x: by.x * step, y: by.y * step };
+      replace(
+        event.ctrlKey
+          ? resizedBox(box, FAR_CORNER, far, glass)
+          : movedBox(box, far, glass),
+      );
     } else if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
       onDraw(boxes.filter(({ id }) => id !== box.id));
@@ -181,6 +186,7 @@ export const Glass = ({
         {lamp === undefined &&
           boxes.map((box, index) => (
             <button
+              aria-description="Arrow keys move it. With Ctrl they size it, and with Shift they go further."
               aria-label={`Box ${String(index + 1)}`}
               aria-pressed={box.id === selected?.id}
               className={boxStyles}
@@ -312,6 +318,9 @@ const placeOf = (region: Region, glass: Size) => ({
 const cursorOf = ({ x, y }: Grip): string =>
   `${["n", "", "s"][y + 1] ?? ""}${["w", "", "e"][x + 1] ?? ""}-resize`;
 
+/** The corner the keyboard sizes a box by. */
+const FAR_CORNER: Grip = { x: 1, y: 1 };
+
 const GRIPS: readonly Grip[] = [
   { x: -1, y: -1 },
   { x: 0, y: -1 },
@@ -387,11 +396,12 @@ const pictureStyles = css({
   pointerEvents: "none",
 });
 
-// Over the picture, whose edges it follows.
+// Over the picture, whose edges it follows. The focus ring is inside, as the
+// glass would cut off one round a box that fills it.
 const edgeStyles = css({
   ":focus-visible > &": {
     outline: "{spacing.0.5} solid {colors.accent}",
-    outlineOffset: 0.5,
+    outlineOffset: -1.5,
   },
   "[aria-pressed=true] > &": {
     boxShadow: "inset 0 0 0 {spacing.0.5} {colors.accent}",

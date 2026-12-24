@@ -1,5 +1,5 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { css } from "../styled-system/css";
 import { flex } from "../styled-system/patterns";
@@ -14,6 +14,7 @@ import { shownSize } from "./page-cuts";
 import type { PageFiles } from "./page-files";
 import type { PageMaker } from "./scanner-service";
 import type { Units } from "./settings";
+import { isFocusLost } from "./useKeptFocus";
 
 const MM_PER_INCH = 25.4;
 
@@ -73,9 +74,20 @@ export const CropView = ({
           },
     [page, path, sheet],
   );
+  const room = useRef<HTMLDivElement>(null);
+  // The box takes focus once it is drawn, unless it went elsewhere meanwhile.
+  useEffect(() => {
+    room.current?.focus();
+  }, []);
+  const isDrawn = preview !== undefined;
+  useEffect(() => {
+    if (isDrawn && (isFocusLost() || document.activeElement === room.current)) {
+      room.current?.querySelector("button")?.focus();
+    }
+  }, [isDrawn]);
   return (
     <>
-      <div className={roomStyles}>
+      <div className={roomStyles} ref={room} tabIndex={-1}>
         {preview !== undefined && (
           <Glass
             boxes={[box]}
@@ -130,6 +142,7 @@ const roomStyles = flex({
   direction: "column",
   flex: "1 1 0",
   minBlockSize: 60,
+  outline: "none",
 });
 
 const footStyles = flex({

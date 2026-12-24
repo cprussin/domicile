@@ -1,7 +1,7 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { Input } from "@domicile-desktop/sdk-component-library/Input";
 import { Select } from "@domicile-desktop/sdk-component-library/Select";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import { css } from "../styled-system/css";
 import { flex, grid } from "../styled-system/patterns";
@@ -29,6 +29,7 @@ import type { Device, ScannerOption, ScannerService } from "./scanner-service";
 import { PLAIN_LEVELS } from "./settings";
 import type { Color } from "./tone-picker";
 import { pickedLevels } from "./tone-picker";
+import { findHeading, useKeptFocus } from "./useKeptFocus";
 import { previewRecipe, usePreviewPictures } from "./usePreviewPictures";
 import type { Busy, ScanSession } from "./useScanSession";
 import { BusyKind } from "./useScanSession";
@@ -76,6 +77,7 @@ export const ScanView = ({
   session,
 }: Props) => {
   const { boxes, busy, fail, options, preview, selected, settings } = session;
+  useKeptFocus([session.changed], findHeading);
   const [zoomed, setZoomed] = useState(false);
   const [picking, setPicking] = useState<Picking>();
   const [copied, setCopied] = useState(false);
@@ -204,7 +206,9 @@ export const ScanView = ({
       </nav>
       <main className={mainStyles}>
         <header className={headStyles}>
-          <h1 className={titleStyles}>{session.preset.name}</h1>
+          <h1 className={titleStyles} tabIndex={-1}>
+            {session.preset.name}
+          </h1>
           {session.changed && (
             <SavePreset
               onReset={() => {
@@ -353,6 +357,7 @@ export const ScanView = ({
         )}
         <Button
           disabled={!idle && !turning}
+          focusableWhenDisabled
           onClick={turning ? session.resume : onScan}
           size="lg"
           variant="accent"
@@ -429,6 +434,8 @@ type SaveProps = { onReset: () => void; onSave: (name: string) => void };
 /** Keeps changed settings as a preset, or puts them back. */
 const SavePreset = ({ onReset, onSave }: SaveProps) => {
   const [name, setName] = useState<string>();
+  const save = useRef<HTMLButtonElement>(null);
+  useKeptFocus([name === undefined], () => save.current);
   return name === undefined ? (
     <div className={saveStyles}>
       <Button onClick={onReset} size="sm" variant="ghost">
@@ -438,6 +445,7 @@ const SavePreset = ({ onReset, onSave }: SaveProps) => {
         onClick={() => {
           setName("");
         }}
+        ref={save}
         size="sm"
         variant="outline"
       >
@@ -537,6 +545,7 @@ const titleStyles = css({
   letterSpacing: "tight",
   margin: 0,
   minInlineSize: 0,
+  outline: "none",
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",

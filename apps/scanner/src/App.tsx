@@ -15,6 +15,7 @@ import type { PageMaker, ScannerService } from "./scanner-service";
 import type { Store } from "./store";
 import type { Color } from "./tone-picker";
 import { useArrange } from "./useArrange";
+import { findHeading, useKeptFocus } from "./useKeptFocus";
 import { ScannersKind, useScanners } from "./useScanners";
 import { useThumbnails } from "./useThumbnails";
 import { Workspace } from "./Workspace";
@@ -41,6 +42,17 @@ export const App = ({
   store,
 }: Props) => {
   const { look, open, scanners } = useScanners(service, store);
+  // Asked for by the user, rather than opened as the app starts.
+  const [asked, setAsked] = useState(false);
+  useKeptFocus(
+    [asked ? scanners.kind : undefined],
+    // With no scanner there is no heading, but a button that looks again.
+    () => findHeading() ?? document.querySelector<HTMLElement>("main button"),
+  );
+  const lookAgain = () => {
+    setAsked(true);
+    look();
+  };
   const [presets, setPresets] = useState(() => store.presets.read());
   const [folder, setFolder] = useState(() => store.folder.read());
   const [toasts] = useState<ToastManager>(createToastManager);
@@ -108,7 +120,7 @@ export const App = ({
               console.error("cannot delete the pages discarded", error);
             });
           }}
-          onOtherScanner={look}
+          onOtherScanner={lookAgain}
           onOwnPresets={onOwnPresets}
           onSaved={(saved) => {
             tellSaved(toasts, saved);
@@ -121,7 +133,14 @@ export const App = ({
           thumbnails={thumbnails}
         />
       ) : (
-        <ChooseScanner onLook={look} onOpen={open} scanners={scanners} />
+        <ChooseScanner
+          onLook={lookAgain}
+          onOpen={(device) => {
+            setAsked(true);
+            open(device);
+          }}
+          scanners={scanners}
+        />
       )}
       <SavedToaster
         manager={toasts}

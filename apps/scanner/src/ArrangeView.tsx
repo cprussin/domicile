@@ -1,3 +1,4 @@
+import { Button as BaseButton } from "@base-ui/react/button";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import type { Point } from "@domicile-desktop/sdk-component-library/ContextMenu";
 import { ContextMenu } from "@domicile-desktop/sdk-component-library/ContextMenu";
@@ -13,7 +14,7 @@ import { ArrowUUpRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowUUpRight"
 import { DotsThreeIcon } from "@phosphor-icons/react/dist/ssr/DotsThree";
 import { PlusIcon } from "@phosphor-icons/react/dist/ssr/Plus";
 import type { DragEvent, MouseEvent } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { css } from "../styled-system/css";
 import { flex, grid } from "../styled-system/patterns";
@@ -53,6 +54,7 @@ import type { Settings } from "./settings";
 import type { Failure } from "./trouble";
 import { failureOf } from "./trouble";
 import type { Arrange } from "./useArrange";
+import { findHeading, useKeptFocus } from "./useKeptFocus";
 import { usePageActions } from "./usePageActions";
 import { usePrepared } from "./usePrepared";
 import { nameOf, useSaving } from "./useSaving";
@@ -212,6 +214,14 @@ export const ArrangeView = ({
     setOpen(Open.None());
   };
 
+  const view = useRef<HTMLDivElement>(null);
+  /** Where the page that last had focus is among all pages. */
+  const place = useRef(0);
+  useKeptFocus([open, documents], () => {
+    const tiles = view.current?.querySelectorAll<HTMLElement>("[data-page]");
+    return tiles?.[Math.min(place.current, tiles.length - 1)] ?? findHeading();
+  });
+
   // Every page gone, there is nothing here to do.
   const isEmpty = pages.length === 0;
   useEffect(() => {
@@ -226,7 +236,8 @@ export const ArrangeView = ({
         ...arrange,
         close,
         pages,
-        remove: actions.remove,
+        // Delete would take away the page being cropped.
+        remove: open.kind === OpenKind.Crop ? undefined : actions.remove,
       });
       if (action !== undefined && !isBusyElsewhere()) {
         event.preventDefault();
@@ -410,11 +421,14 @@ export const ArrangeView = ({
           onDrop={(event) => {
             drop(event, { before: page.id, document: document.id });
           }}
-          onMenu={(place) => {
+          onFocus={() => {
+            place.current = pages.indexOf(page);
+          }}
+          onMenu={(at) => {
             if (!picked.has(page.id)) {
               pick([page.id]);
             }
-            setMenu({ at: place, id: page.id });
+            setMenu({ at, id: page.id });
           }}
           onOpen={() => {
             pick([page.id]);
@@ -436,9 +450,10 @@ export const ArrangeView = ({
         />
       ))}
       {index === documents.length - 1 && (
-        <button
+        <BaseButton
           className={addStyles}
           disabled={scanning || actions.adding}
+          focusableWhenDisabled
           onClick={onScanMore}
           type="button"
         >
@@ -450,7 +465,7 @@ export const ArrangeView = ({
               Scan another {noun}
             </>
           )}
-        </button>
+        </BaseButton>
       )}
     </DocumentCard>
   ));
@@ -533,13 +548,15 @@ export const ArrangeView = ({
   };
 
   return (
-    <div className={layoutStyles}>
+    <div className={layoutStyles} ref={view}>
       <div className={leftStyles}>
         <header className={headStyles}>
           <IconButton label="Scan settings" onClick={onBack}>
             <ArrowLeftIcon size={16} />
           </IconButton>
-          <h1 className={titleStyles}>Arrange {noun}s</h1>
+          <h1 className={titleStyles} tabIndex={-1}>
+            Arrange {noun}s
+          </h1>
           <Button
             disabled={scanning}
             onClick={() => {
@@ -556,6 +573,7 @@ export const ArrangeView = ({
           </Button>
           <IconButton
             disabled={arrange.undo === undefined}
+            focusableWhenDisabled
             label="Undo"
             onClick={arrange.undo}
           >
@@ -563,6 +581,7 @@ export const ArrangeView = ({
           </IconButton>
           <IconButton
             disabled={arrange.redo === undefined}
+            focusableWhenDisabled
             label="Redo"
             onClick={arrange.redo}
           >
@@ -851,7 +870,7 @@ const takenText = (paths: readonly string[]): string => {
 type Keyed = Pick<Arrange, "pick" | "picked" | "redo" | "undo"> & {
   close: () => void;
   pages: readonly Page[];
-  remove: () => void;
+  remove: (() => void) | undefined;
 };
 
 /** What a key does, if anything. */
@@ -862,7 +881,7 @@ const keyAction = (
   const held = ctrlKey || metaKey;
   switch (key.toLowerCase()) {
     case "delete": {
-      return picked.size > 0
+      return picked.size > 0 && remove !== undefined
         ? () => {
             close();
             remove();
@@ -938,6 +957,7 @@ const titleStyles = css({
   letterSpacing: "tight",
   margin: 0,
   minInlineSize: 0,
+  outline: "none",
   overflow: "hidden",
   textOverflow: "ellipsis",
   whiteSpace: "nowrap",
@@ -955,8 +975,8 @@ const mainStyles = flex({
 
 const addStyles = css({
   _disabled: { cursor: "default" },
-  _enabled: { _hover: { backgroundColor: "fillHover", color: "foreground" } },
   _focusVisible: { outline: "{spacing.0.5} solid {colors.accent}" },
+  _hoverEnabled: { backgroundColor: "fillHover", color: "foreground" },
   alignSelf: "start",
   aspectRatio: "0.82",
   backgroundColor: "fillSubtle",
