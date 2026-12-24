@@ -3,9 +3,12 @@
 
 #include "content/browser/domicile/domicile_agent_input.h"
 
+#include <optional>
 #include <utility>
 #include <vector>
 
+#include "base/functional/bind.h"
+#include "base/functional/callback.h"
 #include "base/logging.h"
 #include "base/memory/weak_ptr.h"
 #include "base/no_destructor.h"
@@ -69,6 +72,33 @@ std::optional<DomicileWidgetAt> DomicileWidgetAtPoint(
   return DomicileWidgetAt{
       .widget = static_cast<RenderWidgetHostViewBase*>(found)->host(),
       .in_widget = in_widget};
+}
+
+void DomicileFindPressedWidget(
+    WebContents* root,
+    const gfx::PointF& point,
+    base::OnceCallback<void(RenderWidgetHost*)> found) {
+  DCHECK_CURRENTLY_ON(BrowserThread::UI);
+  RenderWidgetHostViewBase* view = ViewOf(root);
+  input::RenderWidgetHostInputEventRouter* router =
+      view ? static_cast<WebContentsImpl*>(root)->GetInputEventRouter()
+           : nullptr;
+  if (!router) {
+    std::move(found).Run(nullptr);
+    return;
+  }
+  router->GetRenderWidgetHostAtPointAsynchronously(
+      view, point,
+      base::BindOnce(
+          [](base::OnceCallback<void(RenderWidgetHost*)> found,
+             base::WeakPtr<input::RenderWidgetHostViewInput> pressed,
+             std::optional<gfx::PointF>) {
+            std::move(found).Run(
+                pressed ? static_cast<RenderWidgetHostViewBase*>(pressed.get())
+                              ->host()
+                        : nullptr);
+          },
+          std::move(found)));
 }
 
 std::optional<gfx::PointF> DomicilePointInWidget(WebContents* root,

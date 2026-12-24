@@ -44,6 +44,12 @@
 //                                as a shell draws one nobody sees, once the
 //                                shell's address has `?unseen`.
 //                                guard-agent-popup.sh asks for it.
+//   GUARD cover-pressed          the user's press reached the shell's own sheet
+//                                over the browser windows, drawn once the
+//                                shell's address has `?covered`, as a shell
+//                                draws its overview or a dialog. Pressing it
+//                                leaves the user's field focused.
+//                                guard-agent-popup.sh asks for it.
 //   GUARD shell-asked-for-files mode=…
 //                                a browser window's page asked this shell for
 //                                files (`domicile-file-chooser`), which it
@@ -106,6 +112,21 @@ export const HostShell = (root, desktop) => {
     }
   };
   root.append(field);
+
+  if (parameters.has("covered")) {
+    const cover = document.createElement("div");
+    cover.style.position = "absolute";
+    cover.style.insetBlockStart = `${strip}px`;
+    cover.style.insetInline = "0";
+    cover.style.insetBlockEnd = "0";
+    cover.style.zIndex = "1";
+    cover.style.background = "rgb(0 0 0 / 50%)";
+    cover.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+      say("cover-pressed");
+    });
+    root.append(cover);
+  }
 
   document.addEventListener("domicile-guest-focus", () => {
     say("window-reached");
