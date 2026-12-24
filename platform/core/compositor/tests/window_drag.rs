@@ -31,6 +31,32 @@ fn a_window_drags_what_was_pressed_in_it_to_another() {
     traces(&mut to, "drag dropped");
 }
 
+/// Locking ends the drag, and the window under it gets nothing.
+#[test]
+fn a_drag_over_a_window_when_the_desk_locks_drops_nothing() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut from = compositor.client_with("from", &["--drag-out", "a word"]);
+    let from_app = appeared(&mut chrome);
+    let mut to = compositor.client_with("to", &["--take-drag", TEXT]);
+    let to_app = appeared(&mut chrome);
+    press(&mut chrome, &from_app);
+    traces(&mut from, "drag out handled");
+    point(&mut chrome, &to_app);
+    traces(&mut to, "drag entered: a word");
+
+    chrome
+        .say(&ChromeMessage::Lock)
+        .expect("the chrome can lock");
+
+    traces(&mut to, "drag left");
+    assert!(
+        !to.trace().contains("drag dropped"),
+        "the drag dropped as the desk locked:\n{}",
+        to.trace()
+    );
+}
+
 /// The window under a drag wasn't pressed, so it can't put its own drag in
 /// its place.
 #[test]

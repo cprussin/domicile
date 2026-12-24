@@ -21,6 +21,7 @@ use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange, SiteProtect
 use domicile_control::{parse_response, AppReuse, Response, SettingsFiles};
 use domicile_host::system::DisplayPower;
 use domicile_launch::command::{BrowserWindowLayout, PrivateArea};
+use domicile_launch::command_socket::CommandError;
 use domicile_launch::control::{
     answer, Desktop, IdleTimes, LoadShell, OpenUrl, Screenshot, SendShell, Shot,
 };
@@ -152,14 +153,38 @@ fn an_engine_that_refused_the_shell_is_quoted_to_whoever_typed_the_command() {
     let Response::Refused { why } = answered(
         "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\"}",
         Path::new("/desktops/mine/shell.js"),
-        &|_| Err("this engine has no shell window to load a shell into".to_string()),
+        &|_| {
+            Err(CommandError::Refused {
+                why: "the module has no Shell export".to_string(),
+            })
+        },
     ) else {
         panic!("an engine that refused the shell is not a desktop that loaded it");
     };
     assert!(
-        why.contains("no shell window"),
+        why.contains("no Shell export"),
         "the refusal did not carry the engine's own words: {why}"
     );
+}
+
+#[test]
+fn a_shell_asked_for_while_the_engine_restarts_may_be_asked_for_again() {
+    let path = "/run/command.sock".to_string();
+    // A frozen or dying engine takes the command and never answers.
+    for lost in [
+        CommandError::NoEngine { path: path.clone() },
+        CommandError::NoAnswer { path },
+    ] {
+        let answered = answered(
+            "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\"}",
+            Path::new("/desktops/mine/shell.js"),
+            &|_| Err(lost.clone()),
+        );
+        let Response::EngineStarting { why } = answered else {
+            panic!("a missing engine is not a refused shell: {answered:?}");
+        };
+        assert!(why.contains("/run/command.sock"), "{why}");
+    }
 }
 
 #[test]

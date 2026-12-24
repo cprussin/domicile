@@ -190,23 +190,24 @@ fn set(console: BorrowedFd, modes: &libc::termios) -> std::io::Result<()> {
 pub struct GuardedConsole<'a> {
     kept_lock: &'a Mutex<KeptLock>,
     compositor: &'a Path,
-    config: Option<&'a Path>,
+    kept_config: &'a Path,
     /// Given back after the question.
     _front: Front,
 }
 
 impl<'a> GuardedConsole<'a> {
     /// Guards the console on stdin. `compositor` checks the passphrase as its
-    /// lock does.
+    /// lock does, with the config it kept at `kept_config`: the one the lock
+    /// used, whatever the user's file says since.
     pub fn new(
         kept_lock: &'a Mutex<KeptLock>,
         compositor: &'a Path,
-        config: Option<&'a Path>,
+        kept_config: &'a Path,
     ) -> GuardedConsole<'a> {
         GuardedConsole {
             kept_lock,
             compositor,
-            config,
+            kept_config,
             _front: stay_in_front(),
         }
     }
@@ -217,7 +218,7 @@ impl Drop for GuardedConsole<'_> {
         // A state nobody can read counts as locked.
         let locked = self.kept_lock.lock().map_or(true, |mut kept| kept.locked());
         if locked && !session_ends() {
-            hold_this_console(self.compositor, self.config);
+            hold_this_console(self.compositor, self.kept_config);
         }
     }
 }
@@ -226,13 +227,10 @@ impl Drop for GuardedConsole<'_> {
 /// as the lock is, and returns once the console may be given back.
 ///
 /// A console that cannot be asked on is kept until the session ends.
-fn hold_this_console(compositor: &Path, config: Option<&Path>) {
+fn hold_this_console(compositor: &Path, kept_config: &Path) {
     let check = compositor_with(
         compositor,
-        vec![
-            CHECK_FLAG.into(),
-            config.map_or_else(|| "-".into(), Into::into),
-        ],
+        vec![CHECK_FLAG.into(), kept_config.into()],
         Vec::new(),
     );
     let held = hold(

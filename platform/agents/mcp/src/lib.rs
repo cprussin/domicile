@@ -908,8 +908,8 @@ fn batched(
     let mut content = Vec::new();
     let mut failed = false;
     // Each window a step acted on, in order, whether it is a browser's, and
-    // whether a step pressed or keyed in it.
-    let mut acted: Vec<(String, bool, bool)> = Vec::new();
+    // where in it steps pressed or keyed: its page, or a view.
+    let mut acted: Vec<(String, bool, Vec<Option<String>>)> = Vec::new();
     // Whether a step acted since the windows last settled.
     let mut unsettled = false;
     for (number, (tool, arguments)) in steps.iter().enumerate() {
@@ -943,15 +943,23 @@ fn batched(
             break;
         }
         let (browser, pressed) = match tool {
-            Tool::Browser(browser) if browser::acts(*browser) => (true, browser::presses(*browser)),
-            Tool::AppAct(_) => (false, false),
+            Tool::Browser(browser) if browser::acts(*browser) => {
+                let pressed = match browser::presses(*browser) {
+                    true => Some(view_acted_in(arguments)),
+                    false => None,
+                };
+                (true, pressed)
+            }
+            Tool::AppAct(_) => (false, None),
             _ => continue,
         };
         unsettled = true;
         if let Some(window) = window {
             match acted.iter_mut().find(|(seen, _, _)| *seen == window) {
-                Some((_, _, was)) => *was |= pressed,
-                None => acted.push((window, browser, pressed)),
+                Some((_, _, already)) => {
+                    already.extend(pressed.filter(|view| !already.contains(view)))
+                }
+                None => acted.push((window, browser, pressed.into_iter().collect())),
             }
         }
     }
@@ -966,22 +974,32 @@ fn batched(
         std::thread::sleep(changes::SETTLE);
     }
     for (window, browser, pressed) in acted {
-        let note = match pressed {
-            true => browser::chooser_note(&window, None, domicile)?,
-            false => None,
-        };
+        let mut notes = String::new();
+        for view in pressed {
+            let place = view.as_ref().map(|view| format!("In view {view}: "));
+            if let Some(note) = browser::chooser_note(&window, view, domicile)? {
+                notes.push_str(&format!("{}{note}\n", place.unwrap_or_default()));
+            }
+        }
         let changes = match browser {
             true => browser::read_again(&window, domicile, &mut session.read, &mut session.titles)?,
             false => app_read_again(&window, domicile, &mut session.read)?,
         };
-        let changes = match note {
-            Some(note) => format!("{note}\n{changes}"),
-            None => changes,
-        };
-        content
-            .push(json!({"type": "text", "text": format!("In {window}: {}", changes.trim_end())}));
+        content.push(
+            json!({"type": "text", "text": format!("In {window}: {notes}{}", changes.trim_end())}),
+        );
     }
     Ok(json!({"content": one_text_a_line(content), "isError": failed}))
+}
+
+/// The view a browser act that ran with `arguments` acted in, or none for its
+/// window's page.
+fn view_acted_in(arguments: &Value) -> Option<String> {
+    let arguments = arguments
+        .as_object()
+        .expect("an act that ran had arguments");
+    let (view, _) = browser::aimed(arguments).expect("an act that ran was aimed");
+    view
 }
 
 /// Whether `tool` reads a window, rather than acting on it.
@@ -1373,7 +1391,7 @@ fn called(
                     .map(|window| window.id)
                     .collect::<Vec<_>>(),
             ),
-            Err(why) => return Ok(said(false, why)),
+            Err(why) => return unopened(shown, seat, domicile, why),
         },
         false => None,
     };
@@ -1381,7 +1399,7 @@ fn called(
     for args in runs {
         let ran = domicile(&args)?;
         if !ran.success {
-            return Ok(said(false, ran.stderr));
+            return unopened(shown, seat, domicile, ran.stderr);
         }
         printed.push_str(&ran.stdout);
     }
@@ -1395,13 +1413,7 @@ fn called(
         // programs open is on its own workspace again. One still to show keeps
         // the user's until the next open.
         if shown && opened.window.is_some() {
-            let placed = domicile(&placing(false, seat))?;
-            if !placed.success {
-                printed.push_str(&format!(
-                    "\nThe next window may open beside the user's too: {}",
-                    placed.stderr.trim_end()
-                ));
-            }
+            printed.push_str(&placed_again(seat, domicile)?);
         }
     }
     let window = string(arguments, "window").ok().flatten();
@@ -1416,6 +1428,37 @@ fn called(
         _ => {}
     }
     holding(tool, arguments, seat, domicile, said(true, printed))
+}
+
+/// `why` a tool failed before a window opened. Where that was to be `shown` to
+/// the user, the next one opens on the agent's own workspace again.
+fn unopened(
+    shown: bool,
+    seat: u32,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+    why: String,
+) -> io::Result<Value> {
+    let left = match shown {
+        true => placed_again(seat, domicile)?,
+        false => String::new(),
+    };
+    Ok(said(false, format!("{why}{left}")))
+}
+
+/// Has agent `seat`'s next window open on its own workspace again. Returns
+/// what to say if the shell refuses.
+fn placed_again(
+    seat: u32,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+) -> io::Result<String> {
+    let placed = domicile(&placing(false, seat))?;
+    Ok(match placed.success {
+        true => String::new(),
+        false => format!(
+            "\nThe next window may open beside the user's too: {}",
+            placed.stderr.trim_end()
+        ),
+    })
 }
 
 /// The window `tool` with `arguments` acts on by ref, which the agent's seat

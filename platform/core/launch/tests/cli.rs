@@ -1011,6 +1011,12 @@ fn help_after_arguments_is_the_command_s_help() {
         ),
         (&["load-shell", "simple", "--help"], "load-shell"),
         (&["open", "--app", "https://mail.example", "--help"], "open"),
+        (&["open", "--app", "--help"], "open"),
+        (&["open", "--electron", "-h"], "open"),
+        (&["open", "--which", "--help"], "open"),
+        (&["open", "--profile", "work", "--help"], "open"),
+        (&["trace", "--seconds", "5", "--help"], "trace"),
+        (&["screenshot", "--fit", "100", "--help"], "screenshot"),
     ] {
         assert_eq!(
             run(line),

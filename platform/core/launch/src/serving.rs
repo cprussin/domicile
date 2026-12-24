@@ -40,7 +40,7 @@ impl Serving {
 /// Asks the engine to serve `page` with `load` until it answers, and records
 /// `page` in `serving` once the engine takes it.
 ///
-/// [`CommandError::NoEngine`] and [`CommandError::NoShellWindow`] are asked
+/// An engine that [is starting](CommandError::engine_is_starting) is asked
 /// again after `wait` until `given_up`. Any other answer is final, and a
 /// refusal leaves `serving` as it was.
 pub fn serve(
@@ -96,9 +96,8 @@ pub fn serve_in_place_of(
 
 /// Calls `load` until the engine answers it.
 ///
-/// The engine may not have bound its command socket yet, may have no shell
-/// window until its first page commits, or may be being replaced after a
-/// crash. Those answers are asked again after `wait` until `given_up`.
+/// An engine that [is starting](CommandError::engine_is_starting) is asked
+/// again after `wait` until `given_up`.
 fn when_the_engine_answers<T>(
     load: &mut dyn FnMut() -> Result<T, CommandError>,
     given_up: &dyn Fn() -> bool,
@@ -106,9 +105,7 @@ fn when_the_engine_answers<T>(
 ) -> Result<T, CommandError> {
     loop {
         match load() {
-            Err(CommandError::NoEngine { .. } | CommandError::NoShellWindow) if !given_up() => {
-                wait()
-            }
+            Err(why) if why.engine_is_starting() && !given_up() => wait(),
             answered => return answered,
         }
     }

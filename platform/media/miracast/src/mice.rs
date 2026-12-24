@@ -8,7 +8,7 @@ use std::io::{self, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
 use std::time::Duration;
 
-use zbus::export::ordered_stream::OrderedStreamExt;
+use zbus::export::ordered_stream::{join, OrderedStreamExt};
 use zbus::MatchRule;
 use zbus::OwnedObjectPath;
 use zbus::{Connection, MessageStream, Proxy};
@@ -17,6 +17,8 @@ use crate::wfd::RTSP_PORT;
 
 const AVAHI: &str = "org.freedesktop.Avahi";
 const BROWSER: &str = "org.freedesktop.Avahi.ServiceBrowser";
+const BUS: &str = "org.freedesktop.DBus";
+const OWNER_CHANGED: &str = "NameOwnerChanged";
 const SERVICE: &str = "_display._tcp";
 /// Any interface, and IPv4: MICE displays take RTSP over IPv4.
 const ANY_INTERFACE: i32 = -1;
@@ -57,37 +59,65 @@ pub struct Display {
     domain: String,
 }
 
-/// Browses `_display._tcp` until the process ends, calling `changed` with the
-/// displays each time one comes or goes.
-pub fn find(connection: &Connection, changed: impl Fn(Vec<Display>)) -> Result<(), MiceError> {
+/// Browses `_display._tcp` until the bus hangs up, calling `changed` with the
+/// displays each time one comes or goes. An Avahi that stops takes its
+/// displays with it, and one that starts is asked to browse. `failed` hears
+/// why Avahi doesn't browse.
+pub fn find(
+    connection: &Connection,
+    changed: impl Fn(Vec<Display>),
+    failed: impl Fn(&MiceError),
+) -> Result<(), MiceError> {
     // Matched before the browser exists: Avahi may announce what it has
     // cached before a match on the browser's own path could be added.
-    let rule = MatchRule::builder()
+    let items = MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
         .interface(BROWSER)
         .build()?;
-    let mut signals = zbus::block_on(MessageStream::for_match_rule(rule, connection, None))?;
-    let server = zbus::block_on(Proxy::new(
-        connection,
-        AVAHI,
-        "/",
-        "org.freedesktop.Avahi.Server",
-    ))
-    .map_err(MiceError::NoAvahi)?;
-    let browser: OwnedObjectPath = zbus::block_on(server.call(
-        "ServiceBrowserNew",
-        &(ANY_INTERFACE, IPV4, SERVICE, "", 0u32),
-    ))
-    .map_err(MiceError::NoAvahi)?;
+    let owners = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .sender(BUS)
+        .interface(BUS)
+        .member(OWNER_CHANGED)
+        .add_arg(AVAHI)
+        .build()?;
+    // Joined in the order they were sent: a new Avahi may give its browser
+    // the old one's path.
+    let mut signals = join(
+        zbus::block_on(MessageStream::for_match_rule(items, connection, None))?,
+        zbus::block_on(MessageStream::for_match_rule(owners, connection, None))?,
+    );
     let mut seen = Seen::default();
-    changed(Vec::new());
+    let browsing = || match browse(connection) {
+        Ok(browser) => {
+            changed(Vec::new());
+            Some(browser)
+        }
+        Err(why) => {
+            failed(&why);
+            None
+        }
+    };
+    let mut browser = browsing();
     for message in std::iter::from_fn(|| zbus::block_on(signals.next())) {
         let message = message?;
         let header = message.header();
-        if header.path().map(|path| path.as_str()) != Some(browser.as_str()) {
+        let member = header.member().map(|member| member.to_string());
+        if member.as_deref() == Some(OWNER_CHANGED) {
+            let (_, _, owner): (String, String, String) = message.body().deserialize()?;
+            if owner.is_empty() {
+                browser = None;
+                seen = Seen::default();
+                changed(Vec::new());
+            } else if browser.is_none() {
+                browser = browsing();
+            }
             continue;
         }
-        let member = header.member().map(|member| member.to_string());
+        let from = header.path().map(|path| path.as_str());
+        if from.is_none() || from != browser.as_ref().map(|browser| browser.as_str()) {
+            continue;
+        }
         let item = message
             .body()
             .deserialize::<(i32, i32, String, String, String, u32)>();
@@ -112,6 +142,23 @@ pub fn find(connection: &Connection, changed: impl Fn(Vec<Display>)) -> Result<(
         }
     }
     Ok(())
+}
+
+/// Asks Avahi to browse for displays. Returns the browser its signals come
+/// from.
+fn browse(connection: &Connection) -> Result<OwnedObjectPath, MiceError> {
+    let server = zbus::block_on(Proxy::new(
+        connection,
+        AVAHI,
+        "/",
+        "org.freedesktop.Avahi.Server",
+    ))
+    .map_err(MiceError::NoAvahi)?;
+    zbus::block_on(server.call(
+        "ServiceBrowserNew",
+        &(ANY_INTERFACE, IPV4, SERVICE, "", 0u32),
+    ))
+    .map_err(MiceError::NoAvahi)
 }
 
 /// The displays Avahi has announced and not taken back.
@@ -269,6 +316,106 @@ fn stop_projection(name: &str, id: &[u8; 16]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    use std::os::unix::net::UnixStream;
+    use std::sync::mpsc::{channel, Sender};
+
+    use zbus::connection::Builder;
+    use zbus::ObjectPath;
+
+    const BROWSER_PATH: &str = "/Client1/ServiceBrowser1";
+
+    /// Avahi's server, which says each time it is asked to browse.
+    struct Avahi(Sender<()>);
+
+    #[zbus::interface(name = "org.freedesktop.Avahi.Server")]
+    impl Avahi {
+        fn service_browser_new(
+            &self,
+            _interface: i32,
+            _protocol: i32,
+            _service: String,
+            _domain: String,
+            _flags: u32,
+        ) -> ObjectPath<'static> {
+            self.0.send(()).expect("the test listens");
+            ObjectPath::try_from(BROWSER_PATH).expect("a path")
+        }
+    }
+
+    /// Says on `bus`, as its daemon would, that Avahi went from the unique
+    /// name `old` to `new`.
+    fn avahi_moved(bus: &Connection, old: &str, new: &str) {
+        let moved = zbus::Message::signal("/org/freedesktop/DBus", BUS, OWNER_CHANGED)
+            .sender(BUS)
+            .build(&(AVAHI, old, new))
+            .expect("a signal");
+        zbus::block_on(bus.send(&moved)).expect("sent");
+    }
+
+    fn announced(bus: &Connection, name: &str) {
+        zbus::block_on(bus.emit_signal(
+            None::<()>,
+            BROWSER_PATH,
+            BROWSER,
+            "ItemNew",
+            &(2, IPV4, name, SERVICE, "local", 0u32),
+        ))
+        .expect("sent");
+    }
+
+    #[test]
+    fn tvs_are_found_by_an_avahi_that_starts_late_and_one_that_restarts() {
+        const SOON: Duration = Duration::from_secs(20);
+        let (browse, browsed) = channel();
+        let absent = Avahi(browse.clone());
+        let (ours, theirs) = UnixStream::pair().expect("a connection");
+        let bus = std::thread::spawn(move || {
+            zbus::block_on(
+                Builder::unix_stream(theirs)
+                    .server(zbus::Guid::generate())
+                    .p2p()
+                    // Only a connection that serves something refuses a call
+                    // to what it does not.
+                    .serve_at("/absent", absent)
+                    .build(),
+            )
+            .expect("the bus serves")
+        });
+        let connection =
+            zbus::block_on(Builder::unix_stream(ours).p2p().build()).expect("the finder connects");
+        let bus = bus.join().expect("the bus serves");
+        let (found, displays) = channel();
+        let (failing, failures) = channel();
+        std::thread::spawn(move || {
+            let _ = find(
+                &connection,
+                |displays| {
+                    let names: Vec<String> = displays.into_iter().map(|tv| tv.name).collect();
+                    found.send(names).expect("the test listens");
+                },
+                |why| failing.send(why.to_string()).expect("the test listens"),
+            );
+        });
+        let next = || displays.recv_timeout(SOON).expect("the TVs are listed");
+
+        let why = failures.recv_timeout(SOON).expect("it says why");
+        assert!(why.contains("mDNS isn't running"), "{why}");
+        zbus::block_on(bus.object_server().at("/", Avahi(browse))).expect("Avahi serves");
+        avahi_moved(&bus, "", ":1.4");
+        browsed.recv_timeout(SOON).expect("the late Avahi is asked");
+        announced(&bus, "Bedroom");
+        assert_eq!(next(), [""; 0]);
+        assert_eq!(next(), ["Bedroom"]);
+
+        avahi_moved(&bus, ":1.4", "");
+        assert_eq!(next(), [""; 0]);
+        avahi_moved(&bus, "", ":1.9");
+        browsed.recv_timeout(SOON).expect("the new Avahi is asked");
+        announced(&bus, "Living Room");
+        assert_eq!(next(), [""; 0]);
+        assert_eq!(next(), ["Living Room"]);
+    }
 
     #[test]
     fn a_tv_on_two_networks_is_listed_once_until_both_lose_it() {

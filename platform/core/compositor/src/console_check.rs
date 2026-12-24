@@ -24,19 +24,19 @@ use crate::pam::{Pam, SERVICES};
 
 /// What to check with.
 pub struct Asked {
-    config: Option<PathBuf>,
+    kept_config: PathBuf,
     pam_confdir: PathBuf,
 }
 
 /// What to check with, when `arguments` start such a process: the flag, then
-/// the config or `-` for none, then where PAM services are read from unless it
+/// the config the last compositor kept, then where PAM services are read from unless it
 /// is the machine's.
 pub fn asked_for(mut arguments: impl Iterator<Item = OsString>) -> Option<Asked> {
     (arguments.next()? == CHECK_FLAG).then(|| Asked {
-        config: arguments
+        kept_config: arguments
             .next()
-            .filter(|config| config != "-")
-            .map(PathBuf::from),
+            .map(PathBuf::from)
+            .expect("the launcher names the kept config"),
         pam_confdir: arguments
             .next()
             .map_or_else(|| PathBuf::from(SERVICES), PathBuf::from),
@@ -61,16 +61,11 @@ fn verdict(asked: &Asked) -> Verdict {
         .read_to_string(&mut typed)
         .map_err(|why| CouldNotCheck(format!("could not read the passphrase: {why}")))?;
     let could_not = |why: &dyn std::fmt::Display| CouldNotCheck(why.to_string());
-    // A config that no longer loads may be why the desktop stopped. The
-    // default service is a passphrase too, and lets the person fix it.
-    let written = asked
-        .config
-        .as_ref()
-        .and_then(|path| {
-            Written::load(path)
-                .inspect_err(|why| eprintln!("the config does not load: {why}"))
-                .ok()
-        })
+    // None is kept when no compositor got as far as keeping one. With none, or
+    // one that does not load, the default service is a passphrase too, and
+    // lets the person in.
+    let written = Written::load_if_there(&asked.kept_config)
+        .inspect_err(|why| eprintln!("the kept config does not load: {why}"))
         .unwrap_or_default();
     Pam::for_this_user(written.config().lock.service(), &asked.pam_confdir)
         .map_err(|why| could_not(&why))?

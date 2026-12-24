@@ -9,11 +9,11 @@ use std::os::unix::net::UnixStream;
 
 use domicile_protocol::{
     touch::Touch, AgentPageInput, AgentReach, ChromeMessage, EmulatedInput, HostMessage,
-    PointerAxisSource, PointerButton, PortalAnswer, PortalKind, ShellCommandHelp, SystemEvent,
-    SystemReply, SystemRequest,
+    Passphrase, PointerAxisSource, PointerButton, PortalAnswer, PortalKind, ShellCommandHelp,
+    SystemEvent, SystemReply, SystemRequest, TextField,
 };
 
-use crate::running::{Client, Compositor};
+use crate::running::{Client, Compositor, THE_PASSPHRASE};
 
 const ONE_DISPLAY: &str = r#"
 { "output": { "displays": [{ "name": "left", "size": [1920, 1080] }] } }
@@ -835,6 +835,58 @@ fn the_users_keyboard_goes_into_a_window_the_agent_leaves() {
     );
 }
 
+/// An agent that leaves a locked desk gives the user's waiting keyboard to no
+/// window: the lock screen has it.
+#[test]
+fn an_agent_that_leaves_a_locked_desk_lets_no_keyboard_in() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut desk = two_windows(&compositor);
+    let (held, session) = an_agent_let_in(&compositor, &mut desk.chrome);
+    assert_eq!(
+        as_the_agent(&compositor, session, click_at(1100.0, 100.0)),
+        None
+    );
+    let other = desk.other.1.clone();
+    the_user_focuses(&compositor, &mut desk.chrome, &other, 2);
+    desk.chrome
+        .say(&ChromeMessage::Lock)
+        .expect("the chrome locks the desk");
+    desk.chrome
+        .wait_for(|message| matches!(message, HostMessage::Locked { locked: true }))
+        .expect("the desk locks");
+
+    drop(held);
+    compositor.wait_for_log("an agent's seat went with its session");
+
+    // Opened again, the user's pointer reaches the window: anything sent it
+    // while the desk was locked came first.
+    desk.chrome
+        .say(&ChromeMessage::Unlock {
+            passphrase: Passphrase::from(THE_PASSPHRASE),
+        })
+        .expect("the chrome offers the passphrase");
+    compositor.wait_for_log("the passphrase opened this desktop");
+    desk.chrome
+        .say(&ChromeMessage::PointerMotion {
+            app_id: other,
+            x: 77.0,
+            y: 10.0,
+            moved: true,
+        })
+        .expect("the chrome forwards the user's pointer");
+    assert!(
+        desk.other.0.wait_for_trace("77", 1),
+        "the user's pointer never reached the window; it traced:\n{}",
+        desk.other.0.trace()
+    );
+    assert_eq!(
+        desk.other.0.trace().matches(".enter(wl_surface").count(),
+        1,
+        "a keyboard besides the agent's went into the window under the lock screen:\n{}",
+        desk.other.0.trace()
+    );
+}
+
 /// The user's key into a window an agent drives takes it: the key reaches
 /// the window, and the agent's next input there is refused.
 #[test]
@@ -898,6 +950,50 @@ fn a_key_command_takes_the_window_it_names_from_an_agent() {
         .expect("the chrome gives the window the keyboard");
 
     assert_eq!(typed.join().expect("the command ends"), None);
+    assert!(
+        desk.other
+            .0
+            .wait_for_trace(&format!(", {EVDEV_KEY_A}, 1)"), 1),
+        "the key never reached the window named; it traced:\n{}",
+        desk.other.0.trace()
+    );
+}
+
+/// A page's text field gives the browser a stand-in client that holds the
+/// keyboard whenever no window does, as when the user's waits outside an app
+/// an agent is in. The keyboard still counts as in that app's window, so a
+/// key command finds it there with no further word from the shell.
+#[test]
+fn a_key_command_finds_the_window_the_users_keyboard_waits_on() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut desk = two_windows(&compositor);
+    desk.chrome
+        .say(&ChromeMessage::TextInput {
+            field: TextField {
+                enabled: true,
+                surrounding: None,
+                hint: 0,
+                purpose: 0,
+                cursor: None,
+            },
+        })
+        .expect("the browser says a page's field has the focus");
+    let (_held, session) = an_agent_let_in(&compositor, &mut desk.chrome);
+    assert_eq!(
+        as_the_agent(&compositor, session, click_at(1100.0, 100.0)),
+        None
+    );
+    let other = desk.other.1.clone();
+    the_user_focuses(&compositor, &mut desk.chrome, &other, 2);
+    compositor.wait_for_log("its stand-in editor takes it");
+
+    let focus = EmulatedInput::Focus {
+        window: desk.other_listed.clone(),
+    };
+    assert_eq!(
+        emulated_on(compositor.socket(), None, [vec![focus], tap("a")].concat()),
+        None
+    );
     assert!(
         desk.other
             .0

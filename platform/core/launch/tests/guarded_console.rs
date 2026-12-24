@@ -18,18 +18,20 @@ done
 exec sleep 60
 "#;
 
-/// Takes `friend` as the password. Run as the desk's compositor, it says what
-/// `SAYS` holds about the lock, comes up, and crashes.
+/// Takes the password in the config it is given to check with. Run as the
+/// desk's compositor, it says what `SAYS` holds about the lock, keeps a config
+/// with `friend` as the password, comes up, and crashes.
 const COMPOSITOR: &str = r#"#!/bin/sh
 if [ "$1" = --check-console-passphrase ]; then
-  [ "$(cat)" = friend ] && exit 40
+  [ "$(cat)" = "$(cat "$2")" ] && exit 40
   exit 41
 fi
 printf %s "$SAYS" >&0
 while [ $# -gt 0 ]; do
-  case "$1" in --chrome-socket) chrome=$2 ;; --session) session=$2 ;; esac
+  case "$1" in --chrome-socket) chrome=$2 ;; --session) session=$2 ;; --kept-config) kept=$2 ;; esac
   shift
 done
+printf friend > "$kept"
 printf '{"protocol":1,"chrome_socket":"%s","wayland_display":"w","chrome_wayland_display":"c"}' "$chrome" > "$session"
 sleep 0.5
 kill -9 $$

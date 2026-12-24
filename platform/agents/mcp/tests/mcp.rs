@@ -451,6 +451,55 @@ fn a_page_shown_to_the_user_is_the_only_window_that_opens_beside_theirs() {
 }
 
 #[test]
+fn a_program_that_fails_leaves_the_next_window_on_the_agents_workspace() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call(
+            "exec",
+            json!({"argv": ["not-installed"], "show_to_user": true}),
+        )],
+        |args: &[String]| match args[0].as_str() {
+            "idle-time" => idle_for(AWAY),
+            "list-windows" => printed("[]"),
+            _ => {
+                ran.push(args.join(" "));
+                match args[0].as_str() {
+                    "exec" => refused("not-installed: not found"),
+                    _ => printed(""),
+                }
+            }
+        },
+    );
+    assert_eq!(replies[0]["result"]["isError"], true, "{replies:?}");
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "not-installed: not found"
+    );
+    assert_eq!(ran, [WITH_USER, "exec --agent 7 not-installed", OWN]);
+}
+
+#[test]
+fn a_program_not_run_since_the_windows_were_not_listed_leaves_the_next_one_alone() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call(
+            "exec",
+            json!({"argv": ["kitty"], "show_to_user": true}),
+        )],
+        |args: &[String]| match args[0].as_str() {
+            "idle-time" => idle_for(AWAY),
+            "list-windows" => refused("the compositor is not answering"),
+            _ => {
+                ran.push(args.join(" "));
+                printed("")
+            }
+        },
+    );
+    assert_eq!(replies[0]["result"]["isError"], true, "{replies:?}");
+    assert_eq!(ran, [WITH_USER, OWN]);
+}
+
+#[test]
 fn a_program_still_to_show_opens_beside_the_users_when_it_does() {
     let mut ran = Vec::new();
     let replies = served(
@@ -1116,6 +1165,30 @@ fn a_batch_that_opens_a_file_chooser_says_the_page_waits_on_it() {
         ),
         "{text}"
     );
+}
+
+#[test]
+fn a_batch_that_opens_a_views_file_chooser_says_which_view_waits_on_it() {
+    let mut ran = Vec::new();
+    let chooser =
+        json!({"chooser": {"mode": "open", "accept": [], "suggestedName": "", "folder": ""}});
+    let replies = served(
+        &[call(
+            "batch",
+            json!({"steps": [
+                {"tool": "browser_click", "arguments": {"window": "w1", "ref": "9:12"}},
+                {"tool": "browser_key", "arguments": {"window": "w1", "view": "9", "key": "Enter"}},
+            ]}),
+        )],
+        electron_window(&[quads(), ("Domicile.fileChooser", chooser)], &mut ran),
+    );
+    let text = texts(&replies[0]);
+    let waits = "The page waits on a file chooser for a file: answer it with browser_choose_files.";
+    assert!(
+        text.contains(&format!("In w1: In view 9: {waits}")),
+        "{text}"
+    );
+    assert_eq!(text.matches(waits).count(), 1, "{text}");
 }
 
 #[test]
