@@ -14,7 +14,10 @@ import {
 } from "@domicile-desktop/manganese-notifications/inbox";
 import { useNotificationsDrawer } from "@domicile-desktop/manganese-notifications/notifications-context";
 import { grabCursorStyles } from "@domicile-desktop/manganese-window-management/grab-cursor-styles";
-import { DEFAULT_KEYBINDINGS } from "@domicile-desktop/manganese-window-management/keyboard/commands";
+import {
+  DEFAULT_KEYBINDINGS,
+  dictation,
+} from "@domicile-desktop/manganese-window-management/keyboard/commands";
 import {
   SURFACE_TUCK,
   TITLE_BAR,
@@ -45,7 +48,11 @@ import {
   PortalRequest,
 } from "@domicile-desktop/sdk/portal";
 import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
-import type { InstalledApp, UnlockRefused } from "@domicile-desktop/sdk/system";
+import type {
+  InstalledApp,
+  Subprocess,
+  UnlockRefused,
+} from "@domicile-desktop/sdk/system";
 import { SystemErrorKind, UnlockRefusal } from "@domicile-desktop/sdk/system";
 import {
   WEBVIEW_CONTEXT_MENU_EVENT,
@@ -3362,6 +3369,61 @@ describe("Shell", () => {
       expect(await screen.findByRole("status")).toHaveTextContent(
         "Brightness65%",
       );
+    });
+
+    it("listens only while Meta+M is held, and never when locked", async () => {
+      const settled = () => new Promise((done) => setTimeout(done, 0));
+      const did: string[] = [];
+      const speech: Subprocess = {
+        closeStdin: () => did.push("closed"),
+        exited: new Promise(() => undefined),
+        kill: () => did.push("killed"),
+        stderr: new ReadableStream(),
+        stdout: new ReadableStream({
+          start: (controller) => {
+            controller.enqueue(
+              new TextEncoder().encode('{"kind":"listening"}\n'),
+            );
+          },
+        }),
+        write: (data) => did.push(`wrote ${data.toString()}`),
+      };
+      await renderingShell([LEFT], undefined, {
+        ...MANGANESE_KEYS,
+        keybindings: { "Meta+m": dictation() },
+      });
+      domicile.fake.answer("processes.spawn", ([program]) =>
+        program === "domicile-speech"
+          ? Promise.resolve(Ok(speech))
+          : new Promise(() => undefined),
+      );
+
+      await act(async () => {
+        domicile.fake.press("Meta+m");
+        await settled();
+      });
+      expect(screen.getByText("Listening")).toBeInTheDocument();
+      expect(did).toEqual([]);
+
+      await act(async () => {
+        domicile.fake.emit("keyboard.shortcutrelease", {
+          altKey: false,
+          chord: "Meta+m",
+          ctrlKey: false,
+          keycode: 0,
+          metaKey: true,
+          shiftKey: false,
+        });
+        await settled();
+      });
+      expect(did).toEqual(["wrote stop\n"]);
+
+      await act(async () => {
+        domicile.fake.set({ session: { locked: true } });
+        await settled();
+      });
+      expect(screen.queryByText("Listening")).toBeNull();
+      expect(did).toEqual(["wrote stop\n", "closed"]);
     });
 
     it("gives a window's shortcuts back with `shortcuts-inhibitor`, saying why it could not", async () => {

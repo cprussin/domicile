@@ -5,7 +5,7 @@
 //   `overview`, `layer`, `clipboard`, `search-clipboard`, `screenshot`, `terminal`,
 //   `volume`, `mic`,
 //   `brightness`, `keymap`, `notifications`, `idle-inhibitor`,
-//   `night-light`, `address-bar`, `set-tree`, `virtual-monitor` and
+//   `night-light`, `address-bar`, `set-tree`, `virtual-monitor`, `dictation` and
 //   `resize grow <direction>` are manganese's own.
 // - `exec <argv…>` runs the argv directly, not through `sh -c` as sway does.
 // - An unknown command is a config error, so it returns an `Err`, not a throw.
@@ -66,6 +66,9 @@ const COMMANDS: ReadonlyMap<string, Action> = new Map<string, Action>([
   ["clipboard", WindowAction.ClipboardToggled()],
   // The area is picked in the screenshot dialog.
   ["screenshot", WindowAction.ScreenshotTaken()],
+  // The dictation chord's press and release.
+  ["dictation start", WindowAction.DictationStarted()],
+  ["dictation stop", WindowAction.DictationStopped()],
   // The config's `terminal`; nothing on a desk that names none.
   ["terminal", WindowAction.TerminalOpened()],
   // The newest copy, as a site or a search.
@@ -269,6 +272,11 @@ export const COMMAND_HELP: readonly ShellCommandHelp[] = [
   },
   { description: "Toggle the clipboard history.", usage: "clipboard" },
   { description: "Take a screenshot, as Print does.", usage: "screenshot" },
+  {
+    description:
+      "Turn the microphone on to dictate into the focused window, or off to type what was said.",
+    usage: "dictation start|stop",
+  },
   {
     description:
       "Open the newest copy in a browser window, as a site or a search.",

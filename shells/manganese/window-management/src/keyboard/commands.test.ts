@@ -7,6 +7,7 @@ import {
   brightness,
   clearNotifications,
   DEFAULT_KEYBINDINGS,
+  dictation,
   exec,
   focus,
   idleInhibitor,
@@ -74,15 +75,21 @@ describe("manganese's default keys", () => {
   // Every default binding must parse, or that key does nothing.
   it("are every one a command manganese knows", () => {
     for (const [chord, action] of Object.entries(DEFAULT_KEYBINDINGS)) {
-      expect(action.kind, chord).toBe(KeyActionKind.SendShell);
-      if (action.kind === KeyActionKind.SendShell) {
-        expect(
-          parseCommand(action.args).match({
-            Err: () => false,
-            Ok: () => true,
-          }),
-          chord,
-        ).toBe(true);
+      const actions =
+        action.kind === KeyActionKind.Hold
+          ? [action.press, action.release]
+          : [action];
+      for (const { kind, ...sent } of actions) {
+        expect(kind, chord).toBe(KeyActionKind.SendShell);
+        if ("args" in sent) {
+          expect(
+            parseCommand(sent.args).match({
+              Err: () => false,
+              Ok: () => true,
+            }),
+            chord,
+          ).toBe(true);
+        }
       }
     }
   });
@@ -103,6 +110,15 @@ describe("manganese's default keys", () => {
     expect(screenshot()).toEqual({
       args: ["screenshot"],
       kind: KeyActionKind.SendShell,
+    });
+  });
+
+  it("dictate while Meta+M is held", () => {
+    expect(DEFAULT_KEYBINDINGS["Meta+m"]).toEqual(dictation());
+    expect(dictation()).toEqual({
+      kind: KeyActionKind.Hold,
+      press: { args: ["dictation", "start"], kind: KeyActionKind.SendShell },
+      release: { args: ["dictation", "stop"], kind: KeyActionKind.SendShell },
     });
   });
 

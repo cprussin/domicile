@@ -1,0 +1,22 @@
+[package]
+name = "domicile-speech-model"
+description = "Downloads the speech model dictation runs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+domicile-speech = { path = "../speech" }
+domicile-xdg = { path = "../../system/xdg" }
+serde.workspace = true
+serde_json.workspace = true
+# Checks each file is the one this version was made for.
+sha2 = "0.11"
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

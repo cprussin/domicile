@@ -1,0 +1,260 @@
+import { describe, expect, it } from "bun:test";
+import type { Dictation } from "./create-dictation";
+import { createDictation } from "./create-dictation";
+import type { Progress, Speech } from "./programs";
+import { DictationState, KeptBecause } from "./state";
+
+/** A dictation over programs the test plays, with window `a` focused. */
+const played = ({
+  ready = () => Promise.resolve(),
+  refuses = false,
+}: {
+  /** Settles once the window can be typed into. */
+  ready?: () => Promise<void>;
+  /** Whether the window refuses what is typed. */
+  refuses?: boolean;
+} = {}) => {
+  const did: string[] = [];
+  const recordings: {
+    say: (speech: Speech) => void;
+    fail: (why: Error) => void;
+  }[] = [];
+  const downloads: {
+    progress: (progress: Progress) => void;
+    done: () => void;
+    fail: (why: Error) => void;
+  }[] = [];
+  const dictation = createDictation({
+    download: (progress) => {
+      const { promise, reject, resolve } = Promise.withResolvers<void>();
+      downloads.push({ done: resolve, fail: reject, progress });
+      return { ended: promise, stop: () => did.push("stop download") };
+    },
+    now: () => 1000,
+    record: (say) => {
+      const { promise, reject } = Promise.withResolvers<void>();
+      did.push("microphone on");
+      recordings.push({ fail: reject, say });
+      return {
+        cancel: () => did.push("cancel"),
+        ended: promise,
+        stop: () => did.push("microphone off"),
+      };
+    },
+    report: () => did.push("reported"),
+    startTyping: () => ({
+      end: () => did.push("left the editor"),
+      ready,
+      type: (said, follows) => {
+        did.push(`typed ${said}${follows ? " after the last" : ""}`);
+        return refuses ? Promise.reject(new Error("no")) : Promise.resolve();
+      },
+    }),
+  });
+  dictation.focus("a");
+  return {
+    dictation,
+    did,
+    download: () => last(downloads),
+    recording: () => last(recordings),
+  };
+};
+
+const last = <T>(all: readonly T[]): T => {
+  const found = all.at(-1);
+  if (found === undefined) {
+    throw new Error("the program was not started");
+  } else {
+    return found;
+  }
+};
+
+/** Lets what the last call started settle. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe(createDictation, () => {
+  it("types what was said once the chord is let go", async () => {
+    const { dictation, did, recording } = played();
+    dictation.press();
+    // The microphone is not on yet, so nothing says it is.
+    expect(dictation.state()).toEqual(DictationState.Idle());
+    recording().say({ kind: "listening" });
+    recording().say({ kind: "level", level: 0.5 });
+    expect(dictation.state()).toEqual(DictationState.Listening(1000, [0.5]));
+    dictation.release();
+    recording().say({ kind: "transcribing" });
+    expect(dictation.state()).toEqual(DictationState.Writing());
+    recording().say({ kind: "text", text: "Hi." });
+    await settled();
+    expect(dictation.state()).toEqual(DictationState.Idle());
+    expect(did).toEqual([
+      "microphone on",
+      "microphone off",
+      "typed Hi.",
+      "left the editor",
+    ]);
+  });
+
+  it("says when a dictation follows another in its window", async () => {
+    const { dictation, did, recording } = played();
+    for (const [window, text] of [
+      ["a", "1"],
+      ["a", "2"],
+      ["b", "3"],
+      ["a", "4"],
+    ] as const) {
+      dictation.focus(window);
+      dictation.press();
+      recording().say({ kind: "text", text });
+      await settled();
+    }
+    expect(did.filter((what) => what.startsWith("typed"))).toEqual([
+      "typed 1",
+      "typed 2 after the last",
+      "typed 3",
+      "typed 4",
+    ]);
+  });
+
+  it("types nothing when nothing was said", () => {
+    const { dictation, did, recording } = played();
+    dictation.press();
+    dictation.release();
+    recording().say({ kind: "text", text: "" });
+    expect(dictation.state()).toEqual(DictationState.Idle());
+    expect(did).not.toContain("typed ");
+  });
+
+  it("types nothing where the keyboard went, or once canceled, while a modifier is held", async () => {
+    for (const [meanwhile, state] of [
+      [
+        (it: Dictation) => {
+          it.cancel();
+        },
+        DictationState.Idle(),
+      ],
+      [
+        (it: Dictation) => {
+          it.focus("b");
+        },
+        DictationState.Kept("Hi.", KeptBecause.WindowChanged),
+      ],
+    ] as const) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const { dictation, did, recording } = played({ ready: () => promise });
+      dictation.press();
+      recording().say({ kind: "text", text: "Hi." });
+      meanwhile(dictation);
+      resolve();
+      await settled();
+      expect(dictation.state()).toEqual(state);
+      expect(did).not.toContain("typed Hi.");
+    }
+  });
+
+  it("keeps what was said when the keyboard moved, and lets it go", async () => {
+    const { dictation, recording } = played();
+    dictation.press();
+    dictation.focus("b");
+    recording().say({ kind: "text", text: "Hi." });
+    await settled();
+    expect(dictation.state()).toEqual(
+      DictationState.Kept("Hi.", KeptBecause.WindowChanged),
+    );
+    dictation.dismiss();
+    expect(dictation.state()).toEqual(DictationState.Idle());
+  });
+
+  it("keeps what was said with no window to type into", () => {
+    const { dictation, recording } = played();
+    dictation.focus(undefined);
+    dictation.press();
+    dictation.focus("a");
+    recording().say({ kind: "text", text: "Hi." });
+    expect(dictation.state()).toEqual(
+      DictationState.Kept("Hi.", KeptBecause.NoWindow),
+    );
+  });
+
+  it("keeps what the window refused", async () => {
+    const { dictation, did, recording } = played({ refuses: true });
+    dictation.press();
+    recording().say({ kind: "text", text: "Hi." });
+    await settled();
+    expect(dictation.state()).toEqual(
+      DictationState.Kept("Hi.", KeptBecause.NotTyped),
+    );
+    expect(did).toContain("reported");
+  });
+
+  it("drops what a canceled dictation says late", () => {
+    const { dictation, did, recording } = played();
+    dictation.press();
+    recording().say({ kind: "listening" });
+    dictation.cancel();
+    recording().say({ kind: "text", text: "Hi." });
+    // The chord comes up after Escape canceled it.
+    dictation.release();
+    expect(dictation.state()).toEqual(DictationState.Idle());
+    expect(did).toEqual(["microphone on", "cancel", "left the editor"]);
+  });
+
+  it("runs one dictation at a time", () => {
+    const { dictation, did } = played();
+    dictation.press();
+    dictation.release();
+    dictation.press();
+    expect(did).toEqual(["microphone on", "microphone off"]);
+  });
+
+  it("says when the microphone could not be heard", async () => {
+    const { dictation, did, recording } = played();
+    dictation.press();
+    recording().fail(new Error("no parec"));
+    await settled();
+    expect(dictation.state()).toEqual(DictationState.Failed());
+    expect(did).toContain("reported");
+  });
+
+  it("offers the model at the first press, and downloads it", async () => {
+    const { dictation, did, download, recording } = played();
+    dictation.press();
+    recording().say({ bytes: 100, kind: "not_downloaded" });
+    expect(dictation.state()).toEqual(DictationState.Offered(100));
+    dictation.download();
+    download().progress({ bytes: 100, held: 40 });
+    expect(dictation.state()).toEqual(DictationState.Downloading(40, 100));
+    dictation.dismiss();
+    download().progress({ bytes: 100, held: 60 });
+    expect(dictation.state()).toEqual(DictationState.Idle());
+    // A press brings the card back; there is nothing to dictate with yet.
+    dictation.press();
+    expect(dictation.state()).toEqual(DictationState.Downloading(60, 100));
+    expect(did.filter((what) => what === "microphone on")).toHaveLength(1);
+    download().done();
+    await settled();
+    expect(dictation.state()).toEqual(DictationState.Ready());
+  });
+
+  it("says when the download failed, and goes on with it", async () => {
+    const { dictation, download } = played();
+    dictation.download();
+    download().fail(new Error("offline"));
+    await settled();
+    expect(dictation.state()).toEqual(DictationState.DownloadFailed());
+    dictation.download();
+    download().progress({ bytes: 100, held: 50 });
+    expect(dictation.state()).toEqual(DictationState.Downloading(50, 100));
+  });
+
+  it("closes the card when the user stops the download", async () => {
+    const { dictation, did, download } = played();
+    dictation.download();
+    download().progress({ bytes: 100, held: 50 });
+    dictation.stopDownload();
+    download().fail(new Error("stopped"));
+    await settled();
+    expect(dictation.state()).toEqual(DictationState.Idle());
+    expect(did).toEqual(["stop download"]);
+  });
+});
