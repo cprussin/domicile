@@ -57,26 +57,42 @@ export type UprightStep = { at: number; scaleX: number; scaleY: number };
  */
 const UPRIGHT_ERROR = 0.001;
 
+/** The longest step of the scale, as a fraction of its lower end. */
+const LONGEST_STEP = 2 * Math.sqrt(UPRIGHT_ERROR);
+
 /**
  * The `scale` that keeps a part of a settling element at its own size, at
- * even steps of the settle from `from`.
+ * steps of the settle from `from`.
  *
  * The inverse of a linear ease is not linear, so it is sampled, finely enough
  * that the browser's linear interpolation between steps stays within
  * {@link UPRIGHT_ERROR}: interpolating `1 / s` over a span `h` of the scale
- * is off by at most `h² / 4s²` of it.
+ * is off by at most `h² / 4s²` of it. So steps lengthen with the scale: even
+ * ones, as fine as the smallest scale needs, are thousands for a box squeezed
+ * to a few pixels.
  */
 export const uprightAlong = (from: Offset): readonly UprightStep[] => {
-  const steps = Math.max(1, stepsFor(from.scaleX), stepsFor(from.scaleY));
-  return Array.from({ length: steps + 1 }, (_, step) => {
-    const at = step / steps;
-    const settled = partway(from, at);
-    return { at, scaleX: 1 / settled.scaleX, scaleY: 1 / settled.scaleY };
-  });
+  const steps = [uprightAt(from, 0)];
+  let at = 0;
+  while (at < 1) {
+    at = Math.min(1, at + stepAfter(from, partway(from, at)));
+    steps.push(uprightAt(from, at));
+  }
+  return steps;
 };
 
-/** How many even steps from `scale` to 1 keep within {@link UPRIGHT_ERROR}. */
-const stepsFor = (scale: number): number =>
-  Math.ceil(
-    Math.abs(1 - scale) / (2 * Math.min(scale, 1) * Math.sqrt(UPRIGHT_ERROR)),
+const uprightAt = (from: Offset, at: number): UprightStep => {
+  const settled = partway(from, at);
+  return { at, scaleX: 1 / settled.scaleX, scaleY: 1 / settled.scaleY };
+};
+
+/** The progress a settle from `from`, now at `settled`, may make in a step. */
+const stepAfter = (from: Offset, settled: Offset): number =>
+  Math.min(
+    scaleStep(settled.scaleX, from.scaleX) / Math.abs(1 - from.scaleX),
+    scaleStep(settled.scaleY, from.scaleY) / Math.abs(1 - from.scaleY),
   );
+
+/** How far `scale`, easing from `from` to 1, may go in a step. */
+const scaleStep = (scale: number, from: number): number =>
+  from < 1 ? scale * LONGEST_STEP : (scale * LONGEST_STEP) / (1 + LONGEST_STEP);

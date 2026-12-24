@@ -276,6 +276,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Sandboxed apps' notifications show formatted text instead of an empty body, and can carry their own icons.
 - The screen blanks and locks again after the desktop portal service restarts while an app, such as a video player, kept it awake.
 - Plugging in a monitor while the screens are off no longer keeps your computer busy until they wake.
+- A window squeezed to a few pixels, as on a monitor that shrinks, no longer freezes the desktop as it grows back.
 - Dialogs, screen shares, remote control and app shortcuts end when the desktop portal service stops, instead of staying up until you log out.
 - A monitor you plug in again gets back the workspaces it had, and a new one starts on an empty workspace. [Windows and workspaces](WINDOWS.md)
 - One printer that doesn't answer no longer empties the print dialog's list.
