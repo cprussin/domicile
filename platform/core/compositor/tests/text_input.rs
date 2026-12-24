@@ -1446,6 +1446,34 @@ fn the_screen_keyboard_types_into_the_focused_window() {
     );
 }
 
+/// A long dictation is more than one Wayland message holds (4096 bytes), so it
+/// reaches the editor in pieces, none cutting a character in two.
+#[test]
+fn the_screen_keyboard_types_a_text_longer_than_a_message() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut chrome = compositor.chrome();
+    the_screen_keyboard(&mut chrome, &compositor, 7);
+    let (mut editor, _) = a_focused_editor(&compositor, &mut chrome, "editor");
+    keyboard_editor(&mut chrome, &compositor, 7);
+    let long: String = (0..1500).map(|word| format!("{word}é ")).collect();
+
+    type_on_screen(&mut chrome, 8, &long);
+    type_on_screen(&mut chrome, 9, "the end");
+
+    assert!(
+        editor.wait_for_trace("commit_string(\"the end\")", 1),
+        "the keyboard still types after a long text; it traced:\n{}\n{}",
+        editor.trace(),
+        compositor.complaint()
+    );
+    let typed: String = editor
+        .trace()
+        .lines()
+        .filter_map(|line| line.split_once("commit_string(\"")?.1.strip_suffix("\")"))
+        .collect();
+    assert_eq!(typed, long + "the end");
+}
+
 /// A page field is the keyboard's editor while the browser has the keyboard,
 /// and what the keyboard types reaches the browser.
 #[test]

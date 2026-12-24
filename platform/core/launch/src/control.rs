@@ -28,6 +28,7 @@ use domicile_protocol::{
 use serde::{Deserialize, Serialize};
 
 use crate::command::{BrowserWindowLayout, PrivateArea};
+use crate::command_socket::CommandError;
 use crate::log_export::{file_name, report, Report};
 use crate::log_levels::changed;
 use crate::paint::Paint;
@@ -51,7 +52,7 @@ pub const OPTIONS: &str = "options.json";
 /// Tells the engine to serve a shell.
 ///
 /// [`crate::command_socket::load_shell`] in a desktop; a closure in tests.
-pub type LoadShell<'a> = &'a dyn Fn(&Shell) -> Result<(), String>;
+pub type LoadShell<'a> = &'a dyn Fn(&Shell) -> Result<(), CommandError>;
 
 /// Tells the engine to open an address in the shell, in a browser profile or
 /// with none in the one its site opens in, for an agent session if one is
@@ -609,7 +610,18 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
             };
             to_line(&match (desktop.load)(&shell) {
                 Ok(()) => serving(&shell),
-                Err(why) => Response::Refused { why },
+                // One that took the shell and never answered may be frozen or
+                // dying, so the engine that replaces it is starting too.
+                Err(why)
+                    if why.engine_is_starting() || matches!(why, CommandError::NoAnswer { .. }) =>
+                {
+                    Response::EngineStarting {
+                        why: why.to_string(),
+                    }
+                }
+                Err(why) => Response::Refused {
+                    why: why.to_string(),
+                },
             })
         }
         Ok(Request::OpenUrl {

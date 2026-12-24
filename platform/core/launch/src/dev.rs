@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::shell_path::{Shell, ShellFiles};
+use domicile_control::socket::AskError;
 use domicile_control::{Request, Response};
 
 /// Where the dev server of the `domicile dev` with process id `pid` listens:
@@ -55,5 +56,29 @@ pub fn going_back(answer: Response) -> Result<Request, String> {
         other => Err(format!(
             "the desktop answered which-shell with {other:?}, which is not a shell"
         )),
+    }
+}
+
+/// Sends a [`Request::LoadShell`] with `ask` until the engine takes it, or
+/// says why it did not.
+///
+/// An engine that is starting, as after a crash, is asked again after `wait`
+/// until `given_up`. Any other answer is final.
+pub fn loaded(
+    ask: &dyn Fn() -> Result<Response, AskError>,
+    given_up: &dyn Fn() -> bool,
+    wait: &dyn Fn(),
+) -> Result<(), String> {
+    loop {
+        match ask().map_err(|why| why.to_string())? {
+            Response::Shell { .. } => return Ok(()),
+            Response::EngineStarting { .. } if !given_up() => wait(),
+            Response::EngineStarting { why } | Response::Refused { why } => return Err(why),
+            other => {
+                return Err(format!(
+                    "the desktop answered load-shell with {other:?}, which is not a shell"
+                ))
+            }
+        }
     }
 }

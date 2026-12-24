@@ -28,6 +28,9 @@ const A_PRESS_OF_IT: &str = ", 30, 1)";
 /// The client's trace line for a release of that key.
 const A_RELEASE_OF_IT: &str = ", 30, 0)";
 
+/// The Linux code for the left mouse button.
+const BTN_LEFT: u32 = 0x110;
+
 /// A desktop with no idle timeout, unlocked through PAM's `domicile` service:
 /// the fixture's, which takes [`THE_PASSPHRASE`].
 const A_DESK: &str = r#"
@@ -331,6 +334,72 @@ fn a_key_held_when_the_desk_locks_is_let_go_of_for_the_client() {
         "the desk locked with the key still down in the seat, and nothing will \
          ever send its release; it traced:\n{}",
         client.trace()
+    );
+}
+
+/// A button's release is refused while locked too, so a window it was pressed
+/// in is told as the desktop locks. It would otherwise go on selecting text
+/// under the pointer after the unlock.
+#[test]
+fn a_button_held_when_the_desk_locks_is_let_go_of_for_the_client() {
+    let compositor = Compositor::started_with(A_DESK);
+    let (mut chrome, mut client, app_id) = a_client_being_typed_at(&compositor);
+    for message in [
+        ChromeMessage::PointerMotion {
+            app_id: app_id.clone(),
+            x: 10.0,
+            y: 10.0,
+            moved: true,
+        },
+        ChromeMessage::PointerButton {
+            app_id,
+            button: BTN_LEFT,
+            pressed: true,
+        },
+    ] {
+        chrome
+            .say(&message)
+            .expect("the chrome socket takes a pointer");
+    }
+    assert!(
+        client.wait_for_trace(&format!(", {BTN_LEFT}, 1)"), 1),
+        "the client never received the press; it traced:\n{}",
+        client.trace()
+    );
+
+    chrome
+        .say(&ChromeMessage::Lock)
+        .expect("the chrome socket takes a lock");
+
+    assert!(
+        client.wait_for_trace(&format!(", {BTN_LEFT}, 0)"), 1),
+        "the desk locked with the button still down in the window; it traced:\n{}",
+        client.trace()
+    );
+}
+
+/// A menu goes as the desktop locks, and the keyboard it had does not go back
+/// to its window under the lock screen.
+#[test]
+fn a_menu_open_when_the_desk_locks_goes_without_giving_its_window_the_keyboard() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut chrome = compositor.chrome();
+    let mut client = compositor.client_with("app", &["--popup-grab"]);
+    compositor.wait_for_log("a menu grabbed the keyboard");
+
+    chrome
+        .say(&ChromeMessage::Lock)
+        .expect("the chrome socket takes a lock");
+
+    assert!(
+        client.wait_for_trace("popup_done()", 1),
+        "the menu stayed open under the lock screen; it traced:\n{}",
+        client.trace()
+    );
+    compositor.wait_for_log("popup destroyed -> Windows::app_closed");
+    assert!(
+        !compositor.complaint().contains("a grabbing menu went"),
+        "the menu gave its window the keyboard while the desk was locked"
     );
 }
 

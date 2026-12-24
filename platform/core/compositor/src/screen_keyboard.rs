@@ -119,8 +119,8 @@ impl ScreenKeyboard {
         Ok(std::mem::take(&mut self.stand_in.heard))
     }
 
-    /// Sends what a page typed to the active editor, applied together, or
-    /// says that no editor is active.
+    /// Sends what a page typed to the active editor, or says that no editor is
+    /// active. Applied together, but for a text too long for one message.
     fn send(
         &mut self,
         preedit: Option<Preedit>,
@@ -139,8 +139,15 @@ impl ScreenKeyboard {
         if let Some([before, after]) = delete {
             input_method.delete_surrounding_text(before, after);
         }
-        if let Some(text) = commit {
-            input_method.commit_string(without_nul(&text));
+        let text = commit.map(|text| without_nul(&text));
+        let mut pieces = text.as_deref().map(in_messages).unwrap_or_default();
+        let last = pieces.pop();
+        for piece in pieces {
+            input_method.commit_string(piece.to_string());
+            input_method.commit(*serial);
+        }
+        if let Some(last) = last {
+            input_method.commit_string(last.to_string());
         }
         if let Some(Preedit {
             text,
@@ -160,6 +167,23 @@ impl ScreenKeyboard {
             tracing::error!(%err, "the on-screen keyboard's input method could not send");
         }
     }
+}
+
+/// The most bytes of text in one message. Wayland's libraries read messages
+/// into 4096 bytes and drop the connection of a client that sends a longer one.
+const MOST_IN_A_MESSAGE: usize = 4000;
+
+/// `text` in the pieces it is sent in, none cutting a character.
+fn in_messages(text: &str) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let mut rest = text;
+    while rest.len() > MOST_IN_A_MESSAGE {
+        let (piece, after) = rest.split_at(rest.floor_char_boundary(MOST_IN_A_MESSAGE));
+        pieces.push(piece);
+        rest = after;
+    }
+    pieces.push(rest);
+    pieces
 }
 
 impl StandIn {

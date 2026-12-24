@@ -78,6 +78,15 @@ pub enum CommandError {
     },
 }
 
+impl CommandError {
+    /// Whether the engine may take the same command once it has started: it
+    /// may not have bound its command socket yet, may have no shell window
+    /// until its first page commits, or may be being replaced after a crash.
+    pub fn engine_is_starting(&self) -> bool {
+        matches!(self, Self::NoEngine { .. } | Self::NoShellWindow)
+    }
+}
+
 /// Tells the engine at `socket` to serve `shell`.
 pub fn load_shell(socket: &Path, shell: &Shell, patience: Duration) -> Result<(), CommandError> {
     carry_out(socket, &load_shell_line(shell), Reply::Loaded, patience)
