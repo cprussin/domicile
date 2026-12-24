@@ -429,7 +429,9 @@ describe("Launcher", () => {
     // Otherwise a short screen beside a tall one overflows.
     using _panel = launcher();
 
-    expect(screen.getByRole("listbox").parentElement).toHaveStyle({
+    expect(
+      screen.getByRole("listbox", { name: "Results" }).parentElement,
+    ).toHaveStyle({
       blockSize: "60cqh",
     });
   });

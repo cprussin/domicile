@@ -342,7 +342,7 @@ const PickCard = ({
                   </span>
                   {element.ancestors.length > 0 && (
                     <Button
-                      label={`Pick what is around ${titleOf(element)}`}
+                      label={`Widen ${titleOf(element)}`}
                       onClick={() => {
                         onWiden(element.ref);
                       }}
