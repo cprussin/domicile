@@ -766,10 +766,12 @@ class WebViewGuest : public mojom::WebViewGuest,
   // - New window: the browser opens one in this page's profile and its own
   //   storage, not this page's partition: an app's partition is the app's,
   //   and no extension's content scripts run there.
+  //   Returns it, or null where none opened. The config may open its site in
+  //   another profile (ProfileForNewWindow).
   // See //chrome/browser/domicile/domicile_desk.h.
   void RequestFocus();
   void RequestClose();
-  void RequestWindow(const GURL& url);
+  WebViewGuest* RequestWindow(const GURL& url);
 
   // Destroys the page of a shell's or an app's own <webview>, as its profile
   // is about to go, and tells the element. The page must not outlive the
@@ -1828,10 +1830,14 @@ class WebViewGuest : public mojom::WebViewGuest,
   // which answers its asks with nothing.
   static void BindLoginAgent(content::RenderFrameHost& frame,
                              mojo::AssociatedRemote<mojom::PageLogin>& agent);
+  // The agent FindLogin and FillLogin ask `frame` through.
+  mojom::PageLogin& LoginAgentOf(content::RenderFrameHost& frame);
   // Answers AskForLogin, if it is waiting.
   void AnswerLogin(mojom::PageLoginValuesPtr login);
 
   mojo::AssociatedRemote<mojom::PageLogin> login_frame_;
+  // The frame `login_frame_` was bound to last.
+  content::GlobalRenderFrameHostId login_frame_id_;
   std::optional<LoginPage> login_page_;
   mojo::AssociatedRemote<mojom::PageLogin> login_page_frame_;
   AskForLoginCallback login_callback_;

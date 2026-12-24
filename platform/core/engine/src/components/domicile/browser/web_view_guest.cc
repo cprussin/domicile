@@ -2653,6 +2653,11 @@ void WebViewGuest::SetProtectionForWindow(mojom::WebViewProtection protection,
 void WebViewGuest::HideElement(const std::string& selector,
                                const std::string& name) {
   CHECK(guest_contents_);
+  // The element refuses an empty selector, so only a broken renderer sends one.
+  if (selector.empty()) {
+    receiver_.ReportBadMessage("domicile: hid an element by no selector");
+    return;
+  }
   const std::string site =
       PagePrivacy::FromWebContents(guest_contents_)->site();
   // The shell sends what it last saw, and the page may have navigated since.
@@ -3534,6 +3539,15 @@ void WebViewGuest::BindLoginAgent(
   agent.reset_on_disconnect();
 }
 
+mojom::PageLogin& WebViewGuest::LoginAgentOf(content::RenderFrameHost& frame) {
+  // Not bound again for the same frame: that drops the ask it is answering.
+  if (!login_frame_.is_bound() || login_frame_id_ != frame.GetGlobalId()) {
+    login_frame_id_ = frame.GetGlobalId();
+    BindLoginAgent(frame, login_frame_);
+  }
+  return *login_frame_;
+}
+
 void WebViewGuest::FindLogin(FindLoginCallback callback) {
   content::RenderFrameHost& frame = LoginFrame();
   if (!frame.IsRenderFrameLive()) {
@@ -3551,8 +3565,7 @@ void WebViewGuest::FindLogin(FindLoginCallback callback) {
     bare.ClearPassword();
     url = frame.GetLastCommittedURL().ReplaceComponents(bare);
   }
-  BindLoginAgent(frame, login_frame_);
-  login_frame_->Find(base::BindOnce(
+  LoginAgentOf(frame).Find(base::BindOnce(
       [](FindLoginCallback callback, const GURL& url,
          mojom::PageLoginFormPtr form) {
         std::move(callback).Run(form ? mojom::WebViewLoginForm::New(
@@ -3571,8 +3584,7 @@ void WebViewGuest::FillLogin(const std::optional<std::string>& username,
     std::move(callback).Run(false);
     return;
   }
-  BindLoginAgent(frame, login_frame_);
-  login_frame_->Fill(
+  LoginAgentOf(frame).Fill(
       username, password,
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback), false));
 }
@@ -4458,19 +4470,19 @@ void WebViewGuest::EndPage() {
   weak_factory_.InvalidateWeakPtrs();
 }
 
-void WebViewGuest::RequestWindow(const GURL& url) {
+WebViewGuest* WebViewGuest::RequestWindow(const GURL& url) {
   // An extension's tab or options page, or DevTools': the asker is only the
   // desk's active tab, so its partition, an app's when an app has the focus,
   // is no part of the request. guard-extension-tab-partition.sh checks it.
   if (!url.is_valid()) {
     LOG(WARNING) << "domicile: a browser window was asked for with no address "
                     "to open; refused, and no window is opened.";
-    return;
+    return nullptr;
   }
   LOG(INFO) << "domicile: opened a browser window at "
             << url.possibly_invalid_spec() << " in the profile's own storage.";
-  Host().Open(*guest_contents_->GetBrowserContext(), NewWindowFrom::kExtension,
-              url, std::nullopt);
+  return Host().Open(*guest_contents_->GetBrowserContext(),
+                     NewWindowFrom::kExtension, url, std::nullopt);
 }
 
 void WebViewGuest::RequestPopupWindow(int window_id,

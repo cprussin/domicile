@@ -1912,26 +1912,25 @@ void HTMLWebViewElement::hideElement(const String& selector,
         "A selector to hide by must have its braces escaped.");
     return;
   }
-  // Only a guest reports a site, so a guest exists past this.
-  if (privacy_site_.empty()) {
+  // The last page's site stays when it goes, so check for a guest too.
+  if (privacy_site_.empty() || !guest_.is_bound()) {
     exception_state.ThrowDOMException(
         DOMExceptionCode::kInvalidStateError,
         "This page is not a website, which nothing can be hidden on.");
     return;
   }
-  CHECK(guest_.is_bound());
   guest_->HideElement(selector, name);
 }
 
 void HTMLWebViewElement::showElement(const String& selector,
                                      ExceptionState& exception_state) {
-  if (privacy_site_.empty()) {
+  // The last page's site stays when it goes, so check for a guest too.
+  if (privacy_site_.empty() || !guest_.is_bound()) {
     exception_state.ThrowDOMException(
         DOMExceptionCode::kInvalidStateError,
         "This page is not a website, which hides nothing.");
     return;
   }
-  CHECK(guest_.is_bound());
   guest_->ShowElement(selector);
 }
 

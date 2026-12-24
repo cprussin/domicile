@@ -6,9 +6,14 @@ Subject: [PATCH] domicile: extensions see no Electron app's requests
 A page of an Electron app's window isn't a tab, and Electron shows its
 pages to no browser extension. Requests, WebSockets and WebTransports of
 its frames skip the webRequest proxy, which declarativeNetRequest shares.
+
+chrome.downloads leaves out its downloads, and those of any <webview> with a
+partition of its own.
 ---
- chrome/browser/chrome_content_browser_client.cc | 14 +++++++++++---
- 1 file changed, 11 insertions(+), 3 deletions(-)
+ chrome/browser/chrome_content_browser_client.cc       | 14 +++++++++++---
+ chrome/browser/extensions/BUILD.gn                    |  1 +
+ .../browser/extensions/api/downloads/downloads_api.cc | 19 ++++++++++++++++++-
+ 3 files changed, 30 insertions(+), 4 deletions(-)
 
 diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
 index 396c436..7a2256c 100644
@@ -22,7 +27,7 @@ index 396c436..7a2256c 100644
  #include "components/domicile/browser/force_dark.h"
  #include "components/domicile/browser/popup_blocking.h"
  #include "components/domicile/browser/shell_origin.h"
-@@ -7454,7 +7455,9 @@
+@@ -7454,7 +7455,9 @@ void ChromeContentBrowserClient::WillCreateURLLoaderFactory(
  
    // NOTE: Some unit test environments do not initialize
    // BrowserContextKeyedAPI factories for e.g. WebRequest.
@@ -33,7 +38,7 @@ index 396c436..7a2256c 100644
      bool use_proxy_for_web_request =
          web_request_api->MaybeProxyURLLoaderFactory(
              browser_context, frame, render_process_id, type,
-@@ -7624,7 +7627,8 @@
+@@ -7624,7 +7627,8 @@ bool ChromeContentBrowserClient::WillInterceptWebSocket(
      content::RenderFrameHost* frame,
      content::BrowserContext* browser_context) {
  #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
@@ -43,7 +48,7 @@ index 396c436..7a2256c 100644
      return false;
    }
    const auto* web_request_api =
-@@ -7706,7 +7710,11 @@
+@@ -7706,7 +7710,11 @@ void ChromeContentBrowserClient::WillCreateWebTransport(
            browser_context);
    // NOTE: Some unit test environments do not initialize BrowserContextKeyedAPI
    // factories like WebRequestAPI.
@@ -56,3 +61,64 @@ index 396c436..7a2256c 100644
      std::move(callback).Run(std::move(handshake_client), std::nullopt);
      return;
    }
+diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
+index 4d7fe83..bcd4d8a 100644
+--- a/chrome/browser/extensions/BUILD.gn
++++ b/chrome/browser/extensions/BUILD.gn
+@@ -626,6 +626,7 @@ source_set("extensions") {
+     "//components/crx_file",
+     "//components/data_sharing/public",
+     "//components/data_sharing/public:features",
++    "//components/domicile:web_view_partition",
+     "//components/download/content/public",
+     "//components/embedder_support",
+     "//components/enterprise",
+diff --git a/chrome/browser/extensions/api/downloads/downloads_api.cc b/chrome/browser/extensions/api/downloads/downloads_api.cc
+index baa0dcc..21136b3 100644
+--- a/chrome/browser/extensions/api/downloads/downloads_api.cc
++++ b/chrome/browser/extensions/api/downloads/downloads_api.cc
+@@ -56,6 +56,7 @@
+ #include "chrome/browser/ui/extensions/download_danger_dialog.h"
+ #include "chrome/browser/ui/extensions/download_open_dialog.h"
+ #include "chrome/common/extensions/api/downloads.h"
++#include "components/domicile/browser/web_view_partition.h"
+ #include "components/download/public/common/download_danger_type.h"
+ #include "components/download/public/common/download_interrupt_reasons.h"
+ #include "components/download/public/common/download_item.h"
+@@ -63,6 +64,8 @@
+ #include "components/safe_browsing/core/common/safe_browsing_prefs.h"
+ #include "components/web_modal/web_contents_modal_dialog_manager.h"
+ #include "content/public/browser/browser_thread.h"
++#include "content/public/browser/download_item_utils.h"
++#include "content/public/browser/download_manager.h"
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_view_host.h"
+ #include "content/public/browser/render_widget_host_view.h"
+@@ -510,10 +513,24 @@ void InitSortTypeMap(SortTypeMap* sorter_types_ptr) {
+   *sorter_types_ptr = SortTypeMap(std::move(v));
+ }
+ 
++// Domicile's engine fork: whether `item` is from a page with storage of its
++// own, as an Electron app's is and a <webview partition>'s. The download's
++// record keeps its partition, so this holds after a restart too.
++bool IsInWebViewPartition(const DownloadItem& item) {
++  content::BrowserContext* context =
++      content::DownloadItemUtils::GetBrowserContext(&item);
++  return context != nullptr &&
++         context->GetDownloadManager()
++                 ->SerializedEmbedderDownloadDataToStoragePartitionConfig(
++                     item.GetSerializedEmbedderDownloadData())
++                 .partition_domain() == domicile::kWebViewPartitionDomain;
++}
++
+ bool ShouldExport(const DownloadItem& download_item) {
+   return !download_item.IsTemporary() &&
+          download_item.GetDownloadSource() !=
+-             download::DownloadSource::INTERNAL_API;
++             download::DownloadSource::INTERNAL_API &&
++         !IsInWebViewPartition(download_item);
+ }
+ 
+ // Set |manager| to the on-record DownloadManager, and |incognito_manager| to
+-- 
+2.43.0

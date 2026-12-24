@@ -50,7 +50,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # 11, PictureInPictureVideos 15, BufferColor 4, ElectronProtocol 97,
 # ElectronApp 126, ElectronSessionEvents 1, ElectronPageCall 6,
 # ElectronPageReports 15, ElectronInput 13, ElectronPermissionFor 2,
-# ElectronSchemes 8, ContextBridge 11, ContextMenu 17, UnacceleratedMotion
+# ElectronSchemes 8, ContextBridge 13, ContextMenu 17, UnacceleratedMotion
 # 5, WarpLanding 4, PointerConfinementBoxes 4, BrowserProfiles 27,
 # UnfocusedWebViews 10, HistoryMenu 2, ShellDevServer 8, ShellDevServerLoad
 # 5, ShellDevServerGone 1, ForCaptureTools 2, DeskDrag 9,
@@ -73,6 +73,8 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # PageTargets 5, ShellContentSecurityPolicy 5, EngineFlags 7, LoginFields 5,
 # LoginPage 4, HistoryImport 4.
 #
+# 1724, and it was 1722 — what can't cross Electron's contextBridge in a call
+# is two more ContextBridge cases. Before that
 # 1722, and it was 1711 — which ask for the keyboard is the newest is the
 # FocusAsks suite; the modifiers held as it moves and a page hearing the
 # pointer only while it watches it are two ControlChannel cases; an address of
@@ -528,7 +530,7 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # so the floor sat 12 below the truth and a whole suite could have stopped
 # linking with room to spare. That is the failure this exists to catch, so the
 # number is the real one.
-FLOOR=1722
+FLOOR=1724
 
 # From inside the out directory, because this is a component build and the
 # binary loads its own .so files from beside it.
