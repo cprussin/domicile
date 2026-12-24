@@ -180,6 +180,23 @@ TEST_F(ContextBridgeTest, RefusesACycle) {
   EXPECT_EQ(InPage("typeof api"), "undefined");
 }
 
+TEST_F(ContextBridgeTest, AnArgumentThatCannotCrossThrowsThePagesOwnError) {
+  v8::HandleScope handle_scope(isolate());
+  Expose("({take: () => 1})");
+  EXPECT_EQ(InPage("const loop = {}; loop.self = loop; "
+                   "try { api.take(loop); 'took it' } "
+                   "catch (e) { String(e instanceof RangeError) }"),
+            "true");
+}
+
+TEST_F(ContextBridgeTest, AResultThatCannotCrossThrowsThePagesOwnError) {
+  v8::HandleScope handle_scope(isolate());
+  Expose("({give: () => ({get bad() { throw new Error('no'); }})})");
+  EXPECT_EQ(InPage("try { api.give(); 'gave it' } "
+                   "catch (e) { String(e instanceof RangeError) }"),
+            "true");
+}
+
 TEST_F(ContextBridgeTest, AFunctionIsNotAConstructor) {
   v8::HandleScope handle_scope(isolate());
   Expose("({make: function () { return 1; }})");

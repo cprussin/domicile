@@ -2284,6 +2284,17 @@
               "format": "uint32",
               "minimum": 0
             },
+            "modifiers": {
+              "description": "The modifiers in effect, which the seat may not have heard go down:\na page or a browser window had the keyboard. Sent with each press\nof a key that is not a modifier, and each release whose press the\nchrome sent nowhere.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/KeyModifiers"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "pressed": {
               "type": "boolean"
             },
@@ -6088,6 +6099,38 @@
         "command"
       ]
     },
+    "KeyModifiers": {
+      "description": "The modifiers held as a key went down or came up, and whether Caps Lock is\non.",
+      "type": "object",
+      "properties": {
+        "alt": {
+          "type": "boolean"
+        },
+        "alt_gr": {
+          "type": "boolean"
+        },
+        "caps_lock": {
+          "type": "boolean"
+        },
+        "ctrl": {
+          "type": "boolean"
+        },
+        "logo": {
+          "type": "boolean"
+        },
+        "shift": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "alt",
+        "alt_gr",
+        "caps_lock",
+        "ctrl",
+        "logo",
+        "shift"
+      ]
+    },
     "KeymapChoice": {
       "description": "Which keymap [`SystemRequest::SelectKeymap`] switches to.",
       "oneOf": [
@@ -8675,6 +8718,19 @@
           "required": [
             "kind",
             "subsystem"
+          ]
+        },
+        {
+          "description": "The bus closed a D-Bus match's connection, and the match has joined it\nagain. Signals in between were not heard.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "missed"
+            }
+          },
+          "required": [
+            "kind"
           ]
         },
         {

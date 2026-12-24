@@ -18,6 +18,9 @@ base::expected<std::optional<WebViewPartition>, std::string>
 ParseWebViewPartition(std::string_view attribute) {
   if (attribute.empty()) {
     return std::nullopt;
+  } else if (attribute.contains('\0')) {
+    // Chromium's crash keys hold the partition's name, and check it for one.
+    return base::unexpected("a partition's name holds a NUL");
   } else if (!attribute.starts_with(kPersistPrefix)) {
     return WebViewPartition{.name = std::string(attribute), .persist = false};
   } else if (attribute.size() == std::string_view(kPersistPrefix).size()) {

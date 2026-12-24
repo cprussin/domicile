@@ -74,6 +74,7 @@ SUITES=(
   InputSettingsTest:7
   TypingGuardTest:15
   EvdevWarpTest:2
+  EvdevCapsLockTest:2
   WheelTicksTest:3
   AbsoluteMouseDeviceTest:2
   AbsoluteMouseConverterTest:8

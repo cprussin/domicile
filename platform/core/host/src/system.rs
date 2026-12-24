@@ -71,6 +71,11 @@ use base64::Engine;
 /// How much of a process's output one event carries at most.
 const CHUNK: usize = 64 * 1024;
 
+/// How long a D-Bus match waits before it tries again to join a bus that
+/// closed, doubling each time up to the longest.
+const FIRST_REJOIN: Duration = Duration::from_secs(1);
+const LAST_REJOIN: Duration = Duration::from_secs(60);
+
 /// Where answers go.
 type Tell = Arc<dyn Fn(HostMessage) + Send + Sync>;
 
@@ -1104,15 +1109,25 @@ impl System {
                 .into_iter()
                 .filter_map(|(field, value)| value.map(|value| format!(",{field}='{value}'")))
                 .fold("type='signal'".to_string(), |rule, field| rule + &field);
-                let connection = (system.connect)(bus)?;
-                let signals = zbus::block_on(MessageStream::for_match_rule(
-                    rule.as_str(),
-                    &connection,
-                    None,
-                ))?;
+                let connect = system.connect.clone();
+                let join = move || -> zbus::Result<(Connection, MessageStream)> {
+                    let connection = connect(bus)?;
+                    let signals = zbus::block_on(MessageStream::for_match_rule(
+                        rule.as_str(),
+                        &connection,
+                        None,
+                    ))?;
+                    Ok((connection, signals))
+                };
+                let (connection, signals) = join()?;
                 let (tell, running) = (system.tell.clone(), system.running.clone());
                 let go = move || {
-                    thread::spawn(move || matched(id, signals, &tell, &running));
+                    thread::spawn(move || {
+                        matched(id, signals, &tell, &running);
+                        while let Some(signals) = rejoined(id, &join, &tell, &running) {
+                            matched(id, signals, &tell, &running);
+                        }
+                    });
                 };
                 Ok((Running::Match(connection), Box::new(go)))
             }),
@@ -2455,11 +2470,11 @@ fn matched(
     tell: &Tell,
     running: &Mutex<HashMap<u32, Running>>,
 ) {
-    for signal in std::iter::from_fn(|| zbus::block_on(signals.next())) {
-        let told = signal.map_err(Failure::from).and_then(|signal| {
+    // An error is the connection breaking.
+    while let Some(Ok(signal)) = zbus::block_on(signals.next()) {
+        let told = body_of(&signal).map(|(signature, body)| {
             let header = signal.header();
-            let (signature, body) = body_of(&signal)?;
-            Ok(SystemEvent::Signal {
+            SystemEvent::Signal {
                 sender: header
                     .sender()
                     .map(|name| name.to_string())
@@ -2478,7 +2493,7 @@ fn matched(
                     .unwrap_or_default(),
                 signature,
                 body,
-            })
+            }
         });
         // Under the lock, so nothing is told after `Unwatch` ends it.
         let mut running = running.lock().unwrap();
@@ -2492,24 +2507,47 @@ fn matched(
                 tell(HostMessage::SystemEnd {
                     id,
                     end: SystemEnd::Failed {
-                        error: failure.into(),
+                        error: Failure::from(failure).into(),
                     },
                 });
                 return;
             }
         }
     }
-    // The connection closed without `Unwatch`.
-    if running.lock().unwrap().remove(&id).is_some() {
-        tell(HostMessage::SystemEnd {
-            id,
-            end: SystemEnd::Failed {
-                error: SystemError {
-                    kind: SystemErrorKind::Other,
-                    message: "the bus connection closed".into(),
-                },
-            },
-        });
+}
+
+/// Joins match `id` to its bus again once the bus closed its connection,
+/// waiting between tries, and says what it missed. `None` once the match has
+/// ended.
+fn rejoined(
+    id: u32,
+    join: &dyn Fn() -> zbus::Result<(Connection, MessageStream)>,
+    tell: &Tell,
+    running: &Mutex<HashMap<u32, Running>>,
+) -> Option<MessageStream> {
+    let mut wait = FIRST_REJOIN;
+    loop {
+        if !running.lock().unwrap().contains_key(&id) {
+            return None;
+        }
+        match join() {
+            Ok((connection, signals)) => {
+                // Under the lock, so nothing is told after `Unwatch` ends it.
+                let mut running = running.lock().unwrap();
+                let matching = running.get_mut(&id)?;
+                *matching = Running::Match(connection);
+                tell(HostMessage::SystemEvent {
+                    id,
+                    event: SystemEvent::Missed,
+                });
+                return Some(signals);
+            }
+            // The bus has not come back yet.
+            Err(_) => {
+                thread::sleep(wait);
+                wait = (wait * 2).min(LAST_REJOIN);
+            }
+        }
     }
 }
 

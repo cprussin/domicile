@@ -1218,11 +1218,13 @@ void ElectronPreload::OnDestruct() {
 
 void ElectronPreload::Preload(
     const std::string& source,
+    bool context_isolation,
     const std::vector<std::string>& arguments,
     mojom::ElectronAppFactsPtr app,
     mojom::ElectronNodePtr node,
     mojo::PendingAssociatedRemote<mojom::ElectronFrameHost> host) {
   next_ = Next{.preload = {.source = source,
+                           .context_isolation = context_isolation,
                            .arguments = arguments,
                            .app = std::move(app),
                            .node = std::move(node)},
@@ -1352,7 +1354,8 @@ bool ElectronPreload::Run(ToRun to_run) {
   blink::WebLocalFrame& frame = *render_frame()->GetWebFrame();
   v8::Isolate* isolate = IsolateOf(frame);
   v8::HandleScope handle_scope(isolate);
-  const bool isolated = !to_run.node || to_run.node->context_isolation;
+  const bool isolated = to_run.node ? to_run.node->context_isolation
+                                    : to_run.context_isolation;
   world_ = isolated ? kElectronPreloadWorld : blink::kMainDOMWorldId;
   // Runs `source` in the preload's world.
   const auto execute = [&](const std::string& source, const char* url) {

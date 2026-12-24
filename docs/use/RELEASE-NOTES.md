@@ -179,6 +179,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - After a graphics crash, app windows and every screen come back instead of staying blank.
 - A video player in a huge window no longer uses all your memory on a computer with no graphics card.
 - The desktop no longer restarts when a page changes site as its window moves to another monitor.
+- Clicking an app window at the moment it closes no longer restarts the desktop.
 - Many ways for a misbehaving web page, app or extension to crash or freeze the desktop are fixed.
 - `domicile open --profile private` works right after the desktop starts.
 - A window that draws faster than your screen, such as a game, no longer keeps stale patches where it skipped a frame.
@@ -188,6 +189,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Windows stay put when you connect or disconnect a monitor, or start or end an Extend desktop cast, instead of sliding around. Picture-in-picture videos keep their place too.
 - A program asking for a password on the console can no longer freeze the desktop.
 - A menu an agent opens in a window you can't see, such as a dropdown on another workspace, no longer shows on your screen.
+- Shift, Ctrl and other modifiers you hold while switching to an app count there, and so does Caps Lock.
 - A window an agent's page opens works for the agent straight away, even on a workspace nobody is on. It used to have no size until you went there, so the agent couldn't click in it.
 - What you type right after a shortcut that switches windows goes to the new window.
 
@@ -270,11 +272,13 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The code editor in Settings keeps what you type while it saves and while you visit other pages, and still warns that the file changed elsewhere after you switch tabs.
 - The cast panel lists your TVs again after the Miracast service restarts.
 - The desktop uses less CPU when no sound server is running.
+- A shell that stops reading a program's output still hears when the program ends.
 - In light mode, warnings in the bar, such as Bluetooth being unavailable, are easy to see.
 - The battery and Bluetooth appear in the bar when their system services start after you log in.
 - After an update from your package manager, a desktop with its own config runs the new manganese at the next start, instead of keeping the old one until you edit the config.
 - After you edit a stylesheet, font or image that your config's CSS names, the desktop runs your change at the next start, instead of keeping the old build.
 - Red buttons in dark mode, the default profile's name and warnings in light mode are easier to read, and the buttons at the end of a tab strip are easier to press.
+- A crashed page still says so when you come back to its workspace, instead of turning blank.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - If the desktop freezes for about 30 seconds, it restarts the part that froze by itself, instead of staying frozen.
 - After a crash with a mistake in your config, the desktop comes back on the last config that worked instead of not starting.
@@ -285,6 +289,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Screen readers hear how many matches a page search has, and a locked desktop's wait once instead of every second.
 - Ads, players and other parts of a page that come from another site flash white less often as they change or close.
 - `domicile logs` no longer fills with harmless messages, such as those from video calls and resumes, a canceled screenshot or a computer without Wi-Fi Direct, and `domicile set-log-level debug` no longer adds Chromium's own debug lines.
+- Caps Lock works in browser windows when the desktop runs without another one underneath, and its light comes on.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
 
@@ -358,6 +363,7 @@ Keep work and personal apart: each profile has its own sign-ins and extensions, 
 - Menus, tooltips and dialogs show over a fullscreen window, such as Claude's menu button in fullscreen.
 - Menus, panels and tooltips close when the overview, a fullscreen window or the scratchpad moves or covers what they belong to, instead of floating out of place.
 - The pointer keeps your cursor theme and size after you undock.
+- A "Sign in with" popup, or another window a page opens, no longer crashes the browser when it is dark or goes fullscreen right away. [#4250](https://github.com/cprussin/domicile/issues/4250)
 - GTK3 apps and Firefox no longer burn CPU and stutter while they draw their windows. [#2466](https://github.com/cprussin/domicile/issues/2466)
 - In a virtual machine (VMware, VirtualBox, QEMU), the pointer's tip is where your clicks land. [#2432](https://github.com/cprussin/domicile/issues/2432)
 - Logging out, restarting or shutting down no longer counts as a browser crash, so the browser saves your profile on the way out.

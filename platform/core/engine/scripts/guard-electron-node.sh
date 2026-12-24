@@ -32,17 +32,21 @@
 # engine runs with --no-sandbox here, as every guard does, so the sandbox
 # itself is not what this measures.
 #   integrated  window 1's page has Node's require, its relative requires
-#               from the app's directory, and keeps its own Worker and
-#               EventSource
+#               from the app's directory, keeps its own Worker and
+#               EventSource, and compiles WebAssembly but no string though
+#               its Content Security Policy allows neither, as in Electron
 #   looped      a Node timer and a file read in window 1's preload called back
 #   isolated    window 2's preload had Node; its page has neither require nor
-#               process
+#               process, and its policy still refuses it WebAssembly
 #   stripped    window 3's page, in the preload's world, lost Node's globals
 #               once the preload ran, though a listener of the preload's for
 #               process's "loaded" threw, which ends no page
 #   unnoded     the control: window 4 has no Node
 #   reloaded    window 1's page reloads itself, and its preload runs on Node
-#               again: ending the old document's Node leaves the renderer up
+#               again: ending the old document's Node, a file watch of its
+#               open, leaves the renderer up
+#   imported    window 1's preload imports a module of the app's, which reads
+#               its import.meta: Node answers both, not the page's loader
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -214,7 +218,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 pending = b""
 
@@ -230,6 +234,7 @@ page_1 = said(1, "page")
 # the windows after still get theirs.
 ticked = said(1, "ticked", 15)
 read = said(1, "read", 15)
+imported = said(1, "imported", 15)
 for probe in ("timer-0", "immediate", "next-tick", "error"):
     print("%s 1: %s" % (probe, json.dumps(said(1, probe, 1))), flush=True)
 send({"type": "open_window", "window": 2, "url": page,
@@ -248,27 +253,32 @@ send({"type": "execute_javascript", "window": 1, "call": 1,
       "code": "location.reload()", "user_gesture": False})
 reloaded = said(1, "preload", 30)
 
+print("imported 1: %s" % json.dumps(imported), flush=True)
 print("preload 1: %s" % json.dumps(preload_1), flush=True)
 print("page 1: %s" % json.dumps(page_1), flush=True)
 print("preload 2: %s" % json.dumps(preload_2), flush=True)
 print("page 2: %s" % json.dumps(page_2), flush=True)
 print("page 3: %s" % json.dumps(page_3), flush=True)
-print("measured: %d %d %d %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     preload_1 == {"chrome": "string", "electron": "45.2.1", "env": "yes",
                   "helper": 42, "isolated": False, "linked": True,
                   "modules": "function function", "node": "string",
                   "session": True, "type": "renderer"},
-    page_1 == {"dirname": "string", "events": "function", "helper": 42,
-               "joined": "a/b", "process": "object", "worker": "function"},
+    page_1 == {"dirname": "string", "evals": False,
+               "events": "function", "helper": 42,
+               "joined": "a/b", "main": "object", "process": "object",
+               "wasm": True, "worker": "function"},
     ticked is True and read is True,
     preload_2 is not None and preload_2.get("isolated") is True and
     preload_2.get("node") == "string" and
-    page_2 == {"process": "undefined", "require": "undefined"},
+    page_2 == {"process": "undefined", "require": "undefined",
+               "wasm": False},
     page_3 == {"buffer": "undefined", "process": "undefined",
                "require": "undefined"},
     control is not None,
-    reloaded is not None and reloaded == preload_1), flush=True)
+    reloaded is not None and reloaded == preload_1,
+    imported == "file://%s/module.mjs" % app_dir), flush=True)
 PY
 
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
@@ -288,24 +298,24 @@ elif ! grep -q "starts for an Electron page with Node.js" "$ENGINE_LOG"; then
 fi
 echo
 echo "measured: $MEASURED (Node renderers: $(echo $NODE_IDS); sandboxed: $(echo $SANDBOXED_IDS); $RENDERERS)"
-echo "  (ready preloaded integrated looped isolated stripped unnoded reloaded)"
+echo "  (ready preloaded integrated looped isolated stripped unnoded reloaded imported)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-node-guard.sh`
 # runs this block directly. MEASURED is "<ready> <preloaded> <integrated>
-# <looped> <isolated> <stripped> <unnoded> <reloaded>"; RENDERERS, ok when left out,
-# says whether each Node page had a renderer of its own.
+# <looped> <isolated> <stripped> <unnoded> <reloaded> <imported>"; RENDERERS, ok
+# when left out, says whether each Node page had a renderer of its own.
 FAILURE=""
 PASSED=""
 if [ "${MEASURED%% *}" = "1" ] && [ "${RENDERERS:-ok}" != ok ]; then
   MEASURED="own-renderers-missing"
 fi
 case "$MEASURED" in
-"1 1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1 1")
   PASSED="each Electron window that isn't sandboxed got a renderer started \
 for its page, its preload ran on Node with the app's environment, modules and \
 electron, Node's loop called back, the page's own world had Node only with \
-nodeIntegration and no context isolation, a sandboxed window had none, and a \
-reloaded page got Node again"
+nodeIntegration and no context isolation, a sandboxed window had none, a \
+reloaded page got Node again, and a preload imported a module"
   ;;
 "own-renderers-missing")
   FAILURE="A NODE PAGE SHARED A RENDERER, or ran in one not started for it: \
@@ -331,7 +341,9 @@ preload -- the app's log has what the preload said, the engine's any Node error"
   FAILURE="window 1's page did not get Node's require with nodeIntegration and \
 no context isolation, or its relative require did not start from the app's \
 directory: kNodeInit's makeRequireFunction and the page's module paths; or \
-Node deleted the page's own Worker or EventSource: StartNodeOnce's arguments"
+Node deleted the page's own Worker or EventSource: StartNodeOnce's arguments; \
+or the page's Content Security Policy bound Node's own world: StartNodeOnce's \
+compiles_wasm_past_csp (patch 0413)"
   ;;
 "1 1 1 0 "*)
   FAILURE="Node's loop never called back in the page: \
@@ -341,7 +353,8 @@ Activate for a timer set from the page's side"
 "1 1 1 1 0 "*)
   FAILURE="WINDOW 2'S PAGE SAW NODE through context isolation, or its preload \
 had none: Node starts in the preload's isolated world, and the page gets only \
-what contextBridge exposed"
+what contextBridge exposed, and stays under its Content Security Policy \
+(compiles_wasm_past_csp, patch 0413)"
   ;;
 "1 1 1 1 1 0 "*)
   FAILURE="WINDOW 3'S PAGE KEPT NODE'S GLOBALS without nodeIntegration: \
@@ -352,10 +365,17 @@ preload ran, as Electron does"
   FAILURE="A SANDBOXED WINDOW GOT NODE, or its page never loaded: only a \
 window opened with \"node\" gets Node"
   ;;
-"1 1 1 1 1 1 1 0")
+"1 1 1 1 1 1 1 0 "*)
   FAILURE="A PAGE WITH NODE DID NOT COME BACK FROM A RELOAD: \
 ~ElectronNodeEnvironment ends the old document's Node while Blink forbids \
-script, so it may run none -- the engine's log has the renderer's last words"
+script, so it may run none, and enters V8 only through \
+WebV8Features::EnterV8WhereScriptIsForbidden (patch 0413) -- the engine's log \
+has the renderer's last words"
+  ;;
+"1 1 1 1 1 1 1 1 0")
+  FAILURE="A PRELOAD WITH NODE COULD NOT IMPORT A MODULE: StartNodeOnce must \
+have Blink's module hooks ask Node first (WebV8Features::SetModuleHost, patch \
+0413), or Blink stops the renderer on a module or a script that isn't its own"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

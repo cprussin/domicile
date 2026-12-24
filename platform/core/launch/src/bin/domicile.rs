@@ -14,6 +14,7 @@
     reason = "a command's stderr is for whoever ran it; the desktop's own lines go through launcher_log, and agents' through domicile_log::desk"
 )]
 
+use std::borrow::Cow;
 use std::io::{BufRead, BufReader, IsTerminal, Write};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt as _;
@@ -72,7 +73,7 @@ use domicile_launch::electron_app::{app_icon, app_name, electron_app, journal_na
 use domicile_launch::electron_host_run::{self, failure};
 use domicile_launch::electron_schemes::{self, schemes_switch, with_known};
 use domicile_launch::electron_wrapper::{record, through_wrappers, WrapperError, RECORD};
-use domicile_launch::engine_log::EngineLog;
+use domicile_launch::engine_log::{self, EngineLog};
 use domicile_launch::engine_log_levels::{engine_levels, starting_switches};
 use domicile_launch::engine_starts::{flags_chosen, EngineStarts, Verdict, WITHOUT_FLAGS};
 use domicile_launch::environment::process_env;
@@ -3011,10 +3012,8 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
     // A restarted engine keeps the levels `domicile set-log-level` set.
     let levels = set_levels(desktop.levels);
     match levels == LogLevels::default() {
-        true => {
-            domicile_launch::engine_log::start((desktop.env)("DOMICILE_ENGINE_ARGS").as_deref())
-        }
-        false => domicile_launch::engine_log::set(&levels),
+        true => engine_log::start((desktop.env)("DOMICILE_ENGINE_ARGS").as_deref()),
+        false => engine_log::set(&levels),
     }
     let mut log = EngineLog::new();
     running
@@ -3023,8 +3022,12 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
             &spawn,
             Stdio::inherit(),
             Box::new(move |line| {
-                for (entry, text) in log.heard(line) {
-                    sink.say(&entry, &text, &mut std::io::stderr());
+                if let Some(entry) = log.heard(line) {
+                    let line = match entry.identifier == engine_log::SHELL {
+                        true => Cow::Owned(engine_log::unfolded(line)),
+                        false => Cow::Borrowed(line),
+                    };
+                    sink.say(&entry, &line, &mut std::io::stderr());
                 }
             }),
         )
@@ -3367,7 +3370,7 @@ fn answer_a_command(
                         )
                         .map_err(|why| why.to_string())?;
                         launcher_log::set(asked);
-                        domicile_launch::engine_log::set(asked);
+                        engine_log::set(asked);
                         *set = asked.clone();
                         Ok(())
                     },

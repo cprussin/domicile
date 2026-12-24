@@ -34,6 +34,9 @@ and the binding.
   shell's files go only to `domicile://shell` and an app's only to its own
   origin, whether by `fetch()`, `XMLHttpRequest` or `<img>`. Navigations are gated by the scheme
   not being web-safe and by `MayShowInWebView`.
+- The shell's page cannot leave it: `ShellNavigationThrottle` cancels a
+  navigation it starts to any other address, in its window or a new one. A site
+  goes in a `<webview>`.
 - Loaded through `ContentBrowserClient::CreateNonNetworkNavigationURLLoaderFactory`
   (navigation), `RegisterNonNetworkSubresourceURLLoaderFactories`
   (subresources) and `RegisterNonNetworkWorkerMainResourceURLLoaderFactories`

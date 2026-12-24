@@ -18,6 +18,7 @@
 #include "content/browser/renderer_host/render_widget_host_view_base.h"
 #include "content/public/browser/browser_thread.h"
 #include "content/public/browser/web_contents.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "ui/aura/client/aura_constants.h"
 #include "ui/aura/client/window_types.h"
 #include "ui/aura/window.h"
@@ -199,6 +200,9 @@ void CopyDomicileViewAfterRedraw(
     const gfx::Rect& source,
     base::OnceCallback<void(const SkBitmap&)> done) {
   DCHECK_CURRENTLY_ON(BrowserThread::UI);
+  // A page that closes drops the snapshots it owes.
+  done = mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(done),
+                                                     SkBitmap());
   RenderWidgetHostImpl::From(view.GetRenderWidgetHost())
       ->GetSnapshotFromBrowser(
           base::BindOnce(

@@ -225,7 +225,7 @@ class DomicileWindowController final : public extensions::WindowController,
       const DeskTabGroup& group) const;
 
   // Runs `gained` once with the next tab this window gains, in request order.
-  // tabs.create and windows.create use it because the shell creates the tab.
+  // For windows.create, whose window can close before its tab opens.
   // Runs with null if the window closes before getting a tab.
   void WhenNextTab(base::OnceCallback<void(content::WebContents*)> gained);
 

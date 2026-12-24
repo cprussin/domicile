@@ -28,6 +28,7 @@ class PageLoginAgent final : public content::RenderFrameObserver,
   ~PageLoginAgent() override;
 
   // content::RenderFrameObserver:
+  void DidCreateNewDocument() override;
   void OnDestruct() override;
 
   // mojom::PageLogin:

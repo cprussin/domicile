@@ -62,6 +62,7 @@ fn key(chrome: &mut test_chrome::Chrome, keycode: u32, pressed: bool) {
             app_id: WHOEVER_HOLDS_IT.to_string(),
             keycode,
             pressed,
+            modifiers: None,
         })
         .expect("the chrome socket takes a key");
 }

@@ -112,12 +112,15 @@ void DomicileForwardKeepingFocus(RenderWidgetHost* widget,
   }
 }
 
+RenderFrameHost& DomicileFocusedFrameOf(WebContents& page) {
+  WebContentsImpl& contents = static_cast<WebContentsImpl&>(page);
+  FrameTreeNode* focused = contents.GetPrimaryFrameTree().GetFocusedFrame();
+  return focused ? *focused->current_frame_host()
+                 : *contents.GetPrimaryMainFrame();
+}
+
 RenderWidgetHost* DomicileKeyWidgetOf(WebContents* page) {
-  WebContentsImpl* contents = static_cast<WebContentsImpl*>(page);
-  FrameTreeNode* focused = contents->GetPrimaryFrameTree().GetFocusedFrame();
-  RenderFrameHostImpl* frame = focused ? focused->current_frame_host()
-                                       : contents->GetPrimaryMainFrame();
-  return frame->GetRenderWidgetHost();
+  return DomicileFocusedFrameOf(*page).GetRenderWidgetHost();
 }
 
 void DomicileSetAgentPageFocus(WebContents* page, bool focused) {

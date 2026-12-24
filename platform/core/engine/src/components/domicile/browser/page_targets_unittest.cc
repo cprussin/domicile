@@ -19,21 +19,16 @@ namespace {
 using Button = blink::WebPointerProperties::Button;
 using Type = blink::WebInputEvent::Type;
 
-TEST(PageTargetsTest, ARefNamesAnElementOfTheMainFrameByItsNode) {
-  const TargetElement element{.frame = std::nullopt, .node = 42};
-  EXPECT_EQ(RefOf(element), "42");
-  EXPECT_EQ(ElementFor("42"), element);
-}
-
-TEST(PageTargetsTest, ARefNamesAnElementOfAnIframeByBoth) {
-  const TargetElement element{.frame = 7, .node = 42};
+TEST(PageTargetsTest, ARefNamesAnElementByItsDocumentAndNode) {
+  const TargetElement element{.document = 7, .node = 42};
   EXPECT_EQ(RefOf(element), "7:42");
   EXPECT_EQ(ElementFor("7:42"), element);
 }
 
 TEST(PageTargetsTest, NothingElseIsARef) {
-  for (const char* ref : {"", ":", "a", "0", "-1", "+1", " 1", "01",
-                          "7:", ":42", "7:42:1", "1.5", "99999999999"}) {
+  for (const char* ref :
+       {"", ":", "a:1", "42", "0:1", "1:-1", "+1:1", "1: 1", "1:01",
+        "7:", ":42", "7:42:1", "1:1.5", "1:99999999999"}) {
     EXPECT_EQ(ElementFor(ref), std::nullopt) << ref;
   }
 }

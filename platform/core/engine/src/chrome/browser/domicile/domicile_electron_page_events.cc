@@ -3,6 +3,7 @@
 
 #include "chrome/browser/domicile/domicile_electron_page_events.h"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <utility>
@@ -26,6 +27,7 @@
 #include "content/public/browser/render_view_host.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/common/color_parser.h"
+#include "third_party/blink/public/common/page/page_zoom.h"
 #include "third_party/blink/public/mojom/devtools/console_message.mojom-shared.h"
 #include "third_party/blink/public/mojom/favicon/favicon_url.mojom.h"
 #include "third_party/skia/include/core/SkColor.h"
@@ -116,8 +118,16 @@ std::optional<std::string> ElectronPageEvents::Ask(ElectronPageAction action) {
             return std::nullopt;
           },
           [&](const ElectronSetZoomLevel& zoom) -> std::optional<std::string> {
-            // As Electron: the site's zoom, which its other pages share.
-            content::HostZoomMap::SetZoomLevel(web_contents(), zoom.level);
+            // As Electron: the site's zoom, which its other pages share. Kept
+            // to what a page can be drawn at, as Blink keeps it: a level is a
+            // power, so a large one is no number.
+            content::HostZoomMap::SetZoomLevel(
+                web_contents(),
+                std::clamp(zoom.level,
+                           blink::ZoomFactorToZoomLevel(
+                               blink::kMinimumBrowserZoomFactor),
+                           blink::ZoomFactorToZoomLevel(
+                               blink::kMaximumBrowserZoomFactor)));
             return std::nullopt;
           },
           [&](const ElectronEnablePreferredSizeMode&)

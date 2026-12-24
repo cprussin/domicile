@@ -78,7 +78,8 @@ class FakeDesk final : public ElectronDesk {
         (page.title.empty() ? "" : " titled " + page.title) +
         (page.hidden ? " hidden" : "") +
         (page.user_agent.empty() ? "" : " as agent " + page.user_agent) +
-        (page.web_security ? "" : " without web security"));
+        (page.web_security ? "" : " without web security") +
+        (page.context_isolation ? "" : " in its page's world"));
     adopted.push_back(std::move(held_page));
     const std::string id = base::NumberToString(next_id++);
     pages.emplace(id, std::move(page.calls));
@@ -107,7 +108,8 @@ class FakeDesk final : public ElectronDesk {
                    " entries at " + base::NumberToString(history->index)
              : "") +
         (page.user_agent.empty() ? "" : " as agent " + page.user_agent) +
-        (page.web_security ? "" : " without web security"));
+        (page.web_security ? "" : " without web security") +
+        (page.context_isolation ? "" : " in its page's world"));
     const std::string id = base::NumberToString(next_id++);
     pages.emplace(id, std::move(page.calls));
     partitions.emplace(id, partition);
@@ -2571,6 +2573,17 @@ TEST_F(ElectronAppTest, AWindowOpensWithoutWebSecurityWhenItsAppAsks) {
   EXPECT_EQ(desk_.calls,
             Lines{"open https://a.test/ as com.anthropic.Claude without web "
                   "security"});
+}
+
+TEST_F(ElectronAppTest, ASandboxedPreloadRunsInItsPagesWorldWhenItsAppAsks) {
+  Hello();
+
+  app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+             R"("preload":"1","context_isolation":false})");
+
+  EXPECT_EQ(desk_.calls,
+            Lines{"open https://a.test/ as com.anthropic.Claude with 1 in its "
+                  "page's world"});
 }
 
 TEST_F(ElectronAppTest, APagesOwnUserAgentOutlastsItsSessionsAndTheFallback) {

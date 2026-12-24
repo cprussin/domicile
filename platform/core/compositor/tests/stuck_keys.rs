@@ -16,7 +16,7 @@
 
 mod running;
 
-use domicile_protocol::{ChromeMessage, HostMessage};
+use domicile_protocol::{ChromeMessage, HostMessage, KeyModifiers};
 
 use crate::running::{Client, Compositor};
 
@@ -30,11 +30,15 @@ const ONE_DISPLAY: &str = r#"
 /// `, 1, 0)` would also match a `modifiers(...)` line.
 const KEY_A: u32 = 30;
 const LEFT_SHIFT: u32 = 42;
+const RIGHT_SHIFT: u32 = 54;
+const CAPS_LOCK: u32 = 58;
 /// Escape's neighbor, `1`, sent after what a test asserts on.
 const LAST_KEY: u32 = 2;
 
 /// Shift in the mask of a `modifiers` event.
 const SHIFT_MASK: u32 = 1;
+/// Caps Lock in its mask of locked modifiers.
+const CAPS_LOCK_MASK: u32 = 2;
 
 /// The `app_id` on a `key`, which the compositor ignores. See [`key`].
 const WHEREVER_THE_KEYBOARD_IS: &str = "wherever-the-keyboard-is";
@@ -50,6 +54,7 @@ fn key(chrome: &mut test_chrome::Chrome, keycode: u32, pressed: bool) {
             app_id: WHEREVER_THE_KEYBOARD_IS.to_string(),
             keycode,
             pressed,
+            modifiers: None,
         })
         .expect("the chrome socket takes a key");
 }
@@ -254,6 +259,127 @@ fn overlapping_keys_keep_their_order() {
         .filter(|(keycode, _)| *keycode != LAST_KEY)
         .collect();
     assert_eq!(arrived, sent);
+}
+
+/// A key with the modifiers the page saw held as it was pressed or released.
+fn key_with(
+    chrome: &mut test_chrome::Chrome,
+    keycode: u32,
+    pressed: bool,
+    modifiers: KeyModifiers,
+) {
+    chrome
+        .say(&ChromeMessage::Key {
+            app_id: String::new(),
+            keycode,
+            pressed,
+            modifiers: Some(modifiers),
+        })
+        .expect("the chrome socket takes a key");
+}
+
+const NOTHING_HELD: KeyModifiers = KeyModifiers {
+    alt: false,
+    alt_gr: false,
+    caps_lock: false,
+    ctrl: false,
+    logo: false,
+    shift: false,
+};
+const SHIFT_HELD: KeyModifiers = KeyModifiers {
+    shift: true,
+    ..NOTHING_HELD
+};
+
+/// Caps Lock as the window last heard it, as an xkb mask.
+fn locked(window: &Client) -> u32 {
+    let trace = window.trace();
+    let last = trace.rsplit("modifiers(").next().expect("a mask");
+    last.split(", ")
+        .nth(3)
+        .and_then(|locked| locked.parse().ok())
+        .expect("a mask")
+}
+
+/// Shift goes down in a browser window, whose keys no window hears, and the
+/// keyboard moves to an app with it still down.
+#[test]
+fn a_modifier_pressed_elsewhere_is_held_for_the_next_key() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let (mut window, app_id) = a_window(&compositor, &mut chrome, "window");
+    focus(&mut chrome, &app_id);
+
+    key_with(&mut chrome, KEY_A, true, SHIFT_HELD);
+    assert!(window.wait_for_trace(&format!(", {KEY_A}, 1)"), 1));
+    assert_eq!(modifiers(&window), SHIFT_MASK);
+    key(&mut chrome, KEY_A, false);
+    // The hand held the right one; the seat holds the left for it.
+    key_with(&mut chrome, RIGHT_SHIFT, false, NOTHING_HELD);
+
+    assert_eq!(heard(&mut chrome, &mut window, LEFT_SHIFT), (1, 1));
+    assert_eq!(modifiers(&window), 0);
+}
+
+#[test]
+fn a_modifier_the_seat_holds_is_left_as_it_is() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let (mut window, app_id) = a_window(&compositor, &mut chrome, "window");
+    focus(&mut chrome, &app_id);
+
+    key(&mut chrome, RIGHT_SHIFT, true);
+    key_with(&mut chrome, KEY_A, true, SHIFT_HELD);
+    key(&mut chrome, KEY_A, false);
+    key(&mut chrome, RIGHT_SHIFT, false);
+
+    assert_eq!(heard(&mut chrome, &mut window, LEFT_SHIFT), (0, 0));
+    assert_eq!(heard(&mut chrome, &mut window, RIGHT_SHIFT), (1, 1));
+    assert_eq!(modifiers(&window), 0);
+}
+
+/// Caps Lock turned on, then off, in a browser window.
+#[test]
+fn caps_lock_set_elsewhere_is_set_for_the_next_key() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let (mut window, app_id) = a_window(&compositor, &mut chrome, "window");
+    focus(&mut chrome, &app_id);
+
+    for (press, caps_lock) in [(1, true), (2, true), (3, false), (4, false)] {
+        let now = KeyModifiers {
+            caps_lock,
+            ..NOTHING_HELD
+        };
+        key_with(&mut chrome, KEY_A, true, now);
+        key(&mut chrome, KEY_A, false);
+        assert!(window.wait_for_trace(&format!(", {KEY_A}, 0)"), press));
+        let expected = if caps_lock { CAPS_LOCK_MASK } else { 0 };
+        assert_eq!(locked(&window), expected, "press {press}");
+    }
+
+    // Tapped once to turn it on and once to turn it off.
+    assert_eq!(heard(&mut chrome, &mut window, CAPS_LOCK), (2, 2));
+}
+
+/// Caps Lock turns off as its key comes up, though the page says it is off as
+/// the key goes down: a key typed in between must not turn it back on.
+#[test]
+fn a_key_typed_with_caps_lock_down_leaves_it_be() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let (mut window, app_id) = a_window(&compositor, &mut chrome, "window");
+    focus(&mut chrome, &app_id);
+
+    key(&mut chrome, CAPS_LOCK, true);
+    key(&mut chrome, CAPS_LOCK, false);
+    key(&mut chrome, CAPS_LOCK, true);
+    key_with(&mut chrome, KEY_A, true, NOTHING_HELD);
+    key(&mut chrome, KEY_A, false);
+    key(&mut chrome, CAPS_LOCK, false);
+
+    assert_eq!(heard(&mut chrome, &mut window, CAPS_LOCK), (2, 2));
+    assert_eq!(locked(&window), 0);
 }
 
 #[test]

@@ -47,6 +47,10 @@
 namespace domicile {
 namespace {
 
+// Else a checked build stops the browser at the first fetch.
+static_assert(kShellFetchMaxAnswer <=
+              network::SimpleURLLoader::kMaxBoundedStringDownloadSize);
+
 constexpr net::NetworkTrafficAnnotationTag kTrafficAnnotation =
     net::DefineNetworkTrafficAnnotation("domicile_shell_fetch", R"(
       semantics {

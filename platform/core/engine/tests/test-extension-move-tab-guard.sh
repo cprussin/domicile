@@ -67,21 +67,23 @@ blames() { # $1 what, $2 MEASURED, $3 what the sentence must contain
 }
 
 # MEASURED is "<installed> <shown> <moved> <heard> <told> <kept> <back>
-# <untold> <closed> <refused>", each 0 or 1, as the guard's header names them.
+# <untold> <closed> <refused> <captured>", each 0 or 1, as the guard's header names them.
 echo "the verdict"
 expect "a tab moved there and back is the pass" "pass" \
-  "$(verdict "1 1 1 1 1 1 1 1 1 1")"
-blames "a fixture never installed" "0 0 0 0 0 0 0 0 0 0" "installer"
-blames "a page never heard from" "1 0 0 0 0 0 0 0 0 0" "open_url"
-blames "a tab that did not move" "1 1 0 0 0 0 0 0 0 0" "windows.create"
-blames "a missing event" "1 1 1 0 1 1 1 1 1 1" "event"
-blames "a shell never told" "1 1 1 1 0 1 1 0 1 1" "ListMovedBrowserWindow"
-blames "a page opened again" "1 1 1 1 1 0 1 1 1 1" "mark"
-blames "a tab that did not go back" "1 1 1 1 1 1 0 0 0 0" "tabs.move"
-blames "a shell not told it went back" "1 1 1 1 1 1 1 0 1 1" \
+  "$(verdict "1 1 1 1 1 1 1 1 1 1 1")"
+blames "a fixture never installed" "0 0 0 0 0 0 0 0 0 0 0" "installer"
+blames "a page never heard from" "1 0 0 0 0 0 0 0 0 0 0" "open_url"
+blames "a tab that did not move" "1 1 0 0 0 0 0 0 0 0 0" "windows.create"
+blames "a missing event" "1 1 1 0 1 1 1 1 1 1 1" "event"
+blames "a shell never told" "1 1 1 1 0 1 1 0 1 1 1" "ListMovedBrowserWindow"
+blames "a page opened again" "1 1 1 1 1 0 1 1 1 1 1" "mark"
+blames "a tab that did not go back" "1 1 1 1 1 1 0 0 0 0 0" "tabs.move"
+blames "a shell not told it went back" "1 1 1 1 1 1 1 0 1 1 1" \
   "ListMovedBrowserWindow"
-blames "an emptied window left open" "1 1 1 1 1 1 1 1 0 1" "never closed"
-blames "a move into a popup window" "1 1 1 1 1 1 1 1 1 0" "control"
+blames "an emptied window left open" "1 1 1 1 1 1 1 1 0 1 1" "never closed"
+blames "a move into a popup window" "1 1 1 1 1 1 1 1 1 0 1" "control"
+blames "a capture left waiting" "1 1 1 1 1 1 1 1 1 1 0" \
+  "CopyDomicileViewAfterRedraw"
 expect "an empty measurement is a failure" "fail" "$(verdict "")"
 
 echo

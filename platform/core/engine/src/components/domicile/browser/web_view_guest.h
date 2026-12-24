@@ -766,10 +766,12 @@ class WebViewGuest : public mojom::WebViewGuest,
   // - New window: the browser opens one in this page's profile and its own
   //   storage, not this page's partition: an app's partition is the app's,
   //   and no extension's content scripts run there.
+  //   Returns it, or null where none opened. The config may open its site in
+  //   another profile (ProfileForNewWindow).
   // See //chrome/browser/domicile/domicile_desk.h.
   void RequestFocus();
   void RequestClose();
-  void RequestWindow(const GURL& url);
+  WebViewGuest* RequestWindow(const GURL& url);
 
   // Destroys the page of a shell's or an app's own <webview>, as its profile
   // is about to go, and tells the element. The page must not outlive the
@@ -1047,8 +1049,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   void OutlinesChanged(mojom::PageOutlinesPtr outlines,
                        base::OnceClosure heard) override;
 
-  // Through LoginFrame's PageLoginAgent. A newer ask answers an older one
-  // that is still waiting with nothing.
+  // Through PageLoginAgent. Looks in LoginFrame, and fills only the document it
+  // last looked in. Looking in another answers an older ask that is still
+  // waiting with nothing.
   void FindLogin(FindLoginCallback callback) override;
   void FillLogin(const std::optional<std::string>& username,
                  const std::optional<std::string>& password,
@@ -1822,7 +1825,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Answers ask `id` with `next` and forgets it; nothing for one already
   // answered.
   void MatchCountAnswered(int id, std::optional<int32_t> next);
-  // The frame FindLogin and FillLogin ask: the focused one, or the main one.
+  // The frame FindLogin looks in: the one focused in the page, whether or not
+  // the user's keyboard is in the page now, or the main one.
   content::RenderFrameHost& LoginFrame();
   // Binds `agent` to `frame`'s PageLoginAgent. The frame going resets it,
   // which answers its asks with nothing.
@@ -1832,6 +1836,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   void AnswerLogin(mojom::PageLoginValuesPtr login);
 
   mojo::AssociatedRemote<mojom::PageLogin> login_frame_;
+  // The document `login_frame_` was bound for last.
+  content::WeakDocumentPtr login_document_;
   std::optional<LoginPage> login_page_;
   mojo::AssociatedRemote<mojom::PageLogin> login_page_frame_;
   AskForLoginCallback login_callback_;

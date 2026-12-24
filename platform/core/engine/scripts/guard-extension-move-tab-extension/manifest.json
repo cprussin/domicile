@@ -13,7 +13,7 @@
     }
   ],
   "description": "Moves a tab into a window of its own and back, as Detach Tab does, for guard-extension-move-tab.sh.",
-  "host_permissions": ["http://127.0.0.1/*"],
+  "host_permissions": ["<all_urls>"],
   "manifest_version": 3,
   "name": "Domicile move-tab guard",
   "permissions": ["scripting"],

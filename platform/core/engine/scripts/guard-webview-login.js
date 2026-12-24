@@ -8,6 +8,12 @@
 //   GUARD found username=… password=… url=…
 //                                   what loginForm() answered for the page
 //   GUARD filled=…                  what fillLogin() answered
+//   GUARD moved found=… filled=…    whether another site's page has a form, and
+//                                   what fillLogin() answered on it with the
+//                                   login for the page before
+//   GUARD unframed found=… filled=… whether the found form was the focused
+//                                   frame's, and what fillLogin() answered
+//                                   once the page removed that frame
 //   GUARD bad-address name=…        what askForLogin() threw for http
 //   GUARD replaced login=…          what an ask answered once a newer one
 //                                   took its place
@@ -27,9 +33,14 @@ export const HostShell = () => {
     console.log(`GUARD ${what}`);
   };
 
-  const src = new URLSearchParams(location.search).get("src");
-  if (src === null) {
-    throw new Error("guard-webview-login: ?src= is required");
+  const query = new URLSearchParams(location.search);
+  const src = query.get("src");
+  const elsewhere = query.get("elsewhere");
+  const framed = query.get("framed");
+  if (src === null || elsewhere === null || framed === null) {
+    throw new Error(
+      "guard-webview-login: ?src=, &elsewhere= and &framed= are required",
+    );
   } else {
     const viewOf = (url) => {
       const view = document.createElement("webview");
@@ -49,14 +60,20 @@ export const HostShell = () => {
       new Promise((resolve) => {
         setTimeout(resolve, milliseconds);
       });
-    const loaded = async (tries) => {
-      if (page.url === src && !page.loading && !form.loading && !gone.loading) {
+    const loaded = async (url, tries) => {
+      if (page.url === url && !page.loading && !form.loading && !gone.loading) {
         return true;
       } else if (tries === 0) {
         return false;
       } else {
         await wait(250);
-        return loaded(tries - 1);
+        return loaded(url, tries - 1);
+      }
+    };
+    const show = async (url) => {
+      page.setAttribute("src", url);
+      if (!(await loaded(url, 240))) {
+        throw new Error(`${url} never loaded`);
       }
     };
     const ask = (request, view = form) =>
@@ -69,7 +86,7 @@ export const HostShell = () => {
       });
 
     const run = async () => {
-      if (!(await loaded(240))) {
+      if (!(await loaded(src, 240))) {
         say("never-loaded");
         return;
       }
@@ -81,6 +98,20 @@ export const HostShell = () => {
       );
       say(
         `filled=${await page.fillLogin({ password: "pä$$ <1>", username: "alex" })}`,
+      );
+
+      // Neither page may get it, though each has a form it fits.
+      const late = { password: "late", username: "late" };
+      await show(elsewhere);
+      const moved = await page.fillLogin(late);
+      say(`moved found=${(await page.loginForm()) !== null} filled=${moved}.`);
+
+      await show(framed);
+      const inFrame = await page.loginForm();
+      await page.clickMatch("button");
+      await page.nextMatchCount("iframe", 1);
+      say(
+        `unframed found=${inFrame?.password === true && !inFrame.username} filled=${await page.fillLogin({ password: "late" })}.`,
       );
 
       try {

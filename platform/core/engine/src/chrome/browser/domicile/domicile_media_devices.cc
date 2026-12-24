@@ -36,12 +36,15 @@ std::vector<MediaDevice> Listed(const blink::MediaStreamDevices& devices) {
   return listed;
 }
 
-// How long a first list may take before the engine says so. Chrome lists
-// devices in well under a second; one that never comes is a bug.
-constexpr base::TimeDelta kListDeadline = base::Seconds(10);
+// How long a first list may take. Chrome lists devices in well under a second,
+// but sends only a list that changed: a machine with no camera never hears of
+// cameras. Shorter than whoever asked waits, since commands are served one at a
+// time.
+constexpr base::TimeDelta kListDeadline = base::Seconds(2);
 
 // Whether Chrome has listed each kind, and who waits for both. Chrome sends a
-// first list of each kind once it starts listing, whoever started it.
+// first list of each kind there is one of once it starts listing, whoever
+// started it.
 class DeviceLists : public MediaCaptureDevicesDispatcher::Observer {
  public:
   static DeviceLists& Get() {
@@ -93,10 +96,13 @@ class DeviceLists : public MediaCaptureDevicesDispatcher::Observer {
   }
 
   void Overdue() {
-    LOG(ERROR) << "domicile: Chrome listed " << (cameras_listed_ ? "the" : "no")
-               << " cameras and " << (microphones_listed_ ? "the" : "no")
-               << " microphones within " << kListDeadline
-               << " of being asked; answering with what it has";
+    VLOG(1) << "domicile: Chrome listed " << (cameras_listed_ ? "the" : "no")
+            << " cameras and " << (microphones_listed_ ? "the" : "no")
+            << " microphones within " << kListDeadline
+            << " of being asked; taking a kind it did not list for none";
+    // Nobody waits for them again. A device plugged in later is listed then.
+    cameras_listed_ = true;
+    microphones_listed_ = true;
     RunWaiting();
   }
 

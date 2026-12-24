@@ -1122,6 +1122,7 @@ mod tests {
         let emulated = ClientRequest::Key {
             keycode: 30,
             pressed: true,
+            modifiers: None,
         };
         assert!(!from_this_computer(&emulated, false));
     }
@@ -1350,6 +1351,7 @@ mod tests {
                 ClientRequest::Key {
                     keycode: 30,
                     pressed: true,
+                    modifiers: None,
                 },
             ),
             (
@@ -1470,6 +1472,7 @@ mod tests {
             ClientRequest::Key {
                 keycode: 30,
                 pressed: true,
+                modifiers: None,
             },
             ClientRequest::Touch {
                 owner: 1,

@@ -108,8 +108,10 @@ class OneMethod : public content::DevToolsAgentHostClient {
   void DispatchProtocolMessage(content::DevToolsAgentHost* host,
                                base::span<const uint8_t> message) override {
     const std::string_view text = base::as_string_view(message);
-    std::optional<base::DictValue> parsed =
-        base::JSONReader::ReadDict(text, base::JSON_PARSE_RFC);
+    // A page's text may end in half a surrogate pair, which a strict parse
+    // refuses.
+    std::optional<base::DictValue> parsed = base::JSONReader::ReadDict(
+        text, base::JSON_PARSE_RFC | base::JSON_REPLACE_INVALID_CHARACTERS);
     if (!parsed) {
       Finish(base::unexpected(base::StrCat(
           {"DevTools sent a message that is not a JSON object: ", text})));

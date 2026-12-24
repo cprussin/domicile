@@ -1,14 +1,19 @@
-// The shell guard-app-routes-input.sh drives. It draws two windows and calls
-// nothing that routes input -- there is no `registerElements` any more, and
+// The shell guard-app-routes-input.sh drives. It draws two windows, asks for the
+// keyboard for `term`, back, and for `term` again, and calls nothing else that
+// routes input -- there is no `registerElements` any more, and
 // this page has no pointer listener of its own -- then reports:
 //
-//   GUARD ready                        both windows are on the desk
+//   GUARD ready                        both windows are on the desk, and the
+//                                      compositor has answered all but the
+//                                      last of the asks for the keyboard
 //   GUARD focus-requested <id> <how>   a press asked for the keyboard, with
 //                                      whether the event bubbles and can be
 //                                      canceled
 //   GUARD keydown <code>               a key reached this document
 //   GUARD key-delivered <id> <how>     a key press reached a window's client,
 //                                      with whether the event bubbles
+//   GUARD made-up <type>               input this page made: an event it built,
+//                                      or the user's own sent again
 //   GUARD pressed <tag>                the control only: a press reached this
 //                                      document, on what
 //
@@ -16,6 +21,9 @@
 // screen: `translate(400px, 0) rotate(90deg) scale(2)` about its top left, so
 // its own point (x, y) is drawn at (500 - 2y, 50 + 2x). Its client drew 400x200,
 // twice the element. `menu` is a popup over it, 50x40 at 700,500 and untouched.
+//
+// The second press on `menu` removes it, as a shell does with a window that
+// closes under the pointer.
 //
 // `?kind=div` is the control: the same boxes, as `<div>`s.
 
@@ -33,6 +41,43 @@ const place = (appId, style) => {
   return element;
 };
 
+// Every kind of pointer input an <app> passes on, made here rather than by the
+// user, at a point in `term` the user never touches. A click is in it because Blink runs its default
+// handling for one a script made, and for no other type.
+const makeUpInput = (element) => {
+  const at = {
+    bubbles: true,
+    button: 0,
+    buttons: 1,
+    cancelable: true,
+    clientX: 480,
+    clientY: 170,
+    composed: true,
+    isPrimary: true,
+    pointerId: 1,
+  };
+  const mouse = { ...at, pointerType: "mouse" };
+  const touch = { ...at, pointerId: 7, pointerType: "touch" };
+  const events = [
+    new PointerEvent("pointermove", mouse),
+    new PointerEvent("pointerdown", mouse),
+    new PointerEvent("pointerup", mouse),
+    new PointerEvent("pointerout", mouse),
+    new PointerEvent("pointerdown", touch),
+    new PointerEvent("pointermove", touch),
+    new PointerEvent("pointerup", touch),
+    new WheelEvent("wheel", { ...at, deltaY: 100 }),
+    new WheelEvent("click", { ...at, deltaY: 100 }),
+    new PointerEvent("click", mouse),
+    new DragEvent("dragover", at),
+    new DragEvent("drop", at),
+  ];
+  for (const event of events) {
+    element.dispatchEvent(event);
+  }
+  element.click();
+};
+
 export const HostShell = (_root, desktop) => {
   if (desktop === null || desktop === undefined) {
     throw new Error(
@@ -40,7 +85,7 @@ export const HostShell = (_root, desktop) => {
         " document was not served by the forked engine",
     );
   }
-  place("term", {
+  const term = place("term", {
     background: "#336",
     height: "100px",
     left: "100px",
@@ -49,7 +94,7 @@ export const HostShell = (_root, desktop) => {
     transformOrigin: "0 0",
     width: "200px",
   });
-  place("menu", {
+  const menu = place("menu", {
     background: "#633",
     height: "40px",
     left: "700px",
@@ -57,10 +102,17 @@ export const HostShell = (_root, desktop) => {
     width: "50px",
   });
 
+  let menuPressed = false;
   document.addEventListener("domicile-focus-requested", (event) => {
     console.log(
       `GUARD focus-requested ${event.detail.appId} bubbles=${event.bubbles} cancelable=${event.cancelable}`,
     );
+    if (event.target === menu) {
+      if (menuPressed) {
+        menu.remove();
+      }
+      menuPressed = true;
+    }
   });
   document.addEventListener("keydown", (event) => {
     console.log(`GUARD keydown ${event.code}`);
@@ -81,6 +133,25 @@ export const HostShell = (_root, desktop) => {
     );
   };
   const early = { capture: true, passive: true };
+  const heardMadeUp = (event) => {
+    if (!event.isTrusted) {
+      console.log(`GUARD made-up ${event.type}`);
+    }
+  };
+  for (const type of [
+    "pointermove",
+    "pointerdown",
+    "pointerup",
+    "pointerout",
+    "wheel",
+    "click",
+    "dragover",
+    "drop",
+  ]) {
+    term.addEventListener(type, heardMadeUp, { passive: true });
+  }
+  document.addEventListener("keydown", heardMadeUp);
+  document.addEventListener("keyup", heardMadeUp);
   document.addEventListener("pointerdown", saw, early);
   document.addEventListener("pointerup", saw, early);
   document.addEventListener("mousedown", saw, early);
@@ -91,14 +162,53 @@ export const HostShell = (_root, desktop) => {
     });
   }
 
-  let said = false;
-  const ready = () => {
-    const ids = desktop.windows.map((window) => window.appId);
-    if (!said && ids.includes("term") && ids.includes("menu")) {
-      said = true;
+  // The compositor says where the keyboard is after it lists the windows, and
+  // again for each ask it answers.
+  let answers = 0;
+  desktop.addEventListener("focusedwindowchanged", () => {
+    answers += 1;
+    if (answers === 1 && KIND === "app") {
+      desktop.focusApp("term");
+      desktop.focusChrome();
+      desktop.focusApp("term");
+    }
+    if (answers === (KIND === "app" ? 3 : 1)) {
+      const ids = desktop.windows.map((window) => window.appId);
+      if (!ids.includes("term") || !ids.includes("menu")) {
+        throw new Error(
+          `guard-app-routes-input: the desk lists only ${ids.join(", ")}`,
+        );
+      }
+      makeUpInput(term);
+      // The user's own press and key, each sent again once it is over.
+      term.addEventListener(
+        "pointerdown",
+        (event) => {
+          setTimeout(() => {
+            term.dispatchEvent(event);
+            // `term` has the keyboard now.
+            for (const type of ["keydown", "keyup"]) {
+              document.body.dispatchEvent(
+                new KeyboardEvent(type, {
+                  bubbles: true,
+                  cancelable: true,
+                  code: "KeyB",
+                  key: "b",
+                }),
+              );
+            }
+          }, 0);
+        },
+        { once: true },
+      );
+      document.addEventListener(
+        "keydown",
+        (event) => {
+          setTimeout(() => document.body.dispatchEvent(event), 0);
+        },
+        { once: true },
+      );
       console.log("GUARD ready");
     }
-  };
-  desktop.addEventListener("windowschanged", ready);
-  ready();
+  });
 };

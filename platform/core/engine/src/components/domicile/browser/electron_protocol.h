@@ -55,6 +55,9 @@ namespace domicile {
 //
 //   {"type":"open_window","window":1,"url":"https://claude.ai/",
 //    "preload":"...the preload's source...",       ("preload" may be left out)
+//    "context_isolation":false,            (contextIsolation: false; the
+//                                           preload runs in the page's own
+//                                           world; left out is its own)
 //    "session":"persist:cowork",           (Electron's partition; left out
 //                                           or "" is the app's own session)
 //    "title":"Claude",                     (the window's own title, which
@@ -456,6 +459,9 @@ struct ElectronOpenWindow {
   std::optional<ElectronHistory> history;
   // The preload's source, for a sandboxed page; empty for none.
   std::string preload;
+  // webPreferences.contextIsolation, for a sandboxed page: whether `preload`
+  // runs in a world of its own, not the page's. `node` has its own.
+  bool context_isolation = true;
   // Node.js in the page, for a window that isn't sandboxed; none when it is.
   std::optional<ElectronNode> node;
   // webPreferences.additionalArguments: what Electron adds to the page's

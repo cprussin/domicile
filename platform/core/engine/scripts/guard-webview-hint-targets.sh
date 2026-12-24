@@ -10,7 +10,8 @@
 #   link below the fold, one under a cover and a disabled button are not.
 # - Each hears a trusted click. The link's is for a new window, which opens.
 # - Listing a window that isn't there rejects, and pressing an element that
-#   isn't there answers false.
+#   isn't there answers false. So does pressing any of them once the window
+#   shows another site's page, even one just like it.
 # - Headless: the presses are the engine's own, not input the desk draws.
 # - Control (`NEGATIVE=1`): the page `inert`, without its iframe. No press would reach any of
 #   it, so nothing may be listed and nothing may hear a click.
@@ -156,6 +157,7 @@ UNKNOWN="$(said unknown-window)"
 TARGETS="$(said targets)"
 PRESSED="$(said pressed)"
 GONE="$(said gone)"
+STALE="$(said stale)"
 REJECTED="$(said failed)"
 CLICKS=$(grep -o "GUARD clicked what=[a-z]* trusted=true" "$ENGINE_LOG" | sort -u | wc -l)
 UNTRUSTED=$(saw "trusted=false")
@@ -163,7 +165,7 @@ NEXT="$(said next-loaded)"
 
 echo
 echo "shell=$SAW_SHELL page=$SAW_PAGE unknown window=$UNKNOWN failed=$REJECTED"
-echo "targets: $TARGETS pressed: $PRESSED gone: $GONE"
+echo "targets: $TARGETS pressed: $PRESSED gone: $GONE stale: $STALE"
 echo "trusted clicks=$CLICKS untrusted=$UNTRUSTED new window: $NEXT"
 echo
 
@@ -202,6 +204,10 @@ what List just listed"
 elif [ "$GONE" != "pressed=false" ]; then
   FAILURE="pressing an element that isn't there said $GONE: PressTarget \
 pressed something else"
+elif [ "$STALE" != "pressed=0 moved=true" ]; then
+  FAILURE="pressing the first page's elements in the next one gave \
+\"$STALE\", not none: a ref no longer names its document (DocumentNumber in \
+page_targets.cc), or the window never left the page"
 elif [ "$UNTRUSTED" != "0" ]; then
   FAILURE="the page heard an untrusted click: PressTarget's events are not the \
 user's input"

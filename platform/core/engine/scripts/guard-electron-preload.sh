@@ -41,6 +41,8 @@
 #                beside it and read another origin's answer, as did window 4,
 #                over http with "web_security" false; the control, window 5,
 #                without it, was refused the answer
+#   shared       window 6's preload, with "context_isolation" false, ran in its
+#                page's own world, with a require the page doesn't get
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -215,7 +217,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -275,7 +277,19 @@ unheld = reads(4, beside, {"web_security": False})
 held = reads(5, beside, {})
 print("reads: %s, %s, %s" % (from_file, unheld, held), flush=True)
 
-print("measured: %d %d %d %d %d %d %d %d %d %d %d" % (
+# A preload in its page's own world: what it leaves on window, the page sees.
+send({"type": "open_window", "window": 6, "url": page,
+      "context_isolation": False,
+      "preload": "window.left = 'left';"
+                 "require('electron').ipcRenderer.send('here', typeof require);"})
+here = hear_until(message(6, "here"))
+send({"type": "execute_javascript", "window": 6, "call": 1,
+      "code": "`${window.left} ${typeof require}`", "user_gesture": False})
+shared = hear_until(lambda e: e.get("type") == "javascript_result" and
+                    e.get("window") == 6)
+print("shared: %s, %s" % (here, shared), flush=True)
+
+print("measured: %d %d %d %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     said is not None,
     seen == {"require": "undefined", "secret": "undefined", "kept": True,
@@ -300,30 +314,33 @@ print("measured: %d %d %d %d %d %d %d %d %d %d %d" % (
     bytes_sent.get("args") == [{"$domicileBytes": "AQL/"}] and
     bytes_back is not None and bytes_back.get("args") == ["1,2,255"],
     from_file == "reads worked read" and unheld == "reads worked read" and
-    held == "reads worked refused"),
+    held == "reads worked refused",
+    here is not None and here.get("args") == ["function"] and
+    shared is not None and shared.get("result") == "left undefined"),
     flush=True)
 PY
 
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready preloaded isolated invoked synced delivered ported unpreloaded shaped bytes reads)"
+echo "  (ready preloaded isolated invoked synced delivered ported unpreloaded shaped bytes reads shared)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-preload-guard.sh`
 # runs this block directly. MEASURED is "<ready> <preloaded> <isolated>
 # <invoked> <synced> <delivered> <ported> <unpreloaded> <shaped> <bytes>
-# <reads>".
+# <reads> <shared>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1 1 1 1 1")
   PASSED="an Electron window's preload ran before its page in its own world, \
 its exposed API reached the app with send, invoke and sendSync, the app's \
 send reached the page, ports carried messages both ways, a window \
 without a preload had none, the preload had Electron's webFrame, \
 webUtils, crashReporter, the window's additionalArguments and process's \
-document events, bytes crossed both ways, and only a page from a file or \
-without web_security read another origin's answer"
+document events, bytes crossed both ways, only a page from a file or \
+without web_security read another origin's answer, and one without \
+context_isolation shared its world with its preload"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \
@@ -390,12 +407,18 @@ fromWire in electron_preload.cc must carry each ArrayBuffer and typed array \
 as one \$domicileBytes key of base64, and give the app's back as a \
 Uint8Array -- VS Code's IPC is nothing but bytes, and stalls without them"
   ;;
-"1 1 1 1 1 1 1 1 1 1 0")
+"1 1 1 1 1 1 1 1 1 1 0 "*)
   FAILURE="A PAGE READ WHAT IT MAY NOT, OR NOT WHAT IT MAY: a page from a file \
 must start a worker from the file beside it and read another origin's answer, \
 one with \"web_security\" false read it too, and any other be refused: \
 ElectronPage::OverrideWebPreferences and OverrideURLLoaderFactoryParams (patch \
 0399) -- the app's log has what each read"
+  ;;
+"1 1 1 1 1 1 1 1 1 1 1 0")
+  FAILURE="A PRELOAD DID NOT SHARE ITS PAGE'S WORLD, or gave the page its \
+require: \"context_isolation\" false must reach ElectronPreload::Run \
+(ElectronOpenWindow, ElectronPage, ElectronFrame's Preload), which then runs \
+the preload in the main world, inside a function"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

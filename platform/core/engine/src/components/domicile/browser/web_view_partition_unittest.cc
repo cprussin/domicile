@@ -4,6 +4,7 @@
 #include "components/domicile/browser/web_view_partition.h"
 
 #include <optional>
+#include <string_view>
 
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -26,6 +27,12 @@ TEST(WebViewPartitionTest, AnyOtherNameIsKeptInMemory) {
             WebViewPartition({.name = "work", .persist = false}));
   EXPECT_EQ(ParseWebViewPartition("Persist:work").value(),
             WebViewPartition({.name = "Persist:work", .persist = false}));
+}
+
+TEST(WebViewPartitionTest, ANameWithANulIsRefused) {
+  using std::string_view_literals::operator""sv;
+  EXPECT_FALSE(ParseWebViewPartition("a\0b"sv).has_value());
+  EXPECT_FALSE(ParseWebViewPartition("persist:\0"sv).has_value());
 }
 
 TEST(WebViewPartitionTest, AnAppsWebViewIsInTheAppsOwnStorage) {

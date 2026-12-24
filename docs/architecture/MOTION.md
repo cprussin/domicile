@@ -107,7 +107,9 @@ app[data-closing] {
   runtime shader under the display scale's local matrix, so viz runs the
   effect unscaled and scales only its outset. An effect with an outset moves
   pixels, so its animations run on the main thread. One with no outset
-  animates on the compositor. The software renderer draws no effects.
+  animates on the compositor. The software renderer draws no effects, so
+  without a GPU the browser refuses every effect and the shell's motions play
+  without them.
 - **As built (patch 0274, meshes, images and arrays):**
   - A mesh effect's `SkMeshSpecification` has two attributes, `uv` (0 to 1
     across the grid or quad) and `index` (the grid point's or the

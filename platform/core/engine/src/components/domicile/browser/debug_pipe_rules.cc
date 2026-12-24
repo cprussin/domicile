@@ -71,7 +71,8 @@ constexpr std::string_view kPageDomains[] = {
 // Left out on purpose: Page.startScreenRecording, which records the desk
 // around the page; Page.setDownloadBehavior and the Network and Storage
 // methods that clear, set cookies or read another site's, which reach the
-// whole profile.
+// whole profile; and Security.setIgnoreCertificateErrors, whose exceptions the
+// profile keeps after the script.
 constexpr std::string_view kPageMethods[] = {
     "Browser.getVersion",
     "Emulation.clearDeviceMetricsOverride",
@@ -144,7 +145,6 @@ constexpr std::string_view kPageMethods[] = {
     "Page.stopScreencast",
     "Security.disable",
     "Security.enable",
-    "Security.setIgnoreCertificateErrors",
     "Storage.getStorageKey",
     "Target.closeTarget",
     "Target.detachFromTarget",

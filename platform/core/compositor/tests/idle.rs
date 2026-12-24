@@ -106,6 +106,7 @@ fn a_page_hears_each_time_it_chose_pass_and_a_key_end_them() {
             app_id: "nothing".into(),
             keycode: 30,
             pressed: true,
+            modifiers: None,
         })
         .expect("the chrome socket takes a key");
 

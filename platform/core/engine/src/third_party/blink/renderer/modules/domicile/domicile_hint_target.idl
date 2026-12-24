@@ -4,8 +4,8 @@
 // A link or control a browser window's page shows, for a shell to label for
 // the keyboard. See DomicileHost.browserWindowHintTargets().
 dictionary DomicileHintTarget {
-  // Names it to pressBrowserWindowTarget(). For an element outside an iframe
-  // it is the DevTools protocol's `backendNodeId`.
+  // Names it to pressBrowserWindowTarget(), until its page or iframe shows
+  // another document.
   required DOMString ref;
 
   // Where it shows, in the page's CSS pixels from the top left of the
