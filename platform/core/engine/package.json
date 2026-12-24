@@ -395,6 +395,7 @@
         "scripts/guard-webview-fullscreen.js": 1,
         "scripts/guard-webview-hidden-theme.js": 1,
         "scripts/guard-webview-hidden.js": 1,
+        "scripts/guard-webview-hint-targets.js": 1,
         "scripts/guard-webview-history-menu.js": 1,
         "scripts/guard-webview-history-new-window.js": 1,
         "scripts/guard-webview-history.js": 2,

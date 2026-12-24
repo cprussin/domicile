@@ -3554,16 +3554,15 @@ void WebViewGuest::FindLogin(FindLoginCallback callback) {
     std::move(callback).Run(nullptr);
     return;
   }
-  // Read before the page is asked, from the browser's own record.
-  GURL url;
-  if (frame.GetLastCommittedURL().SchemeIs(url::kHttpsScheme) &&
-      !frame.IsErrorDocument()) {
-    GURL::Replacements bare;
-    bare.ClearQuery();
-    bare.ClearRef();
-    bare.ClearUsername();
-    bare.ClearPassword();
-    url = frame.GetLastCommittedURL().ReplaceComponents(bare);
+  // Read before the page is asked, from the browser's own record. An error
+  // page has the address that failed, whose site did not write it.
+  const std::optional<GURL> url = LoginAddress(
+      frame.IsErrorDocument() ? GURL() : frame.GetLastCommittedURL(),
+      frame.GetLastCommittedOrigin(),
+      guest_contents_->GetPrimaryMainFrame()->GetLastCommittedOrigin());
+  if (!url.has_value()) {
+    std::move(callback).Run(nullptr);
+    return;
   }
   LoginAgentOf(frame).Find(base::BindOnce(
       [](FindLoginCallback callback, const GURL& url,
@@ -3573,7 +3572,7 @@ void WebViewGuest::FindLogin(FindLoginCallback callback) {
                                      : nullptr);
       },
       mojo::WrapCallbackWithDefaultInvokeIfNotRun(std::move(callback), nullptr),
-      url));
+      *url));
 }
 
 void WebViewGuest::FillLogin(const std::optional<std::string>& username,

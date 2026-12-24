@@ -27,17 +27,16 @@ namespace domicile {
 
 // An element in a page, as a shell's ref names it.
 struct TargetElement {
-  // The iframe the element is in, by its FrameTreeNodeId, or nothing for the
-  // page's main frame.
-  std::optional<int32_t> frame;
+  // The document the element is in, by a number no other document has had. A
+  // DOMNodeId alone may name another element once its frame shows another page.
+  int32_t document;
   // Its DOMNodeId.
   int32_t node;
 
   friend bool operator==(const TargetElement&, const TargetElement&) = default;
 };
 
-// The ref that names `element`: its DOMNodeId, which is what the DevTools
-// protocol calls its backendNodeId, after `<frame>:` for one in an iframe.
+// The ref that names `element`: `<document>:<node>`.
 std::string RefOf(const TargetElement& element);
 
 // The element `ref` names, or nothing when RefOf made no such ref.

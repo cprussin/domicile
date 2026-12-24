@@ -488,8 +488,9 @@ export const WEBVIEW_PRIVACY_PROTECTIONS = [
 /** The login form a page shows, as {@link HTMLWebViewElement.loginForm} finds it. */
 export type WebViewLoginForm = {
   /**
-   * The https address of the document the form is in, without its query, or
-   * `""` for a document that has none, such as an app's own. The engine's
+   * The https address of the document the form is in, without its query, or of
+   * the site it belongs to when it has none of its own. `""` when the page has
+   * none either, such as an app's own: the form is the page's. The engine's
    * record of what it loaded, which the page can't change, so a password
    * manager may match logins by it.
    */
@@ -1315,7 +1316,7 @@ declare global {
      * The login form in the page's focused frame, or its main one with none
      * focused: the focused password field, else the topmost, and the nearest
      * field above it, or a focused field on its own. Resolves `null` when it
-     * shows none. Rejects with an `InvalidStateError` before the view has a
+     * shows none, or is another site's frame with no https address. Rejects with an `InvalidStateError` before the view has a
      * page.
      */
     loginForm(): Promise<WebViewLoginForm | null>;

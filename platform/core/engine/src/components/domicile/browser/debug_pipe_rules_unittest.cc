@@ -153,6 +153,7 @@ TEST(DebugPipeRulesTest, SendsAPageItsOwnDomains) {
                              "Network.getAllCookies",
                              "Network.setCookie",
                              "Network.setCookies",
+                             "Security.setIgnoreCertificateErrors",
                              "Storage.getCookies",
                              "Storage.setCookies",
                              "Storage.getUsageAndQuota",

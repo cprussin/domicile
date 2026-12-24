@@ -177,8 +177,8 @@ export type DomicileGestureEventInit = EventInit & {
  */
 export type DomicileHintTarget = {
   /**
-   * Names it to pressBrowserWindowTarget(). For an element outside an iframe
-   * it is the DevTools protocol's `backendNodeId`.
+   * Names it to pressBrowserWindowTarget(), until its page or iframe shows
+   * another document.
    */
   readonly ref: string;
   /**

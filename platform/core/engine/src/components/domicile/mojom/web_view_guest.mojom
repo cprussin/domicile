@@ -292,8 +292,9 @@ struct WebViewMediaDevices {
 
 // A page's login form, as WebViewGuest.FindLogin finds it.
 struct WebViewLoginForm {
-  // The https address of the document the form is in, without its query, or
-  // empty for a document that has none. The browser's own record of what it
+  // The https address of the document the form is in, without its query, or of
+  // the site it belongs to when it has none of its own. Empty when the page has
+  // none either: the form is its own. The browser's own record of what it
   // loaded, so no page can claim another site's.
   url.mojom.Url url;
   // Which fields it shows. At least one.
@@ -972,7 +973,8 @@ interface WebViewGuest {
   Outline(array<int32> refs, string selector);
 
   // The login form in the page's focused frame, or its main one with none
-  // focused, or null when it shows none.
+  // focused. Null when it shows none, or the frame is another site's with no
+  // https address.
   FindLogin() => (WebViewLoginForm? form);
 
   // Fills that form's fields, as Chrome's autofill does. Null leaves a field
