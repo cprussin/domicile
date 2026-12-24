@@ -1629,7 +1629,7 @@ export const isShutInOverview = (
 /**
  * The commands that change windows or workspaces, which do nothing while the
  * overview is open: its picker and its own keys handle them (see
- * `steeredInOverview`).
+ * `steeredInOverview`). A {@link WindowActedOn} names its window, so it runs.
  */
 const SHUT_IN_OVERVIEW: ReadonlySet<WindowActionKind> = new Set([
   WindowActionKind.ChildFocused,
@@ -2238,8 +2238,7 @@ const reduceAction = (
       return moveToWorkspace(state, action.id, action.name);
     }
     case WindowActionKind.WindowActedOn: {
-      return ON_A_WINDOW.has(action.action.kind) &&
-        !isShutInOverview(state, action.action)
+      return ON_A_WINDOW.has(action.action.kind)
         ? actedOn(state, action.id, action.action)
         : state;
     }
