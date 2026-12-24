@@ -848,6 +848,7 @@ version = "0.0.0"
 dependencies = [
  "libc",
  "serde",
+ "test-noise",
  "thiserror",
  "zbus",
 ]
@@ -1113,6 +1114,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "test-noise",
  "thiserror",
 ]
 

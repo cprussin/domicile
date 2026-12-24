@@ -18,5 +18,8 @@ thiserror.workspace = true
 name = "domicile-relay"
 path = "src/main.rs"
 
+[dev-dependencies]
+test-noise = { path = "../../../tools/testing/client/noise" }
+
 [lints]
 workspace = true
