@@ -200,6 +200,19 @@ fn a_module_config_comes_with_the_json_it_evaluated_to() {
 }
 
 #[test]
+fn a_built_shell_is_no_file_to_edit() {
+    // Manganese's bundle is 7 MB, and Settings reads the files again on every
+    // change.
+    let host = a_host(SettingsFiles {
+        shell: Some(PathBuf::from(BUILT_SHELL)),
+        ..FILES.clone()
+    });
+    let reply = host.answer(&json!({"id": 1, "type": "read"}));
+    assert_eq!(reply["type"], json!("files"));
+    assert!(reply["shell"].is_null(), "the whole bundle was sent");
+}
+
+#[test]
 fn a_config_is_written_where_the_desktop_found_it() {
     let host = a_host(FILES.clone());
     let text = "{\"theme\":{\"mode\":\"light\"}}";
@@ -1104,6 +1117,9 @@ static FILES: std::sync::LazyLock<SettingsFiles> = std::sync::LazyLock::new(|| S
 /// What `FILES`' shell declares.
 const DECLARED: &str = r#"{"clock":{"kind":"group","options":{"format":{"kind":"choice","label":"Clock format","choices":["24h","12h"],"default":"24h"}}}}"#;
 
+/// A bundled shell, larger than anyone writes by hand.
+const BUILT_SHELL: &str = "/nix/store/x-manganese/shell.js";
+
 /// A writable config holding an option `DECLARED` does not have.
 const STALE: &str = "/home/me/stale/domicile.json";
 
@@ -1357,6 +1373,7 @@ impl Fake {
                     Some("/run/d/config.json") => Ok("{\"idle\":{}}".to_string()),
                     Some("/nix/store/x-manganese/options.json") => Ok(DECLARED.to_string()),
                     Some(STALE) => Ok(r#"{"shell_options":{"shape":"round"}}"#.to_string()),
+                    Some(BUILT_SHELL) => Ok("x".repeat(2 * 1024 * 1024)),
                     Some("/nix/store/x-shell.ts") => {
                         Ok("export const Shell = runManganese();".to_string())
                     }
