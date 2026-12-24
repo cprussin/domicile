@@ -179,6 +179,21 @@ A shell holds one the same way: `dbusCall` to
 `org.freedesktop.portal.Inhibit.Inhibit`, and `Request.Close` on the returned
 handle to let go. Manganese's idle inhibitor bar item does this.
 
+### Agents
+
+An agent [using the desktop](AGENTS.md) holds it awake
+(`Idle::held_by_agents`), since a desktop that locked would refuse it.
+
+- **The hold lasts from the first agent let in until the last one leaves.**
+  `domicile mcp` lets go after two minutes without a call, so a stuck agent
+  does not hold it for good.
+- **The clock starts over when the last one leaves**, unlike for an
+  inhibitor. An agent leaves whenever it waits on something else, and a
+  desktop that locked at once would refuse it when it came back.
+- **A locked desktop is not held.** It refuses its agents, so its screens go
+  dark as usual with one still in, and unlocking it holds it again.
+- **The holders below leave agents out.** The shell already shows each one.
+
 ### What holds the desktop awake
 
 - **`SystemRequest::IdleHolds` streams the holders**, as app ids. Each

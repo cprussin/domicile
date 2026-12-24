@@ -35,6 +35,8 @@ Leave a key out to never do it.
 - Videos that are playing keep the screens on. So does **Keep
   awake** in [quick settings](TOP-BAR.md#quick-settings), until you turn it
   off. An eye in the bar shows what keeps them on.
+- An [agent](AGENTS.md) using your desktop keeps the screens on and unlocked.
+  Lock it yourself before you walk away if others can reach your computer.
 
 ## If it won't unlock
 

@@ -97,6 +97,9 @@ sign in and ask again.
 ## Good to know
 
 - Agents can't use your desktop while it's locked.
+- While an agent is using your desktop, the screens stay on and don't lock by
+  themselves. Locking them yourself stops the agent until you unlock
+  ([Locking and sleep](LOCK-AND-IDLE.md#blank-and-lock-when-away)).
 - An agent that does nothing for two minutes leaves your desktop, and its pill
   goes from the bar. If it comes back, it asks again, unless you told it to
   remember.

@@ -8,11 +8,12 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 
 use domicile_protocol::{
-    touch::Touch, AgentPageInput, AgentReach, ChromeMessage, EmulatedInput, HostMessage,
-    Passphrase, PointerAxisSource, PointerButton, PortalAnswer, PortalKind, ShellCommandHelp,
-    SystemEvent, SystemReply, SystemRequest, TextField,
+    touch::Touch, AgentPageInput, ChromeMessage, EmulatedInput, HostMessage, Passphrase,
+    PointerAxisSource, PointerButton, ShellCommandHelp, SystemEvent, SystemReply, SystemRequest,
+    TextField,
 };
 
+use crate::running::agents::{an_agent_let_in, let_in};
 use crate::running::{Client, Compositor, THE_PASSPHRASE};
 
 const ONE_DISPLAY: &str = r#"
@@ -29,62 +30,6 @@ const EVDEV_LEFT_ALT: u32 = 56;
 
 /// The Linux code for the left mouse button.
 const BTN_LEFT: u32 = 0x110;
-
-/// Asks to let an agent in, as `domicile agent` does, and lets it reach the
-/// whole desk from the shell's dialog. Returns the connection that holds it
-/// in, and its session.
-fn an_agent_let_in(compositor: &Compositor, chrome: &mut test_chrome::Chrome) -> (UnixStream, u32) {
-    let_in(compositor, chrome, false)
-}
-
-/// [`an_agent_let_in`], to drive pages over DevTools when `debugging`, as
-/// `domicile debug-pipe` asks.
-fn let_in(
-    compositor: &Compositor,
-    chrome: &mut test_chrome::Chrome,
-    debugging: bool,
-) -> (UnixStream, u32) {
-    let mut held = UnixStream::connect(compositor.socket()).expect("the chrome socket is up");
-    let asked = serde_json::to_string(&ChromeMessage::SystemRequest {
-        id: 1,
-        request: SystemRequest::Agent {
-            agent: "Claude Code".to_string(),
-            sign_in: None,
-            debugging,
-        },
-    })
-    .unwrap();
-    writeln!(held, "{asked}").expect("the compositor reads the ask");
-    let dialog = chrome
-        .wait_for(|message| {
-            matches!(message, HostMessage::PortalRequests { items, .. }
-                if items.iter().any(|item| matches!(item.kind, PortalKind::Agent(_))))
-        })
-        .expect("the shell is asked to let the agent in");
-    let HostMessage::PortalRequests { items, .. } = dialog else {
-        unreachable!("the wait matched on this variant")
-    };
-    chrome
-        .say(&ChromeMessage::AnswerPortalRequest {
-            id: items[0].id,
-            answer: PortalAnswer::Agent {
-                reach: AgentReach::Desk,
-                remember: false,
-            },
-        })
-        .expect("the chrome socket takes an answer");
-    let mut said = String::new();
-    BufReader::new(held.try_clone().unwrap())
-        .read_line(&mut said)
-        .expect("the agent hears it is in");
-    match serde_json::from_str(&said) {
-        Ok(HostMessage::SystemReply {
-            reply: SystemReply::Agent { session, .. },
-            ..
-        }) => (held, session),
-        _ => panic!("the agent was not let in: {said}"),
-    }
-}
 
 /// Sends `input` on agent `session`'s seat, as `domicile pointer --agent`
 /// does, and returns why it was refused.

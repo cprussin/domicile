@@ -299,6 +299,11 @@ pub enum ClientRequest {
         window: String,
         hand_over: bool,
     },
+    /// The first agent came in, or the last one left. From the thread it asked
+    /// on; see [`DomicileCompositor::agents_are_in`].
+    AgentsAreIn {
+        any: bool,
+    },
     /// Agent session `session` ended, and its seat with it.
     AgentGone {
         session: u32,
@@ -1058,6 +1063,7 @@ impl DomicileCompositor {
                 window,
                 hand_over,
             } => self.agent_answered(&seat, &window, hand_over),
+            ClientRequest::AgentsAreIn { any } => self.agents_are_in(any),
             ClientRequest::AgentGone { session } => self.agent_gone(session),
             ClientRequest::TakeOver { app_id } => self.take_over(&app_id),
             ClientRequest::GiveBack { app_id } => self.give_back(&app_id),

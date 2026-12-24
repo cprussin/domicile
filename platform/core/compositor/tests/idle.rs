@@ -9,17 +9,19 @@
 mod running;
 
 use std::collections::HashMap;
+use std::os::unix::net::UnixStream;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use domicile_protocol::{
-    ActivityKind, ChromeMessage, HostMessage, SystemEvent, SystemReply, SystemRequest,
+    ActivityKind, ChromeMessage, HostMessage, Passphrase, SystemEvent, SystemReply, SystemRequest,
 };
 
 use zbus::{ObjectPath, Variant};
 
+use crate::running::agents::an_agent_let_in;
 use crate::running::bus::Bus;
-use crate::running::Compositor;
+use crate::running::{Compositor, THE_PASSPHRASE};
 
 const SCREEN_SAVER: &str = "org.freedesktop.ScreenSaver";
 
@@ -364,6 +366,72 @@ fn the_screens_go_dark_a_second_after_the_lock_a_films_end_brings() {
         "the idle timer was not armed again for the lock"
     );
     compositor.wait_for_log("nobody is at this desktop; its screens go dark");
+}
+
+/// An agent lights a dark desk and holds it, and once it leaves the desk
+/// waits its whole timeout again before it goes dark.
+#[test]
+fn an_agent_holds_the_screens_on_until_a_timeout_after_it_leaves() {
+    let compositor = Compositor::started_with(A_DESK_THAT_BLANKS);
+    let mut chrome = compositor.chrome();
+    compositor.wait_for_log("nobody is at this desktop; its screens go dark");
+
+    let (agent, _) = an_agent_let_in(&compositor, &mut chrome);
+    compositor.wait_for_log("an agent is using this desktop; this desktop's screens come back on");
+
+    goes_dark_a_second_after_it_leaves(&mut chrome, agent);
+}
+
+/// A locked desk refuses its agents, so one still in lets the screens go dark.
+/// Unlocked, the desk is held awake for it again.
+#[test]
+fn an_agent_holds_no_locked_desk_awake() {
+    let compositor = Compositor::started_with(A_DESK_THAT_BLANKS);
+    let mut chrome = compositor.chrome();
+    let (agent, _) = an_agent_let_in(&compositor, &mut chrome);
+    chrome.pass_over_heard();
+
+    chrome
+        .say(&ChromeMessage::Lock)
+        .expect("the chrome socket takes a lock");
+    chrome
+        .wait_for(|message| matches!(message, HostMessage::Locked { locked: true }))
+        .expect("the desk locks");
+    chrome
+        .wait_for(|message| matches!(message, HostMessage::Idle { idle: true }))
+        .expect("the locked desk goes dark");
+
+    chrome
+        .say(&ChromeMessage::Unlock {
+            passphrase: Passphrase::from(THE_PASSPHRASE),
+        })
+        .expect("the chrome socket takes an unlock");
+    chrome
+        .wait_for(|message| matches!(message, HostMessage::Locked { locked: false }))
+        .expect("the passphrase opens the desk");
+
+    goes_dark_a_second_after_it_leaves(&mut chrome, agent);
+}
+
+/// Checks that a desk that blanks after a second stays lit for longer than that
+/// while `agent` is in, and goes dark a second after it leaves.
+fn goes_dark_a_second_after_it_leaves(chrome: &mut test_chrome::Chrome, agent: UnixStream) {
+    chrome.pass_over_heard();
+    while seconds_idle(chrome) < 3 {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let left = Instant::now();
+    drop(agent);
+
+    // Heard at once had the desk gone dark with the agent in.
+    chrome
+        .wait_for(|message| matches!(message, HostMessage::Idle { idle: true }))
+        .expect("the desk goes dark once the agent is gone");
+    assert!(
+        left.elapsed() >= Duration::from_secs(1),
+        "the desk went dark before its timeout was up again"
+    );
 }
 
 /// How long the desk has gone without input, in whole seconds.

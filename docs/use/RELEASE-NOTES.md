@@ -135,6 +135,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Closing tabs one after another keeps the next close button under the pointer, as in Chrome.
 - Codex can connect as a local server, which answers about 40 times faster than a ChatGPT connector. [Agents](AGENTS.md#codex)
 - Agents can't see your private windows, even in screenshots.
+- The screens stay on, and don't lock by themselves, while an agent is using your desktop. [Agents](AGENTS.md)
 - Giving an agent the entire desktop is now called Full control, and warns you first. [Agents](AGENTS.md)
 - Save how your windows are arranged and load it back from a script: `domicile send-shell set-tree` takes what `get-tree` printed. [Keys](../../shells/manganese/window-management/docs/KEYS.md#commands)
 
