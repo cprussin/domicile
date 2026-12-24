@@ -1,4 +1,4 @@
-//! HTTPS to OpenAI.
+//! HTTPS to OpenAI and the other models' providers.
 
 use std::io::{BufRead, BufReader, Read};
 use std::time::Duration;
@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::Failure;
 
-/// Where OpenAI is.
+/// Where everything is.
 #[derive(Debug, Clone)]
 pub struct Endpoints {
     /// The page the user signs in on.
@@ -16,18 +16,27 @@ pub struct Endpoints {
     pub token: String,
     /// Where signing out ends the sign-in.
     pub revoke: String,
-    /// The Responses API.
+    /// OpenAI's Responses API.
     pub responses: String,
+    /// OpenRouter's.
+    pub openrouter: String,
+    /// Anthropic's Messages API.
+    pub claude: String,
+    /// Google's models, each with its methods under it.
+    pub gemini: String,
 }
 
 impl Endpoints {
-    /// OpenAI's own.
-    pub fn openai() -> Endpoints {
+    /// The providers' own.
+    pub fn real() -> Endpoints {
         Endpoints {
             authorize: "https://auth.openai.com/api/accounts/authorize".into(),
             token: "https://auth.openai.com/api/accounts/oauth/token".into(),
             revoke: "https://auth.openai.com/api/accounts/oauth/revoke".into(),
             responses: "https://api.openai.com/v1/responses".into(),
+            openrouter: "https://openrouter.ai/api/v1/responses".into(),
+            claude: "https://api.anthropic.com/v1/messages".into(),
+            gemini: "https://generativelanguage.googleapis.com/v1beta/models".into(),
         }
     }
 }
@@ -35,7 +44,7 @@ impl Endpoints {
 /// The most of an answer read whole.
 const LONGEST_ANSWER: u64 = 1024 * 1024;
 
-/// How long OpenAI may say nothing in the middle of an answer. Long, as a
+/// How long a model may say nothing in the middle of an answer. Long, as a
 /// model can think for minutes.
 const LONGEST_SILENCE: Duration = Duration::from_secs(5 * 60);
 
@@ -75,20 +84,33 @@ impl Http {
         Ok((status, serde_json::from_slice(&body).unwrap_or_default()))
     }
 
-    /// Posts `body` with `token`, answering the lines of the event stream it
+    /// Posts `body`, JSON, with `headers`, answering the event stream it
     /// starts.
-    pub fn stream(&self, url: &str, token: &str, body: &Value) -> Result<impl BufRead, Failure> {
-        let mut answer = self
+    pub fn stream(
+        &self,
+        url: &str,
+        headers: &[(&str, String)],
+        body: &str,
+    ) -> Result<Answer<impl BufRead>, Failure> {
+        let mut request = self
             .0
             .post(url)
-            .header("authorization", format!("Bearer {token}"))
             .header("accept", "text/event-stream")
-            .header("content-type", "application/json")
-            .send(body.to_string())
-            .map_err(unreachable)?;
+            .header("content-type", "application/json");
+        for (name, value) in headers {
+            request = request.header(*name, value);
+        }
+        let mut answer = request.send(body).map_err(unreachable)?;
         match answer.status().as_u16() {
-            200 => Ok(BufReader::new(answer.into_body().into_reader())),
+            200 => Ok(Answer::Events(BufReader::new(
+                answer.into_body().into_reader(),
+            ))),
             status => {
+                let wait = answer
+                    .headers()
+                    .get("retry-after")
+                    .and_then(|seconds| seconds.to_str().ok()?.parse().ok())
+                    .map(Duration::from_secs);
                 let mut body = String::new();
                 answer
                     .body_mut()
@@ -97,24 +119,55 @@ impl Http {
                     .read_to_string(&mut body)
                     .map_err(unreachable)?;
                 let error = serde_json::from_str::<Value>(&body).unwrap_or_default();
-                Err(refusal(status, &error["error"]))
+                Ok(Answer::Refused(Refusal {
+                    status,
+                    wait,
+                    error: error["error"].clone(),
+                }))
             }
         }
     }
 }
 
-/// What OpenAI's `error` with `status` means.
-pub fn refusal(status: u16, error: &Value) -> Failure {
-    let code = error["code"].as_str().unwrap_or_default();
-    match (status, code) {
-        (401, _) => Failure::SignedOut,
-        (_, "subscription_sharing_usage_limit_exceeded") => Failure::LimitReached,
-        _ => Failure::Refused(
-            error["message"]
-                .as_str()
-                .map_or_else(|| format!("HTTP {status}"), str::to_string),
-        ),
+/// What a request for an event stream got.
+pub enum Answer<S> {
+    Events(S),
+    Refused(Refusal),
+}
+
+/// An answer that is an error.
+#[derive(Debug)]
+pub struct Refusal {
+    pub status: u16,
+    /// How long it asks to be left alone.
+    pub wait: Option<Duration>,
+    /// Its `error`, or null.
+    pub error: Value,
+}
+
+impl Refusal {
+    /// Whether asking again later could go better: not with an account that
+    /// has nothing left to spend.
+    pub fn busy(&self) -> bool {
+        matches!(self.status, 429 | 503 | 529) && self.error["code"] != "insufficient_quota"
     }
+}
+
+/// The JSON each event of `stream` carries. An event's data names its type, so
+/// its `event:` line says nothing more.
+pub fn events(stream: impl BufRead) -> impl Iterator<Item = Result<Value, Failure>> {
+    stream.lines().filter_map(|line| match line {
+        Err(why) => Some(Err(unreachable(why))),
+        Ok(line) => line
+            .strip_prefix("data:")
+            .map(str::trim)
+            // How OpenRouter ends one.
+            .filter(|data| *data != "[DONE]")
+            .map(|data| {
+                serde_json::from_str(data)
+                    .map_err(|why| Failure::Refused(format!("The answer is not JSON: {why}")))
+            }),
+    })
 }
 
 fn unreachable(why: impl std::fmt::Display) -> Failure {

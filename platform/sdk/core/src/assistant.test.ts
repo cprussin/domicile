@@ -9,6 +9,7 @@ import {
   AssistantEntry,
   AssistantFailureKind,
   AssistantPhase,
+  AssistantProvider,
   AssistantStepStatus,
   assistant,
 } from "./assistant";
@@ -30,6 +31,7 @@ const QUIET = {
   ask: null,
   entries: [] as unknown[],
   failure: null as unknown,
+  keys: [] as string[],
   phase: "idle",
 };
 
@@ -109,7 +111,8 @@ describe("assistant", () => {
         { kind: "did", status: "running", text: "Writing to Dana" },
         { kind: "said", text: "Almost." },
       ],
-      failure: { detail: "spent", kind: "limit-reached" },
+      failure: { detail: "refused", kind: "key" },
+      keys: ["claude", "openrouter"],
       phase: "asking",
     });
     await settle();
@@ -121,6 +124,7 @@ describe("assistant", () => {
         ask: undefined,
         entries: [],
         failure: undefined,
+        keys: [],
         phase: AssistantPhase.Idle,
       },
       {
@@ -136,7 +140,8 @@ describe("assistant", () => {
           AssistantEntry.Did("Writing to Dana", AssistantStepStatus.Running),
           AssistantEntry.Said("Almost."),
         ],
-        failure: { detail: "spent", kind: AssistantFailureKind.LimitReached },
+        failure: { detail: "refused", kind: AssistantFailureKind.Key },
+        keys: [AssistantProvider.Claude, AssistantProvider.OpenRouter],
         phase: AssistantPhase.Asking,
       },
     ]);

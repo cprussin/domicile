@@ -7,6 +7,7 @@ import {
   AssistantEntry,
   AssistantFailureKind,
   AssistantPhase,
+  AssistantProvider,
   AssistantStepStatus,
 } from "@domicile-desktop/sdk/assistant";
 import { DisplayProvider } from "@domicile-desktop/sdk-component-library/DisplayProvider";
@@ -27,6 +28,7 @@ const said = (state: Partial<AssistantState>): Service =>
     ask: undefined,
     entries: [],
     failure: undefined,
+    keys: [],
     phase: AssistantPhase.Idle,
     ...state,
   });
@@ -82,6 +84,7 @@ const drawn = (first: Partial<AssistingState>) => {
     leave: ask("leave"),
     letIn: () => undefined,
     narrow: () => undefined,
+    openSettings: ask("open settings"),
     press: () => undefined,
     release: () => undefined,
     send: ask("send"),
@@ -169,6 +172,26 @@ describe(Assistant, () => {
     enter({ service: said({ account: AssistantAccount.SigningIn() }) });
     await press("Cancel");
     expect(asked).toEqual(["sign in", "cancel sign-in"]);
+  });
+
+  it("sends a user with an API key to Settings, and again if it fails", async () => {
+    const { asked, enter } = drawn({
+      service: said({ account: AssistantAccount.SignedOut() }),
+    });
+    await press("Use another model with an API key");
+    enter({
+      service: said({
+        account: AssistantAccount.SignedOut(),
+        failure: {
+          detail: "Claude refused your API key",
+          kind: AssistantFailureKind.Key,
+        },
+        keys: [AssistantProvider.Claude],
+      }),
+    });
+    expect(screen.getByText("Claude refused your API key")).toBeInTheDocument();
+    await press("Open Settings");
+    expect(asked).toEqual(["open settings", "open settings"]);
   });
 
   it("listens until the chord is let go, or Send", async () => {

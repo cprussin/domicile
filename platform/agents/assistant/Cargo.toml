@@ -1,6 +1,6 @@
 [package]
 name = "domicile-assistant"
-description = "The desk's built-in assistant: signs in to ChatGPT, and works the desk through `domicile mcp` for what the user asks"
+description = "The desk's built-in assistant: thinks with the user's ChatGPT plan or API key, and works the desk through `domicile mcp` for what the user asks"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -15,14 +15,17 @@ domicile-host = { path = "../../core/host" }
 domicile-xdg = { path = "../../system/xdg" }
 # PKCE and the sign-in's `id_token`, and pictures for the model.
 base64.workspace = true
+# Percent-encoding for a model's address.
+percent-encoding.workspace = true
 # Random bytes for the sign-in.
 ring = "0.17"
 serde.workspace = true
-serde_json.workspace = true
+# A call's arguments go back to Claude just as it wrote them.
+serde_json = { workspace = true, features = ["raw_value"] }
 # PKCE's challenge.
 sha2 = "0.11"
 thiserror.workspace = true
-# OpenAI's HTTPS. Blocking, as the rest of `domicile` is.
+# The providers' HTTPS. Blocking, as the rest of `domicile` is.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 # The keyring, and the service the shell calls.
 zbus.workspace = true

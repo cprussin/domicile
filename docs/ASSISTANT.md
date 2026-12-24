@@ -2,14 +2,14 @@
 
 `domicile-assistant` is the assistant built into the desk. The user says what
 they want; it uses their apps for them, in windows of its own, on the user's
-ChatGPT plan.
+ChatGPT plan or an API key of theirs.
 
 It is a user service, not a part of the compositor. The shell draws it.
 
 ## How it works
 
 1. The shell sends what the user asked over D-Bus.
-2. The assistant asks an OpenAI model, with the tools `domicile mcp` serves.
+2. The assistant asks a model, with the tools `domicile mcp` serves.
 3. It runs the tools the model calls and sends back what they answer, until the
    model is done.
 
@@ -41,7 +41,33 @@ that already told the user what the assistant can do can answer for them:
   keyring it can't sign in.
 - Signing out forgets it, and ends it at OpenAI.
 
-## What OpenAI gets
+## Using another model
+
+With an API key, kept in the same keyring, it can think with a model of
+OpenAI's, Claude, Gemini, or any that OpenRouter runs. The user pays for each
+use.
+
+- What it uses is `Ask`'s `model`:
+
+  | `model` | What it thinks with |
+  |---|---|
+  | None | The ChatGPT plan when signed in. Without it, the first there is a key for of OpenAI, Claude, Gemini and OpenRouter. |
+  | `openai`, `claude`, `gemini`, `openrouter` | Their usual model: `gpt-6-sol`, `claude-opus-5-6`, `gemini-pro-latest`, `openrouter/auto`. `openai` uses the plan when signed in. |
+  | A model id | That one. An id with a `/` is OpenRouter's, `claude-…` is Claude's, `gemini-…` is Gemini's, and any other OpenAI's. |
+
+- The [second model](#what-it-asks-about) is a small one of the same company's.
+  OpenRouter has none, so the model that works judges too.
+- The conversation goes on when the model changes. The new one gets all of it
+  but the old one's own reasoning.
+- Claude Opus 5.6 needs an account that keeps data for 30 days. For a request
+  Claude's safety filters stop, Anthropic answers with another Claude model.
+- Any program the user runs can set a key, as it can in the keyring itself. No
+  program can read one back from the assistant.
+
+## What the model's company gets
+
+This goes to whoever runs the model: OpenAI, Anthropic, Google, or OpenRouter
+and the company it picks.
 
 - What the user asks, and which window they were in, unless they chose not to
   share it. Only its id goes with the ask: a page picks its own title, so that
@@ -49,8 +75,8 @@ that already told the user what the assistant can do can answer for them:
 - What each tool answers: the text of windows it reads, pictures it takes, and
   the output of programs it runs. All of it is sent again with each step until
   the conversation is cleared, older pictures aside.
-- OpenAI stores none of it as an API response (`store: false`). The plan's own
-  data terms apply.
+- OpenAI stores none of it as an API response (`store: false`). The plan's or
+  the API's own data terms apply.
 
 Private windows never reach it, as for every agent.
 
@@ -137,12 +163,14 @@ see it, and shows it to them. Its tools for that, beside the desk's:
 `com.domicile_desktop.Assistant` on the session bus, object
 `/com/domicile_desktop/Assistant`, interface `com.domicile_desktop.Assistant1`.
 D-Bus starts it on the first call. Only the desktop's own process may call it,
-but for `Account` and `SignOut`, which Settings calls.
+but for `Account`, `Keys`, `SetKey` and `SignOut`, which Settings calls.
 
 | Member | What |
 |---|---|
 | `State() → s` | What to show, in JSON. |
 | `Account() → s` | `State`'s `account`, in JSON. |
+| `Keys() → s` | `State`'s `keys`, in JSON. |
+| `SetKey(s provider, s key)` | Keeps an API key for `openai`, `claude`, `gemini` or `openrouter`. An empty one forgets it. |
 | `Changed` | Signal: read `State` again. It carries nothing, since any program can hear it. |
 | `SignIn() → s` | Starts signing in and answers the page to open. |
 | `CancelSignIn()` | Gives it up. |
@@ -161,14 +189,15 @@ but for `Account` and `SignOut`, which Settings calls.
 | `pass` | What its request to use the desk comes with ([Being let in](#being-let-in)), or `null`. |
 | `withheld` | Ids of windows it may not see. |
 | `programs` | Whether it may run programs, read files and run code in pages. |
-| `model` | An OpenAI model id, or `null` for its own pick. |
+| `model` | What to think with ([Using another model](#using-another-model)), or `null`. |
 
 `State`'s answer:
 
 | Field | What |
 |---|---|
 | `account` | `kind`: `unknown`, `signed-out`, `signing-in`, or `signed-in` with `email`. |
+| `keys` | Whose API keys it has: any of `openai`, `claude`, `gemini` and `openrouter`. |
 | `phase` | `idle`, `working` or `asking`. |
 | `entries` | The conversation: `kind` is `you`, `said` or `did`, each with `text`; `did` has `status`: `running`, `done` or `failed`. |
 | `ask` | `{id, what, wrote, again}`, or `null`: the step that waits, what the assistant typed in that window, and the later steps a yes could cover, or `null`. |
-| `failure` | `{kind, detail}`, or `null`: `signed-out`, `limit-reached`, `unreachable`, `refused`, `desk` or `keyring`. |
+| `failure` | `{kind, detail}`, or `null`: `signed-out`, `limit-reached`, `unreachable`, `refused`, `desk`, `keyring`, or `key` for an API key that was turned down. |

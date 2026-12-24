@@ -3,6 +3,7 @@
 
 use serde_json::json;
 
+use domicile_assistant::provider::Provider;
 use domicile_assistant::state::{Ask, Entry, Phase, State, Status, Who};
 use domicile_assistant::turn::Request;
 use domicile_assistant::Failure;
@@ -13,6 +14,7 @@ fn the_state_is_what_the_sdk_reads() {
         account: Who::SignedIn {
             email: Some("you@example.com".into()),
         },
+        keys: vec![Provider::Claude],
         phase: Phase::Asking,
         entries: vec![
             Entry::You {
@@ -38,6 +40,7 @@ fn the_state_is_what_the_sdk_reads() {
         serde_json::to_value(state).unwrap(),
         json!({
             "account": {"kind": "signed-in", "email": "you@example.com"},
+            "keys": ["claude"],
             "phase": "asking",
             "entries": [
                 {"kind": "you", "text": "Tell Dana"},
@@ -60,6 +63,7 @@ fn the_state_is_what_the_sdk_reads() {
         serde_json::to_value(State::default()).unwrap(),
         json!({
             "account": {"kind": "unknown"},
+            "keys": [],
             "phase": "idle",
             "entries": [],
             "ask": null,

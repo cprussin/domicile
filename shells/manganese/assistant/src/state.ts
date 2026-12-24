@@ -152,7 +152,13 @@ export type AssistingState = {
   readonly shares: boolean;
 };
 
+/** Whether it has a model to think with, once it is `running`. */
+export const hasModel = ({
+  account,
+  keys,
+}: Pick<AssistantState, "account" | "keys">): boolean =>
+  account.kind === AssistantAccountKind.SignedIn || keys.length > 0;
+
 /** Whether the user can ask it something. */
-export const signedIn = (service: Service): boolean =>
-  service.kind === ServiceKind.Running &&
-  service.state.account.kind === AssistantAccountKind.SignedIn;
+export const canAsk = (service: Service): boolean =>
+  service.kind === ServiceKind.Running && hasModel(service.state);

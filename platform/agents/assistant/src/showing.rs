@@ -292,6 +292,7 @@ impl Now {
 fn on_the_card(why: &Failure) -> &'static str {
     match why {
         Failure::SignedOut => "Sign in to the assistant again to change it.",
+        Failure::Key(_) => "Check the assistant's API key in Settings, then try again.",
         Failure::LimitReached => "Your ChatGPT plan's limit is reached. Try again later.",
         Failure::Unreachable(_) => "The assistant can't be reached. Check your connection.",
         Failure::Refused(_) | Failure::Desk(_) | Failure::Keyring(_) => {

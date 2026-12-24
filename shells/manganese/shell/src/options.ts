@@ -13,8 +13,14 @@ const HALF_HOURS = Array.from(
  */
 export const options = defineOptions({
   assistant: onPage("assistant", {
-    // An OpenAI model id; empty for the assistant's own pick.
-    model: option.text("Model (empty for the default)", ""),
+    // `recommended` is the ChatGPT plan's, or the first API key's.
+    model: option.choice(
+      "Model",
+      ["recommended", "openai", "claude", "gemini", "openrouter"],
+      "recommended",
+    ),
+    // One model by its id, over the choice above.
+    modelId: option.text("Exact model (optional)", ""),
     programs: option.toggle("Run programs and change files", true),
     // The user can say no each time, too.
     shareWindow: option.toggle("Share the window I'm in", true),

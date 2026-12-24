@@ -1,6 +1,7 @@
-//! The user's ChatGPT sign-in: kept in the keyring, its token renewed as it
-//! runs out.
+//! What the keyring keeps: the user's ChatGPT sign-in, its token renewed as it
+//! runs out, and their API keys.
 
+use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -9,6 +10,7 @@ use serde_json::Value;
 
 use crate::http::{Endpoints, Http};
 use crate::keyring::Keyring;
+use crate::provider::Provider;
 use crate::signin::{bytes, told};
 use crate::Failure;
 
@@ -71,11 +73,11 @@ impl Account {
             answer[name]
                 .as_str()
                 .map(str::to_string)
-                .ok_or_else(|| Failure::Refused(format!("its answer has no {name}")))
+                .ok_or_else(|| Failure::Refused(format!("OpenAI: its answer has no {name}")))
         };
         let lasts = answer["expires_in"]
             .as_u64()
-            .ok_or_else(|| Failure::Refused("its answer has no expires_in".into()))?;
+            .ok_or_else(|| Failure::Refused("OpenAI: its answer has no expires_in".into()))?;
         Ok(Account {
             client: client.to_string(),
             email: email.map(str::to_string),
@@ -91,6 +93,9 @@ impl Account {
 struct Kept {
     install: Install,
     account: Option<Account>,
+    /// The user's API keys.
+    #[serde(default)]
+    keys: BTreeMap<Provider, String>,
 }
 
 /// The sign-in, for every part of the assistant.
@@ -114,9 +119,14 @@ impl<K: Keyring> Accounts<K> {
         }
     }
 
-    /// The client to reach OpenAI with, and where it is.
-    pub fn openai(&self) -> (&Http, &Endpoints) {
-        (&self.http, &self.endpoints)
+    /// The client to reach the providers with.
+    pub fn http(&self) -> &Http {
+        &self.http
+    }
+
+    /// Where they are.
+    pub fn endpoints(&self) -> &Endpoints {
+        &self.endpoints
     }
 
     /// Who is signed in: `None` for nobody, `Some(None)` for someone OpenAI
@@ -128,6 +138,33 @@ impl<K: Keyring> Accounts<K> {
             .account
             .as_ref()
             .map(|account| account.email.clone()))
+    }
+
+    /// Whose API keys the user has.
+    pub fn keys(&self) -> Result<Vec<Provider>, Failure> {
+        let mut kept = self.lock();
+        Ok(self.read(&mut kept)?.keys.keys().copied().collect())
+    }
+
+    /// The user's key for `provider`.
+    pub fn key(&self, provider: Provider) -> Result<String, Failure> {
+        let mut kept = self.lock();
+        self.read(&mut kept)?
+            .keys
+            .get(&provider)
+            .cloned()
+            .ok_or_else(|| Failure::Key(format!("{} has no API key", provider.name())))
+    }
+
+    /// Keeps `key` for `provider`, or forgets the one it has.
+    pub fn set_key(&self, provider: Provider, key: Option<&str>) -> Result<(), Failure> {
+        let mut kept = self.lock();
+        let mut next = self.read(&mut kept)?.clone();
+        match key {
+            Some(key) => next.keys.insert(provider, key.to_string()),
+            None => next.keys.remove(&provider),
+        };
+        self.keep(&mut kept, next)
     }
 
     /// This computer, for a sign-in.
@@ -216,6 +253,7 @@ impl<K: Keyring> Accounts<K> {
                 None => Kept {
                     install: Install::new(),
                     account: None,
+                    keys: BTreeMap::new(),
                 },
             };
             *kept = Some(read);

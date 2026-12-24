@@ -13,7 +13,7 @@ import {
   AssistantStepStatus,
 } from "@domicile-desktop/sdk/assistant";
 import type { AssistingState, Talk } from "./state";
-import { ServiceKind, TalkKind, waitsForWords } from "./state";
+import { hasModel, ServiceKind, TalkKind, waitsForWords } from "./state";
 
 /** Something the assistant did, as the service has it. */
 export type Step = Extract<AssistantEntry, { kind: AssistantEntryKind.Did }>;
@@ -108,9 +108,13 @@ const busyCard = (
   }
 };
 
-const idleCard = ({ account, entries, failure }: AssistantState): Card => {
-  if (failure?.kind === AssistantFailureKind.Keyring) {
+const idleCard = (state: AssistantState): Card => {
+  const { account, entries, failure } = state;
+  if (
+    failure !== undefined &&
     // Without the keyring there is no telling whether the user is signed in.
+    (hasModel(state) || failure.kind === AssistantFailureKind.Keyring)
+  ) {
     return Card.Failed(failure.kind, failure.detail);
   } else {
     switch (account.kind) {
@@ -118,15 +122,13 @@ const idleCard = ({ account, entries, failure }: AssistantState): Card => {
         return Card.Compose();
       }
       case AssistantAccountKind.SignedOut: {
-        return Card.SignIn();
+        return hasModel(state) ? answered(entries) : Card.SignIn();
       }
       case AssistantAccountKind.SigningIn: {
         return Card.SigningIn();
       }
       case AssistantAccountKind.SignedIn: {
-        return failure === undefined
-          ? answered(entries)
-          : Card.Failed(failure.kind, failure.detail);
+        return answered(entries);
       }
     }
   }

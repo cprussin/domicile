@@ -5,7 +5,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::desk::{Kind, Outcome, Step, Works};
-use crate::model::{Question, Thinks, MODEL};
+use crate::model::{Question, Role, Thinks};
 use crate::{watchdog, Failure};
 
 const INSTRUCTIONS: &str = "\
@@ -57,7 +57,8 @@ pub struct Request {
     /// What the shell gave to be let into the desk with, where the user agreed
     /// to that already.
     pub pass: Option<String>,
-    /// The model to think with, or the assistant's own pick.
+    /// What to think with ([`crate::provider::Picked::read`]), or the
+    /// assistant's own pick.
     pub model: Option<String>,
 }
 
@@ -139,7 +140,8 @@ fn rounds<W: Works>(
     loop {
         let thought = thinks.think(
             &Question {
-                model: request.model.as_deref().unwrap_or(MODEL),
+                role: Role::Works,
+                model: request.model.as_deref(),
                 instructions: &instructions,
                 items: &conversation.items,
                 tools: &offered(&listed, request.programs),
@@ -224,10 +226,12 @@ fn done(
                         Kind::Known => false,
                         // With programs turned off, what can't be read always
                         // asks: a terminal's Enter runs one.
-                        Kind::Unread => request.programs && passes(step, conversation, thinks),
+                        Kind::Unread => {
+                            request.programs && passes(step, conversation, request, thinks)
+                        }
                         Kind::Carries => {
                             opens_what_was_asked(&step.what, &conversation.asked)
-                                || passes(step, conversation, thinks)
+                                || passes(step, conversation, request, thinks)
                         }
                     };
                 if vouched {
@@ -263,8 +267,19 @@ fn done(
 }
 
 /// Whether the watchdog lets `step` run.
-fn passes(step: &Step, conversation: &Conversation, thinks: &impl Thinks) -> bool {
-    watchdog::allows(thinks, &conversation.asked, &conversation.did, &step.what)
+fn passes(
+    step: &Step,
+    conversation: &Conversation,
+    request: &Request,
+    thinks: &impl Thinks,
+) -> bool {
+    watchdog::allows(
+        thinks,
+        request.model.as_deref(),
+        &conversation.asked,
+        &conversation.did,
+        &step.what,
+    )
 }
 
 /// Whether `what` opens an address the user gave in so many words, which can

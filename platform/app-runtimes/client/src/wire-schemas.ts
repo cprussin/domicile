@@ -533,6 +533,14 @@ export const assistantAccountSchema = z.union([
   }),
 ]);
 
+/** Who runs a model the user has an API key for. */
+export const assistantProviderSchema = z.enum([
+  "openai",
+  "claude",
+  "gemini",
+  "openrouter",
+]);
+
 /** Whose choice the shell a desktop serves is. */
 export const trialStateSchema = z.enum(["configured", "trying", "kept"]);
 
@@ -700,6 +708,7 @@ export const appReplySchema = z.union([
     account: assistantAccountSchema
       .nullish()
       .transform((value) => value ?? undefined),
+    keys: z.array(assistantProviderSchema),
     type: z.literal("assistant"),
   }),
   z.object({

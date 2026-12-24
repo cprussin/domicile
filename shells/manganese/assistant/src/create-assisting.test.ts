@@ -15,6 +15,7 @@ import {
   AssistantEntry,
   AssistantFailureKind,
   AssistantPhase,
+  AssistantProvider,
 } from "@domicile-desktop/sdk/assistant";
 import { createAssisting } from "./create-assisting";
 import { DeskWindowKind } from "./desk-window";
@@ -34,6 +35,7 @@ const IDLE: AssistantState = {
   ask: undefined,
   entries: [],
   failure: undefined,
+  keys: [],
   phase: AssistantPhase.Idle,
 };
 
@@ -111,6 +113,7 @@ const played = ({
       return `pass-${String(at.passes)}`;
     },
     openPage: (url) => did.push(`open ${url}`),
+    openSettings: () => did.push("open settings"),
     read: (text, onReading) => {
       did.push(`say ${text}`);
       at.read = onReading;
@@ -313,6 +316,27 @@ describe(createAssisting, () => {
     tell({ ...IDLE, account: AssistantAccount.SignedOut() });
     hold();
     expect(did).not.toContain("microphone on");
+  });
+
+  it("listens to a user who is signed out but has an API key", () => {
+    const { assisting, did, hold, tell } = played();
+    assisting.press(MAIL);
+    tell({
+      ...IDLE,
+      account: AssistantAccount.SignedOut(),
+      keys: [AssistantProvider.Claude],
+    });
+    hold();
+    expect(did).toContain("microphone on");
+  });
+
+  it("puts itself away for its page in Settings", () => {
+    const { assisting, did, tell } = played();
+    assisting.press(MAIL);
+    tell({ ...IDLE, account: AssistantAccount.SignedOut() });
+    assisting.openSettings();
+    expect(did.at(-1)).toBe("open settings");
+    expect(assisting.state().open).toBe(false);
   });
 
   it("drops what is being said on Escape, and then puts itself away", () => {

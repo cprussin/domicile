@@ -236,7 +236,16 @@ export type AppRequest =
     }
   | {
       type: "use_manganese";
+    }
+  | {
+      /** None forgets it. */
+      key?: string | null | undefined;
+      provider: AssistantProvider;
+      type: "set_assistant_key";
     };
+
+/** Who runs a model the user has an API key for. */
+export type AssistantProvider = "openai" | "claude" | "gemini" | "openrouter";
 
 /** Which browsing data to clear. */
 export type BrowsingData = {

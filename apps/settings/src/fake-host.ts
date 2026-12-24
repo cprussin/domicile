@@ -3,7 +3,7 @@
 import type { ConfigPath } from "./config-document";
 import { parseDocument, valueAt } from "./config-document";
 import type {
-  AssistantAccount,
+  AssistantAccess,
   BrowserProfiles,
   ConfigOverride,
   DeskKeys,
@@ -59,8 +59,8 @@ export type FakeHostState = {
   agents?: KnownAgents | undefined;
   /** Agents on the web; no status and nobody signed in by default. */
   webAgents?: WebAgents | undefined;
-  /** The assistant's sign-in; not installed by default. */
-  assistant?: AssistantAccount | undefined;
+  /** The assistant's sign-in and API keys; not installed by default. */
+  assistant?: AssistantAccess | undefined;
   /** The browser profiles the engine runs; one default profile if unset. */
   profiles?: BrowserProfiles | undefined;
   /** Whether detailed logging is on; off by default. */
@@ -139,7 +139,7 @@ export const fakeHost = (initial: FakeHostState) => {
       Promise.resolve(
         structuredClone(state.agents ?? { connected: [], remembered: [] }),
       ),
-    assistantAccount: () => Promise.resolve(structuredClone(state.assistant)),
+    assistant: () => Promise.resolve(structuredClone(state.assistant)),
     browserProfiles: () =>
       Promise.resolve(
         structuredClone(
@@ -324,6 +324,16 @@ export const fakeHost = (initial: FakeHostState) => {
       retried.times += 1;
       return Promise.resolve();
     },
+    setAssistantKey: (provider, key) => {
+      if (state.assistant !== undefined) {
+        const others = state.assistant.keys.filter((kept) => kept !== provider);
+        state.assistant = {
+          ...state.assistant,
+          keys: key === undefined ? others : others.concat(provider),
+        };
+      }
+      return Promise.resolve();
+    },
     setConfigOverride: (path, value) => {
       if (state.refuse === undefined) {
         const written = writtenAt(path);
@@ -456,11 +466,13 @@ export const fakeHost = (initial: FakeHostState) => {
       return Promise.resolve();
     },
     shells: () => Promise.resolve(structuredClone(state.shells ?? [])),
+    shellTrial: () => Promise.resolve(structuredClone(trial())),
     signOutAssistant: () => {
-      state.assistant = { kind: "signed-out" };
+      if (state.assistant !== undefined) {
+        state.assistant.account = { kind: "signed-out" };
+      }
       return Promise.resolve();
     },
-    shellTrial: () => Promise.resolve(structuredClone(trial())),
     signOutWebAgent: (client) => {
       if (state.webAgents !== undefined) {
         state.webAgents = {

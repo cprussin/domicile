@@ -158,6 +158,16 @@ export type ShellTrial = {
 /** A desktop the assistant wrote, and a picture of it once it was shown. */
 export type MadeDesktop = { name: string; picture: string | undefined };
 
+/** Whose models the assistant can use with the user's own API key. */
+export type AssistantProvider = Reply<"assistant">["keys"][number];
+
+/** What the assistant can think with. */
+export type AssistantAccess = {
+  account: AssistantAccount;
+  /** Who the user has an API key for. */
+  keys: AssistantProvider[];
+};
+
 /** A camera or microphone. */
 export type MediaDevice = Reply<"media_devices">["cameras"][number];
 
@@ -375,8 +385,16 @@ export type SettingsHost = {
   webAgents: () => Promise<WebAgents>;
   /** Signs agent `client` on the web out, so the user must allow it again. */
   signOutWebAgent: (client: string) => Promise<void>;
-  /** The assistant's sign-in, or `undefined` where it is not installed. */
-  assistantAccount: () => Promise<AssistantAccount | undefined>;
+  /**
+   * The assistant's sign-in and API keys, or `undefined` where it is not
+   * installed.
+   */
+  assistant: () => Promise<AssistantAccess | undefined>;
+  /** Gives the assistant an API key, or has it forget the one it has. */
+  setAssistantKey: (
+    provider: AssistantProvider,
+    key: string | undefined,
+  ) => Promise<void>;
   /** Signs the user out of the assistant. */
   signOutAssistant: () => Promise<void>;
   /** Has the desk try for its certificate again now, not when it would. */
@@ -458,9 +476,9 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
         })),
       };
     },
-    assistantAccount: async () => {
-      const reply = await ask({ type: "assistant" }, "assistant");
-      return reply.account;
+    assistant: async () => {
+      const { account, keys } = await ask({ type: "assistant" }, "assistant");
+      return account === undefined ? undefined : { account, keys };
     },
     browserProfiles: async () => {
       const reply = await ask({ type: "browser_profiles" }, "browser_profiles");
@@ -631,6 +649,9 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
     retryWebAgents: async () => {
       await ask({ type: "retry_web_agents" }, "done");
     },
+    setAssistantKey: async (provider, key) => {
+      await ask({ key, provider, type: "set_assistant_key" }, "done");
+    },
     setConfigOverride: async (path, value) =>
       overridesOf(
         await ask(
@@ -679,11 +700,11 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
       const reply = await ask({ type: "shells" }, "shells");
       return reply.shells;
     },
+    shellTrial: async () =>
+      trialOf(await ask({ type: "shell_trial" }, "shell_trial")),
     signOutAssistant: async () => {
       await ask({ type: "sign_out_assistant" }, "done");
     },
-    shellTrial: async () =>
-      trialOf(await ask({ type: "shell_trial" }, "shell_trial")),
     signOutWebAgent: async (client) => {
       await ask({ client, type: "sign_out_web_agent" }, "done");
     },

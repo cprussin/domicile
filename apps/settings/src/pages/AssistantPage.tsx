@@ -2,12 +2,13 @@ import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
 import type { ReactNode } from "react";
 
+import { AssistantKeys } from "../AssistantKeys";
 import type { Report } from "../config-editor";
 import type { AssistantAccount, SettingsHost } from "../host";
 import { Notice } from "../Notice";
 import { Page } from "../Page";
 import { SettingRow } from "../SettingRow";
-import { useAssistantAccount } from "../useAssistantAccount";
+import { useAssistant } from "../useAssistant";
 
 type Props = {
   title: string;
@@ -19,7 +20,7 @@ type Props = {
   readOnly: string | undefined;
 };
 
-/** Whose ChatGPT plan the assistant uses, and its options in the shell. */
+/** What the assistant thinks with, and its options in the shell. */
 export const AssistantPage = ({
   host,
   readOnly,
@@ -27,7 +28,7 @@ export const AssistantPage = ({
   shellOptions,
   title,
 }: Props) => {
-  const { failure, read, signOut } = useAssistantAccount(host, report);
+  const { failure, read, setKey, signOut } = useAssistant(host, report);
   return (
     <Page readOnly={readOnly} title={title}>
       {failure !== undefined && (
@@ -38,8 +39,8 @@ export const AssistantPage = ({
       )}
       {read !== undefined && (
         <RowGroup>
-          <SettingRow hint={accountHint(read.value)} title="ChatGPT">
-            {read.value?.kind === "signed-in" && (
+          <SettingRow hint={accountHint(read.value?.account)} title="ChatGPT">
+            {read.value?.account.kind === "signed-in" && (
               <Button
                 label="Sign out of ChatGPT"
                 onClick={signOut}
@@ -50,6 +51,9 @@ export const AssistantPage = ({
               </Button>
             )}
           </SettingRow>
+          {read.value !== undefined && (
+            <AssistantKeys keys={read.value.keys} onSet={setKey} />
+          )}
         </RowGroup>
       )}
       {shellOptions}

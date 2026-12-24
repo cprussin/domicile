@@ -14,6 +14,10 @@
         "kind": "not-fetched",
         "why": "Where the browser brings the ChatGPT sign-in's answer: this program's own loopback port. Domicile listens there and never fetches it."
       },
+      "https://api.anthropic.com/v1/messages": {
+        "kind": "fetched",
+        "why": "Anthropic's Messages API: what the user asks the assistant, and the windows it reads for them, once they add their own API key."
+      },
       "https://api.openai.com/v1": {
         "kind": "not-fetched",
         "why": "Names what a ChatGPT sign-in's token is for (OAuth's `resource`). Sent as a parameter, never fetched."
@@ -33,6 +37,14 @@
       "https://auth.openai.com/api/accounts/oauth/token": {
         "kind": "fetched",
         "why": "Trades the ChatGPT sign-in's code, and later its refresh token, for an access token."
+      },
+      "https://generativelanguage.googleapis.com/v1beta/models": {
+        "kind": "fetched",
+        "why": "Google's Gemini API: the same, with the user's Gemini key."
+      },
+      "https://openrouter.ai/api/v1/responses": {
+        "kind": "fetched",
+        "why": "OpenRouter's Responses API: the same, with the user's OpenRouter key."
       }
     },
     "env": {
@@ -59,7 +71,7 @@
         "src/signin.rs": 6,
         "src/tryout.rs": 6
       },
-      "why": "The assistant: asks OpenAI's models over HTTPS, and listens on a loopback port while the user signs in for the browser to bring back the answer. While a desktop it wrote is tried, a loopback proxy serves it sample pages and reaches nothing. `guide/index.tsx` is the example it learns from, which shows websites' windows."
+      "why": "The assistant: asks the models of the provider the user picked over HTTPS, and listens on a loopback port while the user signs in for the browser to bring back the answer. While a desktop it wrote is tried, a loopback proxy serves it sample pages and reaches nothing. `guide/index.tsx` is the example it learns from, which shows websites' windows."
     },
     "programs": {
       "{}": {

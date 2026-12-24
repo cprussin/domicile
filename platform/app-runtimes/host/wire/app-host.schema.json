@@ -739,6 +739,13 @@
                 }
               ]
             },
+            "keys": {
+              "description": "Whose API keys it has.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AssistantProvider"
+              }
+            },
             "type": {
               "type": "string",
               "const": "assistant"
@@ -746,7 +753,8 @@
           },
           "required": [
             "type",
-            "account"
+            "account",
+            "keys"
           ]
         },
         {
@@ -1750,6 +1758,29 @@
           "required": [
             "type"
           ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "key": {
+              "description": "None forgets it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "provider": {
+              "$ref": "#/$defs/AssistantProvider"
+            },
+            "type": {
+              "type": "string",
+              "const": "set_assistant_key"
+            }
+          },
+          "required": [
+            "type",
+            "provider"
+          ]
         }
       ]
     },
@@ -1813,6 +1844,16 @@
             "email"
           ]
         }
+      ]
+    },
+    "AssistantProvider": {
+      "description": "Who runs a model the user has an API key for.",
+      "type": "string",
+      "enum": [
+        "openai",
+        "claude",
+        "gemini",
+        "openrouter"
       ]
     },
     "BlockedKeys": {

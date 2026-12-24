@@ -1,5 +1,10 @@
-//! Thinking: the model behind the assistant, over OpenAI's Responses API with
-//! the user's ChatGPT plan.
+//! Thinking: the model behind the assistant, on the user's ChatGPT plan or
+//! with an API key of theirs.
+//!
+//! The conversation is kept as OpenAI's Responses API items, which
+//! [`crate::responses`] sends as they are. [`crate::claude`] and
+//! [`crate::gemini`] put them in their own API's words, and what comes back
+//! into items.
 
 use std::io::BufRead;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,24 +16,40 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::account::Accounts;
-use crate::http::refusal;
+use crate::http::{Answer, Http};
 use crate::keyring::Keyring;
-use crate::Failure;
-
-/// The model that works the desk when the user picked none.
-pub const MODEL: &str = "gpt-6-sol";
+use crate::provider::{Picked, Provider};
+use crate::{claude, gemini, responses, Failure};
 
 /// How often a question looks for being stopped.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 
+/// How often a provider that is too busy is asked in all.
+const TRIES: u32 = 4;
+
+/// The longest wait before asking it again. One that wants longer is said to
+/// be out of use.
+const LONGEST_WAIT: Duration = Duration::from_secs(60);
+
+/// What a model is asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// To work the desk.
+    Works,
+    /// To judge a step of the one that does ([`crate::watchdog`]).
+    Judges,
+}
+
 /// What a model is asked.
 pub struct Question<'a> {
-    pub model: &'a str,
+    pub role: Role,
+    /// What the user picked to think with ([`Picked::read`]), if anything.
+    pub model: Option<&'a str>,
     /// The rules it works by.
     pub instructions: &'a str,
     /// The conversation, as Responses API items.
     pub items: &'a [Value],
-    /// The functions it may call.
+    /// The functions it may call, as the Responses API takes them.
     pub tools: &'a [Value],
 }
 
@@ -47,10 +68,28 @@ impl Thought {
         self.items
             .iter()
             .filter(|item| item["type"] == "message")
-            .flat_map(|item| item["content"].as_array().into_iter().flatten())
-            .filter_map(|part| part["text"].as_str())
+            .map(text_of)
             .collect()
     }
+}
+
+/// The words of `message`, an item.
+pub fn text_of(message: &Value) -> String {
+    message["content"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part["text"].as_str())
+        .collect()
+}
+
+/// The item of a model saying `text`.
+pub fn said(text: &str) -> Value {
+    json!({
+        "type": "message",
+        "role": "assistant",
+        "content": [{"type": "output_text", "text": text}],
+    })
 }
 
 /// Something that thinks. `said` hears its words as they come, and answers
@@ -63,11 +102,38 @@ pub trait Thinks {
     ) -> Result<Thought, Failure>;
 }
 
-/// The user's plan, given up on once `stopped`: a model can be quiet for
+/// The models the user has, given up on once `stopped`: one can be quiet for
 /// minutes, and stopping is right away.
-pub struct Plan<K> {
+pub struct Models<K> {
     pub accounts: Arc<Accounts<K>>,
     pub stopped: Arc<AtomicBool>,
+}
+
+/// Whose account a question goes to. The words and calls of one make sense to
+/// all, its reasoning only to itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Payer {
+    /// The user's ChatGPT plan.
+    Plan,
+    /// Their API key.
+    Key(Provider),
+}
+
+impl Payer {
+    /// What its items are marked with.
+    const fn mark(self) -> &'static str {
+        match self {
+            Payer::Plan => "chatgpt",
+            Payer::Key(provider) => provider.name(),
+        }
+    }
+}
+
+/// A question, put to one model.
+struct Request {
+    payer: Payer,
+    url: String,
+    body: String,
 }
 
 /// What the thread that asks has heard.
@@ -76,16 +142,17 @@ enum Heard {
     End(Result<Thought, Failure>),
 }
 
-impl<K: Keyring + 'static> Thinks for Plan<K> {
+impl<K: Keyring + 'static> Thinks for Models<K> {
     fn think(
         &self,
         question: &Question<'_>,
         said: &mut dyn FnMut(&str) -> bool,
     ) -> Result<Thought, Failure> {
         let (hears, heard) = mpsc::channel();
-        let (accounts, body) = (Arc::clone(&self.accounts), body(question));
+        let request = self.request(question)?;
+        let (accounts, stopped) = (Arc::clone(&self.accounts), Arc::clone(&self.stopped));
         thread::spawn(move || {
-            let thought = asked(&accounts, &body, &mut |words| {
+            let thought = asked(&accounts, &request, &stopped, &mut |words| {
                 hears.send(Heard::Words(words.to_string())).is_ok()
             });
             // Nobody hears it once the turn is stopped.
@@ -109,71 +176,181 @@ impl<K: Keyring + 'static> Thinks for Plan<K> {
     }
 }
 
-/// Asks OpenAI `body`.
-fn asked<K: Keyring>(
-    accounts: &Accounts<K>,
-    body: &Value,
-    said: &mut dyn FnMut(&str) -> bool,
-) -> Result<Thought, Failure> {
-    let token = accounts.token()?;
-    let (http, endpoints) = accounts.openai();
-    let events = http.stream(&endpoints.responses, &token, body)?;
-    thought(events, said)
-}
-
-/// The request for `question`. A plan's requests may keep nothing at OpenAI,
-/// so the model's own reasoning comes back encrypted and is sent again.
-fn body(question: &Question<'_>) -> Value {
-    json!({
-        "model": question.model,
-        "instructions": question.instructions,
-        "input": question.items,
-        "tools": question.tools,
-        "parallel_tool_calls": false,
-        "include": ["reasoning.encrypted_content"],
-        "store": false,
-        "stream": true,
-    })
-}
-
-/// Reads a thought off its event stream.
-fn thought(events: impl BufRead, said: &mut dyn FnMut(&str) -> bool) -> Result<Thought, Failure> {
-    let mut thought = Thought::default();
-    for line in events.lines() {
-        let line = line.map_err(|why| Failure::Unreachable(why.to_string()))?;
-        // Each event's data names its type, so the `event:` lines say nothing
-        // more.
-        let Some(data) = line.strip_prefix("data:") else {
-            continue;
+impl<K: Keyring> Models<K> {
+    /// `question`, for the model the user picked, or else for their plan or
+    /// the first key they have.
+    fn request(&self, question: &Question<'_>) -> Result<Request, Failure> {
+        let signed_in = self.accounts.who()?.is_some();
+        let picked = match question.model {
+            Some(text) => Picked::read(text),
+            None => Picked {
+                provider: match (signed_in, self.accounts.keys()?.first()) {
+                    (false, Some(provider)) => *provider,
+                    _ => Provider::Openai,
+                },
+                model: None,
+            },
         };
-        let event: Value = serde_json::from_str(data)
-            .map_err(|why| Failure::Refused(format!("its answer is not JSON: {why}")))?;
-        match event["type"].as_str() {
-            Some("response.output_text.delta") => {
-                if !said(event["delta"].as_str().unwrap_or_default()) {
-                    return Ok(thought);
+        let payer = match picked.provider {
+            Provider::Openai if signed_in => Payer::Plan,
+            provider => Payer::Key(provider),
+        };
+        let model = picked.model(question.role);
+        let items = readable(question.items, payer);
+        let endpoints = self.accounts.endpoints();
+        let (url, body) = match picked.provider {
+            Provider::Openai => (
+                endpoints.responses.clone(),
+                responses::body(model, question, &items),
+            ),
+            Provider::Openrouter => (
+                endpoints.openrouter.clone(),
+                responses::body(model, question, &responses::numbered(items)),
+            ),
+            Provider::Claude => (
+                endpoints.claude.clone(),
+                claude::body(model, question, &items),
+            ),
+            Provider::Gemini => (
+                gemini::url(&endpoints.gemini, model),
+                gemini::body(question, &items),
+            ),
+        };
+        Ok(Request { payer, url, body })
+    }
+}
+
+/// `items` as `payer` can read them: without another's reasoning, or the ids
+/// another gave them.
+fn readable(items: &[Value], payer: Payer) -> Vec<Value> {
+    items
+        .iter()
+        .filter_map(|item| {
+            let mut item = item.clone();
+            let fields = item.as_object_mut()?;
+            let its_own = match fields.remove("from") {
+                Some(from) => from == payer.mark(),
+                // The user's, or a tool's.
+                None => return Some(item),
+            };
+            if !its_own {
+                if fields["type"] == "reasoning" {
+                    return None;
+                }
+                for own in ["id", "status", "signature"] {
+                    fields.remove(own);
                 }
             }
-            Some("response.output_item.done") => thought.items.push(event["item"].clone()),
-            Some("response.completed") => {
-                thought.asked = event["response"]["usage"]["input_tokens"]
-                    .as_u64()
-                    .unwrap_or_default();
-                return Ok(thought);
+            Some(item)
+        })
+        .collect()
+}
+
+/// Asks `request`, and again while its provider is too busy.
+fn asked<K: Keyring>(
+    accounts: &Accounts<K>,
+    request: &Request,
+    stopped: &AtomicBool,
+    said: &mut dyn FnMut(&str) -> bool,
+) -> Result<Thought, Failure> {
+    let secret = match request.payer {
+        Payer::Plan => accounts.token()?,
+        Payer::Key(provider) => accounts.key(provider)?,
+    };
+    let headers = headers(request.payer, &secret);
+    let mut tries = 1;
+    let events = loop {
+        match sent(accounts.http(), request, &headers)? {
+            Answer::Events(events) => break events,
+            Answer::Refused(refusal) => {
+                let wait = refusal.wait.unwrap_or(Duration::from_secs(1 << tries));
+                let worth_it = request.payer != Payer::Plan
+                    && refusal.busy()
+                    && tries < TRIES
+                    && wait <= LONGEST_WAIT;
+                if !worth_it || !slept(wait, stopped) {
+                    return Err(refused(request.payer, refusal.status, &refusal.error));
+                }
+                tries += 1;
             }
-            Some("response.failed") => return Err(refusal(200, &event["response"]["error"])),
-            Some("response.incomplete") => {
-                return Err(Failure::Refused(format!(
-                    "it stopped early: {}",
-                    event["response"]["incomplete_details"]["reason"]
-                        .as_str()
-                        .unwrap_or("no reason")
-                )));
+        }
+    };
+    let mut thought = match request.payer {
+        Payer::Plan | Payer::Key(Provider::Openai | Provider::Openrouter) => {
+            responses::thought(events, said, |error| refused(request.payer, 200, error))
+        }
+        Payer::Key(Provider::Claude) => claude::thought(events, said),
+        Payer::Key(Provider::Gemini) => gemini::thought(events, said),
+    }?;
+    for item in &mut thought.items {
+        item["from"] = request.payer.mark().into();
+    }
+    Ok(thought)
+}
+
+fn sent(
+    http: &Http,
+    request: &Request,
+    headers: &[(&str, String)],
+) -> Result<Answer<impl BufRead>, Failure> {
+    http.stream(&request.url, headers, &request.body)
+}
+
+/// Waits `time`, answering whether nobody `stopped` it.
+fn slept(time: Duration, stopped: &AtomicBool) -> bool {
+    let mut left = time;
+    while !left.is_zero() && !stopped.load(Ordering::Relaxed) {
+        let step = left.min(LOOK_EVERY);
+        thread::sleep(step);
+        left -= step;
+    }
+    left.is_zero()
+}
+
+/// What tells `payer`'s provider who asks.
+fn headers(payer: Payer, secret: &str) -> Vec<(&'static str, String)> {
+    match payer {
+        Payer::Plan | Payer::Key(Provider::Openai | Provider::Openrouter) => {
+            vec![("authorization", format!("Bearer {secret}"))]
+        }
+        Payer::Key(Provider::Claude) => {
+            let mut headers = vec![("x-api-key", secret.to_string())];
+            headers.extend(
+                claude::HEADERS
+                    .iter()
+                    .map(|(name, value)| (*name, value.to_string())),
+            );
+            headers
+        }
+        Payer::Key(Provider::Gemini) => vec![("x-goog-api-key", secret.to_string())],
+    }
+}
+
+/// What `payer`'s `error`, with `status`, means.
+fn refused(payer: Payer, status: u16, error: &Value) -> Failure {
+    let why = || {
+        error["message"]
+            .as_str()
+            .map_or_else(|| format!("HTTP {status}"), str::to_string)
+    };
+    match payer {
+        Payer::Plan if status == 401 => Failure::SignedOut,
+        Payer::Plan if error["code"] == "subscription_sharing_usage_limit_exceeded" => {
+            Failure::LimitReached
+        }
+        Payer::Plan => Failure::Refused(format!("OpenAI: {}", why())),
+        Payer::Key(provider) => {
+            // Google answers a bad key as a bad request.
+            let bad_key = status == 401
+                || error["details"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|detail| detail["reason"] == "API_KEY_INVALID");
+            match bad_key {
+                true => Failure::Key(format!("{} refused your API key", provider.name())),
+                false => Failure::Refused(format!("{}: {}", provider.name(), why())),
             }
-            Some("error") => return Err(refusal(200, &event)),
-            // Reasoning and progress, which nothing shows.
-            _ => {}
         }
     }
-    Err(Failure::Unreachable("its answer broke off".into()))
 }

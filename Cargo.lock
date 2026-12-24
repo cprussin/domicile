@@ -717,6 +717,7 @@ dependencies = [
  "domicile-protocol",
  "domicile-xdg",
  "libc",
+ "percent-encoding",
  "ring",
  "serde",
  "serde_json",

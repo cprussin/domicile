@@ -1,16 +1,24 @@
-//! Tests for asking the assistant who is signed in.
+//! Tests for asking the assistant who is signed in, and giving it API keys.
 
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
-use domicile_app_host::assistant::{account, sign_out, AssistantAccount};
+use domicile_app_host::assistant::{
+    account, keys, set_key, sign_out, AssistantAccount, AssistantProvider,
+};
 use domicile_app_host::folder_chooser::connected;
 
 /// An assistant that says `account`, or that it is not installed, and notes
-/// each sign-out.
+/// each sign-out and each key.
 struct Assistant {
     account: Option<&'static str>,
-    signed_out: Arc<Mutex<u32>>,
+    noted: Arc<Mutex<Noted>>,
+}
+
+#[derive(Default)]
+struct Noted {
+    signed_out: u32,
+    keys: Vec<(String, String)>,
 }
 
 #[derive(Debug, zbus::DBusError)]
@@ -28,19 +36,27 @@ impl Assistant {
     }
 
     fn sign_out(&self) {
-        *self.signed_out.lock().unwrap() += 1;
+        self.noted.lock().unwrap().signed_out += 1;
+    }
+
+    fn keys(&self) -> String {
+        r#"["openai","openrouter"]"#.to_string()
+    }
+
+    fn set_key(&self, provider: String, key: String) {
+        self.noted.lock().unwrap().keys.push((provider, key));
     }
 }
 
-/// The client's end of an [`Assistant`], and how often it signed out.
+/// The client's end of an [`Assistant`], and what it noted.
 fn an_assistant(
     account: Option<&'static str>,
-) -> (zbus::Connection, zbus::Connection, Arc<Mutex<u32>>) {
+) -> (zbus::Connection, zbus::Connection, Arc<Mutex<Noted>>) {
     let (theirs, ours) = UnixStream::pair().unwrap();
-    let signed_out = Arc::default();
+    let noted = Arc::default();
     let assistant = Assistant {
         account,
-        signed_out: Arc::clone(&signed_out),
+        noted: Arc::clone(&noted),
     };
     let server = std::thread::spawn(move || {
         zbus::block_on(
@@ -53,7 +69,7 @@ fn an_assistant(
         .unwrap()
     });
     let client = connected(zbus::connection::Builder::unix_stream(ours).p2p()).unwrap();
-    (server.join().unwrap(), client, signed_out)
+    (server.join().unwrap(), client, noted)
 }
 
 #[test]
@@ -84,7 +100,24 @@ fn an_answer_it_can_t_read_is_quoted() {
 
 #[test]
 fn it_signs_out() {
-    let (_server, client, signed_out) = an_assistant(None);
+    let (_server, client, noted) = an_assistant(None);
     assert_eq!(sign_out(&client), Ok(()));
-    assert_eq!(*signed_out.lock().unwrap(), 1);
+    assert_eq!(noted.lock().unwrap().signed_out, 1);
+}
+
+#[test]
+fn it_says_whose_keys_it_has_and_takes_one() {
+    let (_server, client, noted) = an_assistant(None);
+    assert_eq!(
+        keys(&client),
+        Ok(vec![
+            AssistantProvider::Openai,
+            AssistantProvider::Openrouter
+        ])
+    );
+    let claude = AssistantProvider::Claude;
+    assert_eq!(set_key(&client, claude, Some("a key")), Ok(()));
+    assert_eq!(set_key(&client, claude, None), Ok(()));
+    let kept = |key: &str| ("claude".to_string(), key.to_string());
+    assert_eq!(noted.lock().unwrap().keys, [kept("a key"), kept("")]);
 }

@@ -8,7 +8,7 @@ import type { Assisting } from "./create-assisting";
 import type { DeskWindow } from "./desk-window";
 import { SharedWindow } from "./SharedWindow";
 import type { AssistingState } from "./state";
-import { signedIn } from "./state";
+import { canAsk } from "./state";
 
 type Props = {
   assisting: Assisting;
@@ -28,7 +28,7 @@ export const Composer = ({
   userWindow,
 }: Props) => {
   const input = useRef<HTMLInputElement>(null);
-  const ready = signedIn(service);
+  const ready = canAsk(service);
 
   useEffect(() => {
     if (typing) {

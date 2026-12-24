@@ -9,7 +9,8 @@ use std::thread;
 use crate::account::Accounts;
 use crate::desk::{Step, Works};
 use crate::keyring::Keyring;
-use crate::model::Plan;
+use crate::model::Models;
+use crate::provider::Provider;
 use crate::showing::{Ended, Showing};
 use crate::signin::SignIn;
 use crate::state::{Ask, Entry, Phase, State, Status, Who};
@@ -117,8 +118,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
 
     /// Starts signing in, answering the page to open.
     pub fn sign_in(self: &Arc<Self>) -> Result<String, Failure> {
-        let (_, endpoints) = self.accounts.openai();
-        let sign_in = SignIn::start(endpoints, &self.accounts.install()?)?;
+        let sign_in = SignIn::start(self.accounts.endpoints(), &self.accounts.install()?)?;
         let url = sign_in.url.clone();
         let canceled = Arc::new(AtomicBool::new(false));
         self.alter(|now| {
@@ -130,7 +130,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
         });
         let talk = Arc::clone(self);
         thread::spawn(move || {
-            let (http, endpoints) = talk.accounts.openai();
+            let (http, endpoints) = (talk.accounts.http(), talk.accounts.endpoints());
             let failure = match sign_in.finish(http, endpoints, &canceled) {
                 Ok(Some(account)) => talk.accounts.signed_in(account).err(),
                 Ok(None) => None,
@@ -170,6 +170,13 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
             }
             Err(why) => self.settle_account(Some(why)),
         }
+    }
+
+    /// Keeps the user's `key` for `provider`, or forgets it.
+    pub fn set_key(&self, provider: Provider, key: Option<&str>) -> Result<(), Failure> {
+        let kept = self.accounts.set_key(provider, key);
+        self.settle_account(kept.as_ref().err().cloned());
+        kept
     }
 
     /// Does what the user asks, or tells the turn under way.
@@ -410,7 +417,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
         turn::run(
             conversation,
             request,
-            &Plan {
+            &Models {
                 accounts: Arc::clone(&self.accounts),
                 stopped: Arc::clone(stopped),
             },
@@ -425,7 +432,9 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
     /// Shows who is signed in, and `failure`.
     fn settle_account(&self, failure: Option<Failure>) {
         let who = self.accounts.who();
-        self.alter(|now| {
+        let keys = self.accounts.keys().unwrap_or_default();
+        self.board.alter(|now| {
+            now.state.keys = keys;
             // A sign-in that started meanwhile says it later.
             if now.signing_in.is_some() {
                 return;

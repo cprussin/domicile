@@ -108,6 +108,8 @@ fn run() -> Result<(), String> {
             choose_folder: &|| choose_folder(&session_bus()?, "Load an unpacked extension"),
             assistant_account: &|| assistant::account(&session_bus()?),
             sign_out_assistant: &|| assistant::sign_out(&session_bus()?),
+            assistant_keys: &|| assistant::keys(&session_bus()?),
+            set_assistant_key: &|provider, key| assistant::set_key(&session_bus()?, provider, key),
             read: &|path| std::fs::read_to_string(path),
             read_bytes: &|path| std::fs::read(path),
             writable: &writable,

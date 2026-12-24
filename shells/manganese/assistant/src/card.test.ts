@@ -5,6 +5,7 @@ import {
   AssistantEntry,
   AssistantFailureKind,
   AssistantPhase,
+  AssistantProvider,
   AssistantStepStatus,
 } from "@domicile-desktop/sdk/assistant";
 import { Card, cardOf } from "./card";
@@ -17,6 +18,7 @@ const said = (state: Partial<AssistantState>): Service =>
     ask: undefined,
     entries: [],
     failure: undefined,
+    keys: [],
     phase: AssistantPhase.Idle,
     ...state,
   });
@@ -58,6 +60,22 @@ describe(cardOf, () => {
     expect(
       card({ service: said({ account: AssistantAccount.SigningIn() }) }),
     ).toEqual(Card.SigningIn());
+  });
+
+  it("takes an API key in place of a sign-in", () => {
+    const keyed = {
+      account: AssistantAccount.SignedOut(),
+      keys: [AssistantProvider.Claude],
+    };
+    expect(card({ service: said(keyed) })).toEqual(Card.Compose());
+    expect(
+      card({
+        service: said({
+          ...keyed,
+          failure: { detail: "no", kind: AssistantFailureKind.Key },
+        }),
+      }),
+    ).toEqual(Card.Failed(AssistantFailureKind.Key, "no"));
   });
 
   it("blames the keyring before it asks for a sign-in", () => {

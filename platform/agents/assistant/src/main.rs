@@ -23,7 +23,7 @@ fn main() -> Result<(), zbus::Error> {
     let (asks, asked) = mpsc::channel();
     let showing = Showing::new(Arc::new(domicile), desktops.clone(), asks);
     let talk = Talk::new(
-        Accounts::new(SecretService(bus.clone()), Endpoints::openai()),
+        Accounts::new(SecretService(bus.clone()), Endpoints::real()),
         Box::new({
             let showing = Arc::clone(&showing);
             move |purpose| {

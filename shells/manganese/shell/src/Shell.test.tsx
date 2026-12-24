@@ -3682,6 +3682,7 @@ describe("Shell", () => {
         ask: null,
         entries: [],
         failure: null,
+        keys: [],
         phase: "idle",
       });
       await renderingShell([LEFT], undefined, {
@@ -3694,6 +3695,11 @@ describe("Shell", () => {
           ? Ok({ body: [state], signature: "s" })
           : new Promise<never>(() => undefined),
       );
+      act(() => {
+        domicile.fake.set({
+          shell: { options: { assistant: { model: "claude" } } },
+        });
+      });
       // Nothing starts the service before it is opened.
       expect(toService()).toEqual([]);
 
@@ -3715,6 +3721,7 @@ describe("Shell", () => {
       const asked = toService().at(-1);
       expect(asked?.member).toBe("Ask");
       expect(JSON.parse(String(asked?.body?.[0]))).toEqual({
+        model: "claude",
         pass: expect.any(String),
         programs: true,
         text: "Move it",

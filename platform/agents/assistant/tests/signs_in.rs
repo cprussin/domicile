@@ -93,11 +93,7 @@ fn the_first_sign_in_gets_this_computer_a_client_id_and_keeps_it() {
         }
     });
     let account = sign_in
-        .finish(
-            accounts.openai().0,
-            &openai.endpoints,
-            &AtomicBool::new(false),
-        )
+        .finish(accounts.http(), &openai.endpoints, &AtomicBool::new(false))
         .unwrap()
         .expect("signed in");
     assert!(browser.join().unwrap().contains("go back to your desktop"));
@@ -147,11 +143,7 @@ fn finished(query: &str, answer: impl FnOnce(&str) -> Option<Value>) -> Result<b
     }
     let query = format!("{query}&state={}", field(&url, "state").unwrap());
     let browser = thread::spawn(move || opens(&field(&url, "redirect_uri").unwrap(), &query));
-    let finished = sign_in.finish(
-        accounts.openai().0,
-        &openai.endpoints,
-        &AtomicBool::new(false),
-    );
+    let finished = sign_in.finish(accounts.http(), &openai.endpoints, &AtomicBool::new(false));
     browser.join().unwrap();
     finished.map(|account| account.is_some())
 }
@@ -178,11 +170,7 @@ fn a_canceled_sign_in_ends() {
     let openai = OpenAi::started();
     let accounts = Accounts::new(Pocket::default(), openai.endpoints.clone());
     let sign_in = SignIn::start(&openai.endpoints, &accounts.install().unwrap()).unwrap();
-    let finished = sign_in.finish(
-        accounts.openai().0,
-        &openai.endpoints,
-        &AtomicBool::new(true),
-    );
+    let finished = sign_in.finish(accounts.http(), &openai.endpoints, &AtomicBool::new(true));
     assert!(finished.unwrap().is_none());
 }
 

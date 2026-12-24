@@ -29,7 +29,8 @@ const INTERFACE: &str = "com.domicile_desktop.Assistant1";
 const DESKTOP: &str = "org.freedesktop.impl.portal.desktop.domicile";
 
 /// The object the shell calls. Any program may ask who is signed in and sign
-/// them out, as Settings does; the rest is the desktop's alone.
+/// them out, and set API keys, as Settings does: each can do so in the keyring
+/// itself, too. The rest is the desktop's alone.
 pub struct Assistant<K, W>(pub Arc<Talk<K, W>>);
 
 #[zbus::interface(name = "com.domicile_desktop.Assistant1")]
@@ -50,6 +51,25 @@ impl<K: Keyring + 'static, W: Works + 'static> Assistant<K, W> {
     async fn account(&self) -> Result<String> {
         let state = self.aside(|talk| talk.state()).await?;
         serde_json::to_string(&state.account).map_err(|why| Error::Failed(why.to_string()))
+    }
+
+    /// Whose API keys the user has, in JSON ([`crate::provider::Provider`]).
+    async fn keys(&self) -> Result<String> {
+        let state = self.aside(|talk| talk.state()).await?;
+        serde_json::to_string(&state.keys).map_err(|why| Error::Failed(why.to_string()))
+    }
+
+    /// Keeps the user's `key` for `provider`, or forgets the one it has when
+    /// `key` is empty.
+    async fn set_key(&self, provider: String, key: String) -> Result<()> {
+        let provider = serde_json::from_value(provider.into())
+            .map_err(|why| Error::InvalidArgs(why.to_string()))?;
+        self.aside(move |talk| {
+            let key = key.trim();
+            talk.set_key(provider, (!key.is_empty()).then_some(key))
+        })
+        .await?
+        .map_err(|why: Failure| Error::Failed(why.to_string()))
     }
 
     /// Starts signing in, answering the page to open.

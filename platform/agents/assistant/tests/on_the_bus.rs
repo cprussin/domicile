@@ -194,6 +194,19 @@ fn the_desktop_alone_may_ask_it() {
         .deserialize()
         .unwrap();
     assert_eq!(account, r#"{"kind":"signed-out"}"#);
+
+    let keys = || -> String {
+        call(&anyone, "Keys", &())
+            .unwrap()
+            .body()
+            .deserialize()
+            .unwrap()
+    };
+    call(&anyone, "SetKey", &("claude", " sk-ant\n")).unwrap();
+    assert_eq!(keys(), r#"["claude"]"#);
+    call(&anyone, "SetKey", &("claude", "")).unwrap();
+    assert_eq!(keys(), "[]");
+    assert!(call(&anyone, "SetKey", &("another", "k")).is_err());
 }
 
 /// A Secret Service that starts locked, unlocked through a prompt the user

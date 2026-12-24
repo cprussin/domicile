@@ -3,6 +3,7 @@ import type { DeskWindow } from "@domicile-desktop/manganese-assistant/desk-wind
 import { useAssistant } from "@domicile-desktop/manganese-assistant/useAssistant";
 import { useWorkWindow } from "@domicile-desktop/manganese-assistant/useWorkWindow";
 import type { BarLayout } from "@domicile-desktop/manganese-bar/bar-layout";
+import { openSettings } from "@domicile-desktop/manganese-bar/own-apps";
 import type { HoldKeyboard } from "@domicile-desktop/manganese-bar/panel-keyboard";
 import { PanelKeyboardContext } from "@domicile-desktop/manganese-bar/panel-keyboard";
 import { deskNightLight } from "@domicile-desktop/manganese-bar-module-brightness/desk-night-light";
@@ -653,9 +654,12 @@ export const Desktop = ({
       dictation.download();
     },
     locked: lock.locked,
-    model: modelOf(shellOptions.assistant.model),
+    model: modelOf(shellOptions.assistant),
     openPage: (url) => {
       act(WindowAction.BrowserOpened(url, false));
+    },
+    openSettings: () => {
+      openSettings(domicile, "assistant");
     },
     programs: shellOptions.assistant.programs,
     sharesWindow: shellOptions.assistant.shareWindow,
@@ -1540,9 +1544,20 @@ export const Desktop = ({
   );
 };
 
-/** The assistant's model; one left empty is its own pick. */
-const modelOf = (model: string): string | undefined =>
-  model === "" ? undefined : model;
+/** What the assistant thinks with; `undefined` is its own pick. */
+const modelOf = ({
+  model,
+  modelId,
+}: {
+  model: string;
+  modelId: string;
+}): string | undefined => {
+  if (modelId.trim() === "") {
+    return model === "recommended" ? undefined : model;
+  } else {
+    return modelId.trim();
+  }
+};
 
 const logKeymapFailure = (error: unknown): void => {
   log.error("could not switch the keymap", error);

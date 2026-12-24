@@ -18,7 +18,7 @@ import { hostExtensions } from "./extensions";
 import type { FakeHostState } from "./fake-host";
 import { fakeHost } from "./fake-host";
 import type {
-  AssistantAccount,
+  AssistantAccess,
   BrowserProfiles,
   DeskKeys,
   EngineFlags,
@@ -242,8 +242,8 @@ const renderApp = async (
     /** The installed icon and cursor themes; none by default. */
     themes?: InstalledThemes;
     webAgents?: WebAgents;
-    /** The assistant's sign-in; not installed by default. */
-    assistant?: AssistantAccount;
+    /** The assistant's sign-in and API keys; not installed by default. */
+    assistant?: AssistantAccess;
     /** The agents in now and remembered; none by default. */
     agents?: KnownAgents;
     /** The browser profiles the engine runs. */
@@ -3814,7 +3814,10 @@ describe(App, () => {
 
     it("says whose plan it uses, and signs out", async () => {
       const { user } = await renderApp("Assistant", {
-        assistant: { email: "you@example.com", kind: "signed-in" },
+        assistant: {
+          account: { email: "you@example.com", kind: "signed-in" },
+          keys: [],
+        },
       });
       expect(
         await screen.findByText(
@@ -3834,6 +3837,28 @@ describe(App, () => {
       ).toBeNull();
     });
 
+    it("takes an API key for another model, and forgets it", async () => {
+      const { host, user } = await renderApp("Assistant", {
+        assistant: { account: { kind: "signed-out" }, keys: ["openai"] },
+      });
+      await user.click(
+        await screen.findByRole("button", { name: "Add a key" }),
+      );
+      const dialog = within(await screen.findByRole("dialog"));
+      const add = dialog.getByRole("button", { name: "Add" });
+      expect(add).toBeDisabled();
+      const key = dialog.getByLabelText("API key");
+      expect(key).toHaveAttribute("type", "password");
+      await user.type(key, " sk-1 ");
+      await user.click(add);
+      await user.click(
+        await screen.findByRole("button", { name: "Remove your Claude key" }),
+      );
+      await waitFor(() => {
+        expect(host.state.assistant?.keys).toEqual(["openai"]);
+      });
+    });
+
     it("says when it isn't installed", async () => {
       await renderApp("Assistant");
       expect(
@@ -3841,6 +3866,7 @@ describe(App, () => {
           "The assistant isn't installed on this desktop.",
         ),
       ).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Add a key" })).toBeNull();
     });
 
     it("has the shell's options for it, which Desktop options leaves out", async () => {

@@ -36,6 +36,8 @@ pub fn until<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
 pub struct Asked {
     pub path: String,
     pub token: Option<String>,
+    /// The API key of one that has no token.
+    pub key: Option<String>,
     pub body: String,
 }
 
@@ -45,7 +47,7 @@ impl Asked {
     }
 }
 
-/// OpenAI, answering each request with the next of its answers.
+/// OpenAI, and the other providers, answering each request with the next of its answers.
 #[derive(Clone)]
 pub struct OpenAi {
     pub endpoints: Endpoints,
@@ -63,6 +65,9 @@ impl OpenAi {
                 token: format!("{at}/token"),
                 revoke: format!("{at}/revoke"),
                 responses: format!("{at}/responses"),
+                openrouter: format!("{at}/openrouter"),
+                claude: format!("{at}/claude"),
+                gemini: format!("{at}/gemini"),
             },
             asked: Arc::default(),
             answers: Arc::default(),
@@ -120,7 +125,7 @@ impl OpenAi {
             if from.read_line(&mut first).unwrap_or(0) == 0 {
                 return;
             }
-            let (mut length, mut token) = (0, None);
+            let (mut length, mut token, mut key) = (0, None, None);
             loop {
                 let mut line = String::new();
                 from.read_line(&mut line).expect("a header");
@@ -130,6 +135,7 @@ impl OpenAi {
                 match name.to_ascii_lowercase().as_str() {
                     "content-length" => length = value.parse().expect("a length"),
                     "authorization" => token = Some(value.to_string()),
+                    "x-api-key" | "x-goog-api-key" => key = Some(value.to_string()),
                     _ => {}
                 }
             }
@@ -138,6 +144,7 @@ impl OpenAi {
             self.asked.lock().unwrap().push(Asked {
                 path: first.split(' ').nth(1).expect("a path").to_string(),
                 token,
+                key,
                 body: String::from_utf8(body).expect("text"),
             });
             // With no answer it thinks on, as a model can for minutes.
@@ -180,6 +187,18 @@ impl Pocket {
                 "client": "oaiapp_1", "email": "you@example.com",
                 "token": "token-1", "ends": ends, "refresh": "refresh-1",
             },
+        });
+        Pocket(Arc::new(Mutex::new(Some(kept.to_string()))))
+    }
+
+    /// One that keeps these API keys, and no sign-in.
+    pub fn with_keys(keys: &[(&str, &str)]) -> Pocket {
+        let keys: serde_json::Map<String, Value> = keys
+            .iter()
+            .map(|(provider, key)| ((*provider).to_string(), (*key).into()))
+            .collect();
+        let kept = json!({
+            "install": {"host": "urn:uuid:1", "client": null}, "account": null, "keys": keys,
         });
         Pocket(Arc::new(Mutex::new(Some(kept.to_string()))))
     }

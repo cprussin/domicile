@@ -2,12 +2,15 @@
 
 use serde::Serialize;
 
+use crate::provider::Provider;
 use crate::Failure;
 
 /// Everything the shell draws, as `State` answers it in JSON.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 pub struct State {
     pub account: Who,
+    /// Whose API keys the user has.
+    pub keys: Vec<Provider>,
     pub phase: Phase,
     /// The conversation, oldest first.
     pub entries: Vec<Entry>,
@@ -91,6 +94,7 @@ pub struct Shown {
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
     SignedOut,
+    Key,
     LimitReached,
     Unreachable,
     Refused,
@@ -103,6 +107,7 @@ impl From<&Failure> for Shown {
         Shown {
             kind: match failure {
                 Failure::SignedOut => Kind::SignedOut,
+                Failure::Key(_) => Kind::Key,
                 Failure::LimitReached => Kind::LimitReached,
                 Failure::Unreachable(_) => Kind::Unreachable,
                 Failure::Refused(_) => Kind::Refused,

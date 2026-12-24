@@ -29,7 +29,7 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use assistant::AssistantAccount;
+use assistant::{AssistantAccount, AssistantProvider};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use domicile_config::Config;
@@ -66,6 +66,8 @@ use domicile_xdg::icon_theme::{installed, Named};
 
 /// Domicile's own shell, as `domicile` runs it.
 const MANGANESE: &str = "@domicile-desktop/manganese";
+/// Keeps an API key, or forgets the one there is.
+pub type SetAssistantKey<'a> = dyn Fn(AssistantProvider, Option<&str>) -> Result<(), String> + 'a;
 
 /// What the host reaches outside itself, injected for tests.
 pub struct Host<'a> {
@@ -110,6 +112,10 @@ pub struct Host<'a> {
     pub assistant_account: &'a dyn Fn() -> Result<Option<AssistantAccount>, String>,
     /// [`assistant::sign_out`] outside tests.
     pub sign_out_assistant: &'a dyn Fn() -> Result<(), String>,
+    /// [`assistant::keys`] outside tests.
+    pub assistant_keys: &'a dyn Fn() -> Result<Vec<AssistantProvider>, String>,
+    /// [`assistant::set_key`] outside tests.
+    pub set_assistant_key: &'a SetAssistantKey<'a>,
     /// Opens a folder as `domicile open` does.
     pub open: &'a dyn Fn(&Path) -> Result<(), String>,
     /// Builds a package, named with its version, or a desktop's entry, and has
@@ -346,6 +352,11 @@ enum AppRequest {
     },
     /// Run Domicile's own shell from now on, in place of any other.
     UseManganese,
+    SetAssistantKey {
+        provider: AssistantProvider,
+        /// None forgets it.
+        key: Option<String>,
+    },
 }
 
 /// Which file a write replaces.
@@ -454,6 +465,8 @@ enum AppReply {
     Assistant {
         /// None where the assistant is not installed.
         account: Option<AssistantAccount>,
+        /// Whose API keys it has.
+        keys: Vec<AssistantProvider>,
     },
     /// Whether everything logs at debug or more.
     DetailedLogging {
@@ -844,9 +857,18 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                 None => Ok(AppReply::Done),
             }
         }
-        AppRequest::Assistant => Ok(AppReply::Assistant {
-            account: (host.assistant_account)()?,
-        }),
+        AppRequest::Assistant => {
+            let account = (host.assistant_account)()?;
+            let keys = match account {
+                Some(_) => (host.assistant_keys)()?,
+                None => Vec::new(),
+            };
+            Ok(AppReply::Assistant { account, keys })
+        }
+        AppRequest::SetAssistantKey { provider, key } => {
+            (host.set_assistant_key)(provider, key.as_deref())?;
+            Ok(AppReply::Done)
+        }
         AppRequest::SignOutAssistant => {
             (host.sign_out_assistant)()?;
             Ok(AppReply::Done)

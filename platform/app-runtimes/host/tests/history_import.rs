@@ -327,6 +327,8 @@ impl Desk {
                 choose_folder: &|| panic!("an import shows no picker"),
                 assistant_account: &|| Ok(None),
                 sign_out_assistant: &|| Ok(()),
+                assistant_keys: &|| Ok(Vec::new()),
+                set_assistant_key: &|_, _| Ok(()),
                 writable: &|_| panic!("an import writes no settings"),
                 write: &|_, _| panic!("an import writes no settings"),
                 web_status: None,

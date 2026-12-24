@@ -6,7 +6,7 @@ use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use domicile_app_host::assistant::AssistantAccount;
+use domicile_app_host::assistant::{AssistantAccount, AssistantProvider};
 use domicile_app_host::{answer, downloads, edited, replace, watched, Host, Rereads};
 use domicile_config::{AdBlocking, SystemKeyboard};
 use domicile_control::browser_profiles::{
@@ -539,7 +539,7 @@ fn the_assistant_says_who_is_signed_in_until_it_is_signed_out() {
     let account = || host.answer(&json!({"id": 26, "type": "assistant"}));
     assert_eq!(
         account(),
-        json!({"id": 26, "type": "assistant", "account": null})
+        json!({"id": 26, "type": "assistant", "account": null, "keys": []})
     );
     host.assistant.replace(Some(AssistantAccount::SignedIn {
         email: Some("you@example.com".to_string()),
@@ -553,6 +553,22 @@ fn the_assistant_says_who_is_signed_in_until_it_is_signed_out() {
         json!({"id": 27, "type": "done"})
     );
     assert_eq!(account()["account"], json!({"kind": "signed-out"}));
+}
+
+#[test]
+fn the_assistant_is_given_an_api_key_and_forgets_it() {
+    let host = a_host(FILES.clone());
+    host.assistant.replace(Some(AssistantAccount::SignedOut));
+    let keys = || host.answer(&json!({"id": 28, "type": "assistant"}))["keys"].clone();
+    let set = |key: Option<&str>| {
+        host.answer(
+            &json!({"id": 29, "type": "set_assistant_key", "provider": "claude", "key": key}),
+        )
+    };
+    assert_eq!(set(Some("a key")), json!({"id": 29, "type": "done"}));
+    assert_eq!(keys(), json!(["claude"]));
+    assert_eq!(set(None), json!({"id": 29, "type": "done"}));
+    assert_eq!(keys(), json!([]));
 }
 
 #[test]
@@ -1240,6 +1256,7 @@ struct Fake {
     /// The commands the shell runs.
     shell_commands: Vec<&'static str>,
     assistant: RefCell<Option<AssistantAccount>>,
+    assistant_keys: RefCell<Vec<AssistantProvider>>,
     downloads: Option<PathBuf>,
     icon_dirs: Vec<PathBuf>,
     system_keyboard: Option<SystemKeyboard>,
@@ -1268,6 +1285,7 @@ impl Fake {
             web_status: None,
             signed_in: None,
             assistant: RefCell::new(None),
+            assistant_keys: RefCell::default(),
             setup_pending: None,
             shell_commands: vec!["tour", "fullscreen toggle [global]"],
             downloads: None,
@@ -1536,6 +1554,13 @@ impl Fake {
                 setup_pending: self.setup_pending.as_deref(),
                 clock: &|| 10,
                 assistant_account: &|| Ok(self.assistant.borrow().clone()),
+                assistant_keys: &|| Ok(self.assistant_keys.borrow().clone()),
+                set_assistant_key: &|provider, key| {
+                    let mut keys = self.assistant_keys.borrow_mut();
+                    keys.retain(|kept| *kept != provider);
+                    keys.extend(key.map(|_| provider));
+                    Ok(())
+                },
                 sign_out_assistant: &|| {
                     self.assistant.replace(Some(AssistantAccount::SignedOut));
                     Ok(())

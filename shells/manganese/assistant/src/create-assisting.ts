@@ -23,12 +23,13 @@ import type { DeskWindow } from "./desk-window";
 import { repeats } from "./repeats";
 import type { AssistingState } from "./state";
 import {
+  canAsk,
+  hasModel,
   LEVELS_KEPT,
   ListensUntil,
   Notice,
   Service,
   ServiceKind,
-  signedIn,
   Talk,
   TalkKind,
   Voice,
@@ -41,7 +42,7 @@ export const HOLD_MS = 250;
 
 /** What the user lets the assistant do, from the shell's options. */
 export type AssistantSettings = {
-  /** An OpenAI model id, or the assistant's own pick. */
+  /** What it thinks with, or the assistant's own pick. */
   readonly model: string | undefined;
   /** Whether it may run programs, use files and run code in pages. */
   readonly programs: boolean;
@@ -69,6 +70,8 @@ export type AssistingParts = Pick<SpeakingParts, "read"> & {
   downloadSpeech: () => void;
   downloadVoice: SpeakingParts["download"];
   openPage: (url: string) => void;
+  /** Opens the assistant's page in Settings. */
+  openSettings: () => void;
   /** Runs `run` in `ms`, unless what it answers is called first. */
   after: (ms: number, run: () => void) => () => void;
   /** Says why something failed, where the user is told only that it did. */
@@ -105,6 +108,8 @@ export type Assisting = {
   answer: (id: string, answer: AssistantAnswer) => void;
   stop: () => void;
   signIn: () => void;
+  /** Puts the card away for its page in Settings. */
+  openSettings: () => void;
   cancelSignIn: () => void;
   downloadSpeech: () => void;
   /** Stops reading its answer aloud. */
@@ -113,7 +118,8 @@ export type Assisting = {
   stopVoiceDownload: () => void;
   /**
    * Whether the agent asking as `request` is the assistant, doing what the user
-   * just asked of it here, with the full control they gave it by signing in.
+   * just asked of it here, with the full control they gave it by signing in or
+   * adding a key.
    */
   vouches: (request: AgentAsk) => boolean;
   /** The agent that asked as `request` was let in on that word. */
@@ -151,6 +157,7 @@ export const createAssisting = ({
   narrowing,
   newPass,
   openPage,
+  openSettings,
   read,
   record,
   report,
@@ -341,7 +348,7 @@ export const createAssisting = ({
 
   const listen = (until: ListensUntil) => {
     const { service: serving, talk } = at.state;
-    if (talk.kind === TalkKind.Off && signedIn(serving)) {
+    if (talk.kind === TalkKind.Off && canAsk(serving)) {
       // Or it would hear itself. Hands-free tells the two apart.
       if (until !== ListensUntil.Pause) {
         hush();
@@ -381,7 +388,8 @@ export const createAssisting = ({
       const { account, failure } = serving.state;
       if (
         failure !== undefined ||
-        account.kind === AssistantAccountKind.SignedOut
+        (account.kind === AssistantAccountKind.SignedOut &&
+          !hasModel(serving.state))
       ) {
         enter({ handsFree: false });
       } else {
@@ -548,6 +556,10 @@ export const createAssisting = ({
       }
     },
     narrow: narrowing.set,
+    openSettings: () => {
+      putAway();
+      openSettings();
+    },
     press: (window) => {
       if (at.press === undefined) {
         if (at.state.handsFree) {

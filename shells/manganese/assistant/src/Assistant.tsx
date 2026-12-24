@@ -6,6 +6,7 @@ import { useScreenRegion } from "@domicile-desktop/sdk-component-library/Display
 import type { ReactNode } from "react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { css } from "../styled-system/css";
+import { flex } from "../styled-system/patterns";
 import { AnswerVoice } from "./AnswerVoice";
 import { AskingCard } from "./AskingCard";
 import { AssistantCard } from "./AssistantCard";
@@ -95,13 +96,18 @@ const Shown = ({
             own. It asks before it sends, pays or deletes.
           </p>
           <p className={wordsStyles}>
-            Signing in gives it full control. It can do anything you can: run
-            programs, change your files, and act as you on sites you’re signed
-            in to. Stop it any time from here or the bar.
+            Signing in, or adding a key, gives it full control. It can do
+            anything you can: run programs, change your files, and act as you on
+            sites you’re signed in to. Stop it any time from here or the bar.
           </p>
-          <Button onClick={assisting.signIn} variant="solid">
-            Sign in with ChatGPT
-          </Button>
+          <div className={buttonsStyles}>
+            <Button onClick={assisting.signIn} variant="solid">
+              Sign in with ChatGPT
+            </Button>
+            <Button onClick={assisting.openSettings} variant="outline">
+              Use another model with an API key
+            </Button>
+          </div>
           <p className={softStyles}>
             It uses your ChatGPT plan’s limits. OpenAI gets what you ask and the
             windows it uses.
@@ -216,13 +222,17 @@ const Shown = ({
         >
           <p className={softStyles}>{words}</p>
           {card.detail !== "" && <p className={detailStyles}>{card.detail}</p>}
-          {again === "sign-in" ? (
+          {again === "sign-in" && (
             <Button onClick={assisting.signIn} variant="solid">
               Sign in with ChatGPT
             </Button>
-          ) : (
-            composer("Ask again, or something else")
           )}
+          {again === "settings" && (
+            <Button onClick={assisting.openSettings} variant="solid">
+              Open Settings
+            </Button>
+          )}
+          {again === "ask" && composer("Ask again, or something else")}
         </AssistantCard>
       );
     }
@@ -243,7 +253,7 @@ const answeredTitle = ({
 /** Why it did not do it, and what the user can do about it. */
 const failureWords = (
   why: AssistantFailureKind,
-): { title: string; words: string; again: "ask" | "sign-in" } => {
+): { title: string; words: string; again: "ask" | "settings" | "sign-in" } => {
   switch (why) {
     case AssistantFailureKind.SignedOut: {
       return {
@@ -262,14 +272,14 @@ const failureWords = (
     case AssistantFailureKind.Unreachable: {
       return {
         again: "ask",
-        title: "Couldn’t reach OpenAI",
+        title: "Couldn’t reach the model",
         words: "Check your connection, then try again.",
       };
     }
     case AssistantFailureKind.Refused: {
       return {
         again: "ask",
-        title: "OpenAI couldn’t answer",
+        title: "The model couldn’t answer",
         words: "Try again. If it keeps happening, pick another model.",
       };
     }
@@ -278,6 +288,13 @@ const failureWords = (
         again: "ask",
         title: "It couldn’t use your desktop",
         words: "Allow it when it asks to use your desktop, then try again.",
+      };
+    }
+    case AssistantFailureKind.Key: {
+      return {
+        again: "settings",
+        title: "Your API key didn’t work",
+        words: "Remove it in Settings, then add a new one.",
       };
     }
     case AssistantFailureKind.Keyring: {
@@ -392,6 +409,8 @@ const answerStyles = css({
   overflowY: "auto",
   whiteSpace: "pre-wrap",
 });
+
+const buttonsStyles = flex({ gap: 2, wrap: "wrap" });
 
 const softStyles = css({
   color: "textSoft",

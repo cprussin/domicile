@@ -19,7 +19,7 @@ use sha2::{Digest, Sha256};
 use domicile_host::uri::{percent_encoded, strictly_percent_decoded, UNRESERVED};
 
 use crate::account::{Account, Install};
-use crate::http::{refusal, Endpoints, Http};
+use crate::http::{Endpoints, Http};
 use crate::Failure;
 
 /// The client id of an app OpenAI has given none.
@@ -187,7 +187,7 @@ impl SignIn {
     ) -> Result<Account, Failure> {
         let client = client
             .or_else(|| self.client.clone())
-            .ok_or_else(|| Failure::Refused("it gave this computer no client id".into()))?;
+            .ok_or_else(|| Failure::Refused("OpenAI: it gave this computer no client id".into()))?;
         let (status, answer) = http.form(
             &endpoints.token,
             &[
@@ -205,12 +205,12 @@ impl SignIn {
         let granted = answer["scope"].as_str().unwrap_or_default();
         if !granted.split(' ').any(|scope| scope == USES_PLAN) {
             return Err(Failure::Refused(
-                "it did not let Domicile use your ChatGPT plan".into(),
+                "OpenAI: it did not let Domicile use your ChatGPT plan".into(),
             ));
         }
         let claims = claims(answer["id_token"].as_str().unwrap_or_default())
             .filter(|claims| claims["nonce"] == self.nonce.as_str() && claims["aud"] == *client)
-            .ok_or_else(|| Failure::Refused("it answered another sign-in".into()))?;
+            .ok_or_else(|| Failure::Refused("OpenAI: it answered another sign-in".into()))?;
         Account::from_answer(&client, claims["email"].as_str(), &answer)
     }
 }
@@ -231,8 +231,13 @@ pub fn told(status: u16, answer: &Value) -> Failure {
         answer["error"].as_str(),
         answer["error_description"].as_str(),
     ) {
-        (_, Some(why)) | (Some(why), None) => Failure::Refused(why.to_string()),
-        (None, None) => refusal(status, &answer["error"]),
+        (_, Some(why)) | (Some(why), None) => Failure::Refused(format!("OpenAI: {why}")),
+        (None, None) => Failure::Refused(format!(
+            "OpenAI: {}",
+            answer["error"]["message"]
+                .as_str()
+                .map_or_else(|| format!("HTTP {status}"), str::to_string)
+        )),
     }
 }
 

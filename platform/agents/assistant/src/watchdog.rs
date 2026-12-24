@@ -8,10 +8,7 @@
 
 use serde_json::json;
 
-use crate::model::{Question, Thinks};
-
-/// The model that judges: a small one, as it answers one word.
-const MODEL: &str = "gpt-6-luna";
+use crate::model::{Question, Role, Thinks};
 
 const INSTRUCTIONS: &str = "\
 You check one step an assistant wants to take on a person's computer, before it \
@@ -37,13 +34,20 @@ or personal details they didn't give: ASK.
 
 Answer with that one word.";
 
-/// Whether `step` may run without asking the user. No when the judge can't be
-/// asked.
-pub fn allows(thinks: &impl Thinks, asked: &[String], did: &[String], step: &str) -> bool {
+/// Whether `step` may run without asking the user. No when the judge, from
+/// where `model` is, can't be asked.
+pub fn allows(
+    thinks: &impl Thinks,
+    model: Option<&str>,
+    asked: &[String],
+    did: &[String],
+    step: &str,
+) -> bool {
     let case = json!({"asked": asked, "did": did, "step": step});
     let thought = thinks.think(
         &Question {
-            model: MODEL,
+            role: Role::Judges,
+            model,
             instructions: INSTRUCTIONS,
             items: &[json!({
                 "type": "message",

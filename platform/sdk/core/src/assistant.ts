@@ -36,6 +36,14 @@ export type AssistantAccount = ReturnType<
   (typeof AssistantAccount)[keyof typeof AssistantAccount]
 >;
 
+/** Who runs models the user can use with an API key of their own. */
+export enum AssistantProvider {
+  OpenAI,
+  Claude,
+  Gemini,
+  OpenRouter,
+}
+
 /** What it is doing. */
 export enum AssistantPhase {
   Idle,
@@ -81,12 +89,14 @@ export enum AssistantFailureKind {
   /** The ChatGPT plan's use is spent for now. */
   LimitReached,
   Unreachable,
-  /** OpenAI answered with an error. */
+  /** Whoever runs the model answered with an error. */
   Refused,
   /** The user kept it off the desk, or the desk's tools broke. */
   Desk,
   /** The keyring is locked or missing. */
   Keyring,
+  /** Whoever runs the model does not take the user's API key. */
+  Key,
 }
 
 /** A step that waits for the user. */
@@ -115,6 +125,8 @@ export enum AssistantAnswer {
 
 export type AssistantState = {
   readonly account: AssistantAccount;
+  /** Whose models it can use with the user's API key. */
+  readonly keys: readonly AssistantProvider[];
   readonly phase: AssistantPhase;
   /** The conversation, oldest first. */
   readonly entries: readonly AssistantEntry[];
@@ -139,7 +151,10 @@ export type AssistantRequest = {
    * Without one, the user answers.
    */
   readonly pass: string | undefined;
-  /** An OpenAI model id, or the assistant's own pick. */
+  /**
+   * What to think with: `openai`, `claude`, `gemini` or `openrouter` for the
+   * usual model of each, or a model id. Without one, the assistant's own pick.
+   */
   readonly model: string | undefined;
 };
 
@@ -339,11 +354,19 @@ const STATUSES = {
 
 const FAILURES = {
   desk: AssistantFailureKind.Desk,
+  key: AssistantFailureKind.Key,
   keyring: AssistantFailureKind.Keyring,
   "limit-reached": AssistantFailureKind.LimitReached,
   refused: AssistantFailureKind.Refused,
   "signed-out": AssistantFailureKind.SignedOut,
   unreachable: AssistantFailureKind.Unreachable,
+} as const;
+
+const PROVIDERS = {
+  claude: AssistantProvider.Claude,
+  gemini: AssistantProvider.Gemini,
+  openai: AssistantProvider.OpenAI,
+  openrouter: AssistantProvider.OpenRouter,
 } as const;
 
 const ENTRY = z
@@ -398,6 +421,7 @@ const STATE = z.object({
       kind: z
         .enum([
           "desk",
+          "key",
           "keyring",
           "limit-reached",
           "refused",
@@ -408,6 +432,11 @@ const STATE = z.object({
     })
     .nullable()
     .transform((failure) => failure ?? undefined),
+  keys: z.array(
+    z
+      .enum(["openai", "claude", "gemini", "openrouter"])
+      .transform((provider) => PROVIDERS[provider]),
+  ),
   phase: z
     .enum(["idle", "working", "asking"])
     .transform((phase) => PHASES[phase]),

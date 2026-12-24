@@ -30,6 +30,7 @@ type Options = AssistantSettings & {
   locked: boolean;
   downloadSpeech: () => void;
   openPage: (url: string) => void;
+  openSettings: () => void;
 };
 
 /** The desk's assistant, and whether it has the keyboard. */
@@ -40,6 +41,7 @@ export const useAssistant = (
     locked,
     model,
     openPage,
+    openSettings,
     programs,
     sharesWindow,
     speaks,
@@ -61,6 +63,7 @@ export const useAssistant = (
       narrowing: { get: storedNarrowing, set: storeNarrowing },
       newPass: () => crypto.randomUUID(),
       openPage,
+      openSettings,
       read: (text, onReading) => readAloud(domicile, text, onReading),
       record: (onSpeech, until) =>
         recordSpeech(

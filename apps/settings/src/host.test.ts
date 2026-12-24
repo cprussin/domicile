@@ -303,14 +303,17 @@ describe(spawnedHost, () => {
       expect(await asked).toEqual(themes);
     });
 
-    it("reads the assistant's sign-in and signs out", async () => {
-      const { asked, host, hosts } = await started((host) =>
-        host.assistantAccount(),
-      );
+    it("reads the assistant's sign-in and keys, and changes both", async () => {
+      const { asked, host, hosts } = await started((host) => host.assistant());
       expect(hosts[0]?.sent.at(-1)).toEqual({ id: 1, type: "assistant" });
       const account = { email: "you@example.com", kind: "signed-in" } as const;
-      hosts[0]?.answer({ account, id: 1, type: "assistant" });
-      expect(await asked).toEqual(account);
+      hosts[0]?.answer({
+        account,
+        id: 1,
+        keys: ["claude"],
+        type: "assistant",
+      });
+      expect(await asked).toEqual({ account, keys: ["claude"] });
 
       const signedOut = host.signOutAssistant();
       await settled();
@@ -320,6 +323,23 @@ describe(spawnedHost, () => {
       });
       hosts[0]?.answer({ id: 2, type: "done" });
       await signedOut;
+
+      const added = host.setAssistantKey("gemini", "a key");
+      await settled();
+      expect(hosts[0]?.sent.at(-1)).toEqual({
+        id: 3,
+        key: "a key",
+        provider: "gemini",
+        type: "set_assistant_key",
+      });
+      hosts[0]?.answer({ id: 3, type: "done" });
+      await added;
+    });
+
+    it("says the assistant isn't installed", async () => {
+      const { asked, hosts } = await started((host) => host.assistant());
+      hosts[0]?.answer({ account: null, id: 1, keys: [], type: "assistant" });
+      expect(await asked).toBeUndefined();
     });
 
     it("lists media devices and prefers one", async () => {
