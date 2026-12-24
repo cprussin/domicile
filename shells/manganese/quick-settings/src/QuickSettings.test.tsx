@@ -178,6 +178,24 @@ describe(QuickSettings, () => {
     }
   });
 
+  it("goes back from the details on Escape, then closes", async () => {
+    shown(false);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Quick settings" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Wi-Fi details" }),
+    );
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Wi-Fi details" })).toHaveFocus();
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByText("Battery 78%")).toBeNull();
+    });
+  });
+
   it("closes on the details it shows, and reopens on the tiles", async () => {
     shown(false);
     await userEvent.click(
@@ -187,9 +205,7 @@ describe(QuickSettings, () => {
       screen.getByRole("button", { name: "Sound details" }),
     );
 
-    fireEvent.keyDown(document.activeElement ?? document.body, {
-      key: "Escape",
-    });
+    fireEvent.click(screen.getByRole("button", { name: "Quick settings" }));
 
     expect(screen.getByRole("heading", { name: "Sound" })).toBeInTheDocument();
     await waitFor(() => {

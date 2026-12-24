@@ -146,6 +146,53 @@ describe(Drilldown, () => {
       expect(screen.getByRole("button", { name: "Speakers" })).toHaveFocus();
     });
 
+    it("goes back a view at a time on Escape, and leaves the main view's alone", async () => {
+      const heard: string[] = [];
+      const hear = (event: KeyboardEvent) => heard.push(event.key);
+      document.addEventListener("keydown", hear);
+      render(<Sound />);
+      await userEvent.click(screen.getByRole("button", { name: "Speakers" }));
+      await userEvent.click(screen.getByRole("button", { name: "Firefox" }));
+
+      await userEvent.keyboard("{Escape}");
+      expect(screen.getByRole("button", { name: "Firefox" })).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+      expect(screen.getByRole("button", { name: "Speakers" })).toHaveFocus();
+      expect(heard).toEqual([]);
+
+      await userEvent.keyboard("{Escape}");
+      expect(heard).toEqual(["Escape"]);
+      document.removeEventListener("keydown", hear);
+    });
+
+    it("leaves an Escape that something in the detail used", async () => {
+      render(
+        <Drilldown
+          detail={{
+            content: (
+              <input
+                aria-label="Name"
+                onKeyDown={(event) => {
+                  event.preventDefault();
+                }}
+              />
+            ),
+            title: "Port",
+          }}
+          onBack={() => {
+            throw new Error("went back");
+          }}
+        >
+          <p>main</p>
+        </Drilldown>,
+      );
+      await userEvent.click(screen.getByRole("textbox", { name: "Name" }));
+
+      await userEvent.keyboard("{Escape}");
+
+      expect(screen.getByRole("textbox", { name: "Name" })).toHaveFocus();
+    });
+
     it("follows a page in, and goes back to what opened it", async () => {
       render(<Sound />);
       await userEvent.click(screen.getByRole("button", { name: "Speakers" }));
