@@ -3,5 +3,5 @@
   lockFile = ../../Cargo.lock;
   # The Smithay fork `[patch.crates-io]` in `Cargo.toml` names. Update with
   # its `rev`, and drop with it.
-  outputHashes."smithay-0.7.0" = "sha256-QvfEf/HKPVwPa/mwZfx8BRc+6qSAIXzEYKwcYI0miBU=";
+  outputHashes."smithay-0.7.0" = "sha256-rLxTHvf6SNuT/A5oF08EjR3rx3sm4qldLuhAAj+L75o=";
 }

@@ -115,6 +115,59 @@ fn the_pointer_ends_a_drag_its_page_never_did() {
         .expect("the pointer enters the window again");
 }
 
+/// A window may read a drop after the next drag starts. It reads what was
+/// dropped on it.
+#[test]
+fn a_drop_read_late_is_the_drop_not_the_next_drag() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut client = compositor.client_with("app", &["--take-drag", PICTURE, "--keep-drops"]);
+    let app = appeared(&mut chrome);
+
+    carry_a_picture(&mut chrome);
+    drag(&mut chrome, &app, Drag::Motion { x: 10.0, y: 10.0 });
+    traces(&mut client, "drag entered: the picture");
+    drag(&mut chrome, &app, Drag::Drop);
+    traces(&mut client, "drag dropped");
+
+    // "another one"
+    carry(&mut chrome, "YW5vdGhlciBvbmU=");
+    drag(&mut chrome, &app, Drag::Motion { x: 10.0, y: 10.0 });
+    traces(&mut client, "drag entered: another one");
+    traces(&mut client, "kept drop: the picture");
+}
+
+/// The window under a drag didn't start it, so it can't put its own in its
+/// place.
+#[test]
+fn a_window_under_a_pages_drag_cannot_take_it_over() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    let mut client = compositor.client_with(
+        "app",
+        &[
+            "--take-drag",
+            PICTURE,
+            "--drag-out",
+            "its own",
+            "--drag-out-when-entered",
+        ],
+    );
+    let app = appeared(&mut chrome);
+
+    carry_a_picture(&mut chrome);
+    drag(&mut chrome, &app, Drag::Motion { x: 10.0, y: 10.0 });
+    traces(&mut client, "drag out handled");
+    drag(&mut chrome, &app, Drag::Leave);
+    traces(&mut client, "drag left");
+    // A drag that another replaces is dropped where it is.
+    assert!(
+        !client.trace().contains("drag dropped"),
+        "the window ended the page's drag; it traced:\n{}",
+        client.trace()
+    );
+}
+
 fn a_client_taking(
     compositor: &Compositor,
     mime_type: &str,
@@ -136,6 +189,12 @@ fn appeared(chrome: &mut test_chrome::Chrome) -> String {
 }
 
 fn carry_a_picture(chrome: &mut test_chrome::Chrome) {
+    // "the picture"
+    carry(chrome, "dGhlIHBpY3R1cmU=");
+}
+
+/// Carries an image whose bytes are `data` in base64, as Chromium does.
+fn carry(chrome: &mut test_chrome::Chrome, data: &str) {
     chrome
         .say(&ChromeMessage::DragContents {
             items: vec![
@@ -145,8 +204,7 @@ fn carry_a_picture(chrome: &mut test_chrome::Chrome) {
                 },
                 DragItem {
                     mime_types: vec![PICTURE.into(), "image/png".into()],
-                    // "the picture"
-                    data: "dGhlIHBpY3R1cmU=".into(),
+                    data: data.into(),
                 },
             ],
         })
