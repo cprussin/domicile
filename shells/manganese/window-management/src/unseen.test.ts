@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { SCREEN, STATE } from "./overview/overview.fixture";
+import { overviewOf, SCREEN, STATE } from "./overview/overview.fixture";
+import { sightOf } from "./overview/sight";
 import { placementsOf, UNSEEN } from "./placement";
 import { pageUnseen, unseenOf } from "./unseen";
 import { appWindowId } from "./window";
@@ -33,6 +34,14 @@ describe("unseenOf", () => {
     expect(unseen?.screen).toBe(SCREEN.geometry.name);
     // The wallpaper over it lets the pointer through.
     expect(unseen?.seen.shut).toBe(true);
+  });
+
+  it("holds it where the overview brings its workspace in from, so it arrives with the rest", () => {
+    const unseen = unseenOf(STATE, [SCREEN], new Set([KITTY])).get(KITTY);
+    const { hidden } = sightOf([overviewOf(false)], undefined);
+
+    expect(unseen?.seen).toMatchObject({ inPlace: true });
+    expect(unseen?.seen.view).toStrictEqual(hidden.get(KITTY)?.seen.arriving);
   });
 
   it("leaves a captured window on the shown workspace to the screen", () => {

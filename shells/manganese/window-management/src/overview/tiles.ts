@@ -75,11 +75,17 @@ export const inverseOf = ({ scale, x, y }: View): View => ({
   y: -y / scale,
 });
 
-/** `inner`, then `outer`, as one view. */
-export const composed = (outer: View, inner: View): View => ({
-  scale: outer.scale * inner.scale,
-  x: outer.scale * inner.x + outer.x,
-  y: outer.scale * inner.y + outer.y,
+/**
+ * Where a workspace seen by `view` sits, at full size, beside the one seen by
+ * `shown`: its tile's place, with the camera zoomed into the shown one's.
+ *
+ * In whole pixels, so moving a window back by it lands on its exact place.
+ * See `Seen.inPlace`.
+ */
+export const besideOf = (shown: View, view: View): View => ({
+  scale: 1,
+  x: Math.round((view.x - shown.x) / shown.scale),
+  y: Math.round((view.y - shown.y) / shown.scale),
 });
 
 /**

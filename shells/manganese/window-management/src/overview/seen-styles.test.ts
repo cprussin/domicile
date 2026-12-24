@@ -87,6 +87,12 @@ describe("seenAt", () => {
     );
   });
 
+  // Otherwise the window would ease back into place as the shown workspace
+  // changes, and an agent's click at it would miss.
+  it("moves a window held in place at once", () => {
+    expect(seenAt({ ...SEEN, inPlace: true }, SCREEN).transition).toBe("none");
+  });
+
   it("drops its move at once as the overview finishes closing, so its window keeps its place in the stack", () => {
     // A box still easing to no transform is a stacking context of its own,
     // and with the wrapper's depth gone, a float under it sinks below the
@@ -122,5 +128,15 @@ describe("seenClip", () => {
       clip: "rect(0px, 3840px, 1080px, 1920px)",
       zIndex: 3,
     });
+  });
+
+  it("undoes the move of a window held in place, so its page is laid out on its screen", () => {
+    expect(
+      seenClip(
+        { ...SEEN, inPlace: true, view: { scale: 1, x: 3000, y: -500 } },
+        SCREEN,
+        3,
+      ),
+    ).toStrictEqual({ transform: "matrix(1, 0, 0, 1, -3000, 500)", zIndex: 3 });
   });
 });

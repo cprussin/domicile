@@ -73,6 +73,28 @@ describe("sightOf", () => {
     });
   });
 
+  it("starts them a whole number of pixels away, so a window held in place there is undone exactly", () => {
+    const overview = overviewOf(false);
+    const sight = sightOf(
+      [
+        {
+          ...overview,
+          tiles: [
+            { box: { height: 350, width: 700, x: 0, y: 0 }, name: "1" },
+            { box: { height: 350, width: 700, x: 733, y: 0 }, name: "2" },
+          ],
+        },
+      ],
+      undefined,
+    );
+
+    expect(sight.hidden.get("app:kitty")?.seen.arriving).toStrictEqual({
+      scale: 1,
+      x: 2094,
+      y: 0,
+    });
+  });
+
   it("pushes back in while closing: the shown workspace fills its screen and the rest leave beside it", () => {
     const sight = sightOf([overviewOf(true)], undefined);
 
