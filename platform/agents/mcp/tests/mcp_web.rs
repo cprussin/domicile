@@ -705,6 +705,60 @@ fn an_agent_whose_connection_breaks_leaves_none_open_on_the_desk() {
     assert_eq!(asked.read(&mut [0; 4]).unwrap(), 0);
 }
 
+/// An agent's TLS connection to an HTTP server that does `answering` and hangs
+/// up, and what is sent once the desk holds nothing of it.
+fn bridged_to(
+    answering: impl FnOnce(TcpStream) + Send + 'static,
+) -> (StreamOwned<ClientConnection, TcpStream>, mpsc::Receiver<()>) {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let local = server.local_addr().unwrap();
+    thread::spawn(move || answering(server.accept().unwrap().0));
+
+    let authority = Authority::new();
+    let (chain, key) = authority.certified("desk.example");
+    let certificates = Arc::new(Certificates::default());
+    certificates.set(&chain, &key).unwrap();
+    let front = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = front.local_addr().unwrap();
+    let (over, ended) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = bridged(
+            front.accept().unwrap().0,
+            &server_config(certificates),
+            local,
+        );
+        let _ = over.send(());
+    });
+
+    let config = ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(authority.roots())
+    .with_no_client_auth();
+    let name = ServerName::try_from("desk.example").unwrap();
+    let connection = ClientConnection::new(Arc::new(config), name).unwrap();
+    let mut tls = StreamOwned::new(connection, TcpStream::connect(address).unwrap());
+    tls.write_all(b"GET").unwrap();
+    (tls, ended)
+}
+
+#[test]
+fn an_agent_that_never_hangs_up_is_hung_up_on_once_answered() {
+    let (_silent, ended) = bridged_to(|mut asked| asked.read_exact(&mut [0; 3]).unwrap());
+    assert_eq!(ended.recv_timeout(3 * PATIENCE), Ok(()));
+}
+
+#[test]
+fn an_agent_that_takes_none_of_its_answer_is_hung_up_on() {
+    let (_unread, ended) = bridged_to(|mut asked| {
+        // More than the sockets between them hold.
+        let _ = asked.write_all(&vec![7; 64 << 20]);
+    });
+    assert_eq!(ended.recv_timeout(6 * PATIENCE), Ok(()));
+}
+
 /// Whether the kernel checks that the peer of the connection from local
 /// `port` is still there: its timer, in `/proc/net/tcp`, is keepalive's.
 fn kept_alive(port: u16) -> bool {

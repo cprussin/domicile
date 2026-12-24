@@ -14,6 +14,7 @@ mod acme;
 mod browser;
 mod changes;
 mod http;
+mod http_server;
 mod oauth;
 mod said;
 mod validity;
@@ -29,6 +30,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use browser::Browser;
 pub use http::{serve_http, Web, IDLE_MS};
+pub use http_server::Limits;
 pub use oauth::{sign_out, signed_in, Answer, Asks, Said, SignedIn, ASK_MS, SIGNED_IN_FILE};
 pub use said::{say_through, Say};
 

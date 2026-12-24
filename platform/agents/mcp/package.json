@@ -38,8 +38,8 @@
     "layer": "platform",
     "network": {
       "files": {
-        "src/http.rs": 3,
-        "src/web.rs": 23
+        "src/http.rs": 4,
+        "src/web.rs": 24
       },
       "why": "The agents' MCP server: listens for agents over HTTP, and dials the relay over TLS so agents elsewhere can reach this desk."
     }

@@ -8,15 +8,11 @@ use std::time::{Duration, Instant};
 use domicile_mcp::{serve, Grant, Ran, LET_GO_AFTER};
 use domicile_protocol::AgentReach;
 use serde_json::{json, Value};
-use test_noise::{text, words_in, Lines, Random};
+use test_noise::{each_seed, number, text, words_in, Lines, Random};
 
 /// The longest one request may take: a page that never says it loaded is
 /// waited 10 s for, and a batch reads at most a few.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(60);
-
-fn number(name: &str, otherwise: u64) -> u64 {
-    std::env::var(name).map_or(otherwise, |set| set.parse().expect(name))
-}
 
 /// Each reply to `lines`, on a desk that answers as `domicile` does.
 fn served(
@@ -299,13 +295,5 @@ fn random_agents_and_desks_end_nothing() {
 #[test]
 #[ignore = "long; run by hand"]
 fn random_agents_and_desks_end_nothing_for_hours() {
-    let first = number("SEED", 1);
-    let mut failed = Vec::new();
-    for seed in first..first + number("RUNS", 50) {
-        let messages = number("MESSAGES", 1000) as usize;
-        if std::panic::catch_unwind(|| a_run(seed, messages)).is_err() {
-            failed.push(seed);
-        }
-    }
-    assert!(failed.is_empty(), "seeds {failed:?}");
+    each_seed(|seed| a_run(seed, number("MESSAGES", 1000) as usize));
 }

@@ -11,6 +11,7 @@ use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -351,28 +352,39 @@ fn shaken_hands(mut connection: Connection, tls: TcpStream) -> io::Result<(Conne
     Ok((connection, tls))
 }
 
+/// How long the other end of a connection may take over what is sent it at
+/// once, 16 KB or so.
+const TAKES_WITHIN: Duration = Duration::from_secs(30);
+
 /// Passes `connection`'s plaintext between `tls`, whose handshake is done,
 /// and `plain`, until both ways end.
 fn passed(connection: Connection, tls: TcpStream, plain: TcpStream) -> io::Result<()> {
     let connection = Arc::new(Mutex::new(connection));
-    let up = {
+    let (done, up) = mpsc::channel::<()>();
+    {
         let connection = Arc::clone(&connection);
         let (tls, plain) = (tls.try_clone()?, plain.try_clone()?);
         thread::Builder::new().spawn(move || {
+            let _done = done;
             // One done sending still reads its answer. One whose connection
             // broke doesn't, so the other side ends too.
             let _ = plain.shutdown(match decrypted(&connection, tls, &plain) {
                 Ok(()) => Shutdown::Write,
                 Err(_) => Shutdown::Both,
             });
-        })?
-    };
+        })?;
+    }
     let ended = encrypted(&connection, plain, &tls);
     let _ = tls.shutdown(match ended {
         Ok(()) => Shutdown::Write,
         Err(_) => Shutdown::Both,
     });
-    let _ = up.join();
+    // A client that never hangs up would hold this open: it has its answer,
+    // so it is hung up on. Nothing is sent on `up`: it ends with its thread.
+    if up.recv_timeout(PATIENCE) == Err(RecvTimeoutError::Timeout) {
+        let _ = tls.shutdown(Shutdown::Both);
+        let _ = up.recv();
+    }
     ended
 }
 
@@ -402,9 +414,7 @@ fn decrypted(
             };
             // Records go out in the order they were made, so they are
             // written under the lock.
-            while connection.wants_write() {
-                connection.write_tls(&mut tls)?;
-            }
+            sent(&mut connection, &tls)?;
             closed
         };
         plain.write_all(&plaintext)?;
@@ -423,7 +433,7 @@ fn decrypted(
 fn encrypted(
     connection: &Mutex<Connection>,
     mut plain: TcpStream,
-    mut tls: &TcpStream,
+    tls: &TcpStream,
 ) -> io::Result<()> {
     let mut read = [0; 16 * 1024];
     loop {
@@ -434,13 +444,25 @@ fn encrypted(
         } else {
             connection.writer().write_all(&read[..count])?;
         }
-        while connection.wants_write() {
-            connection.write_tls(&mut tls)?;
-        }
+        sent(&mut connection, tls)?;
         if count == 0 {
             return Ok(());
         }
     }
+}
+
+/// Sends what `connection` has to say on `tls`, within [`TAKES_WITHIN`].
+fn sent(connection: &mut Connection, mut tls: &TcpStream) -> io::Result<()> {
+    let until = Instant::now() + TAKES_WITHIN;
+    while connection.wants_write() {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        tls.set_write_timeout(Some(left))?;
+        connection.write_tls(&mut tls)?;
+    }
+    Ok(())
 }
 
 /// Sets `TCP_USER_TIMEOUT` on `socket`: data unacknowledged for `after`

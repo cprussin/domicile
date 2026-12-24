@@ -14,9 +14,8 @@
 //! ([`super::oauth`]). See `docs/AGENTS.md`.
 
 use std::collections::hash_map::{Entry, HashMap};
-use std::io::{self, Read};
-use std::net::TcpListener;
-use std::os::fd::AsRawFd;
+use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -24,10 +23,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use domicile_host::uri::percent_decoded;
-use domicile_protocol::{LogLevel, Subsystem};
 use serde_json::{json, Value};
-use tiny_http::{Header, Method, Request, Response, Server};
 
+use super::http_server::{self, Answers, Connection, Limits, Request, Response};
 use super::oauth::{base64url, Asks, Auth, Authorized, Params};
 use super::{answered_until_idle, Agent};
 
@@ -38,8 +36,11 @@ pub const IDLE_MS: u64 = 30 * 60 * 1000;
 /// ChatGPT sends it.
 const CONVERSATION: &str = "openai/session";
 
-/// The largest request body read.
-const MOST_BYTES: u64 = 1 << 20;
+/// The longest message read from a client that is signed in.
+const MOST_MESSAGE_BYTES: usize = 1 << 20;
+
+/// The longest body read from anyone else.
+const MOST_UNSIGNED_BYTES: usize = 64 << 10;
 
 /// Where and how `domicile mcp --http` serves.
 pub struct Web {
@@ -60,6 +61,8 @@ pub struct Web {
     /// How long a session's agent may go without a message before it lets
     /// go of the desk ([`super::LET_GO_AFTER`]).
     pub let_go_after: Duration,
+    /// What clients may hold.
+    pub limits: Limits,
     /// Says a line at debug for the `agents` subsystem, if the desk's log
     /// levels show it (`domicile set-log-level debug agents`).
     pub debug: Box<dyn Fn(&str) + Send + Sync>,
@@ -113,8 +116,6 @@ pub fn serve_http(
     agent: impl Fn(&str) -> Agent<'static> + Send + Sync + 'static,
 ) -> io::Result<()> {
     let port = web.listener.local_addr()?.port();
-    answered_at_once(&web.listener)?;
-    let server = Server::from_listener(web.listener, None).map_err(io::Error::other)?;
     let random: Random = Arc::new(Mutex::new(web.random));
     let shared = Arc::new(Shared {
         auth: Mutex::new(Auth::new(
@@ -139,50 +140,21 @@ pub fn serve_http(
         base: web.base,
         port,
     });
-    let agent: Maker = Arc::new(agent);
-    loop {
-        match server.recv_timeout(web.sweep_every)? {
-            Some(request) => {
-                let shared = Arc::clone(&shared);
-                let agent = Arc::clone(&agent);
-                let started = thread::Builder::new().spawn(move || {
-                    let _ = answered(request, &shared, &agent);
-                });
-                // Dropping the request answers it with a 500.
-                if let Err(why) = started {
-                    crate::said::say(
-                        Subsystem::Agents,
-                        LogLevel::Warn,
-                        &format!("could not answer an agent: {why}"),
-                    );
-                }
-            }
-            None => swept(&shared),
-        }
-    }
-}
-
-/// Sets `TCP_NODELAY` on `listener`, which each connection it accepts takes
-/// from it. `tiny_http` writes an answer in pieces; Nagle's algorithm would
-/// hold each piece after the first until the last is acknowledged, which the
-/// client delays ~40 ms, on every answer.
-fn answered_at_once(listener: &TcpListener) -> io::Result<()> {
-    let on: libc::c_int = 1;
-    // SAFETY: the descriptor is the listener's, open for this call, and the
-    // option is the size it says.
-    let set = unsafe {
-        libc::setsockopt(
-            listener.as_raw_fd(),
-            libc::IPPROTO_TCP,
-            libc::TCP_NODELAY,
-            std::ptr::from_ref(&on).cast(),
-            std::mem::size_of_val(&on) as libc::socklen_t,
-        )
+    let desk = Desk {
+        shared: Arc::clone(&shared),
+        agent: Arc::new(agent),
     };
-    match set {
-        0 => Ok(()),
-        _ => Err(io::Error::last_os_error()),
-    }
+    http_server::serve(
+        move || {
+            web.listener
+                .accept()
+                .map(|(stream, _)| Box::new(stream) as Box<dyn Connection>)
+        },
+        web.limits,
+        web.sweep_every,
+        || swept(&shared),
+        desk,
+    )
 }
 
 /// Ends each session and conversation unused for [`IDLE_MS`], which lets its
@@ -201,64 +173,111 @@ fn swept(shared: &Shared) {
         .retain(|_, conversation| now.saturating_sub(conversation.used_ms) < IDLE_MS);
 }
 
-fn answered(mut request: Request, shared: &Shared, agent: &Maker) -> io::Result<()> {
-    if !trusted(&request, shared) {
-        return request.respond(text(403, "This address can't reach your desktop."));
+impl Connection for TcpStream {
+    fn send_at_once(&self) -> io::Result<()> {
+        self.set_nodelay(true)
     }
-    let url = request.url().to_string();
-    let (path, raw_query) = url.split_once('?').unwrap_or((&url, ""));
+
+    fn read_within(&self, time: Duration, into: &mut [u8]) -> io::Result<usize> {
+        self.set_read_timeout(Some(time))?;
+        let mut stream = self;
+        stream.read(into)
+    }
+
+    fn write_within(&self, time: Duration, bytes: &[u8]) -> io::Result<usize> {
+        self.set_write_timeout(Some(time))?;
+        let mut stream = self;
+        stream.write(bytes)
+    }
+
+    fn finish(&self) -> io::Result<()> {
+        self.shutdown(std::net::Shutdown::Write)
+    }
+
+    fn end(&self) -> io::Result<()> {
+        self.shutdown(std::net::Shutdown::Both)
+    }
+}
+
+/// What answers this server's requests.
+struct Desk {
+    shared: Arc<Shared>,
+    agent: Maker,
+}
+
+impl Answers for Desk {
+    fn admitted(&self, request: &Request) -> Result<usize, Response> {
+        let shared = &self.shared;
+        if !trusted(request, shared) {
+            Err(text(403, "This address can't reach your desktop."))
+        } else if path(request).0 != "/mcp" {
+            Ok(MOST_UNSIGNED_BYTES)
+        } else if signed_in(request, shared).is_some() {
+            Ok(MOST_MESSAGE_BYTES)
+        } else {
+            Err(sign_in_first(shared))
+        }
+    }
+
+    fn answered(&self, request: &Request) -> io::Result<Response> {
+        answered(request, &self.shared, &self.agent)
+    }
+}
+
+/// `request`'s path, and its query, still encoded.
+fn path(request: &Request) -> (&str, &str) {
+    let url = request.url.as_str();
+    url.split_once('?').unwrap_or((url, ""))
+}
+
+/// Says where a client that isn't signed in does so.
+fn sign_in_first(shared: &Shared) -> Response {
+    let metadata = format!(
+        "Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource\"",
+        shared.base
+    );
+    text(401, "Sign in first.").with_header("WWW-Authenticate", &metadata)
+}
+
+/// The answer to an admitted request.
+fn answered(request: &Request, shared: &Shared, agent: &Maker) -> io::Result<Response> {
+    let (path, raw_query) = path(request);
     let query = form(raw_query);
-    let method = request.method().clone();
-    let response = match (method, path) {
+    Ok(match (request.method.as_str(), path) {
         (
-            Method::Get,
+            "GET",
             "/.well-known/oauth-protected-resource" | "/.well-known/oauth-protected-resource/mcp",
         ) => as_json(200, &shared.auth.lock().unwrap().resource_metadata()),
-        (Method::Get, "/.well-known/oauth-authorization-server") => {
+        ("GET", "/.well-known/oauth-authorization-server") => {
             as_json(200, &shared.auth.lock().unwrap().metadata())
         }
-        (Method::Post, "/register") => {
-            match body(&mut request)?.as_deref().map(serde_json::from_slice) {
-                None => too_large(),
-                Some(Ok(metadata)) => match shared.auth.lock().unwrap().register(&metadata) {
-                    Ok(registered) => as_json(201, &registered),
-                    Err(refused) => as_json(400, &refused),
-                },
-                Some(Err(why)) => as_json(
-                    400,
-                    &json!({"error": "invalid_client_metadata", "error_description": why.to_string()}),
-                ),
-            }
-        }
-        (Method::Get, "/authorize") => {
+        ("POST", "/register") => match serde_json::from_slice(&request.body) {
+            Ok(metadata) => match shared.auth.lock().unwrap().register(&metadata) {
+                Ok(registered) => as_json(201, &registered),
+                Err(refused) => as_json(400, &refused),
+            },
+            Err(why) => as_json(
+                400,
+                &json!({"error": "invalid_client_metadata", "error_description": why.to_string()}),
+            ),
+        },
+        ("GET", "/authorize") => {
             let authorized = shared.auth.lock().unwrap().authorize(&query);
             authorize_page(authorized, raw_query)
         }
-        (Method::Post, "/token") => match body(&mut request)? {
-            None => too_large(),
-            Some(fields) => {
-                let fields = form(&String::from_utf8_lossy(&fields));
-                match shared.auth.lock().unwrap().token(&fields) {
-                    Ok(tokens) => {
-                        as_json(200, &tokens).with_header(header("Cache-Control", "no-store"))
-                    }
-                    Err(refused) => as_json(400, &refused),
-                }
+        ("POST", "/token") => {
+            let fields = form(&String::from_utf8_lossy(&request.body));
+            match shared.auth.lock().unwrap().token(&fields) {
+                Ok(tokens) => as_json(200, &tokens).with_header("Cache-Control", "no-store"),
+                Err(refused) => as_json(400, &refused),
             }
-        },
-        (method, "/mcp") => match signed_in(&request, shared) {
-            Some(client) => mcp(method, &mut request, client, shared, agent)?,
-            None => {
-                let metadata = format!(
-                    "Bearer resource_metadata=\"{}/.well-known/oauth-protected-resource\"",
-                    shared.base
-                );
-                text(401, "Sign in first.").with_header(header("WWW-Authenticate", &metadata))
-            }
+        }
+        (_, "/mcp") => match signed_in(request, shared) {
+            Some(client) => mcp(request, client, shared, agent)?,
+            None => sign_in_first(shared),
         },
         _ => text(404, "Not found."),
-    };
-    request.respond(response)
+    })
 }
 
 /// Whether the request is for this server, by its `Host` and `Origin`, so a
@@ -273,9 +292,9 @@ fn trusted(request: &Request, shared: &Shared) -> bool {
         .base
         .split_once("://")
         .map_or("", |(_, authority)| authority);
-    let host = header_value(request, "Host").unwrap_or_default();
-    let host_ok = host == ours || loopback(&host);
-    let origin_ok = header_value(request, "Origin").is_none_or(|origin| {
+    let host = request.header("Host").unwrap_or_default();
+    let host_ok = host == ours || loopback(host);
+    let origin_ok = request.header("Origin").is_none_or(|origin| {
         origin == shared.base || origin.strip_prefix("http://").is_some_and(loopback)
     });
     host_ok && origin_ok
@@ -283,25 +302,20 @@ fn trusted(request: &Request, shared: &Shared) -> bool {
 
 /// The client the request's token signs in, if it does.
 fn signed_in(request: &Request, shared: &Shared) -> Option<String> {
-    header_value(request, "Authorization")
-        .and_then(|value| value.strip_prefix("Bearer ").map(str::to_string))
+    request
+        .header("Authorization")
+        .and_then(|value| value.strip_prefix("Bearer "))
         .and_then(|token| shared.auth.lock().unwrap().client_of(token.trim()))
 }
 
 /// `/mcp`, signed in.
-fn mcp(
-    method: Method,
-    request: &mut Request,
-    client: String,
-    shared: &Shared,
-    agent: &Maker,
-) -> io::Result<Response<io::Cursor<Vec<u8>>>> {
+fn mcp(request: &Request, client: String, shared: &Shared, agent: &Maker) -> io::Result<Response> {
     swept(shared);
     let now = (shared.clock)();
-    let id = header_value(request, "Mcp-Session-Id");
-    match method {
-        Method::Post => {}
-        Method::Delete => {
+    let id = request.header("Mcp-Session-Id").map(str::to_string);
+    match request.method.as_str() {
+        "POST" => {}
+        "DELETE" => {
             let mut sessions = shared.sessions.lock().unwrap();
             let own = id.filter(|id| {
                 sessions
@@ -314,12 +328,9 @@ fn mcp(
             });
         }
         // No event stream: every answer comes back on its POST.
-        _ => return Ok(text(405, "POST a message.").with_header(header("Allow", "POST, DELETE"))),
+        _ => return Ok(text(405, "POST a message.").with_header("Allow", "POST, DELETE")),
     }
-    let Some(sent) = body(request)? else {
-        return Ok(too_large());
-    };
-    let mut message: Value = match serde_json::from_slice(&sent) {
+    let mut message: Value = match serde_json::from_slice(&request.body) {
         Ok(message @ Value::Object(_)) => message,
         Ok(_) => return Ok(text(400, "Send one JSON-RPC message.")),
         Err(why) => {
@@ -394,7 +405,7 @@ fn mcp(
         }
         None => text(202, ""),
     };
-    Ok(response.with_header(header("Mcp-Session-Id", &id)))
+    Ok(response.with_header("Mcp-Session-Id", &id))
 }
 
 /// The log line for `message` answered in `took` with `bytes` of JSON: a
@@ -489,9 +500,9 @@ const LOOK_AGAIN_S: u8 = 2;
 
 /// The `/authorize` page for the request `query`, still encoded, or the
 /// redirect it answers with.
-fn authorize_page(authorized: Authorized, query: &str) -> Response<io::Cursor<Vec<u8>>> {
+fn authorize_page(authorized: Authorized, query: &str) -> Response {
     match authorized {
-        Authorized::Redirect(to) => text(302, "").with_header(header("Location", &to)),
+        Authorized::Redirect(to) => text(302, "").with_header("Location", &to),
         Authorized::Refused(why) | Authorized::Failed(why) => {
             page(400, "Can't connect", "", &format!("<p>{}</p>", html(&why)))
         }
@@ -538,7 +549,7 @@ fn authorize_page(authorized: Authorized, query: &str) -> Response<io::Cursor<Ve
 }
 
 /// A page titled `title` showing `body`, with `head` in its head.
-fn page(status: u16, title: &str, head: &str, body: &str) -> Response<io::Cursor<Vec<u8>>> {
+fn page(status: u16, title: &str, head: &str, body: &str) -> Response {
     let document = format!(
         "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">{head}\
@@ -555,14 +566,12 @@ fn page(status: u16, title: &str, head: &str, body: &str) -> Response<io::Cursor
          @media (prefers-reduced-motion:reduce){{.spin{{animation:none}}}}\
          </style><main><h1>{title}</h1>{body}</main></html>"
     );
-    Response::from_string(document)
-        .with_status_code(status)
-        .with_header(header("Content-Type", "text/html; charset=utf-8"))
-        .with_header(header(
+    Response::new(status, "text/html; charset=utf-8", document)
+        .with_header(
             "Content-Security-Policy",
             "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'",
-        ))
-        .with_header(header("X-Frame-Options", "DENY"))
+        )
+        .with_header("X-Frame-Options", "DENY")
 }
 
 fn html(text: &str) -> String {
@@ -573,46 +582,16 @@ fn html(text: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-fn as_json(status: u16, value: &Value) -> Response<io::Cursor<Vec<u8>>> {
+fn as_json(status: u16, value: &Value) -> Response {
     json_bytes(status, value.to_string().into_bytes())
 }
 
-fn json_bytes(status: u16, json: Vec<u8>) -> Response<io::Cursor<Vec<u8>>> {
-    Response::from_data(json)
-        .with_status_code(status)
-        .with_header(header("Content-Type", "application/json"))
+fn json_bytes(status: u16, json: Vec<u8>) -> Response {
+    Response::new(status, "application/json", json)
 }
 
-fn text(status: u16, said: &str) -> Response<io::Cursor<Vec<u8>>> {
-    Response::from_string(said)
-        .with_status_code(status)
-        .with_header(header("Content-Type", "text/plain; charset=utf-8"))
-}
-
-fn header(name: &str, value: &str) -> Header {
-    Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("a valid header")
-}
-
-fn header_value(request: &Request, name: &str) -> Option<String> {
-    request
-        .headers()
-        .iter()
-        .find(|header| header.field.as_str().as_str().eq_ignore_ascii_case(name))
-        .map(|header| header.value.as_str().to_string())
-}
-
-/// The request's body, or `None` if it is over [`MOST_BYTES`].
-fn body(request: &mut Request) -> io::Result<Option<Vec<u8>>> {
-    let mut bytes = Vec::new();
-    request
-        .as_reader()
-        .take(MOST_BYTES + 1)
-        .read_to_end(&mut bytes)?;
-    Ok((bytes.len() as u64 <= MOST_BYTES).then_some(bytes))
-}
-
-fn too_large() -> Response<io::Cursor<Vec<u8>>> {
-    text(413, "The request is too large.")
+fn text(status: u16, said: &str) -> Response {
+    Response::new(status, "text/plain; charset=utf-8", said)
 }
 
 /// The fields of a query or form, decoded.

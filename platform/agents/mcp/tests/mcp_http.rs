@@ -10,10 +10,13 @@ use std::time::Duration;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use domicile_mcp::{serve_http, Agent, Answer, Grant, Ran, Said, Web, IDLE_MS, LET_GO_AFTER};
+use domicile_mcp::{
+    serve_http, Agent, Answer, Grant, Limits, Ran, Said, Web, IDLE_MS, LET_GO_AFTER,
+};
 use domicile_protocol::AgentReach;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use test_noise::{damaged, each_seed, number, Random};
 
 const VERIFIER: &str = "a-verifier-long-enough-to-be-a-real-one-0123456789";
 const BACK: &str = "http://127.0.0.1:9/callback";
@@ -45,6 +48,29 @@ struct Got {
 }
 
 impl Got {
+    /// The answer `answer` is.
+    fn read(answer: &str) -> Got {
+        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+        let mut lines = head.lines();
+        let status = lines
+            .next()
+            .unwrap()
+            .split(' ')
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap();
+        let headers = lines
+            .filter_map(|line| line.split_once(": "))
+            .map(|(name, value)| (name.to_ascii_lowercase(), value.to_string()))
+            .collect();
+        Got {
+            status,
+            headers,
+            body: body.to_string(),
+        }
+    }
+
     fn json(&self) -> Value {
         serde_json::from_str(&self.body).unwrap()
     }
@@ -65,6 +91,15 @@ fn desk() -> Desk {
 
 /// [`desk`], its agents letting go after `let_go_after` with no message.
 fn desk_letting_go_after(let_go_after: Duration) -> Desk {
+    desk_with(let_go_after, Limits::default())
+}
+
+/// [`desk`], its clients held to `limits`.
+fn desk_limited(limits: Limits) -> Desk {
+    desk_with(LET_GO_AFTER, limits)
+}
+
+fn desk_with(let_go_after: Duration, limits: Limits) -> Desk {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let now = Arc::new(AtomicU64::new(1_000));
@@ -95,6 +130,7 @@ fn desk_letting_go_after(let_go_after: Duration) -> Desk {
         random: Box::new(move || [counter.fetch_add(1, Ordering::SeqCst); 32]),
         sweep_every: Duration::from_millis(10),
         let_go_after,
+        limits,
         debug: Box::new({
             let debugged = Arc::clone(&debugged);
             move |said: &str| debugged.lock().unwrap().push(said.to_string())
@@ -154,6 +190,15 @@ fn desk_letting_go_after(let_go_after: Duration) -> Desk {
 impl Desk {
     fn ask(&self, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> Got {
         let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        let request = self.request(method, path, headers, body);
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        Got::read(&answer)
+    }
+
+    /// A request as sent.
+    fn request(&self, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> String {
         let mut request = format!("{method} {path} HTTP/1.1\r\nConnection: close\r\n");
         if !headers.iter().any(|(name, _)| *name == "Host") {
             request.push_str(&format!("Host: 127.0.0.1:{}\r\n", self.port));
@@ -162,28 +207,7 @@ impl Desk {
             request.push_str(&format!("{name}: {value}\r\n"));
         }
         request.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
-        stream.write_all(request.as_bytes()).unwrap();
-        let mut answer = String::new();
-        stream.read_to_string(&mut answer).unwrap();
-        let (head, body) = answer.split_once("\r\n\r\n").unwrap();
-        let mut lines = head.lines();
-        let status = lines
-            .next()
-            .unwrap()
-            .split(' ')
-            .nth(1)
-            .unwrap()
-            .parse()
-            .unwrap();
-        let headers = lines
-            .filter_map(|line| line.split_once(": "))
-            .map(|(name, value)| (name.to_ascii_lowercase(), value.to_string()))
-            .collect();
-        Got {
-            status,
-            headers,
-            body: body.to_string(),
-        }
+        request
     }
 
     /// Registers and opens the authorization page: the client's id, the
@@ -217,7 +241,7 @@ impl Desk {
     /// token.
     fn signed_in(&self) -> String {
         let (client_id, query, page) = self.authorizing();
-        assert_eq!(page.status, 200);
+        assert_eq!(page.status, 200, "{}", page.body);
         assert!(
             page.body.contains("Connect Claude to your desktop"),
             "{}",
@@ -617,7 +641,7 @@ fn a_client_the_user_declines_is_told_so() {
     assert!(!declined.body.contains("refresh"));
 }
 
-fn wait_until(done: impl Fn() -> bool) {
+fn wait_until(mut done: impl FnMut() -> bool) {
     for _ in 0..200 {
         if done() {
             return;
@@ -628,7 +652,7 @@ fn wait_until(done: impl Fn() -> bool) {
 }
 
 #[test]
-fn an_answer_in_pieces_is_not_held_back_for_an_acknowledgment() {
+fn a_long_answer_is_not_held_back_for_an_acknowledgment() {
     let desk = desk();
     // Once it answers, it serves; a connection queued before may not be
     // served the same way.
@@ -637,7 +661,6 @@ fn an_answer_in_pieces_is_not_held_back_for_an_acknowledgment() {
     stream.set_nodelay(true).unwrap();
     let mut reader = io::BufReader::new(stream.try_clone().unwrap());
     let mut writer = stream;
-    // The page is larger than one of the pieces `tiny_http` writes.
     let request = format!(
         "GET /authorize HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n",
         desk.port
@@ -683,4 +706,285 @@ fn quickest(mut exchange: impl FnMut()) -> Duration {
         })
         .min()
         .unwrap()
+}
+
+/// What `sent` got back, however little, once the server is done with it.
+fn sent_as_it_is(desk: &Desk, sent: &[u8]) -> Vec<u8> {
+    let mut stream = TcpStream::connect(("127.0.0.1", desk.port)).unwrap();
+    // The server may have hung up before it is all sent or read.
+    let _ = stream.write_all(sent);
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    let mut answer = Vec::new();
+    let _ = stream.read_to_end(&mut answer);
+    answer
+}
+
+/// The status `sent` is answered with.
+fn status_of(desk: &Desk, sent: &str) -> u16 {
+    Got::read(&String::from_utf8(sent_as_it_is(desk, sent.as_bytes())).unwrap()).status
+}
+
+#[test]
+fn a_request_too_long_or_of_no_clear_length_is_refused() {
+    let desk = desk();
+    let host = format!("Host: 127.0.0.1:{}\r\n", desk.port);
+    let register = format!("POST /register HTTP/1.1\r\n{host}");
+    for (rest, status) in [
+        (
+            "Content-Length: 18446744073709551615\r\n\r\n{}".to_string(),
+            413,
+        ),
+        ("Content-Length: 18446744073709551616\r\n\r\n{}".into(), 413),
+        ("Content-Length: 9000000000000000000\r\n\r\n{}".into(), 413),
+        (
+            "Content-Length: 2\r\nContent-Length: 3\r\n\r\n{}".into(),
+            400,
+        ),
+        (
+            "Content-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n{}".into(),
+            400,
+        ),
+        ("Content-Length: -2\r\n\r\n{}".into(), 400),
+        ("Content-Length: 5\r\n\r\n{}".into(), 400),
+        (
+            "Transfer-Encoding: chunked\r\n\r\nfffffffffffffff\r\n{}".into(),
+            413,
+        ),
+        (format!("A: {}\r\n\r\n", "b".repeat(100_000)), 431),
+        ("A: b\r\n".repeat(200) + "\r\n", 431),
+    ] {
+        let sent = format!("{register}{rest}");
+        assert_eq!(status_of(&desk, &sent), status, "{sent:.200}");
+    }
+    desk.signed_in();
+}
+
+#[test]
+fn a_body_in_chunks_is_read_whole() {
+    let desk = desk();
+    let sent = format!(
+        "POST /register HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nTransfer-Encoding: chunked\r\n\r\n\
+         14\r\n{{\"redirect_uris\": [\"\r\n1e;a=b\r\nhttp://127.0.0.1:9/callback\"]}}\r\n0\r\nA: b\r\n\r\n",
+        desk.port
+    );
+    assert_eq!(status_of(&desk, &sent), 201);
+}
+
+#[test]
+fn a_client_that_waits_to_be_told_to_send_its_body_is_told() {
+    let desk = desk();
+    let mut stream = TcpStream::connect(("127.0.0.1", desk.port)).unwrap();
+    let head = format!(
+        "POST /register HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\nExpect: 100-continue\r\nContent-Length: 2\r\n\r\n",
+        desk.port
+    );
+    stream.write_all(head.as_bytes()).unwrap();
+    let told = "HTTP/1.1 100 Continue\r\n\r\n";
+    let mut heard = vec![0; told.len()];
+    stream.read_exact(&mut heard).unwrap();
+    assert_eq!(String::from_utf8(heard).unwrap(), told);
+    stream.write_all(b"{}").unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert_eq!(Got::read(&answer).status, 400);
+}
+
+/// A proxy that reads one of these another way than the desk does would pass
+/// on what its own client hid in it as a request of its own.
+#[test]
+fn a_request_a_proxy_could_read_another_way_is_refused_with_all_after_it() {
+    let desk = desk();
+    let host = format!("Host: 127.0.0.1:{}\r\n", desk.port);
+    let next = format!("GET /x HTTP/1.1\r\n{host}\r\n");
+    let chunks = "Transfer-Encoding: chunked\r\n";
+    for rest in [
+        "A: b\n\r\n".to_string(),
+        "\n".into(),
+        "Host: evil.example\r\n\r\n".into(),
+        "Origin: http://localhost\r\nOrigin: http://evil.example\r\n\r\n".into(),
+        "Authorization: Bearer a\r\nAuthorization: Bearer b\r\n\r\n".into(),
+        "Mcp-Session-Id: a\r\nMcp-Session-Id: b\r\n\r\n".into(),
+        format!("{chunks}Transfer-Encoding: identity\r\n\r\n0\r\n\r\n"),
+        "Transfer-Encoding: \u{a0}chunked\r\n\r\n0\r\n\r\n".into(),
+        "Content-Length: \u{a0}3\r\n\r\nabc".into(),
+        format!("{chunks}\r\n1\na\n0\n\n"),
+        format!("{chunks}\r\n2;\nxx\r\n0\r\n\r\n"),
+        format!("{chunks}\r\n1 \u{b}\r\na\r\n0\r\n\r\n"),
+        format!("{chunks}\r\n1\r\r\na\r\n0\r\n\r\n"),
+        format!("{chunks}\r\n1\r\na\n0\r\n\r\n"),
+        format!("{chunks}\r\n1\r\nab\r\n0\r\n\r\n"),
+        format!("{chunks}\r\n0\r\nno colon\r\n\r\n"),
+    ] {
+        let sent = format!("POST /register HTTP/1.1\r\n{host}{rest}{next}");
+        let answer = String::from_utf8(sent_as_it_is(&desk, sent.as_bytes())).unwrap();
+        assert_eq!(answer.matches("HTTP/1.1 ").count(), 1, "{sent:?}: {answer}");
+        assert_eq!(Got::read(&answer).status, 400, "{sent:?}");
+    }
+    let old = format!("POST /register HTTP/1.0\r\n{host}{chunks}\r\n0\r\n\r\n");
+    assert_eq!(status_of(&desk, &old), 400);
+    let closes = format!(
+        "GET /x HTTP/1.1\r\n{host}Connection: keep-alive\r\nConnection: close\r\n\r\n{next}"
+    );
+    let answer = String::from_utf8(sent_as_it_is(&desk, closes.as_bytes())).unwrap();
+    assert_eq!(answer.matches("HTTP/1.1 ").count(), 1, "{answer}");
+}
+
+/// Each is answered with none of its body sent, so none of it was held.
+#[test]
+fn a_client_that_may_not_ask_is_refused_before_its_body() {
+    let desk = desk();
+    let host = format!("127.0.0.1:{}", desk.port);
+    for (host, path, length, status) in [
+        ("evil.example", "/mcp", 1 << 20, 403),
+        (host.as_str(), "/mcp", 1 << 20, 401),
+        (host.as_str(), "/register", (64 << 10) + 1, 413),
+    ] {
+        let mut stream = TcpStream::connect(("127.0.0.1", desk.port)).unwrap();
+        let head = format!("POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {length}\r\nExpect: 100-continue\r\n\r\n");
+        stream.write_all(head.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        assert_eq!(Got::read(&answer).status, status, "{path}");
+    }
+}
+
+/// Limits too short to wait out.
+const SHORT: Limits = Limits {
+    patience: Duration::from_millis(200),
+    rest: Duration::from_millis(200),
+    connections: 8,
+};
+
+#[test]
+fn a_client_that_sends_a_little_at_a_time_runs_out_of_time() {
+    let desk = desk_limited(SHORT);
+    let mut stream = TcpStream::connect(("127.0.0.1", desk.port)).unwrap();
+    stream.write_all(b"GET /x HTTP/1.1\r\nA: ").unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_millis(20)))
+        .unwrap();
+    // Never quiet for as long as it has in all.
+    let mut answer = [0; 12];
+    wait_until(|| {
+        stream.write_all(b"b").unwrap();
+        stream.read_exact(&mut answer).is_ok()
+    });
+    assert_eq!(&answer, b"HTTP/1.1 408");
+}
+
+#[test]
+fn a_client_that_says_nothing_is_hung_up_on() {
+    let desk = desk_limited(SHORT);
+    let mut answer = Vec::new();
+    let mut silent = TcpStream::connect(("127.0.0.1", desk.port)).unwrap();
+    silent.read_to_end(&mut answer).unwrap();
+    assert_eq!(answer, b"", "before its first request");
+
+    let mut resting = TcpStream::connect(("127.0.0.1", desk.port)).unwrap();
+    let request = format!("GET /x HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n", desk.port);
+    resting.write_all(request.as_bytes()).unwrap();
+    resting.read_to_end(&mut answer).unwrap();
+    assert!(answer.starts_with(b"HTTP/1.1 404"), "after one");
+}
+
+#[test]
+fn a_client_that_reads_no_answers_is_hung_up_on() {
+    let desk = desk_limited(SHORT);
+    let mut stream = TcpStream::connect(("127.0.0.1", desk.port)).unwrap();
+    stream
+        .set_write_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    let requests = format!("GET /x HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n", desk.port).repeat(200);
+    let why = loop {
+        if let Err(why) = stream.write_all(requests.as_bytes()) {
+            break why;
+        }
+    };
+    assert_ne!(why.kind(), io::ErrorKind::WouldBlock, "it still holds on");
+}
+
+#[test]
+fn a_connection_past_the_most_ends_the_one_that_waited_longest() {
+    let desk = desk_limited(Limits {
+        connections: 2,
+        ..Limits::default()
+    });
+    let request = format!("GET /x HTTP/1.1\r\nHost: 127.0.0.1:{}\r\n\r\n", desk.port);
+    let answers = |stream: &mut TcpStream| {
+        stream.write_all(request.as_bytes()).unwrap();
+        answered_length(&mut io::BufReader::new(stream))
+    };
+    let connected = || TcpStream::connect(("127.0.0.1", desk.port)).unwrap();
+    let (mut first, mut second) = (connected(), connected());
+    answers(&mut first);
+    answers(&mut second);
+    let mut third = connected();
+    assert_ne!(answers(&mut third), 0);
+    assert_eq!(first.read(&mut [0]).unwrap(), 0, "it is hung up on");
+    assert_ne!(answers(&mut second), 0);
+    assert_ne!(answers(&mut third), 0);
+}
+
+/// Sends `count` broken requests, and checks that each is answered and none
+/// failed inside, which answers 500, and that agents can still sign in.
+fn broken_requests(seed: u64, count: usize) {
+    let mut random = Random::seeded(seed);
+    let desk = desk();
+    let token = desk.signed_in();
+    let started = desk.mcp(&token, None, &initialize());
+    let session = started.headers["mcp-session-id"].clone();
+    let (_, query, page) = desk.authorizing();
+    let bearer = format!("Bearer {token}");
+    let signed_in = [
+        ("Authorization", bearer.as_str()),
+        ("Content-Type", "application/json"),
+        ("Accept", "application/json, text/event-stream"),
+        ("Mcp-Session-Id", session.as_str()),
+    ];
+    let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "list_windows", "arguments": {}}});
+    let register = json!({"client_name": "Claude", "redirect_uris": [BACK]});
+    let whole = [
+        desk.request("POST", "/register", &[], &register.to_string()),
+        desk.request("GET", &format!("/authorize?{query}"), &[], ""),
+        desk.request("GET", &Desk::again(&page), &[], ""),
+        desk.request(
+            "POST",
+            "/token",
+            &[],
+            "grant_type=refresh_token&client_id=a&refresh_token=b",
+        ),
+        desk.request("POST", "/mcp", &signed_in, &initialize().to_string()),
+        desk.request("POST", "/mcp", &signed_in, &call.to_string()),
+        desk.request("DELETE", "/mcp", &signed_in[..2], ""),
+        desk.request("GET", "/.well-known/oauth-authorization-server", &[], ""),
+    ];
+    for at in 0..count {
+        let request = &whole[random.below(whole.len())];
+        let sent = damaged(&mut random, request.as_bytes());
+        let answer = sent_as_it_is(&desk, &sent);
+        let nothing = sent.iter().all(|byte| b"\r\n".contains(byte));
+        assert!(
+            nothing || (answer.starts_with(b"HTTP/1.1 ") && !answer.starts_with(b"HTTP/1.1 500")),
+            "seed {seed}, request {at}: {}",
+            String::from_utf8_lossy(&sent)
+        );
+    }
+    // The desk asks about one sign-in at a time.
+    for (_, _, _, answer) in desk.asked.lock().unwrap().iter() {
+        answer.give(Said::Declined);
+    }
+    desk.signed_in();
+}
+
+#[test]
+fn broken_requests_are_answered_or_refused() {
+    broken_requests(number("SEED", 1), 300);
+}
+
+/// Hours of it, by hand: `RUNS=1000 cargo test … -- --ignored`.
+#[test]
+#[ignore = "long; run by hand"]
+fn broken_requests_are_answered_or_refused_for_hours() {
+    each_seed(|seed| broken_requests(seed, 5000));
 }

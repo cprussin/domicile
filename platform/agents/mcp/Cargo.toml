@@ -18,7 +18,7 @@ domicile-xdg = { path = "../../system/xdg" }
 # Images in results; base64url in OAuth and ACME.
 base64.workspace = true
 ed25519-dalek = { version = "3", default-features = false }
-# No-delay and keepalive on the sockets agents reach.
+# Keepalive on the sockets agents reach.
 libc.workspace = true
 # Certificates from ACME, and TLS for agents on the web, through the relay.
 rcgen = "0.14"
@@ -35,8 +35,6 @@ serde_json.workspace = true
 tempfile.workspace = true
 # PKCE challenges and refresh token hashes, for `domicile mcp --http`.
 sha2 = "0.11"
-# `domicile mcp --http`. Blocking, as the rest of `domicile` is.
-tiny_http = "0.12"
 # ACME's HTTPS, from the desk.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 # The authorities the desk trusts to name the relay, as ureq does for ACME.
