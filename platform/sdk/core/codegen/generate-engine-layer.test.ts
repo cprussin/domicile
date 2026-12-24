@@ -81,22 +81,22 @@ describe("engineLayer", () => {
   });
 
   it("refuses a layer that reads a file outside its tree", async () => {
-    const outside = join(tmpdir(), `engine-layer-outside-${process.pid}.txt`);
+    // In a folder of its own: Bun can miss a file in one that other programs
+    // are changing, such as the temporary folder itself.
+    const elsewhere = mkdtempSync(join(tmpdir(), "engine-layer-outside-"));
+    roots.push(elsewhere);
+    const outside = join(elsewhere, "secret.txt");
     writeFileSync(outside, "secret");
-    try {
-      await expect(
-        make(
-          tree({
-            "layer.ts": [
-              `import text from ${JSON.stringify(outside)} with { type: "text" };`,
-              "export const desktop = text;",
-              "export const appDesktop = 1;",
-            ].join("\n"),
-          }),
-        ),
-      ).rejects.toThrow("outside");
-    } finally {
-      rmSync(outside, { force: true });
-    }
+    await expect(
+      make(
+        tree({
+          "layer.ts": [
+            `import text from ${JSON.stringify(outside)} with { type: "text" };`,
+            "export const desktop = text;",
+            "export const appDesktop = 1;",
+          ].join("\n"),
+        }),
+      ),
+    ).rejects.toThrow("outside");
   });
 });
