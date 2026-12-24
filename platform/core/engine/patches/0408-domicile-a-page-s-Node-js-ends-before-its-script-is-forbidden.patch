@@ -79,7 +79,7 @@ index dc57522..557439b 100644
  
    // The main frame scrolled.
 diff --git a/third_party/blink/renderer/core/frame/local_frame.cc b/third_party/blink/renderer/core/frame/local_frame.cc
-index 6badc41..f37c60f 100644
+index 3b43198..fe5d300 100644
 --- a/third_party/blink/renderer/core/frame/local_frame.cc
 +++ b/third_party/blink/renderer/core/frame/local_frame.cc
 @@ -918,6 +918,17 @@ bool LocalFrame::DetachImpl(FrameDetachType type) {
