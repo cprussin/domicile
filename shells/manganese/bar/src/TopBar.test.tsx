@@ -28,6 +28,20 @@ describe("TopBar", () => {
       expect(document.body).toHaveFocus();
     });
 
+    it.each(["MouseMiddle", "MouseRight"])(
+      "leaves a button pressed with %s",
+      async (key) => {
+        render(item(<Button>2</Button>));
+
+        await userEvent.pointer({
+          keys: `[${key}]`,
+          target: screen.getByRole("button", { name: "2" }),
+        });
+
+        expect(document.body).toHaveFocus();
+      },
+    );
+
     it("stays in the panel a button opens, then goes with it", async () => {
       render(item(<Popover trigger={<Button>Sound</Button>}>Volume</Popover>));
 

@@ -36,9 +36,10 @@ export const PopoverContainer = createContext<HTMLElement | undefined>(
 );
 
 /**
- * Whether popovers inside give focus back to their trigger as they close.
- * Without, focus goes to nothing, for a bar whose windows take it from there.
- * A popover's own panel starts over: one inside it gives focus back.
+ * Whether popovers inside give focus back to their trigger as they close, and
+ * context menus to what had it. Without, focus goes to nothing, for a bar
+ * whose windows take it from there. A popover's own panel starts over: one
+ * inside it gives focus back.
  */
 export const PopoverReturnsFocus = createContext(true);
 

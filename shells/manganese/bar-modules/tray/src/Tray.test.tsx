@@ -244,6 +244,16 @@ describe("Tray", () => {
       expect(clicked).toStrictEqual([counter.id]);
     });
 
+    it("leaves the focus on nothing, as a click on the bar does", () => {
+      renderTray({});
+      button("Counter").focus();
+
+      drag("Counter", "Syncthing");
+      fireEvent.pointerUp(document, { pointerId: 1 });
+
+      expect(document.body).toHaveFocus();
+    });
+
     it("leaves the menu's button working after a drag", () => {
       const pressed: string[] = [];
       renderTray({

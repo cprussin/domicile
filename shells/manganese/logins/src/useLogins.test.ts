@@ -42,10 +42,13 @@ const desk = ({
   active,
   commands = [],
   form = Some({ password: "p", username: "u" }),
+  read = () => Promise.resolve(),
 }: {
   active: Window | undefined;
   commands?: readonly ExtensionCommands[];
   form?: Option<LoginForm>;
+  /** Settles once app `id`'s form has been looked for. */
+  read?: (id: string) => Promise<void>;
 }) => {
   const filled: FilledLogin[] = [];
   const fake = new FakeDesktop();
@@ -54,7 +57,10 @@ const desk = ({
     filled.push(login);
     return Ok("set" as const);
   });
-  fake.answer("windows.loginForm", () => Ok(form));
+  fake.answer("windows.loginForm", async (id) => {
+    await read(id);
+    return Ok(form);
+  });
   const { domicile } = fake;
   const { apps, dbus } = fakeDesktop({}, undefined, undefined, {
     installed: [installedApp("org.gnome.Geary.desktop", "Geary")],
@@ -75,9 +81,7 @@ const desk = ({
     press: async () => {
       await act(async () => {
         result.current.toggle();
-        await new Promise((resolve) => {
-          setTimeout(resolve, 0);
-        });
+        await settled();
       });
     },
     ran: () => fake.calls.filter(([name]) => name === "extensions.runCommand"),
@@ -86,6 +90,12 @@ const desk = ({
     said,
   };
 };
+
+/** Lets what was started settle. */
+const settled = () =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -179,6 +189,43 @@ describe(useLogins, () => {
     await press();
 
     expect(result.current.asking).toBeUndefined();
+  });
+
+  it("is called off by a second press while the form is looked for", async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const { press, result, said } = desk({
+      active: GEARY,
+      read: () => promise,
+    });
+    await press();
+    await press();
+    await act(async () => {
+      resolve();
+      await settled();
+    });
+
+    expect(result.current.asking).toBeUndefined();
+    expect(said).toEqual([]);
+  });
+
+  it("stays on the window asked for last when an older one's form is found late", async () => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const { press, rerender, result } = desk({
+      active: GEARY,
+      read: (id) => (id === "7" ? promise : Promise.resolve()),
+    });
+    await press();
+    rerender({ active: OTHER, locked: false });
+    await press();
+    const asked = result.current.asking;
+    expect(asked?.window).toBe(OTHER.id);
+
+    await act(async () => {
+      resolve();
+      await settled();
+    });
+
+    expect(result.current.asking).toBe(asked);
   });
 
   it("is called off when another window takes the keyboard, or the desktop locks", async () => {
