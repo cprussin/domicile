@@ -72,6 +72,7 @@ const sharing = (host: FakeHost, engine = new FakeDesktop()) => ({
       throw new Error("the bar forgets no agents");
     },
   }),
+  session: engine.domicile.session,
 });
 
 const ZOOM = {

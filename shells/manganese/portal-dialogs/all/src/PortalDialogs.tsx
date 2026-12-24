@@ -43,9 +43,11 @@ import {
   DialogOrigin,
   PinnedDialog,
 } from "@domicile-desktop/sdk-component-library/ModalDialog";
+import type { NamingDesktop } from "@domicile-desktop/sdk-component-library/useApps";
 import { useApps } from "@domicile-desktop/sdk-component-library/useApps";
 import { useLeavingRows } from "@domicile-desktop/sdk-component-library/useLeavingRows";
 import { usePortalRequests } from "@domicile-desktop/sdk-react/portals";
+import { useWatch } from "@domicile-desktop/sdk-react/use-watch";
 import type { ComponentType } from "react";
 import { memo, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { askingWindow } from "./asking-window";
@@ -56,7 +58,8 @@ import "./stylesheet";
 
 /** What {@link PortalDialogs} needs of the desktop. */
 export type PortalDialogsDesktop = DialogDesktop &
-  GlobalShortcutsDesktop & {
+  GlobalShortcutsDesktop &
+  NamingDesktop & {
     readonly browser: Pick<Browser, "windows">;
     readonly portals: Pick<
       Portals,
@@ -168,7 +171,7 @@ type Props = {
  * over it so the user can capture it, and an indicator for each session that
  * controls or captures input. The shell's own screen recording gets a toolbar
  * instead, left out of the recording. Requests of a kind it has no dialog for
- * are refused.
+ * are refused. One asked while the desktop is locked waits for the unlock.
  * Inhibitors are not questions, so it leaves them be. It also fires the
  * chords applications hold through the GlobalShortcuts portal. See
  * docs/PORTALS.md.
@@ -218,7 +221,7 @@ export const PortalDialogs = memo(
       }
     }, [requests]);
 
-    const drawn = useMemo(
+    const asked = useMemo(
       () =>
         stacked(
           requests.filter(
@@ -228,6 +231,7 @@ export const PortalDialogs = memo(
         ),
       [claims, requests],
     );
+    const drawn = useHeldByLock(domicile, asked);
     // A dialog stays, closed, until it has animated out. One a cast to a TV
     // answered never showed, so it goes at once, before paint.
     const { onLeft, rows } = useLeavingRows(drawn, idOf, true);
@@ -412,6 +416,29 @@ const otherAppIds = (request: PortalRequest): string[] => {
         !window.browser && window.app !== undefined ? [window.app] : [],
       );
   }
+};
+
+/**
+ * `asked`, less what a lock holds back: while the desktop is locked, only what
+ * was up before stays. A dialog reads the desktop as it opens, which refuses
+ * while locked.
+ */
+const useHeldByLock = <R extends PortalRequest>(
+  { session }: NamingDesktop,
+  asked: readonly R[],
+): readonly R[] => {
+  const locked = useWatch(session, "lockchange", () => session.locked) === true;
+  const [up, setUp] = useState(asked);
+  if (!locked && up !== asked) {
+    setUp(asked);
+  }
+  return useMemo(
+    () =>
+      locked
+        ? asked.filter(({ id }) => up.some((was) => was.id === id))
+        : asked,
+    [asked, locked, up],
+  );
 };
 
 /** Those of requests `R` a dialog answers. */

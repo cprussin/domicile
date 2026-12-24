@@ -4,6 +4,7 @@ import type {
   BrowserWindow,
 } from "@domicile-desktop/sdk/desktop/browser";
 import type { Portals } from "@domicile-desktop/sdk/desktop/portals";
+import type { Session as DesktopSession } from "@domicile-desktop/sdk/desktop/session";
 import type { Capturing } from "@domicile-desktop/sdk/portal";
 import {
   Captured,
@@ -27,12 +28,13 @@ import { css } from "../styled-system/css";
 import { center, flex, hstack } from "../styled-system/patterns";
 
 /**
- * What the indicator reads: captures, the browser windows pages share, and
- * applications' desktop entries.
+ * What the indicator reads: captures, the browser windows pages share,
+ * applications' desktop entries and when the desktop is locked.
  */
 export type SharingDesktop = AppsDesktop & {
   readonly browser: Pick<Browser, "on" | "stopSharing" | "windows">;
   readonly portals: Pick<Portals, "capturing" | "on" | "stopCapturing">;
+  readonly session: Pick<DesktopSession, "locked" | "on">;
 };
 
 type Props = {
