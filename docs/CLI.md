@@ -79,8 +79,9 @@ shell's source starts at, such as `src/shell.tsx`
   reloads the shell, and windows stay open, as with `load-shell`.
 - The dev server's log, such as each update it sends, prints in this
   terminal.
-- A failed build or a dev server that stops prints why, and the desktop goes
-  back to the shell it replaced.
+- A shell that can't be read prints why, and loads once an edit fixes it.
+- A dev server that fails or stops prints why, and the desktop goes back to
+  the shell it replaced.
 
 ## `domicile open <file|folder|url>`
 

@@ -1209,7 +1209,12 @@ fn developing(
                     entry.display()
                 );
             }
-            Ok(BuilderHeard::Log(said)) => eprintln!("{said}"),
+            Ok(BuilderHeard::Log(said)) => {
+                if terminal {
+                    eprint!("\r\x1b[K");
+                }
+                eprintln!("{said}");
+            }
             Ok(BuilderHeard::Failed(why)) => {
                 return Err(format!("the dev server failed: {why}"));
             }

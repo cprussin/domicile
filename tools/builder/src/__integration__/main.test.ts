@@ -113,13 +113,11 @@ const lastStep = async (args: readonly string[], scratch = tmpdir()) => {
 /** An import of a served module, by its address. */
 const IMPORTED = /(?:from|import)\s*\(?"(\/[^"]+)"/g;
 
-/**
- * Serves `entry` in the sandbox, and reads the module at `address` and each
- * one it imports, as a page does.
- */
-const servedModules = async (entry: string, address: string) => {
-  const directory = dirname(entry);
-  const socket = join(directory, "socket");
+/** Where {@link serving} serves `entry`. */
+const socketOf = (entry: string) => join(dirname(entry), "socket");
+
+/** Starts serving `entry` in the sandbox, and reads the steps it reports. */
+const serving = async (entry: string) => {
   const child = Bun.spawn(
     [
       "bun",
@@ -127,11 +125,11 @@ const servedModules = async (entry: string, address: string) => {
       "--serve",
       entry,
       "--socket",
-      socket,
+      socketOf(entry),
       "--domicile",
       ROOT,
       "--cache",
-      join(directory, "cache"),
+      join(dirname(entry), "cache"),
     ],
     {
       cwd: ROOT,
@@ -139,11 +137,18 @@ const servedModules = async (entry: string, address: string) => {
       stdout: "pipe",
     },
   );
+  return { child, steps: child.stdout.getReader() };
+};
+
+/**
+ * Serves `entry` in the sandbox, and reads the module at `address` and each
+ * one it imports, as a page does.
+ */
+const servedModules = async (entry: string, address: string) => {
+  const { child, steps } = await serving(entry);
   try {
-    expect(await until(child.stdout.getReader(), '"serving"')).toContain(
-      '"serving"',
-    );
-    return await fetchedModules(socket, address);
+    expect(await until(steps, '"serving"')).toContain('"serving"');
+    return await fetchedModules(socketOf(entry), address);
   } finally {
     child.kill();
     await child.exited;
@@ -449,6 +454,41 @@ describe("domicile-builder", () => {
       "/shell.ts",
     );
     expect(modules.get("/shell.ts")).toContain("oak");
+  }, 60_000);
+
+  it.each([
+    ["the entry doesn't parse", "shell.ts", "export const = ;", "shell.ts:1"],
+    ["it imports no file", "shell.ts", 'import "./gone";', "./gone"],
+    ["its vite config doesn't parse", "vite.config.ts", "{", "vite.config.ts:"],
+  ])(
+    "waits for a fix, then serves the shell, when %s",
+    async (_, broken, text, why) => {
+      const entry = await viteShell({ "package.json": "{}", [broken]: text });
+      const { child, steps } = await serving(entry);
+      try {
+        expect(await until(steps, "Waiting for an edit")).toContain(why);
+
+        await writeFile(
+          join(dirname(entry), broken),
+          "export const Shell = () => 1; export default () => ({});",
+        );
+
+        expect(await until(steps, '"serving"')).toContain('"serving"');
+      } finally {
+        child.kill();
+      }
+      expect(await child.exited).toBe(0);
+    },
+    60_000,
+  );
+
+  it("stops cleanly while it waits for a fix", async () => {
+    const { child, steps } = await serving(
+      await viteShell({ "package.json": "{}", "shell.ts": "export const = ;" }),
+    );
+    await until(steps, "Waiting for an edit");
+    child.kill();
+    expect(await child.exited).toBe(0);
   }, 60_000);
 
   it("serves every module of a React shell in the sandbox", async () => {

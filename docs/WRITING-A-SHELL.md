@@ -105,6 +105,8 @@ domicile dev ./my-desktop/src/shell.tsx
   (Fast Refresh).
 - An edit nothing accepts, such as one to the entry itself, reloads the shell.
   Windows stay open.
+- A shell that starts out with a mistake loads once you fix it and save. The
+  terminal says what is wrong, and you keep the shell you had meanwhile.
 - Ctrl-C goes back to the shell you had.
 - Your `vite.config` applies, as in a build. After you change it, run
   `domicile dev` again. `import.meta.hot` works as in
