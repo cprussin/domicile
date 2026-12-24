@@ -1,18 +1,11 @@
 //! What a file's colors mean: turning a page's sRGB into another space, and
 //! the ICC profile that tells programs of it.
 
+use crate::icc::{parametric, text, written, xyz};
+use crate::matrix::{inverted, multiplied, Matrix, SRGB, WHITE};
 use crate::picture::Picture;
 use crate::srgb;
 use crate::wire::ColorSpace;
-
-/// Each space's red, green and blue in XYZ under ICC's light, D50, by rows.
-type Matrix = [[f64; 3]; 3];
-
-const SRGB: Matrix = [
-    [0.436_065_7, 0.385_151_5, 0.143_078_4],
-    [0.222_493_2, 0.716_887_0, 0.060_616_9],
-    [0.013_923_9, 0.097_076_4, 0.714_098_9],
-];
 
 const ADOBE_RGB: Matrix = [
     [0.609_741_2, 0.205_276_5, 0.149_185_2],
@@ -25,9 +18,6 @@ const DISPLAY_P3: Matrix = [
     [0.241_195_7, 0.692_245_5, 0.066_574_1],
     [-0.001_052_9, 0.041_885_4, 0.784_072_9],
 ];
-
-/// D50, which ICC measures colors under.
-const WHITE: [f64; 3] = [0.964_202_9, 1.0, 0.824_905_4];
 
 impl ColorSpace {
     fn matrix(self) -> Matrix {
@@ -105,85 +95,7 @@ pub fn profile(space: ColorSpace, gray: bool) -> Vec<u8> {
         }
     }
 
-    let mut table = length(tags.len()).to_vec();
-    let mut data = Vec::new();
-    let start = 128 + 4 + tags.len() * 12;
-    for (name, value) in &tags {
-        table.extend(*name);
-        table.extend(length(start + data.len()));
-        table.extend(length(value.len()));
-        data.extend(value);
-        data.resize(data.len().next_multiple_of(4), 0);
-    }
-
-    let mut profile = length(start + data.len()).to_vec();
-    profile.extend([0; 4]);
-    // Version 4.3, for a display.
-    profile.extend([4, 0x30, 0, 0]);
-    profile.extend(b"mntr");
-    profile.extend(if gray { b"GRAY" } else { b"RGB " });
-    profile.extend(b"XYZ ");
-    // Made at the start of 2026.
-    profile.extend([0x07, 0xea, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
-    profile.extend(b"acsp");
-    // For no platform, maker or model in particular, and to be read as seen.
-    profile.resize(68, 0);
-    profile.extend(WHITE.iter().flat_map(|value| fixed(*value)));
-    profile.resize(128, 0);
-    profile.extend(table);
-    profile.extend(data);
-    profile
-}
-
-fn length(value: usize) -> [u8; 4] {
-    u32::try_from(value)
-        .expect("a profile is short")
-        .to_be_bytes()
-}
-
-/// ICC's number: 16 bits before the point and 16 after.
-fn fixed(value: f64) -> [u8; 4] {
-    ((value * 65_536.0).round() as i32).to_be_bytes()
-}
-
-fn xyz(values: [f64; 3]) -> Vec<u8> {
-    let mut tag = b"XYZ \0\0\0\0".to_vec();
-    tag.extend(values.iter().flat_map(|value| fixed(*value)));
-    tag
-}
-
-/// A curve by its formula: a power alone, or one with a straight start.
-fn parametric(values: &[f64]) -> Vec<u8> {
-    let kind = if values.len() == 1 { 0 } else { 3 };
-    let mut tag = b"para\0\0\0\0".to_vec();
-    tag.extend([0, kind, 0, 0]);
-    tag.extend(values.iter().flat_map(|value| fixed(*value)));
-    tag
-}
-
-fn text(value: &str) -> Vec<u8> {
-    let mut tag = b"mluc\0\0\0\0".to_vec();
-    tag.extend(length(1));
-    tag.extend(length(12));
-    tag.extend(b"enUS");
-    tag.extend(length(value.len() * 2));
-    tag.extend(length(28));
-    tag.extend(value.encode_utf16().flat_map(u16::to_be_bytes));
-    tag
-}
-
-fn multiplied(a: &Matrix, b: &Matrix) -> Matrix {
-    a.map(|row| std::array::from_fn(|column| (0..3).map(|at| row[at] * b[at][column]).sum()))
-}
-
-fn inverted(m: &Matrix) -> Matrix {
-    let minor = |row: usize, column: usize| {
-        let (r, s) = ((row + 1) % 3, (row + 2) % 3);
-        let (c, d) = ((column + 1) % 3, (column + 2) % 3);
-        m[r][c] * m[s][d] - m[r][d] * m[s][c]
-    };
-    let determinant: f64 = (0..3).map(|column| m[0][column] * minor(0, column)).sum();
-    std::array::from_fn(|row| std::array::from_fn(|column| minor(column, row) / determinant))
+    written(b"mntr", if gray { b"GRAY" } else { b"RGB " }, &tags)
 }
 
 #[cfg(test)]
@@ -213,7 +125,12 @@ mod tests {
             (ColorSpace::Srgb, true),
         ] {
             let made = profile(space, gray);
-            assert_eq!(made[..4], length(made.len()));
+            assert_eq!(
+                made[..4],
+                u32::try_from(made.len())
+                    .expect("it is short")
+                    .to_be_bytes()
+            );
             assert_eq!(&made[36..40], b"acsp");
             assert!(made.len() < 700);
         }

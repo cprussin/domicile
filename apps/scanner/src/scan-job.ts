@@ -108,6 +108,52 @@ export const findBoxes = async (
   }
 };
 
+/** A color card as the scanner sent it. */
+export type ScannedCard = { dpi: number; page: PageFile };
+
+/**
+ * Scans a color card with nothing changed, or gives `undefined` if canceled.
+ * One of film is as small as a slide, so it is scanned finer, and `box` alone.
+ */
+export const scanCard = async (
+  job: Job,
+  box: Box | undefined,
+): Promise<ScannedCard | undefined> => {
+  const { options, service, settings } = job;
+  const film = settings.source === "film";
+  const glass = glassOf(options);
+  const dpi = nearestDetail(options, film ? FILM_CARD_DPI : CARD_DPI);
+  await setUp(
+    {
+      ...job,
+      settings: {
+        ...settings,
+        colors: "color",
+        deep: true,
+        source: film ? "film" : "glass",
+      },
+    },
+    {
+      dpi,
+      preview: false,
+      region:
+        film && box !== undefined && glass !== undefined
+          ? regionFor([box], glass)
+          : undefined,
+    },
+  );
+  try {
+    const page = await scanPage(job);
+    return page === undefined ? undefined : { dpi, page };
+  } finally {
+    await service.finish();
+  }
+};
+
+/** Plenty for a card's colors, each about a quarter inch or, on film, less. */
+const CARD_DPI = 200;
+const FILM_CARD_DPI = 1200;
+
 export type ScanJob = Job & {
   /** What to scan, or none to find it on the scan. */
   boxes: readonly Box[];

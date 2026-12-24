@@ -35,6 +35,30 @@ export const areaSchema = z.object({
   y: z.number(),
 });
 
+/** One color of a card, in sRGB: `#` and six hex digits each. */
+export const cardColorSchema = z.object({
+  after: z.string(),
+  before: z.string(),
+  column: z.number().int().min(0).max(4_294_967_295),
+  known: z.string(),
+  row: z
+    .number()
+    .int()
+    .min(0)
+    .max(4_294_967_295)
+    .nullish()
+    .transform((value) => value ?? undefined),
+});
+
+/**
+ * How far a scan's colors are from a card's, by CIEDE2000: 1 is about the
+ * least a person can see.
+ */
+export const cardDifferenceSchema = z.object({
+  largest: z.number(),
+  usual: z.number(),
+});
+
 /** A scanner SANE found. */
 export const deviceSchema = z.object({
   kind: z.string(),
@@ -155,6 +179,12 @@ export const textReadSchema = z.enum([
   "no_language",
 ]);
 
+/** A point on a page, in shares of its width and height. */
+export const spotSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+});
+
 /** Why the scanner did not do as asked, as the app words it. */
 export const troubleSchema = z.enum([
   "cover_open",
@@ -166,6 +196,9 @@ export const troubleSchema = z.enum([
   "unsupported",
   "disk_full",
   "folder_closed",
+  "not_a_card_file",
+  "card_amiss",
+  "card_too_bright",
   "other",
 ]);
 
@@ -203,6 +236,29 @@ export const scannerReplySchema = z.union([
     text: textReadSchema,
     turns: turnsSchema,
     type: z.literal("upright"),
+  }),
+  z.object({
+    corners: z
+      .array(spotSchema)
+      .min(4)
+      .max(4)
+      .nullish()
+      .transform((value) => value ?? undefined),
+    type: z.literal("card"),
+  }),
+  z.object({
+    after: cardDifferenceSchema,
+    before: cardDifferenceSchema,
+    colors: z.array(cardColorSchema),
+    type: z.literal("card_measured"),
+  }),
+  z.object({
+    path: z.string(),
+    type: z.literal("profile_made"),
+  }),
+  z.object({
+    paths: z.array(z.string()),
+    type: z.literal("profiles"),
   }),
   z.object({
     pages: z.array(addedPageSchema),

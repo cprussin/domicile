@@ -6,6 +6,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { css } from "../styled-system/css";
 import { flex, grid } from "../styled-system/patterns";
 import type { Point } from "./boxes";
+import { ColorCard } from "./ColorCard";
 import { scanCommand } from "./command";
 import { deviceTitle } from "./device";
 import { glassOf, sourcesOf } from "./driver";
@@ -29,8 +30,10 @@ import type { Device, ScannerOption, ScannerService } from "./scanner-service";
 import { PLAIN_LEVELS } from "./settings";
 import type { Color } from "./tone-picker";
 import { pickedLevels } from "./tone-picker";
+import { useColorCard } from "./useColorCard";
 import { findHeading, useKeptFocus } from "./useKeptFocus";
 import { previewRecipe, usePreviewPictures } from "./usePreviewPictures";
+import { useProfiles } from "./useProfiles";
 import type { Busy, ScanSession } from "./useScanSession";
 import { BusyKind } from "./useScanSession";
 
@@ -49,6 +52,8 @@ type Props = {
   readColor: (bytes: Uint8Array, spot: Point) => Promise<Color>;
   /** Asks for a color profile: its path, or `undefined` if canceled. */
   chooseProfile: () => Promise<string | undefined>;
+  /** Asks for a color card's data file, likewise. */
+  chooseCardData: () => Promise<string | undefined>;
   copy: (text: string) => Promise<void>;
   ownPresets: readonly Preset[];
   onOwnPresets: (presets: Preset[]) => void;
@@ -62,6 +67,7 @@ type Props = {
 
 /** Ready to scan: what to scan, the glass, and how to scan it. */
 export const ScanView = ({
+  chooseCardData,
   chooseProfile,
   copy,
   device,
@@ -103,6 +109,19 @@ export const ScanView = ({
     () => [...presetsFor(options), ...ownPresets],
     [options, ownPresets],
   );
+  const profiles = useProfiles(service, fail);
+  const [matching, setMatching] = useState(false);
+  const card = useColorCard({
+    chooseCardData,
+    onFailure: fail,
+    onMade: (profile) => {
+      profiles.look();
+      setMatching(false);
+      session.change({ profile });
+    },
+    scanCard: session.scanCard,
+    service,
+  });
   const rows = [
     ...optionRows({
       change: session.change,
@@ -118,8 +137,13 @@ export const ScanView = ({
           },
         );
       },
+      matchCard: () => {
+        session.dismiss();
+        setMatching(true);
+      },
       options,
       press: session.press,
+      profiles: profiles.paths,
       setDriver: session.setDriver,
       setDriverAutomatic: session.setDriverAutomatic,
       settings,
@@ -222,7 +246,7 @@ export const ScanView = ({
             />
           )}
         </header>
-        {session.failure !== undefined && (
+        {session.failure !== undefined && !matching && (
           <FailureNotice
             failure={session.failure}
             onDismiss={session.dismiss}
@@ -365,6 +389,19 @@ export const ScanView = ({
           {scanLabel(busy, { boxes: boxes.length, fed, pageCount })}
         </Button>
       </footer>
+      <ColorCard
+        card={card}
+        failure={session.failure}
+        files={files}
+        onClose={() => {
+          session.cancel();
+          card.leave();
+          setMatching(false);
+        }}
+        onDismiss={session.dismiss}
+        open={matching}
+        suggestedName={`${deviceTitle(device)}, color card`}
+      />
     </div>
   );
 };

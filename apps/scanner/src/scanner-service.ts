@@ -7,10 +7,13 @@ import {
   framedClient,
   RefusedError,
 } from "@domicile-desktop/app-host-client/framed-client";
-import type { z } from "zod";
+import { z } from "zod";
 
+import type { Corners } from "./card-grid";
 import type {
   areaSchema,
+  cardColorSchema,
+  cardDifferenceSchema,
   deviceSchema,
   histogramSchema,
   pageSchema,
@@ -19,7 +22,11 @@ import type {
   textReadSchema,
   troubleSchema,
 } from "./scanner-wire-schemas";
-import { scannerEventSchema, scannerReplySchema } from "./scanner-wire-schemas";
+import {
+  scannerEventSchema,
+  scannerReplySchema,
+  spotSchema,
+} from "./scanner-wire-schemas";
 import type {
   Clash,
   FileToSave,
@@ -81,6 +88,22 @@ export type Prepared = {
   text: z.output<typeof textReadSchema>;
 };
 
+/** How a card's colors came out, and would by a profile made from it. */
+export type CardMeasured = {
+  after: z.output<typeof cardDifferenceSchema>;
+  before: z.output<typeof cardDifferenceSchema>;
+  colors: readonly z.output<typeof cardColorSchema>[];
+};
+
+/** A scanned color card. */
+export type CardOnPage = {
+  corners: Corners;
+  /** The path of its maker's data file. */
+  data: string;
+  /** The page's path. */
+  from: string;
+};
+
 export type SavedFile = z.output<typeof savedFileSchema>;
 
 /** What a save came to. */
@@ -132,6 +155,13 @@ export type ScannerService = {
   findThings: (from: string, dpi: number) => Promise<FoundArea[]>;
   /** How to turn a page so its text is upright. Takes about a second. */
   findUpright: (from: string, dpi: number) => Promise<Turns>;
+  /** Where a color card is on a page, or `undefined` when none shows. */
+  findCard: (from: string, data: string) => Promise<Corners | undefined>;
+  measureCard: (card: CardOnPage) => Promise<CardMeasured>;
+  /** Makes the scanner's color profile from a card and gives its path. */
+  makeProfile: (card: CardOnPage & { name: string }) => Promise<string>;
+  /** The paths of the profiles made from cards. */
+  profiles: () => Promise<readonly string[]>;
   /** The pages of a picture or PDF the user has. */
   add: (path: string) => Promise<AddedPage[]>;
   /** A page of blank paper, this many pixels a side. */
@@ -195,6 +225,10 @@ export const spawnedScannerService = (spawn: Spawn): ScannerService => {
     develop: async (from, recipe, longest) =>
       ask({ from, longest, recipe, type: "develop" }, "developed"),
     devices: async () => (await ask({ type: "devices" }, "devices")).devices,
+    findCard: async (from, data) => {
+      const { corners } = await ask({ data, from, type: "find_card" }, "card");
+      return corners === undefined ? undefined : cornersSchema.parse(corners);
+    },
     findThings: async (from, dpi) =>
       (await ask({ dpi, from, type: "find_things" }, "things")).areas,
     findUpright: async (from, dpi) => {
@@ -210,6 +244,10 @@ export const spawnedScannerService = (spawn: Spawn): ScannerService => {
     finish: async () => {
       await ask({ type: "finish" }, "done");
     },
+    makeProfile: async (card) =>
+      (await ask({ ...card, type: "make_profile" }, "profile_made")).path,
+    measureCard: async (card) =>
+      ask({ ...card, type: "measure_card" }, "card_measured"),
     open: (device) => options({ device, type: "open" }),
     prepare: async (page, making) => {
       const prepared = await ask({ making, page, type: "prepare" }, "prepared");
@@ -221,6 +259,7 @@ export const spawnedScannerService = (spawn: Spawn): ScannerService => {
       };
     },
     press: (option) => options({ option, type: "press" }),
+    profiles: async () => (await ask({ type: "profiles" }, "profiles")).paths,
     refresh: () => options({ type: "refresh" }),
     remove: async (pages) => {
       await ask({ pages, type: "remove" }, "done");
@@ -259,6 +298,8 @@ export const troubleOf = (error: unknown): Trouble | undefined => {
     return undefined;
   }
 };
+
+const cornersSchema = z.tuple([spotSchema, spotSchema, spotSchema, spotSchema]);
 
 const saved = (reply: { type: string }): Saved => {
   const parsed = scannerReplySchema.parse(reply);

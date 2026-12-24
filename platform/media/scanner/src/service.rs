@@ -10,6 +10,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use thiserror::Error;
 
 use crate::adding::{self, BadFile};
+use crate::card::{self, BadCard};
 use crate::folder::{Folder, FolderError};
 use crate::picture::{develop, things, BadPicture, Picture};
 use crate::raster::{BadPage, Frame, Raster, Samples};
@@ -87,6 +88,8 @@ enum ServiceError {
     #[error(transparent)]
     Added(#[from] BadFile),
     #[error(transparent)]
+    Card(#[from] BadCard),
+    #[error(transparent)]
     Save(#[from] SaveError),
     #[error(transparent)]
     Reading(#[from] BadReading),
@@ -103,6 +106,7 @@ impl ServiceError {
         match self {
             Self::Sane(why) => why.trouble(),
             Self::Save(why) => why.trouble(),
+            Self::Card(why) => why.trouble(),
             Self::NoneOpen
             | Self::Added(_)
             | Self::Page(_)
@@ -234,6 +238,35 @@ impl Service {
                 let (text, turns) = upright(&read(&from)?, dpi)?;
                 Ok(ScannerReply::Upright { turns, text })
             }
+            ScannerRequest::FindCard { from, data } => Ok(ScannerReply::Card {
+                corners: card::found(&read(&from)?, &card::known_colors(&data)?),
+            }),
+            ScannerRequest::MeasureCard {
+                from,
+                data,
+                corners,
+            } => {
+                let card = card::measured(&read(&from)?, &card::known_colors(&data)?, &corners)?;
+                Ok(ScannerReply::CardMeasured {
+                    colors: card.colors,
+                    before: card.before,
+                    after: card.after,
+                })
+            }
+            ScannerRequest::MakeProfile {
+                from,
+                data,
+                corners,
+                name,
+            } => {
+                let card = card::measured(&read(&from)?, &card::known_colors(&data)?, &corners)?;
+                Ok(ScannerReply::ProfileMade {
+                    path: self.folder.add_profile(&name, &card.profile(&name))?,
+                })
+            }
+            ScannerRequest::Profiles => Ok(ScannerReply::Profiles {
+                paths: self.folder.profiles()?,
+            }),
             ScannerRequest::Refresh => self.options(),
             ScannerRequest::Add { path } => self.add(&path),
             ScannerRequest::Blank { width, height, dpi } => {

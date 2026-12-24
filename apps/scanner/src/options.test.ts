@@ -10,8 +10,10 @@ import { DOCUMENT } from "./settings";
 const context = (over: Partial<Context> = {}): Context => ({
   change: mock(),
   chooseProfile: mock(),
+  matchCard: mock(),
   options: testScanner(),
   press: mock(),
+  profiles: [],
   setDriver: mock(),
   setDriverAutomatic: mock(),
   settings: DOCUMENT,
@@ -84,7 +86,7 @@ describe(optionRows, () => {
     }
     expect(control.choices.map(({ label }) => label)).toEqual([
       "Built in",
-      "ET-3760.icc",
+      "ET-3760",
       "Choose a file…",
     ]);
     control.onChange("choose");

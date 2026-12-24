@@ -50,6 +50,28 @@ pub enum ScannerRequest {
     FindThings { from: PathBuf, dpi: f64 },
     /// Finds which way is up on the page at `from`, by its text.
     FindUpright { from: PathBuf, dpi: f64 },
+    /// Looks for an IT8 color card on the page at `from`, whose maker's data
+    /// file is at `data`.
+    FindCard { from: PathBuf, data: PathBuf },
+    /// Measures the card on the page at `from`, as a profile made from it
+    /// would put it right. `corners` go round the card's frame,
+    /// gray strip included, clockwise from the corner by its first color.
+    MeasureCard {
+        from: PathBuf,
+        data: PathBuf,
+        corners: [Spot; 4],
+    },
+    /// Makes the scanner's color profile from the card, as
+    /// [`ScannerRequest::MeasureCard`] measures it. It takes the place of one
+    /// made with the same name.
+    MakeProfile {
+        from: PathBuf,
+        data: PathBuf,
+        corners: [Spot; 4],
+        name: String,
+    },
+    /// Lists the color profiles made from cards.
+    Profiles,
     /// Reads the open scanner's options again, as its own buttons are among
     /// them.
     Refresh,
@@ -105,6 +127,23 @@ pub enum ScannerReply {
     Upright {
         turns: Turns,
         text: TextRead,
+    },
+    /// The card's corners as [`ScannerRequest::MeasureCard`] takes them, or
+    /// `None` when no card shows.
+    Card {
+        corners: Option<[Spot; 4]>,
+    },
+    CardMeasured {
+        colors: Vec<CardColor>,
+        before: CardDifference,
+        after: CardDifference,
+    },
+    ProfileMade {
+        path: PathBuf,
+    },
+    /// In order of their names.
+    Profiles {
+        paths: Vec<PathBuf>,
     },
     /// The file's pages, in order, or the blank one.
     Added {
@@ -472,6 +511,36 @@ pub struct Area {
     pub angle: f64,
 }
 
+/// A point on a page, in shares of its width and height.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
+pub struct Spot {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// One color of a card, in sRGB: `#` and six hex digits each.
+#[derive(Clone, Debug, JsonSchema, PartialEq, Serialize)]
+pub struct CardColor {
+    /// Its row, from 0. The grays under the rows have none.
+    pub row: Option<u32>,
+    pub column: u32,
+    /// As its maker measured it.
+    pub known: String,
+    /// As the scanner sent it.
+    pub before: String,
+    /// As the profile puts it right.
+    pub after: String,
+}
+
+/// How far a scan's colors are from a card's, by CIEDE2000: 1 is about the
+/// least a person can see.
+#[derive(Clone, Copy, Debug, JsonSchema, PartialEq, Serialize)]
+pub struct CardDifference {
+    /// The mean.
+    pub usual: f64,
+    pub largest: f64,
+}
+
 /// Quarter turns clockwise.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -590,6 +659,12 @@ pub enum Trouble {
     DiskFull,
     /// This user may not save in the folder.
     FolderClosed,
+    /// The file does not list a color card's colors.
+    NotACardFile,
+    /// The scan does not show the card where its corners are.
+    CardAmiss,
+    /// The scan is too bright to tell the card's light colors apart.
+    CardTooBright,
     /// Anything else.
     Other,
 }

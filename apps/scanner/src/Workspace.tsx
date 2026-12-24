@@ -16,7 +16,13 @@ import { BusyKind, useScanSession } from "./useScanSession";
 
 type Props = Omit<
   ComponentProps<typeof ScanView>,
-  "chooseProfile" | "copy" | "onArrange" | "onScan" | "pageCount" | "session"
+  | "chooseCardData"
+  | "chooseProfile"
+  | "copy"
+  | "onArrange"
+  | "onScan"
+  | "pageCount"
+  | "session"
 > &
   Pick<
     ComponentProps<typeof ArrangeView>,
@@ -136,6 +142,7 @@ export const Workspace = ({
   ) : (
     <ScanView
       {...scan}
+      chooseCardData={chooser.openCardData}
       chooseProfile={chooser.openProfile}
       copy={desk.copyText}
       onArrange={() => {

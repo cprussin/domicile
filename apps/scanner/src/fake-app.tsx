@@ -33,6 +33,9 @@ export const fakeChooser = () => ({
   open: mock(
     async (): Promise<readonly string[] | undefined> => ["/home/me/letter.pdf"],
   ),
+  openCardData: mock(
+    async (): Promise<string | undefined> => "/home/me/R190808.txt",
+  ),
   openProfile: mock(
     async (): Promise<string | undefined> => "/home/me/ET-3760.icc",
   ),

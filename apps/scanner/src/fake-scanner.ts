@@ -49,6 +49,14 @@ const NOTHING = {
   red: Array.from({ length: 256 }, () => 0),
 };
 
+/** A card in the middle of the glass. */
+const CARD_CORNERS = [
+  { x: 0.2, y: 0.2 },
+  { x: 0.8, y: 0.2 },
+  { x: 0.8, y: 0.6 },
+  { x: 0.2, y: 0.6 },
+] as const;
+
 /**
  * A service with one scanner and one page on its glass. A set option holds
  * its value, and every page it is asked for gets a path of its own.
@@ -79,11 +87,26 @@ export const fakeService = (
         vendor: "Epson",
       },
     ]),
+    findCard: mock(async () => CARD_CORNERS),
     findThings: mock(async () => [
       { angle: 2, height: 0.5, width: 0.5, x: 0.1, y: 0.1 },
     ]),
     findUpright: mock(async () => "none" as const),
     finish: mock(async () => undefined),
+    makeProfile: mock(async ({ name }) => `/profiles/${name}.icc`),
+    measureCard: mock(async () => ({
+      after: { largest: 3.2, usual: 0.8 },
+      before: { largest: 21.4, usual: 8.1 },
+      colors: [
+        {
+          after: "#808080",
+          before: "#707060",
+          column: 3,
+          known: "#808081",
+          row: undefined,
+        },
+      ],
+    })),
     open: mock(async () => options),
     prepare: mock(async () => ({
       bytes: 100_000,
@@ -92,6 +115,7 @@ export const fakeService = (
       text: "read" as const,
     })),
     press: mock(async () => options),
+    profiles: mock(async () => []),
     refresh: mock(async () => options),
     remove: mock(async () => undefined),
     save: mock(async (files: readonly FileToSave[]) =>

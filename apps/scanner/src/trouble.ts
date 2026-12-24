@@ -42,6 +42,14 @@ const WORDS: Record<
     hint: "Another app may be using it. Close that app, then try again.",
     title: "The scanner is busy",
   },
+  card_amiss: {
+    hint: "Drag the corners until each box sits inside one color, and check that the data file is this card's.",
+    title: "The card's colors aren't in the boxes",
+  },
+  card_too_bright: {
+    hint: "Turn off automatic exposure in the driver's options, then scan the card again.",
+    title: "The scan is too bright to measure",
+  },
   cover_open: {
     hint: "Close it, then try again.",
     title: "The scanner's cover is open",
@@ -61,6 +69,10 @@ const WORDS: Record<
   no_sane: {
     hint: "Install SANE, the scanner drivers, from your system's packages.",
     title: "Scanning isn't set up on this computer",
+  },
+  not_a_card_file: {
+    hint: "Choose the text file that came with your IT8 card, or from its maker's site.",
+    title: "That file doesn't list a card's colors",
   },
   unreachable: {
     hint: "Check that it is on and connected, then try again.",

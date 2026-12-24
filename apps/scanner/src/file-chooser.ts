@@ -10,6 +10,8 @@ export type FileChooser = {
   open: () => Promise<readonly string[] | undefined>;
   /** A color profile, or `undefined` if the user cancels. */
   openProfile: () => Promise<string | undefined>;
+  /** A color card's data file, or `undefined` if the user cancels. */
+  openCardData: () => Promise<string | undefined>;
   /** Where to save one file, or `undefined` if the user cancels. */
   saveOne: (wanted: {
     folder?: string | undefined;
@@ -64,6 +66,26 @@ export const portalFileChooser = (dbus: Pick<Dbus, "call">): FileChooser => {
         ]),
         multiple: variant("b", true),
       }),
+    openCardData: async () => {
+      const paths = await ask(
+        "OpenFile",
+        "Choose the card's data file",
+        undefined,
+        {
+          filters: variant("a(sa(us))", [
+            [
+              "Card data",
+              ["*.txt", "*.it8", "*.q60", "*.cie", "*.cgats"].map((name) => [
+                GLOB,
+                name,
+              ]),
+            ],
+            ["All files", [[GLOB, "*"]]],
+          ]),
+        },
+      );
+      return paths?.[0];
+    },
     openProfile: async () => {
       const paths = await ask("OpenFile", "Choose a color profile", undefined, {
         filters: variant("a(sa(us))", [
