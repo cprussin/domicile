@@ -478,7 +478,8 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                     .shell
                     .as_deref()
                     .map(|path| file(path, host))
-                    .transpose()?,
+                    .transpose()?
+                    .filter(|shell| shell.text.len() <= WRITTEN_BY_HAND),
                 options: files
                     .options
                     .as_deref()
@@ -826,6 +827,11 @@ fn file(path: &Path, host: &Host) -> Result<HostFile, String> {
         writable: (host.writable)(path),
     })
 }
+
+/// The most bytes in a shell someone writes by hand. A larger one is a build's
+/// output, such as manganese's 7 MB bundle: nothing to edit, and Settings would
+/// read all of it on every change.
+const WRITTEN_BY_HAND: usize = 1024 * 1024;
 
 /// What a config starts as, for a desktop with none: the defaults.
 const NEW_CONFIG: &str = "{}\n";

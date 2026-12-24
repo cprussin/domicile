@@ -69,7 +69,7 @@ export const CodeGroup = ({
             content: editor(
               "shell",
               files.shell,
-              "This desktop's shell is a package, which has no file to edit here.",
+              "This desktop's shell comes already built, with no file to edit here.",
             ),
             label: "Shell",
             value: "shell",
