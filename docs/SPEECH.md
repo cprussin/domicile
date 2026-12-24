@@ -80,6 +80,10 @@ It writes a JSON object a line to stdout:
 
 It exits with 0, or with 1 and why on stderr.
 
+`domicile-voice --call` is the sound of a call instead: it plays stdin, and
+writes what the microphone hears to stdout, without what the speakers play.
+Both are raw: mono, 16-bit little-endian, 24 kHz. It ends with stdin.
+
 ## `domicile-speech-model`
 
 Downloads what is missing and exits with 0 once the model is here: the one

@@ -13,6 +13,11 @@ const HALF_HOURS = Array.from(
  */
 export const options = defineOptions({
   assistant: onPage("assistant", {
+    // Hands-free is then a call, which takes an OpenAI API key.
+    liveVoice: option.toggle(
+      "Live voice when hands-free (sends your voice to OpenAI)",
+      false,
+    ),
     // `recommended` is the ChatGPT plan's, or the first API key's.
     model: option.choice(
       "Model",

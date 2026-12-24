@@ -26,6 +26,7 @@ const said = (state: Partial<AssistantState>): Service =>
   Service.Running({
     account: AssistantAccount.SignedIn(undefined),
     ask: undefined,
+    call: undefined,
     entries: [],
     failure: undefined,
     keys: [],
@@ -39,6 +40,7 @@ const drawn = (first: Partial<AssistingState>) => {
   const listeners = new Set<() => void>();
   const at: { state: AssistingState } = {
     state: {
+      calling: false,
       draft: "",
       handsFree: false,
       notice: undefined,
@@ -225,6 +227,27 @@ describe(Assistant, () => {
     expect(screen.queryByText("It rains.")).toBeNull();
     await press("Stop listening");
     expect(asked).toEqual(["back"]);
+  });
+
+  it("says who hears the user on a call", () => {
+    const { enter } = drawn({
+      calling: true,
+      handsFree: true,
+      talk: Talk.Starting(),
+      typing: false,
+    });
+    expect(screen.getByRole("heading", { name: "Calling" })).toBeVisible();
+    enter({ talk: Talk.Listening(ListensUntil.Pause, [], "And tom") });
+    expect(screen.getByRole("heading", { name: "Listening" })).toBeVisible();
+    expect(screen.getByText("And tom")).toBeInTheDocument();
+    expect(screen.getByText("Heard by OpenAI")).toBeInTheDocument();
+    expect(screen.queryByText("Heard on this computer")).toBeNull();
+  });
+
+  it("leads to Settings for the key a call takes", async () => {
+    const { asked } = drawn({ notice: Notice.NoKeyToCall() });
+    await press("Open Settings");
+    expect(asked).toEqual(["open settings"]);
   });
 
   it("shows what it does and where, and stops", async () => {

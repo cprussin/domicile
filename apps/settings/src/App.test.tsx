@@ -3859,6 +3859,29 @@ describe(App, () => {
       });
     });
 
+    it("sets up live voice with an OpenAI key", async () => {
+      const { host, user } = await renderApp("Assistant", {
+        assistant: {
+          account: { email: undefined, kind: "signed-in" },
+          keys: [],
+        },
+      });
+      await user.click(
+        await screen.findByRole("button", { name: "Set up live voice" }),
+      );
+      const dialog = within(await screen.findByRole("dialog"));
+      await user.type(dialog.getByLabelText("API key"), "sk-1");
+      await user.click(dialog.getByRole("button", { name: "Add" }));
+      await waitFor(() => {
+        expect(host.state.assistant?.keys).toEqual(["openai"]);
+      });
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("button", { name: "Set up live voice" }),
+        ).toBeNull();
+      });
+    });
+
     it("says when it isn't installed", async () => {
       await renderApp("Assistant");
       expect(

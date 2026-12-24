@@ -89,6 +89,7 @@ const Shown = ({
           action={<Close onClose={assisting.leave} />}
           notice={state.notice}
           onDownloadSpeech={assisting.downloadSpeech}
+          onOpenSettings={assisting.openSettings}
           title="Meet your assistant"
         >
           <p className={wordsStyles}>
@@ -137,6 +138,7 @@ const Shown = ({
         <AssistantCard
           notice={state.notice}
           onDownloadSpeech={assisting.downloadSpeech}
+          onOpenSettings={assisting.openSettings}
         >
           {composer("Ask, or say what to do")}
         </AssistantCard>
@@ -158,6 +160,7 @@ const Shown = ({
           listening={waitsForWords(state)}
           notice={state.notice}
           onDownloadSpeech={assisting.downloadSpeech}
+          onOpenSettings={assisting.openSettings}
           onShow={onShow}
           onStop={assisting.stop}
           steps={card.steps}
@@ -191,6 +194,7 @@ const Shown = ({
           }
           notice={state.notice}
           onDownloadSpeech={assisting.downloadSpeech}
+          onOpenSettings={assisting.openSettings}
           title={answeredTitle(card)}
         >
           {card.answer !== "" && <p className={answerStyles}>{card.answer}</p>}
@@ -218,6 +222,7 @@ const Shown = ({
           action={<Close onClose={assisting.close} />}
           notice={state.notice}
           onDownloadSpeech={assisting.downloadSpeech}
+          onOpenSettings={assisting.openSettings}
           title={title}
         >
           <p className={softStyles}>{words}</p>
@@ -295,6 +300,13 @@ const failureWords = (
         again: "settings",
         title: "Your API key didn’t work",
         words: "Remove it in Settings, then add a new one.",
+      };
+    }
+    case AssistantFailureKind.Sound: {
+      return {
+        again: "ask",
+        title: "Couldn’t use the microphone or speakers",
+        words: "Check that both are connected, then try again.",
       };
     }
     case AssistantFailureKind.Keyring: {

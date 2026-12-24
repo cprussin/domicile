@@ -19,8 +19,8 @@ pub enum From {
     Speakers,
 }
 
-/// What `parec` is asked for: this crate's samples, soon after they are heard.
-fn arguments(from: From) -> [String; 8] {
+/// What `parec` is asked for: samples, soon after they are heard.
+fn arguments(from: From, rate: usize, name: &str) -> [String; 8] {
     [
         match from {
             From::Microphone => "--device=@DEFAULT_SOURCE@".into(),
@@ -28,11 +28,11 @@ fn arguments(from: From) -> [String; 8] {
         },
         "--raw".into(),
         "--format=float32le".into(),
-        format!("--rate={RATE}"),
+        format!("--rate={rate}"),
         "--channels=1".into(),
         "--latency-msec=20".into(),
-        "--client-name=Dictation".into(),
-        "--stream-name=Dictation".into(),
+        format!("--client-name={name}"),
+        format!("--stream-name={name}"),
     ]
 }
 
@@ -40,10 +40,21 @@ fn arguments(from: From) -> [String; 8] {
 pub struct Recording(Child);
 
 impl Recording {
-    /// Starts to record `from`. The samples come from [`Samples`].
+    /// Starts to record `from`, for this crate. The samples come from
+    /// [`Samples`].
     pub fn on(from: From) -> io::Result<(Self, Samples<ChildStdout>)> {
+        Self::as_named(from, RATE, "Dictation")
+    }
+
+    /// Starts to record `rate` samples a second of `from`. The desktop says
+    /// that `name` listens.
+    pub fn as_named(
+        from: From,
+        rate: usize,
+        name: &str,
+    ) -> io::Result<(Self, Samples<ChildStdout>)> {
         let mut parec = Command::new("parec")
-            .args(arguments(from))
+            .args(arguments(from, rate, name))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .spawn()?;

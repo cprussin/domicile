@@ -16,6 +16,7 @@ const said = (state: Partial<AssistantState>): Service =>
   Service.Running({
     account: AssistantAccount.SignedIn("you@example.com"),
     ask: undefined,
+    call: undefined,
     entries: [],
     failure: undefined,
     keys: [],
@@ -25,6 +26,7 @@ const said = (state: Partial<AssistantState>): Service =>
 
 const card = (state: Partial<AssistingState>) =>
   cardOf({
+    calling: false,
     draft: "",
     handsFree: false,
     notice: undefined,

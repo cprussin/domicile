@@ -16,6 +16,8 @@ pub struct State {
     pub entries: Vec<Entry>,
     /// The step waiting on the user, while `phase` is [`Phase::Asking`].
     pub ask: Option<Ask>,
+    /// The call under way.
+    pub call: Option<Called>,
     /// Why the last thing the user asked for did not get done.
     pub failure: Option<Shown>,
 }
@@ -45,6 +47,17 @@ pub enum Phase {
     Working,
     /// Waiting on the user, about [`State::ask`].
     Asking,
+}
+
+/// A call the user talks on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Called {
+    Connecting,
+    On {
+        /// What they said that nothing was done about yet.
+        heard: String,
+    },
 }
 
 /// One line of the conversation.
@@ -100,6 +113,7 @@ pub enum Kind {
     Refused,
     Desk,
     Keyring,
+    Sound,
 }
 
 impl From<&Failure> for Shown {
@@ -113,6 +127,7 @@ impl From<&Failure> for Shown {
                 Failure::Refused(_) => Kind::Refused,
                 Failure::Desk(_) => Kind::Desk,
                 Failure::Keyring(_) => Kind::Keyring,
+                Failure::Sound(_) => Kind::Sound,
             },
             detail: failure.to_string(),
         }

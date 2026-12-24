@@ -14,7 +14,7 @@ use domicile_assistant::state::{self, Entry, Phase, Status, Who};
 use domicile_assistant::talk::{End, Purpose, Talk};
 use domicile_assistant::turn::{Answer, Request};
 
-use stand_ins::{calls, says, until, OpenAi, Pocket, Tools};
+use stand_ins::{calls, no_phone, says, until, OpenAi, Pocket, Tools};
 
 type TestTalk = Arc<Talk<Pocket, Tools>>;
 
@@ -36,6 +36,7 @@ fn talk(openai: &OpenAi, tools: &Tools) -> (TestTalk, Arc<AtomicUsize>) {
             });
             Ok((end, tools.clone()))
         }),
+        no_phone(),
         Box::new(|| {}),
     );
     until("the sign-in is read", || {

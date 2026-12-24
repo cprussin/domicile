@@ -25,6 +25,7 @@ type Props = {
   listening: boolean;
   notice: Notice | undefined;
   onDownloadSpeech: () => void;
+  onOpenSettings: () => void;
   onShow: (window: DeskWindow) => void;
   onStop: () => void;
   steps: readonly Step[];
@@ -39,6 +40,7 @@ export const WorkingCard = ({
   listening,
   notice,
   onDownloadSpeech,
+  onOpenSettings,
   onShow,
   onStop,
   steps,
@@ -55,6 +57,7 @@ export const WorkingCard = ({
       }
       notice={notice}
       onDownloadSpeech={onDownloadSpeech}
+      onOpenSettings={onOpenSettings}
       title="Working"
     >
       <div className={workStyles}>

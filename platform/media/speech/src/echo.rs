@@ -6,9 +6,6 @@ use sonora::{AudioProcessing, Config, StreamConfig};
 
 use crate::level::RATE;
 
-/// The samples the canceller takes at a time, 10 ms.
-const FRAME: usize = RATE / 100;
-
 /// What the microphone heard, before and after. Both are as long.
 #[derive(Debug, Default, PartialEq)]
 pub struct Cleaned {
@@ -18,14 +15,25 @@ pub struct Cleaned {
 
 pub struct Echo {
     canceller: AudioProcessing,
+    /// The samples the canceller takes at a time, 10 ms.
+    frame: usize,
     /// Less than a frame of each, whose rest is still to come.
     played: Vec<f32>,
     heard: Vec<f32>,
 }
 
 impl Default for Echo {
+    /// One for this crate's samples.
     fn default() -> Self {
-        let mono = StreamConfig::new(RATE as u32, 1);
+        Self::at(RATE)
+    }
+}
+
+impl Echo {
+    /// One for `rate` samples a second.
+    pub fn at(rate: usize) -> Self {
+        let rated = u32::try_from(rate).expect("a rate is some thousands");
+        let mono = StreamConfig::new(rated, 1);
         let canceller = AudioProcessing::builder()
             .config(Config {
                 echo_canceller: Some(EchoCanceller::default()),
@@ -36,21 +44,20 @@ impl Default for Echo {
             .build();
         Self {
             canceller,
+            frame: rate / 100,
             played: Vec::new(),
             heard: Vec::new(),
         }
     }
-}
 
-impl Echo {
     /// The speakers played `samples`. The canceller finds out for itself how
     /// much later the microphone hears them.
     pub fn play(&mut self, samples: &[f32]) {
         self.played.extend_from_slice(samples);
-        for frame in frames(&mut self.played) {
-            let mut unused = [0.0; FRAME];
+        let mut unused = vec![0.0; self.frame];
+        for frame in whole(self.frame, &mut self.played).chunks(self.frame) {
             self.canceller
-                .process_render_f32(&[&frame], &mut [&mut unused])
+                .process_render_f32(&[frame], &mut [&mut unused])
                 .expect("a frame is as long as the canceller was told");
         }
     }
@@ -59,24 +66,21 @@ impl Echo {
     pub fn hear(&mut self, samples: &[f32]) -> Cleaned {
         self.heard.extend_from_slice(samples);
         let mut cleaned = Cleaned::default();
-        for frame in frames(&mut self.heard) {
-            let mut clean = [0.0; FRAME];
+        let mut clean = vec![0.0; self.frame];
+        for frame in whole(self.frame, &mut self.heard).chunks(self.frame) {
             self.canceller
-                .process_capture_f32(&[&frame], &mut [&mut clean])
+                .process_capture_f32(&[frame], &mut [&mut clean])
                 .expect("a frame is as long as the canceller was told");
-            cleaned.raw.extend_from_slice(&frame);
+            cleaned.raw.extend_from_slice(frame);
             cleaned.clean.extend_from_slice(&clean);
         }
         cleaned
     }
 }
 
-/// Takes the whole frames from the front of `samples`.
-fn frames(samples: &mut Vec<f32>) -> Vec<[f32; FRAME]> {
-    let whole = samples.len() / FRAME * FRAME;
-    let taken: Vec<f32> = samples.drain(..whole).collect();
-    let (frames, _) = taken.as_chunks();
-    frames.to_vec()
+/// Takes the whole frames of `frame` from the front of `samples`.
+fn whole(frame: usize, samples: &mut Vec<f32>) -> Vec<f32> {
+    samples.drain(..samples.len() / frame * frame).collect()
 }
 
 #[cfg(test)]
@@ -120,6 +124,14 @@ mod tests {
         let played = speech(6, 1);
         let clean = over(&mut Echo::default(), &played, &[]);
         let learned = 4 * RATE;
+        assert!(loudness(&clean[learned..]) < loudness(&played[learned..]) / 1000.0);
+    }
+
+    #[test]
+    fn a_call_s_samples_are_cleaned_too() {
+        let played = speech(9, 1);
+        let clean = over(&mut Echo::at(24_000), &played, &[]);
+        let learned = 6 * RATE;
         assert!(loudness(&clean[learned..]) < loudness(&played[learned..]) / 1000.0);
     }
 

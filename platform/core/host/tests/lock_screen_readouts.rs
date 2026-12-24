@@ -139,7 +139,8 @@ fn every_call_the_libraries_send_is_a_readout() {
             "system-bluetooth",
             "system-media",
             "system-network",
-            "miracast"
+            "miracast",
+            "assistant"
         ]
     );
 }

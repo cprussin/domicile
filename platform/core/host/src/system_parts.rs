@@ -853,7 +853,27 @@ const PARTS: &[Listed] = &[
     },
     Listed {
         part: Permission::Assistant,
-        always: &[],
+        always: &[
+            // Ends its work and its call, as locking the desktop does.
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(ASSISTANT),
+                path: Word::Is(ASSISTANT_PATH),
+                interface: ASSISTANT_CALLS,
+                member: "Stop",
+                signature: "",
+                body: &[],
+            },
+            ExactCall::Call {
+                bus: Bus::Session,
+                destination: Word::Is(ASSISTANT),
+                path: Word::Is(ASSISTANT_PATH),
+                interface: ASSISTANT_CALLS,
+                member: "HangUp",
+                signature: "",
+                body: &[],
+            },
+        ],
         unlocked: &[
             ExactCall::Call {
                 bus: Bus::Session,
@@ -887,9 +907,9 @@ const PARTS: &[Listed] = &[
                 destination: Word::Is(ASSISTANT),
                 path: Word::Is(ASSISTANT_PATH),
                 interface: ASSISTANT_CALLS,
-                member: "Stop",
-                signature: "",
-                body: &[],
+                member: "Call",
+                signature: "s",
+                body: &[Word::Text],
             },
             ExactCall::Call {
                 bus: Bus::Session,

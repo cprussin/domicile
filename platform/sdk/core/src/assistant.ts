@@ -97,7 +97,26 @@ export enum AssistantFailureKind {
   Keyring,
   /** Whoever runs the model does not take the user's API key. */
   Key,
+  /** The microphone or the speakers can't be used for a call. */
+  Sound,
 }
+
+export enum AssistantCallKind {
+  Connecting,
+  /** Both hear each other. */
+  On,
+}
+
+/** Talking with a voice model, which has the assistant do what they want. */
+export const AssistantCall = {
+  Connecting: () => ({ kind: AssistantCallKind.Connecting as const }),
+  /** `heard` is what the user says now, until it is asked for as an entry. */
+  On: (heard: string) => ({ heard, kind: AssistantCallKind.On as const }),
+};
+
+export type AssistantCall = ReturnType<
+  (typeof AssistantCall)[keyof typeof AssistantCall]
+>;
 
 /** A step that waits for the user. */
 export type AssistantAsk = {
@@ -131,6 +150,7 @@ export type AssistantState = {
   /** The conversation, oldest first. */
   readonly entries: readonly AssistantEntry[];
   readonly ask: AssistantAsk | undefined;
+  readonly call: AssistantCall | undefined;
   readonly failure:
     | { readonly kind: AssistantFailureKind; readonly detail: string }
     | undefined;
@@ -173,6 +193,17 @@ export type Assistant = {
     id: string,
     answer: AssistantAnswer,
   ) => Promise<Result<"done", string>>;
+  /**
+   * Calls a voice model with the user's OpenAI API key, or keeps the call
+   * under way going: call again at least every 15 seconds, as one that is not
+   * kept ends after 30. What the user wants done is asked for as `request`,
+   * with their words as its text. Give each its own pass.
+   */
+  call: (
+    request: Omit<AssistantRequest, "text">,
+  ) => Promise<Result<"done", string>>;
+  /** Ends the call. What it had the assistant do goes on. */
+  hangUp: () => Promise<Result<"done", string>>;
   stop: () => Promise<Result<"done", string>>;
   /** Stops, and forgets the conversation. */
   clear: () => Promise<Result<"done", string>>;
@@ -195,8 +226,14 @@ export const assistant = (domicile: AssistantDesktop): Assistant => ({
       body: [JSON.stringify(request)],
       signature: "s",
     }),
+  call: (request) =>
+    told(domicile, "Call", {
+      body: [JSON.stringify({ ...request, text: "" })],
+      signature: "s",
+    }),
   cancelSignIn: () => told(domicile, "CancelSignIn"),
   clear: () => told(domicile, "Clear"),
+  hangUp: () => told(domicile, "HangUp"),
   signIn: async () =>
     (await call(domicile, "SignIn")).map((body) => TEXT.parse(body)[0]),
   signOut: () => told(domicile, "SignOut"),
@@ -359,6 +396,7 @@ const FAILURES = {
   "limit-reached": AssistantFailureKind.LimitReached,
   refused: AssistantFailureKind.Refused,
   "signed-out": AssistantFailureKind.SignedOut,
+  sound: AssistantFailureKind.Sound,
   unreachable: AssistantFailureKind.Unreachable,
 } as const;
 
@@ -393,6 +431,22 @@ const ENTRY = z
     }
   });
 
+const CALL = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("connecting") }),
+    z.object({ heard: z.string(), kind: z.literal("on") }),
+  ])
+  .transform((call): AssistantCall => {
+    switch (call.kind) {
+      case "connecting": {
+        return AssistantCall.Connecting();
+      }
+      case "on": {
+        return AssistantCall.On(call.heard);
+      }
+    }
+  });
+
 const ANSWERS = {
   [AssistantAnswer.No]: "no",
   [AssistantAnswer.Yes]: "yes",
@@ -414,6 +468,7 @@ const STATE = z.object({
     })
     .nullable()
     .transform((ask) => ask ?? undefined),
+  call: CALL.nullable().transform((call) => call ?? undefined),
   entries: z.array(ENTRY),
   failure: z
     .object({
@@ -426,6 +481,7 @@ const STATE = z.object({
           "limit-reached",
           "refused",
           "signed-out",
+          "sound",
           "unreachable",
         ])
         .transform((kind) => FAILURES[kind]),

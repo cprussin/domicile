@@ -86,11 +86,14 @@ export enum NoticeKind {
   NotSent,
   NotHeard,
   NotSignedIn,
+  NoKeyToCall,
   SpeechNotDownloaded,
 }
 
 /** Something that did not work, said above the text box. */
 export const Notice = {
+  /** A call needs an OpenAI API key, and there is none. */
+  NoKeyToCall: () => ({ kind: NoticeKind.NoKeyToCall as const }),
   /** The microphone could not be heard. */
   NotHeard: () => ({ kind: NoticeKind.NotHeard as const }),
   /** The service refused what was asked. */
@@ -144,6 +147,8 @@ export type AssistingState = {
   readonly talk: Talk;
   /** Whether it listens all the while, but as it asks about a step. */
   readonly handsFree: boolean;
+  /** Whether hands-free is a call to a voice model. */
+  readonly calling: boolean;
   readonly voice: Voice;
   readonly notice: Notice | undefined;
   /** The window the user was in when they called it, if it may be shared. */

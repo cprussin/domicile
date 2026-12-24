@@ -1,5 +1,6 @@
 //! `domicile-voice`: reads aloud each text it is told to, and exits once all
-//! of it is said, or at once when its stdin closes.
+//! of it is said, or at once when its stdin closes. `domicile-voice --call` is
+//! the sound of a call instead ([`domicile_voice::phone`]).
 
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ use domicile_voice::loudspeaker::{Loudspeaker, Sound};
 use domicile_voice::message::{Command, Message};
 use domicile_voice::model_files::{FILES, MODEL};
 use domicile_voice::moments::{moments, normal, WIDTH};
+use domicile_voice::phone;
 use domicile_voice::pocket::{Broken, Decoder, Pocket};
 use domicile_xdg::base_dirs::process_env;
 
@@ -39,7 +41,13 @@ enum Moment {
 }
 
 fn main() -> ExitCode {
-    match speak() {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let done = match arguments.as_slice() {
+        [] => speak(),
+        [call] if call == "--call" => phone::call(io::stdin(), io::stdout()),
+        _ => Err("its only option is --call".into()),
+    };
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             #[expect(

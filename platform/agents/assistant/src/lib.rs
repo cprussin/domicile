@@ -6,16 +6,19 @@
 //! agent does. It also makes desktops of its own ([`maker`]). See `docs/ASSISTANT.md`.
 
 pub mod account;
+pub mod call;
 pub mod claude;
 pub mod desk;
 pub mod desktops;
+pub mod gemini;
 pub mod guide;
 mod hidden_desk;
-pub mod gemini;
 pub mod http;
 pub mod keyring;
+pub mod live;
 pub mod maker;
 pub mod model;
+pub mod phone;
 pub mod provider;
 pub mod responses;
 pub mod service;
@@ -51,4 +54,7 @@ pub enum Failure {
     /// The keyring can't keep the sign-in.
     #[error("the keyring can't be used: {0}")]
     Keyring(String),
+    /// A call has no microphone or speakers.
+    #[error("the microphone or the speakers can't be used: {0}")]
+    Sound(String),
 }

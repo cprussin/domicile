@@ -4,6 +4,7 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::call::Heard;
 use crate::desk::{Kind, Outcome, Step, Works};
 use crate::model::{Question, Role, Thinks};
 use crate::{watchdog, Failure};
@@ -45,6 +46,9 @@ const ANSWERS_KEPT: usize = 8;
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct Request {
     pub text: String,
+    /// How `text` was said, on a call.
+    #[serde(skip)]
+    pub heard: Option<Heard>,
     /// The id of the window they were in, which the assistant is told of. Not
     /// its title, which is its page's to choose: that reaches the model only
     /// as a tool's answer.
@@ -483,8 +487,22 @@ impl Conversation {
                  list_windows says what it is."
             ));
         }
-        self.items.push(message("user", &request.text));
-        self.asked.push(request.text.clone());
+        match &request.heard {
+            Some(heard) => {
+                self.items.push(message(
+                    "developer",
+                    "The user is on a call with a voice model, which passes this on. Only the \
+                     lines that begin with “User” are theirs. Do what they ask in the last of \
+                     them.",
+                ));
+                self.items.push(message("user", &heard.script));
+                self.asked.push(heard.own.clone());
+            }
+            None => {
+                self.items.push(message("user", &request.text));
+                self.asked.push(request.text.clone());
+            }
+        }
     }
 
     /// Answers each call a turn cut short left without one.

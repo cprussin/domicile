@@ -14,5 +14,6 @@ After=graphical-session.target
 Type=dbus
 BusName=com.domicile_desktop.Assistant
 ExecStart=@bin@/domicile-assistant
-# It works the desk with the `domicile` it came with, and starts nothing else.
+# It works the desk with the `domicile` it came with, has a call's sound from
+# its `domicile-voice`, and starts nothing else.
 Environment=PATH=@bin@

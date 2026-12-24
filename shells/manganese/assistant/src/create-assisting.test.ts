@@ -12,6 +12,7 @@ import type {
 import {
   AssistantAccount,
   AssistantAnswer,
+  AssistantCall,
   AssistantEntry,
   AssistantFailureKind,
   AssistantPhase,
@@ -33,6 +34,7 @@ const MAIL = { id: "7", kind: DeskWindowKind.Browser, title: "Mail" };
 const IDLE: AssistantState = {
   account: AssistantAccount.SignedIn(undefined),
   ask: undefined,
+  call: undefined,
   entries: [],
   failure: undefined,
   keys: [],
@@ -41,14 +43,17 @@ const IDLE: AssistantState = {
 
 /** The assistant over a service, a clock and a microphone the test plays. */
 const played = ({
+  liveVoice = false,
   refuses = false,
   speaks = true,
 }: {
+  liveVoice?: boolean;
   refuses?: boolean;
   speaks?: boolean;
 } = {}) => {
   const did: string[] = [];
   const asked: AssistantRequest[] = [];
+  const calls: Omit<AssistantRequest, "text">[] = [];
   const at: {
     held: (() => void) | undefined;
     narrowed: boolean;
@@ -76,8 +81,13 @@ const played = ({
       asked.push(request);
       return Promise.resolve(refuses ? Err("no") : Ok("done" as const));
     },
+    call: (request) => {
+      calls.push(request);
+      return Promise.resolve(refuses ? Err("no") : Ok("done" as const));
+    },
     cancelSignIn: done("cancel sign-in"),
     clear: done("clear"),
+    hangUp: done("hang up"),
     signIn: () => Promise.resolve(refuses ? Err("no") : Ok("https://page")),
     signOut: done("sign out"),
     stop: done("stop"),
@@ -141,6 +151,7 @@ const played = ({
     service,
   });
   assisting.allow({
+    liveVoice,
     model: undefined,
     programs: true,
     sharesWindow: true,
@@ -149,6 +160,7 @@ const played = ({
   return {
     asked,
     assisting,
+    calls,
     did,
     fail: () => at.fail?.(new Error("no microphone")),
     hear: (speech: Speech) => at.hear?.(speech),
@@ -608,5 +620,134 @@ describe(createAssisting, () => {
       });
     }
     expect(pressed.assisting.state().typing).toBe(true);
+  });
+
+  it("hands-free starts over after an earlier failure", () => {
+    const { assisting, did, tell } = played();
+    const failed = {
+      ...ANSWERED,
+      failure: { detail: "", kind: AssistantFailureKind.Unreachable },
+    };
+    assisting.press(MAIL);
+    tell(failed);
+    assisting.release();
+    assisting.handsFree(MAIL);
+    expect(did.at(-1)).toBe("microphone on until a pause");
+  });
+
+  /** On a call, which the service has. */
+  const called = async () => {
+    const desk = played({ liveVoice: true });
+    const keyed = { ...IDLE, keys: [AssistantProvider.OpenAI] };
+    desk.assisting.handsFree(MAIL);
+    desk.tell(keyed);
+    await settled();
+    const on = (heard: string) => ({
+      ...keyed,
+      call: AssistantCall.On(heard),
+    });
+    desk.tell(on(""));
+    return { ...desk, keyed, on };
+  };
+
+  it("hands-free with live voice, calls and keeps the call going", async () => {
+    const { assisting, calls, did, hold, on, tell } = await called();
+    const { calling, talk } = assisting.state();
+    expect({ calling, talk }).toEqual({
+      calling: true,
+      talk: Talk.Listening(ListensUntil.Pause, [], undefined),
+    });
+    expect(calls).toEqual([
+      {
+        model: undefined,
+        pass: "pass-1",
+        programs: true,
+        window: "7",
+        withheld: [],
+      },
+    ]);
+    tell(on("Move it"));
+    expect(assisting.state().talk).toEqual(
+      Talk.Listening(ListensUntil.Pause, [], "Move it"),
+    );
+    // The clock says it is time.
+    hold();
+    expect(calls).toHaveLength(2);
+    // Its microphone is the service's, and so are its words.
+    tell({ ...ANSWERED, ...on("") });
+    expect(did).toEqual(["watch"]);
+  });
+
+  it("gives each turn of a call a pass of its own", async () => {
+    const { assisting, calls } = await called();
+    const ask = { body: { current: undefined, pass: "pass-1" }, id: 1 };
+    expect(assisting.vouches(ask)).toBe(true);
+    assisting.letIn(ask);
+    expect(calls.at(-1)?.pass).toBe("pass-2");
+    assisting.stop();
+    expect(calls.at(-1)?.pass).toBe("pass-3");
+    expect(assisting.vouches(ask)).toBe(false);
+    assisting.narrow(true);
+    expect(calls.at(-1)?.pass).toBeUndefined();
+  });
+
+  it("shows a step it asks about on a call", async () => {
+    const { assisting, on, tell } = await called();
+    tell({ ...on("Yes"), phase: AssistantPhase.Asking });
+    expect(assisting.state()).toMatchObject({
+      calling: true,
+      talk: Talk.Off(),
+    });
+  });
+
+  it("hangs up as hands-free ends", async () => {
+    const away = await called();
+    away.assisting.back();
+    const pressed = await called();
+    pressed.assisting.press(MAIL);
+    const failed = await called();
+    failed.tell({
+      ...failed.on(""),
+      failure: { detail: "", kind: AssistantFailureKind.Desk },
+    });
+    const over = await called();
+    over.tell(over.keyed);
+    const gone = await called();
+    gone.assisting.end();
+    for (const { did } of [away, pressed, failed, over, gone]) {
+      expect(did).toContain("hang up");
+    }
+    for (const { assisting } of [away, pressed, failed, over]) {
+      expect(assisting.state()).toMatchObject({
+        calling: false,
+        handsFree: false,
+        talk: Talk.Off(),
+      });
+    }
+  });
+
+  it("says that a call takes an OpenAI key", () => {
+    const { assisting, calls, did, tell } = played({ liveVoice: true });
+    assisting.handsFree(MAIL);
+    tell(IDLE);
+    expect(assisting.state()).toMatchObject({
+      calling: false,
+      handsFree: false,
+      notice: Notice.NoKeyToCall(),
+    });
+    expect(calls).toEqual([]);
+    expect(did).toEqual(["watch"]);
+  });
+
+  it("says when a call was refused", async () => {
+    const { assisting, tell } = played({ liveVoice: true, refuses: true });
+    assisting.handsFree(MAIL);
+    tell({ ...IDLE, keys: [AssistantProvider.OpenAI] });
+    await settled();
+    expect(assisting.state()).toMatchObject({
+      handsFree: false,
+      notice: Notice.NotSent(),
+      talk: Talk.Off(),
+    });
   });
 });

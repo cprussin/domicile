@@ -5,8 +5,8 @@
 use std::io::{self, Write};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 
-/// The model's samples in a second.
-const RATE: u32 = 24_000;
+/// The samples in a second, as the model makes them and a call has them.
+pub const RATE: u32 = 24_000;
 
 /// What `pacat` is told of the sound: this crate's samples, played soon after
 /// they are written.

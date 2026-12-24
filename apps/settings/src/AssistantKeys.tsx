@@ -36,6 +36,7 @@ type Props = {
 /** A row for each API key the user has, and one that adds another. */
 export const AssistantKeys = ({ keys, onSet }: Props) => {
   const [adding, setAdding] = useState(false);
+  const [picked, setPicked] = useState<AssistantProvider | undefined>();
   const left = PROVIDERS.filter((provider) => !keys.includes(provider));
   return (
     <>
@@ -80,8 +81,28 @@ export const AssistantKeys = ({ keys, onSet }: Props) => {
               onSet(provider, key);
             }}
             onOpenChange={setAdding}
+            onPick={setPicked}
             open={adding}
+            provider={left.find((one) => one === picked) ?? left[0]}
           />
+        </SettingRow>
+      )}
+      {!keys.includes("openai") && (
+        <SettingRow
+          hint="Talk over each other, like a call. Sends your voice to OpenAI and needs an API key."
+          title="Live voice"
+        >
+          <Button
+            label="Set up live voice"
+            onClick={() => {
+              setPicked("openai");
+              setAdding(true);
+            }}
+            size="sm"
+            variant="outline"
+          >
+            Set up
+          </Button>
         </SettingRow>
       )}
     </>
@@ -93,14 +114,22 @@ type AddKeyProps = {
   left: readonly AssistantProvider[];
   onAdd: (provider: AssistantProvider, key: string) => void;
   onOpenChange: (open: boolean) => void;
+  onPick: (provider: AssistantProvider | undefined) => void;
   open: boolean;
+  /** The one picked, among `left`. */
+  provider: AssistantProvider | undefined;
 };
 
-const AddKey = ({ left, onAdd, onOpenChange, open }: AddKeyProps) => {
-  const [picked, setPicked] = useState<AssistantProvider | undefined>();
+const AddKey = ({
+  left,
+  onAdd,
+  onOpenChange,
+  onPick,
+  open,
+  provider,
+}: AddKeyProps) => {
   const [key, setKey] = useState("");
   const form = useId();
-  const provider = left.find((one) => one === picked) ?? left[0];
 
   // A key typed and not added is not kept for the next time.
   const change = (opened: boolean) => {
@@ -141,7 +170,7 @@ const AddKey = ({ left, onAdd, onOpenChange, open }: AddKeyProps) => {
           <Select
             aria-label="From"
             onValueChange={(one) => {
-              setPicked(one ?? undefined);
+              onPick(one ?? undefined);
             }}
             options={left.map((one) => ({ label: NAMES[one], value: one }))}
             value={provider}

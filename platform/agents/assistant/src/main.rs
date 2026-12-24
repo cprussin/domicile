@@ -10,6 +10,7 @@ use domicile_assistant::desktops::Desktops;
 use domicile_assistant::http::Endpoints;
 use domicile_assistant::keyring::SecretService;
 use domicile_assistant::maker::{Job, Maker};
+use domicile_assistant::phone;
 use domicile_assistant::service::{self, Assistant};
 use domicile_assistant::showing::{self, Showing};
 use domicile_assistant::talk::{End, Purpose, Talk};
@@ -45,6 +46,7 @@ fn main() -> Result<(), zbus::Error> {
                 Ok((end, maker))
             }
         }),
+        Box::new(phone::picked_up),
         Box::new({
             let bus = bus.clone();
             move || service::changed(&bus)

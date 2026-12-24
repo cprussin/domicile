@@ -64,6 +64,25 @@ use.
 - Any program the user runs can set a key, as it can in the keyring itself. No
   program can read one back from the assistant.
 
+## Talking live
+
+With an OpenAI API key, the user can talk with it as on a call: they and it can
+talk over each other. OpenAI bills each minute.
+
+- `Call` connects to OpenAI's Live API (`gpt-live-1.2`). The sound is
+  [`domicile-voice --call`](SPEECH.md#domicile-voice)'s.
+- The voice model has no tools. When the user wants something done, it hands
+  over, and what they said is a turn as any other: with the model of their
+  choice, and every step [asked about](#what-it-asks-about) as ever. So a page
+  that talks the voice round has only talked.
+- The voice is told what is being done and what came of it, and says it.
+- While a step waits, the microphone is not sent and nothing said counts. Only
+  a press answers.
+- The second model is told what the user said without what the voice said too:
+  the microphone may have heard the speakers.
+- A call ends with `HangUp`, 30 s after the shell last sent `Call`, or after
+  two minutes in which the user says nothing and nothing is done.
+
 ## What the model's company gets
 
 This goes to whoever runs the model: OpenAI, Anthropic, Google, or OpenRouter
@@ -75,6 +94,8 @@ and the company it picks.
 - What each tool answers: the text of windows it reads, pictures it takes, and
   the output of programs it runs. All of it is sent again with each step until
   the conversation is cleared, older pictures aside.
+- On a call, OpenAI also gets the microphone's sound, the last 20 things said
+  before it, and what came of each turn, whoever's model did it.
 - OpenAI stores none of it as an API response (`store: false`). The plan's or
   the API's own data terms apply.
 
@@ -177,6 +198,8 @@ but for `Account`, `Keys`, `SetKey` and `SignOut`, which Settings calls.
 | `SignOut()` | Signs out and clears the conversation. |
 | `Ask(s request)` | Starts a turn. During one, joins it, and says no to a step that waits. |
 | `Answer(s id, s answer)` | Answers `State`'s `ask`: `no`, `yes`, or `yes-from-now-on` for what its `again` covers. An old `id` does nothing. |
+| `Call(s request)` | Starts a call, or keeps the one there is going ([Talking live](#talking-live)). `request` is `Ask`'s, whose `text` is not used. The next turn goes by the latest, so give each a `pass` of its own. |
+| `HangUp()` | Ends the call. What it had the assistant do goes on. |
 | `Stop()` | Ends the turn and its hold on the desk, right away. |
 | `Clear()` | Stops, and forgets the conversation. |
 
@@ -200,4 +223,5 @@ but for `Account`, `Keys`, `SetKey` and `SignOut`, which Settings calls.
 | `phase` | `idle`, `working` or `asking`. |
 | `entries` | The conversation: `kind` is `you`, `said` or `did`, each with `text`; `did` has `status`: `running`, `done` or `failed`. |
 | `ask` | `{id, what, wrote, again}`, or `null`: the step that waits, what the assistant typed in that window, and the later steps a yes could cover, or `null`. |
-| `failure` | `{kind, detail}`, or `null`: `signed-out`, `limit-reached`, `unreachable`, `refused`, `desk`, `keyring`, or `key` for an API key that was turned down. |
+| `call` | `kind`: `connecting`, or `on` with `heard`, what the user is saying. `null` without a call. |
+| `failure` | `{kind, detail}`, or `null`: `signed-out`, `limit-reached`, `unreachable`, `refused`, `desk`, `keyring`, `key` for an API key that was turned down, or `sound` for a call without a microphone or speakers. |

@@ -653,6 +653,7 @@ export const Desktop = ({
     downloadSpeech: () => {
       dictation.download();
     },
+    liveVoice: shellOptions.assistant.liveVoice,
     locked: lock.locked,
     model: modelOf(shellOptions.assistant),
     openPage: (url) => {

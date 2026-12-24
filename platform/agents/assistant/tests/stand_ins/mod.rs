@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use domicile_assistant::desk::{Outcome, Step, Works};
 use domicile_assistant::http::Endpoints;
 use domicile_assistant::keyring::Keyring;
+use domicile_assistant::phone::PickUp;
 use domicile_assistant::Failure;
 use domicile_host::screenshot;
 
@@ -65,6 +66,7 @@ impl OpenAi {
                 token: format!("{at}/token"),
                 revoke: format!("{at}/revoke"),
                 responses: format!("{at}/responses"),
+                live: String::new(),
                 openrouter: format!("{at}/openrouter"),
                 claude: format!("{at}/claude"),
                 gemini: format!("{at}/gemini"),
@@ -287,6 +289,11 @@ pub fn picture() -> Vec<u8> {
         height: 1,
         bgra: vec![128; 8],
     })
+}
+
+/// A phone nobody picks up.
+pub fn no_phone() -> PickUp {
+    Box::new(|| Err(Failure::Sound("there is none".into())))
 }
 
 /// The model saying `text`.

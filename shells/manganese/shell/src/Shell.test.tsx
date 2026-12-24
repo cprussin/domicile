@@ -3680,6 +3680,7 @@ describe("Shell", () => {
       const state = JSON.stringify({
         account: { email: null, kind: "signed-in" },
         ask: null,
+        call: null,
         entries: [],
         failure: null,
         keys: [],

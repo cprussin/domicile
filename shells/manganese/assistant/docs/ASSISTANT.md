@@ -26,6 +26,16 @@ reads an answer aloud.
 - A failure ends it, as do the chords, **Stop listening**, closing the card and
   locking the desktop.
 
+With the `liveVoice` option, hands-free is a [call](/docs/ASSISTANT.md#talking-live)
+to OpenAI instead, and the card says who hears:
+
+- The service has the microphone and the speakers, and nothing is read aloud
+  here.
+- The card keeps the call going every 10 s, and at once when what the user
+  allows changes. Each turn gets a pass of its own.
+- Whatever ends hands-free hangs up.
+- Without an OpenAI key, the card says that it takes one and leads to Settings.
+
 The service starts on the first press, not with the desktop: it may ask for the
 keyring.
 

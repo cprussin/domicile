@@ -22,7 +22,7 @@ type Props = {
  * what ends it. Hands-free, the last answer stays until the next words.
  */
 export const TalkingCard = ({ assisting, state, talk }: Props) => {
-  const { handsFree, service, shares, voice, window } = state;
+  const { calling, handsFree, service, shares, voice, window } = state;
   const words = talk.kind === TalkKind.Starting ? "" : (talk.words ?? "");
   const answer =
     handsFree && words === "" && service.kind === ServiceKind.Running
@@ -31,10 +31,12 @@ export const TalkingCard = ({ assisting, state, talk }: Props) => {
   return (
     <AssistantCard
       action={<Ends assisting={assisting} talk={talk} />}
-      title={titleOf(talk)}
+      title={calling ? callTitleOf(talk) : titleOf(talk)}
     >
       {answer !== undefined && <p className={answerStyles}>{answer}</p>}
-      <Levels levels={talk.kind === TalkKind.Listening ? talk.levels : []} />
+      {!calling && (
+        <Levels levels={talk.kind === TalkKind.Listening ? talk.levels : []} />
+      )}
       {words !== "" && <p className={wordsStyles}>{words}</p>}
       <div className={rowStyles}>
         <SharedWindow
@@ -44,10 +46,12 @@ export const TalkingCard = ({ assisting, state, talk }: Props) => {
         />
         <span className={heardStyles}>
           <MicrophoneIcon size={16} />
-          Heard on this computer
+          {calling ? "Heard by OpenAI" : "Heard on this computer"}
         </span>
       </div>
-      {handsFree && <AnswerVoice assisting={assisting} voice={voice} />}
+      {handsFree && !calling && (
+        <AnswerVoice assisting={assisting} voice={voice} />
+      )}
     </AssistantCard>
   );
 };
@@ -65,6 +69,9 @@ const titleOf = (talk: Props["talk"]): string => {
     }
   }
 };
+
+const callTitleOf = (talk: Props["talk"]): string =>
+  talk.kind === TalkKind.Starting ? "Calling" : "Listening";
 
 /** What ends the talk: letting go of the chord, or a press here. */
 const Ends = ({ assisting, talk }: Pick<Props, "assisting" | "talk">) => {

@@ -18,6 +18,7 @@ use zbus::Connection;
 use crate::desk::Works;
 use crate::keyring::Keyring;
 use crate::talk::Talk;
+use crate::turn::Request;
 use crate::Failure;
 
 pub const NAME: &str = "com.domicile_desktop.Assistant";
@@ -104,9 +105,7 @@ impl<K: Keyring + 'static, W: Works + 'static> Assistant<K, W> {
         #[zbus(header)] call: Header<'_>,
         request: String,
     ) -> Result<()> {
-        from_the_desktop(bus, &call).await?;
-        let request =
-            serde_json::from_str(&request).map_err(|why| Error::InvalidArgs(why.to_string()))?;
+        let request = the_desktops(bus, &call, &request).await?;
         self.aside(move |talk| talk.ask(request)).await
     }
 
@@ -123,6 +122,28 @@ impl<K: Keyring + 'static, W: Works + 'static> Assistant<K, W> {
         let answer = serde_json::from_value(answer.into())
             .map_err(|why| Error::InvalidArgs(why.to_string()))?;
         self.aside(move |talk| talk.answer(&id, answer)).await
+    }
+
+    /// Starts a call, or keeps the one under way going, which ends when it is
+    /// not kept. Each thing the user wants done on it is asked for as
+    /// `request`, [`crate::turn::Request`] in JSON, with their words.
+    async fn call(
+        &self,
+        #[zbus(connection)] bus: &Connection,
+        #[zbus(header)] call: Header<'_>,
+        request: String,
+    ) -> Result<()> {
+        let request = the_desktops(bus, &call, &request).await?;
+        self.aside(move |talk| talk.call(request)).await
+    }
+
+    async fn hang_up(
+        &self,
+        #[zbus(connection)] bus: &Connection,
+        #[zbus(header)] call: Header<'_>,
+    ) -> Result<()> {
+        from_the_desktop(bus, &call).await?;
+        self.aside(|talk| talk.hang_up()).await
     }
 
     async fn stop(
@@ -181,6 +202,12 @@ impl<K: Keyring + 'static, W: Works + 'static> Assistant<K, W> {
         })
         .await
     }
+}
+
+/// The request in `request`, which only the desktop may make.
+async fn the_desktops(bus: &Connection, call: &Header<'_>, request: &str) -> Result<Request> {
+    from_the_desktop(bus, call).await?;
+    serde_json::from_str(request).map_err(|why| Error::InvalidArgs(why.to_string()))
 }
 
 /// Refuses `call` unless the desktop made it.

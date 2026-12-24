@@ -90,6 +90,10 @@ pkgs.stdenv.mkDerivation {
       --prefix LD_LIBRARY_PATH : "/run/opengl-driver/lib" \
       --set-default DOMICILE_PNP_IDS "${pkgs.hwdata}/share/hwdata/pnp.ids" \
       --suffix PATH : "${pkgs.lib.makeBinPath [ pkgs.pulseaudio pkgs.curl pkgs.iproute2 ]}"
+    # A call's `parec` and `pacat`: the assistant's service starts it, and has
+    # only Domicile's programs in PATH.
+    wrapProgram "$out/bin/domicile-voice" \
+      --suffix PATH : "${pkgs.lib.makeBinPath [ pkgs.pulseaudio ]}"
     # `gst-launch-1.0` and the plugins a Miracast cast's pipeline uses
     # (`platform/media/miracast/src/stream.rs`).
     wrapProgram "$out/bin/domicile-miracast" \

@@ -14,6 +14,7 @@ type Props = {
   /** Something that did not work. */
   notice?: Notice | undefined;
   onDownloadSpeech?: (() => void) | undefined;
+  onOpenSettings?: (() => void) | undefined;
   /** What it is doing; without one there is no header. */
   title?: string | undefined;
 };
@@ -24,6 +25,7 @@ export const AssistantCard = ({
   children,
   notice,
   onDownloadSpeech,
+  onOpenSettings,
   title,
 }: Props) => (
   <section aria-label="Assistant" className={cardStyles}>
@@ -40,11 +42,11 @@ export const AssistantCard = ({
       <div role="alert">
         <AssistantNotice
           action={
-            notice.kind === NoticeKind.SpeechNotDownloaded && (
-              <Button onClick={onDownloadSpeech} size="sm" variant="outline">
-                Download
-              </Button>
-            )
+            <NoticeAction
+              notice={notice}
+              onDownloadSpeech={onDownloadSpeech}
+              onOpenSettings={onOpenSettings}
+            />
           }
         >
           {noticeWords(notice)}
@@ -54,6 +56,36 @@ export const AssistantCard = ({
     {children}
   </section>
 );
+
+const NoticeAction = ({
+  notice,
+  onDownloadSpeech,
+  onOpenSettings,
+}: Pick<Props, "onDownloadSpeech" | "onOpenSettings"> & {
+  notice: Notice;
+}): ReactNode => {
+  switch (notice.kind) {
+    case NoticeKind.NotSent:
+    case NoticeKind.NotHeard:
+    case NoticeKind.NotSignedIn: {
+      return undefined;
+    }
+    case NoticeKind.NoKeyToCall: {
+      return (
+        <Button onClick={onOpenSettings} size="sm" variant="outline">
+          Open Settings
+        </Button>
+      );
+    }
+    case NoticeKind.SpeechNotDownloaded: {
+      return (
+        <Button onClick={onDownloadSpeech} size="sm" variant="outline">
+          Download
+        </Button>
+      );
+    }
+  }
+};
 
 const noticeWords = (notice: Notice): string => {
   switch (notice.kind) {
@@ -65,6 +97,9 @@ const noticeWords = (notice: Notice): string => {
     }
     case NoticeKind.NotSignedIn: {
       return "Couldn’t open the sign-in page. Try again.";
+    }
+    case NoticeKind.NoKeyToCall: {
+      return "Live voice needs an OpenAI API key.";
     }
     case NoticeKind.SpeechNotDownloaded: {
       return `To talk, download speech recognition once: ${String(Math.round(notice.bytes / 1_000_000))} MB. Your voice stays on this computer.`;

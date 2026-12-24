@@ -18,6 +18,8 @@ pub struct Endpoints {
     pub revoke: String,
     /// OpenAI's Responses API.
     pub responses: String,
+    /// OpenAI's Live API.
+    pub live: String,
     /// OpenRouter's.
     pub openrouter: String,
     /// Anthropic's Messages API.
@@ -34,6 +36,7 @@ impl Endpoints {
             token: "https://auth.openai.com/api/accounts/oauth/token".into(),
             revoke: "https://auth.openai.com/api/accounts/oauth/revoke".into(),
             responses: "https://api.openai.com/v1/responses".into(),
+            live: "wss://api.openai.com/v1/live/sessions".into(),
             openrouter: "https://openrouter.ai/api/v1/responses".into(),
             claude: "https://api.anthropic.com/v1/messages".into(),
             gemini: "https://generativelanguage.googleapis.com/v1beta/models".into(),
@@ -170,6 +173,7 @@ pub fn events(stream: impl BufRead) -> impl Iterator<Item = Result<Value, Failur
     })
 }
 
-fn unreachable(why: impl std::fmt::Display) -> Failure {
+/// A failure to reach whoever runs the model.
+pub fn unreachable(why: impl std::fmt::Display) -> Failure {
     Failure::Unreachable(why.to_string())
 }

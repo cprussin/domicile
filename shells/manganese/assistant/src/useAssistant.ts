@@ -38,6 +38,7 @@ export const useAssistant = (
   domicile: Domicile,
   {
     downloadSpeech,
+    liveVoice,
     locked,
     model,
     openPage,
@@ -85,8 +86,8 @@ export const useAssistant = (
 
   // Before the paint, so an ask right after a change goes by it.
   useLayoutEffect(() => {
-    assisting.allow({ model, programs, sharesWindow, speaks });
-  }, [assisting, model, programs, sharesWindow, speaks]);
+    assisting.allow({ liveVoice, model, programs, sharesWindow, speaks });
+  }, [assisting, liveVoice, model, programs, sharesWindow, speaks]);
 
   useEffect(() => {
     if (locked) {

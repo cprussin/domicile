@@ -24,6 +24,7 @@ Press Meta+I and say what you want done, or hold it and talk. The assistant does
 - Press Meta+Shift+I to talk back and forth, hands-free. [Hands-free](ASSISTANT.md#hands-free)
 - Speak over it to interrupt it.
 - Use Claude, Gemini, OpenAI's API or OpenRouter instead, with an API key of your own. [Use another model](ASSISTANT.md#use-another-model)
+- With an OpenAI API key, hands-free can be a live call. [Live voice](ASSISTANT.md#live-voice)
 ### Browser
 - What an extension downloads shows in the downloads list.
 - See a page before you print it: the print dialog shows its pages beside the options and redraws them as you change the paper or layout. Other apps' print dialogs get a Preview button.

@@ -1,5 +1,8 @@
 {
   "description": "The desk's built-in assistant: signs in to ChatGPT, and works the desk through `domicile mcp` for what the user asks",
+  "devDependencies": {
+    "@domicile-desktop/sdk-react": "workspace:*"
+  },
   "engines": {
     "bun": ">=1.4.2"
   },
@@ -45,6 +48,10 @@
       "https://openrouter.ai/api/v1/responses": {
         "kind": "fetched",
         "why": "OpenRouter's Responses API: the same, with the user's OpenRouter key."
+      },
+      "wss://api.openai.com/v1/live/sessions": {
+        "kind": "fetched",
+        "why": "OpenAI's Live API: the user's voice and the assistant's answers during a call, once they turn on live voice and add an OpenAI key."
       }
     },
     "env": {
@@ -56,6 +63,9 @@
       }
     },
     "layer": "platform",
+    "layerExceptions": {
+      "@domicile-desktop/sdk-react": "`guide/index.tsx` is the example desktop the assistant learns from, which the crate holds as text. Nothing here runs it."
+    },
     "native": {
       "libc::kill": {
         "files": {
@@ -68,14 +78,16 @@
       "files": {
         "guide/index.tsx": 1,
         "src/http.rs": 2,
+        "src/live.rs": 31,
         "src/signin.rs": 6,
-        "src/tryout.rs": 6
+        "src/tryout.rs": 5
       },
-      "why": "The assistant: asks the models of the provider the user picked over HTTPS, and listens on a loopback port while the user signs in for the browser to bring back the answer. While a desktop it wrote is tried, a loopback proxy serves it sample pages and reaches nothing. `guide/index.tsx` is the example it learns from, which shows websites' windows."
+      "why": "The assistant: asks the models of the provider the user picked over HTTPS, talks to OpenAI's Live API over a WebSocket during a call, and listens on a loopback port while the user signs in for the browser to bring back the answer. While a desktop it wrote is tried, a loopback proxy serves it sample pages and reaches nothing. `guide/index.tsx` is the example it learns from, which shows websites' windows."
     },
     "programs": {
       "{}": {
         "files": {
+          "src/desk.rs": 1,
           "src/hidden_desk.rs": 2
         },
         "why": "Takes the user's session out of the environment of the `domicile` that a new desktop is tried with. The file starts nothing: the gate counts setting a program's environment."
@@ -86,6 +98,12 @@
           "src/main.rs": 1
         },
         "why": "Runs `domicile mcp --ask-first`, the same server other agents use, to work the desk within what the user allows. Runs a desktop the assistant wrote on a hidden desk, and `domicile try-shell` to show it."
+      },
+      "domicile-voice": {
+        "files": {
+          "src/phone.rs": 1
+        },
+        "why": "Plays a live call's sound and records the user's voice for it."
       }
     }
   },

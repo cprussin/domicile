@@ -17,7 +17,7 @@ use domicile_assistant::service::{self, Assistant};
 use domicile_assistant::talk::{End, Talk};
 use domicile_assistant::Failure;
 
-use stand_ins::{says, until, OpenAi, Pocket, Tools};
+use stand_ins::{no_phone, says, until, OpenAi, Pocket, Tools};
 
 /// The name that makes a process the desktop.
 const DESKTOP: &str = "org.freedesktop.impl.portal.desktop.domicile";
@@ -114,6 +114,7 @@ fn the_desktop_alone_may_ask_it() {
             let end: End = Box::new(|| {});
             Ok((end, Tools::default()))
         }),
+        no_phone(),
         Box::new({
             let serving = serving.clone();
             move || service::changed(&serving)

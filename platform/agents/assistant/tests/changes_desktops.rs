@@ -22,7 +22,7 @@ use domicile_assistant::state::{Phase, Who};
 use domicile_assistant::talk::{End, Purpose, Talk};
 use domicile_assistant::tryout::{Tried, Tries};
 use domicile_assistant::turn::Request;
-use stand_ins::{calls, says, until, OpenAi, Pocket, Tools};
+use stand_ins::{calls, no_phone, says, until, OpenAi, Pocket, Tools};
 use tempfile::TempDir;
 
 const CARD: &str = "#!/bin/sh
@@ -105,6 +105,7 @@ impl Desk {
                     ))
                 }
             }),
+            no_phone(),
             Box::new(|| {}),
         );
         thread::spawn({

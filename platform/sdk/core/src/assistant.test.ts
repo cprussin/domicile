@@ -6,6 +6,7 @@ import type { AssistantState } from "./assistant";
 import {
   AssistantAccount,
   AssistantAnswer,
+  AssistantCall,
   AssistantEntry,
   AssistantFailureKind,
   AssistantPhase,
@@ -29,6 +30,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 const QUIET = {
   account: { kind: "signed-out" },
   ask: null,
+  call: null as unknown,
   entries: [] as unknown[],
   failure: null as unknown,
   keys: [] as string[],
@@ -106,6 +108,7 @@ describe("assistant", () => {
         what: "Click “Send” on mail.example",
         wrote: ["2:30"],
       },
+      call: { heard: "And then", kind: "on" },
       entries: [
         { kind: "you", text: "Tell Dana" },
         { kind: "did", status: "running", text: "Writing to Dana" },
@@ -122,6 +125,7 @@ describe("assistant", () => {
       {
         account: AssistantAccount.SignedOut(),
         ask: undefined,
+        call: undefined,
         entries: [],
         failure: undefined,
         keys: [],
@@ -135,6 +139,7 @@ describe("assistant", () => {
           what: "Click “Send” on mail.example",
           wrote: ["2:30"],
         },
+        call: AssistantCall.On("And then"),
         entries: [
           AssistantEntry.You("Tell Dana"),
           AssistantEntry.Did("Writing to Dana", AssistantStepStatus.Running),

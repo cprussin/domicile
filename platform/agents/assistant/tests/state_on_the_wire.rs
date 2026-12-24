@@ -4,7 +4,7 @@
 use serde_json::json;
 
 use domicile_assistant::provider::Provider;
-use domicile_assistant::state::{Ask, Entry, Phase, State, Status, Who};
+use domicile_assistant::state::{Ask, Called, Entry, Phase, State, Status, Who};
 use domicile_assistant::turn::Request;
 use domicile_assistant::Failure;
 
@@ -34,6 +34,9 @@ fn the_state_is_what_the_sdk_reads() {
             wrote: vec!["2:30".into()],
             again: Some("typing and addresses on mail.example".into()),
         }),
+        call: Some(Called::On {
+            heard: "And then".into(),
+        }),
         failure: Some((&Failure::LimitReached).into()),
     };
     assert_eq!(
@@ -53,6 +56,7 @@ fn the_state_is_what_the_sdk_reads() {
                 "wrote": ["2:30"],
                 "again": "typing and addresses on mail.example",
             },
+            "call": {"kind": "on", "heard": "And then"},
             "failure": {
                 "kind": "limit-reached",
                 "detail": "your ChatGPT plan's limit is reached",
@@ -67,6 +71,7 @@ fn the_state_is_what_the_sdk_reads() {
             "phase": "idle",
             "entries": [],
             "ask": null,
+            "call": null,
             "failure": null,
         })
     );
@@ -79,6 +84,7 @@ fn a_request_is_what_the_sdk_sends() {
         serde_json::from_str::<Request>(sent).unwrap(),
         Request {
             text: "Tell Dana".into(),
+            heard: None,
             window: Some("7".into()),
             withheld: vec!["8".into()],
             programs: true,

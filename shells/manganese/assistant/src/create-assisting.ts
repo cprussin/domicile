@@ -8,12 +8,16 @@ import type {
 import type {
   Assistant,
   AssistantAnswer,
+  AssistantCall,
+  AssistantRequest,
   AssistantState,
 } from "@domicile-desktop/sdk/assistant";
 import {
   AssistantAccountKind,
+  AssistantCallKind,
   AssistantEntryKind,
   AssistantPhase,
+  AssistantProvider,
 } from "@domicile-desktop/sdk/assistant";
 import type { AgentBody } from "@domicile-desktop/sdk/portal";
 import { busy, lastAnswer } from "./card";
@@ -40,6 +44,9 @@ import {
 /** How long the chord is held before it talks rather than types. */
 export const HOLD_MS = 250;
 
+/** How often a call is kept going. */
+export const KEEP_CALL_MS = 10_000;
+
 /** What the user lets the assistant do, from the shell's options. */
 export type AssistantSettings = {
   /** What it thinks with, or the assistant's own pick. */
@@ -50,6 +57,8 @@ export type AssistantSettings = {
   readonly sharesWindow: boolean;
   /** Whether it reads its answers aloud to a user who talked to it. */
   readonly speaks: boolean;
+  /** Whether hands-free calls a voice model, which sends the voice to OpenAI. */
+  readonly liveVoice: boolean;
 };
 
 /** What the card runs on. */
@@ -143,6 +152,16 @@ type Press = {
   forgetHold: () => void;
 };
 
+/** A call to a voice model. */
+type Call = {
+  /** Stops it being kept going. */
+  readonly forgetKeep: () => void;
+  /** Whether the service said that it is on. */
+  heard: boolean;
+  /** Whether the service has it. */
+  placed: boolean;
+};
+
 /** What the shell knows the assistant by. */
 type Pass = {
   readonly value: string;
@@ -165,10 +184,13 @@ export const createAssisting = ({
 }: AssistingParts): Assisting => {
   const listeners = new Set<() => void>();
   const at: {
+    call: Call | undefined;
     /** Goes with the next ask, or went with the last. */
     pass: Pass | undefined;
     press: Press | undefined;
     recording: SpeechRecording | undefined;
+    /** How many asks a failure from before hands-free began came after. */
+    failedAfter: number | undefined;
     /** How many asks the service had when the last was sent. */
     sentAfter: number;
     /** The answer it read aloud last. */
@@ -182,11 +204,14 @@ export const createAssisting = ({
     unwatch: (() => void) | undefined;
   } = {
     aloud: "",
+    call: undefined,
+    failedAfter: undefined,
     pass: undefined,
     press: undefined,
     recording: undefined,
     sentAfter: 0,
     settings: {
+      liveVoice: false,
       model: undefined,
       programs: false,
       sharesWindow: false,
@@ -195,6 +220,7 @@ export const createAssisting = ({
     speaks: false,
     spokenOver: undefined,
     state: {
+      calling: false,
       draft: "",
       handsFree: false,
       notice: undefined,
@@ -262,6 +288,7 @@ export const createAssisting = ({
       });
       if (told !== undefined) {
         speak(told);
+        follow(told);
         if (told.phase === AssistantPhase.Asking && waitsForWords(at.state)) {
           // What someone in the room says must not answer.
           at.recording?.cancel();
@@ -303,10 +330,83 @@ export const createAssisting = ({
     return at.pass?.value;
   };
 
+  /** What goes with each thing the user asks for. */
+  const allowed = (): Omit<AssistantRequest, "text"> => {
+    const { shares, window } = at.state;
+    return {
+      model: at.settings.model,
+      pass: passFor(),
+      programs: at.settings.programs,
+      window: shares ? window?.id : undefined,
+      withheld: shares || window === undefined ? [] : [window.id],
+    };
+  };
+
+  /** Calls, or keeps the call under way going, with the user's latest word. */
+  const keepCall = () => {
+    at.call?.forgetKeep();
+    const call: Call = {
+      forgetKeep: after(KEEP_CALL_MS, keepCall),
+      heard: at.call?.heard ?? false,
+      placed: at.call?.placed ?? false,
+    };
+    at.call = call;
+    const refused = (why: unknown) => {
+      report(why);
+      if (at.call === call) {
+        hangUp();
+        enter({
+          handsFree: false,
+          notice: Notice.NotSent(),
+          talk: Talk.Off(),
+        });
+      }
+    };
+    service.call(allowed()).then((called) => {
+      called.match({
+        Err: refused,
+        Ok: () => {
+          call.placed = true;
+        },
+      });
+    }, refused);
+  };
+
+  const hangUp = () => {
+    if (at.call !== undefined) {
+      at.call.forgetKeep();
+      at.call = undefined;
+      enter({ calling: false, talk: Talk.Off() });
+      tell(service.hangUp());
+    }
+  };
+
+  /**
+   * Shows how the call goes, and ends it with what it was for: one that is
+   * over, or a turn that failed, as the user may have kept it off the desk.
+   */
+  const follow = ({ call, failure, phase }: AssistantState) => {
+    if (at.call !== undefined) {
+      const { heard, placed } = at.call;
+      if (
+        // One from before the call does not count.
+        (placed && failure !== undefined) ||
+        (heard && call === undefined)
+      ) {
+        hangUp();
+        enter({ handsFree: false });
+      } else if (call !== undefined) {
+        at.call.heard = true;
+        enter({
+          talk: phase === AssistantPhase.Asking ? Talk.Off() : talkOf(call),
+        });
+      }
+    }
+  };
+
   /** Asks for `text`, which the user said when it is `spoken`. */
   const send = (text: string, spoken: boolean) => {
     const asked = text.trim();
-    const { shares, window } = at.state;
     if (asked !== "") {
       hush();
       at.speaks = spoken && at.settings.speaks;
@@ -331,18 +431,9 @@ export const createAssisting = ({
           sending: undefined,
         });
       };
-      service
-        .ask({
-          model: at.settings.model,
-          pass: passFor(),
-          programs: at.settings.programs,
-          text: asked,
-          window: shares ? window?.id : undefined,
-          withheld: shares || window === undefined ? [] : [window.id],
-        })
-        .then((sent) => {
-          sent.match({ Err: refused, Ok: () => undefined });
-        }, refused);
+      service.ask({ ...allowed(), text: asked }).then((sent) => {
+        sent.match({ Err: refused, Ok: () => undefined });
+      }, refused);
     }
   };
 
@@ -380,6 +471,7 @@ export const createAssisting = ({
     const { handsFree, sending, service: serving, talk } = at.state;
     if (
       handsFree &&
+      at.call === undefined &&
       sending === undefined &&
       talk.kind === TalkKind.Off &&
       serving.kind === ServiceKind.Running &&
@@ -387,15 +479,33 @@ export const createAssisting = ({
     ) {
       const { account, failure } = serving.state;
       if (
-        failure !== undefined ||
+        (failure !== undefined && asksOf(serving.state) !== at.failedAfter) ||
         (account.kind === AssistantAccountKind.SignedOut &&
           !hasModel(serving.state))
       ) {
         enter({ handsFree: false });
+      } else if (at.state.calling) {
+        startCall(serving.state);
       } else {
         // Only once signed in, which it may not know yet.
         listen(ListensUntil.Pause);
       }
+    }
+  };
+
+  /** Calls once `serving` says that the user has the key it takes. */
+  const startCall = (serving: AssistantState) => {
+    if (serving.keys.includes(AssistantProvider.OpenAI)) {
+      hush();
+      enter({ notice: undefined, talk: Talk.Starting() });
+      keepCall();
+    } else if (hasModel(serving)) {
+      enter({
+        calling: false,
+        handsFree: false,
+        notice: Notice.NoKeyToCall(),
+        typing: true,
+      });
     }
   };
 
@@ -473,14 +583,17 @@ export const createAssisting = ({
   };
 
   const drop = () => {
-    enter({ handsFree: false });
+    hangUp();
+    enter({ calling: false, handsFree: false });
     at.recording?.cancel();
     endTalk(undefined);
   };
 
   const putAway = () => {
     hush();
+    hangUp();
     enter({
+      calling: false,
       handsFree: false,
       notice: undefined,
       open: false,
@@ -530,6 +643,7 @@ export const createAssisting = ({
     end: () => {
       at.press?.forgetHold();
       speaking.end();
+      hangUp();
       at.recording?.cancel();
       at.recording = undefined;
       at.unwatch?.();
@@ -543,7 +657,17 @@ export const createAssisting = ({
         leave();
       } else {
         type(window);
-        enter({ handsFree: true, typing: false });
+        const { service: serving } = at.state;
+        at.failedAfter =
+          serving.kind === ServiceKind.Running &&
+          serving.state.failure !== undefined
+            ? asksOf(serving.state)
+            : undefined;
+        enter({
+          calling: at.settings.liveVoice,
+          handsFree: true,
+          typing: false,
+        });
         // Or once the service has said who is signed in.
         listenAgain();
       }
@@ -553,9 +677,18 @@ export const createAssisting = ({
     letIn: ({ id, body: { pass } }) => {
       if (pass !== undefined) {
         at.pass = { usedBy: id, value: pass };
+        if (at.call !== undefined) {
+          // Its next turn needs a pass of its own.
+          keepCall();
+        }
       }
     },
-    narrow: narrowing.set,
+    narrow: (narrowed) => {
+      narrowing.set(narrowed);
+      if (at.call !== undefined) {
+        keepCall();
+      }
+    },
     openSettings: () => {
       putAway();
       openSettings();
@@ -595,6 +728,9 @@ export const createAssisting = ({
     },
     share: (shares) => {
       enter({ shares });
+      if (at.call !== undefined) {
+        keepCall();
+      }
     },
     signIn: () => {
       const failed = (why: unknown) => {
@@ -610,6 +746,9 @@ export const createAssisting = ({
     stop: () => {
       at.pass = undefined;
       tell(service.stop());
+      if (at.call !== undefined) {
+        keepCall();
+      }
     },
     stopVoiceDownload: speaking.stopDownload,
     subscribe: (onChange) => {
@@ -628,6 +767,21 @@ export const createAssisting = ({
       at.pass?.value === pass &&
       (at.pass.usedBy === undefined || at.pass.usedBy === id),
   };
+};
+
+const talkOf = (call: AssistantCall): Talk => {
+  switch (call.kind) {
+    case AssistantCallKind.Connecting: {
+      return Talk.Starting();
+    }
+    case AssistantCallKind.On: {
+      return Talk.Listening(
+        ListensUntil.Pause,
+        [],
+        call.heard === "" ? undefined : call.heard,
+      );
+    }
+  }
 };
 
 const asksOf = ({ entries }: AssistantState): number =>

@@ -10,6 +10,7 @@ pub mod loudspeaker;
 pub mod message;
 pub mod model_files;
 pub mod moments;
+pub mod phone;
 pub mod pocket;
 pub mod states;
 pub mod tokens;
