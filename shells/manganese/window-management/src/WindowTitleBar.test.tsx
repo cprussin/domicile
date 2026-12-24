@@ -22,6 +22,7 @@ const FRAME = { height: 400, width: 600, x: 0, y: 0 };
 const OTHER = { frame: { height: 400, width: 600, x: 600, y: 0 }, id: "b" };
 
 const MIDDLE_BUTTON = 1;
+const SECONDARY_BUTTON = 2;
 
 const nothing = () => undefined;
 
@@ -267,6 +268,19 @@ describe("WindowTitleBar", () => {
       fireEvent.pointerUp(document, { pointerId: 1 });
       return { onDropOn, onMove };
     };
+
+    // Elsewhere in the window that button resizes, which a bar does not.
+    it("is not started by the secondary button", () => {
+      const onGrab = mock(nothing);
+      const { container } = renderOnDesk(
+        <WindowTitleBar {...tabProps} float={floatOf("a")} onGrab={onGrab} />,
+      );
+      fireEvent.pointerDown(bar(container), {
+        button: SECONDARY_BUTTON,
+        pointerId: 1,
+      });
+      expect(onGrab).not.toHaveBeenCalled();
+    });
 
     // As in a browser: the strip's empty end moves the group.
     it("pulls the tab out of a group of several", () => {
