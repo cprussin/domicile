@@ -12,9 +12,11 @@ a built module, build it yourself with Vite. A complete project:
 ```
 my-desktop/
   package.json
+  tsconfig.json
   vite.config.ts
   src/
     index.tsx (or index.ts)
+    options.ts
     style.css
 ```
 
@@ -23,16 +25,21 @@ my-desktop/
 ```json
 {
   "name": "my-desktop",
-  "private": true,
+  "version": "1.0.0",
   "type": "module",
-  "scripts": { "build": "vite build" },
-  "dependencies": {
-    "@domicile-desktop/sdk-react": "latest",
-    "react": "^19",
-    "react-dom": "^19"
-  },
+  "domicile": { "shell": "dist/shell.js" },
+  "files": ["dist"],
+  "scripts": { "build": "vite build", "check": "tsc" },
   "devDependencies": {
+    "@domicile-desktop/sdk": "latest",
+    "@domicile-desktop/sdk-react": "latest",
+    "@domicile-desktop/sdk-vite": "latest",
+    "@types/node": "^24",
     "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "react": "^19",
+    "react-dom": "^19",
+    "typescript": "^7",
     "vite": "^8.2.2"
   }
 }
@@ -44,12 +51,17 @@ my-desktop/
 /// <reference types="vite/client" />
 import "./style.css";
 
+import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
 import { mount } from "@domicile-desktop/sdk-react/mount";
+import { useShellOptions } from "@domicile-desktop/sdk-react/use-shell-options";
 import { useWindows } from "@domicile-desktop/sdk-react/windows";
+import { options } from "./options";
+
+export { options } from "./options";
 
 /** Every window side by side. */
 const Desktop = () => (
-  <main>
+  <main style={{ gap: useShellOptions(useDomicile(), options).gaps }}>
     {useWindows()
       .filter((window) => window.parent === undefined)
       .map((window) => (
@@ -66,11 +78,16 @@ export const Shell = mount(Desktop);
 ```json
 {
   "name": "my-desktop",
-  "private": true,
+  "version": "1.0.0",
   "type": "module",
-  "scripts": { "build": "vite build" },
+  "domicile": { "shell": "dist/shell.js" },
+  "files": ["dist"],
+  "scripts": { "build": "vite build", "check": "tsc" },
   "devDependencies": {
     "@domicile-desktop/sdk": "latest",
+    "@domicile-desktop/sdk-vite": "latest",
+    "@types/node": "^24",
+    "typescript": "^7",
     "vite": "^8.2.2"
   }
 }
@@ -81,7 +98,11 @@ export const Shell = mount(Desktop);
 /// <reference types="vite/client" />
 import "./style.css";
 
+import { watchShellOptions } from "@domicile-desktop/sdk/options";
 import type { Shell as ShellModule } from "@domicile-desktop/sdk/shell";
+import { options } from "./options";
+
+export { options } from "./options";
 
 /** Every window side by side. */
 export const Shell: ShellModule = (root, domicile) => {
@@ -101,64 +122,63 @@ export const Shell: ShellModule = (root, domicile) => {
   };
   show();
   domicile.windows.on("change", show);
+  watchShellOptions(domicile, options, ({ gaps }) => {
+    main.style.gap = `${gaps}px`;
+  });
 };
 ```
 
 <!-- /tabs -->
 
 ```ts
-// vite.config.ts
-import { defineConfig, type Plugin } from "vite";
+// src/options.ts
+import { defineOptions, option } from "@domicile-desktop/sdk/options";
 
-// Domicile's document has no <link> for a stylesheet, so the CSS Vite
-// extracts goes into the module as a <style>.
-const cssInTheModule = (): Plugin => ({
-  config: () => ({
-    build: { cssCodeSplit: false },
-    experimental: {
-      renderBuiltUrl: (file, { hostType }) =>
-        hostType === "css" ? `./${file}` : undefined,
-    },
-  }),
-  enforce: "post",
-  generateBundle(_options, bundle) {
-    const css = Object.keys(bundle).filter((name) => name.endsWith(".css"));
-    const entry = Object.values(bundle).find(
-      (output) => output.type === "chunk" && output.isEntry,
-    );
-    if (entry?.type !== "chunk") {
-      return;
-    }
-    for (const name of css) {
-      const asset = bundle[name];
-      if (asset?.type === "asset") {
-        entry.code = `document.head.append(Object.assign(document.createElement("style"), { textContent: ${JSON.stringify(String(asset.source))} }));\n${entry.code}`;
-        delete bundle[name];
-      }
-    }
-  },
-  name: "css-in-the-module",
+/** What the user can change in Settings. */
+export const options = defineOptions({
+  gaps: option.number("Gap between windows", 8, { max: 64, min: 0 }),
+});
+```
+
+```ts
+// vite.config.ts
+import { shellBuild } from "@domicile-desktop/sdk-vite";
+import { defineConfig } from "vite";
+import { options } from "./src/options";
+
+const shell = shellBuild({
+  entry: "src/index.tsx", // src/index.ts in JavaScript
+  options,
 });
 
 export default defineConfig({
   base: "./",
-  build: {
-    outDir: "dist",
-    rollupOptions: {
-      input: "src/index.tsx", // src/index.ts in JavaScript
-      output: { entryFileNames: "shell.js" },
-      preserveEntrySignatures: "exports-only",
-    },
-  },
-  plugins: [cssInTheModule()],
+  build: { ...shell.build, outDir: "dist" },
+  plugins: shell.plugins,
 });
+```
+
+```json
+// tsconfig.json
+{
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "noEmit": true,
+    "strict": true,
+    "target": "esnext",
+    "types": ["node"]
+  },
+  "include": ["src", "vite.config.ts"]
+}
 ```
 
 ```css
 /* src/style.css */
 main {
   display: flex;
-  gap: 8px;
   height: 100vh;
   padding: 8px;
   box-sizing: border-box;
@@ -172,20 +192,21 @@ app {
 
 ```sh
 bun install
+bun run check
 bun run build
-domicile ./dist/shell.js
+domicile .
 ```
 
-`outDir` is up to you. The rest is required, and each fails silently without
-it:
+[`shellBuild`](/platform/sdk/vite/README.md) sets what a shell needs. Each
+fails silently without it, so set them too in a config of your own:
 
-- **`input`:** a script, not an HTML file, so no HTML document is emitted.
-- **`entryFileNames`:** fixed. Vite hashes it by default, and the path is what
-  users pass to `domicile`.
+- **`rollupOptions.input`:** a script, not an HTML file, so no HTML document is
+  emitted.
+- **`output.entryFileNames`:** fixed. Vite hashes it by default, and the path
+  is what users pass to `domicile`.
 - **`preserveEntrySignatures: "exports-only"`:** keeps the `Shell` export. An
   app build drops it, along with all code only it reaches.
-- **`base: "./"`:** makes emitted URLs relative to Domicile's document.
-- **`cssInTheModule`:** Vite extracts imported CSS into a separate file for a
+- **CSS in the module:** Vite extracts imported CSS into a separate file for a
   `<link>`, and Domicile's document has none.
   - **`cssCodeSplit: false`:** one stylesheet for the whole shell. Otherwise a
     lazy `import()` waits for a stylesheet of its own, which is no longer
@@ -193,16 +214,20 @@ it:
   - **`renderBuiltUrl`:** Vite writes a `url()` relative to the stylesheet's
     file. In a `<style>` it resolves against the document instead.
 
-[`@domicile-desktop/sdk-vite`](/platform/sdk/vite/README.md)'s
-`shellBuild({ entry })` sets all of these but `base`.
+It also writes, beside the module:
+
+- `options.json`, which the Settings app draws your
+  [options](WRITING-A-SHELL.md#options) from.
+- `policies.json`: each bundled module's package and what that package may use
+  ([Package policy](PACKAGE-POLICY.md#at-run-time)).
+- `package.json`, if yours names [origins](#network).
+
+`base: "./"` is yours to set: it makes emitted URLs relative to Domicile's
+document. `outDir` is up to you.
 
 `domicile`'s builder sets all of these itself, and resolves
 `@domicile-desktop/*` and React from the running Domicile. A standalone build
 bundles its own copies.
-
-`shellBuild` also writes `policies.json` beside the module: each bundled
-module's package and what that package may use
-([Package policy](PACKAGE-POLICY.md#at-run-time)).
 
 Other rules:
 
@@ -308,6 +333,13 @@ domicile ./my-desktop/dist/shell.js
 
   A directory with no `domicile.shell` is refused.
 - Files next to the module are served. Nothing above its directory is.
+- To publish to npm, build, then run `npm publish`. Keep `dist` in `files`: npm
+  otherwise leaves out what git ignores. Anyone then runs it with
+  `domicile my-desktop`.
+- `domicile github:me/my-desktop` runs a repository as it is committed. Commit
+  `dist`, or name the source in `exports` instead of `domicile.shell` and
+  Domicile builds it. The packages the source imports then go in
+  `dependencies`.
 - A shell that names [origins](#network) ships its `package.json` too.
   `shellBuild` writes one with them beside the module.
 

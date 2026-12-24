@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   cpSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   symlinkSync,
@@ -13,6 +14,21 @@ import { bundle } from "./bundle";
 
 /** This checkout, which has the same layout as a Domicile install. */
 const DOMICILE = path.resolve(import.meta.dir, "..", "..", "..");
+
+/** The code block in `page` whose first line is a comment naming the file `name`. */
+const exampleIn = (page: string, name: string): string => {
+  const block = page
+    .split(/^```.*$/m)
+    .find((text) =>
+      [`// ${name}`, `/* ${name} */`].includes(
+        text.trimStart().split("\n")[0] ?? "",
+      ),
+    );
+  if (block === undefined) {
+    throw new Error(`the page has no example named ${name}`);
+  }
+  return block;
+};
 
 describe("bundle", () => {
   // An entry outside any project, with nothing installed, gets manganese, its
@@ -150,6 +166,56 @@ describe("bundle", () => {
     const built = readFileSync(path.join(out, "shell.js"), "utf8");
     expect(built).toMatch(/\{color:#010203\}/);
   }, 120_000);
+
+  // The project SHELL-PACKAGING.md gives, in both of its languages.
+  it.each(["src/index.tsx", "src/index.ts"])(
+    "builds the packaging page's project, from %s",
+    async (entry) => {
+      const desk = mkdtempSync(path.join(tmpdir(), "domicile-builder-"));
+      const page = readFileSync(
+        path.join(DOMICILE, "docs", "SHELL-PACKAGING.md"),
+        "utf8",
+      );
+      const files = [
+        "src/options.ts",
+        "src/style.css",
+        "vite.config.ts",
+        entry,
+      ].map((name) => [name, exampleIn(page, name)] as const);
+      mkdirSync(path.join(desk, "src"));
+      for (const [name, text] of files) {
+        writeFileSync(path.join(desk, name), text);
+      }
+      const scope = path.join(desk, "node_modules", "@domicile-desktop");
+      mkdirSync(scope, { recursive: true });
+      symlinkSync(
+        path.join(DOMICILE, "platform", "sdk", "core"),
+        path.join(scope, "sdk"),
+      );
+      symlinkSync(
+        path.join(DOMICILE, "platform", "sdk", "vite"),
+        path.join(scope, "sdk-vite"),
+      );
+      symlinkSync(
+        path.join(import.meta.dir, "..", "node_modules", "vite"),
+        path.join(desk, "node_modules", "vite"),
+      );
+
+      const out = path.join(desk, "out");
+      await bundle(
+        path.join(desk, entry),
+        out,
+        DOMICILE,
+        path.join(desk, "vite.config.ts"),
+      );
+
+      const built = readFileSync(path.join(out, "shell.js"), "utf8");
+      expect(built).toMatch(/export\s*\{[^}]*\bas Shell\b/);
+      expect(built).toContain("Gap between windows");
+      expect(built).toContain("border-radius:8px");
+    },
+    120_000,
+  );
 
   // The shell SHELL-QUICKSTART.md teaches, so the doc's code keeps building.
   it("builds the React example shell, which imports only React and the SDK", async () => {
