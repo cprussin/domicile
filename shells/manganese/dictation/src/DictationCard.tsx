@@ -5,7 +5,8 @@ import { useId, useState } from "react";
 import { css } from "../styled-system/css";
 import { hstack, stack } from "../styled-system/patterns";
 import type { DictationState } from "./state";
-import { DictationStateKind, KeptBecause } from "./state";
+import { DictationStateKind } from "./state";
+import { titleOf } from "./title-of";
 
 const log = logger("dictation");
 
@@ -45,7 +46,7 @@ export const DictationCard = ({
               </Button>
             </>
           }
-          title="Set up dictation"
+          title={titleOf(state)}
         >
           <p className={wordsStyles}>
             Dictation runs on this computer. What you say is never sent
@@ -67,7 +68,7 @@ export const DictationCard = ({
               </Button>
             </>
           }
-          title="Setting up dictation"
+          title={titleOf(state)}
         >
           <Bar fraction={state.held / state.bytes} />
           <p className={wordsStyles}>
@@ -89,7 +90,7 @@ export const DictationCard = ({
               </Button>
             </>
           }
-          title="The download stopped"
+          title={titleOf(state)}
         >
           <p className={wordsStyles}>
             Check your connection. It goes on from where it stopped.
@@ -99,17 +100,14 @@ export const DictationCard = ({
     }
     case DictationStateKind.Ready: {
       return (
-        <Titled buttons={<Done onDismiss={onDismiss} />} title="Ready">
+        <Titled buttons={<Done onDismiss={onDismiss} />} title={titleOf(state)}>
           <p className={wordsStyles}>Hold the same keys and talk.</p>
         </Titled>
       );
     }
     case DictationStateKind.Failed: {
       return (
-        <Titled
-          buttons={<Done onDismiss={onDismiss} />}
-          title="Dictation couldn’t listen"
-        >
+        <Titled buttons={<Done onDismiss={onDismiss} />} title={titleOf(state)}>
           <p className={wordsStyles}>
             Check that a microphone is connected, then try again.
           </p>
@@ -117,9 +115,7 @@ export const DictationCard = ({
       );
     }
     case DictationStateKind.Kept: {
-      return (
-        <Kept because={state.because} onDismiss={onDismiss} text={state.text} />
-      );
+      return <Kept onDismiss={onDismiss} state={state} />;
     }
   }
 };
@@ -132,13 +128,11 @@ const Done = ({ onDismiss }: { onDismiss: () => void }) => (
 
 /** What was said but typed nowhere, to copy. */
 const Kept = ({
-  because,
   onDismiss,
-  text,
+  state,
 }: {
-  because: KeptBecause;
   onDismiss: () => void;
-  text: string;
+  state: Extract<DictationState, { kind: DictationStateKind.Kept }>;
 }) => {
   const [refused, setRefused] = useState(false);
   return (
@@ -151,7 +145,7 @@ const Kept = ({
           <Button
             onClick={() => {
               navigator.clipboard
-                .writeText(text)
+                .writeText(state.text)
                 .then(onDismiss, (error: unknown) => {
                   setRefused(true);
                   log.error("the words were not copied", error);
@@ -164,25 +158,11 @@ const Kept = ({
           </Button>
         </>
       }
-      title={refused ? "Couldn’t copy" : notTyped(because)}
+      title={refused ? "Couldn’t copy" : titleOf(state)}
     >
-      <p className={saidStyles}>{text}</p>
+      <p className={saidStyles}>{state.text}</p>
     </Titled>
   );
-};
-
-const notTyped = (because: KeptBecause): string => {
-  switch (because) {
-    case KeptBecause.WindowChanged: {
-      return "Not typed: you switched windows";
-    }
-    case KeptBecause.NoWindow: {
-      return "Not typed: no window is open to type in";
-    }
-    case KeptBecause.NotTyped: {
-      return "Not typed: the window didn’t take it";
-    }
-  }
 };
 
 const Titled = ({

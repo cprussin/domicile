@@ -9,6 +9,7 @@ import { DictationCard } from "./DictationCard";
 import { DictationPill } from "./DictationPill";
 import type { DictationState } from "./state";
 import { DictationStateKind } from "./state";
+import { titleOf } from "./title-of";
 
 const log = logger("dictation");
 
@@ -21,7 +22,8 @@ type Props = {
 /**
  * What dictation is doing, at the bottom of `screen`: a pill while the
  * microphone is on and while its words are written, and a card for what needs
- * an answer. Nothing while there is nothing to say.
+ * an answer. Nothing while there is nothing to say. A screen reader is told
+ * its few words too.
  *
  * It takes no keyboard, so the window being dictated into keeps it, and it is
  * left out of recordings and casts.
@@ -29,8 +31,14 @@ type Props = {
 export const Dictation = ({ dictation, screen }: Props) => {
   const state = useSyncExternalStore(dictation.subscribe, dictation.state);
   const shown = drawn(state, dictation);
-  return shown === undefined ? undefined : (
-    <Floating screen={screen}>{shown}</Floating>
+  return (
+    <>
+      {/* Always here, as a status is read out when its words change. */}
+      <p aria-label="Dictation" className={saidStyles} role="status">
+        {state.kind !== DictationStateKind.Idle && titleOf(state)}
+      </p>
+      {shown !== undefined && <Floating screen={screen}>{shown}</Floating>}
+    </>
   );
 };
 
@@ -101,6 +109,8 @@ const Floating = ({
 const keepKeyboard = (event: MouseEvent): void => {
   event.preventDefault();
 };
+
+const saidStyles = css({ srOnly: true });
 
 // Spans the screen so its content can sit at its foot; takes no clicks itself.
 const regionStyles = css({

@@ -199,21 +199,19 @@ describe("PagePicker", () => {
     const page = setUp();
     page.knows(HEADER);
     page.picks(SIGN_IN);
-    await page.user.click(button("Pick what is around Button · Sign in"));
+    await page.user.click(button("Widen Button · Sign in"));
     expect(rows()).toEqual(["Header"]);
-    expect(
-      screen.queryByRole("button", { name: /Pick what is around/u }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /Widen/u })).toBeNull();
 
     page.picks(SIGN_IN);
-    await page.user.click(button("Pick what is around Button · Sign in"));
+    await page.user.click(button("Widen Button · Sign in"));
     expect(rows()).toEqual(["Header"]);
   });
 
   it("says when what is around a pick is gone", async () => {
     const page = setUp();
     page.picks(SIGN_IN);
-    await page.user.click(button("Pick what is around Button · Sign in"));
+    await page.user.click(button("Widen Button · Sign in"));
     expect(screen.getByRole("status").textContent).toBe(
       "That part of the page is gone",
     );
