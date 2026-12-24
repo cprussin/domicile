@@ -53,6 +53,11 @@ export const boxForPaper = (paper: Paper, glass: Size): Box | undefined => {
       };
 };
 
+/** The box to scan before any is drawn, or `undefined` when it is found. */
+export const startingBox = (paper: Paper, glass: Size): Box | undefined =>
+  // Custom starts from the whole glass, for the user to make smaller.
+  boxForPaper(paper === "custom" ? "whole" : paper, glass);
+
 /** The part of the glass that holds every box. */
 export const regionFor = (boxes: readonly Box[], glass: Size): Region => {
   const bounds = boxes.map(boundsOf);
@@ -169,6 +174,28 @@ export const resizedBox = (
     { ...box, height, width },
     { x: middle.x + shift.x, y: middle.y + shift.y },
   );
+};
+
+/** `box` with one of its numbers typed, within what a drag could reach. */
+export const typedBox = (
+  box: Box,
+  key: keyof Region,
+  value: number,
+  glass: Size,
+): Box => {
+  switch (key) {
+    case "x": {
+      return movedBox(box, { x: value - box.x, y: 0 }, glass);
+    }
+    case "y": {
+      return movedBox(box, { x: 0, y: value - box.y }, glass);
+    }
+    case "width":
+    case "height": {
+      const most = roomFor(box, { x: 1, y: 1 }, glass)[key];
+      return { ...box, [key]: clamp(value, LEAST, most) };
+    }
+  }
 };
 
 /** The upright rectangle round a box. */

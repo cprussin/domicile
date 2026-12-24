@@ -5,6 +5,7 @@
 
 mod bitmap;
 pub(crate) mod color;
+mod direction;
 mod files;
 mod image;
 mod jbig2;

@@ -87,7 +87,7 @@ export const plannedFiles = (
 ): PlannedFile[] => {
   const extension = EXTENSIONS[naming.save.format];
   return numbered(partsOf(documents, what, naming), naming).map((part) => ({
-    name: `${safe(part.name)}.${extension}`,
+    name: `${part.name}.${extension}`,
     pages: part.pages,
   }));
 };
@@ -158,33 +158,60 @@ const partsOf = (
 };
 
 /**
- * The parts named. Those that would have one name are numbered, and so is a
- * name that asks for it.
+ * The parts named as files can be, no two alike. Those that would have one
+ * name are numbered, and so is a name that asks for it.
  */
 const numbered = (
   parts: readonly Part[],
   naming: Naming,
 ): { name: string; pages: readonly Page[] }[] => {
   const { digits, firstNumber } = naming.save;
-  const made = parts.map((one) => ({
-    asks: one.name === undefined && naming.save.name.includes("{number}"),
-    name: `${one.name?.trim() ?? filledIn(one, naming)}${one.after}`,
-    pages: one.pages,
-  }));
-  return made.map(({ asks, name, pages }, index) => {
-    const same = (other: { name: string }) => other.name === name;
-    const number = String(
-      firstNumber + made.slice(0, index).filter(same).length,
-    ).padStart(digits, "0");
-    if (asks) {
-      return { name: name.replaceAll("{number}", number), pages };
+  const made = parts.map((one) => {
+    const asks = one.name === undefined && naming.save.name.includes(NUMBER);
+    const name = `${one.name?.trim() ?? filledIn(one, naming)}${one.after}`;
+    return { asks, name: asks ? name : safe(name), pages: one.pages };
+  });
+  const counts = new Map<string, number>();
+  for (const { name } of made) {
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const isAlone = ({ asks, name }: { asks: boolean; name: string }) =>
+    !asks && counts.get(name) === 1;
+  // A name without a number keeps it, so the numbers go round those.
+  const taken = new Set(made.filter(isAlone).map(({ name }) => name));
+  const next = new Map<string, number>();
+  return made.map((one) => {
+    if (isAlone(one)) {
+      return { name: one.name, pages: one.pages };
     } else {
-      return {
-        name: made.filter(same).length > 1 ? `${name} ${number}` : name,
-        pages,
-      };
+      let number = next.get(one.name) ?? firstNumber;
+      let name = withNumber(one, String(number).padStart(digits, "0"));
+      while (taken.has(name)) {
+        number += 1;
+        name = withNumber(one, String(number).padStart(digits, "0"));
+      }
+      taken.add(name);
+      next.set(one.name, number + 1);
+      return { name, pages: one.pages };
     }
   });
+};
+
+/** Where a name's number goes. */
+const NUMBER = "{number}";
+
+/** `name` with `number` where it asks for it, or else after it. */
+const withNumber = (
+  { asks, name }: { asks: boolean; name: string },
+  number: string,
+): string => {
+  const whole = plain(name.replaceAll(NUMBER, number));
+  if (asks && bytesIn(whole) <= LONGEST) {
+    return whole;
+  } else {
+    const rest = asks ? name.replaceAll(NUMBER, "") : name;
+    return `${safe(rest, LONGEST - number.length - 1)} ${number}`;
+  }
 };
 
 /** The name for a new file, but for its number. */
@@ -213,15 +240,20 @@ const filledIn = (
 /** The longest name kept, so that it and its ending fit in a file's 255 bytes. */
 const LONGEST = 200;
 
-/** `name` as a file can have it. */
-const safe = (name: string): string => {
-  const plain = name
-    .replaceAll(/[/\p{Cc}]/gu, "-")
-    .replace(/^\.+/u, "")
-    .trim();
-  let kept = plain;
-  while (new TextEncoder().encode(kept).length > LONGEST) {
-    kept = [...kept].slice(0, -1).join("");
+/** `name` as a file can have it, at most `longest` bytes. */
+const safe = (name: string, longest = LONGEST): string => {
+  let kept = plain(name);
+  while (bytesIn(kept) > longest) {
+    kept = [...kept].slice(0, -1).join("").trimEnd();
   }
   return kept === "" ? "Scan" : kept;
 };
+
+/** `name` without what a file's name can't have. */
+const plain = (name: string): string =>
+  name
+    .replaceAll(/[/\p{Cc}]/gu, "-")
+    .replace(/^\.+/u, "")
+    .trim();
+
+const bytesIn = (text: string): number => new TextEncoder().encode(text).length;

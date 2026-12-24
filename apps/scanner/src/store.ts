@@ -27,6 +27,8 @@ export type Store = {
    * window, whose pages would replace the first's.
    */
   unsaved: Slot<Documents> | undefined;
+  /** Whether documents not saved are kept at all. */
+  keepUnsaved: Slot<boolean>;
   /** The presets the user saved. */
   presets: Slot<Preset[]>;
 };
@@ -36,6 +38,7 @@ type Slot<Value> = { read: () => Value; write: (value: Value) => void };
 export const storeIn = (storage: Storage, isFirstWindow: boolean): Store => ({
   fax: slot(storage, "fax", z.string(), "sendfax -n -d {number}"),
   folder: slot(storage, "folder", z.string(), undefined),
+  keepUnsaved: slot(storage, "keep-unsaved", z.boolean(), true),
   presets: slot(storage, "presets", z.array(presetSchema), []),
   scanner: slot(storage, "scanner", deviceSchema, undefined),
   unsaved: isFirstWindow

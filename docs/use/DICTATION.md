@@ -8,7 +8,7 @@ with punctuation.
 - Press Escape, or Cancel on the pill, to throw it away.
 - Enter is never pressed, so you can read a message before you send it.
 - If you switch windows before the words are ready, nothing is typed. A card
-  keeps them for you to copy.
+  keeps them for you to copy, until you dictate something else.
 - It understands English.
 
 It works in any window you can type in: pages, terminals and apps.

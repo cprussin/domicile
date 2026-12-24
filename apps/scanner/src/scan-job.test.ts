@@ -1,14 +1,15 @@
 import { describe, expect, it, mock } from "bun:test";
 
-import { fakeService, testScanner } from "./fake-scanner";
+import { fakeService, longFeeder, testScanner } from "./fake-scanner";
 import type { ScannedPage } from "./scan-job";
-import { scanPages, takePreview } from "./scan-job";
+import { scanCard, scanPages, takePreview } from "./scan-job";
 import type { ScannerService } from "./scanner-service";
 import { Scanned } from "./scanner-service";
 import type { Settings } from "./settings";
 import { DOCUMENT } from "./settings";
 
 const FOLLOW = {
+  isStopped: () => false,
   onOptions: () => {
     /* not under test */
   },
@@ -26,7 +27,6 @@ const PAGE = { height: 100, path: "/pages/raw.png", width: 100 };
 
 const job = (service: ScannerService, settings: Partial<Settings> = {}) => ({
   follow: FOLLOW,
-  options: testScanner(),
   service,
   settings: { ...DOCUMENT, ...settings },
 });
@@ -105,6 +105,23 @@ describe(takePreview, () => {
       }),
     });
     await expect(takePreview(job(service))).rejects.toThrow("jammed");
+    expect(service.finish).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe(scanCard, () => {
+  it("scans the whole glass in color, whatever the scan is set to", async () => {
+    const service = fakeService();
+    const card = await scanCard(
+      job(service, { colors: "gray", dpi: 600, source: "feeder" }),
+      BOX,
+    );
+    expect(setBy(service)).toMatchObject({
+      "br-x": { values: [200] },
+      "br-y": { values: [200] },
+      mode: { text: "Color" },
+    });
+    expect(card?.dpi).toBe(200);
     expect(service.finish).toHaveBeenCalledTimes(1);
   });
 });
@@ -193,6 +210,58 @@ describe(scanPages, () => {
     expect(setBy(service)).toMatchObject({
       source: { text: "Automatic Document Feeder" },
     });
+  });
+
+  it("scans a feeder's whole length, though the glass is shorter", async () => {
+    const service = fakeService({ ...longFeeder("Flatbed"), scan: feeder(1) });
+    await scanned(service, { paper: "legal", source: "feeder" }, []);
+    expect(service.develop).toHaveBeenCalledWith(
+      PAGE.path,
+      expect.objectContaining({
+        area: { angle: 0, height: 1, width: 1, x: 0, y: 0 },
+      }),
+    );
+    const [, , , , bottom] = await service.refresh();
+    expect(bottom?.value).toEqual({
+      type: "numbers",
+      values: [expect.closeTo(355.6)],
+    });
+  });
+
+  it("scans the whole glass for a custom area not drawn yet", async () => {
+    const service = fakeService();
+    await scanned(service, { paper: "custom" }, []);
+    expect(service.findThings).not.toHaveBeenCalled();
+    expect(setBy(service)).toMatchObject({
+      "br-x": { values: [200] },
+      "br-y": { values: [200] },
+    });
+  });
+
+  it("pulls in no sheet once stopped", async () => {
+    let stopped = false;
+    const service = fakeService({ scan: feeder(3) });
+    const { develop } = service;
+    const onPage = mock();
+    const ran = await scanPages({
+      ...job(
+        {
+          ...service,
+          develop: (...asked) => {
+            stopped = true;
+            return develop(...asked);
+          },
+        },
+        { source: "feeder" },
+      ),
+      boxes: [],
+      follow: { ...FOLLOW, isStopped: () => stopped },
+      onPage,
+    });
+    expect(ran).toEqual({ canceled: true, sheets: 1 });
+    expect(service.scan).toHaveBeenCalledTimes(1);
+    expect(onPage).toHaveBeenCalledTimes(1);
+    expect(service.finish).toHaveBeenCalledTimes(1);
   });
 
   it("takes a sheet whole when several things are found on it", async () => {

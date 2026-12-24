@@ -8,6 +8,8 @@ type Props = {
   value: number;
   min: number;
   max: number;
+  /** What the number is rounded to a multiple of. */
+  step?: number | undefined;
   unit?: string | undefined;
   disabled?: boolean | undefined;
   onChange: (value: number) => void;
@@ -23,6 +25,7 @@ export const Figure = ({
   max,
   min,
   onChange,
+  step,
   unit,
   value,
 }: Props) => {
@@ -35,7 +38,7 @@ export const Figure = ({
         disabled={disabled}
         inputMode="decimal"
         onBlur={() => {
-          const number = Number(typed);
+          const number = rounded(Number(typed), step);
           if (
             typed !== undefined &&
             typed.trim() !== "" &&
@@ -63,6 +66,9 @@ export const Figure = ({
     </span>
   );
 };
+
+const rounded = (number: number, step: number | undefined): number =>
+  step === undefined ? number : Math.round(number / step) * step;
 
 const figureStyles = hstack({
   color: "muted",

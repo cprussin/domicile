@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import type { Wanted } from "./driver";
+import type { Region, Wanted } from "./driver";
 import {
+  areaSteps,
   detailsOf,
   flipsStack,
   glassOf,
@@ -10,9 +11,10 @@ import {
   isPressed,
   nearestDetail,
   regionOf,
+  settingsOn,
   sourceFor,
   sourcesOf,
-  stepsFor,
+  stagesFor,
 } from "./driver";
 import { scannerOption, testScanner } from "./fake-scanner";
 import type { ScannerOption } from "./scanner-service";
@@ -47,13 +49,9 @@ const stepValue = (
   wanted: Partial<Wanted>,
   name: string,
 ): Value | undefined =>
-  stepsFor(options, {
-    dpi: 300,
-    preview: false,
-    region: undefined,
-    settings: DOCUMENT,
-    ...wanted,
-  }).findLast((step) => step.name === name)?.value;
+  stagesFor({ preview: false, settings: DOCUMENT, ...wanted })
+    .flatMap((stage) => stage(options))
+    .findLast((step) => step.name === name)?.value;
 
 describe(sourcesOf, () => {
   it.each([
@@ -91,6 +89,21 @@ describe(sourceFor, () => {
     expect(sourceFor(TESTER, { bothSides: true, source: "feeder" })?.text).toBe(
       "Automatic Document Feeder",
     );
+  });
+});
+
+describe(settingsOn, () => {
+  const sourceOn = (source: "glass" | "film", ...sources: string[]) =>
+    settingsOn([texts("source", ...sources)], { ...DOCUMENT, source }).source;
+
+  it("scans from where the scanner takes pages", () => {
+    expect(sourceOn("glass", "ADF Front", "ADF Duplex")).toBe("feeder");
+    expect(sourceOn("film", "Flatbed", "ADF")).toBe("glass");
+  });
+
+  it("leaves a source the scanner has, or can't tell, as it is", () => {
+    expect(sourceOn("glass", "ADF", "Flatbed")).toBe("glass");
+    expect(settingsOn([], DOCUMENT)).toEqual(DOCUMENT);
   });
 });
 
@@ -184,28 +197,13 @@ describe(hasDeep, () => {
   });
 });
 
-describe(stepsFor, () => {
-  it("sets the source before what depends on it, and the area last", () => {
+describe(stagesFor, () => {
+  it("sets the source, then the mode, before what depends on them", () => {
     expect(
-      stepsFor(TESTER, {
-        dpi: 300,
-        preview: false,
-        region: { height: 50, width: 40, x: 10, y: 20 },
-        settings: DOCUMENT,
-      }).map(({ name }) => name),
-    ).toEqual([
-      "source",
-      "mode",
-      "depth",
-      "resolution",
-      "preview",
-      "tl-x",
-      "tl-y",
-      "br-x",
-      "br-y",
-      "tl-x",
-      "tl-y",
-    ]);
+      stagesFor({ preview: false, settings: DOCUMENT }).map((stage) =>
+        stage(TESTER).map(({ name }) => name),
+      ),
+    ).toEqual([["source"], ["mode"], ["depth", "resolution", "preview"]]);
   });
 
   it("scans gray for black and white, whose edge can then be moved", () => {
@@ -233,31 +231,6 @@ describe(stepsFor, () => {
     ).toEqual({ text: "Gray", type: "text" });
   });
 
-  it("measures the area as the driver does", () => {
-    const options = [
-      lengths("tl-x", 5, 105, "pixels"),
-      lengths("tl-y", 0, 100),
-      lengths("br-x", 5, 105, "pixels"),
-      lengths("br-y", 0, 100),
-    ];
-    const wanted = {
-      dpi: 25.4,
-      region: { height: 500, width: 20, x: 10, y: 0 },
-    };
-    expect(stepValue(options, wanted, "tl-x")).toEqual({
-      type: "numbers",
-      values: [15],
-    });
-    expect(stepValue(options, wanted, "br-x")).toEqual({
-      type: "numbers",
-      values: [35],
-    });
-    expect(stepValue(options, wanted, "br-y")).toEqual({
-      type: "numbers",
-      values: [100],
-    });
-  });
-
   it("puts the user's own driver settings over the app's", () => {
     const value = { type: "numbers" as const, values: [1] };
     expect(
@@ -279,6 +252,34 @@ describe(stepsFor, () => {
       type: "numbers",
       values: [8],
     });
+  });
+});
+
+describe(areaSteps, () => {
+  const near = ["tl-x", "tl-y"];
+
+  it("sets the far corner between two settings of the near one", () => {
+    expect(
+      areaSteps(TESTER, 300, { height: 50, width: 40, x: 10, y: 20 }).map(
+        ({ name }) => name,
+      ),
+    ).toEqual([...near, "br-x", "br-y", ...near]);
+  });
+
+  it("measures the area as the driver does", () => {
+    const options = [
+      lengths("tl-x", 5, 105, "pixels"),
+      lengths("tl-y", 0, 100),
+      lengths("br-x", 5, 105, "pixels"),
+      lengths("br-y", 0, 100),
+    ];
+    const region: Region = { height: 500, width: 20, x: 10, y: 0 };
+    const value = (name: string) =>
+      areaSteps(options, 25.4, region).findLast((step) => step.name === name)
+        ?.value;
+    expect(value("tl-x")).toEqual({ type: "numbers", values: [15] });
+    expect(value("br-x")).toEqual({ type: "numbers", values: [35] });
+    expect(value("br-y")).toEqual({ type: "numbers", values: [100] });
   });
 });
 

@@ -33,7 +33,10 @@ export type Dictation = {
   press: () => void;
   /** The chord came up. */
   release: () => void;
-  /** Drops the dictation under way: nothing is typed. */
+  /**
+   * Drops the dictation under way: nothing is typed. Words a card kept before
+   * it are back.
+   */
   cancel: () => void;
   /** Tells it which window has the keyboard, if any. */
   focus: (window: string | undefined) => void;
@@ -49,6 +52,8 @@ export type Dictation = {
 type Session = {
   /** The window that had the keyboard at the press. */
   into: string | undefined;
+  /** The words a card was keeping at the press, held nowhere else. */
+  kept: DictationState | undefined;
   recording: SpeechRecording;
   typing: Typing;
 };
@@ -99,6 +104,11 @@ export const createDictation = ({
     }
   };
 
+  /** Ends `session` with nothing said: back to the words kept, or `state`. */
+  const finishUnsaid = (session: Session, state: DictationState) => {
+    finish(session, session.kept ?? state);
+  };
+
   const hear = (session: Session, speech: Speech) => {
     if (at.session === session) {
       switch (speech.kind) {
@@ -138,7 +148,7 @@ export const createDictation = ({
   const put = (session: Session, said: string) => {
     const { into, typing } = session;
     if (said === "") {
-      finish(session, DictationState.Idle());
+      finishUnsaid(session, DictationState.Idle());
     } else if (into === undefined) {
       finish(session, DictationState.Kept(said, KeptBecause.NoWindow));
     } else {
@@ -172,6 +182,7 @@ export const createDictation = ({
   const begin = () => {
     const session: Session = {
       into: at.focused,
+      kept: at.state.kind === DictationStateKind.Kept ? at.state : undefined,
       recording: record((speech) => {
         hear(session, speech);
       }),
@@ -182,7 +193,7 @@ export const createDictation = ({
       report(why);
       // It may be running still, such as when it says what can't be read.
       session.recording.cancel();
-      finish(session, DictationState.Failed());
+      finishUnsaid(session, DictationState.Failed());
     });
   };
 
@@ -234,7 +245,7 @@ export const createDictation = ({
       const { session } = at;
       if (session !== undefined) {
         session.recording.cancel();
-        finish(session, DictationState.Idle());
+        finishUnsaid(session, DictationState.Idle());
       }
     },
     dismiss: () => {

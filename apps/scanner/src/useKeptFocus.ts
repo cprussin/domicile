@@ -23,6 +23,13 @@ export const useKeptFocus = (
 /** The heading of the view shown. */
 export const findHeading = () => document.querySelector<HTMLElement>("h1");
 
+/**
+ * The heading of the view shown, or its first button: with no scanner there
+ * is no heading, but a button that looks again.
+ */
+export const findShown = () =>
+  findHeading() ?? document.querySelector<HTMLElement>("main button");
+
 /** Whether nothing has focus, as when what had it is gone. */
 export const isFocusLost = (): boolean =>
   document.activeElement === null || document.activeElement === document.body;

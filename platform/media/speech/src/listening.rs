@@ -46,8 +46,6 @@ pub struct Listening {
     meter: Meter,
     pieces: Pieces,
     heard: usize,
-    /// Whether anything rose above room noise.
-    loud: bool,
     stopping: bool,
     microphone_off: bool,
     /// Pieces given to transcribe and not yet back.
@@ -61,10 +59,7 @@ impl Listening {
         match event {
             Event::Heard(samples) => self.heard(&samples),
             Event::MicrophoneOff(Some(why)) => vec![Act::Exit(Err(why))],
-            Event::MicrophoneOff(None) if self.stopping => self.finish(),
-            Event::MicrophoneOff(None) => {
-                vec![Act::Exit(Err("the microphone turned off by itself".into()))]
-            }
+            Event::MicrophoneOff(None) => self.finish(),
             Event::Told(Command::Stop) => vec![self.stop()],
             Event::Told(Command::Cancel) => vec![Act::TurnMicrophoneOff, Act::Exit(Ok(()))],
             Event::Transcribed(Ok(text)) => {
@@ -83,7 +78,6 @@ impl Listening {
         }
         self.heard += samples.len();
         for level in self.meter.hear(samples) {
-            self.loud |= level > 0.0;
             if !self.stopping {
                 acts.push(Act::Say(Message::Level { level }));
             }
@@ -102,16 +96,30 @@ impl Listening {
         Act::TurnMicrophoneOff
     }
 
+    /// Ends the recording. A microphone that turned off by itself is a failure
+    /// only if nothing was said by then.
     fn finish(&mut self) -> Vec<Act> {
+        let rest = self.rest();
+        let is_nothing_said = rest.is_none() && self.waiting == 0 && self.texts.is_empty();
+        if is_nothing_said && !self.stopping {
+            return vec![Act::Exit(Err("the microphone turned off by itself".into()))];
+        }
+        self.stopping = true;
         self.microphone_off = true;
         let mut acts = vec![Act::Say(Message::Transcribing)];
-        let trusted = if self.loud { SLIP } else { TRUSTED_SILENCE };
-        if self.heard >= trusted {
-            let rest = std::mem::take(&mut self.pieces).finish();
-            acts.push(self.transcribe(rest));
-        }
+        acts.extend(rest.map(|rest| self.transcribe(rest)));
         acts.extend(self.text_once_done());
         acts
+    }
+
+    /// The recording since the last piece, if the model can be trusted with it.
+    fn rest(&mut self) -> Option<Vec<f32>> {
+        let rest = std::mem::take(&mut self.pieces).finish();
+        let is_loud = Meter::default()
+            .hear(&rest)
+            .iter()
+            .any(|level| *level > 0.0);
+        (self.heard >= SLIP && (is_loud || rest.len() >= TRUSTED_SILENCE)).then_some(rest)
     }
 
     fn transcribe(&mut self, piece: Vec<f32>) -> Act {
@@ -218,6 +226,42 @@ mod tests {
     }
 
     #[test]
+    fn a_pause_left_after_a_split_is_nothing_said() {
+        for (after, is_said) in [(vec![0.0; RATE * 6 / 5], false), (speech(1.2), true)] {
+            let mut listening = Listening::default();
+            listening.on(Event::Heard(speech(18.8)));
+            // The split is in this pause, and what follows it is the rest.
+            let split = acts(
+                &mut listening,
+                Event::Heard([vec![0.0; RATE * 3 / 10], after].concat()),
+            );
+            assert!(matches!(split.as_slice(), [Act::Transcribe(_)]));
+            listening.on(Event::Told(Command::Stop));
+            let last = acts(&mut listening, Event::MicrophoneOff(None));
+            assert_eq!(last[0], Act::Say(Message::Transcribing));
+            assert_eq!(last.len() == 2, is_said, "{}", last.len());
+            assert!(!last.contains(&Act::Exit(Ok(()))));
+        }
+    }
+
+    #[test]
+    fn a_microphone_that_goes_away_leaves_what_was_said() {
+        let mut listening = Listening::default();
+        listening.on(Event::Heard(speech(2.0)));
+        assert_eq!(
+            acts(&mut listening, Event::MicrophoneOff(None)),
+            vec![
+                Act::Say(Message::Transcribing),
+                Act::Transcribe(speech(2.0))
+            ]
+        );
+        assert_eq!(
+            acts(&mut listening, Event::Transcribed(Ok("Hi.".into()))),
+            vec![text("Hi."), Act::Exit(Ok(()))]
+        );
+    }
+
+    #[test]
     fn a_microphone_nobody_turns_off_turns_itself_off_and_what_it_heard_is_kept() {
         let mut listening = Listening::default();
         for _ in 0..299 {
@@ -285,11 +329,15 @@ mod tests {
             listening.on(Event::MicrophoneOff(Some("no server".into()))),
             vec![Act::Exit(Err("no server".into()))]
         );
-        let mut listening = Listening::default();
-        assert_eq!(
-            listening.on(Event::MicrophoneOff(None)),
-            vec![Act::Exit(Err("the microphone turned off by itself".into()))]
-        );
+        // One that goes away with nothing said has nothing to keep.
+        for heard in [vec![], speech(0.3), vec![0.0; RATE]] {
+            let mut listening = Listening::default();
+            listening.on(Event::Heard(heard));
+            assert_eq!(
+                listening.on(Event::MicrophoneOff(None)),
+                vec![Act::Exit(Err("the microphone turned off by itself".into()))]
+            );
+        }
         let mut listening = Listening::default();
         assert_eq!(
             listening.on(Event::Transcribed(Err("no model".into()))),

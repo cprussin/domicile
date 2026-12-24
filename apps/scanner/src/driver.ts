@@ -89,39 +89,104 @@ export const glassOf = (
     : { height, width };
 };
 
-/** What a scan is for. */
+/** What to set the scanner for. */
 export type Wanted = {
-  settings: Settings;
-  dpi: number;
-  /** The part of the glass to scan; all of it when `undefined`. */
-  region: Region | undefined;
   preview: boolean;
+  settings: Settings;
 };
 
 /**
- * The options to set before a scan, in order: the source first, as the others
- * depend on it, and the area last. Those the scanner has not are for the
+ * The options to set before a scan, but for its area, in stages: each is
+ * worked out from the options as the one before left them, as what a scanner
+ * offers depends on its source and mode. Those the scanner has not are for the
  * caller to skip.
  */
-export const stepsFor = (
-  options: readonly ScannerOption[],
-  { dpi, preview, region, settings }: Wanted,
-): Step[] => {
-  const source = sourceFor(options, settings);
-  const colors = preview && settings.previewInGray ? "gray" : settings.colors;
-  const mode = modeFor(options, colors);
-  return [
-    ...(source === undefined ? [] : [text("source", source.text)]),
-    ...(mode === undefined ? [] : [text("mode", mode)]),
+export const stagesFor = ({
+  preview,
+  settings,
+}: Wanted): ((options: readonly ScannerOption[]) => Step[])[] => [
+  (options) => {
+    const source = sourceFor(options, settings);
+    return source === undefined ? [] : [text("source", source.text)];
+  },
+  (options) => {
+    const colors = preview && settings.previewInGray ? "gray" : settings.colors;
+    const mode = modeFor(options, colors);
+    return mode === undefined ? [] : [text("mode", mode)];
+  },
+  (options) => [
     number("depth", settings.deep && !preview && hasDeep(options) ? 16 : 8),
-    number("resolution", dpi),
+    number("resolution", detailFor(options, { preview, settings })),
     { name: "preview", value: { on: preview, type: "switch" } },
     ...Object.entries(settings.driver).map(([name, value]) => ({
       name,
       value,
     })),
-    ...areaSteps(options, dpi, region),
-  ];
+  ],
+];
+
+/** The detail to scan at, in dots an inch. */
+export const detailFor = (
+  options: readonly ScannerOption[],
+  { preview, settings }: Wanted,
+): number =>
+  nearestDetail(options, preview ? settings.previewDpi : settings.dpi);
+
+/** Whether the app sets the option `name` for each scan. */
+export const isSetForScans = (name: string): boolean => SET_FOR_SCANS.has(name);
+
+/**
+ * `settings` on this scanner: from the first source it lists when it has none
+ * of the kind asked for, as a feeder may be all there is.
+ */
+export const settingsOn = (
+  options: readonly ScannerOption[],
+  settings: Settings,
+): Settings => {
+  const sources = sourcesOf(options).map(({ source }) => source);
+  const [first = settings.source] = sources;
+  return sources.includes(settings.source)
+    ? settings
+    : { ...settings, source: first };
+};
+
+/**
+ * The options to set last, to scan `region`, or all of the glass. The far
+ * corner is set between two settings of the near one: a driver may refuse a
+ * corner past the other.
+ */
+export const areaSteps = (
+  options: readonly ScannerOption[],
+  dpi: number,
+  region: Region | undefined,
+): Step[] => {
+  const glass = glassOf(options);
+  if (glass === undefined) {
+    return [];
+  } else {
+    const { height, width, x, y } = region ?? { ...glass, x: 0, y: 0 };
+    const at = (name: string, length: number) => {
+      const option = optionNamed(options, name);
+      const units = option?.unit === "pixels" ? dpi / MM_PER_INCH : 1;
+      const [least, most] = rangeOf(option) ?? [0, 0];
+      return number(name, Math.min(most, least + length * units));
+    };
+    return [
+      at("tl-x", 0),
+      at("tl-y", 0),
+      // A feeder that asks for the paper's size centers the area by it.
+      ...(optionNamed(options, "page-width") === undefined
+        ? []
+        : [number("page-width", x + width)]),
+      ...(optionNamed(options, "page-height") === undefined
+        ? []
+        : [number("page-height", y + height)]),
+      at("br-x", x + width),
+      at("br-y", y + height),
+      at("tl-x", x),
+      at("tl-y", y),
+    ];
+  }
 };
 
 /** The scanner's source for `settings`: its both-sides one if asked. */
@@ -264,6 +329,20 @@ const sourceNamed = (text: string): Settings["source"] => {
 /** Drivers' names for them: a word for what each is for, or a number. */
 const SCAN_BUTTON = /^(?:scan|start|copy|email|file|pdf|button[ -]?\d+)$/u;
 
+const SET_FOR_SCANS: ReadonlySet<string> = new Set([
+  "br-x",
+  "br-y",
+  "depth",
+  "mode",
+  "page-height",
+  "page-width",
+  "preview",
+  "resolution",
+  "source",
+  "tl-x",
+  "tl-y",
+]);
+
 const COMMON_DETAILS = [
   50, 75, 100, 150, 200, 300, 400, 600, 1200, 2400, 3200, 4800, 6400, 9600,
 ];
@@ -287,44 +366,6 @@ const modeFor = (
   return colors === "color"
     ? first(color, gray, lineart)
     : first(gray, color, lineart);
-};
-
-/**
- * Sets the far corner between two settings of the near one: a driver may
- * refuse a corner past the other.
- */
-const areaSteps = (
-  options: readonly ScannerOption[],
-  dpi: number,
-  region: Region | undefined,
-): Step[] => {
-  const glass = glassOf(options);
-  if (glass === undefined) {
-    return [];
-  } else {
-    const { height, width, x, y } = region ?? { ...glass, x: 0, y: 0 };
-    const at = (name: string, length: number) => {
-      const option = optionNamed(options, name);
-      const units = option?.unit === "pixels" ? dpi / MM_PER_INCH : 1;
-      const [least, most] = rangeOf(option) ?? [0, 0];
-      return number(name, Math.min(most, least + length * units));
-    };
-    return [
-      at("tl-x", 0),
-      at("tl-y", 0),
-      // A feeder that asks for the paper's size centers the area by it.
-      ...(optionNamed(options, "page-width") === undefined
-        ? []
-        : [number("page-width", x + width)]),
-      ...(optionNamed(options, "page-height") === undefined
-        ? []
-        : [number("page-height", y + height)]),
-      at("br-x", x + width),
-      at("br-y", y + height),
-      at("tl-x", x),
-      at("tl-y", y),
-    ];
-  }
 };
 
 /** How far apart, in millimeters, the options for two edges can be. */

@@ -1,6 +1,7 @@
 import { css } from "../styled-system/css";
 import { flex, grid } from "../styled-system/patterns";
 import type { Box } from "./boxes";
+import { typedBox } from "./boxes";
 import type { Size } from "./driver";
 import { Figure } from "./Figure";
 import { perMillimeter } from "./measure";
@@ -41,7 +42,7 @@ export const ExactArea = ({ box, dpi, glass, onChange, units }: Props) => {
               max={glass[along] * scale}
               min={0}
               onChange={(value) => {
-                onChange({ ...box, [key]: value / scale });
+                onChange(typedBox(box, key, value / scale, glass));
               }}
               value={Math.round(box[key] * scale * round) / round}
             />
