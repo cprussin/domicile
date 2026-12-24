@@ -183,3 +183,65 @@ test("still waits for a window that only moved", async () => {
   expect(loaded).toBe(true);
   stop();
 });
+
+test("a webview sent to another site shows why it can't, and still says where it was sent", async () => {
+  const root = document.createElement("div");
+  const { stop } = standInForWindows(root, {
+    apps: {},
+    pageOf: () => undefined,
+  });
+  const view = document.createElement("webview");
+  view.setAttribute("src", "https://example.com/a?b=c");
+  root.append(view);
+  await settle();
+
+  expect(view.querySelector("iframe")?.getAttribute("src")).toBe(
+    "/desk/elsewhere?url=https%3A%2F%2Fexample.com%2Fa%3Fb%3Dc",
+  );
+  expect((view as Element & { url: string }).url).toBe(
+    "https://example.com/a?b=c",
+  );
+  stop();
+});
+
+test("a webview on this site's own page shows it", async () => {
+  const root = document.createElement("div");
+  const { stop } = standInForWindows(root, {
+    apps: {},
+    pageOf: () => `${window.location.origin}/desk/build`,
+  });
+  const view = document.createElement("webview");
+  view.setAttribute("window", "1");
+  root.append(view);
+  await settle();
+
+  expect(view.querySelector("iframe")?.getAttribute("src")).toBe(
+    `${window.location.origin}/desk/build`,
+  );
+  stop();
+});
+
+test("a webview sent to another site by an address without its scheme still shows why it can't", async () => {
+  const happyDom = (
+    window as unknown as { happyDOM: { setURL: (url: string) => void } }
+  ).happyDOM;
+  happyDom.setURL("https://domicile-desktop.com/");
+  try {
+    const root = document.createElement("div");
+    const { stop } = standInForWindows(root, {
+      apps: {},
+      pageOf: () => undefined,
+    });
+    const view = document.createElement("webview");
+    view.setAttribute("src", "//example.com/x");
+    root.append(view);
+    await settle();
+
+    expect(view.querySelector("iframe")?.getAttribute("src")).toBe(
+      "/desk/elsewhere?url=https%3A%2F%2Fexample.com%2Fx",
+    );
+    stop();
+  } finally {
+    happyDom.setURL("about:blank");
+  }
+});
