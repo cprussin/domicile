@@ -486,6 +486,23 @@ fn an_app_whose_package_cannot_be_read_says_why() {
 }
 
 #[test]
+fn an_asar_whose_index_points_past_any_file_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let index = format!(
+        r#"{{"files":{{"package.json":{{"offset":"{}","size":{}}}}}}}"#,
+        usize::MAX,
+        u64::MAX
+    );
+    let words = [4, 8, 4, index.len() as u32].map(u32::to_le_bytes);
+    let asar = root.path().join("app.asar");
+    fs::write(&asar, [words.as_flattened(), index.as_bytes()].concat()).unwrap();
+
+    let why = app_name(root.path()).unwrap_err();
+
+    assert!(why.contains("ends inside package.json"), "{why}");
+}
+
+#[test]
 fn an_app_from_an_entry_logs_under_the_entrys_id() {
     let root = tempfile::tempdir().unwrap();
 

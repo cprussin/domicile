@@ -338,9 +338,9 @@ fn asar_package(asar: &Path) -> Result<Vec<u8>, String> {
     let size = entry["size"]
         .as_u64()
         .ok_or_else(|| "its index gives package.json no size".to_string())? as usize;
-    let start = 8 + header_size + offset;
-    bytes
-        .get(start..start + size)
+    let start = (8 + header_size).checked_add(offset);
+    start
+        .and_then(|start| bytes.get(start..start.checked_add(size)?))
         .map(<[u8]>::to_vec)
         .ok_or_else(|| "it ends inside package.json".to_string())
 }
