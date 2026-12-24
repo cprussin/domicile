@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import {
   createContext,
   useContext,
@@ -26,16 +26,19 @@ type Props = {
   | {
       /** The detail to show over the main view, or `undefined` for none. */
       detail: DrilldownDetail | undefined;
-      /** Called when the back button is pressed; the caller drops the detail. */
+      /** Called for the back button and Escape; the caller drops the detail. */
       onBack: () => void;
     }
   | { detail?: undefined; onBack?: undefined }
 );
 
-/** Where a {@link DrilldownPage} draws, and how it says it is open. */
+/**
+ * Where a {@link DrilldownPage} draws, and how it says it is open: with what
+ * leaves it, or `undefined` as it goes.
+ */
 type PageSlot = {
   pane: HTMLElement | null;
-  setOpen: (open: boolean) => void;
+  setOnBack: (onBack: (() => void) | undefined) => void;
 };
 
 const PageSlot = createContext<PageSlot | undefined>(undefined);
@@ -48,7 +51,8 @@ const PageSlot = createContext<PageSlot | undefined>(undefined);
  * `Select` popup would close. The hidden view is `inert`, `aria-hidden` and
  * out of the flow. The last detail stays rendered so it can slide out. Drawn
  * in `currentcolor`. Focus in the view that leaves moves to the back button,
- * and back to what opened the detail.
+ * and back to what opened the detail. Escape goes back too, and does nothing
+ * else, such as close a popover around it.
  *
  * Either view can open a {@link DrilldownPage}, one level deeper, which
  * slides in over both.
@@ -60,8 +64,15 @@ export const Drilldown = ({ children, detail, onBack }: Props) => {
   }
   const [pagePane, setPagePane] = useState<HTMLElement | null>(null);
   const [paged, setPaged] = useState(false);
+  const pageBack = useRef<(() => void) | undefined>(undefined);
   const slot = useMemo(
-    () => ({ pane: pagePane, setOpen: setPaged }),
+    () => ({
+      pane: pagePane,
+      setOnBack: (back: (() => void) | undefined) => {
+        pageBack.current = back;
+        setPaged(back !== undefined);
+      },
+    }),
     [pagePane],
   );
   const open = detail !== undefined;
@@ -71,9 +82,18 @@ export const Drilldown = ({ children, detail, onBack }: Props) => {
     (level) => [mainPane.current, detailPane.current, pagePane][level],
     levelOf(open, paged),
   );
+  const goBackOnEscape = (event: KeyboardEvent<HTMLDivElement>) => {
+    const back = pageBack.current ?? (open ? onBack : undefined);
+    if (back !== undefined && isOwnEscape(event)) {
+      event.stopPropagation();
+      back();
+    }
+  };
   return (
     <PageSlot.Provider value={slot}>
-      <div className={rootStyles}>
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: hears Escape from the views' controls, and Back is a button */}
+      {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: the same handler, and the same reason */}
+      <div className={rootStyles} onKeyDown={goBackOnEscape}>
         <div
           aria-hidden={open || paged}
           className={paneStyles({ place: open || paged ? "before" : "here" })}
@@ -107,7 +127,7 @@ export const Drilldown = ({ children, detail, onBack }: Props) => {
 
 type PageProps = {
   children: ReactNode;
-  /** Called when the back button is pressed; the caller drops the page. */
+  /** Called for the back button and Escape; the caller drops the page. */
   onBack: () => void;
   title: string;
 };
@@ -182,13 +202,13 @@ const Page = ({
   slot,
   title,
 }: PageProps & { slot: PageSlot }) => {
-  const { pane, setOpen } = slot;
+  const { pane, setOnBack } = slot;
   useEffect(() => {
-    setOpen(true);
+    setOnBack(onBack);
     return () => {
-      setOpen(false);
+      setOnBack(undefined);
     };
-  }, [setOpen]);
+  }, [onBack, setOnBack]);
   return (
     pane !== null &&
     createPortal(
@@ -199,6 +219,17 @@ const Page = ({
     )
   );
 };
+
+/**
+ * An Escape pressed in the views that nothing there used: not one that ends a
+ * composition, or closes a popup drawn elsewhere on the page.
+ */
+const isOwnEscape = (event: KeyboardEvent<HTMLDivElement>): boolean =>
+  event.key === "Escape" &&
+  !event.defaultPrevented &&
+  !event.nativeEvent.isComposing &&
+  event.target instanceof Node &&
+  event.currentTarget.contains(event.target);
 
 /** The view shown: 0 for the main one, 1 for the detail and 2 for a page. */
 const levelOf = (open: boolean, paged: boolean): number => {
