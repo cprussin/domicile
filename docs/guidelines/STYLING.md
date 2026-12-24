@@ -182,6 +182,7 @@ Stick to the **semantic** color tokens defined by the domicile preset:
 |---|---|
 | `foreground` / `background` | Primary text / surface |
 | `muted` / `textTertiary` | De-emphasized text |
+| `mutedOnGlass` | What `muted` is on a frosted dialog's panel (`data-surface="glass"`) in the dark theme. Use `muted` |
 | `border` / `borderStrong` | Standard / emphasized borders |
 | `card` | Card / elevated surface backgrounds |
 | `page` / `raised` | An app window's ground / a `RowGroup` raised off it, lighter in either theme |
@@ -379,6 +380,8 @@ tokens, such as `chrome`.
   `background` where they are declared, so they follow an override of either.
   In a panel over the wallpaper `muted` mixes `onPhoto` instead, to stay
   readable over a bright one.
+- `muted` is brighter on a frosted dialog in the dark theme, as `mutedOnGlass`.
+  An override of `muted` sets both unless `mutedOnGlass` has its own.
 
 ### Domicile's apps
 

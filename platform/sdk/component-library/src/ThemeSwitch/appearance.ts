@@ -108,7 +108,8 @@ export const applyThemeOverrides = <Path extends string>(
   while (sheet.cssRules.length > 0) {
     sheet.deleteRule(0);
   }
-  const declarations = entriesOf(overrides).flatMap(({ path, value }) => {
+  const all = withMutedOnGlass(overrides, shellToken);
+  const declarations = entriesOf(all).flatMap(({ path, value }) => {
     const property = overriddenProperty(shellToken, path);
     if (property === undefined) {
       throw new Error(`${path}: no such token`);
@@ -195,6 +196,21 @@ export const mergeThemeOverrides = (
       },
     ),
   );
+
+/**
+ * `overrides` with `muted`'s also set on frosted panels, which draw `muted` as
+ * `mutedOnGlass`, unless they set that themselves.
+ */
+const withMutedOnGlass = <Path extends string>(
+  overrides: ThemeOverrides,
+  shellToken: TokenVars<Path>,
+): ThemeOverrides => {
+  const { colors } = overrides;
+  return colors?.muted === undefined ||
+    overriddenProperty(shellToken, "colors.mutedOnGlass") === undefined
+    ? overrides
+    : { ...overrides, colors: { mutedOnGlass: colors.muted, ...colors } };
+};
 
 /** The `<style>` the overrides are in on `document`, made the first time. */
 const overridesSheet = (document: Document): CSSStyleSheet => {

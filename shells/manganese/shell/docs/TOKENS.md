@@ -112,7 +112,7 @@ Media queries take these when the CSS is built, so an override changes nothing.
 | `colors.chrome` | `color-mix(in oklab, {colors.foreground} 14%, {colors.background})` | `{colors.white}` |  |  |
 | `colors.colorPalette` |  |  |  |  |
 | `colors.current` | `currentcolor` |  |  |  |
-| `colors.danger` | `{colors.red.500}` | `{colors.red.600}` |  |  |
+| `colors.danger` | `{colors.red.400}` | `{colors.red.600}` |  |  |
 | `colors.dangerFill` | `{colors.red.600}` |  |  |  |
 | `colors.dangerSoft` | `color-mix(in oklab, {colors.danger} 70%, {colors.background})` |  |  |  |
 | `colors.divider` | `color-mix(in oklab, currentcolor 12%, transparent)` |  |  |  |
@@ -128,6 +128,7 @@ Media queries take these when the CSS is built, so an override changes nothing.
 | `colors.glassEdge` | `color-mix(in oklab, {colors.foreground} 16%, transparent)` |  |  |  |
 | `colors.glassSheen` | `color-mix(in oklab, {colors.foreground} 40%, transparent)` |  |  |  |
 | `colors.muted` | `color-mix(in oklab, {colors.foreground} 65%, {colors.background})` |  | `color-mix(in oklab, {colors.foreground} 80%, {colors.background})` |  |
+| `colors.mutedOnGlass` | `color-mix(in oklab, {colors.foreground} 88%, {colors.background})` |  |  |  |
 | `colors.onAgent` | `white` |  |  |  |
 | `colors.onDanger` | `white` |  |  |  |
 | `colors.onPhoto` | `white` |  |  |  |

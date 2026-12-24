@@ -86,6 +86,24 @@ describe("the domicile preset", () => {
     expect(onCard("warning", "base")).toBeGreaterThanOrEqual(READABLE);
   });
 
+  it("draws red text legibly on a dark card and on a dark picked bar", () => {
+    expect(onCard("danger", "base")).toBeGreaterThanOrEqual(READABLE);
+    const bar = over(
+      colorFor("accent", "base"),
+      0.16,
+      colorFor("background", "base"),
+    );
+    expect(contrast(colorFor("danger", "base"), bar)).toBeGreaterThanOrEqual(
+      READABLE,
+    );
+  });
+
+  it("draws muted text legibly on a dark frosted panel over a white page", () => {
+    const muted = at(at(tokenColors(), "muted"), "value");
+    expect(at(muted, "_onGlass")).toBe("{colors.mutedOnGlass}");
+    expect(mutedOnGlassOverWhite()).toBeGreaterThanOrEqual(READABLE);
+  });
+
   it("draws white text legibly on a danger button", () => {
     // One red for both themes.
     const fill = palette(String(defaultColor("dangerFill")));
@@ -335,8 +353,27 @@ const mutedOnTile = (theme: Theme): number => {
   const background = colorFor("background", theme);
   const card = mixed(foreground, 0.06, background);
   return contrast(
-    mixed(foreground, mutedShare(), background),
+    mixed(foreground, mixShare("muted"), background),
     mixed(foreground, 0.06, card),
+  );
+};
+
+/**
+ * The contrast of `muted` on a dark frosted dialog over a white page, which
+ * the dialog's backdrop dims first.
+ */
+const mutedOnGlassOverWhite = (): number => {
+  const foreground = colorFor("foreground", "base");
+  const background = colorFor("background", "base");
+  const glass = over(
+    mixed(foreground, 0.06, background),
+    0.62,
+    // The backdrop at 55%, as `ModalDialog` draws it behind glass.
+    over("#000000", opacityOf("backdrop") * 0.55, "#ffffff"),
+  );
+  return contrast(
+    mixed(foreground, mixShare("mutedOnGlass"), background),
+    glass,
   );
 };
 
@@ -433,24 +470,14 @@ const over = (color: string, opacity: number, ground: string): string =>
     })
     .join("")}`;
 
-/** How much `foreground` `muted` mixes into `background`, from 0 to 1. */
-const mutedShare = (): number => {
-  const value = at(
-    at(
-      at(
-        at(at(at(domicilePreset, "theme"), "extend"), "semanticTokens"),
-        "colors",
-      ),
-      "muted",
-    ),
-    "value",
-  );
+/** How much `foreground` token `name` mixes into `background`, from 0 to 1. */
+const mixShare = (name: string): number => {
   const share =
     /\{colors\.foreground\} (?<percent>\d+)%, \{colors\.background\}/u.exec(
-      String(at(value, "base")),
+      String(defaultColor(name)),
     )?.groups?.percent;
   if (share === undefined) {
-    throw new Error("muted is not a mix of foreground into background");
+    throw new Error(`${name} is not a mix of foreground into background`);
   } else {
     return Number(share) / 100;
   }
