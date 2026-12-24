@@ -48,14 +48,9 @@ const mounted = (
 ) => {
   const host = client();
   const shown = toasts();
+  const read = () => clock.now;
   const { result, unmount } = renderHook(() =>
-    useNotifications(
-      host.domicile,
-      shown.manager,
-      uncounted,
-      replaced,
-      () => clock.now,
-    ),
+    useNotifications(host.domicile, shown.manager, uncounted, replaced, read),
   );
   return { host, result, shown, unmount };
 };
@@ -95,12 +90,32 @@ describe("useNotifications", () => {
   });
 
   describe("toasts", () => {
-    it("toasts nothing the desk already had when the page connected", () => {
-      const { host, shown } = mounted();
+    it("toasts what came before the page connected, once", () => {
+      const early = notification({ id: 1, time: 1 });
+      const first = mounted();
+      first.host.says([early]);
+      expect(first.shown.added).toEqual([expect.objectContaining({ id: "1" })]);
+      first.unmount();
 
-      host.says([notification({ id: 1 })]);
+      const reloaded = mounted();
+      reloaded.host.says([early, notification({ id: 2, time: 2 })]);
 
-      expect(shown.added).toEqual([]);
+      expect(reloaded.shown.added).toEqual([
+        expect.objectContaining({ id: "2" }),
+      ]);
+      expect(reloaded.result.current.unread).toBe(1);
+    });
+
+    it("counts new ones after the clock was turned back", () => {
+      const first = mounted();
+      first.host.says([notification({ id: 1, time: NOW })]);
+      first.unmount();
+
+      const later = mounted([], [], { now: NOW - 1000 });
+      later.host.says([]);
+      later.host.says([notification({ id: 1, time: NOW - 500 })]);
+
+      expect(later.result.current.unread).toBe(1);
     });
 
     it("toasts what arrives after, for as long as it asked", () => {
@@ -206,7 +221,7 @@ describe("useNotifications", () => {
         notification({ id: 3, time: 3 }),
       ]);
 
-      expect(result.current.unread).toBe(2);
+      expect(result.current.unread).toBe(3);
 
       act(() => {
         result.current.read();

@@ -72,8 +72,10 @@ shell ─ dismissNotifications(ids) / invokeNotificationAction(id, key)
     application closes it, up to 100.
   - Only toasts expire; notifications do not.
 - **The shell decides what to toast.** A new id, or a replaced one (its `time`
-  changed), shows a toast. The first list a page receives is history and shows
-  no toasts.
+  changed), shows a toast. So does what came
+  while no page was there to show it, as at login: the shell keeps how far its
+  toasts got in `localStorage`, and a page's first list toasts only what is
+  later.
 - **A site's notification is drawn with the site's favicon.** Chrome sends
   its own logo as every notification's application icon. The engine sends
   the site's favicon there instead (patch 0239), so a page that gives no

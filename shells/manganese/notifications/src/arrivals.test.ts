@@ -4,10 +4,13 @@ import { arrivals } from "./arrivals";
 import { notification } from "./notification.fixture";
 
 describe("arrivals", () => {
-  it("is nothing the first time the desk says, which is the history", () => {
+  it("is what came since the last page, the first time the desk says", () => {
     // A page that has just connected, or reloaded, is told every notification
-    // nobody has cleared. None of them just happened.
-    expect(arrivals(undefined, [notification({ id: 1 })])).toEqual([]);
+    // nobody has cleared.
+    const seen = notification({ id: 1, time: 1 });
+    const missed = notification({ id: 2, time: 2 });
+
+    expect(arrivals({ toasted: 1 }, [seen, missed])).toEqual([missed]);
   });
 
   it("is each one the page had not been told", () => {
