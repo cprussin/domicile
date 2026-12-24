@@ -809,7 +809,7 @@ fn export<'a>(
             Inhibit {
                 queue: Arc::clone(&backends.queue),
                 inhibitors: Arc::clone(&backends.inhibitors),
-                screensaver_active: starting.screensaver_active,
+                screensaver_active: AtomicBool::new(starting.screensaver_active),
             },
         )
         .serve_at(
