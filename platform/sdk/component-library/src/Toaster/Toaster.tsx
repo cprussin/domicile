@@ -60,14 +60,21 @@ const ToasterComponent = <Data extends object>({
 /**
  * `toasts` without those over the provider's `limit`, which cost as much to
  * keep up as the ones shown. Keeps the first over it, which fades in or out as
- * the ones before it change, and the ones closing, which base-ui forgets only
- * once they are drawn leaving.
+ * the ones before it change, and the ones closing in view. base-ui forgets a
+ * toast only once it is drawn leaving, so the ones that closed unseen are drawn
+ * too, one at a time: all of a flood at once freezes the page.
  */
 const drawn = <Data extends object>(
   toasts: readonly ToastObject<Data>[],
 ): readonly ToastObject<Data>[] => {
   const next = toasts.find(isWaiting);
-  return toasts.filter((toast) => toast === next || !isWaiting(toast));
+  const forgotten = toasts.find(leavesUnseen);
+  return toasts.filter(
+    (toast) =>
+      toast === next ||
+      toast === forgotten ||
+      !(isWaiting(toast) || leavesUnseen(toast)),
+  );
 };
 
 /** Whether `toast` is over the provider's `limit`, and not closing. */
