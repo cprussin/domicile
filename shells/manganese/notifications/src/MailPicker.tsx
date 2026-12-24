@@ -123,7 +123,16 @@ export const MailPicker = ({
 /** The addresses a `mailto:` link writes to, as people read them. */
 const recipientsOf = (link: string): string => {
   const to = link.slice(link.indexOf(":") + 1).split("?")[0] ?? "";
-  return decodeURIComponent(to).split(",").join(", ");
+  return decode(to).split(",").join(", ");
+};
+
+/** `text` with its percent escapes undone; a broken escape stays as it is. */
+const decode = (text: string): string => {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
 };
 
 const textStyles = css({ color: "muted", margin: 0 });
