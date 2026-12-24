@@ -72,7 +72,6 @@ class ElectronPreload final
       blink::WebDocumentLoader* document_loader) override;
   void WillReleaseScriptContext(v8::Local<v8::Context> context,
                                 int32_t world_id) override;
-  void DomicileWillEndDocument() override;
   void OnDestruct() override;
 
   // mojom::ElectronFrame:
