@@ -81,6 +81,15 @@ text/plain=org.gnome.TextEditor.desktop
 Shift+Enter asks which application to open it with. See manganese's
 [launcher doc](../shells/manganese/launcher/docs/LAUNCHER.md#opening-a-file).
 
+## Hint
+
+The empty box's hint names a few `!` tags. Manganese's `launcherHint` option
+replaces it, for a desktop whose launcher opens other things:
+
+```tsx
+export const Shell = runManganese({ launcherHint: "Open a chapter or Docs" });
+```
+
 ## Bookmarks
 
 Manganese's `applications.bookmarks` option adds web pages to the launcher.
