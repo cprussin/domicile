@@ -136,6 +136,7 @@ Every pull request passes a security gate that refuses code using more than its 
 
 ### Breaking changes
 
+- An installed Domicile refuses a shell's `postcss.config`. Move it to `css.postcss` in a `vite.config`. [Build config](SHELL-PACKAGING.md#build-config)
 - While locked, `keyboard.selectKeymap` picks only from the keymaps in the config file. [Reloading](SHELL-CONFIG.md)
 - A shell's page and workers load only from the shell's own files, the user's files and the origins its `package.json` names in `"domicile": { "origins": ["https://api.example.com"] }`. [Network](SHELL-PACKAGING.md#network)
 - A `<webview>`'s `favicon` is the icon as a `data:` URL, not its address. [State](SHELL-BROWSER-WINDOWS.md#state-history-loading-address)
