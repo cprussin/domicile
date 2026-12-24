@@ -204,7 +204,7 @@ export const PointerPage = ({
                 disabled={disabled}
                 label={name}
                 onChange={(chosen) => {
-                  set(["theme", "cursor_theme"], { ...theme, [mode]: chosen });
+                  set(["theme", "cursor_theme", mode], chosen);
                 }}
                 optional={false}
                 themes={cursors}
