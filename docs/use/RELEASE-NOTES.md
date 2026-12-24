@@ -20,6 +20,10 @@ Installs through Nix need nothing.
 
 [Install](INSTALL.md)
 
+### If you may go back to 1.3
+
+Copy your browser profile before you update. An older version empties the databases websites saved in a newer one, such as Element's encryption keys. [Going back to an older version](INSTALL.md#going-back-to-an-older-version)
+
 ### Window effects and smoother motion
 
 ![A workspace switch, the overview, a theme change and a window closing, with manganese's window effects](../media/release-window-effects.png)
