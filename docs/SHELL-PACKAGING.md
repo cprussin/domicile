@@ -373,6 +373,9 @@ export default defineConfig({ plugins: [tailwindcss()] });
 @import "tailwindcss";
 ```
 
+PostCSS plugins go in the `vite.config` too, as `css.postcss`. An installed
+Domicile refuses a `postcss.config`.
+
 ### Panda with manganese's tokens
 
 `css()` from `@domicile-desktop/manganese/css` only names classes. To get

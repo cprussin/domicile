@@ -20,6 +20,7 @@ import { createServer, DevEnvironment } from "vite";
 import { z } from "zod";
 
 import { fromDomicile } from "./bundle";
+import { postcssConfigLoads } from "./postcss-config";
 import { manganeseIn } from "./project";
 import { stylesheets } from "./stylesheets";
 import { withViteConfig } from "./vite-config";
@@ -540,6 +541,7 @@ export const serve = async ({
       plugins: [
         devModule(entry),
         fromDomicile(domicile),
+        postcssConfigLoads(),
         stylesheets(project),
         hmrOverRequests(),
         reloadOnFix(hmr.failing),
