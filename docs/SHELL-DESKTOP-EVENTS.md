@@ -49,7 +49,14 @@ domicile.displays.on("change", show);
 `theme.mode` in the config is `"dark"` or `"light"`.
 
 - The shell reads `domicile.theme.current`; `theme.on("change")` reports
-  changes.
+  changes. In React, `useWatch`
+  (`@domicile-desktop/sdk-react/use-watch`) does both:
+
+  ```tsx
+  const { theme } = useDomicile();
+  const mode = useWatch(theme, "change", () => theme.current); // "dark" or "light"
+  ```
+
 - The compositor also publishes it to the settings portal
   (`org.freedesktop.appearance` `color-scheme`, followed by GTK4, Qt6,
   Electron and Firefox) and applies it to browser windows.
