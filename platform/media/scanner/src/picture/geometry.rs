@@ -3,8 +3,16 @@
 use super::Picture;
 use crate::wire::{Area, Turns};
 
-/// The part of `page` in `area`, straightened by its angle.
+/// The part of `page` in `area`, straightened by its angle. A box may reach
+/// past the page, but by no more than a page.
 pub fn cut(page: &Picture, area: &Area) -> Picture {
+    let area = Area {
+        x: area.x.clamp(-1.0, 1.0),
+        y: area.y.clamp(-1.0, 1.0),
+        width: area.width.clamp(0.0, 2.0),
+        height: area.height.clamp(0.0, 2.0),
+        angle: area.angle,
+    };
     let (width, height) = (page.width as f64, page.height as f64);
     let (left, top) = (area.x * width, area.y * height);
     let across = ((area.width * width).round() as usize).max(1);
@@ -140,6 +148,20 @@ mod tests {
             angle: 0.0,
         };
         assert_eq!(bytes(&cut(&page, &area)), [6, 7]);
+    }
+
+    #[test]
+    fn a_box_reaches_no_further_than_a_page_past_it() {
+        let page = gray(&[[1, 2, 3, 4], [5, 6, 7, 8]]);
+        let area = Area {
+            x: -1e30,
+            y: 0.0,
+            width: 1e30,
+            height: 1e30,
+            angle: 0.0,
+        };
+        let made = cut(&page, &area);
+        assert_eq!((made.width, made.height), (8, 4));
     }
 
     #[test]

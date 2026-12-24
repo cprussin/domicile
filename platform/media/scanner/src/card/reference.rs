@@ -8,6 +8,9 @@ use crate::matrix::WHITE;
 /// The fewest of the card's 264 colors a file must list, besides its grays.
 const LEAST: usize = 120;
 
+/// What a color's numbers may be, in XYZ or Lab. Real ones stay well within.
+const POSSIBLE: std::ops::RangeInclusive<f64> = -200.0..=200.0;
+
 /// The colors the file at `path` lists.
 pub fn known_colors(path: &Path) -> Result<Known, BadCard> {
     // Some makers' names are in older encodings than UTF-8.
@@ -34,7 +37,10 @@ fn read(file: &str) -> Option<Known> {
         .filter_map(|line| {
             let values: Vec<&str> = line.split_whitespace().collect();
             let numbers = |[x, y, z]: [usize; 3]| {
-                let number = |at: usize| values.get(at)?.parse::<f64>().ok();
+                let number = |at: usize| {
+                    let number = values.get(at)?.parse::<f64>().ok()?;
+                    POSSIBLE.contains(&number).then_some(number)
+                };
                 Some([number(x)?, number(y)?, number(z)?])
             };
             let patch = patch(values.get(name)?)?;
@@ -148,5 +154,15 @@ mod tests {
             "25.5 30 10.25",
         );
         assert!(read(&no_grays).is_none());
+    }
+
+    #[test]
+    fn numbers_no_color_has_are_refused() {
+        for odd in ["NaN", "inf", "1e300", "-1e9"] {
+            let values = format!("25.5 {odd} 10.25");
+            let grays = |at| format!("GS{at}");
+            assert!(read(&file("SAMPLE_ID XYZ_X XYZ_Y XYZ_Z", grays, &values)).is_none());
+            assert!(read(&file("SAMPLE_ID LAB_L LAB_A LAB_B", grays, &values)).is_none());
+        }
     }
 }

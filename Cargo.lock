@@ -1133,6 +1133,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
+ "test-noise",
  "thiserror",
  "tiff",
  "weezl 0.2.1",
