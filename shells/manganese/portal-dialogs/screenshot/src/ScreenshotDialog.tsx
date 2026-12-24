@@ -336,6 +336,7 @@ export const ScreenshotDialog = ({
             tools: <MarkupTools {...onScreen} />,
           }}
           {...picker}
+          screen={screen}
         />
       )}
       <ModalDialog

@@ -1,6 +1,7 @@
 import type { FrozenDesk } from "@domicile-desktop/sdk/portal";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
-import type { PointerEvent, ReactNode } from "react";
+import { useScreenRegion } from "@domicile-desktop/sdk-component-library/DisplayProvider";
+import type { KeyboardEvent as KeyPress, PointerEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { css } from "../styled-system/css";
@@ -44,6 +45,8 @@ type Props = {
    */
   open: boolean;
   onOpenChangeComplete: (open: boolean) => void;
+  /** The user's screen, where an area begun with the keyboard starts. */
+  screen: string | undefined;
 };
 
 enum GrabKind {
@@ -70,6 +73,9 @@ type Grab = ReturnType<(typeof Grab)[keyof typeof Grab]>;
  * and the buttons that take it below; dragging inside moves it, and dragging
  * outside draws a new one. A click that drags nothing selects nothing. It
  * fades in and out.
+ *
+ * With the keyboard, an arrow key or Enter selects the middle of `screen`.
+ * Then arrow keys move the area, with Ctrl size it, and Enter takes it.
  */
 export const RegionPicker = ({
   actions,
@@ -79,7 +85,9 @@ export const RegionPicker = ({
   markup,
   onOpenChangeComplete,
   open,
+  screen,
 }: Props) => {
+  const display = useScreenRegion(screen);
   const [selected, setSelected] = useState<Region | undefined>(undefined);
   const [grab, setGrab] = useState<Grab | undefined>(undefined);
   const desk = useRef<HTMLDivElement>(null);
@@ -132,15 +140,55 @@ export const RegionPicker = ({
     };
   }, [actions, back, open, selected]);
 
+  /** A key pressed on the desk itself, rather than on a control over it. */
+  const onDeskKey = (event: KeyPress) => {
+    const by = ARROWS[event.key];
+    // Not one still held from the button that opened the picker.
+    const entered = event.key === "Enter" && !event.repeat;
+    if (selected === undefined) {
+      if (by !== undefined || entered) {
+        event.preventDefault();
+        setSelected(
+          middleOf({
+            position: [pixels(display?.left) ?? 0, pixels(display?.top) ?? 0],
+            size: [
+              pixels(display?.width) ?? window.innerWidth,
+              pixels(display?.height) ?? window.innerHeight,
+            ],
+          }),
+        );
+      }
+    } else if (by !== undefined) {
+      event.preventDefault();
+      const step = event.shiftKey ? 10 : 1;
+      const far: Pair = [by[0] * step, by[1] * step];
+      setSelected(
+        event.ctrlKey ? sizedBy(selected, far) : movedBy(selected, far),
+      );
+    } else if (entered) {
+      event.preventDefault();
+      actions.at(-1)?.pick(selected);
+    }
+  };
+
   // On the page's body, after any dialog already up, such as the launcher,
   // so it draws over that dialog and takes the pointer from it.
   return createPortal(
+    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: an application takes the keyboard
     <div
+      aria-description="Or press Enter to select the middle of the screen. Arrow keys move the area, with Ctrl they size it, and with Shift they go further. Enter takes it."
       aria-label="Drag to select an area"
       className={deskStyles}
       data-leaving={open ? undefined : ""}
       data-selected={selected === undefined ? undefined : ""}
       inert={!open}
+      onKeyDown={(event) => {
+        if (event.key === "Tab") {
+          keepTab(event);
+        } else if (event.target === event.currentTarget) {
+          onDeskKey(event);
+        }
+      }}
       onPointerDown={(event) => {
         const point = pointAt(event);
         setGrab(Grab.Corner(point));
@@ -271,7 +319,12 @@ export const RegionPicker = ({
           )}
         </div>
       )}
-      <p className={hintStyles}>Drag to select an area. Escape goes back.</p>
+      <p className={hintStyles}>
+        Drag, or press Enter, to select an area. Escape goes back.
+      </p>
+      <p className={saidStyles} role="status">
+        {selected !== undefined && grab === undefined && describe(selected)}
+      </p>
     </div>,
     document.body,
   );
@@ -285,6 +338,71 @@ const CORNERS = [
 ] as const;
 
 type Corner = (typeof CORNERS)[number];
+
+/**
+ * Turns Tab back at either end of the picker, which covers the page: the
+ * controls under it stay out of reach.
+ */
+const keepTab = (event: KeyPress<HTMLElement>) => {
+  const desk = event.currentTarget;
+  const controls = [
+    ...desk.querySelectorAll<HTMLElement>("button, input, textarea"),
+  ].filter((control) => control.tabIndex >= 0 && !control.matches(":disabled"));
+  const last = controls.at(-1) ?? desk;
+  if (event.shiftKey && event.target === desk) {
+    event.preventDefault();
+    last.focus();
+  } else if (event.target === (event.shiftKey ? (controls[0] ?? desk) : last)) {
+    event.preventDefault();
+    desk.focus({ preventScroll: true });
+  }
+};
+
+const ARROWS: Readonly<Record<string, Pair>> = {
+  ArrowDown: [0, 1],
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+};
+
+/** The middle half, each way, of `whole`. */
+const middleOf = ({ position, size }: Region): Region => ({
+  position: [
+    Math.round(position[0] + size[0] / 4),
+    Math.round(position[1] + size[1] / 4),
+  ],
+  size: [Math.round(size[0] / 2), Math.round(size[1] / 2)],
+});
+
+/** `region` moved, and kept on the page. */
+const movedBy = ({ position, size }: Region, by: Pair): Region => ({
+  position: [
+    clamp(position[0] + by[0], 0, window.innerWidth - size[0]),
+    clamp(position[1] + by[1], 0, window.innerHeight - size[1]),
+  ],
+  size,
+});
+
+/** `region` with its bottom right corner moved, and kept on the page. */
+const sizedBy = ({ position, size }: Region, by: Pair): Region => ({
+  position,
+  size: [
+    clamp(size[0] + by[0], 1, window.innerWidth - position[0]),
+    clamp(size[1] + by[1], 1, window.innerHeight - position[1]),
+  ],
+});
+
+const clamp = (value: number, least: number, most: number): number =>
+  Math.max(least, Math.min(value, most));
+
+/** A display's place, which comes as CSS lengths in pixels. */
+const pixels = (length: string | number | undefined): number | undefined =>
+  length === undefined ? undefined : Number.parseFloat(String(length));
+
+const describe = ({ position, size }: Region): string =>
+  `${String(size[0])} by ${String(size[1])} selected, ${String(position[0])} from the left, ${String(position[1])} from the top`;
+
+const saidStyles = css({ srOnly: true });
 
 const deskStyles = css({
   _starting: { opacity: 0 },

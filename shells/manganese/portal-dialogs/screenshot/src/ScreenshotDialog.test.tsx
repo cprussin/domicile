@@ -383,6 +383,87 @@ describe(ScreenshotDialog, () => {
       expect(area).toHaveStyle({ left: "10px", top: "10px" });
     });
 
+    describe("from the keyboard", () => {
+      /** The picker of an area, with the keyboard, and the area it selects. */
+      const selecting = async () => {
+        const { answers } = dialog();
+        await userEvent.click(
+          screen.getByRole("button", { name: "Select on screen" }),
+        );
+        return {
+          answers,
+          picker: screen.getByRole("application", {
+            name: "Drag to select an area",
+          }),
+          selected: () => screen.getByRole("group", { name: "Selected area" }),
+        };
+      };
+
+      it("selects an area, moves it, sizes it and saves it", async () => {
+        const { answers, selected } = await selecting();
+        await userEvent.keyboard("{ArrowRight}");
+        // The middle of a page of 1024 by 768.
+        expect(selected()).toHaveStyle({
+          height: "384px",
+          left: "256px",
+          top: "192px",
+          width: "512px",
+        });
+        await userEvent.keyboard("{ArrowRight}{Shift>}{ArrowUp}{/Shift}");
+        await userEvent.keyboard(
+          "{Control>}{ArrowLeft}{Shift>}{ArrowDown}{/Shift}{/Control}",
+        );
+        expect(selected()).toHaveStyle({
+          height: "394px",
+          left: "257px",
+          top: "182px",
+          width: "511px",
+        });
+        expect(screen.getByRole("status")).toHaveTextContent(
+          "511 by 394 selected, 257 from the left, 182 from the top",
+        );
+        // The desk drawn is small, and at the page's corner.
+        await userEvent.keyboard(
+          "{Shift>}{ArrowLeft>30}{ArrowUp>30}{/Shift}{Enter}",
+        );
+        expect(answers).toMatchObject([{ area: { x: 0, y: 0 }, copy: false }]);
+      });
+
+      it("takes nothing while Enter is still held from the button", async () => {
+        const { picker } = await selecting();
+        fireEvent.keyDown(picker, { key: "Enter", repeat: true });
+        expect(
+          screen.queryByRole("group", { name: "Selected area" }),
+        ).toBeNull();
+      });
+
+      it("keeps the area on the desk", async () => {
+        const { selected } = await selecting();
+        await userEvent.keyboard("{Enter}{Shift>}{ArrowLeft>40}{/Shift}");
+        expect(selected()).toHaveStyle({ left: "0px", width: "512px" });
+        await userEvent.keyboard(
+          "{Control>}{Shift>}{ArrowRight>90}{ArrowUp>90}{/Shift}{/Control}",
+        );
+        expect(selected()).toHaveStyle({ height: "1px", width: "1024px" });
+      });
+
+      it("keeps Tab in the picker", async () => {
+        const { picker } = await selecting();
+        await userEvent.tab();
+        expect(picker).toHaveFocus();
+        await userEvent.keyboard("{Enter}");
+        await userEvent.tab({ shift: true });
+        expect(screen.getByRole("button", { name: "Save" })).toHaveFocus();
+        await userEvent.tab();
+        expect(picker).toHaveFocus();
+        await userEvent.tab();
+        expect(picker).toContainElement(document.activeElement as HTMLElement);
+        expect(picker).not.toHaveFocus();
+        await userEvent.tab({ shift: true });
+        expect(picker).toHaveFocus();
+      });
+    });
+
     it("saves the area as it is when nothing is drawn", async () => {
       const { answers, drawn } = dialog();
       await userEvent.click(
