@@ -8,16 +8,21 @@ session bus's Bus now moves to the next daemon in place, with its matches,
 filters, exported objects and names, and its proxies learn the new owners. A
 call in flight as the bus went is answered as one that couldn't be sent is.
 
+What is asked for while the bus is gone waits for the next one: signals and
+names. The connection's name is kept apart from it, since the UI thread reads
+it as the D-Bus thread replaces it. Chrome's private session buses, such as a
+second tray icon's, move too.
+
 The system bus still ends the browser: logind's hold on the screens and input
 goes with it.
 ---
- .../dbus/thread_linux/dbus_thread_linux.cc    |   3 +
- .../dbus/thread_linux/dbus_thread_linux.h     |   3 +
- dbus/bus.cc                                   | 129 +++++++++++++++++-
- dbus/bus.h                                    |  43 +++++-
- dbus/object_proxy.cc                          |  46 ++++++-
- dbus/object_proxy.h                           |   4 +
- 6 files changed, 213 insertions(+), 15 deletions(-)
+ components/dbus/thread_linux/dbus_thread_linux.cc |   3 +
+ components/dbus/thread_linux/dbus_thread_linux.h  |   3 +
+ dbus/bus.cc                                       | 174 ++++++++++++++++++++--
+ dbus/bus.h                                        |  60 +++++++-
+ dbus/object_proxy.cc                              |  46 +++++-
+ dbus/object_proxy.h                               |   4 +
+ 6 files changed, 271 insertions(+), 19 deletions(-)
 
 diff --git a/components/dbus/thread_linux/dbus_thread_linux.cc b/components/dbus/thread_linux/dbus_thread_linux.cc
 index 16d6e8d..dcda82e 100644
@@ -48,7 +53,7 @@ index 71f6e1e..21a01e7 100644
  void Initialize(base::RepeatingClosure disconnected_callback = {});
  
 diff --git a/dbus/bus.cc b/dbus/bus.cc
-index 8e0644e..473a9e8 100644
+index 8e0644e..2fb33e9 100644
 --- a/dbus/bus.cc
 +++ b/dbus/bus.cc
 @@ -6,6 +6,7 @@
@@ -70,20 +75,32 @@ index 8e0644e..473a9e8 100644
  // The match rule used to filter for changes to a given service name owner.
  const char kServiceNameOwnerChangeMatchRule[] =
      "type='signal',interface='org.freedesktop.DBus',"
-@@ -177,7 +182,11 @@ Bus::Bus(Options options)
+@@ -177,7 +182,15 @@ Bus::Bus(Options options)
        num_pending_watches_(0),
        num_pending_timeouts_(0),
        address_(options.address),
 -      on_disconnected_(std::move(options.disconnected_callback)) {
 +      on_disconnected_(std::move(options.disconnected_callback)),
-+      rejoins_(options.rejoins) {
++      rejoins_(options.rejoins ||
++               // Chrome's own private ones, such as a second tray icon's, have
++               // no callback, and losing them would end the browser.
++               (bus_type_ == SESSION && connection_type_ == PRIVATE &&
++                !on_disconnected_)) {
 +  // Rejoin() opens private connections to the well-known buses.
 +  CHECK(!rejoins_ ||
 +        (bus_type_ != CUSTOM_ADDRESS && connection_type_ == PRIVATE));
    // This is safe to call multiple times.
    dbus_threads_init_default();
    // The origin message loop is unnecessary if the client uses synchronous
-@@ -455,11 +464,11 @@ void Bus::ShutdownAndBlock() {
+@@ -421,6 +434,7 @@ bool Bus::Connect() {
+   }
+   // We shouldn't exit on the disconnected signal.
+   dbus_connection_set_exit_on_disconnect(connection_, false);
++  UpdateConnectionName();
+ 
+   // Watch Disconnected signal.
+   AddFilterFunction(Bus::OnConnectionDisconnectedFilter, this);
+@@ -455,11 +469,11 @@ void Bus::ShutdownAndBlock() {
    }
  
    // Release all service names.
@@ -97,7 +114,30 @@ index 8e0644e..473a9e8 100644
      ReleaseOwnership(service_name);
    }
    if (!owned_service_names_.empty()) {
-@@ -572,7 +581,7 @@ bool Bus::RequestOwnershipAndBlock(const std::string& service_name,
+@@ -502,6 +516,7 @@ void Bus::ShutdownAndBlock() {
+   }
+ 
+   connection_ = nullptr;
++  UpdateConnectionName();
+   shutdown_completed_ = true;
+ }
+ 
+@@ -540,6 +555,14 @@ void Bus::RequestOwnershipInternal(const std::string& service_name,
+                                    OnOwnershipCallback on_ownership_callback) {
+   AssertOnDBusThread();
+ 
++  if (AwaitsRejoin()) {
++    ownership_requests_.push_back(
++        base::BindOnce(&Bus::RequestOwnershipInternal, base::Unretained(this),
++                       service_name, options,
++                       std::move(on_ownership_callback)));
++    return;
++  }
++
+   bool success = Connect();
+   if (success)
+     success = RequestOwnershipAndBlock(service_name, options);
+@@ -572,7 +595,7 @@ bool Bus::RequestOwnershipAndBlock(const std::string& service_name,
                 << (error.is_set() ? error.message() : "");
      return false;
    }
@@ -106,7 +146,7 @@ index 8e0644e..473a9e8 100644
    return true;
  }
  
-@@ -582,8 +591,7 @@ bool Bus::ReleaseOwnership(const std::string& service_name) {
+@@ -582,8 +605,7 @@ bool Bus::ReleaseOwnership(const std::string& service_name) {
    AssertOnDBusThread();
  
    // Check if we already own the service name.
@@ -116,7 +156,17 @@ index 8e0644e..473a9e8 100644
    if (found == owned_service_names_.end()) {
      LOG(ERROR) << service_name << " is not owned by the bus";
      return false;
-@@ -826,7 +834,9 @@ bool Bus::TryRegisterObjectPathInternal(
+@@ -749,7 +771,8 @@ void Bus::AddMatch(const std::string& match_rule, Error* error) {
+                                                 base::BlockingType::MAY_BLOCK);
+   internal::ScopedDBusError dbus_error;
+   dbus_bus_add_match(connection_, match_rule.c_str(), dbus_error.get());
+-  if (dbus_error.is_set()) {
++  // Domicile: a rule for a lost connection is added when Rejoin() replaces it.
++  if (dbus_error.is_set() && !AwaitsRejoin()) {
+     *error = Error(dbus_error.name(), dbus_error.message());
+   }
+   match_rules_added_[match_rule] = 1;
+@@ -826,7 +849,9 @@ bool Bus::TryRegisterObjectPathInternal(
        register_function(connection_, object_path.value().c_str(), vtable,
                          user_data, dbus_error.get());
    if (success) {
@@ -127,7 +177,34 @@ index 8e0644e..473a9e8 100644
    } else if (dbus_error.is_set()) {
      *error = Error(dbus_error.name(), dbus_error.message());
    }
-@@ -1159,12 +1169,117 @@ void Bus::OnDispatchStatusChanged(DBusConnection* connection,
+@@ -1066,9 +1091,23 @@ void Bus::UnlistenForServiceOwnerChangeInternal(
+ }
+ 
+ std::string Bus::GetConnectionName() {
+-  if (!connection_)
+-    return "";
+-  return dbus_bus_get_unique_name(connection_);
++  base::AutoLock lock(connection_name_lock_);
++  return connection_name_;
++}
++
++bool Bus::AwaitsRejoin() {
++  AssertOnDBusThread();
++  // Disconnected is only dispatched once the async operations are set up.
++  return rejoins_ && !shutting_down_ && async_operations_set_up_ &&
++         connection_ && !dbus_connection_get_is_connected(connection_);
++}
++
++void Bus::UpdateConnectionName() {
++  AssertOnDBusThread();
++  const char* const name =
++      connection_ ? dbus_bus_get_unique_name(connection_) : nullptr;
++  base::AutoLock lock(connection_name_lock_);
++  connection_name_ = name ? name : "";
+ }
+ 
+ bool Bus::IsConnected() {
+@@ -1159,12 +1198,125 @@ void Bus::OnDispatchStatusChanged(DBusConnection* connection,
  
  void Bus::OnConnectionDisconnected() {
    AssertOnDBusThread();
@@ -196,6 +273,7 @@ index 8e0644e..473a9e8 100644
 +  }
 +  dbus_connection_set_exit_on_disconnect(joined, false);
 +  connection_ = joined;
++  UpdateConnectionName();
 +  dbus_connection_unref(lost);
 +  MoveToNewConnection();
 +  LOG(WARNING) << "Joined the bus again";
@@ -224,7 +302,14 @@ index 8e0644e..473a9e8 100644
 +  // took meanwhile is logged and given up.
 +  for (const auto& [service_name, options] :
 +       std::exchange(owned_service_names_, {})) {
-+    RequestOwnershipAndBlock(service_name, options);
++    if (!RequestOwnershipAndBlock(service_name, options) && AwaitsRejoin()) {
++      // This connection is lost too. The next one asks again.
++      owned_service_names_[service_name] = options;
++    }
++  }
++  // Each asks, or waits again if this connection is lost too.
++  for (base::OnceClosure& request : std::exchange(ownership_requests_, {})) {
++    std::move(request).Run();
 +  }
 +
 +  // The matches hear only of changes from here on.
@@ -246,18 +331,22 @@ index 8e0644e..473a9e8 100644
    DCHECK(message);
    AssertOnDBusThread();
 diff --git a/dbus/bus.h b/dbus/bus.h
-index e403bcd..6019043 100644
+index e403bcd..f3941a9 100644
 --- a/dbus/bus.h
 +++ b/dbus/bus.h
-@@ -21,6 +21,7 @@
+@@ -19,8 +19,11 @@
+ #include "base/functional/callback.h"
+ #include "base/memory/raw_ptr.h"
  #include "base/memory/ref_counted.h"
++#include "base/synchronization/lock.h"
  #include "base/synchronization/waitable_event.h"
++#include "base/thread_annotations.h"
  #include "base/threading/platform_thread.h"
 +#include "base/time/time.h"
  #include "base/types/expected.h"
  #include "dbus/dbus_export.h"
  #include "dbus/error.h"
-@@ -227,6 +228,12 @@ class CHROME_DBUS_EXPORT Bus : public base::RefCountedThreadSafe<Bus> {
+@@ -227,6 +230,13 @@ class CHROME_DBUS_EXPORT Bus : public base::RefCountedThreadSafe<Bus> {
      // process cannot meaningfully use this Bus afterwards, so the callback is
      // expected to shut down; when it is null, losing the connection is fatal.
      base::OnceClosure disconnected_callback;
@@ -265,12 +354,13 @@ index e403bcd..6019043 100644
 +    // Domicile: join the bus again when the connection to it is lost, instead
 +    // of running |disconnected_callback|. The signals, filters, exported
 +    // objects and names of this Bus move to the new connection, so what holds
-+    // its proxies goes on. A call made meanwhile fails.
++    // its proxies goes on. A call made meanwhile fails. A private session bus
++    // without |disconnected_callback| always does.
 +    bool rejoins = false;
    };
  
    // Creates a Bus object. The actual connection will be established when
-@@ -631,6 +638,18 @@ class CHROME_DBUS_EXPORT Bus : public base::RefCountedThreadSafe<Bus> {
+@@ -631,6 +641,18 @@ class CHROME_DBUS_EXPORT Bus : public base::RefCountedThreadSafe<Bus> {
    // Returns true if the bus is connected to D-Bus.
    virtual bool IsConnected();
  
@@ -289,7 +379,7 @@ index e403bcd..6019043 100644
   protected:
    // This is protected, so we can define sub classes.
    virtual ~Bus();
-@@ -645,6 +664,13 @@ class CHROME_DBUS_EXPORT Bus : public base::RefCountedThreadSafe<Bus> {
+@@ -645,6 +667,13 @@ class CHROME_DBUS_EXPORT Bus : public base::RefCountedThreadSafe<Bus> {
  
    friend class base::RefCountedThreadSafe<Bus>;
  
@@ -303,7 +393,7 @@ index e403bcd..6019043 100644
    bool TryRegisterObjectPathInternal(
        const ObjectPath& object_path,
        const DBusObjectPathVTable* vtable,
-@@ -723,6 +749,13 @@ class CHROME_DBUS_EXPORT Bus : public base::RefCountedThreadSafe<Bus> {
+@@ -723,6 +752,19 @@ class CHROME_DBUS_EXPORT Bus : public base::RefCountedThreadSafe<Bus> {
    // Called when the connection to the bus is lost.
    void OnConnectionDisconnected();
  
@@ -314,10 +404,16 @@ index e403bcd..6019043 100644
 +  // Domicile: puts what this Bus had on the lost connection on the new one.
 +  void MoveToNewConnection();
 +
++  // Domicile: whether the connection is lost and Rejoin() is to replace it.
++  bool AwaitsRejoin();
++
++  // Domicile: keeps |connection_|'s unique name for GetConnectionName().
++  void UpdateConnectionName();
++
    // Called when a service owner change occurs.
    void OnServiceOwnerChanged(DBusMessage* message);
  
-@@ -758,13 +791,14 @@ class CHROME_DBUS_EXPORT Bus : public base::RefCountedThreadSafe<Bus> {
+@@ -758,13 +800,14 @@ class CHROME_DBUS_EXPORT Bus : public base::RefCountedThreadSafe<Bus> {
    base::PlatformThreadId origin_thread_id_;
    scoped_refptr<base::SequencedTaskRunner> origin_task_runner_;
  
@@ -334,7 +430,7 @@ index e403bcd..6019043 100644
    std::set<std::pair<DBusHandleMessageFunction, void*>> filter_functions_added_;
  
    // ObjectProxyTable is used to hold the object proxies created by the
-@@ -812,6 +846,11 @@ class CHROME_DBUS_EXPORT Bus : public base::RefCountedThreadSafe<Bus> {
+@@ -812,6 +855,19 @@ class CHROME_DBUS_EXPORT Bus : public base::RefCountedThreadSafe<Bus> {
  
    std::string address_;
    base::OnceClosure on_disconnected_;
@@ -343,6 +439,14 @@ index e403bcd..6019043 100644
 +  const bool rejoins_;
 +  std::set<ObjectProxy*> told_of_rejoin_;
 +  std::map<DBusPendingCall*, PendingCallback*> awaited_replies_;
++  // Domicile: names asked for while the connection was lost.
++  std::vector<base::OnceClosure> ownership_requests_;
++
++  // Domicile: GetConnectionName() runs in the origin thread. There |connection_|
++  // may be freed under it, and libdbus holds the lock on its names while it
++  // joins.
++  base::Lock connection_name_lock_;
++  std::string connection_name_ GUARDED_BY(connection_name_lock_);
  };
  
  }  // namespace dbus
@@ -474,3 +578,5 @@ index 52d6958..5cbdf1c 100644
    const ObjectPath& object_path() const { return object_path_; }
  
   protected:
+-- 
+2.43.0
