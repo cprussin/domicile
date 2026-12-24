@@ -37,6 +37,13 @@
   "name": "@domicile-desktop/manganese-address",
   "policy": {
     "endpoints": {
+      "http://{}": {
+        "files": {
+          "src/typed-address.ts": 1
+        },
+        "kind": "opened",
+        "why": "The address bar: localhost or an IP address the user typed, opened as a page over http, as Chrome does."
+      },
       "https://{}": {
         "files": {
           "src/typed-address.ts": 1

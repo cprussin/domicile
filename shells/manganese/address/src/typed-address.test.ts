@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { TypedAddress, typedAddress } from "./typed-address";
+import { TypedAddress, TypedAddressKind, typedAddress } from "./typed-address";
 
 describe("typedAddress", () => {
   describe("a site", () => {
@@ -58,9 +58,22 @@ describe("typedAddress", () => {
       );
     });
 
-    it("loads localhost, which has no dot to recognize it by", () => {
-      expect(typedAddress("localhost:5173")).toStrictEqual(
-        TypedAddress.Site("https://localhost:5173"),
+    // What answers there is a router or a server in development, which seldom
+    // has a certificate. Chrome does the same.
+    it.each([
+      "localhost:5173",
+      "192.168.1.1",
+      "127.0.0.1:3000/status",
+      "[::1]:3000",
+    ])("loads %s over http", (address) => {
+      expect(typedAddress(address)).toStrictEqual(
+        TypedAddress.Site(`http://${address}`),
+      );
+    });
+
+    it("loads a host whose TLD is in punycode", () => {
+      expect(typedAddress("xn--80ak6aa92e.xn--p1ai")).toStrictEqual(
+        TypedAddress.Site("https://xn--80ak6aa92e.xn--p1ai"),
       );
     });
   });
@@ -100,6 +113,24 @@ describe("typedAddress", () => {
           "https://google.com/search?q=connor%40prussin.net",
         ),
       );
+    });
+
+    it("searches for words after a host and a colon", () => {
+      expect(typedAddress("github.com: clone over ssh")?.kind).toBe(
+        TypedAddressKind.Search,
+      );
+    });
+
+    it("searches for numbers that are not an IP address", () => {
+      for (const words of [
+        "1.2.3",
+        "300.1.1.1",
+        "1.2.3.4.5",
+        "[1, 2]",
+        "[a]",
+      ]) {
+        expect(typedAddress(words)?.kind).toBe(TypedAddressKind.Search);
+      }
     });
 
     it("searches for words that end in a host", () => {
