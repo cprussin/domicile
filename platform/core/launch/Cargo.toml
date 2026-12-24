@@ -45,6 +45,7 @@ zbus = { version = "6.5", default-features = false, features = [
 [dev-dependencies]
 libc.workspace = true
 tempfile.workspace = true
+test-noise = { path = "../../../tools/testing/client/noise" }
 # `p2p` lets tests serve notifications over a socket pair instead of a bus.
 zbus = { version = "6.5", default-features = false, features = [
     "default-rt",

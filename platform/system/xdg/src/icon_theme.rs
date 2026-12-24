@@ -248,7 +248,12 @@ fn sized(path: &str) -> Option<ThemeDirectory> {
 fn parse(text: &str) -> IndexTheme {
     let groups = groups(text);
     let key = |group: &str, key: &str| value(&groups, group, key);
-    let number = |group: &str, name: &str| key(group, name).and_then(|value| value.parse().ok());
+    // Within an `i32`, so distances fit an `i64`.
+    let number = |group: &str, name: &str| {
+        key(group, name)
+            .and_then(|value| value.parse::<i32>().ok())
+            .map(i64::from)
+    };
     IndexTheme {
         inherits: list(key("Icon Theme", "Inherits")),
         directories: list(key("Icon Theme", "Directories"))
@@ -513,6 +518,18 @@ mod tests {
                     },
                 ]
             );
+        }
+
+        #[test]
+        fn a_number_past_any_icons_size_reads_as_none() {
+            let read = parse(
+                "[Icon Theme]\nDirectories=a,b\n\
+                 [a]\nSize=9223372036854775807\n\
+                 [b]\nSize=2147483647\nScale=2147483647\nThreshold=9223372036854775807\n",
+            );
+            assert_eq!(read.directories.len(), 1);
+            assert_eq!(read.directories[0].threshold, 2);
+            assert!(read.directories[0].distance(16, 1) > 0);
         }
 
         #[test]

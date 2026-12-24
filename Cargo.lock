@@ -634,6 +634,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tempfile",
+ "test-noise",
  "thiserror",
 ]
 
@@ -735,6 +736,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "test-noise",
  "thiserror",
 ]
 
@@ -776,6 +778,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "test-noise",
  "thiserror",
  "zbus",
 ]
@@ -802,6 +805,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "test-noise",
  "thiserror",
  "zbus",
 ]
@@ -1191,6 +1195,7 @@ dependencies = [
  "globset",
  "serde_json",
  "tempfile",
+ "test-noise",
  "thiserror",
 ]
 
