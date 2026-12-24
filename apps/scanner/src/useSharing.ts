@@ -54,11 +54,12 @@ export const useSharing = ({
         path: name,
       })),
       makingFor(how),
-      "replace",
+      // An app may still need the last file of this name.
+      "number",
     );
     switch (saved.kind) {
       case SavedKind.NameTaken: {
-        throw new Error("a file to replace was kept");
+        throw new Error("a file with a number was refused");
       }
       case SavedKind.Saved: {
         return saved.files.map(({ path }) => path);

@@ -50,10 +50,15 @@ const NO_FILE = { kind: 0, message: "no file" } as never;
 /** The app, over a scanner used before unless `fresh`. */
 export const renderApp = (
   over: Partial<ScannerService> = {},
-  { first = true, fresh = false, unsaved = [] as Documents } = {},
+  {
+    first = true,
+    fresh = false,
+    storage = fakeStorage(),
+    unsaved = [] as Documents,
+  } = {},
 ) => {
   const service = fakeService(over);
-  const store = storeIn(fakeStorage(), first);
+  const store = storeIn(storage, first);
   if (!fresh) {
     store.scanner.write(LAST);
   }

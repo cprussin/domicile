@@ -8,7 +8,10 @@ import { DOCUMENT } from "./settings";
 
 const rowsFor = (save: Partial<SaveSettings> = {}) => {
   const change = mock();
-  const rows = saveRows({ ...DOCUMENT.save, ...save }, change);
+  const rows = saveRows({ ...DOCUMENT.save, ...save }, change, {
+    on: true,
+    onChange: mock(),
+  });
   return {
     change,
     row: (id: string): OptionRow | undefined =>
@@ -32,6 +35,12 @@ describe("saveRows", () => {
       control.onChange("tiff");
     }
     expect(change).toHaveBeenCalledWith({ format: "tiff" });
+  });
+
+  it("takes only whole numbers for the quality and the first number", () => {
+    const { row } = rowsFor();
+    expect(row("quality")?.control).toMatchObject({ step: 1 });
+    expect(row("first-number")?.control).toMatchObject({ step: 1 });
   });
 
   it("lists what a PDF can have", () => {

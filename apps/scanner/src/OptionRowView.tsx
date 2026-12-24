@@ -116,7 +116,7 @@ const RowControl = ({
       );
     }
     case ControlKind.Slide: {
-      const { max, min, onChange, unit, value } = control;
+      const { max, min, onChange, step, unit, value } = control;
       return (
         <div className={slideStyles}>
           <Slider
@@ -133,6 +133,7 @@ const RowControl = ({
             max={max}
             min={min}
             onChange={onChange}
+            step={step}
             unit={unit}
             value={value}
           />
@@ -140,7 +141,7 @@ const RowControl = ({
       );
     }
     case ControlKind.Figure: {
-      const { max, min, onChange, unit, value } = control;
+      const { max, min, onChange, step, unit, value } = control;
       return (
         <Figure
           disabled={disabled}
@@ -148,6 +149,7 @@ const RowControl = ({
           max={max}
           min={min}
           onChange={onChange}
+          step={step}
           unit={unit}
           value={value}
         />

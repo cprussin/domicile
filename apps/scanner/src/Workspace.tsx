@@ -1,15 +1,13 @@
 import type { ComponentProps } from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { ArrangeView } from "./ArrangeView";
-import type { Documents } from "./documents";
 import { buttonsOf } from "./driver";
 import type { Preset } from "./presets";
 import { DOCUMENT_PRESET, PHOTOS_PRESET } from "./presets";
 import { ScanView } from "./ScanView";
 import type { Device, ScannerOption, ScannerService } from "./scanner-service";
 import type { Settings } from "./settings";
-import type { Arrange } from "./useArrange";
 import { findHeading, useKeptFocus } from "./useKeptFocus";
 import { useScanButton } from "./useScanButton";
 import { BusyKind, useScanSession } from "./useScanSession";
@@ -21,7 +19,6 @@ type Props = Omit<
   | "copy"
   | "onArrange"
   | "onScan"
-  | "pageCount"
   | "session"
 > &
   Pick<
@@ -37,12 +34,9 @@ type Props = Omit<
     | "onSaved"
     | "thumbnails"
   > & {
-    arrange: Arrange;
     device: Device;
     opened: readonly ScannerOption[];
     service: ScannerService;
-    /** Keeps documents for the next time the app opens. */
-    onUnsaved: (documents: Documents) => void;
   };
 
 /** One scanner, and the pages scanned: either being set up or arranged. */
@@ -52,12 +46,12 @@ export const Workspace = ({
   desk,
   faxCommand,
   folder,
+  keepUnsaved,
   maker,
   onFaxCommand,
   onFolder,
   onNewScan,
   onSaved,
-  onUnsaved,
   opened,
   thumbnails,
   ...scan
@@ -69,15 +63,6 @@ export const Workspace = ({
   });
   const [arranging, setArranging] = useState(false);
   useKeptFocus([arranging], findHeading);
-  const pageCount = arrange.documents.reduce(
-    (count, { pages }) => count + pages.length,
-    0,
-  );
-  const { documents, isSaved } = arrange;
-  const { keepUnsaved } = session.settings.save;
-  useEffect(() => {
-    onUnsaved(keepUnsaved ? documents.filter(({ id }) => !isSaved(id)) : []);
-  }, [documents, isSaved, keepUnsaved, onUnsaved]);
 
   const goBack = () => {
     setArranging(false);
@@ -121,6 +106,7 @@ export const Workspace = ({
       faxCommand={faxCommand}
       files={scan.files}
       folder={folder}
+      keepUnsaved={keepUnsaved}
       maker={maker}
       onBack={goBack}
       onDismiss={session.dismiss}
@@ -142,16 +128,17 @@ export const Workspace = ({
   ) : (
     <ScanView
       {...scan}
+      arrange={arrange}
       chooseCardData={chooser.openCardData}
       chooseProfile={chooser.openProfile}
       copy={desk.copyText}
+      keepUnsaved={keepUnsaved}
       onArrange={() => {
         setArranging(true);
       }}
       onScan={() => {
         start();
       }}
-      pageCount={pageCount}
       session={session}
     />
   );

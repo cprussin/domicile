@@ -12,6 +12,7 @@ import {
   regionFor,
   resizedBox,
   spotIn,
+  typedBox,
 } from "./boxes";
 
 const GLASS = { height: 300, width: 200 };
@@ -159,6 +160,25 @@ describe(resizedBox, () => {
     expect(longer.width).toBeCloseTo(60);
     // The side it did not drag stays put.
     expect(boundsOf(longer).y).toBeCloseTo(boundsOf(turned).y);
+  });
+});
+
+describe(typedBox, () => {
+  it("places a side where it was typed", () => {
+    expect(typedBox(BOX, "x", 40, GLASS)).toEqual({ ...BOX, x: 40 });
+    expect(typedBox(BOX, "height", 60, GLASS)).toEqual({ ...BOX, height: 60 });
+    const turned = { ...BOX, angle: 3 };
+    expect(typedBox(turned, "width", 60, GLASS)).toEqual({
+      ...turned,
+      width: 60,
+    });
+  });
+
+  it("stops at the glass's edges and at a least size", () => {
+    expect(typedBox(BOX, "x", 190, GLASS)).toEqual({ ...BOX, x: 150 });
+    expect(typedBox(BOX, "y", 290, GLASS)).toEqual({ ...BOX, y: 200 });
+    expect(typedBox(BOX, "width", 200, GLASS)).toEqual({ ...BOX, width: 180 });
+    expect(typedBox(BOX, "height", 0, GLASS)).toEqual({ ...BOX, height: 5 });
   });
 });
 

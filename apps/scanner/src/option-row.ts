@@ -38,6 +38,8 @@ type Numbered = {
   max: number;
   value: number;
   unit?: string | undefined;
+  /** What a value typed is rounded to a multiple of. */
+  step?: number | undefined;
   onChange: (value: number) => void;
 };
 
@@ -70,7 +72,7 @@ export const Control = {
     kind: ControlKind.Segments as const,
     ...chosen,
   }),
-  Slide: (slide: Numbered & { step?: number | undefined }) => ({
+  Slide: (slide: Numbered) => ({
     kind: ControlKind.Slide as const,
     ...slide,
   }),

@@ -94,10 +94,20 @@ export const portalFileChooser = (dbus: Pick<Dbus, "call">): FileChooser => {
       });
       return paths?.[0];
     },
-    saveAll: ({ folder, names }) =>
-      ask("SaveFiles", `Save ${String(names.length)} files`, folder, {
-        files: variant("aay", names.map(bytes)),
-      }),
+    saveAll: async ({ folder, names }) => {
+      const paths = await ask(
+        "SaveFiles",
+        `Save ${String(names.length)} files`,
+        folder,
+        { files: variant("aay", names.map(bytes)) },
+      );
+      // The portal renames a file whose name is taken. Only its folder is
+      // used, as what happens to such a file is the user's setting.
+      const [first] = paths ?? [];
+      return first === undefined
+        ? undefined
+        : names.map((name) => first.replace(/[^/]*$/u, () => name));
+    },
     saveOne: async ({ folder, name }) => {
       const paths = await ask("SaveFile", "Save", folder, {
         current_name: variant("s", name),

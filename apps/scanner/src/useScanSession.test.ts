@@ -1,15 +1,22 @@
 import { describe, expect, it, mock } from "bun:test";
 import { act, renderHook, waitFor } from "@testing-library/react";
 
-import { fakeService, testScanner } from "./fake-scanner";
+import {
+  fakeService,
+  longFeeder,
+  scannerOption,
+  testScanner,
+} from "./fake-scanner";
 import { DOCUMENT_PRESET, PHOTOS_PRESET, PRESETS } from "./presets";
-import type { ScannerService } from "./scanner-service";
+import type { ScannerOption, ScannerService } from "./scanner-service";
 import { Scanned } from "./scanner-service";
 import { BusyKind, useScanSession } from "./useScanSession";
 
-const renderSession = (service: ScannerService = fakeService()) => {
+const renderSession = (
+  service: ScannerService = fakeService(),
+  opened: readonly ScannerOption[] = testScanner(),
+) => {
   const onPage = mock();
-  const opened = testScanner();
   return {
     onPage,
     service,
@@ -110,6 +117,61 @@ describe(useScanSession, () => {
     });
     await waitFor(() => {
       expect(result.current.selected?.angle).toBe(2);
+    });
+  });
+
+  it.each(["custom", "letter"] as const)(
+    "finds the edges on the %s area",
+    async (paper) => {
+      const rendered = renderSession();
+      const { result } = rendered;
+      act(() => {
+        result.current.change({ paper });
+      });
+      await preview(rendered);
+      act(() => {
+        result.current.findAgain();
+      });
+      await waitFor(() => {
+        expect(result.current.boxes).toMatchObject([
+          { angle: 2, height: 100, width: 100 },
+        ]);
+      });
+    },
+  );
+
+  it("scans all of the glass after a longer feeder", async () => {
+    const scanner = longFeeder("ADF");
+    const service = fakeService(scanner);
+    const { result } = renderSession(service, await scanner.refresh());
+    act(() => {
+      result.current.change({ paper: "whole" });
+    });
+    await act(() => result.current.scan());
+    expect(service.set).not.toHaveBeenCalledWith(5, {
+      type: "numbers",
+      values: [356],
+    });
+    expect(service.develop).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        area: { angle: 0, height: 1, width: 1, x: 0, y: 0 },
+      }),
+    );
+  });
+
+  it("sets the scanner by what it holds, not what it held", async () => {
+    const { result, service } = renderSession(
+      fakeService(),
+      testScanner({
+        mode: { text: "Color", type: "text" },
+        resolution: { type: "numbers", values: [300] },
+      }),
+    );
+    await act(() => result.current.scan());
+    expect(service.set).toHaveBeenCalledWith(7, {
+      type: "numbers",
+      values: [300],
     });
   });
 
@@ -225,23 +287,8 @@ describe(useScanSession, () => {
 
   it("stops a feeder even between two sheets", async () => {
     const developing = Promise.withResolvers<void>();
-    const canceled = Promise.withResolvers<Scanned>();
-    let scans = 0;
     const service = fakeService({
-      scan: () => {
-        scans += 1;
-        return {
-          cancel: () => {
-            canceled.resolve(Scanned.Canceled());
-          },
-          done:
-            scans === 1
-              ? Promise.resolve(
-                  Scanned.Page({ height: 100, path: "/raw.png", width: 100 }),
-                )
-              : canceled.promise,
-        };
-      },
+      scan: stacks(3),
     });
     const { develop } = service;
     const { onPage, result } = renderSession({
@@ -261,6 +308,7 @@ describe(useScanSession, () => {
       expect(await scanning).toBe(true);
     });
     expect(onPage).toHaveBeenCalledTimes(1);
+    expect(service.scan).toHaveBeenCalledTimes(1);
   });
 
   it("starts no second scan during one", async () => {
@@ -286,6 +334,89 @@ describe(useScanSession, () => {
       result.current.choose(PRESETS[1] ?? DOCUMENT_PRESET);
     });
     expect(result.current.settings.dpi).toBe(600);
+  });
+
+  it("puts the scanner's own options back for a preset without them", async () => {
+    const { result, service } = renderSession();
+    const picture = async () =>
+      (await service.refresh()).find(({ name }) => name === "test-picture")
+        ?.value;
+    const option = testScanner().find(({ name }) => name === "test-picture");
+    if (option === undefined) {
+      throw new Error("The test scanner has no test picture");
+    }
+    const grid = { text: "Grid", type: "text" } as const;
+    await act(async () => {
+      result.current.setDriver(option, grid);
+      await Promise.resolve();
+    });
+    await act(() => result.current.scan());
+    expect(await picture()).toEqual(grid);
+    act(() => {
+      result.current.choose(DOCUMENT_PRESET);
+    });
+    await act(() => result.current.scan());
+    expect(await picture()).toEqual(option.value);
+    await act(() =>
+      result.current.scan({
+        ...DOCUMENT_PRESET,
+        settings: {
+          ...DOCUMENT_PRESET.settings,
+          driver: { "test-picture": grid },
+        },
+      }),
+    );
+    expect(await picture()).toEqual(grid);
+    await act(() => result.current.scan(DOCUMENT_PRESET));
+    expect(await picture()).toEqual(option.value);
+  });
+
+  it("sets a preset's own options in the order they were made", async () => {
+    // Like SANE's gamma, which can be set only once custom gamma is on.
+    let custom = false;
+    let gamma = 1;
+    const options = () => [
+      scannerOption("custom-gamma", {
+        kind: "switch",
+        option: 90,
+        value: { on: custom, type: "switch" },
+      }),
+      scannerOption("gamma", {
+        active: custom,
+        kind: "decimal",
+        option: 91,
+        value: { type: "numbers", values: [gamma] },
+      }),
+    ];
+    const service = fakeService({
+      refresh: () => Promise.resolve(options()),
+      set: (_, value) => {
+        if (value.type === "switch") {
+          custom = value.on;
+        } else if (value.type === "numbers") {
+          gamma = value.values[0] ?? gamma;
+        }
+        return Promise.resolve(options());
+      },
+    });
+    const { result } = renderSession(service, options());
+    const own = {
+      ...DOCUMENT_PRESET,
+      id: "own",
+      settings: {
+        ...DOCUMENT_PRESET.settings,
+        driver: {
+          "custom-gamma": { on: true, type: "switch" as const },
+          gamma: { type: "numbers" as const, values: [2] },
+        },
+      },
+    };
+    for (const preset of [own, DOCUMENT_PRESET]) {
+      await act(() => result.current.scan(preset));
+    }
+    expect({ custom, gamma }).toEqual({ custom: false, gamma: 1 });
+    await act(() => result.current.scan(own));
+    expect({ custom, gamma }).toEqual({ custom: true, gamma: 2 });
   });
 
   it("sets a driver's option at once and keeps it for scans", async () => {

@@ -36,8 +36,6 @@ const saveSchema = z.object({
     "postscript",
     "text",
   ]),
-  /** Whether pages not saved are there the next time the app opens. */
-  keepUnsaved: z.boolean().default(true),
   /** Tesseract's name for the language the text is in. */
   language: z.string(),
   /** The name of a new file, with `{date}` and the like filled in. */
@@ -148,7 +146,6 @@ const SEARCHABLE_PDF: SaveSettings = {
   embedProfile: true,
   firstNumber: 1,
   format: "pdf",
-  keepUnsaved: true,
   language: "eng",
   name: "{date} Scan",
   oneFile: true,

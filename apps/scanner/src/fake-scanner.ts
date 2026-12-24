@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { ScannerOption, ScannerService } from "./scanner-service";
 import { Saved, Scanned } from "./scanner-service";
 import { scannerOptionSchema } from "./scanner-wire-schemas";
-import type { FileToSave } from "./scanner-wire-types";
+import type { FileToSave, Value } from "./scanner-wire-types";
 import reported from "./test-scanner.json";
 
 const OPTIONS = z.array(scannerOptionSchema).parse(reported);
@@ -142,6 +142,55 @@ export const fakeService = (
     setAutomatic: mock(async () => options),
     tidy: mock(async () => undefined),
     ...over,
+  };
+};
+
+/**
+ * The options, read and set, of a scanner set to `source` (`Flatbed` or `ADF`).
+ * Its feeder takes longer paper than its glass.
+ */
+export const longFeeder = (source: string) => {
+  const optionsFrom = (from: string) => {
+    const edge = (name: string, option: number, max: number, at: number) =>
+      scannerOption(name, {
+        kind: "decimal",
+        limits: { max, min: 0, step: 0, type: "range" },
+        option,
+        unit: "millimeters",
+        value: { type: "numbers", values: [at] },
+      });
+    const length = from === "ADF" ? 356 : 297;
+    return [
+      scannerOption("source", {
+        limits: { type: "texts", values: ["Flatbed", "ADF"] },
+        value: { text: from, type: "text" },
+      }),
+      edge("tl-x", 2, 216, 0),
+      edge("tl-y", 3, length, 0),
+      edge("br-x", 4, 216, 216),
+      edge("br-y", 5, length, length),
+    ];
+  };
+  let options = optionsFrom(source);
+  return {
+    refresh: () => Promise.resolve(options),
+    set: mock((id: number, value: Value) => {
+      options =
+        value.type === "text"
+          ? optionsFrom(value.text)
+          : options.map((option) =>
+              option.option === id
+                ? {
+                    ...option,
+                    value:
+                      value.type === "numbers"
+                        ? { ...value, values: [...value.values] }
+                        : value,
+                  }
+                : option,
+            );
+      return Promise.resolve(options);
+    }),
   };
 };
 

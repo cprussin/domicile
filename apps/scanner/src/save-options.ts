@@ -9,10 +9,14 @@ import type { SaveSettings } from "./settings";
 const FILE = "File options";
 const AUTOMATION = "Automation";
 
+/** Whether pages not saved are there the next time the app opens. */
+export type KeepUnsaved = { on: boolean; onChange: (on: boolean) => void };
+
 /** The rows that do something for the format chosen. */
 export const saveRows = (
   save: SaveSettings,
   change: (save: Partial<SaveSettings>) => void,
+  keepUnsaved: KeepUnsaved,
 ): OptionRow[] => {
   const pick = <Key extends keyof SaveSettings>(
     key: Key,
@@ -26,13 +30,7 @@ export const saveRows = (
       value: String(save[key]),
     });
   const onOff = (
-    key:
-      | "archive"
-      | "deep"
-      | "embedProfile"
-      | "keepUnsaved"
-      | "oneFile"
-      | "readText",
+    key: "archive" | "deep" | "embedProfile" | "oneFile" | "readText",
   ) =>
     Control.Switch(save[key], (on) => {
       change({ [key]: on });
@@ -86,6 +84,7 @@ export const saveRows = (
         onChange: (quality) => {
           change({ quality });
         },
+        step: 1,
         unit: "%",
         value: save.quality,
       }),
@@ -182,6 +181,7 @@ export const saveRows = (
         onChange: (firstNumber) => {
           change({ firstNumber });
         },
+        step: 1,
         value: save.firstNumber,
       }),
       fold: FILE,
@@ -228,7 +228,7 @@ export const saveRows = (
       words: "language ocr",
     },
     {
-      control: onOff("keepUnsaved"),
+      control: Control.Switch(keepUnsaved.on, keepUnsaved.onChange),
       fold: AUTOMATION,
       id: "keep-unsaved",
       title: "Keep unsaved pages if this closes",

@@ -88,7 +88,13 @@ export const presetNamed = (
   hint: `${String(settings.dpi)} dpi, ${FORMATS[settings.save.format]}`,
   id,
   name,
-  settings: { ...settings, save: { ...settings.save, password: "" } },
+  settings: withoutPassword(settings),
+});
+
+/** `settings` as a preset can hold them. */
+export const withoutPassword = (settings: Settings): Settings => ({
+  ...settings,
+  save: { ...settings.save, password: "" },
 });
 
 /** Whether the user made `preset`, so can delete it. */

@@ -1,7 +1,7 @@
 // Each page made ready to save as soon as it is in, so the user sees how
 // large its file will be and saving takes no wait.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { Page } from "./documents";
 import { makingFor, pageToSave } from "./making";
@@ -25,6 +25,8 @@ export type PreparedPages = {
   of: (page: Page) => Prepared | undefined;
   /** Whether every page is ready. */
   ready: boolean;
+  /** Tries the pages that failed again, quietly if they still can't be. */
+  retry: () => void;
 };
 
 export const usePrepared = ({
@@ -36,44 +38,83 @@ export const usePrepared = ({
   const [prepared, setPrepared] = useState<ReadonlyMap<string, Prepared>>(
     new Map(),
   );
-  const asked = useRef(new Set<string>());
+  /** What is made or being made, by key. One that fails is taken out. */
+  const asked = useRef(new Map<string, Promise<void>>());
+  /** The pages whose failure the user was told of, by key. */
+  const told = useRef(new Set<string>());
+  const running = useRef<AbortController>(undefined);
   // These settings change the file, not its pages.
   const how = JSON.stringify(
     makingFor({ ...save, author: "", password: "", title: "" }),
   );
 
+  /** Makes the pages that are not ready so, in place of the run before. */
+  const start = useCallback(
+    (again: boolean) => {
+      running.current?.abort();
+      const run = new AbortController();
+      running.current = run;
+      const making = JSON.parse(how) as Making;
+      const makeOne = async (page: Page, key: string) => {
+        const made = await maker.prepare(pageToSave(page), making);
+        setPrepared((all) => new Map(all).set(key, made));
+      };
+      const makeReady = async () => {
+        const failed = new Map<string, unknown>();
+        for (const page of pages) {
+          if (run.signal.aborted) {
+            break;
+          }
+          const key = keyOf(page, how);
+          const under = asked.current.get(key) ?? makeOne(page, key);
+          asked.current.set(key, under);
+          try {
+            await under;
+          } catch (error) {
+            asked.current.delete(key);
+            failed.set(key, error);
+          }
+        }
+        // One is enough to say, as most fail for one reason.
+        const [error] = failed.values();
+        if (failed.size > 0 && !run.signal.aborted) {
+          if (
+            again &&
+            [...failed.keys()].every((key) => told.current.has(key))
+          ) {
+            // biome-ignore lint/suspicious/noConsole: the user was told, and has put it away
+            console.error("still can't get the pages ready to save", error);
+          } else {
+            told.current = new Set(failed.keys());
+            onFailure(error);
+          }
+        }
+      };
+      const timer = setTimeout(makeReady, SETTLE_MS);
+      run.signal.addEventListener("abort", () => {
+        clearTimeout(timer);
+      });
+    },
+    [how, maker, onFailure, pages],
+  );
+
   useEffect(() => {
-    let current = true;
-    const making = JSON.parse(how) as Making;
-    const makeReady = async () => {
-      for (const page of pages) {
-        const key = keyOf(page, how);
-        if (current && !asked.current.has(key)) {
-          asked.current.add(key);
-          const made = await maker.prepare(pageToSave(page), making);
-          setPrepared((all) => new Map(all).set(key, made));
-        }
-      }
-    };
-    const timer = setTimeout(async () => {
-      try {
-        await makeReady();
-      } catch (error) {
-        if (current) {
-          onFailure(error);
-        }
-      }
-    }, SETTLE_MS);
+    start(false);
     return () => {
-      current = false;
-      clearTimeout(timer);
+      running.current?.abort();
     };
-  }, [how, maker, onFailure, pages]);
+  }, [start]);
 
   return useMemo(() => {
     const of = (page: Page) => prepared.get(keyOf(page, how));
-    return { of, ready: pages.every((page) => of(page) !== undefined) };
-  }, [how, pages, prepared]);
+    return {
+      of,
+      ready: pages.every((page) => of(page) !== undefined),
+      retry: () => {
+        start(true);
+      },
+    };
+  }, [how, pages, prepared, start]);
 };
 
 const keyOf = ({ path, turned }: Page, how: string): string =>

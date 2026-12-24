@@ -1,6 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
 import {
   act,
+  cleanup,
   fireEvent,
   screen,
   waitFor,
@@ -10,6 +11,7 @@ import {
 import type { User } from "./fake-app";
 import { press, renderApp } from "./fake-app";
 import { renderArrange, SCANNED } from "./fake-arrange";
+import { fakeStorage } from "./fake-scanner";
 import type { AddedPage, ScannerService } from "./scanner-service";
 import { Saved } from "./scanner-service";
 
@@ -288,6 +290,38 @@ describe("ArrangeView", () => {
     expect(save).toHaveFocus();
   });
 
+  it("acts on the open page alone, whatever else is picked", async () => {
+    const { user } = renderArrange([3]);
+    await user.dblClick(pageButton(1));
+    await press(user, "More");
+    await choose(user, "Select everything");
+    await press(user, "Remove");
+    expect(counts()).toEqual(["2 pages"]);
+    await user.dblClick(pageButton(1));
+    await user.click(screen.getByRole("main"));
+    await press(user, "Remove");
+    expect(counts()).toEqual(["1 page"]);
+  });
+
+  it("picks nothing else with Ctrl+A while a page is open", async () => {
+    const { user } = renderArrange([2]);
+    await user.dblClick(pageButton(1));
+    await user.keyboard("{Control>}a{/Control}");
+    await press(user, "All pages");
+    expect(screen.getByText("1 page selected")).toBeInTheDocument();
+  });
+
+  it("keeps the page when Delete is pressed on its crop", async () => {
+    const { user } = renderArrange([2]);
+    await user.dblClick(pageButton(1));
+    await press(user, "Crop");
+    const box = await screen.findByRole("button", { name: "Box 1" });
+    box.focus();
+    await user.keyboard("{Delete}");
+    await press(user, "Cancel");
+    expect(counts()).toEqual(["2 pages"]);
+  });
+
   it("names a document, and saves it where the user says", async () => {
     const { chooser, onFolder, onSaved, service, user } = renderArrange([2]);
     const name = screen.getByRole("textbox", { name: "Document name" });
@@ -425,7 +459,8 @@ describe("ArrangeView", () => {
     expect(service.save).toHaveBeenCalledWith(
       [expect.objectContaining({ pages: [expect.anything()], path })],
       expect.anything(),
-      "replace",
+      // Beside the last file sent, which a mail may still need.
+      "number",
     );
     expect(desk.email).toHaveBeenCalledWith(expect.any(String), [path]);
     // It isn't saved anywhere the user knows of.
@@ -474,7 +509,7 @@ describe("ArrangeView", () => {
     expect(service.save).toHaveBeenCalledWith(
       [expect.anything()],
       expect.objectContaining({ format: "text", language: "eng" }),
-      "replace",
+      "number",
     );
     await user.click(pageButton(1));
     await press(user, "Print or share");
@@ -527,6 +562,49 @@ describe("ArrangeView", () => {
     expect(service.tidy).toHaveBeenCalledWith(["/pages/letter.png"]);
   });
 
+  it("saves the pages left unsaved without a scanner", async () => {
+    const left = { ...ADDED, id: "a", turned: 0 as const };
+    const { store, user } = renderApp(
+      {
+        devices: async () => [],
+        open: () => Promise.reject(new Error("it is off")),
+      },
+      { unsaved: [{ id: "d", name: "Lease", pages: [left] }] },
+    );
+    expect(await screen.findByText("No scanner found")).toBeInTheDocument();
+    await press(user, "Arrange and save");
+    expect(
+      screen.getByRole("button", { name: "Scan another page" }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await press(user, "Save PDF");
+    await screen.findByText(/^Saved /);
+    expect(store.unsaved?.read()).toEqual([]);
+    await press(user, "Scan settings");
+    expect(screen.getByText("No scanner found")).toBeInTheDocument();
+  });
+
+  it("keeps no pages once told not to, whatever the preset", async () => {
+    const storage = fakeStorage();
+    const { store, user } = renderApp({}, { storage });
+    await press(user, "Scan");
+    await press(user, /^Automation/);
+    await user.click(
+      screen.getByRole("switch", { name: "Keep unsaved pages if this closes" }),
+    );
+    expect(store.unsaved?.read()).toEqual([]);
+    await press(user, "Scan settings");
+    await press(user, /^Photos/);
+    await press(user, "Scan next");
+    await screen.findByRole("heading", { name: "Arrange pictures" });
+    expect(store.unsaved?.read()).toEqual([]);
+
+    cleanup();
+    const again = renderApp({}, { storage });
+    await press(again.user, "Scan");
+    await screen.findByRole("heading", { name: "Arrange pages" });
+    expect(again.store.unsaved?.read()).toEqual([]);
+  });
+
   it("leaves the first window's pages alone in a second", async () => {
     const { service, store, user } = renderApp({}, { first: false });
     await press(user, "Scan");
@@ -543,6 +621,8 @@ describe("ArrangeView", () => {
     expect(
       await screen.findByRole("button", { name: "Preview" }),
     ).toBeInTheDocument();
+    await press(user, "Undo");
+    expect(screen.getByText("1 page scanned")).toBeInTheDocument();
   });
 
   it("says why it can't save", async () => {

@@ -56,8 +56,8 @@ Scanner page ─ spawn, stdio ─▶ domicile-scanner ─▶ SANE ─▶ the sca
 | `sent/` | Files made to mail, open, fax or copy. |
 | `profiles/` | Color profiles made from color cards. Kept until you delete them. |
 
-- Unsaved pages come back when the app opens again. **Automation** turns that
-  off.
+- Unsaved pages come back when the app opens again, with a scanner or without.
+  **Automation** turns that off, whatever the preset.
 - Anything older than three days that no unsaved document uses is deleted when
   the app opens.
 - A second window neither shows nor replaces the first window's unsaved pages.

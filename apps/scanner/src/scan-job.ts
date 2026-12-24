@@ -8,25 +8,26 @@ import {
   boxForPaper,
   facingPages,
   regionFor,
+  startingBox,
 } from "./boxes";
 import type { Turned } from "./documents";
 import type { Region, Size, Step } from "./driver";
 import {
+  areaSteps,
+  detailFor,
   glassOf,
   holds,
-  nearestDetail,
   optionNamed,
   regionOf,
-  stepsFor,
+  stagesFor,
 } from "./driver";
 import { recipeFor } from "./recipe";
 import type {
   PageFile,
-  Scanned,
   ScannerOption,
   ScannerService,
 } from "./scanner-service";
-import { ScannedKind } from "./scanner-service";
+import { Scanned, ScannedKind } from "./scanner-service";
 import type { Turns } from "./scanner-wire-types";
 import type { Settings } from "./settings";
 
@@ -51,15 +52,16 @@ export type ScannedPage = PageFile & {
 
 /** What the user hears of a scan, and how they stop it. */
 export type Follow = {
-  onOptions: (options: ScannerOption[]) => void;
+  onOptions: (options: readonly ScannerOption[]) => void;
   onProgress: (percent: number | undefined) => void;
   /** Hands over what cancels the scan under way. */
   onScanning: (cancel: () => void) => void;
+  /** Whether the user stopped it, which may be between two pages. */
+  isStopped: () => boolean;
 };
 
 export type Job = {
   follow: Follow;
-  options: readonly ScannerOption[];
   service: ScannerService;
   settings: Settings;
 };
@@ -67,8 +69,9 @@ export type Job = {
 /** A quick scan of the whole glass, or `undefined` if canceled. */
 export const takePreview = async (job: Job): Promise<Preview | undefined> => {
   const { service, settings } = job;
-  const dpi = nearestDetail(job.options, settings.previewDpi);
-  const options = await setUp(job, { dpi, preview: true, region: undefined });
+  const ready = await setUp(job, true);
+  const dpi = detailFor(ready, { preview: true, settings });
+  const options = await setAll(job, ready, areaSteps(ready, dpi, undefined));
   try {
     const page = await scanPage(job);
     if (page === undefined) {
@@ -119,28 +122,31 @@ export const scanCard = async (
   job: Job,
   box: Box | undefined,
 ): Promise<ScannedCard | undefined> => {
-  const { options, service, settings } = job;
+  const { service, settings } = job;
   const film = settings.source === "film";
-  const glass = glassOf(options);
-  const dpi = nearestDetail(options, film ? FILM_CARD_DPI : CARD_DPI);
-  await setUp(
-    {
-      ...job,
-      settings: {
-        ...settings,
-        colors: "color",
-        deep: true,
-        source: film ? "film" : "glass",
-      },
+  const card: Job = {
+    ...job,
+    settings: {
+      ...settings,
+      colors: "color",
+      deep: true,
+      dpi: film ? FILM_CARD_DPI : CARD_DPI,
+      source: film ? "film" : "glass",
     },
-    {
+  };
+  const ready = await setUp(card, false);
+  const dpi = detailFor(ready, { preview: false, settings: card.settings });
+  const glass = glassOf(ready);
+  await setAll(
+    card,
+    ready,
+    areaSteps(
+      ready,
       dpi,
-      preview: false,
-      region:
-        film && box !== undefined && glass !== undefined
-          ? regionFor([box], glass)
-          : undefined,
-    },
+      film && box !== undefined && glass !== undefined
+        ? regionFor([box], glass)
+        : undefined,
+    ),
   );
   try {
     const page = await scanPage(job);
@@ -155,7 +161,7 @@ const CARD_DPI = 200;
 const FILM_CARD_DPI = 1200;
 
 export type ScanJob = Job & {
-  /** What to scan, or none to find it on the scan. */
+  /** What to scan, or none for the paper chosen or what is found. */
   boxes: readonly Box[];
   /** Takes each page as it is made, and which sheet it is from, from 0. */
   onPage: (page: ScannedPage, sheet: number) => void;
@@ -174,18 +180,22 @@ export type Ran = {
  */
 export const scanPages = async (job: ScanJob): Promise<Ran> => {
   const { onPage, service, settings } = job;
-  const dpi = nearestDetail(job.options, settings.dpi);
   const fed = settings.source === "feeder";
-  const glass = glassOf(job.options);
+  const ready = await setUp(job, false);
+  const dpi = detailFor(ready, { preview: false, settings });
+  const glass = glassOf(ready);
   const boxes = boxesToScan(job, glass);
-  const options = await setUp(job, {
-    dpi,
-    preview: false,
-    region:
+  const options = await setAll(
+    job,
+    ready,
+    areaSteps(
+      ready,
+      dpi,
       boxes.length === 0 || glass === undefined
         ? undefined
         : regionFor(boxes, glass),
-  });
+    ),
+  );
   try {
     let sheets = 0;
     let scanned = await scanSheet(job);
@@ -230,12 +240,14 @@ const boxesToScan = (
   { boxes, settings }: ScanJob,
   glass: Size | undefined,
 ): readonly Box[] => {
-  if (settings.source !== "feeder" && boxes.length > 0) {
+  const fed = settings.source === "feeder";
+  if (!fed && boxes.length > 0) {
     return boxes;
+  } else if (glass === undefined) {
+    return [];
   } else {
-    const paper =
-      glass === undefined ? undefined : boxForPaper(settings.paper, glass);
-    return paper === undefined ? [] : [paper];
+    const box = (fed ? boxForPaper : startingBox)(settings.paper, glass);
+    return box === undefined ? [] : [box];
   }
 };
 
@@ -257,18 +269,33 @@ const boxesFoundOn = async (
     : boxes;
 };
 
-/** Sets the scanner for a scan and gives its options after. */
+/** Sets all but the area for a preview or a scan, and gives the options after. */
 const setUp = async (
-  { follow, options, service, settings }: Job,
-  wanted: { dpi: number; preview: boolean; region: Region | undefined },
+  job: Job,
+  preview: boolean,
+): Promise<readonly ScannerOption[]> => {
+  const { follow, service, settings } = job;
+  // Read again, as a scanner opened anew holds none of what it was set to.
+  let now: readonly ScannerOption[] = await service.refresh();
+  follow.onOptions(now);
+  for (const stage of stagesFor({ preview, settings })) {
+    now = await setAll(job, now, stage(now));
+  }
+  return now;
+};
+
+/** Sets each of `steps` the scanner needs, and gives its options after. */
+const setAll = async (
+  { follow, service }: Job,
+  options: readonly ScannerOption[],
+  steps: readonly Step[],
 ): Promise<readonly ScannerOption[]> => {
   let now = options;
-  for (const step of stepsFor(options, { ...wanted, settings })) {
+  for (const step of steps) {
     const option = settable(now, step);
     if (option !== undefined) {
-      const set = await service.set(option.option, step.value);
-      now = set;
-      follow.onOptions(set);
+      now = await service.set(option.option, step.value);
+      follow.onOptions(now);
     }
   }
   return now;
@@ -293,10 +320,15 @@ const scanPage = async (job: Job): Promise<PageFile | undefined> => {
   return scanned.kind === ScannedKind.Page ? scanned.page : undefined;
 };
 
-const scanSheet = ({ follow, service }: Job): Promise<Scanned> => {
-  const { cancel, done } = service.scan(follow.onProgress);
-  follow.onScanning(cancel);
-  return done;
+/** The next sheet, unless the user stopped: starting a scan pulls one in. */
+const scanSheet = async ({ follow, service }: Job): Promise<Scanned> => {
+  if (follow.isStopped()) {
+    return Scanned.Canceled();
+  } else {
+    const { cancel, done } = service.scan(follow.onProgress);
+    follow.onScanning(cancel);
+    return await done;
+  }
 };
 
 /** The part of the glass on a scan, by its own size if the driver won't say. */

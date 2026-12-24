@@ -1,5 +1,5 @@
-// What the user can do to the pages picked, from the bar, the menu and the
-// keyboard alike.
+// What the user can do to the pages picked, or to the one open, from the bar,
+// the menu and the keyboard alike.
 
 import { useState } from "react";
 
@@ -23,6 +23,8 @@ import type { Arrange } from "./useArrange";
 
 type Options = {
   arrange: Arrange;
+  /** The pages acted on. */
+  on: ReadonlySet<string>;
   maker: Pick<PageMaker, "add" | "blank" | "develop">;
   chooser: Pick<FileChooser, "open">;
   /** Keeps 16 bits a color in the pages cut. */
@@ -51,17 +53,18 @@ export type PageActions = {
 };
 
 export const usePageActions = ({
-  arrange: { change, documents, pick, picked },
+  arrange: { change, documents, pick },
   chooser,
   deep,
   fail,
   maker,
+  on,
 }: Options): PageActions => {
   const [adding, setAdding] = useState(false);
 
   /** Puts `parts` of each page picked in its place, as one step. */
   const cut = async (parts: readonly Part[]): Promise<void> => {
-    const pages = pagesOf(documents).filter(({ id }) => picked.has(id));
+    const pages = pagesOf(documents).filter(({ id }) => on.has(id));
     const made: { of: Page; pages: Page[] }[] = [];
     for (const page of pages) {
       const cuts: Page[] = [];
@@ -88,7 +91,7 @@ export const usePageActions = ({
     const pages = added.map(
       (page): Page => ({ ...page, id: crypto.randomUUID(), turned: 0 }),
     );
-    change((all, newId) => withInserted(all, picked, pages, newId));
+    change((all, newId) => withInserted(all, on, pages, newId));
     pick(pages.map(({ id }) => id));
   };
 
@@ -110,7 +113,7 @@ export const usePageActions = ({
 
   const addBlank = async () => {
     const all = pagesOf(documents);
-    const before = all.findLast(({ id }) => picked.has(id)) ?? all.at(-1);
+    const before = all.findLast(({ id }) => on.has(id)) ?? all.at(-1);
     if (before !== undefined) {
       insert(await maker.blank({ dpi: before.dpi, ...shownSize(before) }));
     }
@@ -134,7 +137,7 @@ export const usePageActions = ({
       });
     },
     duplicate: () => {
-      change((all, newId) => withCopies(all, picked, newId));
+      change((all, newId) => withCopies(all, on, newId));
     },
     halve: () => {
       cut(HALVES).catch((error: unknown) => {
@@ -142,20 +145,20 @@ export const usePageActions = ({
       });
     },
     remove: () => {
-      change((all) => withoutPages(all, picked));
+      change((all) => withoutPages(all, on));
     },
     reverse: () => {
-      change((all) => withReversed(all, picked));
+      change((all) => withReversed(all, on));
     },
     separate: () => {
-      change((all, newId) => withNewDocument(all, picked, newId));
+      change((all, newId) => withNewDocument(all, on, newId));
       pick([]);
     },
     splitAt: (id) => {
       change((all, newId) => withSplit(all, id, newId));
     },
     turn: (by) => {
-      change((all) => withTurned(all, picked, by));
+      change((all) => withTurned(all, on, by));
     },
   };
 };

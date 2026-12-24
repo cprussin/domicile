@@ -88,6 +88,16 @@ describe("portalFileChooser", () => {
     expect(call.mock.calls[0]?.[0]).toMatchObject({ member: "SaveFiles" });
   });
 
+  it("keeps the names asked for, whatever is there already", async () => {
+    const { chooser } = answering(
+      chose("file:///tmp/My%20scans/1(1).jpg", "file:///tmp/My%20scans/2.jpg"),
+    );
+    expect(await chooser.saveAll({ names: ["1.jpg", "2.jpg"] })).toEqual([
+      "/tmp/My scans/1.jpg",
+      "/tmp/My scans/2.jpg",
+    ]);
+  });
+
   it("gives nothing once canceled", async () => {
     const { chooser } = answering(Ok({ body: [1, {}], signature: "ua{sv}" }));
     expect(await chooser.saveOne({ name: "Scan.pdf" })).toBeUndefined();
