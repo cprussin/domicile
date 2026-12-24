@@ -535,8 +535,9 @@ impl Listing {
 ///   would be silently ignored.
 /// - `--config` may come before or after the shell. Any other flag in a run is
 ///   refused, rather than taken as the shell.
-/// - A verb that can't take what follows it shows its help if that has
-///   `--help`. One that can, such as `exec`, passes it on.
+/// - A verb that can't take what follows it, or would take `--help` as its file
+///   or target, shows its help if that has `--help`. One that forwards words,
+///   such as `exec`, passes it on.
 pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError> {
     let args: Vec<String> = args.into_iter().collect();
     let command = args
@@ -548,7 +549,23 @@ pub fn invocation(args: impl IntoIterator<Item = String>) -> Result<Invocation, 
         (Err(_), Some(command)) => Ok(Invocation::Help {
             command: Some(command),
         }),
+        (Ok(invocation), Some(command)) if named_help(&invocation) => Ok(Invocation::Help {
+            command: Some(command),
+        }),
         (parsed, _) => parsed,
+    }
+}
+
+/// Whether `invocation` took a help flag as its file or target.
+fn named_help(invocation: &Invocation) -> bool {
+    match invocation {
+        Invocation::Open { target: named, .. }
+        | Invocation::OpenAsApp { target: named, .. }
+        | Invocation::OpenElectron { target: named, .. }
+        | Invocation::Opener { target: named }
+        | Invocation::ShootDesk { file: named, .. }
+        | Invocation::Trace { file: named, .. } => HELP_FLAGS.contains(&named.as_str()),
+        _ => false,
     }
 }
 

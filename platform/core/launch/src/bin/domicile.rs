@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
 use domicile_atspi::{self as accessibility, AtSpi, Element};
@@ -43,7 +43,7 @@ use domicile_launch::command_socket::{
     open_url, pin_browser_site, private_areas, remove_imported_visits, reset_engine_flags, run_app,
     set_engine_flag, set_extension_enabled, set_log_levels as set_engine_log_levels,
     set_media_device, set_site_permission, set_site_privacy, site_data, site_permissions,
-    site_privacy, uninstall_extension, visits,
+    site_privacy, uninstall_extension, visits, CommandError,
 };
 use domicile_launch::commands;
 use domicile_launch::completion::{complete, Completion, Sources};
@@ -61,13 +61,14 @@ use domicile_launch::compositor_socket::{
 };
 use domicile_launch::config_check::check;
 use domicile_launch::config_path::{config_file, ConfigFile};
+use domicile_launch::config_shell::shell_in;
 use domicile_launch::config_watch;
 use domicile_launch::console_lock::GuardedConsole;
 use domicile_launch::control::{answer, AgentLetIn, Desktop as ControlDesktop};
 use domicile_launch::control_socket::{serve_one, take, Control, Lenders};
 use domicile_launch::debug_lending::{drive, Desk, Patience as ScriptPatience};
 use domicile_launch::desk_keys::desk_keys;
-use domicile_launch::dev::{dev_socket, going_back, loading};
+use domicile_launch::dev::{dev_socket, going_back, loaded, loading};
 use domicile_launch::electron_app::{app_icon, app_name, electron_app, journal_name};
 use domicile_launch::electron_host_run::{self, failure};
 use domicile_launch::electron_schemes::{self, schemes_switch, with_known};
@@ -1139,10 +1140,14 @@ fn developed(entry: &str) -> Result<ExitCode, String> {
             }
         }
     });
-    let mut loaded = false;
-    let served = developing(&desktop, &entry, &heard_from, &mut loaded);
+    let mut on_the_desk = false;
+    let served = developing(&desktop, &entry, &heard_from, &mut on_the_desk);
     // Also after a failure: the page cannot load from a server that is gone.
-    let restored = loaded.then(|| asked_quietly(&desktop, &back));
+    let asked = Instant::now();
+    let restored = on_the_desk.then(|| {
+        // The engine has `PATIENCE` to start, so this outlasts a restart.
+        asked_quietly(&desktop, &back, &|| asked.elapsed() > 2 * PATIENCE)
+    });
     let stopped = stop(&mut server);
     if let Some(Err(why)) = restored {
         return Err(format!(
@@ -1170,13 +1175,13 @@ fn stop(server: &mut std::process::Child) -> Result<(), String> {
     }
 }
 
-/// Loads the dev server's shell once it serves, setting `loaded`, and passes
+/// Loads the dev server's shell once it serves, setting `on_the_desk`, and passes
 /// on its log, until a stop or why the dev server failed.
 fn developing(
     desktop: &Path,
     entry: &Path,
     heard_from: &Receiver<BuilderHeard>,
-    loaded: &mut bool,
+    on_the_desk: &mut bool,
 ) -> Result<(), String> {
     let terminal = std::io::stderr().is_terminal();
     while !interrupted() {
@@ -1191,8 +1196,8 @@ fn developing(
                 if terminal {
                     eprint!("\r\x1b[K");
                 }
-                asked_quietly(desktop, &loading(&shell))?;
-                *loaded = true;
+                asked_quietly(desktop, &loading(&shell), &|| true)?;
+                *on_the_desk = true;
                 eprintln!(
                     "domicile: serving {} with hot module replacement. Press \
                      Ctrl-C to go back to the shell it replaced.",
@@ -1215,16 +1220,22 @@ fn developing(
     Ok(())
 }
 
-/// Sends the `load_shell` `request` to the desktop, and passes on a refusal
-/// as an error.
-fn asked_quietly(desktop: &Path, request: &Request) -> Result<(), String> {
-    match ask(desktop, request, Some(LOAD_WITHIN + ANSWER_WITHIN)).map_err(|why| why.to_string())? {
-        Response::Shell { .. } => Ok(()),
-        Response::Refused { why } => Err(why),
-        other => Err(format!(
-            "the desktop answered load-shell with {other:?}, which is not a shell"
-        )),
-    }
+/// Sends the `load_shell` `request` to the desktop until `given_up`, saying so
+/// when it waits; see [`loaded`].
+fn asked_quietly(
+    desktop: &Path,
+    request: &Request,
+    given_up: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    let told = Once::new();
+    loaded(
+        &|| ask(desktop, request, Some(LOAD_WITHIN + ANSWER_WITHIN)),
+        given_up,
+        &|| {
+            told.call_once(|| eprintln!("Waiting for the desktop's engine to start again…"));
+            std::thread::sleep(ASK_EVERY);
+        },
+    )
 }
 
 /// Extracts the built module from the builder's result.
@@ -1247,18 +1258,6 @@ fn evaluated_json(binary: &Path, config: &Path) -> Result<PathBuf, String> {
             "the shell builder answered an evaluation with {other:?}"
         )),
     }
-}
-
-/// The `shell` key of a JSON config, if any. The compositor reads the other
-/// keys.
-fn shell_in(config: &Path) -> Option<String> {
-    let json = config
-        .extension()
-        .is_some_and(|extension| extension == "json");
-    json.then(|| std::fs::read_to_string(config).ok())
-        .flatten()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
-        .and_then(|value| value.get("shell")?.as_str().map(str::to_string))
 }
 
 /// The directory containing `config`, which a shell it names is relative to.
@@ -1445,7 +1444,7 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
             "the desktop answered {answer:?}, which no command asks for"
         )),
         // Print the desktop's own reason.
-        Response::Refused { why } => Ok(fail(&why)),
+        Response::EngineStarting { why } | Response::Refused { why } => Ok(fail(&why)),
     }
 }
 
@@ -2231,7 +2230,10 @@ fn desktop(
         ),
         Some(path) => (
             Some(path.to_path_buf()),
-            shell_in(path).map(|named| (named, beside(path))),
+            match shell {
+                Some(_) => None,
+                None => shell_in(path)?.map(|named| (named, beside(path))),
+            },
         ),
         None => (None, None),
     };
@@ -2479,14 +2481,8 @@ fn desktop(
     let kept_lock = Mutex::new(KeptLock::open());
     // Started from a login shell, whose console this one's end gives back. The
     // guard runs however this function ends, and after it says why.
-    let _console =
-        (the_engine_takes_input(&platform) && std::io::stdin().is_terminal()).then(|| {
-            GuardedConsole::new(
-                &kept_lock,
-                &components.compositor,
-                compositor_config.as_deref(),
-            )
-        });
+    let _console = (the_engine_takes_input(&platform) && std::io::stdin().is_terminal())
+        .then(|| GuardedConsole::new(&kept_lock, &components.compositor, &places.kept_config));
     let desktop = Desktop {
         browser: &browser,
         components: &components,
@@ -3486,7 +3482,10 @@ fn watching_the_config(
                 )
                 .and_then(as_shell)
                 // A reload can land while the engine restarts after a crash.
-                .and_then(|page| load_the_shell(engine, &page, serving, &while_the_engine_starts()))
+                .and_then(|page| {
+                    load_the_shell(engine, &page, serving, &while_the_engine_starts())
+                        .map_err(|why| why.to_string())
+                })
             })
         });
         match reloaded {
@@ -3533,7 +3532,7 @@ fn load_the_shell(
     page: &Shell,
     serving: &Serving,
     given_up: &dyn Fn() -> bool,
-) -> Result<(), String> {
+) -> Result<(), CommandError> {
     serve(
         page,
         serving,
@@ -3541,7 +3540,6 @@ fn load_the_shell(
         given_up,
         &mut || std::thread::sleep(ASK_EVERY),
     )
-    .map_err(|why| why.to_string())
 }
 
 /// Gives up on the engine after twice [`PATIENCE`] from now, or on a stop

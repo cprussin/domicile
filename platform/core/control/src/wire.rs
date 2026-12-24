@@ -658,6 +658,10 @@ pub enum Response {
     /// number `--agent` and `stop-agent` take.
     Agent { reach: AgentReach, session: u32 },
 
+    /// The engine is starting, frozen, or being restarted after a crash, so it
+    /// did not say it took `load-shell`'s shell. Asked again later, it may.
+    EngineStarting { why: String },
+
     /// The request was unknown or could not be carried out.
     ///
     /// The protocol has no version number. A client from a different build

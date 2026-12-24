@@ -247,8 +247,9 @@ Ctrl+C between two of them, `domicile` asks for the password there first
 (`domicile_launch::console_lock`).
 
 - The compositor's program checks each password, run with
-  `--check-console-passphrase`, against the config's `lock.pam_service`. If the
-  config no longer loads, it uses the default service.
+  `--check-console-passphrase`, against the `lock.pam_service` the lock screen
+  used: the one in the last config the desktop took up. A later mistake in the
+  file changes nothing here. With no such config, it uses the default service.
 - A password that can't be checked is refused, a missing PAM service included.
 - Wrong passwords wait as they do on the lock screen.
 - No key ends the prompt. A logout or shutdown does, since both end the shell

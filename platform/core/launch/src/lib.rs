@@ -1,7 +1,7 @@
 //! The logic behind the `domicile` binary and the compositor's command line.
 //!
 //! - `domicile <shell>`: parse the command line ([`cli`]), resolve the shell
-//!   ([`shell_path`]), config ([`config_path`]), profile ([`profile_path`],
+//!   ([`shell_path`]), config ([`config_path`], [`config_shell`]), profile ([`profile_path`],
 //!   [`profile_claim`]), platform ([`platform`]) and components
 //!   ([`components`]), then start ([`spawn`]), order ([`supervise`]) and
 //!   restart ([`restart`], [`freeze`]) them. A slow first build of the shell
@@ -54,6 +54,7 @@ pub mod components;
 pub mod compositor_socket;
 pub mod config_check;
 pub mod config_path;
+pub mod config_shell;
 pub mod config_watch;
 pub mod console_lock;
 pub mod control;
