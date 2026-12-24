@@ -176,6 +176,7 @@ export const FilePicker = ({ ref, request }: Props) => {
     clash,
     current,
     directory,
+    listed: listing.state !== ListingState.Loading,
     marks,
     mode: request.mode,
     name,
@@ -1362,12 +1363,14 @@ const firstOf = (rows: readonly Row[]): number =>
  * The paths the picker would return now, or `undefined` if nothing valid is
  * selected. A folder request returns the current directory; multi-select
  * returns the marks, or the highlighted file if none; a save returns the name
- * in the current directory, unless a folder has it.
+ * in the current directory, unless a folder has it or the directory isn't
+ * listed yet, when nobody knows whether a file has it.
  */
 const answerOf = ({
   clash,
   current,
   directory,
+  listed,
   marks,
   mode,
   name,
@@ -1375,6 +1378,7 @@ const answerOf = ({
   clash: Clash;
   current: Row | undefined;
   directory: string;
+  listed: boolean;
   marks: readonly string[];
   mode: ChooserMode;
   name: string;
@@ -1391,7 +1395,10 @@ const answerOf = ({
       return [directory];
     }
     case ChooserMode.Save: {
-      return name === "" || name.includes("/") || clash === Clash.Folder
+      return !listed ||
+        name === "" ||
+        name.includes("/") ||
+        clash === Clash.Folder
         ? undefined
         : [pathIn(directory, name)];
     }

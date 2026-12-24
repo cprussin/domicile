@@ -668,6 +668,28 @@ describe("FilePicker", () => {
       expect(await answered).toStrictEqual([`${HOME}/notes.txt`]);
     });
 
+    it("saves nothing until the folder is listed", async () => {
+      const listed = Promise.withResolvers<readonly string[]>();
+      const chosen: (readonly string[])[] = [];
+      void picker(ChooserMode.Save, {
+        choose: (paths) => {
+          chosen.push(paths);
+        },
+        folders: { ...foldersOf().folders, list: () => listed.promise },
+        suggestedName: "notes.txt",
+      });
+
+      await userEvent.type(nameBox(), "{Enter}");
+      expect(chosen).toStrictEqual([]);
+
+      listed.resolve(["notes.txt"]);
+      await rows();
+      await userEvent.type(nameBox(), "{Enter}");
+      expect(
+        screen.getByRole("alertdialog", { name: "Replace “notes.txt”?" }),
+      ).toBeVisible();
+    });
+
     it("goes back to the name on Escape", async () => {
       const answered = picker(ChooserMode.Save, { suggestedName: "notes.txt" });
       await rows();
