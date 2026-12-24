@@ -184,8 +184,8 @@ Scroll where the pointer is, in logical pixels: positive is right and down.
 ## `domicile key [--agent <session>] [--window <id>] <chord>`
 
 Press the keys of a chord in order, then release them in reverse. Each key is
-an XKB keysym name, such as `Return`, `Tab`, `l` or `F4`, in any case;
-`ctrl`, `shift`, `alt` and `super` name the left modifiers.
+an XKB keysym name, such as `Return`, `Tab`, `l` or `F4`; `ctrl`, `shift`,
+`alt` and `super` (or `meta`) name the left modifiers. All in any case.
 
 ```
 domicile key ctrl+shift+Tab

@@ -1956,6 +1956,18 @@ fn key_presses_a_chord_in_order_and_releases_it_in_reverse() {
 }
 
 #[test]
+fn key_takes_a_chord_as_a_shell_writes_it() {
+    // `domicile list-bindings` prints `Meta+Shift+Return`.
+    for chord in ["Meta+Shift+Return", "Super+SHIFT+Return"] {
+        assert_eq!(
+            run(&["key", chord]),
+            run(&["key", "super+shift+Return"]),
+            "{chord}"
+        );
+    }
+}
+
+#[test]
 fn type_types_its_text_as_given() {
     assert_eq!(
         run(&["type", "Hello, world"]),
