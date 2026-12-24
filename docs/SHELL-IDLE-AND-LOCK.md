@@ -131,6 +131,13 @@ watch.match({
 - It stays `true` while the screens are dark, until input.
 - Silent when the screens never blank, or blank in `seconds` or less.
 
+### What keeps the screens on
+
+`session.idleHolds()` streams the app ids of the applications holding the
+screens on, at once and on each change, to name with `useApps`. The shell's own
+hold is `"domicile"`. Allowed while locked. See
+[IDLE.md](IDLE.md#what-holds-the-desktop-awake).
+
 ## Locking
 
 Every desktop has a lock; no config turns it on. The compositor locks it:

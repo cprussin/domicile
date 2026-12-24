@@ -4,8 +4,9 @@
 Chromium trees.
 
 The engine job (`.github/workflows/engine.yml`) runs on any change to
-`platform/core/engine` except Markdown, `engine-release.nix` and
-`engine-official.nix`. `/tools/testing/ci-workflows/tests/test-engine-path-filter.sh` checks this.
+`platform/core/engine` except Markdown, `tests/`, `CHROMIUM_VERSION`,
+`engine-release.nix`, `engine-official.nix` and
+`build/update-engine-release.sh`. `/tools/testing/ci-workflows/tests/test-engine-path-filter.sh` checks this.
 
 ## Sharing the checkout with CI
 

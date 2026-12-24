@@ -1,13 +1,14 @@
 # Engine fork measurements
 
 The evidence behind [ENGINE-FORK.md](ENGINE-FORK.md) and the host shortcut
-inhibitor in [ENGINE-BROWSER-BEHAVIOR.md](ENGINE-BROWSER-BEHAVIOR.md). All runs are on `crux`
-(GTX 970, proprietary NVIDIA driver, no display connected), except
-[Engine size by subsystem](#engine-size-by-subsystem), which reads a published
+inhibitor in [ENGINE-BROWSER-BEHAVIOR.md](ENGINE-BROWSER-BEHAVIOR.md). Runs are on `crux`
+(GTX 970, proprietary NVIDIA driver, no display connected) unless they say
+lyra. [Engine size by subsystem](#engine-size-by-subsystem) reads a published
 release. Scripts live in `platform/core/engine/scripts/` unless noted.
 
 Every pixel here is read back from a `CopyOutputRequest`, which forces the draw
-it reads. Nothing measures presentation on a lit screen yet.
+it reads. `commit to present` is timed from viz's presentation feedback instead.
+Nothing measures overlay promotion or damage on a lit screen yet.
 
 ## Summary
 

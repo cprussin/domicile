@@ -167,9 +167,9 @@ corner, then click the left, right or middle button there.
 
 `--agent` sends it on agent `<session>`'s own pointer and keyboard instead of
 the user's, as `pointer`, `drag`, `scroll`, `key`, `type` and `focus-window`
-take it. The session is the one [`agent`](#domicile-agent-name) prints. Only a
-native window takes it, and not one the user is in; a click gives the window
-the agent's keyboard. Refused, with why, otherwise.
+take it. The session is the one [`agent`](#domicile-agent-name) prints. Native
+and browser windows take it, but not the shell, nor a window the user is in; a
+click gives the window the agent's keyboard. Refused, with why, otherwise.
 
 ## `domicile drag [--agent <session>] <x>,<y> <x>,<y>`
 
@@ -264,6 +264,7 @@ $ domicile agent-pipe --window Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE DOM.getContentQu
 
 Only the methods an agent needs to read and drive a page go through:
 `Accessibility.getFullAXTree`, `getPartialAXTree` and `queryAXTree`;
+`DOMSnapshot.captureSnapshot`;
 `DOM.focus`, `getBoxModel`, `getContentQuads` and `scrollIntoViewIfNeeded`;
 `Input.dispatchKeyEvent`, `dispatchMouseEvent`, `insertText`,
 `synthesizeTapGesture` and `synthesizeScrollGesture` (a tap or a swipe as a
@@ -446,7 +447,9 @@ A shell says so for each command in its `bindKeys` `commands`, and refuses
 
 With `--agent`, the command acts on the agent's window, never the user's:
 the one `--window` names, which the agent must hold, or else the one the
-agent's keyboard is in. So a command that acts on the desk is refused.
+agent's keyboard is in. A command that acts on the desk is refused, except one
+the shell marks as an agent's own: Manganese's `workspace <name>`, `workspace
+own` and `workspace with_user` choose where the agent's next windows open.
 
 ```sh
 domicile send-shell --agent 3 move container to workspace 2
@@ -844,8 +847,8 @@ Each tool runs a verb and answers what it printed, or its error:
 |---|---|
 | `list_windows`, `list_displays`, `list_inputs`, `status`, `list_shell_commands`, `list_bindings` | that verb with `--json` |
 | `send_shell` | `send-shell --agent <words>...`, on the window the agent's keyboard is in; when `words` hold `--window <window>`, `focus-window --agent <window>` first |
-| `exec` | `exec <argv>...` |
-| `open` | `open [--app] [--profile <id>] <target>`. For a web address not opened as an app, it then waits for the agent's new browser window and its page to load, and answers the window's id and title |
+| `exec` | `send-shell --agent workspace own`, or `workspace with_user` given `show_to_user`, then `exec --agent <argv>...` |
+| `open` | `send-shell` as `exec` does, then `open --agent [--app] [--profile <id>] <target>`. For a web address not opened as an app, it then waits for the agent's new browser window and its page to load, and answers the window's id and title |
 | `focus_window` | `focus-window --agent <window>` |
 | `close_window` | `close-window --agent`, on the window the agent's keyboard is in; given `window`, `focus-window --agent` on it, then `close-window --agent --window <window>` |
 | `theme` | `theme [light\|dark\|toggle]` |

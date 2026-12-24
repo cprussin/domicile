@@ -65,9 +65,9 @@ tarball somewhere outside the repo — the only check that can catch an
 `exports` entry pointing at a file `files` does not ship, or a `catalog:` that
 survived into a published manifest.
 
-Every package that is not `private` (`@domicile-desktop/sdk`,
-`sdk-component-library`, `manganese` and the `system-*` libraries) is published to
-npm. Each merge to main publishes `0.0.0-alpha-<sha>` under the `next`
+Every package that is not `private` (the SDK, its Vite, React and component
+libraries, manganese and its parts, and the `system-*` libraries) is published
+to npm. Each merge to main publishes `0.0.0-alpha-<sha>` under the `next`
 dist-tag (`publish-packages.yml`) with npm trusted publishing, so there is no
 token and each version has provenance. A release, `publish-packages.yml`
 dispatched with `release`, publishes each package's own version under
@@ -175,7 +175,7 @@ specific compatibility reason to pin older.
 
 ### Approval
 
-Do not introduce a new third-party runtime dependency — npm crate or cargo
+Do not introduce a new third-party runtime dependency — npm package or cargo
 crate — without confirming with the developer that this is the intent.
 
 ## Required code checks
@@ -203,8 +203,9 @@ passes before considering tests complete.
 
 Checks that need more than bun are tasks outside `test`, never cached:
 `test:engine` (a built Chromium tree, on `crux`), `test:rust` (cargo),
-`test:e2e` (cargo and the Wayland tools), `test:nix` and `test:distro`.
-`bun run check` runs all but `test:engine`. Every check lives in the package it
+`test:e2e` (cargo and the Wayland tools), `test:npm` (the npm registry),
+`test:nix` and `test:distro`. `bun run check` runs all but `test:engine` and
+`test:npm`. Every check lives in the package it
 checks; see [Where a test lives](/docs/guidelines/TESTING.md#where-a-test-lives).
 
 A package's own tasks are reached the same way:

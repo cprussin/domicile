@@ -27,8 +27,10 @@ The engine has two channels to the rest of Domicile:
   `reply_to_notification`, `focus_app`,
   `focus_chrome`, `sync_frames`, `close_app`, `take_over`, `give_back`, `answer_agent`, `set_app_bounds`, `set_desktop_size`,
   `set_device_pixel_ratio`, `set_theme`, `theme_captured`, `unlock`, `lock`,
-  `key`, `pointer_motion`, `pointer_leave`, `pointer_button`, `pointer_axis`,
-  `pointer_pinch`, `touch`, `drag`.
+  `key`, `text_input`, `key_for_input_method`, `pointer_motion`,
+  `pointer_leave`, `pointer_button`, `pointer_axis`, `pointer_relative`,
+  `pointer_constrained`, `pointer_pinch`, `pointer_swipe`, `pointer_hold`,
+  `touch`, `drag_contents`, `drag`.
   The browser also sends `hello` on connect, with `checked` saying whether
   it is a checked build (DCHECKs on), `activity` for its own
   input, with its kind, for the idle clock, `desk_pointer` for
@@ -37,11 +39,15 @@ The engine has two channels to the rest of Domicile:
   touchpad swipe or hold the shell did not grab, and `engine_fault` for a
   bug the engine caught in itself (`DeskFaults`), which the compositor logs
   as an error and shows as an urgent notification with a "Report it"
-  button.
+  button. For agents' seats it sends `agent_input_reached` and
+  `person_in_agents_window`
+  ([AGENT-SEATS.md](/docs/architecture/AGENT-SEATS.md#browser-windows-at-desk-positions)).
 - **Inbound:** `welcome`, `app_appeared`, `app_titled`, `app_desktop_id`,
   `app_resized`, `app_min_size`, `app_max_size`, `popup_placed`, `app_closed`,
   `app_cursor`, `app_presented`, `app_suspended`, `app_transient_for`,
   `app_urgent`, `app_launched_from`, `app_inhibits_shortcuts`,
+  `app_pointer_constraint`, `app_anchored`, `input_method`, `composition`,
+  `key_passed`, `agent_input`, `browser_profiles`,
   `browser_toplevel_ids`, `modifiers`,
   `found_files`,
   `clipboard`, `seats`, `theme`,

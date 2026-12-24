@@ -48,6 +48,11 @@ export const Shell = (root, domicile) => {
   watch's changes are `ReadableStream`s. The SDK's types are the reference.
 - Don't make `Shell` itself `async`: the desktop is blank until its first
   `await` settles, and an error after it reaches only the log.
+- `files.createDir()` makes a directory, and fails `AlreadyExists` if anything
+  has the name.
+- `files.watchDevices(subsystems)` streams the kernel's changes to devices, by
+  their `/sys/class` names (`sound`, `power_supply`). `files.watch()` can't
+  hear those under `/sys`.
 - `dbus.call()` and `dbus.match()` reach the session and system buses. A body is
   JSON read against its D-Bus signature; `domicile_host::dbus_json` documents
   the mapping.
@@ -94,6 +99,9 @@ export const Shell = (root, domicile) => {
 - `keyboard.keymaps()` streams the config's keymaps and the active one;
   `keyboard.selectKeymap()` switches to another
   ([SHELL-CONFIG.md](SHELL-CONFIG.md#keyboard)).
+- `keyboard.modifiers` is what a native window has held down, and
+  `keyboard.on("modifierschange")` its changes
+  ([ELEMENTS.md](/platform/sdk/core/docs/ELEMENTS.md#reading-held-modifiers)).
 - `keyboard.screen()` makes the page the on-screen keyboard and streams the
   focused editor; `keyboard.typeOnScreen()` types into it and
   `keyboard.tapOnScreen()` taps a named key
