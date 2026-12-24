@@ -68,6 +68,18 @@ export const hostFileSchema = z.object({
 });
 
 /**
+ * The keyboard the computer was set up with, as `localectl` shows it.
+ *
+ * The desktop types on it when the config sets no layout of its own.
+ */
+export const systemKeyboardSchema = z.object({
+  xkb_layout: z.string(),
+  xkb_model: z.string(),
+  xkb_options: z.array(z.string()),
+  xkb_variant: z.string(),
+});
+
+/**
  * What a site gets when it asks. Setting a permission's default removes the
  * site's own setting.
  */
@@ -449,6 +461,9 @@ export const appReplySchema = z.union([
       .nullish()
       .transform((value) => value ?? undefined),
     shell: hostFileSchema.nullish().transform((value) => value ?? undefined),
+    system_keyboard: systemKeyboardSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
     type: z.literal("files"),
   }),
   z.object({

@@ -89,7 +89,8 @@ instead. See [SHELL-CONFIG.md](../SHELL-CONFIG.md#home-manager).
 
 <!-- tab: Settings app -->
 
-Open **Settings**, then **Keyboard**. Set the **Layout**, such as `us` or
+The desktop starts on the layout your computer was set up with. To change it,
+open **Settings**, then **Keyboard**. Set the **Layout**, such as `us` or
 `de`, and the **Variant**, such as `dvp` or `colemak`. **Options** takes xkb
 options such as `caps:escape`.
 

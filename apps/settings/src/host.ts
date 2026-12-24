@@ -219,7 +219,15 @@ export type { MediaKind };
  * the JSON a module config evaluated to, the shell's source (none for a
  * package) and the options it declares (none when it declares none).
  */
-export type SettingsFiles = Omit<Reply<"files">, "type">;
+export type SettingsFiles = Omit<Reply<"files">, "system_keyboard" | "type"> & {
+  systemKeyboard: SystemKeyboard | undefined;
+};
+
+/**
+ * The keyboard the computer was set up with, which the desktop types on where
+ * the config sets no layout.
+ */
+export type SystemKeyboard = NonNullable<Reply<"files">["system_keyboard"]>;
 
 /** The installed icon and cursor themes, by title. */
 export type InstalledThemes = Omit<Reply<"themes">, "type">;
@@ -484,11 +492,17 @@ export const spawnedHost = (spawn: StartHost): SettingsHost => {
       await ask({ profile, site, type: "pin_browser_site" }, "stored");
     },
     read: async () => {
-      const { config, evaluated, options, shell } = await ask(
+      const { config, evaluated, options, shell, system_keyboard } = await ask(
         { type: "read" },
         "files",
       );
-      return { config, evaluated, options, shell };
+      return {
+        config,
+        evaluated,
+        options,
+        shell,
+        systemKeyboard: system_keyboard,
+      };
     },
     resetConfigOverrides: async (paths) =>
       overridesOf(

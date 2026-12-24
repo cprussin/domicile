@@ -765,6 +765,7 @@ name = "domicile-host"
 version = "0.0.0"
 dependencies = [
  "base64",
+ "domicile-config",
  "domicile-protocol",
  "domicile-scene",
  "domicile-xdg",

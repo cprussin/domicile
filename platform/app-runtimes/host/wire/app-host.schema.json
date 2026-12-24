@@ -206,6 +206,17 @@
                 }
               ]
             },
+            "system_keyboard": {
+              "description": "The keyboard the desktop types on where the config sets no layout,\nor none if the computer has none set.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SystemKeyboard"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "type": {
               "type": "string",
               "const": "files"
@@ -216,7 +227,8 @@
             "config",
             "evaluated",
             "shell",
-            "options"
+            "options",
+            "system_keyboard"
           ]
         },
         {
@@ -2588,6 +2600,33 @@
       "required": [
         "defaults",
         "sites"
+      ]
+    },
+    "SystemKeyboard": {
+      "description": "The keyboard the computer was set up with, as `localectl` shows it.\n\nThe desktop types on it when the config sets no layout of its own.",
+      "type": "object",
+      "properties": {
+        "xkb_layout": {
+          "type": "string"
+        },
+        "xkb_model": {
+          "type": "string"
+        },
+        "xkb_options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "xkb_variant": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "xkb_layout",
+        "xkb_variant",
+        "xkb_model",
+        "xkb_options"
       ]
     },
     "Target": {

@@ -29,6 +29,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
             "screen_keyboard",
             "cursor_surface",
             "input_trace",
+            "system_keyboard",
         ],
     ),
     (
