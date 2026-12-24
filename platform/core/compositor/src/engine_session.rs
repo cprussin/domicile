@@ -26,6 +26,7 @@ use crate::engine_lingering::{Linger, Lingering};
 use crate::engine_retired::Retired;
 use crate::engine_surfaces::Surfaces;
 use crate::engine_waiting::Waiting;
+use crate::once_per_window::OncePerWindow;
 use crate::uploads::UploadId;
 
 /// A buffer submitted to the engine: a client's dmabuf, or a compositor buffer
@@ -226,6 +227,12 @@ pub struct EngineSession {
     colors: HashMap<String, Colored>,
     /// The last [`Colored::generation`] handed out.
     last_color: u64,
+    /// The apps the browser brokers no frame sink for, already logged. Each
+    /// frame asks again: an engine that just started refuses until its page is
+    /// up.
+    unbrokered: OncePerWindow,
+    /// The apps whose buffers the browser refuses, already logged.
+    refused: OncePerWindow,
 }
 
 /// One of a surface's subsurfaces, as [`EngineSession::set_children`] takes
@@ -275,6 +282,8 @@ impl EngineSession {
             opaque: HashSet::new(),
             colors: HashMap::new(),
             last_color: 0,
+            unbrokered: OncePerWindow::default(),
+            refused: OncePerWindow::default(),
         })
     }
 
@@ -610,10 +619,11 @@ impl EngineSession {
             (FrameDescriptor::Shm(shm), false) => match self.engine.import_shm(surface, shm) {
                 Some(id) => {
                     self.imports.imported(surface, key.clone(), id);
+                    self.refused.forget(app_id);
                     None
                 }
                 None => {
-                    say_it_was_refused(&frame.descriptor);
+                    self.say_it_was_refused(app_id, &frame.descriptor);
                     return PutUp::Refused(frame);
                 }
             },
@@ -633,9 +643,12 @@ impl EngineSession {
         if let Some(dmabuf) = &dmabuf {
             if !self.engine.imports_in_the_background() {
                 match self.engine.import(surface, dmabuf) {
-                    Some(id) => self.imports.imported(surface, key.clone(), id),
+                    Some(id) => {
+                        self.imports.imported(surface, key.clone(), id);
+                        self.refused.forget(app_id);
+                    }
                     None => {
-                        say_it_was_refused(&frame.descriptor);
+                        self.say_it_was_refused(app_id, &frame.descriptor);
                         return PutUp::Refused(frame);
                     }
                 }
@@ -860,12 +873,18 @@ impl EngineSession {
                         .app_for(surface)
                         .expect("`window_gone` takes the frames of the surfaces it forgets")
                         .to_owned();
+                    self.refused.forget(&app_id);
                     let frame =
                         self.show(&app_id, surface, id, frame.into_parts(), (0, 0, 0, 0), now);
                     dispatched.shown.push((app_id, frame));
                 }
                 Then::Refused { surface, frame } => {
-                    say_it_was_refused(&frame.descriptor);
+                    let app_id = self
+                        .surfaces
+                        .app_for(surface)
+                        .expect("`window_gone` takes the frames of the surfaces it forgets")
+                        .to_owned();
+                    self.say_it_was_refused(&app_id, &frame.descriptor);
                     dispatched.releases.push(Release {
                         buffer: frame.buffer,
                         surface,
@@ -928,6 +947,8 @@ impl EngineSession {
         self.children.remove(app_id);
         self.opaque.remove(app_id);
         self.colors.remove(app_id);
+        self.unbrokered.forget(app_id);
+        self.refused.forget(app_id);
         let Some(surface) = self.surfaces.forget(app_id) else {
             return WindowGone::default();
         };
@@ -1162,6 +1183,7 @@ impl EngineSession {
         match self.engine.create_surface(app_id) {
             Ok(surface) => {
                 tracing::debug!(%app_id, surface, "the browser brokered a frame sink");
+                self.unbrokered.forget(app_id);
                 self.surfaces.brokered(app_id, surface);
                 // A surface starts in sRGB, as on a reconnect.
                 if let Some(color) = self.colors.get(app_id).and_then(|colored| colored.color) {
@@ -1174,26 +1196,37 @@ impl EngineSession {
                 Some(surface)
             }
             Err(err) => {
-                tracing::error!(%app_id, %err, "no frame sink for this app; it will not be shown");
+                if self.unbrokered.first(app_id) {
+                    tracing::error!(
+                        %app_id,
+                        %err,
+                        "no frame sink for this app; it is blank until one of its frames gets one"
+                    );
+                }
                 None
             }
         }
     }
-}
 
-/// Logs a buffer the browser would not import.
-fn say_it_was_refused(descriptor: &FrameDescriptor) {
-    match descriptor {
-        FrameDescriptor::Dmabuf(dmabuf) => tracing::error!(
-            fourcc = dmabuf.fourcc,
-            modifier = dmabuf.modifier,
-            "the browser refused this dmabuf"
-        ),
-        FrameDescriptor::Shm(shm) => tracing::error!(
-            fourcc = shm.fourcc,
-            "the browser refused this window in shared memory; it takes one only while it \
-             composites on the CPU"
-        ),
+    /// Logs a buffer of `app_id`'s the browser would not import.
+    fn say_it_was_refused(&mut self, app_id: &str, descriptor: &FrameDescriptor) {
+        if !self.refused.first(app_id) {
+            return;
+        }
+        match descriptor {
+            FrameDescriptor::Dmabuf(dmabuf) => tracing::error!(
+                app_id,
+                fourcc = dmabuf.fourcc,
+                modifier = dmabuf.modifier,
+                "the browser refused this window's dmabuf"
+            ),
+            FrameDescriptor::Shm(shm) => tracing::error!(
+                app_id,
+                fourcc = shm.fourcc,
+                "the browser refused this window in shared memory; it takes one only while it \
+                 composites on the CPU"
+            ),
+        }
     }
 }
 
