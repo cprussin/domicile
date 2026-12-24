@@ -26,7 +26,8 @@
 #   the browser printed              WebViewGuest::Print ran PrintPage
 #   the page started printing        a PrintViewManager answered
 #   the desktop was asked            PagePrint called PrintPage on the bus
-#   the page was drawn upright       the renderer drew it, and it was joined
+#   the page was drawn upright       the renderer drew it, with its frame of
+#                                    another site, and it was joined
 #   the page was drawn turned        a second layout reached the renderer
 #   the page finished printing       the print's end reached the page
 #   the drawing became a picture     StartPrintPictures serves the desktop
@@ -179,6 +180,7 @@ rm -f "$ENGINE_LOG"
 "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
+  --host-resolver-rules="MAP localhost 127.0.0.1" \
   --app="domicile://shell/?print=$PRINT&src=$SITE/page" \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-webview-print.js" \
@@ -275,7 +277,8 @@ did not reach the session bus"
 elif [ "$SAW_UPRIGHT" != "1" ]; then
   FAILURE="the desktop asked for the page on Letter and got no such drawing. \
 The desktop's log says NOTDRAWN and why, or nothing when the renderer never \
-answered PagePrint::Draw"
+answered PagePrint::Draw or its frame of another site was never drawn \
+(JoinerFor)"
 elif [ "$SAW_TURNED" != "1" ]; then
   FAILURE="the page was drawn once and never turned: a second layout did not \
 reach the renderer, or PrintSettingsFor dropped its orientation"

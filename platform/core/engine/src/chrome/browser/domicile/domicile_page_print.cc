@@ -49,6 +49,22 @@ class DesktopPresenter final
   }
 };
 
+// Whose PrintCompositeClient joins what `frame` draws in `page`. Chromium asks
+// a <webview>'s frames in other processes to draw through the shell's client,
+// so a page with any needs that one, or it waits for them forever. The others
+// keep their own, which names the PDF after the page.
+content::WebContents& JoinerFor(content::WebContents& page,
+                                content::RenderFrameHost& frame) {
+  bool apart = false;
+  frame.ForEachRenderFrameHost([&](content::RenderFrameHost* inner) {
+    apart |= inner->GetSiteInstance() != frame.GetSiteInstance();
+  });
+  content::WebContents* const shell = page.GetOutermostWebContents();
+  return apart && printing::PrintCompositeClient::FromWebContents(shell)
+             ? *shell
+             : page;
+}
+
 }  // namespace
 
 PagePrint::PagePrint(content::WebContents* page,
@@ -118,13 +134,16 @@ void PagePrint::SetOptionsFromDocument(
     int32_t request) {}
 
 void PagePrint::DidPrepareDocumentForPreview(int32_t cookie, int32_t request) {
-  auto* const client =
-      printing::PrintCompositeClient::FromWebContents(web_contents());
+  if (request != request_ || drawing_ != Drawing::kPages) {
+    return;
+  }
+  content::RenderFrameHost& frame = *content::RenderFrameHost::FromID(frame_);
+  joined_by_ = JoinerFor(*web_contents(), frame).GetWeakPtr();
+  auto* const client = Joiner();
   CHECK(client);
-  if (request == request_ && drawing_ == Drawing::kPages &&
-      !client->GetIsDocumentConcurrentlyComposited(cookie)) {
+  if (!client->GetIsDocumentConcurrentlyComposited(cookie)) {
     client->PrepareToCompositeDocument(
-        cookie, *content::RenderFrameHost::FromID(frame_),
+        cookie, frame,
         mojo::WrapCallbackWithDefaultInvokeIfNotRun(
             base::BindOnce(&PagePrint::OnPrepared, weak_factory_.GetWeakPtr(),
                            request),
@@ -136,9 +155,11 @@ void PagePrint::DidPreviewPage(printing::mojom::DidPreviewPageParamsPtr params,
                                int32_t request) {
   if (request == request_ && drawing_ == Drawing::kPages &&
       params->content->metafile_data_region.IsValid()) {
-    auto* const client =
-        printing::PrintCompositeClient::FromWebContents(web_contents());
-    CHECK(client);
+    auto* const client = Joiner();
+    if (!client) {
+      Fail(request, "what joins its pages is gone");
+      return;
+    }
     client->CompositePage(
         params->document_cookie, content::RenderFrameHost::FromID(frame_),
         *params->content,
@@ -160,9 +181,6 @@ void PagePrint::MetafileReadyForPrinting(
     receiver_.ReportBadMessage("Invalid page count for a print's document");
     return;
   }
-  auto* const client =
-      printing::PrintCompositeClient::FromWebContents(web_contents());
-  CHECK(client);
   auto composited = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
       base::BindOnce(&PagePrint::OnDocumentComposited,
                      weak_factory_.GetWeakPtr(), request),
@@ -175,13 +193,18 @@ void PagePrint::MetafileReadyForPrinting(
       printing::LooksLikePdf(
           document.MapAt(0, std::min<size_t>(1024, document.GetSize()))
               .GetMemoryAsSpan<const uint8_t>())) {
+    auto* const client =
+        printing::PrintCompositeClient::FromWebContents(web_contents());
+    CHECK(client);
     drawing_ = Drawing::kDocument;
     client->CompositeDocument(
         params->document_cookie, *content::RenderFrameHost::FromID(frame_),
         *params->content, /*is_pdf=*/true, ui::AXTreeUpdate(),
         printing::mojom::GenerateDocumentOutline::kNone, std::move(composited));
-  } else if (!is_pdf_ && client->GetIsDocumentConcurrentlyComposited(
-                             params->document_cookie)) {
+  } else if (auto* const client = Joiner();
+             !is_pdf_ && client &&
+             client->GetIsDocumentConcurrentlyComposited(
+                 params->document_cookie)) {
     drawing_ = Drawing::kDocument;
     client->FinishDocumentComposition(params->document_cookie,
                                       params->expected_pages_count,
@@ -200,7 +223,8 @@ void PagePrint::PrintPreviewCancelled(int32_t cookie, int32_t request) {
 }
 
 void PagePrint::PrinterSettingsInvalid(int32_t cookie, int32_t request) {
-  Fail(request, "the page cannot be drawn on this paper");
+  // `request` is the last drawing's, as the renderer read none for this one.
+  Fail(request_, "the page cannot be drawn on this paper");
 }
 
 void PagePrint::DidGetDefaultPageLayout(
@@ -262,6 +286,12 @@ void PagePrint::OnDocumentComposited(
     drawing_ = Drawing::kNone;
     dialog_.Drawn(std::move(document));
   }
+}
+
+printing::PrintCompositeClient* PagePrint::Joiner() const {
+  return joined_by_ ? printing::PrintCompositeClient::FromWebContents(
+                          joined_by_.get())
+                    : nullptr;
 }
 
 void PagePrint::Fail(int32_t request, const std::string& why) {

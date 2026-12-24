@@ -18,6 +18,10 @@
 #include "mojo/public/cpp/bindings/associated_receiver.h"
 #include "mojo/public/cpp/bindings/associated_remote.h"
 
+namespace printing {
+class PrintCompositeClient;
+}  // namespace printing
+
 namespace domicile {
 
 // A page being printed, drawn as a PDF for each layout the desktop's print
@@ -100,6 +104,8 @@ class PagePrint : public content::WebContentsUserData<PagePrint>,
   void OnDocumentComposited(int32_t request,
                             printing::mojom::PrintCompositor::Status status,
                             base::ReadOnlySharedMemoryRegion document);
+  // What joins this drawing's pages, or null once it is gone.
+  printing::PrintCompositeClient* Joiner() const;
   // The drawing `request` is failed for `why`, unless it is over.
   void Fail(int32_t request, const std::string& why);
   // Ends the print and this.
@@ -113,6 +119,8 @@ class PagePrint : public content::WebContentsUserData<PagePrint>,
   // The last drawing's number, from 0.
   int32_t request_ = -1;
   Drawing drawing_ = Drawing::kNone;
+  // Whose PrintCompositeClient joins this drawing's pages.
+  base::WeakPtr<content::WebContents> joined_by_;
   mojo::AssociatedRemote<printing::mojom::PrintRenderFrame> renderer_;
   mojo::AssociatedReceiver<printing::mojom::PrintPreviewUI> receiver_{this};
   PrintDialog dialog_;
