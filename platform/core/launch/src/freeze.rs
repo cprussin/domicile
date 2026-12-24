@@ -37,8 +37,8 @@ pub struct Patience {
     /// than one, since a machine that was itself paused loses time between
     /// two looks.
     pub looks: u32,
-    /// For it to end by `SIGABRT`, which leaves a core dump, before it is
-    /// killed.
+    /// For it to end by `SIGABRT`, or start on the core dump that leaves,
+    /// before it is killed.
     pub to_abort: Duration,
 }
 
@@ -120,8 +120,26 @@ impl Watched {
         let what = self.part.what;
         launcher_log::error(&format!("the {what} froze; ending it, so it starts again"));
         signal(&self.part.pid_fd, libc::SIGABRT);
-        if !readable_within(&[&self.part.pid_fd], to_abort) {
+        let aborted = aborts(
+            || readable_within(&[&self.part.pid_fd], to_abort),
+            || dumps_core(self.part.pid),
+        );
+        if !aborted {
             signal(&self.part.pid_fd, libc::SIGKILL);
+        }
+    }
+}
+
+/// Whether an aborted process ends by itself, where `ends` waits a while for
+/// it to. One that is writing its core dump is waited for however long that
+/// takes, as after a crash: killing it would cut the dump short.
+fn aborts(ends: impl Fn() -> bool, dumps_core: impl Fn() -> bool) -> bool {
+    loop {
+        if ends() {
+            return true;
+        }
+        if !dumps_core() {
+            return false;
         }
     }
 }
@@ -147,16 +165,24 @@ fn sleeps(pid: u32) -> Option<u64> {
 
 /// The same, from what `/proc/<pid>/status` says.
 fn sleeps_in(status: &str) -> Option<u64> {
-    let field = |name: &str| {
-        status
-            .lines()
-            .find_map(|line| line.strip_prefix(name))
-            .and_then(|value| value.trim().parse::<u64>().ok())
-    };
-    match field("TracerPid:")? {
-        0 => field("voluntary_ctxt_switches:"),
+    match field(status, "TracerPid:")? {
+        0 => field(status, "voluntary_ctxt_switches:"),
         _ => None,
     }
+}
+
+/// Whether `pid` is writing its core dump.
+fn dumps_core(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/status"))
+        .is_ok_and(|status| field(&status, "CoreDumping:") == Some(1))
+}
+
+/// The number after `name` in what `/proc/<pid>/status` says.
+fn field(status: &str, name: &str) -> Option<u64> {
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix(name))
+        .and_then(|value| value.trim().parse().ok())
 }
 
 fn one_ends_within(watched: &[Watched], wait: Duration) -> bool {
@@ -198,7 +224,8 @@ fn signal(pid_fd: &OwnedFd, signal: libc::c_int) {
 
 #[cfg(test)]
 mod tests {
-    use super::sleeps_in;
+    use super::{aborts, sleeps_in};
+    use std::cell::Cell;
 
     fn status(tracer: u32) -> String {
         format!(
@@ -210,6 +237,21 @@ mod tests {
     #[test]
     fn a_part_nothing_traces_says_how_often_it_slept() {
         assert_eq!(sleeps_in(&status(0)), Some(7));
+    }
+
+    #[test]
+    fn a_part_writing_its_core_dump_has_as_long_as_it_takes() {
+        let waits = Cell::new(0);
+        let ends = || {
+            waits.set(waits.get() + 1);
+            waits.get() == 3
+        };
+        assert!(aborts(ends, || true));
+    }
+
+    #[test]
+    fn a_part_that_neither_ends_nor_dumps_did_not_abort() {
+        assert!(!aborts(|| false, || false));
     }
 
     // Never known to stand still, so the watch leaves it alone.
