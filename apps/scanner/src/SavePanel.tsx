@@ -49,6 +49,7 @@ export const SavePanel = ({
     <Button
       beforeIcon={save.format === "pdf" ? <FilePdfIcon /> : undefined}
       disabled={disabled}
+      focusableWhenDisabled
       loading={busy}
       onClick={onSave}
       size="lg"

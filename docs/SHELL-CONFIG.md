@@ -226,8 +226,14 @@ when the config names one:
 ## Keyboard
 
 `input.keyboard` takes sway's `xkb_*` fields: `xkb_layout`, `xkb_variant`,
-`xkb_options` and the rest. The default is plain `us`, no variant, no options.
-A shell for users of other layouts must set them here; nothing else does.
+`xkb_options` and the rest.
+
+- With no layout set, the desktop types on the one the computer was set up
+  with (`localectl`, from systemd-localed), on the lock screen too. Where
+  there is none, it types on `us`.
+- `xkb_options` alone keep that layout and replace only its options.
+- Any of the other fields, or `keymaps`, is a layout of the config's own: the
+  rest default to `us`, no variant and no options.
 
 To switch between layouts, list them in `keymaps` instead:
 
@@ -245,7 +251,8 @@ To switch between layouts, list them in `keymaps` instead:
 ```
 
 - Each entry is a whole keymap with the same `xkb_*` fields and defaults. It
-  takes nothing from the fields beside `keymaps`, which must stay unset.
+  takes nothing from the `xkb_*` fields beside `keymaps`, which must stay
+  unset. `repeat` can be set beside it.
 - `name` is what the shell shows and selects. Each is unique, and none is
   `next`. A keyboard without `keymaps` is one keymap, named for its variant,
   or its layout when it has none.

@@ -113,6 +113,7 @@ use domicile_launch::session::Session;
 use domicile_launch::shell_manifest::origins_in;
 use domicile_launch::shell_path::{Shell, ShellFiles};
 use domicile_launch::shell_source::{shell_source, ShellSource, DEFAULT_SHELL};
+use domicile_launch::shims;
 use domicile_launch::software_compositing::{self, on_the_cpu};
 use domicile_launch::spawn::{
     composite_on_the_cpu, compositor, engine, give_agents_full_control, let_the_config_come_later,
@@ -2368,26 +2369,9 @@ fn desktop(
         kept_config: runtime.join("kept-config.json"),
         agents_full_control_ended: runtime.join("agents-full-control-ended"),
     };
-    shim(
-        &places.shims,
-        "xdg-open",
-        &binary.with_file_name("domicile-xdg-open"),
-    )?;
-    // Chromium runs `xdg-email` for a page's `mailto:` link.
-    shim(
-        &places.shims,
-        "xdg-email",
-        &binary.with_file_name("domicile-xdg-email"),
-    )?;
-    // This desktop's own `domicile`, whatever is installed: the launcher
-    // asks it what `open` would run.
-    shim(&places.shims, "domicile", &binary)?;
-    // Domicile's apps spawn their host by name.
-    shim(
-        &places.shims,
-        "domicile-app-host",
-        &binary.with_file_name("domicile-app-host"),
-    )?;
+    for (name, program) in shims::programs(&binary) {
+        shim(&places.shims, name, &program)?;
+    }
 
     let module = page.root.join(&page.module);
 

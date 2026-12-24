@@ -93,6 +93,16 @@ mod addresses {
     }
 
     #[test]
+    fn a_connections_name_from_before_the_bus_restarted_is_the_senders() {
+        // Chromium registers its connection's name, and again when the bus is
+        // back.
+        assert_eq!(
+            address(":1.42", ":1.9"),
+            (":1.9".into(), "/StatusNotifierItem".into())
+        );
+    }
+
+    #[test]
     fn a_name_with_a_path_after_it_is_both() {
         assert_eq!(
             address(":1.42/org/blueman/sni", ":1.9"),

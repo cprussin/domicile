@@ -170,6 +170,7 @@ mod subsurfaces;
 mod surface_commit;
 mod swipe;
 mod synced_moves;
+mod system_keyboard;
 mod text_input;
 mod theme_turnover;
 mod thread_priority;
@@ -1680,6 +1681,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     logind::listen(move |heard| {
         // Fails only once the loop has stopped.
         let _ = logind.send(heard);
+    });
+
+    let (system_keyboard, heard_keyboard) = channel::<domicile_config::SystemKeyboard>();
+    handle.insert_source(heard_keyboard, |event, _, data: &mut CalloopData| {
+        if let ChannelEvent::Msg(keyboard) = event {
+            data.state.take_up_the_system_keyboard(keyboard);
+        }
+    })?;
+    system_keyboard::read(move |keyboard| {
+        // Fails only once the loop has stopped.
+        let _ = system_keyboard.send(keyboard);
     });
 
     // Watch the config file for reloads.

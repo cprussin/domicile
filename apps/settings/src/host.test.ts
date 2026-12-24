@@ -33,6 +33,12 @@ const FILES = {
   evaluated: null,
   options: '{"gaps":{"kind":"number","label":"Gaps","default":8}}',
   shell: null,
+  system_keyboard: {
+    xkb_layout: "de",
+    xkb_model: "pc105",
+    xkb_options: [],
+    xkb_variant: "",
+  },
 };
 
 describe(spawnedHost, () => {
@@ -46,6 +52,7 @@ describe(spawnedHost, () => {
         evaluated: undefined,
         options: FILES.options,
         shell: undefined,
+        systemKeyboard: FILES.system_keyboard,
       });
     });
 

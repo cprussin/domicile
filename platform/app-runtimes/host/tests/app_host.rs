@@ -7,7 +7,7 @@ use std::os::unix::fs::{symlink, MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use domicile_app_host::{answer, downloads, edited, replace, watched, Host, Rereads};
-use domicile_config::AdBlocking;
+use domicile_config::{AdBlocking, SystemKeyboard};
 use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
 };
@@ -47,6 +47,29 @@ fn reading_gives_each_file_with_whether_it_can_be_written() {
                 "writable": false,
             },
             "options": DECLARED,
+            "system_keyboard": null,
+        })
+    );
+}
+
+#[test]
+fn the_files_come_with_the_keyboard_a_config_without_one_types_on() {
+    let host = Fake {
+        system_keyboard: Some(SystemKeyboard {
+            xkb_layout: "de".to_string(),
+            xkb_variant: String::new(),
+            xkb_model: "pc105".to_string(),
+            xkb_options: vec!["compose:ralt".to_string()],
+        }),
+        ..a_host(FILES.clone())
+    };
+    assert_eq!(
+        host.answer(&json!({"id": 7, "type": "read"}))["system_keyboard"],
+        json!({
+            "xkb_layout": "de",
+            "xkb_variant": "",
+            "xkb_model": "pc105",
+            "xkb_options": ["compose:ralt"],
         })
     );
 }
@@ -1002,6 +1025,7 @@ struct Fake {
     signed_in: Option<PathBuf>,
     downloads: Option<PathBuf>,
     icon_dirs: Vec<PathBuf>,
+    system_keyboard: Option<SystemKeyboard>,
     opened: RefCell<Vec<PathBuf>>,
 }
 
@@ -1021,6 +1045,7 @@ impl Fake {
             signed_in: None,
             downloads: None,
             icon_dirs: Vec::new(),
+            system_keyboard: None,
             opened: RefCell::new(Vec::new()),
         }
     }
@@ -1241,6 +1266,7 @@ impl Fake {
                 clock: &|| 10,
                 downloads: self.downloads.as_deref(),
                 icon_dirs: &self.icon_dirs,
+                system_keyboard: &|| self.system_keyboard.clone(),
                 open: &|folder| {
                     self.opened.borrow_mut().push(folder.to_path_buf());
                     Ok(())

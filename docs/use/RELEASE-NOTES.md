@@ -50,7 +50,7 @@ Set the desktop's colors, corners and spacing with the `theme` option. The bar, 
 
 ### Scan documents and photos
 
-The new Scanner app finds each page or photo on the glass, straightens it and shrinks it into a small PDF you can search. Drag pages to reorder them or split them into documents. Every option your scanner has is there, down to its driver's own. It scans both sides through a feeder that reads one, turns pages by their text, and scans when you press the scanner's own button. Its colors can follow your scanner's ICC profile.
+The new Scanner app finds each page or photo on the glass, straightens it and shrinks it into a small PDF you can search. Drag pages to reorder them or split them into documents. Every option your scanner has is there, down to its driver's own. It scans both sides through a feeder that reads one, turns pages by their text, and scans when you press the scanner's own button. Its colors can follow your scanner's ICC profile. All of it works from the keyboard, cropping too.
 
 [Scanning](../SCANNING.md)
 
@@ -98,6 +98,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 #### Screen recording
 
 - Mark up a screenshot before saving or copying it: draw, highlight, add arrows, boxes, circles and text, or cover what's private. On screen, the tools sit beside your area. [Screenshots and recordings](SCREENSHOTS.md#screenshots)
+- Select an area on screen from the keyboard: Enter starts one, and the arrow keys move and size it. [Screenshots](SCREENSHOTS.md#screenshots)
 - Recordings can include your microphone, mixed in or on a separate track. [Screenshots and recordings](SCREENSHOTS.md#recordings)
 - Monitors up to 5K record at full size and full frame rate when your graphics card encodes video.
 - A window you share on a call has a red outline and a **Shared** tag with a **Stop** button. Its tab and workspace number are marked while you can't see it. [Sharing your screen](SCREENSHOTS.md#sharing-your-screen)
@@ -111,6 +112,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Resting the pointer on a background tab shows a picture of its page, and on a workspace number in the bar, the names of its windows. [Windows and workspaces](WINDOWS.md)
 - Choose your own buttons on tabs and tab rails in your config, such as a **+** that opens a terminal. [Windows](WINDOWS.md#change-a-tabs-buttons)
 - A fresh install logs in to manganese without a config file. [Install](INSTALL.md)
+- The desktop and its lock screen start on the keyboard layout your computer was set up with, instead of US. [Keyboard](CONFIGURE.md#keyboard)
 - Settings has fewer pages, in groups, and a search: press / and type what you want to change. [Configure](CONFIGURE.md)
 - Settings has a Touchpad & mouse page: speed, scrolling, clicks and the pointer. [Touchpad and mouse](CONFIGURE.md#touchpad-and-mouse)
 - Turn Chromium's flags on and off in Settings › Advanced. If one stops the browser from starting, the desktop starts without your flags. [Chromium flags](CONFIGURE.md#chromium-flags) · [#3338](https://github.com/cprussin/domicile/issues/3338)
@@ -143,6 +145,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Apps reconnect after suspend, and apps that start at login open their window reliably.
 - An app's open menu shows its new choice when the app switches between options, such as light and dark.
 - Clicking an app's tray icon, such as Element's, shows its window right away instead of after half a second.
+- An app's tray icon comes back after the session bus restarts.
 - Claude desktop 18.19841.1 and later open again.
 - Apps made for an older Node.js no longer stop as they start.
 - VSCodium picks up your login shell's environment.
@@ -279,6 +282,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - If the desktop freezes for about 30 seconds, it restarts the part that froze by itself, instead of staying frozen.
 - After a crash with a mistake in your config, the desktop comes back on the last config that worked instead of not starting.
+- A config can list keyboard layouts to switch between and also set how held keys repeat, instead of being refused.
 - If the browser crashes and its restart fails too, the desktop starts the browser again instead of restarting itself and closing your apps.
 - After you pick a date or time on a page, typing goes to the page again.
 - In a page's time picker, the arrow keys, Home and End change the hour and minute, and Tab goes straight to the next column.

@@ -13,6 +13,9 @@ window, or drag out an area.
   highlighter, arrows, boxes, circles, text, and a solid box to hide what's
   private. **Select on screen** shows the same tools beside your area, so
   you draw on it in place. Ctrl+Z undoes a mark.
+- To select an area from the keyboard, press Enter in **Select on screen**.
+  Arrow keys move the area, with Ctrl they size it, and with Shift they go
+  further. Enter takes it.
 - From a terminal: `domicile screenshot`. `domicile screenshot <file>` saves
   every monitor at once, without asking.
 

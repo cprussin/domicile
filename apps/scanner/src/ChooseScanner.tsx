@@ -4,7 +4,7 @@ import { Input } from "@domicile-desktop/sdk-component-library/Input";
 import { Loading } from "@domicile-desktop/sdk-component-library/Loading";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/ssr/CaretRight";
 import { ScanIcon } from "@phosphor-icons/react/dist/ssr/Scan";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { css } from "../styled-system/css";
 import { center, flex, stack } from "../styled-system/patterns";
@@ -12,6 +12,7 @@ import { scannerAt } from "./address";
 import { deviceTitle, deviceWhere } from "./device";
 import type { Device } from "./scanner-service";
 import type { Failure } from "./trouble";
+import { useKeptFocus } from "./useKeptFocus";
 import type { Scanners } from "./useScanners";
 import { ScannersKind } from "./useScanners";
 
@@ -47,7 +48,9 @@ export const ChooseScanner = ({ onLook, onOpen, scanners }: Props) => {
             <NoScanner failure={failure} />
           ) : (
             <>
-              <h1 className={titleStyles}>Choose a scanner</h1>
+              <h1 className={titleStyles} tabIndex={-1}>
+                Choose a scanner
+              </h1>
               <ul className={listStyles}>
                 {devices.map((device) => (
                   <li key={device.name}>
@@ -101,6 +104,9 @@ const NoScanner = ({ failure }: { failure: Failure | undefined }) =>
 const MoreWays = ({ onLook, onOpen }: Pick<Props, "onLook" | "onOpen">) => {
   const [address, setAddress] = useState<string>();
   const [bad, setBad] = useState(false);
+  const badId = useId();
+  const add = useRef<HTMLButtonElement>(null);
+  useKeptFocus([address === undefined], () => add.current);
   return address === undefined ? (
     <div className={waysStyles}>
       <Button onClick={onLook} variant="outline">
@@ -110,6 +116,7 @@ const MoreWays = ({ onLook, onOpen }: Pick<Props, "onLook" | "onOpen">) => {
         onClick={() => {
           setAddress("");
         }}
+        ref={add}
         variant="ghost"
       >
         Add by address
@@ -129,6 +136,7 @@ const MoreWays = ({ onLook, onOpen }: Pick<Props, "onLook" | "onOpen">) => {
       }}
     >
       <Input
+        aria-describedby={bad ? badId : undefined}
         aria-invalid={bad}
         aria-label="Scanner's address"
         autoFocus
@@ -152,7 +160,7 @@ const MoreWays = ({ onLook, onOpen }: Pick<Props, "onLook" | "onOpen">) => {
         Cancel
       </Button>
       {bad && (
-        <span className={badStyles} role="alert">
+        <span className={badStyles} id={badId} role="alert">
           That isn't an address.
         </span>
       )}
@@ -175,6 +183,7 @@ const titleStyles = css({
   fontWeight: "semibold",
   letterSpacing: "tight",
   margin: 0,
+  outline: "none",
 });
 
 const listStyles = stack({

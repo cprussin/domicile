@@ -105,6 +105,7 @@ pub mod shell_manifest;
 pub mod shell_path;
 pub mod shell_source;
 pub mod shell_usage;
+pub mod shims;
 pub mod software_compositing;
 pub mod spawn;
 pub mod splash;

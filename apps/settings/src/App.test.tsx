@@ -26,6 +26,7 @@ import type {
   Monitor,
   SettingsFiles,
   SitePrivacy,
+  SystemKeyboard,
   WebAgents,
 } from "./host";
 import { PAGES, pageName } from "./pages";
@@ -59,6 +60,7 @@ const files = (
     text: "export const Shell = runManganese();\n",
     writable,
   },
+  systemKeyboard: undefined,
 });
 
 const SITES = {
@@ -213,6 +215,7 @@ const renderApp = async (
     profiles,
     refuse,
     sitePrivacy,
+    systemKeyboard,
     themes,
     webAgents,
     writable = true,
@@ -244,6 +247,8 @@ const renderApp = async (
     /** What the shell declares; none by default. */
     options?: Options;
     refuse?: string;
+    /** The keyboard the computer was set up with; none by default. */
+    systemKeyboard?: SystemKeyboard;
     writable?: boolean;
   } = {},
 ) => {
@@ -252,7 +257,7 @@ const renderApp = async (
     chosen: chosen ?? undefined,
     configExtensions,
     deskKeys: structuredClone(deskKeys),
-    files: files(config, writable, options),
+    files: { ...files(config, writable, options), systemKeyboard },
     flags: structuredClone(flags),
     heldKeys,
     installed: structuredClone(installed),
@@ -894,6 +899,91 @@ describe(App, () => {
         });
         expect(screen.queryByRole("textbox", { name: "Layout" })).toBeNull();
         expect(await card("Zoom")).toContain("Mute");
+      });
+    });
+
+    describe("on a computer set up in German", () => {
+      const GERMAN = {
+        xkb_layout: "de",
+        xkb_model: "pc105",
+        xkb_options: [],
+        xkb_variant: "nodeadkeys",
+      };
+
+      it("shows the computer's layout, and that it is", async () => {
+        await renderApp("Keyboard", { systemKeyboard: GERMAN });
+        expect(screen.getByRole("textbox", { name: "Layout" })).toHaveValue(
+          "de",
+        );
+        expect(
+          screen.getByText("The layout this computer was set up with."),
+        ).toBeVisible();
+      });
+
+      it("types on us once asked to, without the computer's variant", async () => {
+        const { host, user } = await renderApp("Keyboard", {
+          systemKeyboard: GERMAN,
+        });
+        const layout = screen.getByRole("textbox", { name: "Layout" });
+        await user.clear(layout);
+        await user.type(layout, "us");
+        await user.tab();
+        await waitFor(() => {
+          expect(written(host.writes).input.keyboard).toEqual({
+            xkb_layout: "us",
+            xkb_model: "pc105",
+          });
+        });
+        await waitFor(() => {
+          expect(
+            screen.queryByText("The layout this computer was set up with."),
+          ).toBeNull();
+        });
+      });
+
+      it("keeps the computer's layout as the first of two keymaps", async () => {
+        const { host, user } = await renderApp("Keyboard", {
+          config: { input: { keyboard: { repeat: { rate: 40 } } } },
+          systemKeyboard: GERMAN,
+        });
+        await user.type(
+          screen.getByRole("textbox", { name: "New keymap name" }),
+          "us",
+        );
+        await user.click(screen.getByRole("button", { name: "Add keymap" }));
+        await waitFor(() => {
+          expect(written(host.writes).input.keyboard).toEqual({
+            keymaps: [
+              {
+                name: "nodeadkeys",
+                xkb_layout: "de",
+                xkb_model: "pc105",
+                xkb_variant: "nodeadkeys",
+              },
+              { name: "us" },
+            ],
+            repeat: { rate: 40 },
+          });
+        });
+      });
+
+      it("stays on the one keymap left when it is us", async () => {
+        const { host, user } = await renderApp("Keyboard", {
+          config: {
+            input: {
+              keyboard: {
+                keymaps: [{ name: "de", xkb_layout: "de" }, { name: "us" }],
+              },
+            },
+          },
+          systemKeyboard: GERMAN,
+        });
+        await user.click(screen.getByRole("button", { name: "Remove de" }));
+        await waitFor(() => {
+          expect(written(host.writes).input.keyboard).toEqual({
+            xkb_layout: "us",
+          });
+        });
       });
     });
 

@@ -10,6 +10,7 @@ import { ScanView } from "./ScanView";
 import type { Device, ScannerOption, ScannerService } from "./scanner-service";
 import type { Settings } from "./settings";
 import type { Arrange } from "./useArrange";
+import { findHeading, useKeptFocus } from "./useKeptFocus";
 import { useScanButton } from "./useScanButton";
 import { BusyKind, useScanSession } from "./useScanSession";
 
@@ -61,6 +62,7 @@ export const Workspace = ({
     service: scan.service,
   });
   const [arranging, setArranging] = useState(false);
+  useKeptFocus([arranging], findHeading);
   const pageCount = arrange.documents.reduce(
     (count, { pages }) => count + pages.length,
     0,

@@ -11,7 +11,7 @@ import { describeApps } from "@domicile-desktop/system-apps/describe-apps";
 import { useCallback, useState } from "react";
 
 import type { FoundLogin } from "./find-login";
-import { findLogin } from "./find-login";
+import { findLogin, loginAppId } from "./find-login";
 import type { PasswordManager } from "./password-manager";
 import { passwordManagersOf } from "./password-manager";
 
@@ -177,10 +177,13 @@ const askFor = async (
 
 /** The app in `window`, by its desktop entry, else its id or its title. */
 const appIn = async (
-  domicile: AppsDesktop,
+  domicile: LoginsDesktop,
   window: ShellWindow,
 ): Promise<LoginApp> => {
-  const id = window.kind === WindowKind.App ? window.desktopId : window.appId;
+  const id =
+    window.kind === WindowKind.App
+      ? loginAppId(domicile, window)
+      : window.appId;
   if (id === "") {
     return { icon: undefined, name: window.title };
   } else {

@@ -19,6 +19,7 @@ mod overrides;
 mod pointers;
 mod profile;
 mod startup;
+mod system_keyboard;
 
 pub use desktop::{Desktop, Display};
 pub use files::{FilesConfig, Omit};
@@ -33,6 +34,7 @@ pub use profile::{
     CONFIGURED_PROFILE, DEFAULT_SDR_WHITE,
 };
 pub use startup::StartupConfig;
+pub use system_keyboard::SystemKeyboard;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -42,6 +44,7 @@ use std::time::Duration;
 use domicile_protocol::Theme;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use system_keyboard::typed_on_the_systems;
 
 /// Whether the config file at `path` is a module the shell's builder
 /// evaluates to this JSON, rather than the JSON itself.
@@ -171,6 +174,7 @@ impl KeyboardConfig {
         if *self
             != (KeyboardConfig {
                 keymaps: self.keymaps.clone(),
+                repeat: self.repeat,
                 ..KeyboardConfig::default()
             })
         {
@@ -1820,6 +1824,7 @@ pub struct ConfigStore {
     written: serde_json::Value,
     overrides: Vec<ConfigOverride>,
     current: Config,
+    system_keyboard: Option<SystemKeyboard>,
     last_error: Option<ConfigError>,
 }
 
@@ -1829,8 +1834,19 @@ impl ConfigStore {
             written: initial.value,
             overrides: Vec::new(),
             current: initial.config,
+            system_keyboard: None,
             last_error: None,
         }
+    }
+
+    /// Takes up the keyboard the computer was set up with, which the live
+    /// config types on where the file and the temporary changes set no
+    /// layout.
+    pub fn set_system_keyboard(&mut self, keyboard: SystemKeyboard) {
+        self.system_keyboard = Some(keyboard);
+        self.current = self
+            .config_of(&overrides::overridden(&self.written, &self.overrides))
+            .expect("the live config was valid when it was taken up");
     }
 
     /// The live configuration: the file's, with the temporary changes.
@@ -1850,7 +1866,8 @@ impl ConfigStore {
 
     /// The file's configuration, without the temporary changes.
     pub fn written(&self) -> Config {
-        Config::from_value(self.written.clone()).expect("the file was valid when it was read")
+        self.config_of(&self.written)
+            .expect("the file was valid when it was read")
     }
 
     /// What the file has at `path`, under any temporary change: `null` where
@@ -1905,9 +1922,15 @@ impl ConfigStore {
     /// Makes `overrides` the temporary changes, if the config they make is
     /// valid.
     fn take_up(&mut self, overrides: Vec<ConfigOverride>) -> Result<(), ConfigError> {
-        self.current = Config::from_value(overrides::overridden(&self.written, &overrides))?;
+        self.current = self.config_of(&overrides::overridden(&self.written, &overrides))?;
         self.overrides = overrides;
         Ok(())
+    }
+
+    /// `written` parsed, on the system's keyboard where it sets none.
+    fn config_of(&self, written: &serde_json::Value) -> Result<Config, ConfigError> {
+        Config::from_value(written.clone())
+            .map(|config| typed_on_the_systems(config, written, self.system_keyboard.as_ref()))
     }
 
     /// Attempt to replace the live config from JSON text.
@@ -1946,7 +1969,7 @@ impl ConfigStore {
                 self.last_error = None;
                 if self.take_up(kept).is_err() {
                     self.overrides.clear();
-                    self.current = written.config;
+                    self.current = self.written();
                 }
                 Ok(())
             }

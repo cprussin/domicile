@@ -451,6 +451,17 @@ fn files_and_blank_paper_are_added_as_pages() {
     assert_eq!(added["pages"][1]["page"]["width"], 60);
     assert_eq!(added["pages"][1]["dpi"], 150.0);
 
+    // A file whose second page is cut short adds neither.
+    let bytes = std::fs::read(&file).expect("it was saved");
+    let cut = app.folder.path().join("cut.tiff");
+    std::fs::write(&cut, &bytes[..bytes.len() - 20]).expect("the folder takes a file");
+    let kept = app.pages();
+    assert_eq!(
+        app.ask(json!({"type": "add", "path": cut}))["type"],
+        "refused"
+    );
+    assert_eq!(app.pages(), kept);
+
     // Nothing here reads PDFs.
     let pdf = app.folder.path().join("a.pdf");
     std::fs::write(&pdf, "%PDF-1.7").expect("the folder takes a file");

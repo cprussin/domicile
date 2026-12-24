@@ -266,6 +266,17 @@ fn a_keyboard_with_keymaps_and_its_own_layout_is_refused() {
 }
 
 #[test]
+fn a_keyboard_with_keymaps_sets_how_keys_repeat() {
+    let keyboard = Config::parse(
+        r#"{ "input": { "keyboard": { "repeat": { "rate": 40 }, "keymaps": [{ "name": "us" }] } } }"#,
+    )
+    .unwrap()
+    .input
+    .keyboard;
+    assert_eq!(keyboard.repeat.rate, 40);
+}
+
+#[test]
 fn a_keymap_needs_a_name_it_alone_has() {
     for keymaps in [
         r#"[{ "name": "" }]"#,

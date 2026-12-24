@@ -14,41 +14,41 @@ import type { ConfigDocument, ConfigPath } from "../config-document";
 import { valueAt } from "../config-document";
 import type { ConfigEditor, OptionsPageProps } from "../config-editor";
 import type { Keymap, Settings } from "../config-schema";
+import type { Xkb } from "../keyboard";
+import {
+  defaultOf,
+  keyboardChange,
+  typesOnSystem,
+  writtenKeymap,
+} from "../keyboard";
 import { ListSetting } from "../ListSetting";
 import { Page } from "../Page";
 import { SettingRow } from "../SettingRow";
 import { TextSetting } from "../TextSetting";
 
-/** xkb's fields other than the options, with their defaults. */
+/** xkb's fields other than the options. */
 const FIELDS = [
   {
-    fallback: "us",
     hint: "Such as us, de or us,ru.",
     key: "xkb_layout",
     title: "Layout",
   },
   {
-    fallback: "",
     hint: "Such as dvp or colemak. Empty uses the layout's usual one.",
     key: "xkb_variant",
     title: "Variant",
   },
   {
-    fallback: "",
     hint: "The kind of keyboard, such as pc105. Empty suits most.",
     key: "xkb_model",
     title: "Model",
   },
   {
-    fallback: "",
     hint: "The set of layouts to choose from. Empty suits most.",
     key: "xkb_rules",
     title: "Rules",
   },
 ] as const;
-
-/** How xkb compiles one keymap, as the page shows it. */
-type Xkb = Omit<Keymap, "name">;
 
 type Props = OptionsPageProps & {
   /** Shown under the settings. */
@@ -65,10 +65,19 @@ export const KeyboardPage = ({
   shellOptions,
   title,
 }: Props) => {
-  const { readOnly, report, set, settings } = editor;
+  const { document, readOnly, report, set, settings, systemKeyboard } = editor;
   const { keyboard } = settings.input;
   const { keymaps } = keyboard;
   const disabled = readOnly !== undefined;
+  const onSystem = typesOnSystem(document, systemKeyboard);
+  const change = (changed: Partial<Xkb>) => {
+    const { path, value } = keyboardChange(
+      document,
+      { ...keyboard, ...changed },
+      systemKeyboard,
+    );
+    set(path, value);
+  };
   return (
     <Page readOnly={readOnly} title={title}>
       {keymaps.length === 0 ? (
@@ -77,6 +86,19 @@ export const KeyboardPage = ({
             <XkbRows
               editor={editor}
               labelOf={(field) => field}
+              layoutHint={
+                onSystem
+                  ? "The layout this computer was set up with."
+                  : undefined
+              }
+              onChange={(field, value) => {
+                // The computer's variant is one of the computer's layout.
+                change(
+                  onSystem && field === "xkb_layout"
+                    ? { xkb_layout: value, xkb_variant: "" }
+                    : { [field]: value },
+                );
+              }}
               path={["input", "keyboard"]}
               xkb={keyboard}
             />
@@ -85,7 +107,9 @@ export const KeyboardPage = ({
             <OptionList
               addLabel="Add an option"
               editor={editor}
-              path={["input", "keyboard"]}
+              onChange={(xkb_options) => {
+                change({ xkb_options });
+              }}
               xkb={keyboard}
             />
           </RowGroup>
@@ -117,10 +141,11 @@ export const KeyboardPage = ({
                 // The keyboard becomes the first keymap, so it stays the one
                 // the desktop starts on.
                 set(["input", "keyboard"], {
+                  ...repeatIn(document),
                   keymaps: [
                     {
                       name: keymapNames(settings)[0],
-                      ...writtenAt(editor.document, ["input", "keyboard"]),
+                      ...writtenKeymap(keyboard),
                     },
                     { name },
                   ],
@@ -150,7 +175,7 @@ type KeymapCardProps = {
  * first is marked as the one the desktop starts on.
  */
 const KeymapCard = ({ editor, index, keymap }: KeymapCardProps) => {
-  const { document, readOnly, report, set, settings } = editor;
+  const { document, readOnly, report, set, settings, systemKeyboard } = editor;
   const disabled = readOnly !== undefined;
   const path = ["input", "keyboard", "keymaps", index] as const;
   const written = writtenKeymaps(document);
@@ -185,18 +210,19 @@ const KeymapCard = ({ editor, index, keymap }: KeymapCardProps) => {
           <Button
             beforeIcon={<TrashIcon size={14} />}
             onClick={() => {
-              const left = written.toSpliced(index, 1);
-              const [only, ...more] = left;
+              const [only, ...more] = settings.input.keyboard.keymaps.toSpliced(
+                index,
+                1,
+              );
               if (only !== undefined && more.length === 0) {
                 // One keymap is the plain keyboard: nothing to switch to.
-                set(
-                  ["input", "keyboard"],
-                  Object.fromEntries(
-                    Object.entries(only).filter(([key]) => key !== "name"),
-                  ),
-                );
+                const change = keyboardChange(document, only, systemKeyboard);
+                set(change.path, change.value);
               } else {
-                set(["input", "keyboard", "keymaps"], left);
+                set(
+                  ["input", "keyboard", "keymaps"],
+                  written.toSpliced(index, 1),
+                );
               }
             }}
             size="sm"
@@ -231,6 +257,12 @@ const KeymapCard = ({ editor, index, keymap }: KeymapCardProps) => {
         <XkbRows
           editor={editor}
           labelOf={(field) => `${keymap.name} ${field.toLowerCase()}`}
+          onChange={(field, value) => {
+            set(
+              [...path, field],
+              value === defaultOf(field) ? undefined : value,
+            );
+          }}
           path={path}
           xkb={keymap}
         />
@@ -238,7 +270,12 @@ const KeymapCard = ({ editor, index, keymap }: KeymapCardProps) => {
           <OptionList
             addLabel={`Add an option to ${keymap.name}`}
             editor={editor}
-            path={path}
+            onChange={(options) => {
+              set(
+                [...path, "xkb_options"],
+                options.length === 0 ? undefined : options,
+              );
+            }}
             xkb={keymap}
           />
         </SettingRow>
@@ -249,25 +286,35 @@ const KeymapCard = ({ editor, index, keymap }: KeymapCardProps) => {
 
 type XkbProps = {
   editor: ConfigEditor;
-  /** Where the fields are in the config. */
-  path: ConfigPath;
   xkb: Xkb;
 };
+
+/** An xkb field the page has a row for. */
+type XkbField = (typeof FIELDS)[number]["key"];
 
 /** The xkb fields other than the options, one row each. */
 const XkbRows = ({
   editor,
   labelOf,
+  layoutHint,
+  onChange,
   path,
   xkb,
 }: XkbProps & {
   /** Names a field's control, from the field's title. */
   labelOf: (field: string) => string;
+  /** Said of the layout in place of its examples. */
+  layoutHint?: string | undefined;
+  onChange: (field: XkbField, value: string) => void;
+  /** Where the fields are in the config. */
+  path: ConfigPath;
 }) => {
-  const { readOnly, report, set } = editor;
+  const { readOnly, report } = editor;
   return FIELDS.map((field) => (
     <SettingRow
-      hint={field.hint}
+      hint={
+        field.key === "xkb_layout" ? (layoutHint ?? field.hint) : field.hint
+      }
       key={field.key}
       path={[...path, field.key]}
       title={field.title}
@@ -281,14 +328,11 @@ const XkbRows = ({
             report("A layout is needed")("xkb has no layout to fall back on");
             return false;
           } else {
-            set(
-              [...path, field.key],
-              value === field.fallback ? undefined : value,
-            );
+            onChange(field.key, value);
             return true;
           }
         }}
-        placeholder={field.fallback}
+        placeholder={defaultOf(field.key)}
         value={xkb[field.key]}
       />
     </SettingRow>
@@ -299,20 +343,18 @@ const XkbRows = ({
 const OptionList = ({
   addLabel,
   editor,
-  path,
+  onChange,
   xkb,
-}: XkbProps & { addLabel: string }) => (
+}: XkbProps & {
+  addLabel: string;
+  onChange: (options: string[]) => void;
+}) => (
   <ListSetting
     addButton="Add option"
     addLabel={addLabel}
     disabled={editor.readOnly !== undefined}
     items={xkb.xkb_options}
-    onChange={(options) => {
-      editor.set(
-        [...path, "xkb_options"],
-        options.length === 0 ? undefined : options,
-      );
-    }}
+    onChange={onChange}
     placeholder="caps:escape"
   />
 );
@@ -344,12 +386,11 @@ const refusedName = (
 
 const objectSchema = z.record(z.string(), z.unknown());
 
-/** The object at `path` as the file has it, without defaults. */
-const writtenAt = (
-  document: ConfigDocument,
-  path: ConfigPath,
-): Record<string, unknown> =>
-  objectSchema.catch({}).parse(valueAt(document, path));
+/** How held keys repeat, where the file says, to keep beside new keymaps. */
+const repeatIn = (document: ConfigDocument): { repeat?: unknown } => {
+  const repeat = valueAt(document, ["input", "keyboard", "repeat"]);
+  return repeat === undefined ? {} : { repeat };
+};
 
 /** The keymaps as the file has them, without defaults. */
 const writtenKeymaps = (document: ConfigDocument): Record<string, unknown>[] =>
