@@ -56,7 +56,8 @@
     "eval": {
       "{}": {
         "files": {
-          "scripts/guard-shell-script-src.js": 1
+          "scripts/guard-shell-script-src.js": 1,
+          "scripts/guard-webview-undrawn-popup.js": 1
         },
         "why": "Guard fixture only: the script-src guard sets markup with an onerror handler, to check the shell's CSP blocks inline handlers."
       },
@@ -381,7 +382,6 @@
         "scripts/guard-webview-count-matches.js": 1,
         "scripts/guard-webview-crash-redrawn.js": 2,
         "scripts/guard-webview-crash.js": 2,
-        "scripts/guard-webview-undrawn-popup.js": 1,
         "scripts/guard-webview-device-request.js": 1,
         "scripts/guard-webview-dialog.js": 1,
         "scripts/guard-webview-discard.js": 3,
@@ -428,6 +428,7 @@
         "scripts/guard-webview-tabs.js": 1,
         "scripts/guard-webview-target-url.js": 1,
         "scripts/guard-webview-tooltip.js": 1,
+        "scripts/guard-webview-undrawn-popup.js": 1,
         "scripts/guard-webview-untrusted-cert.js": 1,
         "scripts/guard-webview-video-picture-in-picture.js": 1,
         "scripts/guard-webview-wake-lock.js": 1,
