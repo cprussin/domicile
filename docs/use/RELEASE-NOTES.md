@@ -262,6 +262,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A window an agent opened on another workspace moves with that workspace as the overview opens.
 - `domicile send-shell` commands that name a window, such as `kill --window <id>`, work while the overview is open.
 - The launcher finds an app you just installed the first time you open it.
+- The launcher no longer lists a bookmark for text hidden in its link, such as the account in `?authuser=me@home.example`. Typing `@home.example` finds only what shows it, such as a folder with that name.
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
 - An app that describes its tray icon wrongly no longer stops the whole tray.
 - Settings keeps your changes on a desktop with no config file: the first one creates it. [Configure](CONFIGURE.md#the-settings-app)

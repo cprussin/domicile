@@ -37,7 +37,7 @@ export type Bookmark = z.infer<typeof bookmarkSchema>;
  * Up to `limit` bookmarks matching `query`, best first.
  *
  * Matches as `findApps` does, so rows agree: every query word must appear,
- * case-insensitively, in the name or URL.
+ * case-insensitively, in the name or the URL's {@link address}.
  */
 export const findBookmarks = (
   bookmarks: readonly Bookmark[],
@@ -47,5 +47,13 @@ export const findBookmarks = (
   ranked(bookmarks, query, limit, {
     name: ({ name }) => name,
     tieBreak: ({ url }) => url,
-    words: ({ name, url }) => `${name} ${url}`.toLowerCase(),
+    words: ({ name, url }) => `${name} ${address(url)}`.toLowerCase(),
   });
+
+/**
+ * `url`'s host and path. The rest matches queries no one means for the
+ * bookmark: `?authuser=me@home.example` holds `@home.example`, and every
+ * `https://` holds `:` and `/`.
+ */
+const address = (url: string): string =>
+  url.replace(/^https?:\/\//i, "").replace(/\/?(?:[?#].*)?$/, "");
