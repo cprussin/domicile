@@ -4,7 +4,7 @@
 //   tabbed`), so sway bindings can be copied over. `lock`, `launcher`, `reopen`,
 //   `overview`, `layer`, `clipboard`, `search-clipboard`, `fill-login`, `screenshot`, `terminal`,
 //   `volume`, `mic`,
-//   `brightness`, `keymap`, `notifications`, `idle-inhibitor`,
+//   `brightness`, `browser`, `keymap`, `notifications`, `idle-inhibitor`,
 //   `night-light`, `address-bar`, `set-tree`, `virtual-monitor`, `dictation` and
 //   `resize grow <direction>` are manganese's own.
 // - `exec <argv…>` runs the argv directly, not through `sh -c` as sway does.
@@ -124,6 +124,8 @@ const COMMANDS: ReadonlyMap<string, Action> = new Map<string, Action>([
   ["layout toggle split", WindowAction.SplitToggled()],
   // Manganese's: the focused tab becomes a group nested in its slot.
   ["group", WindowAction.TabSubgrouped()],
+  // Manganese's: the pick mode over the window's page; a toggle.
+  ["browser pick", WindowAction.PagePickToggled()],
   ["fullscreen toggle", WindowAction.FullscreenToggled(false)],
   ["fullscreen toggle global", WindowAction.FullscreenToggled(true)],
   ["floating toggle", WindowAction.FloatToggled()],
@@ -257,6 +259,11 @@ export const COMMAND_HELP: readonly ShellCommandHelp[] = [
     description:
       "Turn the focused tab into a group of its own, nested in its slot.",
     usage: "group",
+    window: true,
+  },
+  {
+    description: "Pick elements of the browser window's page, or stop picking.",
+    usage: "browser pick",
     window: true,
   },
   {

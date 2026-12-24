@@ -3143,6 +3143,7 @@ describe("BrowserWindow", () => {
         "ReloadCtrl+R",
         "Zoom inCtrl++",
         "Zoom outCtrl+−",
+        "Pick elements…Ctrl+Shift+C",
         "InspectCtrl+Shift+I",
       ]);
     });
@@ -3166,8 +3167,12 @@ describe("BrowserWindow", () => {
       expect(
         [...menu.querySelectorAll("[role=menuitem]")]
           .map((item) => item.textContent)
-          .slice(-2),
-      ).toEqual(["Save to Vault", "InspectCtrl+Shift+I"]);
+          .slice(-3),
+      ).toEqual([
+        "Save to Vault",
+        "Pick elements…Ctrl+Shift+C",
+        "InspectCtrl+Shift+I",
+      ]);
       await userEvent.click(await menuItem("Save to Vault"));
 
       expect(ran).toStrictEqual(["extension item 3"]);
@@ -4823,5 +4828,99 @@ describe("the address bar's controls and the page behind them", () => {
     } finally {
       errors.mockRestore();
     }
+  });
+});
+
+describe("BrowserWindow's pick mode", () => {
+  /** Gives `element` the engine's picking, writing down when it is on. */
+  const pickable = (element: HTMLWebViewElement): string[] => {
+    const calls: string[] = [];
+    element.outline = () => undefined;
+    element.startPicking = () => {
+      calls.push("start");
+    };
+    element.stopPicking = () => {
+      calls.push("stop");
+    };
+    return calls;
+  };
+
+  const pickWindow = (
+    overrides: Partial<ComponentProps<typeof BrowserWindow>>,
+  ) => (
+    <BrowserWindow
+      behindPanel={false}
+      clickThrough={false}
+      covered={false}
+      depth={1}
+      domicile={silentDomicile}
+      dragging={false}
+      focused
+      frame={FRAME}
+      fullscreen={false}
+      motion="resting"
+      onDescription={noDescription}
+      onFocusRequest={() => undefined}
+      onIcon={noIcon}
+      onMotionEnded={nothingEnded}
+      onPageFullscreen={noFullscreen}
+      onReach={() => undefined}
+      onSearchPages={() => undefined}
+      rect={ON_SCREEN}
+      resizing={false}
+      url="https://example.com"
+      window="1"
+      {...overrides}
+    />
+  );
+
+  const card = () => screen.queryByRole("region", { name: "Pick elements" });
+
+  const note = () => screen.getByRole("textbox", { name: "Note" });
+
+  it("starts from the page's menu, with the keyboard in its note", async () => {
+    const { container } = render(pickWindow({}));
+    const calls = pickable(view(container));
+    asksForAMenu(view(container), {});
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /^Pick elements…/u }),
+    );
+    // The closing menu gives the page focus, which the engine reports.
+    fireEvent(view(container), new Event(WEBVIEW_GUEST_FOCUS_EVENT));
+    expect(calls).toStrictEqual(["start"]);
+    expect(note()).toHaveFocus();
+  });
+
+  it("starts and ends on Ctrl+Shift+C, from the page or the note", () => {
+    const { container } = render(pickWindow({}));
+    const calls = pickable(view(container));
+    guestPresses(view(container), { ctrlKey: true, key: "C", shiftKey: true });
+    fireEvent.keyDown(note(), { ctrlKey: true, key: "C", shiftKey: true });
+    expect(calls).toStrictEqual(["start", "stop"]);
+    expect(card()).toBeNull();
+  });
+
+  it("gives the page the keyboard back on Escape", async () => {
+    const { container } = render(pickWindow({}));
+    pickable(view(container));
+    view(container).tabIndex = 0;
+    guestPresses(view(container), { ctrlKey: true, key: "C", shiftKey: true });
+    await userEvent.type(note(), "{Escape}");
+    expect(card()).toBeNull();
+    expect(view(container)).toHaveFocus();
+  });
+
+  it("starts and ends each time `browser pick` runs on it", () => {
+    const { container, rerender } = render(pickWindow({ pickAsk: 3 }));
+    pickable(view(container));
+    // One that ran before the window drew is not run again.
+    expect(card()).toBeNull();
+    rerender(pickWindow({ pickAsk: 4 }));
+    expect(card()).not.toBeNull();
+    // Run on another window, which is nothing to this one.
+    rerender(pickWindow({ pickAsk: undefined }));
+    expect(card()).not.toBeNull();
+    rerender(pickWindow({ pickAsk: 6 }));
+    expect(card()).toBeNull();
   });
 });

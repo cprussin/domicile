@@ -16,6 +16,7 @@ import { FindBar } from "@domicile-desktop/manganese-browser/FindBar";
 import { LinkTarget } from "@domicile-desktop/manganese-browser/LinkTarget";
 import { mediaDeviceChoiceFor } from "@domicile-desktop/manganese-browser/media-devices";
 import { PageMenu } from "@domicile-desktop/manganese-browser/PageMenu";
+import { PagePicker } from "@domicile-desktop/manganese-browser/PagePicker";
 import { PagePopup } from "@domicile-desktop/manganese-browser/PagePopup";
 import { PageProblem } from "@domicile-desktop/manganese-browser/PageProblem";
 import { PageTooltip } from "@domicile-desktop/manganese-browser/PageTooltip";
@@ -78,6 +79,7 @@ import {
 } from "@domicile-desktop/sdk/app-menu";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import { logger } from "@domicile-desktop/sdk/logger";
+import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
 import {
   WEBVIEW_DIALOG_EVENT,
   WEBVIEW_FOCUS_REQUEST_EVENT,
@@ -224,6 +226,11 @@ type Props = {
   /** Ctrl+Shift+A: pick one of the open pages, as in Chrome's tab search. */
   onSearchPages: () => void;
   /**
+   * How many times `browser pick` has run, when this window was the last it
+   * ran on. A new count turns the pick mode on or off.
+   */
+  pickAsk?: number | undefined;
+  /**
    * The `chrome.windows` id for an extension popup window, or `undefined` for
    * a normal browser window. Popup windows have no address bar, as in Chrome.
    */
@@ -303,6 +310,7 @@ export const BrowserWindow = ({
   onPageFullscreen,
   onReach,
   onSearchPages,
+  pickAsk,
   popupWindow,
   rect,
   resizing,
@@ -458,7 +466,19 @@ export const BrowserWindow = ({
   // draws over the blank page; and its first answer, to focus.
   const problem = usePageProblem(view);
   const [problemBox, setProblemBox] = useState<HTMLElement | null>(null);
-  // What the page waits on, which takes the keyboard while it is open.
+  // Whether the user is picking elements of the page, and the note they write
+  // about them.
+  const [picking, setPicking] = useState(false);
+  const [pickNote, setPickNote] = useState<HTMLTextAreaElement | null>(null);
+  const [ranPick, setRanPick] = useState(pickAsk);
+  if (pickAsk !== ranPick) {
+    setRanPick(pickAsk);
+    if (pickAsk !== undefined) {
+      setPicking(!picking);
+    }
+  }
+  // What the page waits on, which takes the keyboard while it is open. So does
+  // the pick mode's note.
   const waiting =
     pickerBox ??
     appBoxButton ??
@@ -468,7 +488,8 @@ export const BrowserWindow = ({
     identityBox ??
     appAskBox ??
     pagePickerBox ??
-    problemBox;
+    problemBox ??
+    pickNote;
 
   // Focuses an element in this window without reporting it as a user reach.
   // All programmatic focus here must go through this.
@@ -615,6 +636,10 @@ export const BrowserWindow = ({
           // `target="_blank"` link does.
           case BrowserCommand.Inspect: {
             view.inspect();
+            break;
+          }
+          case BrowserCommand.Pick: {
+            setPicking((on) => !on);
             break;
           }
           case BrowserCommand.Print: {
@@ -856,6 +881,25 @@ export const BrowserWindow = ({
       focusOwn(loaded);
     });
     setFinding(false);
+  };
+
+  const stopPicking = useCallback(() => {
+    setPicking(false);
+  }, []);
+
+  /** The page as it draws, for the pick mode to number. */
+  const pictureOfPage = async (): Promise<string> => {
+    const picture = await domicile.capture.preview(
+      PreviewedWindow.Browser(window),
+    );
+    return picture.match({
+      Err: (error) => {
+        throw new Error("browser window: the page can't be pictured", {
+          cause: error,
+        });
+      },
+      Ok: (png) => png,
+    });
   };
 
   const navigate = (url: string) => {
@@ -1156,6 +1200,19 @@ export const BrowserWindow = ({
           )}
           <LinkTarget view={view} />
           <PageTooltip view={view} />
+          <PagePicker
+            address={address}
+            isPrivate={isPrivate}
+            listedAs={() =>
+              domicile.browser.windows?.find(({ id }) => id === window)
+                ?.toplevelId
+            }
+            onStop={stopPicking}
+            picking={picking}
+            picture={pictureOfPage}
+            ref={setPickNote}
+            view={view}
+          />
           <PagePopup
             closesAfter={ZOOM_POPUP_MS}
             cue={popupCue}

@@ -99,6 +99,21 @@ opens are private too.
 
 Type `!p` anywhere in the launcher to see only private choices.
 
+## Point at parts of a page
+
+Tell an AI agent, or a colleague, which parts of a page you mean:
+
+1. Right-click the page and choose **Pick elements…**, or press Ctrl+Shift+C.
+2. Click each part. It gets a number; click it again to let it go. **Widen**
+   picks what is around it instead. The wheel still scrolls the page.
+3. Add a note, such as what to change.
+4. Press **Copy** for text to paste anywhere: the page's address, your note,
+   and each part's name, place and CSS selector. An agent using your desktop
+   finds the same parts from it. **Copy picture** copies the page with your
+   numbers on it.
+
+Escape stops. Copy leaves out anything after `?` or `#` in the address.
+
 ## Web apps
 
 A site can be an app: it opens in its own window with no address bar, and is

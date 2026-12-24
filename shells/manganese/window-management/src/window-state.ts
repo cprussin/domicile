@@ -250,6 +250,11 @@ export type WindowState = {
    */
   popups: readonly Popup[];
   /**
+   * The browser window `browser pick` last ran on, with a count so each run
+   * is told from the one before. The window turns its pick mode on or off.
+   */
+  pickAsk: PickAsk | undefined;
+  /**
    * How many commands keys have run, and focus requests granted.
    *
    * `usePointerWarp` moves the pointer after each one. A counter lets each
@@ -283,6 +288,9 @@ export type WindowState = {
   workspaces: readonly Workspace[];
 };
 
+/** See {@link WindowState.pickAsk}. */
+export type PickAsk = { count: number; id: string };
+
 /** The initial state: no windows open. */
 export const NO_WINDOWS: WindowState = {
   agentsWithUser: [],
@@ -301,6 +309,7 @@ export const NO_WINDOWS: WindowState = {
   overviewAim: undefined,
   overviewCards: {},
   overviewOpen: false,
+  pickAsk: undefined,
   popups: [],
   pressed: 0,
   previous: undefined,
@@ -583,6 +592,7 @@ export enum WindowActionKind {
   OverviewToggled,
   OverviewWindowPicked,
   PageFullscreened,
+  PagePickToggled,
   ParentFocused,
   PopupPlaced,
   ReopenExpired,
@@ -1166,6 +1176,12 @@ export const WindowAction = {
     kind: WindowActionKind.PageFullscreened as const,
   }),
 
+  /**
+   * `browser pick`: turns the focused browser window's pick mode on or off.
+   * Does nothing on any other window.
+   */
+  PagePickToggled: () => ({ kind: WindowActionKind.PagePickToggled as const }),
+
   /** `focus parent`. */
   ParentFocused: () => ({ kind: WindowActionKind.ParentFocused as const }),
 
@@ -1610,6 +1626,7 @@ const SHUT_IN_OVERVIEW: ReadonlySet<WindowActionKind> = new Set([
   WindowActionKind.ParentFocused,
   WindowActionKind.ScratchpadBrought,
   WindowActionKind.ScratchpadHidden,
+  WindowActionKind.PagePickToggled,
   WindowActionKind.ScratchpadShown,
   WindowActionKind.SplitToggled,
   WindowActionKind.TabSubgrouped,
@@ -1633,6 +1650,7 @@ export const ON_A_WINDOW: ReadonlySet<WindowActionKind> = new Set([
   WindowActionKind.FloatToggled,
   WindowActionKind.FullscreenToggled,
   WindowActionKind.LayoutSet,
+  WindowActionKind.PagePickToggled,
   WindowActionKind.SplitToggled,
   WindowActionKind.TabSubgrouped,
   WindowActionKind.WindowGrown,
@@ -2071,6 +2089,9 @@ const reduceAction = (
     }
     case WindowActionKind.TabStripLeft: {
       return heldTabsLetGo(state);
+    }
+    case WindowActionKind.PagePickToggled: {
+      return pagePickToggled(state);
     }
     case WindowActionKind.TabSubgrouped: {
       return onCurrent(state, tabSubgrouped);
@@ -3601,6 +3622,14 @@ const moveToWorkspace = (
       (workspace) => nodeTiledIn(workspace, leaving.node),
     );
   }
+};
+
+/** `browser pick`: asks the focused window, if it is a browser's. */
+const pagePickToggled = (state: WindowState): WindowState => {
+  const id = activeIdOf(state);
+  return id === undefined || browserIdOf(id) === undefined
+    ? state
+    : { ...state, pickAsk: { count: (state.pickAsk?.count ?? 0) + 1, id } };
 };
 
 // `move scratchpad`: removes the focused window from its workspace without
