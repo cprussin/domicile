@@ -30,6 +30,7 @@
   "exports": {
     "./FillLogin": "./src/FillLogin.tsx",
     "./LoginNotices": "./src/LoginNotices.tsx",
+    "./useLoginKeys": "./src/useLoginKeys.ts",
     "./useLogins": "./src/useLogins.ts"
   },
   "files": [

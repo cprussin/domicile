@@ -5,7 +5,12 @@ import { WEBVIEW_PAGE_CHANGE_EVENT } from "@domicile-desktop/sdk/webview-element
 
 import { quietLogin } from "./quiet-login";
 
-const MANAGER = { command: "autofill_login", counts: true, id: "bitwarden" };
+const MANAGER = {
+  chord: undefined,
+  command: "autofill_login",
+  counts: true,
+  id: "bitwarden",
+};
 
 const REQUEST = {
   password: "Password",

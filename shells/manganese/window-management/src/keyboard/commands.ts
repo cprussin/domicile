@@ -186,7 +186,6 @@ export const DEFAULT_KEYBINDINGS: ModeKeybindings = {
   "Meta+m": dictation(),
   "Meta+minus": scratchpad(),
   "Meta+o": overview(),
-  "Meta+p": fillLogin(),
   "Meta+Return": terminal(),
   "Meta+Shift+a": focus("child"),
   "Meta+Shift+f": fullscreen(true),
