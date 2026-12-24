@@ -9,6 +9,8 @@ use std::time::{Duration, SystemTime};
 
 use rusqlite::{named_params, Connection, OpenFlags};
 
+use crate::regular_file;
+
 /// Microseconds from 1601, which Chromium counts from, to the Unix epoch.
 const EPOCH_FROM_1601: i64 = 11_644_473_600_000_000;
 
@@ -65,6 +67,8 @@ pub enum SnapshotError {
     Copy { path: PathBuf, why: std::io::Error },
     #[error("{path} kept changing while it was copied; try again in a moment")]
     Busy { path: PathBuf },
+    #[error("{path} is not a browser's history")]
+    Foreign { path: PathBuf },
     #[error("cannot read the history: {0}")]
     Read(#[from] rusqlite::Error),
 }
@@ -103,8 +107,20 @@ impl Snapshot {
         // stays out of the temporary directory.
         database.pragma_update(None, "trusted_schema", false)?;
         database.pragma_update(None, "temp_store", "MEMORY")?;
-        // The first read rolls back, and opens every file it needs.
-        database.query_row("SELECT count(*) FROM sqlite_schema", [], |_| Ok(()))?;
+        // The first read rolls back, and opens every file it needs. A view in
+        // place of a table could have no end.
+        let tables: u32 = database.query_row(
+            "SELECT count(*) FROM sqlite_schema
+             WHERE type = 'table' AND name IN ('urls', 'visits')
+               AND sql NOT LIKE 'CREATE VIRTUAL%'",
+            [],
+            |row| row.get(0),
+        )?;
+        if tables != 2 {
+            return Err(SnapshotError::Foreign {
+                path: history.to_path_buf(),
+            });
+        }
         directory.close().map_err(copying(&copy))?;
         Ok(Self {
             database,
@@ -216,10 +232,15 @@ fn states(database: &Path) -> Result<Vec<Option<(u64, SystemTime)>>, SnapshotErr
         .collect()
 }
 
+fn copy(from: &Path, to: &Path) -> std::io::Result<u64> {
+    regular_file::check(from)?;
+    std::fs::copy(from, to)
+}
+
 /// Copies `from` over `to`, or removes `to` when there is no `from`: an
 /// earlier try's journal would roll back this one's database.
 fn copy_if_there(from: &Path, to: &Path) -> Result<(), SnapshotError> {
-    if_there(std::fs::copy(from, to))
+    if_there(copy(from, to))
         .and_then(|copied| match copied {
             Some(_) => Ok(()),
             None => if_there(std::fs::remove_file(to)).map(|_| ()),

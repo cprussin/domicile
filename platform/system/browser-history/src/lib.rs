@@ -4,6 +4,7 @@
 //! [`sources`] finds each browser's profiles, and [`Snapshot`] reads one's
 //! visits. Nothing is written beside a browser's own files.
 
+mod regular_file;
 mod snapshot;
 mod sources;
 

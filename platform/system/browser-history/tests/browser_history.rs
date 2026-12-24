@@ -310,3 +310,40 @@ fn says_why_it_cannot_read_a_history() {
         "{why}"
     );
 }
+
+#[test]
+fn a_profiles_pipes_are_not_waited_on() {
+    let home = tempfile::tempdir().unwrap();
+    let browser = home.path().join("google-chrome");
+    let profile = Profile::new(&browser.join("Default"));
+    profile.visit("https://a.example/", 0, LINK);
+    pipe(&browser.join("Local State"));
+    let found = sources(home.path(), home.path());
+    assert_eq!(found[0].profile, "Default");
+
+    pipe(&profile.directory.join("History-wal"));
+    let taken = Snapshot::take(&found[0].history, &home.path().join("cache"), start());
+    assert!(matches!(taken, Err(SnapshotError::Copy { .. })));
+}
+
+#[test]
+fn a_history_whose_visits_are_no_table_is_refused() {
+    let home = tempfile::tempdir().unwrap();
+    let history = home.path().join("History");
+    Connection::open(&history)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE urls (id INTEGER PRIMARY KEY, url, title, hidden);
+             CREATE VIEW visits AS
+                 WITH RECURSIVE count (id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM count)
+                 SELECT id, 1 AS url, 0 AS visit_time, 0 AS transition FROM count;",
+        )
+        .unwrap();
+    let taken = Snapshot::take(&history, &home.path().join("cache"), start());
+    assert!(matches!(taken, Err(SnapshotError::Foreign { .. })));
+}
+
+fn pipe(path: &Path) {
+    let made = std::process::Command::new("mkfifo").arg(path).status();
+    assert!(made.unwrap().success());
+}

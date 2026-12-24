@@ -1,8 +1,11 @@
 //! Finds the profiles whose history can be read.
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+
+use crate::regular_file;
 
 /// A browser's profile that has a history.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +54,9 @@ const IN_HOME: [(&str, &str); 6] = [
 
 /// Chrome's own profiles, which no one browses in.
 const NOT_BROWSED: [&str; 2] = ["Guest Profile", "System Profile"];
+
+/// The most read of a `Local State`. Chrome's own is under a megabyte.
+const LARGEST_STATE: u64 = 16 * 1024 * 1024;
 
 /// Every profile with a history, by browser and then by directory.
 pub fn sources(config: &Path, home: &Path) -> Vec<Source> {
@@ -104,9 +110,11 @@ fn profiles(browser: &'static str, place: &str, root: &Path) -> Vec<Source> {
 /// What `Local State` says of each profile, by directory. Null when the
 /// browser has written none that reads, and the directories name them.
 fn names(root: &Path) -> Value {
-    std::fs::read(root.join("Local State"))
+    let mut text = Vec::new();
+    regular_file::open(&root.join("Local State"))
+        .and_then(|file| file.take(LARGEST_STATE).read_to_end(&mut text))
         .ok()
-        .and_then(|text| serde_json::from_slice::<Value>(&text).ok())
+        .and_then(|_| serde_json::from_slice::<Value>(&text).ok())
         .and_then(|mut state| state.pointer_mut("/profile/info_cache").map(std::mem::take))
         .unwrap_or_default()
 }
