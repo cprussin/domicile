@@ -1001,6 +1001,7 @@ dependencies = [
  "domicile-portal",
  "domicile-protocol",
  "tempfile",
+ "test-noise",
  "thiserror",
  "tracing",
  "zbus",
