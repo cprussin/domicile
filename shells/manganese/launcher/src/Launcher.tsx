@@ -153,6 +153,11 @@ type Props = {
   screen: string;
   /** Waits for the highlight to rest on a row before previewing it. */
   settle?: After;
+  /**
+   * The empty box's hint. Defaults to what the launcher opens, naming a few
+   * tags.
+   */
+  hint?: string | undefined;
   /** The open windows, which rows switch to. */
   windows?: readonly OpenWindow[];
 };
@@ -181,6 +186,7 @@ export const Launcher = memo(
   ({
     fromPrivate,
     glances = NO_GLANCES,
+    hint = PLACEHOLDER,
     line = "",
     onClosed,
     onDismiss,
@@ -231,6 +237,7 @@ export const Launcher = memo(
       <Query
         fromPrivate={fromPrivate}
         glances={glances}
+        hint={hint}
         line={line}
         onLaunch={onLaunch}
         open={open}
@@ -250,6 +257,7 @@ export const Launcher = memo(
 type QueryProps = {
   fromPrivate: boolean;
   glances: ReadonlyMap<string, AppGlance>;
+  hint: string;
   line: string;
   onLaunch: (launch: Launch) => void;
   /** Whether it is open, rather than drawn while it closes. */
@@ -273,6 +281,7 @@ type QueryProps = {
 const Query = ({
   fromPrivate,
   glances,
+  hint,
   line,
   onLaunch,
   open,
@@ -409,7 +418,7 @@ const Query = ({
             }
           }}
           onStep={setStepped}
-          placeholder={PLACEHOLDER}
+          placeholder={hint}
           prefixIcon={<MagnifyingGlassIcon size={ICON_SIZE} />}
           ref={box}
           scroller={results}

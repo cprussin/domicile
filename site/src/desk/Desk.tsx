@@ -6,7 +6,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { css } from "../../styled-system/css";
 import { watchChapters } from "./chapter-watch";
+import { heading, LANDS_WITHIN } from "./heading";
 import { siteApps, siteLaunch } from "./site-apps";
+import { siteBar } from "./site-bar";
 import { standInForWindows } from "./stand-ins";
 import { Tour } from "./Tour";
 import { useTourKeys } from "./tour-keys";
@@ -41,6 +43,7 @@ export const Desk = ({ chapters, onLeave, onFail, onReady }: Props) => {
   // For the callbacks the desk holds from its boot, which see no new state.
   const isReady = useRef(false);
   const [current, setCurrent] = useState(0);
+  const [where] = useState(heading);
   const [tip, setTip] = useState(false);
   const booted = useCallback((driving: Driver) => {
     driver.current = driving;
@@ -57,7 +60,9 @@ export const Desk = ({ chapters, onLeave, onFail, onReady }: Props) => {
   }, []);
   const chapterShown = useCallback(
     (index: number) => {
-      setCurrent(index);
+      if (where.shown(index)) {
+        setCurrent(index);
+      }
       // Once the visitor can move around, moving at all means they found the
       // workspaces: the tip's done its job. The boot's own moves, which end
       // on the first chapter perhaps a moment after it's up, don't count.
@@ -65,7 +70,7 @@ export const Desk = ({ chapters, onLeave, onFail, onReady }: Props) => {
         tipDone();
       }
     },
-    [tipDone],
+    [tipDone, where],
   );
   const go = useCallback(
     (index: number) => {
@@ -74,11 +79,21 @@ export const Desk = ({ chapters, onLeave, onFail, onReady }: Props) => {
         index >= 0 &&
         index < chapters.length
       ) {
+        // The tour moves at once, so a click while the desk is still
+        // sliding steps on from where it's going, not from where it was.
+        where.go(index);
+        setCurrent(index);
         driver.current.goTo(index);
         tipDone();
+        setTimeout(() => {
+          const really = where.landed();
+          if (really !== undefined) {
+            setCurrent(really);
+          }
+        }, LANDS_WITHIN);
       }
     },
-    [chapters.length, tipDone],
+    [chapters.length, tipDone, where],
   );
   useEffect(() => {
     const mountedIn = root.current;
@@ -192,13 +207,13 @@ const boot = (
             }
           });
           runManganese({
-            bar: {
-              ...DEFAULT_BAR,
-              right: [
-                <SiteLinks key="site" onLeave={onLeave} />,
-                ...DEFAULT_BAR.right,
-              ],
-            },
+            bar: siteBar(
+              DEFAULT_BAR,
+              <SiteLinks key="site" onLeave={onLeave} />,
+            ),
+            // Sites and `!` tags open nothing in a web page: it offers what does.
+            launcherHint:
+              "Open a chapter, the terminal, Install, Docs or GitHub",
           })(mountedIn, fake.domicile);
           resize = () => {
             fake.set({ displays: { list: [display()] } });

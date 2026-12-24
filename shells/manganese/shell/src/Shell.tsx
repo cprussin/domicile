@@ -38,6 +38,8 @@ type Props = {
   inboxes?: readonly Inbox[] | undefined;
   /** The keys this desktop binds, under the config's. Defaults to sway's. */
   keybindings?: ShellKeybindings | undefined;
+  /** The launcher's empty-box hint. Defaults to the launcher's own. */
+  launcherHint?: string | undefined;
   /** The controls at a tab's end. Each list defaults to manganese's. */
   tab?: Partial<TabControls> | undefined;
   /** The controls on a tab rail. Each list defaults to manganese's. */
@@ -65,6 +67,7 @@ export const Shell = ({
   floating = NO_FLOATING_RULES,
   inboxes = NO_INBOXES,
   keybindings = DEFAULT_SHELL_KEYBINDINGS,
+  launcherHint,
   tab,
   tabRail,
   theme,
@@ -86,6 +89,7 @@ export const Shell = ({
             floating={floating}
             inboxes={inboxes}
             keybindings={keybindings}
+            launcherHint={launcherHint}
             themeOverrides={themeOverrides}
             wallpapers={wallpapers}
           />
