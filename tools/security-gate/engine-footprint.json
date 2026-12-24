@@ -97,8 +97,6 @@
     "content/common/cursors",
     "content/public/browser",
     "content/public/common",
-    "content/public/renderer",
-    "content/renderer",
     "dbus",
     "extensions/browser/api",
     "extensions/renderer",
