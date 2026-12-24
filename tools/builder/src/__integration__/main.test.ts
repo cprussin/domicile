@@ -14,6 +14,8 @@ import { env } from "node:process";
 
 import { sandboxedEnv } from "@domicile-desktop/sandbox/sandboxed-env";
 
+import { noModule, packageProject, unpublished } from "../package";
+
 /** The Domicile checkout, which the builder builds with. */
 const ROOT = join(import.meta.dir, "../../../..");
 
@@ -183,6 +185,29 @@ const evaluated = (libexec: string, config: string) =>
     join(libexec, "cache"),
   ]);
 
+/** Starts `my-shell`, already installed with `manifest` as its package.json and no other file, and returns the last step the builder reports. */
+const packaged = async (manifest: object) => {
+  const cache = await mkdtemp(join(tmpdir(), "builder-package-"));
+  const project = packageProject(cache, "my-shell");
+  const installed = join(project, "node_modules/my-shell");
+  await mkdir(installed, { recursive: true });
+  await Promise.all([
+    writeFile(
+      join(project, "package.json"),
+      JSON.stringify({ dependencies: { "my-shell": "1.0.0" } }),
+    ),
+    writeFile(join(installed, "package.json"), JSON.stringify(manifest)),
+  ]);
+  return lastStep([
+    "--package",
+    "my-shell",
+    "--domicile",
+    ROOT,
+    "--cache",
+    cache,
+  ]);
+};
+
 /** Each file under `directory`, by its path there, with its text. */
 const filesIn = async (directory: string) =>
   Object.fromEntries(
@@ -207,6 +232,28 @@ describe("domicile-builder", () => {
     expect(Object.keys(sandboxed.files).length).toBeGreaterThan(0);
     expect(sandboxed.files).toEqual(plain.files);
   }, 60_000);
+
+  it("says what a package is missing to be a shell", async () => {
+    expect(
+      await packaged({
+        domicile: { shell: "dist/shell.js" },
+        name: "my-shell",
+      }),
+    ).toEqual({
+      step: "failed",
+      why: unpublished("my-shell", "dist/shell.js"),
+    });
+    expect(await packaged({ name: "my-shell" })).toEqual({
+      step: "failed",
+      why: noModule("my-shell"),
+    });
+    expect(
+      await packaged({ exports: "./src/shell.tsx", name: "my-shell" }),
+    ).toEqual({
+      step: "failed",
+      why: noModule("my-shell"),
+    });
+  });
 
   it("lets a config that runs manganese load from manganese's origins and its own", async () => {
     const desk = await mkdtemp(join(ROOT, "tools/builder/.desk-"));

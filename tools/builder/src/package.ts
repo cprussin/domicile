@@ -62,3 +62,11 @@ export const prebuiltOf = (text: string): string | undefined =>
  */
 export const originsOf = (text: string): readonly string[] =>
   shellManifestSchema.parse(JSON.parse(text)).domicile?.origins ?? [];
+
+/** Why `name` can't start: it names the prebuilt `module` and has no such file. */
+export const unpublished = (name: string, module: string): string =>
+  `${name}'s package.json names ${module} as its shell, and the package has no such file. Its author needs to build it before publishing, and list it in "files" if git ignores it.`;
+
+/** Why `name` can't start: importing it finds no module. */
+export const noModule = (name: string): string =>
+  `${name} has no module to start: its package.json names none, or one the package does not have. Its author needs "domicile": { "shell": "dist/shell.js" } in it for a built one, or "exports" for an entry Domicile builds.`;
