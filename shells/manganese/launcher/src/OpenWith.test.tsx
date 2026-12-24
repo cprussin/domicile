@@ -123,6 +123,16 @@ describe("OpenWith", () => {
     expect(await answer).toBeUndefined();
   });
 
+  it("says when the file can't be read, and closes", async () => {
+    const answer = answered("Notes/gone.txt");
+
+    expect(
+      await screen.findByRole("dialog", { name: "Can’t open gone.txt" }),
+    ).toHaveTextContent("It may have been moved or deleted.");
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(await answer).toBeUndefined();
+  });
+
   it("closes on Cancel", async () => {
     const answer = answered();
     await screen.findByRole("option", { name: "Editor" });
