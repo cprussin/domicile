@@ -38,6 +38,7 @@ A `.ts`, `.tsx`, `.js` or `.mjs` config is evaluated to JSON.
 - In a JSON config, name the shell with `"shell"`, relative to the config
   file: `{ "shell": "@domicile-desktop/manganese" }`. A module that exports
   `shell` is refused.
+- With no config, or a JSON one without `"shell"`, the shell is manganese.
 - An `options` export is the shell's declared options
   ([WRITING-A-SHELL.md](WRITING-A-SHELL.md#options)), not a section.
 - Every other export is a top-level section of the schema. Keybindings are

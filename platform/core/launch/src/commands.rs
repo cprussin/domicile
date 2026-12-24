@@ -95,8 +95,9 @@ pub const RUN: Command = Command {
     forms: &["[shell] [--config <file>]", "<command> [<arg>...]"],
     about: &[
         "Runs a desktop on `<shell>`, or on the shell the config names: a JSON \
-         config's `\"shell\"`, or a config module's `Shell` export. In a Wayland \
-         session it opens in a window; from a console login it takes the screen.",
+         config's `\"shell\"`, or a config module's `Shell` export. With neither, \
+         it runs manganese. In a Wayland session it opens in a window; from a \
+         console login it takes the screen.",
         "The config is `~/.config/domicile/domicile.{ts,tsx,js,mjs,json}` unless \
          `--config` names one.",
         "Every other command talks to the desktop running in this terminal's \

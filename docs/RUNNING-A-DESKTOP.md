@@ -372,8 +372,8 @@ installs no login session and no PAM service; those are the
 
 It provides:
 
-- **The `domicile` login session.** It runs the shell your config names, so one
-  session serves every desktop. Without the module,
+- **The `domicile` login session.** It runs the shell your config names, or
+  manganese, so one session serves every desktop. Without the module,
   `services.displayManager.sessionPackages = [domicile]` adds it.
 - **The `domicile` PAM service**, which unlocks the desktop.
 - **rtkit**, and **the `domicile` group**. Both raise the desktop's threads;
@@ -495,9 +495,8 @@ Then install it:
 
 ### After installing
 
-1. Name a shell in `~/.config/domicile/domicile.json`:
-   `{ "shell": "@domicile-desktop/manganese" }`.
-2. Log out and pick the **Domicile** session in your display manager.
+Log out and pick the **Domicile** session in your display manager. It starts
+manganese, or the shell your config names.
 
 The package installs what [the NixOS module](#the-machines-half) provides:
 

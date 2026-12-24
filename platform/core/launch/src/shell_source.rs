@@ -34,6 +34,10 @@ pub enum ShellSource {
     Package(String),
 }
 
+/// The shell a desktop runs when neither the command line nor the config
+/// names one, as on a fresh install.
+pub const DEFAULT_SHELL: &str = "@domicile-desktop/manganese";
+
 /// The scope Domicile's own shells are named under.
 const OURS: &str = "@domicile-desktop/";
 

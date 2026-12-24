@@ -17,7 +17,8 @@ domicile ./shell.js --config ./desk.json  # with another config file
 ```
 
 - With no shell, it runs the one the config names: a JSON config's `"shell"`,
-  or a config module's `Shell` export.
+  or a config module's `Shell` export. When the config names none, it runs
+  manganese.
 - The config is `~/.config/domicile/domicile.{ts,tsx,js,mjs,json}` unless
   `--config` names one. On a terminal, it prints which it used.
 - A `.ts`, `.tsx` or a `.js` with bare imports is built first, with React and

@@ -103,15 +103,7 @@ three newest releases.
 
 ## After installing
 
-On every distribution but NixOS:
-
-1. Pick manganese as your desktop in `~/.config/domicile/domicile.json`:
-
-   ```json
-   { "shell": "@domicile-desktop/manganese" }
-   ```
-
-2. Log out, and pick **Domicile** in your login screen.
+Log out, and pick **Domicile** in your login screen. It starts manganese.
 
 Then read [First steps](FIRST-STEPS.md).
 

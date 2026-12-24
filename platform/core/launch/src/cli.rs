@@ -23,16 +23,6 @@ use domicile_host::system::DisplayPower;
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CliError {
     #[error(
-        "which shell? Give one, or name it in your config:\n\n    \
-         domicile ./my-desktop/dist/shell.js\n    \
-         domicile @domicile-desktop/manganese\n\n\
-         A config is ~/.config/domicile/domicile.{{ts,tsx,js,mjs,json}}, or \
-         --config <path>: a module's `Shell` export, or a JSON config's \
-         \"shell\", is the shell when none is given.\n\
-         For a command for the running desktop, see domicile --help.\n"
-    )]
-    NoShell,
-    #[error(
         "too many arguments: {extra}. A desktop is one shell, and which one is \
          the whole command line."
     )]
