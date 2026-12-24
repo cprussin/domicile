@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { EngineRequest, WindowEvent } from "../engine.ts";
+import type { WebPreferences } from "./browser-window.ts";
 import { createBrowserWindow } from "./browser-window.ts";
 import { contextMenuAt, setUp } from "./browser-window-fixture.ts";
 import type { MenuEntry } from "./menu.ts";
@@ -1608,6 +1609,42 @@ describe("a page's new windows", () => {
       },
     ]);
     expect(child?.getSize()).toEqual([500, 600]);
+  });
+
+  /** What an opened window's answer holds, of an opener with everything set. */
+  const answerTo = (url: string, preferences: WebPreferences) => {
+    const { BrowserWindow, say, sent } = setUp();
+    const window = new BrowserWindow({ webPreferences: preferences });
+    void window.loadURL("https://notes.test/");
+    sent.length = 0;
+    say({ ...asked, url });
+    return sent[0];
+  };
+
+  it("gives the window its own preload and Node, not the opener's", () => {
+    expect(
+      answerTo("https://sign-in.test/", {
+        additionalArguments: ["--from-the-opener"],
+        contextIsolation: false,
+        nodeIntegration: true,
+        partition: "persist:cowork",
+        preload: "/app/preload.js",
+        webSecurity: false,
+      }),
+    ).toEqual({
+      action: "allow",
+      ask: 3,
+      session: "persist:cowork",
+      title: "Notes",
+      type: "window_open_answer",
+      window: 2,
+    });
+  });
+
+  it("gives a blank window all the opener has, as Electron does", () => {
+    expect(
+      answerTo("about:blank", { preload: "/app/preload.js" }),
+    ).toMatchObject({ preload: "source of /app/preload.js" });
   });
 
   it("opens the window with no handler, as Electron does", () => {

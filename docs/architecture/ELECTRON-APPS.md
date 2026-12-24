@@ -401,10 +401,11 @@ names it to apps in `DOMICILE_ELECTRON_SOCK`.
   Desktop deny theirs and pass the link to `shell.openExternal`, which opens
   it in the desktop's browser, in the profile its site opens in, with the
   user's sign-ins. An allowed window, or any with no handler, as in
-  Electron, is a new `BrowserWindow` of the app, from the opener's
-  `webPreferences`, the size `window.open` asked for and the handler's
-  `overrideBrowserWindowOptions`; `did-create-window` fires, and
-  `createWindow` may make it instead.
+  Electron, is a new `BrowserWindow` of the app, with the size `window.open`
+  asked for and the handler's `overrideBrowserWindowOptions`;
+  `did-create-window` fires, and `createWindow` may make it instead. From the
+  opener's `webPreferences` it takes the session and the settings that hold a
+  page back, such as `sandbox: true`; an `about:blank` window takes them all.
   - A noopener window (and a middle click) is taken before content makes
     one (patch 0239, `BrowserPluginGuestDelegate::TakeNoopenerWindow`), and
     an allowed one opens where the page asked.
