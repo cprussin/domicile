@@ -34,6 +34,7 @@ const withInstalled = (installed: InstalledExtension[]) =>
       evaluated: undefined,
       options: undefined,
       shell: undefined,
+      systemKeyboard: undefined,
     },
     installed,
     media: { cameras: [], microphones: [] },

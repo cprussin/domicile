@@ -40,7 +40,7 @@ use crate::history_import::{
     import_history, import_sources, remove_imported_history, ImportSource,
 };
 use crate::shell_options::problems;
-use domicile_config::is_module;
+use domicile_config::{is_module, SystemKeyboard};
 use domicile_control::engine_flags::{EngineFlags, FlagChoice};
 use domicile_control::{
     browser_profiles::BrowserProfileList,
@@ -90,6 +90,9 @@ pub struct Host<'a> {
     pub downloads: Option<&'a Path>,
     /// Where icon and cursor themes are installed, highest priority first.
     pub icon_dirs: &'a [PathBuf],
+    /// The keyboard the computer was set up with
+    /// ([`domicile_host::system_keyboard`]), if any.
+    pub system_keyboard: &'a dyn Fn() -> Option<SystemKeyboard>,
     /// Opens a folder as `domicile open` does.
     pub open: &'a dyn Fn(&Path) -> Result<(), String>,
     /// Where History's import looks and writes, if there is a home.
@@ -302,6 +305,9 @@ enum AppReply {
         shell: Option<HostFile>,
         /// The shell's declared options, or none if it declares none.
         options: Option<String>,
+        /// The keyboard the desktop types on where the config sets no layout,
+        /// or none if the computer has none set.
+        system_keyboard: Option<SystemKeyboard>,
     },
     Written,
     SitePermissions(SiteSettings),
@@ -457,6 +463,7 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                     .map(|path| read_if_there(path, host))
                     .transpose()?
                     .flatten(),
+                system_keyboard: (host.system_keyboard)(),
             })
         }
         AppRequest::Write { file, text } => {

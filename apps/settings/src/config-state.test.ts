@@ -8,6 +8,7 @@ const json = (text: string, writable = true): SettingsFiles => ({
   evaluated: undefined,
   options: undefined,
   shell: undefined,
+  systemKeyboard: undefined,
 });
 
 describe(configState, () => {
@@ -36,6 +37,7 @@ describe(configState, () => {
       evaluated: '{"idle":{"blank_after_seconds":60}}',
       options: undefined,
       shell: undefined,
+      systemKeyboard: undefined,
     });
     expect(state.kind).toBe(ConfigKind.Module);
     expect(state.settings?.idle.blank_after_seconds).toBe(60);
@@ -50,11 +52,36 @@ describe(configState, () => {
       evaluated: undefined,
       options: undefined,
       shell: undefined,
+      systemKeyboard: undefined,
     });
     expect(state.settings?.output.max_scale).toBe(2);
     expect(whyReadOnly(state)).toBe(
       "This desktop has no config file, so it runs the defaults. Start it with one to change them here.",
     );
+  });
+
+  it("types on the computer's keyboard where the config sets none", () => {
+    const systemKeyboard = {
+      xkb_layout: "de",
+      xkb_model: "",
+      xkb_options: [],
+      xkb_variant: "",
+    };
+    expect(
+      [
+        json("{}"),
+        { ...json("{}"), config: undefined },
+        {
+          ...json("{}"),
+          config: { path: "/domicile.ts", text: "", writable: true },
+          evaluated: "{}",
+        },
+      ].map(
+        (files) =>
+          configState({ ...files, systemKeyboard }).settings?.input.keyboard
+            .xkb_layout,
+      ),
+    ).toEqual(["de", "de", "de"]);
   });
 
   it("says why a config cannot be read", () => {

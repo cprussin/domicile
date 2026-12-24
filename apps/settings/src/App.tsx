@@ -14,9 +14,13 @@ import { grid, vstack } from "../styled-system/patterns";
 import type { Drafts } from "./CodeEditor";
 import { valueAt } from "./config-document";
 import type { ConfigEditor, OptionsPageProps, Report } from "./config-editor";
-import { readSettings } from "./config-schema";
 import type { ConfigState } from "./config-state";
-import { ConfigKind, configState, whyReadOnly } from "./config-state";
+import {
+  ConfigKind,
+  configState,
+  readConfig,
+  whyReadOnly,
+} from "./config-state";
 import type { Extensions } from "./extensions";
 import { FoundSetting } from "./found-setting";
 import type {
@@ -550,15 +554,13 @@ const temporaryEditor = (
  * under them, and the desktop ends them once it reads it.
  */
 const changedEditor = (
-  { document, settings }: Pick<ReadableConfig, "document" | "settings">,
+  { document, settings, systemKeyboard }: ReadableConfig,
   overrides: readonly ConfigOverride[],
-): Pick<ConfigEditor, "document" | "settings"> => {
-  const changed = withOverrides(document, overrides);
-  return readSettings(changed).match({
-    Err: () => ({ document, settings }),
-    Ok: (read) => ({ document: changed, settings: read }),
+): Pick<ConfigEditor, "document" | "settings" | "systemKeyboard"> =>
+  readConfig(withOverrides(document, overrides), systemKeyboard).match({
+    Err: () => ({ document, settings, systemKeyboard }),
+    Ok: (read) => read,
   });
-};
 
 /** A window too narrow for the sidebar and a page beside it. */
 const NARROW = "@container (max-width: 42rem)";

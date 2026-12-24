@@ -2,12 +2,18 @@ import type { ReactNode } from "react";
 
 import type { ConfigDocument, ConfigPath } from "./config-document";
 import type { Settings } from "./config-schema";
+import type { SystemKeyboard } from "./host";
 
 /** What a settings page reads and changes. */
 export type ConfigEditor = {
   settings: Settings;
   /** The config as written, without defaults, for lists edited in place. */
   document: ConfigDocument;
+  /**
+   * The computer's keyboard, which the desktop types on where the config sets
+   * no layout.
+   */
+  systemKeyboard: SystemKeyboard | undefined;
   /** Why the page cannot change anything, or `undefined` if it can. */
   readOnly: string | undefined;
   /**

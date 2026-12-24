@@ -8,6 +8,7 @@ rust-version.workspace = true
 
 [dependencies]
 domicile-scene = { path = "../scene" }
+domicile-config = { path = "../config" }
 domicile-protocol = { path = "../protocol" }
 domicile-xdg = { path = "../../system/xdg" }
 thiserror.workspace = true
