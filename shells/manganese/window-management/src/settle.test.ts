@@ -75,22 +75,42 @@ describe("uprightAlong", () => {
   // The browser interpolates between steps linearly, but the inverse of a
   // linear ease is not linear. A window's contents span the whole window, so
   // a small error between steps would show as their pixels stretching.
-  it("keeps a part within a thousandth of its own size between steps", () => {
-    const from = { scaleX: 0.1, scaleY: 1.5, x: 0, y: 0 };
-    const steps = uprightAlong(from);
+  it.each([
+    { scaleX: 0.1, scaleY: 1.5, x: 0, y: 0 },
+    { scaleX: 1 / 2000, scaleY: 1, x: 0, y: 0 },
+    { scaleX: 300, scaleY: 1 / 40, x: 0, y: 0 },
+  ])(
+    "keeps a part within a thousandth of its own size between steps, from %o",
+    (from) => {
+      const steps = uprightAlong(from);
 
-    for (const [index, step] of steps.slice(1).entries()) {
-      const before = steps[index];
-      if (before === undefined) {
-        throw new Error("test: a step has no step before it");
+      for (const [index, step] of steps.slice(1).entries()) {
+        const before = steps[index];
+        if (before === undefined) {
+          throw new Error("test: a step has no step before it");
+        }
+        const settled = partway(from, (before.at + step.at) / 2);
+        expect(
+          Math.abs(((before.scaleX + step.scaleX) / 2) * settled.scaleX - 1),
+        ).toBeLessThan(0.001);
+        expect(
+          Math.abs(((before.scaleY + step.scaleY) / 2) * settled.scaleY - 1),
+        ).toBeLessThan(0.001);
       }
-      const settled = partway(from, (before.at + step.at) / 2);
-      expect(
-        Math.abs(((before.scaleX + step.scaleX) / 2) * settled.scaleX - 1),
-      ).toBeLessThan(0.001);
-      expect(
-        Math.abs(((before.scaleY + step.scaleY) / 2) * settled.scaleY - 1),
-      ).toBeLessThan(0.001);
-    }
+    },
+  );
+
+  // Each step is a keyframe of each part of each window that settles, so
+  // thousands freeze the desktop.
+  it("takes few steps from a box squeezed to a pixel", () => {
+    const squeezed = { scaleX: 1 / 4000, scaleY: 1 / 2000, x: 0, y: 0 };
+
+    expect(uprightAlong(squeezed).length).toBeLessThan(200);
+  });
+
+  it("takes one step for a box that only moved", () => {
+    const moved = { scaleX: 1, scaleY: 1, x: 90, y: 0 };
+
+    expect(uprightAlong(moved).map(({ at }) => at)).toStrictEqual([0, 1]);
   });
 });
