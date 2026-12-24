@@ -72,10 +72,17 @@ fn a_window_is_its_processs_accessible_window_with_its_title() {
 #[test]
 fn a_window_that_is_not_one_accessible_window_says_which_there_are() {
     let mut bus = editor();
-    let why = window(&mut bus, 4242, "draft.txt").unwrap_err();
+    let why = String::from(window(&mut bus, 4242, "draft.txt").unwrap_err());
     assert!(why.contains("\"notes.txt\", \"todo.txt\""), "{why}");
-    let why = window(&mut bus, 99, "draft.txt").unwrap_err();
+    let why = String::from(window(&mut bus, 99, "draft.txt").unwrap_err());
     assert!(why.contains("accessibility"), "{why}");
+}
+
+#[test]
+fn a_window_is_found_beside_one_that_has_gone() {
+    let mut bus = editor();
+    bus.described.remove(&at(":1.7", "/w/2"));
+    assert_eq!(window(&mut bus, 4242, "notes.txt"), Ok(at(":1.7", "/w/1")));
 }
 
 #[test]
@@ -176,7 +183,7 @@ impl Accessible for Endless {
             text: None,
         })
     }
-    fn place(&mut self, _: &Element) -> Result<domicile_atspi::login::Place, String> {
+    fn place(&mut self, _: &Element) -> Result<domicile_atspi::login::Place, Unreadable> {
         unreachable!("only its outline is read")
     }
     fn act(&mut self, _: &Element, _: &Act) -> Result<(), String> {

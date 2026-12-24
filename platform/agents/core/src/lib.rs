@@ -69,7 +69,8 @@ pub fn path(domicile_state: Option<PathBuf>) -> Option<PathBuf> {
 
 /// Whether apps build accessibility trees: AT-SPI's `IsEnabled`, which Qt,
 /// Firefox and others wait on before they expose anything. The door turns it
-/// on while an agent is in, so the agent can read those apps as text.
+/// on while an agent is in, so the agent can read those apps as text, and for
+/// good once a login form needs it ([`Door::keep_accessible`]).
 pub struct Accessibility {
     pub enabled: Box<dyn Fn() -> bool + Send + Sync>,
     pub enable: Box<dyn Fn(bool) + Send + Sync>,
@@ -92,7 +93,8 @@ pub struct Door {
     /// Sessions full control let in without asking: a stop that ends it
     /// stops them too, since the user never let them in.
     unasked: Mutex<HashSet<u32>>,
-    /// Apps' accessibility trees, on while any agent is in.
+    /// Apps' accessibility trees, on while any agent is in, or for good once
+    /// kept on.
     accessibility: Switch,
     /// Whether scripts come in to drive pages over DevTools: the config's
     /// `agents.debugging`.
@@ -284,6 +286,13 @@ impl Door {
             }
         }
         Ok(let_in)
+    }
+
+    /// Turns apps' accessibility trees on until the desktop ends, agents in
+    /// or not. Answers whether they were off, so apps are only now building
+    /// theirs.
+    pub fn keep_accessible(&self) -> bool {
+        self.accessibility.keep()
     }
 
     /// The agents in now, and those remembered.
@@ -970,14 +979,28 @@ mod tests {
         assert_eq!(desk.switched.recv_timeout(SOON), Ok(false));
     }
 
-    #[test]
-    fn accessibility_the_user_turned_on_stays_on_after_the_agents() {
-        let desk = desk_accessible(None, PATIENCE, &Arc::new(AtomicBool::new(true)));
+    /// Lets an agent in and out of `desk`, which leaves accessibility alone.
+    fn stays_as_it_is_after_an_agent(desk: Desk) {
         let (let_in, _) = let_in_answering(&desk, vec![], |_| allow(AgentReach::Desk));
         drop(let_in.expect("let in").lease);
         // The door is done switching once it is gone.
         drop(desk.door);
         assert_eq!(desk.switched.iter().next(), None);
+    }
+
+    #[test]
+    fn accessibility_the_user_turned_on_stays_on_after_the_agents() {
+        let desk = desk_accessible(None, PATIENCE, &Arc::new(AtomicBool::new(true)));
+        stays_as_it_is_after_an_agent(desk);
+    }
+
+    #[test]
+    fn accessibility_kept_on_stays_on_after_the_agents() {
+        let desk = desk(None, PATIENCE);
+        assert!(desk.door.keep_accessible(), "it was off");
+        assert_eq!(desk.switched.try_recv(), Ok(true), "on once it answers");
+        assert!(!desk.door.keep_accessible(), "it is on already");
+        stays_as_it_is_after_an_agent(desk);
     }
 
     #[test]

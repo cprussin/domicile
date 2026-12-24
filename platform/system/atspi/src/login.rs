@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use crate::{act_on, state, Accessible, Act, Element, MOST, PASSWORD_ROLE};
+use crate::{act_on, state, Accessible, Act, Element, Unreadable, MOST, PASSWORD_ROLE};
 
 /// Where an element is in its window, in logical pixels from its top left.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -74,7 +74,7 @@ fn collect(
     element: &Element,
     fields: &mut Vec<Field>,
     seen: &mut HashSet<Element>,
-) -> Result<(), String> {
+) -> Result<(), Unreadable> {
     // An app whose tree loops back on itself would never end.
     if seen.len() >= MOST || !seen.insert(element.clone()) {
         return Ok(());
@@ -95,7 +95,12 @@ fn collect(
         });
     }
     for child in bus.children(element)? {
-        collect(bus, &child, fields, seen)?;
+        match collect(bus, &child, fields, seen) {
+            // Gone since it was listed, as a closed tooltip is, or its app
+            // can't answer for it. The form may be beside it.
+            Ok(()) | Err(Unreadable::Element(_)) => {}
+            Err(why) => return Err(why),
+        }
     }
     Ok(())
 }

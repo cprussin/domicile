@@ -43,7 +43,8 @@ The user guide's [Agents](use/AGENTS.md) page is the short version of this.
    `IsEnabled`), so Qt, Firefox and similar apps can be read as text. It goes
    back off when the last agent leaves, unless it was on before, or when the
    desktop next starts if it ended with an agent in. An app started before may
-   need a restart.
+   need a restart. Filling in a login in an app that waits for it turns it on
+   too, until the desktop next starts.
 
 Agents are refused while the desktop is locked.
 
