@@ -192,7 +192,7 @@ button, and their controls in one panel, each labeled in words.
 - **The panel**, a `Drilldown` in a popover:
   - Tiles (`QuickTile`): Wi-Fi, Wired (with a cable in, or without Wi-Fi)
     and Bluetooth. Each icon is lit in the accent color while connected. A
-    press opens the tile's details.
+    press opens the tile's details. Back or Escape leaves them.
   - Toggles (`QuickToggle`): Keep awake, Night light, Dark mode.
   - The brightness slider, and the volume slider with an arrow to the mixer.
   - The battery in words, such as `Battery 78%, about 3 h 20 min left`. Red
