@@ -1,6 +1,7 @@
 # Logins
 
-How Meta+P (`fill-login`) fills the focused window's login. For users:
+How the password manager's own keys, and `fill-login`, fill the focused window's
+login. For users:
 [Passwords](/docs/use/PASSWORDS.md).
 
 - **A browser window:** runs the password manager's own fill command on the
@@ -11,6 +12,17 @@ How Meta+P (`fill-login`) fills the focused window's login. For users:
     their page. See [Logins](/docs/SHELL-BROWSER-WINDOWS.md#logins).
   - The copy's address is `https://<app id, with hyphens>.domicile-app/`, or the
     site the engine loaded the form from.
+
+## Keys
+
+- **Whose:** the keys bound to the manager's fill command, such as Bitwarden's
+  Ctrl+Shift+L, or to the command that opens it when that is all it has, such as
+  1Password's Ctrl+Shift+X. They follow what the user sets in Settings.
+- **In an app:** `useLoginKeys` grabs them while the app has the keyboard, so the
+  app doesn't get them.
+- **In a browser window, and in the panel:** nothing is grabbed. The engine runs
+  the manager's command on the page.
+- **Two managers:** each has its own keys. The first has any they share.
 
 ## Two tries
 
@@ -23,7 +35,7 @@ How Meta+P (`fill-login`) fills the focused window's login. For users:
 
 ## Safety
 
-- Nothing is asked for or filled without the shortcut.
+- Nothing is asked for or filled without the keys or the command.
 - The panel names the app. An address is a real site's only when the engine says
   it loaded that site.
 - An app with no app id gets no login, since any app could share its address.

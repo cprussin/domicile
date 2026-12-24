@@ -47,6 +47,7 @@ import { LockBar } from "@domicile-desktop/manganese-lock/LockBar";
 import { useLocked } from "@domicile-desktop/manganese-lock/useLocked";
 import { FillLogin } from "@domicile-desktop/manganese-logins/FillLogin";
 import { LoginNotices } from "@domicile-desktop/manganese-logins/LoginNotices";
+import { useLoginKeys } from "@domicile-desktop/manganese-logins/useLoginKeys";
 import { useLogins } from "@domicile-desktop/manganese-logins/useLogins";
 import type { Inbox } from "@domicile-desktop/manganese-notifications/inbox";
 import { MailPicker } from "@domicile-desktop/manganese-notifications/MailPicker";
@@ -550,9 +551,11 @@ export const Desktop = ({
     { reducedMotion, switchedOn: shellOptions.effects.windows },
     pixelRatio,
   );
-  // Meta+P fills the focused window's login from the password manager.
+  const activeWindow = windows.windows.find(
+    ({ id }) => id === windows.activeId,
+  );
   const logins = useLogins(domicile, {
-    active: windows.windows.find(({ id }) => id === windows.activeId),
+    active: activeWindow,
     locked: lock.locked,
   });
   const { toggle: toggleLogin } = logins;
@@ -791,6 +794,7 @@ export const Desktop = ({
     overlays.held ||
     lock.locked;
   useDictationFocus(dictation, behindPanel ? undefined : windows.activeId);
+  useLoginKeys(domicile, logins, { active: activeWindow, behindPanel });
 
   // The panels' callbacks and the lock screen's bar, memoized so a panel
   // redraws only when what it shows changes.

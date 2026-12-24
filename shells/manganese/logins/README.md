@@ -1,12 +1,13 @@
 # @domicile-desktop/manganese-logins
 
-Fills an app's login from the user's password manager extension, for
-manganese's Meta+P.
+Fills an app's login from the user's password manager extension, on the
+manager's own keys.
 
 ## Exports
 
 - `@domicile-desktop/manganese-logins/FillLogin`
 - `@domicile-desktop/manganese-logins/LoginNotices`
+- `@domicile-desktop/manganese-logins/useLoginKeys`
 - `@domicile-desktop/manganese-logins/useLogins`
 
 ## More

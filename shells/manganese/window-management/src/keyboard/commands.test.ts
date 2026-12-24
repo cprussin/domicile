@@ -139,8 +139,8 @@ describe("manganese's default keys", () => {
     ]);
   });
 
-  it("fill a login on Meta+p", () => {
-    expect(DEFAULT_KEYBINDINGS["Meta+p"]).toEqual(fillLogin());
+  it("leave filling a login to the password manager's own keys", () => {
+    expect(Object.values(DEFAULT_KEYBINDINGS)).not.toContainEqual(fillLogin());
     expect(fillLogin()).toEqual({
       args: ["fill-login"],
       kind: KeyActionKind.SendShell,

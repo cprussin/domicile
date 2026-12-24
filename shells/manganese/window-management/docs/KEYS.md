@@ -31,7 +31,6 @@ replaces them.
 | `pinch:3:outward` | Toggle the launcher, closing the overview. |
 | Meta+Shift+V | Toggle the clipboard history. |
 | Meta+Shift+Space | Open the copied URL, or search Google for the copied text. Private from a private window. |
-| Meta+P | `fill-login`: fill the focused window's login from your password manager. |
 | Meta+Return | `terminal`: open the config's terminal. Nothing without one. |
 | Meta+Shift+Return | Lock. Does nothing if the config has no `lock`. |
 | Meta+M, held | Dictate: the microphone is on while it is held, and what you said is typed into the focused window once you let go. Escape throws it away. |
@@ -97,7 +96,7 @@ Manganese-only commands:
 | `notifications` | Toggle the notification drawer, on the screen with the keyboard. Unbound by default. |
 | `notifications clear` | Clear every notification, as the drawer's "Clear all" does. Unbound by default. |
 | `idle-inhibitor` | Toggle keeping the screens on, as quick settings' **Keep awake** does. Unbound by default. |
-| `fill-login` | Fill the focused window's login from your password manager, or call it off. See [Logins](/shells/manganese/logins/docs/LOGINS.md). |
+| `fill-login` | Fill the focused window's login from your password manager, or call it off. Unbound by default: the manager's own keys do it. See [Logins](/shells/manganese/logins/docs/LOGINS.md). |
 | `night-light` | Toggle the night light, as quick settings' **Night light** does. Unbound by default. |
 | `virtual-monitor add [<width>x<height>]` | Add a monitor with no connector, 1920x1080 by default, which the desk extends onto. Lasts until removed or the shell reloads. Unbound by default. |
 | `virtual-monitor remove` | Remove the newest virtual monitor `virtual-monitor add` added. Unbound by default. |

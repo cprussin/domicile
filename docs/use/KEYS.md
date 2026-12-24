@@ -50,7 +50,7 @@ or Super key).
 | Meta+M, held | [Dictation](DICTATION.md): talk, and let go to have it typed |
 | Meta+Shift+V | [Clipboard history](CLIPBOARD.md) |
 | Meta+Shift+Space | Open the copied address, or search for the copied text |
-| Meta+P | [Fill in a login](PASSWORDS.md) from your password manager |
+| Your password manager's own, such as Ctrl+Shift+L for Bitwarden | [Fill in a login](PASSWORDS.md), in an app or a web page |
 | Meta+Shift+Return | Lock |
 | Print | [Screenshot](SCREENSHOTS.md) |
 | Volume, mute and brightness keys | Step the level, shown in a small notice |

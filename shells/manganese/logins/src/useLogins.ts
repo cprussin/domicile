@@ -13,7 +13,7 @@ import { useCallback, useState } from "react";
 import type { FoundLogin } from "./find-login";
 import { findLogin } from "./find-login";
 import type { PasswordManager } from "./password-manager";
-import { passwordManagerOf } from "./password-manager";
+import { passwordManagersOf } from "./password-manager";
 
 /** The app a login is for, as the panel shows it. */
 export type LoginApp = { name: string; icon: string | undefined };
@@ -60,8 +60,11 @@ export type Logins = {
   leaveToUser: () => void;
   /** Says what became of each. */
   notices: ToastManager;
-  /** Fills the active window's login, or calls off the one being asked for. */
-  toggle: () => void;
+  /**
+   * Fills the active window's login from `manager`, or else the first there is.
+   * Calls off the one being asked for, if any.
+   */
+  toggle: (manager?: PasswordManager) => void;
 };
 
 /** How long a notice stays, in milliseconds. */
@@ -113,33 +116,37 @@ export const useLogins = (
     [asking, notices],
   );
 
-  const toggle = useCallback(() => {
-    if (asking !== undefined) {
-      setAsking(undefined);
-    } else if (active !== undefined && !locked) {
-      const manager = passwordManagerOf(domicile.extensions.commands);
-      if (active.kind === WindowKind.Browser && !active.isApp) {
-        if (manager === undefined) {
-          notify(notices, NO_MANAGER);
+  const toggle = useCallback(
+    (pressed?: PasswordManager) => {
+      if (asking !== undefined) {
+        setAsking(undefined);
+      } else if (active !== undefined && !locked) {
+        const manager =
+          pressed ?? passwordManagersOf(domicile.extensions.commands).at(0);
+        if (active.kind === WindowKind.Browser && !active.isApp) {
+          if (manager === undefined) {
+            notify(notices, NO_MANAGER);
+          } else {
+            domicile.extensions.runCommand(manager.id, manager.command);
+          }
         } else {
-          domicile.extensions.runCommand(manager.id, manager.command);
+          askFor(domicile, active, manager)
+            .then(({ app, asked }) => {
+              if (asked === undefined) {
+                notify(notices, noForm(app.name));
+              } else {
+                setAsking(asked);
+              }
+            })
+            .catch((error: unknown) => {
+              log.error("could not look for a login form:", error);
+              notify(notices, noForm(active.title));
+            });
         }
-      } else {
-        askFor(domicile, active, manager)
-          .then(({ app, asked }) => {
-            if (asked === undefined) {
-              notify(notices, noForm(app.name));
-            } else {
-              setAsking(asked);
-            }
-          })
-          .catch((error: unknown) => {
-            log.error("could not look for a login form:", error);
-            notify(notices, noForm(active.title));
-          });
       }
-    }
-  }, [active, asking, domicile, locked, notices]);
+    },
+    [active, asking, domicile, locked, notices],
+  );
 
   return { asking, cancel, fill, leaveToUser, notices, toggle };
 };

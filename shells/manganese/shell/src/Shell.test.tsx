@@ -27,6 +27,7 @@ import type { TabRailControls } from "@domicile-desktop/manganese-window-managem
 import { GrabCursor } from "@domicile-desktop/manganese-window-management/useGrabCursor";
 import { movingStyles } from "@domicile-desktop/manganese-window-management/window-styles";
 import { APP_TAG_NAME } from "@domicile-desktop/sdk/app-element";
+import { acceleratorOf } from "@domicile-desktop/sdk/app-menu";
 import { AppReuse } from "@domicile-desktop/sdk/desktop/browser";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { Display } from "@domicile-desktop/sdk/desktop/displays";
@@ -479,7 +480,6 @@ const MANGANESE_KEYS: ShellKeybindings = {
       line(keysym, true, `send-shell move ${way}`),
     ),
     line("v", true, "send-shell clipboard"),
-    line("p", false, "send-shell fill-login"),
     line("o", false, "send-shell overview"),
     ["pinch:4:inward", KeyAction.SendShell(["overview", "show"])],
     ["pinch:4:outward", KeyAction.SendShell(["overview", "hide"])],
@@ -1505,10 +1505,32 @@ describe("Shell", () => {
     it("asks the focused app for its form, and says when it has none", async () => {
       await renderShell();
       clientAppears("one", "Puzzle");
-
+      act(() => {
+        domicile.fake.set({
+          extensions: {
+            commands: [
+              {
+                commands: [
+                  {
+                    description: "",
+                    global: false,
+                    keys: acceleratorOf("Ctrl+Shift+L"),
+                    name: "autofill_login",
+                  },
+                ],
+                id: "nngceckbapebfimnlniiiahkandclblb",
+                name: "Bitwarden",
+                profile: "Default",
+              },
+            ],
+          },
+        });
+      });
       domicile.fake.answer("windows.loginForm", () => Ok(None()));
 
-      press("p");
+      act(() => {
+        domicile.fake.press("Ctrl+Shift+l");
+      });
 
       expect(await screen.findByText("No login fields here")).toBeVisible();
       expect(domicile.calls).toContainEqual(["windows.loginForm", "one"]);

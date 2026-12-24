@@ -30,7 +30,12 @@ const ASKED = {
   window: "app:7",
 };
 
-const MANAGER = { command: "autofill_login", counts: true, id: "bitwarden" };
+const MANAGER = {
+  chord: undefined,
+  command: "autofill_login",
+  counts: true,
+  id: "bitwarden",
+};
 
 const show = (asking: Asking | undefined, fake = new FakeDesktop()) => {
   const calls = {
