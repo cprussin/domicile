@@ -107,6 +107,8 @@ export const Shell = runManganese({
 ```
 
 - Each bookmark has one `http` or `https` URL. Other schemes are rejected.
+- Typing finds a bookmark by its name, or by its URL's host and path. What
+  follows a `?` or `#`, such as `authuser=me@home.example`, does not count.
 - A bookmark's `profile`, such as `"work"`, opens it in that browser profile
   ([BROWSER-PROFILES.md](architecture/BROWSER-PROFILES.md)). Without one, it
   opens in the profile its site opens in. Its preview loads in the same
