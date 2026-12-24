@@ -130,7 +130,7 @@ export const PrivacyPage = ({ editor, host, onPage, report, title }: Props) => {
               ) {
                 // As a switch's change does, below.
                 set(
-                  ["browser"],
+                  ["browser", "profiles"],
                   asWritten(
                     withProfileChanged(browser, id, {
                       protections: {
@@ -138,7 +138,7 @@ export const PrivacyPage = ({ editor, host, onPage, report, title }: Props) => {
                         block_ads_and_trackers: ads,
                       },
                     }),
-                  ),
+                  ).profiles,
                 );
               } else {
                 const fallback = adBlockingOf({
@@ -177,12 +177,12 @@ export const PrivacyPage = ({ editor, host, onPage, report, title }: Props) => {
                 // The file has no such profile, only the default ones: it
                 // gets them all, as it would on the Profiles page.
                 set(
-                  ["browser"],
+                  ["browser", "profiles"],
                   asWritten(
                     withProfileChanged(browser, id, {
                       protections: { ...profile.protections, [key]: on },
                     }),
-                  ),
+                  ).profiles,
                 );
               } else {
                 set(

@@ -33,7 +33,16 @@ type PageInfo = {
 
 export const PAGES: Readonly<Record<PageId, PageInfo>> = {
   [PageId.Appearance]: {
-    sections: [["theme"]],
+    // The pointer's part of `theme` is on Touchpad & mouse.
+    sections: [
+      ["theme", "mode"],
+      ["theme", "accent_color"],
+      ["theme", "contrast"],
+      ["theme", "icon_theme"],
+      ["theme", "font_name"],
+      ["theme", "monospace_font_name"],
+      ["theme", "reduced_motion"],
+    ],
     title: "Appearance",
     words: "look theme style",
   },

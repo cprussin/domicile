@@ -330,6 +330,14 @@ fn media_devices_are_the_desktops() {
 fn themes_are_those_installed() {
     let icons = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(icons.path().join("Bibata/cursors")).unwrap();
+    // Where the engine draws a cursor theme from, and nothing looks for icons.
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(home.path().join("Volantes/cursors")).unwrap();
+    std::fs::write(
+        home.path().join("Volantes/index.theme"),
+        "[Icon Theme]\nName=Volantes\nDirectories=16x16/apps\n",
+    )
+    .unwrap();
     std::fs::create_dir(icons.path().join("Papirus")).unwrap();
     std::fs::write(
         icons.path().join("Papirus/index.theme"),
@@ -338,6 +346,7 @@ fn themes_are_those_installed() {
     .unwrap();
     let host = Fake {
         icon_dirs: vec![icons.path().to_path_buf()],
+        cursor_dirs: vec![icons.path().to_path_buf(), home.path().to_path_buf()],
         ..a_host(FILES.clone())
     };
     assert_eq!(
@@ -346,7 +355,10 @@ fn themes_are_those_installed() {
             "id": 9,
             "type": "themes",
             "icons": [{"name": "Papirus", "title": "Papirus icons"}],
-            "cursors": [{"name": "Bibata", "title": "Bibata"}],
+            "cursors": [
+                {"name": "Bibata", "title": "Bibata"},
+                {"name": "Volantes", "title": "Volantes"},
+            ],
         })
     );
 }
@@ -978,6 +990,23 @@ fn the_app_reads_again_when_temporary_changes_change_after_the_first() {
     assert_eq!(told, [false, false, false, true]);
 }
 
+#[test]
+fn the_app_reads_again_when_the_displays_change_after_the_first() {
+    let displays = || HostMessage::DisplayList { displays: vec![] };
+    let mut rereads = Rereads::default();
+    let told =
+        [overrides(), displays(), status(false), displays()].map(|message| rereads.on(&message));
+    assert_eq!(told, [false, false, false, true]);
+}
+
+#[test]
+fn the_app_reads_again_each_time_the_desktop_has_taken_the_config_up() {
+    // The first is the count as it stands, which the app has read since.
+    let mut rereads = Rereads::default();
+    let told = [4, 5, 6].map(|times| rereads.on(&HostMessage::ConfigTakenUp { times }));
+    assert_eq!(told, [false, true, true]);
+}
+
 fn overrides() -> HostMessage {
     HostMessage::ConfigOverrides {
         overrides: vec![],
@@ -1026,6 +1055,7 @@ struct Fake {
     downloads: Option<PathBuf>,
     icon_dirs: Vec<PathBuf>,
     system_keyboard: Option<SystemKeyboard>,
+    cursor_dirs: Vec<PathBuf>,
     opened: RefCell<Vec<PathBuf>>,
 }
 
@@ -1046,6 +1076,7 @@ impl Fake {
             downloads: None,
             icon_dirs: Vec::new(),
             system_keyboard: None,
+            cursor_dirs: Vec::new(),
             opened: RefCell::new(Vec::new()),
         }
     }
@@ -1267,6 +1298,7 @@ impl Fake {
                 downloads: self.downloads.as_deref(),
                 icon_dirs: &self.icon_dirs,
                 system_keyboard: &|| self.system_keyboard.clone(),
+                cursor_dirs: &self.cursor_dirs,
                 open: &|folder| {
                     self.opened.borrow_mut().push(folder.to_path_buf());
                     Ok(())

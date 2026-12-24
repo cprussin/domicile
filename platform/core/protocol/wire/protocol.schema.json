@@ -5134,6 +5134,25 @@
           ]
         },
         {
+          "description": "How many times the desktop has taken up a changed config, sent to\n[`WatchTopic::ConfigTakenUp`]'s watchers after every chrome has been\nsent what the change made.",
+          "type": "object",
+          "properties": {
+            "times": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "config_taken_up"
+            }
+          },
+          "required": [
+            "type",
+            "times"
+          ]
+        },
+        {
           "description": "Answers [`ChromeMessage::SetLogLevels`] on the asking connection only:\nwhy they were not set, or nothing.",
           "type": "object",
           "properties": {
@@ -10871,6 +10890,11 @@
           "description": "[`HostMessage::ConfigOverrides`], for the Settings app to show a\ntemporary change another chrome made.",
           "type": "string",
           "const": "config-overrides"
+        },
+        {
+          "description": "[`HostMessage::ConfigTakenUp`], for the Settings app to list again what\nthe engine makes of the config.",
+          "type": "string",
+          "const": "config-taken-up"
         }
       ]
     },

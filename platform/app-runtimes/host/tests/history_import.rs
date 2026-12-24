@@ -1,7 +1,8 @@
 //! Imports made-up browser profiles.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 use domicile_app_host::{answer, event_message, Host, ImportPlaces};
@@ -21,6 +22,7 @@ fn a_profile_is_listed_with_its_last_import() {
         json!({
             "id": 1,
             "type": "import_sources",
+            "imported": !last_import.is_null(),
             "sources": [{
                 "id": "google-chrome/Default",
                 "from": "Google Chrome",
@@ -132,6 +134,40 @@ fn an_import_the_engine_refused_starts_over_next_time() {
 }
 
 #[test]
+fn an_import_cut_short_may_have_imported_something() {
+    let desk = Desk::new();
+    let long = format!("https://a.example/{}", "x".repeat(4000));
+    for minutes in (1..=40).rev() {
+        desk.visit(&long, minutes);
+    }
+    let desk = Desk {
+        takes: Cell::new(1),
+        ..desk
+    };
+    assert_eq!(desk.import()["type"], "refused");
+    assert_eq!(desk.sent.borrow().len(), 1);
+
+    let found = desk.ask("import_sources");
+    assert_eq!(found["imported"], true, "{found}");
+    assert_eq!(found["sources"][0]["last_import"], Value::Null);
+
+    desk.ask("remove_imported_history");
+    assert_eq!(desk.ask("import_sources")["imported"], false);
+}
+
+#[test]
+fn what_a_browser_since_deleted_gave_is_still_imported() {
+    let desk = Desk::new();
+    desk.visit("https://a.example/", 1);
+    desk.import();
+    std::fs::remove_dir_all(desk.root.path().join(".config/google-chrome")).unwrap();
+    assert_eq!(
+        desk.ask("import_sources"),
+        json!({"id": 1, "type": "import_sources", "imported": true, "sources": []})
+    );
+}
+
+#[test]
 fn removing_what_was_imported_lets_it_be_imported_again() {
     let desk = Desk::new();
     desk.visit("https://a.example/", 1);
@@ -167,10 +203,12 @@ fn without_a_home_there_is_nothing_to_import() {
 
 /// A computer with a Chrome profile, and an engine that keeps what it is sent.
 struct Desk {
-    _root: tempfile::TempDir,
+    root: tempfile::TempDir,
     profile: Connection,
     places: Option<ImportPlaces>,
     refuse: bool,
+    /// How many more requests' visits the engine takes.
+    takes: Cell<usize>,
     sent: RefCell<Vec<Vec<ImportedVisit>>>,
     told: RefCell<Vec<Value>>,
 }
@@ -198,10 +236,12 @@ impl Desk {
                 home: root.path().to_path_buf(),
                 cache: root.path().join(".cache/domicile"),
                 record: state(root.path()),
+                changing: Mutex::new(()),
             }),
-            _root: root,
+            root,
             profile,
             refuse: false,
+            takes: Cell::new(usize::MAX),
             sent: RefCell::default(),
             told: RefCell::default(),
         }
@@ -259,7 +299,13 @@ impl Desk {
                         _ if self.refuse => Response::Refused {
                             why: "no history".to_string(),
                         },
+                        Request::ImportVisits { .. } if self.takes.get() == 0 => {
+                            Response::Refused {
+                                why: "the disk is full".to_string(),
+                            }
+                        }
                         Request::ImportVisits { visits } => {
+                            self.takes.set(self.takes.get() - 1);
                             self.sent.borrow_mut().push(visits.clone());
                             Response::ImportedVisits {
                                 added: u32::try_from(visits.len()).unwrap(),
@@ -287,6 +333,7 @@ impl Desk {
                 downloads: None,
                 icon_dirs: &[],
                 system_keyboard: &|| None,
+                cursor_dirs: &[],
                 open: &|_| panic!("an import opens nothing"),
             },
         )

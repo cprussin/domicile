@@ -533,6 +533,7 @@ export const appReplySchema = z.union([
     type: z.literal("deleted"),
   }),
   z.object({
+    imported: z.boolean(),
     sources: z.array(importSourceSchema),
     type: z.literal("import_sources"),
   }),

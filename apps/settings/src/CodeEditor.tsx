@@ -53,7 +53,11 @@ export const CodeEditor = ({ draft, file, onDraft, onSave }: Props) => {
   }, [selection]);
 
   const change = (next: string) => {
-    onDraft({ base: draft?.base ?? file.text, text: next });
+    const base = draft?.base ?? file.text;
+    // Undone, it is no edit, unless the file moved on: a save under way did.
+    onDraft(
+      next === base && base === file.text ? undefined : { base, text: next },
+    );
   };
 
   const apply = (edit: Edit) => {

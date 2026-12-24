@@ -86,15 +86,16 @@ export const App = ({ browser, now = Date.now }: Props) => {
   const scroller = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
-  const { entries, failure, leaving, loadMore, remove, settle } = history;
+  const { entries, failure, leaving, loaded, loadMore, remove, settle } =
+    history;
   const days = useMemo(() => groupByDay(entries), [entries]);
   const order = useMemo(() => entries.map((entry) => entry.id), [entries]);
   // The rows of every site, last seen, so picking one keeps the others offered.
   const [everySite, setEverySite] = useState(entries);
   if (
-    filter.site === undefined &&
-    everySite !== entries &&
-    (entries.length > 0 || !history.loading)
+    loaded !== undefined &&
+    loaded.site === undefined &&
+    everySite !== entries
   ) {
     setEverySite(entries);
   }

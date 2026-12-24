@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::Instant;
 
 use tracing::{debug, error, warn};
@@ -156,6 +157,12 @@ impl DomicileCompositor {
         // advertised against the settled outputs. Always runs: even a failed
         // profile may come with keyboard changes.
         self.adopt_the_rest_of_the_config(&restated);
+        // Counted by the writer, so a watcher that then asks the engine finds
+        // it was sent the change first.
+        let hub = Arc::clone(&self.hub);
+        self.hub.outbound.telling(Box::new(move || {
+            hub.config_taken_up.fetch_add(1, Ordering::Relaxed);
+        }));
     }
 
     /// Apply everything in a reloaded config except the display list.
