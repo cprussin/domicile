@@ -35,9 +35,11 @@ import { foundIn, keyWith, listOf } from "./found-files";
 import { importGraph, mergedGraph } from "./graph";
 import {
   installedName,
+  noModule,
   originsOf,
   packageProject,
   prebuiltOf,
+  unpublished,
 } from "./package";
 import { line, Step } from "./progress";
 import type { Manifest } from "./project";
@@ -336,6 +338,15 @@ const evaluateConfig = async (
   }
 };
 
+/** The entry of the package `name` installed in `project`. */
+const entryOf = (name: string, project: string): string => {
+  try {
+    return Bun.resolveSync(name, project);
+  } catch (cause) {
+    throw new Error(noModule(name), { cause });
+  }
+};
+
 /**
  * Install `spec` into its own project, then use its prebuilt module or build
  * its entry.
@@ -359,9 +370,12 @@ const buildPackage = async (
     readFile(path.join(installed, "package.json")) ?? "{}",
   );
   if (prebuilt === undefined) {
-    await build(Bun.resolveSync(name, project), domicile, cache, project);
+    await build(entryOf(name, project), domicile, cache, project);
   } else {
     const module = path.join(installed, prebuilt);
+    if (readFile(module) === undefined) {
+      throw new Error(unpublished(name, prebuilt));
+    }
     say(
       Step.Built({
         cached: true,

@@ -2,9 +2,11 @@ import { describe, expect, it } from "bun:test";
 
 import {
   installedName,
+  noModule,
   originsOf,
   packageProject,
   prebuiltOf,
+  unpublished,
 } from "./package";
 
 describe("packageProject", () => {
@@ -46,5 +48,19 @@ describe("originsOf", () => {
     ).toEqual(["https://api.example.com"]);
     expect(originsOf('{"domicile":{"shell":"dist/shell.js"}}')).toEqual([]);
     expect(originsOf("{}")).toEqual([]);
+  });
+});
+
+describe("a package that can't be a shell", () => {
+  it("says which file its `domicile.shell` names and does not have", () => {
+    expect(unpublished("my-shell", "dist/shell.js")).toBe(
+      `my-shell's package.json names dist/shell.js as its shell, and the package has no such file. Its author needs to build it before publishing, and list it in "files" if git ignores it.`,
+    );
+  });
+
+  it("says what to add when no module is found", () => {
+    expect(noModule("my-shell")).toBe(
+      `my-shell has no module to start: its package.json names none, or one the package does not have. Its author needs "domicile": { "shell": "dist/shell.js" } in it for a built one, or "exports" for an entry Domicile builds.`,
+    );
   });
 });
