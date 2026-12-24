@@ -34,6 +34,8 @@ kept() { # what, tag
 #   $GH/release-tags       the `release-*` refs
 #   $GH/pulls              open pull requests' head commits
 #   $GH/pin-<ref>          both engine-*.nix files at <ref>, `/` as `_`
+#   $GH/old-pin-<ref>      the same, where the engine was before it moved
+#   $GH/unreachable        when there, reading any pin fails, but not as a 404
 GH="$WORK/gh"
 mkdir -p "$WORK/bin" "$GH"
 cat >"$WORK/bin/gh" <<'FAKE'
@@ -46,8 +48,14 @@ case "$*" in
   (*"/contents/"*)
     ref="${url##*ref=}"
     ref="${ref//\//_}"
-    [ -f "$GH/pin-$ref" ] || { echo "no file at $ref" >&2; exit 1; }
-    cat "$GH/pin-$ref"
+    [ ! -e "$GH/unreachable" ] || { echo "gh: Bad Gateway (HTTP 502)" >&2; exit 1; }
+    case "$url" in
+      (*"/contents/platform/core/engine/engine-"*) file="$GH/pin-$ref" ;;
+      (*"/contents/packages/domicile-engine/engine-"*) file="$GH/old-pin-$ref" ;;
+      (*) echo "unexpected: gh $*" >&2; exit 1 ;;
+    esac
+    [ -f "$file" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+    cat "$file"
     ;;
   (*"/releases?"*) cat "$GH/releases" ;;
   (*) echo "unexpected: gh $*" >&2; exit 1 ;;
@@ -121,6 +129,25 @@ for id in draft-a draft-b; do
 done
 grep -q "tags/engine-s-draft" "$WORK/log" &&
   fail "no tag is deleted for a draft" "$(cat "$WORK/log")" || ok "no tag is deleted for a draft"
+
+echo "a release from before the engine's directory moved keeps its engine"
+REPO=cprussin/domicile-builds
+OLD_TAG=release-20261110-000000
+mv "$GH/pin-refs_tags_$OLD_TAG" "$GH/old-pin-refs_tags_$OLD_TAG"
+sed -i "s|cprussin/domicile/releases|$REPO/releases|" "$GH"/pin-* "$GH"/old-pin-*
+if out="$(prune "$REPO" 7)"; then ok "the prune succeeds"; else fail "the prune succeeds" "$out"; fi
+kept "the engine it pins is kept" engine-official-s-release
+deleted "an old unpinned engine is deleted" engine-s-old
+
+echo "a failure other than a missing file stops the prune"
+touch "$GH/unreachable"
+if out="$(prune "$REPO" 0)"; then
+  fail "the prune fails" "it succeeded: $out"
+else
+  ok "the prune fails"
+fi
+[ ! -s "$WORK/log" ] && ok "and deletes nothing" || fail "and deletes nothing" "$(cat "$WORK/log")"
+rm "$GH/unreachable"
 
 echo "a pin that cannot be read stops the prune before it deletes anything"
 rm "$GH/pin-stable"
