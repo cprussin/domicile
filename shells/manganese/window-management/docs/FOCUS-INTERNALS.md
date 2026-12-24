@@ -36,6 +36,8 @@ How manganese implements the focus behavior in
   base-ui would focus an element focused before some earlier panel, which can
   be another screen's `<webview>`, and that reads as a click in it.
   `useReclaimFocus` refocuses the focused window instead.
+- A press on the bar, and a panel opened from it, leave focus on nothing the
+  same way (`TopBar`, `PopoverReturnsFocus`).
 - The engine reports a `<webview>` whose guest has focus as
   `document.activeElement` (patch
   `0011-domicile-let-a-guest-s-focus-reach-the-element-it-ha.patch`).
