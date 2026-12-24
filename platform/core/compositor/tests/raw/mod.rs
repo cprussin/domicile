@@ -60,6 +60,9 @@ struct Heard {
     subcompositor: Option<wl_subcompositor::WlSubcompositor>,
     shm: Option<wl_shm::WlShm>,
     seat: Option<wl_seat::WlSeat>,
+    /// The pointer, and the serial of its last enter.
+    pointer: Option<wl_pointer::WlPointer>,
+    entered: Option<u32>,
     wm_base: Option<xdg_wm_base::XdgWmBase>,
     data_control: Option<ExtDataControlManagerV1>,
     text_inputs: Option<ZwpTextInputManagerV3>,
@@ -81,9 +84,10 @@ impl Raw {
         connection.display().get_registry(&queue.handle(), ());
         let mut heard = Heard::default();
         queue.roundtrip(&mut heard).expect("globals listed");
-        if let Some(seat) = &heard.seat {
-            seat.get_pointer(&queue.handle(), ());
-        }
+        heard.pointer = heard
+            .seat
+            .as_ref()
+            .map(|seat| seat.get_pointer(&queue.handle(), ()));
         Raw {
             connection,
             queue,
@@ -234,6 +238,18 @@ impl Raw {
             .expect("wl_subcompositor")
             .get_subsurface(&surface, parent, &self.queue.handle(), ())
             .set_position(at.0, at.1);
+        surface
+    }
+
+    /// A cursor of the client's own, over the surface the pointer entered.
+    pub fn cursor(&self) -> wl_surface::WlSurface {
+        let surface = self.surface();
+        self.heard.pointer.as_ref().expect("wl_pointer").set_cursor(
+            self.heard.entered.expect("the pointer entered a surface"),
+            Some(&surface),
+            0,
+            0,
+        );
         surface
     }
 
@@ -435,12 +451,13 @@ impl Dispatch<wl_pointer::WlPointer, ()> for Heard {
         _: &QueueHandle<Self>,
     ) {
         if let wl_pointer::Event::Enter {
+            serial,
             surface,
             surface_x,
             surface_y,
-            ..
         } = event
         {
+            heard.entered = Some(serial);
             heard.said.push(format!(
                 "pointer entered {} at {surface_x}, {surface_y}",
                 surface.id()
