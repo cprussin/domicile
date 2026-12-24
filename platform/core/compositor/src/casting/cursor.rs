@@ -8,6 +8,9 @@ use domicile_casting::CursorMode;
 
 use crate::casting::shots::MOST_PIXELS_A_POINT;
 
+/// The longest side of a pointer image. The engine draws none half as large.
+const LONGEST: u32 = 1024;
+
 /// What a frame carries for the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plan {
@@ -43,17 +46,23 @@ pub struct Sprite {
 
 impl Sprite {
     /// The engine's pointer: `bgra` holds `size` premultiplied `Bgra` pixels,
-    /// rows top to bottom. `None` when it holds some other number.
+    /// rows top to bottom. `None` when it holds some other number, or is larger
+    /// than any pointer.
     pub fn from_bgra(
         size: (u32, u32),
         hotspot: (i32, i32),
         scale: f64,
         bgra: Vec<u8>,
     ) -> Option<Sprite> {
-        let fits = bgra.len() == size.0 as usize * size.1 as usize * 4;
-        (fits && scale > 0.0).then_some(Sprite {
+        let fits = size.0 <= LONGEST
+            && size.1 <= LONGEST
+            && bgra.len() == size.0 as usize * size.1 as usize * 4;
+        (fits && scale > 0.0).then(|| Sprite {
             size,
-            hotspot,
+            hotspot: (
+                hotspot.0.clamp(0, size.0 as i32),
+                hotspot.1.clamp(0, size.1 as i32),
+            ),
             scale,
             pixels: bgra,
         })
@@ -100,7 +109,9 @@ pub fn arrow() -> Sprite {
 /// [`MOST_PIXELS_A_POINT`]: a client's viewport sets a window's density.
 pub fn at_density(sprite: &Sprite, density: f64) -> Sprite {
     let density = density.clamp(1.0, MOST_PIXELS_A_POINT);
-    let mut scaled = resampled(sprite, density / sprite.scale);
+    let longest = sprite.size.0.max(sprite.size.1).max(1);
+    let most = f64::from(LONGEST) / f64::from(longest);
+    let mut scaled = resampled(sprite, (density / sprite.scale).min(most));
     scaled.scale = density;
     scaled
 }
@@ -354,6 +365,15 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_pointer_of_an_odd_scale_grows_no_larger_than_any_pointer() {
+        let odd = Sprite::from_bgra((2, 2), (i32::MIN, i32::MAX), 1e-9, sprite().pixels)
+            .expect("a sprite");
+
+        assert_eq!(odd.hotspot, (0, 2));
+        assert_eq!(at_density(&odd, 1.0).size, (1024, 1024));
+    }
+
     /// Cursor metadata has the room its consumer asked for, as WebRTC asks
     /// for 64x64.
     #[test]
@@ -379,6 +399,8 @@ mod tests {
             Some(sprite())
         );
         assert_eq!(Sprite::from_bgra((2, 2), (1, 0), 1.0, vec![0; 12]), None);
+        let huge = (1 << 31, 1 << 31);
+        assert_eq!(Sprite::from_bgra(huge, (1, 0), 1.0, vec![0; 16]), None);
         assert!(Sprite::hidden().is_hidden());
         assert!(!sprite().is_hidden());
     }
