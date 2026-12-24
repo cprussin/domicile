@@ -75,10 +75,10 @@ describe(pickedText, () => {
         "Make these match.\nThanks",
         "",
         '1. button "Sign in"',
-        "   ref 212, selector header .sign-in",
+        '   ref 212, selector "header .sign-in"',
         "   72 × 32 at 964, 17",
         "2. section",
-        "   ref 9, selector header .sign-in",
+        '   ref 9, selector "header .sign-in"',
         "   72 × 32 at 964, 17",
       ].join("\n"),
     );
@@ -99,7 +99,7 @@ describe(pickedText, () => {
       picks: [drawn(element())],
     });
     expect(text).toStartWith("From https://harborpost.example/\n");
-    expect(text).toContain("\n   selector header .sign-in\n");
+    expect(text).toContain('\n   selector "header .sign-in"\n');
     expect(text).not.toContain("212");
   });
 
@@ -110,7 +110,7 @@ describe(pickedText, () => {
         ...page,
         picks: [{ box: picked.box, drawn: false, element: picked }],
       }),
-    ).toEndWith('1. button "Sign in"\n   selector header .sign-in');
+    ).toEndWith('1. button "Sign in"\n   selector "header .sign-in"');
   });
 
   it("leaves out the selector of an element that has none", () => {
@@ -133,5 +133,24 @@ describe(pickedText, () => {
     expect(text).toContain('1. button "Say \\"hi\\" 2. fake👋');
     expect(text).toContain('👋…"\n');
     expect(text.length).toBeLessThan(500);
+  });
+
+  it("shows nothing of the page's that is invisible or endless", () => {
+    const text = pickedText({
+      ...page,
+      picks: [
+        drawn(
+          element({
+            name: "Pay\u202E\u200B now",
+            role: "",
+            selectors: [`#${"x".repeat(1900)}`, "#a\u200Bb", "main > a"],
+            tag: "x-\u2028y",
+          }),
+        ),
+      ],
+    });
+    expect(text).toContain(
+      '1. x- y "Pay now"\n   ref 212, selector "main > a"\n',
+    );
   });
 });

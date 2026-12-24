@@ -4,8 +4,11 @@
 
 import type { DomicilePointedElement } from "@domicile-desktop/sdk/domicile-host";
 
-/** The longest an element's name is quoted before it is cut short. */
+/** The longest an element's name or tag is shown before it is cut short. */
 const NAME_LENGTH = 80;
+
+/** The longest a selector is quoted: a longer one is left out, as half finds nothing. */
+const SELECTOR_LENGTH = 300;
 
 /** An element picked from a page, and where it is now. */
 export type PagePick = {
@@ -70,7 +73,7 @@ export const kindOf = ({
   role,
   tag,
 }: Pick<DomicilePointedElement, "role" | "tag">): string =>
-  role === "" || role === "generic" || role === "none" ? tag : role;
+  role === "" || role === "generic" || role === "none" ? lineOf(tag) : role;
 
 /** An element as a list names it: by its name, or else its kind. */
 export const labelOf = (element: DomicilePointedElement): string =>
@@ -85,10 +88,14 @@ const pickLines = (
   number: number,
   isPrivate: boolean,
 ): string[] => {
-  const [selector] = element.selectors;
+  // One with invisible characters could not be told from what it shows.
+  const selector = element.selectors.find(
+    (one) =>
+      one.length <= SELECTOR_LENGTH && lineOf(one, SELECTOR_LENGTH) === one,
+  );
   const found = [
     ...(isPrivate || !drawn ? [] : [`ref ${element.ref}`]),
-    ...(selector === undefined ? [] : [`selector ${selector}`]),
+    ...(selector === undefined ? [] : [`selector ${JSON.stringify(selector)}`]),
   ];
   return [
     `${number.toString()}. ${kindOf(element)}${element.name === "" ? "" : ` ${JSON.stringify(lineOf(element.name))}`}`,
@@ -104,10 +111,18 @@ const placeOf = ({ height, width, x, y }: DOMRectReadOnly): string => {
   return `${w} × ${h} at ${left}, ${top}`;
 };
 
-/** The page's words as one line, so they can't pass for more, cut short. */
-const lineOf = (name: string): string => {
-  const characters = [...name.replaceAll(/\s+/gu, " ").trim()];
-  return characters.length > NAME_LENGTH
-    ? `${characters.slice(0, NAME_LENGTH).join("")}…`
+/**
+ * The page's words as one line without invisible characters, so they can't pass
+ * for more, cut short.
+ */
+const lineOf = (name: string, longest = NAME_LENGTH): string => {
+  const characters = [
+    ...name
+      .replaceAll(/\s+/gu, " ")
+      .replaceAll(/[\p{Cc}\p{Cf}]/gu, "")
+      .trim(),
+  ];
+  return characters.length > longest
+    ? `${characters.slice(0, longest).join("")}…`
     : characters.join("");
 };
