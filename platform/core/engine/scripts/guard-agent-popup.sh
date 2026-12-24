@@ -42,6 +42,11 @@
 # not drawn, not past one that opened elsewhere; and the user's press taking
 # the window back leaves the agent's list open for their pick to land.
 #
+# COVERED=1 checks instead that a click on what the shell draws over the
+# agent's window, such as its overview or a screenshot's markup, is not a click
+# in that window: the shell draws a sheet over the whole page, and the user
+# clicks the sheet. It asserts the same, `pressed` being the sheet's.
+#
 # Control: NEGATIVE=1 clicks in the agent's page instead, away from the
 # <select>. The probe's click must reach that page (a second
 # `guest-mousedown`, after the agent's), and the browser must say the user
@@ -75,8 +80,11 @@ fi
 NEGATIVE="${NEGATIVE:-0}"
 # UNSEEN=1 checks the list of a page nobody sees; see the header.
 UNSEEN="${UNSEEN:-0}"
+# COVERED=1 has the user click what the shell draws over it; see the header.
+COVERED="${COVERED:-0}"
 WHICH=""
-[ "$UNSEEN" = "1" ] && WHICH="-unseen"
+[ "$COVERED" = "1" ] && WHICH="-covered"
+[ "$UNSEEN" = "1" ] && WHICH="$WHICH-unseen"
 [ "$NEGATIVE" = "1" ] && WHICH="$WHICH-negative"
 
 OUT="${OUT:-out/Domicile}"
@@ -102,17 +110,19 @@ STRIP_HEIGHT="${STRIP_HEIGHT:-64}"
 SELECT_X=40
 SELECT_Y=$((STRIP_HEIGHT + 25))
 # Where the user clicks: their field, or in the control the agent's page, far
-# from the <select> and its list. With UNSEEN=1, 36px into the list, which
-# opens under the <select> (40px into the page): a later option than the
-# picked one, whose rows are at least 20px tall.
+# from the <select> and its list, as with COVERED=1. With UNSEEN=1, 36px into
+# the list, which opens under the <select> (40px into the page): a later option
+# than the picked one, whose rows are at least 20px tall.
 SHELL_QUERY="strip=$STRIP_HEIGHT"
 USER_KEY=(--key=30)
+USER_PRESSED="GUARD user-pressed"
+[ "$COVERED" = "1" ] && SHELL_QUERY="$SHELL_QUERY&covered" && USER_PRESSED="GUARD cover-pressed"
 if [ "$UNSEEN" = "1" ]; then
   USER_X=40
   USER_Y=$((STRIP_HEIGHT + 40 + 36))
   USER_KEY=()
   [ "$NEGATIVE" = "1" ] || SHELL_QUERY="$SHELL_QUERY&unseen"
-elif [ "$NEGATIVE" = "1" ]; then
+elif [ "$NEGATIVE" = "1" ] || [ "$COVERED" = "1" ]; then
   USER_X=700
   USER_Y=$((STRIP_HEIGHT + 500))
 else
@@ -314,7 +324,7 @@ SAW_SHELL=$(saw "GUARD shell-loaded")
 SAW_PAGE=$(saw "GUARD guest-loaded")
 SAW_AGENT_PRESS=$(saw "GUARD guest-mousedown")
 PAGE_PRESSES=$(grep -cF "GUARD guest-mousedown" "$ENGINE_LOG")
-SAW_USER_PRESS=$(saw "GUARD user-pressed")
+SAW_USER_PRESS=$(saw "$USER_PRESSED")
 SAW_USER_INPUT=$(saw "GUARD user-input")
 SAW_REACHED=$(saw "GUARD window-reached")
 SAW_PICKED=$(saw "GUARD guest-select value=two")
@@ -376,7 +386,7 @@ elif [ "$NEGATIVE" = "1" ]; then
     FAILURE="the user's click in the agent's page never reached it: claimed=$CLAIMED, the page saw $PAGE_PRESSES presses (the agent's and the user's make 2), so the positive run cannot tell a fixed grab from input that never arrived"
   fi
 elif [ "$SAW_USER_PRESS" != "1" ]; then
-  FAILURE="THE USER'S CLICK WAS LOST: the agent's open list took it, so it never reached the user's field"
+  FAILURE="THE USER'S CLICK WAS LOST: the agent's window or its open list took it, so it never reached what they clicked in the shell"
 elif [ "$SAW_USER_INPUT" != "1" ]; then
   FAILURE="THE USER'S KEY NEVER REACHED THEIR FIELD: the agent's open list took it"
 elif [ "$CLAIMED" = "1" ] || [ "$SAW_REACHED" = "1" ] || [ "$KEPT" != "1" ]; then
@@ -384,7 +394,7 @@ elif [ "$CLAIMED" = "1" ] || [ "$SAW_REACHED" = "1" ] || [ "$KEPT" != "1" ]; the
 elif [ "$CHANGED_ON_DOWN" = "1" ] || [ "$SAW_PICKED" != "1" ]; then
   FAILURE="THE AGENT LOST ITS LIST: after the user's click elsewhere, its Down changed the <select> at once (changed-on-down=$CHANGED_ON_DOWN) or its Return picked nothing (picked=$SAW_PICKED)"
 else
-  PASSED="the user's click and key reached their field while the agent's <select> was open, the agent kept its window and its list, and picked from it"
+  PASSED="the user's click reached the shell and their key their field while the agent's <select> was open, the agent kept its window and its list, and picked from it"
 fi
 
 if [ -n "$PASSED" ]; then
