@@ -272,8 +272,7 @@ const settle = (
 
 /**
  * Whether `rect` is at least a pixel each way. The layout clamps a crowded
- * box at 0, which no scale draws over another box, and a fraction of a pixel
- * takes `uprightAlong` thousands of steps.
+ * box at 0, which no scale draws over another box.
  */
 const scales = ({ height, width }: Rect): boolean => height >= 1 && width >= 1;
 
