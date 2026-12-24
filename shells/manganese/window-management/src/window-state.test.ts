@@ -992,6 +992,22 @@ describe("the tabs an extension moves between windows", () => {
     ]);
   });
 
+  it("splits tabs out on a workspace out of sight while nothing is focused", () => {
+    const state = reduce(
+      NO_WINDOWS,
+      three,
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.BrowserWindowsListed([tab("1"), tab("2", 7), tab("3", 7)]),
+    );
+
+    const away = state.workspaces.find(({ name }) => name === "1");
+    expect(away === undefined ? [] : groupsOn(away)).toEqual([
+      [BROWSER("1")],
+      [BROWSER("2"), BROWSER("3")],
+    ]);
+    expect(activeIdOf(state)).toBeUndefined();
+  });
+
   it("leaves a tab in the scratchpad there", () => {
     const state = reduce(
       NO_WINDOWS,

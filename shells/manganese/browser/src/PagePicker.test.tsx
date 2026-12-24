@@ -188,6 +188,27 @@ describe("PagePicker", () => {
     expect(page.calls).toHaveLength(asked);
   });
 
+  it("numbers no pick scrolled past the page's top or left", () => {
+    const page = setUp();
+    page.picks(SIGN_IN);
+    page.picks(SEARCH);
+    const numbers = () =>
+      [...page.container.querySelectorAll("[style*='72px'] > span")].map(
+        ({ textContent }) => textContent,
+      );
+    expect(numbers()).toEqual(["1", "2"]);
+    page.outlines([
+      { box: new DOMRect(100, -32, 72, 32), ref: "1" },
+      { box: new DOMRect(100, -31, 72, 32), ref: "3" },
+    ]);
+    expect(numbers()).toEqual(["2"]);
+    page.outlines([
+      { box: new DOMRect(-71, 60, 72, 32), ref: "1" },
+      { box: new DOMRect(-72, 60, 72, 32), ref: "3" },
+    ]);
+    expect(numbers()).toEqual(["1"]);
+  });
+
   it("removes a pick from its row", async () => {
     const page = setUp();
     page.picks(SIGN_IN);
@@ -238,7 +259,7 @@ describe("PagePicker", () => {
     await page.user.type(screen.getByLabelText("Note"), "Match these");
     await page.user.click(button("Copy"));
     expect(await navigator.clipboard.readText()).toStartWith(
-      'From https://harborpost.example/news (window Xy7p)\n\nMatch these\n\n1. button "Sign in"\n   ref 1, selector #sign-in\n',
+      'From https://harborpost.example/news (window Xy7p)\n\nMatch these\n\n1. button "Sign in"\n   ref 1, selector "#sign-in"\n',
     );
     expect(screen.getByRole("status").textContent).toBe(
       "Copied 2 elements and your note",
@@ -324,11 +345,34 @@ describe("PagePicker's Copy picture", () => {
     writes();
     page.picks(SIGN_IN);
     await page.user.click(button("Copy picture"));
-    expect(numbered).toEqual([["data:page", [SIGN_IN.box]]]);
+    expect(numbered).toEqual([
+      ["data:page", [{ box: SIGN_IN.box, number: 1 }]],
+    ]);
     expect(written).toEqual([picture]);
     expect(screen.getByRole("status").textContent).toBe(
       "Copied a picture of the page with your numbers on it",
     );
+  });
+
+  it("numbers only the picks in the picture, as the card numbers them", async () => {
+    const numbered: unknown[] = [];
+    const page = setUp({
+      numbers: (_png, boxes) => {
+        numbered.push(boxes);
+        return Promise.resolve(new Blob(["png"]));
+      },
+    });
+    writes();
+    page.picks(SIGN_IN);
+    page.picks(HEADER);
+    page.picks(SEARCH);
+    // The first is gone from the page, and the second scrolled out of it.
+    page.outlines([
+      { box: new DOMRect(0, -900, 500, 40), ref: "2" },
+      { box: SEARCH.box, ref: "3" },
+    ]);
+    await page.user.click(button("Copy picture"));
+    expect(numbered).toEqual([[{ box: SEARCH.box, number: 3 }]]);
   });
 
   it("says when the picture can't be taken", async () => {

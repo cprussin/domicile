@@ -44,5 +44,6 @@ login. For users:
 - A sandboxed app goes by the id its sandbox gives it, and gets no login without
   one. Any other app names itself.
 - A form with no address, in an Electron page that a site served, gets no login.
-- It is called off when another window takes the keyboard or the desktop locks.
+- It is called off when another window takes the keyboard or the desktop locks,
+  or by the keys again, also while the form is being looked for.
 - The panel is marked `data-domicile-private`, and nothing typed is logged.

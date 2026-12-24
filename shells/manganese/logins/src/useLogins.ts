@@ -8,7 +8,7 @@ import { createToastManager } from "@domicile-desktop/sdk-component-library/Toas
 import { appIdName } from "@domicile-desktop/system-apps/app-id-name";
 import type { AppsDesktop } from "@domicile-desktop/system-apps/apps-desktop";
 import { describeApps } from "@domicile-desktop/system-apps/describe-apps";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import type { FoundLogin } from "./find-login";
 import { findLogin, loginAppId } from "./find-login";
@@ -62,7 +62,7 @@ export type Logins = {
   notices: ToastManager;
   /**
    * Fills the active window's login from `manager`, or else the first there is.
-   * Calls off the one being asked for, if any.
+   * Calls off the one being asked for or looked for, if any.
    */
   toggle: (manager?: PasswordManager) => void;
 };
@@ -83,6 +83,9 @@ export const useLogins = (
 ): Logins => {
   const [notices] = useState(createToastManager);
   const [asking, setAsking] = useState<Asking | undefined>();
+  // The window whose form is being looked for. A new object each time, so an
+  // answer knows whether it is still wanted.
+  const looking = useRef<{ window: string } | undefined>(undefined);
   if (asking !== undefined && (locked || asking.window !== active?.id)) {
     setAsking(undefined);
   }
@@ -120,6 +123,11 @@ export const useLogins = (
     (pressed?: PasswordManager) => {
       if (asking !== undefined) {
         setAsking(undefined);
+      } else if (
+        active !== undefined &&
+        looking.current?.window === active.id
+      ) {
+        looking.current = undefined;
       } else if (active !== undefined && !locked) {
         const manager =
           pressed ?? passwordManagersOf(domicile.extensions.commands).at(0);
@@ -130,17 +138,25 @@ export const useLogins = (
             domicile.extensions.runCommand(manager.id, manager.command);
           }
         } else {
+          const look = { window: active.id };
+          looking.current = look;
           askFor(domicile, active, manager)
             .then(({ app, asked }) => {
-              if (asked === undefined) {
-                notify(notices, noForm(app.name));
-              } else {
-                setAsking(asked);
+              if (looking.current === look) {
+                looking.current = undefined;
+                if (asked === undefined) {
+                  notify(notices, noForm(app.name));
+                } else {
+                  setAsking(asked);
+                }
               }
             })
             .catch((error: unknown) => {
               log.error("could not look for a login form:", error);
-              notify(notices, noForm(active.title));
+              if (looking.current === look) {
+                looking.current = undefined;
+                notify(notices, noForm(active.title));
+              }
             });
         }
       }

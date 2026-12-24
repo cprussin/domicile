@@ -1,7 +1,10 @@
+/** Where an element is in the view, and the number it is drawn with. */
+export type NumberedBox = { box: DOMRectReadOnly; number: number };
+
 /** Draws a page's picture with its picked elements numbered, as a PNG. */
 export type NumberPicture = (
   picture: string,
-  boxes: readonly DOMRectReadOnly[],
+  boxes: readonly NumberedBox[],
   width: number,
 ) => Promise<Blob>;
 
@@ -22,7 +25,7 @@ export type Canvas2D = Pick<
 
 /**
  * `picture`, a base64 PNG `data:` URL of a page, with each of `boxes`
- * outlined and numbered from 1. `boxes` are in the CSS pixels of the view,
+ * outlined and numbered. `boxes` are in the CSS pixels of the view,
  * which is `width` of them wide. The picture is decoded from its bytes, never
  * loaded by address.
  */
@@ -50,13 +53,13 @@ export const numberedPicture: NumberPicture = async (picture, boxes, width) => {
  */
 export const drawNumbers = (
   canvas: Canvas2D,
-  boxes: readonly DOMRectReadOnly[],
+  boxes: readonly NumberedBox[],
   scale: number,
 ): void => {
   canvas.textAlign = "center";
   canvas.textBaseline = "middle";
   canvas.font = `600 ${(12 * scale).toString()}px sans-serif`;
-  for (const [index, box] of boxes.entries()) {
+  for (const { box, number } of boxes) {
     const [x, y, width, height] = [box.x, box.y, box.width, box.height].map(
       (length) => length * scale,
     ) as [number, number, number, number];
@@ -81,7 +84,7 @@ export const drawNumbers = (
       canvas.fill();
     }
     canvas.fillStyle = PAPER;
-    canvas.fillText((index + 1).toString(), left, top);
+    canvas.fillText(number.toString(), left, top);
   }
 };
 

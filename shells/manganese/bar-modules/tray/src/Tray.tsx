@@ -87,6 +87,7 @@ export const Tray = ({
   // the click fires in the same turn as the release and nothing renders from
   // it.
   const moved = useRef(false);
+  const tray = useRef<HTMLDivElement>(null);
 
   // Ends wherever the button is released, on the bar or not.
   useEffect(() => {
@@ -95,6 +96,15 @@ export const Tray = ({
     } else {
       const end = () => {
         setDragged(undefined);
+        // The bar lets go of the focus on a click, which a drag's is not.
+        const { activeElement } = document;
+        if (
+          moved.current &&
+          activeElement instanceof HTMLElement &&
+          tray.current?.contains(activeElement) === true
+        ) {
+          activeElement.blur();
+        }
       };
       globalThis.addEventListener("pointerup", end);
       globalThis.addEventListener("pointercancel", end);
@@ -118,6 +128,7 @@ export const Tray = ({
       onPointerDownCapture={() => {
         moved.current = false;
       }}
+      ref={tray}
     >
       {entries.map((entry) => (
         <div

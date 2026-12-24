@@ -258,10 +258,16 @@ export const sentOff = (
     const node = focusedNodeOf(tiling);
     return {
       node,
-      rest: fullscreenKept(workspace, {
-        ...workspace,
-        tiling: removedAt(tiling.root, focusPathOf(tiling.root, tiling.depth)),
-      }),
+      rest: fullscreenKept(
+        workspace,
+        focusKept({
+          ...workspace,
+          tiling: removedAt(
+            tiling.root,
+            focusPathOf(tiling.root, tiling.depth),
+          ),
+        }),
+      ),
     };
   }
 };
@@ -288,8 +294,17 @@ export const closed = (workspace: Workspace, id: string): Workspace => {
     floats,
     tiling: removed(workspace.tiling, id),
   };
-  return fullscreenKept(workspace, rest);
+  return fullscreenKept(workspace, focusKept(rest));
 };
+
+/**
+ * `workspace`, which a window left, with its front float focused when nothing
+ * is tiled: as in sway, the keyboard stays with a window while there is one.
+ */
+const focusKept = (workspace: Workspace): Workspace =>
+  workspace.tiling.root === undefined && workspace.floatFocus === undefined
+    ? { ...workspace, floatFocus: focusIn(workspace.floats.at(-1)) }
+    : workspace;
 
 /**
  * Focuses the window `id` after a click, a tab press or the pointer entering
@@ -895,7 +910,7 @@ export const nodeLifted = (
     node: nodeAt(root, path),
     rest:
       from === undefined
-        ? rest
+        ? focusKept(rest)
         : {
             ...rest,
             floatFocus:
