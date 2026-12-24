@@ -375,6 +375,44 @@ fn a_wlr_screencopy_client_copies_frame_after_frame() {
     assert_eq!(center(&memory, (640, 480)), PATTERN);
 }
 
+/// A monitor that changes size between a frame's offer and its copy fails the
+/// frame, and its client stays connected: the buffer is the one the frame
+/// offered, so it is no protocol error.
+#[test]
+fn a_wlr_screencopy_client_outlives_its_monitor_changing_size() {
+    let compositor = started();
+    let (mut queue, mut copier) = connected(&compositor, 3);
+    let handle = queue.handle();
+    let manager = copier.wlr.clone().expect("zwlr_screencopy_manager_v1");
+    let (buffer, _) = copier.buffer((640, 480), &handle);
+    let offered = |copier: &mut Copier, queue: &mut EventQueue<Copier>| {
+        copier.described = false;
+        let frame = manager.capture_output(0, copier.output(), &handle, ());
+        while !copier.described {
+            queue
+                .blocking_dispatch(copier)
+                .expect("the frame described");
+        }
+        let &(width, height, _) = copier.offers.last().expect("an shm buffer offered");
+        (frame, (width, height))
+    };
+    // The capture follows its monitor's size once a frame has been copied.
+    offered(&mut copier, &mut queue).0.copy(&buffer);
+    assert_eq!(copier.outcome(&mut queue), Outcome::Ready);
+
+    let (frame, size) = offered(&mut copier, &mut queue);
+    assert_eq!(size, (640, 480));
+    compositor.reconfigure(&DENSE_DISPLAY.replace("[320, 240]", "[400, 300]"));
+    compositor.wait_for_log("a cast source changed size");
+    while offered(&mut copier, &mut queue).1 != (800, 600) {}
+    frame.copy(&buffer);
+
+    assert_eq!(
+        copier.outcome(&mut queue),
+        Outcome::Failed(FailureReason::Unknown)
+    );
+}
+
 /// A client that asks for a frame and goes without copying it does not keep
 /// its cast, and one slow to copy keeps its own.
 #[test]

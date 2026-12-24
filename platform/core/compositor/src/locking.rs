@@ -66,6 +66,7 @@ impl DomicileCompositor {
             // modifiers are the common case: they do not repeat, so they do not
             // wake the desktop.
             self.release_pressed_keys();
+            self.release_held_buttons_dropping_nothing();
             // The lock refuses the shell's release answers, so an
             // application's held global shortcut would never end.
             self.hub.portals.let_go_of_held_shortcuts();
