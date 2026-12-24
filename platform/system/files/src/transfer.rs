@@ -16,8 +16,8 @@ use crate::trash::{without_links, Trashes};
 use crate::trouble::FilesError;
 use crate::wire::{Clash, Failure, Move};
 
-/// The copies this service has made, for a name no other has.
-static COPIES: AtomicU64 = AtomicU64::new(0);
+/// The items this service has made, for a name no other has.
+static PARTIALS: AtomicU64 = AtomicU64::new(0);
 
 /// Whether a transfer leaves the items where they were too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,11 +155,7 @@ impl Job<'_> {
         }
 
         // Hidden until it is whole.
-        let partial = self.into.join(format!(
-            ".domicile-files-{}-{}",
-            std::process::id(),
-            COPIES.fetch_add(1, Ordering::Relaxed)
-        ));
+        let partial = partial_in(self.into);
         let copied = copy(self.path, &partial, going).and_then(|left_out| {
             let whole = self.manner == Manner::Copy || left_out.is_empty();
             done.failed
@@ -193,17 +189,7 @@ impl Job<'_> {
                 move_to_free(item, &to)?;
                 Ok(to)
             }
-            Clash::KeepBoth => {
-                let folder = fs::symlink_metadata(item)?.is_dir();
-                for name in names(&name.to_string_lossy(), folder) {
-                    let to = self.into.join(name);
-                    match move_to_free(item, &to) {
-                        Err(why) if why.kind() == ErrorKind::AlreadyExists => {}
-                        moved => return Ok(moved.map(|()| to)?),
-                    }
-                }
-                unreachable!("there is always another name")
-            }
+            Clash::KeepBoth => keep_both(item, self.into, &name.to_string_lossy()),
             Clash::Replace { at } => {
                 match move_to_free(item, &to) {
                     Err(why) if why.kind() == ErrorKind::AlreadyExists => {
@@ -225,64 +211,69 @@ impl Job<'_> {
     }
 }
 
+/// A hidden name in `folder` for an item until it is whole.
+pub fn partial_in(folder: &Path) -> PathBuf {
+    folder.join(format!(
+        ".domicile-files-{}-{}",
+        std::process::id(),
+        PARTIALS.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+
+/// Moves `item` into the folder `into` as `name`, or by another name when
+/// something there has it.
+pub fn keep_both(item: &Path, into: &Path, name: &str) -> Result<PathBuf, FilesError> {
+    let folder = fs::symlink_metadata(item)?.is_dir();
+    for name in names(name, folder) {
+        let to = into.join(name);
+        match move_to_free(item, &to) {
+            Err(why) if why.kind() == ErrorKind::AlreadyExists => {}
+            moved => return Ok(moved.map(|()| to)?),
+        }
+    }
+    unreachable!("there is always another name")
+}
+
 #[cfg(test)]
 mod tests {
-    use std::fs::{create_dir_all, read_dir, read_to_string, write};
+    use std::fs::{read_dir, read_to_string};
+    use std::ops::Deref;
     use std::os::unix::net::UnixListener;
 
-    use tempfile::{tempdir, TempDir};
-
     use super::*;
+    use crate::test_folder::Folder;
     use crate::trash::device_of;
     use crate::wire::Trouble;
 
     struct Desk {
-        root: TempDir,
+        folder: Folder,
         trashes: Trashes,
     }
 
     /// Folders `a` and `b`, each with a file `x` that says where it is.
     fn desk() -> Desk {
-        let root = tempdir().expect("a folder");
+        let folder = Folder::new();
         let trashes = Trashes {
-            home: root.path().join("Trash"),
+            home: folder.at("Trash"),
             uid: rustix::process::getuid().as_raw(),
             mounts: vec!["/".into()],
             device_of,
         };
-        let desk = Desk { root, trashes };
+        let desk = Desk { folder, trashes };
         desk.file("a/x");
         desk.file("b/x");
         desk
     }
 
+    impl Deref for Desk {
+        type Target = Folder;
+
+        fn deref(&self) -> &Folder {
+            &self.folder
+        }
+    }
+
     impl Desk {
-        fn at(&self, name: &str) -> PathBuf {
-            self.root.path().join(name)
-        }
-
-        fn file(&self, name: &str) {
-            let path = self.at(name);
-            create_dir_all(path.parent().expect("a folder")).expect("a folder");
-            write(path, name).expect("a file");
-        }
-
-        fn says(&self, name: &str) -> Option<String> {
-            read_to_string(self.at(name)).ok()
-        }
-
-        fn names(&self, folder: &str) -> Vec<String> {
-            let mut names: Vec<_> = read_dir(self.at(folder))
-                .expect("a folder")
-                .map(|entry| {
-                    let name = entry.expect("an item").file_name();
-                    name.into_string().expect("a UTF-8 name")
-                })
-                .collect();
-            names.sort();
-            names
-        }
-
         fn transfer(
             &self,
             manner: Manner,

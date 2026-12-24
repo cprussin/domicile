@@ -16,6 +16,7 @@ use rustix::fs::statvfs;
 use rustix::process::getuid;
 use serde_json::Value;
 
+use crate::archive::{compress, extract};
 use crate::listing::{list, Listing};
 use crate::mounts::mounts;
 use crate::rename::rename;
@@ -58,6 +59,8 @@ pub fn serve(desk: &Desk, input: &mut impl Read, output: &mut (impl Write + Send
                 request,
                 Ok(FilesRequest::Move { .. }
                     | FilesRequest::Copy { .. }
+                    | FilesRequest::Compress { .. }
+                    | FilesRequest::Extract { .. }
                     | FilesRequest::Search { .. })
             )
             .then(|| under_way.begin(id));
@@ -103,7 +106,7 @@ impl<Output: Write> App<Output> {
     }
 }
 
-/// The moves, copies and searches under way, and whether each should stop.
+/// The moves, copies, zips and searches under way, and whether each should stop.
 #[derive(Default)]
 struct UnderWay(Mutex<HashMap<u64, Arc<AtomicBool>>>);
 
@@ -155,6 +158,10 @@ impl<Output: Write> Service<'_, Output> {
             FilesRequest::Copy { paths, into, clash } => {
                 self.transfer(Manner::Copy, &paths, &into, &clash)
             }
+            FilesRequest::Compress { paths, name } => {
+                self.telling(|going| compress(&paths, &name, going))
+            }
+            FilesRequest::Extract { path } => self.telling(|going| extract(&path, going)),
             FilesRequest::Search { folder, query } => self.search(&folder, &query),
             FilesRequest::Cancel { request } => {
                 self.under_way.cancel(request);
@@ -271,8 +278,23 @@ impl<Output: Write> Service<'_, Output> {
         into: &Path,
         clash: &Clash,
     ) -> std::result::Result<FilesReply, FilesError> {
+        let trashes = trashes(&self.desk.home_trash)?;
+        self.telling(|going| Ok(transfer(manner, paths, into, clash, &trashes, going)))
+    }
+
+    /// Carries out `transfer`, telling the app how far it is.
+    fn telling(
+        &self,
+        transfer: impl FnOnce(
+            &mut dyn FnMut(u64, u64) -> bool,
+        ) -> std::result::Result<Transferred, FilesError>,
+    ) -> std::result::Result<FilesReply, FilesError> {
         let mut told: Option<Instant> = None;
-        let mut going = |done, total| {
+        let Transferred {
+            moved,
+            replaced,
+            failed,
+        } = transfer(&mut |done, total| {
             if done == total || told.is_none_or(|at| at.elapsed() >= TOLD_EVERY) {
                 told = Some(Instant::now());
                 self.tell(&FilesEvent::Progress {
@@ -282,13 +304,7 @@ impl<Output: Write> Service<'_, Output> {
                 });
             }
             !self.stop.load(Ordering::Relaxed)
-        };
-        let trashes = trashes(&self.desk.home_trash)?;
-        let Transferred {
-            moved,
-            replaced,
-            failed,
-        } = transfer(manner, paths, into, clash, &trashes, &mut going);
+        })?;
         Ok(FilesReply::Transferred {
             moved,
             replaced,
@@ -541,6 +557,41 @@ mod tests {
                     "failed": [],
                 }),
             ]
+        );
+    }
+
+    #[test]
+    fn a_zip_is_made_and_unpacked() {
+        let folder = tempdir().expect("a folder");
+        let at = |name: &str| folder.path().join(name);
+        std::fs::write(at("a"), "12345").expect("a file");
+        let last = |request| said(&[request]).pop().expect("a reply");
+        for (request, from, to) in [
+            (
+                json!({"id": 7, "type": "compress", "paths": [at("a")], "name": "a.zip"}),
+                "a",
+                "a.zip",
+            ),
+            (
+                json!({"id": 7, "type": "extract", "path": at("a.zip")}),
+                "a.zip",
+                "a (2)",
+            ),
+        ] {
+            assert_eq!(
+                last(request),
+                json!({
+                    "id": 7,
+                    "type": "transferred",
+                    "moved": [{"from": at(from), "to": at(to)}],
+                    "replaced": [],
+                    "failed": [],
+                })
+            );
+        }
+        assert_eq!(
+            last(json!({"id": 7, "type": "extract", "path": at("a")}))["trouble"],
+            json!("damaged")
         );
     }
 

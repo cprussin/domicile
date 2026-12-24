@@ -48,7 +48,7 @@ export type Transfer = {
   type: "copy" | "move";
 };
 
-/** A move or copy under way. */
+/** A move, copy or zip under way. */
 export type Transferring = {
   cancel: () => void;
   done: Promise<Transferred>;
@@ -92,10 +92,24 @@ export type Openers = {
   known: boolean;
 };
 
+/** Hears how many bytes of how many are done. */
+export type OnProgress = (done: number, total: number) => void;
+
 /** What the app asks of the service. Paths are absolute. */
 export type FilesService = {
+  /** Makes a zip called `name` of the items, beside the first. */
+  compress: (
+    paths: readonly string[],
+    name: string,
+    onProgress: OnProgress,
+  ) => Transferring;
   /** Deletes each item forever, and gives those it could not. */
   delete: (paths: readonly string[]) => Promise<readonly Failure[]>;
+  /**
+   * Unpacks the zip at `path` beside it: one item as it is, more in a folder
+   * with the zip's name.
+   */
+  extract: (path: string, onProgress: OnProgress) => Transferring;
   /** Keeps a small PNG, in base64, as the thumbnail of a file. */
   keepThumbnail: (path: string, picture: string) => Promise<void>;
   list: (folder: string) => Promise<Listing>;
@@ -116,10 +130,7 @@ export type FilesService = {
   /** A file's kept thumbnail, a PNG in base64. */
   thumbnail: (path: string) => Promise<string | undefined>;
   /** Moves or copies, telling how many bytes of how many it has copied. */
-  transfer: (
-    transfer: Transfer,
-    onProgress: (done: number, total: number) => void,
-  ) => Transferring;
+  transfer: (transfer: Transfer, onProgress: OnProgress) => Transferring;
   /** Puts each item in the trash. `at` is the local time. */
   trash: (paths: readonly string[], at: string) => Promise<Moved>;
 };
@@ -130,7 +141,7 @@ export type FilesService = {
  */
 export const spawnedFilesService = (spawn: Spawn): FilesService => {
   const searches = new Map<number, (hits: readonly Hit[]) => void>();
-  const transfers = new Map<number, (done: number, total: number) => void>();
+  const transfers = new Map<number, OnProgress>();
   const { ask, send } = framedClient<
     FilesRequest,
     z.output<typeof filesReplySchema>,
@@ -154,9 +165,34 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
       console.error("cannot cancel a request", error);
     });
   };
+  const transferring = (
+    request: FilesRequest,
+    onProgress: OnProgress,
+  ): Transferring => {
+    const { id, reply } = send(request);
+    transfers.set(id, onProgress);
+    return {
+      cancel: cancel(id),
+      done: reply
+        .then((answer) => {
+          if (answer.type === "transferred") {
+            return answer;
+          } else {
+            throw new Error(`The files service answered ${answer.type}`);
+          }
+        })
+        .finally(() => {
+          transfers.delete(id);
+        }),
+    };
+  };
   return {
+    compress: (paths, name, onProgress) =>
+      transferring({ name, paths, type: "compress" }, onProgress),
     delete: async (paths) =>
       (await ask({ paths, type: "delete" }, "deleted")).failed,
+    extract: (path, onProgress) =>
+      transferring({ path, type: "extract" }, onProgress),
     keepThumbnail: async (path, picture) => {
       await ask({ path, picture, type: "keep_thumbnail" }, "thumbnail_kept");
     },
@@ -190,24 +226,7 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
     },
     thumbnail: async (path) =>
       (await ask({ path, type: "thumbnail" }, "thumbnail")).picture,
-    transfer: (transfer, onProgress) => {
-      const { id, reply } = send(transfer);
-      transfers.set(id, onProgress);
-      return {
-        cancel: cancel(id),
-        done: reply
-          .then((answer) => {
-            if (answer.type === "transferred") {
-              return answer;
-            } else {
-              throw new Error(`The files service answered ${answer.type}`);
-            }
-          })
-          .finally(() => {
-            transfers.delete(id);
-          }),
-      };
-    },
+    transfer: transferring,
     trash: (paths, at) => ask({ at, paths, type: "trash" }, "moved"),
   };
 };

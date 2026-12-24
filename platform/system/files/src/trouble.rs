@@ -4,6 +4,7 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use thiserror::Error;
+use zip::result::ZipError;
 
 use crate::wire::{Failure, Trouble};
 
@@ -19,6 +20,10 @@ pub enum FilesError {
     InUse,
     #[error("an item cannot go into itself, or in place of what holds it")]
     IntoItself,
+    #[error("it would go outside the folder it is unpacked to")]
+    Outside,
+    #[error("it has a password")]
+    Locked,
     #[error("a device, pipe or socket is no file to copy")]
     NoFile,
     #[error("the app canceled it")]
@@ -29,6 +34,16 @@ pub enum FilesError {
     BadPicture(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+}
+
+impl From<ZipError> for FilesError {
+    fn from(why: ZipError) -> Self {
+        match why {
+            ZipError::Io(why) if why.kind() != ErrorKind::UnexpectedEof => Self::Io(why),
+            ZipError::UnsupportedArchive(ZipError::PASSWORD_REQUIRED) => Self::Locked,
+            why => Self::Io(std::io::Error::new(ErrorKind::InvalidData, why)),
+        }
+    }
 }
 
 impl FilesError {
@@ -45,7 +60,8 @@ impl FilesError {
     pub fn trouble(&self) -> Trouble {
         match self {
             Self::BadName(_) => Trouble::BadName,
-            Self::Unread(_) | Self::NoFile | Self::BadPicture(_) => Trouble::Other,
+            Self::Unread(_) | Self::NoFile | Self::BadPicture(_) | Self::Outside => Trouble::Other,
+            Self::Locked => Trouble::Locked,
             Self::IntoItself => Trouble::IntoItself,
             Self::Canceled => Trouble::Canceled,
             Self::NoTrash(_) => Trouble::NoTrash,
@@ -57,6 +73,7 @@ impl FilesError {
                 ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => Trouble::NotAllowed,
                 ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Trouble::NoRoom,
                 ErrorKind::FileTooLarge => Trouble::TooBig,
+                ErrorKind::InvalidData => Trouble::Damaged,
                 ErrorKind::InvalidFilename => Trouble::BadName,
                 _ => Trouble::Other,
             },

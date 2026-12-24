@@ -9,7 +9,9 @@ import type {
   FilesService,
   Move,
   Moved,
+  OnProgress,
   Transfer,
+  Transferring,
 } from "./files-service";
 import { nameOf, parentOf } from "./place";
 
@@ -24,18 +26,23 @@ export type Arranged = {
 /** Undoes what was done, and gives what it could not. */
 export type Undo = () => Promise<readonly Failure[]>;
 
-/** A move or copy under way. */
+/** A move, copy or zip under way. */
 export type Arranging = { cancel: () => void; done: Promise<Arranged> };
 
 export type Arranger = {
+  /** A zip of `paths` called `name`, beside the first. */
+  compress: (
+    paths: readonly string[],
+    name: string,
+    onProgress: OnProgress,
+  ) => Arranging;
+  /** What is in the zip at `path`, beside it. */
+  extract: (path: string, onProgress: OnProgress) => Arranging;
   /** A new folder in `folder`, with a name nothing there has. */
   newFolder: (folder: string) => Promise<Arranged>;
   putBack: (paths: readonly string[]) => Promise<Arranged>;
   rename: (path: string, name: string) => Promise<Arranged>;
-  transfer: (
-    transfer: Transfer,
-    onProgress: (done: number, total: number) => void,
-  ) => Arranging;
+  transfer: (transfer: Transfer, onProgress: OnProgress) => Arranging;
   trash: (paths: readonly string[]) => Promise<Arranged>;
 };
 
@@ -43,7 +50,10 @@ type Options = {
   /** The time now, in milliseconds since 1970. */
   clock: () => number;
   folders: Pick<Folders, "create">;
-  service: Pick<FilesService, "putBack" | "rename" | "transfer" | "trash">;
+  service: Pick<
+    FilesService,
+    "compress" | "extract" | "putBack" | "rename" | "transfer" | "trash"
+  >;
 };
 
 export const arranger = ({ clock, folders, service }: Options): Arranger => {
@@ -81,7 +91,21 @@ export const arranger = ({ clock, folders, service }: Options): Arranger => {
       return failed;
     };
 
+  /** What makes something new, which trashing undoes. */
+  const making = ({ cancel, done }: Transferring): Arranging => ({
+    cancel,
+    done: done.then((end) =>
+      arranged(
+        end,
+        (moved) => async () => (await trash(moved.map(({ to }) => to))).failed,
+      ),
+    ),
+  });
+
   return {
+    compress: (paths, name, onProgress) =>
+      making(service.compress(paths, name, onProgress)),
+    extract: (path, onProgress) => making(service.extract(path, onProgress)),
     newFolder: async (folder) => {
       const path = await createFree(folders, folder);
       return {

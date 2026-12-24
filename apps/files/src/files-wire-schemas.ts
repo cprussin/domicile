@@ -18,6 +18,8 @@ export const troubleSchema = z.enum([
   "no_room",
   "too_big",
   "into_itself",
+  "damaged",
+  "locked",
   "canceled",
   "in_use",
   "not_allowed",

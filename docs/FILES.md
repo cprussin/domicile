@@ -8,6 +8,7 @@ domicile://files`, opens it. It is an app module
   the preview large.
 - Moves, copies, renames and trashes files, by menu, keys or dragging. Undo
   takes each back, but for deleting forever.
+- Makes zips and unpacks them, from the right-click menu.
 - Searches names and what is in text files.
 - Opens your config's `terminal` in a folder, from its right-click menu.
 - Keeps folders you pin in the sidebar, in the order you drag them to.
@@ -42,4 +43,6 @@ Files page ─ spawn, stdio ─▶ domicile-files ─▶ folders, trash, thumbna
 - The trash is freedesktop's: `$XDG_DATA_HOME/Trash`, and `.Trash-<uid>` at the
   top of each other drive. Other file managers share it.
 - Thumbnails are freedesktop's too, in `$XDG_CACHE_HOME/thumbnails`.
+- A zip unpacks out of sight, then appears beside it. Items that would land
+  outside that folder are refused, as are links that lead out of it.
 - Search reads the first 4 MB of each text file, and stops at 2,000 results.

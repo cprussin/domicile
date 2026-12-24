@@ -75,6 +75,7 @@ describe("drives", () => {
     await user.click(sidebar("Eject Backup"));
     await screen.findByText("Couldn't eject Backup");
     expect(consoleError).toHaveBeenCalledTimes(1);
+    consoleError.mockRestore();
   });
 
   it("copies onto another drive, and moves within one", async () => {

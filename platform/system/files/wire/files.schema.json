@@ -86,7 +86,7 @@
       "description": "A message the service sends unasked.",
       "oneOf": [
         {
-          "description": "How many bytes of the `total` the request with the id `transfer` has\ncopied.",
+          "description": "How many bytes of the `total` the request with the id `transfer` has\ncopied, zipped or unpacked.",
           "type": "object",
           "properties": {
             "done": {
@@ -337,7 +337,7 @@
           ]
         },
         {
-          "description": "Each item was moved or copied to `moved`'s `to`, or is in `failed`. A\ncopied folder's `failed` can name items in it, left out of the copy.",
+          "description": "Each item was moved or copied to `moved`'s `to`, or is in `failed`. A\ncopied folder's `failed` can name items in it, left out of the copy.\nA zip was made or unpacked at the one `to`.",
           "type": "object",
           "properties": {
             "failed": {
@@ -542,6 +542,47 @@
           ]
         },
         {
+          "description": "Makes a zip called `name` of the items, beside the first, telling a\n[`FilesEvent::Progress`]. It gets a new name when another item has it.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "compress"
+            }
+          },
+          "required": [
+            "type",
+            "paths",
+            "name"
+          ]
+        },
+        {
+          "description": "Unpacks the zip at `path` beside it, telling a\n[`FilesEvent::Progress`]: one item as it is, more in a folder with the\nzip's name.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "extract"
+            }
+          },
+          "required": [
+            "type",
+            "path"
+          ]
+        },
+        {
           "description": "Finds what matches `query` in `folder` and every folder in it. Each\n[`FilesEvent::Found`] holds some, names before contents.",
           "type": "object",
           "properties": {
@@ -563,7 +604,7 @@
           ]
         },
         {
-          "description": "Stops the move, copy or search the request with the id `request` asked\nfor. Its reply says what was done by then.",
+          "description": "Stops the move, copy, zip or search the request with the id `request` asked\nfor. Its reply says what was done by then.",
           "type": "object",
           "properties": {
             "request": {
@@ -956,6 +997,16 @@
           "description": "A folder cannot go into itself, or an item replace the folder it is in.",
           "type": "string",
           "const": "into_itself"
+        },
+        {
+          "description": "The zip is damaged, or packed in a way this service can't read.",
+          "type": "string",
+          "const": "damaged"
+        },
+        {
+          "description": "The zip has a password.",
+          "type": "string",
+          "const": "locked"
         },
         {
           "description": "The app canceled it.",

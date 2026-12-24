@@ -8,10 +8,14 @@ import { useOpeners } from "./useOpeners";
 
 /** What the menu does. */
 export type MenuAct = {
+  /** Makes a zip of what is picked. */
+  onCompress: () => void;
   onCopy: () => void;
   onCopyPath: () => void;
   onCut: () => void;
   onDeleteForever: () => void;
+  /** Unpacks the zip picked. */
+  onExtract: () => void;
   onNewFolder: () => void;
   /** Opens what is picked, or one file in the app with the id `app`. */
   onOpen: (app?: string) => void;
@@ -164,6 +168,12 @@ const EntryItems = ({
           Rename
         </ContextMenu.Item>
       )}
+      {picked === 1 && isZip(entry) && (
+        <ContextMenu.Item onClick={act.onExtract}>Extract</ContextMenu.Item>
+      )}
+      {!gathered && (
+        <ContextMenu.Item onClick={act.onCompress}>Compress</ContextMenu.Item>
+      )}
       <ContextMenu.Separator />
       <ContextMenu.Item onClick={act.onTrash} shortcut="Delete">
         Move to trash
@@ -200,3 +210,6 @@ const OpenWithItems = ({
     </ContextMenu.Submenu>
   );
 };
+
+const isZip = ({ kind, name }: Entry): boolean =>
+  kind === EntryKind.File && name.toLowerCase().endsWith(".zip");

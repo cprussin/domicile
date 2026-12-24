@@ -18,6 +18,14 @@ const arranging = (
   let started = false;
   const into = (folder: string, paths: readonly string[]): readonly Move[] =>
     paths.map((from) => ({ from, to: `${folder}/${nameOf(from)}` }));
+  const making = (to: string) => ({
+    cancel: () => undefined,
+    done: Promise.resolve({
+      failed: [],
+      moved: [{ from: "/f/a", to }],
+      replaced: [],
+    }),
+  });
   const arrange = arranger({
     clock: () => NOW,
     folders: fakeFolders({
@@ -31,6 +39,14 @@ const arranging = (
       },
     }),
     service: {
+      compress: (paths, name) => {
+        asked.push(["compress", name, ...paths]);
+        return making(`/f/${name}`);
+      },
+      extract: (path) => {
+        asked.push(["extract", path]);
+        return making("/f/a");
+      },
       putBack: (paths) => {
         asked.push(["put back", ...paths]);
         return Promise.resolve({ failed: [], moved: into("/was", paths) });
@@ -82,6 +98,24 @@ describe(arranger, () => {
     expect(asked).toEqual([["trash", "2026-12-22T21:05:09", "/f/a"]]);
     expect(paths).toEqual(["/trash/a"]);
     expect(await undone(undo)).toEqual([["put back", "/trash/a"]]);
+  });
+
+  it("undoes a zip, and what came out of one, by trashing it", async () => {
+    const { arrange, asked, undone } = arranging();
+    const zip = await arrange.compress(["/f/a"], "a.zip", () => undefined).done;
+    expect(asked).toEqual([["compress", "a.zip", "/f/a"]]);
+    expect(zip.paths).toEqual(["/f/a.zip"]);
+    expect(await undone(zip.undo)).toEqual([
+      ["trash", "2026-12-22T21:05:09", "/f/a.zip"],
+    ]);
+    const out = await arrange.extract("/f/a.zip", () => undefined).done;
+    expect(asked).toEqual([
+      ["trash", "2026-12-22T21:05:09", "/f/a.zip"],
+      ["extract", "/f/a.zip"],
+    ]);
+    expect(await undone(out.undo)).toEqual([
+      ["trash", "2026-12-22T21:05:09", "/f/a"],
+    ]);
   });
 
   it("undoes a move folder by folder", async () => {

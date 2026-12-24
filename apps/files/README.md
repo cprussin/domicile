@@ -16,6 +16,8 @@ domicile open --app .vite/app/files.js
 - Files are cut, copied and dragged between its windows only: other apps get
   their paths as text.
 - Search looks in the home, or from the folder shown when it is elsewhere.
+- A zip that needs a password isn't unpacked. One item in a zip unpacks as
+  itself, and more in a folder with the zip's name.
 - Drives come from UDisks (`udisks2`) on the system bus. Without it the sidebar
   has none. Locked drives are left out.
 - Files dropped on another drive are copied. Shift moves them.
@@ -33,7 +35,7 @@ domicile open --app .vite/app/files.js
 | `src/usePlace.ts` | What the place shown holds, kept up to date. |
 | `src/App.tsx` | The window. |
 | `src/Files.tsx` | A place's files, as a grid or a list. |
-| `src/arrange.ts` | Moves, renames and trashes files, each with what undoes it. |
+| `src/arrange.ts` | Moves, renames, zips and trashes files, each with what undoes it. |
 | `src/useArrange.ts` | The same, with toasts and questions. |
 | `src/drag.ts`, `src/clip.ts` | Files dragged, and files cut or copied. |
 | `src/search.ts`, `src/useSearch.ts` | What is searched for, and what it finds. |

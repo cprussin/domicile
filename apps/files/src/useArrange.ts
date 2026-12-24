@@ -2,9 +2,14 @@ import type { Folders } from "@domicile-desktop/sdk-component-library/folders";
 import type { ToastManager } from "@domicile-desktop/sdk-component-library/Toaster";
 import { useMemo, useState } from "react";
 
-import type { Arranged, Undo } from "./arrange";
+import type { Arranged, Arranging, Undo } from "./arrange";
 import { arranger, localTime } from "./arrange";
-import type { Failure, FilesService, Transfer } from "./files-service";
+import type {
+  Failure,
+  FilesService,
+  OnProgress,
+  Transfer,
+} from "./files-service";
 import { troubleOf } from "./files-service";
 import type { Crumb } from "./place";
 import { folderNameOf, nameOf, parentOf } from "./place";
@@ -30,7 +35,10 @@ type Options = {
 };
 
 export type Arrange = {
+  /** Makes a zip called `name`. */
+  compress: (paths: readonly string[], name: string) => void;
   deleteForever: (paths: readonly string[]) => void;
+  extract: (path: string) => void;
   newFolder: (folder: string) => Promise<string | undefined>;
   putBack: (paths: readonly string[]) => void;
   rename: (path: string, name: string) => void;
@@ -135,9 +143,12 @@ const arrangeWith = ({
     try {
       return await act();
     } catch (error) {
-      // biome-ignore lint/suspicious/noConsole: the toast leaves out the cause
-      console.error(`cannot ${what}`, error);
-      failedToast(`Couldn't ${what}`, reasonOf(troubleOf(error)));
+      const trouble = troubleOf(error);
+      if (trouble !== "canceled") {
+        // biome-ignore lint/suspicious/noConsole: the toast leaves out the cause
+        console.error(`cannot ${what}`, error);
+        failedToast(`Couldn't ${what}`, reasonOf(trouble));
+      }
       return undefined;
     }
   };
@@ -185,12 +196,15 @@ const arrangeWith = ({
     tellFailed(what, failed);
   };
 
-  /** Moves or copies, showing how far it is once it takes a while. */
-  const transferShown = async (transfer: Transfer): Promise<Arranged> => {
+  /** Does what `begin` begins, showing how far it is once it takes a while. */
+  const shown = async (
+    title: string,
+    begin: (onProgress: OnProgress) => Arranging,
+  ): Promise<Arranged> => {
     let part = 0;
     let toast: string | undefined;
     const progress = () => ({ description: `${Math.floor(part * 100)}%` });
-    const { cancel, done } = arranging.transfer(transfer, (copied, total) => {
+    const { cancel, done } = begin((copied, total) => {
       part = total === 0 ? 0 : copied / total;
       if (toast !== undefined) {
         toasts.update(toast, progress());
@@ -201,7 +215,7 @@ const arrangeWith = ({
         ...progress(),
         data: { action: { label: "Cancel", onClick: cancel } },
         timeout: 0,
-        title: `${transfer.type === "move" ? "Moving" : "Copying"} ${subjectAt(transfer.paths)}`,
+        title,
       });
     }, PROGRESS_AFTER_MS);
     try {
@@ -213,6 +227,12 @@ const arrangeWith = ({
       }
     }
   };
+
+  const transferShown = (transfer: Transfer): Promise<Arranged> =>
+    shown(
+      `${transfer.type === "move" ? "Moving" : "Copying"} ${subjectAt(transfer.paths)}`,
+      (onProgress) => arranging.transfer(transfer, onProgress),
+    );
 
   /** Moves or copies, then asks what to do with those whose names are taken. */
   const transferAsking = async (
@@ -303,9 +323,36 @@ const arrangeWith = ({
     }
   };
 
+  /** Makes something new, and tells its name. */
+  const make = (
+    [what, making]: readonly [string, string],
+    paths: readonly string[],
+    begin: (onProgress: OnProgress) => Arranging,
+  ) => {
+    run(
+      attempt(`${what} ${subjectAt(paths)}`, () =>
+        shown(`${making} ${subjectAt(paths)}`, begin),
+      ).then((done) => {
+        if (done !== undefined) {
+          tell(what, done, `Made ${subjectAt(done.paths)}`);
+        }
+      }),
+    );
+  };
+
   return {
+    compress: (paths, name) => {
+      make(["compress", "Compressing"], paths, (onProgress) =>
+        arranging.compress(paths, name, onProgress),
+      );
+    },
     deleteForever: (paths) => {
       run(deleteForever(paths, false));
+    },
+    extract: (path) => {
+      make(["extract", "Extracting"], [path], (onProgress) =>
+        arranging.extract(path, onProgress),
+      );
     },
     newFolder: async (folder) => {
       const made = await attempt("make a folder", () =>

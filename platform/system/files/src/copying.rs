@@ -1,7 +1,7 @@
 //! Copies an item and everything in it.
 
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, Permissions};
-use std::io::{self, ErrorKind, Read as _};
+use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{symlink, DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
@@ -83,11 +83,16 @@ fn copy_item(
 }
 
 /// Whether nothing more can be copied after `why`.
-fn ends_it(why: &FilesError) -> bool {
+pub fn ends_it(why: &FilesError) -> bool {
     matches!(why.trouble(), Trouble::Canceled | Trouble::NoRoom)
 }
 
-fn copy_bytes(from: &mut File, to: &mut File, going: &mut Going<'_>) -> Result<(), FilesError> {
+/// Copies what `from` has to `to`, telling `going` as [`copy`] does.
+pub fn copy_bytes(
+    from: &mut impl Read,
+    to: &mut impl Write,
+    going: &mut Going<'_>,
+) -> Result<(), FilesError> {
     loop {
         // The kernel does the copying, and shares the bytes where the drive
         // can.

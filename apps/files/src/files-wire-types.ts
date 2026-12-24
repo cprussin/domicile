@@ -47,6 +47,15 @@ export type FilesRequest =
       type: "copy";
     }
   | {
+      name: string;
+      paths: readonly string[];
+      type: "compress";
+    }
+  | {
+      path: string;
+      type: "extract";
+    }
+  | {
       folder: string;
       query: Query;
       type: "search";

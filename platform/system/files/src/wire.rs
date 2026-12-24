@@ -33,10 +33,17 @@ pub enum FilesRequest {
         into: PathBuf,
         clash: Clash,
     },
+    /// Makes a zip called `name` of the items, beside the first, telling a
+    /// [`FilesEvent::Progress`]. It gets a new name when another item has it.
+    Compress { paths: Vec<PathBuf>, name: String },
+    /// Unpacks the zip at `path` beside it, telling a
+    /// [`FilesEvent::Progress`]: one item as it is, more in a folder with the
+    /// zip's name.
+    Extract { path: PathBuf },
     /// Finds what matches `query` in `folder` and every folder in it. Each
     /// [`FilesEvent::Found`] holds some, names before contents.
     Search { folder: PathBuf, query: Query },
-    /// Stops the move, copy or search the request with the id `request` asked
+    /// Stops the move, copy, zip or search the request with the id `request` asked
     /// for. Its reply says what was done by then.
     Cancel { request: u64 },
     /// Puts each item in the trash of the drive it is on. `at` is the local
@@ -135,6 +142,7 @@ pub enum FilesReply {
     },
     /// Each item was moved or copied to `moved`'s `to`, or is in `failed`. A
     /// copied folder's `failed` can name items in it, left out of the copy.
+    /// A zip was made or unpacked at the one `to`.
     Transferred {
         moved: Vec<Move>,
         /// What was in the way, now in the trash.
@@ -164,7 +172,7 @@ pub enum FilesReply {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FilesEvent {
     /// How many bytes of the `total` the request with the id `transfer` has
-    /// copied.
+    /// copied, zipped or unpacked.
     Progress {
         transfer: u64,
         done: u64,
@@ -264,6 +272,10 @@ pub enum Trouble {
     TooBig,
     /// A folder cannot go into itself, or an item replace the folder it is in.
     IntoItself,
+    /// The zip is damaged, or packed in a way this service can't read.
+    Damaged,
+    /// The zip has a password.
+    Locked,
     /// The app canceled it.
     Canceled,
     /// It holds a mounted drive, or the trash.

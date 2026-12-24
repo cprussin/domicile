@@ -44,7 +44,9 @@ export const fakeService = (
   tree: Tree,
   { folders = [], items = [] }: Partial<Trash> = {},
 ): FilesService => ({
+  compress: () => ({ cancel: () => undefined, done: refuse() }),
   delete: refuse,
+  extract: () => ({ cancel: () => undefined, done: refuse() }),
   keepThumbnail: () => Promise.resolve(),
   list: (folder) => {
     const held = tree[folder];
@@ -123,8 +125,18 @@ export const fakeDrive = (tree: Tree) => {
     trashed.push({ deleted: undefined, item: what, path: to, was: path });
     return { from: path, to };
   };
+  /** Makes `what` beside `from`. */
+  const making = (from: string, what: Item) => {
+    const to = `${parentOf(from)}/${what.name}`;
+    putting(to, what);
+    return {
+      cancel: () => undefined,
+      done: changed({ failed: [], moved: [{ from, to }], replaced: [] }),
+    };
+  };
   const service: FilesService = {
     ...fakeService(tree),
+    compress: ([first], name) => making(first ?? "", item(name)),
     delete: (paths) => {
       for (const path of paths) {
         trashed.splice(
@@ -134,6 +146,8 @@ export const fakeDrive = (tree: Tree) => {
       }
       return changed([]);
     },
+    extract: (path) =>
+      making(path, item(nameOf(path).replace(".zip", ""), { kind: "folder" })),
     list: (folder) =>
       held.has(folder)
         ? Promise.resolve({ items: inside(folder), unnamed: 0 })

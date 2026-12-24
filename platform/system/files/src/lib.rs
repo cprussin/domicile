@@ -3,6 +3,7 @@
 //! messages, framed as `domicile_control::framed_json`, over stdin and
 //! stdout.
 
+pub mod archive;
 pub mod copying;
 pub mod free_name;
 pub mod listing;
@@ -12,6 +13,8 @@ pub mod removing;
 pub mod rename;
 pub mod search;
 pub mod service;
+#[cfg(test)]
+mod test_folder;
 pub mod thumbnails;
 pub mod transfer;
 pub mod trash;

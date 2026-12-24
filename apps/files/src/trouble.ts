@@ -23,11 +23,17 @@ export const reasonOf = (trouble: Trouble | undefined): string | undefined => {
     case "bad_name": {
       return "The drive takes no such name.";
     }
+    case "damaged": {
+      return "It's damaged, or packed in a way Files can't read.";
+    }
     case "in_use": {
       return "A drive is connected there.";
     }
     case "into_itself": {
       return "A folder can't go inside itself.";
+    }
+    case "locked": {
+      return "It has a password, which Files can't open yet.";
     }
     case "missing": {
       return "It was moved, renamed or deleted.";

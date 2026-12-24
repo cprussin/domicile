@@ -1,4 +1,6 @@
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
+import { RefusedError } from "@domicile-desktop/app-host-client/framed-client";
+import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import { screen, waitFor, within } from "@testing-library/react";
 
 import { drag } from "./drag.fixture";
@@ -102,6 +104,63 @@ describe("the trash", () => {
       within(dialog).getByRole("button", { name: "Delete forever" }),
     );
     await listed();
+  });
+});
+
+describe("zips", () => {
+  it("makes one of the picks and unpacks it, undoing each", async () => {
+    const { user } = await rendered();
+    await inMenu(user, "alps.jpg", "Compress");
+    await listed("Pictures", "alps.jpg", "alps.zip", "notes.txt");
+    await screen.findByText("Made alps.zip");
+    expect(picked()).toEqual(["alps.zip"]);
+    await inMenu(user, "alps.zip", "Extract");
+    await listed("alps", "Pictures", "alps.jpg", "alps.zip", "notes.txt");
+    await user.keyboard("{Control>}z{/Control}");
+    await user.keyboard("{Control>}z{/Control}");
+    await listed("Pictures", "alps.jpg", "notes.txt");
+  });
+
+  it("names one of many items Archive, and extracts nothing but zips", async () => {
+    const { user } = await rendered();
+    await user.click(await option("alps.jpg"));
+    await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    await inMenu(user, "notes.txt", "Compress");
+    await listed("Pictures", "alps.jpg", "Archive.zip", "notes.txt");
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: await option("alps.jpg"),
+    });
+    await screen.findByRole("menuitem", { name: "Compress" });
+    expect(screen.queryByRole("menuitem", { name: "Extract" })).toBeNull();
+  });
+
+  it("says why a zip can't be unpacked, but not that it was canceled", async () => {
+    const logged = spyOnConsoleError().mockImplementation(() => undefined);
+    const refusals = ["canceled", "locked"];
+    const { user } = renderApp(
+      { [HOME]: [item("a.zip")] },
+      {
+        service: {
+          extract: () => ({
+            cancel: () => undefined,
+            done: Promise.reject(
+              new RefusedError({
+                trouble: refusals.shift(),
+                type: "refused",
+                why: "no",
+              }),
+            ),
+          }),
+        },
+      },
+    );
+    await inMenu(user, "a.zip", "Extract");
+    await inMenu(user, "a.zip", "Extract");
+    await screen.findByText("Couldn't extract a.zip");
+    expect(screen.getByText(/It has a password/)).toBeVisible();
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
   });
 });
 

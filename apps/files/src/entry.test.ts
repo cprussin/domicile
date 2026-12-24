@@ -9,6 +9,7 @@ import {
   sorted,
   trashedEntryOf,
   visible,
+  zipNameOf,
 } from "./entry";
 
 const item = {
@@ -123,5 +124,15 @@ describe(kindOf, () => {
       "Broken link",
     );
     expect(kindOf(entry("a", { kind: EntryKind.Special }))).toBe("System file");
+  });
+});
+
+describe(zipNameOf, () => {
+  it("is one item's name without its ending, and Archive for more", () => {
+    const folder = entry("v1.2", { kind: EntryKind.Folder });
+    expect(zipNameOf([entry("a.jpg")])).toBe("a.zip");
+    expect(zipNameOf([entry(".profile")])).toBe(".profile.zip");
+    expect(zipNameOf([folder])).toBe("v1.2.zip");
+    expect(zipNameOf([entry("a.jpg"), folder])).toBe("Archive.zip");
   });
 });

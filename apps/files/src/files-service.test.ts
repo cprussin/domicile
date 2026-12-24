@@ -76,6 +76,25 @@ describe(spawnedFilesService, () => {
     expect(heard).toEqual([[5, 10]]);
   });
 
+  it("makes and unpacks zips, telling how far it is", async () => {
+    const heard: unknown[] = [];
+    const { asked, hosts } = await asking((service) => ({
+      made: service.compress(["/f/a"], "a.zip", (...far) => heard.push(far)),
+      unpacked: service.extract("/f/b.zip", () => undefined),
+    }));
+    expect(hosts[0]?.sent).toEqual([
+      { id: 1, name: "a.zip", paths: ["/f/a"], type: "compress" },
+      { id: 2, path: "/f/b.zip", type: "extract" },
+    ]);
+    hosts[0]?.answer({ done: 5, total: 10, transfer: 1, type: "progress" });
+    const end = { failed: [], moved: [], replaced: [], type: "transferred" };
+    hosts[0]?.answer({ ...end, id: 1 });
+    hosts[0]?.answer({ ...end, id: 2 });
+    await asked.made.done;
+    await asked.unpacked.done;
+    expect(heard).toEqual([[5, 10]]);
+  });
+
   it("renames, trashes, puts back and deletes", async () => {
     const { asked, hosts } = await asking((service) => ({
       back: service.putBack(["/t/a"]),

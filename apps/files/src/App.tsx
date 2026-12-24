@@ -21,7 +21,7 @@ import { isBusy } from "./drives";
 import type { Dropped } from "./drop-props";
 import { DROPPING, takingIn } from "./drop-props";
 import type { Entry } from "./entry";
-import { EntryKind, sorted, visible } from "./entry";
+import { EntryKind, sorted, visible, zipNameOf } from "./entry";
 import { FileMenu } from "./FileMenu";
 import { Files } from "./Files";
 import { Filters } from "./Filters";
@@ -657,6 +657,12 @@ export const App = ({
         {menu !== undefined && (
           <FileMenu
             act={{
+              onCompress: () => {
+                arrange.compress(
+                  chosen.map(({ path }) => path),
+                  zipNameOf(chosen),
+                );
+              },
               onCopy: () => {
                 carry(false);
               },
@@ -668,6 +674,11 @@ export const App = ({
               },
               onDeleteForever: () => {
                 remove(true);
+              },
+              onExtract: () => {
+                if (single !== undefined) {
+                  arrange.extract(single.path);
+                }
               },
               onNewFolder: afterMenu(newFolder),
               onOpen: (app) => {

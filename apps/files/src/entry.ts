@@ -1,6 +1,7 @@
 // What a place holds, as the app lists it.
 
 import { kindLabel } from "@domicile-desktop/sdk-component-library/file-kind";
+import { stemEnd } from "@domicile-desktop/sdk-component-library/file-stem";
 
 import type { Hit, Item, TrashedItem } from "./files-service";
 import { nameOf } from "./place";
@@ -121,3 +122,14 @@ export const visible = (
   hidden: boolean,
 ): readonly Entry[] =>
   hidden ? entries : entries.filter(({ name }) => !name.startsWith("."));
+
+/** What a zip of `entries` is called. */
+export const zipNameOf = (entries: readonly Entry[]): string => {
+  const [entry] = entries;
+  if (entries.length !== 1 || entry === undefined) {
+    return "Archive.zip";
+  } else {
+    const { kind, name } = entry;
+    return `${kind === EntryKind.File ? name.slice(0, stemEnd(name)) : name}.zip`;
+  }
+};
