@@ -40,8 +40,8 @@ class WebViewGuest;
 //   agent. So does their press, touch or key in a window a seat only holds
 //   (`seats`' `holds`), having used it by ref or before: the compositor gives
 //   it back to them, as their use of a native window does. Their pointer
-//   moving over it, and the shell's own keys as focus passes over it, take
-//   nothing. See TakenBy.
+//   moving over it, their press on what the shell draws over it, and the
+//   shell's own keys as focus passes over it, take nothing. See TakenBy.
 //
 // Starts it: the control channel's sinks, content's drag taker, and the watch
 // on the user's input. Once, from StartDesk, on the UI thread.
