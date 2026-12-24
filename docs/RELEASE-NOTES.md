@@ -261,6 +261,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - Under low memory the kernel kills pages before your shell, so running out of memory no longer restarts the desktop. Pages keep Chrome's OOM score; `renderProcessGone` and `reload()` recover them.
 - `domicile.files.write` keeps a symlink and the file's permissions, instead of replacing the link with a file others can read.
 - A saved screen-share choice now belongs to the app it was granted to, instead of being shared across apps. Each app with a saved choice is asked to pick once more after you update.
+- A `focus()` your shell calls while a `<webview>` or window takes the focus stays: the page's own focus no longer takes it back. [Focus](WRITING-A-SHELL.md#a-click-on-a-window)
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
 
