@@ -136,6 +136,7 @@ bool ReadFields(const base::DictValue& dict, RequestFindInPage& out, Path& at);
 bool Named(std::string_view name, StopFindAction& out);
 bool Read(const base::Value& value, StopFindAction& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestStopFindInPage& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestDownloadUrl& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestSetTitle& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestSetHidden& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestSetUserAgentFallback& out, Path& at);
@@ -724,6 +725,12 @@ bool Read(const base::Value& value, StopFindAction& out, Path& at) {
 
 bool ReadFields(const base::DictValue& dict, RequestStopFindInPage& out, Path& at) {
   return Required(dict, "action", out.action, at) &&
+         Required(dict, "window", out.window, at);
+}
+
+bool ReadFields(const base::DictValue& dict, RequestDownloadUrl& out, Path& at) {
+  return Required(dict, "headers", out.headers, at) &&
+         Required(dict, "url", out.url, at) &&
          Required(dict, "window", out.window, at);
 }
 
@@ -1968,6 +1975,9 @@ bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
   if (*tag == "stop_find_in_page") {
     return ReadFields(dict, out.emplace<RequestStopFindInPage>(), at);
   }
+  if (*tag == "download_url") {
+    return ReadFields(dict, out.emplace<RequestDownloadUrl>(), at);
+  }
   if (*tag == "set_title") {
     return ReadFields(dict, out.emplace<RequestSetTitle>(), at);
   }
@@ -2401,6 +2411,7 @@ bool ReadsRequest(std::string_view type) {
          type == "replace" ||
          type == "find_in_page" ||
          type == "stop_find_in_page" ||
+         type == "download_url" ||
          type == "set_title" ||
          type == "set_hidden" ||
          type == "set_user_agent_fallback" ||

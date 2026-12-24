@@ -50,12 +50,8 @@ import { isPageEvent, PageEvents } from "./page-events.ts";
 import { createPageSaves } from "./page-saves.ts";
 import { portMessageFromWire } from "./port-message-from-wire.ts";
 import type { createRendererModules } from "./renderer-modules.ts";
-import type { createSessions, Session } from "./session.ts";
-import {
-  followNetworkEmulation,
-  framePreloadsOf,
-  sessionPartition,
-} from "./session.ts";
+import type { createSessions, DownloadUrlOptions, Session } from "./session.ts";
+import { framePreloadsOf, joinSession, sessionPartition } from "./session.ts";
 import { createWebviews, WEBVIEW_PRELOAD, WEBVIEW_TAG } from "./webviews.ts";
 import { allFromWire, allToWire, fromWire, toWire } from "./wire-values.ts";
 
@@ -86,12 +82,43 @@ export type WebPreferences = {
 type PageRequest =
   Extract<
     EngineRequest,
-    { type: "edit" | "replace" | "find_in_page" | "stop_find_in_page" }
+    {
+      type:
+        | "download_url"
+        | "edit"
+        | "replace"
+        | "find_in_page"
+        | "stop_find_in_page";
+    }
   > extends infer Request
     ? Request extends unknown
       ? Omit<Request, "window">
       : never
     : never;
+
+/**
+ * The schemes the engine downloads nothing by, as electron_schemes.cc's
+ * kReserved has them, but data: and blob:.
+ */
+const NEVER_DOWNLOADED = new Set([
+  "about:",
+  "chrome:",
+  "chrome-error:",
+  "chrome-extension:",
+  "chrome-native:",
+  "chrome-search:",
+  "chrome-untrusted:",
+  "devtools:",
+  "domicile:",
+  "filesystem:",
+  "googlechrome:",
+  "intent:",
+  "isolated-app:",
+  "javascript:",
+  "view-source:",
+  "ws:",
+  "wss:",
+]);
 
 /** webContents.setZoomMode's modes. */
 const ZOOM_MODES = ["default", "isolated", "manual", "disabled"] as const;
@@ -1004,6 +1031,22 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         type: "stop_find_in_page",
       });
     };
+    /** Downloads `url` as the page would: `will-download` hears of it. */
+    readonly downloadURL = (url: string, options?: DownloadUrlOptions) => {
+      const { href, protocol } = new URL(url);
+      if (NEVER_DOWNLOADED.has(protocol)) {
+        throw new Error(`webContents.downloadURL can't download ${href}`);
+      } else if (this.owner.isOpen()) {
+        this.#toPage({
+          // Headers throws for one no request can carry.
+          headers: [...new Headers(options?.headers)],
+          type: "download_url",
+          url: href,
+        });
+      } else {
+        throw new Error("webContents.downloadURL needs a page that is open");
+      }
+    };
     /** Takes a search's last answer from the engine. */
     readonly found = ({
       active_match_ordinal,
@@ -1358,11 +1401,10 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         this.webContents.pageEvents.enablePreferredSizeMode();
       }
       pages.set(this.id, this);
-      this.#stopEmulating = followNetworkEmulation(session, this);
+      this.#leaveSession = joinSession(session, this);
     }
 
-    /** Stops following its session's network emulation. */
-    readonly #stopEmulating: () => void;
+    readonly #leaveSession: () => void;
 
     /** Electron's web-contents-created, which each subclass's constructor ends with. */
     protected created() {
@@ -2058,7 +2100,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         this.destroyed = true;
         webviews.clear(this.webContents);
         pages.delete(this.id);
-        this.#stopEmulating();
+        this.#leaveSession();
         ports.gone(this.id);
         for (const load of this.#loads.splice(0)) {
           load.reject(new Error("the window closed before its page loaded"));

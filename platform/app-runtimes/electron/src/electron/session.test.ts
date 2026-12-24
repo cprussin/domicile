@@ -7,8 +7,8 @@ import type { ProtocolRequest } from "./protocol.ts";
 import { createProtocols } from "./protocol.ts";
 import {
   createSessions,
-  followNetworkEmulation,
   framePreloadsOf,
+  joinSession,
   learnStoragePath,
   sessionPartition,
 } from "./session.ts";
@@ -51,6 +51,12 @@ const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
     NETWORK,
   );
   return { calls, created, sent, sessions };
+};
+
+/** A page that is open, whose downloads go nowhere. */
+const PAGE = {
+  isOpen: () => true,
+  webContents: { downloadURL: () => undefined },
 };
 
 describe(createSessions, () => {
@@ -382,10 +388,12 @@ describe(createSessions, () => {
     const { sessions } = setUp();
     const own: unknown[] = [];
     const other: unknown[] = [];
-    followNetworkEmulation(sessions.fromPartition("slow"), {
+    joinSession(sessions.fromPartition("slow"), {
+      ...PAGE,
       set: (method) => own.push(method),
     });
-    followNetworkEmulation(sessions.defaultSession, {
+    joinSession(sessions.defaultSession, {
+      ...PAGE,
       set: (method) => other.push(method),
     });
 

@@ -121,7 +121,7 @@ base::expected<ElectronHeaders, std::string> HeadersOf(
           base::StrCat({"\"", name, "\" is not a header name"}));
     } else if (!net::HttpUtil::IsValidHeaderValue(value)) {
       return base::unexpected(base::StrCat(
-          {"header ", name, " has a value no response can carry"}));
+          {"header ", name, " has a value no message can carry"}));
     }
     headers.emplace_back(std::move(name), std::move(value));
   }
@@ -441,6 +441,25 @@ Read Convert(electron_wire::RequestFindInPage line) {
 
 Read Convert(electron_wire::RequestStopFindInPage line) {
   return ElectronStopFindInPage{.window = line.window, .action = line.action};
+}
+
+Read Convert(electron_wire::RequestDownloadUrl line) {
+  GURL url(line.url);
+  // What a page may hold as well as what a window may show.
+  if (!url.is_valid() ||
+      !(url.SchemeIs(url::kDataScheme) || url.SchemeIsBlob() ||
+        IsElectronHandleableScheme(url.scheme()))) {
+    return Refuse(base::StrCat({line.url, " is not a URL to download"}),
+                  line.window);
+  }
+  base::expected<ElectronHeaders, std::string> headers =
+      HeadersOf(std::move(line.headers));
+  if (!headers.has_value()) {
+    return Refuse(std::move(headers.error()), line.window);
+  }
+  return ElectronDownloadUrl{.window = line.window,
+                             .url = std::move(url),
+                             .headers = std::move(*headers)};
 }
 
 Read Convert(electron_wire::RequestSetTitle line) {

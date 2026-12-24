@@ -189,6 +189,14 @@ export type ElectronRequest =
       window: number;
     }
   | {
+      /** The request's headers, as [name, value] pairs in order. */
+      headers: readonly (readonly [string, string])[];
+      type: "download_url";
+      url: string;
+      /** The window, numbered by the host from 1. */
+      window: number;
+    }
+  | {
       title: string;
       type: "set_title";
       /** The window, numbered by the host from 1. */

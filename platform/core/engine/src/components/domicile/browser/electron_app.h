@@ -444,6 +444,10 @@ class ElectronDesk {
   // Ends window `id`'s page's search, doing `action` with its match.
   virtual void StopFindInPage(const std::string& id,
                               ElectronStopFindAction action) = 0;
+  // Downloads `url` as window `id`'s page would, sending `headers` too.
+  virtual void DownloadUrl(const std::string& id,
+                           const GURL& url,
+                           const ElectronHeaders& headers) = 0;
   // The title the desktop shows for window `id`, over its page's.
   virtual void SetTitle(const std::string& id, const std::string& title) = 0;
   // Whether the desktop shows window `id`. A hidden window stays open, its

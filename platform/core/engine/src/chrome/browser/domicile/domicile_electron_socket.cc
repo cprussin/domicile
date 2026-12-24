@@ -166,6 +166,13 @@ class ChromeElectronDesk final : public ElectronDesk {
       page->StopFindInPage(action);
     }
   }
+  void DownloadUrl(const std::string& id,
+                   const GURL& url,
+                   const ElectronHeaders& headers) override {
+    if (ElectronPage* page = ElectronPageOf(id)) {
+      page->DownloadUrl(url, headers);
+    }
+  }
   void SetTitle(const std::string& id, const std::string& title) override {
     SetElectronTitle(id, title);
   }

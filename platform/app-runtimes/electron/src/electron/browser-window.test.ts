@@ -37,6 +37,45 @@ const pageState = (
 });
 
 describe(createBrowserWindow, () => {
+  it("downloads an address through a page, or an open one of the session's", async () => {
+    const { BrowserWindow, say, sent, sessions } = setUp();
+    const window = new BrowserWindow();
+    const { downloadURL } = window.webContents;
+    expect(() => downloadURL("https://a.test/x.zip")).toThrow("open");
+    expect(() =>
+      sessions.defaultSession.downloadURL("https://a.test/x.zip"),
+    ).toThrow("open window");
+    const loaded = window.loadURL("https://notes.test/");
+    sent.length = 0;
+
+    expect(() => downloadURL("javascript:1")).toThrow("can't download");
+    expect(() =>
+      downloadURL("https://a.test/", { headers: { Accept: "a\nb" } }),
+    ).toThrow();
+    downloadURL("https://a.test/x.zip", { headers: { Accept: "*/*" } });
+    sessions.defaultSession.downloadURL("https://a.test/y.zip");
+    say({ type: "window_closed", window: 1 });
+    await expect(loaded).rejects.toThrow("closed");
+
+    expect(sent.slice(0, 2)).toEqual([
+      {
+        headers: [["accept", "*/*"]],
+        type: "download_url",
+        url: "https://a.test/x.zip",
+        window: 1,
+      },
+      {
+        headers: [],
+        type: "download_url",
+        url: "https://a.test/y.zip",
+        window: 1,
+      },
+    ]);
+    expect(() =>
+      sessions.defaultSession.downloadURL("https://a.test/x.zip"),
+    ).toThrow("open window");
+  });
+
   it("opens a window in the app's own session unless it names another", () => {
     const { BrowserWindow, sent, sessions } = setUp();
     const own = new BrowserWindow();

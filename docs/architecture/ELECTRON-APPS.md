@@ -774,8 +774,10 @@ the host with no part of the engine's own.
   folder of its own. An app that goes first cancels the downloads it
   never answered
   ([`electron_downloads.h`](../../platform/core/engine/src/components/domicile/browser/electron_downloads.h),
-  `src/electron/downloads.ts`). Not yet: `session.downloadURL`,
-  `webContents.downloadURL`, `setDownloadPath`, `createInterruptedDownload`.
+  `src/electron/downloads.ts`). `webContents.downloadURL` starts one
+  (`download_url`), and so does `session.downloadURL` while a window of the
+  session is open: without one it throws. Not yet: `setDownloadPath`,
+  `createInterruptedDownload`.
 - **Sign-ins and certificates**: a page's HTTP or proxy sign-in asks its
   app as `login` (answered by `login_answer`: `sign_in` with a user name and
   password, `cancel`, or `default` when no listener took it, and then the

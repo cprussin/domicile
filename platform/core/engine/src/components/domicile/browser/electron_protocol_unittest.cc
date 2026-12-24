@@ -490,6 +490,34 @@ TEST(ElectronProtocolTest, AStopFindSaysWhatBecomesOfTheMatch) {
             "stop_find_in_page: has no `action`");
 }
 
+TEST(ElectronProtocolTest, ADownloadNamesItsAddressAndHeaders) {
+  const auto download = ParseElectronRequest(
+      R"({"type":"download_url","window":3,"url":"https://a.test/x",)"
+      R"("headers":[["Accept","*/*"]]})");
+  ASSERT_TRUE(download.has_value());
+  const auto& asked = std::get<ElectronDownloadUrl>(*download);
+  EXPECT_EQ(asked.url, GURL("https://a.test/x"));
+  EXPECT_EQ(asked.headers, (ElectronHeaders{{"Accept", "*/*"}}));
+
+  for (const std::string held :
+       {"data:text/plain,a", "blob:https://a.test/1b9d6bcd"}) {
+    EXPECT_TRUE(ParseElectronRequest(
+                    R"({"type":"download_url","window":3,"headers":[],"url":")" +
+                    held + R"("})")
+                    .has_value());
+  }
+  EXPECT_NE(WhyRefused(R"({"type":"download_url","window":3,"url":"x",)"
+                       R"("headers":[]})"),
+            "");
+  EXPECT_NE(WhyRefused(R"({"type":"download_url","window":3,)"
+                       R"("url":"javascript:1","headers":[]})"),
+            "");
+  EXPECT_NE(
+      WhyRefused(R"({"type":"download_url","window":3,)"
+                 R"("url":"https://a.test/x","headers":[["A\nB","c"]]})"),
+      "");
+}
+
 TEST(ElectronProtocolTest, AnUnknownRequestIsNamed) {
   EXPECT_EQ(WhyRefused(R"({"type":"fly"})"), "no request is named fly");
 }

@@ -184,6 +184,8 @@ class ElectronPage final : public content::WebContentsObserver,
   void FindInPage(const ElectronFindInPage& find);
   // webContents.stopFindInPage.
   void StopFindInPage(ElectronStopFindAction action);
+  // webContents.downloadURL.
+  void DownloadUrl(const GURL& url, const ElectronHeaders& headers);
   // Where the user last pressed in the page, with the pointer or a touch, in
   // its widget's pixels from the top left; nothing before the first press.
   // Menu.popup puts a menu there when the app says nowhere.

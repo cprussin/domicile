@@ -358,6 +358,19 @@ struct RequestStopFindInPage {
                          const RequestStopFindInPage&) = default;
 };
 
+// webContents.downloadURL, and session.downloadURL through a window of the
+// session's.
+struct RequestDownloadUrl {
+  // The request's headers, as [name, value] pairs in order.
+  std::vector<std::array<std::string, 2>> headers;
+  std::string url;
+  // The window, numbered by the host from 1.
+  int32_t window = 0;
+
+  friend bool operator==(const RequestDownloadUrl&,
+                         const RequestDownloadUrl&) = default;
+};
+
 // win.setTitle, and a page title the app let through.
 struct RequestSetTitle {
   std::string title;
@@ -1638,6 +1651,7 @@ using Request = std::variant<
     RequestReplace,
     RequestFindInPage,
     RequestStopFindInPage,
+    RequestDownloadUrl,
     RequestSetTitle,
     RequestSetHidden,
     RequestSetUserAgentFallback,
@@ -1765,6 +1779,9 @@ inline constexpr std::string_view kTypeOf<RequestFindInPage> =
 template <>
 inline constexpr std::string_view kTypeOf<RequestStopFindInPage> =
     "stop_find_in_page";
+template <>
+inline constexpr std::string_view kTypeOf<RequestDownloadUrl> =
+    "download_url";
 template <>
 inline constexpr std::string_view kTypeOf<RequestSetTitle> =
     "set_title";

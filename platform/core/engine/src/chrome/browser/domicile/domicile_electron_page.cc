@@ -34,8 +34,10 @@
 #include "components/domicile/common/web_view_names.h"
 #include "components/domicile/mojom/web_view_names.mojom-shared.h"
 #include "components/download/public/common/download_item.h"
+#include "components/download/public/common/download_url_parameters.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/download_item_utils.h"
+#include "content/public/browser/download_request_utils.h"
 #include "content/public/browser/global_routing_id.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
@@ -57,6 +59,7 @@
 #include "mojo/public/cpp/bindings/pending_associated_remote.h"
 #include "net/base/net_errors.h"
 #include "net/http/http_response_headers.h"
+#include "net/traffic_annotation/network_traffic_annotation.h"
 #include "sandbox/policy/switches.h"
 #include "services/network/public/mojom/client_security_state.mojom.h"
 #include "services/network/public/mojom/network_context.mojom.h"
@@ -74,6 +77,25 @@
 
 namespace domicile {
 namespace {
+
+// What webContents.downloadURL's requests are.
+constexpr net::NetworkTrafficAnnotationTag kDownloadAnnotation =
+    net::DefineNetworkTrafficAnnotation("domicile_electron_download", R"(
+      semantics {
+        sender: "Domicile Electron page"
+        description:
+          "An Electron app's webContents.downloadURL: a file the app saves, "
+          "such as an attachment."
+        trigger: "The Electron app calls webContents.downloadURL."
+        data: "The page's cookies for the address, and headers the app gives."
+        destination: WEBSITE
+      }
+      policy {
+        cookies_allowed: YES
+        cookies_store: "The app's session."
+        setting: "None: the Electron app asks for it."
+        policy_exception_justification: "The app's own request."
+      })");
 
 // Why a page's message goes no further.
 constexpr char kUnreadable[] = "it is not JSON, or nests too deep";
@@ -725,6 +747,19 @@ void ElectronPage::StopFindInPage(ElectronStopFindAction action) {
       web_contents()->StopFinding(content::STOP_FIND_ACTION_ACTIVATE_SELECTION);
       return;
   }
+}
+
+void ElectronPage::DownloadUrl(const GURL& url,
+                               const ElectronHeaders& headers) {
+  // The page's own, so OnDownloadCreated tells the app of it.
+  std::unique_ptr<download::DownloadUrlParameters> download =
+      content::DownloadRequestUtils::CreateDownloadForWebContentsMainFrame(
+          web_contents(), url, kDownloadAnnotation);
+  for (const auto& [name, value] : headers) {
+    download->add_request_header(name, value);
+  }
+  web_contents()->GetBrowserContext()->GetDownloadManager()->DownloadUrl(
+      std::move(download));
 }
 
 void ElectronPage::DidReceiveFindReply(int request_id,

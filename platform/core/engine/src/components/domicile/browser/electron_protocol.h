@@ -129,6 +129,9 @@ namespace domicile {
 //                                           clear_selection,
 //                                           keep_selection or
 //                                           activate_selection)
+//   {"type":"download_url","window":1,"url":"https://a/file.zip",
+//    "headers":[["Accept","*/*"]]}
+//                                          (webContents.downloadURL)
 //   {"type":"set_title","window":1,"title":"Claude"}
 //                                          (win.setTitle, and a page title
 //                                           the app let through)
@@ -867,6 +870,13 @@ struct ElectronPortClose {
 // Headers as [name, value] pairs, in order.
 using ElectronHeaders = std::vector<std::pair<std::string, std::string>>;
 
+// webContents.downloadURL: the page's download of `url`, sent with `headers`.
+struct ElectronDownloadUrl {
+  ElectronWindow window;
+  GURL url;
+  ElectronHeaders headers;
+};
+
 // protocol.handle, or unhandle when `handle` is false: session `session`'s
 // pages' requests for `scheme` go to the app.
 struct ElectronHandleProtocol {
@@ -1353,6 +1363,7 @@ using ElectronRequest = std::variant<ElectronHello,
                                      ElectronReplace,
                                      ElectronFindInPage,
                                      ElectronStopFindInPage,
+                                     ElectronDownloadUrl,
                                      ElectronCloseWindow,
                                      ElectronDestroyWindow,
                                      ElectronSendToPage,

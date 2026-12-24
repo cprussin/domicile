@@ -150,6 +150,15 @@ class FakeDesk final : public ElectronDesk {
     calls.push_back("stop find " + id + " " +
                     base::NumberToString(static_cast<int>(action)));
   }
+  void DownloadUrl(const std::string& id,
+                   const GURL& url,
+                   const ElectronHeaders& headers) override {
+    std::string call = "download " + id + " " + url.spec();
+    for (const auto& [name, value] : headers) {
+      call += " " + name + "=" + value;
+    }
+    calls.push_back(std::move(call));
+  }
   void SetTitle(const std::string& id, const std::string& title) override {
     calls.push_back("title " + id + " " + title);
   }
@@ -1033,6 +1042,17 @@ TEST_F(ElectronAppTest, AnAppThatGoesStopsItsPagesNavigationsAndLetsThemLeave) {
 
   EXPECT_EQ(proceed, false);
   EXPECT_EQ(unload, true);
+}
+
+TEST_F(ElectronAppTest, APageDownloadsWhatTheAppAsks) {
+  Hello();
+  app_->Take(R"({"type":"open_window","window":3,"url":"https://a.test/"})");
+  desk_.calls.clear();
+
+  app_->Take(R"({"type":"download_url","window":3,)"
+             R"("url":"https://a.test/x.zip","headers":[["Accept","*/*"]]})");
+  EXPECT_EQ(desk_.calls,
+            Lines{"download 10 https://a.test/x.zip Accept=*/*"});
 }
 
 TEST_F(ElectronAppTest, APageEditsAndFindsAsTheAppAsks) {

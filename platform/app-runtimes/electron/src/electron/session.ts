@@ -60,6 +60,23 @@ const emulations = new WeakMap<
   ReturnType<typeof createNetworkEmulation>
 >();
 
+/** Each session's pages, which carry its downloadURL. */
+const sessionPages = new WeakMap<Session, Set<SessionPage>>();
+
+/** A page as its session uses it. */
+type SessionPage = {
+  readonly set: (method: PageMethod) => void;
+  readonly isOpen: () => boolean;
+  readonly webContents: {
+    readonly downloadURL: (url: string, options?: DownloadUrlOptions) => void;
+  };
+};
+
+/** downloadURL's options, as Electron's. */
+export type DownloadUrlOptions = {
+  readonly headers?: Readonly<Record<string, string>> | undefined;
+};
+
 /** Electron's `PreloadScript`. */
 type PreloadScript = {
   readonly type: "frame" | "service-worker";
@@ -122,9 +139,26 @@ export class Session extends EventEmitter {
     this.#network = network;
     this.#permissions = permissions;
     emulations.set(this, this.#emulation);
+    sessionPages.set(this, this.#pages);
   }
 
   readonly #emulation = createNetworkEmulation();
+  readonly #pages = new Set<SessionPage>();
+
+  /**
+   * Downloads `url`, which `will-download` hears of. The engine downloads for
+   * a page, so the session needs one open.
+   */
+  downloadURL(url: string, options?: DownloadUrlOptions) {
+    const page = [...this.#pages].find((each) => each.isOpen());
+    if (page === undefined) {
+      throw new Error(
+        "session.downloadURL needs an open window of the session",
+      );
+    } else {
+      page.webContents.downloadURL(url, options);
+    }
+  }
 
   enableNetworkEmulation(options: NetworkEmulationOptions) {
     this.#emulation.enable(options);
@@ -686,18 +720,21 @@ export const createSessions = (
 };
 
 /**
- * Has `page`, one of `session`'s, emulate the session's network conditions
- * from now on, until the returned stop.
+ * Has `page`, one of `session`'s, emulate the session's network conditions and
+ * carry its downloadURL from now on, until the returned stop.
  */
-export const followNetworkEmulation = (
-  session: Session,
-  page: { readonly set: (method: PageMethod) => void },
-) => {
+export const joinSession = (session: Session, page: SessionPage) => {
   const emulation = emulations.get(session);
-  if (emulation === undefined) {
+  const joined = sessionPages.get(session);
+  if (emulation === undefined || joined === undefined) {
     throw new Error("every Session is made by createSessions");
   } else {
-    return emulation.follow(page);
+    const stopEmulating = emulation.follow(page);
+    joined.add(page);
+    return () => {
+      stopEmulating();
+      joined.delete(page);
+    };
   }
 };
 

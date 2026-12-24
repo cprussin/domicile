@@ -3053,6 +3053,42 @@
           "type": "object"
         },
         {
+          "description": "webContents.downloadURL, and session.downloadURL through a window of the session's.",
+          "properties": {
+            "headers": {
+              "description": "The request's headers, as [name, value] pairs in order.",
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "download_url",
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "window": {
+              "description": "The window, numbered by the host from 1.",
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          "required": ["type", "window", "url", "headers"],
+          "type": "object"
+        },
+        {
           "description": "win.setTitle, and a page title the app let through.",
           "properties": {
             "title": {

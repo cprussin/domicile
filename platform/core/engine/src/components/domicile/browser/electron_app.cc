@@ -328,6 +328,11 @@ void ElectronApp::Take(std::string_view line) {
     if (const std::optional<std::string> id = IdOf(stop->window)) {
       desk_->StopFindInPage(*id, stop->action);
     }
+  } else if (const auto* download =
+                 std::get_if<ElectronDownloadUrl>(&*request)) {
+    if (const std::optional<std::string> id = IdOf(download->window)) {
+      desk_->DownloadUrl(*id, download->url, download->headers);
+    }
   } else if (const auto* title = std::get_if<ElectronSetTitle>(&*request)) {
     if (const std::optional<std::string> id =
             WindowIdOf(title->window, "a title")) {
