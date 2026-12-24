@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
 import type { User } from "./fake-app";
 import { press, renderApp } from "./fake-app";
+import { SCANNED } from "./fake-arrange";
 import { scannerOption } from "./fake-scanner";
 import { Scanned } from "./scanner-service";
 
@@ -243,10 +244,10 @@ describe(App, () => {
 
   describe("scanning", () => {
     it("scans, and says how many pages there are", async () => {
-      const { user } = renderApp();
-      await press(user, "Scan");
-      await press(user, "Scan settings");
-      expect(screen.getByText(/1 page scanned/)).toBeInTheDocument();
+      // One was scanned before: drawing the pages twice is what takes the time.
+      const pages = [{ ...SCANNED, id: "page" }];
+      const { user } = renderApp({}, { unsaved: [{ id: "document", pages }] });
+      expect(await screen.findByText(/1 page scanned/)).toBeInTheDocument();
       await press(user, "Scan next");
       await press(user, "Scan settings");
       expect(screen.getByText(/2 pages scanned/)).toBeInTheDocument();
