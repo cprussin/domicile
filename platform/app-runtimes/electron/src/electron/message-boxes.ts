@@ -23,7 +23,10 @@ export type MessageBoxOptions = {
   checkboxLabel?: string | undefined;
   checkboxChecked?: boolean | undefined;
   cancelId?: number | undefined;
-  /** Whether a `&` in a button's label marks the key that presses it. */
+  /**
+   * Whether a `&` in a button's label marks the key that presses it. A `_`
+   * does otherwise.
+   */
   normalizeAccessKeys?: boolean | undefined;
   /** Electron's `noLink`, `icon`, `textWidth`, `signal`: not shown. */
   [unshown: string]: unknown;
@@ -67,8 +70,13 @@ const cancelOf = (buttons: readonly string[]) => {
   return found === -1 ? 0 : found;
 };
 
-/** `label` without the marks of its access key, which the shell shows none of. */
-const withoutAccessKey = (label: string) => label.replaceAll(/&(.?)/g, "$1");
+/**
+ * `label` without the mark of its access key, which the shell doesn't show.
+ * The mark is `&` for `normalizeAccessKeys`, else GTK's `_`. A doubled mark is
+ * the character itself.
+ */
+const withoutAccessKey = (label: string, normalizeAccessKeys: boolean) =>
+  label.replaceAll(normalizeAccessKeys ? /&(.?)/g : /_(.)/g, "$1");
 
 /**
  * `options` as the engine's box over `window`, numbered `box`. As Electron,
@@ -91,10 +99,9 @@ export const boxFor = (
   return {
     box,
     box_type: options.type ?? "none",
-    buttons:
-      options.normalizeAccessKeys === true
-        ? buttons.map(withoutAccessKey)
-        : buttons,
+    buttons: buttons.map((label) =>
+      withoutAccessKey(label, options.normalizeAccessKeys ?? false),
+    ),
     cancel_id: inRange(options.cancelId, buttons.length)
       ? (options.cancelId as number)
       : cancelOf(buttons),
