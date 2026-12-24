@@ -355,7 +355,7 @@ window opened with \"node\" gets Node"
 "1 1 1 1 1 1 1 0")
   FAILURE="A NODE PAGE DIED OR NEVER CAME BACK when it reloaded: \
 ElectronPreload::DomicileWillEndDocument must end Node before the document's \
-script is forbidden (patch 0410)"
+script is forbidden (patch 0408)"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"
