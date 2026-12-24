@@ -49,7 +49,7 @@ that names none: there is no default terminal.
 Build commands with the exported helpers (`focus`, `move`, `workspace`,
 `moveToWorkspace`, `grow`, `mode`, `exec`, `searchClipboard`, `fillLogin`, `volume`,
 `micMute`, `brightness`, `keymap`, `notifications`, `clearNotifications`,
-`hints`, `idleInhibitor`, `nightLight`, `virtualMonitor`, `reopen`,
+`hints`, `idleInhibitor`, `nightLight`, `tour`, `virtualMonitor`, `reopen`,
 `addressBar`, …). `exec(...argv)` is Domicile's `KeyAction.Exec`, not a
 manganese command: Domicile starts the program, found on the desktop's `PATH`,
 and says so in a notification when it can't. The rest use sway's names:
@@ -101,6 +101,7 @@ Manganese-only commands:
 | `idle-inhibitor` | Toggle keeping the screens on, as quick settings' **Keep awake** does. Unbound by default. |
 | `fill-login` | Fill the focused window's login from your password manager, or call it off. Unbound by default: the manager's own keys do it. See [Logins](/shells/manganese/logins/docs/LOGINS.md). |
 | `night-light` | Toggle the night light, as quick settings' **Night light** does. Unbound by default. |
+| `tour` | Show a new person around: six things to try, each with its keys and done once it happens, over the desk. Steps whose command has no key are left out. Setup ends with it, and Settings › Advanced has **Take the tour**. Unbound by default. |
 | `virtual-monitor add [<width>x<height>]` | Add a monitor with no connector, 1920x1080 by default, which the desk extends onto. Lasts until removed or the shell reloads. Unbound by default. |
 | `virtual-monitor remove` | Remove the newest virtual monitor `virtual-monitor add` added. Unbound by default. |
 | `keymap next` / `keymap <name>` | Switch every keyboard to the next of `input.keyboard.keymaps`, wrapping, or to the one named. Unbound by default. |

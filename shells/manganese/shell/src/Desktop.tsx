@@ -201,6 +201,8 @@ import { useShaderEffects } from "./shader-effects/useShaderEffects";
 import { showsSharing } from "./shows-sharing";
 import type { ManganeseTheme } from "./theme/shell-theme";
 import { applyShellTheme } from "./theme/shell-theme";
+import { TourCard } from "./tour/TourCard";
+import { useTour } from "./tour/useTour";
 import { useLauncherPicks } from "./useLauncherPicks";
 import { Overlay, useOverlays } from "./useOverlays";
 import { deskVirtualMonitors } from "./virtual-monitors";
@@ -602,6 +604,8 @@ export const Desktop = ({
     },
     [act],
   );
+  const tour = useTour(windows, screens, keybindings);
+  const { start: startTour } = tour;
   // How many `keymap` commands switched the keymap, so each keeps its notice
   // up. The notice names the keymap the desktop reports.
   const [keymapSwitches, setKeymapSwitches] = useState(0);
@@ -688,6 +692,10 @@ export const Desktop = ({
           deskNightLight(domicile).toggle();
           break;
         }
+        case WindowActionKind.TourStarted: {
+          startTour();
+          break;
+        }
         case WindowActionKind.ShortcutsInhibitorSwitched: {
           domicile.keyboard
             .switchShortcutsInhibitor(action.action)
@@ -760,6 +768,7 @@ export const Desktop = ({
       overviews,
       pointed,
       spendShift,
+      startTour,
       toggleLogin,
       volumeKeys,
       windows.clipboardOpen,
@@ -1377,6 +1386,17 @@ export const Desktop = ({
           screen={windows.focused}
           shown={!lock.locked}
         />
+        {/* Over the launcher and the overview, which it teaches. */}
+        {tour.at !== undefined && !lock.locked && (
+          <TourCard
+            at={tour.at}
+            launcher={tour.launcher}
+            lessons={tour.lessons}
+            onEnd={tour.end}
+            onNext={tour.next}
+            screen={windows.focused}
+          />
+        )}
         {/* Over every panel, whose controls it labels too. */}
         {hints !== undefined && (
           <HintLayer
