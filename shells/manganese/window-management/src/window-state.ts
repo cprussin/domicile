@@ -2624,8 +2624,8 @@ const extensionsMoved = (
     state,
   );
   const focused = activeIdOf(state);
-  return moved.length === 0 || focused === undefined
-    ? state
+  return focused === undefined || arranged === state
+    ? arranged
     : onCurrent(arranged, (workspace) =>
         holds(workspace, focused) ? reached(workspace, focused) : workspace,
       );

@@ -27,10 +27,12 @@ import {
   holds,
   modeToggled,
   nodeDropped,
+  nodeLifted,
   opened,
   pageFullscreened,
   parentFocused,
   reached,
+  sentOff,
   windowGrown,
   windowMoved,
   windowsOn,
@@ -42,6 +44,14 @@ const SCREEN = { height: 1080, width: 1920, x: 0, y: 0 };
 /** A workspace with these windows tiled on it, the last one focused. */
 const tiling = (...ids: readonly string[]) =>
   ids.reduce((workspace, id) => opened(workspace, id), emptyWorkspace("1"));
+
+/** One tiled window, "a", focused under two floats, "c" in front of "b". */
+const underFloats = () =>
+  ["b", "c"].reduce(
+    (workspace, id) =>
+      reached(floatToggled(opened(workspace, id), SCREEN), "a"),
+    tiling("a"),
+  );
 
 describe("opened", () => {
   it("tiles the window and gives it the keyboard", () => {
@@ -94,6 +104,10 @@ describe("closed", () => {
     expect(focusedOn(workspace)).toBe("a");
   });
 
+  it("focuses the front float when the last tiled window goes", () => {
+    expect(focusedOn(closed(underFloats(), "a"))).toBe("c");
+  });
+
   it("gives up fullscreen with the window that was in it", () => {
     const full = fullscreenToggled(tiling("a", "b"), false);
 
@@ -118,6 +132,22 @@ describe("closed", () => {
     it("gives up fullscreen with the group's last window", () => {
       expect(closed(closed(full(), "c"), "b").fullscreen).toBeUndefined();
     });
+  });
+});
+
+describe("sentOff", () => {
+  it("focuses the front float when the last tiled window goes", () => {
+    const left = sentOff(underFloats());
+
+    expect(left === undefined ? undefined : focusedOn(left.rest)).toBe("c");
+  });
+});
+
+describe("nodeLifted", () => {
+  it("focuses the front float when the last tiled window goes", () => {
+    const { rest } = nodeLifted(underFloats(), { id: "a", up: 0 });
+
+    expect(focusedOn(rest)).toBe("c");
   });
 });
 
