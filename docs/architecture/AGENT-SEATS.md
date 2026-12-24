@@ -5,20 +5,18 @@ clipboard that never touch the user's. The user and any number of agents work
 on the desk at once, each in their own windows. The user wins any window they
 both want.
 
-Today the desk has one seat. An agent's `click`, `key` or `focus_window` moves
-the user's pointer and focus, so the MCP server refuses them while the user is
-at the computer ([AGENTS.md](../AGENTS.md)). The `browser_` and `app_` tools
-act by ref and need no seat.
+What the user sees, and what each tool reaches: [AGENTS.md](../AGENTS.md). The
+`browser_` and `app_` tools act by ref and move no pointer.
 
-UX mockup: violet agent cursor with its name, a ring and name tag on held
-windows, a "You're using this window" banner with Give back, and held
+Manganese shows a violet agent cursor with its name, a ring and name tag on
+held windows, a "You're using this window" banner with Give back, and held
 windows listed in the bar pill.
 
 ## Design
 
 ### Seats
 
-- **The user's seat** is the one `wl_seat` there is today. The engine reads
+- **The user's seat** is the one `wl_seat` clients see. The engine reads
   its devices, and the shell decides its pointer target and focus.
 - **An agent seat** exists for each `domicile agent` grant and ends with it.
   The compositor decides its pointer target and focus. It has no devices: the
@@ -44,9 +42,9 @@ and the compositor sends that seat's events down the client's existing
   sees a consistent single seat.
 - Both seats' windows are `activated`, so both render and take input as
   focused.
-- A client the user's seat holds a window of is the user's. The agent can't
-  drive another window of it with the seat; it gets "the user is using this
-  app" and falls back to refs.
+- While the user's keyboard is in a client, or for the pointer tools their
+  pointer, the agent can't drive any window of it with the seat. It gets "the
+  user is using this app" and falls back to refs.
 
 Multiplex over a second `wl_seat` global because Chromium, Electron and
 Firefox bind only the first seat, and GTK and Qt treat several as one person.
@@ -61,7 +59,7 @@ resources per client.
 |---|---|
 | Native Wayland | Agent seat, multiplexed |
 | Browser and Electron windows | Agent seat at desk positions, routed compositor → browser (patch 0277); refs through CDP on the window's own page (the `browser_` tools), which moves neither the engine's pointer nor its focus (patch 0276) |
-| X11 apps | User's seat only. xwayland-satellite is one client with one X focus, so raw input waits for the user to step away, as today |
+| X11 apps | Agent seat, multiplexed. xwayland-satellite is one client, so one seat drives every X11 window at a time: refused while the user is in any of them |
 | The shell | Refs only (`browser_*` on window `shell`) |
 
 ### Browser windows at desk positions
@@ -203,9 +201,9 @@ an agent's apart:
   (`AgentClipboards`, patch 0289). The user's press or key there gives the
   page back the desktop's. An Electron app's view is a page of its own, apart
   from its window's.
-- `domicile mcp` sends its input methods with `devtools --agent <session>`,
-  so the engine knows the seat. DevTools sent with no seat (`domicile
-  devtools` by hand) copies to the desktop's.
+- `domicile mcp` sends its input methods with `agent-pipe --agent <session>`,
+  so the engine knows the seat. Without `--agent`, `domicile agent-pipe`
+  copies to the desktop's.
 - The compositor never sees an agent's browser copies. They end with its
   session (`agent_input` `gone`), and are not shared with its native windows'
   selection. A page it left open has an empty clipboard until the user presses
@@ -259,8 +257,7 @@ domicile.seats.answer(seatId, windowId, handOver); // an agent's `asking`
   anything, and doesn't act when the seat can't hold it. An agent shared only
   some windows has no seat, so holds nothing. The seat holds the
   window with neither its keyboard nor its pointer, so the shell marks it from
-  the start of the act, even in an app the user is in. The 30-second wait remains only for X11
-  windows.
+  the start of the act, even in an app the user is in.
 - Every tool that acts on a window takes an optional `window`; left out, it
   is the window the agent's seat keyboard is in (`focused_by` in
   `list-windows --json`), never the user's focus. The CLI does the same:
@@ -279,7 +276,7 @@ domicile.seats.answer(seatId, windowId, handOver); // an agent's `asking`
   with_user` opens its windows beside the user's instead; the MCP's `open`
   and `exec` send it for `show_to_user`, then `workspace own` once the window
   shows, and `workspace own` otherwise.
-- `list_windows` adds `heldBy` and `focusedBy`.
+- `list_windows` adds `held_by` and `focused_by`.
 
 ## Key decisions
 
@@ -309,7 +306,7 @@ domicile.seats.answer(seatId, windowId, handOver); // an agent's `asking`
       names the grant)
 - [x] compositor: a selection per seat (Smithay `share_selection_devices`)
 - [x] engine: CDP input for browser windows leaves the user's focus (patch
-      0275): a press sent to a window's own page target does not focus its
+      0276): a press sent to a window's own page target does not focus its
       WebContents, and keys and text go to the frame focused in that page
 - [x] protocol and SDK: `seats`, `heldBy`, `takeOver`, `giveBack`
 - [x] MCP: raw tools on the agent seat

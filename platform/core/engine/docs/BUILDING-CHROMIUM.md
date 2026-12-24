@@ -27,8 +27,7 @@ On NixOS, run the build (below) inside Chromium's dev shell:
 
 ## Build
 
-`scripts/build.sh` runs `gn gen` and `autoninja` with the arguments below. Its
-header explains each one.
+`scripts/build.sh` runs `gn gen` and `autoninja` with the arguments below.
 
 ```
 is_debug = false
@@ -41,6 +40,8 @@ ozone_platform_headless = true
 ozone_platform_drm = true
 use_libinput = true
 import("//build/args/domicile_codecs.gn")
+import("//build/args/domicile_trim.gn")
+import("//build/args/domicile_node.gn")
 ```
 
 - **`ozone_platform_headless`** is for `crux`, which has no display server.
@@ -50,8 +51,13 @@ import("//build/args/domicile_codecs.gn")
   default platform is unchanged. See
   [A-DESKTOP-ON-A-TTY.md](/docs/architecture/A-DESKTOP-ON-A-TTY.md).
 - **`use_libinput`** gives evdev a touchpad path off ChromeOS.
-- **`domicile_codecs.gn`** turns on H.264 and AAC. It is under `src/`, so
-  `apply.sh` lays it into the checkout before the build.
+- **`domicile_codecs.gn`** turns on H.264 and AAC.
+- **`domicile_trim.gn`** leaves out what a desk never runs.
+- **`domicile_node.gn`** builds Electron's Node into the engine
+  ([ELECTRON-APPS.md](/docs/architecture/ELECTRON-APPS.md)).
+
+The three are under `src/build/args/`, so `apply.sh` lays them into the
+checkout before the build.
 
 ## Pitfalls
 

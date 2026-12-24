@@ -1,5 +1,6 @@
 //! Tests for parsing the `domicile` command line.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use domicile_control::{AppReuse, Request, Switch, ThemeChange};
@@ -1281,18 +1282,59 @@ fn check_config_takes_one_config_and_the_extra_word_is_named() {
     );
 }
 
-#[test]
-fn every_command_in_the_help_has_a_section_in_the_cli_reference() {
+/// `docs/CLI.md`'s sections for `verb`, each with its heading first.
+fn sections_for(verb: &str) -> Vec<String> {
     let reference = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../docs/CLI.md"),
     )
     .expect("docs/CLI.md is the CLI reference");
-    for verb in COMMANDS.iter().map(|command| command.name) {
-        assert!(
-            reference.contains(&format!("## `domicile {verb}")),
-            "docs/CLI.md has no section for {verb}"
-        );
+    let sections: Vec<String> = reference
+        .split("\n## ")
+        .filter(|section| {
+            section
+                .strip_prefix(&format!("`domicile {verb}"))
+                .is_some_and(|rest| rest.starts_with([' ', '`']))
+        })
+        .map(String::from)
+        .collect();
+    assert!(
+        !sections.is_empty(),
+        "docs/CLI.md has no section for {verb}"
+    );
+    sections
+}
+
+/// The flags `text` names, such as `--json`.
+fn flags_in(text: &str) -> BTreeSet<String> {
+    text.split(|letter: char| !(letter.is_ascii_alphanumeric() || letter == '-'))
+        .filter(|word| word.starts_with("--") && word.len() > 2)
+        .map(String::from)
+        .collect()
+}
+
+#[test]
+fn the_cli_reference_and_the_help_name_the_same_flags() {
+    let mut wrong = Vec::new();
+    for command in COMMANDS {
+        let entries = command.sections.iter().flat_map(|section| section.entries);
+        let help: BTreeSet<String> = command
+            .usages()
+            .iter()
+            .map(String::as_str)
+            .chain(entries.map(|(entry, _)| *entry))
+            .flat_map(flags_in)
+            .collect();
+        let sections = sections_for(command.name);
+        for flag in help.difference(&flags_in(&sections.concat())) {
+            wrong.push(format!("{}: its section lacks {flag}", command.name));
+        }
+        for heading in sections.iter().filter_map(|section| section.lines().next()) {
+            for flag in flags_in(heading).difference(&help) {
+                wrong.push(format!("{}: its help lacks {flag}", command.name));
+            }
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
