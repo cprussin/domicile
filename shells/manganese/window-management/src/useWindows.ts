@@ -152,18 +152,15 @@ export const useWindows = (
         launchApp(domicile, ["domicile", ...action.args]);
       }
       if (action.kind === WindowActionKind.ClipboardSearched) {
-        // From a private window, the search stays private.
         const url = clipboardUrl(domicile);
         if (url !== undefined) {
-          if (activeIsPrivate(drawn.current)) {
-            domicile.browser.openPrivate(url);
-          } else {
-            domicile.browser.open(url);
-          }
+          openAsActive(domicile, drawn.current, url);
         }
       }
       if (action.kind === WindowActionKind.TabDropped) {
-        domicile.browser.open(action.url);
+        // Dragged from the active window, since pressing a link focuses its
+        // window.
+        openAsActive(domicile, drawn.current, action.url);
       }
       if (action.kind === WindowActionKind.BrowserOpened) {
         if (action.profile !== undefined) {
@@ -322,6 +319,19 @@ export const useWindows = (
     }),
     [act, handed, state],
   );
+};
+
+/** Opens `url` in a new window, a private one when the active window is. */
+const openAsActive = (
+  domicile: Domicile,
+  state: WindowState,
+  url: string,
+): void => {
+  if (activeIsPrivate(state)) {
+    domicile.browser.openPrivate(url);
+  } else {
+    domicile.browser.open(url);
+  }
 };
 
 /**
