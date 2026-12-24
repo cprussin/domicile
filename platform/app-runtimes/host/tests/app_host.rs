@@ -868,6 +868,42 @@ fn a_linked_file_is_replaced_whole_and_its_link_and_mode_kept() {
 }
 
 #[test]
+fn a_missing_file_is_created_for_this_user_alone() {
+    let home = tempfile::tempdir().expect("a directory");
+    let file = home.path().join("domicile.json");
+
+    replace(&file, "new").expect("it is created");
+
+    assert_eq!(fs::read_to_string(&file).expect("the file"), "new");
+    let mode = fs::metadata(&file).expect("the file").permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert_eq!(
+        fs::read_dir(home.path()).expect("the directory").count(),
+        1,
+        "nothing is left beside it"
+    );
+}
+
+#[test]
+fn a_missing_file_a_link_leads_to_is_created_and_the_link_kept() {
+    let home = tempfile::tempdir().expect("a directory");
+    fs::create_dir(home.path().join("dotfiles")).expect("a directory");
+    let link = home.path().join("domicile.json");
+    symlink("dotfiles/domicile.json", &link).expect("a link");
+
+    replace(&link, "new").expect("it is created");
+
+    assert_eq!(
+        fs::read_link(&link).expect("still a link"),
+        Path::new("dotfiles/domicile.json")
+    );
+    assert_eq!(
+        fs::read_to_string(home.path().join("dotfiles/domicile.json")).expect("the file"),
+        "new"
+    );
+}
+
+#[test]
 fn a_file_in_a_directory_that_takes_no_new_file_is_still_written() {
     let home = tempfile::tempdir().expect("a directory");
     let file = home.path().join("domicile.json");
