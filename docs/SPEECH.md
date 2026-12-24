@@ -57,7 +57,10 @@ The model is kept in `$XDG_STATE_HOME/domicile/speech/`.
 - **Long recordings:** split at a pause every 10 to 20 seconds and transcribed
   while the user goes on.
 - **Silence:** the model makes words up for a short silence, so a recording
-  under 0.4 s, or a silent one under 1.5 s, is taken as nothing said.
+  under 0.4 s, or a silent one under 1.5 s, is taken as nothing said. So is a
+  silence under 1.5 s left after the last split.
+- **A microphone that goes away:** ends the recording as `stop` does. It is a
+  failure only if nothing was said by then.
 
 ## Why this model
 
