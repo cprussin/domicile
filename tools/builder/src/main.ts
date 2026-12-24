@@ -32,7 +32,9 @@ import { parseArgs } from "node:util";
 
 import { reasonFor } from "./failure";
 import { foundIn, keyWith, listOf } from "./found-files";
+import type { ReadFile } from "./graph";
 import { importGraph, mergedGraph } from "./graph";
+import { onceItReads } from "./once-it-reads";
 import {
   installedName,
   noModule,
@@ -86,8 +88,11 @@ const runBun = (cwd: string, args: readonly string[]): void => {
 };
 
 /** The project's `package.json`, or `undefined` if it has none. */
-const manifestOf = (project: string): Manifest | undefined => {
-  const text = readFile(path.join(project, "package.json"));
+const manifestOf = (
+  project: string,
+  read: ReadFile = readFile,
+): Manifest | undefined => {
+  const text = read(path.join(project, "package.json"));
   return text === undefined ? undefined : parseManifest(text);
 };
 
@@ -118,16 +123,20 @@ const originsFor = (
  * A package's packages are in `installer`, the project that installs it. Its
  * own `package.json` also lists what only its author needs.
  */
-const prepared = (entry: string, installer?: string) => {
+const prepared = (
+  entry: string,
+  installer?: string,
+  read: ReadFile = readFile,
+) => {
   say(Step.Resolving());
   const project = projectOf(entry, existsSync);
   const config = viteConfigOf(project, existsSync);
   const graph = mergedGraph(
     [entry, ...(config === undefined ? [] : [config])].map((file) =>
-      importGraph(file, readFile, project),
+      importGraph(file, read, project),
     ),
   );
-  const manifest = manifestOf(project);
+  const manifest = manifestOf(project, read);
   const missing =
     installer === undefined
       ? missingPackages(graph.packages, manifest)
@@ -282,6 +291,28 @@ const cachedBuild = (
 };
 
 /**
+ * What {@link prepared} reads of `entry`, once it can. A mistake in the shell is
+ * logged, and an edit reads it again.
+ */
+const preparedOnceFixed = async (
+  entry: string,
+): Promise<ReturnType<typeof prepared>> => {
+  const stop = () => process.exit(0);
+  process.once("SIGTERM", stop);
+  const read = await onceItReads(
+    (file) => prepared(entry, undefined, file),
+    readFile,
+    (why) => {
+      process.stdout.write(
+        `${why}\nWaiting for an edit to fix it, then the shell loads.\n`,
+      );
+    },
+  );
+  process.off("SIGTERM", stop);
+  return read;
+};
+
+/**
  * Serve `entry` on `socket` with hot module replacement until the process is
  * stopped. Vite's dependency cache is kept per project under `cache`.
  */
@@ -291,7 +322,7 @@ const serveEntry = async (
   domicile: string,
   cache: string,
 ): Promise<void> => {
-  const read = prepared(entry);
+  const read = await preparedOnceFixed(entry);
   const { config, graph, project } = read;
   installed(read);
   const { DEV_MODULE, serve } = await import("./serve");
@@ -307,16 +338,18 @@ const serveEntry = async (
     project,
     socket,
   });
-  say(
-    Step.Serving(socket, DEV_MODULE, originsFor({ graph, project }, domicile)),
-  );
-  await new Promise<void>((resolve, reject) => {
+  // Listens before saying so: whoever hears may stop it at once.
+  const stopped = new Promise<void>((resolve, reject) => {
     const stop = () => {
       serving.close().then(resolve, reject);
     };
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
   });
+  say(
+    Step.Serving(socket, DEV_MODULE, originsFor({ graph, project }, domicile)),
+  );
+  await stopped;
 };
 
 /** Evaluate the config module `config` into the JSON the compositor reads. */
