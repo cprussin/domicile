@@ -61,6 +61,7 @@ const FILES: [(Subsystem, &[&str]); 13] = [
             "desk_cursor_theme",
             "domicile_desk_presenters",
             "gbm_wrapper",
+            "hardware_display_plane_manager_atomic",
             "display_list",
             "headless_desk",
         ],
