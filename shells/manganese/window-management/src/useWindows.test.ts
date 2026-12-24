@@ -689,6 +689,24 @@ describe("a command", () => {
     ).toEqual(["kitty"]);
   });
 
+  it("kills the window a command names while the overview is open", () => {
+    const { host, result } = desktop([LEFT, RIGHT]);
+    host.announces("kitty");
+
+    act(() => {
+      result.current.act(WindowAction.OverviewToggled());
+    });
+    act(() => {
+      result.current.act(
+        windowActedOn(appWindowId("kitty"), WindowAction.WindowKilled()),
+      );
+    });
+
+    expect(
+      host.fake.calls.filter(([name]) => name === "windows.close"),
+    ).toEqual([["windows.close", "kitty"]]);
+  });
+
   it("opens a browser window at a link dropped on a tab strip", () => {
     const { host, result } = desktop([LEFT, RIGHT]);
     host.announces("kitty");

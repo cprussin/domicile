@@ -4021,6 +4021,19 @@ describe("a command on a named window", () => {
     expect(activeIdOf(state)).toBe(APP("editor"));
   });
 
+  it("runs behind the overview, which stays open", () => {
+    const state = reduce(
+      desktop("editor", "kitty"),
+      WindowAction.OverviewToggled(),
+      windowActedOn(APP("kitty"), WindowAction.FloatToggled()),
+    );
+
+    expect(
+      workspaceHere(state).floats.flatMap(({ root }) => windowsIn(root)),
+    ).toStrictEqual([APP("kitty")]);
+    expect(state.overviewOpen).toBe(true);
+  });
+
   it("shows or hides the bar of the browser window it names, keeping the user's focus", () => {
     const state = reduce(
       desktop("kitty"),

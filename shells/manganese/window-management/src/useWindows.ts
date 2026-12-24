@@ -191,8 +191,7 @@ export const useWindows = (
       // A kill on a named window closes it, not the focus.
       if (
         action.kind === WindowActionKind.WindowActedOn &&
-        action.action.kind === WindowActionKind.WindowKilled &&
-        !isShutInOverview(drawn.current, action.action)
+        action.action.kind === WindowActionKind.WindowKilled
       ) {
         closeWindows(domicile, closedIdsOf(drawn.current, [action.id]));
       }
