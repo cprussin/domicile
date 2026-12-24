@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { HintTarget } from "@domicile-desktop/sdk/desktop/browser";
+import {
+  WEBVIEW_LOADING_CHANGE_EVENT,
+  WEBVIEW_PAGE_CHANGE_EVENT,
+} from "@domicile-desktop/sdk/webview-element";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import { drawAt } from "@domicile-desktop/test-support/popup-layout";
 import { act, fireEvent, render } from "@testing-library/react";
@@ -164,6 +168,48 @@ describe("HintLayer", () => {
     fireEvent.wheel(document.body);
 
     expect(done).toEqual(["close", "close"]);
+  });
+
+  /** Window 7's page tells of `change`, `loading` or not. */
+  const change = (event: string, loading: boolean) => {
+    const view = document.querySelector("webview");
+    if (view === null) {
+      throw new Error("no window is drawn");
+    } else {
+      Object.assign(view, { loading });
+      fireEvent(view, new Event(event, { bubbles: true }));
+    }
+  };
+
+  // Its labels are for what it showed before.
+  it.each([
+    [WEBVIEW_LOADING_CHANGE_EVENT, true],
+    [WEBVIEW_PAGE_CHANGE_EVENT, false],
+  ] as const)(
+    "closes on the page's %s, pressing nothing",
+    async (event, loading) => {
+      await show();
+      change(event, loading);
+      type("a");
+
+      expect(done).toEqual(["close"]);
+    },
+  );
+
+  it("stays up as the page finishes loading", async () => {
+    await show();
+    change(WEBVIEW_LOADING_CHANGE_EVENT, false);
+
+    expect(labels()).toEqual(["a", "s"]);
+  });
+
+  it("stays up as another window's page changes", async () => {
+    draw(<button type="button">Launcher</button>, 0);
+    await show({ active: "browser:8" });
+    change(WEBVIEW_PAGE_CHANGE_EVENT, false);
+
+    expect(labels()).toEqual(["a"]);
+    expect(done).toEqual([]);
   });
 
   it("labels the shell's controls, and the other windows", async () => {

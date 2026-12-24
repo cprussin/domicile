@@ -2,6 +2,10 @@ import { pageOf } from "@domicile-desktop/manganese-window-management/picture-in
 import { browserIdOf } from "@domicile-desktop/manganese-window-management/window";
 import type { Browser } from "@domicile-desktop/sdk/desktop/browser";
 import { logger } from "@domicile-desktop/sdk/logger";
+import {
+  WEBVIEW_LOADING_CHANGE_EVENT,
+  WEBVIEW_PAGE_CHANGE_EVENT,
+} from "@domicile-desktop/sdk/webview-element";
 import { useEffect, useEffectEvent, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -99,6 +103,36 @@ export const HintLayer = ({
       isShown = false;
     };
   }, [active, layout, listTargets, newWindow, pressTarget]);
+
+  // The labels name what the page showed before, so none may press what it
+  // shows next.
+  const left = useEffectEvent(() => {
+    setHints([]);
+    onClose();
+  });
+  useEffect(() => {
+    const id = active === undefined ? undefined : browserIdOf(active);
+    const listening = new AbortController();
+    const heard = { signal: listening.signal };
+    const changed = ({ target, type }: Event) => {
+      const view = document.querySelector<HTMLWebViewElement>(
+        `webview[window="${CSS.escape(id ?? "")}"]`,
+      );
+      // The end of a load changes nothing that is labeled.
+      if (
+        view !== null &&
+        target === view &&
+        (type === WEBVIEW_PAGE_CHANGE_EVENT || view.loading)
+      ) {
+        left();
+      }
+    };
+    document.addEventListener(WEBVIEW_PAGE_CHANGE_EVENT, changed, heard);
+    document.addEventListener(WEBVIEW_LOADING_CHANGE_EVENT, changed, heard);
+    return () => {
+      listening.abort();
+    };
+  }, [active]);
 
   const keyed = useEffectEvent((key: string) => {
     if (!ending) {
