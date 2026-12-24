@@ -82,6 +82,9 @@ constexpr char kLoadingChangeEvent[] = "domicile-loading-change";
 constexpr char kLoadProgressChangeEvent[] = "domicile-load-progress-change";
 constexpr char kPageChangeEvent[] = "domicile-page-change";
 
+// The guest shows a new document, which `url` alone does not say.
+constexpr char kDocumentChangeEvent[] = "domicile-document-change";
+
 // An unhandled chord, as a KeyboardEvent with its own type so shell `keydown`
 // listeners do not mistake it for a key in the shell's document. The zoom
 // requests encode direction in the name, so they stay plain Events.
@@ -1229,6 +1232,10 @@ void HTMLWebViewElement::PageChanged(
   DispatchEvent(*Event::CreateBubble(AtomicString(kPageChangeEvent)));
 }
 
+void HTMLWebViewElement::DocumentChanged() {
+  DispatchEvent(*Event::CreateBubble(AtomicString(kDocumentChangeEvent)));
+}
+
 void HTMLWebViewElement::UnhandledKeyDown(const String& key,
                                           const String& code,
                                           bool alt_key,
@@ -1307,6 +1314,8 @@ void HTMLWebViewElement::Replaced(bool unloaded) {
   if (!outlines_->elements.empty() || outlines_->total > 0) {
     SetOutlines(domicile::mojom::blink::PageOutlines::New());
   }
+  // The new page may be at the same address.
+  DocumentChanged();
   // A handler of these may have removed this element.
   if (!isConnected()) {
     return;

@@ -52,6 +52,16 @@ export const WEBVIEW_LOAD_PROGRESS_CHANGE_EVENT =
 export const WEBVIEW_PAGE_CHANGE_EVENT = "domicile-page-change";
 
 /**
+ * Fired when the view shows a new document, even at the same address: a link,
+ * a form, a reload, or a step back or forward to another page. Carries no
+ * payload. Bubbles.
+ *
+ * Every element of the last document is gone, so drop its refs. Same-document
+ * navigations (fragments, `pushState`) and an embedded frame's do not fire it.
+ */
+export const WEBVIEW_DOCUMENT_CHANGE_EVENT = "domicile-document-change";
+
+/**
  * The connection security levels a `<webview>` can report.
  *
  * Derived from `security_state::GetSecurityLevel`, as Chrome's omnibox lock

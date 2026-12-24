@@ -1431,11 +1431,11 @@ class WebViewGuest : public mojom::WebViewGuest,
   void TitleWasSetForMainFrame(
       content::RenderFrameHost* render_frame_host) override;
 
-  // On a new page: clears the previous favicon and description (a page
-  // without them reports nothing), withdraws the unresponsive prompt, which
-  // was about the last page, ends any find as Chrome does, sizes an
-  // extension popup's new page from its content, and reports the new site's
-  // permissions.
+  // On a new page: tells the element, clears the previous favicon and
+  // description (a page without them reports nothing), withdraws the
+  // unresponsive prompt, which was about the last page, ends any find as
+  // Chrome does, sizes an extension popup's new page from its content, and
+  // reports the new site's permissions.
   void PrimaryPageChanged(content::Page& page) override;
 
   // Reports a failed load of the page, or a load after one, to the element.

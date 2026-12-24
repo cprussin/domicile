@@ -3388,6 +3388,7 @@ void WebViewGuest::ProceedPastWarning() {
 }
 
 void WebViewGuest::PrimaryPageChanged(content::Page& page) {
+  client_->DocumentChanged();
   // A cross-site page has a main frame, and frame sink, of its own.
   if (!full_frame_rate_) {
     UnfocusedWebViews::Get().Track(this, page.GetMainDocument().GetGlobalId(),

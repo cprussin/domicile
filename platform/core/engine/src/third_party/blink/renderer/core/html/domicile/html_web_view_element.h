@@ -431,6 +431,7 @@ class CORE_EXPORT HTMLWebViewElement final
   void LoadProgressChanged(double progress) override;
   void PageChanged(const KURL& url,
                    domicile::mojom::blink::WebViewSecurity security) override;
+  void DocumentChanged() override;
 
   // Dispatches a chord the page did not handle as a KeyboardEvent on this
   // element. See UnhandledKeyDown in

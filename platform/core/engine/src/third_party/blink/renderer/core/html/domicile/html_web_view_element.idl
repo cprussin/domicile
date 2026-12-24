@@ -55,7 +55,8 @@
   readonly attribute double loadProgress;
 
   // The guest's visible URL. Differs from `src` after a link or redirect.
-  // Empty until the browser reports one.
+  // Empty until the browser reports one. A new document can have the same one:
+  // `domicile-document-change` signals each.
   readonly attribute USVString url;
 
   // The security level of `url`: "neutral", "secure", "warning" or

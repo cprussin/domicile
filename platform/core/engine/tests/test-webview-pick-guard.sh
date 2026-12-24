@@ -47,10 +47,15 @@ run_block() { # $1 NEGATIVE, then NAME=value overrides
     SAW_MOVED=1
     PAGE_HEARD_BUTTON=0
     PAGE_HEARD_AFTER=1
+    SAW_PUSHED=1
+    SAW_POSTED=1
+    DOCUMENTS=1
+    SAME_ADDRESS=1
     NEGATIVE="$1"
     [ "$NEGATIVE" = "1" ] && SAW_HOVER=0 && SAW_PICKED=0 &&
       SAW_PICKED_SAME=0 && SAW_OUTLINED=0 && SAW_MOVED=0 &&
-      PAGE_HEARD_BUTTON=1 && PAGE_HEARD_AFTER=0
+      PAGE_HEARD_BUTTON=1 && PAGE_HEARD_AFTER=0 && SAW_POSTED=0 &&
+      DOCUMENTS=0 && SAME_ADDRESS=0
     shift
     for override in "$@"; do
       eval "$override"
@@ -123,6 +128,23 @@ echo "outlining"
 expect "no outline is a failure" "fail" "$(verdict 0 SAW_OUTLINED=0)"
 expect "an outline that never moves is a failure" "fail" \
   "$(verdict 0 SAW_MOVED=0)"
+
+echo
+echo "a new document at the same address"
+expect "no document change is a failure" "fail" \
+  "$(verdict 0 DOCUMENTS=0 SAME_ADDRESS=0)"
+expect "and names PrimaryPageChanged" "yes" \
+  "$(blames "PrimaryPageChanged" 0 DOCUMENTS=0 SAME_ADDRESS=0)"
+expect "one for a pushed history entry too is a failure" "fail" \
+  "$(verdict 0 DOCUMENTS=2)"
+expect "and blames a navigation within the document" "yes" \
+  "$(blames "within the document" 0 DOCUMENTS=2)"
+expect "one at another address is a failure" "fail" \
+  "$(verdict 0 SAME_ADDRESS=0)"
+expect "a form never posted blames the harness" "yes" \
+  "$(blames "harness" 0 SAW_POSTED=0 DOCUMENTS=0)"
+expect "so does an entry never pushed" "yes" \
+  "$(blames "harness" 0 SAW_PUSHED=0)"
 
 echo
 echo "the control run -- never picking"

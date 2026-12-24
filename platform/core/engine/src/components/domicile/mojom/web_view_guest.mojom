@@ -412,6 +412,15 @@ interface WebViewGuestClient {
   // against the last pair sent. A fresh guest sends nothing.
   PageChanged(url.mojom.Url url, WebViewSecurity security);
 
+  // The guest shows a new document, even at the same URL: a navigation, a
+  // reload, or a page back from the back/forward cache or activated from a
+  // prerender. The last document's elements and refs are gone.
+  //
+  // From PrimaryPageChanged, so not sent for same-document navigations or an
+  // embedded frame's. A replaced page (Replaced) sends none; the element
+  // tells the shell itself.
+  DocumentChanged();
+
   // A key with Ctrl, Alt or Meta that the page did not handle, for browser
   // shortcuts. Not one bound to an extension's command, which neither gets.
   //

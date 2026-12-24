@@ -213,8 +213,12 @@ view.startPicking();
 - An element has its `ref`, `role`, accessible `name`, `tag` and `box`, up to
   ten `ancestors` with the same, up to six CSS `selectors` that each match it
   alone, and `similar`, a selector for it and the others like it, or `""`. A
-  `ref` is good until the page navigates, and is the one agents' browser tools
-  take.
+  `ref` is good until the page shows a new document, and is the one agents'
+  browser tools take.
+- **`domicile-document-change`** (`WEBVIEW_DOCUMENT_CHANGE_EVENT`) says the page
+  shows a new document, even at the same address, as after a reload or a form
+  that posts to its own page. Drop the elements you picked. Same-document
+  navigations and an embedded frame's do not fire it.
 - **`startPicking()`** keeps the mouse's moves and presses from the page until
   `stopPicking()`, through navigations. The wheel, keys and touches still reach
   it. The engine draws nothing: your shell draws the highlight over the view.

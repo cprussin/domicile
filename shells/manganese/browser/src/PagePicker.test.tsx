@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { DomicilePointedElement } from "@domicile-desktop/sdk/domicile-host";
 import {
+  WEBVIEW_DOCUMENT_CHANGE_EVENT,
   WEBVIEW_GUEST_KEYDOWN_EVENT,
   WEBVIEW_OUTLINES_EVENT,
   WEBVIEW_PICK_EVENT,
@@ -63,6 +64,11 @@ const guest = () => {
   });
   return {
     calls,
+    changesDocument: () => {
+      act(() => {
+        view.dispatchEvent(new Event(WEBVIEW_DOCUMENT_CHANGE_EVENT));
+      });
+    },
     hovers: (hovered: DomicilePointedElement | null) => {
       view.pickHover = () => hovered;
       act(() => {
@@ -250,6 +256,23 @@ describe("PagePicker", () => {
     expect(screen.getByLabelText<HTMLTextAreaElement>("Note").value).toBe(
       "Bigger",
     );
+  });
+
+  it("drops the picks when the page loads again at its address", async () => {
+    const page = setUp();
+    page.hovers(SEARCH);
+    page.picks(SIGN_IN);
+    await page.user.type(screen.getByLabelText("Note"), "Bigger");
+    page.changesDocument();
+    expect(rows()).toEqual([]);
+    expect(screen.queryByText("Searchbox · Search")).toBeNull();
+    expect(page.calls.at(-1)).toBe('outline [] ""');
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Note").value).toBe(
+      "Bigger",
+    );
+    // Still picking, on the new page.
+    page.picks(SEARCH);
+    expect(rows()).toEqual(["Search Searchbox"]);
   });
 
   it("copies the picks and the note as text", async () => {
