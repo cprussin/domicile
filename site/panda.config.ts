@@ -14,6 +14,21 @@ export default defineConfig(
     },
     theme: {
       extend: {
+        keyframes: {
+          // The boot splash going when no script ever says to.
+          splashGiveUp: {
+            "100%": { opacity: "0", visibility: "hidden" },
+          },
+          // The boot splash's words coming in once a boot is slow enough.
+          splashIn: {
+            "0%": { opacity: "0" },
+          },
+          // The boot splash's bar: a glint that sweeps across, over and over.
+          splashSweep: {
+            "0%": { transform: "translateX(-100%)" },
+            "100%": { transform: "translateX(250%)" },
+          },
+        },
         semanticTokens: {
           colors: {
             // Each product's color. `Accent` sets `accent` to one of them.

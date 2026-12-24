@@ -7,7 +7,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test("a webview shows its window's page in a frame, and follows it to a new one", async () => {
   const root = document.createElement("div");
-  const stop = standInForWindows(root, {
+  const { stop } = standInForWindows(root, {
     apps: {},
     pageOf: (window) => (window === "3" ? "/desk/faster" : undefined),
   });
@@ -27,7 +27,10 @@ test("a webview shows its window's page in a frame, and follows it to a new one"
 
 test("a webview answers what the browser window asks of it, and says its zoom is read", async () => {
   const root = document.createElement("div");
-  const stop = standInForWindows(root, { apps: {}, pageOf: () => undefined });
+  const { stop } = standInForWindows(root, {
+    apps: {},
+    pageOf: () => undefined,
+  });
   const view = document.createElement("webview");
   let zoomSaid = false;
   view.addEventListener(WEBVIEW_ZOOM_CHANGE_EVENT, () => {
@@ -45,7 +48,7 @@ test("a webview answers what the browser window asks of it, and says its zoom is
 
 test("an app shows the page standing in for it, and one with none shows nothing", async () => {
   const root = document.createElement("div");
-  const stop = standInForWindows(root, {
+  const { stop } = standInForWindows(root, {
     apps: { foot: "/desk/app/terminal" },
     pageOf: () => undefined,
   });
@@ -60,5 +63,123 @@ test("an app shows the page standing in for it, and one with none shows nothing"
     "/desk/app/terminal",
   );
   expect(other.querySelector("iframe")).toBeNull();
+  stop();
+});
+
+test("says when every frame's page has loaded", async () => {
+  const root = document.createElement("div");
+  const { framesLoaded, stop } = standInForWindows(root, {
+    apps: { foot: "/desk/app/terminal" },
+    pageOf: () => undefined,
+  });
+  const foot = document.createElement("app");
+  foot.setAttribute("app-id", "foot");
+  root.append(foot);
+  await settle();
+  let loaded = false;
+  const done = framesLoaded().then(() => {
+    loaded = true;
+  });
+  await settle();
+  expect(loaded).toBe(false);
+
+  foot.querySelector("iframe")?.dispatchEvent(new Event("load"));
+  await done;
+  expect(loaded).toBe(true);
+  stop();
+});
+
+test("waits for every frame, not just the first", async () => {
+  const root = document.createElement("div");
+  const { framesLoaded, stop } = standInForWindows(root, {
+    apps: { foot: "/desk/app/terminal", term: "/desk/app/terminal" },
+    pageOf: () => undefined,
+  });
+  const [foot, term] = ["foot", "term"].map((id) => {
+    const app = document.createElement("app");
+    app.setAttribute("app-id", id);
+    root.append(app);
+    return app;
+  });
+  await settle();
+  let loaded = false;
+  const done = framesLoaded().then(() => {
+    loaded = true;
+  });
+  foot?.querySelector("iframe")?.dispatchEvent(new Event("load"));
+  await settle();
+  expect(loaded).toBe(false);
+
+  term?.querySelector("iframe")?.dispatchEvent(new Event("load"));
+  await done;
+  expect(loaded).toBe(true);
+  stop();
+});
+
+test("doesn't wait for a window closed before its page loaded", async () => {
+  const root = document.createElement("div");
+  const { framesLoaded, stop } = standInForWindows(root, {
+    apps: { foot: "/desk/app/terminal" },
+    pageOf: () => undefined,
+  });
+  const foot = document.createElement("app");
+  foot.setAttribute("app-id", "foot");
+  root.append(foot);
+  await settle();
+
+  foot.remove();
+  await framesLoaded();
+  stop();
+});
+
+test("doesn't wait for a frame taken away before it loaded", async () => {
+  const root = document.createElement("div");
+  const { framesLoaded, stop } = standInForWindows(root, {
+    apps: { foot: "/desk/app/terminal" },
+    pageOf: () => undefined,
+  });
+  const foot = document.createElement("app");
+  foot.setAttribute("app-id", "foot");
+  root.append(foot);
+  await settle();
+
+  foot.setAttribute("app-id", "nothing");
+  await framesLoaded();
+  expect(foot.querySelector("iframe")).toBeNull();
+  stop();
+});
+
+test("has nothing to wait for with no windows", async () => {
+  const { framesLoaded, stop } = standInForWindows(
+    document.createElement("div"),
+    { apps: {}, pageOf: () => undefined },
+  );
+  await framesLoaded();
+  stop();
+});
+
+test("still waits for a window that only moved", async () => {
+  const root = document.createElement("div");
+  const { framesLoaded, stop } = standInForWindows(root, {
+    apps: { foot: "/desk/app/terminal" },
+    pageOf: () => undefined,
+  });
+  const foot = document.createElement("app");
+  foot.setAttribute("app-id", "foot");
+  const tile = document.createElement("div");
+  root.append(tile, foot);
+  await settle();
+  let loaded = false;
+  const done = framesLoaded().then(() => {
+    loaded = true;
+  });
+
+  tile.append(foot);
+  await settle();
+  expect(loaded).toBe(false);
+
+  foot.querySelector("iframe")?.dispatchEvent(new Event("load"));
+  await done;
+  expect(loaded).toBe(true);
   stop();
 });
