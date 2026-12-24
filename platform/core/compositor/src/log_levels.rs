@@ -99,6 +99,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
             "single_pixel",
             "uploads",
             "held_frames",
+            "refresh",
             "presentations",
             "latency",
             "latency_run",

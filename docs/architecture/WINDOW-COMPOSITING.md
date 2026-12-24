@@ -206,6 +206,9 @@ rate the screen shows it.
 - **`wl_surface.frame`:** a commit's callbacks wait for the engine's
   `frame_done`, viz's ack of the frame the commit submitted
   (`frame_callbacks.rs`).
+- **Undrawn commits:** the engine reports no frame for a commit that draws
+  nothing, or for a cursor's. Its callbacks go out at the next refresh of the
+  fastest screen (`refresh.rs`), so a client that waits this way does not spin.
 - **`wp_presentation`:** a commit's feedback waits for the engine's
   `presented`, the frame's `FrameTimingDetails` from viz. The clock is
   `CLOCK_MONOTONIC`, synced to the output the window is on. `seq` is always
