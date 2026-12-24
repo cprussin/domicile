@@ -58,8 +58,11 @@ Snap. It imports one when asked, and never on its own.
   in `$XDG_STATE_HOME/domicile/history-imports.json`, so what you delete from
   the history stays deleted. An import that fails starts over next time, and
   adds nothing twice.
+- **While it runs:** History keeps answering. Another import, or a removal,
+  waits for it to end.
 - **Removing it:** "Remove imported history" deletes every imported visit and
-  keeps the ones made here.
+  keeps the ones made here. It is offered once an import has begun, also when
+  the import failed partway or the browser it came from is gone.
 - **Which profile:** visits go to the default browser profile, the one History
   shows ([BROWSER-PROFILES.md](architecture/BROWSER-PROFILES.md)).
 - The page names a profile by an id, never a path, so it can't have the host

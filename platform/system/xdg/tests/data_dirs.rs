@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use domicile_xdg::data_dirs::data_dirs;
+use domicile_xdg::data_dirs::{cursor_dirs, data_dirs};
 
 fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
     move |name| {
@@ -55,5 +55,18 @@ fn unset_empty_or_relative_variables_are_the_specs_defaults() {
     assert_eq!(
         data_dirs(&env(&[("XDG_DATA_HOME", "share"), ("HOME", "/home/you")])),
         expected
+    );
+}
+
+#[test]
+fn cursor_themes_are_under_the_home_too() {
+    let env = env(&[("XDG_DATA_DIRS", "/a/share"), ("HOME", "/home/you")]);
+    assert_eq!(
+        cursor_dirs(&env),
+        vec![
+            PathBuf::from("/home/you/.local/share/icons"),
+            PathBuf::from("/home/you/.icons"),
+            PathBuf::from("/a/share/icons"),
+        ]
     );
 }

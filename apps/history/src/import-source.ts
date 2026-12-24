@@ -15,6 +15,14 @@ export type ImportSource = {
   profile: string;
 };
 
+/** What there is to import from, and to take out again. */
+export type ImportSources = {
+  /** Whether the history may hold imported visits, whatever they came from. */
+  imported: boolean;
+  /** The other browsers' profiles on this computer with a history. */
+  sources: ImportSource[];
+};
+
 /** How far an import has got, in visits. */
 export type ImportProgress = { done: number; total: number };
 

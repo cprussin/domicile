@@ -103,6 +103,9 @@ not in the Extensions page or any extension list.
   compositor's reason. The file is not written.
 - An edit made elsewhere shows at once: the host watches both files. One made
   while the desktop is locked shows once it unlocks.
+- What the desktop makes of an edit (its profiles, its extensions, what a
+  module config evaluates to) shows once the desktop has taken the edit up: the
+  host follows the compositor's `config-taken-up` watch topic.
 - `startup` is read only at startup.
 - **Shell options:** a control for each option the shell declares
   ([WRITING-A-SHELL.md](WRITING-A-SHELL.md#options)), a card per group, on the
@@ -252,9 +255,9 @@ Settings page ─ spawn, stdio ─▶ domicile-app-host ─ DOMICILE_SOCK ─▶
 | Site data | The engine's `site_data` and `clear_site_data` commands. They read and remove the shell profile's data through Chrome's `BrowsingDataModel`, as `chrome://settings/content/all` does. |
 | Flags | The engine's `engine_flags`, `set_engine_flag` and `reset_engine_flags` commands, on Chromium's `about_flags`. The control socket's `restart_engine` restarts the engine. |
 | Camera and microphone | The engine's `media_devices` and `set_media_device` commands. They read and write Chrome's device ranking in the shell profile's prefs, which Chrome uses for a site that names no device. |
-| Icon and pointer themes | The host's `themes` lists the themes under each XDG data directory's `icons` (`domicile_xdg::icon_theme::installed`): an icon theme lists `Directories`, a pointer theme has `cursors`. |
+| Icon and pointer themes | The host's `themes` lists the themes under each XDG data directory's `icons`, and pointer themes under `~/.icons` too, where the engine also looks (`domicile_xdg::icon_theme::installed`): an icon theme lists `Directories`, a pointer theme has `cursors`. |
 | Arranging monitors | A profile's map (`apps/settings/src/arrangement.ts`) draws each monitor that is on at its mode, turned and scaled, or 1920x1080 if it isn't plugged in. A drop lands against the nearest free edge, and writes a position for every monitor on the map. |
-| Monitors | The host's `monitors` asks the compositor `which_monitors`: each lit monitor's names (output name, connector, and its EDID name with either maker spelling), HDR state and mode. A profile monitor whose `display` names a plugged-in monitor that can't show HDR says "Not supported" in place of its switch. A monitor that isn't plugged in keeps its switch. |
+| Monitors | The host's `monitors` asks the compositor `which_monitors`: each lit monitor's names (output name, connector, and its EDID name with either maker spelling), HDR state and mode. A profile monitor whose `display` names a plugged-in monitor that can't show HDR says "Not supported" in place of its switch. A monitor that isn't plugged in keeps its switch. The host follows the compositor's `displays` watch topic, so the page asks again when a monitor is plugged in. |
 | Shortcuts | The host's `desk_keys` asks `domicile`, which asks the compositor `which_shell_bindings`, `which_shell_commands` and `which_global_shortcuts`. It describes each binding by the shell command usage closest to it and names apps by their desktop entries (`domicile_launch::desk_keys`). The app adds the engine's `extensions` and finds the clashes (`desk-keys.ts`). |
 | Opening it | `domicile-settings` runs `domicile open --app` on `settings.js`, and `domicile-settings privacy` on `settings.js#privacy`. `domicile open domicile://settings/privacy` does the same. The app opens on the page its address's fragment names, or else the one its path names (`/privacy`), and turns to the one a later `hashchange` names. |
 

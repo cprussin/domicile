@@ -32,6 +32,15 @@ export const valueAt = (document: ConfigDocument, path: ConfigPath): unknown =>
     }
   }, document);
 
+/** The section at `path` as `document` has it, empty where it has none. */
+export const sectionAt = (
+  document: ConfigDocument,
+  path: ConfigPath,
+): ConfigDocument => {
+  const section = valueAt(document, path);
+  return isObject(section) ? section : {};
+};
+
 /**
  * The list at `path` as `document` has it, without its item at `index`. A
  * temporary change removes an item by setting the list to this: the

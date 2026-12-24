@@ -86,6 +86,7 @@ fn run() -> Result<(), String> {
             None
         })
     });
+    let cursor_dirs = domicile_xdg::data_dirs::cursor_dirs(&env);
     let answering = move |message: &serde_json::Value| {
         let host = Host {
             ask: &asking,
@@ -110,6 +111,7 @@ fn run() -> Result<(), String> {
             downloads: downloads.as_deref(),
             icon_dirs: &icon_dirs,
             system_keyboard: &|| system_keyboard.clone(),
+            cursor_dirs: &cursor_dirs,
             // `domicile open`, beside this binary, picks the folder's handler.
             open: &|folder| {
                 let domicile = std::env::current_exe()
@@ -161,6 +163,7 @@ fn import_places(
         home: home?.to_path_buf(),
         cache: domicile_xdg::base_dirs::home(BaseDir::Cache, env)?.join("domicile"),
         record: domicile_xdg::base_dirs::domicile_state(env)?.join("history-imports.json"),
+        changing: Mutex::new(()),
     })
 }
 
@@ -231,15 +234,21 @@ fn watch_more(
 
 /// Tells the app `{"type":"changed"}` whenever the desktop's temporary
 /// changes to the config change, as when the shell's theme toggle or the tray
-/// makes one, so Settings shows it, and whenever the desk unlocks. Runs until
-/// the desktop hangs up.
+/// makes one, so Settings shows it, whenever the desktop has taken up a changed
+/// config, so what the engine makes of it does too, whenever the displays
+/// change, and whenever the desk unlocks. Runs until the desktop hangs up.
 fn following_the_changes(socket: PathBuf, output: Arc<Mutex<std::io::Stdout>>) {
     std::thread::spawn(move || {
         let mut rereads = Rereads::default();
         let followed = listen(
             &socket,
             &Request::Subscribe {
-                topics: vec![WatchTopic::ConfigOverrides, WatchTopic::Status],
+                topics: vec![
+                    WatchTopic::ConfigOverrides,
+                    WatchTopic::ConfigTakenUp,
+                    WatchTopic::Displays,
+                    WatchTopic::Status,
+                ],
             },
             |response| match response {
                 Response::Heard { message } => {

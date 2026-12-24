@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime};
 
 use domicile_browser_history::{sources, Mark, Snapshot, SnapshotError, Source, Visit};
@@ -26,7 +27,7 @@ const KEPT: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 const MOST_A_REQUEST_HOLDS: usize = 44 * 1024;
 
 /// Where an import looks and what it writes.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct ImportPlaces {
     /// The config home, where most browsers keep their profiles.
     pub config: PathBuf,
@@ -36,6 +37,8 @@ pub struct ImportPlaces {
     pub cache: PathBuf,
     /// The file that says how far each import got.
     pub record: PathBuf,
+    /// Held while an import or a removal changes the history and `record`.
+    pub changing: Mutex<()>,
 }
 
 /// A profile whose history can be imported.
@@ -51,6 +54,10 @@ pub(crate) struct ImportSource {
     last_import: Option<f64>,
 }
 
+/// How far each profile's import got, by its id: none for one that began and
+/// never finished, which may have imported some visits.
+type Record = BTreeMap<String, Option<Imported>>;
+
 /// How far an import got.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 struct Imported {
@@ -62,11 +69,12 @@ struct Imported {
     at: f64,
 }
 
-/// The profiles found, each with its last import.
-pub(crate) fn import_sources(host: &Host) -> Result<Vec<ImportSource>, String> {
+/// The profiles found, each with its last import, and whether the history may
+/// hold any visit that was imported, from these or a browser since deleted.
+pub(crate) fn import_sources(host: &Host) -> Result<(Vec<ImportSource>, bool), String> {
     let places = places(host)?;
     let record = read_record(&places.record)?;
-    Ok(sources(&places.config, &places.home)
+    let found = sources(&places.config, &places.home)
         .into_iter()
         .map(
             |Source {
@@ -76,20 +84,22 @@ pub(crate) fn import_sources(host: &Host) -> Result<Vec<ImportSource>, String> {
                  account,
                  ..
              }| ImportSource {
-                last_import: record.get(&id).map(|imported| imported.at),
+                last_import: finished(&record, &id).map(|imported| imported.at),
                 from: browser.to_string(),
                 id,
                 profile,
                 account,
             },
         )
-        .collect())
+        .collect();
+    Ok((found, !record.is_empty()))
 }
 
 /// Imports the history of the profile `id` names, telling the app how far it
 /// has got. Gives how many visits the engine didn't have.
 pub(crate) fn import_history(id: &str, host: &Host) -> Result<u32, String> {
     let places = places(host)?;
+    let _changing = changing(places);
     // The page names a profile and never a path, so it can't have the host
     // read any other file.
     let source = sources(&places.config, &places.home)
@@ -97,7 +107,7 @@ pub(crate) fn import_history(id: &str, host: &Host) -> Result<u32, String> {
         .find(|source| source.id == id)
         .ok_or_else(|| format!("{id} is not a browser profile with a history"))?;
     let mut record = read_record(&places.record)?;
-    let after = record.get(id).map_or(Mark::default(), |imported| Mark {
+    let after = finished(&record, id).map_or(Mark::default(), |imported| Mark {
         id: imported.id,
         time: imported.time,
     });
@@ -106,15 +116,20 @@ pub(crate) fn import_history(id: &str, host: &Host) -> Result<u32, String> {
     let snapshot = Snapshot::take(&source.history, &places.cache, now - KEPT)
         .map_err(|why| why.to_string())?;
     let newest = snapshot.newest().map_err(|why| why.to_string())?;
+    if !record.contains_key(id) {
+        // Before any visit goes, as this may end at any time.
+        record.insert(source.id.clone(), None);
+        write_record(&places.record, &record)?;
+    }
     let added = copy_visits(&snapshot, after, host)?;
 
     record.insert(
         source.id,
-        Imported {
+        Some(Imported {
             id: newest.id,
             time: newest.time,
             at: milliseconds(now),
-        },
+        }),
     );
     write_record(&places.record, &record)?;
     Ok(added)
@@ -123,8 +138,9 @@ pub(crate) fn import_history(id: &str, host: &Host) -> Result<u32, String> {
 /// Deletes every imported visit, so an import starts over.
 pub(crate) fn remove_imported_history(host: &Host) -> Result<(), String> {
     let places = places(host)?;
+    let _changing = changing(places);
     match (host.ask)(&Request::RemoveImportedVisits)? {
-        Response::Deleted => write_record(&places.record, &BTreeMap::new()),
+        Response::Deleted => write_record(&places.record, &Record::new()),
         other => Err(refusal_or_surprise(other)),
     }
 }
@@ -132,6 +148,16 @@ pub(crate) fn remove_imported_history(host: &Host) -> Result<(), String> {
 fn places<'a>(host: &'a Host) -> Result<&'a ImportPlaces, String> {
     host.imports
         .ok_or_else(|| "there is no home directory to find browsers in".to_string())
+}
+
+/// Waits for the import or removal under way, and holds off the next.
+fn changing(places: &ImportPlaces) -> MutexGuard<'_, ()> {
+    places.changing.lock().expect("no import or removal panics")
+}
+
+/// The last finished import of the profile `id` names.
+fn finished(record: &Record, id: &str) -> Option<Imported> {
+    record.get(id).copied().flatten()
 }
 
 /// Why visits stopped being copied.
@@ -215,18 +241,18 @@ fn milliseconds(time: SystemTime) -> f64 {
         * 1000.0
 }
 
-/// Each source's last import, by its id. Empty before the first.
-fn read_record(path: &Path) -> Result<BTreeMap<String, Imported>, String> {
+/// The record at `path`. Empty before the first import.
+fn read_record(path: &Path) -> Result<Record, String> {
     let cannot = |why: &dyn std::fmt::Display| format!("cannot read {}: {why}", path.display());
     match std::fs::read(path) {
         Ok(text) => serde_json::from_slice(&text).map_err(|why| cannot(&why)),
-        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(Record::new()),
         Err(why) => Err(cannot(&why)),
     }
 }
 
 /// Replaces the record whole, so a full disk leaves the old one.
-fn write_record(path: &Path, record: &BTreeMap<String, Imported>) -> Result<(), String> {
+fn write_record(path: &Path, record: &Record) -> Result<(), String> {
     let directory = path.parent().expect("the record is in a directory");
     let text = serde_json::to_vec(record).expect("the record is JSON");
     std::fs::create_dir_all(directory)

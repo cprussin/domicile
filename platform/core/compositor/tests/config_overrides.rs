@@ -145,6 +145,20 @@ fn a_watcher_hears_each_temporary_change() {
 }
 
 #[test]
+fn a_watcher_hears_each_time_an_edit_is_taken_up() {
+    let compositor = Compositor::started_with(LIGHT);
+    let watching = watch(compositor.socket(), &[WatchTopic::ConfigTakenUp]).unwrap();
+    watching.set_read_timeout(Some(PATIENCE)).unwrap();
+    let mut heard = BufReader::new(watching).lines();
+    let mut next = || -> HostMessage {
+        serde_json::from_str(&heard.next().expect("the watch says more").unwrap()).unwrap()
+    };
+    assert_eq!(next(), HostMessage::ConfigTakenUp { times: 0 });
+    compositor.reconfigure(&LIGHT.replace("light", "dark"));
+    assert_eq!(next(), HostMessage::ConfigTakenUp { times: 1 });
+}
+
+#[test]
 fn the_locks_settings_take_no_temporary_change() {
     let compositor = Compositor::started_with(LIGHT);
     for path in [

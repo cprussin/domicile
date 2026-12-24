@@ -9,11 +9,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use domicile_control::framed_json::{read_message, write_message};
 use domicile_control::site_permissions::SiteSettings;
 use domicile_control::{to_line, Request, Response, SettingsFiles};
+use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
 /// How long a message the host owes may take before the test fails.
@@ -30,11 +31,40 @@ fn a_log_export_under_way_holds_up_no_other_request() {
     app.asks(&json!({"id": 2, "type": "site_permissions"}));
     assert_eq!(app.hears()["id"], json!(2));
 
-    app.exported.send(()).unwrap();
+    app.finish.send(()).unwrap();
     assert_eq!(
         app.hears(),
         json!({"id": 1, "type": "exported_logs", "path": "/logs.txt", "unhidden": null})
     );
+}
+
+#[test]
+fn an_import_under_way_holds_up_only_the_removal_of_what_it_imports() {
+    let mut app = App::with_config(|directory| {
+        let profile = directory.join(".config/google-chrome/Default");
+        std::fs::create_dir_all(&profile).unwrap();
+        a_visit_a_minute_ago(&profile.join("History"));
+        directory.join("domicile.json")
+    });
+    app.asks(&json!({"id": 1, "type": "import_history", "source": "google-chrome/Default"}));
+    assert_eq!(
+        app.hears(),
+        json!({"type": "import_progress", "done": 0, "total": 1})
+    );
+    app.asks(&json!({"id": 2, "type": "remove_imported_history"}));
+    app.asks(&json!({"id": 3, "type": "site_permissions"}));
+    assert_eq!(app.hears()["id"], json!(3));
+
+    app.finish.send(()).unwrap();
+    assert_eq!(
+        app.hears(),
+        json!({"type": "import_progress", "done": 1, "total": 1})
+    );
+    assert_eq!(
+        app.hears(),
+        json!({"id": 1, "type": "imported_history", "added": 1})
+    );
+    assert_eq!(app.hears(), json!({"id": 2, "type": "deleted"}));
 }
 
 #[test]
@@ -80,8 +110,8 @@ struct App {
     host: Child,
     input: ChildStdin,
     messages: Receiver<Value>,
-    /// Finishes the log export under way.
-    exported: Sender<()>,
+    /// Finishes the log export or import under way.
+    finish: Sender<()>,
     directory: tempfile::TempDir,
 }
 
@@ -96,17 +126,20 @@ impl App {
         };
         let socket = directory.path().join("desktop.sock");
         let desktop = UnixListener::bind(&socket).unwrap();
-        let (exported, exporting) = channel();
-        let exporting = Arc::new(Mutex::new(exporting));
+        let (finish, finishing) = channel();
+        let finishing = Arc::new(Mutex::new(finishing));
         std::thread::spawn(move || {
             for asked in desktop.incoming() {
-                let (files, exporting) = (files.clone(), Arc::clone(&exporting));
-                std::thread::spawn(move || answer(&asked.unwrap(), files, &exporting));
+                let (files, finishing) = (files.clone(), Arc::clone(&finishing));
+                std::thread::spawn(move || answer(&asked.unwrap(), files, &finishing));
             }
         });
         let mut host = Command::new(env!("CARGO_BIN_EXE_domicile-app-host"))
             .env("DOMICILE_SOCK", &socket)
             .env("HOME", directory.path())
+            .env_remove("XDG_CACHE_HOME")
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("XDG_STATE_HOME")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -123,7 +156,7 @@ impl App {
             input: host.stdin.take().unwrap(),
             host,
             messages,
-            exported,
+            finish,
             directory,
         }
     }
@@ -146,9 +179,34 @@ impl Drop for App {
     }
 }
 
-/// Answers one request as the desktop does. A log export waits on
-/// `exporting`, and a subscription hears nothing until the host hangs up.
-fn answer(mut asked: &UnixStream, files: SettingsFiles, exporting: &Mutex<Receiver<()>>) {
+/// Makes Chrome's history at `path`, of one visit.
+fn a_visit_a_minute_ago(path: &Path) {
+    let history = Connection::open(path).unwrap();
+    history
+        .execute_batch(
+            "CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT,
+                 hidden INTEGER NOT NULL);
+             CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER NOT NULL,
+                 visit_time INTEGER NOT NULL, transition INTEGER NOT NULL);
+             INSERT INTO urls VALUES (1, 'https://a.example/', 'A page', 0);",
+        )
+        .unwrap();
+    let then = SystemTime::UNIX_EPOCH.elapsed().unwrap() - Duration::from_secs(60);
+    history
+        .execute(
+            "INSERT INTO visits VALUES (1, 1, ?1, ?2)",
+            params![
+                // Chrome counts microseconds from 1601.
+                i64::try_from(then.as_micros()).unwrap() + 11_644_473_600_000_000,
+                0x3000_0000
+            ],
+        )
+        .unwrap();
+}
+
+/// Answers one request as the desktop does. A log export and an import wait on
+/// `finishing`, and a subscription hears nothing until the host hangs up.
+fn answer(mut asked: &UnixStream, files: SettingsFiles, finishing: &Mutex<Receiver<()>>) {
     let mut request = String::new();
     let mut reader = BufReader::new(asked);
     reader.read_line(&mut request).unwrap();
@@ -159,12 +217,19 @@ fn answer(mut asked: &UnixStream, files: SettingsFiles, exporting: &Mutex<Receiv
             sites: Vec::new(),
         }),
         Request::ExportLogs { .. } => {
-            exporting.lock().unwrap().recv().unwrap();
+            finishing.lock().unwrap().recv().unwrap();
             Response::ExportedLogs {
                 file: PathBuf::from("/logs.txt"),
                 unhidden: None,
             }
         }
+        Request::ImportVisits { visits } => {
+            finishing.lock().unwrap().recv().unwrap();
+            Response::ImportedVisits {
+                added: u32::try_from(visits.len()).unwrap(),
+            }
+        }
+        Request::RemoveImportedVisits => Response::Deleted,
         Request::Subscribe { .. } => {
             reader.read_line(&mut request).unwrap();
             return;

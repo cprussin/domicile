@@ -5,7 +5,7 @@
 import { DataKind, dataTypes } from "./clear-data";
 import type { HistorySource } from "./history-page";
 import type { HistoryHost } from "./host";
-import type { ImportProgress, ImportSource } from "./import-source";
+import type { ImportProgress, ImportSources } from "./import-source";
 
 /** The document whose visibility, and the window whose focus, the app follows. */
 export type Page = {
@@ -28,6 +28,12 @@ const windowFocus = (listener: () => void) => {
   };
 };
 
+/**
+ * How many visits one request deletes. The engine reads a request of up to
+ * 64 KiB, and a visit's time takes about 20 bytes.
+ */
+const MOST_DELETED_AT_ONCE = 2000;
+
 /** Everything the app does outside the page. */
 export type Browser = HistorySource & {
   /** Removes the cookies and site data of `pageUrl`'s origin. */
@@ -43,8 +49,7 @@ export type Browser = HistorySource & {
     id: string,
     onProgress: (progress: ImportProgress) => void,
   ) => Promise<number>;
-  /** The other browsers' profiles on this computer with a history. */
-  importSources: () => Promise<ImportSource[]>;
+  importSources: () => Promise<ImportSources>;
   /** Calls `listener` whenever the history may have changed. */
   onChange: (listener: () => void) => () => void;
   openInNewWindow: (url: string) => Promise<void>;
@@ -78,8 +83,13 @@ export const hostBrowser = (
       }),
     copyText: (text) => clipboard.writeText(text),
     deleteVisits: async (visits) => {
-      await host.deleteHistory(visits);
-      changed();
+      try {
+        for (let at = 0; at < visits.length; at += MOST_DELETED_AT_ONCE) {
+          await host.deleteHistory(visits.slice(at, at + MOST_DELETED_AT_ONCE));
+        }
+      } finally {
+        changed();
+      }
     },
     getVisits: (pageUrl) => host.visits(pageUrl),
     importHistory: async (id, onProgress) => {
