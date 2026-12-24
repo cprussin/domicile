@@ -226,13 +226,13 @@ const entryGraph = (
  * refuses (see `clonesArguments`).
  */
 const cloneArguments = () => {
-  const { Worker } = nativeRequire("worker_threads") as {
+  const threads = nativeRequire("worker_threads") as {
     Worker: { prototype: { postMessage: unknown } };
   };
   const { serialize } = nativeRequire("v8") as { serialize: unknown };
   for (const fn of [
     structuredClone,
-    Worker.prototype.postMessage,
+    threads.Worker.prototype.postMessage,
     MessagePort.prototype.postMessage,
     BroadcastChannel.prototype.postMessage,
     serialize,

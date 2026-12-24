@@ -735,14 +735,41 @@ const DESCRIBES = new Set([
 type Loads = "address" | "code" | "html" | "part";
 /** A window's navigator: `clientInformation` is Chromium's other name for it. */
 const NAVIGATORS = new Set(["clientInformation", "navigator"]);
-/** The members by which a frame or a document reaches its window. */
-const WINDOW_MEMBERS = ["contentWindow", "defaultView"];
+/**
+ * Whether `name` is a member by which a frame or a document reaches its
+ * window. Compared, so the reader's own source holds neither name as data.
+ */
+const isWindowMember = (name: string | undefined): boolean =>
+  name === "contentWindow" || name === "defaultView";
 /**
  * A window's names for itself or another, read as the global object where
  * the file binds none of them: a local `top` or `parent` is common, and is
  * read as any other name.
  */
 const WINDOW_SELVES = new Set(["frames", "opener", "parent", "top"]);
+/**
+ * The list a window's member `name` is filed under when read off any object
+ * at all: what reaches the network or runs code there does so however the
+ * window was reached (an event from another file, a frame by its name).
+ */
+const windowPower = (
+  name: string | undefined,
+): "eval" | "loadsCode" | "network" | undefined => {
+  if (name === undefined) {
+    return undefined;
+  } else if (NETWORK_GLOBALS.has(name)) {
+    return "network";
+  } else if (name === "eval" || name === "Function" || WORKERS.has(name)) {
+    return "eval";
+  }
+  return name === "importScripts" ? "loadsCode" : undefined;
+};
+/**
+ * Whether `text` is a member that reaches a window, or a dotted path through
+ * one (`defaultView.x`).
+ */
+const namesWindowMember = (text: string): boolean =>
+  /^(?:[\w$]+\.)*(?:contentWindow|defaultView)(?:\.[\w$]+)*$/u.test(text);
 /** What a global object is called. */
 const GLOBAL_OBJECTS = new Set([
   "global",
@@ -751,6 +778,9 @@ const GLOBAL_OBJECTS = new Set([
   "window",
   ...WINDOW_SELVES,
 ]);
+/** Whether `name` is one an object's window goes by, an event's among them. */
+const namesWindow = (name: string | undefined): boolean =>
+  name === "view" || name === "source" || GLOBAL_OBJECTS.has(name ?? "");
 /**
  * Whether `module` runs code no reader sees: one of `NATIVE`, a `.node`
  * addon, or any `bun:` module but `bun:test` (`bun:jsc` hands out the global
@@ -1595,14 +1625,8 @@ const LOAD_METHODS = new Set([
 /** `execCommand` commands that insert HTML or an address. */
 const LOADING_COMMANDS = new Set(["createlink", "inserthtml", "insertimage"]);
 /** Names of a page's other windows, each with its own `location` and `open`. */
-const WINDOWS = new Set([
-  "contentWindow",
-  "defaultView",
-  "frames",
-  "opener",
-  "parent",
-  "top",
-]);
+const isOtherWindow = (name: string | undefined): boolean =>
+  isWindowMember(name) || WINDOW_SELVES.has(name ?? "");
 /** The SDK's `browser` methods that open an address. */
 const BROWSER_OPENS = new Set(["open", "openApp", "openPrivate"]);
 /** The host's methods that open an address in a browser window. */
@@ -1697,6 +1721,8 @@ const isNumeric = (node: Node | undefined): boolean => {
 
 /** Names of a document other than through `document`. */
 const DOCUMENTS = new Set(["contentDocument", "document", "ownerDocument"]);
+/** Methods that return a document. */
+const DOCUMENT_GETTERS = new Set(["getRootNode", "getSVGDocument"]);
 /** Methods whose result is never a function: copies, strings, numbers. */
 const DATA_METHODS = new Set([
   "concat",
@@ -3336,7 +3362,7 @@ export const scriptUses = (
 
   /** Whether `key` names a member that reaches a window: `"defaultView"`, or one built to. */
   const isWindowKey = (key: Node | undefined): boolean =>
-    WINDOW_MEMBERS.includes(stringOf(key) ?? "") || buildsWindowName(key);
+    isWindowMember(stringOf(key)) || buildsWindowName(key);
 
   /** Whether `node` is a prototype: `X.prototype`, `x.__proto__`, `Object.getPrototypeOf(x)`. */
   const isPrototype = (node: Node | undefined): boolean => {
@@ -4514,7 +4540,7 @@ export const scriptUses = (
       const name = memberName(bare);
       const object = unwrap(child(bare, "object"));
       if (
-        WINDOW_MEMBERS.includes(name ?? "") ||
+        isWindowMember(name) ||
         (bare.computed === true &&
           name === undefined &&
           buildsWindowName(child(bare, "property")))
@@ -5925,11 +5951,13 @@ export const scriptUses = (
     const bare = unwrap(node);
     if (bare?.type === "Identifier") {
       const name = nameOf(bare);
-      return (GLOBAL_OBJECTS.has(name) || WINDOWS.has(name)) && !isLocal(bare);
+      return (
+        (GLOBAL_OBJECTS.has(name) || isOtherWindow(name)) && !isLocal(bare)
+      );
     }
     return (
       bare?.type === "MemberExpression" &&
-      (WINDOWS.has(memberName(bare) ?? "") ||
+      (isOtherWindow(memberName(bare)) ||
         (GLOBAL_OBJECTS.has(memberName(bare) ?? "") &&
           isWindow(child(bare, "object"))))
     );
@@ -5949,19 +5977,28 @@ export const scriptUses = (
   /** Whether `node` is a document: `document` or any object's `document`. */
   const isDocument = (node: Node | undefined, depth = 0): boolean => {
     const bare = unwrap(node);
-    if (DOCUMENTS.has(pathOf(bare)?.at(-1) ?? "")) {
+    if (
+      DOCUMENTS.has(pathOf(bare)?.at(-1) ?? "") ||
+      // `f().contentDocument`, whose object has no path.
+      (bare?.type === "MemberExpression" &&
+        DOCUMENTS.has(memberName(bare) ?? ""))
+    ) {
       return true;
     } else if (bare?.type === "Identifier" && depth < 8) {
-      // `const d = document; d.write(h)`.
-      return isDocument(file.constant(nameOf(bare)), depth + 1);
+      // `const d = document; d.write(h)`, `const { ownerDocument: d } = el`.
+      return (
+        file.keysOf(nameOf(bare)).some((key) => DOCUMENTS.has(key)) ||
+        isDocument(file.constant(nameOf(bare)), depth + 1)
+      );
     } else if (bare?.type === "CallExpression" && depth < 8) {
       // `document.open().write(h)`: `open` with fewer than three arguments
       // gives the document back.
       const callee = unwrap(child(bare, "callee"));
       return (
         callee?.type === "MemberExpression" &&
-        memberName(callee) === "open" &&
-        isDocument(child(callee, "object"), depth + 1)
+        (DOCUMENT_GETTERS.has(memberName(callee) ?? "") ||
+          (memberName(callee) === "open" &&
+            isDocument(child(callee, "object"), depth + 1)))
       );
     }
     return false;
@@ -6118,6 +6155,45 @@ export const scriptUses = (
     );
   };
 
+  /** The names `namedAsWindow` found bound to no window. */
+  const notWindows = new Set<string>();
+  /**
+   * Whether `node` is read by a name a window goes by off an object the
+   * reader doesn't know: an event's `view` or `source` in a listener another
+   * file adds, `x.window`, or a name bound to one.
+   */
+  const namedAsWindow = (node: Node | undefined): boolean => {
+    const seen = new Set<string>();
+    const queue = [node];
+    for (const next of queue) {
+      const bare = unwrap(next);
+      if (bare?.type === "MemberExpression" && namesWindow(memberName(bare))) {
+        return true;
+      } else if (bare?.type === "LogicalExpression") {
+        queue.push(child(bare, "left"), child(bare, "right"));
+      } else if (
+        bare?.type === "Identifier" &&
+        !seen.has(nameOf(bare)) &&
+        !notWindows.has(nameOf(bare))
+      ) {
+        const name = nameOf(bare);
+        seen.add(name);
+        if (file.keysOf(name).some(namesWindow)) {
+          return true;
+        }
+        // One at a time: a minified file can give a name very many.
+        for (const value of file.sourcesOf(name)) {
+          queue.push(value);
+        }
+      }
+    }
+    // Nothing any of them is bound to is a window.
+    for (const name of seen) {
+      notWindows.add(name);
+    }
+    return false;
+  };
+
   /** Whether `node`, a callee, is a window's `open`. */
   const isOpen = (node: Node | undefined): boolean => {
     const bare = unwrap(node);
@@ -6125,7 +6201,8 @@ export const scriptUses = (
       ? nameOf(bare) === "open" && !isLocal(bare)
       : bare?.type === "MemberExpression" &&
           memberName(bare) === "open" &&
-          isWindow(child(bare, "object"));
+          (isWindow(child(bare, "object")) ||
+            namedAsWindow(child(bare, "object")));
   };
 
   /**
@@ -6665,7 +6742,9 @@ export const scriptUses = (
     (parent?.type === "AssignmentExpression" && key === "left") ||
     ((parent?.type === "ForOfStatement" || parent?.type === "ForInStatement") &&
       key === "left") ||
-    PATTERNS.has(parent?.type ?? "") ||
+    // Not a default, which is read: `(e = w.eval) => …`.
+    (PATTERNS.has(parent?.type ?? "") &&
+      !(parent?.type === "AssignmentPattern" && key === "right")) ||
     (parent?.type === "Property" &&
       grand?.type === "ObjectPattern" &&
       key === "value");
@@ -7229,6 +7308,148 @@ export const scriptUses = (
         entry: source(node),
         key: property === "importScripts" ? "loadsCode" : "eval",
       });
+    }
+  };
+
+  /** A use of `name` off an object that may be a window, at `node`. */
+  const usesPower = (node: Node, name: string | undefined, entry: string) => {
+    const key = windowPower(name);
+    if (key === "network") {
+      uses.push({ at: node.start, key });
+    } else if (key !== undefined) {
+      uses.push({ at: node.start, entry, key });
+    }
+  };
+
+  /**
+   * Whether the reader follows `object`'s member `name` already, or `object`
+   * is surely no window: a global object, the SDK's `browser`'s `fetch`,
+   * `Bun`, the `worker_threads` module's `Worker`, or an object literal
+   * written out in place. A member read `direct`ly (`x.eval`) also counts
+   * already off a local by a global object's name or `browser`.
+   */
+  const readByName = (
+    object: Node | undefined,
+    name: string | undefined,
+    direct = false,
+  ): boolean => {
+    const path = pathOf(object) ?? [];
+    return (
+      isGlobalObject(object) ||
+      (direct &&
+        GLOBAL_OBJECTS.has(path[0] ?? "") &&
+        global(path[0] ?? "") &&
+        globalNamed(path) === "") ||
+      (name === "fetch" && (direct ? isBrowser(object) : sdkBrowser(object))) ||
+      (globalNamed(path) === "Bun" && isGlobal(object, path, "Bun")) ||
+      (name === "Worker" &&
+        WORKER_THREADS.has(importOf(object)?.source ?? "")) ||
+      isPlainObject(object)
+    );
+  };
+
+  /**
+   * Uses of a window's powers by a member at `node` off an object that may be
+   * one: `e.view.fetch(u)` in a listener another file adds, `w.eval(c)`.
+   */
+  const powerRead = (node: Node, place: Place) => {
+    const object = unwrap(child(node, "object"));
+    const name =
+      child(node, "property")?.type === "PrivateIdentifier"
+        ? undefined
+        : memberName(node);
+    if (readByName(object, name, !TIMERS.has(name ?? ""))) {
+      return;
+    }
+    const [callback] = children(place.parent, "arguments");
+    if (TIMERS.has(name ?? "")) {
+      // `w.setTimeout(code)`, or one handed on (`w.setTimeout.call(w, code)`):
+      // a window's timer runs a string.
+      if (
+        !isNodeTimers(object) &&
+        (isCallee(place)
+          ? callback !== undefined && !isFunction(callback)
+          : valueUsed(place) && !isWritten(place))
+      ) {
+        uses.push({
+          at: node.start,
+          entry: listedAs(node, place),
+          key: "eval",
+        });
+      }
+    } else if (
+      isMemberObject(place) && windowPower(name) === "eval"
+        ? // `w.Worker.prototype`: a read, unless called another way.
+          handsOnValue(place)
+        : !onlyTested(place) && !onlyTypeOf(place) && !isWritten(place)
+    ) {
+      usesPower(node, name, listedAs(node, place));
+    }
+  };
+
+  /** Whether `node` is Node's timers module, whose timers run no string. */
+  const isNodeTimers = (node: Node | undefined): boolean => {
+    const module =
+      importOf(node)?.source ??
+      (node?.type === "CallExpression" &&
+      globalNamed(pathOf(child(node, "callee")) ?? []) === "require" &&
+      global("require") &&
+      !isLocal(rootOf(child(node, "callee")))
+        ? stringOf(children(node, "arguments")[0])
+        : undefined);
+    return /^(?:node:)?timers(?:\/promises)?$/u.test(module ?? "");
+  };
+
+  /** Whether `call` reads its second argument as a key of its first. */
+  const readsKey = (call: Node | undefined): boolean => {
+    const path = pathOf(child(call, "callee")) ?? [];
+    const named = globalNamed(path);
+    return (
+      (REFLECTS.has(named) || DESCRIBES.has(named)) &&
+      global(named.split(".")[0] ?? "")
+    );
+  };
+
+  /** Uses of a window's powers by key: `Reflect.get(w, "fetch")`. */
+  const powerByKey = (node: Node) => {
+    const [object, key] = children(node, "arguments");
+    const name = stringOf(key);
+    const from = unwrap(object);
+    if (readsKey(node) && !readByName(from, name)) {
+      if (TIMERS.has(name ?? "") && !isNodeTimers(from)) {
+        uses.push({ at: node.start, entry: source(node), key: "eval" });
+      }
+      usesPower(node, name, source(node));
+    }
+  };
+
+  /**
+   * Uses a string naming a member that reaches a window makes, wherever it
+   * can become a key: `["ownerDocument", "defaultView"]`,
+   * `get(d, "defaultView.x")`. One read as a key where it stands
+   * (`d["defaultView"]`, `Reflect.get(d, "defaultView")`) counts there.
+   */
+  const windowNamed = (node: Node, place: Place, text: string | undefined) => {
+    const { grand, key, parent } = place;
+    if (
+      namesWindowMember(text ?? "") &&
+      !partOfBuilt(place) &&
+      !onlyCompared(place) &&
+      !(parent?.type === "BinaryExpression" && parent.operator === "in") &&
+      !(
+        parent?.type === "MemberExpression" &&
+        // `d["defaultView"]`, counted there; `"defaultView".includes(part)`.
+        (key === "property" || memberName(parent) === "includes")
+      ) &&
+      !(parent?.type === "Property" && grand?.type === "ObjectPattern") &&
+      !(parent?.type === "CallExpression" && readsKey(parent)) &&
+      memberName(unwrap(child(parent, "callee")) ?? node) !== "__lookupGetter__"
+    ) {
+      const entry = source(parent ?? node);
+      uses.push(
+        { at: node.start, entry, key: "globals" },
+        { at: node.start, entry, key: "exposesHost" },
+      );
     }
   };
 
@@ -8016,7 +8237,7 @@ export const scriptUses = (
         (DOCUMENTS.has(last) ||
           /frame/iu.test(last) ||
           isGlobalObject(unwrap(value)))) ||
-      WINDOW_MEMBERS.includes(key ?? "")
+      isWindowMember(key)
     );
   };
 
@@ -8215,6 +8436,7 @@ export const scriptUses = (
       }
       case "CallExpression":
         call(node);
+        powerByKey(node);
         loaded(node);
         invoked(node);
         if (navigatorByKey(node)) {
@@ -8228,6 +8450,7 @@ export const scriptUses = (
           // `"__pro".concat("to__")`, `["__pro", "to__"].join("")`,
           // `"xconstructor".slice(1)`: a string method on pinned text.
           builtTrap(node, place);
+          windowNamed(node, place, pinnedText(node));
         }
         if (
           memberName(unwrap(child(node, "callee")) ?? node) === "getPrototypeOf"
@@ -8263,6 +8486,7 @@ export const scriptUses = (
         // `{ k: "constructor" }`. Only a key written out, or a comparison,
         // is passed.
         const written = plainText(node);
+        windowNamed(node, place, pinnedText(node));
         if (written === undefined && !partOfBuilt(place)) {
           // `__pro${"to__"}`.
           builtTrap(node, place);
@@ -8394,6 +8618,7 @@ export const scriptUses = (
           procFile(node);
           if (node.operator === "+" && !partOfBuilt(place)) {
             builtTrap(node, place);
+            windowNamed(node, place, pinnedText(node));
           }
           if (
             node.operator === "+" &&
@@ -8449,6 +8674,7 @@ export const scriptUses = (
       case "MemberExpression":
         objects.add(unwrap(child(node, "object")));
         member(node, place);
+        powerRead(node, place);
         if (node.computed === true && !partOfBuilt(place)) {
           // `"__proto__,a".split(",")[0]`: an element worked out to a name.
           builtTrap(node, place);
@@ -8658,6 +8884,40 @@ export const scriptUses = (
         ) {
           // `const { Exec } = KeyAction`.
           uses.push({ at: node.start, entry: COMPUTED, key: "programs" });
+        }
+        if (
+          place.parent?.type === "ObjectPattern" &&
+          !unread(child(node, "value"))
+        ) {
+          // `const { fetch: f } = e.view`, `({ view: { eval: f } }) => …`.
+          const name = keyName(node) ?? stringOf(child(node, "key"));
+          const from = unwrap(
+            child(place.grand, "init") ?? child(place.grand, "right"),
+          );
+          // `({ eval: e } = {}) => …`: a default, not what it is read from.
+          const defaulted =
+            place.grand?.type === "AssignmentPattern" && isPlainObject(from);
+          const value = unwrap(child(node, "value"));
+          const inner =
+            value?.type === "AssignmentPattern" ? child(value, "left") : value;
+          if (
+            (name === "open" && namedAsWindow(from)) ||
+            (namesWindow(name) &&
+              inner?.type === "ObjectPattern" &&
+              children(inner, "properties").some(
+                (property) => keyOf(property) === "open",
+              ))
+          ) {
+            // `const { open: o } = e.view`, `{ view: { open: o } = {} }`.
+            uses.push({ at: node.start, key: "network" });
+          }
+          if (TIMERS.has(name ?? "")) {
+            if (!isGlobalObject(from) && !isNodeTimers(from)) {
+              uses.push({ at: node.start, entry: source(node), key: "eval" });
+            }
+          } else if (defaulted || !readByName(from, name)) {
+            usesPower(node, name, source(node));
+          }
         }
         if (
           place.parent?.type === "ObjectPattern" &&
@@ -9288,6 +9548,8 @@ type FileFacts = {
    * createRequire: c } = M`), if it was.
    */
   readonly takenAs: (name: string) => string | undefined;
+  /** Every key any pattern of the file, a parameter's too, binds `name` to. */
+  readonly keysOf: (name: string) => readonly string[];
   /** Whether the file binds `name` exactly once, in any scope. */
   readonly boundOnce: (name: string) => boolean;
   /** Names the file exports, which other files read. */
@@ -9349,6 +9611,7 @@ const readFile = (program: Node, path: string): FileFacts => {
   const constants = new Map<string, Node | undefined>();
   const sources = new Map<string, Node[]>();
   const taken = new Map<string, string>();
+  const keys = new Map<string, Set<string>>();
   const assigns = (pattern: Node | undefined, value: Node | undefined) => {
     if (value !== undefined) {
       for (const name of patternNames(unwrap(pattern))) {
@@ -9476,6 +9739,16 @@ const readFile = (program: Node, path: string): FileFacts => {
   }
 
   const collect = (node: Node, place: Place): void => {
+    if (node.type === "Property" && place.parent?.type === "ObjectPattern") {
+      const value = unwrap(child(node, "value"));
+      const local =
+        value?.type === "AssignmentPattern" ? child(value, "left") : value;
+      const key = keyName(node);
+      if (local?.type === "Identifier" && key !== undefined) {
+        const name = nameOf(local);
+        keys.set(name, (keys.get(name) ?? new Set()).add(key));
+      }
+    }
     if (node.type === "TSModuleBlock") {
       // A namespace's exported variable is `N.f` once compiled, which any
       // code can write.
@@ -9654,6 +9927,7 @@ const readFile = (program: Node, path: string): FileFacts => {
     globalThis: globalThisReferences(program, path),
     imports,
     instanceThis: instanceThis(program, imports, bindings, reassigned),
+    keysOf: (name) => [...(keys.get(name) ?? [])],
     plainClasses: plainClasses(program, imports, bindings, reassigned),
     sourcesOf: (name) => sources.get(name) ?? [],
     takenAs: (name) => taken.get(name),
@@ -10461,7 +10735,8 @@ const spellsWindowName = (parts: readonly string[]): boolean => {
   const text = parts.filter((part) => part !== "");
   return (
     text.join("").length >= 4 &&
-    WINDOW_MEMBERS.some((name) => text.every((part) => name.includes(part)))
+    (text.every((part) => "contentWindow".includes(part)) ||
+      text.every((part) => "defaultView".includes(part)))
   );
 };
 

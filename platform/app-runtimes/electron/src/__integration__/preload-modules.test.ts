@@ -55,7 +55,7 @@ describe("a sandboxed preload's timers", () => {
     expect(ran).toEqual(["a", "b"]);
     const timers = z.record(z.string(), z.unknown()).parse(load("timers"));
     expect(timers.setImmediate).toBe(setImmediate);
-    expect(timers.setTimeout).toBeFunction();
+    expect(typeof timers.setTimeout).toBe("function");
     expect(load("node:timers")).toBe(load("timers"));
   });
 });
