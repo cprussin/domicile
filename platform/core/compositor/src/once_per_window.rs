@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 /// App ids already logged. A window that closes is forgotten, so the set does
 /// not grow with every window the session opens.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct OncePerWindow(HashSet<String>);
 
 impl OncePerWindow {
