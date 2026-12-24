@@ -71,8 +71,8 @@ pub enum FilesRequest {
 /// What a search looks for. Hidden items and what links lead to are left out.
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq)]
 pub struct Query {
-    /// Words that must each be in the name, or in the words of a text file or
-    /// Office document.
+    /// Words that must each be in the name, or in the words of a text file,
+    /// Office document or PDF.
     pub text: String,
     /// Only files with one of these endings, such as `jpg`, unless empty.
     pub endings: Vec<String>,

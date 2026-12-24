@@ -9,7 +9,7 @@ domicile://files`, opens it. It is an app module
 - Moves, copies, renames and trashes files, by menu, keys or dragging. Undo
   takes each back, but for deleting forever.
 - Makes zips and unpacks them, from the right-click menu.
-- Searches names, and what is in text files and Office documents.
+- Searches names, and what is in text files, Office documents and PDFs.
 - Opens your config's `terminal` in a folder, from its right-click menu.
 - Keeps folders you pin in the sidebar, in the order you drag them to.
 - Mounts USB sticks and other drives, and ejects them. A drive locked with a
@@ -48,3 +48,6 @@ Files page ─ spawn, stdio ─▶ domicile-files ─▶ folders, trash, thumbna
   outside that folder are refused, as are links that lead out of it.
 - Search reads the first 4 MB of each text file, and the first 16 MB of XML in
   each Word, Excel, PowerPoint or OpenDocument file. It stops at 2,000 results.
+- A PDF of up to 128 MB is searched by a process of its own, which the kernel
+  ends after 10 seconds of work or 1 GB of memory. Ones with a password are
+  passed over.

@@ -1,5 +1,5 @@
 //! Searches a folder, and every folder in it, by name and by what is in
-//! text files and Office documents.
+//! text files, Office documents and PDFs.
 
 use std::collections::VecDeque;
 use std::fs::{self, File};
@@ -24,11 +24,12 @@ const KERNEL: [&str; 3] = ["/dev", "/proc", "/sys"];
 /// Searches `folder` for `query`: every name first, nearest folders first,
 /// then what is in files. Hidden items are left out, and links not followed.
 ///
-/// `heard` hears each hit, and nothing for each item that is none, and says
+/// `pdf_words` gives the words in a PDF. `heard` hears each hit, and nothing for each item that is none, and says
 /// whether to go on.
 pub fn search(
     folder: &Path,
     query: &Query,
+    pdf_words: fn(File) -> Option<String>,
     heard: &mut dyn FnMut(Option<Hit>) -> bool,
 ) -> Result<()> {
     let words = words(&query.text);
@@ -66,7 +67,7 @@ pub fn search(
         }
     }
     for (path, name) in unnamed {
-        let line = line_with(&path, &missing(&words, &name));
+        let line = line_with(&path, &missing(&words, &name), pdf_words);
         let hit = line.and_then(|line| hit(path, name, query, Some(line)));
         if !heard(hit) {
             return Ok(());
@@ -119,8 +120,8 @@ fn has_ending(name: &str, endings: &[String]) -> bool {
 
 /// The first line of the file at `path` with one of `words`, when every one
 /// is in it.
-fn line_with(path: &Path, words: &[&str]) -> Option<String> {
-    let text = text_of(path)?;
+fn line_with(path: &Path, words: &[&str], pdf_words: fn(File) -> Option<String>) -> Option<String> {
+    let text = text_of(path, pdf_words)?;
     let lowered = text.to_lowercase();
     if words.iter().all(|word| lowered.contains(word)) {
         text.lines().find_map(|line| {
@@ -133,8 +134,8 @@ fn line_with(path: &Path, words: &[&str]) -> Option<String> {
     }
 }
 
-/// The text in the text file or Office document at `path`.
-fn text_of(path: &Path) -> Option<String> {
+/// The text in the text file, Office document or PDF at `path`.
+fn text_of(path: &Path, pdf_words: fn(File) -> Option<String>) -> Option<String> {
     // Reading a file the kernel makes up can wait forever. It has no size.
     if fs::metadata(path).ok()?.len() == 0 {
         None
@@ -146,6 +147,8 @@ fn text_of(path: &Path) -> Option<String> {
             .read_to_end(&mut bytes)
             .ok()?;
         Some(String::from_utf8_lossy(&bytes).into_owned())
+    } else if has_ending(path.to_str()?, &["pdf".to_string()]) {
+        pdf_words(File::open(path).ok()?)
     } else {
         words_in(path)
     }
@@ -197,13 +200,18 @@ mod tests {
     /// The hits' paths in `folder`, with the line each shows.
     fn hits(folder: &TempDir, query: &Query) -> Vec<(String, Option<String>)> {
         let mut hits = Vec::new();
-        search(folder.path(), query, &mut |hit| {
-            hits.extend(hit.map(|hit| {
-                let path = hit.path.strip_prefix(folder.path()).expect("in the folder");
-                (path.to_str().expect("UTF-8").to_string(), hit.line)
-            }));
-            true
-        })
+        search(
+            folder.path(),
+            query,
+            |_| Some("Tea\nPDF coffee".into()),
+            &mut |hit| {
+                hits.extend(hit.map(|hit| {
+                    let path = hit.path.strip_prefix(folder.path()).expect("in the folder");
+                    (path.to_str().expect("UTF-8").to_string(), hit.line)
+                }));
+                true
+            },
+        )
         .expect("it searches");
         hits
     }
@@ -260,6 +268,15 @@ mod tests {
         assert_eq!(
             hits(&folder, &words("tea coffee")),
             vec![("a.odt".into(), Some("Tea".into()))]
+        );
+    }
+
+    #[test]
+    fn the_words_in_a_pdf_are_searched() {
+        let folder = folder_with(&[("a.PDF", "%PDF-1.7\0"), ("b.bin", "coffee\0")]);
+        assert_eq!(
+            hits(&folder, &words("coffee")),
+            vec![("a.PDF".into(), Some("PDF coffee".into()))]
         );
     }
 
@@ -347,7 +364,7 @@ mod tests {
     fn a_search_told_to_stop_stops() {
         let folder = folder_with(&[("a", "x"), ("b", "x"), ("c", "x")]);
         let mut heard = 0;
-        search(folder.path(), &words("x"), &mut |_| {
+        search(folder.path(), &words("x"), |_| None, &mut |_| {
             heard += 1;
             heard < 2
         })

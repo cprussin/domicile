@@ -126,7 +126,7 @@ const Shown = ({
             Clear search
           </Button>
         }
-        hint="Search looks at names, and at the words in text files and Office documents."
+        hint="Search looks at names, and at the words in text files, Office documents and PDFs."
         icon={MagnifyingGlassIcon}
         title="Nothing found"
       />

@@ -917,7 +917,7 @@
           "minimum": 0
         },
         "text": {
-          "description": "Words that must each be in the name, or in the words of a text file or\nOffice document.",
+          "description": "Words that must each be in the name, or in the words of a text file,\nOffice document or PDF.",
           "type": "string"
         }
       },

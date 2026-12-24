@@ -10,6 +10,7 @@ pub mod listing;
 pub mod md5;
 pub mod mounts;
 pub mod office;
+pub mod pdf;
 pub mod removing;
 pub mod rename;
 pub mod search;

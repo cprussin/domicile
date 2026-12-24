@@ -1,6 +1,7 @@
 //! Answers the app, each request on its own thread.
 
 use std::collections::HashMap;
+use std::fs::File;
 use std::io::{Read, Result, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,6 +38,8 @@ const TOLD_EVERY: Duration = Duration::from_millis(100);
 pub struct Desk {
     /// `$XDG_DATA_HOME/Trash`.
     pub home_trash: PathBuf,
+    /// The words in the PDF a file holds, if it can be read.
+    pub pdf_words: fn(File) -> Option<String>,
     /// Its applications.
     pub places: Places,
     /// `$XDG_CACHE_HOME/thumbnails`.
@@ -242,7 +245,7 @@ impl<Output: Write> Service<'_, Output> {
         let mut found = 0;
         let mut told = Instant::now();
         let mut all = true;
-        search(folder, query, &mut |hit| {
+        search(folder, query, self.desk.pdf_words, &mut |hit| {
             found += usize::from(hit.is_some());
             hits.extend(hit);
             if !hits.is_empty() && told.elapsed() >= TOLD_EVERY {
@@ -422,6 +425,7 @@ mod tests {
     fn bare_desk(home_trash: &Path) -> Desk {
         Desk {
             home_trash: home_trash.to_path_buf(),
+            pdf_words: |_| None,
             places: Places {
                 data_dirs: Vec::new(),
                 lists: Vec::new(),
