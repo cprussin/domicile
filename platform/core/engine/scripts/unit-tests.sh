@@ -73,6 +73,10 @@ FILTER='PinchMetadataTest.*:ScrollMetadataTest.*:FrameSinkBrokerTest.*:WindowDif
 # PageTargets 5, ShellContentSecurityPolicy 5, EngineFlags 7, LoginFields 5,
 # LoginPage 4, HistoryImport 4.
 #
+# 1729, and it was 1727 — a sandboxed preload taking its page's world is one
+# ElectronApp and one ElectronPageReports case. Before that
+# 1727, and it was 1724 — a login is for the address its form is at is four
+# WebViewUrl cases; two PageTargets ref cases became one. Before that
 # 1724, and it was 1722 — what can't cross Electron's contextBridge in a call
 # is two more ContextBridge cases. Before that
 # 1722, and it was 1711 — which ask for the keyboard is the newest is the
