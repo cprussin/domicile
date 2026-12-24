@@ -1390,9 +1390,7 @@ export const Desktop = ({
                 lastChoice={mailLinks.lastChoice}
                 link={asking.link}
                 onCancel={mailLinks.cancel}
-                onChoose={({ address }) => {
-                  mailLinks.choose(address);
-                }}
+                onChoose={mailLinks.choose}
                 screen={pinned ?? windows.focused}
                 senders={mailLinks.senders}
               />

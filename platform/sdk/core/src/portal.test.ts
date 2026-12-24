@@ -735,6 +735,7 @@ describe("watchPortalRequests", () => {
       {
         app_id: "org.example.Editor",
         body: {
+          accept_label: "_Print",
           home: "/home/u",
           pdf,
           preview: "live",
@@ -778,7 +779,7 @@ describe("watchPortalRequests", () => {
       {
         appId: "org.example.Editor",
         body: {
-          acceptLabel: undefined,
+          acceptLabel: "Print",
           home: "/home/u",
           pdf: parsedPdf,
           preview: PrintPreview.Live,

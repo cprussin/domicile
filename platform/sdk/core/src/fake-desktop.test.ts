@@ -416,6 +416,14 @@ describe("FakeDesktop", () => {
     ]);
   });
 
+  it("keeps nothing of a closed private window to restore", async () => {
+    const fake = new FakeDesktop();
+    fake.openBrowser("https://example.com/", { isPrivate: true });
+    fake.closeBrowser("1");
+
+    expect(await fake.domicile.browser.restoreClosed("1")).toBeUndefined();
+  });
+
   it("pins a site to a profile, and says which site routes an address", async () => {
     const fake = new FakeDesktop();
     fake.set({

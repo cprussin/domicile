@@ -700,7 +700,10 @@ export class FakeDesktop {
     );
   }
 
-  /** A browser window or view closed. `browser.restoreClosed` reopens it. */
+  /**
+   * A browser window or view closed. `browser.restoreClosed` reopens it, unless
+   * it was private.
+   */
   closeBrowser(id: string): void {
     const closed = mustBeOpen(
       this.#browsers(),
@@ -708,7 +711,9 @@ export class FakeDesktop {
       (each) => each.id === id,
       id,
     );
-    this.#closedBrowsers.set(id, closed);
+    if (!closed.isPrivate) {
+      this.#closedBrowsers.set(id, closed);
+    }
     this.#setBrowsers(this.#browsers().filter((window) => window.id !== id));
   }
 

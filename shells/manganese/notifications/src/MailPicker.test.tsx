@@ -77,7 +77,7 @@ describe(MailPicker, () => {
   });
 
   it("starts on the address picked last time", async () => {
-    const { chosen } = picker({ lastChoice: "proxy@domicile-desktop.com" });
+    const { chosen } = picker({ lastChoice: SENDERS[2] });
 
     await userEvent.click(screen.getByRole("button", { name: "Write email" }));
 
@@ -93,6 +93,25 @@ describe(MailPicker, () => {
     await userEvent.click(screen.getByRole("button", { name: "Write email" }));
 
     expect(chosen).toEqual(["alias@domicile-desktop.com"]);
+  });
+
+  it("tells apart two inboxes that send as one address", async () => {
+    const chosen: string[] = [];
+    picker({
+      onChoose: ({ inbox }) => {
+        chosen.push(inbox);
+      },
+      senders: ["Work", "Home"].map((inbox) => ({
+        address: "support@example.com",
+        icon: EnvelopeSimpleIcon,
+        inbox,
+      })),
+    });
+
+    await userEvent.click(screen.getByRole("radio", { name: /Home/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Write email" }));
+
+    expect(chosen).toEqual(["Home"]);
   });
 
   it("names a link with no recipient as a new email, and who asked", () => {

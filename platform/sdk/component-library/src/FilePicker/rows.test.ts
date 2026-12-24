@@ -105,6 +105,14 @@ describe("rowsIn", () => {
     ]);
   });
 
+  it("puts a file that starts with the filter before a folder that holds it", () => {
+    expect(listed(ChooserMode.Open, { filter: "n" })).toStrictEqual([
+      "notes.txt",
+      "zines",
+      "photo.PNG",
+    ]);
+  });
+
   // As in a shell, dotfiles show only once a dot is typed.
   it("hides what starts with a dot until a dot is typed", () => {
     expect(listed(ChooserMode.Open)).not.toContain(".cache");

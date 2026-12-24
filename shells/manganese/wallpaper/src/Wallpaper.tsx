@@ -400,7 +400,7 @@ const PathPhoto = ({
   path: string;
   sizes: string;
 }) => {
-  const url = usePictureUrl(files, path);
+  const url = usePictureUrl(files, path, onError);
   return url === undefined ? undefined : (
     <Photo
       layer={layer}

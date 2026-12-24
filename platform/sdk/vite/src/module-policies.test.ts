@@ -245,6 +245,23 @@ describe(modulePolicies, () => {
     });
   });
 
+  it.each(["./packages/*", "packages/*/"])(
+    "reads a workspace pattern written %s",
+    (pattern) => {
+      expect(
+        modulePolicies(
+          ["/w/packages/a/i.ts"],
+          tree({
+            "/w": { workspaces: [pattern] },
+            "/w/packages/a": { name: "a" },
+            "/w/shell": { name: "shell" },
+          }),
+          "/w/shell",
+        ).packages,
+      ).toEqual({ a: { modules: ["i.ts"], policy: {} } });
+    },
+  );
+
   // A workspace package, linked into node_modules, which vite reads through.
   it("gives a file outside the build to the package above it", () => {
     expect(

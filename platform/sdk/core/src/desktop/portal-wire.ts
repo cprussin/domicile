@@ -635,7 +635,10 @@ const withoutAccessKeys = (label: string): string =>
   label.replaceAll(/_(.)/gsu, "$1");
 
 const printBody = (body: Wire<typeof printDialogSchema>): PrintBody => ({
-  acceptLabel: body.accept_label,
+  acceptLabel:
+    body.accept_label === undefined
+      ? undefined
+      : withoutAccessKeys(body.accept_label),
   home: body.home,
   pdf: printer(body.pdf),
   preview:

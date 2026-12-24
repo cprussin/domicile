@@ -382,10 +382,14 @@ const lists = ({ patterns, root }: Workspace, directory: string): boolean => {
     patterns.some(
       (pattern) =>
         pattern.startsWith("!") === negated &&
-        path.matchesGlob(relative, negated ? pattern.slice(1) : pattern),
+        path.matchesGlob(relative, bare(negated ? pattern.slice(1) : pattern)),
     );
   return matching(false) && !matching(true);
 };
+
+/** `pattern` without a leading `./` or a trailing slash. */
+const bare = (pattern: string): string =>
+  pattern.replace(/^\.\//, "").replace(/\/$/, "");
 
 /**
  * Whether `file` is the build's, and if so where the search for a package

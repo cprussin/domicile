@@ -1,6 +1,6 @@
 import type { Files as FileCalls } from "@domicile-desktop/sdk/desktop/files";
 import { logger } from "@domicile-desktop/sdk/logger";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const log = logger("components");
 
@@ -9,16 +9,24 @@ type Files = Pick<FileCalls, "read">;
 /**
  * A URL an `<img>` can show for the picture at `path`, read through
  * `domicile.files`. `undefined` for no path, until it is read, or when it cannot be
- * read (logged). The URL is revoked when the path changes or on unmount.
+ * read (logged), which calls `onError`. The URL is revoked when the path
+ * changes or on unmount.
  */
 export const usePictureUrl = (
   files: Files,
   path: string | undefined,
+  onError?: () => void,
 ): string | undefined => {
   const [url, setUrl] = useState<string | undefined>(undefined);
+  // The latest, so a new function doesn't read the picture again.
+  const failed = useRef(onError);
+  failed.current = onError;
 
   useEffect(
-    () => (path === undefined ? undefined : showPicture(files, path, setUrl)),
+    () =>
+      path === undefined
+        ? undefined
+        : showPicture(files, path, setUrl, () => failed.current?.()),
     [files, path],
   );
 
@@ -30,6 +38,7 @@ const showPicture = (
   files: Files,
   path: string,
   show: (url: string | undefined) => void,
+  fail: () => void,
 ): (() => void) => {
   // Set once read; `current` drops a read that finishes after the undo.
   let made: string | undefined;
@@ -40,6 +49,9 @@ const showPicture = (
       read.match({
         Err: (error) => {
           log.error(`cannot read the picture ${path}`, error);
+          if (current) {
+            fail();
+          }
         },
         Ok: (bytes) => {
           if (current) {
