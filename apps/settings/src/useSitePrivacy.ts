@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import type { Report } from "./config-editor";
 import type { SettingsHost, SitePrivacy, SitePrivacyChange } from "./host";
+import { useReadOnFocus } from "./useReadOnFocus";
 
 /**
  * Every browser profile's sites with their own ad blocking, as the shield in
@@ -24,9 +25,7 @@ export const useSitePrivacy = (host: SettingsHost, report: Report) => {
     );
   }, [host]);
 
-  useEffect(() => {
-    reload();
-  }, [reload]);
+  useReadOnFocus(reload);
 
   const set = useCallback(
     (change: SitePrivacyChange) => {

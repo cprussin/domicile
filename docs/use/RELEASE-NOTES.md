@@ -297,6 +297,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The desktop and Settings pick up edits to a config that is a link, as in a dotfiles folder. Settings also keeps working while its folder picker is open or logs are being saved.
 - Adding `localhost:3000` in Settings, under Site permissions, adds it as http.
 - Settings names a site served over `http` by its whole address, under Site permissions, so it reads apart from the `https` one.
+- Settings lists the sites you allowed and the cameras you plugged in since you opened it, once you come back to its window.
 - Removing a site in Settings, under Site permissions, also removes what you allowed it while the page was open.
 - The code editor in Settings keeps what you type while it saves and while you visit other pages, and still warns that the file changed elsewhere after you switch tabs.
 - The cast panel lists your TVs again after the Miracast service restarts.

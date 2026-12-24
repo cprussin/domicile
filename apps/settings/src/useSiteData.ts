@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import type { Report } from "./config-editor";
 import type { SettingsHost, SiteData } from "./host";
+import { useReadOnFocus } from "./useReadOnFocus";
 
-/** The engine's site data, listed again after each removal. */
+/**
+ * The engine's site data, listed again after each removal and as the window
+ * gains focus.
+ */
 export const useSiteData = (host: SettingsHost, report: Report) => {
   const [sites, setSites] = useState<SiteData[] | undefined>(undefined);
   const [failure, setFailure] = useState<unknown>(undefined);
@@ -20,9 +24,7 @@ export const useSiteData = (host: SettingsHost, report: Report) => {
     );
   }, [host]);
 
-  useEffect(() => {
-    reload();
-  }, [reload]);
+  useReadOnFocus(reload);
 
   const clear = useCallback(
     (cleared: string) => {

@@ -2702,6 +2702,31 @@ describe(App, () => {
       });
     });
 
+    // A browser window can allow a site while this one is open.
+    it("lists what changed in other windows when it gains focus", async () => {
+      const { host, user } = await renderApp("Site permissions");
+      await user.click(await screen.findByRole("button", { name: /^Camera/ }));
+      host.state.media.cameras = [
+        { id: "/dev/video9", name: "Desk Camera" },
+        ...host.state.media.cameras,
+      ];
+      host.state.sites.sites.push({
+        origin: "https://new.example",
+        permission: "camera",
+        setting: "allow",
+      });
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+
+      expect(await screen.findByText("new.example")).toBeInTheDocument();
+      await waitFor(() => {
+        expect(
+          screen.getByRole("combobox", { name: "Camera device" }),
+        ).toHaveTextContent("Desk Camera");
+      });
+    });
+
     it("takes http for an address on this computer that names no scheme", async () => {
       const { host, user } = await renderApp("Site permissions");
       await user.click(await screen.findByRole("button", { name: /^Camera/ }));
