@@ -180,6 +180,8 @@ export const createDictation = ({
     at.session = session;
     session.recording.ended.catch((why: unknown) => {
       report(why);
+      // It may be running still, such as when it says what can't be read.
+      session.recording.cancel();
       finish(session, DictationState.Failed());
     });
   };
