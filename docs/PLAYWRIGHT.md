@@ -93,13 +93,14 @@ test("adds a task", async ({ page, desk }) => {
 | Browser windows | Those it opened, or every one with `everyWindow`, with their frames and workers. Never the desktop's own apps, such as History, or a page from a file. |
 | The shell's page | Only when asked for, and only while no private window is open: one that opens ends the script. |
 | Private windows | Never. |
-| Cookies | Those of the page it asks on, to read. `context.cookies()` and `addCookies()` are refused. |
+| Cookies | Those of the page it asks on, to read. A page it opens can set its own site's, as `document.cookie` or a response from `route.fulfill` does, and they last. `context.cookies()` and `addCookies()` are refused. |
 | Files | `setInputFiles` takes contents (`{ name, mimeType, buffer }`). Playwright tries a path again until it times out. |
 | A locked desktop | What its pages send, but no pictures. It can't act until it's unlocked. |
 
-A script can't quit the browser, set or clear cookies, or change where downloads go:
-those are yours. Pages load only `http`, `https` and `data` addresses. The full
-list of methods is `debug_pipe_rules.cc`, and
+A script can't quit the browser, clear your cookies, or change where downloads go:
+those are yours. On a site you're signed in to, its pages act as you. Pages load
+only `http`, `https` and `data` addresses. The full list of methods is
+`debug_pipe_rules.cc`, and
 [CONTROL-CHANNEL.md](/platform/core/engine/docs/CONTROL-CHANNEL.md) says why.
 
 ## Without Playwright
