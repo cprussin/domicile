@@ -62,11 +62,32 @@ const SIGNATURES: readonly [AudioContainer, (head: Uint8Array) => boolean][] = [
 export const audioContainer = (head: Uint8Array): AudioContainer | undefined =>
   SIGNATURES.find(([, starts]) => starts(head))?.[0];
 
+/**
+ * Most reads for a file's tags: a song takes tens. A broken one can look like
+ * empty chunks to its end, each a read.
+ */
+const MOST_READS = 2000;
+
+/**
+ * `read`, past whose end is everything after {@link MOST_READS} and every
+ * offset no file reaches.
+ */
+const bounded = (read: ReadBytes): ReadBytes => {
+  let left = MOST_READS;
+  return (offset, length) => {
+    left -= 1;
+    return left < 0 || !Number.isSafeInteger(offset)
+      ? Promise.resolve(Ok(new Uint8Array()))
+      : read(offset, length);
+  };
+};
+
 /** The tags of a file in `container`. */
 export const audioTags = (
   container: AudioContainer,
-  read: ReadBytes,
+  file: ReadBytes,
 ): Promise<Result<AudioTags, SystemError>> => {
+  const read = bounded(file);
   switch (container) {
     case AudioContainer.Id3v2: {
       return id3v2Tags(read, 0);

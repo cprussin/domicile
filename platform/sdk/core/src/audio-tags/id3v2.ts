@@ -6,7 +6,7 @@ import { Ok } from "@cprussin/option-result";
 
 import type { AudioTags } from "../file-preview";
 import type { SystemError } from "../system";
-import { holds, synchsafe, u24be, u32be } from "./bytes";
+import { holds, latin1, synchsafe, u24be, u32be } from "./bytes";
 import type { ParsedTags } from "./parsed-tags";
 import { audioTagsOf, NOTHING_SAID, said } from "./parsed-tags";
 import type { Picture } from "./picture";
@@ -189,11 +189,7 @@ const pictureIn = ({ body, id }: Frame): Picture | undefined => {
       const mimeEnd = body.indexOf(0, 1);
       return mimeEnd < 0
         ? undefined
-        : described(
-            body,
-            String.fromCharCode(...body.subarray(1, mimeEnd)),
-            mimeEnd + 1,
-          );
+        : described(body, latin1(body.subarray(1, mimeEnd)), mimeEnd + 1);
     }
     case "PIC": {
       const format = String.fromCharCode(...body.subarray(1, 4));
@@ -245,7 +241,7 @@ const afterText = (
 const decoded = (encoding: number | undefined, bytes: Uint8Array): string => {
   switch (encoding) {
     case 0: {
-      return new TextDecoder("latin1").decode(bytes);
+      return latin1(bytes);
     }
     case 1: {
       // UTF-16 says its byte order with a mark; little-endian without one.

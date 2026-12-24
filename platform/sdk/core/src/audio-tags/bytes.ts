@@ -36,6 +36,10 @@ export const sized = (
 export const fourcc = (bytes: Uint8Array, at: number): string =>
   String.fromCharCode(...bytes.subarray(at, at + 4));
 
+/** Text of any length in Latin-1, as tags give a picture's type. */
+export const latin1 = (bytes: Uint8Array): string =>
+  new TextDecoder("latin1").decode(bytes);
+
 /** Whether `bytes` hold `text`, one byte a character, at `at`. */
 export const holds = (bytes: Uint8Array, text: string, at = 0): boolean =>
   String.fromCharCode(...bytes.subarray(at, at + text.length)) === text;
