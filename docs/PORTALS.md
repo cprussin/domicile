@@ -214,6 +214,9 @@ One request channel carries all dialogs. Each interface's backend builds on it.
 - **Who answers, and when.**
   - No shell page connected: the compositor refuses the request at once,
     with response `2`, as `domicile-file-chooser` does for `<webview>`.
+  - An app with 16 dialogs waiting: the compositor refuses the next, so one app
+    can't fill memory with dialogs nobody answers. Its inhibitors stop being
+    listed past 16, but still hold.
   - A shell that ignores `domicile.portals`: the request stays pending, and
     the app waits until it gives up or the shell answers. A shell that draws
     no dialogs refuses them itself

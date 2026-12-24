@@ -130,7 +130,7 @@ impl Inhibit {
             self.inhibitors.idle_held(handle.clone(), app);
         }
         let listed = inhibition(flags, reason)
-            .map(|kind| self.queue.hold(app_id, &window, PortalKind::Inhibit(kind)));
+            .and_then(|kind| self.queue.hold(app_id, &window, PortalKind::Inhibit(kind)));
         let queue = Arc::clone(&self.queue);
         let inhibitors = Arc::clone(&self.inhibitors);
         let holding = handle.clone();
