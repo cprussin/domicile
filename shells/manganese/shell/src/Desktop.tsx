@@ -177,6 +177,7 @@ import {
 } from "react";
 import { useCastHolds } from "./cast-holds";
 import { LOCK_BAR } from "./default-bars";
+import { filesOnceUnlocked } from "./files-once-unlocked";
 import { HintLayer } from "./hints/HintLayer";
 import {
   backgroundAppsOf,
@@ -281,6 +282,10 @@ export const Desktop = ({
   // windows, whose keys this page never sees.
   const { anyHeld, modifiers, spendShift } = useModifiers(domicile);
 
+  // Lock state belongs to the compositor, which is what blocks input. The page
+  // cannot set it, and reloading the page does not unlock the desk.
+  const lock = useLocked(domicile);
+
   // The compositor indexes the home directory and returns matches; the page
   // has no filesystem. Memoized because a new function would restart the
   // search.
@@ -289,8 +294,9 @@ export const Desktop = ({
     [domicile],
   );
   // The pictures applications set through the Wallpaper portal. `desktop`
-  // answers the same object for a host, so they are not read again.
-  const { files } = domicile;
+  // answers the same object for a host, so they are not read again. A shell
+  // restarted on a locked desktop reads them once it unlocks.
+  const files = useMemo(() => filesOnceUnlocked(domicile), [domicile]);
   const portalWallpaper = usePortalWallpaper(domicile);
   const away = useAway(domicile);
   const backgroundPicture = usePictureUrl(files, portalWallpaper.background);
@@ -311,8 +317,11 @@ export const Desktop = ({
     [applications, domicile, launcherApps],
   );
   // Read while the launcher is closed so its rows render with it rather than
-  // a moment later.
-  const opening = useOpeningApps(apps.opening, windows.launcherOpen);
+  // a moment later, and not while locked, when the compositor refuses.
+  const opening = useOpeningApps(
+    apps.opening,
+    windows.launcherOpen || lock.locked,
+  );
   // The file the launcher asked what to open with, while that is asked.
   const [openingWith, setOpeningWith] = useState<string | undefined>();
   // The bar button that opened the launcher, for it to spring from; none
@@ -435,10 +444,6 @@ export const Desktop = ({
     },
     [invokeNotification, notificationItems, notificationPressed],
   );
-
-  // Lock state belongs to the compositor, which is what blocks input. The page
-  // cannot set it, and reloading the page does not unlock the desk.
-  const lock = useLocked(domicile);
 
   // While a TV is cast to, idle blanking is held off and banners are held, so
   // a notification does not show on the TV.
