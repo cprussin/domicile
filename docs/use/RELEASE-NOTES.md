@@ -107,7 +107,6 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 #### Desktop
 
 - Your password manager's own keys, such as Ctrl+Shift+L for Bitwarden, fill in an app's login too, in GTK, Qt and Electron apps. [Passwords](PASSWORDS.md)
-- The screen still locks when `lock.pam_service` names a service this computer lacks. [Locking and sleep](LOCK-AND-IDLE.md)
 - Hold Meta+M and talk to type into any window. Your voice becomes text on your own computer and is never sent anywhere. The first time, it downloads what it needs. [Dictation](DICTATION.md)
 - Resting the pointer on a background tab shows a picture of its page, and on a workspace number in the bar, the names of its windows. [Windows and workspaces](WINDOWS.md)
 - Choose your own buttons on tabs and tab rails in your config, such as a **+** that opens a terminal. [Windows](WINDOWS.md#change-a-tabs-buttons)
@@ -138,6 +137,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Claude, Slack and other apps put the keyboard back where you were typing, and their shortcuts follow your keyboard layout, including Ctrl++ and Ctrl+Shift+7 on a German one.
 - Spelling suggestions, Cut, Copy and Paste, find, and zoom work.
 - Find next goes to the next match, instead of staying on the first.
+- Quitting an app closes its windows first, so an editor asks about unsaved files.
 - Downloads keep their file names, and sharing an app's window in a call shows its content.
 - Apps reconnect after suspend, and apps that start at login open their window reliably.
 - An app's open menu shows its new choice when the app switches between options, such as light and dark.
@@ -200,6 +200,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Sharing a monitor sends no more frames a second than the monitor refreshes.
 - Sharing a screen on a computer without graphics acceleration no longer slows down the desktop.
 - Paused recordings keep everything after you resume, and the file plays to the end.
+- A recording of a window you close ends with a finished file.
+- A screenshot that can't be saved, such as on a full disk, says so.
 - Casting to a Miracast TV starts on Debian, Ubuntu, Fedora, openSUSE and Arch, whose packages left out the file that starts it.
 - Casting to a TV with the engine flag `--enable-native-gpu-memory-buffers` no longer restarts every 16 seconds.
 - On NixOS, the browser decodes video on your graphics card, and can encode casts there where the card's driver supports it.
@@ -223,12 +225,14 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Intel Haswell graphics, such as a Surface Pro 3, show the desk instead of a black screen.
 - Notifications clear when you switch to the window they came from, Claude Desktop's included.
 - Running out of memory closes a page, not the whole desktop.
-- Notifications clear when you switch to the window they came from.
-- Dozens of notifications arriving at once with the drawer open hold up the desktop for less time.
-- Claude Desktop's notifications clear when you switch to its window.
 - Many notifications waiting at once no longer freeze the desktop.
+- A full disk no longer empties your config, or makes the desktop forget the agents and apps you allowed.
+- The Wi-Fi panel keeps the password you're typing when the network changes, and joins WPA3-only networks.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
 - The lock screen's passphrase field keeps focus, also after you close the lid or switch monitors.
+- A locked desktop that crashes comes back locked.
+- If the system's login service fails or restarts, the desktop still locks before your computer sleeps.
+- The screen still locks when `lock.pam_service` names a service this computer lacks. [Locking and sleep](LOCK-AND-IDLE.md)
 - Switching workspaces right after login sticks.
 - The overview opens without a hitch the first time, also with an empty bar.
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
