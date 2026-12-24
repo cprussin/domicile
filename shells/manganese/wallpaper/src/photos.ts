@@ -91,8 +91,15 @@ export const DEFAULT_WALLPAPERS: Readonly<Record<Theme, readonly string[]>> = {
   light: COMMONS_TITLES.light.map(commonsPhoto),
 };
 
+/**
+ * An imported image's URL: Vite gives the URL, and Next a picture of the image
+ * with the URL as `src` (the website runs manganese on its homepage).
+ */
+export const imageUrl = (image: string | { readonly src: string }): string =>
+  typeof image === "string" ? image : image.src;
+
 /** Each theme's photograph from the repository, shown until one loads. */
 export const WALLPAPER_FALLBACKS: Record<Theme, string> = {
-  dark: fallbackDark,
-  light: fallbackLight,
+  dark: imageUrl(fallbackDark),
+  light: imageUrl(fallbackLight),
 };
