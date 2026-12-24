@@ -14,12 +14,54 @@ type Options = {
 
 /**
  * Stands in for every `<webview>` and `<app>` in `root`, now and as they
- * come; returns how to stop.
+ * come; returns how to stop, and a promise of the moment no frame is still
+ * loading its page.
  */
 export const standInForWindows = (
   root: HTMLElement,
   { apps, pageOf }: Options,
-): (() => void) => {
+): { stop: () => void; framesLoaded: () => Promise<void> } => {
+  const loading = new Set<Element>();
+  let waiting: (() => void)[] = [];
+  const loaded = (frame: Element) => {
+    loading.delete(frame);
+    if (loading.size === 0) {
+      for (const done of waiting) {
+        done();
+      }
+      waiting = [];
+    }
+  };
+  const loadingIn = (frame: Element) => {
+    loading.add(frame);
+    frame.addEventListener("load", () => loaded(frame), { once: true });
+  };
+  const showIn = (element: Element, url: string | undefined) => {
+    const shown = element.querySelector(":scope > iframe");
+    if (url === undefined) {
+      if (shown !== null) {
+        // A frame out of the document never loads.
+        shown.remove();
+        loaded(shown);
+      }
+    } else if (shown?.getAttribute("src") !== url) {
+      const frame = shown ?? document.createElement("iframe");
+      loadingIn(frame);
+      frame.setAttribute("src", url);
+      frame.setAttribute("title", element.getAttribute("title") ?? "Window");
+      frame.setAttribute(
+        "style",
+        "border:0;display:block;inline-size:100%;block-size:100%;background:transparent",
+      );
+      if (shown === null) {
+        element.setAttribute(
+          "style",
+          `${element.getAttribute("style") ?? ""};display:block`,
+        );
+        element.append(frame);
+      }
+    }
+  };
   const frameFor = (element: Element) => {
     if (element.localName === "webview") {
       answerAsAView(element);
@@ -34,6 +76,14 @@ export const standInForWindows = (
   };
   const observer = new MutationObserver((records) => {
     for (const record of records) {
+      if (record.removedNodes.length > 0) {
+        // A window closed before its page loaded; one only moved keeps its.
+        for (const frame of loading) {
+          if (!root.contains(frame)) {
+            loaded(frame);
+          }
+        }
+      }
       if (record.type === "attributes" && record.target instanceof Element) {
         frameFor(record.target);
       }
@@ -55,34 +105,17 @@ export const standInForWindows = (
   for (const element of root.querySelectorAll("webview, app")) {
     frameFor(element);
   }
-  return () => {
-    observer.disconnect();
+  return {
+    framesLoaded: () =>
+      loading.size === 0
+        ? Promise.resolve()
+        : new Promise((resolve) => {
+            waiting = [...waiting, resolve];
+          }),
+    stop: () => {
+      observer.disconnect();
+    },
   };
-};
-
-const showIn = (element: Element, url: string | undefined) => {
-  const shown = element.querySelector(":scope > iframe");
-  if (url === undefined) {
-    shown?.remove();
-    return;
-  }
-  if (shown?.getAttribute("src") === url) {
-    return;
-  }
-  const frame = shown ?? document.createElement("iframe");
-  frame.setAttribute("src", url);
-  frame.setAttribute("title", element.getAttribute("title") ?? "Window");
-  frame.setAttribute(
-    "style",
-    "border:0;display:block;inline-size:100%;block-size:100%;background:transparent",
-  );
-  if (shown === null) {
-    element.setAttribute(
-      "style",
-      `${element.getAttribute("style") ?? ""};display:block`,
-    );
-    element.append(frame);
-  }
 };
 
 const ANSWERED = Symbol("answered");

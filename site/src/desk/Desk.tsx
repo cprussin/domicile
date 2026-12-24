@@ -12,6 +12,8 @@ type Props = {
   onLeave: () => void;
   /** Back to the plain page, this once: the desk didn't boot. */
   onFail: () => void;
+  /** The desk is up, with every window's page loaded. */
+  onReady: () => void;
 };
 
 const TERMINAL = "/desk/app/terminal";
@@ -20,16 +22,16 @@ const TERMINAL = "/desk/app/terminal";
  * Manganese, for real, on a pretend computer: each chapter's page in a
  * browser window on a workspace of its own.
  */
-export const Desk = ({ chapters, onLeave, onFail }: Props) => {
+export const Desk = ({ chapters, onLeave, onFail, onReady }: Props) => {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const mountedIn = root.current;
     if (mountedIn === null) {
       throw new Error("desk: nothing to mount manganese in");
     } else {
-      return boot(mountedIn, chapters, onLeave, onFail);
+      return boot(mountedIn, chapters, { onFail, onLeave, onReady });
     }
-  }, [chapters, onLeave, onFail]);
+  }, [chapters, onLeave, onFail, onReady]);
   return <div className={deskStyles} ref={root} />;
 };
 
@@ -40,11 +42,10 @@ export const Desk = ({ chapters, onLeave, onFail }: Props) => {
 const boot = (
   mountedIn: HTMLElement,
   chapters: Props["chapters"],
-  onLeave: () => void,
-  onFail: () => void,
+  { onFail, onLeave, onReady }: Pick<Props, "onFail" | "onLeave" | "onReady">,
 ): (() => void) => {
   let pageOf = (_window: string): string | undefined => undefined;
-  const stop = standInForWindows(mountedIn, {
+  const { framesLoaded, stop } = standInForWindows(mountedIn, {
     apps: { foot: TERMINAL },
     pageOf: (window) => pageOf(window),
   });
@@ -75,6 +76,15 @@ const boot = (
         };
         window.addEventListener("resize", resize);
         await openChapters(fake, chapters);
+        await Promise.race([
+          framesLoaded().then(() => settled(mountedIn)),
+          // A page that never loads, or a motion that never ends, mustn't
+          // keep the desk behind the splash.
+          new Promise((resolve) => setTimeout(resolve, READY_AT_MOST)),
+        ]);
+        if (!stopped) {
+          onReady();
+        }
       }
     })
     .catch((error: unknown) => {
@@ -90,6 +100,9 @@ const boot = (
     stop();
   };
 };
+
+/** The longest the desk waits for its pages and motions, in milliseconds. */
+const READY_AT_MOST = 8000;
 
 type Fake = InstanceType<
   typeof import("@domicile-desktop/sdk/fake-desktop").FakeDesktop
@@ -120,6 +133,23 @@ const openChapters = async (
     }
   }
   fake.press("Meta+1");
+};
+
+/**
+ * Once every motion in `element` that ends has ended or been cut short:
+ * windows sliding in.
+ */
+const settled = async (element: HTMLElement): Promise<void> => {
+  await Promise.allSettled(
+    element
+      .getAnimations({ subtree: true })
+      .filter(
+        (animation) =>
+          animation.effect?.getComputedTiming().endTime !==
+          Number.POSITIVE_INFINITY,
+      )
+      .map((animation) => animation.finished),
+  );
 };
 
 const display = () => ({
