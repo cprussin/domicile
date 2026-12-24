@@ -17,6 +17,7 @@
 #include "components/viz/host/domicile/shader_effects_host.h"
 #include "components/viz/host/host_frame_sink_manager.h"
 #include "content/browser/compositor/surface_utils.h"
+#include "content/browser/gpu/gpu_data_manager_impl.h"
 #include "content/public/browser/document_service.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_widget_host.h"
@@ -76,7 +77,10 @@ class ShaderEffectsService final
     }
   }
 
-  // An answer to Register. The effect goes if the document went first.
+  // An answer to Register. The effect goes if the document went first, or if
+  // the browser composites in software, which draws no effect and still pays
+  // for its render passes. Asked here, not in Register: viz's answer comes
+  // from the GPU process, so a GPU that failed to start has fallen back.
   static void OnRegistered(
       base::WeakPtr<ShaderEffectsService> service,
       RegisterCallback callback,
@@ -86,6 +90,11 @@ class ShaderEffectsService final
       std::move(callback).Run(0, 0, {}, registered.error());
     } else if (!service) {
       UnregisterEffect(registered->id);
+    } else if (GpuDataManagerImpl::GetInstance()->IsGpuCompositingDisabled()) {
+      UnregisterEffect(registered->id);
+      std::move(callback).Run(
+          0, 0, {},
+          "this desktop draws without a GPU, which draws no shader effects");
     } else {
       service->ids_.insert(registered->id);
       std::vector<domicile::mojom::ShaderEffectArrayPtr> arrays;

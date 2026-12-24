@@ -46,7 +46,7 @@ export const useShaderEffects = (
             Err: (why) => {
               // biome-ignore lint/suspicious/noConsole: the motion plays without its effect, which nothing else shows
               console.error(
-                `shell: shader effect ${name} did not compile; its motions play without it: ${why}`,
+                `shell: shader effect ${name} is off; its motions play without it: ${why}`,
               );
             },
             Ok: () => {

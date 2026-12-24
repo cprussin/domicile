@@ -136,6 +136,7 @@ Headless.
 | `guard-domicile-fetch.sh` | the shell frames an SVG beside it and lives, then `fetch()`es a file beside it and one from `domicile://home/` (patch 0126); a site in its `<webview>` reads neither with `fetch()`, a no-cors `fetch()` or `XMLHttpRequest` |
 | `guard-shell-hmr.sh` | a shell served by `domicile-builder --serve` and loaded with `load_shell` `dev_server` takes Vite's updates: an edit it accepts applies in place with its state kept, and an edit to its entry reloads it (the control) |
 | `guard-shell-workers.sh` | the shell starts dedicated and shared workers, classic and module, from scripts beside it, and each worker's own import loads (patch 0226) |
+| `guard-shader-effects-off-without-gpu.sh` | where the engine draws without a GPU, `registerShaderEffect()` rejects and says so: the software renderer draws no effects, and each would still cost render passes |
 | `guard-shell-pdf.sh` | Chrome's PDF viewer starts on a PDF from `domicile://home/` in the shell's `<iframe>`, as the launcher's preview shows one (patch 0154) |
 | `guard-pdf-scaled-text.sh` | a PDF in an `<iframe>` drawn at 0.8, as on a monitor below the desk's highest density, keeps its thin lines evenly: the viewer's bitmap is downscaled filtered, not nearest-neighbor (patch 0211) |
 | `guard-pdf-zoom.sh` | zooming a PDF in a `<webview>` zooms the document once, through the viewer, with its page at the default zoom: the desk takes `tabs.setZoomSettings`' manual mode, and refuses none of the viewer's calls |

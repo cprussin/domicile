@@ -218,6 +218,7 @@ TOGETHER=(
   guard-app-only-in-shell
   guard-domicile-fetch
   guard-shell-workers
+  guard-shader-effects-off-without-gpu
   guard-video-codecs
   guard-widevine
   guard-browser-brand
@@ -283,6 +284,7 @@ ONCE=(
   guard-shell-script-src
   guard-shell-stays
   guard-shell-workers
+  guard-shader-effects-off-without-gpu
   guard-shortcut-chords
   guard-video-codecs
   guard-widevine
