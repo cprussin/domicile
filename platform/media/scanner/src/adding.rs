@@ -2,12 +2,12 @@
 
 use std::fs::File;
 use std::io::{BufReader, ErrorKind, Read as _, Seek as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use thiserror::Error;
 use tiff::decoder::ifd::Value;
-use tiff::decoder::DecodingResult;
+use tiff::decoder::{Decoder, DecodingResult};
 use tiff::tags::Tag;
 use tiff::ColorType;
 use zune_jpeg::zune_core::bytestream::ZCursor;
@@ -24,6 +24,10 @@ const PDF_DPI: f64 = 300.0;
 /// A picture that claims less than this was not scanned, and its size on
 /// paper means nothing.
 const LEAST_DPI: f64 = 100.0;
+
+/// The most pixels a picture may have: as many as the largest JPEG read. A
+/// file of a few kilobytes can claim enough to fill the memory.
+const MOST_PIXELS: u64 = 1 << 28;
 
 /// A page read from a file.
 pub struct Added {
@@ -53,50 +57,69 @@ pub enum BadFile {
     Pdf(String),
 }
 
-/// The pages of the file at `path`, by what its first bytes say it is.
-pub fn read(path: &Path) -> Result<Vec<Added>, BadFile> {
+/// Gives `keep` each page of the file at `path`, by what its first bytes say
+/// it is, until it fails.
+///
+/// One page is in memory at a time: a file can have thousands.
+pub fn read<E: From<BadFile>>(
+    path: &Path,
+    mut keep: impl FnMut(Added) -> Result<(), E>,
+) -> Result<(), E> {
+    let (start, input) = opened(path)?;
+    match start.as_slice() {
+        start if start.starts_with(b"%PDF") => pdf(path, keep),
+        [0x89, b'P', b'N', b'G', ..] => keep(png(input)?),
+        [0xff, 0xd8, ..] => keep(jpeg(input)?),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P'] => keep(webp(input)?),
+        [b'I', b'I', 42, 0, ..] | [b'M', b'M', 0, 42, ..] => tiff(input, keep),
+        _ => Err(BadFile::Kind.into()),
+    }
+}
+
+/// The first bytes of the file at `path`, and all of it.
+fn opened(path: &Path) -> Result<(Vec<u8>, BufReader<File>), BadFile> {
     let mut input = BufReader::new(File::open(path)?);
     let mut start = Vec::new();
     input.by_ref().take(12).read_to_end(&mut start)?;
     input.rewind()?;
-    match start.as_slice() {
-        start if start.starts_with(b"%PDF") => pdf(path),
-        [0x89, b'P', b'N', b'G', ..] => Ok(vec![png(input)?]),
-        [0xff, 0xd8, ..] => Ok(vec![jpeg(input)?]),
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P'] => Ok(vec![webp(input)?]),
-        [b'I', b'I', 42, 0, ..] | [b'M', b'M', 0, 42, ..] => tiff(input),
-        _ => Err(BadFile::Kind),
-    }
+    Ok((start, input))
 }
 
-/// A PDF's pages, drawn by Poppler.
-fn pdf(path: &Path) -> Result<Vec<Added>, BadFile> {
-    let folder = tempfile::tempdir()?;
+/// Gives `keep` a PDF's pages, drawn by Poppler.
+fn pdf<E: From<BadFile>>(
+    path: &Path,
+    mut keep: impl FnMut(Added) -> Result<(), E>,
+) -> Result<(), E> {
+    let folder = tempfile::tempdir().map_err(BadFile::Read)?;
+    for page in drawn(path, folder.path())? {
+        keep(Added {
+            picture: drawing(&page)?,
+            dpi: PDF_DPI,
+        })?;
+    }
+    Ok(())
+}
+
+/// Draws each page of the PDF at `path` in `folder`, and gives their files in
+/// order.
+fn drawn(path: &Path, folder: &Path) -> Result<Vec<PathBuf>, BadFile> {
     let output = Command::new("pdftoppm")
         .args(["-png", "-r"])
         .arg(PDF_DPI.to_string())
         .arg(path)
-        .arg(folder.path().join("page"))
+        .arg(folder.join("page"))
         .output()
         .map_err(|why| match why.kind() {
             ErrorKind::NotFound => BadFile::NoPdfReader,
             _ => BadFile::Read(why),
         })?;
     if output.status.success() {
-        let mut pages = std::fs::read_dir(folder.path())?
+        let mut pages = std::fs::read_dir(folder)?
             .map(|entry| Ok(entry?.path()))
             .collect::<std::io::Result<Vec<_>>>()?;
         // Their numbers all have as many digits.
         pages.sort();
-        pages
-            .iter()
-            .map(|page| {
-                Ok(Added {
-                    picture: Picture::read_png(BufReader::new(File::open(page)?))?,
-                    dpi: PDF_DPI,
-                })
-            })
-            .collect()
+        Ok(pages)
     } else {
         Err(BadFile::Pdf(
             String::from_utf8_lossy(&output.stderr).trim().to_owned(),
@@ -104,7 +127,20 @@ fn pdf(path: &Path) -> Result<Vec<Added>, BadFile> {
     }
 }
 
-fn png(input: BufReader<File>) -> Result<Added, BadFile> {
+fn drawing(page: &Path) -> Result<Picture, BadFile> {
+    Ok(Picture::read_png(BufReader::new(File::open(page)?))?)
+}
+
+fn png(mut input: BufReader<File>) -> Result<Added, BadFile> {
+    let (width, height) = png::Decoder::new(&mut input)
+        .read_info()
+        .map_err(BadPicture::Read)?
+        .info()
+        .size();
+    if u64::from(width) * u64::from(height) > MOST_PIXELS {
+        return Err(BadPicture::Large.into());
+    }
+    input.rewind()?;
     let (picture, dots_a_meter) = Picture::read_any_png(input)?;
     Ok(added(
         picture,
@@ -141,59 +177,64 @@ fn webp(input: BufReader<File>) -> Result<Added, BadFile> {
     Ok(added(picture, None))
 }
 
-fn tiff(input: BufReader<File>) -> Result<Vec<Added>, BadFile> {
-    let mut decoder = tiff::decoder::Decoder::new(input)?;
-    let mut pages = Vec::new();
+fn tiff<E: From<BadFile>>(
+    input: BufReader<File>,
+    mut keep: impl FnMut(Added) -> Result<(), E>,
+) -> Result<(), E> {
+    let mut decoder = Decoder::new(input).map_err(BadFile::Tiff)?;
     loop {
-        let (width, height) = decoder.dimensions()?;
-        let (width, height) = (width as usize, height as usize);
-        let colors = decoder.colortype()?;
-        let dpi = match decoder.find_tag(Tag::XResolution)? {
-            Some(Value::Rational(over, under)) if under > 0 => {
-                Some(f64::from(over) / f64::from(under))
-            }
-            _ => None,
-        };
-        // 3 is dots a centimeter, and nothing is an inch.
-        let unit = decoder.find_tag_unsigned::<u16>(Tag::ResolutionUnit)?;
-        let dpi = dpi.map(|dots| if unit == Some(3) { dots * 2.54 } else { dots });
-        let channels = match colors {
-            ColorType::Gray(_) => Ok(1),
-            ColorType::GrayA(_) => Ok(2),
-            ColorType::RGB(_) => Ok(3),
-            ColorType::RGBA(_) => Ok(4),
-            _ => Err(BadFile::Colors(colors)),
-        }?;
-        let picture = match (decoder.read_image()?, colors.bit_depth()) {
-            (DecodingResult::U8(bits), 1) => {
-                let row = width.div_ceil(8);
-                let samples: Vec<u8> = (0..width * height)
-                    .map(|at| {
-                        let (x, y) = (at % width, at / width);
-                        if bits[y * row + x / 8] & (0x80 >> (x % 8)) == 0 {
-                            0
-                        } else {
-                            255
-                        }
-                    })
-                    .collect();
-                Ok(Picture::of_bytes(width, height, 1, &samples))
-            }
-            (DecodingResult::U8(samples), 8) => {
-                Ok(Picture::of_bytes(width, height, channels, &samples))
-            }
-            (DecodingResult::U16(samples), 16) => {
-                Ok(Picture::of_samples(width, height, channels, samples))
-            }
-            _ => Err(BadFile::Colors(colors)),
-        }?;
-        pages.push(added(picture, dpi));
+        keep(tiff_page(&mut decoder)?)?;
         if decoder.more_images() {
-            decoder.next_image()?;
+            decoder.next_image().map_err(BadFile::Tiff)?;
         } else {
-            return Ok(pages);
+            return Ok(());
         }
     }
+}
+
+/// The page `decoder` is at.
+fn tiff_page(decoder: &mut Decoder<BufReader<File>>) -> Result<Added, BadFile> {
+    let (width, height) = decoder.dimensions()?;
+    let (width, height) = (width as usize, height as usize);
+    let colors = decoder.colortype()?;
+    let dpi = match decoder.find_tag(Tag::XResolution)? {
+        Some(Value::Rational(over, under)) if under > 0 => Some(f64::from(over) / f64::from(under)),
+        _ => None,
+    };
+    // 3 is dots a centimeter, and nothing is an inch.
+    let unit = decoder.find_tag_unsigned::<u16>(Tag::ResolutionUnit)?;
+    let dpi = dpi.map(|dots| if unit == Some(3) { dots * 2.54 } else { dots });
+    let channels = match colors {
+        ColorType::Gray(_) => Ok(1),
+        ColorType::GrayA(_) => Ok(2),
+        ColorType::RGB(_) => Ok(3),
+        ColorType::RGBA(_) => Ok(4),
+        _ => Err(BadFile::Colors(colors)),
+    }?;
+    let picture = match (decoder.read_image()?, colors.bit_depth()) {
+        (DecodingResult::U8(bits), 1) => {
+            let row = width.div_ceil(8);
+            let samples: Vec<u8> = (0..width * height)
+                .map(|at| {
+                    let (x, y) = (at % width, at / width);
+                    if bits[y * row + x / 8] & (0x80 >> (x % 8)) == 0 {
+                        0
+                    } else {
+                        255
+                    }
+                })
+                .collect();
+            Ok(Picture::of_bytes(width, height, 1, &samples))
+        }
+        (DecodingResult::U8(samples), 8) => {
+            Ok(Picture::of_bytes(width, height, channels, &samples))
+        }
+        (DecodingResult::U16(samples), 16) => {
+            Ok(Picture::of_samples(width, height, channels, samples))
+        }
+        _ => Err(BadFile::Colors(colors)),
+    }?;
+    Ok(added(picture, dpi))
 }
 
 /// `picture` at the detail it was scanned at, or else as large as a letter
@@ -270,7 +311,12 @@ mod tests {
         let folder = tempfile::tempdir().expect("a folder");
         let path = folder.path().join("file");
         std::fs::write(&path, bytes).expect("the folder takes a file");
-        read(&path)
+        let mut pages = Vec::new();
+        read(&path, |page| {
+            pages.push(page);
+            Ok::<_, BadFile>(())
+        })?;
+        Ok(pages)
     }
 
     fn png(colors: png::ColorType, samples: &[u8], dots_a_meter: Option<u32>) -> Vec<u8> {
@@ -326,6 +372,42 @@ mod tests {
         assert_eq!((picture.width(), picture.height()), (8, 16));
         assert!(picture.is_gray());
         assert_eq!(*dpi, 200.0);
+    }
+
+    #[test]
+    fn a_page_is_given_before_the_next_is_read() {
+        use tiff::encoder::{colortype, TiffEncoder};
+
+        let folder = tempfile::tempdir().expect("a folder");
+        let path = folder.path().join("two.tif");
+        let mut file =
+            TiffEncoder::new(File::create(&path).expect("a file")).expect("it is written");
+        file.write_image::<colortype::Gray8>(1, 1, &[0])
+            .expect("it is written");
+        // CMYK is not read.
+        file.write_image::<colortype::CMYK8>(1, 1, &[0; 4])
+            .expect("it is written");
+        drop(file);
+        let mut given = 0;
+        let ended = read(&path, |_| {
+            given += 1;
+            Ok(())
+        });
+        assert!(matches!(ended, Err(BadFile::Colors(_))));
+        assert_eq!(given, 1);
+    }
+
+    #[test]
+    fn a_picture_that_claims_too_many_pixels_is_refused() {
+        let mut file = Vec::new();
+        png::Encoder::new(&mut file, 60_000, 60_000)
+            .write_header()
+            .and_then(|mut writer| writer.write_chunk(png::chunk::IDAT, &[]))
+            .expect("a Vec takes it");
+        assert!(matches!(
+            read_bytes(&file),
+            Err(BadFile::Picture(BadPicture::Large))
+        ));
     }
 
     #[test]

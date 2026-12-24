@@ -235,12 +235,7 @@ impl Service {
                 Ok(ScannerReply::Upright { turns, text })
             }
             ScannerRequest::Refresh => self.options(),
-            ScannerRequest::Add { path } => Ok(ScannerReply::Added {
-                pages: adding::read(&path)?
-                    .iter()
-                    .map(|added| self.kept(&added.picture, added.dpi))
-                    .collect::<Result<_, _>>()?,
-            }),
+            ScannerRequest::Add { path } => self.add(&path),
             ScannerRequest::Blank { width, height, dpi } => {
                 let blank = Picture::blank(width as usize, height as usize);
                 Ok(ScannerReply::Added {
@@ -259,6 +254,24 @@ impl Service {
                 Ok(self.saver.save(&files, &making, clash)?)
             }
             ScannerRequest::Scan => unreachable!("`serve` scans"),
+        }
+    }
+
+    /// The pages of the file at `path`, or none of them.
+    fn add(&self, path: &Path) -> Result<ScannerReply, ServiceError> {
+        let mut pages: Vec<AddedPage> = Vec::new();
+        let read = adding::read(path, |added| -> Result<(), ServiceError> {
+            pages.push(self.kept(&added.picture, added.dpi)?);
+            Ok(())
+        });
+        match read {
+            Ok(()) => Ok(ScannerReply::Added { pages }),
+            Err(why) => {
+                for added in &pages {
+                    self.folder.remove(&added.page.path)?;
+                }
+                Err(why)
+            }
         }
     }
 
