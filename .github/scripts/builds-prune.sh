@@ -74,10 +74,13 @@ echo "kept for main, stable, release tags and open pull requests:"
 printf '  %s\n' $pinned
 
 # Listed in full before anything is deleted, since deleting shifts the pages.
+# Not by `created_at`, which is the date of the commit the tag is on: every
+# build is tagged on the builds repository's one old commit. A draft has no
+# `published_at`, so its last change counts.
 gh api --paginate "repos/$REPO/releases?per_page=100" \
-  --jq '.[] | [.id, .tag_name, .created_at, .draft] | @tsv' >"$work/releases"
+  --jq '.[] | [.id, .tag_name, (.published_at // .updated_at), .draft] | @tsv' >"$work/releases"
 cutoff=$((NOW - KEEP_DAYS * 86400))
-while IFS=$'\t' read -r id tag created draft; do
+while IFS=$'\t' read -r id tag published draft; do
   case "$tag" in
     (engine-v*) continue ;;
     (packages-latest | engine-nightly | engine-official-nightly)
@@ -90,8 +93,8 @@ while IFS=$'\t' read -r id tag created draft; do
   if grep -qxF "$tag" <<<"$pinned"; then
     continue
   fi
-  [ "$(date -u -d "$created" +%s)" -lt "$cutoff" ] || continue
-  echo "deleting $tag, published $created"
+  [ "$(date -u -d "$published" +%s)" -lt "$cutoff" ] || continue
+  echo "deleting $tag, published $published"
   # By id: drafts can share a tag name, and have no tag to delete.
   gh api -X DELETE "repos/$REPO/releases/$id"
   [ "$draft" = true ] || gh api -X DELETE "repos/$REPO/git/refs/tags/$tag"

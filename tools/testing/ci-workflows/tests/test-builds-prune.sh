@@ -29,8 +29,8 @@ kept() { # what, tag
 }
 
 # A `gh` answering from files.
-#   $GH/releases           `id-<tag>\t<tag>\t<created>\t<draft>` lines of the
-#                          pruned repository
+#   $GH/releases           `id-<tag>\t<tag>\t<published>\t<draft>` lines of the
+#                          pruned repository; a draft's date is its last change
 #   $GH/release-tags       the `release-*` refs
 #   $GH/pulls              open pull requests' head commits
 #   $GH/pin-<ref>          both engine-*.nix files at <ref>, `/` as `_`
@@ -57,7 +57,15 @@ case "$*" in
     [ -f "$file" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     cat "$file"
     ;;
-  (*"/releases?"*) cat "$GH/releases" ;;
+  (*"/releases?"*)
+    # As GitHub answers: `created_at` is the tagged commit's date, the same old
+    # one for every build, and a draft has no `published_at`.
+    while [ "$1" != --jq ]; do shift; done
+    jq -R -s 'split("\n") | map(select(. != "") | split("\t") | {
+      id: .[0], tag_name: .[1], created_at: "2026-10-01T00:00:00Z",
+      published_at: (if .[3] == "true" then null else .[2] end),
+      updated_at: .[2], draft: (.[3] == "true") })' "$GH/releases" | jq -r "$2"
+    ;;
   (*) echo "unexpected: gh $*" >&2; exit 1 ;;
 esac
 FAKE
@@ -91,6 +99,7 @@ pin abc123 engine-s-pr
     printf 'id-%s\t%s\t2026-11-01T00:00:00Z\tfalse\n' "$tag" "$tag"
   done
   printf 'id-%s\t%s\t2026-11-15T00:00:00Z\tfalse\n' engine-s-recent engine-s-recent
+  printf 'id-%s\t%s\t2026-11-19T23:00:00Z\ttrue\n' draft-new engine-s-uploading
   # Two drafts under one tag name, which has no tag.
   printf 'id-%s\t%s\t2026-10-01T00:00:00Z\ttrue\n' draft-a engine-s-draft draft-b engine-s-draft
 } >"$GH/releases"
@@ -105,6 +114,9 @@ done
 kept "a pushed engine tag is kept" engine-v1.0.0
 kept "a release that is not a build is never touched" domicile@1.0.0
 kept "a build from this week is kept" engine-s-recent
+grep -q "/id-draft-new\$" "$WORK/log" &&
+  fail "a draft still being uploaded is kept" "it was deleted" ||
+  ok "a draft still being uploaded is kept"
 
 echo "this repository's old builds all go, but for pins"
 REPO=cprussin/domicile
