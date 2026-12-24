@@ -1,8 +1,10 @@
 //! Reads a page's text with Tesseract.
 
-use std::io::{ErrorKind, Write as _};
-use std::process::{Command, Stdio};
+use std::fs::File;
+use std::io::{ErrorKind, Seek as _, Write as _};
+use std::process::Command;
 
+use rustix::fs::{memfd_create, MemfdFlags};
 use thiserror::Error;
 
 use crate::picture::Picture;
@@ -50,26 +52,18 @@ pub enum BadReading {
 /// Reads `page` in `language`, by Tesseract's name for it.
 pub fn read(page: &Picture, dpi: f64, language: &str) -> Result<(TextRead, Text), BadReading> {
     let (shrunk, input) = pgm(page, dpi);
-    let spawned = Command::new("tesseract")
+    let ran = Command::new("tesseract")
         .args(["stdin", "stdout", "-l", language, "--dpi"])
         .arg(format!("{:.0}", dpi / shrunk as f64))
         .args(["-c", "tessedit_create_tsv=1"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
-    match spawned {
+        .stdin(held(&input).map_err(BadReading::Run)?)
+        .output();
+    match ran {
         Err(why) if why.kind() == ErrorKind::NotFound => Ok((TextRead::NoReader, Text::default())),
         Err(why) => Err(BadReading::Run(why)),
-        Ok(mut child) => {
-            let mut stdin = child.stdin.take().expect("it is piped");
-            // Tesseract stops reading if it fails, and says why on stderr.
-            let writing = std::thread::spawn(move || stdin.write_all(&input));
-            let output = child.wait_with_output().map_err(BadReading::Run)?;
-            let written = writing.join().expect("writing does not panic");
+        Ok(output) => {
             let said = String::from_utf8_lossy(&output.stderr);
             if output.status.success() {
-                written.map_err(BadReading::Run)?;
                 let table = String::from_utf8_lossy(&output.stdout);
                 Ok((TextRead::Read, parsed(&table, shrunk as f64)?))
             } else if said.contains("Failed loading language") {
@@ -115,6 +109,18 @@ impl Line {
         let words: Vec<&str> = self.words.iter().map(|word| word.text.as_str()).collect();
         words.join(" ")
     }
+}
+
+/// `input` in memory, to read as a file.
+///
+/// Not a pipe: Tesseract ends without reading if it lacks the language, and
+/// drivers restore SIGPIPE (`sanei_thread.c`), so writing to it then would end
+/// this process.
+fn held(input: &[u8]) -> std::io::Result<File> {
+    let mut held = File::from(memfd_create("page", MemfdFlags::CLOEXEC)?);
+    held.write_all(input)?;
+    held.rewind()?;
+    Ok(held)
 }
 
 /// The page in gray for Tesseract, and how many of its pixels one there is.

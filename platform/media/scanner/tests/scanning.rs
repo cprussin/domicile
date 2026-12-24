@@ -377,6 +377,22 @@ fn pages_are_saved_with_their_text() {
 }
 
 #[test]
+fn a_reader_that_quits_early_does_not_end_the_service() {
+    let mut app = App::start();
+    app.install_tesseract();
+    app.open();
+    // A scan's driver lets a write no one reads end the process.
+    app.scan();
+    // More than a pipe holds, so writing it to one waits for a reader.
+    let blank = app.ask(json!({"type": "blank", "width": 400, "height": 400, "dpi": 50.0}));
+    let page = json!({"path": blank["pages"][0]["page"]["path"], "dpi": 50.0, "turns": "none"});
+
+    // The reader ends without reading a page in a language it lacks.
+    let unread = app.ask(json!({"type": "prepare", "page": page, "making": making("fra")}));
+    assert_eq!(unread["text"], "no_language", "{unread}");
+}
+
+#[test]
 fn files_and_blank_paper_are_added_as_pages() {
     let mut app = App::start();
     app.open();
