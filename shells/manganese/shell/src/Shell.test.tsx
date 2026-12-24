@@ -965,6 +965,7 @@ const recordingEases = () => {
 
 beforeEach(() => {
   document.documentElement.removeAttribute("data-theme");
+  globalThis.localStorage.clear();
 });
 
 describe("Shell", () => {
@@ -2089,7 +2090,7 @@ describe("Shell", () => {
       });
 
       await userEvent.click(
-        screen.getByRole("button", { name: "Notifications" }),
+        screen.getByRole("button", { name: "Notifications, 2 unread" }),
       );
       await userEvent.click(
         await screen.findByRole("button", { name: "Clear all" }),

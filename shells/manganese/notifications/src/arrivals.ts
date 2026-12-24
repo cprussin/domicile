@@ -1,22 +1,24 @@
 import type { Notification } from "@domicile-desktop/sdk/notification";
 
+/** What a page was told before: a list, or by the page before it, a time. */
+export type Told = readonly Notification[] | { toasted: number };
+
 /**
- * The notifications in `next` that are new since `previous`, or none when
- * `previous` is `undefined`.
+ * The notifications in `next` that are new since `told`.
  *
  * The compositor always sends the full list, so news is the difference: an
- * unseen id, or a replaced one with a new `time`. The first list is history, so
- * a reload toasts nothing.
+ * unseen id, or a replaced one with a new `time`. A page's first list is news
+ * from after the last page's, so a reload toasts only what came meanwhile.
  */
 export const arrivals = (
-  previous: readonly Notification[] | undefined,
+  told: Told,
   next: readonly Notification[],
 ): Notification[] =>
-  previous === undefined
-    ? []
+  "toasted" in told
+    ? next.filter(({ time }) => time > told.toasted)
     : next.filter(
         (notification) =>
-          !previous.some(
+          !told.some(
             ({ id, time }) =>
               id === notification.id && time === notification.time,
           ),
