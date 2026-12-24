@@ -796,6 +796,31 @@ app.on("ready", () => { throw new Error("the listener failed"); });
     expect(stderr).toContain("DBUS_SESSION_BUS_ADDRESS is not set");
   });
 
+  it("says why an app that hides its own output didn't open", async () => {
+    const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
+    const resources = join(home, "install/resources");
+    await writeAsar(join(resources, "app.asar"), {
+      // As Claude's main starts: its logger takes over `console`.
+      "main.js": {
+        content: `
+console.error = () => {};
+process.stderr.write = () => true;
+require("electron").protocol.registerSchemesAsPrivileged([{ scheme: "notes" }]);
+`,
+      },
+      "package.json": {
+        content: `{"main":"main.js","name":"notes","version":"1.2.3"}`,
+      },
+    });
+    engine = await startFakeEngine();
+    desktopBus = await startFakeDesktopBus({ colorScheme: 0, contrast: 0 });
+
+    const { code, stderr } = await run(resources, home, [], engine);
+
+    expect(code).toBe(1);
+    expect(stderr).toStartWith("electron-host: gave up: this app registers");
+  });
+
   it("shows the app's notifications on the desktop as the app's", async () => {
     const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
     const resources = join(home, "install/resources");

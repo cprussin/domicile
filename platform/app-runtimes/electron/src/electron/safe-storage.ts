@@ -9,7 +9,7 @@
 // hardcoded password with `setUsePlainTextEncryption`.
 
 import { createCipheriv, createDecipheriv, pbkdf2Sync } from "node:crypto";
-import { Priority, say } from "../journal.ts";
+import { say as defaultSay, Priority } from "../journal.ts";
 
 /** The app's Secret Service password, or none when there's no Secret Service. */
 export type SafeStoragePassword = { readonly password: string | undefined };
@@ -125,6 +125,7 @@ const decrypt = (key: Buffer, ciphertext: Buffer) => {
  */
 const readPassword = (
   dependencies: SafeStorageDependencies,
+  say: typeof defaultSay,
 ): SafeStoragePassword => {
   try {
     return dependencies.password();
@@ -139,7 +140,10 @@ const readPassword = (
 };
 
 /** Builds Electron's `safeStorage` for one app. */
-export const createSafeStorage = (dependencies: SafeStorageDependencies) => {
+export const createSafeStorage = (
+  dependencies: SafeStorageDependencies,
+  say: typeof defaultSay = defaultSay,
+) => {
   let password: SafeStoragePassword | undefined;
   let usePlainText = false;
   let backend: SafeStorageBackend | undefined;
@@ -148,7 +152,7 @@ export const createSafeStorage = (dependencies: SafeStorageDependencies) => {
     if (backend === "basic_text") {
       return undefined;
     }
-    password ??= readPassword(dependencies);
+    password ??= readPassword(dependencies, say);
     return password.password === undefined
       ? undefined
       : keyOf(password.password);
