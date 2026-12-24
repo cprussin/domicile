@@ -214,6 +214,8 @@ describe(createDictation, () => {
     await settled();
     expect(dictation.state()).toEqual(DictationState.Failed());
     expect(did).toContain("reported");
+    // The microphone does not stay on with nothing to show it.
+    expect(did).toContain("cancel");
   });
 
   it("offers the model at the first press, and downloads it", async () => {
