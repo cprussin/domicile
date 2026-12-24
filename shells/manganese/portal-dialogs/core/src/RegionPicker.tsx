@@ -30,7 +30,10 @@ type Props = {
   /** Back to the picker: the Back button, or Escape. */
   back: () => void;
   cancel: () => void;
-  /** The desk to draw under the selection; the live desk shows without it. */
+  /**
+   * The desk to draw under the selection, which stays on it; the live desk
+   * shows without it.
+   */
   frozen?: FrozenDesk | undefined;
   /**
    * Drawing on the area selected: `layer` fills it, and `tools` sit above
@@ -71,8 +74,8 @@ type Grab = ReturnType<(typeof Grab)[keyof typeof Grab]>;
  * Covers the whole page, which spans the desk, and lets the user select a
  * rectangle on it. The rectangle stays, with a corner to drag at each corner
  * and the buttons that take it below; dragging inside moves it, and dragging
- * outside draws a new one. A click that drags nothing selects nothing. It
- * fades in and out.
+ * outside draws a new one. It stays on the desk. A click that drags nothing
+ * selects nothing. It fades in and out.
  *
  * With the keyboard, an arrow key or Enter selects the middle of `screen`.
  * Then arrow keys move the area, with Ctrl size it, and Enter takes it.
@@ -127,7 +130,12 @@ export const RegionPicker = ({
       const pressed = actions.find(({ shortcut }) => shortcut?.(event));
       if (event.key === "Escape") {
         back();
-      } else if (pressed !== undefined && selected !== undefined) {
+      } else if (
+        pressed !== undefined &&
+        selected !== undefined &&
+        // As the buttons, which are not there while it is dragged.
+        grab === undefined
+      ) {
         event.preventDefault();
         pressed.pick(selected);
       }
@@ -138,7 +146,7 @@ export const RegionPicker = ({
     return () => {
       document.removeEventListener("keydown", press);
     };
-  }, [actions, back, open, selected]);
+  }, [actions, back, grab, open, selected]);
 
   /** A key pressed on the desk itself, rather than on a control over it. */
   const onDeskKey = (event: KeyPress) => {
@@ -148,14 +156,15 @@ export const RegionPicker = ({
     if (selected === undefined) {
       if (by !== undefined || entered) {
         event.preventDefault();
+        const shown: Region = {
+          position: [pixels(display?.left) ?? 0, pixels(display?.top) ?? 0],
+          size: [
+            pixels(display?.width) ?? window.innerWidth,
+            pixels(display?.height) ?? window.innerHeight,
+          ],
+        };
         setSelected(
-          middleOf({
-            position: [pixels(display?.left) ?? 0, pixels(display?.top) ?? 0],
-            size: [
-              pixels(display?.width) ?? window.innerWidth,
-              pixels(display?.height) ?? window.innerHeight,
-            ],
-          }),
+          middleOf(frozen === undefined ? shown : frozenPart(frozen, shown)),
         );
       }
     } else if (by !== undefined) {
@@ -163,9 +172,11 @@ export const RegionPicker = ({
       const step = event.shiftKey ? 10 : 1;
       const far: Pair = [by[0] * step, by[1] * step];
       setSelected(
-        event.ctrlKey ? sizedBy(selected, far) : movedBy(selected, far),
+        event.ctrlKey
+          ? sizedBy(selected, far, deskOf(frozen))
+          : movedBy(selected, far, deskOf(frozen)),
       );
-    } else if (entered) {
+    } else if (entered && grab === undefined) {
       event.preventDefault();
       actions.at(-1)?.pick(selected);
     }
@@ -199,12 +210,12 @@ export const RegionPicker = ({
       }}
       onPointerMove={(event) => {
         if (grab !== undefined) {
-          setSelected(dragged(grab, pointAt(event)));
+          setSelected(dragged(grab, pointAt(event), deskOf(frozen)));
         }
       }}
       onPointerUp={(event) => {
         if (grab !== undefined) {
-          const region = dragged(grab, pointAt(event));
+          const region = dragged(grab, pointAt(event), deskOf(frozen));
           setGrab(undefined);
           setSelected(
             region.size[0] > 0 && region.size[1] > 0 ? region : undefined,
@@ -377,23 +388,81 @@ const middleOf = ({ position, size }: Region): Region => ({
   size: [Math.round(size[0] / 2), Math.round(size[1] / 2)],
 });
 
-/** `region` moved, and kept on the page. */
-const movedBy = ({ position, size }: Region, by: Pair): Region => ({
+/** The desk in whole page pixels: `frozen`, or else the page, which spans it. */
+const deskOf = (frozen: FrozenDesk | undefined): Region => {
+  if (frozen === undefined) {
+    return { position: [0, 0], size: [window.innerWidth, window.innerHeight] };
+  } else {
+    const [left, top] = frozen.desk.position;
+    const [width, height] = frozen.desk.size;
+    return rectangle(
+      [Math.ceil(left), Math.ceil(top)],
+      [Math.floor(left + width), Math.floor(top + height)],
+    );
+  }
+};
+
+/**
+ * What `frozen` has of `screen`: all of it when it has none, as of a screen
+ * that joined since.
+ */
+const frozenPart = (frozen: FrozenDesk, screen: Region): Region => {
+  const desk = deskOf(frozen);
+  return overlap(desk, screen) ?? desk;
+};
+
+/** Where `a` and `b` overlap, or `undefined` when they don't. */
+const overlap = (a: Region, b: Region): Region | undefined => {
+  const from: Pair = [
+    Math.max(a.position[0], b.position[0]),
+    Math.max(a.position[1], b.position[1]),
+  ];
+  const to: Pair = [
+    Math.min(a.position[0] + a.size[0], b.position[0] + b.size[0]),
+    Math.min(a.position[1] + a.size[1], b.position[1] + b.size[1]),
+  ];
+  return from[0] < to[0] && from[1] < to[1] ? rectangle(from, to) : undefined;
+};
+
+/** `region` moved, and kept on `desk`. */
+const movedBy = (
+  { position, size }: Region,
+  by: Pair,
+  desk: Region,
+): Region => ({
   position: [
-    clamp(position[0] + by[0], 0, window.innerWidth - size[0]),
-    clamp(position[1] + by[1], 0, window.innerHeight - size[1]),
+    clamp(
+      position[0] + by[0],
+      desk.position[0],
+      desk.position[0] + desk.size[0] - size[0],
+    ),
+    clamp(
+      position[1] + by[1],
+      desk.position[1],
+      desk.position[1] + desk.size[1] - size[1],
+    ),
   ],
   size,
 });
 
-/** `region` with its bottom right corner moved, and kept on the page. */
-const sizedBy = ({ position, size }: Region, by: Pair): Region => ({
+/** `region` with its bottom right corner moved, and kept on `desk`. */
+const sizedBy = (
+  { position, size }: Region,
+  by: Pair,
+  desk: Region,
+): Region => ({
   position,
   size: [
-    clamp(size[0] + by[0], 1, window.innerWidth - position[0]),
-    clamp(size[1] + by[1], 1, window.innerHeight - position[1]),
+    clamp(size[0] + by[0], 1, desk.position[0] + desk.size[0] - position[0]),
+    clamp(size[1] + by[1], 1, desk.position[1] + desk.size[1] - position[1]),
   ],
 });
+
+/** `point`, or the nearest to it on `desk`. */
+const nearest = (point: Pair, { position, size }: Region): Pair => [
+  clamp(point[0], position[0], position[0] + size[0]),
+  clamp(point[1], position[1], position[1] + size[1]),
+];
 
 const clamp = (value: number, least: number, most: number): number =>
   Math.max(least, Math.min(value, most));
@@ -545,19 +614,17 @@ const pointAt = (event: PointerEvent): Pair => [
   Math.round(event.clientY),
 ];
 
-/** The area `grab` gives with the pointer at `point`. */
-const dragged = (grab: Grab, point: Pair): Region => {
+/** The area `grab` gives with the pointer at `point`, kept on `desk`. */
+const dragged = (grab: Grab, point: Pair, desk: Region): Region => {
   switch (grab.kind) {
     case GrabKind.Corner:
-      return rectangle(grab.anchor, point);
+      return rectangle(nearest(grab.anchor, desk), nearest(point, desk));
     case GrabKind.Inside:
-      return {
-        position: [
-          grab.before.position[0] + point[0] - grab.from[0],
-          grab.before.position[1] + point[1] - grab.from[1],
-        ],
-        size: grab.before.size,
-      };
+      return movedBy(
+        grab.before,
+        [point[0] - grab.from[0], point[1] - grab.from[1]],
+        desk,
+      );
   }
 };
 
