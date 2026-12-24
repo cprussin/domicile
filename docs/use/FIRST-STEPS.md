@@ -17,6 +17,15 @@ You logged in to Domicile with manganese. Here is how to get around.
   and notifications. See [The top bar](TOP-BAR.md).
 - **Lock** with Meta+Shift+Return. Your password unlocks it.
 
+## Take the tour
+
+Six things to try, a minute in all, each with the keys to press. It goes on as
+you do each one. Start it from a terminal:
+
+```sh
+domicile send-shell tour
+```
+
 ## Open a terminal
 
 Open one from the launcher: press Meta+Space, type its name, press Enter.

@@ -46,6 +46,7 @@ describe("parseCommand", () => {
     ["hints", WindowAction.HintsToggled(false)],
     ["hints window", WindowAction.HintsToggled(true)],
     ["night-light", WindowAction.NightLightToggled()],
+    ["tour", WindowAction.TourStarted()],
     ["fill-login", WindowAction.LoginFillToggled()],
     [
       "address-bar toggle",
