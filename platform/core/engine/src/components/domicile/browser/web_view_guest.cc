@@ -75,6 +75,7 @@
 #include "content/public/browser/desktop_streams_registry.h"
 #include "content/public/browser/document_service.h"
 #include "components/download/public/common/download_item.h"
+#include "content/public/browser/domicile_agent_input.h"
 #include "content/public/browser/download_item_utils.h"
 #include "content/public/browser/favicon_status.h"
 #include "content/public/browser/host_zoom_map.h"
@@ -3529,8 +3530,7 @@ void WebViewGuest::OutlinesChanged(mojom::PageOutlinesPtr outlines,
 
 content::RenderFrameHost& WebViewGuest::LoginFrame() {
   CHECK(guest_contents_);
-  content::RenderFrameHost* focused = guest_contents_->GetFocusedFrame();
-  return focused ? *focused : *guest_contents_->GetPrimaryMainFrame();
+  return content::DomicileFocusedFrameOf(*guest_contents_);
 }
 
 // static

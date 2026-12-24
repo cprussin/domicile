@@ -1825,7 +1825,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Answers ask `id` with `next` and forgets it; nothing for one already
   // answered.
   void MatchCountAnswered(int id, std::optional<int32_t> next);
-  // The frame FindLogin looks in: the focused one, or the main one.
+  // The frame FindLogin looks in: the one focused in the page, whether or not
+  // the user's keyboard is in the page now, or the main one.
   content::RenderFrameHost& LoginFrame();
   // Binds `agent` to `frame`'s PageLoginAgent. The frame going resets it,
   // which answers its asks with nothing.
