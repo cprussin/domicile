@@ -182,6 +182,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Google Chrome and similar apps no longer freeze. [#2458](https://github.com/cprussin/domicile/issues/2458)
 - Windows no longer tear or show their popups a frame early.
 - After a graphics crash, app windows and every screen come back instead of staying blank.
+- Logging in after a crash or power cut no longer sometimes waits 20 seconds, then kills a Chrome you had open.
 - A video player in a huge window no longer uses all your memory on a computer with no graphics card.
 - The desktop no longer restarts when a page changes site as its window moves to another monitor.
 - Many ways for a misbehaving web page, app or extension to crash or freeze the desktop are fixed.
