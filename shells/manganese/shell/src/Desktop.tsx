@@ -321,10 +321,10 @@ export const Desktop = ({
   );
   // Read while the launcher is closed so its rows render with it rather than
   // a moment later, and not while locked, when the compositor refuses.
-  const opening = useOpeningApps(
-    apps.opening,
-    windows.launcherOpen || lock.locked,
-  );
+  const opening = useOpeningApps(apps, {
+    locked: lock.locked,
+    open: windows.launcherOpen,
+  });
   // The file the launcher asked what to open with, while that is asked.
   const [openingWith, setOpeningWith] = useState<string | undefined>();
   // The bar button that opened the launcher, for it to spring from; none
