@@ -96,14 +96,17 @@ export const configState = (files: SettingsFiles): ConfigState => {
   }
 };
 
-/** A module config, read from the JSON it evaluated to. */
+/** A module config, read from the JSON it evaluated to, if it did. */
 const moduleState = (
   path: string,
   evaluated: string | undefined,
   systemKeyboard: SystemKeyboard | undefined,
 ): ConfigState => {
   if (evaluated === undefined) {
-    throw new Error(`The desktop did not evaluate ${path}`);
+    return ConfigState.Unreadable(
+      path,
+      "the desktop started without it, because of a mistake in it.",
+    );
   } else {
     return parseDocument(evaluated)
       .andThen((document) =>

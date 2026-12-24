@@ -250,6 +250,12 @@ describe(App, () => {
       await press(user, "Scan next");
       await press(user, "Scan settings");
       expect(screen.getByText(/2 pages scanned/)).toBeInTheDocument();
+    });
+
+    it("arranges what it scanned", async () => {
+      const { user } = renderApp();
+      await press(user, "Scan");
+      await press(user, "Scan settings");
       await press(user, "Arrange and save");
       expect(
         screen.getByRole("heading", { name: "Arrange pages" }),
