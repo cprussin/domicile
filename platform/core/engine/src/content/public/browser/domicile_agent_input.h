@@ -35,6 +35,16 @@ CONTENT_EXPORT std::optional<DomicileWidgetAt> DomicileWidgetAtPoint(
     WebContents* root,
     const gfx::PointF& point);
 
+// Answers `found` with the widget a press at `point` in `root`'s view goes to,
+// or null for none. DomicileWidgetAtPoint knows only where the pages are: one
+// `root` draws something over, such as its own dialog, still counts as there.
+// This asks `root`'s renderer then, as the press itself does, so the answer may
+// come later, but before any press that reaches `root` after this call.
+CONTENT_EXPORT void DomicileFindPressedWidget(
+    WebContents* root,
+    const gfx::PointF& point,
+    base::OnceCallback<void(RenderWidgetHost*)> found);
+
 // `point` in `root`'s view, in `widget`'s view, for a widget that keeps the
 // pointer while a button is down. nullopt when `widget` is not one of
 // `root`'s.

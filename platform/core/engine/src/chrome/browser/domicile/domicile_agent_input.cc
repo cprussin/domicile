@@ -970,13 +970,15 @@ class AgentSeatsInPages : public ui::EventObserver {
     switch (event.type()) {
       case ui::EventType::kMousePressed:
       case ui::EventType::kTouchPressed: {
-        // The user's own press takes the page's file requests and clipboard
-        // back from any agent, whether or not an agent seat is here now.
-        content::WebContents* page = UsersPointerPage();
-        NoteInputIn(page, std::nullopt);
-        // A drag that starts there from now on is theirs.
-        ForgetPressesIn(page);
-        PersonUsed(PersonInput::kPressed, BrowserWindowOfPage(page));
+        // What the press goes to, not what is under it: a page the shell draws
+        // its overview or a dialog over isn't pressed.
+        content::WebContents* shell = DeskShellContents();
+        if (shell != nullptr && users_pointer_) {
+          content::DomicileFindPressedWidget(
+              shell, *users_pointer_,
+              base::BindOnce(&AgentSeatsInPages::PersonPressed,
+                             weak_factory_.GetWeakPtr()));
+        }
         return;
       }
       case ui::EventType::kMouseMoved:
@@ -998,6 +1000,20 @@ class AgentSeatsInPages : public ui::EventObserver {
       default:
         NOTREACHED() << "observed only the events above";
     }
+  }
+
+  // The user's press goes to `widget`, or to none.
+  void PersonPressed(content::RenderWidgetHost* widget) {
+    content::WebContents* shell = DeskShellContents();
+    content::WebContents* page = widget != nullptr && shell != nullptr
+                                     ? WindowPageOf(widget, shell)
+                                     : nullptr;
+    // Their own press takes the page's file requests and clipboard back from
+    // any agent, whether or not an agent seat is here now.
+    NoteInputIn(page, std::nullopt);
+    // A drag that starts there from now on is theirs.
+    ForgetPressesIn(page);
+    PersonUsed(PersonInput::kPressed, BrowserWindowOfPage(page));
   }
 
   // No agent's earlier press in `page`, or null, claims a drag any more.
