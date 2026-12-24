@@ -39,5 +39,8 @@ login. For users:
 - The panel names the app. An address is a real site's only when the engine says
   it loaded that site.
 - An app with no app id gets no login, since any app could share its address.
+- A sandboxed app goes by the id its sandbox gives it, and gets no login without
+  one. Any other app names itself.
+- A form with no address, in an Electron page that a site served, gets no login.
 - It is called off when another window takes the keyboard or the desktop locks.
 - The panel is marked `data-domicile-private`, and nothing typed is logged.

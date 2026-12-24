@@ -1,4 +1,7 @@
-import type { ShellWindow } from "@domicile-desktop/manganese-window-management/window";
+import type {
+  ClientWindow,
+  ShellWindow,
+} from "@domicile-desktop/manganese-window-management/window";
 import {
   browserIdOf,
   WindowKind,
@@ -11,7 +14,7 @@ import { loginAddress } from "./login-address";
 
 /** The part of the desktop that reads and fills a native app's login. */
 export type LoginDesktop = {
-  windows: Pick<Domicile["windows"], "fillLogin" | "loginForm">;
+  windows: Pick<Domicile["windows"], "fillLogin" | "list" | "loginForm">;
 };
 
 /** The login form a window shows. */
@@ -29,6 +32,18 @@ export type FoundLogin = {
 const log = logger("logins");
 
 /**
+ * The app id `window`'s logins are kept by, or `""` for none. A sandboxed
+ * client goes by the id its sandbox gives it, since its own may name any app.
+ */
+export const loginAppId = (
+  { windows }: { windows: Pick<Domicile["windows"], "list"> },
+  { appId, desktopId }: ClientWindow,
+): string => {
+  const client = windows.list.find((listed) => listed.appId === appId);
+  return client?.sandboxed === true ? (client.sandboxAppId ?? "") : desktopId;
+};
+
+/**
  * The login form app window `window` shows, or `undefined` for none, or for
  * one with no address that is only its own.
  */
@@ -38,7 +53,11 @@ export const findLogin = (
 ): Promise<FoundLogin | undefined> => {
   switch (window.kind) {
     case WindowKind.App:
-      return inClient(domicile, window.appId, loginAddress(window.desktopId));
+      return inClient(
+        domicile,
+        window.appId,
+        loginAddress(loginAppId(domicile, window)),
+      );
     case WindowKind.Browser:
       return inPage(viewOf(browserIdOf(window.id)), loginAddress(window.appId));
   }
@@ -97,7 +116,8 @@ const inPage = async (
   ownUrl: string | undefined,
 ): Promise<FoundLogin | undefined> => {
   const form = await view.loginForm();
-  const url = form === null || form.url === "" ? ownUrl : form.url;
+  const pageUrl = isFromASite(view.url) ? undefined : ownUrl;
+  const url = form === null || form.url === "" ? pageUrl : form.url;
   return form === null || url === undefined
     ? undefined
     : {
@@ -107,6 +127,18 @@ const inPage = async (
         url,
         username: form.username,
       };
+};
+
+/**
+ * Whether a site serves the page at `url`, so a form in it with no address is
+ * not the app's own. An app may serve its own pages from this machine.
+ */
+const isFromASite = (url: string): boolean => {
+  const { hostname, protocol } = new URL(url);
+  return (
+    ["http:", "https:"].includes(protocol) &&
+    !["127.0.0.1", "[::1]", "localhost"].includes(hostname)
+  );
 };
 
 /**
