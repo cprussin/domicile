@@ -35,6 +35,13 @@ export const PopoverContainer = createContext<HTMLElement | undefined>(
   undefined,
 );
 
+/**
+ * Whether popovers inside give focus back to their trigger as they close.
+ * Without, focus goes to nothing, for a bar whose windows take it from there.
+ * A popover's own panel starts over: one inside it gives focus back.
+ */
+export const PopoverReturnsFocus = createContext(true);
+
 /** Which side of its trigger the panel opens on. */
 export const SIDES = ["top", "bottom", "inline-start", "inline-end"] as const;
 export type Side = (typeof SIDES)[number];
@@ -163,6 +170,7 @@ const PopoverComponent = ({
   const openedAt = useRef(0);
   const withinRef = useRef<FocusEvent | undefined>(undefined);
   const container = useContext(PopoverContainer);
+  const returnsFocus = useContext(PopoverReturnsFocus);
   const [headings, setHeadings] = useState<readonly string[]>([]);
   const nameByHeading = useCallback((id: string) => {
     setHeadings((ids) => [...ids, id]);
@@ -221,6 +229,7 @@ const PopoverComponent = ({
             data-tone={tone}
             data-wide={wide ? "" : undefined}
             data-withheld={withheld ? "" : undefined}
+            finalFocus={returnsFocus}
             // The keyboard lands on the first control; a pointer leaves
             // focus on the panel, so no control shows a focus ring it
             // didn't ask for. A quiet one opened by no interaction at all
@@ -260,7 +269,9 @@ const PopoverComponent = ({
               </BasePopover.Title>
             )}
             <div className={bodyStyles({ hasTitle: title !== undefined })}>
-              <PopupName value={nameByHeading}>{children}</PopupName>
+              <PopoverReturnsFocus value>
+                <PopupName value={nameByHeading}>{children}</PopupName>
+              </PopoverReturnsFocus>
             </div>
           </BasePopover.Popup>
         </BasePopover.Positioner>
