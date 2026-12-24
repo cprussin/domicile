@@ -187,6 +187,13 @@
             }
           ]
         },
+        "pass": {
+          "description": "What the shell gave the agent to show it by, such as the desktop's own\nassistant, which the user agreed to elsewhere. An agent names itself,\nso only this says the shell started it. The shell alone reads it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "remembered": {
           "description": "Whether it is let in without asking now, so a change starts with\nRemember on.",
           "type": "boolean"
@@ -6015,6 +6022,32 @@
           ]
         },
         {
+          "description": "A native window started a drag with the pointer, which carries `items`, none if\na page can take nothing of it.\n\nThe browser runs a drag of its own with them, so its pages can take it;\nover a native window it says each step with [`ChromeMessage::Drag`], as\nfor a page's. Every page's channel hears it; the browser keeps the first\nof each serial, which grows across compositor restarts.",
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DragItem"
+              }
+            },
+            "serial": {
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "window_drag"
+            }
+          },
+          "required": [
+            "type",
+            "serial",
+            "items"
+          ]
+        },
+        {
           "description": "The desktop's current theme.\n\nSent on connect, when a config reload changes `theme`, and to every\nchrome after [`ChromeMessage::SetTheme`]. There is no \"follow the\nsystem\" value because Domicile is the system; see [`Theme`].",
           "type": "object",
           "properties": {
@@ -11808,6 +11841,13 @@
             },
             "debugging": {
               "type": "boolean"
+            },
+            "pass": {
+              "description": "See [`AgentDialog::pass`].",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "sign_in": {
               "type": [

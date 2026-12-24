@@ -108,6 +108,11 @@ pub enum ClientRequest {
         app_id: String,
         drag: domicile_protocol::drag::Drag,
     },
+    /// What a native window's drag carries; see [`crate::window_drag`].
+    WindowDragRead {
+        serial: u64,
+        items: Vec<domicile_protocol::drag::DragItem>,
+    },
     /// A connection that sent a page's drag went away.
     DragOwnerGone,
     /// Somebody used the desk; see [`ChromeMessage::Activity`](domicile_protocol::ChromeMessage::Activity).
@@ -578,12 +583,10 @@ impl DomicileCompositor {
             ClientRequest::DragOwnerGone => self.page_drag_leaves(),
             ClientRequest::DragContents { items } => self.a_page_drag_carries(items),
             ClientRequest::Drag { app_id, drag } => self.a_page_drags(&app_id, drag),
+            ClientRequest::WindowDragRead { serial, items } => {
+                self.read_what_a_window_drags(serial, items);
+            }
             ClientRequest::PointerMotion { app_id, x, y, .. } => {
-                let Some((app_id, (x, y))) = self.pointed_at(app_id, (x, y)) else {
-                    // A window's drag is over the shell or a page.
-                    self.handle_client_request(ClientRequest::PointerLeave);
-                    return;
-                };
                 if self.pointer.app.as_deref() != Some(&app_id) {
                     self.cancel_pinch();
                     self.cancel_swipe();

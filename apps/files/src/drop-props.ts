@@ -31,8 +31,8 @@ export type Dropped = ReturnType<(typeof Dropped)[keyof typeof Dropped]>;
 
 /**
  * What an element that takes files has, marked `data-dropping` while they are
- * over it. Ctrl held copies them, and Shift moves them. `contents` is whether
- * it takes files that are on no drive yet.
+ * over it. Ctrl held copies them, as they are from another app, and Shift moves
+ * them. `contents` is whether it takes files that are on no drive yet.
  */
 export const dropProps = (
   onDrop: (dropped: Dropped) => void,
@@ -51,7 +51,8 @@ export const dropProps = (
     if (held || (contents && dataTransfer.types.includes(CONTENTS))) {
       event.preventDefault();
       event.stopPropagation();
-      dataTransfer.dropEffect = ctrlKey || !held ? "copy" : "move";
+      dataTransfer.dropEffect =
+        ctrlKey || isFromAnotherApp(dataTransfer) ? "copy" : "move";
       // One it is in was marked on the way here.
       for (const other of currentTarget.ownerDocument.querySelectorAll<HTMLElement>(
         "[data-dropping]",
@@ -75,6 +76,10 @@ export const dropProps = (
 /** The type a drag has that holds files themselves. */
 const CONTENTS = "Files";
 
+/** Another app's drag holds its files too, where this one's only names them. */
+const isFromAnotherApp = ({ types }: Pick<DataTransfer, "types">): boolean =>
+  types.includes(CONTENTS);
+
 const droppedIn = (
   event: DragEvent,
   contents: boolean,
@@ -91,12 +96,17 @@ const droppedIn = (
 
 const cutBy = ({
   ctrlKey,
+  dataTransfer,
   shiftKey,
-}: Pick<DragEvent, "ctrlKey" | "shiftKey">): boolean | undefined => {
+}: Pick<DragEvent, "ctrlKey" | "dataTransfer" | "shiftKey">):
+  | boolean
+  | undefined => {
   if (ctrlKey) {
     return false;
+  } else if (shiftKey) {
+    return true;
   } else {
-    return shiftKey ? true : undefined;
+    return isFromAnotherApp(dataTransfer) ? false : undefined;
   }
 };
 

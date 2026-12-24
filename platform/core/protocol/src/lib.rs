@@ -1606,6 +1606,18 @@ pub enum HostMessage {
         quiet: bool,
     },
 
+    /// A native window started a drag with the pointer, which carries `items`, none if
+    /// a page can take nothing of it.
+    ///
+    /// The browser runs a drag of its own with them, so its pages can take it;
+    /// over a native window it says each step with [`ChromeMessage::Drag`], as
+    /// for a page's. Every page's channel hears it; the browser keeps the first
+    /// of each serial, which grows across compositor restarts.
+    WindowDrag {
+        serial: u64,
+        items: Vec<drag::DragItem>,
+    },
+
     /// The desktop's current theme.
     ///
     /// Sent on connect, when a config reload changes `theme`, and to every

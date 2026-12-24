@@ -498,6 +498,8 @@ source_set("dragged_files") {
     "//ui/base/clipboard:file_info",
     "//url",
   ]
+
+  deps = [ ":common" ]
 }
 
 # What a page's drag offers a native window. Without //content, which the
@@ -2271,6 +2273,26 @@ source_set("agent_input_lines") {
   deps = [ ":written_lines" ]
 }
 
+# What a native window's drag carries, its own target for
+# :input_method_lines' reason.
+source_set("window_drag") {
+  sources = [
+    "browser/window_drag.cc",
+    "browser/window_drag.h",
+  ]
+
+  public_deps = [
+    ":host_lines",
+    "//ui/base/clipboard:file_info",
+    "//url",
+  ]
+
+  deps = [
+    "//base",
+    "//ui/base/clipboard:clipboard_types",
+  ]
+}
+
 source_set("input_method_lines") {
   sources = [
     "browser/input_method_lines.cc",
@@ -2995,6 +3017,7 @@ source_set("control_channel") {
     ":spellcheck_settings",
     ":system_call",
     ":theme",
+    ":window_drag",
     ":written_lines",
     "//base",
     "//components/domicile/mojom",
@@ -3135,6 +3158,7 @@ source_set("unit_tests") {
     "browser/dragged_files_unittest.cc",
     "browser/dropped_image_unittest.cc",
     "browser/page_drag_unittest.cc",
+    "browser/window_drag_unittest.cc",
     "browser/shell_origin_unittest.cc",
     "browser/shell_death_unittest.cc",
     "browser/shell_oom_score_unittest.cc",
@@ -3300,6 +3324,7 @@ source_set("unit_tests") {
     ":dropped_image",
     ":page_drag",
     ":page_drag_drop_data",
+    ":window_drag",
     ":shell_origin",
     ":shell_death",
     ":shell_oom_score",

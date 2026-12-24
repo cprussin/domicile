@@ -145,6 +145,9 @@ bool ReadFields(const base::DictValue& dict, HostLineAskAboutShell& out, Path& a
 bool Named(std::string_view name, Permission& out);
 bool Read(const base::Value& value, Permission& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineShellPermissions& out, Path& at);
+bool ReadFields(const base::DictValue& dict, DragItem& out, Path& at);
+bool Read(const base::Value& value, DragItem& out, Path& at);
+bool ReadFields(const base::DictValue& dict, HostLineWindowDrag& out, Path& at);
 bool ReadFields(const base::DictValue& dict, Preedit& out, Path& at);
 bool Read(const base::Value& value, Preedit& out, Path& at);
 bool ReadFields(const base::DictValue& dict, HostLineComposition& out, Path& at);
@@ -858,6 +861,24 @@ bool Read(const base::Value& value, Permission& out, Path& at) {
 
 bool ReadFields(const base::DictValue& dict, HostLineShellPermissions& out, Path& at) {
   return Optional(dict, "allowed", out.allowed, at);
+}
+
+bool Read(const base::Value& value, DragItem& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, DragItem& out, Path& at) {
+  return Required(dict, "data", out.data, at) &&
+         Required(dict, "mime_types", out.mime_types, at);
+}
+
+bool ReadFields(const base::DictValue& dict, HostLineWindowDrag& out, Path& at) {
+  return Required(dict, "items", out.items, at) &&
+         Required(dict, "serial", out.serial, at);
 }
 
 bool Read(const base::Value& value, Preedit& out, Path& at) {
@@ -1595,6 +1616,9 @@ bool ReadFields(const base::DictValue& dict, HostLine& out, Path& at) {
   if (*tag == "shell_permissions") {
     return ReadFields(dict, out.emplace<HostLineShellPermissions>(), at);
   }
+  if (*tag == "window_drag") {
+    return ReadFields(dict, out.emplace<HostLineWindowDrag>(), at);
+  }
   if (*tag == "composition") {
     return ReadFields(dict, out.emplace<HostLineComposition>(), at);
   }
@@ -1975,6 +1999,7 @@ bool ReadsHostLine(std::string_view type) {
          type == "agent_input" ||
          type == "ask_about_shell" ||
          type == "shell_permissions" ||
+         type == "window_drag" ||
          type == "composition" ||
          type == "key_passed" ||
          type == "welcome" ||

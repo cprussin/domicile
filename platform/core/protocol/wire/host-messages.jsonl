@@ -87,6 +87,7 @@
 {"type":"agent_input","serial":1764040000000007,"seat":"agent-3","input":{"kind":"blur"},"quiet":true}
 {"type":"agent_input","serial":1764040000000008,"seat":"agent-3","input":{"kind":"let_go"},"quiet":true}
 {"type":"agent_input","serial":1764040000000009,"seat":"agent-3","input":{"kind":"gone"},"quiet":true}
+{"type":"window_drag","serial":1764040000000010,"items":[{"mime_types":["text/uri-list"],"data":"ZmlsZTovLy9ob21lL3UvYS5wZGY="}]}
 {"type":"idle","idle":true}
 {"type":"locked","locked":true}
 {"type":"lock_answered","ask":7,"locked":true}

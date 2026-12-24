@@ -167,6 +167,8 @@ source_set("domicile") {
     "domicile_trial_card.h",
     "domicile_window_controller.cc",
     "domicile_window_controller.h",
+    "domicile_window_drag.cc",
+    "domicile_window_drag.h",
   ]
 
   public_deps = [
@@ -335,6 +337,8 @@ source_set("domicile") {
     # An agent seat's input into the browser's pages, from the control
     # channel, as the pages' own keyboard and mouse events.
     "//components/domicile:agent_input_lines",
+    # What a native window drags.
+    "//components/domicile:window_drag",
     # What the person's own input takes from them.
     "//components/domicile:agent_seat_takeover",
     # Their copies and pastes in the pages they drove, on their own

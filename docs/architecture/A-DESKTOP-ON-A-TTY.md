@@ -217,17 +217,22 @@ A page's drag goes on into a native window:
 - The compositor holds a `wl_data_device` drag of its own on the seat while
   the drag is over a window (`platform/core/compositor/src/page_drag.rs`).
 
-A native window's drag goes on into another native window:
+A native window's drag goes over the pages too:
 
-- The page captures the pointer for the window that was pressed, so it names
-  that window until the release.
-- The compositor finds the window under the pointer from the boxes the shell
-  reports with `windows.setBounds`
-  (`platform/core/compositor/src/window_drag.rs`).
-- It doesn't hear how windows stack. Where they overlap, a menu wins, then a
-  floating window, then the one with the keyboard, then the smaller.
-
-A native window's drag into a page is a [known gap](/docs/KNOWN-GAPS.md#drag-and-drop).
+- The window starts it with `wl_data_device`, which stays on the seat. The
+  compositor asks the window for its files, links, text or image, and tells
+  the browser (`window_drag`, `platform/core/compositor/src/window_drag.rs`).
+- The browser runs a drag of its own beside it, which a page takes as one from
+  any other program
+  (`chrome/browser/domicile/domicile_window_drag.cc`).
+- Over a native window the steps are a page's. The compositor moves the
+  window's own drag with them.
+- The browser's drag takes the button's release, so the browser gives the
+  window's `<app>` one after it. That drops the window's drag, or ends it over
+  a page.
+- A window can't tell what a page did with what it dropped: it hears its drag
+  was canceled.
+- A drag by touch stays in its window, and an agent's among native windows.
 
 ## The window has to be the size of the CRTC
 

@@ -33,6 +33,7 @@
 #include "components/domicile/browser/shortcut_registry.h"
 #include "components/domicile/browser/spellcheck_settings.h"
 #include "components/domicile/browser/system_call.h"
+#include "components/domicile/browser/window_drag.h"
 #include "components/domicile/common/host_lines.h"
 #include "components/domicile/common/written_lines.h"
 #include "components/domicile/mojom/control_channel.mojom.h"
@@ -193,6 +194,15 @@ using AgentInputTell = base::RepeatingCallback<void(base::DictValue)>;
 using AgentInputSink =
     base::RepeatingCallback<void(AgentPageInput, AgentInputTell)>;
 void SetAgentInputSink(AgentInputSink sink);
+
+// How what a native window drags (`window_drag`) reaches //chrome, which drags
+// it over the pages. Every page's channel hears each drag, so the sink keeps
+// the first of each serial. Process-wide as AgentInputSink: //chrome sets it
+// once with SetWindowDragSink, before any channel; a test sets one and gives it
+// back with a null sink. See chrome/browser/domicile/domicile_window_drag.h.
+using WindowDragSink =
+    base::RepeatingCallback<void(uint64_t serial, WindowDragContents)>;
+void SetWindowDragSink(WindowDragSink sink);
 
 // How the windows each agent seat holds (`seats`' `holds`, by seat id) reach
 // //chrome, so the user's own press or key in a browser window an agent only

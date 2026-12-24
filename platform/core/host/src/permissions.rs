@@ -235,6 +235,7 @@ fn hearing_needs(message: &HostMessage) -> Option<Permission> {
         | HostMessage::AskAboutShell { .. }
         | HostMessage::AskForApp { .. }
         | HostMessage::LockAnswered { .. }
+        | HostMessage::WindowDrag { .. }
         | HostMessage::ShellPermissions { .. } => None,
     }
 }

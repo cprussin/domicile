@@ -75,8 +75,7 @@ Event names and full types are in `src/app-element.ts` and
   it unless the page calls `preventDefault()`.
 - **Drags:** a page's drag over the element goes to the client, as a copy of
   the image, link or text it carries. `preventDefault()` on `dragenter` and
-  `dragover` keeps it. A client's own drag reaches another `<app>` only when
-  the page reports both boxes with `windows.setBounds`.
+  `dragover` keeps it.
 - **Keyboard:** the engine sends keystrokes to the window that has the
   keyboard, and the page never sees them: no `keydown`, no text. The page hears
   only keys typed into the page itself. For a shortcut that works everywhere,

@@ -37,7 +37,6 @@
 #include "components/domicile/browser/shell_swap.h"
 #include "components/domicile/browser/shortcut_registry.h"
 #include "components/domicile/browser/socket_peer_unittest_util.h"
-#include "components/domicile/browser/shortcut_registry.h"
 #include "components/domicile/common/written_lines.h"
 #include "mojo/public/cpp/bindings/pending_remote.h"
 #include "mojo/public/cpp/bindings/receiver.h"
@@ -346,6 +345,16 @@ class ControlChannelTest : public testing::Test {
   void TearDown() override {
     control_.reset();
     base::RunLoop().RunUntilIdle();
+  }
+
+  // Grabs a chord for the page, and presses it as input `serial`.
+  void PressAGrabbedChordAt(uint64_t serial) {
+    control_->GrabShortcut(mojom::Shortcut::New(30, false, true, false, false),
+                           /*while_inhibited=*/false);
+    control_.FlushForTesting();
+    DeskSerial::Set(serial);
+    ASSERT_TRUE(ShortcutRegistry::Get().Press(
+        Chord{.keycode = 30, .ctrl = true}, Page{}));
   }
 
   void Say(const std::string& lines) { compositor_.Write(lines); }
@@ -1070,13 +1079,7 @@ TEST_F(ControlChannelTest, AChordNoPageHearsIsHandled) {
   std::vector<DeskFocusLine> heard;
   SetDeskFocusSink(base::BindLambdaForTesting(
       [&](const Page&, const DeskFocusLine& line) { heard.push_back(line); }));
-  control_->GrabShortcut(mojom::Shortcut::New(30, false, true, false, false),
-                         /*while_inhibited=*/false);
-  control_.FlushForTesting();
-
-  DeskSerial::Set(9);
-  ASSERT_TRUE(ShortcutRegistry::Get().Press(
-      Chord{.keycode = 30, .ctrl = true}, Page{}));
+  ASSERT_NO_FATAL_FAILURE(PressAGrabbedChordAt(9));
   base::RunLoop().RunUntilIdle();
 
   using Kind = DeskFocusLine::Kind;
@@ -1158,13 +1161,7 @@ TEST_F(ControlChannelTest, ARefusedAskReachesThePage) {
 // between must not count as one the page handled before its next ask.
 TEST_F(ControlChannelTest, AChordReachesThePageWithTheSerialItWasMatchedAt) {
   control_->SetClient(client_.BindRemote());
-  control_->GrabShortcut(mojom::Shortcut::New(30, false, true, false, false),
-                         /*while_inhibited=*/false);
-  control_.FlushForTesting();
-
-  DeskSerial::Set(9);
-  ASSERT_TRUE(ShortcutRegistry::Get().Press(
-      Chord{.keycode = 30, .ctrl = true}, Page{}));
+  ASSERT_NO_FATAL_FAILURE(PressAGrabbedChordAt(9));
   DeskSerial::Set(10);
   base::RunLoop().RunUntilIdle();
 
@@ -1676,6 +1673,24 @@ TEST_F(ControlChannelTest, AnAgentsSeatReachesThePage) {
             (AgentHolds{{"agent-3", {"app-2", "app-4"}}, {"agent-4", {}}}));
   EXPECT_FALSE(holds.IsReady());
   SetAgentHoldsSink(AgentHoldsSink());
+}
+
+// A native window's drag is the browser's, not the page's, as it is before
+// anything can be sent to the page.
+TEST_F(ControlChannelTest, AWindowsDragReachesTheBrowser) {
+  base::test::TestFuture<uint64_t, WindowDragContents> drag;
+  SetWindowDragSink(drag.GetRepeatingCallback());
+  control_->SetClient(client_.BindRemote());
+  control_.FlushForTesting();
+  // "file:///home/u/a.pdf"
+  Say("{\"type\":\"window_drag\",\"serial\":7,\"items\":[{\"mime_types\":"
+      "[\"text/uri-list\"],\"data\":\"ZmlsZTovLy9ob21lL3UvYS5wZGY=\"}]}\n");
+
+  const auto [serial, contents] = drag.Take();
+  EXPECT_EQ(serial, 7u);
+  ASSERT_EQ(contents.files.size(), 1u);
+  EXPECT_EQ(contents.files[0].path.AsUTF8Unsafe(), "/home/u/a.pdf");
+  SetWindowDragSink(WindowDragSink());
 }
 
 // A compositor that exits takes its agents' seats with it, which the browser

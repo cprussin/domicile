@@ -8,7 +8,8 @@ domicile://files`, opens it. It is an app module
   the preview large.
 - Moves, copies, renames and trashes files, by menu, keys or dragging. Undo
   takes each back, but for deleting forever.
-- Drags files into other apps, and saves pictures dragged from web pages.
+- Drags files into other apps, copies those dragged from them, and saves
+  pictures dragged from web pages.
 - Makes zips and unpacks them, from the right-click menu.
 - Searches names, and what is in text files, Office documents and PDFs.
 - Opens your config's `terminal` in a folder, from its right-click menu.

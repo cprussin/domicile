@@ -41,6 +41,15 @@ void CarryDraggedFiles(const base::UnguessableToken& drag_id,
 bool IsAppsOwnDrag(const std::optional<base::UnguessableToken>& drag_id,
                    const url::Origin& target);
 
+// Whether a page of `target` may be told where files dropped on it are: an app
+// module's, which may read every file already. A site gets each file and not
+// its place.
+bool MayKnowPaths(const url::Origin& target);
+
+// `files` as kDraggedFilesType names them, to be copied. Leaves out a path that
+// is not UTF-8, which JSON can't name.
+std::u16string NamesOf(const std::vector<ui::FileInfo>& files);
+
 // The files `drag_id` carries, or none if it is not an app's drag.
 std::vector<ui::FileInfo> DraggedFiles(
     const std::optional<base::UnguessableToken>& drag_id);

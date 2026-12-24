@@ -28,6 +28,7 @@
 #include "chrome/browser/domicile/domicile_own_screen.h"
 #include "chrome/browser/domicile/domicile_spellcheck.h"
 #include "chrome/browser/domicile/domicile_window_controller.h"
+#include "chrome/browser/domicile/domicile_window_drag.h"
 #include "chrome/browser/extensions/domicile_desk_hooks.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/common/extensions/api/tabs.h"
@@ -134,6 +135,8 @@ void StartDesk(Profile* profile) {
     StartAgentInput();
     // Questions about the shell, which it must not draw or hear of.
     StartOwnScreen();
+    // What native windows drag, for the pages.
+    StartWindowDrags();
     // The extension items of the shell's context menus.
     UseChromeForGuestExtensionMenus();
     // Camera and microphone requests, asked through the shell's prompt.

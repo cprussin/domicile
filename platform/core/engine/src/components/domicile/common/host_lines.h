@@ -412,6 +412,32 @@ struct HostLineShellPermissions {
                          const HostLineShellPermissions&) = default;
 };
 
+// One thing a drag can be dropped as.
+struct DragItem {
+  // The bytes, as padded base64.
+  std::string data;
+  // Every MIME type `data` is offered as.
+  std::vector<std::string> mime_types;
+
+  friend bool operator==(const DragItem&, const DragItem&) = default;
+};
+
+// A native window started a drag with the pointer, which carries `items`, none
+// if
+// a page can take nothing of it.
+//
+// The browser runs a drag of its own with them, so its pages can take it;
+// over a native window it says each step with [`ChromeMessage::Drag`], as
+// for a page's. Every page's channel hears it; the browser keeps the first
+// of each serial, which grows across compositor restarts.
+struct HostLineWindowDrag {
+  std::vector<DragItem> items;
+  uint64_t serial = 0;
+
+  friend bool operator==(const HostLineWindowDrag&,
+                         const HostLineWindowDrag&) = default;
+};
+
 // Text being composed, in [`HostMessage::Composition`]: shown in place,
 // with the cursor from `cursor_begin` to `cursor_end`, byte offsets into
 // `text`. Both `-1` hides the cursor.
@@ -1356,6 +1382,7 @@ using HostLine = std::variant<
     HostLineAgentInput,
     HostLineAskAboutShell,
     HostLineShellPermissions,
+    HostLineWindowDrag,
     HostLineComposition,
     HostLineKeyPassed,
     HostLineWelcome,
@@ -1444,6 +1471,9 @@ inline constexpr std::string_view kTypeOf<HostLineAskAboutShell> =
 template <>
 inline constexpr std::string_view kTypeOf<HostLineShellPermissions> =
     "shell_permissions";
+template <>
+inline constexpr std::string_view kTypeOf<HostLineWindowDrag> =
+    "window_drag";
 template <>
 inline constexpr std::string_view kTypeOf<HostLineComposition> =
     "composition";

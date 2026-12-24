@@ -3,7 +3,12 @@ import { RefusedError } from "@domicile-desktop/app-host-client/framed-client";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 import { screen, waitFor, within } from "@testing-library/react";
 
-import { drag, dragThrough, dropFiles } from "./drag.fixture";
+import {
+  drag,
+  dragThrough,
+  dropFiles,
+  dropFromAnotherApp,
+} from "./drag.fixture";
 import { listed, option, options, picked, renderApp } from "./fake-app";
 import { item } from "./fake-files";
 
@@ -197,6 +202,15 @@ describe("moving and copying", () => {
       screen.getByRole("button", { name: "Trash" }),
     );
     await listed("Pictures", "alps.jpg");
+  });
+
+  it("copies what another app's window drops", async () => {
+    const app = await rendered();
+    dropFromAnotherApp(await option("Pictures"), ["/home/me/alps.jpg"]);
+    await waitFor(async () => {
+      expect(await namesIn(app, "/home/me/Pictures")).toContain("alps.jpg");
+    });
+    expect(options()).toContain("alps.jpg");
   });
 
   it("saves a picture dropped from a web page, and undoes it", async () => {

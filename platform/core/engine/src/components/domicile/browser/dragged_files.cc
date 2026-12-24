@@ -8,9 +8,12 @@
 
 #include "base/files/file_path.h"
 #include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
 #include "base/no_destructor.h"
+#include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/values.h"
+#include "components/domicile/common/domicile_scheme.h"
 
 namespace domicile {
 namespace {
@@ -63,6 +66,24 @@ bool IsAppsOwnDrag(const std::optional<base::UnguessableToken>& drag_id,
                    const url::Origin& target) {
   const std::optional<Carried>& carried = Slot();
   return carried && carried->drag_id == drag_id && carried->app == target;
+}
+
+bool MayKnowPaths(const url::Origin& target) {
+  return target.scheme() == kDomicileScheme &&
+         target.host().starts_with(kDomicileAppHostPrefix);
+}
+
+std::u16string NamesOf(const std::vector<ui::FileInfo>& files) {
+  base::ListValue paths;
+  for (const ui::FileInfo& file : files) {
+    if (base::IsStringUTF8(file.path.value())) {
+      paths.Append(file.path.value());
+    }
+  }
+  return base::UTF8ToUTF16(
+      base::WriteJson(
+          base::DictValue().Set("cut", false).Set("paths", std::move(paths)))
+          .value());
 }
 
 std::vector<ui::FileInfo> DraggedFiles(

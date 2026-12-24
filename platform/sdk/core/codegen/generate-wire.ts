@@ -165,6 +165,7 @@ const HOST_LINES: Omit<ReaderOptions, "header"> = {
     "agent_input",
     "ask_about_shell",
     "shell_permissions",
+    "window_drag",
     "composition",
     "key_passed",
     "welcome",

@@ -159,6 +159,12 @@ SpellcheckSink& SpellcheckSlot() {
   return *sink;
 }
 
+// Storage for SetWindowDragSink's callback.
+WindowDragSink& WindowDragSlot() {
+  static base::NoDestructor<WindowDragSink> sink;
+  return *sink;
+}
+
 // Storage for SetAgentInputSink's callback.
 AgentInputSink& AgentInputSlot() {
   static base::NoDestructor<AgentInputSink> sink;
@@ -656,6 +662,7 @@ bool ForThisProcess(const wire::HostLine& line) {
          std::holds_alternative<wire::HostLineAgentInput>(line) ||
          std::holds_alternative<wire::HostLineAskAboutShell>(line) ||
          std::holds_alternative<wire::HostLineShellPermissions>(line) ||
+         std::holds_alternative<wire::HostLineWindowDrag>(line) ||
          std::holds_alternative<wire::HostLineComposition>(line) ||
          std::holds_alternative<wire::HostLineKeyPassed>(line) ||
          std::holds_alternative<wire::HostLineLockAnswered>(line) ||
@@ -1601,6 +1608,23 @@ void ControlChannel::Handle(wire::HostLineShellPermissions line) {
   shell_permissions_sink_.Run(std::move(line.allowed));
 }
 
+// A native window's drag, for this process like `keymap`: the browser runs a
+// drag of its own beside the window's, so a page can take what it carries.
+// Every page's channel hears it, and the sink keeps the first of each serial.
+// Nothing goes on to the page, which hears the browser's drag. See
+// chrome/browser/domicile/domicile_window_drag.h.
+template <>
+void ControlChannel::Handle(wire::HostLineWindowDrag line) {
+  if (WindowDragSlot().is_null()) {
+    // //chrome sets the sink before the shell can bind a channel, as
+    // `spellcheck`'s.
+    LOG(ERROR) << "domicile: the compositor sent `window_drag` and this "
+                  "engine has nowhere to put it.";
+    return;
+  }
+  WindowDragSlot().Run(line.serial, WindowDragContentsOf(line));
+}
+
 // The input method's too: what was composed in the field focused on the desk's
 // input method. Every page's channel hears these, and the desk's input method
 // keeps the first of each serial. Nothing goes on to the page: what was
@@ -2119,6 +2143,11 @@ void ControlChannel::DispatchLine(const std::string& line,
 void SetBrowserProfilesSink(BrowserProfilesSink sink) {
   CHECK(BrowserProfilesSlot().is_null() || sink.is_null());
   BrowserProfilesSlot() = std::move(sink);
+}
+
+void SetWindowDragSink(WindowDragSink sink) {
+  CHECK(WindowDragSlot().is_null() || sink.is_null());
+  WindowDragSlot() = std::move(sink);
 }
 
 void SetAgentInputSink(AgentInputSink sink) {

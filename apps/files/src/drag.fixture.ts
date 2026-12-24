@@ -1,6 +1,8 @@
 import { expect } from "bun:test";
 import { createEvent, fireEvent } from "@testing-library/react";
 
+import { carry } from "./drag";
+
 /** A drag's data, as the browser keeps it from start to drop. */
 const dragData = () => {
   const held = new Map<string, string>();
@@ -46,6 +48,20 @@ export const dropFiles = (to: Element, files: readonly File[]): boolean => {
   fireEvent.drop(to, { dataTransfer });
   expect(to.hasAttribute("data-dropping")).toBe(false);
   return takes;
+};
+
+/** Drops the files at `paths` from another app's window on `to`. */
+export const dropFromAnotherApp = (to: Element, paths: readonly string[]) => {
+  const dataTransfer = dragData();
+  carry(dataTransfer, { cut: false, paths: [...paths] });
+  const held = {
+    ...dataTransfer,
+    types: ["Files", ...dataTransfer.types],
+  };
+  const over = createEvent.dragOver(to, { dataTransfer: held });
+  fireEvent(to, over);
+  expect(over).toHaveProperty("dataTransfer.dropEffect", "copy");
+  fireEvent.drop(to, { dataTransfer: held });
 };
 
 /** Drags the pinned folder `from` onto `to`. */

@@ -131,6 +131,8 @@ event.dataTransfer.setData(
   no `..`, or none is taken.
 - The type itself reaches that app's own windows alone, so no page can hand an
   app files to move.
+- Files dropped on an app module, from another program too, are named under the
+  type as well, with `cut: false`. A site gets files and no paths.
 
 ### The host
 

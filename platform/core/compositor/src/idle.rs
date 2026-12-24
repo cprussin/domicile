@@ -494,6 +494,7 @@ pub fn somebody_is_here(
         | ClientRequest::TouchOwnerGone { .. }
         | ClientRequest::DragContents { .. }
         | ClientRequest::DragOwnerGone
+        | ClientRequest::WindowDragRead { .. }
         | ClientRequest::KeyboardFocus { .. }
         | ClientRequest::SetOutputScale { .. }
         | ClientRequest::SetOutputSize { .. }

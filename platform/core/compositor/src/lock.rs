@@ -424,6 +424,7 @@ pub fn refused(asked: Asked) -> Option<Refusal> {
             | ClientRequest::Touch { .. }
             | ClientRequest::DragContents { .. }
             | ClientRequest::Drag { .. }
+            | ClientRequest::WindowDragRead { .. }
             | ClientRequest::PointerButton { .. }
             | ClientRequest::PointerAxis { .. },
         ) => Some(Refusal::Hand),

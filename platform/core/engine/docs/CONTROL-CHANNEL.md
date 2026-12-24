@@ -103,6 +103,10 @@ The engine has two channels to the rest of Domicile:
   Before a new drag's first one the browser sends **`drag_contents`**, each
   item's MIME types and base64 bytes, which the page never has. See
   `components/domicile/browser/page_drag.h`.
+- **`window_drag`** is the compositor's: what a native window drags, as
+  `drag_contents`' items, for a drag the browser runs beside it. The browser
+  keeps it, and starts one drag for each `serial`. See
+  `components/domicile/browser/window_drag.h`.
 - **`call_system`** and **`system`** carry the shell's system calls. The
   browser wraps the page's request as a `system_request` line and relays
   `system_reply`, `system_event` and `system_end` lines whole, as a

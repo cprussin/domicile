@@ -9,9 +9,11 @@
 
 #include "base/files/file_path.h"
 #include "base/unguessable_token.h"
+#include "components/domicile/common/domicile_scheme.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
 #include "url/origin.h"
+#include "url/url_util.h"
 
 namespace domicile {
 namespace {
@@ -87,6 +89,35 @@ TEST(DraggedFilesTest, ADragThatNamesNoneCarriesNone) {
   CarryDraggedFiles(drag, App(), {{u"text/x-other", u"/a"}});
 
   EXPECT_TRUE(DraggedFiles(drag).empty());
+}
+
+TEST(DraggedFilesTest, OnlyAnAppMayKnowPaths) {
+  url::ScopedSchemeRegistryForTests registry;
+  url::AddStandardScheme(kDomicileScheme, url::SCHEME_WITH_HOST);
+
+  EXPECT_TRUE(
+      MayKnowPaths(url::Origin::Create(GURL("domicile://app-3f34b27d/"))));
+  EXPECT_FALSE(MayKnowPaths(url::Origin::Create(GURL("domicile://home/"))));
+  EXPECT_FALSE(MayKnowPaths(Site()));
+  EXPECT_FALSE(MayKnowPaths(url::Origin()));
+}
+
+TEST(DraggedFilesTest, NamedFilesAreReadBack) {
+  const std::vector<ui::FileInfo> files = {
+      {base::FilePath::FromUTF8Unsafe("/a/\"caf\xc3\xa9\".txt"),
+       base::FilePath()},
+      {base::FilePath::FromUTF8Unsafe("/b"), base::FilePath()}};
+
+  EXPECT_EQ(Paths(FilesNamedIn(NamesOf(files))), Paths(files));
+}
+
+TEST(DraggedFilesTest, ANameThatIsNotTextIsLeftOut) {
+  const std::vector<ui::FileInfo> files = {
+      {base::FilePath("/a\xff"), base::FilePath()},
+      {base::FilePath("/b"), base::FilePath()}};
+
+  EXPECT_EQ(Paths(FilesNamedIn(NamesOf(files))),
+            std::vector<std::string>{"/b"});
 }
 
 }  // namespace

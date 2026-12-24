@@ -16,6 +16,8 @@ may read what is dropped on it.
   their paths. The delegate then offers them to a native window too.
 - The type an app names them under reaches that app alone: from another
   page's drag it would have the app move files the page picked.
+- An app module is told where files dropped on it are, from another
+  program too, so it can copy a folder as it is. A site gets the files.
 
 - The shell's page no longer loads what is dropped on it: a link or file
   opened in a tab beside the shell, unseen.
@@ -23,13 +25,13 @@ may read what is dropped on it.
 Verified: every file it touches type-checked against the pin; not
 built. The engine job builds it on `crux`.
 ---
- .../web_contents/web_contents_view_aura.cc    | 26 +++++++++++++++++++
+ .../web_contents/web_contents_view_aura.cc    | 29 +++++++++++++++++++
  .../web_contents/web_contents_view_aura.h     |  5 ++++
- .../renderer/core/page/drag_controller.cc     |  6 ++++-
- 3 files changed, 36 insertions(+), 1 deletion(-)
+ .../renderer/core/page/drag_controller.cc     |  6 +++-
+ 3 files changed, 39 insertions(+), 1 deletion(-)
 
 diff --git a/content/browser/web_contents/web_contents_view_aura.cc b/content/browser/web_contents/web_contents_view_aura.cc
-index ba66c75..05d15c0 100644
+index ba66c75..18c21f1 100644
 --- a/content/browser/web_contents/web_contents_view_aura.cc
 +++ b/content/browser/web_contents/web_contents_view_aura.cc
 @@ -27,6 +27,7 @@
@@ -40,7 +42,7 @@ index ba66c75..05d15c0 100644
  #include "components/input/render_widget_host_input_event_router.h"
  #include "components/viz/common/features.h"
  #include "content/browser/browser_plugin/browser_plugin_guest.h"
-@@ -763,6 +764,30 @@ void WebContentsViewAura::DropImageIfInaccessible(
+@@ -763,6 +764,33 @@ void WebContentsViewAura::DropImageIfInaccessible(
    drop_data->file_contents_filename_extension.clear();
  }
  
@@ -50,12 +52,11 @@ index ba66c75..05d15c0 100644
 +void WebContentsViewAura::GiveDraggedFiles(
 +    DropData* drop_data,
 +    RenderWidgetHostImpl* target_rwh) const {
-+  FrameTree* target = target_rwh->frame_tree();
-+  if (target &&
-+      domicile::IsAppsOwnDrag(drop_data->drag_id,
-+                              target->root()
-+                                  ->current_frame_host()
-+                                  ->GetLastCommittedOrigin())) {
++  FrameTree* tree = target_rwh->frame_tree();
++  const url::Origin target =
++      tree ? tree->root()->current_frame_host()->GetLastCommittedOrigin()
++           : url::Origin();
++  if (domicile::IsAppsOwnDrag(drop_data->drag_id, target)) {
 +    return;
 +  }
 +  drop_data->custom_data.erase(domicile::kDraggedFilesType);
@@ -66,12 +67,16 @@ index ba66c75..05d15c0 100644
 +    // from another program.
 +    drop_data->text.reset();
 +  }
++  if (!drop_data->filenames.empty() && domicile::MayKnowPaths(target)) {
++    drop_data->custom_data[domicile::kDraggedFilesType] =
++        domicile::NamesOf(drop_data->filenames);
++  }
 +}
 +
  void WebContentsViewAura::PrepareDropData(
      DropData* drop_data,
      const ui::OSExchangeData& data) const {
-@@ -1634,6 +1659,7 @@ void WebContentsViewAura::DragEnteredCallback(
+@@ -1634,6 +1662,7 @@ void WebContentsViewAura::DragEnteredCallback(
    current_drag_data_ = std::move(drop_data);
    DropImageIfInaccessible(current_drag_data_.get(), target_rwh);
    current_rwh_for_drag_->FilterDropData(current_drag_data_.get());

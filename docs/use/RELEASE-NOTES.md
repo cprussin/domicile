@@ -11,7 +11,7 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 - Keys you type into an app while manganese reloads reach the app.
 - Dead keys make accented letters in browser windows without an input method installed.
 ### A Files app
-Browse your folders with a preview beside them, search what is in your files, and drag to move or copy, with Undo for each change. Drag a file onto a web page or another app to hand it over, or a picture off a page to save it. USB sticks show up with their free space and an Eject button, and ones locked with a password ask for it. "Show in folder" in any app picks the file there, and a right click opens a terminal in a folder, pins it to the sidebar, or makes and unpacks zips. It has vim-style keys too, down to `3dd`, marks and `:%s/old/new/` renames: press `?` for the list.
+Browse your folders with a preview beside them, search what is in your files, and drag to move or copy, with Undo for each change. Drag a file onto a web page or another app to hand it over, drag one back in to copy it, or a picture off a page to save it. USB sticks show up with their free space and an Eject button, and ones locked with a password ask for it. "Show in folder" in any app picks the file there, and a right click opens a terminal in a folder, pins it to the sidebar, or makes and unpacks zips. It has vim-style keys too, down to `3dd`, marks and `:%s/old/new/` renames: press `?` for the list.
 [Files](../FILES.md)
 ### Other desktops, safely
 - Domicile asks before a desktop you installed first runs, with a switch for each private thing it wants.
@@ -34,6 +34,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 ### Browser
 - See a page before you print it: the print dialog shows its pages beside the options and redraws them as you change the paper or layout. Other apps' print dialogs get a Preview button.
 - An extension you loaded from a folder or the Chrome Web Store turns on when you list it in your config. [Extensions](BROWSER.md#extensions)
+- Files, links, text and images drag from native apps into pages, and from one native app to another.
 - Pages an app opens with form data, extra headers or a referrer load as it asked, and a question it takes back closes.
 - Electron apps that hand what their windows send them to a background worker work, instead of failing on it.
 - Electron apps that are a single script, such as Antares and Aonsoku from nixpkgs, open.
