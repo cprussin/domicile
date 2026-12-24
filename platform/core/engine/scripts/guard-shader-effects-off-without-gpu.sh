@@ -75,7 +75,7 @@ SAID=$(grep -oE '"GUARD effect [^"]*"' "$ENGINE_LOG" | head -1)
 
 FAILURE=""
 case "$SAID" in
-'"GUARD effect refused OperationError: this desktop draws without a GPU'*) ;;
+'"GUARD effect refused OperationError: '*'this desktop draws without a GPU'*) ;;
 '"GUARD effect registered"')
   FAILURE="the effect registered, so every element with one costs render passes that draw nothing (ShaderEffectsService::OnRegistered, IsGpuCompositingDisabled)"
   ;;

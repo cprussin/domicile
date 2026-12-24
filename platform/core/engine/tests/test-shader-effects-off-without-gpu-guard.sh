@@ -47,7 +47,7 @@ says() { # $1 what the shell said, $2 text
 }
 
 expect "a refusal that names the GPU is a pass" pass \
-  "$(verdict '"GUARD effect refused OperationError: this desktop draws without a GPU, which draws no shader effects"')"
+  "$(verdict '"GUARD effect refused OperationError: Failed to execute '\''registerShaderEffect'\'' on '\''DomicileHost'\'': this desktop draws without a GPU, which draws no shader effects"')"
 expect "a registered effect is a failure that names the check" yes \
   "$(says '"GUARD effect registered"' "IsGpuCompositingDisabled")"
 expect "another refusal is a failure that quotes it" yes \
