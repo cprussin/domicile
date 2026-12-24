@@ -124,8 +124,8 @@ export const CROSSING = 2;
 
 /**
  * The lowest floating `z-index`, above a {@link CROSSING} window and its open
- * tab. Floats are four apart, leaving each one's {@link raised} and
- * {@link leaving} depths free.
+ * tab. Floats are four apart, leaving each one's {@link raised},
+ * {@link leaving} and {@link popupDepthOf} depths free.
  */
 const FLOATING = 4;
 
@@ -139,8 +139,8 @@ export const wellDepthOf = (depth: number): number =>
   depth === TILED ? COVERED : depth;
 
 /**
- * The depth of a window's open tab and popups: over the window, under the next
- * window up. The open tab slides over its neighbors when tabs swap, since the
+ * The depth of a window's open tab: over the window, under the next window up.
+ * The open tab slides over its neighbors when tabs swap, since the
  * whole strip shares the window's depth.
  */
 export const raised = (depth: number): number => depth + 1;
@@ -155,6 +155,16 @@ export const raised = (depth: number): number => depth + 1;
  * document.
  */
 export const leaving = (depth: number): number => depth + 2;
+
+/**
+ * The depth of the popups of a window at `depth`: over its strip and open tab,
+ * which a menu that opens upward reaches over, and for a tiled window over
+ * every tiled one. Under the next float up. What the shell draws over a whole
+ * window (its marks, the selection's tint, a drop's target) shares it and comes
+ * later in the page, so no popup hides it.
+ */
+export const popupDepthOf = (depth: number): number =>
+  depth < FLOATING ? FLOATING - 1 : depth + 3;
 
 /**
  * The depth of a fullscreen window, over everything else, as in sway.

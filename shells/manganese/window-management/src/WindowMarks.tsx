@@ -9,7 +9,7 @@ import type { ReactNode, TransitionEvent } from "react";
 import { css, cx } from "../styled-system/css";
 import { hstack } from "../styled-system/patterns";
 import type { HoldableWindow } from "./holdable-windows";
-import { raised } from "./placement";
+import { popupDepthOf } from "./placement";
 import { useLeftAnyway } from "./useLeftAnyway";
 import { useLingering } from "./useLingering";
 import { placedAt } from "./window-styles";
@@ -44,7 +44,7 @@ type Props = {
  * A window both shared and used has both rings, red inside violet, and both
  * tags.
  *
- * The marks are the shell's, over the window at its raised depth, so a share
+ * The marks are the shell's, over the window and its popups, so a share
  * of the window doesn't show them, and windows stacked above stay above. They
  * fade in and out, and turn amber in place.
  */
@@ -76,7 +76,7 @@ export const WindowMarks = ({
           className={marksStyles}
           data-inside={fillsScreen(window.id) ? "" : undefined}
           key={window.id}
-          style={placedAt(window.frame, raised(window.depth))}
+          style={placedAt(window.frame, popupDepthOf(window.depth))}
         >
           {used.map(({ item, leaving }) => (
             <AgentRing

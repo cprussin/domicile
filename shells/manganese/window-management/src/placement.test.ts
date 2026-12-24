@@ -4,11 +4,13 @@ import { token } from "../styled-system/tokens";
 import { Axis, Direction } from "./direction";
 import type { Geometry } from "./placement";
 import {
+  CROSSING,
   contentsOf,
   FULLSCREEN,
   GRABBING,
   leaving,
   placementsOf,
+  popupDepthOf,
   raised,
   TILED,
   wellDepthOf,
@@ -224,6 +226,25 @@ describe("placementsOf", () => {
     const behind = placementFor(state, "editor")?.depth ?? 0;
     expect(raised(TILED)).toBeLessThan(behind);
     expect(raised(behind)).toBeLessThan(front);
+  });
+
+  // A menu that opens upward reaches over its window's strip, whose open tab
+  // comes after it in the document.
+  it("draws popups over their window's open tab, under the next window up", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.FloatToggled(),
+      WindowAction.WindowSelected(appWindowId("kitty")),
+      WindowAction.FloatToggled(),
+    );
+
+    const front = placementFor(state, "kitty")?.depth ?? 0;
+    const behind = placementFor(state, "editor")?.depth ?? 0;
+    expect(popupDepthOf(TILED)).toBeGreaterThan(raised(TILED));
+    expect(popupDepthOf(TILED)).toBeLessThan(behind);
+    expect(popupDepthOf(CROSSING)).toBeLessThan(behind);
+    expect(popupDepthOf(behind)).toBeGreaterThan(raised(behind));
+    expect(popupDepthOf(behind)).toBeLessThan(front);
   });
 
   // A closing window draws over the windows easing into its space, open tab

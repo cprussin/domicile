@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import { cva } from "../../styled-system/css";
-import { raised, TILED } from "../placement";
+import { popupDepthOf, TILED } from "../placement";
 import type { Rect } from "../rect";
 import { sameRect } from "../rect";
 import type { Settler } from "../useSettling";
@@ -40,7 +40,7 @@ export const DropIndicator = ({ aim, settler }: Props) => {
     <>
       {box !== undefined && (
         <Part
-          depth={raised(aim.depth)}
+          depth={popupDepthOf(aim.depth)}
           key="fading"
           name="fading"
           rect={box}
@@ -48,7 +48,7 @@ export const DropIndicator = ({ aim, settler }: Props) => {
         />
       )}
       <Part
-        depth={raised(aim.depth)}
+        depth={popupDepthOf(aim.depth)}
         key="line"
         name="line"
         rect={aim.rect}
@@ -57,7 +57,7 @@ export const DropIndicator = ({ aim, settler }: Props) => {
     </>
   ) : (
     <Part
-      depth={raised(TILED)}
+      depth={popupDepthOf(TILED)}
       key="box"
       name="box"
       rect={aim.rect}
