@@ -57,6 +57,9 @@ pub struct Idling {
     /// What applications asked `org.freedesktop.ScreenSaver` to hold. See
     /// [`screen_saver`].
     pub held_by_screen_saver: Vec<Hold>,
+    /// Whether any agent is in, which holds an unlocked desktop awake. See
+    /// [`DomicileCompositor::the_agents_hold_changed`].
+    pub agents_are_in: bool,
     /// The idle timer, if any.
     ///
     /// Kept so a reload can remove or replace it; a calloop source can only be
@@ -422,6 +425,31 @@ impl DomicileCompositor {
             Change::Asked => "an application asked to keep the screens on",
             Change::Gone => "an application that kept the screens on is gone",
         });
+    }
+
+    /// The first agent came in, or the last one left.
+    pub fn agents_are_in(&mut self, any: bool) {
+        self.blanking.agents_are_in = any;
+        self.the_agents_hold_changed(if any {
+            "an agent is using this desktop"
+        } else {
+            "no agent is using this desktop now"
+        });
+    }
+
+    /// Re-evaluate the agents' hold after agents came or left, or the desktop
+    /// locked or opened, logging `why` if the screens change.
+    ///
+    /// A locked desktop refuses every agent, so one still in holds nothing.
+    /// The shells are not told of this hold: they already show each agent.
+    pub fn the_agents_hold_changed(&mut self, why: &str) {
+        let held = self.blanking.agents_are_in && !self.the_desk_is_locked();
+        let on_the_desktop = self.surfaces_on_the_desktop();
+        let edge = self
+            .blanking
+            .idle
+            .held_by_agents(held, Instant::now(), &on_the_desktop);
+        self.the_inhibitors_changed(edge, why);
     }
 
     /// Re-evaluate the holds of applications rather than windows, logging

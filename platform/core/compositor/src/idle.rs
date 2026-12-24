@@ -15,6 +15,8 @@
 //! - An idle inhibitor from the Inhibit portal, or a hold through
 //!   `org.freedesktop.ScreenSaver`, vetoes blanking while held. See
 //!   [`Idle::held_by_applications`].
+//! - An agent using the desktop vetoes blanking until the last one leaves,
+//!   which starts the clock over. See [`Idle::held_by_agents`].
 //! - The shell gets the state, not the edge, since a reloaded page missed
 //!   earlier edges. See [`announced`].
 //! - `idle.lock_after_seconds` runs a second clock from the same input and
@@ -77,8 +79,9 @@ pub struct Idle<S> {
     holds: Holds<S>,
 }
 
-/// What holds the desktop awake: the inhibitors clients took, and whether an
-/// application holds it through the portal or the screen saver.
+/// What holds the desktop awake: the inhibitors clients took, whether an
+/// application holds it through the portal or the screen saver, and whether an
+/// agent is using it.
 struct Holds<S> {
     /// Active inhibitors.
     ///
@@ -88,6 +91,8 @@ struct Holds<S> {
     /// Whether an application holds the desktop awake through the portal or
     /// the screen saver.
     by_applications: bool,
+    /// Whether an agent is using the desktop.
+    by_agents: bool,
 }
 
 impl<S> Default for Holds<S> {
@@ -95,6 +100,7 @@ impl<S> Default for Holds<S> {
         Holds {
             inhibitors: Vec::new(),
             by_applications: false,
+            by_agents: false,
         }
     }
 }
@@ -127,7 +133,7 @@ impl<S: StillThere + PartialEq> Holds<S> {
 
     /// Whether anything holds the desktop awake.
     fn held(&self, on_the_desktop: &[S]) -> bool {
-        self.by_applications || self.holding(on_the_desktop).next().is_some()
+        self.by_applications || self.by_agents || self.holding(on_the_desktop).next().is_some()
     }
 }
 
@@ -271,6 +277,25 @@ impl<S: StillThere + PartialEq> Idle<S> {
         on_the_desktop: &[S],
     ) -> Option<Blanking> {
         self.holds.by_applications = held;
+        self.settle(now, on_the_desktop)
+    }
+
+    /// Whether an agent is using the desktop, after that changed. `Some` only
+    /// on an edge.
+    ///
+    /// The clock starts over when the last one leaves, unlike for the other
+    /// holds. An agent leaves whenever it waits on something else, and a
+    /// desktop that locked at once would refuse it when it came back.
+    pub fn held_by_agents(
+        &mut self,
+        held: bool,
+        now: Instant,
+        on_the_desktop: &[S],
+    ) -> Option<Blanking> {
+        if self.holds.by_agents && !held {
+            self.stirred_at = now;
+        }
+        self.holds.by_agents = held;
         self.settle(now, on_the_desktop)
     }
 
@@ -520,6 +545,7 @@ pub fn somebody_is_here(
         // An agent, on its own seat.
         | ClientRequest::AgentInput { .. }
         | ClientRequest::AgentPageReached { .. }
+        | ClientRequest::AgentsAreIn { .. }
         | ClientRequest::AgentGone { .. }
         | ClientRequest::AskForWindow { .. }
         | ClientRequest::AskUnanswered { .. }
@@ -1058,6 +1084,34 @@ mod tests {
         assert_eq!(
             reloaded.held_by_applications(false, start + AFTER, SHOWING_NOTHING),
             Some(Blanking::GoDark)
+        );
+    }
+
+    #[test]
+    fn an_agent_holds_the_screens_and_the_lock_until_a_timeout_after_it_leaves() {
+        let start = Instant::now();
+        let mut idle = locking_desk(Some(AFTER), AFTER, start);
+        idle.held_by_agents(true, start, SHOWING_NOTHING);
+        let leaves = start + AFTER * 3;
+        assert!(!idle.lock_due(leaves, Vec::new));
+        assert_eq!(idle.elapsed(leaves, SHOWING_NOTHING), None);
+        assert_eq!(idle.unheld_for(leaves, SHOWING_NOTHING), None);
+
+        assert_eq!(idle.held_by_agents(false, leaves, SHOWING_NOTHING), None);
+
+        assert!(!idle.lock_due(leaves, Vec::new), "the clock starts over");
+        assert_eq!(idle.next_check(leaves), AFTER);
+        assert!(idle.lock_due(leaves + AFTER, Vec::new));
+    }
+
+    #[test]
+    fn an_agent_lights_a_dark_desktop() {
+        let start = Instant::now();
+        let mut idle = desk(start);
+        idle.elapsed(start + AFTER, SHOWING_NOTHING);
+        assert_eq!(
+            idle.held_by_agents(true, start + AFTER, SHOWING_NOTHING),
+            Some(Blanking::ComeBack)
         );
     }
 

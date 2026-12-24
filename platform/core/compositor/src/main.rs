@@ -1138,6 +1138,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     hub.portals.when_agents_leave(move |session| {
         leaving.send_request(ClientRequest::AgentGone { session });
     });
+    // Agents using the desktop hold it awake too.
+    let using = Arc::clone(&hub);
+    hub.portals.when_agents_are_in(move |any| {
+        using.send_request(ClientRequest::AgentsAreIn { any });
+    });
     // Browsers' screen wake locks, to the same clock.
     let waking = Arc::clone(&hub);
     screen_saver::serve(in_a_window, move |by, change| {
@@ -1453,6 +1458,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             display_sleep: crate::display_sleep::DisplaySleep::default(),
             held_by_portal_apps: Vec::new(),
             held_by_screen_saver: Vec::new(),
+            agents_are_in: false,
             // Armed below by `arm_the_idle_clock`, the same path a reload
             // uses.
             clock: None,

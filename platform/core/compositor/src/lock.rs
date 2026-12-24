@@ -482,6 +482,8 @@ pub fn refused(asked: Asked) -> Option<Refusal> {
             // From an application, like a Wayland idle inhibitor.
             | ClientRequest::HeldAwakeByThePortal { .. }
             | ClientRequest::HeldAwakeByTheScreenSaver { .. }
+            // Agents hold a locked desktop awake for nothing.
+            | ClientRequest::AgentsAreIn { .. }
             // Reaches no client; it only stirs the idle clock.
             | ClientRequest::Activity { .. }
             // Lets go of what an agent held, which the lock lets through.

@@ -218,13 +218,18 @@ impl Portals {
         self.backends.pictures.listen(publish);
     }
 
-    /// Call `hold` with the applications holding idle inhibitors, one name
-    /// per inhibitor, on each change.
     /// Tells `gone` each agent session that ends.
     pub fn when_agents_leave(&self, gone: impl Fn(u32) + Send + Sync + 'static) {
         self.agents().when_gone(gone);
     }
 
+    /// Tells `any` when the first agent comes in, and when the last one leaves.
+    pub fn when_agents_are_in(&self, any: impl Fn(bool) + Send + Sync + 'static) {
+        self.agents().when_any_in(any);
+    }
+
+    /// Call `hold` with the applications holding idle inhibitors, one name
+    /// per inhibitor, on each change.
     pub fn hold_idle_through(&self, hold: impl Fn(Vec<String>) + Send + Sync + 'static) {
         self.backends.inhibitors.hold_idle_through(hold);
     }
