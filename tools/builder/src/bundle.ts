@@ -7,9 +7,11 @@ import { shellBuild } from "@domicile-desktop/sdk-vite";
 import type { Plugin } from "vite";
 import { build } from "vite";
 
+import type { Found } from "./found-files";
+import { findFiles } from "./found-files";
 import { manganeseIn, projectOf } from "./project";
 import { stylesheets } from "./stylesheets";
-import { withViteConfig } from "./vite-config";
+import { pluginsWithout, withViteConfig } from "./vite-config";
 
 /** Imports resolved from Domicile's install instead of the user's project. */
 const FROM_DOMICILE = /^(@domicile-desktop\/[^/]+|react|react-dom)(\/.*)?$/;
@@ -40,24 +42,37 @@ export const isOurs = (domicile: string, importer: string): boolean =>
  * Without `config`, the build transpiles and bundles only; packages ship
  * their CSS prebuilt. With the project's vite `config`, its plugins and
  * settings apply, and the shell's output settings here override its own.
+ *
+ * Returns the files it read outside `domicile` and the packages it installed.
  */
 export const bundle = async (
   entry: string,
   out: string,
   domicile: string,
   config?: string,
-): Promise<void> => {
+): Promise<Found> => {
   const project = projectOf(entry, existsSync);
   const shell = shellBuild({ entry, workspaces: [domicile] });
-  await build(
-    await withViteConfig(config, "build", {
-      base: "./",
-      build: { ...shell.build, emptyOutDir: true, outDir: out },
-      logLevel: "error",
-      plugins: [fromDomicile(domicile), stylesheets(project), ...shell.plugins],
-      root: project,
-    }),
-  );
+  const merged = await withViteConfig(config, "build", {
+    base: "./",
+    build: { ...shell.build, emptyOutDir: true, outDir: out },
+    logLevel: "error",
+    root: project,
+  });
+  const found = new Map<string, string>();
+  await build({
+    ...merged,
+    plugins: [
+      findFiles(found, (file) => isOurs(domicile, file)),
+      // A config that uses `shellBuild` has the shell's too, for a build that
+      // takes Domicile's packages from the project.
+      ...(await pluginsWithout(merged.plugins, shell.plugins)),
+      fromDomicile(domicile),
+      stylesheets(project),
+      ...shell.plugins,
+    ],
+  });
+  return found;
 };
 
 /**

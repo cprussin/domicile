@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -109,6 +115,39 @@ describe("extractOptions", () => {
     },
     60_000,
   );
+
+  it("reads the options of a shell whose vite config uses `shellBuild`", async () => {
+    const desk = mkdtempSync(path.join(tmpdir(), "domicile-options-"));
+    const entry = path.join(desk, "shell.tsx");
+    const config = path.join(desk, "vite.config.ts");
+    symlinkSync(
+      path.join(import.meta.dir, "..", "node_modules"),
+      path.join(desk, "node_modules"),
+    );
+    writeFileSync(path.join(desk, "package.json"), "{}");
+    writeFileSync(path.join(desk, "desk.module.css"), ".oak {}");
+    writeFileSync(
+      entry,
+      `import { mount } from "@domicile-desktop/sdk-react/mount";
+       import styles from "@/desk.module.css";
+       export const options = { a: 1 };
+       export const Shell = mount(() => <p className={styles.oak} />);`,
+    );
+    writeFileSync(
+      config,
+      `import { shellBuild } from "@domicile-desktop/sdk-vite";
+       const { build, plugins } = shellBuild({ entry: "shell.tsx" });
+       const resolve = { alias: { "@": import.meta.dirname } };
+       export default { build, plugins, resolve };`,
+    );
+    const built = path.join(desk, "shell.js");
+    writeFileSync(built, "const a = {}; export { a as options };");
+    const out = path.join(desk, "options.json");
+
+    await extractOptions(entry, built, out, DOMICILE, config);
+
+    expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({ a: 1 });
+  }, 60_000);
 
   // It may need a page, or import what only its vite config can resolve.
   it("reads nothing of the source of a shell that declares none", async () => {

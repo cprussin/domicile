@@ -336,10 +336,13 @@ domicile @domicile-desktop/manganese     # Domicile's own, prebuilt
 - A package with a prebuilt module declares it in `package.json` as
   `"domicile": { "shell": "dist/shell.js" }` and is served as is. Otherwise it
   is built from its entry.
-- Builds are cached under `$XDG_CACHE_HOME/domicile/shells`, keyed on the
-  entry's local imports, the files their CSS and `new URL(…, import.meta.url)`
-  name, the project's `public/` and its `.env`, `tsconfig` and `*.config` files, the lockfile and
-  Domicile's install. A cache hit builds nothing.
+- Builds are cached under `$XDG_CACHE_HOME/domicile/shells`, keyed on every
+  module the build reads outside `node_modules`, the files their CSS and
+  `new URL(…, import.meta.url)` name, the project's `public/` and its `.env`,
+  `tsconfig` and `*.config` files, the lockfile and Domicile's install. A cache
+  hit builds nothing.
+- A new file that matches an `import.meta.glob` builds again when the project
+  has another match beside it. Otherwise, edit the entry.
 - On first start, a build that takes over 500 ms runs behind a splash
   ([`shell-splash`](/shells/splash/README.md)). Nothing else runs in
   its place, so a desktop never shows a shell the user did not choose.
@@ -420,9 +423,15 @@ export default defineConfig({
   ([Bundling](#bundling)) and resolves `@domicile-desktop/*` and React from
   the running Domicile, over the config's own settings.
 - Packages the config imports are installed like the entry's.
+- Start a path alias with `@/`, `~` or `#`, as in `@/bar`. `domicile` installs
+  any import that could name a package, such as `components/bar` or
+  `@app/bar`, from npm, even if the config has an alias for it.
+- A shell that exports [`options`](WRITING-A-SHELL.md#options) is built a second
+  time with the config, for `domicile` to read them outside a page.
 - The cache key covers the config, the files it imports, and the `*.config.*`,
   `.env` and `tsconfig` files beside it, such as `panda.config.ts`. Any other
-  file a tool reads by name is not covered: edit the entry to rebuild.
+  file a tool reads by name is not covered, nor is a stylesheet that another
+  imports by an alias: edit the entry to rebuild.
 
 Users of your shell never run `domicile-compositor` and do not need a config
 file.

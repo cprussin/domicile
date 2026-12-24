@@ -5,6 +5,7 @@ import {
   readdir,
   readFile,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -305,6 +306,32 @@ describe("domicile-builder", () => {
     60_000,
   );
 
+  it("writes the options of a shell that needs its vite config", async () => {
+    const { code, files, stderr, steps } = await build(
+      await viteShell({
+        "bar.css": ".bar { color: tan }",
+        "package.json": "{}",
+        "shell.ts": `
+          import "@/bar.css";
+          import { wood } from "@/wood";
+          export const options = { wood, name: WOOD };
+          export const Shell = () => document.title;`,
+        "vite.config.ts": `
+          import { oak } from "./oak.js";
+          export default {
+            plugins: [oak()],
+            resolve: { alias: { "@": import.meta.dirname } },
+          };`,
+        "wood.ts": `export const wood = "ash";`,
+      }),
+      true,
+    );
+    expect({ code, stderr, steps }).toMatchObject({ code: 0, stderr: "" });
+    expect(
+      Object.entries(files).find(([name]) => name.endsWith("options.json")),
+    ).toEqual([expect.any(String), `{"wood":"ash","name":"oak"}\n`]);
+  }, 60_000);
+
   it("builds Sass and Less in the sandbox with the shell's own compilers", async () => {
     const { code, files, stderr, steps } = await build(
       await viteShell({
@@ -431,6 +458,99 @@ describe("domicile-builder", () => {
     );
     expect(await picture()).toEqual({ cached: false, text: "<svg></svg>" });
     expect(await picture()).toMatchObject({ cached: true });
+  }, 60_000);
+
+  it.each([
+    ["an alias", `import { wood } from "@/wood";`],
+    [
+      "a glob",
+      `const { wood } = import.meta.glob("./src/*.ts", { eager: true })["./src/wood.ts"];`,
+    ],
+  ])(
+    "builds again after an edit to a file reached by %s",
+    async (_, reached) => {
+      const entry = await viteShell({
+        "package.json": "{}",
+        "shell.ts": `${reached}\nexport const Shell = () => wood;`,
+        "src/wood.ts": `export const wood = "oak";`,
+        "vite.config.ts": `
+          export default {
+            resolve: { alias: { "@": import.meta.dirname + "/src" } },
+          };`,
+      });
+      const cache = await mkdtemp(join(tmpdir(), "builder-cache-"));
+      const shell = async () => {
+        const { cached, root } = await built(entry, cache);
+        return { cached, text: await readFile(join(root, "shell.js"), "utf8") };
+      };
+
+      expect(await shell()).toMatchObject({
+        cached: false,
+        text: expect.stringContaining("oak"),
+      });
+      expect(await shell()).toMatchObject({ cached: true });
+      await writeFile(
+        join(dirname(entry), "src/wood.ts"),
+        `export const wood = "ash";`,
+      );
+      expect(await shell()).toMatchObject({
+        cached: false,
+        text: expect.stringContaining("ash"),
+      });
+      expect(await shell()).toMatchObject({
+        cached: true,
+        text: expect.stringContaining("ash"),
+      });
+    },
+    60_000,
+  );
+
+  it("builds again after a glob matches a new file beside another", async () => {
+    const entry = await viteShell({
+      "package.json": "{}",
+      "shell.ts": `
+        const woods = import.meta.glob("./src/*.ts", { eager: true });
+        export const Shell = () => woods;`,
+      "src/oak.ts": `export const wood = "oak";`,
+    });
+    const cache = await mkdtemp(join(tmpdir(), "builder-cache-"));
+
+    expect(await built(entry, cache)).toMatchObject({ cached: false });
+    await writeFile(
+      join(dirname(entry), "src/ash.ts"),
+      `export const wood = "ash";`,
+    );
+    const { cached, root } = await built(entry, cache);
+    expect(cached).toBe(false);
+    expect(await readFile(join(root, "shell.js"), "utf8")).toContain("ash");
+  }, 60_000);
+
+  // As home-manager links a config's directory, to a new one for each version.
+  it("builds again after the project is linked to another directory", async () => {
+    const version = async (wood: string) =>
+      dirname(
+        await viteShell({
+          "package.json": "{}",
+          "shell.ts": `import { wood } from "@/wood";
+            export const Shell = () => wood;`,
+          "vite.config.ts": `export default {
+            resolve: { alias: { "@": import.meta.dirname } },
+          };`,
+          "wood.ts": `export const wood = "${wood}";`,
+        }),
+      );
+    const scratch = await mkdtemp(join(tmpdir(), "builder-linked-"));
+    const desk = join(scratch, "desk");
+    const entry = join(desk, "shell.ts");
+    const cache = join(scratch, "cache");
+
+    await symlink(await version("oak"), desk);
+    expect(await built(entry, cache)).toMatchObject({ cached: false });
+    await rm(desk);
+    await symlink(await version("ash"), desk);
+    const { cached, root } = await built(entry, cache);
+    expect(cached).toBe(false);
+    expect(await readFile(join(root, "shell.js"), "utf8")).toContain("ash");
   }, 60_000);
 
   it("says which .env file sets NODE_ENV", async () => {
