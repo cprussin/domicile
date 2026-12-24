@@ -620,7 +620,7 @@ pub const COMMANDS: &[Command] = &[
         about: &[
             "Presses the keys of a chord in order, then releases them in reverse. \
              Each key is an XKB keysym name in any case; `ctrl`, `shift`, `alt` \
-             and `super` name the left modifiers.",
+             and `super` (or `meta`) name the left modifiers.",
         ],
         sections: &[ON_A_WINDOW],
         examples: &["domicile key ctrl+shift+Tab"],
