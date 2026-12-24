@@ -1084,10 +1084,17 @@ const listening = <T>(
 const isGone = (answer: Reply | End): boolean =>
   answer.kind === "failed" && answer.error.kind === "compositor_gone";
 
-/** A stream fed from outside, for answers that arrive as events. */
+/**
+ * A stream fed from outside, for answers that arrive as events. What arrives
+ * after its reader cancels it is dropped.
+ */
 const streamed = <T>() => {
   let controller: ReadableStreamDefaultController<T> | undefined;
+  let canceled = false;
   const stream = new ReadableStream<T>({
+    cancel: () => {
+      canceled = true;
+    },
     start: (started) => {
       controller = started;
     },
@@ -1101,10 +1108,15 @@ const streamed = <T>() => {
   };
   return {
     close: () => {
-      opened().close();
+      // A canceled stream is closed already, and closing it throws.
+      if (!canceled) {
+        opened().close();
+      }
     },
     push: (value: T) => {
-      opened().enqueue(value);
+      if (!canceled) {
+        opened().enqueue(value);
+      }
     },
     stream,
   };
