@@ -74,12 +74,21 @@ const hostOf = (options: RequestOptions) => {
   }
 };
 
-/** Electron's `ClientRequest`: write the body, `end`, then hear `response`. */
+type Heard = (response: ReturnType<typeof incomingMessage>) => void;
+
+/**
+ * Electron's `ClientRequest`: write the body, `end`, then hear `response`,
+ * which `heard`, as Node's `http.request` takes it, hears too.
+ */
 export const clientRequest = (
   network: Network,
   options: string | RequestOptions,
+  heard?: Heard,
 ) => {
   const request = new EventEmitter();
+  if (heard !== undefined) {
+    request.once("response", heard);
+  }
   const url = urlOf(options);
   const opts = typeof options === "string" ? {} : options;
   const headers = new Headers();
@@ -355,8 +364,8 @@ export const createNet = <W>(network: Network, WebSocket: W) => ({
   get online() {
     return isOnline();
   },
-  request: (options: string | RequestOptions) =>
-    clientRequest(network, options),
+  request: (options: string | RequestOptions, heard?: Heard) =>
+    clientRequest(network, options, heard),
   resolveHost: async (host: string, _options?: unknown) => {
     const addresses = await lookup(host, { all: true });
     return {

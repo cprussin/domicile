@@ -150,6 +150,19 @@ describe("net.request", () => {
     });
   });
 
+  it("gives the response to a callback, as Node's http.request does", async () => {
+    const status = await new Promise((resolve) => {
+      net
+        .request(`http://localhost:${server.port}/`, (response) => {
+          resolve(response.statusCode);
+          response.resume();
+        })
+        .end();
+    });
+
+    expect(status).toBe(201);
+  });
+
   it("reaches the host and port it is given, a host's own port first, as Electron does", async () => {
     const bodyOf = (options: Parameters<typeof net.request>[0]) =>
       new Promise<string>((resolve) => {
