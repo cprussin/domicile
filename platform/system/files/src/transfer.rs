@@ -4,20 +4,16 @@ use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use rustix::fs::syncfs;
 
 use crate::copying::{copy, measure, Going};
 use crate::free_name::names;
-use crate::removing::remove;
+use crate::partial::{sweep, Partial};
 use crate::rename::move_to_free;
 use crate::trash::{without_links, Trashes};
 use crate::trouble::FilesError;
 use crate::wire::{Clash, Failure, Move};
-
-/// The items this service has made, for a name no other has.
-static PARTIALS: AtomicU64 = AtomicU64::new(0);
 
 /// Whether a transfer leaves the items where they were too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +65,9 @@ pub fn transfer(
 
     let total = to_copy.iter().map(|(_, bytes)| bytes).sum();
     let mut before = 0;
+    if !to_copy.is_empty() {
+        sweep(into);
+    }
     let mut goes_on = to_copy.is_empty() || going(0, total);
     for (job, bytes) in to_copy {
         let copied = if goes_on {
@@ -155,18 +154,15 @@ impl Job<'_> {
         }
 
         // Hidden until it is whole.
-        let partial = partial_in(self.into);
-        let copied = copy(self.path, &partial, going).and_then(|left_out| {
+        let partial = Partial::made_in(self.into)?;
+        let copied = copy(self.path, &partial.path, going).and_then(|left_out| {
             let whole = self.manner == Manner::Copy || left_out.is_empty();
             done.failed
                 .extend(left_out.into_iter().map(|(path, why)| why.about(path)));
             whole
-                .then(|| self.settle(&partial, clash, &mut done.replaced))
+                .then(|| self.settle(&partial.path, clash, &mut done.replaced))
                 .transpose()
         });
-        if !matches!(copied, Ok(Some(_))) && fs::symlink_metadata(&partial).is_ok() {
-            remove(&partial)?;
-        }
         if self.manner == Manner::Move && matches!(copied, Ok(Some(_))) {
             // A drive pulled out next still has it.
             syncfs(File::open(self.into)?).map_err(std::io::Error::from)?;
@@ -209,15 +205,6 @@ impl Job<'_> {
     fn name(&self) -> &OsStr {
         self.path.file_name().unwrap_or_default()
     }
-}
-
-/// A hidden name in `folder` for an item until it is whole.
-pub fn partial_in(folder: &Path) -> PathBuf {
-    folder.join(format!(
-        ".domicile-files-{}-{}",
-        std::process::id(),
-        PARTIALS.fetch_add(1, Ordering::Relaxed)
-    ))
 }
 
 /// Moves `item` into the folder `into` as `name`, or by another name when

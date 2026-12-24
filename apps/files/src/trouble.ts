@@ -38,6 +38,9 @@ export const reasonOf = (trouble: Trouble | undefined): string | undefined => {
     case "missing": {
       return "It was moved, renamed or deleted.";
     }
+    case "no_answer": {
+      return "The drive didn't respond. Check that it's still connected.";
+    }
     case "no_room": {
       return "The drive is full.";
     }

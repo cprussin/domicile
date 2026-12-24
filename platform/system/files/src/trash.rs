@@ -14,6 +14,7 @@ use domicile_host::uri::{percent_decoded, percent_encoded, PATH};
 
 use crate::listing::{list, Listing};
 use crate::mounts::holds_a_mount;
+use crate::patience::Patience;
 use crate::removing::remove;
 use crate::rename::move_to_free;
 use crate::trouble::FilesError;
@@ -202,11 +203,22 @@ impl Trashes {
     /// Whether `trash` is a folder of this user's, not a link: another user
     /// of the drive could have made it to see what is thrown away.
     fn is_own(&self, trash: &Path) -> bool {
-        fs::symlink_metadata(trash).is_ok_and(|found| found.is_dir() && found.uid() == self.uid)
+        is_folder_of(trash, self.uid)
     }
 
-    /// Every trash there is: the home's, then those of the mounted drives.
+    /// Every trash there is: the home's, then those of the mounted drives that
+    /// answer.
     fn all(&self) -> impl Iterator<Item = Trash> + '_ {
+        let uid = self.uid;
+        let mut patience = Patience::default();
+        self.places().filter(move |trash| {
+            trash.top.is_none()
+                || patience.look(&trash.path, move |path| is_folder_of(path, uid)) == Some(true)
+        })
+    }
+
+    /// Where every trash is, if it is there: only looking says.
+    fn places(&self) -> impl Iterator<Item = Trash> + '_ {
         let home = Trash {
             path: self.home.clone(),
             top: None,
@@ -216,8 +228,6 @@ impl Trashes {
                 top.join(".Trash").join(self.uid.to_string()),
                 self.own_at(top),
             ]
-            .into_iter()
-            .filter(|path| self.is_own(path))
             .map(|path| Trash {
                 path,
                 top: Some(top.clone()),
@@ -229,9 +239,16 @@ impl Trashes {
     /// The trash `item` is directly in, and its name there.
     fn holding<'a>(&self, item: &'a Path) -> Option<(Trash, &'a OsStr)> {
         let files = item.parent()?;
-        let trash = self.all().find(|trash| trash.path.join("files") == files)?;
+        let trash = self
+            .places()
+            .find(|trash| trash.path.join("files") == files)
+            .filter(|trash| trash.top.is_none() || self.is_own(&trash.path))?;
         Some((trash, item.file_name()?))
     }
+}
+
+fn is_folder_of(path: &Path, uid: u32) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|found| found.is_dir() && found.uid() == uid)
 }
 
 /// `path`, reached through no link. It can be one itself.

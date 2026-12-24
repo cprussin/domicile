@@ -20,6 +20,9 @@ export enum Caret {
   StemEnd,
 }
 
+/** What turns the text after it around: "evil\u202Egpj.exe" ends in ".jpg". */
+const TURNS = /[\u202A-\u202E\u2066-\u2069]/g;
+
 type Props = {
   entry: Entry;
   /** How its new name starts, while it is given one. */
@@ -32,7 +35,7 @@ type Props = {
 /** A file's name, or while `naming` a field for a new one. */
 export const EntryName = ({ entry, naming, onName, words = [] }: Props) =>
   naming === undefined ? (
-    <Marked text={entry.name} words={words} />
+    <Marked text={entry.name.replaceAll(TURNS, "\uFFFD")} words={words} />
   ) : (
     <NameField caret={naming} entry={entry} onName={onName} />
   );
@@ -44,12 +47,12 @@ const NameField = ({
 }: Pick<Props, "entry" | "onName"> & { caret: Caret }) => {
   const { kind, name } = entry;
   const canceled = useRef(false);
-  const named = (typed: string) => {
-    const next = typed.trim();
-    onName(
-      entry,
-      canceled.current || next === "" || next === name ? undefined : next,
-    );
+  // A field drops the line ends a name can have, so its own is not enough.
+  const typed = useRef(false);
+  const named = (value: string) => {
+    const next = value.trim();
+    const kept = !typed.current || next === "" || next === name;
+    onName(entry, canceled.current || kept ? undefined : next);
   };
   return (
     <span className={fieldStyles}>
@@ -58,6 +61,9 @@ const NameField = ({
         defaultValue={name}
         onBlur={({ currentTarget }) => {
           named(currentTarget.value);
+        }}
+        onChange={() => {
+          typed.current = true;
         }}
         onKeyDown={({ currentTarget, key }) => {
           if (key === "Enter") {

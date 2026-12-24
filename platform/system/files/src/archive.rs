@@ -15,8 +15,8 @@ use zip::write::{FullFileOptions, SimpleFileOptions};
 use zip::{DateTime, ZipArchive, ZipWriter};
 
 use crate::copying::{copy_bytes, ends_it, measure, Going};
-use crate::removing::remove;
-use crate::transfer::{keep_both, partial_in, Transferred};
+use crate::partial::{sweep, Partial};
+use crate::transfer::{keep_both, Transferred};
 use crate::trouble::FilesError;
 use crate::wire::{Move, Trouble};
 
@@ -48,13 +48,14 @@ pub fn compress(
     if paths.iter().any(|path| into.starts_with(path)) {
         return Err(FilesError::IntoItself);
     }
-    let partial = partial_in(into);
+    sweep(into);
+    let partial = Partial::made_in(into)?;
     let mut failed = Vec::new();
-    let zipped = write_zip(&partial, paths, &mut failed, going)
-        .and_then(|packed| packed.then(|| keep_both(&partial, into, name)).transpose());
-    if !matches!(zipped, Ok(Some(_))) && fs::symlink_metadata(&partial).is_ok() {
-        remove(&partial)?;
-    }
+    let zipped = write_zip(&partial.path, paths, &mut failed, going).and_then(|packed| {
+        packed
+            .then(|| keep_both(&partial.path, into, name))
+            .transpose()
+    });
     Ok(done(first, zipped?, failed))
 }
 
@@ -234,9 +235,10 @@ pub fn extract(
     }
 
     let name = path.file_stem().unwrap_or_default();
-    let partial = partial_in(into);
-    DirBuilder::new().mode(0o700).create(&partial)?;
-    let folder = partial.join(name);
+    sweep(into);
+    let partial = Partial::made_in(into)?;
+    DirBuilder::new().mode(0o700).create(&partial.path)?;
+    let folder = partial.path.join(name);
     let mut written = 0;
     let unpacked = fs::create_dir(&folder)
         .map_err(FilesError::from)
@@ -247,7 +249,6 @@ pub fn extract(
             })
         })
         .and_then(|(failed, one)| Ok((failed, settle(&folder, into, one)?)));
-    remove(&partial)?;
     let (failed, to) = unpacked?;
     Ok(done(path, Some(to), failed))
 }

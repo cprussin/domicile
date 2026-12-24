@@ -65,7 +65,9 @@ fn copy_item(
             let name = entry?.file_name();
             let inner = from.join(&name);
             match copy_item(&inner, &to.join(&name), going, failed) {
-                Err(why) if ends_it(&why) => return Err(why),
+                // Once either side can't be looked at, its drive is gone, and
+                // so would each of the rest be.
+                Err(why) if ends_it(&why) || !from.exists() || !to.exists() => return Err(why),
                 Err(why) => failed.push((inner, why)),
                 Ok(()) => {}
             }
@@ -81,7 +83,9 @@ fn copy_item(
         let copied = copy_contents(&mut source, &mut copy, going)
             .and_then(|()| Ok(keep(&item, from, &copy)?));
         if copied.is_err() {
-            fs::remove_file(to)?;
+            // Why it was not copied says more than why half of it stays, on a
+            // drive that is gone.
+            fs::remove_file(to).ok();
         }
         copied
     } else {
@@ -335,6 +339,21 @@ mod tests {
         .expect_err("it was told to stop");
         assert!(matches!(why, FilesError::Canceled));
         assert_eq!(fs::read_dir(at("to")).expect("a folder").count(), 1);
+    }
+
+    #[test]
+    fn a_copy_ends_with_the_folder_it_goes_to() {
+        let folder = tempdir().expect("a folder");
+        let at = |name: &str| folder.path().join(name);
+        create_dir(at("from")).expect("a folder");
+        for name in ["from/a", "from/b", "from/c"] {
+            write(at(name), "a").expect("a file");
+        }
+        copy(&at("from"), &at("to"), &mut |_| {
+            fs::remove_dir_all(at("to")).expect("it goes, as a drive does");
+            true
+        })
+        .expect_err("not a list of each that is left");
     }
 
     #[test]

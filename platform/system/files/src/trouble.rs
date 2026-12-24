@@ -3,6 +3,7 @@
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
+use rustix::io::Errno;
 use thiserror::Error;
 use zip::result::ZipError;
 
@@ -71,6 +72,7 @@ impl FilesError {
             Self::NoTrash(_) => Trouble::NoTrash,
             Self::InUse => Trouble::InUse,
             Self::NotTrashed => Trouble::Missing,
+            Self::Io(why) if drive_failed(why) => Trouble::NoAnswer,
             Self::Io(why) => match why.kind() {
                 ErrorKind::AlreadyExists | ErrorKind::DirectoryNotEmpty => Trouble::Taken,
                 ErrorKind::NotFound => Trouble::Missing,
@@ -85,6 +87,26 @@ impl FilesError {
     }
 }
 
+/// Whether a drive failed, or went away.
+fn drive_failed(why: &std::io::Error) -> bool {
+    matches!(
+        Errno::from_io_error(why),
+        Some(
+            Errno::IO
+                | Errno::NODEV
+                | Errno::NXIO
+                | Errno::NOTCONN
+                | Errno::STALE
+                | Errno::TIMEDOUT
+                | Errno::HOSTDOWN
+                | Errno::HOSTUNREACH
+                | Errno::NETUNREACH
+                | Errno::CONNRESET
+                | Errno::CONNABORTED
+        )
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::Error;
@@ -93,20 +115,22 @@ mod tests {
 
     #[test]
     fn the_app_hears_what_the_user_can_act_on() {
-        let told = |errno: rustix::io::Errno| {
+        let told = |errno: Errno| {
             FilesError::from(Error::from_raw_os_error(errno.raw_os_error())).trouble()
         };
-        assert_eq!(told(rustix::io::Errno::EXIST), Trouble::Taken);
-        assert_eq!(told(rustix::io::Errno::NOTEMPTY), Trouble::Taken);
-        assert_eq!(told(rustix::io::Errno::NOENT), Trouble::Missing);
-        assert_eq!(told(rustix::io::Errno::ACCESS), Trouble::NotAllowed);
-        assert_eq!(told(rustix::io::Errno::PERM), Trouble::NotAllowed);
-        assert_eq!(told(rustix::io::Errno::ROFS), Trouble::NotAllowed);
-        assert_eq!(told(rustix::io::Errno::NAMETOOLONG), Trouble::BadName);
-        assert_eq!(told(rustix::io::Errno::NOSPC), Trouble::NoRoom);
-        assert_eq!(told(rustix::io::Errno::DQUOT), Trouble::NoRoom);
-        assert_eq!(told(rustix::io::Errno::FBIG), Trouble::TooBig);
-        assert_eq!(told(rustix::io::Errno::IO), Trouble::Other);
+        assert_eq!(told(Errno::EXIST), Trouble::Taken);
+        assert_eq!(told(Errno::NOTEMPTY), Trouble::Taken);
+        assert_eq!(told(Errno::NOENT), Trouble::Missing);
+        assert_eq!(told(Errno::ACCESS), Trouble::NotAllowed);
+        assert_eq!(told(Errno::PERM), Trouble::NotAllowed);
+        assert_eq!(told(Errno::ROFS), Trouble::NotAllowed);
+        assert_eq!(told(Errno::NAMETOOLONG), Trouble::BadName);
+        assert_eq!(told(Errno::NOSPC), Trouble::NoRoom);
+        assert_eq!(told(Errno::DQUOT), Trouble::NoRoom);
+        assert_eq!(told(Errno::FBIG), Trouble::TooBig);
+        assert_eq!(told(Errno::NOTCONN), Trouble::NoAnswer);
+        assert_eq!(told(Errno::BUSY), Trouble::Other);
+        assert_eq!(told(Errno::IO), Trouble::NoAnswer);
         assert_eq!(
             FilesError::NoTrash(Error::from_raw_os_error(
                 rustix::io::Errno::ROFS.raw_os_error()

@@ -3,11 +3,11 @@
 //! unasked, with none. `wire/files.schema.json`
 //! is their schema.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use domicile_control::wire_schema::both_ways;
 use schemars::{JsonSchema, Schema};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
 /// A request from the app. Each is answered when it is done, so a slow one
 /// holds up no other. Paths are absolute.
@@ -261,6 +261,8 @@ pub struct Move {
 /// the user.
 #[derive(Clone, Debug, JsonSchema, PartialEq, Serialize)]
 pub struct Failure {
+    // Told as well as text can: what is in a folder can have any name.
+    #[serde(serialize_with = "as_text")]
     pub path: PathBuf,
     pub trouble: Trouble,
     pub why: String,
@@ -301,12 +303,18 @@ pub enum Trouble {
     Locked,
     /// The app canceled it.
     Canceled,
+    /// The drive failed, or is no longer connected.
+    NoAnswer,
     /// It holds a mounted drive, or the trash.
     InUse,
     /// This user may not, or the drive is read-only.
     NotAllowed,
     /// Anything else.
     Other,
+}
+
+fn as_text<To: Serializer>(path: &Path, to: To) -> Result<To::Ok, To::Error> {
+    to.collect_str(&path.display())
 }
 
 /// The JSON Schema of the protocol, for `wire/files.schema.json`.

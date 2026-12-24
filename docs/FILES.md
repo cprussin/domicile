@@ -72,6 +72,11 @@ Files page ─ spawn, stdio ─▶ domicile-files ─▶ folders, trash, thumbna
 - Thumbnails are freedesktop's too, in `$XDG_CACHE_HOME/thumbnails`.
 - A zip unpacks out of sight, then appears beside it. Items that would land
   outside that folder are refused, as are links that lead out of it.
+- What is being copied, zipped or unpacked is hidden as `.domicile-files-…`
+  until it is whole. What an unplugged drive kept of one is deleted by the next
+  copy to that folder.
+- A folder with a drive in it that doesn't answer opens anyway, with that drive's
+  details left out.
 - Search reads the first 4 MB of each text file, and the first 16 MB of XML in
   each Word, Excel, PowerPoint or OpenDocument file. It stops at 2,000 results.
 - A PDF of up to 128 MB is searched by a process of its own, which the kernel

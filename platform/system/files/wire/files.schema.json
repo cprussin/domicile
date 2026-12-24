@@ -1100,6 +1100,11 @@
           "const": "canceled"
         },
         {
+          "description": "The drive failed, or is no longer connected.",
+          "type": "string",
+          "const": "no_answer"
+        },
+        {
           "description": "It holds a mounted drive, or the trash.",
           "type": "string",
           "const": "in_use"

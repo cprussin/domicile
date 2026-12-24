@@ -21,6 +21,7 @@ export const troubleSchema = z.enum([
   "damaged",
   "locked",
   "canceled",
+  "no_answer",
   "in_use",
   "not_allowed",
   "other",

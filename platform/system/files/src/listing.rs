@@ -1,10 +1,12 @@
 //! What a folder holds.
 
-use std::fs::{self, Metadata};
+use std::fs::{self, FileType, Metadata};
 use std::io::{ErrorKind, Result};
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
+use crate::mounts::mounts;
+use crate::patience::Patience;
 use crate::wire::{Item, ItemKind};
 
 /// What a folder holds: the items, and how many more have names that are not
@@ -15,19 +17,38 @@ pub struct Listing {
     pub unnamed: u32,
 }
 
-/// Lists `folder`, one level deep. An item deleted meanwhile is left out.
+/// Lists `folder`, one level deep. An item deleted meanwhile is left out, and
+/// one that can't be read has only its kind.
 pub fn list(folder: &Path) -> Result<Listing> {
     let mut listing = Listing {
         items: Vec::new(),
         unnamed: 0,
     };
+    let real = folder.canonicalize()?;
+    let mut drives = mounts()?;
+    drives.retain(|drive| drive.parent() == Some(&real));
+    let mut patience = Patience::default();
     for entry in fs::read_dir(folder)? {
         let entry = entry?;
+        let is = entry.file_type()?;
+        let elsewhere =
+            is.is_symlink() || is.is_dir() && drives.contains(&real.join(entry.file_name()));
+        let mut look = |name: String| {
+            if elsewhere {
+                patience
+                    .look(&entry.path(), move |path| item(name, path))
+                    .unwrap_or_else(|| Err(ErrorKind::TimedOut.into()))
+            } else {
+                item(name, &entry.path())
+            }
+        };
         match entry.file_name().into_string() {
-            Ok(name) => match item(name, &entry.path()) {
+            Ok(name) => match look(name.clone()) {
                 Ok(item) => listing.items.push(item),
                 Err(why) if why.kind() == ErrorKind::NotFound => {}
-                Err(why) => return Err(why),
+                // Such as a drive that went away or no longer answers: only its
+                // own item is unknown.
+                Err(_) => listing.items.push(unread(name, is)),
             },
             Err(_) => listing.unnamed += 1,
         }
@@ -60,6 +81,23 @@ pub fn item(name: String, path: &Path) -> Result<Item> {
     })
 }
 
+/// The item called `name`, by what its folder says it is.
+fn unread(name: String, is: FileType) -> Item {
+    Item {
+        name,
+        kind: if is.is_dir() {
+            ItemKind::Folder
+        } else if is.is_file() {
+            ItemKind::File
+        } else {
+            ItemKind::Special
+        },
+        link: is.is_symlink(),
+        size: 0,
+        modified_ms: None,
+    }
+}
+
 fn kind(metadata: &Metadata) -> ItemKind {
     if metadata.is_dir() {
         ItemKind::Folder
@@ -83,9 +121,10 @@ mod tests {
     use std::ffi::OsStr;
     use std::fs::{create_dir, write, File};
     use std::os::unix::ffi::OsStrExt as _;
-    use std::os::unix::fs::symlink;
+    use std::os::unix::fs::{symlink, PermissionsExt as _};
     use std::os::unix::net::UnixListener;
 
+    use rustix::process::getuid;
     use tempfile::tempdir;
 
     use super::*;
@@ -167,6 +206,30 @@ mod tests {
         let listing = list(folder.path()).expect("the folder lists");
         assert_eq!(listing.unnamed, 1);
         assert_eq!(listing.items.len(), 1);
+    }
+
+    #[test]
+    fn an_item_that_cannot_be_read_hides_no_other() {
+        let folder = tempdir().expect("a folder");
+        write(folder.path().join("a"), "hello").expect("a file");
+        create_dir(folder.path().join("b")).expect("a folder");
+        let reached = |mode| {
+            fs::set_permissions(folder.path(), fs::Permissions::from_mode(mode)).expect("a mode");
+        };
+        // Its names can be read, and nothing about them.
+        reached(0o400);
+        let items = listed(folder.path());
+        reached(0o700);
+        // Root reads everything.
+        if !getuid().is_root() {
+            assert_eq!(
+                items,
+                vec![
+                    item("a", ItemKind::File, false, 0),
+                    item("b", ItemKind::Folder, false, 0),
+                ]
+            );
+        }
     }
 
     #[test]

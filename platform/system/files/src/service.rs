@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{ErrorKind, Read, Result, Write};
+use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -104,7 +104,8 @@ impl<Output: Write> App<Output> {
     /// app waits for one.
     fn answer(&self, id: u64, reply: &FilesReply) {
         let send = |reply| {
-            let mut reply = serde_json::to_value(reply).expect("a reply is JSON");
+            let mut reply = serde_json::to_value(reply)
+                .map_err(|why| Error::new(ErrorKind::InvalidData, why))?;
             reply["id"] = id.into();
             self.send(&reply)
         };
@@ -393,6 +394,10 @@ fn moved(
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+    use std::os::unix::net::UnixListener;
+
     use serde_json::json;
     use tempfile::tempdir;
 
@@ -750,6 +755,23 @@ mod tests {
                 (&json!("refused"), &json!("other")),
             ]
         );
+    }
+
+    #[test]
+    fn what_failed_is_told_whatever_its_name() {
+        let folder = tempdir().expect("a folder");
+        let at = |name: &str| folder.path().join(name);
+        std::fs::create_dir_all(at("from")).expect("a folder");
+        std::fs::create_dir_all(at("to")).expect("a folder");
+        let socket = at("from").join(OsStr::from_bytes(b"caf\xe9"));
+        let _socket = UnixListener::bind(socket).expect("a socket");
+        let copy = json!({
+            "id": 1, "type": "copy", "paths": [at("from")], "into": at("to"),
+            "clash": {"type": "refuse"},
+        });
+        let replies = replies_on(&bare_desk(&at("Trash")), &[copy]);
+        let told = replies.last().expect("a reply");
+        assert_eq!(told["failed"][0]["path"], json!(at("from/caf\u{fffd}")));
     }
 
     #[test]

@@ -1,12 +1,13 @@
 //! Makes a file of bytes the app was given, such as a picture dragged from a
 //! web page.
 
-use std::fs::{remove_file, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+use crate::partial::Partial;
 use crate::rename::file_name;
-use crate::transfer::{keep_both, partial_in};
+use crate::transfer::keep_both;
 use crate::trouble::FilesError;
 
 /// Makes a file called `name` of `bytes` in the folder `into`, by another name
@@ -14,19 +15,14 @@ use crate::trouble::FilesError;
 pub fn save(into: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, FilesError> {
     let name = file_name(name)?;
     // Hidden until it is whole.
-    let partial = partial_in(into);
+    let partial = Partial::made_in(into)?;
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&partial)?;
-    let saved = file
-        .write_all(bytes)
+        .open(&partial.path)?;
+    file.write_all(bytes)
         .map_err(FilesError::from)
-        .and_then(|()| keep_both(&partial, into, name));
-    if saved.is_err() {
-        remove_file(&partial)?;
-    }
-    saved
+        .and_then(|()| keep_both(&partial.path, into, name))
 }
 
 /// Adds `bytes` to the end of the file at `path`.
