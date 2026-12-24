@@ -244,8 +244,8 @@ void GiveToTheApp(WebViewGuest& guest, ElectronWindowPage page) {
     UseUserAgent(guest.contents(), page.user_agent);
   }
   ElectronPageEvents::Attach(guest, page.calls.reported);
-  ElectronPage::Attach(guest.contents(), page.preload, page.arguments,
-                       page.node, std::move(page.calls),
+  ElectronPage::Attach(guest.contents(), page.preload, page.context_isolation,
+                       page.arguments, page.node, std::move(page.calls),
                        std::move(page.session), page.web_security);
   // Its navigations and beforeunloads are the app's to decide on.
   ElectronPage::FromWebContents(&guest.contents())->DecideFor(guest);

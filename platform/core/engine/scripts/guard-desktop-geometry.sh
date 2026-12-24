@@ -150,7 +150,7 @@ elif not ratios:
 elif ratios[-1] != ratio:
     print("the compositor heard a density of %g where the page measures %g" % (ratios[-1], ratio))
 PY
-)
+) || FAILURE="${FAILURE:-the check of what the compositor heard crashed; its traceback is above}"
 
 echo "page: ${GEOMETRY:-none}"
 grep -E 'set_desktop_size|set_device_pixel_ratio' "$SOCKET_LOG" || true

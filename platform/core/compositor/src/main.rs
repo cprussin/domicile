@@ -19,7 +19,10 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use smithay::input::{keyboard::Keycode, keyboard::XkbConfig, Seat, SeatState};
+use smithay::input::{
+    keyboard::{Keycode, Keysym, XkbConfig},
+    Seat, SeatState,
+};
 use smithay::reexports::{
     calloop::{
         channel::{channel, Event as ChannelEvent},
@@ -551,6 +554,9 @@ struct DomicileCompositor {
     modifiers: Held,
     /// The keys held that a window heard go down, not an input method.
     keys_windows_heard: HashSet<Keycode>,
+    /// The key the seat holds for each modifier pressed while no window had
+    /// the keyboard, evdev codes by keysym. See `follow_the_modifiers`.
+    modifiers_followed: HashMap<Keysym, u32>,
     /// Set when the user closes the desktop window. The event loop reads it and
     /// stops.
     stop: Arc<AtomicBool>,
@@ -1432,6 +1438,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         device_pixel_ratio: 1.0,
         modifiers: Held::default(),
         keys_windows_heard: HashSet::new(),
+        modifiers_followed: HashMap::new(),
         stop: Arc::new(AtomicBool::new(false)),
         engine,
         // The watch is armed below, and re-armed by `rejoin_the_engine`. The

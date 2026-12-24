@@ -87,6 +87,7 @@ fn say_a(chrome: &mut test_chrome::Chrome, app_id: &str, pressed: bool) {
             app_id: app_id.to_string(),
             keycode: EVDEV_KEY_A,
             pressed,
+            modifiers: None,
         })
         .expect("the chrome socket takes input");
 }

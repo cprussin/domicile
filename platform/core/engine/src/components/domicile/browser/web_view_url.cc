@@ -3,6 +3,7 @@
 
 #include "components/domicile/browser/web_view_url.h"
 
+#include <optional>
 #include <string_view>
 
 #include "components/domicile/browser/shell_origin.h"
@@ -26,6 +27,24 @@ bool MayShowInWebView(const GURL& url, std::string_view app_host) {
   return origin.scheme() != kDomicileScheme ||
          (!app_host.empty() && origin.host() == app_host &&
           !IsShellOrigin(origin));
+}
+
+std::optional<GURL> LoginAddress(const GURL& url,
+                                 const url::Origin& frame,
+                                 const url::Origin& page) {
+  if (url.SchemeIs(url::kHttpsScheme)) {
+    GURL::Replacements bare;
+    bare.ClearQuery();
+    bare.ClearRef();
+    bare.ClearUsername();
+    bare.ClearPassword();
+    return url.ReplaceComponents(bare);
+  }
+  if (!frame.opaque() && frame.scheme() == url::kHttpsScheme) {
+    return frame.GetURL();
+  }
+  return frame.IsSameOriginWith(page) ? std::make_optional(GURL())
+                                      : std::nullopt;
 }
 
 }  // namespace domicile

@@ -62,8 +62,10 @@ std::u16string NextLoginScript() {
          u"let typing = false;"
          u"const changed = (event) => {"
          u"const change = ++changes;"
+         // Text put in with no key held is a password manager's. It makes none
+         // of the other edits, such as a delete, an undo or a drop.
          u"const typed = event.isTrusted &&"
-         u" (typing || event.inputType === 'insertFromPaste');"
+         u" (typing || (event.inputType ?? 'insertText') !== 'insertText');"
          u"if (!typed) {"
          u"const filled = fields.every((field) => field.value !== '');"
          u"scheduler.postTask(() => {"
@@ -72,7 +74,10 @@ std::u16string NextLoginScript() {
          u"}"
          u"};"
          u"document.addEventListener('input', changed, true);"
-         u"document.addEventListener('change', changed, true);"
+         // Leaving a field fires a trusted one for the inputs already heard.
+         u"document.addEventListener('change', (event) => {"
+         u"if (!event.isTrusted) { changed(event); }"
+         u"}, true);"
          u"document.addEventListener('keydown', (event) => {"
          u"if (!event.isTrusted) { return; }"
          u"typing = !event.ctrlKey && !event.altKey && !event.metaKey;"

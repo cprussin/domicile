@@ -56,6 +56,31 @@ void Throw(v8::Isolate* isolate,
   isolate->ThrowException(make(Text(isolate, message), {}));
 }
 
+// Copy, for what passes through a wrapped function. `caller` gets an error of
+// its own if it fails: the one Copy left may be an object of the other world.
+v8::MaybeLocal<v8::Value> CopyForCall(v8::Isolate* isolate,
+                                      v8::Local<v8::Context> caller,
+                                      v8::Local<v8::Context> from,
+                                      v8::Local<v8::Context> to,
+                                      v8::Local<v8::Value> value) {
+  {
+    v8::TryCatch try_catch(isolate);
+    v8::Local<v8::Value> copied;
+    if (Copy(isolate, from, to, value, 0).ToLocal(&copied)) {
+      return copied;
+    }
+    if (!try_catch.CanContinue()) {
+      // Terminating: nothing more may run.
+      try_catch.ReThrow();
+      return {};
+    }
+  }
+  Throw(isolate, caller, v8::Exception::RangeError,
+        "a value passed between a preload and its page can't be copied: it is "
+        "nested too deeply, holds itself, or threw as it was read");
+  return {};
+}
+
 // A wrapped function's body: calls the original, the callback's data, in its
 // own world.
 void CallOriginal(const v8::FunctionCallbackInfo<v8::Value>& info) {
@@ -73,7 +98,8 @@ void CallOriginal(const v8::FunctionCallbackInfo<v8::Value>& info) {
   arguments.reserve(info.Length());
   for (int i = 0; i < info.Length(); ++i) {
     v8::Local<v8::Value> argument;
-    if (!Copy(isolate, caller, home, info[i], 0).ToLocal(&argument)) {
+    if (!CopyForCall(isolate, caller, caller, home, info[i])
+             .ToLocal(&argument)) {
       return;
     }
     arguments.push_back(argument);
@@ -97,13 +123,13 @@ void CallOriginal(const v8::FunctionCallbackInfo<v8::Value>& info) {
   }
   if (!thrown.IsEmpty()) {
     v8::Local<v8::Value> copied;
-    if (Copy(isolate, home, caller, thrown, 0).ToLocal(&copied)) {
+    if (CopyForCall(isolate, caller, home, caller, thrown).ToLocal(&copied)) {
       isolate->ThrowException(copied);
     }
     return;
   }
   v8::Local<v8::Value> copied;
-  if (Copy(isolate, home, caller, result, 0).ToLocal(&copied)) {
+  if (CopyForCall(isolate, caller, home, caller, result).ToLocal(&copied)) {
     info.GetReturnValue().Set(copied);
   }
 }

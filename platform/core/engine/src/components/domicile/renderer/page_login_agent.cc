@@ -109,6 +109,12 @@ void PageLoginAgent::Bind(
   receivers_.Add(this, std::move(receiver));
 }
 
+// The browser asked the document before this one, which may be another site's.
+// A frame can show both, and a fill still on its way is dropped too.
+void PageLoginAgent::DidCreateNewDocument() {
+  receivers_.Clear();
+}
+
 void PageLoginAgent::OnDestruct() {
   delete this;
 }

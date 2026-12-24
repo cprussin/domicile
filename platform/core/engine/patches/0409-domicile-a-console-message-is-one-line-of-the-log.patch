@@ -1,0 +1,119 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a console message is one line of the log
+
+The launcher reads the engine's stderr a line at a time and names the shell
+as the source of the shell's console messages. A message's line breaks are
+now their symbols, and a domicile:// frame's messages say DOMICILE_CONSOLE.
+---
+ content/browser/log_console_message.cc        | 34 ++++++++++++++++---
+ content/browser/log_console_message.h         |  6 +++-
+ .../renderer_host/render_frame_host_impl.cc   |  6 +++-
+ 3 files changed, 40 insertions(+), 6 deletions(-)
+
+diff --git a/content/browser/log_console_message.cc b/content/browser/log_console_message.cc
+index c906da6..09ff69e 100644
+--- a/content/browser/log_console_message.cc
++++ b/content/browser/log_console_message.cc
+@@ -4,20 +4,46 @@
+ 
+ #include "content/browser/log_console_message.h"
+ 
++#include <string>
++
+ #include "base/feature_list.h"
+ #include "base/logging.h"
++#include "base/strings/string_util.h"
+ #include "build/build_config.h"
+ #include "content/public/browser/console_message.h"
+ #include "content/public/common/content_features.h"
+ 
+ namespace content {
+ 
++namespace {
++
++// Domicile: `text` with its line breaks as their symbols, so a message is one
++// line of stderr. The launcher reads that a line at a time, and a page could
++// otherwise write a line that reads as the shell's.
++std::u16string OnOneLine(const std::u16string& text) {
++  std::u16string line;
++  base::ReplaceChars(text, u"\n", u"\u240A", &line);
++  base::ReplaceChars(line, u"\r", u"\u240D", &line);
++  return line;
++}
++
++// Domicile: a script's name, which its page chooses, with no `"`. So the last
++// `", source: ` on a line is the one written here.
++std::u16string SourceName(const std::u16string& source_id) {
++  std::u16string name;
++  base::ReplaceChars(OnOneLine(source_id), u"\"", u"%22", &name);
++  return name;
++}
++
++}  // namespace
++
+ void LogConsoleMessage(blink::mojom::ConsoleMessageLevel log_level,
+                        const std::u16string& message,
+                        int32_t line_number,
+                        bool is_builtin_component,
+                        bool is_off_the_record,
+-                       const std::u16string& source_id) {
++                       const std::u16string& source_id,
++                       const char* file) {
+   const int32_t resolved_level =
+       is_builtin_component ? ConsoleMessageLevelToLogSeverity(log_level)
+                            : ::logging::LOGGING_INFO;
+@@ -35,9 +61,9 @@ void LogConsoleMessage(blink::mojom::ConsoleMessageLevel log_level,
+   if (!base::FeatureList::IsEnabled(features::kLogJsConsoleMessages))
+     return;
+ 
+-  logging::LogMessage("CONSOLE", line_number, resolved_level).stream()
+-      << "\"" << message << "\", source: " << source_id << " (" << line_number
+-      << ")";
++  logging::LogMessage(file, line_number, resolved_level).stream()
++      << "\"" << OnOneLine(message) << "\", source: " << SourceName(source_id)
++      << " (" << line_number << ")";
+ }
+ 
+ }  // namespace content
+diff --git a/content/browser/log_console_message.h b/content/browser/log_console_message.h
+index 465d416..73b16dd 100644
+--- a/content/browser/log_console_message.h
++++ b/content/browser/log_console_message.h
+@@ -14,12 +14,16 @@ namespace content {
+ 
+ // Optionally logs a message from the console, depending on the set logging
+ // levels and incognito state.
++//
++// Domicile: `file` is where the line says it came from. See
++// platform/core/launch/src/engine_log.rs.
+ void LogConsoleMessage(blink::mojom::ConsoleMessageLevel log_level,
+                        const std::u16string& message,
+                        int32_t line_number,
+                        bool is_builtin_component,
+                        bool is_off_the_record,
+-                       const std::u16string& source_id);
++                       const std::u16string& source_id,
++                       const char* file = "CONSOLE");
+ 
+ }  // namespace content
+ 
+diff --git a/content/browser/renderer_host/render_frame_host_impl.cc b/content/browser/renderer_host/render_frame_host_impl.cc
+index 5476f95..1d39b1c 100644
+--- a/content/browser/renderer_host/render_frame_host_impl.cc
++++ b/content/browser/renderer_host/render_frame_host_impl.cc
+@@ -5524,8 +5524,12 @@ void RenderFrameHostImpl::DidAddMessageToConsole(
+   const bool is_off_the_record =
+       GetSiteInstance()->GetBrowserContext()->IsOffTheRecord();
+ 
++  // Domicile: by the frame's origin. `updated_source_id` is what the script
++  // calls itself, and `is_builtin_component` holds for extensions too.
++  const bool is_domicile = GetLastCommittedOrigin().scheme() == "domicile";
+   LogConsoleMessage(log_level, message, line_no, is_builtin_component,
+-                    is_off_the_record, updated_source_id);
++                    is_off_the_record, updated_source_id,
++                    is_domicile ? "DOMICILE_CONSOLE" : "CONSOLE");
+ }
+ 
+ void RenderFrameHostImpl::FrameSizeChanged(const gfx::Size& frame_size) {

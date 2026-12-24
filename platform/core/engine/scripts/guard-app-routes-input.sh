@@ -16,6 +16,15 @@
 # WHAT IT ASSERTS. The stand-in records every line the engine writes, and the
 # pointer, wheel, key and focus lines must be exactly, in order:
 #
+#   focus_app       term            the page asks for the keyboard, gives it
+#   focus_chrome                     back and asks again
+#   focus_app       term
+#   key             term 30 down    with Shift, which went down where no
+#   key             term 30 up       window heard it. The last ask's answer
+#   key             term 54 up       has not come: the one before it, that the
+#                                    page has the keyboard, must not send the
+#                                    key there. The Shift that comes up says
+#                                    nothing is held
 #   pointer_motion  term 100,50     the move: `term` is turned and scaled, so
 #                                    only the whole transform inverted lands
 #                                    450,150 on the client's 100,50
@@ -41,10 +50,20 @@
 #   pointer_button  term 272 up     the release off the window still reaches
 #                                    the client that had the press
 #   pointer_leave   term
+#   pointer_motion  menu 20,20
+#   focus_app       term            a press that removes `menu`: its client
+#                                    never hears it, and the release, on the
+#                                    page, does not end the engine (#3968)
 #
 # and the page heard `domicile-focus-requested`, cancelable and bubbling, for
-# `term` three times, and `domicile-key-delivered`, bubbling, for `term` once:
-# the key, not its release.
+# `term` four times, and `domicile-key-delivered`, bubbling, for `term` twice:
+# the keys, not their releases.
+#
+# The page also makes input up: before the drive it dispatches every kind of
+# pointer input an `<app>` passes on at `term`, it sends the first key and the
+# first press again, and it types a b once `term` has the keyboard. It hears all
+# of it, and the lines above stay the same: a shell can't act in a window by
+# script.
 #
 # HOW IT CAN FAIL. NEGATIVE=1 draws the same two boxes as `<div>`s and drives
 # the same input. The page hears the press -- it says so -- and not one of the
@@ -165,9 +184,21 @@ sleep 2
 PAGE=$(grep -oE '"GUARD [a-z-]+ [^"]*"' "$ENGINE_LOG" | tr '\n' ' ')
 
 FAILURE=$(KIND="$KIND" PAGE="$PAGE" SOCKET_LOG="$SOCKET_LOG" python3 - <<'PY'
-import json, os
+import json, os, re
 
-ROUTED = {"pointer_motion", "pointer_button", "pointer_axis", "pointer_leave", "key", "focus_app"}
+ROUTED = {
+    "pointer_motion", "pointer_button", "pointer_axis", "pointer_leave",
+    "pointer_pinch", "touch", "key", "focus_app",
+    "focus_chrome",
+}
+# What the page makes up, in order: the events it builds, `click()`, the key
+# and the press it sends again, and the b.
+MADE_UP = [
+    "pointermove", "pointerdown", "pointerup", "pointerout",
+    "pointerdown", "pointermove", "pointerup",
+    "wheel", "click", "click", "dragover", "drop", "click",
+    "keydown", "pointerdown", "keydown", "keyup",
+]
 
 said = []
 with open(os.environ["SOCKET_LOG"], encoding="utf-8") as log:
@@ -190,7 +221,11 @@ def short(message):
     if kind == "pointer_axis":
         return "%s %s %g,%g/%d,%d" % (kind, app, message["dx"], message["dy"], message["v120_x"], message["v120_y"])
     if kind == "key":
-        return "%s %s %d %s" % (kind, app, message["keycode"], "down" if message["pressed"] else "up")
+        held = message.get("modifiers")
+        said = "" if held is None else " with %s" % ("+".join(sorted(name for name in held if held[name])) or "nothing")
+        return "%s %s %d %s%s" % (kind, app, message["keycode"], "down" if message["pressed"] else "up", said)
+    if kind == "focus_chrome":
+        return kind
     return "%s %s" % (kind, app)
 
 # A move Blink repeats at one place is one move.
@@ -204,7 +239,7 @@ if os.environ["KIND"] == "div":
     if '"GUARD pressed div"' not in page:
         print("the control's page never heard the press (%s), so the input never arrived and the control says nothing" % page)
     else:
-        forwarded = [line for line in heard if not (line.startswith("key ") and line.endswith(" up"))]
+        forwarded = [line for line in heard if not (line.startswith("key ") and " up" in line)]
         if forwarded:
             print("with `<div>`s in place of the `<app>`s the compositor was still sent %s, so what the guard reads did not come from the element" % forwarded)
         elif "GUARD key-delivered" in page:
@@ -212,13 +247,19 @@ if os.environ["KIND"] == "div":
     raise SystemExit
 
 wanted = [
+    "focus_app term",
+    "focus_chrome",
+    "focus_app term",
+    "key term 30 down with shift",
+    "key term 30 up",
+    "key term 54 up with nothing",
     "pointer_motion term 100.0,50.0",
     "focus_app term",
     "pointer_motion term 100.0,50.0",
     "pointer_button term 272 down",
     "pointer_button term 272 up",
     "pointer_axis term 0,100/0,120",
-    "key term 30 down",
+    "key term 30 down with nothing",
     "key term 30 up",
     "pointer_leave term",
     # The move onto the popup, before the press there.
@@ -236,18 +277,23 @@ wanted = [
     "pointer_motion term 550.0,-200.0",
     "pointer_button term 272 up",
     "pointer_leave term",
+    # The page removes `menu` as it asks, so nothing holds the press.
+    "pointer_motion menu 20.0,20.0",
+    "focus_app term",
 ]
 asked = page.count('"GUARD focus-requested term bubbles=true cancelable=true"')
 if '"GUARD keydown KeyA"' not in page:
     print("the page never heard the key (%s), so the harness delivered no key event and the key lines decide nothing" % page)
-elif asked != 3:
-    print("the page heard %d cancelable, bubbling `domicile-focus-requested` for term where the three presses owed three (%s)" % (asked, page))
-elif page.count('"GUARD key-delivered') != 1 or '"GUARD key-delivered term bubbles=true"' not in page:
-    print("the page heard `domicile-key-delivered` other than once, bubbling, for term, where the one key owed one (%s)" % page)
+elif asked != 4:
+    print("the page heard %d cancelable, bubbling `domicile-focus-requested` for term where the four presses owed four (%s)" % (asked, page))
+elif page.count('"GUARD key-delivered') != 2 or page.count('"GUARD key-delivered term bubbles=true"') != 2:
+    print("the page heard `domicile-key-delivered` other than twice, bubbling, for term, where the two keys owed one each (%s)" % page)
+elif re.findall(r'"GUARD made-up (\w+)"', page) != MADE_UP:
+    print("the page made up other than %s (%s), so what the compositor was not sent says nothing about it" % (MADE_UP, page))
 elif heard != wanted:
     print("the compositor was sent %s where %s was owed" % (heard, wanted))
 PY
-)
+) || FAILURE="${FAILURE:-the check of what the compositor heard crashed; its traceback is above}"
 
 echo "page: $PAGE"
 

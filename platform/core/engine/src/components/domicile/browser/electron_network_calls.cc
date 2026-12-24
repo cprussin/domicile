@@ -122,6 +122,10 @@ Call Of(const electron_wire::RequestSessionCallResolveHost& line) {
 
 Call Of(const electron_wire::RequestSessionCallPreconnectSockets& line) {
   ASSIGN_OR_RETURN(GURL url, UrlOf("url", line.url));
+  // The network service ends on a URL that has no host to connect to.
+  if (!url.SchemeIsHTTPOrHTTPS()) {
+    return base::unexpected("\"url\" must be an http or https URL");
+  }
   if (line.sockets < 1 || line.sockets > 6) {
     return base::unexpected("\"sockets\" must be a whole number from 1 to 6");
   }

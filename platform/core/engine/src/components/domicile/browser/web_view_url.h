@@ -4,9 +4,14 @@
 #ifndef COMPONENTS_DOMICILE_BROWSER_WEB_VIEW_URL_H_
 #define COMPONENTS_DOMICILE_BROWSER_WEB_VIEW_URL_H_
 
+#include <optional>
 #include <string_view>
 
-class GURL;
+#include "url/gurl.h"
+
+namespace url {
+class Origin;
+}  // namespace url
 
 namespace domicile {
 
@@ -24,6 +29,16 @@ namespace domicile {
 // The check reads the origin, not the scheme, so shell-minted blobs and
 // view-source: URLs are refused too. So is a view-source: of a view-source:.
 bool MayShowInWebView(const GURL& url, std::string_view app_host);
+
+// The https address whose logins may fill a form in a frame at `url`, whose
+// origin is `frame` in a page whose origin is `page`. Without its query. For a
+// document with no address of its own, such as an about:srcdoc, that of the
+// site it belongs to. Empty for a page that has none, and for a frame of its
+// origin: the form is the page's own. Nothing for any other frame, so no one
+// takes its form for the page's.
+std::optional<GURL> LoginAddress(const GURL& url,
+                                 const url::Origin& frame,
+                                 const url::Origin& page);
 
 }  // namespace domicile
 

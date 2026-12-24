@@ -22,11 +22,13 @@ namespace domicile {
 // commits an error page, and committing one for a WebUI address in a guest hits
 // a fatal CHECK in the browser process.
 //
-// Guests only: the shell's own window is trusted.
+// Guests only: ShellNavigationThrottle has the shell's own window.
 class BrowserPageThrottle : public content::NavigationThrottle {
  public:
   // Adds a throttle to `registry` if the navigation is in a <webview> guest,
   // a WillNavigateThrottle after it, and a ProfileRouteThrottle after that.
+  // Anywhere else, a ShellNavigationThrottle if it takes the shell's window
+  // off the shell.
   static void MaybeCreateAndAdd(content::NavigationThrottleRegistry& registry);
 
   explicit BrowserPageThrottle(content::NavigationThrottleRegistry& registry);

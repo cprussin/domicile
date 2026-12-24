@@ -332,6 +332,8 @@ struct ElectronWindowPage {
   std::string app_id;
   // Runs before each of its pages' own scripts. None when empty.
   std::string preload;
+  // Whether `preload` runs in a world of its own, not its page's.
+  bool context_isolation = true;
   // What its renderer is told, as Electron's additionalArguments.
   std::vector<std::string> arguments;
   // Its pages have Node.js, in a renderer of their own that isn't sandboxed.

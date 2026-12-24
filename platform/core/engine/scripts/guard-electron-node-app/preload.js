@@ -5,7 +5,7 @@
 // A block, so its names stay its own rather than the page's globals.
 {
   const { clipboard, contextBridge, ipcRenderer, shell } = require("electron");
-  const { readFile } = require("node:fs");
+  const { readFile, watch } = require("node:fs");
   const { setImmediate, setTimeout } = require("node:timers");
   const { answer } = require("./helper.js");
 
@@ -54,6 +54,15 @@
   readFile(__filename, "utf8", (error, text) => {
     ipcRenderer.send("read", error === null && text.includes("ticked"));
   });
+
+  // Node's module loader answers import(), not the page's.
+  import("./module.mjs").then(
+    ({ here }) => ipcRenderer.send("imported", here),
+    (error) => ipcRenderer.send("imported", String(error)),
+  );
+
+  // Still open as the page goes, as many apps leave one.
+  watch(__dirname);
 
   if (process.contextIsolated) {
     contextBridge.exposeInMainWorld("guard", {

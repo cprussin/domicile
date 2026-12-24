@@ -69,6 +69,8 @@ TOGETHER=(
   guard-webview-slide-screen-rects
   guard-extension-page
   guard-webview-crash
+  guard-webview-crash-redrawn
+  guard-webview-undrawn-popup
   guard-iframe-renderer-lingers
   guard-webview-escape
   guard-webview-hidden-theme
@@ -181,6 +183,7 @@ TOGETHER=(
   guard-electron-node
   guard-electron-message-box
   guard-notification-window
+  guard-session-bus-restart
   guard-extension-kept-key
   guard-webview-media-devices
   guard-webview-count-matches
@@ -209,11 +212,14 @@ TOGETHER=(
   guard-electron-debugged
   guard-electron-views
   guard-clean-exit
+  guard-console-log
   guard-desk-state
   guard-shell-script-src
+  guard-shell-stays
   guard-app-only-in-shell
   guard-domicile-fetch
   guard-shell-workers
+  guard-shader-effects-off-without-gpu
   guard-video-codecs
   guard-widevine
   guard-browser-brand
@@ -241,6 +247,7 @@ ONCE=(
   guard-asks-promise
   guard-browser-brand
   guard-click-activates-tab
+  guard-console-log
   guard-desk-state
   guard-desktop-geometry
   guard-domicile-fetch
@@ -272,10 +279,13 @@ ONCE=(
   guard-pdf-zoom
   guard-popup-blocking
   guard-portal-requests
+  guard-session-bus-restart
   guard-shell-handover
   guard-shell-pdf
   guard-shell-script-src
+  guard-shell-stays
   guard-shell-workers
+  guard-shader-effects-off-without-gpu
   guard-shortcut-chords
   guard-video-codecs
   guard-widevine

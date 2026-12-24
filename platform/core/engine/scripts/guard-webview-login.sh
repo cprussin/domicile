@@ -8,6 +8,8 @@
 # - `loginForm()` finds the username and password of the page at /login, whose
 #   http address it must not name, and `fillLogin()` fills only those two,
 #   which the page hears.
+# - A login is filled only in the document its form was found in: not in another
+#   site's page the view went to, nor in the page around a frame that is gone.
 # - `askForLogin()` refuses an http address, answers null once a newer ask
 #   replaces it, and serves its form at an address no server has. The
 #   extension in `guard-webview-login-extension/` fills that form, and the
@@ -15,6 +17,8 @@
 # - A call a removed `<webview>` had not answered is rejected. One left with no
 #   answer kills the shell.
 # - The form's address is not in the profile's history, where the page's is.
+# - The engine never connects to the form's address, which would tell the
+#   network which app is being signed in to. Its net log names the page's.
 # - Headless: nothing here is read from the screen.
 # - Control (`NEGATIVE=1`): the same without the extension. The ask must go
 #   unanswered, or the positive run's login proves nothing.
@@ -55,6 +59,7 @@ WHICH=""
 [ "$NEGATIVE" = "1" ] && WHICH="-negative"
 ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-webview-login$WHICH-engine.log}"
 HTTP_LOG="${HTTP_LOG:-/tmp/domicile-webview-login$WHICH-http.log}"
+NET_LOG="${NET_LOG:-/tmp/domicile-webview-login$WHICH-net.json}"
 
 STARTED=()
 cleanup() {
@@ -98,13 +103,17 @@ PORT="$(served_port "$HTTP_LOG")" || {
   exit 1
 }
 SUBJECT="http://127.0.0.1:$PORT/login"
+# Another site to the browser, from the same server.
+ELSEWHERE="http://localhost:$PORT/login"
+FRAMED="http://127.0.0.1:$PORT/login-framed"
 
 # 2. The engine, showing the shell module as a domicile:// document.
-rm -f "$ENGINE_LOG"
+rm -f "$ENGINE_LOG" "$NET_LOG"
 "$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
-  --app="domicile://shell/?src=$SUBJECT" \
+  --app="domicile://shell/?src=$SUBJECT&elsewhere=$ELSEWHERE&framed=$FRAMED" \
+  --host-resolver-rules="MAP localhost 127.0.0.1" \
   --domicile-shell-root="$SCRIPTS" \
   --domicile-shell-module="guard-webview-login.js" \
   --disable-features=DisableLoadExtensionCommandLineSwitch \
@@ -112,9 +121,11 @@ rm -f "$ENGINE_LOG"
   --no-sandbox --password-store=basic --no-first-run --disable-component-update \
   --user-data-dir="$PROFILE" \
   --window-size="$WIDTH,$HEIGHT" \
+  --log-net-log="$NET_LOG" \
   --enable-logging=stderr --log-level=0 \
   --domicile-broker-socket="$BROKER" >"$ENGINE_LOG" 2>&1 &
-STARTED+=($!)
+ENGINE=$!
+STARTED+=("$ENGINE")
 
 TRIES=$((FOR_SECONDS * 4))
 wait_for_line "$TRIES" "GUARD shell-loaded" "$ENGINE_LOG" ||
@@ -127,6 +138,12 @@ done
 # The extension reads the history a few seconds after it fills the form.
 [ "$NEGATIVE" = "1" ] || wait_for_line 60 "GUARD visits" "$ENGINE_LOG" ||
   echo "the extension never read the history" >&2
+# The net log is written out as the engine exits.
+kill "$ENGINE" 2>/dev/null
+for _ in $(seq 1 80); do
+  kill -0 "$ENGINE" 2>/dev/null || break
+  sleep 0.25
+done
 
 saw() { # $1 pattern
   grep -qF "$1" "$ENGINE_LOG" && echo 1 || echo 0
@@ -141,6 +158,9 @@ FILLED=$(saw "GUARD filled=true")
 HEARD_USERNAME=$(saw "GUARD page-heard input user=alex")
 HEARD_PASSWORD=$(saw 'GUARD page-heard change secret=pä$$ <1>')
 HEARD_OTHERS=$(($(heard search) + $(heard step) + $(heard remark)))
+MOVED=$(saw "GUARD moved found=true filled=false.")
+UNFRAMED=$(saw "GUARD unframed found=true filled=false.")
+HEARD_LATE=$(grep -c "GUARD page-heard [a-z]* [a-z]*=late" "$ENGINE_LOG")
 REFUSED_HTTP=$(saw "GUARD bad-address name=TypeError")
 REPLACED=$(saw "GUARD replaced login=null")
 REMOVED=$(saw "GUARD removed loginForm=InvalidStateError \
@@ -149,15 +169,20 @@ elementAt=InvalidStateError.")
 ASKED=$(saw 'GUARD asked username=alex password=pä$$ <1>.')
 UNANSWERED=$(saw "GUARD unanswered")
 LOGIN_VISITS="$(grep -o 'GUARD visits login=[0-9]*' "$ENGINE_LOG" | head -1 | cut -d= -f2)"
+FORM_ASKS="$(grep -oF '"url":"https://mail.example' "$NET_LOG" | wc -l)"
+PAGE_ASKS="$(grep -oF "\"url\":\"$SUBJECT" "$NET_LOG" | wc -l)"
 SITE_VISITS="$(grep -o 'GUARD visits .*site=[0-9]*' "$ENGINE_LOG" | head -1 | sed 's/.*site=//')"
 
 echo
 echo "shell=$SAW_SHELL found=$FOUND filled=$FILLED"
 echo "the page heard username=$HEARD_USERNAME password=$HEARD_PASSWORD \
 others=$HEARD_OTHERS (want 0)"
+echo "refused on another site=$MOVED after its frame went=$UNFRAMED \
+heard late=$HEARD_LATE (want 0)"
 echo "http refused=$REFUSED_HTTP replaced=$REPLACED removed=$REMOVED asked=$ASKED \
 unanswered=$UNANSWERED"
 echo "visits of the form=${LOGIN_VISITS:-?} (want 0) of the page=${SITE_VISITS:-?}"
+echo "asks of the network for the form=$FORM_ASKS (want 0) for the page=$PAGE_ASKS"
 echo
 
 # The verdict. `platform/core/engine/tests/test-webview-login-guard.sh` runs this block.
@@ -177,6 +202,11 @@ page did not hear it: PageLoginAgent::Fill"
 elif [ "$HEARD_OTHERS" != "0" ]; then
   FAILURE="fillLogin() filled a field that is not the login's: \
 FindLoginFields picked the wrong ones"
+elif [ "$MOVED" != "1" ] || [ "$UNFRAMED" != "1" ] ||
+  [ "$HEARD_LATE" != "0" ]; then
+  FAILURE="fillLogin() filled a document its form was not found in, or the \
+harness could not show one: WebViewGuest::FillLogin, whose connection \
+PrimaryPageChanged and PageLoginAgent::DidCreateNewDocument end"
 elif [ "$REFUSED_HTTP" != "1" ]; then
   FAILURE="askForLogin() took an http address: \
 HTMLWebViewElement::askForLogin must throw a TypeError"
@@ -186,6 +216,12 @@ WebViewGuest::AskForLogin"
 elif [ "$REMOVED" != "1" ]; then
   FAILURE="a call a removed <webview> had not answered was not rejected: \
 HTMLWebViewElement must bind its answer with RejectUnanswered"
+elif [ "$PAGE_ASKS" = "0" ]; then
+  FAILURE="the net log has no request for the ordinary page, so the form's \
+missing one proves nothing: the harness, not the engine"
+elif [ "$FORM_ASKS" != "0" ]; then
+  FAILURE="the engine connected to the login form's address, which no server \
+has: ChromeContentBrowserClient::ShouldPreconnectNavigation (patch 0412)"
 elif [ "$NEGATIVE" = "1" ]; then
   if [ "$UNANSWERED" = "1" ]; then
     PASSED="with no extension to fill the form, the ask goes unanswered"

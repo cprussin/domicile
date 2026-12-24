@@ -542,6 +542,7 @@ ElectronWindowPage ElectronApp::PageFor(const ElectronOpenWindow& open) {
   return ElectronWindowPage{
       .app_id = hello_->app_id,
       .preload = open.preload,
+      .context_isolation = open.context_isolation,
       .arguments = open.arguments,
       .node = open.node,
       .calls = CallsFor(open.window),

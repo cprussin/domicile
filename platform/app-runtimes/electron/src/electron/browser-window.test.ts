@@ -1167,21 +1167,25 @@ describe(createBrowserWindow, () => {
     expect(sent[0]).not.toHaveProperty("node");
   });
 
-  it("hands a sandboxed preload in the page's own world to its refuse", () => {
-    const refused: string[] = [];
-    const { BrowserWindow } = setUp({
-      refuse: (why) => {
-        refused.push(why);
-        throw new Error("refused");
-      },
-    });
+  it("runs a sandboxed preload in the page's own world only without contextIsolation", () => {
+    const { BrowserWindow, sent } = setUp();
 
-    expect(
-      () => new BrowserWindow({ webPreferences: { contextIsolation: false } }),
-    ).toThrow("refused");
-    expect(refused).toEqual([
-      "this window's sandboxed preload runs in its page's own world, which Domicile's engine doesn't give a preload",
-    ]);
+    void new BrowserWindow({
+      webPreferences: { contextIsolation: false, preload: "/app/preload.js" },
+    }).loadURL("https://notes.test/");
+    void new BrowserWindow().loadURL("https://notes.test/");
+    // One with Node.js says it there.
+    void new BrowserWindow({
+      webPreferences: { contextIsolation: false, sandbox: false },
+    }).loadURL("https://notes.test/");
+
+    expect(sent[0]).toMatchObject({
+      context_isolation: false,
+      preload: "source of /app/preload.js",
+      type: "open_window",
+    });
+    expect(sent[1]).not.toHaveProperty("context_isolation");
+    expect(sent[2]).not.toHaveProperty("context_isolation");
   });
 
   it("gives its page's send to ipcMain, from its webContents", () => {

@@ -50,10 +50,11 @@ inline constexpr char kLoginPageContentSecurityPolicy[] =
 // submits the form. A promise until then, which mojom::PageLogin awaits. It
 // runs in Chrome's internal isolated world.
 //
-// A password manager's events are not trusted ones, or come with no key held,
-// which is how a fill is told from typing. A fill counts once nothing has
-// changed for a moment: a short one with every field filled, a longer one for
-// a login that has only a password.
+// A password manager's events are not trusted ones, or are text put in with no
+// key held, which is how a fill is told from the user's edits. A fill counts
+// once nothing has changed for a moment: a short one with every field filled,
+// a longer one for a login that has only a password.
+// `tests/test-the-login-form-waits-out-typing.sh` runs it.
 std::u16string NextLoginScript();
 
 }  // namespace domicile

@@ -131,7 +131,7 @@ describe("useShaderEffects", () => {
       expect(shown(root)).toBe("slide-blur");
     });
     expect(error).toHaveBeenCalledWith(
-      "shell: shader effect dissolve did not compile; its motions play without it: error: 1: expected ';'",
+      "shell: shader effect dissolve is off; its motions play without it: error: 1: expected ';'",
     );
     error.mockRestore();
   });

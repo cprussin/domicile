@@ -14,6 +14,7 @@
 
 namespace content {
 
+class RenderFrameHost;
 class RenderWidgetHost;
 class WebContents;
 struct DropData;
@@ -50,6 +51,11 @@ CONTENT_EXPORT WebContents* DomicilePageOfWidget(RenderWidgetHost* widget);
 // page only.
 CONTENT_EXPORT void DomicileForwardKeepingFocus(RenderWidgetHost* widget,
                                                 base::OnceClosure forward);
+
+// The frame focused in `page`, or its main frame. Unlike
+// WebContents::GetFocusedFrame, it answers for a page the user's keyboard has
+// left, such as a <webview>'s while the shell's own panel has it.
+CONTENT_EXPORT RenderFrameHost& DomicileFocusedFrameOf(WebContents& page);
 
 // Where keys for `page` go: the widget of the frame focused in it.
 CONTENT_EXPORT RenderWidgetHost* DomicileKeyWidgetOf(WebContents* page);

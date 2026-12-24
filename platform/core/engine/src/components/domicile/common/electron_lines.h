@@ -89,6 +89,10 @@ struct RequestOpenWindow {
   // webPreferences.additionalArguments, in the page's process.argv. Left out
   // for none.
   std::optional<std::vector<std::string>> arguments;
+  // webPreferences.contextIsolation of a sandboxed page: whether its preload
+  // runs in a world of its own, not the page's. A page with `node` has it
+  // there.
+  bool context_isolation = true;
   // Whether the window opens hidden, as `show: false`. Never a view.
   bool hidden = false;
   // navigationHistory.restore: the page opens with this history at entry
@@ -139,6 +143,10 @@ struct RequestWindowOpenAnswer {
   std::optional<std::vector<std::string>> arguments;
   // The engine's number for the question, which the answer names.
   int32_t ask = 0;
+  // webPreferences.contextIsolation of a sandboxed page: whether its preload
+  // runs in a world of its own, not the page's. A page with `node` has it
+  // there.
+  bool context_isolation = true;
   // Whether the window opens hidden, as `show: false`. Never a view.
   bool hidden = false;
   // Node.js in the page of a window that isn't sandboxed; left out when it is.

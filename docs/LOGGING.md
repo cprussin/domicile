@@ -80,10 +80,12 @@ The compositor's also carry `TARGET`, the Rust module that said it.
 | `info` (6) | `DEBUG` | `INFO` |
 | `debug` (7) | `TRACE` | `VERBOSE` |
 
-A line without Chromium's prefix continues the line before it, and takes its
-priority, when it is indented. Any other is a warning: a library writing to
-stderr itself, such as V8 or Mesa. A `console` message of several lines, such
-as one with a stack, is one entry.
+An indented line without Chromium's prefix, as in a stack, continues the line
+before it and takes its priority. Any other is a warning: a library writing to
+stderr itself, such as V8 or Mesa.
+
+A `console` message is one line of the engine's log, with `␊` for each line
+break. The shell's entries have their line breaks back.
 
 ## Levels
 

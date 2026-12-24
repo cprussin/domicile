@@ -69,6 +69,7 @@ class ElectronPage final : public content::WebContentsObserver,
   ~ElectronPage() override;
 
   // Makes `contents` an Electron window's page whose documents run `preload`,
+  // in a world of its own with `context_isolation` and in the page's without,
   // with `arguments` in its process.argv, make `calls` and load through
   // `session`. Before its first navigation, so
   // a `node` page's first renderer starts as one. A `node` page has Node.js,
@@ -77,6 +78,7 @@ class ElectronPage final : public content::WebContentsObserver,
   // isn't held to the same-origin policy.
   static void Attach(content::WebContents& contents,
                      std::string preload,
+                     bool context_isolation,
                      std::vector<std::string> arguments,
                      std::optional<ElectronNode> node,
                      ElectronPageCalls calls,
@@ -272,6 +274,7 @@ class ElectronPage final : public content::WebContentsObserver,
 
   ElectronPage(content::WebContents* contents,
                std::string preload,
+               bool context_isolation,
                std::vector<std::string> arguments,
                std::optional<ElectronNode> node,
                ElectronPageCalls calls,
@@ -309,6 +312,8 @@ class ElectronPage final : public content::WebContentsObserver,
   void AskToUnload(base::OnceCallback<void(bool unload)> answered);
 
   const std::string preload_;
+  // Whether `preload_` runs in a world of its own, not the page's.
+  const bool context_isolation_;
   // webPreferences.additionalArguments, which the preload sees in
   // process.argv.
   const std::vector<std::string> arguments_;

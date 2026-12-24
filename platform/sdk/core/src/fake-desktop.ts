@@ -205,6 +205,7 @@ const CALLS: {
   "pictureInPicture.resize": Returns.Nothing,
   "pictureInPicture.seek": Returns.Nothing,
   "pointer.confine": Returns.Promise,
+  "pointer.follow": Returns.Nothing,
   "pointer.position": Returns.Promise,
   "pointer.warp": Returns.Nothing,
   "portals.agents": Returns.Promise,

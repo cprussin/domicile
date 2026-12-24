@@ -1233,11 +1233,6 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         nodeIntegration: preferences.nodeIntegration === true,
         sandbox: sandboxed,
       };
-      if (sandboxed && !isolated) {
-        refuse(
-          "this window's sandboxed preload runs in its page's own world, which Domicile's engine doesn't give a preload",
-        );
-      }
       if (preferences.offscreen === true) {
         refuse(
           "this window asks to be drawn offscreen, which Domicile's engine doesn't do",
@@ -1428,6 +1423,9 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         ...(this.#preload === undefined ? {} : { preload: this.#preload }),
         ...(this.#arguments.length === 0 ? {} : { arguments: this.#arguments }),
         ...(this.#node === undefined ? {} : { node: this.#node }),
+        ...(this.runsWith.sandbox && !this.runsWith.contextIsolation
+          ? { context_isolation: false }
+          : {}),
         ...(this.#webSecurity ? {} : { web_security: false }),
         ...(session === "" ? {} : { session }),
         ...(this.#view ? { view: true } : {}),

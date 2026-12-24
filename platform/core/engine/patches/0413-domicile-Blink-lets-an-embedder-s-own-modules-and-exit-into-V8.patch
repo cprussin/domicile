@@ -1,0 +1,196 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: Blink lets an embedder's own modules and exit into
+ V8
+
+Node.js in an Electron app's page (0236) shares the page's V8 isolate.
+
+- V8 asks one hook per isolate about import.meta and import(), and Blink's
+  answered for Node's modules too: a CHECK stopped the renderer of a page
+  whose preload used either (Signal's). An embedder can now be asked first,
+  as Electron asks Node.
+- Node looks up its handles' close listeners in V8 as it ends, with the
+  page's contexts, where Blink forbids script: another CHECK, on every page
+  that left a file watch open (Joplin's). An embedder can now enter V8
+  there. Node lets no script run by then.
+- Blink held Node's WebAssembly to the page's Content Security Policy, which
+  Electron doesn't: Session's did not compile. An embedder can now say which
+  contexts compile it whatever the policy says. Strings stay under the policy.
+---
+ third_party/blink/public/web/web_v8_features.h     | 32 +++++++++++++++++++++
+ .../renderer/bindings/core/v8/v8_initializer.cc    | 33 ++++++++++++++++++----
+ .../renderer/core/exported/web_v8_features.cc      | 25 ++++++++++++++++
+ 3 files changed, 85 insertions(+), 5 deletions(-)
+
+diff --git a/third_party/blink/public/web/web_v8_features.h b/third_party/blink/public/web/web_v8_features.h
+index bcf89b0..2abf44e 100644
+--- a/third_party/blink/public/web/web_v8_features.h
++++ b/third_party/blink/public/web/web_v8_features.h
+@@ -5,14 +5,36 @@
+ #ifndef THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_V8_FEATURES_H_
+ #define THIRD_PARTY_BLINK_PUBLIC_WEB_WEB_V8_FEATURES_H_
+ 
++#include "base/functional/function_ref.h"
+ #include "base/process/process.h"
+ #include "third_party/blink/public/mojom/browser_interface_broker.mojom-shared.h"
+ #include "third_party/blink/public/platform/cross_variant_mojo_util.h"
+ #include "third_party/blink/public/platform/web_common.h"
++#include "v8/include/v8-callbacks.h"
+ #include "v8/include/v8-forward.h"
+ 
+ namespace blink {
+ 
++// Domicile's engine fork: how an embedder with modules of its own in a page's
++// contexts, as Node.js in an Electron app's, answers V8 for them. The first two
++// return false for a module or a script that isn't the embedder's, and Blink
++// answers.
++struct WebModuleHost {
++  bool (*initialize_import_meta)(v8::Local<v8::Context>,
++                                 v8::Local<v8::Module>,
++                                 v8::Local<v8::Object> meta);
++  bool (*import_dynamically)(v8::Local<v8::Context>,
++                             v8::Local<v8::Data> host_defined_options,
++                             v8::Local<v8::Value> resource_name,
++                             v8::Local<v8::String> specifier,
++                             v8::ModuleImportPhase,
++                             v8::Local<v8::FixedArray> import_attributes,
++                             v8::MaybeLocal<v8::Promise>* promise);
++  // Whether a context compiles WebAssembly whatever its page's Content Security
++  // Policy says. False for one that isn't the embedder's.
++  bool (*compiles_wasm_past_csp)(v8::Local<v8::Context>);
++};
++
+ // WebV8Features is used in conjunction with IDL interface features which
+ // specify a [ContextEnabled] extended attribute. Such features may be enabled
+ // for arbitrary main-world V8 contexts by using these methods during
+@@ -74,6 +96,16 @@ class BLINK_EXPORT WebV8Features {
+   // Whether `WebV8Features` is supported for the given v8 context.
+   static bool IsSupported(v8::Local<v8::Context>);
+ 
++  // Domicile's engine fork. Has V8's module hooks ask `host` before Blink, on
++  // the main thread, once.
++  static void SetModuleHost(const WebModuleHost& host);
++  // Null until SetModuleHost().
++  static const WebModuleHost* ModuleHost();
++
++  // Domicile's engine fork. Runs `end`, which calls into V8 but runs no script
++  // of the page's, where Blink forbids script, as while a frame goes.
++  static void EnterV8WhereScriptIsForbidden(base::FunctionRef<void()> end);
++
+  private:
+   WebV8Features() = delete;
+ };
+diff --git a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc b/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
+index d7ab1df..f817ab9 100644
+--- a/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
++++ b/third_party/blink/renderer/bindings/core/v8/v8_initializer.cc
+@@ -40,6 +40,7 @@
+ #include "services/metrics/public/cpp/ukm_builders.h"
+ #include "third_party/blink/public/common/switches.h"
+ #include "third_party/blink/public/platform/platform.h"
++#include "third_party/blink/public/web/web_v8_features.h"
+ #include "third_party/blink/renderer/bindings/core/v8/binding_security.h"
+ #include "third_party/blink/renderer/bindings/core/v8/capture_source_location.h"
+ #include "third_party/blink/renderer/bindings/core/v8/isolated_world_csp.h"
+@@ -536,11 +537,16 @@ bool V8Initializer::WasmCodeGenerationCheckCallback(
+   }
+   ContentSecurityPolicy* policy =
+       execution_context->GetContentSecurityPolicyForWorld(&world);
+-  if (!policy || !policy->AllowWasmCodeGeneration(
+-                     ReportingDisposition::kReport,
+-                     ContentSecurityPolicy::kWillThrowException,
+-                     ToBlinkString(context, source,
+-                                   ContentSecurityPolicy::kMaxSampleLength))) {
++  // Domicile: Node.js code in an Electron app's page, as Electron runs it.
++  // Strings stay under the policy there, as in Electron.
++  const WebModuleHost* host = WebV8Features::ModuleHost();
++  if (!(host && host->compiles_wasm_past_csp(context)) &&
++      (!policy ||
++       !policy->AllowWasmCodeGeneration(
++           ReportingDisposition::kReport,
++           ContentSecurityPolicy::kWillThrowException,
++           ToBlinkString(context, source,
++                         ContentSecurityPolicy::kMaxSampleLength)))) {
+     return false;
+   }
+ 
+@@ -672,6 +678,17 @@ v8::MaybeLocal<v8::Promise> HostImportModuleWithPhaseDynamically(
+     v8::Local<v8::String> v8_specifier,
+     v8::ModuleImportPhase import_phase,
+     v8::Local<v8::FixedArray> v8_import_attributes) {
++  // Domicile: Node.js code in an Electron app's page.
++  if (const WebModuleHost* host = WebV8Features::ModuleHost()) {
++    v8::MaybeLocal<v8::Promise> promise;
++    if (host->import_dynamically(context, v8_host_defined_options,
++                                 v8_referrer_resource_url, v8_specifier,
++                                 import_phase, v8_import_attributes,
++                                 &promise)) {
++      return promise;
++    }
++  }
++
+   v8::Isolate* isolate = v8::Isolate::GetCurrent();
+   ScriptState* script_state = ScriptState::From(isolate, context);
+ 
+@@ -766,6 +783,12 @@ v8::MaybeLocal<v8::Promise> HostImportModuleDynamically(
+ void HostGetImportMetaProperties(v8::Local<v8::Context> context,
+                                  v8::Local<v8::Module> module,
+                                  v8::Local<v8::Object> meta) {
++  // Domicile: a Node.js module in an Electron app's page.
++  if (const WebModuleHost* host = WebV8Features::ModuleHost();
++      host && host->initialize_import_meta(context, module, meta)) {
++    return;
++  }
++
+   v8::Isolate* isolate = v8::Isolate::GetCurrent();
+   ScriptState* script_state = ScriptState::From(isolate, context);
+   v8::HandleScope handle_scope(isolate);
+diff --git a/third_party/blink/renderer/core/exported/web_v8_features.cc b/third_party/blink/renderer/core/exported/web_v8_features.cc
+index 0a0f4b4..015ae1c 100644
+--- a/third_party/blink/renderer/core/exported/web_v8_features.cc
++++ b/third_party/blink/renderer/core/exported/web_v8_features.cc
+@@ -9,6 +9,7 @@
+ #include "third_party/blink/renderer/core/context_features/context_feature_settings.h"
+ #include "third_party/blink/renderer/core/workers/worker_backing_thread.h"
+ #include "third_party/blink/renderer/platform/bindings/dom_wrapper_world.h"
++#include "third_party/blink/renderer/platform/bindings/script_forbidden_scope.h"
+ #include "third_party/blink/renderer/platform/bindings/script_state.h"
+ #include "third_party/blink/renderer/platform/runtime_enabled_feature_checks.h"
+ #include "third_party/blink/renderer/platform/scheduler/public/main_thread.h"
+@@ -30,6 +31,9 @@ v8::Isolate::Priority ToIsolatePriority(base::Process::Priority priority) {
+   }
+ }
+ 
++WebModuleHost g_module_host;
++bool g_has_module_host = false;
++
+ }  // namespace
+ 
+ // static
+@@ -152,4 +156,25 @@ bool WebV8Features::IsSupported(v8::Local<v8::Context> context) {
+   return blink::ExecutionContext::From(context);
+ }
+ 
++// static
++void WebV8Features::SetModuleHost(const WebModuleHost& host) {
++  CHECK(IsMainThread());
++  CHECK(!g_has_module_host);
++  g_module_host = host;
++  g_has_module_host = true;
++}
++
++// static
++const WebModuleHost* WebV8Features::ModuleHost() {
++  // A worker's contexts have none of the embedder's modules.
++  return IsMainThread() && g_has_module_host ? &g_module_host : nullptr;
++}
++
++// static
++void WebV8Features::EnterV8WhereScriptIsForbidden(
++    base::FunctionRef<void()> end) {
++  ScriptForbiddenScope::AllowUserAgentScript allow;
++  end();
++}
++
+ }  // namespace blink

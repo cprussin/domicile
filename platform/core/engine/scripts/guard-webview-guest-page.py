@@ -28,6 +28,8 @@ at 300,40, is a frame of the same process, as big.
 
 At /login it serves a login form, with fields a password manager must leave
 alone, that says what each field hears and holds, for guard-webview-login.sh.
+At /login-framed it is the same, with a password field in a focused frame that
+the button removes.
 
 With --cert and --key it serves https, for the untrusted certificate guard.
 """
@@ -71,6 +73,24 @@ LOGIN_PAGE = """<!doctype html>
   </body>
 </html>
 """
+
+# The same form, under a frame of its own form, as a sign-in frame is.
+LOGIN_FRAMED = "/login-framed"
+LOGIN_FRAMED_PAGE = LOGIN_PAGE.replace(
+    "  </body>",
+    """    <iframe srcdoc="<input name='framed' type='password' />"></iframe>
+    <button>Remove the frame</button>
+    <script>
+      const frame = document.querySelector("iframe");
+      frame.addEventListener("load", () => {
+        frame.contentDocument.querySelector("input").focus();
+      });
+      document.querySelector("button").addEventListener("click", () => {
+        frame.remove();
+      });
+    </script>
+  </body>""",
+)
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -161,15 +181,16 @@ PAGE = """<!doctype html>
 
 class ShowsWhatItWasGiven(BaseHTTPRequestHandler):
     """Answers PATH, GROWS and PICK with the page, LOGIN with the login form,
-    and everything else with a 404."""
+    LOGIN_FRAMED with it and its frame, and everything else with a 404."""
 
     def do_GET(self):  # noqa: N802 - the name is BaseHTTPRequestHandler's
-        served = (PATH, GROWS, PICK, LOGIN)
+        served = (PATH, GROWS, PICK, LOGIN, LOGIN_FRAMED)
         if self.path not in served:
             self.send_error(404, "this server has " + ", ".join(served))
             return
 
-        body = (LOGIN_PAGE if self.path == LOGIN else PAGE).encode("utf-8")
+        login_pages = {LOGIN: LOGIN_PAGE, LOGIN_FRAMED: LOGIN_FRAMED_PAGE}
+        body = login_pages.get(self.path, PAGE).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))

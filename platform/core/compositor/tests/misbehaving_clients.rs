@@ -91,6 +91,7 @@ fn a_shell(socket: std::path::PathBuf, seed: u64, locks: bool) {
                     app_id,
                     keycode: 30,
                     pressed: random.chance(50),
+                    modifiers: None,
                 },
                 10 => ChromeMessage::PointerConstrained {
                     app_id,

@@ -386,6 +386,21 @@ describe("processes", () => {
     );
   });
 
+  it("says how a process exited after its output was canceled", async () => {
+    const host = new FakeHost();
+    const spawning = system(host).spawn(["yes"]);
+    host.reply(1, { kind: "started" });
+    const process = started(await spawning);
+    await process.stdout.cancel();
+    host.event(1, { data: base64("y\n"), kind: "output", stream: "stdout" });
+    host.end(1, { code: null, kind: "exited", signal: 15 });
+
+    expect(await read(process.stderr)).toBe("");
+    expect(await process.exited).toStrictEqual(
+      Ok({ code: undefined, signal: 15 }),
+    );
+  });
+
   it("drives a running process by its id", async () => {
     const host = new FakeHost();
     const spawning = system(host).spawn(["cat"], {
@@ -461,6 +476,19 @@ describe("watches", () => {
     expect(await Array.fromAsync(watch.items)).toStrictEqual([
       Listened.Heard("/home/ada/.config/a"),
     ]);
+    expect(await watch.ended).toStrictEqual(Ok("stopped"));
+  });
+
+  it("says a watch stopped after its changes were canceled", async () => {
+    const host = new FakeHost();
+    const watching = system(host).watch("/home/ada/.config");
+    host.reply(1, { kind: "started" });
+    const watch = started(await watching);
+    await watch.items.cancel();
+    host.event(1, { kind: "changed", path: "/home/ada/.config/a" });
+    watch.stop();
+    host.end(1, { kind: "stopped" });
+
     expect(await watch.ended).toStrictEqual(Ok("stopped"));
   });
 
@@ -709,6 +737,20 @@ describe("D-Bus", () => {
       }),
     ]);
     expect(await match.ended).toStrictEqual(Ok("stopped"));
+  });
+
+  it("says it missed signals while the bus restarted", async () => {
+    const host = new FakeHost();
+    const matching = system(host).dbusMatch({ bus: Bus.Session });
+    host.reply(1, { kind: "started" });
+    const match = started(await matching);
+    host.event(1, { kind: "missed" });
+    match.stop();
+    host.end(1, { kind: "stopped" });
+
+    expect(await Array.fromAsync(match.items)).toStrictEqual([
+      Listened.Missed(),
+    ]);
   });
 
   // See "A compositor restart" in docs/architecture/ENGINE-FORK.md.
