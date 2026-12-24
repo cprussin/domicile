@@ -16,7 +16,7 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::mpsc::channel;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
 
 use domicile_app_host::folder_chooser::{choose_folder, connected};
@@ -28,6 +28,7 @@ use domicile_control::framed_json::{read_message, write_message};
 use domicile_control::history::CLEAR_WITHIN;
 use domicile_control::socket::{ask, listen, this_desktop, PATIENCE};
 use domicile_control::{Request, Response, EXPORT_WITHIN};
+use domicile_host::system_keyboard::system_keyboard;
 use domicile_protocol::WatchTopic;
 use domicile_xdg::base_dirs::BaseDir;
 use notify::Watcher as _;
@@ -78,6 +79,13 @@ fn run() -> Result<(), String> {
         .into_iter()
         .map(|dir| dir.join("icons"))
         .collect();
+    // Read once, when an app first asks: the bus starts localed for it.
+    let system_keyboard = LazyLock::new(|| {
+        system_keyboard().unwrap_or_else(|why| {
+            eprintln!("domicile-app-host: could not read the computer's keyboard layout: {why}");
+            None
+        })
+    });
     let answering = move |message: &serde_json::Value| {
         let host = Host {
             ask: &asking,
@@ -101,6 +109,7 @@ fn run() -> Result<(), String> {
             },
             downloads: downloads.as_deref(),
             icon_dirs: &icon_dirs,
+            system_keyboard: &|| system_keyboard.clone(),
             // `domicile open`, beside this binary, picks the folder's handler.
             open: &|folder| {
                 let domicile = std::env::current_exe()

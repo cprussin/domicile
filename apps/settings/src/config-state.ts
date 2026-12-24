@@ -1,11 +1,14 @@
 // What the form can do with the desktop's config: edit a writable JSON
 // config, or show the settings of one it cannot write and say why.
 
+import type { Result } from "@cprussin/option-result";
+
 import type { ConfigDocument } from "./config-document";
 import { parseDocument } from "./config-document";
 import type { Settings } from "./config-schema";
 import { readSettings } from "./config-schema";
-import type { HostFile, SettingsFiles } from "./host";
+import type { HostFile, SettingsFiles, SystemKeyboard } from "./host";
+import { onSystemKeyboard } from "./keyboard";
 
 /** A config module, which the builder evaluates to JSON. */
 const MODULE = /\.(ts|tsx|js|mjs)$/;
@@ -21,23 +24,28 @@ export enum ConfigKind {
   Unreadable,
 }
 
+/** A config the form can show. */
+type ReadConfig = {
+  document: ConfigDocument;
+  settings: Settings;
+  /** The computer's keyboard, which the settings fall back on. */
+  systemKeyboard: SystemKeyboard | undefined;
+};
+
 export const ConfigState = {
-  Json: (file: HostFile, document: ConfigDocument, settings: Settings) => ({
-    document,
+  Json: (file: HostFile, read: ReadConfig) => ({
+    ...read,
     file,
     kind: ConfigKind.Json as const,
-    settings,
   }),
-  Module: (path: string, document: ConfigDocument, settings: Settings) => ({
-    document,
+  Module: (path: string, read: ReadConfig) => ({
+    ...read,
     kind: ConfigKind.Module as const,
     path,
-    settings,
   }),
-  None: (settings: Settings) => ({
-    document: {},
+  None: (read: ReadConfig) => ({
+    ...read,
     kind: ConfigKind.None as const,
-    settings,
   }),
   Unreadable: (path: string, why: string) => ({
     kind: ConfigKind.Unreadable as const,
@@ -51,23 +59,34 @@ export type ConfigState = ReturnType<
   (typeof ConfigState)[keyof typeof ConfigState]
 >;
 
+/** `document` read, or where it does not fit the schema. */
+export const readConfig = (
+  document: ConfigDocument,
+  systemKeyboard: SystemKeyboard | undefined,
+): Result<ReadConfig, string> =>
+  readSettings(document).map((settings) => ({
+    document,
+    settings: onSystemKeyboard(document, settings, systemKeyboard),
+    systemKeyboard,
+  }));
+
 /** The config `files` hold, read for the form. */
 export const configState = (files: SettingsFiles): ConfigState => {
-  const { config } = files;
+  const { config, systemKeyboard } = files;
   if (config === undefined) {
-    return readSettings({}).match({
+    return readConfig({}, systemKeyboard).match({
       Err: (why) => {
         throw new Error(`The defaults do not fit the schema: ${why}`);
       },
       Ok: ConfigState.None,
     });
   } else if (MODULE.test(config.path)) {
-    return moduleState(config.path, files.evaluated);
+    return moduleState(config.path, files.evaluated, systemKeyboard);
   } else {
     return parseDocument(config.text)
       .andThen((document) =>
-        readSettings(document).map((settings) =>
-          ConfigState.Json(config, document, settings),
+        readConfig(document, systemKeyboard).map((read) =>
+          ConfigState.Json(config, read),
         ),
       )
       .match<ConfigState>({
@@ -81,14 +100,15 @@ export const configState = (files: SettingsFiles): ConfigState => {
 const moduleState = (
   path: string,
   evaluated: string | undefined,
+  systemKeyboard: SystemKeyboard | undefined,
 ): ConfigState => {
   if (evaluated === undefined) {
     throw new Error(`The desktop did not evaluate ${path}`);
   } else {
     return parseDocument(evaluated)
       .andThen((document) =>
-        readSettings(document).map((settings) =>
-          ConfigState.Module(path, document, settings),
+        readConfig(document, systemKeyboard).map((read) =>
+          ConfigState.Module(path, read),
         ),
       )
       .match<ConfigState>({
