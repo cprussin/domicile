@@ -39,8 +39,8 @@ export const TOP_BAR = 32;
  * Items on the right grow leftward, so their right edges, and any panel
  * hung from them, stay put.
  *
- * A press leaves the focus on nothing, once any panel it opened closes, so the
- * window with the keyboard takes it back (see `useReclaimFocus`).
+ * A press leaves the focus on nothing, once any panel or menu it opened closes,
+ * so the window with the keyboard takes it back (see `useReclaimFocus`).
  *
  * Memoized, so an item redraws only when the context it reads changes.
  */
@@ -51,7 +51,9 @@ export const TopBar = memo(({ layout }: { layout: BarLayout }) => (
     // Dark in both themes, so a warning or muted icon in it is drawn as the
     // dark theme does.
     data-tone="overPhoto"
+    onAuxClick={letGoOfButton}
     onClick={letGoOfButton}
+    onContextMenu={letGoOfButton}
     style={{ blockSize: `${TOP_BAR}px` }}
   >
     <PopoverReturnsFocus value={false}>

@@ -143,6 +143,14 @@ export const PagePicker = ({
     }
   }, [hideAt, picking, view]);
 
+  // Numbered as the card numbers them. One past the page's top or left would
+  // have its number drawn at the edge, over something else.
+  const inView = picks.flatMap(({ box, drawn, element }, index) =>
+    drawn && box.right > 0 && box.bottom > 0
+      ? [{ box, element, number: index + 1 }]
+      : [],
+  );
+
   const copied = (copying: Promise<void>, text: string) => {
     copying.then(
       () => {
@@ -174,7 +182,7 @@ export const PagePicker = ({
     if (view === null) {
       throw new Error("pick mode: no page to copy a picture of");
     } else {
-      const boxes = picks.map(({ box }) => box);
+      const boxes = inView.map(({ box, number }) => ({ box, number }));
       const numbered = picture().then((png) =>
         numbers(png, boxes, view.clientWidth),
       );
@@ -203,27 +211,24 @@ export const PagePicker = ({
             style={placedAt(box)}
           />
         ))}
-      {picks.map(
-        ({ box, drawn, element }, index) =>
-          drawn &&
-          !isHiding && (
-            <div
-              className={outlineStyles({ kind: "picked" })}
-              key={element.ref}
-              style={placedAt(box)}
+      {!isHiding &&
+        inView.map(({ box, element, number }) => (
+          <div
+            className={outlineStyles({ kind: "picked" })}
+            key={element.ref}
+            style={placedAt(box)}
+          >
+            <span
+              className={badgeStyles({ at: "corner" })}
+              style={{
+                insetBlockStart: Math.max(-BADGE_OVERHANG, -box.y),
+                insetInlineStart: Math.max(-BADGE_OVERHANG, -box.x),
+              }}
             >
-              <span
-                className={badgeStyles({ at: "corner" })}
-                style={{
-                  insetBlockStart: Math.max(-BADGE_OVERHANG, -box.y),
-                  insetInlineStart: Math.max(-BADGE_OVERHANG, -box.x),
-                }}
-              >
-                {(index + 1).toString()}
-              </span>
-            </div>
-          ),
-      )}
+              {number.toString()}
+            </span>
+          </div>
+        ))}
       {hovered !== undefined && !isHiding && (
         <div
           className={outlineStyles({ kind: "hovered" })}

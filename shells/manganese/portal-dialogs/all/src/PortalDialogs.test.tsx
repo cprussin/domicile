@@ -1021,6 +1021,7 @@ describe("PortalDialogs", () => {
       host,
       ...props
     }: {
+      domicile?: PortalDialogsDesktop;
       host: FakeHost;
       holdKeyboard?: () => () => void;
       screen: string;
@@ -1060,6 +1061,39 @@ describe("PortalDialogs", () => {
       );
       expect(dimmed()).toBe("1920px");
       expect(holds).toEqual(["held", "released"]);
+    });
+
+    it("keeps a file chooser on its own too, until it is pressed again", async () => {
+      const holds: string[] = [];
+      const holdKeyboard = () => {
+        holds.push("held");
+        return () => {
+          holds.push("released");
+        };
+      };
+      const host = new FakeHost();
+      const desk = { domicile: host.with(home()), holdKeyboard, host };
+      const { rerender } = render(<TwoScreens {...desk} screen="right" />);
+      host.push([fileChooser(1)]);
+      await listed();
+      // The picker's box alone, without base-ui's clear sheet over the page.
+      expect(
+        screen
+          .getAllByRole("presentation", { hidden: true })
+          .map(({ style }) => style.left),
+      ).toEqual(["1920px"]);
+
+      rerender(
+        <TwoScreens
+          {...desk}
+          screen="left"
+          visit={{ screen: "left", takesDialogs: false }}
+        />,
+      );
+      expect(holds).toEqual(["held", "released"]);
+
+      fireEvent.pointerDown(screen.getByRole("dialog"));
+      expect(holds).toEqual(["held", "released", "held"]);
     });
 
     it("dims them all to pick what to screenshot", () => {

@@ -10,6 +10,8 @@ import {
 import userEvent from "@testing-library/user-event";
 
 import { startsAt } from "../__test__/starts-at";
+import { Button } from "../Button/Button";
+import { PopoverReturnsFocus } from "../Popover/Popover";
 import { ContextMenu } from "./ContextMenu";
 
 describe(ContextMenu, () => {
@@ -300,6 +302,30 @@ describe(ContextMenu, () => {
       await screen.findByRole("menu", { name: "Page" });
       await user.keyboard("{Escape}");
       expect(await closed.promise).toBe(false);
+    });
+
+    it("leaves focus on nothing where a PopoverReturnsFocus says so", async () => {
+      const menu = (open: boolean) => (
+        <PopoverReturnsFocus value={false}>
+          <Button>Network</Button>
+          <ContextMenu at={{ x: 10, y: 20 }} label="Network" open={open}>
+            <ContextMenu.Item>Connect</ContextMenu.Item>
+          </ContextMenu>
+        </PopoverReturnsFocus>
+      );
+      const { rerender } = render(menu(false));
+      await userEvent.click(screen.getByRole("button", { name: "Network" }));
+      rerender(menu(true));
+      await waitFor(() => {
+        expect(screen.getByRole("menu")).toHaveFocus();
+      });
+
+      rerender(menu(false));
+
+      await waitFor(() => {
+        expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+      });
+      expect(document.body).toHaveFocus();
     });
 
     describe("mnemonics", () => {

@@ -36,7 +36,10 @@ describe(drawNumbers, () => {
     const { calls, canvas } = recording();
     drawNumbers(
       canvas,
-      [new DOMRect(15, 20, 30, 40), new DOMRect(100, 50, 5, 5)],
+      [
+        { box: new DOMRect(15, 20, 30, 40), number: 1 },
+        { box: new DOMRect(100, 50, 5, 5), number: 3 },
+      ],
       2,
     );
     expect(calls.filter((call) => call.startsWith("strokeRect"))).toEqual([
@@ -48,13 +51,13 @@ describe(drawNumbers, () => {
     ]);
     expect(calls.filter((call) => call.startsWith("fillText"))).toEqual([
       "fillText 1 30 40",
-      "fillText 2 200 100",
+      "fillText 3 200 100",
     ]);
   });
 
   it("keeps the number of an element at the page's edge in the picture", () => {
     const { calls, canvas } = recording();
-    drawNumbers(canvas, [new DOMRect(0, -50, 30, 100)], 1);
+    drawNumbers(canvas, [{ box: new DOMRect(0, -50, 30, 100), number: 1 }], 1);
     expect(calls.filter((call) => call.startsWith("fillText"))).toEqual([
       "fillText 1 12 12",
     ]);

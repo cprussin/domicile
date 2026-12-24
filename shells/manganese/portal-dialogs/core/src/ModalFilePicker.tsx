@@ -1,8 +1,10 @@
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
-import { useScreenRegion } from "@domicile-desktop/sdk-component-library/DisplayProvider";
 import { FilePicker } from "@domicile-desktop/sdk-component-library/FilePicker";
 import type { FileRequest } from "@domicile-desktop/sdk-component-library/file-request";
-import { DialogOrigin } from "@domicile-desktop/sdk-component-library/ModalDialog";
+import {
+  DialogOrigin,
+  useDialogPin,
+} from "@domicile-desktop/sdk-component-library/ModalDialog";
 import { useSpringFrom } from "@domicile-desktop/sdk-component-library/useSpringFrom";
 import { useContext, useRef } from "react";
 import { css } from "../styled-system/css";
@@ -18,25 +20,27 @@ type Props = {
 
 /**
  * A `FilePicker` over `screen`, modal like `ModalDialog`: in a portal at the
- * dialogs' depth, with the rest of the page inert. Its box takes the keyboard
- * on open. It springs from `DialogOrigin`, as `ModalDialog` does.
+ * dialogs' depth, with the rest of the page inert, but for the other screens
+ * in a `PinnedDialog`. Its box takes the keyboard on open. It springs from `DialogOrigin`, as `ModalDialog` does.
  *
  * The picker answers every key and press itself, Escape included, so the
  * dialog never closes on its own.
  */
 export const ModalFilePicker = ({ presence, request, screen }: Props) => {
-  const region = useScreenRegion(screen);
+  const { back, modality, popupFocused, region } = useDialogPin(screen);
   const box = useRef<HTMLInputElement>(null);
   const origin = useContext(DialogOrigin);
   const springFrom = useSpringFrom(origin);
   return (
-    <BaseDialog.Root onOpenChange={stayOpen} {...presence}>
+    <BaseDialog.Root onOpenChange={stayOpen} {...modality} {...presence}>
       <BaseDialog.Portal>
         {/* The picker is the dialog; this box only places it. */}
         <BaseDialog.Popup
           className={regionStyles}
           data-origin={origin === undefined ? undefined : ""}
           initialFocus={box}
+          onFocus={popupFocused}
+          onPointerDown={back}
           ref={springFrom}
           role="presentation"
           style={region}

@@ -1,6 +1,10 @@
+import type { Result } from "@cprussin/option-result";
 import { logger } from "@domicile-desktop/sdk/logger";
-import type { Openers } from "@domicile-desktop/sdk/system";
+import type { Openers, SystemError } from "@domicile-desktop/sdk/system";
 import { AppChooser } from "@domicile-desktop/sdk-component-library/AppChooser";
+import { Button } from "@domicile-desktop/sdk-component-library/Button";
+import { ModalDialog } from "@domicile-desktop/sdk-component-library/ModalDialog";
+import { PanelNote } from "@domicile-desktop/sdk-component-library/PanelNote";
 import type { AppsDesktop } from "@domicile-desktop/system-apps/apps-desktop";
 import { opens, pickAnyApp } from "@domicile-desktop/system-apps/opens";
 import { useEffect, useState } from "react";
@@ -20,7 +24,8 @@ type Props = {
 /**
  * Pick the application to open a file with, from those the desk offers (see
  * `domicile.apps.openers`). The one Enter opens it with starts picked. A file
- * no application opens offers every one, and says so.
+ * no application opens offers every one, and says so. A file that can't be
+ * read, such as a mistyped path, gets a dialog that says that.
  */
 export const OpenWith = ({
   onClose,
@@ -30,18 +35,33 @@ export const OpenWith = ({
   domicile,
 }: Props) => {
   const found = useOpeners(domicile, path);
+  const opened = path.slice(path.lastIndexOf("/") + 1);
   // Nothing until read, since an empty list says no app opens it.
-  return (
-    found !== undefined && (
+  return found?.match({
+    Err: ({ message }) => (
+      <ModalDialog
+        closeButton={false}
+        footer={<Button onClick={onClose}>Close</Button>}
+        onOpenChange={onClose}
+        open
+        screen={screen}
+        title={`Can’t open ${opened}`}
+      >
+        <PanelNote detail={message} tone="warning">
+          It may have been moved or deleted.
+        </PanelNote>
+      </ModalDialog>
+    ),
+    Ok: ({ claimed, contentType, openers }) => (
       <AppChooser
-        choices={found.openers.map(({ app }) => withoutSuffix(app.id))}
-        contentType={found.contentType}
+        choices={openers.map(({ app }) => withoutSuffix(app.id))}
+        contentType={contentType}
         domicile={domicile}
-        filterable={!found.claimed}
-        note={found.claimed ? undefined : pickAnyApp(path)}
+        filterable={!claimed}
+        note={claimed ? undefined : pickAnyApp(path)}
         onCancel={onClose}
         onChoose={(id) => {
-          const opener = found.openers.find(
+          const opener = openers.find(
             ({ app }) => withoutSuffix(app.id) === id,
           );
           if (opener === undefined) {
@@ -50,43 +70,37 @@ export const OpenWith = ({
             onOpen(opener.command);
           }
         }}
-        opened={path.slice(path.lastIndexOf("/") + 1)}
+        opened={opened}
         screen={screen}
       />
-    )
-  );
+    ),
+  });
 };
 
 /** What opens a file, and whether Enter would open it with one of them. */
 type Offered = Openers & { claimed: boolean };
 
-/** What opens `path`, or `undefined` until read. */
+/** What opens `path` or why it can't be read, or `undefined` until read. */
 const useOpeners = (
   domicile: AppsDesktop,
   path: string,
-): Offered | undefined => {
-  const [found, setFound] = useState<Offered | undefined>();
+): Result<Offered, SystemError> | undefined => {
+  const [found, setFound] = useState<
+    Result<Offered, SystemError> | undefined
+  >();
 
   useEffect(() => {
     let current = true;
     // Together, so the note and the filter come with the list.
     Promise.all([domicile.apps.openers(path), opens(domicile, path)])
       .then(([openers, opened]) => {
-        const both = openers.andThen((read) =>
-          opened.map((claimed) => ({ ...read, claimed })),
-        );
-        both.match({
-          Err: (error) => {
-            throw new Error(
-              `could not find what opens ${path}: ${error.message}`,
-            );
-          },
-          Ok: (read) => {
-            if (current) {
-              setFound(read);
-            }
-          },
-        });
+        if (current) {
+          setFound(
+            openers.andThen((read) =>
+              opened.map((claimed) => ({ ...read, claimed })),
+            ),
+          );
+        }
       })
       .catch((error: unknown) => {
         log.error("Could not find what opens the file", error);
