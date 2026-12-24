@@ -4,6 +4,7 @@ import type { ToastManager } from "@domicile-desktop/sdk-component-library/Toast
 import { watchHost } from "@domicile-desktop/sdk-react/watch-host";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { arrivals } from "./arrivals";
+import { atMostEvery } from "./at-most-every";
 import type { PauseLength } from "./pause";
 import { pauseEnd } from "./pause";
 import type { Pause } from "./stored-pause";
@@ -128,11 +129,16 @@ export const useNotifications = (
       }));
     };
     const { notifications } = domicile;
-    return watchHost(
+    const lists = atMostEvery(LISTS_APART_MS, heard);
+    const unwatch = watchHost(
       (changed) => notifications.on("change", changed),
       () => notifications.list,
-      heard,
+      lists.hear,
     );
+    return () => {
+      unwatch();
+      lists.stop();
+    };
   }, [clock, domicile, replaced, toasts]);
 
   const read = useCallback(() => {
@@ -205,6 +211,13 @@ export const useNotifications = (
     ).length,
   };
 };
+
+/**
+ * The least time between two lists taken from the compositor. It sends a full
+ * list for each notification, and showing each of a flood on its own freezes
+ * the desktop.
+ */
+export const LISTS_APART_MS = 100;
 
 /**
  * The longest a timed pause waits before it reads the clock. Timers stop while

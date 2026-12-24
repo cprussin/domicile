@@ -242,7 +242,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Intel Haswell graphics, such as a Surface Pro 3, show the desk instead of a black screen.
 - Notifications clear when you switch to the window they came from, Claude Desktop's included.
 - Running out of memory closes a page, not the whole desktop.
-- Many notifications waiting at once no longer freeze the desktop.
+- Many notifications waiting, or coming at once, no longer freeze the desktop.
 - Notifications that come while the desktop starts show once it's up, instead of only waiting under the bell.
 - A full disk no longer empties your config, or makes the desktop forget the agents and apps you allowed.
 - Choosing a file in a short window, or on a small monitor beside a tall one, no longer hides Open and Cancel.

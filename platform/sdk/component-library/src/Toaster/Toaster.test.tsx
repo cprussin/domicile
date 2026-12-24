@@ -155,6 +155,8 @@ describe(Toaster, () => {
         }
       });
       expect(drawn()).toEqual(["toast 9", "toast 8", "toast 7"]);
+      // One at a time, or a flood closing at once freezes the page.
+      expect(document.querySelectorAll("[data-toast]")).toHaveLength(4);
 
       await waitFor(() => {
         expect(document.querySelectorAll("[data-toast]")).toHaveLength(3);
