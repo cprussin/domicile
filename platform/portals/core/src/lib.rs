@@ -14,6 +14,7 @@ pub mod restore;
 pub mod session;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
+pub mod value;
 
 /// The object path the frontend calls backends at.
 pub const OBJECT_PATH: &str = "/org/freedesktop/portal/desktop";
