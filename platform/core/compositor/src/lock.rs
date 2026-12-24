@@ -524,6 +524,7 @@ pub fn refused(asked: Asked) -> Option<Refusal> {
             | ConnectionRequest::WhichStatus
             | ConnectionRequest::WhichShellCommands
             | ConnectionRequest::WhichShellBindings
+            | ConnectionRequest::WhichGlobalShortcuts
             | ConnectionRequest::WhichInputs
             | ConnectionRequest::WhichIdleTime,
         )
@@ -1317,6 +1318,7 @@ mod tests {
             ConnectionRequest::WhichStatus,
             ConnectionRequest::WhichShellCommands,
             ConnectionRequest::WhichShellBindings,
+            ConnectionRequest::WhichGlobalShortcuts,
             ConnectionRequest::WhichInputs,
             ConnectionRequest::WhichIdleTime,
         ] {

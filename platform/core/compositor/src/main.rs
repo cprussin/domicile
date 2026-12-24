@@ -1765,6 +1765,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     data.state.web_agents.set(config.agents.web);
+    data.state
+        .hub
+        .portals
+        .agents()
+        .allow_debugging(config.agents.debugging);
     for command in &left.lost {
         info!(
             ?command,

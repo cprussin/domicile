@@ -25,7 +25,12 @@ import { Drilldown } from "../Drilldown/Drilldown";
 import { Panel } from "../Panel/Panel";
 import { Select } from "../Select/Select";
 
-import { createHandle, Popover, PopoverContainer } from "./Popover";
+import {
+  createHandle,
+  Popover,
+  PopoverContainer,
+  PopoverReturnsFocus,
+} from "./Popover";
 
 describe(Popover, () => {
   describe("motion", () => {
@@ -464,6 +469,51 @@ describe(Popover, () => {
       await userEvent.hover(panel);
       await userEvent.unhover(panel);
       expect(hovers).toStrictEqual([true, false]);
+    });
+
+    it("gives focus back to its trigger as it closes", async () => {
+      render(<Popover trigger={<Button>Details</Button>}>Body</Popover>);
+      await userEvent.click(screen.getByRole("button", { name: "Details" }));
+
+      await userEvent.keyboard("{Escape}");
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "Details" })).toHaveFocus();
+      });
+    });
+
+    it("leaves focus on nothing where a PopoverReturnsFocus says so", async () => {
+      render(
+        <PopoverReturnsFocus value={false}>
+          <Popover trigger={<Button>Details</Button>}>Body</Popover>
+        </PopoverReturnsFocus>,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Details" }));
+
+      await userEvent.keyboard("{Escape}");
+
+      await waitFor(() => {
+        expect(screen.queryByText("Body")).not.toBeInTheDocument();
+      });
+      expect(document.body).toHaveFocus();
+    });
+
+    it("gives focus back to a trigger inside another panel all the same", async () => {
+      render(
+        <PopoverReturnsFocus value={false}>
+          <Popover trigger={<Button>Details</Button>}>
+            <Popover trigger={<Button>More</Button>}>Rest</Popover>
+          </Popover>
+        </PopoverReturnsFocus>,
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Details" }));
+      await userEvent.click(screen.getByRole("button", { name: "More" }));
+
+      await userEvent.keyboard("{Escape}");
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "More" })).toHaveFocus();
+      });
     });
 
     it("closes when focus moves to something outside it", async () => {

@@ -53,6 +53,8 @@ const SECTIONS: readonly DocSection[] = [
       page("top-bar", "TOP-BAR", "The top bar"),
       page("notifications", "NOTIFICATIONS", "Notifications"),
       page("clipboard", "CLIPBOARD", "Clipboard"),
+      page("dictation", "DICTATION", "Dictation"),
+      page("passwords", "PASSWORDS", "Passwords"),
       page("screenshots", "SCREENSHOTS", "Screenshots and recordings"),
       page("lock", "LOCK-AND-IDLE", "Locking and sleep"),
       page("monitors", "MONITORS", "Monitors and casting"),

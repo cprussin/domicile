@@ -245,6 +245,31 @@
         "blue"
       ]
     },
+    "Intent": {
+      "description": "ICC's ways to fit colors into a smaller space.",
+      "oneOf": [
+        {
+          "description": "Shifts every color, so they keep their distance.",
+          "type": "string",
+          "const": "perceptual"
+        },
+        {
+          "description": "Keeps the colors that fit, on the paper's white.",
+          "type": "string",
+          "const": "relative"
+        },
+        {
+          "description": "As `Relative`, with the paper's own tint.",
+          "type": "string",
+          "const": "absolute"
+        },
+        {
+          "description": "Keeps colors vivid.",
+          "type": "string",
+          "const": "saturation"
+        }
+      ]
+    },
     "Kind": {
       "type": "string",
       "enum": [
@@ -591,12 +616,21 @@
           "format": "float",
           "default": 0.0
         },
+        "intent": {
+          "description": "What becomes of colors sRGB lacks. Only some profiles tell them apart.",
+          "$ref": "#/$defs/Intent"
+        },
         "leave_out": {
           "description": "The color that reads as paper in gray and in black and white.",
           "$ref": "#/$defs/Dropout"
         },
         "levels": {
           "$ref": "#/$defs/LevelsByColor"
+        },
+        "match_black": {
+          "description": "Whether the darkest the scanner sees turns black.",
+          "type": "boolean",
+          "default": false
         },
         "mirror": {
           "type": "boolean",
@@ -606,6 +640,14 @@
           "description": "Whether light and dark change places, as a film negative needs.",
           "type": "boolean",
           "default": false
+        },
+        "profile": {
+          "description": "The scanner's own colors, an ICC profile. sRGB's if unset.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "saturation": {
           "type": "number",
@@ -631,7 +673,8 @@
         },
         "turns": {
           "description": "Turned after it is cut out, and mirrored before it is turned.",
-          "$ref": "#/$defs/Turns"
+          "$ref": "#/$defs/Turns",
+          "default": "none"
         },
         "whiten_edges": {
           "description": "Turns the dark gap round a page white.",
@@ -906,6 +949,27 @@
           "required": [
             "type",
             "areas"
+          ]
+        },
+        {
+          "description": "How to turn a page so its text is upright. `None` too when too little\ntext says.",
+          "type": "object",
+          "properties": {
+            "text": {
+              "$ref": "#/$defs/TextRead"
+            },
+            "turns": {
+              "$ref": "#/$defs/Turns"
+            },
+            "type": {
+              "type": "string",
+              "const": "upright"
+            }
+          },
+          "required": [
+            "type",
+            "turns",
+            "text"
           ]
         },
         {
@@ -1263,6 +1327,41 @@
             "type",
             "from",
             "dpi"
+          ]
+        },
+        {
+          "description": "Finds which way is up on the page at `from`, by its text.",
+          "type": "object",
+          "properties": {
+            "dpi": {
+              "type": "number",
+              "format": "double"
+            },
+            "from": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "find_upright"
+            }
+          },
+          "required": [
+            "type",
+            "from",
+            "dpi"
+          ]
+        },
+        {
+          "description": "Reads the open scanner's options again, as its own buttons are among\nthem.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "refresh"
+            }
+          },
+          "required": [
+            "type"
           ]
         },
         {

@@ -52,6 +52,9 @@ export enum PageMenuCommand {
   Delete = "Delete",
   SelectAll = "SelectAll",
   Search = "Search",
+  PickElements = "PickElements",
+  /** Asks how much of what was clicked to hide. See `PagePicker`. */
+  HideElement = "HideElement",
   Inspect = "Inspect",
 }
 
@@ -181,11 +184,17 @@ export const pageContextOf = (
 /**
  * The menu for `context`, in groups a line goes between: what is under the
  * click — a link, an image, a field, a selection — or the page's history and
- * zoom when there is nothing, and DevTools last, always.
+ * zoom when there is nothing, and picking elements and DevTools last, always.
  */
 export const pageMenuFor = (
   context: PageContext,
-  page: { canGoBack: boolean; canGoForward: boolean; zoom: number },
+  page: {
+    canGoBack: boolean;
+    canGoForward: boolean;
+    /** Whether the page's site can have parts hidden. */
+    canHide: boolean;
+    zoom: number;
+  },
 ): PageMenuItem[][] => {
   const groups = [
     ...(context.link === undefined ? [] : [linkGroup()]),
@@ -197,12 +206,16 @@ export const pageMenuFor = (
       ? [historyGroup(page), zoomGroup(page.zoom)]
       : groups),
     [
-      {
-        command: PageMenuCommand.Inspect,
-        disabled: false,
-        label: "Inspect",
-        shortcut: "Ctrl+Shift+I",
-      },
+      item(
+        PageMenuCommand.PickElements,
+        "Pick elements…",
+        false,
+        "Ctrl+Shift+C",
+      ),
+      ...(page.canHide
+        ? [item(PageMenuCommand.HideElement, "Hide this…")]
+        : []),
+      item(PageMenuCommand.Inspect, "Inspect", false, "Ctrl+Shift+I"),
     ],
   ];
 };
@@ -211,6 +224,8 @@ export const pageMenuFor = (
 export type PageMenuWindow = {
   /** Run one of the window's own commands: its history, its reload. */
   browse: (command: BrowserCommand) => void;
+  /** Ask how much of what is at a point of the page to hide. */
+  hideAt: (at: { x: number; y: number }) => void;
   /** Ask the desktop for a second browser window at `url`. */
   openWindow: (url: string) => void;
 };
@@ -254,6 +269,14 @@ export const choosePageCommand = (
     }
     case PageMenuCommand.ZoomReset: {
       window.browse(BrowserCommand.ZoomReset);
+      break;
+    }
+    case PageMenuCommand.HideElement: {
+      window.hideAt({ x: context.x, y: context.y });
+      break;
+    }
+    case PageMenuCommand.PickElements: {
+      window.browse(BrowserCommand.Pick);
       break;
     }
     case PageMenuCommand.OpenLink: {

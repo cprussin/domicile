@@ -29,14 +29,17 @@ use crate::DomicileCompositor;
 const BTN_LEFT: u32 = 0x110;
 
 /// What the last page drag carried, and the window one is over.
-///
-/// The contents outlive the drop: a client reads them after it.
 #[derive(Default)]
 pub struct PageDrag {
-    items: Vec<Item>,
+    contents: DragContents,
     /// The window the drag is over, while the seat holds it.
     over: Option<String>,
 }
+
+/// What one drag carries. Each offer of it keeps these: a client reads them
+/// after the drop, maybe with another drag under way.
+#[derive(Clone, Default)]
+pub struct DragContents(Arc<[Item]>);
 
 struct Item {
     mime_types: Vec<String>,
@@ -47,7 +50,7 @@ impl PageDrag {
     /// A new drag carries `items`. One whose base64 does not decode is
     /// logged and left out.
     fn carry(&mut self, items: Vec<DragItem>) {
-        self.items = items
+        let items = items
             .into_iter()
             .filter_map(|DragItem { mime_types, data }| match STANDARD.decode(data) {
                 Ok(data) => Some(Item {
@@ -60,18 +63,21 @@ impl PageDrag {
                 }
             })
             .collect();
+        self.contents = DragContents(items);
     }
+}
 
+impl DragContents {
     /// Every type the drag can be dropped as, in the engine's order.
     fn mime_types(&self) -> Vec<String> {
-        self.items
+        self.0
             .iter()
             .flat_map(|item| item.mime_types.iter().cloned())
             .collect()
     }
 
     fn data(&self, mime_type: &str) -> Option<Arc<Vec<u8>>> {
-        self.items
+        self.0
             .iter()
             .find(|item| item.mime_types.iter().any(|mime| mime == mime_type))
             .map(|item| item.data.clone())
@@ -140,7 +146,8 @@ impl DomicileCompositor {
     }
 
     fn start_the_page_drag(&mut self, at: (f64, f64)) {
-        let mime_types = self.page_drag.mime_types();
+        let contents = self.page_drag.contents.clone();
+        let mime_types = contents.mime_types();
         debug!(?mime_types, "a page's drag entered a window");
         let (display, seat) = (self.display_handle.clone(), self.seat.clone());
         start_dnd(
@@ -159,6 +166,7 @@ impl DomicileCompositor {
                 // The page is told a copy, so a client may not move.
                 dnd_action: DndAction::Copy,
             },
+            contents,
         );
     }
 
@@ -189,13 +197,14 @@ impl DomicileCompositor {
 }
 
 impl ServerDndGrabHandler for DomicileCompositor {
+    type DndUserData = DragContents;
+
     /// Written on a thread, as a paste is: a client that stops reading would
     /// block the Wayland thread.
-    fn send(&mut self, mime_type: String, fd: OwnedFd, _seat: Seat<Self>) {
-        let Some(data) = self.page_drag.data(&mime_type) else {
-            warn!(%mime_type, "a client asked for a drag this desktop no longer holds");
-            return;
-        };
+    fn send(&mut self, mime_type: String, fd: OwnedFd, _seat: Seat<Self>, contents: &DragContents) {
+        let data = contents
+            .data(&mime_type)
+            .expect("Smithay sends only a type the drag offered");
         thread::spawn(move || {
             if let Err(err) = clipboard::write_copy(fd, &data, clipboard::PATIENCE) {
                 warn!(%mime_type, %err, "a client asked for a drag's contents and did not take them");

@@ -44,6 +44,7 @@ use domicile_config::is_module;
 use domicile_control::engine_flags::{EngineFlags, FlagChoice};
 use domicile_control::{
     browser_profiles::BrowserProfileList,
+    desk_keys::DeskKeys,
     extensions::{ExtensionSettings, InstalledExtension},
     history::{BrowsingData, HistoryItem, HistoryQuery},
     media_devices::{MediaDevices, MediaKind},
@@ -258,6 +259,7 @@ enum AppRequest {
     ResetEngineFlags,
     RestartEngine,
     Monitors,
+    DeskKeys,
     Agents,
     StopAgent {
         session: u32,
@@ -359,6 +361,9 @@ enum AppReply {
     Monitors {
         monitors: Vec<MonitorInfo>,
     },
+    /// Every shortcut the shell and apps hold; extensions' are the engine's
+    /// to list.
+    DeskKeys(DeskKeys),
     Agents {
         agents: KnownAgents,
     },
@@ -639,6 +644,10 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
             Response::Monitors { monitors } => Ok(AppReply::Monitors { monitors }),
             other => Err(refusal_or_surprise(other)),
         },
+        AppRequest::DeskKeys => match (host.ask)(&Request::DeskKeys)? {
+            Response::DeskKeys(keys) => Ok(AppReply::DeskKeys(keys)),
+            other => Err(refusal_or_surprise(other)),
+        },
         AppRequest::Agents => match (host.ask)(&Request::Agents)? {
             Response::Agents { agents } => Ok(AppReply::Agents { agents }),
             other => Err(refusal_or_surprise(other)),
@@ -917,13 +926,19 @@ pub fn watched(paths: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 /// Replaces the text of the file at `path`, keeping its mode and any link to
-/// it. A failure, such as a full disk, leaves the old text.
+/// it, or creates it. A failure, such as a full disk, leaves the old text.
 ///
 /// A file no other can be renamed over, such as a mount or one in a
 /// directory this user can't write, is written in place.
 pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
-    use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem, ResourceBusy};
-    let file = path.canonicalize()?;
+    use std::io::ErrorKind::{NotFound, PermissionDenied, ReadOnlyFilesystem, ResourceBusy};
+    let file = match path.canonicalize() {
+        // Where it would be, at the end of any links.
+        Err(why) if why.kind() == NotFound => domicile_config::linked_files(path)
+            .pop()
+            .expect("a path is one of its own linked files"),
+        found => found?,
+    };
     let partial = file.with_file_name(format!(".domicile-{}.partial", std::process::id()));
     let replaced = write_as(&file, &partial, text).and_then(|()| std::fs::rename(&partial, &file));
     let Err(why) = replaced else {
@@ -937,8 +952,14 @@ pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
     }
 }
 
-/// Writes `text` to disk at `partial`, with the mode of `file`.
+/// Writes `text` to disk at `partial`, with the mode of `file`, or readable by
+/// this user alone if there is none.
 fn write_as(file: &Path, partial: &Path, text: &str) -> std::io::Result<()> {
+    let kept = match std::fs::metadata(file) {
+        Ok(metadata) => Some(metadata.permissions()),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
+        Err(why) => return Err(why),
+    };
     let mut written = std::fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -947,7 +968,9 @@ fn write_as(file: &Path, partial: &Path, text: &str) -> std::io::Result<()> {
         .mode(0o600)
         .open(partial)?;
     written.write_all(text.as_bytes())?;
-    written.set_permissions(std::fs::metadata(file)?.permissions())?;
+    if let Some(permissions) = kept {
+        written.set_permissions(permissions)?;
+    }
     written.sync_all()
 }
 

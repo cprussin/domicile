@@ -1,15 +1,21 @@
 //! Reads a page's text with Tesseract.
 
-use std::io::{ErrorKind, Write as _};
-use std::process::{Command, Stdio};
+use std::fs::File;
+use std::io::{ErrorKind, Seek as _, Write as _};
+use std::process::Command;
 
+use rustix::fs::{memfd_create, MemfdFlags};
 use thiserror::Error;
 
 use crate::picture::Picture;
-use crate::wire::TextRead;
+use crate::wire::{TextRead, Turns};
 
 /// The detail Tesseract reads best at. More only slows it.
 const READING_DPI: f64 = 300.0;
+
+/// Tesseract's sureness of which way is up that a page is turned at. Pages of
+/// text get 10 and more; guesses from a few letters get less than 2.
+const SURE_OF_TURN: f64 = 2.0;
 
 /// The text on a page.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -43,39 +49,72 @@ pub enum BadReading {
     Run(std::io::Error),
     #[error("Tesseract failed: {0}")]
     Failed(String),
-    #[error("Tesseract answered with a line that is not a table's: {0}")]
+    #[error("Tesseract answered with what it never says: {0}")]
     Unread(String),
 }
 
 /// Reads `page` in `language`, by Tesseract's name for it.
 pub fn read(page: &Picture, dpi: f64, language: &str) -> Result<(TextRead, Text), BadReading> {
+    let table = ["-c", "tessedit_create_tsv=1"];
+    match ask(page, dpi, language, &table)? {
+        Answer::NoReader => Ok((TextRead::NoReader, Text::default())),
+        Answer::NoLanguage => Ok((TextRead::NoLanguage, Text::default())),
+        Answer::Failed(said) => Err(BadReading::Failed(said)),
+        Answer::Read { shrunk, said } => Ok((TextRead::Read, parsed(&said, shrunk)?)),
+    }
+}
+
+/// How to turn `page` so its text is upright, or none when too little of it
+/// says.
+pub fn upright(page: &Picture, dpi: f64) -> Result<(TextRead, Turns), BadReading> {
+    match ask(page, dpi, "osd", &["--psm", "0"])? {
+        Answer::NoReader => Ok((TextRead::NoReader, Turns::None)),
+        Answer::NoLanguage => Ok((TextRead::NoLanguage, Turns::None)),
+        // A page without enough text ends Tesseract as a failure does.
+        Answer::Failed(said) if said.contains("Too few characters") => {
+            Ok((TextRead::Read, Turns::None))
+        }
+        Answer::Failed(said) => Err(BadReading::Failed(said)),
+        Answer::Read { said, .. } => Ok((TextRead::Read, turned(&said)?)),
+    }
+}
+
+/// What Tesseract made of a page.
+enum Answer {
+    /// It is not installed.
+    NoReader,
+    /// It has no data for the language.
+    NoLanguage,
+    Failed(String),
+    Read {
+        /// How many of the page's pixels are one of those it read.
+        shrunk: f64,
+        said: String,
+    },
+}
+
+fn ask(page: &Picture, dpi: f64, language: &str, how: &[&str]) -> Result<Answer, BadReading> {
     let (shrunk, input) = pgm(page, dpi);
-    let spawned = Command::new("tesseract")
+    let ran = Command::new("tesseract")
         .args(["stdin", "stdout", "-l", language, "--dpi"])
         .arg(format!("{:.0}", dpi / shrunk as f64))
-        .args(["-c", "tessedit_create_tsv=1"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
-    match spawned {
-        Err(why) if why.kind() == ErrorKind::NotFound => Ok((TextRead::NoReader, Text::default())),
+        .args(how)
+        .stdin(held(&input).map_err(BadReading::Run)?)
+        .output();
+    match ran {
+        Err(why) if why.kind() == ErrorKind::NotFound => Ok(Answer::NoReader),
         Err(why) => Err(BadReading::Run(why)),
-        Ok(mut child) => {
-            let mut stdin = child.stdin.take().expect("it is piped");
-            // Tesseract stops reading if it fails, and says why on stderr.
-            let writing = std::thread::spawn(move || stdin.write_all(&input));
-            let output = child.wait_with_output().map_err(BadReading::Run)?;
-            let written = writing.join().expect("writing does not panic");
+        Ok(output) => {
             let said = String::from_utf8_lossy(&output.stderr);
             if output.status.success() {
-                written.map_err(BadReading::Run)?;
-                let table = String::from_utf8_lossy(&output.stdout);
-                Ok((TextRead::Read, parsed(&table, shrunk as f64)?))
+                Ok(Answer::Read {
+                    shrunk: shrunk as f64,
+                    said: String::from_utf8_lossy(&output.stdout).into_owned(),
+                })
             } else if said.contains("Failed loading language") {
-                Ok((TextRead::NoLanguage, Text::default()))
+                Ok(Answer::NoLanguage)
             } else {
-                Err(BadReading::Failed(said.trim().to_owned()))
+                Ok(Answer::Failed(said.trim().to_owned()))
             }
         }
     }
@@ -115,6 +154,18 @@ impl Line {
         let words: Vec<&str> = self.words.iter().map(|word| word.text.as_str()).collect();
         words.join(" ")
     }
+}
+
+/// `input` in memory, to read as a file.
+///
+/// Not a pipe: Tesseract ends without reading if it lacks the language, and
+/// drivers restore SIGPIPE (`sanei_thread.c`), so writing to it then would end
+/// this process.
+fn held(input: &[u8]) -> std::io::Result<File> {
+    let mut held = File::from(memfd_create("page", MemfdFlags::CLOEXEC)?);
+    held.write_all(input)?;
+    held.rewind()?;
+    Ok(held)
 }
 
 /// The page in gray for Tesseract, and how many of its pixels one there is.
@@ -183,6 +234,30 @@ fn parsed(table: &str, scale: f64) -> Result<Text, BadReading> {
     Ok(Text { lines })
 }
 
+/// The turn in Tesseract's report on a page, if it is sure enough of it.
+fn turned(report: &str) -> Result<Turns, BadReading> {
+    let unread = || BadReading::Unread(report.trim().to_owned());
+    let number = |label: &str| -> Result<f64, BadReading> {
+        report
+            .lines()
+            .find_map(|line| line.strip_prefix(label))
+            .and_then(|number| number.trim().parse().ok())
+            .ok_or_else(unread)
+    };
+    let degrees = number("Rotate:")?;
+    if number("Orientation confidence:")? < SURE_OF_TURN {
+        Ok(Turns::None)
+    } else {
+        match degrees as u32 {
+            0 => Ok(Turns::None),
+            90 => Ok(Turns::Right),
+            180 => Ok(Turns::Half),
+            270 => Ok(Turns::Left),
+            _ => Err(unread()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,6 +287,16 @@ mod tests {
         assert_eq!(text.plain(), "~|\nGas bill\n\nDue\n");
         // The speck before it is not a name.
         assert_eq!(text.first_line().as_deref(), Some("Gas bill"));
+    }
+
+    #[test]
+    fn a_page_turns_only_when_it_is_sure() {
+        let report = |sure: &str| {
+            format!("Page number: 0\nOrientation in degrees: 270\nRotate: 90\nOrientation confidence: {sure}\nScript: Latin\n")
+        };
+        assert_eq!(turned(&report("15.26")).expect("a report"), Turns::Right);
+        assert_eq!(turned(&report("0.40")).expect("a report"), Turns::None);
+        assert!(matches!(turned("Rotate: 90"), Err(BadReading::Unread(_))));
     }
 
     #[test]

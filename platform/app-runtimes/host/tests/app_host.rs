@@ -11,6 +11,7 @@ use domicile_config::AdBlocking;
 use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
 };
+use domicile_control::desk_keys::{AppKey, DeskKeys, ShellKey};
 use domicile_control::engine_flags::{EngineFlag, EngineFlags, FlagChoice};
 use domicile_control::extensions::{
     ExtensionSettings, InstalledExtension, SiteAccess, SiteAccessMode,
@@ -336,6 +337,25 @@ fn the_monitors_are_the_desktops() {
             "id": 19,
             "type": "monitors",
             "monitors": [{"names": ["drm-1", "DEL DELL U3219Q 2ZLS413"], "hdr": "unsupported", "mode": [1920, 1080]}],
+        })
+    );
+}
+
+#[test]
+fn every_shortcut_is_the_desktops() {
+    let host = a_host(FILES.clone());
+    assert_eq!(
+        host.answer(&json!({"id": 25, "type": "desk_keys"})),
+        json!({
+            "id": 25,
+            "type": "desk_keys",
+            "shell": [{
+                "mode": "default",
+                "chord": "Meta+l",
+                "action": "send-shell lock",
+                "description": "Lock the desktop.",
+            }],
+            "apps": [{"app": "Zoom", "chord": "Ctrl+Alt+m", "description": "Mute"}],
         })
     );
 }
@@ -868,6 +888,42 @@ fn a_linked_file_is_replaced_whole_and_its_link_and_mode_kept() {
 }
 
 #[test]
+fn a_missing_file_is_created_for_this_user_alone() {
+    let home = tempfile::tempdir().expect("a directory");
+    let file = home.path().join("domicile.json");
+
+    replace(&file, "new").expect("it is created");
+
+    assert_eq!(fs::read_to_string(&file).expect("the file"), "new");
+    let mode = fs::metadata(&file).expect("the file").permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    assert_eq!(
+        fs::read_dir(home.path()).expect("the directory").count(),
+        1,
+        "nothing is left beside it"
+    );
+}
+
+#[test]
+fn a_missing_file_a_link_leads_to_is_created_and_the_link_kept() {
+    let home = tempfile::tempdir().expect("a directory");
+    fs::create_dir(home.path().join("dotfiles")).expect("a directory");
+    let link = home.path().join("domicile.json");
+    symlink("dotfiles/domicile.json", &link).expect("a link");
+
+    replace(&link, "new").expect("it is created");
+
+    assert_eq!(
+        fs::read_link(&link).expect("still a link"),
+        Path::new("dotfiles/domicile.json")
+    );
+    assert_eq!(
+        fs::read_to_string(home.path().join("dotfiles/domicile.json")).expect("the file"),
+        "new"
+    );
+}
+
+#[test]
 fn a_file_in_a_directory_that_takes_no_new_file_is_still_written() {
     let home = tempfile::tempdir().expect("a directory");
     let file = home.path().join("domicile.json");
@@ -1114,6 +1170,19 @@ impl Fake {
                                 mode: [1920, 1080],
                             }],
                         },
+                        Request::DeskKeys => Response::DeskKeys(DeskKeys {
+                            shell: vec![ShellKey {
+                                mode: "default".to_string(),
+                                chord: "Meta+l".to_string(),
+                                action: "send-shell lock".to_string(),
+                                description: Some("Lock the desktop.".to_string()),
+                            }],
+                            apps: vec![AppKey {
+                                app: "Zoom".to_string(),
+                                chord: "Ctrl+Alt+m".to_string(),
+                                description: "Mute".to_string(),
+                            }],
+                        }),
                         Request::Agents => Response::Agents {
                             agents: domicile_protocol::KnownAgents {
                                 connected: vec![],

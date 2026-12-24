@@ -34,12 +34,23 @@ const BTN_LEFT: u32 = 0x110;
 /// whole desk from the shell's dialog. Returns the connection that holds it
 /// in, and its session.
 fn an_agent_let_in(compositor: &Compositor, chrome: &mut test_chrome::Chrome) -> (UnixStream, u32) {
+    let_in(compositor, chrome, false)
+}
+
+/// [`an_agent_let_in`], to drive pages over DevTools when `debugging`, as
+/// `domicile debug-pipe` asks.
+fn let_in(
+    compositor: &Compositor,
+    chrome: &mut test_chrome::Chrome,
+    debugging: bool,
+) -> (UnixStream, u32) {
     let mut held = UnixStream::connect(compositor.socket()).expect("the chrome socket is up");
     let asked = serde_json::to_string(&ChromeMessage::SystemRequest {
         id: 1,
         request: SystemRequest::Agent {
             agent: "Claude Code".to_string(),
             sign_in: None,
+            debugging,
         },
     })
     .unwrap();
@@ -2634,4 +2645,42 @@ fn a_window_an_agent_types_in_is_held_by_no_other_seat() {
         .map(|seat| seat.id.as_str())
         .collect();
     assert_eq!(holding, [format!("agent-{second}")]);
+}
+
+#[test]
+fn a_script_stops_when_the_config_turns_debugging_off() {
+    let compositor = Compositor::started_with(r#"{ "agents": { "debugging": true } }"#);
+    let mut chrome = compositor.chrome();
+    let (held, _) = let_in(&compositor, &mut chrome, true);
+
+    compositor.reconfigure(r#"{ "agents": { "debugging": false } }"#);
+
+    let mut said = String::new();
+    BufReader::new(held)
+        .read_line(&mut said)
+        .expect("the script hears it was stopped");
+    assert!(said.contains("system_end"), "{said}");
+}
+
+#[test]
+fn a_script_is_refused_without_debugging_in_the_config() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let _chrome = compositor.chrome();
+    let mut asking = UnixStream::connect(compositor.socket()).expect("the chrome socket is up");
+    let asked = serde_json::to_string(&ChromeMessage::SystemRequest {
+        id: 1,
+        request: SystemRequest::Agent {
+            agent: "Playwright".to_string(),
+            sign_in: None,
+            debugging: true,
+        },
+    })
+    .unwrap();
+    writeln!(asking, "{asked}").expect("the compositor reads the ask");
+
+    let mut said = String::new();
+    BufReader::new(asking)
+        .read_line(&mut said)
+        .expect("the script hears why");
+    assert!(said.contains("agents.debugging is off"), "{said}");
 }

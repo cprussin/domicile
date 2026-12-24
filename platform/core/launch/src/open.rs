@@ -6,8 +6,8 @@
 //! `domicile_xdg::shared_mime_info`), then an entry that declares one of
 //! them. See `domicile_xdg::mime_apps::default_handler`. A file nothing opens
 //! by its type that reads as text, such as a PEM key, opens as `text/plain`.
-//! `domicile://settings/<page>` and `domicile://history/` run Domicile's own
-//! apps; see `docs/architecture/APP-MODULES.md`.
+//! `domicile://settings/<page>`, `domicile://history/` and `domicile://scanner/`
+//! run Domicile's own apps; see `docs/architecture/APP-MODULES.md`.
 
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt as _;
@@ -23,7 +23,7 @@ use crate::address::{has_scheme, url_for};
 
 /// Domicile's own apps that have an address, `domicile://<name>/`, by their
 /// directory under `app-modules`.
-const OWN_APPS: [&str; 2] = ["history", "settings"];
+const OWN_APPS: [&str; 3] = ["history", "scanner", "settings"];
 
 /// What opening a target does.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,7 +39,7 @@ pub enum Opening {
 /// One of Domicile's own apps, named by its address.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnApp {
-    /// Its directory under `app-modules`: `settings` or `history`.
+    /// Its directory under `app-modules`: `history`, `scanner` or `settings`.
     pub name: &'static str,
     /// The page the address names, `privacy` in `domicile://settings/privacy`,
     /// which the app opens on as its `#<page>`.
@@ -191,7 +191,7 @@ pub fn claimable(target: &str) -> bool {
 
 /// The own app `target` is the address of, `domicile://<name>/<page>`, or
 /// `None` for any other target. A page the app cannot have is an error:
-/// Settings' are letters and `-`, and History has none.
+/// Settings' are letters and `-`, and the others have none.
 ///
 /// The scheme and name are not case-sensitive, and a query and fragment are
 /// dropped. Only the names in `OWN_APPS` have an address, so no address runs
@@ -203,7 +203,7 @@ pub fn own_app(target: &str) -> Result<Option<OwnApp>, OpenError> {
         .and_then(|rest| rest.strip_prefix("//"))
         .and_then(named_app)
         .map(|app| match app.page.as_deref() {
-            Some(page) if app.name == "history" || !is_page_name(page) => {
+            Some(page) if app.name != "settings" || !is_page_name(page) => {
                 Err(OpenError::NoSuchPage {
                     target: target.to_string(),
                 })

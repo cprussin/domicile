@@ -31,8 +31,9 @@ For shells, `domicile.seats` lists each agent's seat and the windows it holds, h
 - An agent that signs in, such as one on the web, goes by the name it signed in with and its site: "Claude (claude.ai)". Remember holds for that sign-in, so one you remembered before asks once more.
 - `domicile mcp` finds the desktop without `DOMICILE_SOCK`, so agent apps need no setup, and reconnects when the desktop restarts.
 - `domicile agent-pipe` sends `Input.synthesizeTapGesture` and `Input.synthesizeScrollGesture`, so an agent or a test can tap and swipe a page made for fingers.
+- `domicile debug-pipe` lets a script drive your browser windows over the DevTools Protocol, as Playwright does. `@domicile-desktop/playwright` drives native apps too, and has a test fixture. It's off until you set `agents.debugging` in the config, and it asks for full control first.
 
-[Agents](AGENTS.md) · [Writing a shell](WRITING-A-SHELL.md#agents-beside-the-user) · [Agent seats](architecture/AGENT-SEATS.md)
+[Agents](AGENTS.md) · [Scripting with Playwright](PLAYWRIGHT.md) · [Writing a shell](WRITING-A-SHELL.md#agents-beside-the-user) · [Agent seats](architecture/AGENT-SEATS.md)
 
 ### Privacy and ad blocking
 
@@ -95,6 +96,7 @@ Every pull request passes a security gate that refuses code using more than its 
 #### Shell building blocks
 
 - `FakeDesktop` is a desktop for your shell's tests in `domicile`'s own names, and it answers calls such as `apps.installed` with what the test says. [Tests](WRITING-A-SHELL.md#tests)
+- `domicile-speech` turns what the microphone hears into text on this computer, for dictation or a voice assistant of your own. [Speech to text](SPEECH.md)
 - A cast can leave the sound out: `casting(domicile).start(backend, target, mode, { silent: true })` sends the picture alone, for a room that hears the desk on its own speaker. [Casting to TVs](CASTING-TO-TVS.md#ux)
 - `engineCast(domicile.googleCast, mode)` takes the mode an extended desk casts at, such as 720p30 for a host that encodes in software. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
 - `domicile.apps` lists apps, what opens each file type, icons and the terminal, so shells no longer parse desktop entries or icon themes. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md)
@@ -127,7 +129,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - `domicile list-windows` prints the renderer process of browser and app windows, and a shell reads it as a browser window's `pid`. [Browser windows](SHELL-BROWSER-WINDOWS.md#basics)
 - `domicile focus-window <id>` focuses browser windows too. [`domicile focus-window`](CLI.md#domicile-focus-window---agent-session-id)
 - The control socket lists, sets and resets Chromium's flags (`engine_flags`, `set_engine_flag`, `reset_engine_flags`) and restarts the engine (`restart_engine`). [Settings](SETTINGS.md#flags)
-- `domicile open` accepts `domicile://settings/<page>`, `domicile://history` and `--app <module>#<fragment>`. [The domicile command](CLI.md)
+- `domicile open` accepts `domicile://settings/<page>`, `domicile://history`, `domicile://scanner` and `--app <module>#<fragment>`. [The domicile command](CLI.md)
 - A display profile can name a virtual monitor (`virtual-<n>`) to place it, so a headless desk is laid out like real monitors, and `domicile configure-display` works there. [Profiles](DISPLAYS.md#profiles)
 - `idle.ignore_pointer_motion` keeps a drifting mouse from holding the desktop awake. [`idle`](SHELL-CONFIG.md#idle)
 - On Nix, `lib.withoutElectron` installs an Electron app without its bundled Electron, which Domicile never runs, halving VSCodium's size. [Electron apps](architecture/ELECTRON-APPS.md#running-an-app)
@@ -149,6 +151,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - `@domicile-desktop/manganese-host` is gone: its helpers are in `@domicile-desktop/sdk-react`. [`@domicile-desktop/sdk-react`](/platform/sdk/react/README.md)
 - `PortalDialogs` takes `dialogs` to replace individual dialogs, and `usePortalRequests` now takes the desktop as an argument. [Choosing dialogs](PORTALS.md#choosing-dialogs)
 - Shells using the component library's preset or manganese's Panda config need Panda CSS 2. [Shell packaging](SHELL-PACKAGING.md#panda-with-manganeses-tokens)
+- A shell Domicile builds no longer compiles Stylus, or Sass with the `sass` package: use `sass-embedded` or `less`. [Shell packaging](SHELL-PACKAGING.md)
 - `close-window`, `kill-window`, `accessibility` and `accessibility-act` take `--window <id>` instead of a positional argument, and MCP `close_window` takes `window`. An agent's `send_shell` now refuses commands that act on the whole desk, except those your shell marks `agent: true`. [The domicile command](CLI.md#a-window-by-its-id-or-the-focus)
 - The engine now handles extensions' keyboard shortcuts; reserve your shell's with `extensions.reserveKeys()`. [Commands](SHELL-EXTENSIONS.md#commands)
 - `domicile.extensions.setEnabled` is gone: use `domicile.browser.setExtensionEnabled(profile, id, on)`. [Settings](SETTINGS.md#temporary-changes)
@@ -170,6 +173,8 @@ Every pull request passes a security gate that refuses code using more than its 
 - A cast that extends the desk onto a Google Cast TV keeps running: the SDK answers the second ScreenCast request Chrome's mirroring makes, whose refusal ended every such cast two seconds in. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
 - Screen capture works from the first login: OBS and other apps that ask for a cursor mode no longer get "Unavailable cursor mode" when the portal frontend started before the desktop. [Portals](PORTALS.md#key-decisions)
 - On a desktop that composites on the CPU, windows in XRGB, such as Qt apps and software-rendered GL, show their real colors instead of red and blue swapped. [Window compositing](architecture/WINDOW-COMPOSITING.md#wl_shm-clients-on-the-cpu)
+- A shell or config module that doesn't build says why, with the file and line. A config module that exports `shell` instead of `Shell` is refused; the export was ignored.
+- A shell's error with a stack trace reaches `domicile logs`; it was dropped. [Logging](LOGGING.md)
 - An `async` `Shell` that fails says why on the screen instead of leaving it blank, and `on("typo", …)` names the events there are. [Writing a shell](WRITING-A-SHELL.md#the-connection)
 - Your editor shows docs for every call on `domicile`; `apps`, `files` and some of `windows` and `session` had none. [The SDK](/platform/sdk/core/README.md)
 - The SDK's packages load in Node and type-check under TypeScript's `nodenext`, so Vite and Vitest work there, not only under Bun. [Packaging a shell](SHELL-PACKAGING.md#bundling)

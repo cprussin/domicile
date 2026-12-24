@@ -16,6 +16,7 @@ import { FindBar } from "@domicile-desktop/manganese-browser/FindBar";
 import { LinkTarget } from "@domicile-desktop/manganese-browser/LinkTarget";
 import { mediaDeviceChoiceFor } from "@domicile-desktop/manganese-browser/media-devices";
 import { PageMenu } from "@domicile-desktop/manganese-browser/PageMenu";
+import { PagePicker } from "@domicile-desktop/manganese-browser/PagePicker";
 import { PagePopup } from "@domicile-desktop/manganese-browser/PagePopup";
 import { PageProblem } from "@domicile-desktop/manganese-browser/PageProblem";
 import { PageTooltip } from "@domicile-desktop/manganese-browser/PageTooltip";
@@ -78,6 +79,7 @@ import {
 } from "@domicile-desktop/sdk/app-menu";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import { logger } from "@domicile-desktop/sdk/logger";
+import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
 import {
   WEBVIEW_DIALOG_EVENT,
   WEBVIEW_FOCUS_REQUEST_EVENT,
@@ -221,6 +223,13 @@ type Props = {
    * {@link WEBVIEW_GUEST_FOCUS_EVENT}.
    */
   onReach: () => void;
+  /** Ctrl+Shift+A: pick one of the open pages, as in Chrome's tab search. */
+  onSearchPages: () => void;
+  /**
+   * How many times `browser pick` has run, when this window was the last it
+   * ran on. A new count turns the pick mode on or off.
+   */
+  pickAsk?: number | undefined;
   /**
    * The `chrome.windows` id for an extension popup window, or `undefined` for
    * a normal browser window. Popup windows have no address bar, as in Chrome.
@@ -300,6 +309,8 @@ export const BrowserWindow = ({
   onMotionEnded,
   onPageFullscreen,
   onReach,
+  onSearchPages,
+  pickAsk,
   popupWindow,
   rect,
   resizing,
@@ -455,7 +466,24 @@ export const BrowserWindow = ({
   // draws over the blank page; and its first answer, to focus.
   const problem = usePageProblem(view);
   const [problemBox, setProblemBox] = useState<HTMLElement | null>(null);
-  // What the page waits on, which takes the keyboard while it is open.
+  // Whether the user is picking elements of the page, and the note they write
+  // about them.
+  const [picking, setPicking] = useState(false);
+  const [pickNote, setPickNote] = useState<HTMLElement | null>(null);
+  // Where the user asked to hide something, which picking then starts from.
+  const [hideAt, setHideAt] = useState<{ x: number; y: number } | undefined>(
+    undefined,
+  );
+  const [ranPick, setRanPick] = useState(pickAsk);
+  if (pickAsk !== ranPick) {
+    setRanPick(pickAsk);
+    if (pickAsk !== undefined) {
+      setPicking(!picking);
+      setHideAt(undefined);
+    }
+  }
+  // What the page waits on, which takes the keyboard while it is open. So does
+  // the pick mode's note.
   const waiting =
     pickerBox ??
     appBoxButton ??
@@ -465,7 +493,8 @@ export const BrowserWindow = ({
     identityBox ??
     appAskBox ??
     pagePickerBox ??
-    problemBox;
+    problemBox ??
+    pickNote;
 
   // Focuses an element in this window without reporting it as a user reach.
   // All programmatic focus here must go through this.
@@ -614,12 +643,21 @@ export const BrowserWindow = ({
             view.inspect();
             break;
           }
+          case BrowserCommand.Pick: {
+            setPicking((on) => !on);
+            setHideAt(undefined);
+            break;
+          }
           case BrowserCommand.Print: {
             view.print();
             break;
           }
           case BrowserCommand.Reload: {
             view.reload();
+            break;
+          }
+          case BrowserCommand.SearchPages: {
+            onSearchPages();
             break;
           }
           case BrowserCommand.ZoomIn: {
@@ -640,7 +678,7 @@ export const BrowserWindow = ({
         }
       }
     },
-    [addressBox, findBox, focusOwn, showPopup, view],
+    [addressBox, findBox, focusOwn, onSearchPages, showPopup, view],
   );
 
   // An Electron app's menu bar, the menu open on it, and whether Alt showed a
@@ -851,6 +889,26 @@ export const BrowserWindow = ({
     setFinding(false);
   };
 
+  const stopPicking = useCallback(() => {
+    setPicking(false);
+    setHideAt(undefined);
+  }, []);
+
+  /** The page as it draws, for the pick mode to number. */
+  const pictureOfPage = async (): Promise<string> => {
+    const picture = await domicile.capture.preview(
+      PreviewedWindow.Browser(window),
+    );
+    return picture.match({
+      Err: (error) => {
+        throw new Error("browser window: the page can't be pictured", {
+          cause: error,
+        });
+      },
+      Ok: (png) => png,
+    });
+  };
+
   const navigate = (url: string) => {
     withView((loaded) => {
       // The attribute works without engine support; on a browser without
@@ -1001,6 +1059,13 @@ export const BrowserWindow = ({
             onShowAllHistory={() => {
               domicile.processes.launch(["domicile-history"]);
             }}
+            onShowHidden={() => {
+              withView((loaded) => {
+                for (const { selector } of privacy?.hidden ?? []) {
+                  loaded.showElement(selector);
+                }
+              });
+            }}
             onStop={drive((loaded) => {
               loaded.stop();
             })}
@@ -1149,6 +1214,25 @@ export const BrowserWindow = ({
           )}
           <LinkTarget view={view} />
           <PageTooltip view={view} />
+          <PagePicker
+            address={address}
+            hideAt={hideAt}
+            isPrivate={isPrivate}
+            listedAs={() =>
+              domicile.browser.windows?.find(({ id }) => id === window)
+                ?.toplevelId
+            }
+            onStop={stopPicking}
+            picking={picking}
+            picture={pictureOfPage}
+            ref={setPickNote}
+            site={
+              privacy === undefined || privacy.mode === "off"
+                ? undefined
+                : privacy.site
+            }
+            view={view}
+          />
           <PagePopup
             closesAfter={ZOOM_POPUP_MS}
             cue={popupCue}
@@ -1188,11 +1272,16 @@ export const BrowserWindow = ({
               items={pageMenuFor(menu.context, {
                 canGoBack,
                 canGoForward,
+                canHide: privacy !== undefined && privacy.mode !== "off",
                 zoom,
               })}
               onChoose={(item) => {
                 choosePageCommand(item, menu.context, {
                   browse: run,
+                  hideAt: (at) => {
+                    setHideAt(at);
+                    setPicking(true);
+                  },
                   openWindow,
                 });
               }}

@@ -16,9 +16,10 @@ use std::time::Duration;
 use domicile_host::system::DisplayPower;
 use domicile_protocol::{
     AgentReach, ChromeMessage, ConfigOverride, DeskRect, DeskShot, DesktopStatus, DisplayChange,
-    EmulatedInput, HostMessage, KnownAgents, ListedDisplay, ListedInput, ListedWindow, LogLevels,
-    MonitorInfo, ScriptedRecording, ShellBinding, ShellCommandHelp, SystemError, SystemErrorKind,
-    SystemEvent, SystemReply, SystemRequest, Theme, WatchTopic, WindowAct,
+    EmulatedInput, GlobalShortcut, HostMessage, KnownAgents, ListedDisplay, ListedInput,
+    ListedWindow, LogLevels, MonitorInfo, ScriptedRecording, ShellBinding, ShellCommandHelp,
+    SystemError, SystemErrorKind, SystemEvent, SystemReply, SystemRequest, Theme, WatchTopic,
+    WindowAct,
 };
 
 use crate::cli::MonitorMode;
@@ -580,6 +581,22 @@ pub fn shell_bindings(
     }
 }
 
+/// Asks the compositor at `socket` which shortcuts applications hold through
+/// the GlobalShortcuts portal.
+pub fn global_shortcuts(
+    socket: &Path,
+    patience: Option<Duration>,
+) -> Result<Vec<GlobalShortcut>, CompositorError> {
+    let said = exchanged(socket, &[ChromeMessage::WhichGlobalShortcuts], patience)?;
+    match serde_json::from_str::<HostMessage>(&said) {
+        Ok(HostMessage::GlobalShortcutList { shortcuts }) => Ok(shortcuts),
+        _ => Err(CompositorError::Unreadable {
+            path: socket.display().to_string(),
+            said,
+        }),
+    }
+}
+
 /// Asks the compositor at `socket` for the agents let in now and those
 /// remembered.
 pub fn agents(socket: &Path, patience: Option<Duration>) -> Result<KnownAgents, CompositorError> {
@@ -802,16 +819,19 @@ impl HeldAgent {
 /// Asks the compositor at `socket` to let agent `agent` in, by `sign_in` if it
 /// signed in, which asks the user, and holds it until [`HeldAgent::give_back`]
 /// or the drop. `patience` covers the user deciding.
-/// [`CompositorError::Refused`] is the user's refusal alone.
+/// [`CompositorError::Refused`] is the user's refusal alone,
+/// or for a `debugging` script, the config's too.
 pub fn agent(
     socket: &Path,
     agent: &str,
     sign_in: Option<String>,
+    debugging: bool,
     patience: Option<Duration>,
 ) -> Result<HeldAgent, CompositorError> {
     let request = SystemRequest::Agent {
         agent: agent.to_owned(),
         sign_in,
+        debugging,
     };
     let stream = connected(socket, patience)?;
     sent(

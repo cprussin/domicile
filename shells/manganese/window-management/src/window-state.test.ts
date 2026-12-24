@@ -3315,6 +3315,33 @@ describe("the clipboard panel", () => {
   });
 });
 
+describe("the windows focused lately", () => {
+  it("come most recent first, across workspaces", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.AppAppeared("mail", "mail"),
+      WindowAction.WorkspaceSelected("1"),
+      WindowAction.WindowSelected(APP("kitty")),
+    );
+
+    expect(state.recent).toStrictEqual([
+      APP("kitty"),
+      APP("editor"),
+      APP("mail"),
+    ]);
+  });
+
+  it("forget one that closed", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.AppClosed("editor"),
+    );
+
+    expect(state.recent).toStrictEqual([APP("kitty")]);
+  });
+});
+
 describe("the launcher", () => {
   it("is shut on a desktop nobody has opened it on", () => {
     expect(NO_WINDOWS.launcherOpen).toBe(false);
@@ -3329,6 +3356,46 @@ describe("the launcher", () => {
     expect(reduce(opened, WindowAction.LauncherToggled()).launcherOpen).toBe(
       false,
     );
+  });
+
+  it("starts with the line it was opened with, and none the next time", () => {
+    const opened = reduce(NO_WINDOWS, WindowAction.LauncherToggled("!t "));
+    expect(opened.launcherLine).toBe("!t ");
+
+    // Kept while it closes, so its box doesn't change as it goes.
+    const closed = reduce(opened, WindowAction.LauncherToggled());
+    expect(closed.launcherLine).toBe("!t ");
+
+    expect(reduce(closed, WindowAction.LauncherToggled()).launcherLine).toBe(
+      "",
+    );
+  });
+
+  it("starts empty from a tab strip's new-tab button", () => {
+    const state = reduce(
+      desktop("kitty"),
+      WindowAction.LauncherToggled("!t "),
+      WindowAction.LauncherDismissed(),
+      WindowAction.NewTabPressed(APP("kitty")),
+    );
+
+    expect(state.launcherLine).toBe("");
+  });
+
+  it("goes to the window picked in it, on its workspace, as a press", () => {
+    const away = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WorkspaceSelected("2"),
+    );
+
+    const picked = reduce(
+      away,
+      WindowAction.LauncherWindowPicked(APP("kitty")),
+    );
+
+    expect(currentHere(picked)).toBe("1");
+    expect(activeIdOf(picked)).toBe(APP("kitty"));
+    expect(picked.pressed).toBe(away.pressed + 1);
   });
 
   it("opens from a tab strip's new-tab button, on the strip's open tab", () => {
@@ -4065,6 +4132,39 @@ describe("a command on a named window", () => {
         windowActedOn(APP("kitty"), WindowAction.WorkspaceSelected("2")),
       ),
     ).toBe(before);
+  });
+});
+
+describe("`browser pick`", () => {
+  const pages = reduce(
+    NO_WINDOWS,
+    WindowAction.BrowserWindowsListed([
+      listed("1", "https://example.com/"),
+      listed("2", "https://example.org/"),
+    ]),
+    WindowAction.WindowSelected(BROWSER("1")),
+  );
+
+  it("asks the focused browser window, anew each time", () => {
+    const once = reduce(pages, WindowAction.PagePickToggled());
+    const twice = reduce(once, WindowAction.PagePickToggled());
+
+    expect(once.pickAsk?.id).toBe(BROWSER("1"));
+    expect(twice.pickAsk?.id).toBe(BROWSER("1"));
+    expect(twice.pickAsk?.count).not.toBe(once.pickAsk?.count);
+  });
+
+  it("asks the window it names", () => {
+    expect(
+      reduce(pages, windowActedOn(BROWSER("2"), WindowAction.PagePickToggled()))
+        .pickAsk?.id,
+    ).toBe(BROWSER("2"));
+  });
+
+  it("does nothing on a native window", () => {
+    expect(
+      reduce(desktop("kitty"), WindowAction.PagePickToggled()).pickAsk,
+    ).toBeUndefined();
   });
 });
 

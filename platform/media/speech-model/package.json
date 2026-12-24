@@ -1,0 +1,27 @@
+{
+  "description": "Downloads the speech model dictation runs",
+  "engines": {
+    "bun": ">=1.4.2"
+  },
+  "license": "MIT",
+  "name": "@domicile-desktop/speech-model",
+  "policy": {
+    "endpoints": {
+      "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/resolve/84b478d541cdbf0c296a7ab5f1e20a6f8f998114": {
+        "kind": "fetched",
+        "why": "The speech model, at one pinned commit, once the user asks for it. Hugging Face redirects to its own file servers. Each file's SHA-256 is checked. It carries nothing about the user."
+      }
+    },
+    "layer": "platform",
+    "programs": {
+      "curl": {
+        "files": {
+          "src/curl.rs": 1
+        },
+        "why": "Downloads the speech model's four files from Hugging Face, at one pinned commit, over HTTPS only. Each is checked against its SHA-256 before it is used."
+      }
+    }
+  },
+  "private": true,
+  "version": "0.0.0"
+}

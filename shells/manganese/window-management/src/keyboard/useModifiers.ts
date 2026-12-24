@@ -12,8 +12,11 @@ export type Modifiers = {
   shift: boolean;
 };
 
+/** Which modifiers are down. */
+type Down = Modifiers & { alt: boolean; ctrl: boolean };
+
 /** No modifiers held. */
-const NONE: Modifiers = { meta: false, shift: false };
+const NONE: Down = { alt: false, ctrl: false, meta: false, shift: false };
 
 /**
  * Held modifiers, and whether their Shift is spent.
@@ -21,7 +24,7 @@ const NONE: Modifiers = { meta: false, shift: false };
  * One state value so `spent` always refers to the Shift in `down`.
  */
 type Held = {
-  down: Modifiers;
+  down: Down;
   /**
    * Whether the Shift in `down` was part of a chord the desktop handled.
    *
@@ -36,6 +39,8 @@ const NOTHING_HELD: Held = { down: NONE, spent: false };
 
 type HeldModifiers = {
   modifiers: Modifiers;
+  /** Whether any modifier is down, a spent Shift too. */
+  anyHeld: boolean;
   /** Mark the held Shift as used by a chord the desktop handled. */
   spendShift: () => void;
 };
@@ -61,7 +66,7 @@ export const useModifiers = (
 
   // Keep the same object when nothing changed, to avoid a re-render per
   // keystroke.
-  const settle = useCallback((next: Modifiers) => {
+  const settle = useCallback((next: Down) => {
     setHeld((last) =>
       same(last.down, next)
         ? last
@@ -78,7 +83,7 @@ export const useModifiers = (
 
   useEffect(() => {
     const follow = (event: KeyboardEvent) => {
-      settle({ meta: metaHeld(event), shift: event.shiftKey });
+      settle(afterKey(event));
     };
     document.addEventListener("keydown", follow);
     document.addEventListener("keyup", follow);
@@ -97,7 +102,7 @@ export const useModifiers = (
       settle(NONE);
     };
     const pointed = (event: PointerEvent) => {
-      settle({ meta: event.metaKey, shift: event.shiftKey });
+      settle(heldAt(event));
     };
     window.addEventListener("blur", released);
     document.addEventListener("pointermove", pointed, { capture: true });
@@ -113,35 +118,67 @@ export const useModifiers = (
     const { keyboard } = domicile;
     return keyboard.on("modifierschange", () => {
       if (guestHasKeyboard()) {
-        settle({
-          meta: keyboard.modifiers?.meta === true,
-          shift: keyboard.modifiers?.shift === true,
-        });
+        settle(keyboard.modifiers ?? NONE);
       }
     });
   }, [domicile, settle]);
 
   return useMemo(
     () => ({
-      modifiers: { ...held.down, shift: held.down.shift && !held.spent },
+      anyHeld:
+        held.down.alt || held.down.ctrl || held.down.meta || held.down.shift,
+      modifiers: {
+        meta: held.down.meta,
+        shift: held.down.shift && !held.spent,
+      },
       spendShift,
     }),
     [held, spendShift],
   );
 };
 
+/** The modifiers `event` says are down. */
+const heldAt = (event: KeyboardEvent | PointerEvent): Down => ({
+  alt: event.altKey,
+  ctrl: event.ctrlKey,
+  meta: event.metaKey,
+  shift: event.shiftKey,
+});
+
 /**
- * Whether Meta is down after this event.
+ * The modifiers down after `event`.
  *
- * Uses the event type when Meta itself changed, because Chromium on Wayland
- * reports a Meta release with `metaKey` still set.
+ * Uses the event type for the modifier that changed, because Chromium on
+ * Wayland reports a release with its flag still set.
  */
-const metaHeld = (event: KeyboardEvent): boolean =>
-  event.key === "Meta" ? event.type === "keydown" : event.metaKey;
+const afterKey = (event: KeyboardEvent): Down => {
+  const held = heldAt(event);
+  const down = event.type === "keydown";
+  switch (event.key) {
+    case "Alt": {
+      return { ...held, alt: down };
+    }
+    case "Control": {
+      return { ...held, ctrl: down };
+    }
+    case "Meta": {
+      return { ...held, meta: down };
+    }
+    case "Shift": {
+      return { ...held, shift: down };
+    }
+    default: {
+      return held;
+    }
+  }
+};
 
 /** Whether two modifier states are equal. */
-const same = (held: Modifiers, next: Modifiers): boolean =>
-  held.meta === next.meta && held.shift === next.shift;
+const same = (held: Down, next: Down): boolean =>
+  held.alt === next.alt &&
+  held.ctrl === next.ctrl &&
+  held.meta === next.meta &&
+  held.shift === next.shift;
 
 /**
  * Whether a browser window's page has the keyboard, i.e. its `<webview>` is

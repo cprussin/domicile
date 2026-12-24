@@ -97,6 +97,17 @@ pub struct Arguments {
     /// enters, as Chromium does, and traced.
     pub take_drag: Option<String>,
 
+    /// Whether to keep a dropped offer instead of finishing with it, and read
+    /// it again when the next drag enters.
+    pub keep_drops: bool,
+
+    /// The text a press or a touch starts dragging out of the window.
+    pub drag_out: Option<String>,
+
+    /// Whether to start that drag when a drag or the pointer enters instead,
+    /// guessing the serial of a press or touch that another window holds.
+    pub drag_out_when_entered: bool,
+
     /// Whether to open a popup over the window once it is up.
     ///
     /// See [`crate::window::POPUP`] for its placement and color.
@@ -391,6 +402,9 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
     let mut tray = None;
     let mut paste = None;
     let mut take_drag = None;
+    let mut keep_drops = None;
+    let mut drag_out = None;
+    let mut drag_out_when_entered = None;
     let mut popup = None;
     let mut popup_grab = None;
     let mut repositioned_popup = None;
@@ -503,6 +517,15 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
             }
             "--take-drag" => {
                 take(&mut take_drag, &flag, value(&mut args, &flag)?)?;
+            }
+            "--keep-drops" => {
+                take(&mut keep_drops, &flag, true)?;
+            }
+            "--drag-out" => {
+                take(&mut drag_out, &flag, value(&mut args, &flag)?)?;
+            }
+            "--drag-out-when-entered" => {
+                take(&mut drag_out_when_entered, &flag, true)?;
             }
             "--popup" => {
                 take(&mut popup, &flag, true)?;
@@ -633,6 +656,9 @@ pub fn arguments(args: impl IntoIterator<Item = OsString>) -> Result<Arguments, 
         tray: tray.unwrap_or(false),
         paste: paste.unwrap_or(false),
         take_drag,
+        keep_drops: keep_drops.unwrap_or_default(),
+        drag_out,
+        drag_out_when_entered: drag_out_when_entered.unwrap_or_default(),
         popup: popup.unwrap_or(false)
             || popup_grab.unwrap_or(false)
             || repositioned_popup.unwrap_or(false),

@@ -2,7 +2,7 @@ import { describe, expect, it, mock } from "bun:test";
 import { loadEmittedStylesheet } from "@domicile-desktop/test-support/emitted-stylesheet";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useMemo } from "react";
+import { createRef, useMemo } from "react";
 import { flushSync } from "react-dom";
 
 import { springTransition } from "../__test__/spring-transition";
@@ -243,6 +243,19 @@ describe(ModalDialog, () => {
       await user.click(screen.getByRole("button", { name: "Close" }));
       expect(onOpenChange).toHaveBeenCalled();
       expect(onOpenChange.mock.calls[0]?.[0]).toBe(false);
+    });
+
+    it("focuses what it is told to on opening", async () => {
+      const page = createRef<HTMLDivElement>();
+      render(
+        <ModalDialog initialFocus={page} open title="Settings">
+          <Button>First</Button>
+          <div data-testid="page" ref={page} tabIndex={-1} />
+        </ModalDialog>,
+      );
+      await waitFor(() => {
+        expect(screen.getByTestId("page")).toHaveFocus();
+      });
     });
 
     it("leaves focus where closing put it when told not to return it", async () => {

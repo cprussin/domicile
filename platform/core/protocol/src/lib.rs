@@ -570,6 +570,11 @@ pub enum ChromeMessage {
     /// `domicile list-bindings`.
     WhichShellBindings,
 
+    /// Report the shortcuts applications hold through the GlobalShortcuts
+    /// portal. Answered with [`HostMessage::GlobalShortcutList`] on this
+    /// connection only. Asked for Settings' list of every shortcut.
+    WhichGlobalShortcuts,
+
     /// Report the keyboards, pointers and touch devices the engine reads.
     /// Answered with [`HostMessage::InputList`] on this connection only. Sent
     /// by `domicile list-inputs`.
@@ -1150,6 +1155,10 @@ pub enum HostMessage {
     /// only: each listening page's bindings, in the order the pages started
     /// listening.
     ShellBindingList { bindings: Vec<ShellBinding> },
+
+    /// Answers [`ChromeMessage::WhichGlobalShortcuts`] on the asking
+    /// connection only: every shortcut with a chord, by application.
+    GlobalShortcutList { shortcuts: Vec<GlobalShortcut> },
 
     /// Answers [`ChromeMessage::WhichInputs`] on the asking connection only,
     /// in the order the engine found the devices.
@@ -2275,6 +2284,17 @@ pub struct BoundShortcut {
     pub chord: String,
 }
 
+/// A shortcut an application holds, as [`HostMessage::GlobalShortcutList`]
+/// lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct GlobalShortcut {
+    pub app_id: String,
+    /// What the application says it does, or its id when it says nothing.
+    pub description: String,
+    /// In the shell's chord syntax; see `docs/architecture/KEYBINDINGS.md`.
+    pub chord: String,
+}
+
 /// A screen cast source picker's choices.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ScreenCastDialog {
@@ -3099,7 +3119,9 @@ pub enum SystemRequest {
     /// or does not answer within a minute. Listed as a
     /// [`CapturingKind::Agent`] until [`SystemRequest::Unwatch`] or the
     /// caller going away. When the shell stops it, ends with
-    /// [`SystemEnd::Stopped`]. `domicile agent` sends this.
+    /// [`SystemEnd::Stopped`]. `domicile agent` sends this. With `debugging`
+    /// it is for a script `domicile debug-pipe` serves: refused while the
+    /// config's `agents.debugging` is off, and stopped when it turns off.
     ///
     /// `sign_in` names the one sign-in an agent that signs in comes by. Such
     /// an agent is remembered by it as well as by name, so another that signs
@@ -3109,6 +3131,8 @@ pub enum SystemRequest {
         agent: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sign_in: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        debugging: bool,
     },
     /// Note that the agent this id let in did `said`, for the shell to list.
     /// No reply.

@@ -245,8 +245,14 @@ impl From<&str> for AskingAgent {
 pub trait Agents: Send + Sync {
     /// Asks the user whether `agent` may see and use the desk, unless
     /// it is remembered, and lists it while it may. Blocks while the user
-    /// decides. See [`SystemRequest::Agent`].
-    fn let_in(&self, agent: AskingAgent, told: AgentTold) -> Result<LetIn, SystemError>;
+    /// decides. `debugging` lets it in to drive pages over DevTools. See
+    /// [`SystemRequest::Agent`].
+    fn let_in(
+        &self,
+        agent: AskingAgent,
+        debugging: bool,
+        told: AgentTold,
+    ) -> Result<LetIn, SystemError>;
     /// The agents let in now and those remembered. See
     /// [`SystemRequest::Agents`].
     fn known(&self) -> KnownAgents;
@@ -1511,12 +1517,17 @@ impl System {
                 (self.tell)(HostMessage::SystemReply { id, reply });
                 Handled::Done
             }
-            SystemRequest::Agent { agent, sign_in } => self.letting_in(
+            SystemRequest::Agent {
+                agent,
+                sign_in,
+                debugging,
+            } => self.letting_in(
                 id,
                 AskingAgent {
                     name: agent,
                     sign_in,
                 },
+                debugging,
             ),
             SystemRequest::Agents => {
                 let reply = match &self.agents {
@@ -1905,7 +1916,7 @@ impl System {
 
     /// Ask the user to let agent `agent` in, on a thread, and hold it under
     /// `id` while it is in.
-    fn letting_in(&self, id: u32, agent: AskingAgent) -> Handled {
+    fn letting_in(&self, id: u32, agent: AskingAgent, debugging: bool) -> Handled {
         let fail = |message: String, kind| {
             (self.tell)(HostMessage::SystemReply {
                 id,
@@ -1964,6 +1975,7 @@ impl System {
             };
             let let_in = match agents.let_in(
                 agent,
+                debugging,
                 AgentTold {
                     stopped: stop,
                     changed,

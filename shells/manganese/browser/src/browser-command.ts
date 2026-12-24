@@ -11,8 +11,11 @@ export enum BrowserCommand {
   FocusAddress = "FocusAddress",
   Forward = "Forward",
   Inspect = "Inspect",
+  /** Turns the pick mode on or off. See `PagePicker`. */
+  Pick = "Pick",
   Print = "Print",
   Reload = "Reload",
+  SearchPages = "SearchPages",
   ZoomIn = "ZoomIn",
   ZoomOut = "ZoomOut",
   ZoomReset = "ZoomReset",
@@ -28,6 +31,8 @@ export const BROWSER_KEYS: readonly string[] = [
   "Alt+D",
   "Alt+Left",
   "Alt+Right",
+  "Ctrl+Shift+A",
+  "Ctrl+Shift+C",
   "Ctrl+F",
   "Ctrl+Shift+F",
   "Ctrl+Shift+I",
@@ -78,8 +83,8 @@ const altCommandFor = (key: string): BrowserCommand | undefined => {
 };
 
 /**
- * The Ctrl command for a case-folded key. Inspect and Print need Shift,
- * Ctrl+L needs it released, and the rest ignore it, as Chrome accepts both
+ * The Ctrl command for a case-folded key. Inspect, Pick, Print and SearchPages
+ * need Shift, Ctrl+L needs it released, and the rest ignore it, as Chrome accepts both
  * `=` and `+`, Ctrl+R and Ctrl+Shift+R.
  */
 const ctrlCommandFor = (
@@ -87,6 +92,15 @@ const ctrlCommandFor = (
   shiftKey: boolean,
 ): BrowserCommand | undefined => {
   switch (key) {
+    // Chrome's tab search. Ctrl+A alone selects all.
+    case "a": {
+      return shiftKey ? BrowserCommand.SearchPages : undefined;
+    }
+    // Shift too: Ctrl+C alone is the page's copy. Chrome's Ctrl+Shift+C picks
+    // an element in DevTools.
+    case "c": {
+      return shiftKey ? BrowserCommand.Pick : undefined;
+    }
     case "f": {
       return BrowserCommand.Find;
     }

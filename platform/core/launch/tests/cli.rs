@@ -1117,6 +1117,7 @@ fn every_command_in_the_help_parses_as_a_verb() {
         "key",
         "type",
         "agent-pipe",
+        "debug-pipe",
         "devtools",
         "accessibility",
         "accessibility-act",
@@ -2109,13 +2110,15 @@ fn accessibility_reads_a_windows_tree_and_acts_on_its_elements() {
         Ok(Invocation::Accessibility {
             window: Some("kD3m".to_string()),
             agent: None,
+            json: false,
         })
     );
     assert_eq!(
-        run(&["accessibility", "--agent", "3"]),
+        run(&["accessibility", "--agent", "3", "--json"]),
         Ok(Invocation::Accessibility {
             window: None,
             agent: Some(3),
+            json: true,
         })
     );
     let act = |act| {
@@ -2196,6 +2199,34 @@ fn agent_takes_one_name() {
         &["agent", "a", "b"],
         &["agent", "--sign-in"],
         &["agent", "--sign-in", "5f1a"],
+    ] {
+        assert!(
+            matches!(run(refused), Err(CliError::NotOne { .. })),
+            "{refused:?}"
+        );
+    }
+}
+
+#[test]
+fn debug_pipe_takes_one_name_and_maybe_the_shell() {
+    assert_eq!(
+        run(&["debug-pipe", "Playwright"]),
+        Ok(Invocation::DebugPipe {
+            name: "Playwright".to_string(),
+            shell: false,
+        })
+    );
+    assert_eq!(
+        run(&["debug-pipe", "--shell", "Playwright"]),
+        Ok(Invocation::DebugPipe {
+            name: "Playwright".to_string(),
+            shell: true,
+        })
+    );
+    for refused in [
+        &["debug-pipe"][..],
+        &["debug-pipe", "--shell"],
+        &["debug-pipe", "a", "b"],
     ] {
         assert!(
             matches!(run(refused), Err(CliError::NotOne { .. })),

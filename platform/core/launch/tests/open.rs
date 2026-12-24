@@ -529,7 +529,7 @@ mod own_apps {
     use super::*;
 
     #[test]
-    fn settings_and_history_have_addresses() {
+    fn domiciles_apps_have_addresses() {
         assert_eq!(
             own_app("domicile://settings/privacy"),
             Ok(Some(OwnApp {
@@ -555,6 +555,13 @@ mod own_apps {
             own_app("domicile://history/"),
             Ok(Some(OwnApp {
                 name: "history",
+                page: None
+            }))
+        );
+        assert_eq!(
+            own_app("domicile://scanner"),
+            Ok(Some(OwnApp {
+                name: "scanner",
                 page: None
             }))
         );
@@ -597,6 +604,7 @@ mod own_apps {
             "domicile://settings/%70rivacy",
             "domicile://settings/privacy/more",
             "domicile://history/yesterday",
+            "domicile://scanner/receipt",
         ] {
             assert_eq!(
                 own_app(target),

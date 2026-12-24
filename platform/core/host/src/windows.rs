@@ -696,6 +696,7 @@ impl Windows {
             | ChromeMessage::WhichStatus
             | ChromeMessage::WhichShellCommands
             | ChromeMessage::WhichShellBindings
+            | ChromeMessage::WhichGlobalShortcuts
             | ChromeMessage::WhichInputs
             | ChromeMessage::WhichIdleTime
             | ChromeMessage::Watch { .. }

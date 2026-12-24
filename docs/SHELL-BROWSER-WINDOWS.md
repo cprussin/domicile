@@ -628,7 +628,7 @@ Bind browser keys yourself:
   Chrome's Ctrl+Shift+P does. A page's `window.print()` uses the same dialog.
   There is no Print Preview.
 - Manganese's `BrowserWindow.tsx` binds Chrome's default keys, including
-  Ctrl+F, Ctrl+Shift+I and Ctrl+Shift+P.
+  Ctrl+F, Ctrl+Shift+I and Ctrl+Shift+P. Ctrl+Shift+C starts its pick mode.
 
 Draw the context menu yourself:
 

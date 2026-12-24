@@ -2,10 +2,10 @@
 //
 // - Commands use sway's syntax where sway has one (`focus left`, `layout
 //   tabbed`), so sway bindings can be copied over. `lock`, `launcher`, `reopen`,
-//   `overview`, `layer`, `clipboard`, `search-clipboard`, `screenshot`, `terminal`,
-//   `volume`, `mic`,
-//   `brightness`, `keymap`, `notifications`, `idle-inhibitor`,
-//   `night-light`, `address-bar`, `set-tree`, `virtual-monitor` and
+//   `overview`, `layer`, `clipboard`, `search-clipboard`, `fill-login`, `screenshot`, `terminal`,
+//   `volume`, `mic`, `hints`,
+//   `brightness`, `browser`, `keymap`, `notifications`, `idle-inhibitor`,
+//   `night-light`, `address-bar`, `set-tree`, `virtual-monitor`, `dictation` and
 //   `resize grow <direction>` are manganese's own.
 // - `exec <argv…>` runs the argv directly, not through `sh -c` as sway does.
 // - An unknown command is a config error, so it returns an `Err`, not a throw.
@@ -50,9 +50,6 @@ const COMMANDS: ReadonlyMap<string, Action> = new Map<string, Action>([
   ["reopen", WindowAction.WindowReopened()],
   // Sway has no lock command.
   ["lock", WindowAction.DeskLocked()],
-  // A toggle, so the same key opens and closes it. Escape and the backdrop
-  // close it from the dialog (see `launcher/Launcher.tsx`).
-  ["launcher", WindowAction.LauncherToggled()],
   // Each screen's workspaces at once; a toggle, like the launcher.
   ["overview", WindowAction.OverviewToggled()],
   // Manganese's: one way each, for gestures that go one way.
@@ -66,6 +63,9 @@ const COMMANDS: ReadonlyMap<string, Action> = new Map<string, Action>([
   ["clipboard", WindowAction.ClipboardToggled()],
   // The area is picked in the screenshot dialog.
   ["screenshot", WindowAction.ScreenshotTaken()],
+  // The dictation chord's press and release.
+  ["dictation start", WindowAction.DictationStarted()],
+  ["dictation stop", WindowAction.DictationStopped()],
   // The config's `terminal`; nothing on a desk that names none.
   ["terminal", WindowAction.TerminalOpened()],
   // The newest copy, as a site or a search.
@@ -73,6 +73,12 @@ const COMMANDS: ReadonlyMap<string, Action> = new Map<string, Action>([
   // The drawer; a toggle, like the launcher.
   ["notifications", WindowAction.NotificationsToggled()],
   ["notifications clear", WindowAction.NotificationsCleared()],
+  // Manganese's: the focused window's login, from the password manager. Again
+  // calls it off.
+  ["fill-login", WindowAction.LoginFillToggled()],
+  // Manganese's: Vimium's labels, over the whole desktop. A toggle.
+  ["hints", WindowAction.HintsToggled(false)],
+  ["hints window", WindowAction.HintsToggled(true)],
   // The bar's eye; a toggle.
   ["idle-inhibitor", WindowAction.IdleInhibitorToggled()],
   // The brightness popover's switch; a toggle.
@@ -121,6 +127,8 @@ const COMMANDS: ReadonlyMap<string, Action> = new Map<string, Action>([
   ["layout toggle split", WindowAction.SplitToggled()],
   // Manganese's: the focused tab becomes a group nested in its slot.
   ["group", WindowAction.TabSubgrouped()],
+  // Manganese's: the pick mode over the window's page; a toggle.
+  ["browser pick", WindowAction.PagePickToggled()],
   ["fullscreen toggle", WindowAction.FullscreenToggled(false)],
   ["fullscreen toggle global", WindowAction.FullscreenToggled(true)],
   ["floating toggle", WindowAction.FloatToggled()],
@@ -256,7 +264,15 @@ export const COMMAND_HELP: readonly ShellCommandHelp[] = [
     usage: "group",
     window: true,
   },
-  { description: "Toggle the launcher.", usage: "launcher" },
+  {
+    description: "Pick elements of the browser window's page, or stop picking.",
+    usage: "browser pick",
+    window: true,
+  },
+  {
+    description: "Toggle the launcher, its box starting with the text given.",
+    usage: "launcher [<text>]",
+  },
   {
     description:
       "Toggle the overview of every screen's workspaces, or one way only.",
@@ -271,6 +287,11 @@ export const COMMAND_HELP: readonly ShellCommandHelp[] = [
   { description: "Take a screenshot, as Print does.", usage: "screenshot" },
   {
     description:
+      "Turn the microphone on to dictate into the focused window, or off to type what was said.",
+    usage: "dictation start|stop",
+  },
+  {
+    description:
       "Open the newest copy in a browser window, as a site or a search.",
     usage: "search-clipboard",
   },
@@ -283,6 +304,16 @@ export const COMMAND_HELP: readonly ShellCommandHelp[] = [
   {
     description: "Toggle the notification drawer, or clear every notification.",
     usage: "notifications [clear]",
+  },
+  {
+    description:
+      "Fill the focused window's login from your password manager, or call it off.",
+    usage: "fill-login",
+  },
+  {
+    description:
+      "Label the links and controls to press from the keyboard, or only links, to open one in a new window.",
+    usage: "hints [window]",
   },
   { description: "Toggle keeping the screens on.", usage: "idle-inhibitor" },
   { description: "Toggle the night light.", usage: "night-light" },
@@ -318,6 +349,8 @@ export const parseCommand = (
   switch (verb) {
     case "keymap":
       return parseKeymap(argv);
+    case "launcher":
+      return Ok(WindowAction.LauncherToggled(startingLine(argv)));
     case "set-tree":
       return parseSetTree(argv);
     case "virtual-monitor":
@@ -339,6 +372,16 @@ const TAKES_A_WORKSPACE: ReadonlySet<string> = new Set([
   "workspace",
   "move container to workspace",
 ]);
+
+/**
+ * What `launcher <words>` starts the launcher's box with: the words and a
+ * space, for the user to type on from.
+ *
+ * A toggle, so the same key opens and closes it. Escape and the backdrop
+ * close it from the dialog (see `launcher/Launcher.tsx`).
+ */
+const startingLine = (words: readonly string[]): string =>
+  words.map((word) => `${word} `).join("");
 
 /** Parse `keymap next` or `keymap <name>`; a name may hold spaces. */
 const parseKeymap = (words: readonly string[]): Result<Action, string> => {

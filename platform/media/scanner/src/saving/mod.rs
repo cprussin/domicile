@@ -4,7 +4,7 @@
 //! the files are saved.
 
 mod bitmap;
-mod color;
+pub(crate) mod color;
 mod files;
 mod image;
 mod jbig2;
@@ -36,7 +36,8 @@ use crate::wire::{
 use files::{place, Placed};
 use image::BadImage;
 use jpeg::BadJpeg;
-use text::{BadReading, Text};
+use text::Text;
+pub use text::{upright, BadReading};
 
 /// The most kept of pages made ready. Pages past it are made again to save.
 const MOST_KEPT: usize = 256 << 20;

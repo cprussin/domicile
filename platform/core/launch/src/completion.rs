@@ -192,6 +192,22 @@ const AGENT_WINDOW: &[Flag] = &[
     },
 ];
 
+/// [`AGENT_WINDOW`], then `--json`.
+const AGENT_WINDOW_JSON: &[Flag] = &[
+    Flag {
+        name: "--agent",
+        value: Some(Value::AgentSession),
+    },
+    Flag {
+        name: "--window",
+        value: Some(Value::Window),
+    },
+    Flag {
+        name: "--json",
+        value: None,
+    },
+];
+
 const SWITCH: &[(&str, &str)] = &[
     ("on", "Turn it on"),
     ("off", "Turn it off"),
@@ -342,8 +358,13 @@ fn takes(verb: &str) -> Option<Takes> {
             rest: Some(Value::File),
         },
         "focus-window" => agent_then(&[Value::Window]),
-        "close-window" | "kill-window" | "accessibility" => Takes {
+        "close-window" | "kill-window" => Takes {
             flags: AGENT_WINDOW,
+            args: &[],
+            rest: None,
+        },
+        "accessibility" => Takes {
+            flags: AGENT_WINDOW_JSON,
             args: &[],
             rest: None,
         },
@@ -471,6 +492,14 @@ fn takes(verb: &str) -> Option<Takes> {
                 },
             ],
             args: &[],
+            rest: None,
+        },
+        "debug-pipe" => Takes {
+            flags: &[Flag {
+                name: "--shell",
+                value: None,
+            }],
+            args: &[Value::Free],
             rest: None,
         },
         "agent" => Takes {

@@ -110,17 +110,14 @@ three newest releases. This is the same install as manganese's
 
 ## After installing
 
-On every distribution but NixOS:
+Log out, and pick **Domicile** in your login screen. It starts manganese.
 
-1. Name the shell the login session runs in `~/.config/domicile/domicile.json`:
-   manganese, as here, or your own
-   ([The config file](SHELL-CONFIG.md#where-it-is)).
+To log in to your own shell, name it in `~/.config/domicile/domicile.json`
+([The config file](SHELL-CONFIG.md#where-it-is)):
 
-   ```json
-   { "shell": "@domicile-desktop/manganese" }
-   ```
-
-2. Log out, and pick **Domicile** in your login screen.
+```json
+{ "shell": "/home/you/my-shell/dist/shell.js" }
+```
 
 You don't need the login session to write a shell: `domicile ./shell.tsx`
 runs one in a window on your current desktop. Start with the

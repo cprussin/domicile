@@ -12,7 +12,7 @@ use std::time::Duration;
 use crate::cli::MonitorMode;
 use domicile_control::Request;
 
-use crate::control::{Admission, Lent, Subscription};
+use crate::control::{Admission, Driving, Lent, Subscription};
 
 /// A bound control socket, unlinked on drop so it does not go stale.
 #[derive(Debug)]
@@ -94,8 +94,8 @@ pub fn answer_one(
 }
 
 /// [`answer_one`], lending the connection of a [`Request::VirtualMonitor`],
-/// a [`Request::Subscribe`] or a [`Request::Agent`] to `lenders`, which hold
-/// it as long as the client keeps it open.
+/// a [`Request::Subscribe`], a [`Request::Agent`] or a [`Request::DebugPipe`]
+/// to `lenders`, which hold it as long as the client keeps it open.
 pub fn serve_one(
     stream: UnixStream,
     patience: Duration,
@@ -107,17 +107,18 @@ pub fn serve_one(
 
 /// What [`serve_one`] lends held connections to. In a desktop, `monitor` is
 /// [`crate::monitor_lending::lend`], `subscribe`
-/// [`crate::subscription::follow`] and `agent`
-/// [`crate::agent_lending::admit`].
+/// [`crate::subscription::follow`], `agent` [`crate::agent_lending::admit`]
+/// and `debug` [`crate::debug_lending::drive`].
 #[derive(Clone, Copy)]
 pub struct Lenders<'a> {
     pub monitor: &'a dyn Fn(Lent),
     pub subscribe: &'a dyn Fn(Subscription),
     pub agent: &'a dyn Fn(Admission),
+    pub debug: &'a dyn Fn(Driving),
 }
 
 /// [`serve_one`]; with no lenders, `answer` refuses a monitor, a
-/// subscription and an agent.
+/// subscription, an agent and a script.
 fn serve(
     stream: UnixStream,
     patience: Duration,
@@ -172,6 +173,19 @@ fn serve(
             (lenders.agent)(Admission {
                 agent,
                 sign_in,
+                lines: asking,
+                client: stream,
+            });
+            Ok(())
+        }
+        Ok(Request::DebugPipe { agent, shell }) => {
+            // The client drives pages whenever it likes, and reads as slowly
+            // as it likes.
+            stream.set_read_timeout(None)?;
+            stream.set_write_timeout(None)?;
+            (lenders.debug)(Driving {
+                agent,
+                shell,
                 lines: asking,
                 client: stream,
             });

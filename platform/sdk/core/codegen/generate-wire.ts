@@ -76,6 +76,18 @@ const APP_HOST: Source = {
   ),
 };
 
+const SCANNER: Source = {
+  generated: [
+    "Generated from `platform/media/scanner/wire/scanner.schema.json` by",
+    "`platform/sdk/core/codegen/generate-wire.ts`. Do not edit. Change",
+    "`platform/media/scanner/src/wire.rs`, write its schema afresh (see",
+    "`tests/scanner_schema.rs` there) and run `bun run generate` in",
+    "`platform/sdk/core`.",
+    "",
+  ],
+  schema: path.join(ROOT, "platform/media/scanner/wire/scanner.schema.json"),
+};
+
 /** Written by hand: only TypeScript and C++ speak the Electron socket. */
 const ELECTRON: Source = {
   generated: [
@@ -417,6 +429,36 @@ const OUTPUTS: readonly Output[] = [
   },
   {
     about: [
+      "What `domicile-scanner` answers and tells the Scanner app, which parses",
+      "it. A parse drops keys it does not know, so a newer service can add",
+      "fields.",
+    ],
+    from: SCANNER,
+    target: "apps/scanner/src/scanner-wire-schemas.ts",
+    write: (root, header) =>
+      jsonSchemaToZod(root, {
+        header,
+        only: ["ScannerEvent", "ScannerReply"],
+        reading: WIRE,
+      }),
+  },
+  {
+    about: [
+      "What the Scanner app asks `domicile-scanner`, as the service reads it.",
+      "Types only: the service checks each request.",
+    ],
+    from: SCANNER,
+    target: "apps/scanner/src/scanner-wire-types.ts",
+    write: (root, header) =>
+      jsonSchemaToTypeScript(root, {
+        header,
+        only: ["ScannerRequest"],
+        optionalMayBeUndefined: true,
+        readonlyArrays: true,
+      }),
+  },
+  {
+    about: [
       "The chrome socket's lines, both ways. A parse drops keys it does not know,",
       "so a newer compositor can add fields.",
     ],
@@ -608,7 +650,7 @@ const isTypeScript = (target: string): boolean => target.endsWith(".ts");
 
 const generate = (directory: string | undefined): void => {
   const roots = new Map(
-    [PROTOCOL, COMMAND, APP_HOST, ELECTRON].map((source) => [
+    [PROTOCOL, COMMAND, APP_HOST, SCANNER, ELECTRON].map((source) => [
       source,
       parseRootSchema(JSON.parse(readFileSync(source.schema, "utf8"))),
     ]),

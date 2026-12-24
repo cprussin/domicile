@@ -48,6 +48,11 @@ pub enum ScannerRequest {
     /// Finds the pages and photos in the PNG at `from`, a scan of the glass
     /// at `dpi`.
     FindThings { from: PathBuf, dpi: f64 },
+    /// Finds which way is up on the page at `from`, by its text.
+    FindUpright { from: PathBuf, dpi: f64 },
+    /// Reads the open scanner's options again, as its own buttons are among
+    /// them.
+    Refresh,
     /// Adds the pages of a picture or PDF the user has.
     Add { path: PathBuf },
     /// Makes a page of blank paper, `width` by `height` pixels.
@@ -94,6 +99,12 @@ pub enum ScannerReply {
     /// it from the lid.
     Things {
         areas: Vec<Area>,
+    },
+    /// How to turn a page so its text is upright. `None` too when too little
+    /// text says.
+    Upright {
+        turns: Turns,
+        text: TextRead,
     },
     /// The file's pages, in order, or the blank one.
     Added {
@@ -231,6 +242,12 @@ pub enum Value {
 pub struct Recipe {
     /// The detail the page was scanned at, which sizes the filters.
     pub dpi: f64,
+    /// The scanner's own colors, an ICC profile. sRGB's if unset.
+    pub profile: Option<PathBuf>,
+    /// What becomes of colors sRGB lacks. Only some profiles tell them apart.
+    pub intent: Intent,
+    /// Whether the darkest the scanner sees turns black.
+    pub match_black: bool,
     pub area: Area,
     /// Turned after it is cut out, and mirrored before it is turned.
     pub turns: Turns,
@@ -274,6 +291,9 @@ impl Default for Recipe {
     fn default() -> Self {
         Self {
             dpi: 300.0,
+            profile: None,
+            intent: Intent::Relative,
+            match_black: false,
             area: Area::default(),
             turns: Turns::None,
             mirror: false,
@@ -453,13 +473,27 @@ pub struct Area {
 }
 
 /// Quarter turns clockwise.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Turns {
     None,
     Right,
     Half,
     Left,
+}
+
+/// ICC's ways to fit colors into a smaller space.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Intent {
+    /// Shifts every color, so they keep their distance.
+    Perceptual,
+    /// Keeps the colors that fit, on the paper's white.
+    Relative,
+    /// As `Relative`, with the paper's own tint.
+    Absolute,
+    /// Keeps colors vivid.
+    Saturation,
 }
 
 /// Stretches faded tones, each color by itself.

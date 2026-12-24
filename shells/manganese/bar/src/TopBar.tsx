@@ -3,7 +3,8 @@ import type {
   Gap,
 } from "@domicile-desktop/sdk-component-library/FluidItem";
 import { FluidItem } from "@domicile-desktop/sdk-component-library/FluidItem";
-import type { ReactNode } from "react";
+import { PopoverReturnsFocus } from "@domicile-desktop/sdk-component-library/Popover";
+import type { MouseEvent, ReactNode } from "react";
 import { Children, memo } from "react";
 
 import { css } from "../styled-system/css";
@@ -38,25 +39,50 @@ export const TOP_BAR = 32;
  * Items on the right grow leftward, so their right edges, and any panel
  * hung from them, stay put.
  *
+ * A press leaves the focus on nothing, once any panel it opened closes, so the
+ * window with the keyboard takes it back (see `useReclaimFocus`).
+ *
  * Memoized, so an item redraws only when the context it reads changes.
  */
 export const TopBar = memo(({ layout }: { layout: BarLayout }) => (
+  // biome-ignore lint/a11y/noStaticElementInteractions: the bar is not a control; it hears its buttons' presses to let go of the focus after them
   <header
     className={barStyles}
     // Dark in both themes, so a warning or muted icon in it is drawn as the
     // dark theme does.
     data-tone="overPhoto"
+    onClick={letGoOfButton}
     style={{ blockSize: `${TOP_BAR}px` }}
   >
-    <div className={startStyles}>
-      {fluid(layout.left, "wide", "start", layout.left.length - 1)}
-    </div>
-    <div className={centerStyles}>
-      {fluid(layout.center, "none", "start", undefined)}
-    </div>
-    <div className={endStyles}>{fluid(layout.right, "wide", "end", 0)}</div>
+    <PopoverReturnsFocus value={false}>
+      <div className={startStyles}>
+        {fluid(layout.left, "wide", "start", layout.left.length - 1)}
+      </div>
+      <div className={centerStyles}>
+        {fluid(layout.center, "none", "start", undefined)}
+      </div>
+      <div className={endStyles}>{fluid(layout.right, "wide", "end", 0)}</div>
+    </PopoverReturnsFocus>
   </header>
 ));
+
+/** A button whose panel is up keeps the focus, which the panel then takes. */
+const LET_GO = "button:not([aria-expanded=true])";
+
+const letGoOfButton = ({ currentTarget: bar }: MouseEvent<HTMLElement>) => {
+  // Once the press has opened what it opens.
+  queueMicrotask(() => {
+    const { activeElement } = document;
+    // A panel's own controls are drawn outside the bar.
+    if (
+      activeElement instanceof HTMLElement &&
+      bar.contains(activeElement) &&
+      activeElement.matches(LET_GO)
+    ) {
+      activeElement.blur();
+    }
+  });
+};
 
 const barStyles = grid({
   // No focus ring in the bar: the browser's default color clashes with the

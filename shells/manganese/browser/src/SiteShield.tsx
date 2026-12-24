@@ -37,6 +37,8 @@ type Props = {
   onOpenSettings: () => void;
   /** Reloads the page, so a change applies to it. */
   onReload: () => void;
+  /** Shows again everything the user hid on the site. */
+  onShowHidden: () => void;
   /** Sets the page's ad blocking for `scope`; `null` clears it. */
   onSet: (mode: WebViewAdBlocking | null, scope: ShieldScope) => void;
   /** Turns one protection on or off for `scope`; `null` clears it. */
@@ -69,6 +71,7 @@ export const SiteShield = ({
   onReload,
   onSet,
   onSetProtection,
+  onShowHidden,
   privacy,
 }: Props) => {
   const [open, setOpen] = useState(false);
@@ -252,6 +255,21 @@ export const SiteShield = ({
                   </div>
                 );
               })}
+            {on && privacy.hidden.length > 0 && (
+              <div className={rowStyles}>
+                <span className={rowTextStyles}>
+                  <span className={rowNameStyles}>Hidden by you</span>
+                  <span className={rowDetailStyles}>
+                    {privacy.hidden.length === 1
+                      ? "1 part of this site"
+                      : `${privacy.hidden.length.toLocaleString("en-US")} parts of this site`}
+                  </span>
+                </span>
+                <Button onClick={onShowHidden} size="sm" variant="outline">
+                  Show again
+                </Button>
+              </div>
+            )}
             <div className={footerStyles}>
               <Button
                 onClick={() => {

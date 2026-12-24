@@ -12,6 +12,7 @@ import {
 } from "../browser-profiles";
 import { valueAt } from "../config-document";
 import type { ConfigPageProps, Report } from "../config-editor";
+import { HiddenPartsCard } from "../HiddenPartsCard";
 import type { SettingsHost } from "../host";
 import { OpenRow } from "../OpenRow";
 import { Page } from "../Page";
@@ -76,7 +77,8 @@ type Props = ConfigPageProps & {
 
 /**
  * Each browser profile's `protections`, what its pages keep from sites, with
- * the sites whose protections the shield in a browser window changed.
+ * the sites whose protections the shield in a browser window changed and what
+ * the user hid on them.
  */
 export const PrivacyPage = ({ editor, host, onPage, report, title }: Props) => {
   const { document, readOnly, set, settings } = editor;
@@ -199,6 +201,7 @@ export const PrivacyPage = ({ editor, host, onPage, report, title }: Props) => {
         profile={id}
         sites={sites.sites}
       />
+      <HiddenPartsCard onSet={sites.set} profile={id} sites={sites.sites} />
       <RowGroup title="What sites have">
         <OpenRow
           hint="What each site may use, such as the camera or your location."

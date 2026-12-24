@@ -47,6 +47,7 @@ MANGANESE=(
   manganese manganese-address manganese-bar manganese-page-requests
   manganese-browser manganese-window-management manganese-launcher
   manganese-notifications manganese-clipboard manganese-wallpaper manganese-lock
+  manganese-logins
 )
 for module in battery bluetooth brightness clock launcher-button mode network notifications sharing theme-switch tray volume workspace-switcher; do
   MANGANESE+=("manganese-bar-module-$module")

@@ -7,8 +7,11 @@ import {
   brightness,
   clearNotifications,
   DEFAULT_KEYBINDINGS,
+  dictation,
   exec,
+  fillLogin,
   focus,
+  hints,
   idleInhibitor,
   keymap,
   launcher,
@@ -39,6 +42,13 @@ describe("manganese's command builders", () => {
       { args: ["notifications", "clear"], kind: KeyActionKind.SendShell },
       { args: ["idle-inhibitor"], kind: KeyActionKind.SendShell },
       { args: ["night-light"], kind: KeyActionKind.SendShell },
+    ]);
+  });
+
+  it("build the hint commands manganese parses", () => {
+    expect([hints(), hints(true)]).toEqual([
+      { args: ["hints"], kind: KeyActionKind.SendShell },
+      { args: ["hints", "window"], kind: KeyActionKind.SendShell },
     ]);
   });
 
@@ -74,15 +84,21 @@ describe("manganese's default keys", () => {
   // Every default binding must parse, or that key does nothing.
   it("are every one a command manganese knows", () => {
     for (const [chord, action] of Object.entries(DEFAULT_KEYBINDINGS)) {
-      expect(action.kind, chord).toBe(KeyActionKind.SendShell);
-      if (action.kind === KeyActionKind.SendShell) {
-        expect(
-          parseCommand(action.args).match({
-            Err: () => false,
-            Ok: () => true,
-          }),
-          chord,
-        ).toBe(true);
+      const actions =
+        action.kind === KeyActionKind.Hold
+          ? [action.press, action.release]
+          : [action];
+      for (const { kind, ...sent } of actions) {
+        expect(kind, chord).toBe(KeyActionKind.SendShell);
+        if ("args" in sent) {
+          expect(
+            parseCommand(sent.args).match({
+              Err: () => false,
+              Ok: () => true,
+            }),
+            chord,
+          ).toBe(true);
+        }
       }
     }
   });
@@ -106,6 +122,15 @@ describe("manganese's default keys", () => {
     });
   });
 
+  it("dictate while Meta+M is held", () => {
+    expect(DEFAULT_KEYBINDINGS["Meta+m"]).toEqual(dictation());
+    expect(dictation()).toEqual({
+      kind: KeyActionKind.Hold,
+      press: { args: ["dictation", "start"], kind: KeyActionKind.SendShell },
+      release: { args: ["dictation", "stop"], kind: KeyActionKind.SendShell },
+    });
+  });
+
   it("change the volume and brightness on the media keys", () => {
     expect(DEFAULT_KEYBINDINGS).toMatchObject({
       XF86AudioLowerVolume: volume("down"),
@@ -120,6 +145,14 @@ describe("manganese's default keys", () => {
       { args: ["mic", "mute"], kind: KeyActionKind.SendShell },
       { args: ["brightness", "down"], kind: KeyActionKind.SendShell },
     ]);
+  });
+
+  it("leave filling a login to the password manager's own keys", () => {
+    expect(Object.values(DEFAULT_KEYBINDINGS)).not.toContainEqual(fillLogin());
+    expect(fillLogin()).toEqual({
+      args: ["fill-login"],
+      kind: KeyActionKind.SendShell,
+    });
   });
 
   it("search the clipboard on Meta+Shift+space", () => {

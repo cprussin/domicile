@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import type { DomicilePointedElement } from "@domicile-desktop/sdk/domicile-host";
 import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import {
   WEBVIEW_CONTEXT_MENU_EVENT,
@@ -359,6 +360,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -392,6 +394,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -425,6 +428,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -461,6 +465,7 @@ describe("BrowserWindow", () => {
         onMotionEnded={nothingEnded}
         onPageFullscreen={noFullscreen}
         onReach={() => undefined}
+        onSearchPages={() => undefined}
         rect={ON_SCREEN}
         resizing={false}
         url="https://example.com"
@@ -493,6 +498,7 @@ describe("BrowserWindow", () => {
         onMotionEnded={nothingEnded}
         onPageFullscreen={noFullscreen}
         onReach={() => undefined}
+        onSearchPages={() => undefined}
         rect={ON_SCREEN}
         resizing={false}
         url="https://example.com"
@@ -524,6 +530,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -557,6 +564,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -603,6 +611,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -637,6 +646,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -674,6 +684,7 @@ describe("BrowserWindow", () => {
       onMotionEnded: nothingEnded,
       onPageFullscreen: noFullscreen,
       onReach: () => undefined,
+      onSearchPages: () => undefined,
       rect: ON_SCREEN,
       resizing: false,
     } as const;
@@ -743,6 +754,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           unseen={unseen}
@@ -786,6 +798,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url={url}
@@ -875,6 +888,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://login.example/sign-in"
@@ -907,6 +921,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://music.example/"
@@ -945,6 +960,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://docs.rs/std"
@@ -984,6 +1000,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://docs.rs/std"
@@ -1029,6 +1046,7 @@ describe("BrowserWindow", () => {
       onMotionEnded: nothingEnded,
       onPageFullscreen: noFullscreen,
       onReach: () => undefined,
+      onSearchPages: () => undefined,
       rect: ON_SCREEN,
       resizing: false,
       url: "https://example.com",
@@ -1088,6 +1106,7 @@ describe("BrowserWindow", () => {
           onReach={() => {
             reaches.push("reach");
           }}
+          onSearchPages={() => undefined}
         />,
       );
 
@@ -1178,6 +1197,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -1215,6 +1235,7 @@ describe("BrowserWindow", () => {
             onMotionEnded={nothingEnded}
             onPageFullscreen={noFullscreen}
             onReach={() => undefined}
+            onSearchPages={() => undefined}
             rect={ON_SCREEN}
             resizing={false}
             url="https://example.com"
@@ -1272,6 +1293,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -1301,6 +1323,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -1331,6 +1354,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -1365,6 +1389,7 @@ describe("BrowserWindow", () => {
         onMotionEnded: nothingEnded,
         onPageFullscreen: noFullscreen,
         onReach: () => undefined,
+        onSearchPages: () => undefined,
         rect: ON_SCREEN,
         resizing: false,
         url: "https://example.com",
@@ -1398,6 +1423,7 @@ describe("BrowserWindow", () => {
         onMotionEnded: nothingEnded,
         onPageFullscreen: noFullscreen,
         onReach: () => undefined,
+        onSearchPages: () => undefined,
         rect: ON_SCREEN,
         resizing: false,
         url: "https://example.com",
@@ -1434,6 +1460,7 @@ describe("BrowserWindow", () => {
         onMotionEnded: nothingEnded,
         onPageFullscreen: noFullscreen,
         onReach: () => undefined,
+        onSearchPages: () => undefined,
         rect: ON_SCREEN,
         resizing: false,
         url: "https://example.com",
@@ -1468,6 +1495,7 @@ describe("BrowserWindow", () => {
         onMotionEnded: nothingEnded,
         onPageFullscreen: noFullscreen,
         onReach: () => undefined,
+        onSearchPages: () => undefined,
         rect: ON_SCREEN,
         resizing: false,
         url: "https://example.com",
@@ -1510,6 +1538,7 @@ describe("BrowserWindow", () => {
             onReach={() => {
               resolve();
             }}
+            onSearchPages={() => undefined}
             rect={ON_SCREEN}
             resizing={false}
             url="https://example.com"
@@ -1542,6 +1571,7 @@ describe("BrowserWindow", () => {
             onReach={() => {
               resolve();
             }}
+            onSearchPages={() => undefined}
             rect={ON_SCREEN}
             resizing={false}
             url="https://example.com"
@@ -1582,6 +1612,7 @@ describe("BrowserWindow", () => {
             onReach={() => {
               reaches.push("reach");
             }}
+            onSearchPages={() => undefined}
             rect={ON_SCREEN}
             resizing={false}
             url="https://example.com"
@@ -1620,6 +1651,7 @@ describe("BrowserWindow", () => {
             onReach={() => {
               resolve();
             }}
+            onSearchPages={() => undefined}
             rect={ON_SCREEN}
             resizing={false}
             url="https://example.com"
@@ -1656,6 +1688,7 @@ describe("BrowserWindow", () => {
             onMotionEnded={nothingEnded}
             onPageFullscreen={noFullscreen}
             onReach={() => undefined}
+            onSearchPages={() => undefined}
             rect={ON_SCREEN}
             resizing={false}
             url="https://example.com"
@@ -1691,6 +1724,7 @@ describe("BrowserWindow", () => {
         onReach: () => {
           reaches.push("reach");
         },
+        onSearchPages: () => undefined,
         rect: ON_SCREEN,
         resizing: false,
         url: "https://example.com",
@@ -1736,6 +1770,7 @@ describe("BrowserWindow", () => {
           onReach={() => {
             reaches.push("reach");
           }}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -1783,6 +1818,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -1815,6 +1851,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -1846,6 +1883,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -1897,6 +1935,7 @@ describe("BrowserWindow", () => {
             onMotionEnded={nothingEnded}
             onPageFullscreen={noFullscreen}
             onReach={() => undefined}
+            onSearchPages={() => undefined}
             rect={ON_SCREEN}
             resizing={false}
             url="https://example.com"
@@ -1952,6 +1991,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -1986,6 +2026,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -2026,6 +2067,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -2046,10 +2088,12 @@ describe("BrowserWindow", () => {
       barHiddenAt,
       covered = false,
       focused = true,
+      onSearchPages = () => undefined,
     }: {
       barHiddenAt?: string;
       covered?: boolean;
       focused?: boolean;
+      onSearchPages?: () => void;
     }) => (
       <BrowserWindow
         barHiddenAt={barHiddenAt}
@@ -2069,6 +2113,7 @@ describe("BrowserWindow", () => {
         onMotionEnded={nothingEnded}
         onPageFullscreen={noFullscreen}
         onReach={() => undefined}
+        onSearchPages={onSearchPages}
         rect={ON_SCREEN}
         resizing={false}
         url="https://example.com"
@@ -2112,6 +2157,27 @@ describe("BrowserWindow", () => {
       fireEvent.keyDown(address(), { ctrlKey: true, key: "R", shiftKey: true });
 
       expect(calls).toStrictEqual(["reload"]);
+    });
+
+    // Chrome's tab search.
+    it("asks for the open pages on Ctrl+Shift+A, from its page or address", () => {
+      const asked: true[] = [];
+      const { container } = render(
+        keysWindow({
+          onSearchPages: () => {
+            asked.push(true);
+          },
+        }),
+      );
+
+      guestPresses(view(container), {
+        ctrlKey: true,
+        key: "A",
+        shiftKey: true,
+      });
+      fireEvent.keyDown(address(), { ctrlKey: true, key: "A", shiftKey: true });
+
+      expect(asked).toHaveLength(2);
     });
 
     // Chrome's focus-location, pressed in the page and forwarded by the
@@ -2276,6 +2342,7 @@ describe("BrowserWindow", () => {
         onMotionEnded={nothingEnded}
         onPageFullscreen={noFullscreen}
         onReach={() => undefined}
+        onSearchPages={() => undefined}
         rect={ON_SCREEN}
         resizing={false}
         url="https://example.com"
@@ -2427,6 +2494,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -2494,6 +2562,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://zoom.us"
@@ -2553,6 +2622,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="http://router.home"
@@ -2616,6 +2686,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://news.example"
@@ -2738,6 +2809,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.invalid"
@@ -2803,6 +2875,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://vscode.dev"
@@ -2863,6 +2936,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -2933,6 +3007,7 @@ describe("BrowserWindow", () => {
             onMotionEnded={nothingEnded}
             onPageFullscreen={noFullscreen}
             onReach={() => undefined}
+            onSearchPages={() => undefined}
             rect={ON_SCREEN}
             resizing={false}
             url="https://example.com"
@@ -2984,6 +3059,7 @@ describe("BrowserWindow", () => {
             onMotionEnded={nothingEnded}
             onPageFullscreen={noFullscreen}
             onReach={() => undefined}
+            onSearchPages={() => undefined}
             rect={ON_SCREEN}
             resizing={false}
             url="https://example.com"
@@ -3041,6 +3117,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -3067,6 +3144,7 @@ describe("BrowserWindow", () => {
         "ReloadCtrl+R",
         "Zoom inCtrl++",
         "Zoom outCtrl+−",
+        "Pick elements…Ctrl+Shift+C",
         "InspectCtrl+Shift+I",
       ]);
     });
@@ -3090,8 +3168,12 @@ describe("BrowserWindow", () => {
       expect(
         [...menu.querySelectorAll("[role=menuitem]")]
           .map((item) => item.textContent)
-          .slice(-2),
-      ).toEqual(["Save to Vault", "InspectCtrl+Shift+I"]);
+          .slice(-3),
+      ).toEqual([
+        "Save to Vault",
+        "Pick elements…Ctrl+Shift+C",
+        "InspectCtrl+Shift+I",
+      ]);
       await userEvent.click(await menuItem("Save to Vault"));
 
       expect(ran).toStrictEqual(["extension item 3"]);
@@ -3229,6 +3311,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -3269,6 +3352,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -3309,6 +3393,7 @@ describe("BrowserWindow", () => {
           onMotionEnded={nothingEnded}
           onPageFullscreen={noFullscreen}
           onReach={() => undefined}
+          onSearchPages={() => undefined}
           rect={ON_SCREEN}
           resizing={false}
           url="https://example.com"
@@ -3449,6 +3534,7 @@ describe("BrowserWindow", () => {
         onMotionEnded={nothingEnded}
         onPageFullscreen={noFullscreen}
         onReach={() => undefined}
+        onSearchPages={() => undefined}
         rect={undefined}
         resizing={false}
         url="https://example.com"
@@ -3480,6 +3566,7 @@ describe("BrowserWindow", () => {
       onMotionEnded: nothingEnded,
       onPageFullscreen: noFullscreen,
       onReach: () => undefined,
+      onSearchPages: () => undefined,
       rect: ON_SCREEN,
       resizing: false,
       url: "https://example.com",
@@ -3745,6 +3832,7 @@ describe("an Electron app's menu bar", () => {
         onMotionEnded={nothingEnded}
         onPageFullscreen={noFullscreen}
         onReach={() => undefined}
+        onSearchPages={() => undefined}
         rect={ON_SCREEN}
         resizing={false}
         url="https://claude.test/"
@@ -3944,6 +4032,7 @@ describe("an Electron app's views and the keyboard", () => {
       onMotionEnded: nothingEnded,
       onPageFullscreen: noFullscreen,
       onReach: () => undefined,
+      onSearchPages: () => undefined,
       rect: ON_SCREEN,
       resizing: false,
       url: "https://claude.test/",
@@ -4102,6 +4191,7 @@ describe("an Electron app's message box", () => {
         onMotionEnded={nothingEnded}
         onPageFullscreen={noFullscreen}
         onReach={() => undefined}
+        onSearchPages={() => undefined}
         rect={ON_SCREEN}
         resizing={false}
         url="https://claude.test/"
@@ -4213,6 +4303,7 @@ describe("an Electron app's popup menu", () => {
         onMotionEnded={nothingEnded}
         onPageFullscreen={noFullscreen}
         onReach={() => undefined}
+        onSearchPages={() => undefined}
         rect={ON_SCREEN}
         resizing={false}
         url="https://claude.test/"
@@ -4288,6 +4379,7 @@ describe("an Electron app's window looks and input", () => {
         onMotionEnded={nothingEnded}
         onPageFullscreen={noFullscreen}
         onReach={() => undefined}
+        onSearchPages={() => undefined}
         rect={ON_SCREEN}
         resizing={false}
         url="https://claude.test/"
@@ -4417,6 +4509,7 @@ describe("the address bar's controls and the page behind them", () => {
         onMotionEnded={nothingEnded}
         onPageFullscreen={noFullscreen}
         onReach={() => undefined}
+        onSearchPages={() => undefined}
         rect={ON_SCREEN}
         resizing={false}
         url="https://example.com"
@@ -4452,6 +4545,7 @@ describe("the address bar's controls and the page behind them", () => {
         { id: 7, reason: "noClick", url: "https://example.com/share" },
         { id: 8, reason: "noClick", url: "https://example.com/chat" },
       ],
+      hiddenElements: () => ({ ".promo": "Newsletter", "#ferry": "Ferry" }),
       openBlockedPopup: record("openBlockedPopup"),
       privacyProtections: () => ({ blockPopups: "on" }),
       privacyProtectionsSetFor: () => ({ blockPopups: "profile" }),
@@ -4459,6 +4553,7 @@ describe("the address bar's controls and the page behind them", () => {
       reload: record("reload"),
       setBlockAdsAndTrackers: record("setBlockAdsAndTrackers"),
       setPrivacyProtection: record("setPrivacyProtection"),
+      showElement: record("showElement"),
     };
     for (const [name, value] of Object.entries(reported)) {
       Object.defineProperty(element, name, { configurable: true, value });
@@ -4540,6 +4635,52 @@ describe("the address bar's controls and the page behind them", () => {
       ["setBlockAdsAndTrackers", "strict", "site"],
       ["reload"],
     ]);
+  });
+
+  it("shows again everything hidden on the site", async () => {
+    const { element } = onDesk();
+    const asked = reportsPrivacy(element);
+
+    await userEvent.click(control("Protections"));
+    await userEvent.click(control("Show again"));
+
+    expect(asked).toStrictEqual([
+      ["showElement", ".promo"],
+      ["showElement", "#ferry"],
+    ]);
+  });
+
+  it("asks how much to hide of what the menu was opened on", async () => {
+    const { element } = onDesk();
+    reportsPrivacy(element);
+    const read: number[][] = [];
+    const promo: DomicilePointedElement = {
+      ancestors: [],
+      box: new DOMRect(10, 20, 100, 40),
+      name: "Newsletter",
+      ref: "1",
+      role: "",
+      selectors: [".promo"],
+      similar: "",
+      tag: "aside",
+    };
+    element.elementAt = (x, y) => {
+      read.push([x, y]);
+      return Promise.resolve(promo);
+    };
+    element.outline = () => undefined;
+    element.startPicking = () => undefined;
+    element.stopPicking = () => undefined;
+    asksForAMenu(element, { x: 30, y: 40 });
+
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Hide this…" }),
+    );
+
+    expect(
+      await screen.findByRole("region", { name: "Hide" }),
+    ).toBeInTheDocument();
+    expect(read).toStrictEqual([[30, 40]]);
   });
 
   it("opens a private window's links in its own profile", async () => {
@@ -4736,5 +4877,99 @@ describe("the address bar's controls and the page behind them", () => {
     } finally {
       errors.mockRestore();
     }
+  });
+});
+
+describe("BrowserWindow's pick mode", () => {
+  /** Gives `element` the engine's picking, writing down when it is on. */
+  const pickable = (element: HTMLWebViewElement): string[] => {
+    const calls: string[] = [];
+    element.outline = () => undefined;
+    element.startPicking = () => {
+      calls.push("start");
+    };
+    element.stopPicking = () => {
+      calls.push("stop");
+    };
+    return calls;
+  };
+
+  const pickWindow = (
+    overrides: Partial<ComponentProps<typeof BrowserWindow>>,
+  ) => (
+    <BrowserWindow
+      behindPanel={false}
+      clickThrough={false}
+      covered={false}
+      depth={1}
+      domicile={silentDomicile}
+      dragging={false}
+      focused
+      frame={FRAME}
+      fullscreen={false}
+      motion="resting"
+      onDescription={noDescription}
+      onFocusRequest={() => undefined}
+      onIcon={noIcon}
+      onMotionEnded={nothingEnded}
+      onPageFullscreen={noFullscreen}
+      onReach={() => undefined}
+      onSearchPages={() => undefined}
+      rect={ON_SCREEN}
+      resizing={false}
+      url="https://example.com"
+      window="1"
+      {...overrides}
+    />
+  );
+
+  const card = () => screen.queryByRole("region", { name: "Pick elements" });
+
+  const note = () => screen.getByRole("textbox", { name: "Note" });
+
+  it("starts from the page's menu, with the keyboard in its note", async () => {
+    const { container } = render(pickWindow({}));
+    const calls = pickable(view(container));
+    asksForAMenu(view(container), {});
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /^Pick elements…/u }),
+    );
+    // The closing menu gives the page focus, which the engine reports.
+    fireEvent(view(container), new Event(WEBVIEW_GUEST_FOCUS_EVENT));
+    expect(calls).toStrictEqual(["start"]);
+    expect(note()).toHaveFocus();
+  });
+
+  it("starts and ends on Ctrl+Shift+C, from the page or the note", () => {
+    const { container } = render(pickWindow({}));
+    const calls = pickable(view(container));
+    guestPresses(view(container), { ctrlKey: true, key: "C", shiftKey: true });
+    fireEvent.keyDown(note(), { ctrlKey: true, key: "C", shiftKey: true });
+    expect(calls).toStrictEqual(["start", "stop"]);
+    expect(card()).toBeNull();
+  });
+
+  it("gives the page the keyboard back on Escape", async () => {
+    const { container } = render(pickWindow({}));
+    pickable(view(container));
+    view(container).tabIndex = 0;
+    guestPresses(view(container), { ctrlKey: true, key: "C", shiftKey: true });
+    await userEvent.type(note(), "{Escape}");
+    expect(card()).toBeNull();
+    expect(view(container)).toHaveFocus();
+  });
+
+  it("starts and ends each time `browser pick` runs on it", () => {
+    const { container, rerender } = render(pickWindow({ pickAsk: 3 }));
+    pickable(view(container));
+    // One that ran before the window drew is not run again.
+    expect(card()).toBeNull();
+    rerender(pickWindow({ pickAsk: 4 }));
+    expect(card()).not.toBeNull();
+    // Run on another window, which is nothing to this one.
+    rerender(pickWindow({ pickAsk: undefined }));
+    expect(card()).not.toBeNull();
+    rerender(pickWindow({ pickAsk: 6 }));
+    expect(card()).toBeNull();
   });
 });

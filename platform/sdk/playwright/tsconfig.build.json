@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "allowImportingTsExtensions": false,
+    "declaration": true,
+    // As in platform/sdk/core: a cached `.tsbuildinfo` that outlives a removed
+    // `dist` makes tsc emit only part of it.
+    "incremental": false,
+    "noEmit": false,
+    "outDir": "dist",
+    // Node runs what this emits, and resolves `./x.js`, never `./x.ts`.
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "src",
+    "target": "es2023"
+  },
+  "exclude": ["src/**/*.test.ts", "src/**/*.fixture.ts"],
+  "extends": "./tsconfig.json",
+  "include": ["src"]
+}

@@ -48,6 +48,12 @@ Set the desktop's colors, corners and spacing with the `theme` option. The bar, 
 
 [Your own colors](APPEARANCE.md#your-own-colors)
 
+### Scan documents and photos
+
+The new Scanner app finds each page or photo on the glass, straightens it and shrinks it into a small PDF you can search. Drag pages to reorder them or split them into documents. Every option your scanner has is there, down to its driver's own. It scans both sides through a feeder that reads one, turns pages by their text, and scans when you press the scanner's own button. Its colors can follow your scanner's ICC profile.
+
+[Scanning](../SCANNING.md)
+
 ### Faster and lighter
 
 - When memory runs low, tabs and windows you can't see unload, and reload where you left off when you return.
@@ -76,8 +82,12 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Browser windows run Chromium 162, up from 160.
 - Spotify, Netflix and other DRM-protected media now play.
 - Meta+Shift+T reopens the last window you closed, where it was and with its history. Meta+T opens the launcher. [Keys](KEYS.md)
+- Meta+C labels every link and button you can see, so you can press one by typing its letters, with no extension. Meta+Shift+C opens a link in a new window. [Browsing](BROWSER.md#press-links-from-the-keyboard)
 - Ctrl+L and Alt+D jump to the address field, as in Chrome. [Keys](KEYS.md#in-a-browser-window)
 - Show a web app's address bar, or hide a browser window's, without reloading the page: bind a key to `address-bar toggle`. A window you reopen keeps its bar as it was. [Keys](KEYS.md) · [Web apps](BROWSER.md#web-apps)
+- The launcher finds your open windows and switches to them. Ctrl+Shift+A in a browser window lists your open pages. [The launcher](LAUNCHER.md#your-open-pages)
+- Point at parts of a page for an AI agent: press Ctrl+Shift+C, click them, add a note, and copy it all as text or as a numbered picture. [Browsing](BROWSER.md#point-at-parts-of-a-page)
+- Hide a part of a site for good: right-click it and choose **Hide this…**. [Browsing](BROWSER.md#hide-a-part-of-a-site)
 - Type a profile's tag, such as `!work`, in the launcher to open a site in that profile. [The launcher](LAUNCHER.md)
 - Extensions are turned on per profile, and their keyboard shortcuts and right-click menu items work. [Extensions](BROWSER.md#extensions)
 - Extensions such as Vimium and Detach Tab can move a tab into a window of its own, which opens as a tab group beside the one it left. [Extensions](BROWSER.md#extensions)
@@ -96,15 +106,18 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 #### Desktop
 
-- The screen still locks when `lock.pam_service` names a service this computer lacks. [Locking and sleep](LOCK-AND-IDLE.md)
+- Your password manager's own keys, such as Ctrl+Shift+L for Bitwarden, fill in an app's login too, in GTK, Qt and Electron apps. [Passwords](PASSWORDS.md)
+- Hold Meta+M and talk to type into any window. Your voice becomes text on your own computer and is never sent anywhere. The first time, it downloads what it needs. [Dictation](DICTATION.md)
 - Resting the pointer on a background tab shows a picture of its page, and on a workspace number in the bar, the names of its windows. [Windows and workspaces](WINDOWS.md)
 - Choose your own buttons on tabs and tab rails in your config, such as a **+** that opens a terminal. [Windows](WINDOWS.md#change-a-tabs-buttons)
+- A fresh install logs in to manganese without a config file. [Install](INSTALL.md)
 - Settings has fewer pages, in groups, and a search: press / and type what you want to change. [Configure](CONFIGURE.md)
 - Settings has a Touchpad & mouse page: speed, scrolling, clicks and the pointer. [Touchpad and mouse](CONFIGURE.md#touchpad-and-mouse)
 - Turn Chromium's flags on and off in Settings › Advanced. If one stops the browser from starting, the desktop starts without your flags. [Chromium flags](CONFIGURE.md#chromium-flags) · [#3338](https://github.com/cprussin/domicile/issues/3338)
 - Settings lists the icon and pointer themes you have installed, and sets the fonts apps follow. [Appearance](APPEARANCE.md)
 - Settings shows the clock, wallpaper and window effects under Appearance, and the night light and automatic brightness under Displays, instead of on a page of their own. [Configure](CONFIGURE.md)
 - Drag your monitors into place in Settings, or move them with the arrow keys. [Monitors](MONITORS.md)
+- Settings › Keyboard lists every shortcut: the desktop's, your extensions' and your apps'. Search by name or keys, and see when two things want the same ones. [Keys](KEYS.md)
 - Settings can change a config file it can't write, such as home-manager's, until the desktop restarts. [Configure](CONFIGURE.md)
 - Settings and History use your accent color, high contrast and reduced motion, and change as soon as you do. [Appearance](APPEARANCE.md#color-contrast-and-motion)
 - Settings and History take your own colors, corners and spacing from the config file's `theme` option. [Appearance](APPEARANCE.md#your-own-colors)
@@ -125,6 +138,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Claude, Slack and other apps put the keyboard back where you were typing, and their shortcuts follow your keyboard layout, including Ctrl++ and Ctrl+Shift+7 on a German one.
 - Spelling suggestions, Cut, Copy and Paste, find, and zoom work.
 - Find next goes to the next match, instead of staying on the first.
+- Quitting an app closes its windows first, so an editor asks about unsaved files.
 - Downloads keep their file names, and sharing an app's window in a call shows its content.
 - Apps reconnect after suspend, and apps that start at login open their window reliably.
 - An app's open menu shows its new choice when the app switches between options, such as light and dark.
@@ -189,6 +203,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Sharing a monitor sends no more frames a second than the monitor refreshes.
 - Sharing a screen on a computer without graphics acceleration no longer slows down the desktop.
 - Paused recordings keep everything after you resume, and the file plays to the end.
+- A recording of a window you close ends with a finished file.
+- A screenshot that can't be saved, such as on a full disk, says so.
 - Casting to a Miracast TV starts on Debian, Ubuntu, Fedora, openSUSE and Arch, whose packages left out the file that starts it.
 - Casting to a TV with the engine flag `--enable-native-gpu-memory-buffers` no longer restarts every 16 seconds.
 - On NixOS, the browser decodes video on your graphics card, and can encode casts there where the card's driver supports it.
@@ -212,18 +228,21 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Intel Haswell graphics, such as a Surface Pro 3, show the desk instead of a black screen.
 - Notifications clear when you switch to the window they came from, Claude Desktop's included.
 - Running out of memory closes a page, not the whole desktop.
-- Notifications clear when you switch to the window they came from.
-- Dozens of notifications arriving at once with the drawer open hold up the desktop for less time.
-- Claude Desktop's notifications clear when you switch to its window.
 - Many notifications waiting at once no longer freeze the desktop.
+- A full disk no longer empties your config, or makes the desktop forget the agents and apps you allowed.
+- The Wi-Fi panel keeps the password you're typing when the network changes, and joins WPA3-only networks.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
 - The lock screen's passphrase field keeps focus, also after you close the lid or switch monitors.
+- A locked desktop that crashes comes back locked.
+- If the system's login service fails or restarts, the desktop still locks before your computer sleeps.
+- The screen still locks when `lock.pam_service` names a service this computer lacks. [Locking and sleep](LOCK-AND-IDLE.md)
 - Switching workspaces right after login sticks.
 - The overview opens without a hitch the first time, also with an empty bar.
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
 - Settings keeps your changes on a desktop with no config file: the first one creates it. [Configure](CONFIGURE.md#the-settings-app)
 - The launcher finds files you just saved, and previews sites signed in to the row's profile.
 - Bar panels stay on their own screen and resize smoothly.
+- After you press something in the top bar, typing goes to your window again without clicking it first.
 - Small gray text in the bar's panels is brighter, so it reads over a bright wallpaper or page.
 - After you unplug a monitor you changed with `domicile configure-display`, the monitors you plug in next work again.
 - The launcher, clipboard and dialogs stay on the monitor they opened on, instead of jumping between monitors with your pointer, and your other monitors stay usable. The screenshot picker covers every monitor. [Windows](WINDOWS.md#tiling)

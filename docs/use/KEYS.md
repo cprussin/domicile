@@ -1,7 +1,8 @@
 # Keys
 
 Manganese uses [sway](https://swaywm.org)'s keys on the Meta key (the Windows
-or Super key).
+or Super key). **Settings › Keyboard** lists every shortcut on your desktop,
+your extensions' and apps' too, and says when two things want the same keys.
 
 ## Windows
 
@@ -47,8 +48,12 @@ or Super key).
 | Meta+Space, Meta+D, Meta+T, spreading three fingers | [The launcher](LAUNCHER.md) |
 | Meta+Return | The [terminal](FIRST-STEPS.md#open-a-terminal) your config names |
 | Meta+Shift+T | Bring back the window you closed last, where it was |
+| Meta+M, held | [Dictation](DICTATION.md): talk, and let go to have it typed |
+| Meta+C | [Label everything you can press](BROWSER.md#press-links-from-the-keyboard), to press it from the keyboard |
+| Meta+Shift+C | Label the page's links, to open one in a new window |
 | Meta+Shift+V | [Clipboard history](CLIPBOARD.md) |
 | Meta+Shift+Space | Open the copied address, or search for the copied text |
+| Your password manager's own, such as Ctrl+Shift+L for Bitwarden | [Fill in a login](PASSWORDS.md), in an app or a web page |
 | Meta+Shift+Return | Lock |
 | Print | [Screenshot](SCREENSHOTS.md) |
 | Volume, mute and brightness keys | Step the level, shown in a small notice |
@@ -62,9 +67,11 @@ or Super key).
 | Alt+Left / Alt+Right | Back / forward |
 | Ctrl+R | Reload |
 | Ctrl+F | Find in the page |
+| Ctrl+Shift+A | Find an [open page](LAUNCHER.md#your-open-pages), on any workspace |
 | Ctrl+Plus / Ctrl+Minus / Ctrl+0 | Zoom in / out / reset |
 | Two-finger pinch | Magnify the page around your fingers |
 | Ctrl+Shift+P | Print |
+| Ctrl+Shift+C | [Pick parts of the page](BROWSER.md#point-at-parts-of-a-page) to copy, or stop picking |
 | Ctrl+Shift+I | Developer tools |
 
 ## Add your own
@@ -83,7 +90,7 @@ import {
 
 export const Shell = runManganese({
   keybindings: {
-    keybindings: { ...DEFAULT_KEYBINDINGS, "Meta+m": exec("rhythmbox") },
+    keybindings: { ...DEFAULT_KEYBINDINGS, "Meta+n": exec("rhythmbox") },
   },
 });
 ```

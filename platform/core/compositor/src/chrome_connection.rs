@@ -55,6 +55,7 @@ pub enum ConnectionRequest {
     WhichStatus,
     WhichShellCommands,
     WhichShellBindings,
+    WhichGlobalShortcuts,
     WhichInputs,
     WhichIdleTime,
 }
@@ -215,7 +216,12 @@ struct HubAgents {
 }
 
 impl Agents for HubAgents {
-    fn let_in(&self, agent: AskingAgent, told: AgentTold) -> Result<LetIn, SystemError> {
+    fn let_in(
+        &self,
+        agent: AskingAgent,
+        debugging: bool,
+        told: AgentTold,
+    ) -> Result<LetIn, SystemError> {
         let hub = self.hub.clone();
         let windows: OpenWindows =
             Arc::new(
@@ -226,7 +232,10 @@ impl Agents for HubAgents {
                     }
                 },
             );
-        self.hub.portals.agents().let_in(agent, windows, told)
+        self.hub
+            .portals
+            .agents()
+            .let_in(agent, debugging, windows, told)
     }
 
     fn known(&self) -> KnownAgents {
@@ -676,6 +685,9 @@ fn read_chrome_messages(
             }
             Ok(ChromeMessage::WhichShellBindings) => {
                 answer_on_the_connection(hub, ConnectionRequest::WhichShellBindings)
+            }
+            Ok(ChromeMessage::WhichGlobalShortcuts) => {
+                answer_on_the_connection(hub, ConnectionRequest::WhichGlobalShortcuts)
             }
             Ok(ChromeMessage::WhichInputs) => {
                 answer_on_the_connection(hub, ConnectionRequest::WhichInputs)
@@ -1711,6 +1723,10 @@ fn answered_on_the_connection(hub: &ChromeHub, request: ConnectionRequest) -> Ve
         // For `domicile list-bindings`.
         ConnectionRequest::WhichShellBindings => vec![HostMessage::ShellBindingList {
             bindings: hub.shell_commands.bindings(),
+        }],
+        // For Settings' list of every shortcut.
+        ConnectionRequest::WhichGlobalShortcuts => vec![HostMessage::GlobalShortcutList {
+            shortcuts: hub.portals.global_shortcuts(),
         }],
         // For `domicile list-inputs`.
         ConnectionRequest::WhichInputs => vec![hub.host.lock().unwrap().desktop.list_inputs()],

@@ -9,8 +9,8 @@ use std::time::Duration;
 use domicile_host::system::DisplayPower;
 use domicile_launch::cli::MonitorMode;
 use domicile_launch::compositor_socket::{
-    act_on_window, agent, agents, complete_shell, displays, forget_agent, inputs, launch, lock,
-    monitors, power_displays, screen_record, screenshot, send_shell, set_log_levels,
+    act_on_window, agent, agents, complete_shell, displays, forget_agent, global_shortcuts, inputs,
+    launch, lock, monitors, power_displays, screen_record, screenshot, send_shell, set_log_levels,
     shell_bindings, shell_commands, status, stop_agent, theme, virtual_monitor, windows, AgentTold,
     CompositorError,
 };
@@ -545,6 +545,17 @@ fn the_compositor_is_asked_its_displays_and_windows_and_says_them() {
     let (_scratch, path) = scratch();
     let heard = a_compositor_asked(
         &path,
+        "which_global_shortcuts",
+        "{\"type\":\"global_shortcut_list\",\"shortcuts\":[{\"app_id\":\"us.zoom.Zoom\",\
+         \"description\":\"Mute\",\"chord\":\"Ctrl+Alt+m\"}]}\n",
+    );
+    let shortcuts = global_shortcuts(&path, Some(BRIEFLY)).expect("the compositor said");
+    assert_eq!(shortcuts[0].description, "Mute");
+    heard.join().expect("the compositor was listening");
+
+    let (_scratch, path) = scratch();
+    let heard = a_compositor_asked(
+        &path,
         "which_inputs",
         "{\"type\":\"input_list\",\"inputs\":[{\"id\":4,\"name\":\"Keyboard\",\
          \"kind\":\"keyboard\",\"connection\":\"usb\",\"sys_path\":\"\",\
@@ -854,7 +865,7 @@ fn a_held_agent_hears_each_change_then_its_end() {
             )
             .expect("the compositor answers");
     });
-    let held = agent(&path, "Claude Code", None, Some(BRIEFLY)).expect("the user let it in");
+    let held = agent(&path, "Claude Code", None, false, Some(BRIEFLY)).expect("the user let it in");
     compositor.join().expect("the compositor answered");
 
     assert_eq!(held.reach(), &AgentReach::Desk);

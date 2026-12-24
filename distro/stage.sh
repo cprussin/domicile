@@ -51,7 +51,7 @@ shell_dir() { # name
     *) echo "shells/$1" ;;
   esac
 }
-APP_MODULES=(settings history)
+APP_MODULES=(settings history scanner)
 # The entry of each process the workspace ships: the builder's on Bun, the
 # Electron host's on the engine's Node.
 SANDBOXED=(
@@ -173,6 +173,7 @@ launcher() { # id, directory holding <id>.svg and <id>-preview.svg
 }
 launcher history "$WORKSPACE/apps/history/icons"
 launcher settings "$WORKSPACE/apps/settings/icons"
+launcher scanner "$WORKSPACE/apps/scanner/icons"
 launcher screenshot "$ROOT/distro/share/launcher"
 launcher screen-record "$ROOT/distro/share/launcher"
 launcher shutdown "$ROOT/distro/share/launcher"

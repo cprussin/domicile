@@ -4,6 +4,7 @@ mod edges;
 mod filters;
 mod geometry;
 mod ink;
+mod profile;
 mod tone;
 
 use std::io::{BufRead, Seek, Write};
@@ -30,6 +31,10 @@ pub enum BadPicture {
     Read(#[from] png::DecodingError),
     #[error("the picture is too large for this computer")]
     Large,
+    #[error("the color profile could not be opened: {0}")]
+    NoProfile(std::io::Error),
+    #[error("the color profile is not one for a scanner: {0}")]
+    Profile(moxcms::CmsError),
 }
 
 /// A page made as its recipe says.
@@ -45,9 +50,17 @@ pub struct Developed {
 ///
 /// It is shrunk before the slow steps, so a small preview is quick. Filters
 /// are sized in inches, so it looks as the whole page will.
-pub fn develop(page: &Picture, recipe: &Recipe, longest: Option<u32>) -> Developed {
+pub fn develop(
+    page: &Picture,
+    recipe: &Recipe,
+    longest: Option<u32>,
+) -> Result<Developed, BadPicture> {
     let cut = geometry::cut(page, &recipe.area);
     let (small, scale) = geometry::shrunk(cut, longest);
+    let small = match &recipe.profile {
+        Some(path) => profile::matched(small, path, recipe.intent, recipe.match_black)?,
+        None => small,
+    };
     let dpi = recipe.dpi * scale;
     let turned = geometry::turned(small, recipe.turns, recipe.mirror);
     let clean = filters::cleaned(turned, recipe, dpi);
@@ -64,11 +77,11 @@ pub fn develop(page: &Picture, recipe: &Recipe, longest: Option<u32>) -> Develop
             recipe.dither,
         ),
     };
-    Developed {
+    Ok(Developed {
         picture,
         histogram: tone::fixed(&histogram, recipe.fix),
         blank,
-    }
+    })
 }
 
 impl Picture {
@@ -405,7 +418,7 @@ mod tests {
     #[test]
     fn a_plain_recipe_changes_nothing() {
         let page = color(&[[[10, 20, 30], [200, 100, 50]]]);
-        let made = develop(&page, &Recipe::default(), None);
+        let made = develop(&page, &Recipe::default(), None).expect("no profile to read");
         assert_eq!(made.picture, page);
         assert_eq!(made.histogram.red[10], 1);
         assert_eq!(made.histogram.blue[50], 1);

@@ -45,10 +45,19 @@ export const layer = (way: "down" | "up") => command("layer", way);
 export const clipboard = () => command("clipboard");
 /** Open the newest copy as a site if it is a URL, else search for it. */
 export const searchClipboard = () => command("search-clipboard");
+/** Fill the focused window's login from the user's password manager. */
+export const fillLogin = () => command("fill-login");
 /** Toggle the notification drawer. */
 export const notifications = () => command("notifications");
 /** Clear every notification. */
 export const clearNotifications = () => command("notifications", "clear");
+/**
+ * Label the focused page's links and controls, the bar's, and the other
+ * windows, to press one by typing its letters. With `newWindow`, label only the
+ * page's links, and open the one picked in a new window.
+ */
+export const hints = (newWindow = false) =>
+  newWindow ? command("hints", "window") : command("hints");
 /** Toggle keeping the screens on. */
 export const idleInhibitor = () => command("idle-inhibitor");
 /**
@@ -71,6 +80,12 @@ export const removeVirtualMonitor = () => command("virtual-monitor", "remove");
 export const nightLight = () => command("night-light");
 /** Take a screenshot, picking the area in a dialog. */
 export const screenshot = () => command("screenshot");
+/**
+ * Dictate into the focused window while the chord is held. Bind it to a chord
+ * with Ctrl, Alt or Meta, or its key types into the window too.
+ */
+export const dictation = () =>
+  KeyAction.Hold(command("dictation", "start"), command("dictation", "stop"));
 /** Switch to the next of the config's keymaps, or to the one named. */
 export const keymap = (name: string) => command("keymap", name);
 /** Step the default output's volume, or toggle its mute. */
@@ -101,6 +116,8 @@ export const layout = (as: "stacking" | "tabbed" | "toggle split") =>
   command("layout", ...as.split(" "));
 /** Turn the focused tab into a group of its own, nested in its slot. */
 export const group = () => command("group");
+/** Pick elements of the focused browser window's page, or stop picking. */
+export const browserPick = () => command("browser", "pick");
 /** Toggle fullscreen, across every screen with `global`. */
 export const fullscreen = (global = false) =>
   global
@@ -171,14 +188,17 @@ export const DEFAULT_KEYBINDINGS: ModeKeybindings = {
   Meta: overview(),
   "Meta+a": focus("parent"),
   "Meta+b": split("h"),
+  "Meta+c": hints(),
   "Meta+d": launcher(),
   "Meta+e": layout("toggle split"),
   "Meta+f": fullscreen(),
   "Meta+g": group(),
+  "Meta+m": dictation(),
   "Meta+minus": scratchpad(),
   "Meta+o": overview(),
   "Meta+Return": terminal(),
   "Meta+Shift+a": focus("child"),
+  "Meta+Shift+c": hints(true),
   "Meta+Shift+f": fullscreen(true),
   "Meta+Shift+minus": move("scratchpad"),
   "Meta+Shift+q": kill(),

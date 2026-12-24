@@ -23,16 +23,6 @@ use domicile_host::system::DisplayPower;
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CliError {
     #[error(
-        "which shell? Give one, or name it in your config:\n\n    \
-         domicile ./my-desktop/dist/shell.js\n    \
-         domicile @domicile-desktop/manganese\n\n\
-         A config is ~/.config/domicile/domicile.{{ts,tsx,js,mjs,json}}, or \
-         --config <path>: a module's `Shell` export, or a JSON config's \
-         \"shell\", is the shell when none is given.\n\
-         For a command for the running desktop, see domicile --help.\n"
-    )]
-    NoShell,
-    #[error(
         "too many arguments: {extra}. A desktop is one shell, and which one is \
          the whole command line."
     )]
@@ -456,12 +446,17 @@ pub enum Invocation {
         name: String,
         sign_in: Option<String>,
     },
+    /// Ask the user to let script `name` in, print what they allowed, then
+    /// carry DevTools Protocol messages between stdio and the desktop's
+    /// pages, the shell's too with `shell`; see [`crate::debug_lending`].
+    DebugPipe { name: String, shell: bool },
     /// Print native window `window`'s accessibility tree, or that of the
-    /// window agent session `agent`'s keyboard is in, or the user's; see
-    /// [`crate::accessibility`].
+    /// window agent session `agent`'s keyboard is in, or the user's, as JSON
+    /// with `json`; see [`crate::accessibility`].
     Accessibility {
         window: Option<String>,
         agent: Option<u32>,
+        json: bool,
     },
     /// Act on an element of native window `window`'s accessibility tree, or
     /// of the focused window as [`Invocation::Accessibility`] finds it.
@@ -1028,8 +1023,13 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                 let mut args = args.peekable();
                 let agent = agent_flag(&mut args)?;
                 let window = window_flag(&mut args, &first)?;
+                let json = args.next_if(|said| said == JSON).is_some();
                 match args.next() {
-                    None => Ok(Invocation::Accessibility { window, agent }),
+                    None => Ok(Invocation::Accessibility {
+                        window,
+                        agent,
+                        json,
+                    }),
                     Some(extra) => Err(CliError::Extra { extra, verb: first }),
                 }
             }
@@ -1071,6 +1071,17 @@ fn parsed(args: impl IntoIterator<Item = String>) -> Result<Invocation, CliError
                     }
                     (Some(_), None) | (None, _) => Err(one(&first, "agent name", None)),
                     (said, Some(_)) => Err(one(&first, "agent name", said)),
+                }
+            }
+            Verb::Debugging => {
+                let mut args = args.peekable();
+                let shell = args.next_if(|said| said == "--shell").is_some();
+                match (args.next(), args.next()) {
+                    (Some(name), None) if !name.trim().is_empty() => {
+                        Ok(Invocation::DebugPipe { name, shell })
+                    }
+                    (Some(_), None) | (None, _) => Err(one(&first, "script name", None)),
+                    (said, Some(_)) => Err(one(&first, "script name", said)),
                 }
             }
             Verb::StoppingAgent => match (args.next(), args.next()) {
@@ -1456,6 +1467,8 @@ enum Verb {
     Inspecting,
     /// `agent`, which takes a name.
     Admitting,
+    /// `debug-pipe`, which takes a name.
+    Debugging,
     /// `stop-agent`, which takes a session.
     StoppingAgent,
     /// `ask-for-window`, which takes `--agent`, a window and why.
@@ -1778,6 +1791,7 @@ fn verb(word: &str) -> Option<Verb> {
         "forget-agent" => Some(Verb::Forgetting),
         "mcp" => Some(Verb::Serving),
         "agent" => Some(Verb::Admitting),
+        "debug-pipe" => Some(Verb::Debugging),
         "pointer" => Some(Verb::Pointing),
         "drag" => Some(Verb::Dragging),
         "scroll" => Some(Verb::Scrolling),

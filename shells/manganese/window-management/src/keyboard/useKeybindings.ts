@@ -215,22 +215,25 @@ const leftOut = (ids: readonly string[]): CommandRan =>
  *
  * The launcher is modal, so keys must not act on windows behind it. Its own
  * toggle runs, and so does a screenshot, which acts on no window and is how
- * the launcher is shot.
+ * the launcher is shot. So does the dictation chord's release, so the
+ * microphone turns off.
  */
 const heardOverLauncher = (action: WindowAction): boolean =>
   action.kind === WindowActionKind.LauncherToggled ||
-  action.kind === WindowActionKind.ScreenshotTaken;
+  action.kind === WindowActionKind.ScreenshotTaken ||
+  action.kind === WindowActionKind.DictationStopped;
 
 /**
  * The actions a key runs while the overview is open: its own, which steer it
  * (see `steeredInOverview`), close it or swap it for the launcher or the
- * clipboard, and the keys a keyboard's hardware labels, which act on no
- * window. The overview is for picking a workspace, so keys that open or work
- * windows behind it wait.
+ * clipboard, the dictation chord's release, and the keys a keyboard's hardware
+ * labels, which act on no window. The overview is for picking a workspace, so
+ * keys that open or work windows behind it wait.
  */
 const HEARD_OVER_OVERVIEW: ReadonlySet<WindowActionKind> = new Set([
   WindowActionKind.ClipboardToggled,
   WindowActionKind.DeskLocked,
+  WindowActionKind.DictationStopped,
   WindowActionKind.FocusStepped,
   WindowActionKind.LauncherToggled,
   WindowActionKind.LayerLowered,

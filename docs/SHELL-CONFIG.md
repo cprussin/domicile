@@ -38,6 +38,7 @@ A `.ts`, `.tsx`, `.js` or `.mjs` config is evaluated to JSON.
 - In a JSON config, name the shell with `"shell"`, relative to the config
   file: `{ "shell": "@domicile-desktop/manganese" }`. A module that exports
   `shell` is refused.
+- With no config, or a JSON one without `"shell"`, the shell is manganese.
 - An `options` export is the shell's declared options
   ([WRITING-A-SHELL.md](WRITING-A-SHELL.md#options)), not a section.
 - Every other export is a top-level section of the schema. Keybindings are
@@ -378,6 +379,12 @@ mcp --relay`, and runs it again if it exits; setting it back to `false`
 stops it. Each agent still signs in only once you allow it on the desktop,
 and asks before it uses anything. Defaults to `false`. Settings › Agents › Connect
 from the web sets it ([AGENTS.md](AGENTS.md#agents-on-the-web)).
+
+`agents.debugging` lets a script, such as a Playwright one, drive the
+desktop's browser windows through `domicile debug-pipe`, once you allow it the
+entire desktop. It can read the cookies of every site you are signed in to, so
+it defaults to `false`; setting it back stops any script connected. Only the
+config sets it, not Settings ([PLAYWRIGHT.md](PLAYWRIGHT.md)).
 
 ## Idle
 

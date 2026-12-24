@@ -15,6 +15,8 @@ pub mod login;
 
 use login::Place;
 
+use serde::Serialize;
+
 /// An accessible object: its owner on the accessibility bus and its path.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Element {
@@ -204,24 +206,186 @@ pub fn window(bus: &mut impl Accessible, pid: u32, title: &str) -> Result<Elemen
 }
 
 /// `root`'s tree as an indented outline, one element a line: its role, name,
-/// ref, text and states. Unnamed grouping elements give their place to their
-/// children, invisible ones are left out with theirs, labels that repeat
-/// their parent's name are left out, and a password's text is never shown.
-/// An element that goes while it is read is left out, and one whose children
+/// ref, text and states, a long name or text cut short. One whose children
 /// can't be listed says so.
 pub fn outline(bus: &mut impl Accessible, root: &Element) -> Result<String, String> {
-    let mut outline = Outline {
-        lines: String::new(),
-        listed: 0,
+    let Tree {
+        elements,
+        unlisted,
+        cut,
+    } = tree(bus, root)?;
+    let mut lines = String::new();
+    let mut unlisted = unlisted.iter().peekable();
+    for at in 0..=elements.len() {
+        while let Some(Unlisted { depth, why, .. }) = unlisted.next_if(|gap| gap.after == at) {
+            lines.push_str(&"  ".repeat(*depth));
+            lines.push_str(&format!("… its children can't be listed: {why}\n"));
+        }
+        lines.extend(elements.get(at).map(line));
+    }
+    if cut {
+        lines.push_str(&format!("… cut at {} elements\n", elements.len()));
+    }
+    Ok(lines)
+}
+
+/// `listed` as an outline shows it.
+fn line(listed: &Listed) -> String {
+    let mut line = format!("{}- {}", "  ".repeat(listed.depth), listed.role);
+    if !listed.name.is_empty() {
+        line.push_str(&format!(" {:?}", shortened(&listed.name)));
+    }
+    line.push_str(&format!(" [ref={}]", listed.reference));
+    if let Some(text) = &listed.text {
+        line.push_str(&format!(" text={:?}", shortened(text)));
+    }
+    for state in &listed.states {
+        line.push(' ');
+        line.push_str(state);
+    }
+    line.push('\n');
+    line
+}
+
+/// A window's elements, parents before their children.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Tree {
+    pub elements: Vec<Listed>,
+    /// Each element whose children its app would not list.
+    pub unlisted: Vec<Unlisted>,
+    /// Whether it stops early, with more left out.
+    pub cut: bool,
+}
+
+/// An element of a [`Tree`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Listed {
+    /// What `accessibility-act` takes.
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub role: String,
+    /// Empty when it has none.
+    pub name: String,
+    /// An editable text's, when it has any. Never a password's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// Of `focused`, `checked`, `pressed`, `expanded` and `selected`.
+    pub states: Vec<&'static str>,
+    /// How many listed elements hold it.
+    pub depth: usize,
+}
+
+/// Where a [`Tree`] lacks an element's children.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Unlisted {
+    /// How many elements are listed before them.
+    pub after: usize,
+    /// How many listed elements would hold them.
+    pub depth: usize,
+    pub why: String,
+}
+
+/// `root`'s tree. Unnamed grouping elements give their place to their
+/// children, invisible ones are left out with theirs, labels that repeat
+/// their parent's name are left out, and a password's text is never shown.
+/// An element that goes while it is read is left out.
+pub fn tree(bus: &mut impl Accessible, root: &Element) -> Result<Tree, String> {
+    let mut tree = Tree {
+        elements: Vec::new(),
+        unlisted: Vec::new(),
         cut: false,
     };
-    outline.write(bus, root)?;
-    if outline.cut {
-        outline
-            .lines
-            .push_str(&format!("… cut at {} elements\n", outline.listed));
+    tree.list(bus, root)?;
+    Ok(tree)
+}
+
+impl Tree {
+    /// Lists `root` and what it holds. The elements still to list are a
+    /// list, as an app can nest more than a stack holds calls.
+    fn list(&mut self, bus: &mut impl Accessible, root: &Element) -> Result<(), Unreadable> {
+        let mut unread = self.list_one(bus, root, 0, "")?;
+        // An app whose tree loops back on itself would never end.
+        let mut seen = HashSet::from([root.clone()]);
+        while let Some((element, depth, parent_name)) = unread.pop() {
+            if !seen.insert(element.clone()) {
+                continue;
+            }
+            if self.elements.len() >= MOST || seen.len() > MOST_READ {
+                self.cut = true;
+                return Ok(());
+            }
+            match self.list_one(bus, &element, depth, &parent_name) {
+                Ok(children) => unread.extend(children),
+                // Gone since it was listed, as a closed menu or tooltip is.
+                Err(Unreadable::Element(_)) => {}
+                Err(why) => return Err(why),
+            }
+        }
+        Ok(())
     }
-    Ok(outline.lines)
+
+    /// Lists `element`, answering its children, the last first, each with
+    /// its depth and the name it is in.
+    fn list_one(
+        &mut self,
+        bus: &mut impl Accessible,
+        element: &Element,
+        depth: usize,
+        parent_name: &str,
+    ) -> Result<Vec<(Element, usize, Rc<str>)>, Unreadable> {
+        let described = bus.describe(element)?;
+        if !described.has(state::VISIBLE) {
+            return Ok(Vec::new());
+        }
+        let Described {
+            role, name, text, ..
+        } = &described;
+        let shown = !(name.is_empty() && GROUPING.contains(&role.as_str()))
+            && !(role == "label" && (name.is_empty() || name == parent_name));
+        let (below, name_below) = if shown {
+            self.elements.push(Listed {
+                reference: element.reference(),
+                role: role.clone(),
+                name: name.clone(),
+                text: text
+                    .clone()
+                    .filter(|text| role != PASSWORD_ROLE && !text.is_empty()),
+                states: [
+                    (state::FOCUSED, "focused"),
+                    (state::CHECKED, "checked"),
+                    (state::PRESSED, "pressed"),
+                    (state::EXPANDED, "expanded"),
+                    (state::SELECTED, "selected"),
+                ]
+                .into_iter()
+                .filter(|(state, _)| described.has(*state))
+                .map(|(_, word)| word)
+                .collect(),
+                depth,
+            });
+            (depth + 1, name.as_str())
+        } else {
+            (depth, parent_name)
+        };
+        let children = match bus.children(element) {
+            Ok(children) => children,
+            Err(Unreadable::Element(why)) => {
+                self.unlisted.push(Unlisted {
+                    after: self.elements.len(),
+                    depth: below,
+                    why,
+                });
+                return Ok(Vec::new());
+            }
+            Err(why) => return Err(why),
+        };
+        let name: Rc<str> = name_below.into();
+        Ok(children
+            .into_iter()
+            .rev()
+            .map(|child| (child, below, Rc::clone(&name)))
+            .collect())
+    }
 }
 
 /// Whether `outline` lists the element `reference` names. A ref in an
@@ -254,108 +418,6 @@ fn quoted_until(line: &str, start: usize) -> Option<usize> {
             ends
         })
         .map(|(at, _)| start + 1 + at + 1)
-}
-
-struct Outline {
-    lines: String,
-    listed: usize,
-    cut: bool,
-}
-
-impl Outline {
-    /// Writes `root` and what it holds. The elements still to write are a
-    /// list, as an app can nest more than a stack holds calls.
-    fn write(&mut self, bus: &mut impl Accessible, root: &Element) -> Result<(), Unreadable> {
-        let mut unwritten = self.write_one(bus, root, 0, "")?;
-        // An app whose tree loops back on itself would never end.
-        let mut seen = HashSet::from([root.clone()]);
-        while let Some((element, depth, parent_name)) = unwritten.pop() {
-            if !seen.insert(element.clone()) {
-                continue;
-            }
-            if self.listed >= MOST || seen.len() > MOST_READ {
-                self.cut = true;
-                return Ok(());
-            }
-            match self.write_one(bus, &element, depth, &parent_name) {
-                Ok(children) => unwritten.extend(children),
-                // Gone since it was listed, as a closed menu or tooltip is.
-                Err(Unreadable::Element(_)) => {}
-                Err(why) => return Err(why),
-            }
-        }
-        Ok(())
-    }
-
-    /// Writes `element`, answering its children, the last first, each with
-    /// its depth and the name it is in.
-    fn write_one(
-        &mut self,
-        bus: &mut impl Accessible,
-        element: &Element,
-        depth: usize,
-        parent_name: &str,
-    ) -> Result<Vec<(Element, usize, Rc<str>)>, Unreadable> {
-        let described = bus.describe(element)?;
-        if !described.has(state::VISIBLE) {
-            return Ok(Vec::new());
-        }
-        let Described {
-            role, name, text, ..
-        } = &described;
-        let shown = !(name.is_empty() && GROUPING.contains(&role.as_str()))
-            && !(role == "label" && (name.is_empty() || name == parent_name));
-        let (below, name_below) = if shown {
-            self.listed += 1;
-            self.lines.push_str(&"  ".repeat(depth));
-            self.lines.push_str("- ");
-            self.lines.push_str(role);
-            if !name.is_empty() {
-                self.lines.push_str(&format!(" {:?}", shortened(name)));
-            }
-            self.lines
-                .push_str(&format!(" [ref={}]", element.reference()));
-            match text {
-                _ if role == PASSWORD_ROLE => {}
-                Some(text) if !text.is_empty() => {
-                    self.lines.push_str(&format!(" text={:?}", shortened(text)));
-                }
-                _ => {}
-            }
-            for (state, word) in [
-                (state::FOCUSED, "focused"),
-                (state::CHECKED, "checked"),
-                (state::PRESSED, "pressed"),
-                (state::EXPANDED, "expanded"),
-                (state::SELECTED, "selected"),
-            ] {
-                if described.has(state) {
-                    self.lines.push(' ');
-                    self.lines.push_str(word);
-                }
-            }
-            self.lines.push('\n');
-            (depth + 1, name.as_str())
-        } else {
-            (depth, parent_name)
-        };
-        let children = match bus.children(element) {
-            Ok(children) => children,
-            Err(Unreadable::Element(why)) => {
-                self.lines.push_str(&"  ".repeat(below));
-                self.lines
-                    .push_str(&format!("… its children can't be listed: {why}\n"));
-                return Ok(Vec::new());
-            }
-            Err(why) => return Err(why),
-        };
-        let name: Rc<str> = name_below.into();
-        Ok(children
-            .into_iter()
-            .rev()
-            .map(|child| (child, below, Rc::clone(&name)))
-            .collect())
-    }
 }
 
 /// `text` cut to [`LONGEST`] characters.

@@ -6,7 +6,10 @@ import { List } from "@domicile-desktop/sdk-component-library/ListRow";
 import { Menu } from "@domicile-desktop/sdk-component-library/Menu";
 import { PanelHeader } from "@domicile-desktop/sdk-component-library/PanelHeader";
 import { PanelSection } from "@domicile-desktop/sdk-component-library/PanelSection";
-import { Popover } from "@domicile-desktop/sdk-component-library/Popover";
+import {
+  Popover,
+  PopoverReturnsFocus,
+} from "@domicile-desktop/sdk-component-library/Popover";
 import type { MovingRow } from "@domicile-desktop/sdk-component-library/useLeavingRows";
 import { useLeavingRows } from "@domicile-desktop/sdk-component-library/useLeavingRows";
 import { BellSimpleIcon } from "@phosphor-icons/react/dist/ssr/BellSimple";
@@ -108,77 +111,82 @@ export const NotificationDrawer = memo(
       />
     );
     return (
-      <Popover
-        align="end"
-        handle={handle}
-        onOpenChange={(opened, { trigger }) => {
-          if (opened) {
-            onOpen(screenOfBell(trigger));
-          } else {
-            onClose();
-          }
-        }}
-        open={open}
-        tone="overPhoto"
-        triggerId={screen === undefined ? null : bellId(screen)}
-      >
-        <div className={drawerStyles}>
-          <PanelHeader
-            action={
-              pause === undefined ? (
-                <PauseMenu onPause={onPause} />
-              ) : (
-                <Button
-                  beforeIcon={<PlayIcon aria-hidden size={12} weight="fill" />}
-                  onClick={onResume}
-                  rounded
-                  size="xs"
-                  variant="accent"
-                >
-                  Resume
-                </Button>
-              )
+      // As the bar says for the panels drawn in it.
+      <PopoverReturnsFocus value={false}>
+        <Popover
+          align="end"
+          handle={handle}
+          onOpenChange={(opened, { trigger }) => {
+            if (opened) {
+              onOpen(screenOfBell(trigger));
+            } else {
+              onClose();
             }
-            // Pausing fills the line, so it moves nothing.
-            reserveStatus
-            status={pause === undefined ? undefined : pausedFor(pause, now)}
-            title="Notifications"
-          />
-          <div className={paneStyles}>
-            {inboxes !== undefined && (
-              <PanelSection label="Inboxes">
-                <List>
-                  <InboxList
-                    inboxes={inboxes.inboxes}
-                    onOpen={inboxes.onOpen}
-                    readings={inboxes.readings}
-                  />
-                </List>
-              </PanelSection>
-            )}
-            <PanelSection
+          }}
+          open={open}
+          tone="overPhoto"
+          triggerId={screen === undefined ? null : bellId(screen)}
+        >
+          <div className={drawerStyles}>
+            <PanelHeader
               action={
-                items.length > 0 && (
+                pause === undefined ? (
+                  <PauseMenu onPause={onPause} />
+                ) : (
                   <Button
-                    beforeIcon={<BroomIcon aria-hidden size={14} />}
-                    onClick={() => {
-                      onDismiss(items.map(({ id }) => id));
-                    }}
+                    beforeIcon={
+                      <PlayIcon aria-hidden size={12} weight="fill" />
+                    }
+                    onClick={onResume}
                     rounded
                     size="xs"
-                    variant="ghost"
+                    variant="accent"
                   >
-                    Clear all
+                    Resume
                   </Button>
                 )
               }
-              label="Recent"
-            >
-              {notifications}
-            </PanelSection>
+              // Pausing fills the line, so it moves nothing.
+              reserveStatus
+              status={pause === undefined ? undefined : pausedFor(pause, now)}
+              title="Notifications"
+            />
+            <div className={paneStyles}>
+              {inboxes !== undefined && (
+                <PanelSection label="Inboxes">
+                  <List>
+                    <InboxList
+                      inboxes={inboxes.inboxes}
+                      onOpen={inboxes.onOpen}
+                      readings={inboxes.readings}
+                    />
+                  </List>
+                </PanelSection>
+              )}
+              <PanelSection
+                action={
+                  items.length > 0 && (
+                    <Button
+                      beforeIcon={<BroomIcon aria-hidden size={14} />}
+                      onClick={() => {
+                        onDismiss(items.map(({ id }) => id));
+                      }}
+                      rounded
+                      size="xs"
+                      variant="ghost"
+                    >
+                      Clear all
+                    </Button>
+                  )
+                }
+                label="Recent"
+              >
+                {notifications}
+              </PanelSection>
+            </div>
           </div>
-        </div>
-      </Popover>
+        </Popover>
+      </PopoverReturnsFocus>
     );
   },
 );

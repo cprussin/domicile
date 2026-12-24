@@ -17,7 +17,8 @@ domicile ./shell.js --config ./desk.json  # with another config file
 ```
 
 - With no shell, it runs the one the config names: a JSON config's `"shell"`,
-  or a config module's `Shell` export.
+  or a config module's `Shell` export. When the config names none, it runs
+  manganese.
 - The config is `~/.config/domicile/domicile.{ts,tsx,js,mjs,json}` unless
   `--config` names one. On a terminal, it prints which it used.
 - A `.ts`, `.tsx` or a `.js` with bare imports is built first, with React and
@@ -103,7 +104,8 @@ window ([LAUNCHER.md](LAUNCHER.md#opening-files)).
     need `--id`. `new`, the default, always opens a window.
 - `domicile open domicile://settings/<page>` opens Settings on that page, and
   `domicile open domicile://history` opens History, as `domicile-settings
-  <page>` and `domicile-history` do
+  <page>` and `domicile-history` do. `domicile open domicile://scanner` opens
+  Scanner
   ([APP-MODULES.md](architecture/APP-MODULES.md#own-addresses)).
 - A link of a scheme the shell claims, such as manganese's `mailto:`, goes to
   the shell instead of an app ([Links](WRITING-A-SHELL.md#links)).
@@ -212,7 +214,7 @@ never the user's, and a window `--window` names must be one the agent holds,
 its pointer or keyboard in it. `list-windows --json` says which seat holds a
 window (`held_by`) and whose keyboard is in it (`focused_by`).
 
-## `domicile accessibility [--agent <session>] [--window <id>]`
+## `domicile accessibility [--agent <session>] [--window <id>] [--json]`
 
 Print a native window's [AT-SPI](https://gitlab.gnome.org/GNOME/at-spi2-core)
 accessibility tree, one element a line: its role, name, ref, an editable
@@ -230,6 +232,10 @@ $ domicile accessibility --window kD3mQ7nW1zT5yB8vC2xF6hJ9pL4sR0gA
   support accessibility, or one sandboxed in another process, is refused.
 - Elements that are not visible are left out, with what is under them, and a
   password's text is never printed. Past 1,500 elements the outline is cut.
+- `--json` prints one JSON object instead, for scripts: `elements`, each with
+  its `ref`, `role`, `name`, `text`, `states` and `depth` in the tree, names
+  and texts whole; `unlisted`, each part the app would not list and `why`; and
+  `cut`, whether it stopped at 1,500.
 - It needs the accessibility bus, which at-spi2-core runs
   (`services.gnome.at-spi2-core.enable` on NixOS).
 
@@ -274,6 +280,33 @@ storage directly. A DevTools window is refused, as is an agent's input into
 one. Private windows and native windows are refused, and
 so is navigating or reloading the shell's page. A page
 that does not answer in 10 seconds is refused too.
+
+## `domicile debug-pipe [--shell] <name>`
+
+Lets script `<name>` drive every browser window over the DevTools Protocol, as
+Playwright does ([PLAYWRIGHT.md](PLAYWRIGHT.md)).
+
+- Needs `agents.debugging` in the config
+  ([SHELL-CONFIG.md](SHELL-CONFIG.md#agents)), and asks you as `domicile agent`
+  does. It drives every window, so allow the entire desktop.
+- Prints what you allowed as one JSON line, as `domicile agent` does. Its
+  `session` is what `--agent` takes.
+- Then carries messages, one JSON object per line, from stdin and to stdout,
+  until stdin ends. Pages are flat sessions, which `Target.setAutoAttach`
+  attaches.
+- Leaves out private windows. `--shell` adds the shell's page, which shows
+  their titles and addresses: it is refused while one is open, and ends when
+  one opens.
+- Fails when you refuse or stop it, take it off the entire desktop, or turn
+  `agents.debugging` off.
+
+```console
+$ domicile debug-pipe Playwright
+{"session":3,"type":"desk"}
+{"id":1,"method":"Target.setAutoAttach","params":{"autoAttach":true,"waitForDebuggerOnStart":false,"flatten":true}}
+{"method":"Target.attachedToTarget","params":{"sessionId":"8F…","targetInfo":{"title":"Inbox","url":"https://mail.example/",…},…}}
+{"id":1,"result":{}}
+```
 
 ## `domicile devtools [--window <id>] [--view <view>]`
 

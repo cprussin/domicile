@@ -23,10 +23,13 @@ jpeg-encoder = "0.7"
 # Loads libsane at run time, so building needs no SANE and a computer without
 # it hears why.
 libloading = "0.9"
+# Reads a scanner's color profile, and turns its colors into sRGB.
+moxcms = "0.9.3"
 # The pages it writes.
 png.workspace = true
-# Moves stdout, which carries the replies, out of the drivers' reach.
-rustix = { version = "1", features = ["stdio"] }
+# Moves stdout, which carries the replies, out of the drivers' reach, and holds
+# a page in memory for Tesseract to read.
+rustix = { version = "1", features = ["fs", "stdio"] }
 # The service's JSON Schema, `wire/scanner.schema.json`.
 schemars.workspace = true
 serde.workspace = true

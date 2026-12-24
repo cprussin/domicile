@@ -13,6 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use domicile_control::desk_keys::DeskKeys;
 use domicile_control::engine_flags::{EngineFlags, FlagChoice};
 use domicile_control::{
     to_line, AppReuse, ExportTo, Request, Response, SettingsFiles, Switch, ThemeChange,
@@ -396,6 +397,11 @@ pub type CompleteShell<'a> = &'a dyn Fn(&[String]) -> Result<Vec<String>, String
 /// tests.
 pub type ListShellBindings<'a> = &'a dyn Fn() -> Result<Vec<ShellBinding>, String>;
 
+/// Asks the compositor which shortcuts the shell and applications hold.
+///
+/// [`crate::desk_keys::desk_keys`] in a desktop; a closure in tests.
+pub type ListDeskKeys<'a> = &'a dyn Fn() -> Result<DeskKeys, String>;
+
 /// Asks the compositor which input devices the engine reads.
 ///
 /// [`crate::compositor_socket::inputs`] in a desktop; a closure in tests.
@@ -501,6 +507,7 @@ pub struct Desktop<'a> {
     pub shell_commands: ListShellCommands<'a>,
     pub complete_shell: CompleteShell<'a>,
     pub shell_bindings: ListShellBindings<'a>,
+    pub desk_keys: ListDeskKeys<'a>,
     pub inputs: ListInputs<'a>,
     pub idle_time: AskIdleTime<'a>,
     pub agents: ListAgents<'a>,
@@ -530,6 +537,19 @@ pub struct Admission {
     /// The sign-in it comes by, if it signed in.
     pub sign_in: Option<String>,
     /// The client's lines after the request.
+    pub lines: std::io::BufReader<std::os::unix::net::UnixStream>,
+    /// Where the client hears back.
+    pub client: std::os::unix::net::UnixStream,
+}
+
+/// A [`Request::DebugPipe`] and the connection it came on, which
+/// [`crate::control_socket::serve_one`] lends to
+/// [`crate::debug_lending::drive`].
+pub struct Driving {
+    pub agent: String,
+    /// Whether it drives the shell's page too.
+    pub shell: bool,
+    /// The client's DevTools Protocol messages, after the request.
     pub lines: std::io::BufReader<std::os::unix::net::UnixStream>,
     /// Where the client hears back.
     pub client: std::os::unix::net::UnixStream,
@@ -843,6 +863,10 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
             Ok(bindings) => Response::ShellBindings { bindings },
             Err(why) => Response::Refused { why },
         }),
+        Ok(Request::DeskKeys) => to_line(&match (desktop.desk_keys)() {
+            Ok(keys) => Response::DeskKeys(keys),
+            Err(why) => Response::Refused { why },
+        }),
         Ok(Request::Inputs) => to_line(&match (desktop.inputs)() {
             Ok(inputs) => Response::Inputs { inputs },
             Err(why) => Response::Refused { why },
@@ -992,6 +1016,12 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
         Ok(Request::Agent { .. }) => to_line(&Response::Refused {
             why: "an agent is let in for as long as its connection lasts, which this \
                   desktop was not lent"
+                .to_string(),
+        }),
+        // Lent the connection by `serve_one` too.
+        Ok(Request::DebugPipe { .. }) => to_line(&Response::Refused {
+            why: "a script drives pages for as long as its connection lasts, which \
+                  this desktop was not lent"
                 .to_string(),
         }),
         Ok(Request::AgentDid { .. }) => to_line(&Response::Refused {

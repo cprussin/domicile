@@ -20,6 +20,8 @@ site: [domicile-desktop.com/docs](https://domicile-desktop.com/docs).
 - [The top bar](TOP-BAR.md)
 - [Notifications](NOTIFICATIONS.md)
 - [Clipboard](CLIPBOARD.md)
+- [Dictation](DICTATION.md)
+- [Passwords](PASSWORDS.md)
 - [Screenshots and recordings](SCREENSHOTS.md)
 - [Locking and sleep](LOCK-AND-IDLE.md)
 - [Monitors and casting](MONITORS.md)

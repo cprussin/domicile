@@ -192,6 +192,11 @@ export type WindowState = {
    */
   launcherOpen: boolean;
   /**
+   * What the launcher's box starts with, such as `!t ` to pick an open page,
+   * or `""`. Kept while it closes, so its box holds still.
+   */
+  launcherLine: string;
+  /**
    * Where the next browser window opens: beside the tab a page's text, link
    * or image was dropped on (`TabDropped`). `undefined` opens it beside the
    * focus.
@@ -245,12 +250,22 @@ export type WindowState = {
    */
   popups: readonly Popup[];
   /**
+   * The browser window `browser pick` last ran on, with a count so each run
+   * is told from the one before. The window turns its pick mode on or off.
+   */
+  pickAsk: PickAsk | undefined;
+  /**
    * How many commands keys have run, and focus requests granted.
    *
    * `usePointerWarp` moves the pointer after each one. A counter lets each
    * monitor tell new presses from ones it has handled.
    */
   pressed: number;
+  /**
+   * The open windows that have had the focus, latest first, over every
+   * workspace. The launcher lists windows in this order.
+   */
+  recent: readonly string[];
   /** The scratchpad windows, next to show first. */
   scratchpad: readonly string[];
   /**
@@ -273,6 +288,9 @@ export type WindowState = {
   workspaces: readonly Workspace[];
 };
 
+/** See {@link WindowState.pickAsk}. */
+export type PickAsk = { count: number; id: string };
+
 /** The initial state: no windows open. */
 export const NO_WINDOWS: WindowState = {
   agentsWithUser: [],
@@ -284,15 +302,18 @@ export const NO_WINDOWS: WindowState = {
   focused: UNDESCRIBED_SCREEN,
   focusedId: undefined,
   homes: { "1": UNDESCRIBED_SCREEN },
+  launcherLine: "",
   launcherOpen: false,
   mode: "default",
   newTabAt: undefined,
   overviewAim: undefined,
   overviewCards: {},
   overviewOpen: false,
+  pickAsk: undefined,
   popups: [],
   pressed: 0,
   previous: undefined,
+  recent: [],
   reopening: [],
   replayed: false,
   scratchpad: [],
@@ -532,6 +553,8 @@ export enum WindowActionKind {
   ClipboardToggled,
   ContainerSplit,
   DeskLocked,
+  DictationStarted,
+  DictationStopped,
   FileOpened,
   FloatToggled,
   FocusChanged,
@@ -544,11 +567,13 @@ export enum WindowActionKind {
   GroupFloated,
   GroupFullscreened,
   GroupGrabbed,
+  HintsToggled,
   IdleInhibitorToggled,
   KeymapSelected,
   KeyPressed,
   LauncherDismissed,
   LauncherToggled,
+  LauncherWindowPicked,
   LayerLowered,
   LayerRaised,
   LayoutSet,
@@ -557,6 +582,7 @@ export enum WindowActionKind {
   ModeSwapped,
   NewTabRun,
   NewTabPressed,
+  LoginFillToggled,
   NightLightToggled,
   NotificationsCleared,
   NotificationsToggled,
@@ -567,6 +593,7 @@ export enum WindowActionKind {
   OverviewToggled,
   OverviewWindowPicked,
   PageFullscreened,
+  PagePickToggled,
   ParentFocused,
   PopupPlaced,
   ReopenExpired,
@@ -854,6 +881,22 @@ export const WindowAction = {
   DeskLocked: () => ({ kind: WindowActionKind.DeskLocked as const }),
 
   /**
+   * `dictation start`, the dictation chord's press. The shell turns the
+   * microphone on; see `@domicile-desktop/manganese-dictation`.
+   */
+  DictationStarted: () => ({
+    kind: WindowActionKind.DictationStarted as const,
+  }),
+
+  /**
+   * `dictation stop`, the dictation chord's release. The shell turns the
+   * microphone off and types what was said.
+   */
+  DictationStopped: () => ({
+    kind: WindowActionKind.DictationStopped as const,
+  }),
+
+  /**
    * The user picked a file in the launcher; the compositor opens it with the
    * default application.
    *
@@ -974,6 +1017,15 @@ export const WindowAction = {
     kind: WindowActionKind.GroupGrabbed as const,
   }),
 
+  /**
+   * `hints`, or `hints window` with `newWindow`. The shell labels what can be
+   * pressed, or takes the labels down.
+   */
+  HintsToggled: (newWindow: boolean) => ({
+    kind: WindowActionKind.HintsToggled as const,
+    newWindow,
+  }),
+
   /** `idle-inhibitor`. The shell holds or lets go of the screens. */
   IdleInhibitorToggled: () => ({
     kind: WindowActionKind.IdleInhibitorToggled as const,
@@ -1000,9 +1052,23 @@ export const WindowAction = {
   }),
 
   /**
-   * `mod+space`, which opens and closes the launcher.
+   * `mod+space`, which opens and closes the launcher. `line` is what its box
+   * starts with; see {@link WindowState.launcherLine}.
    */
-  LauncherToggled: () => ({ kind: WindowActionKind.LauncherToggled as const }),
+  LauncherToggled: (line = "") => ({
+    kind: WindowActionKind.LauncherToggled as const,
+    line,
+  }),
+
+  /**
+   * A window picked in the launcher, which goes to it as a press in the
+   * overview does. The user chose it, so unlike `FocusRequested` it also goes
+   * to a window an agent's seat holds.
+   */
+  LauncherWindowPicked: (id: string) => ({
+    id,
+    kind: WindowActionKind.LauncherWindowPicked as const,
+  }),
 
   /** `layer down`: close the overview, or else bring the scratchpad. */
   LayerLowered: () => ({ kind: WindowActionKind.LayerLowered as const }),
@@ -1014,6 +1080,14 @@ export const WindowAction = {
   LayoutSet: (layout: Layout) => ({
     kind: WindowActionKind.LayoutSet as const,
     layout,
+  }),
+
+  /**
+   * `fill-login`. The shell fills the focused window's login from the user's
+   * password manager, or calls off the one it is asking for.
+   */
+  LoginFillToggled: () => ({
+    kind: WindowActionKind.LoginFillToggled as const,
   }),
 
   /** A volume, microphone or brightness key. The shell sets the level. */
@@ -1111,6 +1185,12 @@ export const WindowAction = {
     id,
     kind: WindowActionKind.PageFullscreened as const,
   }),
+
+  /**
+   * `browser pick`: turns the focused browser window's pick mode on or off.
+   * Does nothing on any other window.
+   */
+  PagePickToggled: () => ({ kind: WindowActionKind.PagePickToggled as const }),
 
   /** `focus parent`. */
   ParentFocused: () => ({ kind: WindowActionKind.ParentFocused as const }),
@@ -1501,14 +1581,35 @@ export const reduceWindows = (
 ): WindowState =>
   isShutInOverview(state, action)
     ? state
-    : aimForgotten(
-        rehomed(
-          limited(
-            state,
-            regrouped(placedReopened(reduceAction(state, action))),
+    : focusRemembered(
+        aimForgotten(
+          rehomed(
+            limited(
+              state,
+              regrouped(placedReopened(reduceAction(state, action))),
+            ),
           ),
         ),
       );
+
+/**
+ * The state with its focused window first in {@link WindowState.recent}, and
+ * closed ones gone from it. The same object when neither changes.
+ */
+const focusRemembered = (state: WindowState): WindowState => {
+  const active = activeIdOf(state);
+  const isOpen = (id: string) => windowOf(state, id) !== undefined;
+  return (active === undefined || active === state.recent[0]) &&
+    state.recent.every(isOpen)
+    ? state
+    : {
+        ...state,
+        recent: [
+          ...(active === undefined ? [] : [active]),
+          ...state.recent.filter((id) => id !== active && isOpen(id)),
+        ],
+      };
+};
 
 /**
  * Whether `action` does nothing in `state`, the overview being open: the
@@ -1535,6 +1636,7 @@ const SHUT_IN_OVERVIEW: ReadonlySet<WindowActionKind> = new Set([
   WindowActionKind.ParentFocused,
   WindowActionKind.ScratchpadBrought,
   WindowActionKind.ScratchpadHidden,
+  WindowActionKind.PagePickToggled,
   WindowActionKind.ScratchpadShown,
   WindowActionKind.SplitToggled,
   WindowActionKind.TabSubgrouped,
@@ -1558,6 +1660,7 @@ export const ON_A_WINDOW: ReadonlySet<WindowActionKind> = new Set([
   WindowActionKind.FloatToggled,
   WindowActionKind.FullscreenToggled,
   WindowActionKind.LayoutSet,
+  WindowActionKind.PagePickToggled,
   WindowActionKind.SplitToggled,
   WindowActionKind.TabSubgrouped,
   WindowActionKind.WindowGrown,
@@ -1864,6 +1967,7 @@ const reduceAction = (
     case WindowActionKind.LauncherToggled: {
       return {
         ...state,
+        launcherLine: state.launcherOpen ? state.launcherLine : action.line,
         launcherOpen: !state.launcherOpen,
         overviewOpen: false,
       };
@@ -1896,6 +2000,7 @@ const reduceAction = (
     case WindowActionKind.NewTabPressed: {
       return {
         ...reachWindow(state, openTabBeside(state, action.id)),
+        launcherLine: "",
         launcherOpen: true,
       };
     }
@@ -1942,6 +2047,7 @@ const reduceAction = (
         overviewOpen: !state.overviewOpen,
       };
     }
+    case WindowActionKind.LauncherWindowPicked:
     case WindowActionKind.OverviewWindowPicked: {
       // Counted as a press, so the pointer moves to the window.
       return {
@@ -1994,11 +2100,19 @@ const reduceAction = (
     case WindowActionKind.TabStripLeft: {
       return heldTabsLetGo(state);
     }
+    case WindowActionKind.PagePickToggled: {
+      return pagePickToggled(state);
+    }
     case WindowActionKind.TabSubgrouped: {
       return onCurrent(state, tabSubgrouped);
     }
     case WindowActionKind.DeskLocked: {
       // The compositor locks it and the host says so.
+      return state;
+    }
+    case WindowActionKind.DictationStarted:
+    case WindowActionKind.DictationStopped: {
+      // The shell hears and types; no window changes.
       return state;
     }
     case WindowActionKind.ScreenshotTaken: {
@@ -2036,7 +2150,9 @@ const reduceAction = (
     case WindowActionKind.MediaKeyPressed:
     case WindowActionKind.NotificationsToggled:
     case WindowActionKind.NotificationsCleared:
+    case WindowActionKind.HintsToggled:
     case WindowActionKind.IdleInhibitorToggled:
+    case WindowActionKind.LoginFillToggled:
     case WindowActionKind.NightLightToggled:
     case WindowActionKind.VirtualMonitorAdded:
     case WindowActionKind.VirtualMonitorRemoved: {
@@ -2663,6 +2779,7 @@ const browserOf = ({
   isHidden,
   isPrivate,
   popupWindow,
+  profile,
   title,
   url,
 }: ListedBrowserWindow): BrowserRecord =>
@@ -2676,6 +2793,7 @@ const browserOf = ({
     appId,
     isHidden,
     extensionWindow,
+    profile,
   );
 
 // Updates each browser window the shell has to its listed address and title,
@@ -3515,6 +3633,14 @@ const moveToWorkspace = (
       (workspace) => nodeTiledIn(workspace, leaving.node),
     );
   }
+};
+
+/** `browser pick`: asks the focused window, if it is a browser's. */
+const pagePickToggled = (state: WindowState): WindowState => {
+  const id = activeIdOf(state);
+  return id === undefined || browserIdOf(id) === undefined
+    ? state
+    : { ...state, pickAsk: { count: (state.pickAsk?.count ?? 0) + 1, id } };
 };
 
 // `move scratchpad`: removes the focused window from its workspace without

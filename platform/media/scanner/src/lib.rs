@@ -15,4 +15,5 @@ pub mod raster;
 pub mod sane;
 pub mod saving;
 pub mod service;
+mod srgb;
 pub mod wire;

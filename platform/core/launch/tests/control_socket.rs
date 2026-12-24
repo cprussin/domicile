@@ -255,6 +255,7 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
                     shell_bindings: &|| {
                         panic!("a question about this desktop reaches no compositor")
                     },
+                    desk_keys: &|| panic!("a question about this desktop reaches no compositor"),
                     inputs: &|| panic!("a question about this desktop reaches no compositor"),
                     idle_time: &|| panic!("a question about this desktop reaches no compositor"),
                     agents: &|| panic!("a question about this desktop reaches no compositor"),
@@ -533,6 +534,7 @@ fn a_virtual_monitor_is_lent_the_connection_it_came_on() {
             },
             subscribe: &|_| unreachable!("a monitor is not a subscription"),
             agent: &|_| unreachable!("a monitor is not an agent"),
+            debug: &|_| unreachable!("a monitor is not a script"),
         },
     )
     .expect("the desktop lent it");
@@ -578,6 +580,54 @@ fn an_agent_is_lent_the_connection_it_came_on() {
                     .write_all(b"lent\n")
                     .expect("the client hears");
             },
+            debug: &|_| unreachable!("an agent is not a script"),
+        },
+    )
+    .expect("the desktop lent it");
+
+    let mut heard = String::new();
+    BufReader::new(client)
+        .read_line(&mut heard)
+        .expect("the client heard back");
+    assert_eq!(heard, "lent\n");
+}
+
+#[test]
+fn a_script_is_lent_the_connection_it_came_on() {
+    let (_scratch, path) = scratch();
+    let control = take(&path).expect("nothing was there");
+    let listener = control.listener().expect("the run's own listener");
+    let mut client = UnixStream::connect(&path).expect("a client");
+    client
+        .write_all(
+            b"{\"type\":\"debug_pipe\",\"agent\":\"Playwright\",\"shell\":true}\n\
+              {\"id\":1,\"method\":\"Browser.getVersion\"}\n",
+        )
+        .expect("it asked, then drove a page");
+    let (stream, _) = listener.accept().expect("the desktop took the connection");
+
+    serve_one(
+        stream,
+        BRIEFLY,
+        &|_| unreachable!("a script is lent, not answered"),
+        Lenders {
+            monitor: &|_| unreachable!("a script is not a monitor"),
+            subscribe: &|_| unreachable!("a script is not a subscription"),
+            agent: &|_| unreachable!("a script is not an agent"),
+            debug: &|mut driving| {
+                assert_eq!(driving.agent, "Playwright");
+                assert!(driving.shell);
+                let mut next = String::new();
+                driving
+                    .lines
+                    .read_line(&mut next)
+                    .expect("the client went on");
+                assert!(next.contains("Browser.getVersion"), "{next}");
+                driving
+                    .client
+                    .write_all(b"lent\n")
+                    .expect("the client hears");
+            },
         },
     )
     .expect("the desktop lent it");
@@ -600,7 +650,7 @@ fn a_held_request_keeps_its_connection_after_the_answer() {
         lines.next().expect("a request").expect("a line");
         let mut answering = stream;
         answering
-            .write_all(b"{\"type\":\"virtual_monitor\",\"output\":\"virtual-1\"}\n")
+            .write_all(b"{\"type\":\"virtual_monitor\",\"output\":\"virtual-1\"}\nand more\n")
             .expect("the desktop answered");
         lines.next().expect("a second line").expect("a line")
     });
@@ -616,8 +666,12 @@ fn a_held_request_keeps_its_connection_after_the_answer() {
         Some(BRIEFLY),
     )
     .expect("the desktop answered");
-    held.write_all(b"more\n")
+    held.get_ref()
+        .write_all(b"more\n")
         .expect("the connection is still open");
+    let mut after = String::new();
+    held.read_line(&mut after).expect("the desktop went on");
+    assert_eq!(after, "and more\n");
 
     assert_eq!(
         answer,
@@ -656,6 +710,7 @@ fn a_subscription_is_lent_the_connection_it_came_on() {
                     .expect("the client hears");
             },
             agent: &|_| unreachable!("a subscription is not an agent"),
+            debug: &|_| unreachable!("a subscription is not a script"),
         },
     )
     .expect("the desktop lent it");

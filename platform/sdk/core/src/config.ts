@@ -65,6 +65,14 @@ export type AdBlocking = "standard" | "strict" | "off";
  */
 export type AgentsConfig = {
   /**
+   * Whether a script, such as a Playwright one, can drive the desktop's
+   * browser windows over the DevTools Protocol, through `domicile
+   * debug-pipe`. It asks as an agent does, but reads more than one: the
+   * cookies of every site you are signed in to. Off by default. See
+   * `docs/PLAYWRIGHT.md`.
+   */
+  debugging?: boolean;
+  /**
    * Whether agents on the web, such as claude.ai, can reach the desktop
    * through Domicile's relay: while it is set, the compositor runs
    * `domicile mcp --relay`. Each agent still signs in only once the user

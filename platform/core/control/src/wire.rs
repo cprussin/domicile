@@ -13,6 +13,7 @@ use domicile_protocol::{
 use serde::{Deserialize, Serialize};
 
 use crate::browser_profiles::BrowserProfileList;
+use crate::desk_keys::DeskKeys;
 use crate::engine_flags::{EngineFlags, FlagChoice};
 use crate::extensions::{ExtensionSettings, InstalledExtension};
 use crate::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
@@ -232,6 +233,9 @@ pub enum Request {
     CompleteShell { command: Vec<String> },
     /// Report the keys and gestures the shell binds, in each binding mode.
     ShellBindings,
+    /// Report every shortcut the shell and applications hold, each with what
+    /// it does. Asked by `domicile-app-host` for Settings › Keyboard.
+    DeskKeys,
     /// Report the keyboards, pointers and touch devices the engine reads.
     Inputs,
     /// Report how long nobody has used the desktop, in whole seconds. Asked
@@ -383,6 +387,17 @@ pub enum Request {
         agent: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sign_in: Option<String>,
+    },
+    /// Let the script `agent` in as [`Request::Agent`] does, to drive the
+    /// desktop's browser windows. Answered with [`Response::Agent`]; every
+    /// later line, both ways, is a DevTools Protocol message. `shell` adds
+    /// the shell's page. Refused unless the config's `agents.debugging` is on
+    /// and the user lets it reach the whole desk; the desktop hangs up once
+    /// either stops being so. See `domicile debug-pipe`.
+    DebugPipe {
+        agent: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        shell: bool,
     },
     /// Note what the agent this connection holds did, for the shell to list.
     /// Not answered.
@@ -612,6 +627,9 @@ pub enum Response {
 
     /// Answers `shell_bindings`.
     ShellBindings { bindings: Vec<ShellBinding> },
+
+    /// Answers `desk_keys`.
+    DeskKeys(DeskKeys),
 
     /// Answers `inputs`.
     Inputs { inputs: Vec<ListedInput> },

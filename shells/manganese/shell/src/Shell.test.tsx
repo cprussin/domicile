@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { Err, Ok } from "@cprussin/option-result";
+import { Err, None, Ok } from "@cprussin/option-result";
 import { useBar } from "@domicile-desktop/manganese-bar/bar-context";
 import type { BarLayout } from "@domicile-desktop/manganese-bar/bar-layout";
 import { useKeepsKeyboard } from "@domicile-desktop/manganese-bar/panel-keyboard";
@@ -14,7 +14,10 @@ import {
 } from "@domicile-desktop/manganese-notifications/inbox";
 import { useNotificationsDrawer } from "@domicile-desktop/manganese-notifications/notifications-context";
 import { grabCursorStyles } from "@domicile-desktop/manganese-window-management/grab-cursor-styles";
-import { DEFAULT_KEYBINDINGS } from "@domicile-desktop/manganese-window-management/keyboard/commands";
+import {
+  DEFAULT_KEYBINDINGS,
+  dictation,
+} from "@domicile-desktop/manganese-window-management/keyboard/commands";
 import {
   SURFACE_TUCK,
   TITLE_BAR,
@@ -24,6 +27,7 @@ import type { TabRailControls } from "@domicile-desktop/manganese-window-managem
 import { GrabCursor } from "@domicile-desktop/manganese-window-management/useGrabCursor";
 import { movingStyles } from "@domicile-desktop/manganese-window-management/window-styles";
 import { APP_TAG_NAME } from "@domicile-desktop/sdk/app-element";
+import { acceleratorOf } from "@domicile-desktop/sdk/app-menu";
 import { AppReuse } from "@domicile-desktop/sdk/desktop/browser";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
 import type { Display } from "@domicile-desktop/sdk/desktop/displays";
@@ -45,13 +49,18 @@ import {
   PortalRequest,
 } from "@domicile-desktop/sdk/portal";
 import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
-import type { InstalledApp, UnlockRefused } from "@domicile-desktop/sdk/system";
+import type {
+  InstalledApp,
+  Subprocess,
+  UnlockRefused,
+} from "@domicile-desktop/sdk/system";
 import { SystemErrorKind, UnlockRefusal } from "@domicile-desktop/sdk/system";
 import {
   WEBVIEW_CONTEXT_MENU_EVENT,
   WEBVIEW_DESCRIPTION_CHANGE_EVENT,
   WEBVIEW_FAVICON_CHANGE_EVENT,
   WEBVIEW_GUEST_FOCUS_EVENT,
+  WEBVIEW_GUEST_KEYDOWN_EVENT,
   WEBVIEW_PAGE_FULLSCREEN_CHANGE_EVENT,
 } from "@domicile-desktop/sdk/webview-element";
 import { standaloneThemeSource } from "@domicile-desktop/sdk-component-library/standalone-theme-source";
@@ -67,6 +76,7 @@ import {
   onElement,
   patchElements,
 } from "@domicile-desktop/test-support/patch-elements";
+import { drawAt } from "@domicile-desktop/test-support/popup-layout";
 import { restOn } from "@domicile-desktop/test-support/rest-on";
 import { EnvelopeSimpleIcon } from "@phosphor-icons/react/dist/ssr/EnvelopeSimple";
 import {
@@ -460,6 +470,7 @@ const MANGANESE_KEYS: ShellKeybindings = {
     line("d", false, "send-shell launcher"),
     line("n", false, "send-shell notifications"),
     line("n", true, "send-shell notifications clear"),
+    line("c", false, "send-shell hints"),
     line("i", false, "send-shell idle-inhibitor"),
     line("t", true, "send-shell night-light"),
     line("m", false, "send-shell virtual-monitor add 2560x1440"),
@@ -1492,6 +1503,45 @@ describe("Shell", () => {
     });
   });
 
+  describe("filling a login", () => {
+    it("asks the focused app for its form, and says when it has none", async () => {
+      await renderShell();
+      clientAppears("one", "Puzzle");
+      act(() => {
+        domicile.fake.set({
+          extensions: {
+            commands: [
+              {
+                commands: [
+                  {
+                    description: "",
+                    global: false,
+                    keys: acceleratorOf("Ctrl+Shift+L"),
+                    name: "autofill_login",
+                  },
+                ],
+                id: "nngceckbapebfimnlniiiahkandclblb",
+                name: "Bitwarden",
+                profile: "Default",
+              },
+            ],
+          },
+        });
+      });
+      domicile.fake.answer("windows.loginForm", () => Ok(None()));
+
+      act(() => {
+        domicile.fake.press("Ctrl+Shift+l");
+      });
+
+      expect(await screen.findByText("No login fields here")).toBeVisible();
+      expect(domicile.calls).toContainEqual(["windows.loginForm", "one"]);
+      expect(
+        screen.getByText("Puzzle doesn’t share its form with the desktop."),
+      ).toBeVisible();
+    });
+  });
+
   describe("the clipboard", () => {
     it("shows what has been copied, the newest apart", async () => {
       // The compositor pushes the history; the panel does not ask for it.
@@ -1838,6 +1888,78 @@ describe("Shell", () => {
       expect(
         await screen.findByText("The desktop uses this chord"),
       ).toBeInTheDocument();
+    });
+  });
+
+  describe("the labels to press from the keyboard", () => {
+    const hints = () => [...document.querySelectorAll("[data-hint]")];
+
+    /** Two windows, the first one's title drawn where a press reaches it. */
+    const twoWindows = async () => {
+      const { container } = await renderShell();
+      clientAppears("one");
+      clientAppears("two");
+      const title = barFor(container, "app:one");
+      drawAt(title, { height: 30, width: 200, x: 0, y: 40 });
+      document.elementsFromPoint = () => [title];
+      Object.defineProperty(navigator, "keyboard", {
+        configurable: true,
+        value: {
+          getLayoutMap: () => Promise.resolve(new Map([["KeyA", "a"]])),
+        },
+      });
+      return container;
+    };
+
+    it("goes to the window whose label is typed", async () => {
+      const container = await twoWindows();
+      press("c");
+      await waitFor(() => {
+        expect(hints()).toHaveLength(1);
+      });
+
+      fireEvent.keyDown(document.body, { key: "a" });
+      fireEvent.keyUp(document.body, { key: "a" });
+
+      expect(barFor(container, "app:one").dataset.focus).toBe("focused");
+      expect(hints()).toEqual([]);
+    });
+
+    it("takes the labels down on a second `hints`", async () => {
+      await twoWindows();
+      press("c");
+      await waitFor(() => {
+        expect(hints()).toHaveLength(1);
+      });
+
+      press("c");
+
+      expect(hints()).toEqual([]);
+    });
+
+    it("takes them down for good when the overview opens", async () => {
+      await twoWindows();
+      press("c");
+      await waitFor(() => {
+        expect(hints()).toHaveLength(1);
+      });
+
+      press("o");
+      press("o");
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+      expect(hints()).toEqual([]);
+    });
+
+    it("labels nothing while the overview is open", async () => {
+      await twoWindows();
+      press("o");
+      press("c");
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      press("o");
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+      expect(hints()).toEqual([]);
     });
   });
 
@@ -3362,6 +3484,61 @@ describe("Shell", () => {
       expect(await screen.findByRole("status")).toHaveTextContent(
         "Brightness65%",
       );
+    });
+
+    it("listens only while Meta+M is held, and never when locked", async () => {
+      const settled = () => new Promise((done) => setTimeout(done, 0));
+      const did: string[] = [];
+      const speech: Subprocess = {
+        closeStdin: () => did.push("closed"),
+        exited: new Promise(() => undefined),
+        kill: () => did.push("killed"),
+        stderr: new ReadableStream(),
+        stdout: new ReadableStream({
+          start: (controller) => {
+            controller.enqueue(
+              new TextEncoder().encode('{"kind":"listening"}\n'),
+            );
+          },
+        }),
+        write: (data) => did.push(`wrote ${data.toString()}`),
+      };
+      await renderingShell([LEFT], undefined, {
+        ...MANGANESE_KEYS,
+        keybindings: { "Meta+m": dictation() },
+      });
+      domicile.fake.answer("processes.spawn", ([program]) =>
+        program === "domicile-speech"
+          ? Promise.resolve(Ok(speech))
+          : new Promise(() => undefined),
+      );
+
+      await act(async () => {
+        domicile.fake.press("Meta+m");
+        await settled();
+      });
+      expect(screen.getByText("Listening")).toBeInTheDocument();
+      expect(did).toEqual([]);
+
+      await act(async () => {
+        domicile.fake.emit("keyboard.shortcutrelease", {
+          altKey: false,
+          chord: "Meta+m",
+          ctrlKey: false,
+          keycode: 0,
+          metaKey: true,
+          shiftKey: false,
+        });
+        await settled();
+      });
+      expect(did).toEqual(["wrote stop\n"]);
+
+      await act(async () => {
+        domicile.fake.set({ session: { locked: true } });
+        await settled();
+      });
+      expect(screen.queryByText("Listening")).toBeNull();
+      expect(did).toEqual(["wrote stop\n", "closed"]);
     });
 
     it("gives a window's shortcuts back with `shortcuts-inhibitor`, saying why it could not", async () => {
@@ -5300,6 +5477,95 @@ describe("the launcher", () => {
     // The URL shows the search engine and escaping used.
     expect(browsing()).toStrictEqual([
       "https://en.wikipedia.org/wiki/Special:Search?search=mesa",
+    ]);
+  });
+
+  it("switches to the open window whose title is typed, on its workspace", async () => {
+    await renderShell();
+    clientAppears("one", "Quarterly report");
+    clientAppears("two");
+    press("parenright");
+    press("space");
+
+    await typeIntoLauncher("quarterly{Enter}");
+    await launched();
+
+    // Closing the launcher gives "two" the keyboard back first.
+    expect(
+      domicile.calls.filter(([call]) => call === "windows.focus").at(-1),
+    ).toStrictEqual(["windows.focus", "one"]);
+    expect(screen.getByRole("button", { name: "1" })).toHaveAttribute(
+      "aria-current",
+      "true",
+    );
+  });
+
+  it("switches to a window an agent's seat holds, since the user picked it", async () => {
+    // A request from the window itself would be held; the pick is the user's.
+    await renderShell();
+    clientAppears("one", "Quarterly report");
+    clientAppears("two");
+    press("parenright");
+    domicile.set({
+      seats: {
+        list: [
+          {
+            asking: undefined,
+            focused: undefined,
+            holds: ["one"],
+            id: "agent-3",
+            name: "Claude Code",
+            pointer: undefined,
+            taken: [],
+          },
+        ],
+      },
+    });
+    press("space");
+
+    await typeIntoLauncher("quarterly{Enter}");
+    await launched();
+
+    expect(
+      domicile.calls.filter(([call]) => call === "windows.focus").at(-1),
+    ).toStrictEqual(["windows.focus", "one"]);
+    expect(
+      screen.getByRole("button", { name: "1, an agent is working here" }),
+    ).toHaveAttribute("aria-current", "true");
+  });
+
+  it("lists the open pages on Ctrl+Shift+A in one, the last used first and it last", async () => {
+    const { container } = await renderShell();
+    for (const address of ["one", "two", "three"]) {
+      press("space");
+      await typeIntoLauncher(`${address}.example.com{Enter}`);
+      await launched();
+    }
+    clientAppears("terminal", "fish");
+    press("h");
+    const page = container.querySelector("webview[window='3']");
+    if (page === null) {
+      throw new Error("test: no browser window");
+    }
+
+    fireEvent(
+      page,
+      new KeyboardEvent(WEBVIEW_GUEST_KEYDOWN_EVENT, {
+        bubbles: true,
+        code: "KeyA",
+        ctrlKey: true,
+        key: "A",
+        shiftKey: true,
+      }),
+    );
+
+    expect(launcherBox()).toHaveValue("!t ");
+    expect(
+      screen.getAllByRole("option").map((row) => row.textContent),
+    ).toStrictEqual([
+      "two.example.com Workspace 1",
+      "one.example.com Workspace 1",
+      "three.example.com Workspace 1",
     ]);
   });
 

@@ -64,6 +64,17 @@ fn an_edit_of_the_file_a_config_links_to_is_told() {
     assert_eq!(app.hears(), json!({"type": "changed"}));
 }
 
+#[test]
+fn the_first_write_creates_the_config_file() {
+    let mut app = App::with_config(|directory| directory.join("domicile.json"));
+    app.asks(&json!({"id": 1, "type": "write", "file": "config", "text": "{}"}));
+    let replied = std::iter::repeat_with(|| app.hears())
+        .find(|message| *message != json!({"type": "changed"}));
+    assert_eq!(replied, Some(json!({"id": 1, "type": "written"})));
+    let config = app.directory.path().join("domicile.json");
+    assert_eq!(std::fs::read_to_string(config).unwrap(), "{}");
+}
+
 /// An app with the host it spawned, and the desktop the host asks.
 struct App {
     host: Child,

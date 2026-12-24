@@ -103,6 +103,7 @@ describe("ShellWindow", () => {
         isPrivate: true,
         kind: WindowKind.Browser,
         popupWindow: undefined,
+        profile: undefined,
         title: "www.google.com",
         url: "https://www.google.com/search",
       });

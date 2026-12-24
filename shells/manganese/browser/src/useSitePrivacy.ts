@@ -13,6 +13,8 @@ import {
 } from "@domicile-desktop/sdk/webview-element";
 import { useEffect, useState } from "react";
 
+import type { HiddenPart } from "./hide-reach";
+
 /** One of a page's other protections, as its view reports it. */
 export type PageProtection = {
   on: boolean;
@@ -34,6 +36,8 @@ export type SitePrivacy = {
   blocked: number;
   /** What popup blocking stopped since the page loaded, oldest first. */
   blockedPopups: readonly BlockedPopup[];
+  /** What the user hid on the site, oldest first. */
+  hidden: readonly HiddenPart[];
   /** How the page blocks ads and trackers. */
   mode: WebViewAdBlocking;
   /**
@@ -115,6 +119,15 @@ const blockedPopupsOf = (view: HTMLWebViewElement): BlockedPopup[] => {
   return popups;
 };
 
+/** What the user hid on `view`'s site. None from an engine before hiding. */
+const hiddenOf = (view: HTMLWebViewElement): HiddenPart[] =>
+  "hiddenElements" in view
+    ? Object.entries(view.hiddenElements()).map(([selector, name]) => ({
+        name,
+        selector,
+      }))
+    : [];
+
 /**
  * What `view` reports of its page's privacy, or nothing for a page that is
  * never blocked (not `http` or `https`) or an engine before ad blocking.
@@ -146,6 +159,7 @@ export const sitePrivacyOf = (
       return {
         blocked: view.blockedCount,
         blockedPopups: blockedPopupsOf(view),
+        hidden: hiddenOf(view),
         mode,
         protections: protectionsOf(view),
         setFor,

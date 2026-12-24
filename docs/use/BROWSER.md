@@ -24,6 +24,18 @@ as it was. Press it again for the one before.
 It brings back apps' windows too, by starting the app again. Private windows
 aren't kept.
 
+## Press links from the keyboard
+
+- Meta+C puts a short label on each link, button and field the page shows, on
+  the top bar's buttons, and on your other windows. Type a label to press what
+  it's on.
+- Meta+Shift+C labels only the page's links, and opens the one you pick in a new
+  window.
+- Backspace takes a letter back. Escape, a click or a scroll puts the labels
+  away.
+
+The labels use your keyboard layout's home row. An app's own buttons get none.
+
 ## The address bar
 
 Each browser window has one, with:
@@ -98,6 +110,21 @@ are forgotten when the last private window closes. Windows a private window
 opens are private too.
 
 Type `!p` anywhere in the launcher to see only private choices.
+
+## Point at parts of a page
+
+Tell an AI agent, or a colleague, which parts of a page you mean:
+
+1. Right-click the page and choose **Pick elements…**, or press Ctrl+Shift+C.
+2. Click each part. It gets a number; click it again to let it go. **Widen**
+   picks what is around it instead. The wheel still scrolls the page.
+3. Add a note, such as what to change.
+4. Press **Copy** for text to paste anywhere: the page's address, your note,
+   and each part's name, place and CSS selector. An agent using your desktop
+   finds the same parts from it. **Copy picture** copies the page with your
+   numbers on it.
+
+Escape stops. Copy leaves out anything after `?` or `#` in the address.
 
 ## Web apps
 
@@ -247,6 +274,22 @@ tracking from links** and **Hide your device's details** each have a switch
 under the shield, which asks how long the same way. **Block popups** has one
 too, which needs no reload.
 
+### Hide a part of a site
+
+Right-click it and choose **Hide this…**, or press **Hide…** while
+[pointing at parts of the page](#point-at-parts-of-a-page). Choose how much
+goes, outlined in red first:
+
+- **Only what you picked**.
+- **Everything like it**, such as every promoted story in a list.
+- **The section around it**.
+
+It stays hidden on every page of the site, in this profile, each time you
+visit. In a private window, it lasts until the last private window closes.
+**Undo** brings it back right away. Later, open the shield and press **Show
+again** beside **Hidden by you**. Turning **Protections** off for a site shows
+its hidden parts too.
+
 ### Blocked popups
 
 When a page tries to open a popup and it's blocked, **Popup blocked** shows
@@ -263,7 +306,8 @@ Standard, Strict or Off for ads and trackers, and a switch for each of the
 rest, for the profile you choose.
 **Sites you changed** lists the sites you turned protections off for, set
 to Strict, or turned one protection off for, from the shield. **Turn back on**
-or **Remove** undoes one.
+or **Remove** undoes one. **Parts you hid** lists what you hid on each site,
+with **Show again**.
 
 <!-- tab: Config file -->
 
@@ -314,7 +358,7 @@ The browser is Chromium, with the desktop in place of Chrome's own window and
 menus. So:
 
 - **No saved passwords, autofill or translation.** Use a password manager
-  extension. Bitwarden is the one checked here: its popup, sign-in window and
+  extension, which also fills in apps: [Passwords](PASSWORDS.md). Bitwarden is the one checked here: its popup, sign-in window and
   passkeys. Others are untested.
 - **Passkeys come from your password manager extension.** The browser has no
   passkey prompt of its own.

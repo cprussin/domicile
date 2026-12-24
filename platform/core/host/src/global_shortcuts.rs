@@ -12,7 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use domicile_protocol::{
-    BoundShortcut, ChosenTrigger, ProposedShortcut, ShortcutsDialog, TakenChord,
+    BoundShortcut, ChosenTrigger, GlobalShortcut, ProposedShortcut, ShortcutsDialog, TakenChord,
 };
 
 /// A shortcut an application asks for: its id, description and preferred
@@ -225,6 +225,31 @@ impl GlobalShortcuts {
             .collect()
     }
 
+    /// Every shortcut with a chord, and what its application says it does.
+    pub fn described(&self) -> Vec<GlobalShortcut> {
+        self.sessions
+            .values()
+            .flat_map(|held| {
+                held.shortcuts.iter().filter_map(|bound| {
+                    let Listed {
+                        id,
+                        description,
+                        trigger,
+                    } = &bound.listed;
+                    trigger.clone().map(|chord| GlobalShortcut {
+                        app_id: held.app_id.clone(),
+                        description: if description.is_empty() {
+                            id.clone()
+                        } else {
+                            description.clone()
+                        },
+                        chord,
+                    })
+                })
+            })
+            .collect()
+    }
+
     /// The session and shortcut id the [`BoundShortcut`] `id` fires. Held
     /// until [`GlobalShortcuts::released`].
     pub fn pressed(&mut self, id: u32) -> Option<(String, String)> {
@@ -417,6 +442,42 @@ mod tests {
                 listed("talk", Some("Ctrl+Alt+t")),
                 listed("mute", None)
             ])
+        );
+    }
+
+    #[test]
+    fn each_shortcut_with_a_chord_is_described_or_named_by_its_id() {
+        let mut shortcuts = open();
+        let unsaid = Asked {
+            description: String::new(),
+            ..asked("push-to-talk", None)
+        };
+        shortcuts
+            .bind(
+                SESSION,
+                &[asked("mute", None), asked("deafen", None), unsaid],
+                &[
+                    chose("mute", Some("Ctrl+Alt+m")),
+                    chose("deafen", None),
+                    chose("push-to-talk", Some("Ctrl+Alt+t")),
+                ],
+            )
+            .expect("open");
+
+        assert_eq!(
+            shortcuts.described(),
+            [
+                GlobalShortcut {
+                    app_id: APP.into(),
+                    description: "mute described".into(),
+                    chord: "Ctrl+Alt+m".into(),
+                },
+                GlobalShortcut {
+                    app_id: APP.into(),
+                    description: "push-to-talk".into(),
+                    chord: "Ctrl+Alt+t".into(),
+                },
+            ]
         );
     }
 

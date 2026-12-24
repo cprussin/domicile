@@ -27,8 +27,14 @@ import { BROWSER_KEYS } from "@domicile-desktop/manganese-browser/browser-comman
 import { useBrowserProfiles } from "@domicile-desktop/manganese-browser/useBrowserProfile";
 import { Clipboard } from "@domicile-desktop/manganese-clipboard/Clipboard";
 import { useClipboard } from "@domicile-desktop/manganese-clipboard/useClipboard";
+import { Dictation } from "@domicile-desktop/manganese-dictation/Dictation";
+import {
+  useDictation,
+  useDictationFocus,
+} from "@domicile-desktop/manganese-dictation/useDictation";
 import { appSearch } from "@domicile-desktop/manganese-launcher/app-search";
 import type { ApplicationsConfig } from "@domicile-desktop/manganese-launcher/applications-config";
+import { PAGES_TAG } from "@domicile-desktop/manganese-launcher/choices";
 import { Launcher } from "@domicile-desktop/manganese-launcher/Launcher";
 import type { Launch } from "@domicile-desktop/manganese-launcher/launch";
 import { LaunchKind } from "@domicile-desktop/manganese-launcher/launch";
@@ -39,6 +45,10 @@ import { useOpeningApps } from "@domicile-desktop/manganese-launcher/useOpeningA
 import { Lock } from "@domicile-desktop/manganese-lock/Lock";
 import { LockBar } from "@domicile-desktop/manganese-lock/LockBar";
 import { useLocked } from "@domicile-desktop/manganese-lock/useLocked";
+import { FillLogin } from "@domicile-desktop/manganese-logins/FillLogin";
+import { LoginNotices } from "@domicile-desktop/manganese-logins/LoginNotices";
+import { useLoginKeys } from "@domicile-desktop/manganese-logins/useLoginKeys";
+import { useLogins } from "@domicile-desktop/manganese-logins/useLogins";
 import type { Inbox } from "@domicile-desktop/manganese-notifications/inbox";
 import { MailPicker } from "@domicile-desktop/manganese-notifications/MailPicker";
 import { NotificationDrawer } from "@domicile-desktop/manganese-notifications/NotificationDrawer";
@@ -108,9 +118,9 @@ import {
 import { usePointerWarp } from "@domicile-desktop/manganese-window-management/usePointerWarp";
 import { useWindows } from "@domicile-desktop/manganese-window-management/useWindows";
 import {
+  applicationOf,
   browserIdOf,
   browserWindowId,
-  WindowKind,
 } from "@domicile-desktop/manganese-window-management/window";
 import {
   activeIsPrivate,
@@ -167,6 +177,7 @@ import {
 } from "react";
 import { useCastHolds } from "./cast-holds";
 import { LOCK_BAR } from "./default-bars";
+import { HintLayer } from "./hints/HintLayer";
 import {
   backgroundAppsOf,
   launcherAppsOf,
@@ -176,6 +187,7 @@ import { KeymapNotice } from "./KeymapNotice";
 import type { LevelPress } from "./LevelNotice";
 import { LevelNotice } from "./LevelNotice";
 import { launcherGlancesOf } from "./launcher-glances";
+import { launcherWindowsOf } from "./launcher-windows";
 import { pressMediaKey } from "./media-keys";
 import { options } from "./options";
 import { usePageDuplicates } from "./page-duplicates";
@@ -194,6 +206,9 @@ import { Overlay, useOverlays } from "./useOverlays";
 import { deskVirtualMonitors } from "./virtual-monitors";
 
 const log = logger("desktop");
+
+/** What the labels to press from the keyboard are up for. */
+type HintsFor = { newWindow: boolean };
 
 /** No photographs, while the config's folders are listed. */
 const NO_WALLPAPERS: Wallpapers = { dark: [], light: [] };
@@ -255,16 +270,14 @@ export const Desktop = ({
   const clientIcons = useClientIcons(
     domicile,
     // An app window draws its app's icon, when its app has one.
-    windows.windows.map((window) =>
-      window.kind === WindowKind.App ? window.desktopId : window.appId,
-    ),
+    windows.windows.map(applicationOf),
     desktopClientIcons,
   );
 
   // Super returns the pointer to the page; Shift turns a drag into a resize.
   // Read from this page's key events and from the engine's report for browser
   // windows, whose keys this page never sees.
-  const { modifiers, spendShift } = useModifiers(domicile);
+  const { anyHeld, modifiers, spendShift } = useModifiers(domicile);
 
   // The compositor indexes the home directory and returns matches; the page
   // has no filesystem. Memoized because a new function would restart the
@@ -542,6 +555,14 @@ export const Desktop = ({
     { reducedMotion, switchedOn: shellOptions.effects.windows },
     pixelRatio,
   );
+  const activeWindow = windows.windows.find(
+    ({ id }) => id === windows.activeId,
+  );
+  const logins = useLogins(domicile, {
+    active: activeWindow,
+    locked: lock.locked,
+  });
+  const { toggle: toggleLogin } = logins;
   // How many bar items' panels hold the keyboard; see `useKeepsKeyboard`.
   const [heldPanels, setHeldPanels] = useState(0);
   const holdKeyboard = useCallback(() => {
@@ -563,12 +584,35 @@ export const Desktop = ({
 
   // The level the last media key set, counted so each press keeps it up.
   const [levelPress, setLevelPress] = useState<LevelPress | undefined>();
+  // The labels to press from the keyboard, while they are up: whether they are
+  // for opening a link in a new window. Not on the lock screen or in the
+  // overview, whose keys are its own.
+  const [hints, setHints] = useState<HintsFor | undefined>();
+  if (hints !== undefined && (lock.locked || windows.overviewOpen)) {
+    setHints(undefined);
+  }
+  const closeHints = useCallback(() => {
+    setHints(undefined);
+  }, []);
+  const pickHintedWindow = useCallback(
+    (id: string) => {
+      act(WindowAction.WindowSelected(id));
+      // Takes the pointer along, as a key's focus change does.
+      act(WindowAction.KeyPressed());
+    },
+    [act],
+  );
   // How many `keymap` commands switched the keymap, so each keeps its notice
   // up. The notice names the keymap the desktop reports.
   const [keymapSwitches, setKeymapSwitches] = useState(0);
   const keymaps = useSharedWatch(deskKeymaps(domicile));
   // Once for the desk, so a portal's sign-in page opens once, not per bar.
   const portal = useCaptivePortal(domicile);
+
+  const dictation = useDictation(domicile, {
+    locked: lock.locked,
+    modifierHeld: anyHeld,
+  });
 
   // Shift is spent whether or not a window was floated: the user pressed it
   // for the chord, so it should not carry over to the next window. Both the
@@ -618,8 +662,26 @@ export const Desktop = ({
           dismissNotifications(notificationIds);
           break;
         }
+        case WindowActionKind.HintsToggled: {
+          setHints(
+            hints === undefined ? { newWindow: action.newWindow } : undefined,
+          );
+          break;
+        }
         case WindowActionKind.IdleInhibitorToggled: {
           deskIdleInhibitor(domicile).toggle();
+          break;
+        }
+        case WindowActionKind.DictationStarted: {
+          dictation.press();
+          break;
+        }
+        case WindowActionKind.DictationStopped: {
+          dictation.release();
+          break;
+        }
+        case WindowActionKind.LoginFillToggled: {
+          toggleLogin();
           break;
         }
         case WindowActionKind.NightLightToggled: {
@@ -686,9 +748,11 @@ export const Desktop = ({
     [
       act,
       brightnessKeys,
+      dictation,
       dismissNotifications,
       domicile,
       closeNotifications,
+      hints,
       moveOverlay,
       notificationIds,
       notificationsOpen,
@@ -696,6 +760,7 @@ export const Desktop = ({
       overviews,
       pointed,
       spendShift,
+      toggleLogin,
       volumeKeys,
       windows.clipboardOpen,
       windows.focused,
@@ -743,6 +808,24 @@ export const Desktop = ({
       [act],
     ),
   );
+
+  // While a desktop panel is open the page keeps the keyboard; see
+  // `AppWindow`. Extension popups, dialogs, the labels to press from the
+  // keyboard and the lock screen count.
+  const behindPanel =
+    windows.launcherOpen ||
+    windows.overviewOpen ||
+    windows.clipboardOpen ||
+    asks ||
+    openingWith !== undefined ||
+    opened !== undefined ||
+    notificationsOpen ||
+    heldPanels > 0 ||
+    overlays.held ||
+    hints !== undefined ||
+    lock.locked;
+  useDictationFocus(dictation, behindPanel ? undefined : windows.activeId);
+  useLoginKeys(domicile, logins, { active: activeWindow, behindPanel });
 
   // The panels' callbacks and the lock screen's bar, memoized so a panel
   // redraws only when what it shows changes.
@@ -827,6 +910,19 @@ export const Desktop = ({
     [windows],
   );
   const workspaceBoxes = useMemo(() => workspaceBoxesOf(screens), [screens]);
+  // The windows the launcher offers to switch to.
+  const { activeId, recent, windows: openWindows } = windows;
+  const nameOfApp = useApps(domicile, openWindows.map(applicationOf));
+  const launcherWindows = useMemo(
+    () =>
+      launcherWindowsOf(
+        { activeId, recent, windows: openWindows },
+        workspaceOf,
+        clientIcons,
+        (id) => nameOfApp(id).name,
+      ),
+    [activeId, clientIcons, nameOfApp, openWindows, recent, workspaceOf],
+  );
   // Frames with their bars; the page's own boxes leave those out and still
   // count a hidden tab.
   const shownWindows = useCallback(() => shownWindowsOf(screens), [screens]);
@@ -1032,20 +1128,7 @@ export const Desktop = ({
         {screens.length > 0 && (
           <Stage
             activeId={windows.activeId}
-            behindPanel={
-              windows.launcherOpen ||
-              windows.overviewOpen ||
-              windows.clipboardOpen ||
-              asks ||
-              openingWith !== undefined ||
-              opened !== undefined ||
-              notificationsOpen ||
-              heldPanels > 0 ||
-              overlays.held ||
-              lock.locked
-            }
-            // While a desktop panel is open the page keeps the keyboard; see
-            // `AppWindow`. Extension popups, dialogs and the lock screen count.
+            behindPanel={behindPanel}
             clientIcons={clientIcons}
             domicile={domicile}
             draggingId={windows.draggingId}
@@ -1054,6 +1137,7 @@ export const Desktop = ({
             modifiers={modifiers}
             {...stageActions}
             overview={sight}
+            pickAsk={windows.pickAsk}
             popups={windows.popups}
             scratchpad={windows.scratchpad}
             screenBoxes={screenBoxes}
@@ -1105,6 +1189,7 @@ export const Desktop = ({
             <Launcher
               fromPrivate={activeIsPrivate(windows)}
               glances={glances}
+              line={windows.launcherLine}
               onClosed={launcherClosed}
               onDismiss={launcherDismissed}
               onLaunch={launched}
@@ -1117,6 +1202,7 @@ export const Desktop = ({
               screen={pinned ?? windows.focused}
               search={search}
               searchApps={apps.search}
+              windows={launcherWindows}
             />
           )}
         </PinnedDialog>
@@ -1177,6 +1263,10 @@ export const Desktop = ({
             />
           )}
         </PinnedDialog>
+        {/* Not over the lock screen, which it would show words on. */}
+        {!lock.locked && (
+          <Dictation dictation={dictation} screen={windows.focused} />
+        )}
         {/*
         Over the windows and under every panel, so a toast never covers the
         launcher. On the screen with the keyboard. Hidden while locked or
@@ -1262,6 +1352,41 @@ export const Desktop = ({
               />
             )}
           </PinnedDialog>
+        )}
+        <PinnedDialog
+          focused={windows.focused}
+          hold={overlays.hold}
+          open={logins.asking !== undefined}
+          visit={overlays.visit}
+        >
+          {(pinned) => (
+            <FillLogin
+              asking={logins.asking}
+              domicile={domicile}
+              onCancel={logins.cancel}
+              onLeftToUser={logins.leaveToUser}
+              onLogin={logins.fill}
+              profile={trayProfile?.id}
+              screen={pinned ?? windows.focused}
+            />
+          )}
+        </PinnedDialog>
+        {/* Like the toasts, and not on the lock screen. */}
+        <LoginNotices
+          manager={logins.notices}
+          screen={windows.focused}
+          shown={!lock.locked}
+        />
+        {/* Over every panel, whose controls it labels too. */}
+        {hints !== undefined && (
+          <HintLayer
+            active={windows.activeId}
+            listTargets={domicile.browser.hintTargets}
+            newWindow={hints.newWindow}
+            onClose={closeHints}
+            onPickWindow={pickHintedWindow}
+            pressTarget={domicile.browser.pressTarget}
+          />
         )}
         {/*
         Last, over every panel, so the modal launcher and clipboard cannot take
@@ -1441,6 +1566,10 @@ const launch = (
       );
       break;
     }
+    case LaunchKind.Switched: {
+      act(WindowAction.LauncherWindowPicked(picked.id));
+      break;
+    }
   }
 };
 
@@ -1560,6 +1689,9 @@ const stageActionsOf = (
         y: box.y - on.screen.y,
       }),
     );
+  },
+  onSearchPages: () => {
+    act(WindowAction.LauncherToggled(`${PAGES_TAG} `));
   },
   onSelect: (id: string) => {
     act(WindowAction.WindowSelected(id));

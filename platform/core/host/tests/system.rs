@@ -3703,6 +3703,7 @@ mod agents {
         SystemRequest::Agent {
             agent: "Claude Code".into(),
             sign_in: None,
+            debugging: false,
         }
     }
 
@@ -3741,8 +3742,18 @@ mod agents {
     }
 
     impl Agents for Door {
-        fn let_in(&self, agent: AskingAgent, told: AgentTold) -> Result<LetIn, SystemError> {
-            self.named.send(agent.name).unwrap();
+        fn let_in(
+            &self,
+            agent: AskingAgent,
+            debugging: bool,
+            told: AgentTold,
+        ) -> Result<LetIn, SystemError> {
+            let agent = if debugging {
+                format!("{}, debugging", agent.name)
+            } else {
+                agent.name
+            };
+            self.named.send(agent).unwrap();
             *self.stop.lock().unwrap() = Some(told.stopped);
             *self.change.lock().unwrap() = Some(told.changed);
             Ok(LetIn {
@@ -3826,6 +3837,23 @@ mod agents {
                 forgot,
             },
         )
+    }
+
+    #[test]
+    fn a_script_asks_to_come_in_debugging() {
+        let (system, _heard) = system_in(&std::env::temp_dir());
+        let (system, asked) = letting(system, || Ok(AgentReach::Desk));
+
+        system.handle(
+            1,
+            SystemRequest::Agent {
+                agent: "Playwright".into(),
+                sign_in: None,
+                debugging: true,
+            },
+        );
+
+        assert_eq!(asked.named.recv().unwrap(), "Playwright, debugging");
     }
 
     #[test]
