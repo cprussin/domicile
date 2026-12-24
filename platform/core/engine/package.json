@@ -400,7 +400,7 @@
         "scripts/guard-webview-history-new-window.js": 1,
         "scripts/guard-webview-history.js": 2,
         "scripts/guard-webview-keyboard.js": 1,
-        "scripts/guard-webview-login.js": 1,
+        "scripts/guard-webview-login.js": 2,
         "scripts/guard-webview-media-devices.js": 1,
         "scripts/guard-webview-moved.js": 1,
         "scripts/guard-webview-new-window.js": 1,
