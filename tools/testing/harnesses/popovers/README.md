@@ -35,7 +35,8 @@ opens dialogs whose contents change height, and fails on any they run out of.
   on its page, and fails unless it dies of the signal, with its browser, rather
   than failing as though the page had closed.
 - **`viewport-units.test.ts`** fails any popover's content sized in `vh` or
-  `vw`, which measure the whole desk, not the panel's screen.
+  `vw`, and any part of manganese or the file picker sized in `vh`. They
+  measure the whole desk, not the screen or window it is on.
 
 ## Adding a crowd
 

@@ -8,7 +8,7 @@ import type { Markup } from "./useMarkup";
 
 // The most of the screen's height the picture takes; `pictureStyles` says
 // it again, as Panda reads only literal values.
-const TALLEST = "60vh";
+const TALLEST = "60cqh";
 
 type Props = {
   markup: Markup;
@@ -68,7 +68,7 @@ const pictureStyles = css({
   border: "1px solid {colors.border}",
   borderRadius: "sm",
   inlineSize: "100%",
-  maxBlockSize: "60vh",
+  maxBlockSize: "60cqh",
   overflow: "hidden",
   position: "relative",
 });

@@ -236,6 +236,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Running out of memory closes a page, not the whole desktop.
 - Many notifications waiting at once no longer freeze the desktop.
 - A full disk no longer empties your config, or makes the desktop forget the agents and apps you allowed.
+- Choosing a file in a short window, or on a small monitor beside a tall one, no longer hides Open and Cancel.
 - The Wi-Fi panel keeps the password you're typing when the network changes, and joins WPA3-only networks.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
 - The lock screen's passphrase field keeps focus, also after you close the lid, switch monitors or click a window as it locks.

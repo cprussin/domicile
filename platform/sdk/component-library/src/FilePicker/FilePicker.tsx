@@ -682,6 +682,8 @@ const scrimStyles = css({
   border: "none",
   color: "foreground",
   display: "grid",
+  // The panel keeps to the box and scrolls inside, so its buttons stay in it.
+  gridTemplateRows: "minmax(0, 1fr)",
   inlineSize: "auto",
   inset: 0,
   margin: 0,
@@ -722,7 +724,8 @@ const panelStyles = grid({
   },
   backdropFilter: "blur({spacing.5}) saturate(180%)",
   backgroundColor: "glass",
-  blockSize: "min(86vh, {spacing.168})",
+  // Of the box it covers, a window or a screen: `vh` would measure the desk.
+  blockSize: "min(100%, {spacing.168})",
   border: "1px solid {colors.glassEdge}",
   borderRadius: "xl",
   boxShadow: "modal",
@@ -788,6 +791,8 @@ const mainStyles = flex({
   gap: 3,
   minBlockSize: 0,
   minInlineSize: 0,
+  // In a short window, the list keeps a few rows and this scrolls.
+  overflowY: "auto",
   padding: 4,
 });
 
