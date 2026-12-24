@@ -6,10 +6,13 @@ import { sessionBus } from "dbus-next";
 import {
   chooseFile,
   chooseFileCommand,
+  messageBoxCommand,
+  messageBoxInput,
   ranSync,
   runCommandSync,
 } from "./desktop.ts";
 import { startFakeDesktopBus } from "./desktop-bus.fixture.ts";
+import { answerAsDefault, startFakeEngine } from "./engine.fixture.ts";
 
 describe("the file chooser", () => {
   let desktopBus: Awaited<ReturnType<typeof startFakeDesktopBus>>;
@@ -72,6 +75,117 @@ describe("the file chooser", () => {
     });
     expect(await child.exited).toBe(0);
     expect(desktopBus.chooser.asked.at(-1)?.options.current_name).toBe("b.txt");
+  });
+});
+
+describe(messageBoxCommand, () => {
+  const request = {
+    app: "Notes",
+    hello: {
+      app_id: "notes",
+      electron_version: "45.2.1",
+      partition: "persist:electron-notes",
+      resources_path: "/x/resources",
+    },
+    options: {
+      buttons: ["Save", "Don't Save"],
+      icon: { toPNG: () => undefined },
+      message: "Save your changes?",
+    },
+  };
+
+  const asking = (socket: string, host = process.pid) => ({
+    stdin: Buffer.from(messageBoxInput({ ...request, host, socket })),
+  });
+
+  it("asks the engine in a window of its own and prints the answer", async () => {
+    const engine = await startFakeEngine((sent) =>
+      sent.type === "show_message_box"
+        ? [
+            {
+              box: 1,
+              checkbox_checked: false,
+              response: 1,
+              type: "message_box_answered",
+              window: 1,
+            },
+          ]
+        : answerAsDefault(sent),
+    );
+    const child = Bun.spawn(messageBoxCommand(), {
+      ...asking(engine.path),
+      stderr: "inherit",
+      stdout: "pipe",
+    });
+
+    expect(JSON.parse(await new Response(child.stdout).text())).toEqual({
+      checkboxChecked: false,
+      response: 1,
+    });
+    expect(await child.exited).toBe(0);
+    expect(engine.heard).toMatchObject([
+      { ...request.hello, type: "hello" },
+      { title: "Notes", type: "open_window", window: 1 },
+      {
+        buttons: ["Save", "Don't Save"],
+        message: "Save your changes?",
+        type: "show_message_box",
+        window: 1,
+      },
+      { type: "destroy_window", window: 1 },
+    ]);
+    await engine.close();
+  });
+
+  it("fails, saying why, when the engine refuses the box", async () => {
+    const engine = await startFakeEngine((sent) =>
+      sent.type === "show_message_box"
+        ? [{ type: "refused", why: "no such window" }]
+        : answerAsDefault(sent),
+    );
+    const child = Bun.spawn(messageBoxCommand(), {
+      ...asking(engine.path),
+      stderr: "pipe",
+      stdout: "ignore",
+    });
+
+    expect(await new Response(child.stderr).text()).toContain(
+      "the engine refused the message box: no such window",
+    );
+    expect(await child.exited).toBe(1);
+    await engine.close();
+  });
+
+  it("fails, saying why, when the engine refuses the box's window", async () => {
+    const engine = await startFakeEngine((sent) =>
+      sent.type === "open_window"
+        ? [{ type: "window_refused", why: "no shell", window: 1 }]
+        : answerAsDefault(sent),
+    );
+    const child = Bun.spawn(messageBoxCommand(), {
+      ...asking(engine.path),
+      stderr: "pipe",
+      stdout: "ignore",
+    });
+
+    expect(await new Response(child.stderr).text()).toContain(
+      "the engine refused the message box: no shell",
+    );
+    expect(await child.exited).toBe(1);
+    await engine.close();
+  });
+
+  it("asks nothing for a host that's gone", async () => {
+    const engine = await startFakeEngine();
+    const child = Bun.spawn(messageBoxCommand(), {
+      ...asking(engine.path, 1),
+      stderr: "inherit",
+      stdout: "ignore",
+    });
+
+    expect(await child.exited).toBe(1);
+    expect(engine.heard).toEqual([]);
+    await engine.close();
   });
 });
 

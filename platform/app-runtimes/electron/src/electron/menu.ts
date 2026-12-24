@@ -241,6 +241,27 @@ const ROLES_BY_LOWER_CASE = new Map(
   (Object.keys(ROLES) as Role[]).map((role) => [role.toLowerCase(), role]),
 );
 
+/** An item's own keys, which one the app adds of the same name can't replace. */
+const OWN_KEYS = new Set<PropertyKey>([
+  "accelerator",
+  "checked",
+  "click",
+  "commandId",
+  "enabled",
+  "icon",
+  "id",
+  "label",
+  "menu",
+  "menus",
+  "registerAccelerator",
+  "role",
+  "sublabel",
+  "submenu",
+  "toolTip",
+  "type",
+  "visible",
+]);
+
 const NO_KEYS: ClickEvent = {
   altKey: false,
   ctrlKey: false,
@@ -362,6 +383,17 @@ export const createMenu = <Window>(dependencies: MenuDependencies<Window>) => {
       this.#enabled = options.enabled ?? true;
       this.#visible = options.visible ?? spec?.macOnly !== true;
       this.#checked = options.checked ?? false;
+      // What else the app put on it, which its click reads, as Electron's keeps.
+      for (const [key, value] of Object.entries(options)) {
+        if (!OWN_KEYS.has(key)) {
+          Object.defineProperty(this, key, {
+            configurable: true,
+            enumerable: true,
+            value,
+            writable: true,
+          });
+        }
+      }
       // A change inside its submenu is a change to every menu holding it.
       this.submenu?.on("changed", () => changed(this));
     }

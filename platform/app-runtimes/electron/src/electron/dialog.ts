@@ -47,6 +47,12 @@ export type DialogDependencies = {
     window: unknown,
     options: MessageBoxOptions,
   ) => Promise<MessageBoxReturnValue>;
+  /** Shows a message box and blocks until the user answers it. */
+  readonly askMessageBoxSync: (
+    options: MessageBoxOptions,
+  ) => MessageBoxReturnValue;
+  /** Whether the app is ready: before, Electron only prints an error box. */
+  readonly isReady: () => boolean;
   /** Where `showErrorBox` writes. */
   readonly printError: (text: string) => void;
 };
@@ -193,21 +199,24 @@ export const createDialog = (dependencies: DialogDependencies) => {
   return {
     showErrorBox: (title: string, content: string) => {
       dependencies.printError(`${title}\n${content}`);
+      if (dependencies.isReady()) {
+        dependencies.askMessageBoxSync({
+          detail: content,
+          message: title,
+          type: "error",
+        });
+      }
     },
     showMessageBox: (first: unknown, second?: MessageBoxOptions) =>
       dependencies.askMessageBox(
         windowOf(first, second),
         optionsOf<MessageBoxOptions>(first, second),
       ),
-    /**
-     * Throws: the shell answers a box while the app's main process runs on,
-     * so nothing can block for it.
-     */
-    showMessageBoxSync: (_first: unknown, _second?: unknown): number => {
-      throw new Error(
-        "dialog.showMessageBoxSync can't wait for the shell's answer on Domicile; use dialog.showMessageBox",
-      );
-    },
+    /** In a window of its own, whichever the app named: that one's page waits on the app. */
+    showMessageBoxSync: (first: unknown, second?: MessageBoxOptions): number =>
+      dependencies.askMessageBoxSync(
+        optionsOf<MessageBoxOptions>(first, second),
+      ).response,
     showOpenDialog: async (first: unknown, second?: OpenDialogOptions) =>
       openResult(await dependencies.choose(...open(optionsOf(first, second)))),
     showOpenDialogSync: (first: unknown, second?: OpenDialogOptions) => {

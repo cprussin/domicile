@@ -31,6 +31,7 @@ const ROOT = join(import.meta.dir, "../../../../..");
 /** Each process of the host, as `distro/stage.sh` compiles them. */
 const ENTRIES = [
   "main.ts",
+  "ask-message-box.ts",
   "choose-file.ts",
   "safe-storage-password.ts",
   "utility-process-child.ts",
@@ -344,13 +345,13 @@ app.whenReady().then(() => process.kill(process.pid, "SIGTERM"));
     expect(code).toBe(0);
   });
 
-  it("gives up on an app known to need Node in its pages, before its main runs", async () => {
+  it("gives up on an app known to need more than Electron, before its main runs", async () => {
     const home = await mkdtemp(join(tmpdir(), "electron-host-main-"));
     const resources = join(home, "install/resources");
     await writeAsar(join(resources, "app.asar"), {
       "main.js": { content: MAIN_JS },
       "package.json": {
-        content: `{"main":"main.js","name":"signal-desktop","productName":"Signal","version":"8.32.0"}`,
+        content: `{"main":"main.js","name":"openai-codex-electron","productName":"ChatGPT","version":"1.0.0"}`,
       },
     });
 
@@ -359,7 +360,7 @@ app.whenReady().then(() => process.kill(process.pid, "SIGTERM"));
     expect(code).toBe(1);
     expect(stdout).toBe("");
     expect(stderr).toContain(
-      "electron-host: gave up: Signal needs Node in its pages, which Domicile's engine doesn't run yet: its pages load libsignal and ringrtc",
+      "electron-host: gave up: ChatGPT needs OpenAI's own build of Electron, Owl, and refuses to start on any other",
     );
   });
 

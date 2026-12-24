@@ -57,6 +57,7 @@ APP_MODULES=(settings history scanner)
 SANDBOXED=(
   tools/builder/src/main.ts
   platform/app-runtimes/electron/src/main.ts
+  platform/app-runtimes/electron/src/ask-message-box.ts
   platform/app-runtimes/electron/src/choose-file.ts
   platform/app-runtimes/electron/src/safe-storage-password.ts
   platform/app-runtimes/electron/src/utility-process-child.ts

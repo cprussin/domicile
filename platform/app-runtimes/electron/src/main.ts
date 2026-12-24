@@ -7,6 +7,7 @@
 // First: before any module makes a schema.
 import "./zod-without-eval.ts";
 
+import { servedModules } from "./electron/served-modules.ts";
 import {
   addMainProcessMembers,
   appNetwork,
@@ -23,10 +24,7 @@ const main = async (argv: string[]) => {
     appNetwork(),
   );
   serveModules(
-    {
-      electron,
-      "electron/main": electron,
-    },
+    servedModules(electron),
     // Electron's fs without its asar reading, which Node's never has.
     { "original-fs": "node:fs" },
   );

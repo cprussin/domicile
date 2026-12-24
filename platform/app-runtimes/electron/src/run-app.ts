@@ -16,6 +16,7 @@ import { readAppPackage } from "./app-package.ts";
 import { watchAccentColor, watchAppearance } from "./appearance.ts";
 import { connectSystemBus } from "./bus.ts";
 import {
+  askMessageBoxSync,
   connectDesktop,
   runCommand,
   runCommandSync,
@@ -200,17 +201,14 @@ export const prepareApp = async (
       fail(
         "DOMICILE_ELECTRON_SOCK is not set, so there is no desktop to open this app's windows on. Start it from inside a Domicile desktop.",
       );
+    const hello = {
+      app_id: pkg.appId,
+      electron_version: ELECTRON_VERSION,
+      partition: `persist:electron-${pkg.name}`,
+      resources_path: mirror,
+    };
     const engine = (
-      await connectEngineWhenUp(
-        () =>
-          connectEngine(socket, {
-            app_id: pkg.appId,
-            electron_version: ELECTRON_VERSION,
-            partition: `persist:electron-${pkg.name}`,
-            resources_path: mirror,
-          }),
-        ENGINE_WAIT,
-      )
+      await connectEngineWhenUp(() => connectEngine(socket, hello), ENGINE_WAIT)
     ).match({ Err: fail, Ok: (value) => value });
     engine.events.on("lost", (why) => fail(`lost the engine: ${why}`));
     engine.events.on("refused", (why) =>
@@ -420,12 +418,14 @@ export const prepareApp = async (
               )
             : await messageBoxes.ask(over, options);
         },
+        askMessageBoxSync: (options) =>
+          askMessageBoxSync({ app: app.getName(), hello, options, socket }),
         choose: desktop.choose,
         chooseSync: desktop.chooseSync,
         isDirectory: (path) =>
           statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false,
+        isReady: app.isReady,
         printError: (text) => {
-          // Electron's error box on a desktop with no dialog for it.
           say(Priority.Error, text);
         },
       }),

@@ -251,7 +251,7 @@ expect "the processes it starts with its options get the loader" \
   ok "no Node of its own is installed" ||
   fail "no Node of its own is installed" "$LIBEXEC/node exists"
 expect "a graph for each process the workspace ships" \
-  "$(printf '%s\n' platform/app-runtimes/electron/src/choose-file.ts platform/app-runtimes/electron/src/main.ts platform/app-runtimes/electron/src/safe-storage-password.ts platform/app-runtimes/electron/src/utility-process-child.ts tools/builder/src/main.ts)" \
+  "$(printf '%s\n' platform/app-runtimes/electron/src/ask-message-box.ts platform/app-runtimes/electron/src/choose-file.ts platform/app-runtimes/electron/src/main.ts platform/app-runtimes/electron/src/safe-storage-password.ts platform/app-runtimes/electron/src/utility-process-child.ts tools/builder/src/main.ts)" \
   "$(cd "$LIBEXEC/workspace/sandbox-graphs" 2>&1 && find . -name '*.json' | sed 's|^\./||; s|\.json$||' | LC_ALL=C sort)"
 SHIPPED="$LIBEXEC/workspace"
 # The versions the shipped workspace packages carry, one per line.

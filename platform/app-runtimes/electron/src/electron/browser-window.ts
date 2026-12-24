@@ -54,6 +54,7 @@ import {
   framePreloadsOf,
   sessionPartition,
 } from "./session.ts";
+import { createWebviews, WEBVIEW_PRELOAD, WEBVIEW_TAG } from "./webviews.ts";
 import { allFromWire, allToWire, fromWire, toWire } from "./wire-values.ts";
 
 type PageControl = ReturnType<typeof createPageControl>;
@@ -76,6 +77,7 @@ export type WebPreferences = {
   readonly enablePreferredSizeMode?: boolean | undefined;
   /** Drawn to the app's `paint` listeners instead of the desk. */
   readonly offscreen?: boolean | undefined;
+  readonly webviewTag?: boolean | undefined;
 };
 
 /** The requests about a page's contents, which its window's number completes. */
@@ -307,6 +309,16 @@ const MAX_URL_LENGTH = 2 * 1024 * 1024;
 
 /** What this host has warned of, so each warning shows once. */
 const warned = new Set<string>();
+/** Why the engine can't open a page with `preferences`, if it can't. */
+const unsupportedPage = (preferences: WebPreferences) =>
+  preferences.offscreen === true
+    ? "this window asks to be drawn offscreen, which Domicile's engine doesn't do"
+    : undefined;
+
+/** As Electron decides: nodeIntegration turns the default sandbox off. */
+const isSandboxed = ({ nodeIntegration, sandbox }: WebPreferences) =>
+  sandbox ?? nodeIntegration !== true;
+
 const warnOnce = (key: string, why: string) => {
   if (!warned.has(key)) {
     warned.add(key);
@@ -733,7 +745,9 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     readonly windowOpenAnswer = (
       details: WindowOpenDetails,
     ): WindowOpenAnswer => {
-      if (this.#windowOpenHandler === undefined) {
+      if (!webviews.mayOpenWindows(this)) {
+        return { action: "deny" };
+      } else if (this.#windowOpenHandler === undefined) {
         return { action: "allow" };
       }
       const answer: unknown = this.#windowOpenHandler(details);
@@ -752,8 +766,13 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
 
     readonly getTitle = () => this.owner.getTitle();
     /** A window's page, or a view's. */
-    readonly getType = () =>
-      this.owner instanceof BaseWindow ? "window" : "browserView";
+    readonly getType = () => {
+      if (this.owner.embedder === undefined) {
+        return this.owner instanceof BaseWindow ? "window" : "browserView";
+      } else {
+        return "webview";
+      }
+    };
     /** A view's page asks for the keyboard as a window's does. */
     readonly focus = () => {
       if (this.owner instanceof BaseWindow) {
@@ -1023,9 +1042,11 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     get devToolsWebContents() {
       return null;
     }
-    // No page here is a <webview>'s: Electron pages have none yet.
+    /** The window it shows in, which Electron's types leave out and @electron/remote asks for. */
+    readonly getOwnerBrowserWindow = () => BrowserWindow.fromWebContents(this);
+    /** The page whose <webview> it is. */
     get hostWebContents() {
-      return null;
+      return this.owner.embedder ?? null;
     }
     // The shell draws the window, and redraws it as its pages draw.
     readonly invalidate = () => undefined;
@@ -1213,19 +1234,21 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
      * or an ImageView's, which the app sees no page of.
      */
     readonly listed: boolean;
+    /** The page whose <webview> its page is. */
+    readonly embedder: WebContents | undefined;
 
     constructor(
       preferences: WebPreferences,
       title: string,
       view: boolean,
       listed: boolean,
+      embedder?: WebContents,
     ) {
       super();
+      this.embedder = embedder;
       this.preferences = preferences;
       this.listed = listed;
-      // As Electron decides: nodeIntegration turns the default sandbox off.
-      const sandboxed =
-        preferences.sandbox ?? preferences.nodeIntegration !== true;
+      const sandboxed = isSandboxed(preferences);
       const isolated = preferences.contextIsolation !== false;
       this.runsWith = {
         ...preferences,
@@ -1233,19 +1256,27 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         nodeIntegration: preferences.nodeIntegration === true,
         sandbox: sandboxed,
       };
-      if (preferences.offscreen === true) {
-        refuse(
-          "this window asks to be drawn offscreen, which Domicile's engine doesn't do",
-        );
+      const unsupported = unsupportedPage(preferences);
+      if (unsupported !== undefined) {
+        refuse(unsupported);
       }
       const session =
         preferences.session ??
         sessions.fromPartition(preferences.partition ?? "");
-      const sessionPreloads = framePreloadsOf(session);
+      // Ahead of the app's, which may use a <webview> or be one's.
+      const sessionPreloads = [
+        ...(preferences.webviewTag === true || embedder !== undefined
+          ? [WEBVIEW_PRELOAD]
+          : []),
+        ...framePreloadsOf(session),
+      ];
       this.#preload = sandboxed
         ? preloadSource(readPreload, sessionPreloads, preferences.preload)
         : undefined;
-      this.#arguments = preferences.additionalArguments ?? [];
+      this.#arguments = [
+        ...(preferences.additionalArguments ?? []),
+        ...(preferences.webviewTag === true ? [WEBVIEW_TAG] : []),
+      ];
       this.#webSecurity = preferences.webSecurity !== false;
       // Node in the page loads each preload from its file.
       const nodePreloads = [
@@ -1877,9 +1908,13 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       }
     };
 
-    /** The answer to a page's `shell` or `clipboard`, if this is its call. */
+    /** The answer to a page's `shell`, `clipboard` or <webview>, if this is its call. */
     readonly #answerModule = (channel: string, args: unknown[]) =>
-      ipc.modules.answer({ hasNode: this.#node !== undefined }, channel, args);
+      ipc.modules.answer(
+        { hasNode: this.#node !== undefined },
+        channel,
+        args,
+      ) ?? webviews.answer(this.webContents, this.runsWith, channel, args);
 
     /** Answers invoke or sendSync `invoke` with `answer`, once it settles. */
     readonly #answer = (
@@ -1933,6 +1968,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     readonly #closed = () => {
       if (!this.destroyed) {
         this.destroyed = true;
+        webviews.clear(this.webContents);
         pages.delete(this.id);
         this.#stopEmulating();
         ports.gone(this.id);
@@ -2144,8 +2180,13 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
   class ViewPage extends Page {
     readonly view: View;
 
-    constructor(view: View, preferences: WebPreferences, listed: boolean) {
-      super(preferences, "", true, listed);
+    constructor(
+      view: View,
+      preferences: WebPreferences,
+      listed: boolean,
+      embedder?: WebContents,
+    ) {
+      super(preferences, "", true, listed, embedder);
       this.view = view;
       if (listed) {
         this.created();
@@ -2187,9 +2228,14 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
   class WebContentsView extends View {
     readonly #page: ViewPage;
 
-    constructor(options: ViewOptions = {}) {
+    constructor(options: ViewOptions = {}, embedder?: WebContents) {
       super();
-      this.#page = new ViewPage(this, options.webPreferences ?? {}, true);
+      this.#page = new ViewPage(
+        this,
+        options.webPreferences ?? {},
+        true,
+        embedder,
+      );
     }
 
     get webContents() {
@@ -2214,6 +2260,39 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       return [this.#page];
     }
   }
+
+  /**
+   * The pages of `<webview>`s, each a view over the page it is in: the
+   * engine gives an app's page no `<webview>` of its own.
+   */
+  const webviews = createWebviews<WebContents>(
+    (embedder, webPreferences) => {
+      const { owner } = embedder;
+      const unsupported = unsupportedPage(webPreferences);
+      if (unsupported !== undefined) {
+        // The one <webview>'s to say, not the app's end.
+        throw new Error(unsupported);
+      }
+      const view = new WebContentsView({ webPreferences }, embedder);
+      view.setVisible(false);
+      if (owner instanceof BaseWindow) {
+        owner.contentView.addChildView(view);
+      } else if (owner instanceof ViewPage) {
+        owner.view.addChildView(view);
+      }
+      return {
+        contents: view.webContents,
+        place: (place) => {
+          if (place !== undefined) {
+            view.setBounds(place);
+          }
+          view.setVisible(place !== undefined);
+        },
+      };
+    },
+    eventObject,
+    warnOnce,
+  );
 
   /**
    * Electron's `ImageView`: a view showing a picture, centered at its size.
@@ -3327,6 +3406,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
 type Windows = ReturnType<typeof createBrowserWindow>;
 export type BaseWindow = InstanceType<Windows["BaseWindow"]>;
 export type BrowserWindow = InstanceType<Windows["BrowserWindow"]>;
+export type WebContents = InstanceType<Windows["WebContents"]>;
 export type WebContentsView = InstanceType<Windows["WebContentsView"]>;
 export type BrowserView = InstanceType<Windows["BrowserView"]>;
 

@@ -20,9 +20,14 @@ import type {
   ChooserMethod,
   ChooserOptions,
 } from "./electron/dialog.ts";
+import type {
+  MessageBoxOptions,
+  MessageBoxReturnValue,
+} from "./electron/message-boxes.ts";
 import type { NotificationsBus } from "./electron/notification.ts";
 import type { SafeStoragePassword } from "./electron/safe-storage.ts";
 import type { Run } from "./electron/shell.ts";
+import type { EngineHello } from "./engine.ts";
 import { HOST_NODE_ARGS, HOST_NODE_ENV } from "./host-node-args.ts";
 
 /** A program the runtime runs that it has no reason to run. */
@@ -304,6 +309,78 @@ export const chooseFileSync = (
     );
   }
   return JSON.parse(child.stdout.toString()) as ChooserAnswer;
+};
+
+/** A message box for ask-message-box.ts to ask. */
+export type MessageBoxAsk = {
+  /** The app's name, which titles the box's window. */
+  readonly app: string;
+  readonly hello: EngineHello;
+  /** The host's process, whose end takes the box with it. */
+  readonly host: number;
+  readonly options: MessageBoxOptions;
+  /** The engine's socket. */
+  readonly socket: string;
+};
+
+/** The command that asks the message box on its stdin and prints the answer as JSON. */
+export const messageBoxCommand = () => [
+  process.execPath,
+  // The host's own: the sandbox's loader with them.
+  ...HOST_NODE_ARGS,
+  join(import.meta.dirname, "ask-message-box.ts"),
+];
+
+/** `request` as ask-message-box.ts reads it: on stdin, as a box's text can be long. */
+export const messageBoxInput = ({
+  app,
+  hello,
+  host,
+  options,
+  socket,
+}: MessageBoxAsk) =>
+  JSON.stringify({
+    app,
+    hello,
+    host,
+    // What a box shows: an icon or a signal isn't JSON.
+    options: {
+      buttons: options.buttons,
+      cancelId: options.cancelId,
+      checkboxChecked: options.checkboxChecked,
+      checkboxLabel: options.checkboxLabel,
+      defaultId: options.defaultId,
+      detail: options.detail,
+      message: String(options.message),
+      normalizeAccessKeys: options.normalizeAccessKeys,
+      title: options.title,
+      type: options.type,
+    },
+    socket,
+  });
+
+/**
+ * Asks a message box, blocking until the user answers, as Electron's
+ * `showMessageBoxSync` does: a child process asks (src/ask-message-box.ts)
+ * while this one waits on it.
+ */
+export const askMessageBoxSync = (
+  request: Omit<MessageBoxAsk, "host">,
+): MessageBoxReturnValue => {
+  const [program = "", ...args] = messageBoxCommand();
+  const child = spawnSync(program, args, {
+    // biome-ignore lint/style/noProcessEnv: the session's own (the sandbox's settings too), run as Node
+    env: { ...process.env, ...HOST_NODE_ENV },
+    input: messageBoxInput({ ...request, host: process.pid }),
+  });
+  if (child.error !== undefined) {
+    throw child.error;
+  } else if (child.status !== 0) {
+    throw new Error(
+      `asking a message box failed: ${child.stderr.toString().trim()}`,
+    );
+  }
+  return JSON.parse(child.stdout.toString()) as MessageBoxReturnValue;
 };
 
 /** The command that reads `application`'s safe storage password, printing it as JSON. */
