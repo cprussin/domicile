@@ -87,10 +87,14 @@ pub struct Properties {
 ///
 /// `service` may be a bus name (the spec, and KDE), an object path on the
 /// sender's connection (libappindicator), or a bus name followed by a path.
+///
+/// A connection's own name, alone, is the sender's: an icon that registers
+/// again after the bus restarted can still give the name it had before.
 pub fn address(service: &str, sender: &str) -> (String, String) {
     match service.find('/') {
         Some(0) => (sender.to_string(), service.to_string()),
         Some(at) => (service[..at].to_string(), service[at..].to_string()),
+        None if service.starts_with(':') => (sender.to_string(), ITEM_PATH.to_string()),
         None => (service.to_string(), ITEM_PATH.to_string()),
     }
 }
