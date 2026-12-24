@@ -45,6 +45,8 @@ const VARS: Readonly<Record<string, string>> = {
   "colors.background": "var(--bg)",
   "colors.chrome": "var(--chrome)",
   "colors.foreground": "var(--fg)",
+  "colors.muted": "var(--muted)",
+  "colors.mutedOnGlass": "var(--glass)",
   "colors.neutral.950": "var(--n950)",
   "radii.md": "var(--md)",
 };
@@ -116,6 +118,26 @@ describe("applyThemeOverrides", () => {
     applyThemeOverrides({ colors: { chrome: { _light: "white" } } }, { token });
 
     expect(applied()).toEqual({ [LIGHT]: { "--chrome": "white" } });
+  });
+
+  it("sets muted on frosted panels too, unless they have their own", () => {
+    applyThemeOverrides({ colors: { muted: { base: "#aaaaaa" } } }, { token });
+    expect(applied()).toEqual({
+      [BASE]: { "--glass": "#aaaaaa", "--muted": "#aaaaaa" },
+    });
+
+    applyThemeOverrides(
+      {
+        colors: {
+          muted: { base: "#aaaaaa" },
+          mutedOnGlass: { base: "#cccccc" },
+        },
+      },
+      { token },
+    );
+    expect(applied()).toEqual({
+      [BASE]: { "--glass": "#cccccc", "--muted": "#aaaaaa" },
+    });
   });
 
   it("resolves a token reference to the token's custom property", () => {

@@ -439,7 +439,7 @@ const tagStyles = hstack({
     transition: "opacity {durations.fast} {easings.in}",
   },
   "&[data-tag=paused]": { backgroundColor: "agentPaused" },
-  "&[data-tag=shared]": { backgroundColor: "danger", color: "onDanger" },
+  "&[data-tag=shared]": { backgroundColor: "dangerFill", color: "onDanger" },
   backgroundColor: "agent",
   blockSize: 6.5,
   borderRadius: "full",

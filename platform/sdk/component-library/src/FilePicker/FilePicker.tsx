@@ -301,7 +301,7 @@ export const FilePicker = ({ ref, request }: Props) => {
       }}
       open
     >
-      <div className={panelStyles}>
+      <div className={panelStyles} data-surface="glass">
         <header className={headerStyles}>
           <span className={modeGlyphStyles}>
             <ModeGlyph mode={request.mode} />
