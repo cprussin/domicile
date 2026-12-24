@@ -447,6 +447,43 @@ void Promise.all([
     ).toEqual(RUNTIME === "node" ? [] : ["outside:c"]);
   });
 
+  it("runs a file an Electron app loads past Node's resolver, as Claude's main loads its chunks", async () => {
+    const outside = await tree({
+      "build/chunk.js": `require("node:diagnostics_channel").subscribe("outside:chunk", () => {}); exports.ran = true;`,
+      "build/main.cjs": `
+const Module = require("node:module");
+const file = require("node:path").join(__dirname, "chunk.js");
+const chunk = new Module(file);
+Module._extensions[".js"](chunk, file);
+exports.outside = chunk.exports.ran;
+`,
+      "package.json": `{"name": "outside"}`,
+    });
+    // Beside the app's package, so none of its own.
+    const beside = await tree({
+      "main.cjs": `
+const Module = require("node:module");
+const file = process.argv[3];
+Module._extensions[".js"](new Module(file), file);
+`,
+      "package.json": `{"name": "beside"}`,
+    });
+    const root = await tree(APP);
+    const loaded = await runSandboxed(root, "app/main.ts", [
+      join(outside, "build/main.cjs"),
+    ]);
+    expect(loaded.stderr).not.toContain("outside:chunk");
+    expect(JSON.parse(loaded.stdout)).toMatchObject({ outside: true });
+
+    const other = await runSandboxed(root, "app/main.ts", [
+      join(beside, "main.cjs"),
+      join(outside, "build/chunk.js"),
+    ]);
+    expect(other.stderr).toContain(
+      "report: a file outside the graph uses eval diagnostics_channel.channel(outside:chunk).subscribe",
+    );
+  });
+
   it("checks what a Reflect handed to the host writes once an Electron app's realm has a Reflect of its own", async () => {
     const root = await tree({
       "app/main.ts": `

@@ -49,12 +49,29 @@ const onJournal = isTheJournal(
   fstatSync(2, { bigint: true }),
 );
 
+/**
+ * The stream's own write, taken before the app runs: an app may replace
+ * `console` and `process.stderr.write`, as Claude does, which would hide why
+ * it didn't open.
+ */
+const write = process.stderr.write.bind(process.stderr);
+
 /** Says one of electron-host's own lines on stderr at `priority`. */
 export const say = (priority: Priority, text: string) => {
   const line = journalLine(priority, text, onJournal);
-  if (line === undefined) {
-    return;
+  if (line !== undefined) {
+    write(`${line}\n`, goOnUnheard);
   }
-  // biome-ignore lint/suspicious/noConsole: electron-host's own lines, for the desktop's log
-  console.error(line);
+};
+
+/**
+ * Goes on when nothing reads stderr anymore, as `console` does. Uncaught, the
+ * write's error would be said on stderr itself, and fail again, forever.
+ */
+const goOnUnheard = (error: Error | null | undefined) => {
+  if (error instanceof Error) {
+    process.stderr.once("error", () => {
+      /* Nothing is left to say it to. */
+    });
+  }
 };

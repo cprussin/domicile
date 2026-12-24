@@ -14,7 +14,15 @@ import {
   writeSync,
 } from "node:fs";
 import { builtinModules, createRequire, isBuiltin } from "node:module";
-import { dirname, extname, isAbsolute, join, relative, sep } from "node:path";
+import {
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  normalize,
+  relative,
+  sep,
+} from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   attributeBinds,
@@ -88,7 +96,7 @@ export const runSandboxed = (
         "the sandbox can't tell who makes a use: tail calls drop their callers' frames; run Bun with BUN_JSC_useTailCalls=0, as the wrappers do",
       );
     }
-    leaveToTheSandbox(entryFile);
+    leaveToTheSandbox(entryFile, root);
     compileWebAssemblyFromBytes();
     // Node 26 warns as its `localStorage` is read without a file.
     const hostGlobals = quietly(captureHostGlobals);
@@ -517,6 +525,45 @@ const HIDDEN = "$h\u034f_";
 const outsideFiles = new Set<string>();
 
 /**
+ * The packages those files start in, by directory: an app may load its own
+ * files past the runtime's resolver (`new Module(file)`, as Claude's does),
+ * so any file of one's holds the authority its first did.
+ */
+const outsidePackages = new Set<string>();
+
+/**
+ * Adds `file`, which starts code outside the graph, and the package it is in:
+ * the closest directory above it with a `package.json`. None that holds
+ * `root` or is in it, whose files the graph answers for.
+ */
+const startsOutside = (file: string, root: string) => {
+  outsideFiles.add(file);
+  const home = isAbsolute(file) ? packageAbove(dirname(file)) : undefined;
+  if (home !== undefined && !isWithin(home, root) && !isWithin(root, home)) {
+    outsidePackages.add(home);
+  }
+};
+
+const packageAbove = (directory: string): string | undefined => {
+  if (existsSync(join(directory, "package.json"))) {
+    return directory;
+  } else {
+    const parent = dirname(directory);
+    return parent === directory ? undefined : packageAbove(parent);
+  }
+};
+
+/** Whether `path` is `directory` or in it. */
+const isWithin = (path: string, directory: string) =>
+  path === directory ||
+  path.startsWith(directory.endsWith(sep) ? directory : `${directory}${sep}`);
+
+const isOutside = (file: string) =>
+  outsideFiles.has(file) ||
+  (isAbsolute(file) &&
+    [...outsidePackages].some((home) => isWithin(normalize(file), home)));
+
+/**
  * Adds `file` to `outsideFiles` when `parent`, which loads it natively, is
  * one, or it has none: only code outside every compartment loads a file as a
  * process's main module (the Electron host's `runCommonJsMain`), but for
@@ -526,12 +573,14 @@ const loadedNatively = (
   parent: string | undefined,
   file: string,
   entryFile: string,
+  root: string,
 ) => {
-  if (
-    isAbsolute(file) &&
-    (parent === undefined ? file !== entryFile : outsideFiles.has(parent))
-  ) {
-    outsideFiles.add(file);
+  if (isAbsolute(file)) {
+    if (parent === undefined && file !== entryFile) {
+      startsOutside(file, root);
+    } else if (parent !== undefined && isOutside(parent)) {
+      outsideFiles.add(file);
+    }
   }
 };
 
@@ -539,7 +588,7 @@ const loadedNatively = (
 const pathOf = (url: string | undefined) =>
   url?.startsWith("file:") ? fileURLToPath(url) : undefined;
 
-const leaveToTheSandbox = (entryFile: string) => {
+const leaveToTheSandbox = (entryFile: string, root: string) => {
   if (!ON_BUN) {
     const entryUrl = pathToFileURL(entryFile).href;
     (
@@ -572,6 +621,7 @@ const leaveToTheSandbox = (entryFile: string) => {
               : (pathOf(context.parentURL) ?? context.parentURL),
             file,
             entryFile,
+            root,
           );
         }
         return resolved;
@@ -787,7 +837,7 @@ class Sandbox {
         dirname(frame.file) !== OWN_DIRECTORY &&
         !frame.file.startsWith("node:")
       ) {
-        return outsideFiles.has(frame.file);
+        return isOutside(frame.file);
       }
     }
     return false;
@@ -949,7 +999,7 @@ class Sandbox {
           // such as one with top-level await: it runs outside every
           // compartment.
           check({ kind: "loadsCode", name: specifier });
-          outsideFiles.add(specifier);
+          startsOutside(specifier, this.#root);
           return {
             source: esModuleSource(
               membrane.shared(await import(specifier), specifier) as Record<
@@ -1005,7 +1055,7 @@ class Sandbox {
       // A file outside the graph, or code a specifier holds (`data:`,
       // `blob:`): Bun runs it outside every compartment.
       check({ kind: "loadsCode", name: specifier });
-      outsideFiles.add(specifier);
+      startsOutside(specifier, this.#root);
       return this.#membrane.shared(nativeRequire(specifier), specifier);
     } else {
       return this.#membrane.shared(

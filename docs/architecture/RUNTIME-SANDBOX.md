@@ -213,7 +213,9 @@ of what a policy names is checked against its grants:
     tree file a dependency loads.
     Once loaded, such a module holds whole authority, as does, on Node (the
     Electron host's), each module it loads natively; on Bun, one of those is
-    checked as from outside the graph.
+    checked as from outside the graph. So does every file of the package it is
+    in (the closest directory above it with a `package.json`, unless that
+    holds the workspace or is in it), which an app may load past the resolver.
   - `native`: a native addon, `bun:ffi` and the other native modules,
     `process.dlopen` and `binding`, `process.kill` (which signals any
     process the user owns), and Bun's and `process`'s members no rule

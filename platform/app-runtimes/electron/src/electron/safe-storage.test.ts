@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
 
 import { createSafeStorage, selectBackend } from "./safe-storage.ts";
 
@@ -155,23 +154,20 @@ describe("safeStorage without a keyring", () => {
 
 describe("safeStorage when the keyring fails", () => {
   it("has no key and says why, rather than crash the app", () => {
-    const said = spyOnConsoleError().mockImplementation(() => undefined);
-    try {
-      const safeStorage = createSafeStorage({
+    const said: string[] = [];
+    const safeStorage = createSafeStorage(
+      {
         backend: () => "gnome_libsecret",
         password: () => {
           throw new Error("the Secret Service is gone");
         },
-      });
+      },
+      (_priority, text) => said.push(text),
+    );
 
-      expect(safeStorage.getSelectedStorageBackend()).toBe("basic_text");
-      expect(safeStorage.isEncryptionAvailable()).toBe(false);
-      expect(String(said.mock.calls[0]?.[0])).toContain(
-        "the Secret Service is gone",
-      );
-    } finally {
-      said.mockRestore();
-    }
+    expect(safeStorage.getSelectedStorageBackend()).toBe("basic_text");
+    expect(safeStorage.isEncryptionAvailable()).toBe(false);
+    expect(said.join()).toContain("the Secret Service is gone");
   });
 });
 
