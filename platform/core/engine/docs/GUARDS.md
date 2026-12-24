@@ -229,7 +229,7 @@ Headless.
 | `guard-webview-slide-screen-rects.sh` | a window a transform animation slides keeps its page's place until the slide ends, so the page gets no screen-rect update and main frame each frame, and gets its new place at the end (patch 0281); `NEGATIVE=1` slides on `left` and must see one a frame |
 | `guard-webview-hidden-theme.sh` | a window hidden while the desktop's theme turns dark is drawn dark the first time it is shown again, not in the old theme (patch 0285); `NEGATIVE=1` turns the page dark itself while hidden, which nothing paints, and must see the stale light frame first |
 | `guard-webview-crash.sh` | a page whose renderer crashes sets `renderProcessGone` to `crashed`, its view draws nothing over the shell, and `reload()` brings it back (patch 0124) |
-| `guard-webview-crash-redrawn.sh` | a crashed page drawn in another `<webview>` still sets `renderProcessGone` to `crashed`, and `reload()` brings it back (patch 0427) |
+| `guard-webview-crash-redrawn.sh` | a crashed page drawn in another `<webview>` still sets `renderProcessGone` to `crashed`, and `reload()` brings it back (patch 0410) |
 | `guard-iframe-renderer-lingers.sh` | the renderer of a cross-site iframe that navigates or is removed exits, a second later at the soonest, so viz still has its last frame's images (patch 0355); `NEGATIVE=1` kills the renderers and must see them exit early. Headless |
 | `guard-webview-permissions.sh` | a page's `getUserMedia` asks the shell over `domicile-permission-request`; the shell's allow reaches the page and is stored for the site (patch 0103) |
 | `guard-webview-media-devices.sh` | a `<webview>` lists the fake cameras, and `setMediaDevice` puts the chosen one first, the camera a page that names none gets (patch 0117) |

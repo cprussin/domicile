@@ -30,7 +30,7 @@ expect() { # $1 MEASURED, $2 what the verdict must contain
 
 # "<running> <shell-loaded> <crashed> <gone-when-redrawn> <page-loads>"
 expect "1 1 1 crashed 2" "pass: "
-expect "1 1 1 none 2" "patch 0427"
+expect "1 1 1 none 2" "patch 0410"
 expect "0 1 1 none 1" "the engine ended"
 expect "0 1 1 crashed 2" "the engine ended"
 expect "1 0 0 never 0" "the shell never ran"
