@@ -83,7 +83,7 @@ export const fakeBrowser = (pages: FakePage[]) => {
       return Promise.resolve();
     },
     importHistory: unused,
-    importSources: () => Promise.resolve([]),
+    importSources: () => Promise.resolve({ imported: false, sources: [] }),
     onChange: (listener) => {
       listeners.add(listener);
       return () => {

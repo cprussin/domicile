@@ -493,6 +493,7 @@ export const watchTopicSchema = z.enum([
   "inputs",
   "status",
   "config-overrides",
+  "config-taken-up",
 ]);
 
 /** What a [`ChromeMessage::ActOnWindow`] does to a window. */
@@ -3214,6 +3215,10 @@ export const hostMessageSchema = z.union([
       .nullish()
       .transform((value) => value ?? undefined),
     type: z.literal("config_overrides"),
+  }),
+  z.object({
+    times: z.number().int().min(0),
+    type: z.literal("config_taken_up"),
   }),
   z.object({
     refused: z

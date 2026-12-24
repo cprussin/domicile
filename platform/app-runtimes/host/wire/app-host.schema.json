@@ -494,6 +494,10 @@
           "description": "The other browsers' profiles whose history can be imported.",
           "type": "object",
           "properties": {
+            "imported": {
+              "description": "Whether the history may hold visits an import added, which\n`remove_imported_history` deletes.",
+              "type": "boolean"
+            },
             "sources": {
               "type": "array",
               "items": {
@@ -507,7 +511,8 @@
           },
           "required": [
             "type",
-            "sources"
+            "sources",
+            "imported"
           ]
         },
         {

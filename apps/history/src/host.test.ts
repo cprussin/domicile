@@ -96,7 +96,7 @@ describe(spawnedHost, () => {
       await opened;
     });
 
-    it("lists the browsers to import from, each with its last import", async () => {
+    it("lists the browsers to import from, and whether any was imported", async () => {
       const { asked, hosts } = await started((host) => host.importSources());
       expect(hosts[0]?.sent).toEqual([{ id: 1, type: "import_sources" }]);
       const chrome = {
@@ -106,16 +106,20 @@ describe(spawnedHost, () => {
       };
       hosts[0]?.answer({
         id: 1,
+        imported: true,
         sources: [
           { ...chrome, account: "sam@example.com", last_import: 5 },
           { ...chrome, account: null, last_import: null },
         ],
         type: "import_sources",
       });
-      expect(await asked).toEqual([
-        { ...chrome, account: "sam@example.com", lastImport: 5 },
-        { ...chrome, account: undefined, lastImport: undefined },
-      ]);
+      expect(await asked).toEqual({
+        imported: true,
+        sources: [
+          { ...chrome, account: "sam@example.com", lastImport: 5 },
+          { ...chrome, account: undefined, lastImport: undefined },
+        ],
+      });
     });
 
     it("imports a history, saying how far it has got until it ends", async () => {

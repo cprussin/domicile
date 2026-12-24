@@ -7,7 +7,7 @@ import type { StartHost } from "@domicile-desktop/app-host-client";
 import { spawnedAppHost } from "@domicile-desktop/app-host-client";
 
 import type { HistoryItem, PageQuery } from "./history-page";
-import type { ImportProgress, ImportSource } from "./import-source";
+import type { ImportProgress, ImportSources } from "./import-source";
 
 /** What `clear_browsing_data` removes. */
 export type ClearRequest = {
@@ -31,8 +31,7 @@ export type HistoryHost = {
   /** Removes the visits at these times. */
   deleteHistory: (visits: readonly number[]) => Promise<void>;
   clearBrowsingData: (request: ClearRequest) => Promise<void>;
-  /** The other browsers' profiles on this computer with a history. */
-  importSources: () => Promise<ImportSource[]>;
+  importSources: () => Promise<ImportSources>;
   /**
    * Copies a source's history into the browser's, telling `onProgress` how
    * far it has got. Resolves with how many visits it added.
@@ -102,10 +101,15 @@ export const spawnedHost = (spawn: StartHost): HistoryHost => {
     },
     importSources: async () => {
       const reply = await ask({ type: "import_sources" }, "import_sources");
-      return reply.sources.map(({ last_import: lastImport, ...source }) => ({
-        ...source,
-        lastImport,
-      }));
+      return {
+        imported: reply.imported,
+        sources: reply.sources.map(
+          ({ last_import: lastImport, ...source }) => ({
+            ...source,
+            lastImport,
+          }),
+        ),
+      };
     },
     openUrl: async (url) => {
       await ask({ type: "open_url", url }, "opened");

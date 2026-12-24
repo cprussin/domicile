@@ -36,7 +36,9 @@ const renderDialog = (
   render(
     <ImportDialog
       importHistory={unused}
-      importSources={() => Promise.resolve([PERSONAL, WORK])}
+      importSources={() =>
+        Promise.resolve({ imported: false, sources: [PERSONAL, WORK] })
+      }
       onFailed={say("failed")}
       onImported={say("imported")}
       onOpenChange={say("open")}
@@ -99,8 +101,27 @@ describe(ImportDialog, () => {
     expect(said).toEqual([["failed", error]]);
   });
 
+  it("offers to remove what an import that failed had copied", async () => {
+    const copied = { visits: false };
+    const { user } = renderDialog({
+      importHistory: () => {
+        copied.visits = true;
+        return Promise.reject(new Error("the disk is full"));
+      },
+      importSources: () =>
+        Promise.resolve({ imported: copied.visits, sources: [PERSONAL] }),
+    });
+    await screen.findByRole("radio", { name: /Personal/ });
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    expect(
+      await screen.findByRole("button", { name: "Remove imported history" }),
+    ).toBeInTheDocument();
+  });
+
   it("says when there is no other browser", async () => {
-    renderDialog({ importSources: () => Promise.resolve([]) });
+    renderDialog({
+      importSources: () => Promise.resolve({ imported: false, sources: [] }),
+    });
     expect(
       await screen.findByText("No other browsers found"),
     ).toBeInTheDocument();
@@ -122,9 +143,9 @@ describe(ImportDialog, () => {
     ).toBeNull();
   });
 
-  it("removes imported history after asking", async () => {
+  it("removes imported history after asking, its browser there or not", async () => {
     const { said, user } = renderDialog({
-      importSources: () => Promise.resolve([{ ...PERSONAL, lastImport: 1 }]),
+      importSources: () => Promise.resolve({ imported: true, sources: [] }),
       removeImportedHistory: () => Promise.resolve(),
     });
     await user.click(
