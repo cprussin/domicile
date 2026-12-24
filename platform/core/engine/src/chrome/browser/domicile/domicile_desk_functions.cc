@@ -27,12 +27,15 @@
 #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/search_engines/template_url_service_factory.h"
+#include "chrome/common/extensions/api/search.h"
 #include "chrome/common/extensions/api/side_panel.h"
 #include "chrome/common/extensions/api/tab_groups.h"
 #include "chrome/common/extensions/api/tabs.h"
 #include "chrome/common/extensions/api/windows.h"
 #include "components/domicile/browser/desk_tabs.h"
 #include "components/domicile/browser/web_view_guest.h"
+#include "components/search_engines/util.h"
 #include "components/sessions/content/session_tab_helper.h"
 #include "components/zoom/zoom_controller.h"
 #include "content/public/browser/host_zoom_map.h"
@@ -57,6 +60,7 @@
 namespace domicile {
 namespace {
 
+namespace search = extensions::api::search;
 namespace tab_groups = extensions::api::tab_groups;
 namespace tabs = extensions::api::tabs;
 namespace windows = extensions::api::windows;
@@ -87,6 +91,12 @@ constexpr char kNoShellError[] = "No shell on this Domicile desk to open a tab."
 constexpr char kOpenedInAnotherProfileError[] =
     "The site opened in another browser profile, whose tabs this extension "
     "can't see.";
+
+// search.query's errors, in Chrome's words.
+constexpr char kNoSearchTextError[] = "Empty text parameter.";
+constexpr char kTabAndDispositionError[] =
+    "Cannot set both 'disposition' and 'tabId'.";
+constexpr char kNoSearchEngineError[] = "Missing default search provider.";
 
 // tabs.move's error for no ids, in Chrome's words.
 constexpr char kNoTabsToMoveError[] = "No tabs given.";
@@ -242,6 +252,34 @@ WebViewGuest& GuestOf(content::WebContents& tab) {
   return *guest;
 }
 
+// Opens `url` as a tab of `window`, which is null with no desk, or says why it
+// can't.
+base::expected<content::WebContents*, std::string> OpenTab(
+    DomicileWindowController* window,
+    const GURL& url) {
+  DomicileWindowController* desk =
+      window == nullptr ? nullptr
+                        : DomicileWindowController::Find(window->profile());
+  content::WebContents* asker = desk == nullptr ? nullptr : AskerOn(*desk);
+  if (asker == nullptr) {
+    return base::unexpected(kNoWindowToAskError);
+  }
+  WebViewGuest* created = nullptr;
+  {
+    const base::AutoReset<int> joins = desk->NewTabsJoin(*window);
+    created = GuestOf(*asker).RequestWindow(url);
+  }
+  if (created == nullptr) {
+    return base::unexpected(kNoShellError);
+  }
+  content::WebContents& tab = created->contents();
+  // The site's profile may be another: `browser.sites` in the config.
+  if (tab.GetBrowserContext() != window->profile()) {
+    return base::unexpected(kOpenedInAnotherProfileError);
+  }
+  return &tab;
+}
+
 // Why no extension may move `tab`, in `window`, to another window, in Chrome's
 // words where it refuses too, or nothing if one may. A shell's own page stays
 // where its element is.
@@ -254,6 +292,18 @@ std::optional<std::string> WhyTabStays(DomicileWindowController& window,
     return ExtensionTabUtil::kCanOnlyMoveTabsWithinNormalWindowsError;
   }
   if (GuestOf(tab).window_id().empty()) {
+    return kNotOnADesk;
+  }
+  return std::nullopt;
+}
+
+// Why no extension may navigate `tab`, or nothing if one may. An app module's
+// window is its app's, and Chrome too refuses to navigate DevTools.
+std::optional<std::string> WhyTabKeepsItsPage(content::WebContents& tab) {
+  if (tab.GetLastCommittedURL().SchemeIs(content::kChromeDevToolsScheme)) {
+    return extensions::tabs_constants::kNotAllowedForDevToolsError;
+  }
+  if (!GuestOf(tab).app_host().empty()) {
     return kNotOnADesk;
   }
   return std::nullopt;
@@ -468,15 +518,9 @@ class DeskTabsUpdateFunction : public ExtensionFunction {
       url = *prepared;
     }
 
-    // An app module's window is its app's, and Chrome too refuses to navigate
-    // DevTools.
     if (url.has_value()) {
-      if (tab->GetLastCommittedURL().SchemeIs(content::kChromeDevToolsScheme)) {
-        return RespondNow(
-            Error(extensions::tabs_constants::kNotAllowedForDevToolsError));
-      }
-      if (!GuestOf(*tab).app_host().empty()) {
-        return RespondNow(Error(kNotOnADesk));
+      if (std::optional<std::string> refusal = WhyTabKeepsItsPage(*tab)) {
+        return RespondNow(Error(*std::move(refusal)));
       }
     }
 
@@ -542,27 +586,87 @@ class DeskTabsCreateFunction : public ExtensionFunction {
       window = &own->CurrentWindow();
     }
 
-    DomicileWindowController* desk =
-        window == nullptr ? nullptr
-                          : DomicileWindowController::Find(window->profile());
-    content::WebContents* asker = desk == nullptr ? nullptr : AskerOn(*desk);
-    if (asker == nullptr) {
-      return RespondNow(Error(kNoWindowToAskError));
+    base::expected<content::WebContents*, std::string> tab =
+        OpenTab(window, *url);
+    if (!tab.has_value()) {
+      return RespondNow(Error(std::move(tab.error())));
     }
-    WebViewGuest* created = nullptr;
-    {
-      const base::AutoReset<int> joins = desk->NewTabsJoin(*window);
-      created = GuestOf(*asker).RequestWindow(*url);
+    return RespondNow(WithArguments(TabValue(*this, **tab)));
+  }
+};
+
+// search.query: searches with the profile's search engine, in the tab named,
+// the active one or a new one. Chrome's looks for a browser window's tab strip
+// and navigates any tab. A new window is the shell's to make, so it opens as a
+// new tab does.
+class DeskSearchQueryFunction : public ExtensionFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("search.query", SEARCH_QUERY)
+
+ private:
+  ~DeskSearchQueryFunction() override = default;
+
+  // The tab named, else the extension's own page that asks, when it is a tab,
+  // else the active one, as Chrome chooses.
+  content::WebContents* TabToSearchIn(std::optional<int> tab_id) {
+    content::WebContents* sender = GetSenderWebContents();
+    if (!tab_id.has_value() && sender != nullptr) {
+      for (DomicileWindowController* desk : DesksOf(*this)) {
+        if (desk->WindowOf(*sender) != nullptr) {
+          return sender;
+        }
+      }
     }
-    if (created == nullptr) {
-      return RespondNow(Error(kNoShellError));
+    return TabOrActive(*this, tab_id);
+  }
+
+  ResponseAction Run() override {
+    std::optional<search::Query::Params> params =
+        search::Query::Params::Create(args());
+    EXTENSION_FUNCTION_VALIDATE(params);
+    const auto& query = params->query_info;
+    if (query.text.empty()) {
+      return RespondNow(Error(kNoSearchTextError));
     }
-    content::WebContents& tab = created->contents();
-    // The site's profile may be another: `browser.sites` in the config.
-    if (tab.GetBrowserContext() != window->profile()) {
-      return RespondNow(Error(kOpenedInAnotherProfileError));
+    if (query.tab_id && query.disposition != search::Disposition::kNone) {
+      return RespondNow(Error(kTabAndDispositionError));
     }
-    return RespondNow(WithArguments(TabValue(*this, tab)));
+
+    const GURL url = GetDefaultSearchURLForSearchTerms(
+        TemplateURLServiceFactory::GetForProfile(
+            Profile::FromBrowserContext(browser_context())),
+        base::UTF8ToUTF16(query.text));
+    if (!url.is_valid()) {
+      return RespondNow(Error(kNoSearchEngineError));
+    }
+
+    switch (query.disposition) {
+      case search::Disposition::kNone:
+      case search::Disposition::kCurrentTab: {
+        content::WebContents* tab = TabToSearchIn(query.tab_id);
+        if (tab == nullptr) {
+          return RespondNow(Error(TabNotFound(query.tab_id)));
+        }
+        if (std::optional<std::string> refusal = WhyTabKeepsItsPage(*tab)) {
+          return RespondNow(Error(*std::move(refusal)));
+        }
+        GuestOf(*tab).Navigate(url);
+        return RespondNow(NoArguments());
+      }
+      case search::Disposition::kNewTab:
+      case search::Disposition::kNewWindow: {
+        DomicileWindowController* window = CurrentWindowOf(*this);
+        if (window != nullptr && window->IsPopup()) {
+          window = &CurrentDeskOf(*this)->CurrentWindow();
+        }
+        base::expected<content::WebContents*, std::string> tab =
+            OpenTab(window, url);
+        if (!tab.has_value()) {
+          return RespondNow(Error(std::move(tab.error())));
+        }
+        return RespondNow(NoArguments());
+      }
+    }
   }
 };
 
@@ -1536,6 +1640,7 @@ void RegisterDeskFunctions() {
   registry.RegisterFunction<DeskTabsQueryFunction>();
   registry.RegisterFunction<DeskTabsUpdateFunction>();
   registry.RegisterFunction<DeskTabsCreateFunction>();
+  registry.RegisterFunction<DeskSearchQueryFunction>();
   registry.RegisterFunction<DeskTabsRemoveFunction>();
   registry.RegisterFunction<DeskTabsMoveFunction>();
   registry.RegisterFunction<DeskTabsGroupFunction>();

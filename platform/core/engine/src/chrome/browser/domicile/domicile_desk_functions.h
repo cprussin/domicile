@@ -6,8 +6,8 @@
 
 namespace domicile {
 
-// Registers the desk's chrome.tabs, chrome.windows, action.openPopup and
-// sidePanel.open and close functions in place of Chrome's.
+// Registers the desk's chrome.tabs, chrome.windows, search.query,
+// action.openPopup and sidePanel.open and close functions in place of Chrome's.
 // ExtensionFunctionRegistry::Register replaces entries by name, so Chrome's
 // code needs no patch.
 //
@@ -20,6 +20,9 @@ namespace domicile {
 //   windows.update {focused}      the same, on that window's active tab
 //   tabs.create {url}             opens a browser window in the current normal
 //                                 window. Answered with the next tab it gains
+//   search.query                  the guest's WebContents, or a new tab, as
+//                                 tabs.create. An app's window is refused, as
+//                                 tabs.update {url} refuses it
 //   tabs.move                     the window its tab is in, which the shell
 //                                 hears as `extensionWindow`. Reordering a
 //                                 window's tabs is refused

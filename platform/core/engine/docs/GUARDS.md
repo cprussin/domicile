@@ -282,6 +282,7 @@ Headless.
 | `guard-extension-focus-names-desk.sh` | windows.onFocusChanged names only a desk's windows, never the shell's browser window (patch 0356), so an extension that follows Bitwarden's rules hears a new page's load at its next start. Control: a window named that the tab is not in makes the fixture skip the load. Headless |
 | `guard-webview-popup-window.sh` | `windows.create({type: "popup"})` opens a browser window the shell draws at the requested size |
 | `guard-extension-move-tab.sh` | `windows.create({tabId})` moves a tab into a window of its own and `tabs.move({windowId})` moves it back, as Detach Tab does: its page is not reloaded, `windows` and `tabs` events fire, `extensionWindow` follows it, and the emptied window closes. `tabs.captureVisibleTab` answers though its tab closes under it. Control, in the same run: a move into a popup window is refused. Headless |
+| `guard-extension-search.sh` | `search.query` is refused in an app's window, which keeps its app, and with `NEW_TAB` opens a tab. Control, in the same run: a page's tab goes to the search. Headless |
 | `guard-no-chrome-component-extensions.sh` | a profile loads neither Gemini in Chrome's nor Contextual Tasks' component extension, read from the Preferences the engine writes as it exits, which must still have the PDF viewer (patch 0296). Control: an extension from `--load-extension` is in them, found by its directory. Headless |
 
 ## Spikes

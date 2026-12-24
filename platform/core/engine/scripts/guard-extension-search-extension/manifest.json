@@ -1,0 +1,10 @@
+{
+  "background": {
+    "service_worker": "background.js"
+  },
+  "description": "Searches in an app's window, a page's tab and a new one, for guard-extension-search.sh.",
+  "manifest_version": 3,
+  "name": "Domicile search guard",
+  "permissions": ["search", "tabs"],
+  "version": "1"
+}
