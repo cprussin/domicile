@@ -95,6 +95,9 @@ pub struct Host<'a> {
     pub system_keyboard: &'a dyn Fn() -> Option<SystemKeyboard>,
     /// Where cursor themes are.
     pub cursor_dirs: &'a [PathBuf],
+    /// The file that says setup opens at the next login
+    /// ([`domicile_xdg::base_dirs::setup_pending`]), if anywhere.
+    pub setup_pending: Option<&'a Path>,
     /// Opens a folder as `domicile open` does.
     pub open: &'a dyn Fn(&Path) -> Result<(), String>,
     /// Where History's import looks and writes, if there is a home.
@@ -188,6 +191,14 @@ impl From<Named> for InstalledTheme {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum AppRequest {
     Read,
+    /// Setup was finished or skipped, so no login opens it again.
+    FinishSetup,
+    /// Fill the screen with the focused window, on a shell with a command for
+    /// it.
+    FillScreen,
+    /// Whether the running shell has a tour to take.
+    TourOffered,
+    StartTour,
     Write {
         file: Target,
         text: String,
@@ -315,6 +326,9 @@ enum AppReply {
         system_keyboard: Option<SystemKeyboard>,
     },
     Written,
+    TourOffered {
+        offered: bool,
+    },
     SitePermissions(SiteSettings),
     /// A site's setting, a preferred device, an extension's switch or
     /// settings, or a pinned site is stored.
@@ -710,6 +724,28 @@ fn carry_out(request: AppRequest, host: &Host) -> Result<AppReply, String> {
                 other => Err(refusal_or_surprise(other)),
             }
         }
+        AppRequest::FinishSetup => {
+            let pending = host
+                .setup_pending
+                .ok_or("there is no state directory to remember setup in")?;
+            match std::fs::remove_file(pending) {
+                Ok(()) => Ok(AppReply::Done),
+                // Run again from Settings, where nothing was pending.
+                Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(AppReply::Done),
+                Err(why) => Err(format!("cannot remove {}: {why}", pending.display())),
+            }
+        }
+        AppRequest::FillScreen => {
+            if shell_runs(host, "fullscreen toggle")? {
+                sent_to_the_shell(host, &["fullscreen", "toggle"])
+            } else {
+                Ok(AppReply::Done)
+            }
+        }
+        AppRequest::TourOffered => Ok(AppReply::TourOffered {
+            offered: shell_runs(host, TOUR)?,
+        }),
+        AppRequest::StartTour => sent_to_the_shell(host, &[TOUR]),
         AppRequest::OpenDownloads => {
             let folder = host
                 .downloads
@@ -915,6 +951,34 @@ fn refusal_or_surprise(response: Response) -> String {
     match response {
         Response::Refused { why } => why,
         other => format!("the desktop answered {other:?}, which was not asked"),
+    }
+}
+
+/// The shell command that shows a new person around, on a shell that has one.
+const TOUR: &str = "tour";
+
+/// Whether the running shell has the command `words`.
+fn shell_runs(host: &Host, words: &str) -> Result<bool, String> {
+    match (host.ask)(&Request::ShellCommands)? {
+        Response::ShellCommands { commands } => Ok(commands.iter().any(|command| {
+            command
+                .usage
+                .strip_prefix(words)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+        })),
+        other => Err(refusal_or_surprise(other)),
+    }
+}
+
+/// Has the shell run the command `words`, and waits until it has.
+fn sent_to_the_shell(host: &Host, words: &[&str]) -> Result<AppReply, String> {
+    let command = words.iter().map(ToString::to_string).collect();
+    match (host.ask)(&Request::SendShell {
+        command,
+        agent: None,
+    })? {
+        Response::Sent { .. } => Ok(AppReply::Done),
+        other => Err(refusal_or_surprise(other)),
     }
 }
 

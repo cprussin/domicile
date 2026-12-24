@@ -469,6 +469,10 @@ export const appReplySchema = z.union([
   z.object({
     type: z.literal("written"),
   }),
+  z.object({
+    offered: z.boolean(),
+    type: z.literal("tour_offered"),
+  }),
   siteSettingsSchema.extend(
     z.object({
       type: z.literal("site_permissions"),

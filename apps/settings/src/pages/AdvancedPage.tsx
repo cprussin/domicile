@@ -9,6 +9,7 @@ import { Page } from "../Page";
 import { PAGES, PageId } from "../pages";
 import { CodeGroup } from "./CodeGroup";
 import { LogsGroup } from "./LogsGroup";
+import { SetupGroup } from "./SetupGroup";
 
 type Props = {
   title: string;
@@ -17,6 +18,8 @@ type Props = {
   host: SettingsHost;
   /** Opens another page. */
   onPage: (page: PageId) => void;
+  /** Runs setup again. */
+  onSetup: () => void;
   onWrite: (file: Target, text: string) => Promise<void>;
   report: Report;
   /** The unsaved edits, held above the pages so leaving this one keeps them. */
@@ -31,11 +34,13 @@ export const AdvancedPage = ({
   host,
   onDrafts,
   onPage,
+  onSetup,
   onWrite,
   report,
   title,
 }: Props) => (
   <Page title={title}>
+    <SetupGroup host={host} onSetup={onSetup} report={report} />
     <LogsGroup host={host} report={report} />
     <RowGroup title="Browser experiments">
       <OpenRow

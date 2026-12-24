@@ -32,6 +32,7 @@ domicile open --app .vite/app/settings.js
 | `src/shell-options.ts` | The shell's options, read from what it declares. |
 | `src/desk-keys.ts`, `src/Shortcuts.tsx` | Every shortcut on the desktop, and which clash. |
 | `src/pages/` | One component per page, and the larger groups on them. |
+| `src/setup/` | What a new person is asked, one component per question. |
 | `src/CodeEditor.tsx`, `src/editing.ts` | The text editor and its keys. |
 | `icons/` | The app icon and the launcher preview. |
 

@@ -334,6 +334,7 @@ impl Desk {
                 icon_dirs: &[],
                 system_keyboard: &|| None,
                 cursor_dirs: &[],
+                setup_pending: None,
                 open: &|_| panic!("an import opens nothing"),
             },
         )

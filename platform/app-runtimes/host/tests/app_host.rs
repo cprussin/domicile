@@ -23,7 +23,8 @@ use domicile_control::site_permissions::{Permission, Setting, SitePermission, Si
 use domicile_control::site_privacy::{HiddenElement, SitePrivacy, SitePrivacyChange};
 use domicile_control::{ExportTo, Request, Response, SettingsFiles};
 use domicile_protocol::{
-    DesktopStatus, DisplayHdr, HostMessage, LogLevel, LogLevels, MonitorInfo, Theme,
+    DesktopStatus, DisplayHdr, HostMessage, LogLevel, LogLevels, MonitorInfo, ShellCommandHelp,
+    Theme,
 };
 use serde_json::{json, Value};
 
@@ -501,6 +502,70 @@ fn agents_on_the_web_are_read_and_signed_out_from_mcps_files() {
     );
     host.answer(&json!({"id": 26, "type": "sign_out_web_agent", "client": "unknown"}));
     assert_eq!(host.asked.take(), []);
+}
+
+#[test]
+fn finishing_setup_keeps_the_next_login_from_opening_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let pending = dir.path().join("setup-pending");
+    fs::write(&pending, "").unwrap();
+    let mut host = a_host(FILES.clone());
+    host.setup_pending = Some(pending.clone());
+    let finish = json!({"id": 27, "type": "finish_setup"});
+    assert_eq!(host.answer(&finish), json!({"id": 27, "type": "done"}));
+    assert!(!pending.exists());
+    assert_eq!(
+        host.answer(&finish),
+        json!({"id": 27, "type": "done"}),
+        "run again from Settings"
+    );
+}
+
+#[test]
+fn setup_has_the_shell_fill_the_screen_and_show_its_tour() {
+    let host = a_host(FILES.clone());
+    let sent = |words: &[&str]| Request::SendShell {
+        command: words.iter().map(ToString::to_string).collect(),
+        agent: None,
+    };
+    assert_eq!(
+        host.answer(&json!({"id": 1, "type": "tour_offered"})),
+        json!({"id": 1, "type": "tour_offered", "offered": true})
+    );
+    host.asked.take();
+    assert_eq!(
+        host.answer(&json!({"id": 2, "type": "start_tour"})),
+        json!({"id": 2, "type": "done"})
+    );
+    assert_eq!(host.asked.take(), [sent(&["tour"])]);
+    assert_eq!(
+        host.answer(&json!({"id": 3, "type": "fill_screen"})),
+        json!({"id": 3, "type": "done"})
+    );
+    assert_eq!(
+        host.asked.take(),
+        [Request::ShellCommands, sent(&["fullscreen", "toggle"])]
+    );
+}
+
+#[test]
+fn a_shell_with_no_tour_or_fullscreen_is_sent_neither() {
+    let host = Fake {
+        shell_commands: vec!["tournament", "workspace <name>"],
+        ..a_host(FILES.clone())
+    };
+    assert_eq!(
+        host.answer(&json!({"id": 1, "type": "tour_offered"}))["offered"],
+        json!(false)
+    );
+    assert_eq!(
+        host.answer(&json!({"id": 2, "type": "fill_screen"})),
+        json!({"id": 2, "type": "done"})
+    );
+    assert_eq!(
+        host.asked.take(),
+        [Request::ShellCommands, Request::ShellCommands]
+    );
 }
 
 #[test]
@@ -1052,6 +1117,9 @@ struct Fake {
     written: RefCell<Vec<(PathBuf, String)>>,
     web_status: Option<PathBuf>,
     signed_in: Option<PathBuf>,
+    setup_pending: Option<PathBuf>,
+    /// The commands the shell runs.
+    shell_commands: Vec<&'static str>,
     downloads: Option<PathBuf>,
     icon_dirs: Vec<PathBuf>,
     system_keyboard: Option<SystemKeyboard>,
@@ -1073,6 +1141,8 @@ impl Fake {
             written: RefCell::new(Vec::new()),
             web_status: None,
             signed_in: None,
+            setup_pending: None,
+            shell_commands: vec!["tour", "fullscreen toggle [global]"],
             downloads: None,
             icon_dirs: Vec::new(),
             system_keyboard: None,
@@ -1216,6 +1286,19 @@ impl Fake {
                         }),
                         Request::SetEngineFlag(_) | Request::ResetEngineFlags => Response::Stored,
                         Request::RestartEngine => Response::Done,
+                        Request::ShellCommands => Response::ShellCommands {
+                            commands: self
+                                .shell_commands
+                                .iter()
+                                .map(|usage| ShellCommandHelp {
+                                    usage: (*usage).to_string(),
+                                    description: String::new(),
+                                    window: false,
+                                    agent: false,
+                                })
+                                .collect(),
+                        },
+                        Request::SendShell { .. } => Response::Sent { output: None },
                         Request::Monitors => Response::Monitors {
                             monitors: vec![MonitorInfo {
                                 names: vec![
@@ -1294,6 +1377,7 @@ impl Fake {
                 },
                 web_status: self.web_status.as_deref(),
                 signed_in: self.signed_in.as_deref(),
+                setup_pending: self.setup_pending.as_deref(),
                 clock: &|| 10,
                 downloads: self.downloads.as_deref(),
                 icon_dirs: &self.icon_dirs,

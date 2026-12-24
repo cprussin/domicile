@@ -203,6 +203,34 @@ hears as `configoverrides`.
 - Not listed: Electron apps' own keys, and an extension's that is off.
 - The list is read as the page opens, and again when an extension changes.
 
+## Setup
+
+A new person's first login opens Settings on setup, which fills the screen and
+asks one thing at a time. `domicile open domicile://settings/setup` opens it,
+and Advanced has **Run setup again**.
+
+| Asks | Changes |
+|---|---|
+| The keyboard layout, with somewhere to try it. Not where the config has keymaps to switch between. | `input.keyboard` |
+| Dark or light, and the accent color | `theme` |
+| Which other browser's history to bring over, where the computer has one | The browser's history |
+| When to lock. A first login suggests 15 minutes. | `idle` |
+
+- **When it opens by itself:** at a first login, with no config and no browser
+  profile from an earlier one, and at each login after until it is finished or
+  skipped. Only as the login session, never in a window of another desktop
+  or on a shell the command line names.
+  `$XDG_STATE_HOME/domicile/setup-pending` is there until then. A config
+  Settings can't write, such as one from Nix or a config module, never opens it.
+- **Skip:** every screen has it. Answers given so far stay.
+- **A config Settings can't write** gets no questions: setup says the config
+  sets the desktop up already.
+- **The tour:** where the shell lists a `tour` command
+  (`domicile list-shell-commands`), setup ends by sending it, and Advanced has
+  **Take the tour**. The tour itself is the shell's.
+- **Full screen:** the desktop sends the shell `fullscreen toggle`, where it
+  lists one, since a page can't ask for that until someone clicks.
+
 ## How it works
 
 ```
