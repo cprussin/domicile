@@ -118,14 +118,25 @@ describe("previewFile", () => {
       );
     });
 
-    it("lists the first 200 entries", async () => {
+    it("lists the first 200 entries, directories first, and counts them all", async () => {
       const names = Array.from({ length: 250 }, (_, at) =>
         `${at}`.padStart(3, "0"),
       );
-      const system = holding({}, { big: names.map(file) });
+      const system = holding(
+        {},
+        {
+          big: [
+            ...names.map(file),
+            { fileType: FileType.Directory, name: "src" },
+          ],
+        },
+      );
 
       expect(await previewFile(system, "big")).toStrictEqual(
-        FilePreview.Directory(names.slice(0, 200)),
+        FilePreview.Directory(["src/", ...names.slice(0, 199)], {
+          files: 250,
+          folders: 1,
+        }),
       );
     });
   });

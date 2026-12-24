@@ -127,6 +127,11 @@ const holding = (path: string): FilePreview => {
     return FilePreview.Directory(["domicile/", "README.md"]);
   } else if (path === "Pictures") {
     return FilePreview.Directory(["cat.png", "2026/", "notes.txt"]);
+  } else if (path === "Downloads") {
+    return FilePreview.Directory(["old/", "a.zip"], {
+      files: 5000,
+      folders: 1,
+    });
   } else if (path === "src/main.ts") {
     return FilePreview.Text('const a = "b";');
   } else if (path === "Music/song.flac" || path === "Music/take") {
@@ -1403,6 +1408,16 @@ describe("Launcher", () => {
       expect(
         within(previewPane()).getByText('"b"').getAttribute("data-scope"),
       ).toBe("string");
+    });
+
+    it("counts all a folder holds, not only what it lists", async () => {
+      using panel = launcher(["Downloads/"]);
+
+      await panel.user.type(panel.box(), "Downloads");
+
+      expect(
+        await within(previewPane()).findByText("1 folder · 5,000 files"),
+      ).toBeInTheDocument();
     });
 
     it("heads a folder with its name and what it holds, folders first", async () => {
