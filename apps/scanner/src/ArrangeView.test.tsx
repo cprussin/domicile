@@ -1,5 +1,11 @@
 import { describe, expect, it, mock } from "bun:test";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 import type { User } from "./fake-app";
 import { press, renderApp } from "./fake-app";
@@ -201,6 +207,29 @@ describe("ArrangeView", () => {
     });
     expect(counts()).toEqual(["2 pages"]);
     expect(service.develop).toHaveBeenCalled();
+  });
+
+  it("keeps the box as the pages get ready to save", async () => {
+    const ready =
+      Promise.withResolvers<Awaited<ReturnType<ScannerService["prepare"]>>>();
+    const { service, user } = renderArrange([1], {
+      prepare: mock(() => ready.promise),
+    });
+    await user.dblClick(pageButton(1));
+    await press(user, "Crop");
+    const box = await screen.findByRole("button", { name: "Box 1" });
+    await waitFor(() => {
+      expect(service.prepare).toHaveBeenCalled();
+    });
+    const drawn = (service.develop as ReturnType<typeof mock>).mock.calls
+      .length;
+    await act(async () => {
+      ready.resolve({ bytes: 1, firstLine: "", plainBytes: 1, text: "read" });
+      await ready.promise;
+    });
+    expect(box).toBeInTheDocument();
+    expect(box).toHaveFocus();
+    expect(service.develop).toHaveBeenCalledTimes(drawn);
   });
 
   it("keeps the page being cropped from Delete, drawn or not", async () => {
