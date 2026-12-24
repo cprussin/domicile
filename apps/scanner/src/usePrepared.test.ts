@@ -91,8 +91,11 @@ describe("usePrepared", () => {
     await waitFor(() => {
       expect(onFailure).toHaveBeenCalledTimes(1);
     });
+    // The failure is told of before what was made last is drawn.
+    await waitFor(() => {
+      expect(hook.result.current.of(page("b"))).toEqual(READY);
+    });
     expect(hook.result.current.of(page("a"))).toBeUndefined();
-    expect(hook.result.current.of(page("b"))).toEqual(READY);
     act(() => {
       hook.result.current.retry();
     });
