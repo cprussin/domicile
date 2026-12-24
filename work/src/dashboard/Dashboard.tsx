@@ -798,7 +798,11 @@ const Verify = ({ lists, me }: { lists: VerifyList[]; me: Me }) => {
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const canTick = me.login !== null;
   const shown = lists
-    .toSorted((a, b) => b.n - a.n)
+    // The stable not deployed yet goes last; deployed ones newest first.
+    .toSorted(
+      (a, b) =>
+        Number(a.kind === "next") - Number(b.kind === "next") || b.n - a.n,
+    )
     .map((l) => ({
       ...l,
       checks: l.checks.map((c) => ({
