@@ -253,6 +253,13 @@ pub fn let_the_config_come_later(compositor: &mut Spawn) {
     compositor.args.push("yes".into());
 }
 
+/// Makes a [`compositor`] run the last config that worked, or the defaults,
+/// while its config has a mistake. See [`crate::last_config`].
+pub fn let_the_config_not_load(compositor: &mut Spawn) {
+    compositor.args.push("--config-may-not-load".into());
+    compositor.args.push("yes".into());
+}
+
 /// Makes a [`compositor`] hand the engine windows in shared memory, for an
 /// engine that composites on the CPU. See [`crate::software_compositing`].
 pub fn send_frames_in_memory(compositor: &mut Spawn) {
