@@ -724,6 +724,30 @@ describe("a command", () => {
     expect(host.opened).toEqual(["https://dropped.example/"]);
   });
 
+  it("opens a link dragged from a private window privately", () => {
+    const { host, result } = desktop([LEFT, RIGHT]);
+    host.announces("kitty");
+    host.lists([
+      fakeBrowserWindow("1", "https://example.com/", {
+        isPrivate: true,
+        profile: "default",
+      }),
+    ]);
+
+    act(() => {
+      result.current.act(
+        WindowAction.TabDropped(
+          { id: appWindowId("kitty"), up: 0 },
+          Direction.Right,
+          "https://dropped.example/",
+        ),
+      );
+    });
+
+    expect(host.openedPrivately).toEqual(["https://dropped.example/"]);
+    expect(host.opened).toEqual([]);
+  });
+
   describe("the terminal key", () => {
     /** Press it on a desk whose config names `argv`, if anything. */
     const pressed = async (argv?: string[]) => {
