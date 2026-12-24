@@ -24,30 +24,30 @@ namespace domicile {
 void ElectronSession::AskToSignIn(const std::optional<std::string>& window,
                                   const ElectronLoginAsk& login,
                                   ElectronSignInAsks::LoginAnswered answered) {
-  const int ask = app_->sign_ins_.Add(std::move(answered));
-  app_->send_.Run(ElectronLoginAsked(
-      ask, window.has_value() ? app_->NumberOf(*window) : std::nullopt, name_,
-      login));
+  const std::optional<ElectronWindow> asker =
+      window.has_value() ? app_->NumberOf(*window) : std::nullopt;
+  const int ask = app_->sign_ins_.Add(asker, std::move(answered));
+  app_->send_.Run(ElectronLoginAsked(ask, asker, name_, login));
 }
 
 void ElectronSession::AskAboutCertificateError(
     const std::string& window,
     const ElectronCertificateErrorAsk& error,
     ElectronSignInAsks::CertificateAnswered answered) {
-  const int ask = app_->sign_ins_.Add(std::move(answered));
-  app_->send_.Run(
-      ElectronCertificateErrorAsked(ask, app_->NumberOf(window), name_, error));
+  const std::optional<ElectronWindow> asker = app_->NumberOf(window);
+  const int ask = app_->sign_ins_.Add(asker, std::move(answered));
+  app_->send_.Run(ElectronCertificateErrorAsked(ask, asker, name_, error));
 }
 
 void ElectronSession::AskForClientCertificate(
     const std::optional<std::string>& window,
     const ElectronClientCertificateAsk& select,
     ElectronSignInAsks::ClientCertificateAnswered answered) {
-  const int ask = app_->sign_ins_.Add(std::move(answered),
+  const std::optional<ElectronWindow> asker =
+      window.has_value() ? app_->NumberOf(*window) : std::nullopt;
+  const int ask = app_->sign_ins_.Add(asker, std::move(answered),
                                       static_cast<int>(select.chains.size()));
-  app_->send_.Run(ElectronClientCertificateAsked(
-      ask, window.has_value() ? app_->NumberOf(*window) : std::nullopt, name_,
-      select));
+  app_->send_.Run(ElectronClientCertificateAsked(ask, asker, name_, select));
 }
 
 void ElectronApp::AnswerSignIn(const ElectronSignInReply& reply) {

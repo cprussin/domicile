@@ -330,6 +330,14 @@ impl Running {
         self.components.retain(|held| held.what != what);
     }
 
+    /// A handle on the named component, for another thread to stop it by.
+    pub fn handle_on(&self, what: &str) -> Option<Handle> {
+        self.components
+            .iter()
+            .find(|component| component.what == what)
+            .map(|component| Handle(pid_fd(&component.child)))
+    }
+
     /// Returns the first component that has exited, without blocking.
     ///
     /// Panics if `try_wait` fails, which cannot happen for our own child.
@@ -390,6 +398,44 @@ impl Running {
                 why.kind(),
                 std::io::ErrorKind::Interrupted,
                 "polling the components failed: {why}"
+            );
+        }
+    }
+}
+
+/// A running component, which another thread may stop.
+pub struct Handle(OwnedFd);
+
+impl Handle {
+    /// Asks the component to exit, and kills it if it has not after
+    /// [`TO_STOP`]. Returns at once.
+    pub fn stop(self) {
+        self.signal(libc::SIGTERM);
+        std::thread::spawn(move || {
+            let mut exited = libc::pollfd {
+                fd: self.0.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            // SAFETY: `exited` is one live entry, and `self` holds its fd open.
+            let ready = unsafe { libc::poll(&mut exited, 1, TO_STOP.as_millis() as libc::c_int) };
+            if ready == 0 {
+                self.signal(libc::SIGKILL);
+            }
+        });
+    }
+
+    /// Ignores failure: the only reachable error is `ESRCH`, a component that
+    /// already exited. A pid fd never names another process, as a pid could.
+    fn signal(&self, signal: libc::c_int) {
+        // SAFETY: a live pid fd, a signal, no siginfo and no flags.
+        unsafe {
+            libc::syscall(
+                libc::SYS_pidfd_send_signal,
+                self.0.as_raw_fd(),
+                signal,
+                std::ptr::null::<libc::siginfo_t>(),
+                0,
             );
         }
     }

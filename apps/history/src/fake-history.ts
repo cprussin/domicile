@@ -82,6 +82,8 @@ export const fakeBrowser = (pages: FakePage[]) => {
       changed();
       return Promise.resolve();
     },
+    importHistory: unused,
+    importSources: () => Promise.resolve([]),
     onChange: (listener) => {
       listeners.add(listener);
       return () => {
@@ -90,6 +92,7 @@ export const fakeBrowser = (pages: FakePage[]) => {
     },
     openInNewWindow: unused,
     removeBrowsingData: unused,
+    removeImportedHistory: unused,
   };
   return { browser, changed };
 };

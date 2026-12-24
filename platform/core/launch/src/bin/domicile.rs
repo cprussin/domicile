@@ -38,9 +38,10 @@ use domicile_launch::build_progress::{bar, heard, Heard as BuilderHeard, Step};
 use domicile_launch::cli::{invocation, CliError, Invocation, Listing, MonitorMode};
 use domicile_launch::command_socket::{
     browser_profiles, browser_windows, clear_browsing_data, clear_site_data, config_extensions,
-    configure_extension, delete_history, devtools, disable_while_typing, extensions, history,
-    load_shell, load_unpacked, media_devices, open_app, open_devtools, open_url, pin_browser_site,
-    private_areas, run_app, set_extension_enabled, set_log_levels as set_engine_log_levels,
+    configure_extension, delete_history, devtools, disable_while_typing, engine_flags, extensions,
+    history, import_visits, load_shell, load_unpacked, media_devices, open_app, open_devtools,
+    open_url, pin_browser_site, private_areas, remove_imported_visits, reset_engine_flags, run_app,
+    set_engine_flag, set_extension_enabled, set_log_levels as set_engine_log_levels,
     set_media_device, set_site_permission, set_site_privacy, site_data, site_permissions,
     site_privacy, uninstall_extension, visits,
 };
@@ -70,6 +71,7 @@ use domicile_launch::electron_schemes::{self, schemes_switch, with_known};
 use domicile_launch::electron_wrapper::{record, through_wrappers, WrapperError, RECORD};
 use domicile_launch::engine_log::EngineLog;
 use domicile_launch::engine_log_levels::{engine_levels, starting_switches};
+use domicile_launch::engine_starts::{flags_chosen, EngineStarts, Verdict, WITHOUT_FLAGS};
 use domicile_launch::environment::process_env;
 use domicile_launch::freeze::{watch, Part, Patience};
 use domicile_launch::graphical_session;
@@ -99,11 +101,12 @@ use domicile_launch::profile_path::profile_directory;
 use domicile_launch::recent_log::{self, from_the_journal};
 use domicile_launch::restart::{
     both_down, clear_the_last_compositor, clear_the_last_engine, clear_the_last_one,
-    keep_a_desktop_up, keep_the_parts_up, renderer_unavailable, restarts, Attempt, BothDown,
-    Ending, PartAttempt, Policy, Started, CLEANLY,
+    keep_a_desktop_up, keep_the_parts_up, restarts, Attempt, BothDown, Ending, PartAttempt, Policy,
+    Started, CLEANLY,
 };
 use domicile_launch::serving::{serve, serve_in_place_of, Replaced, Serving};
 use domicile_launch::session::Session;
+use domicile_launch::shell_manifest::origins_in;
 use domicile_launch::shell_path::{Shell, ShellFiles};
 use domicile_launch::shell_source::{shell_source, ShellSource};
 use domicile_launch::software_compositing::{self, on_the_cpu};
@@ -156,6 +159,16 @@ const CONFIGURE_WITHIN: Duration = Duration::from_secs(8);
 /// client waits for the supervisor, so the reason reaches the terminal rather
 /// than a timeout.
 const SEND_WITHIN: Duration = Duration::from_secs(6);
+
+/// How long the shell may take to give a browser window the keyboard, as long
+/// as the compositor gives it for a native window.
+const FOCUS_WITHIN: Duration = Duration::from_secs(5);
+
+/// How long the compositor may take to send emulated input. Longer than the
+/// shell gets to give a named window the keyboard (5 s, in the compositor),
+/// and shorter than the client waits for the supervisor, so the reason reaches
+/// the terminal rather than a timeout.
+const EMULATE_WITHIN: Duration = Duration::from_secs(6);
 
 /// How long a first build may take before the splash shows. A cached build
 /// answers well within it, so the desk starts on its shell.
@@ -842,6 +855,7 @@ fn shell_to_load(shell: &str) -> Result<Request, String> {
     Ok(Request::LoadShell {
         dev_server: false,
         module: page.module,
+        origins: page.origins,
         root: page.root,
     })
 }
@@ -918,14 +932,17 @@ fn wanted(shell: &str, handed_in: Option<&str>, from: Option<&Path>) -> Result<W
         ShellSource::Module(page) => Ok(Wanted::Ready(page)),
         // Prebuilt in the install, so no build is needed.
         ShellSource::Ours(name) => our_shell(&myself()?, &name, &env, &|path| path.exists())
-            .map(|root| {
-                Wanted::Ours(Shell {
+            .map_err(|missing| missing.to_string())
+            .and_then(|root| {
+                let origins = origins_in(&root, &|path| std::fs::read_to_string(path).ok())
+                    .map_err(|why| why.to_string())?;
+                Ok(Wanted::Ours(Shell {
                     root,
                     module: PathBuf::from("shell.js"),
                     files: ShellFiles::Directory,
-                })
-            })
-            .map_err(|missing| missing.to_string()),
+                    origins,
+                }))
+            }),
         ShellSource::Entry(entry) => Ok(Wanted::Built(vec![
             "--entry".into(),
             entry.into_os_string(),
@@ -1264,6 +1281,9 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         // Longer than the supervisor waits for the compositor, so why the shell
         // did not run it reaches this terminal rather than a timeout.
         Request::SendShell { .. } => Some(SEND_WITHIN + ANSWER_WITHIN),
+        // Longer than the supervisor waits for the compositor, so why the
+        // window has no keyboard reaches this terminal rather than a timeout.
+        Request::Emulate { .. } => Some(EMULATE_WITHIN + ANSWER_WITHIN),
         // The user answers, however long that takes up to the compositor's
         // limit, which the desktop waits a little longer for.
         Request::AskForWindow { .. } => Some(ASKING_FOR_A_WINDOW + 3 * ANSWER_WITHIN),
@@ -1387,8 +1407,10 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         | Response::History { .. }
         | Response::Visits { .. }
         | Response::Deleted
+        | Response::ImportedVisits { .. }
         | Response::Cleared
         | Response::SiteData { .. }
+        | Response::EngineFlags(_)
         | Response::Monitors { .. }
         | Response::ConfigOverrides { .. }
         // `listed` asks for these.
@@ -2310,12 +2332,14 @@ fn desktop(
     // The levels `domicile set-log-level` set, which a restarted part starts
     // at too. They reset with the run.
     let levels = Arc::new(Mutex::new(LogLevels::default()));
+    let starts = Arc::new(EngineStarts::default());
     // The line the desktop says when it is up, for `domicile export-logs`.
     let up_said = Arc::new(OnceLock::new());
     answering(
         &control,
         Arc::clone(&serving),
         Arc::clone(&levels),
+        Arc::clone(&starts),
         Arc::clone(&up_said),
         files,
         places.command.clone(),
@@ -2409,6 +2433,7 @@ fn desktop(
         said: &said,
         serving: &serving,
         levels: &levels,
+        starts: &starts,
         kept_lock: &kept_lock,
         sink: &sink,
         up: &up,
@@ -2491,6 +2516,8 @@ struct Desktop<'a> {
     /// The log levels set this run, which a new engine or compositor starts
     /// at.
     levels: &'a Mutex<LogLevels>,
+    /// What this run knows about its engine's starts.
+    starts: &'a EngineStarts,
     /// Whether the desk is locked, which a new compositor starts as.
     kept_lock: &'a Mutex<KeptLock>,
     /// Where the components' stderr goes.
@@ -2593,7 +2620,15 @@ fn one_part(
         // The part being replaced was let go of, so this is the other one.
         if let Some(exit) = running.exited() {
             let lived = running.lived(exit.what);
-            return match both_down(&exit, lived, desktop.platform, desktop.policy) {
+            // Asked first: a flag chosen in Settings may be why it can't draw.
+            let down = match engine_verdict(desktop, &exit) {
+                Some(Verdict::Asked | Verdict::LeavingOut) => BothDown::NewDesktop,
+                Some(Verdict::CannotDraw) => BothDown::RendererUnavailable,
+                Some(Verdict::Failed) | None => {
+                    both_down(&exit, lived, desktop.platform, desktop.policy)
+                }
+            };
+            return match down {
                 BothDown::NewDesktop => {
                     *over = Some(Err(exit.to_string()));
                     PartAttempt::Ended
@@ -2620,6 +2655,14 @@ fn one_part(
         match replaced {
             Ok(()) => {}
             Err(Down::RendererUnavailable) => return PartAttempt::RendererUnavailable,
+            // The engine died under the starting compositor: neither part is
+            // left to keep, and no compositor can start without an engine.
+            Err(Down::Failed(why))
+                if part == Started::Compositor && !desktop.starts.has_engine() =>
+            {
+                *over = Some(Err(why));
+                return PartAttempt::Ended;
+            }
             Err(Down::Failed(why)) => {
                 launcher_log::error(&why);
                 // It exited, or still runs without having come up.
@@ -2634,6 +2677,19 @@ fn one_part(
     }
     end_the_part_that_freezes(desktop, running);
     let exit = running.until_one_exits();
+    match engine_verdict(desktop, &exit) {
+        Some(Verdict::Asked) => {
+            launcher_log::info("starting the engine again, as asked");
+            running.let_go_of(exit.what);
+            *replacing = Some(Started::Engine);
+            return PartAttempt::Asked;
+        }
+        Some(Verdict::CannotDraw) => {
+            launcher_log::error(&exit.to_string());
+            return PartAttempt::RendererUnavailable;
+        }
+        Some(Verdict::Failed | Verdict::LeavingOut) | None => {}
+    }
     match restarts(&exit, desktop.platform) {
         // The other part keeps serving. A compositor rejoins the next engine
         // (`rejoin_the_engine` in the compositor), and a shell's control
@@ -2644,9 +2700,6 @@ fn one_part(
             // still up.
             launcher_log::error(&exit.to_string());
             let lived = running.lived(exit.what);
-            if renderer_unavailable(&exit, lived, desktop.policy) {
-                return PartAttempt::RendererUnavailable;
-            }
             running.let_go_of(exit.what);
             *replacing = Some(part);
             PartAttempt::Failed { part, lived }
@@ -2801,7 +2854,7 @@ fn start_a_compositor(
         &session(&desktop.places.session),
         &desktop.places.session,
         running,
-        desktop.policy,
+        desktop,
     )?;
     // A compositor starts at its starting levels; give it those set since.
     let levels = set_levels(desktop.levels);
@@ -2840,6 +2893,37 @@ fn set_levels(levels: &Mutex<LogLevels>) -> LogLevels {
         .clone()
 }
 
+/// What is said as an engine starts without the flags chosen in Settings.
+const LEAVING_OUT: &str = "the engine failed; it starts next without the flags chosen in \
+                           Settings, which may be why";
+
+/// Whether any of Chromium's flags is chosen. A profile that can't be read is
+/// taken to have some, since leaving them out is how a broken start recovers.
+fn has_chosen_flags(desktop: &Desktop) -> bool {
+    flags_chosen(&desktop.places.profile).unwrap_or_else(|why| {
+        launcher_log::error(&why);
+        true
+    })
+}
+
+/// What `exit` means for the next engine, if the engine is what exited.
+fn engine_verdict(desktop: &Desktop, exit: &Exit) -> Option<Verdict> {
+    (exit.what == "engine").then(|| {
+        let verdict = desktop
+            .starts
+            .exited(exit, desktop.policy, has_chosen_flags(desktop));
+        say_what_is_left_out(verdict);
+        verdict
+    })
+}
+
+/// Says so when the next engine leaves the flags out.
+fn say_what_is_left_out(verdict: Verdict) {
+    if verdict == Verdict::LeavingOut {
+        launcher_log::error(LEAVING_OUT);
+    }
+}
+
 /// Starts an engine and waits for its broker socket.
 ///
 /// The wait also watches for exits, so a crash is reported at once.
@@ -2853,6 +2937,9 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
     );
     if desktop.on_the_cpu {
         composite_on_the_cpu(&mut spawn);
+    }
+    if desktop.starts.without_flags() {
+        spawn.args.push(WITHOUT_FLAGS.into());
     }
     let_the_engine_open_links(
         &mut spawn,
@@ -2890,11 +2977,16 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
             }),
         )
         .map_err(|why| why.to_string())?;
+    desktop.starts.started(
+        running
+            .handle_on("engine")
+            .expect("the engine was just started"),
+    );
     wait_for(
         &broker(&desktop.places.broker, &desktop.components.engine),
         &desktop.places.broker,
         running,
-        desktop.policy,
+        desktop,
     )?;
     if std::io::stdout().is_terminal() {
         println!("{}", done(out(), "Engine up", None));
@@ -2950,10 +3042,12 @@ fn wait_or_notice_a_stop(wait: Duration) {
 /// thread per connection because an interactive screenshot waits on the user.
 /// A failed connection is logged and skipped, so one bad client cannot stop
 /// the socket. `serving` tracks the current shell; see [`load_the_shell`].
+#[allow(clippy::too_many_arguments)] // Each from a different part of the run.
 fn answering(
     control: &Control,
     serving: Arc<Serving>,
     levels: Arc<Mutex<LogLevels>>,
+    starts: Arc<EngineStarts>,
     up: Arc<OnceLock<String>>,
     files: SettingsFiles,
     engine: PathBuf,
@@ -2967,16 +3061,19 @@ fn answering(
         for connection in listener.incoming() {
             match connection {
                 Ok(stream) => {
-                    let (serving, levels, up, files, engine, chrome) = (
+                    let (serving, levels, starts, up, files, engine, chrome) = (
                         serving.clone(),
                         levels.clone(),
+                        starts.clone(),
                         up.clone(),
                         files.clone(),
                         engine.clone(),
                         chrome.clone(),
                     );
                     std::thread::spawn(move || {
-                        answer_a_command(stream, &serving, &levels, &up, &files, &engine, &chrome)
+                        answer_a_command(
+                            stream, &serving, &levels, &starts, &up, &files, &engine, &chrome,
+                        )
                     });
                 }
                 Err(why) => launcher_log::error(&format!("a command did not arrive: {why}")),
@@ -2987,10 +3084,12 @@ fn answering(
 }
 
 /// Answers the one command on `stream`; see [`answering`].
+#[allow(clippy::too_many_arguments)] // Each from a different part of the run.
 fn answer_a_command(
     stream: UnixStream,
     serving: &Serving,
     levels: &Mutex<LogLevels>,
+    starts: &EngineStarts,
     up: &OnceLock<String>,
     files: &SettingsFiles,
     engine: &Path,
@@ -3108,6 +3207,13 @@ fn answer_a_command(
                     delete_history: &|times| {
                         delete_history(engine, times, ANSWER_WITHIN).map_err(|why| why.to_string())
                     },
+                    import_visits: &|visits| {
+                        import_visits(engine, visits, ANSWER_WITHIN).map_err(|why| why.to_string())
+                    },
+                    // Reads the whole history.
+                    remove_imported_visits: &|| {
+                        remove_imported_visits(engine, CLEAR_WITHIN).map_err(|why| why.to_string())
+                    },
                     clear_browsing_data: &|data| {
                         clear_browsing_data(engine, data, CLEAR_WITHIN)
                             .map_err(|why| why.to_string())
@@ -3117,6 +3223,17 @@ fn answer_a_command(
                     clear_site_data: &|host| {
                         clear_site_data(engine, host, CLEAR_WITHIN).map_err(|why| why.to_string())
                     },
+                    engine_flags: &|| {
+                        engine_flags(engine, ANSWER_WITHIN).map_err(|why| why.to_string())
+                    },
+                    set_engine_flag: &|choice| {
+                        set_engine_flag(engine, choice, ANSWER_WITHIN)
+                            .map_err(|why| why.to_string())
+                    },
+                    reset_engine_flags: &|| {
+                        reset_engine_flags(engine, ANSWER_WITHIN).map_err(|why| why.to_string())
+                    },
+                    restart_engine: &|| starts.restart(),
                     disable_while_typing: &|enabled| {
                         disable_while_typing(engine, enabled, ANSWER_WITHIN)
                             .map_err(|why| why.to_string())
@@ -3141,7 +3258,7 @@ fn answer_a_command(
                         private_areas(engine, ANSWER_WITHIN).map_err(|why| why.to_string())
                     },
                     emulate: &|input, agent| {
-                        emulate(chrome, input, agent, Some(ANSWER_WITHIN))
+                        emulate(chrome, input, agent, Some(EMULATE_WITHIN))
                             .map_err(|why| why.to_string())?
                     },
                     // The compositor answers once the user does, or says
@@ -3240,6 +3357,7 @@ fn answer_a_command(
                         forget_agent(chrome, agent, Some(ANSWER_WITHIN))
                             .map_err(|why| why.to_string())
                     },
+                    focus_within: FOCUS_WITHIN,
                 },
             )
         },
@@ -3466,11 +3584,14 @@ fn replacing_the_splash(
 ///
 /// Checking for a stop here matters because startup can take a minute; see
 /// [`reach`] for what an ignored Ctrl-C leaves on a tty.
+///
+/// An engine that dies here counts as any other does, since a chosen flag may
+/// be why, whichever part is awaited.
 fn wait_for(
     milestone: &Milestone,
     path: &Path,
     running: &mut Running,
-    policy: &Policy,
+    desktop: &Desktop,
 ) -> Result<(), Down> {
     let started = Instant::now();
     reach(
@@ -3483,14 +3604,28 @@ fn wait_for(
             started.elapsed()
         },
     )
-    .map_err(|stalled| match stalled {
-        Stalled::Exited { exit, .. }
-            if renderer_unavailable(&exit, running.lived(exit.what), policy) =>
-        {
-            launcher_log::error(&exit.to_string());
-            Down::RendererUnavailable
+    .map_err(|stalled| {
+        let cannot_draw = match &stalled {
+            Stalled::Exited { exit, .. } => {
+                engine_verdict(desktop, exit) == Some(Verdict::CannotDraw)
+            }
+            Stalled::Waited { .. } => {
+                say_what_is_left_out(
+                    desktop
+                        .starts
+                        .stalled(desktop.policy, has_chosen_flags(desktop)),
+                );
+                false
+            }
+            Stalled::Stopped { .. } => false,
+        };
+        match cannot_draw {
+            true => {
+                launcher_log::error(&stalled.to_string());
+                Down::RendererUnavailable
+            }
+            false => Down::Failed(stalled.to_string()),
         }
-        stalled => Down::Failed(stalled.to_string()),
     })
 }
 

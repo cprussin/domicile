@@ -223,6 +223,7 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
                     load: &|_| panic!("a question about this desktop reaches no engine"),
                     shell: &domicile_launch::shell_path::Shell {
                         files: domicile_launch::shell_path::ShellFiles::Directory,
+                        origins: Vec::new(),
                         module: PathBuf::from("shell.js"),
                         root: PathBuf::from("/desktops/mine"),
                     },
@@ -258,6 +259,7 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
                     idle_time: &|| panic!("a question about this desktop reaches no compositor"),
                     agents: &|| panic!("a question about this desktop reaches no compositor"),
                     stop_agent: &|_| panic!("a question about this desktop reaches no compositor"),
+                    focus_within: Duration::ZERO,
                     forget_agent: &|_| {
                         panic!("a question about this desktop reaches no compositor")
                     },
@@ -318,6 +320,10 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
                     history: &|_| panic!("a question about this desktop reaches no engine"),
                     visits: &|_| panic!("a question about this desktop reaches no engine"),
                     delete_history: &|_| panic!("a question about this desktop reaches no engine"),
+                    import_visits: &|_| panic!("a question about this desktop reaches no engine"),
+                    remove_imported_visits: &|| {
+                        panic!("a question about this desktop reaches no engine")
+                    },
                     disable_while_typing: &|_| {
                         panic!("a question about this desktop reaches no engine")
                     },
@@ -327,6 +333,12 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
                     },
                     site_data: &|| panic!("a question about this desktop reaches no engine"),
                     clear_site_data: &|_| panic!("a question about this desktop reaches no engine"),
+                    engine_flags: &|| panic!("a question about this desktop reaches no engine"),
+                    set_engine_flag: &|_| panic!("a question about this desktop reaches no engine"),
+                    reset_engine_flags: &|| {
+                        panic!("a question about this desktop reaches no engine")
+                    },
+                    restart_engine: &|| panic!("a question about this desktop reaches no engine"),
                 },
             )
         })
@@ -339,6 +351,7 @@ fn a_command_reaches_the_desktop_and_the_answer_comes_back() {
             module: PathBuf::from("/desktops/mine/shell.js"),
             root: PathBuf::from("/desktops/mine"),
             dev_server: false,
+            origins: Vec::new(),
         }
     );
     serving.join().expect("the desktop answered");

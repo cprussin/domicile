@@ -77,8 +77,9 @@ struct Node {
   // nodeIntegration: Node's require and globals in the page's own world too.
   // Electron gives them only without context isolation.
   bool integration = false;
-  // The preload's file, absolute, for Node's require. Left out for none.
-  std::optional<std::string> preload;
+  // The preloads' files, absolute, for Node's require, in the order they run:
+  // the session's, then the window's. Left out for none.
+  std::optional<std::vector<std::string>> preloads;
 
   friend bool operator==(const Node&, const Node&) = default;
 };
@@ -94,7 +95,8 @@ struct RequestOpenWindow {
   // `index`, whose address `url` is, instead of loading `url`.
   std::optional<History> history;
   // Node.js in the page of a window that isn't sandboxed; left out when it is.
-  // Its preload is a file Node loads, so the top-level `preload` is left out.
+  // Its `preloads` are files Node loads, so the top-level `preload` is left
+  // out.
   std::optional<Node> node;
   // The preload's source, run before each page's own scripts, for a sandboxed
   // page. Left out for none, and for a page with `node`.
@@ -112,6 +114,9 @@ struct RequestOpenWindow {
   // A WebContentsView's page rather than a BrowserWindow's: listed to the shell
   // only while a window holds it (`set_views`).
   bool view = false;
+  // webPreferences.webSecurity: whether the page is held to the same-origin
+  // policy.
+  bool web_security = true;
   // The window, numbered by the host from 1.
   int32_t window = 0;
 
@@ -137,7 +142,8 @@ struct RequestWindowOpenAnswer {
   // Whether the window opens hidden, as `show: false`. Never a view.
   bool hidden = false;
   // Node.js in the page of a window that isn't sandboxed; left out when it is.
-  // Its preload is a file Node loads, so the top-level `preload` is left out.
+  // Its `preloads` are files Node loads, so the top-level `preload` is left
+  // out.
   std::optional<Node> node;
   // The preload's source, run before each page's own scripts, for a sandboxed
   // page. Left out for none, and for a page with `node`.
@@ -154,6 +160,9 @@ struct RequestWindowOpenAnswer {
   // A WebContentsView's page rather than a BrowserWindow's: listed to the shell
   // only while a window holds it (`set_views`).
   bool view = false;
+  // webPreferences.webSecurity: whether the page is held to the same-origin
+  // policy.
+  bool web_security = true;
   // The window, numbered by the host from 1.
   std::optional<int32_t> window;
 

@@ -45,7 +45,8 @@ export const Shell = mount(Desktop);
 - React ignores \`on…\` props on \`<app>\`. Put handlers on an element around it, such as a title bar.
 - \`useDomicile()\` is the desktop: \`windows.focus(appId)\`, \`windows.close(appId)\` and the rest of the typed API.
 - \`<NestedShell shell={Shell} />\` (\`@domicile-desktop/sdk-react/nested-shell\`) runs another shell, such as \`runManganese()\` from \`@domicile-desktop/manganese\`, inside this one. Draw windows and bind keys in only one of them.
-- A shell's page has \`Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'\`: no \`eval\`, \`new Function\` or inline scripts. WebAssembly compiles, so a shell can be Rust (see examples/shells/dioxus).
+- A shell's page runs only its own files: no \`eval\`, \`new Function\` or inline scripts. WebAssembly compiles, so a shell can be Rust (see examples/shells/dioxus).
+- A shell's page loads only its own files. To \`fetch\`, open a WebSocket or load an image, font, stylesheet, video or frame from elsewhere, name the exact origin in \`package.json\`: \`"domicile": { "origins": ["https://api.example.com"] }\`. Or fetch text from any address with \`domicile.browser.fetch\`.
 `;
 
 const sections = sectionsFor("domicile")

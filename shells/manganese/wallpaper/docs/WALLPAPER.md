@@ -46,6 +46,11 @@ A photograph behind the whole desktop, changing every minute. Source:
     (under the bar) matching;
   - a look by eye at the whole frame, dropping charts, diagrams, text,
     captions, borders, people, near-duplicates, and soft or grainy photos.
+- **Origins**: manganese's `package.json` names Commons and the two hosts it
+  redirects to in `domicile.origins`, since the page loads from no other. A
+  config that runs manganese gets them too, and names the origins of its own
+  web addresses. A shell that uses this package without
+  `@domicile-desktop/manganese` names them itself.
 - **Offline**: each theme has one photo in the repo
   (`src/fallback-*.jpg`) under its rotation. It fades in only once a
   remote photo fails or 3s pass without one of its theme's remote photos

@@ -57,6 +57,7 @@ struct Told {
   base::FilePath root;
   std::string module;
   std::optional<ShellFiles> files;
+  std::vector<std::string> origins;
   bool ran = false;
   base::FilePath app_root;
   std::string app_module;
@@ -88,9 +89,15 @@ struct Told {
   std::optional<HistorySearch> search;
   std::string visits_of;
   std::optional<std::vector<base::Time>> deleted;
+  std::optional<std::vector<ImportedVisit>> imported;
+  bool removed_imported = false;
   std::optional<BrowsingDataClearing> clearing;
   bool listed_site_data = false;
   std::string cleared_host;
+  std::string set_flag;
+  std::optional<uint32_t> set_flag_option;
+  std::optional<std::string> set_flag_text;
+  bool reset_flags = false;
   // Whether the recording `disable_while_typing` has the pads rest.
   bool typing_rests = true;
   std::string devtools_window;
@@ -98,6 +105,7 @@ struct Told {
   std::optional<std::string> devtools_agent;
   std::string devtools_method;
   std::optional<base::DictValue> devtools_params;
+  std::optional<DebugPipe> debug_pipe;
   std::optional<int> min_log_level;
   std::string vmodule;
 };
@@ -134,6 +142,13 @@ std::vector<InstalledExtension> InstalledExtensions() {
   dark.options_url =
       GURL("chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html");
   dark.icon_path = "/extensions/dark/icons/128.png";
+  dark.commands = {
+      {.name = "_execute_action", .keys = "Alt+Shift+D"},
+      {.name = "toggle",
+       .description = "Toggle this site",
+       .blocked_keys = "Ctrl+F",
+       .holder = "the desktop"},
+  };
   InstalledExtension quiet;
   quiet.id = "ponmlkjihgfedcbaponmlkjihgfedcba";
   quiet.name = "Quiet";
@@ -181,11 +196,14 @@ std::string Answer(std::string_view line,
                    bool has_window = true) {
   auto load_shell = [told, has_window](const base::FilePath& root,
                                        const std::string& module,
-                                       ShellFiles files, ShellLoaded loaded) {
+                                       ShellFiles files,
+                                       const std::vector<std::string>& origins,
+                                       ShellLoaded loaded) {
     told->asked = true;
     told->root = root;
     told->module = module;
     told->files = files;
+    told->origins = origins;
     if (told->hold_load) {
       told->held_load = std::move(loaded);
       return;
@@ -344,6 +362,7 @@ std::string Answer(std::string_view line,
     strict.protections = {{PageProtection::kHideDeviceDetails, false}};
     SitePrivacySettings links;
     links.protections = {{PageProtection::kRemoveTrackingFromLinks, false}};
+    links.hidden = {{.selector = ".promo", .name = "Sale"}};
     std::move(found).Run(std::vector<StoredSitePrivacy>{
         {.profile = "work", .site = "nytimes.com", .settings = off},
         {.profile = "personal", .site = "news.example", .settings = strict},
@@ -417,6 +436,23 @@ std::string Answer(std::string_view line,
     }
     std::move(done).Run(base::ok());
   };
+  auto import_visits = [told, has_window](std::vector<ImportedVisit> visits,
+                                          VisitsImported imported) {
+    told->imported = std::move(visits);
+    if (!has_window) {
+      std::move(imported).Run(base::unexpected("no shell"));
+      return;
+    }
+    std::move(imported).Run(base::ok(static_cast<int>(told->imported->size())));
+  };
+  auto remove_imported_visits = [told, has_window](CommandDone done) {
+    told->removed_imported = true;
+    if (!has_window) {
+      std::move(done).Run(base::unexpected("no shell"));
+      return;
+    }
+    std::move(done).Run(base::ok());
+  };
   auto clear_browsing_data = [told, has_window](
                                  const BrowsingDataClearing& clearing,
                                  CommandDone done) {
@@ -444,6 +480,28 @@ std::string Answer(std::string_view line,
     }
     std::move(done).Run(base::ok());
   };
+  auto list_flags = [] {
+    command_wire::EngineFlags list;
+    list.flags = {{.chosen = 1,
+                   .description = "Scrollbars that take no room.",
+                   .id = "overlay-scrollbars",
+                   .name = "Overlay Scrollbars",
+                   .on = false,
+                   .options = {"Default", "Enabled"}}};
+    return list;
+  };
+  auto set_flag = [told, has_window](const std::string& flag, uint32_t option,
+                                     const std::optional<std::string>& text)
+      -> base::expected<void, std::string> {
+    if (!has_window) {
+      return base::unexpected("no flag " + flag);
+    }
+    told->set_flag = flag;
+    told->set_flag_option = option;
+    told->set_flag_text = text;
+    return base::ok();
+  };
+  auto reset_flags = [told] { told->reset_flags = true; };
   auto disable_while_typing = [told, has_window](std::optional<bool> enabled)
       -> base::expected<bool, std::string> {
     if (!has_window) {
@@ -472,6 +530,9 @@ std::string Answer(std::string_view line,
     result.Set("sent", method);
     std::move(answered).Run(base::ok(std::move(result)));
   };
+  auto start_debug_pipe = [told](const DebugPipe& pipe) {
+    told->debug_pipe = pipe;
+  };
   // DevTools opens in window "d1".
   auto open_devtools = [told, has_window](const std::string& window,
                                           DevToolsOpened opened) {
@@ -496,12 +557,13 @@ std::string Answer(std::string_view line,
     std::move(found).Run(base::ok(std::vector<gfx::Rect>{
         gfx::Rect(10, 40, 1280, 720), gfx::Rect(-4, 8, 300, 32)}));
   };
-  // Window "3" has the shell's focus; window "7" isn't drawn.
+  // Window "3" has the shell's focus; window "7" isn't drawn or loaded.
   auto list_browser_windows = [has_window]() {
     return has_window ? std::vector<BrowserWindowLayout>{{.id = "3",
                                                           .focused = true,
                                                           .width = 1280,
-                                                          .height = 720},
+                                                          .height = 720,
+                                                          .pid = 4242},
                                                          {.id = "7"}}
                       : std::vector<BrowserWindowLayout>();
   };
@@ -528,11 +590,17 @@ std::string Answer(std::string_view line,
                  .search_history = search_history,
                  .list_visits = list_visits,
                  .delete_visits = delete_visits,
+                 .import_visits = import_visits,
+                 .remove_imported_visits = remove_imported_visits,
                  .clear_browsing_data = clear_browsing_data,
                  .list_site_data = list_site_data,
                  .clear_site_data = clear_site_data,
+                 .list_flags = list_flags,
+                 .set_flag = set_flag,
+                 .reset_flags = reset_flags,
                  .disable_while_typing = disable_while_typing,
                  .send_devtools = send_devtools,
+                 .start_debug_pipe = start_debug_pipe,
                  .open_devtools = open_devtools,
                  .set_log_levels = set_log_levels,
                  .list_browser_windows = list_browser_windows,
@@ -595,6 +663,30 @@ TEST(CommandProtocolTest, LoadsAShellFromTheDevServerARequestNames) {
   EXPECT_EQ(told.root, base::FilePath("/run/user/1000/dev.sock"));
   EXPECT_EQ(told.module, "@domicile/shell.js");
   EXPECT_EQ(told.files, ShellFiles::kDevServer);
+}
+
+TEST(CommandProtocolTest, LoadsAShellWithTheOriginsItNames) {
+  Told told;
+  const std::string reply =
+      Answer(R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+             R"("module":"shell.js","origins":["https://api.example.com"]})",
+             &told);
+
+  EXPECT_EQ(TypeOf(reply), "loaded");
+  EXPECT_EQ(told.origins,
+            std::vector<std::string>({"https://api.example.com"}));
+}
+
+TEST(CommandProtocolTest, RefusesAShellNamingWhatIsNotAnOrigin) {
+  Told told;
+  const std::string reply = Answer(
+      R"({"type":"load_shell","version":1,"root":"/x/dist",)"
+      R"("module":"shell.js","origins":["https://a.test; script-src *"]})",
+      &told);
+
+  EXPECT_EQ(TypeOf(reply), "refused");
+  EXPECT_THAT(WhyOf(reply), HasSubstr("script-src *"));
+  EXPECT_FALSE(told.asked);
 }
 
 TEST(CommandProtocolTest, RefusesADevServerThatIsNotABoolean) {
@@ -1049,17 +1141,17 @@ TEST(CommandProtocolTest, RefusesAnAgentForAnAppWindow) {
   EXPECT_FALSE(told.opened);
 }
 
-TEST(CommandProtocolTest, ListsEachBrowserWindowsFocusAndSize) {
+TEST(CommandProtocolTest, ListsEachBrowserWindowsFocusSizeAndProcess) {
   Told told;
   const std::string reply =
       Answer(R"({"type":"browser_windows","version":1})", &told);
-  EXPECT_EQ(
-      base::JSONReader::ReadDict(reply, base::JSON_PARSE_RFC),
-      base::JSONReader::ReadDict(
-          R"({"type":"browser_windows","windows":[)"
-          R"({"id":"3","focused":true,"width":1280,"height":720},)"
-          R"({"id":"7","focused":false}]})",
-          base::JSON_PARSE_RFC));
+  EXPECT_EQ(base::JSONReader::ReadDict(reply, base::JSON_PARSE_RFC),
+            base::JSONReader::ReadDict(
+                R"({"type":"browser_windows","windows":[)"
+                R"({"id":"3","focused":true,"width":1280,"height":720,)"
+                R"("pid":4242},)"
+                R"({"id":"7","focused":false}]})",
+                base::JSON_PARSE_RFC));
 }
 
 TEST(CommandProtocolTest, ListsNoBrowserWindowsWithoutAShell) {
@@ -1340,10 +1432,14 @@ TEST(CommandProtocolTest, ListsTheProfilesExtensions) {
           R"("settings":{"file_access":true,"site_access":["github.com"]},)"
           R"("options_url":)"
           R"("chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html",)"
-          R"("icon_path":"/extensions/dark/icons/128.png"},)"
+          R"("icon_path":"/extensions/dark/icons/128.png",)"
+          R"("commands":[{"name":"_execute_action","description":"",)"
+          R"("keys":"Alt+Shift+D"},)"
+          R"({"name":"toggle","description":"Toggle this site","keys":"",)"
+          R"("blocked":{"keys":"Ctrl+F","holder":"the desktop"}}]},)"
           R"({"id":"ponmlkjihgfedcbaponmlkjihgfedcba","name":"Quiet",)"
           R"("description":"","version":"1.0","enabled":false,)"
-          R"("settings":{}}]})",
+          R"("settings":{},"commands":[]}]})",
           base::JSON_PARSE_RFC));
   EXPECT_EQ(TypeOf(Answer(R"({"type":"extensions","version":1})", &told,
                           /*has_window=*/false)),
@@ -1422,12 +1518,13 @@ TEST(CommandProtocolTest, ListsEachProfilesSitesWithTheirOwnAdBlocking) {
             base::JSONReader::ReadDict(
                 R"({"type":"site_privacy","sites":[)"
                 R"({"profile":"work","site":"nytimes.com",)"
-                R"("block_ads_and_trackers":"off","protections":{}},)"
+                R"("block_ads_and_trackers":"off","protections":{},"hidden":[]},)"
                 R"({"profile":"personal","site":"news.example",)"
                 R"("block_ads_and_trackers":"strict",)"
-                R"("protections":{"hide_device_details":false}},)"
+                R"("protections":{"hide_device_details":false},"hidden":[]},)"
                 R"({"profile":"personal","site":"shop.example",)"
-                R"("protections":{"remove_tracking_from_links":false}}]})",
+                R"("protections":{"remove_tracking_from_links":false},)"
+                R"("hidden":[{"selector":".promo","name":"Sale"}]}]})",
                 base::JSON_PARSE_RFC));
   EXPECT_EQ(TypeOf(Answer(R"({"type":"site_privacy","version":1})", &told,
                           /*has_window=*/false)),
@@ -1489,9 +1586,21 @@ TEST(CommandProtocolTest, SetsASitesProtectionsAloneOrWithItsMode) {
   EXPECT_EQ(told.privacy_change, both);
 }
 
+TEST(CommandProtocolTest, ShowsAgainWhatTheUserHidOnASite) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"set_site_privacy","version":1,)"
+                          R"("profile":"work","site":"shop.example",)"
+                          R"("show":[".promo","#chat"]})",
+                          &told)),
+            "set");
+  SitePrivacyChange shown;
+  shown.show = {".promo", "#chat"};
+  EXPECT_EQ(told.privacy_change, shown);
+}
+
 TEST(CommandProtocolTest, RefusesASitesAdBlockingItCannotSet) {
   for (const char* line : {
-           // Neither a mode nor protections, not even null.
+           // No mode, no protections, not even null, and nothing to show.
            R"({"type":"set_site_privacy","version":1,"profile":"work",)"
            R"("site":"nytimes.com"})",
            // A mode that isn't one.
@@ -1507,6 +1616,9 @@ TEST(CommandProtocolTest, RefusesASitesAdBlockingItCannotSet) {
            // Protections that aren't by name.
            R"({"type":"set_site_privacy","version":1,"profile":"work",)"
            R"("site":"nytimes.com","protections":["hide_device_details"]})",
+           // Nothing named to show again.
+           R"({"type":"set_site_privacy","version":1,"profile":"work",)"
+           R"("site":"nytimes.com","show":[]})",
            // No site.
            R"({"type":"set_site_privacy","version":1,"profile":"work",)"
            R"("site":"","block_ads_and_trackers":"off"})",
@@ -1538,13 +1650,15 @@ TEST(CommandProtocolTest, ConfiguresAnExtension) {
   EXPECT_EQ(TypeOf(Answer(R"({"type":"configure_extension","version":1,)"
                           R"("id":"abcdefghijklmnopabcdefghijklmnop",)"
                           R"("settings":{"file_access":true,)"
-                          R"("site_access":"on_click"}})",
+                          R"("site_access":"on_click",)"
+                          R"("commands":{"lock":"Ctrl+Shift+K"}}})",
                           &told)),
             "set");
   EXPECT_EQ(told.configured, kExtensionId);
   ExtensionSettings wanted;
   wanted.file_access = true;
   wanted.site_access = SiteAccess::kOnClick;
+  wanted.commands = {{"lock", "Ctrl+Shift+K"}};
   EXPECT_EQ(told.settings, wanted);
   EXPECT_EQ(TypeOf(Answer(R"({"type":"configure_extension","version":1,)"
                           R"("id":"abcdefghijklmnopabcdefghijklmnop",)"
@@ -1751,6 +1865,59 @@ TEST(CommandProtocolTest, RefusesADeletionThatIsNotAListOfTimes) {
   EXPECT_FALSE(told.deleted.has_value());
 }
 
+TEST(CommandProtocolTest, ImportsTheVisitsARequestNames) {
+  Told told;
+  const std::string reply = Answer(
+      R"({"type":"import_visits","version":1,"visits":[)"
+      R"({"url":"https://a.example/","title":"A","time":1700000000000.123,)"
+      R"("typed":true}]})",
+      &told);
+  EXPECT_EQ(base::JSONReader::ReadDict(reply, base::JSON_PARSE_RFC),
+            base::JSONReader::ReadDict(R"({"type":"imported_visits","added":1})",
+                                       base::JSON_PARSE_RFC));
+  ASSERT_TRUE(told.imported.has_value());
+  ASSERT_EQ(told.imported->size(), 1u);
+  const ImportedVisit& visit = told.imported->front();
+  EXPECT_EQ(visit.url, GURL("https://a.example/"));
+  EXPECT_EQ(visit.title, "A");
+  EXPECT_EQ(visit.time, AtMicroseconds(1700000000000123));
+  EXPECT_TRUE(visit.typed);
+
+  const std::string refused =
+      Answer(R"({"type":"import_visits","version":1,"visits":[]})", &told,
+             /*has_window=*/false);
+  EXPECT_EQ(TypeOf(refused), "refused");
+  EXPECT_THAT(WhyOf(refused), HasSubstr("no shell"));
+}
+
+// One address the engine cannot read does not stop the rest.
+TEST(CommandProtocolTest, ImportsOnlyWebPages) {
+  Told told;
+  EXPECT_EQ(
+      TypeOf(Answer(R"({"type":"import_visits","version":1,"visits":[)"
+                    R"({"url":"https://","title":"","time":1,"typed":false},)"
+                    R"({"url":"file:///etc/passwd","title":"","time":1,)"
+                    R"("typed":false},)"
+                    R"({"url":"http://b.example/","title":"","time":1,)"
+                    R"("typed":false}]})",
+                    &told)),
+      "imported_visits");
+  ASSERT_TRUE(told.imported.has_value());
+  ASSERT_EQ(told.imported->size(), 1u);
+  EXPECT_EQ(told.imported->front().url, GURL("http://b.example/"));
+}
+
+TEST(CommandProtocolTest, RemovesTheImportedVisits) {
+  Told told;
+  constexpr char kRemove[] = R"({"type":"remove_imported_visits","version":1})";
+  EXPECT_EQ(TypeOf(Answer(kRemove, &told)), "deleted");
+  EXPECT_TRUE(told.removed_imported);
+
+  const std::string refused = Answer(kRemove, &told, /*has_window=*/false);
+  EXPECT_EQ(TypeOf(refused), "refused");
+  EXPECT_THAT(WhyOf(refused), HasSubstr("no shell"));
+}
+
 TEST(CommandProtocolTest, ClearsTheBrowsingDataARequestNames) {
   Told told;
   EXPECT_EQ(TypeOf(Answer(R"({"type":"clear_browsing_data","version":1,)"
@@ -1833,6 +2000,54 @@ TEST(CommandProtocolTest, ListsEachSitesStoredData) {
              /*has_window=*/false);
   EXPECT_EQ(TypeOf(refused), "refused");
   EXPECT_THAT(WhyOf(refused), HasSubstr("no shell"));
+}
+
+TEST(CommandProtocolTest, ListsChromiumsFlags) {
+  Told told;
+  EXPECT_EQ(
+      base::JSONReader::ReadDict(
+          Answer(R"({"type":"engine_flags","version":1})", &told),
+          base::JSON_PARSE_RFC),
+      base::JSONReader::ReadDict(
+          R"({"type":"engine_flags","left_out":false,"flags":[)"
+          R"({"id":"overlay-scrollbars","name":"Overlay Scrollbars",)"
+          R"("description":"Scrollbars that take no room.",)"
+          R"("options":["Default","Enabled"],"chosen":1,"running":0,)"
+          R"("on":false}]})",
+          base::JSON_PARSE_RFC));
+}
+
+TEST(CommandProtocolTest, SetsAFlagsOptionAndText) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"set_engine_flag","version":1,)"
+                          R"("flag":"isolate-origins","option":1,)"
+                          R"("text":"https://a.example"})",
+                          &told)),
+            "set");
+  EXPECT_EQ(told.set_flag, "isolate-origins");
+  EXPECT_EQ(told.set_flag_option, 1u);
+  EXPECT_EQ(told.set_flag_text, "https://a.example");
+
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"set_engine_flag","version":1,)"
+                          R"("flag":"overlay-scrollbars","option":0})",
+                          &told)),
+            "set");
+  EXPECT_EQ(told.set_flag_text, std::nullopt);
+
+  const std::string refused =
+      Answer(R"({"type":"set_engine_flag","version":1,)"
+             R"("flag":"nowhere","option":1})",
+             &told, /*has_window=*/false);
+  EXPECT_EQ(TypeOf(refused), "refused");
+  EXPECT_EQ(WhyOf(refused), "no flag nowhere");
+}
+
+TEST(CommandProtocolTest, ResetsEveryFlag) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"reset_engine_flags","version":1})",
+                          &told)),
+            "set");
+  EXPECT_TRUE(told.reset_flags);
 }
 
 TEST(CommandProtocolTest, ClearsTheSiteDataOfTheHostARequestNames) {
@@ -1959,11 +2174,12 @@ TEST(CommandProtocolTest, PassesOnWhyABrowserWindowCouldNotAnswer) {
 }
 
 // Domicile's own methods go to a browser window: the file request an agent's
-// input set off, whether its page loads, and closing it.
+// input set off, whether its page loads, closing it and focusing it.
 TEST(CommandProtocolTest, SendsDomicilesOwnMethodsToABrowserWindow) {
   Told told;
-  for (const char* method : {"Domicile.fileChooser", "Domicile.chooseFiles",
-                             "Domicile.loading", "Domicile.close"}) {
+  for (const char* method :
+       {"Domicile.fileChooser", "Domicile.chooseFiles", "Domicile.loading",
+        "Domicile.close", "Domicile.focus"}) {
     EXPECT_EQ(TypeOf(Answer(base::StrCat({R"({"type":"devtools","version":1,)",
                                           R"("window":"w1","method":")",
                                           method, R"("})"}),
@@ -2064,6 +2280,35 @@ TEST(CommandProtocolTest, RefusesADevToolsRequestMissingAField) {
 
 // The user's own DevTools takes any page, the shell's too: it is no agent's,
 // so no method list applies.
+// The shell's page shows private windows' titles, so a script gets it only when
+// the request says so.
+TEST(CommandProtocolTest, StartsADebugPipeWithoutTheShellUnlessAsked) {
+  Told told;
+  EXPECT_EQ(TypeOf(Answer(
+                R"({"type":"debug_pipe","version":1,"agent":"agent-3"})",
+                &told)),
+            "debug_pipe");
+  ASSERT_TRUE(told.debug_pipe.has_value());
+  EXPECT_EQ(told.debug_pipe->agent, "agent-3");
+  EXPECT_FALSE(told.debug_pipe->shell);
+
+  EXPECT_EQ(TypeOf(Answer(R"({"type":"debug_pipe","version":1,)"
+                          R"("agent":"agent-3","shell":true})",
+                          &told)),
+            "debug_pipe");
+  EXPECT_TRUE(told.debug_pipe->shell);
+}
+
+TEST(CommandProtocolTest, RefusesADebugPipeForNoAgent) {
+  for (const char* request :
+       {R"({"type":"debug_pipe","version":1})",
+        R"({"type":"debug_pipe","version":1,"agent":""})"}) {
+    Told told;
+    EXPECT_EQ(TypeOf(Answer(request, &told)), "refused") << request;
+    EXPECT_FALSE(told.debug_pipe.has_value()) << request;
+  }
+}
+
 TEST(CommandProtocolTest, OpensDevToolsOnAPageAndNamesItsWindow) {
   for (const char* window : {"w1", "shell"}) {
     Told told;

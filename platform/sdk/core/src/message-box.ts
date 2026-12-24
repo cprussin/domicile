@@ -8,6 +8,8 @@ import { z } from "zod";
 export type MessageBoxKind = "none" | "info" | "error" | "question" | "warning";
 
 export type MessageBox = {
+  /** Names the box among the window's, for `answerMessageBox`. */
+  id: number;
   kind: MessageBoxKind;
   /** The app's title for the box, which Electron shows on its window bar. */
   title: string;
@@ -34,6 +36,7 @@ const writtenSchema = z.object({
   checkboxLabel: z.string(),
   defaultId: z.number().int().min(-1),
   detail: z.string(),
+  id: z.number().int().min(1),
   message: z.string(),
   title: z.string(),
   type: z.enum(["none", "info", "error", "question", "warning"]),
@@ -58,6 +61,7 @@ export const messageBox = (messageBox: string): MessageBox => {
     checkboxChecked: written.checkboxChecked,
     defaultButton: written.defaultId === -1 ? undefined : written.defaultId,
     detail: written.detail,
+    id: written.id,
     kind: written.type,
     message: written.message,
     title: written.title,

@@ -20,7 +20,7 @@
 #            checkbox
 #   first    the app heard "Quit?" answered with Quit, its checkbox checked
 #   second   the app heard "Second?" answered with Cancel, listed only after
-#            "Quit?" was answered
+#            "Quit?" was answered, whose second press left it alone
 #   closed   the app heard "Third?" answered with its cancel button when its
 #            window closed
 #

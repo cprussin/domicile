@@ -24,6 +24,7 @@
 #include "base/task/thread_pool.h"
 #include "base/values.h"
 #include "chrome/browser/domicile/domicile_browser_profiles.h"
+#include "chrome/browser/domicile/domicile_extension_keys.h"
 #include "chrome/browser/domicile/domicile_extension_settings.h"
 #include "chrome/browser/extensions/extension_service.h"
 #include "chrome/browser/profiles/profile.h"
@@ -375,6 +376,9 @@ std::vector<InstalledExtension> ExtensionsOf(Profile& profile) {
     entry.version = extension->VersionString();
     entry.enabled = registry->enabled_extensions().Contains(extension->id());
     entry.settings = SettingsOf(profile, *extension);
+    entry.commands =
+        ListCommands(profile, *extension,
+                     ConfiguredSettingsOf(profile, extension->id()).commands);
     entry.options_url =
         extensions::OptionsPageInfo::GetOptionsPage(extension.get());
     entry.icon_path = IconPathOf(*extension);

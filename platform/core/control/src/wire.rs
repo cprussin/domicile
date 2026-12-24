@@ -13,9 +13,11 @@ use domicile_protocol::{
 use serde::{Deserialize, Serialize};
 
 use crate::browser_profiles::BrowserProfileList;
+use crate::engine_flags::{EngineFlags, FlagChoice};
 use crate::extensions::{ExtensionSettings, InstalledExtension};
-use crate::history::{BrowsingData, HistoryItem, HistoryQuery};
+use crate::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
 use crate::media_devices::{MediaDevices, MediaKind};
+use crate::shell_origin::ShellOrigin;
 use crate::site_data::SiteData;
 use crate::site_permissions::{SitePermission, SiteSettings};
 use crate::site_privacy::{SitePrivacy, SitePrivacyChange};
@@ -32,12 +34,15 @@ pub enum Request {
     ///
     /// The client resolves the paths (see `domicile_launch::shell_path::Shell`)
     /// because the desktop does not share its working directory. With
-    /// `dev_server`, `root` is `domicile dev`'s socket.
+    /// `dev_server`, `root` is `domicile dev`'s socket. `origins` are those
+    /// the shell's `package.json` names.
     LoadShell {
         root: PathBuf,
         module: PathBuf,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         dev_server: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        origins: Vec<ShellOrigin>,
     },
     /// Open this URL in a browser window: in browser profile `profile`, or
     /// with none in the one its site opens in. The client converts paths
@@ -168,12 +173,25 @@ pub enum Request {
     Visits { url: String },
     /// Delete the visits made at these times.
     DeleteHistory { visits: Vec<f64> },
+    /// Add visits made in another browser, but for those already there.
+    ImportVisits { visits: Vec<ImportedVisit> },
+    /// Delete every visit `import_visits` added.
+    RemoveImportedVisits,
     /// Clear the engine's browsing data.
     ClearBrowsingData(BrowsingData),
     /// Report every host that stores data in the engine's profile.
     SiteData,
     /// Clear everything one host stores.
     ClearSiteData { host: String },
+    /// Report every one of Chromium's flags the engine was built with.
+    EngineFlags,
+    /// Set one of Chromium's flags, for the engine's next start.
+    SetEngineFlag(FlagChoice),
+    /// Set every one of Chromium's flags to its default, for the engine's
+    /// next start.
+    ResetEngineFlags,
+    /// Start the engine again. Apps keep their windows; browser windows close.
+    RestartEngine,
     /// Turn the touchpads' disable-while-typing on, off or over, or with no
     /// `to`, report it. See `docs/RUNNING-A-DESKTOP.md#disable-while-typing`.
     DisableWhileTyping {
@@ -448,15 +466,18 @@ pub struct SettingsFiles {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
     /// The absolute path of the module the desktop is serving, the directory
-    /// it is served from, and whether that is `domicile dev`'s socket instead.
+    /// it is served from, whether that is `domicile dev`'s socket instead, and
+    /// the origins the shell may load from.
     ///
     /// Answers both `which-shell` and a successful `load-shell`. `domicile
-    /// dev` loads the shell it replaced again from `root` and `dev_server`.
+    /// dev` loads the shell it replaced again from these.
     Shell {
         module: PathBuf,
         root: PathBuf,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         dev_server: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        origins: Vec<ShellOrigin>,
     },
 
     /// The engine passed the address to the shell.
@@ -533,11 +554,17 @@ pub enum Response {
     /// The engine deleted the visits.
     Deleted,
 
+    /// The engine added this many visits.
+    ImportedVisits { added: u32 },
+
     /// The engine cleared the browsing data or the host's site data.
     Cleared,
 
     /// Answers `site_data`.
     SiteData { sites: Vec<SiteData> },
+
+    /// Answers `engine_flags`.
+    EngineFlags(EngineFlags),
 
     /// Whether the touchpads rest while a keyboard types, after the request.
     DisableWhileTyping { enabled: bool },

@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a page's links and controls can be listed and
+ pressed
+
+A shell that labels links for the keyboard, as Vimium does, needs to know
+what a page shows that a press would reach, in every frame.
+ChromeContentRendererClient::RenderFrameCreated gives every frame a
+domicile::PageTargetsAgent, which lists them when the browser asks and
+says where to press one. See
+components/domicile/renderer/page_targets_agent.h.
+
+The two bindings lists gain domicile_hint_target.idl, the dictionary
+DomicileHost.browserWindowHintTargets() resolves with.
+
+Verified: not built. This repository cannot build Chromium; the engine
+job builds it on `crux`.
+---
+ chrome/renderer/BUILD.gn                                     | 1 +
+ chrome/renderer/chrome_content_renderer_client.cc            | 6 ++++++
+ third_party/blink/renderer/bindings/generated_in_modules.gni | 2 ++
+ third_party/blink/renderer/bindings/idl_in_modules.gni       | 1 +
+ 4 files changed, 10 insertions(+)
+
+diff --git a/chrome/renderer/BUILD.gn b/chrome/renderer/BUILD.gn
+index 019f246..507dbac 100644
+--- a/chrome/renderer/BUILD.gn
++++ b/chrome/renderer/BUILD.gn
+@@ -158,6 +158,7 @@ static_library("renderer") {
+     "//components/domicile:frame_editor_agent",
+     "//components/domicile:page_elements_agent",
+     "//components/domicile:page_matches_agent",
++    "//components/domicile:page_targets_agent",
+     "//components/facilitated_payments/content/renderer",
+     "//components/facilitated_payments/core/features",
+     "//components/feed:feature_list",
+diff --git a/chrome/renderer/chrome_content_renderer_client.cc b/chrome/renderer/chrome_content_renderer_client.cc
+index 1aa5916..6fac640 100644
+--- a/chrome/renderer/chrome_content_renderer_client.cc
++++ b/chrome/renderer/chrome_content_renderer_client.cc
+@@ -12,6 +12,7 @@
+ #include "components/domicile/renderer/frame_editor_agent.h"
+ #include "components/domicile/renderer/page_elements_agent.h"
+ #include "components/domicile/renderer/page_matches_agent.h"
++#include "components/domicile/renderer/page_targets_agent.h"
+ 
+ #include <functional>
+ #include <memory>
+@@ -753,6 +754,11 @@ void ChromeContentRendererClient::RenderFrameCreated(
+   // components/domicile/renderer/page_elements_agent.h.
+   domicile::PageElementsAgent::Attach(render_frame);
+ 
++  // Domicile: every frame answers which of its links and controls a press
++  // would reach, so a shell can label them for the keyboard. See
++  // components/domicile/renderer/page_targets_agent.h.
++  domicile::PageTargetsAgent::Attach(render_frame);
++
+   auto content_settings_delegate =
+       std::make_unique<ChromeContentSettingsAgentDelegate>(render_frame);
+ #if BUILDFLAG(ENABLE_EXTENSIONS_CORE)
+diff --git a/third_party/blink/renderer/bindings/generated_in_modules.gni b/third_party/blink/renderer/bindings/generated_in_modules.gni
+index 40e49cf..62a2a0c 100644
+--- a/third_party/blink/renderer/bindings/generated_in_modules.gni
++++ b/third_party/blink/renderer/bindings/generated_in_modules.gni
+@@ -280,6 +280,8 @@ generated_dictionary_sources_in_modules = [
+   "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_gesture_event_init.h",
+   "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_file_search.cc",
+   "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_file_search.h",
++  "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_hint_target.cc",
++  "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_hint_target.h",
+   "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_fetch_header.cc",
+   "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_fetch_header.h",
+   "$root_gen_dir/third_party/blink/renderer/bindings/modules/v8/v8_domicile_fetch_response.cc",
+diff --git a/third_party/blink/renderer/bindings/idl_in_modules.gni b/third_party/blink/renderer/bindings/idl_in_modules.gni
+index 9d48c08..a78671b 100644
+--- a/third_party/blink/renderer/bindings/idl_in_modules.gni
++++ b/third_party/blink/renderer/bindings/idl_in_modules.gni
+@@ -286,6 +286,7 @@ static_idl_files_in_modules = [
+   "//third_party/blink/renderer/modules/domicile/domicile_gesture_event.idl",
+   "//third_party/blink/renderer/modules/domicile/domicile_gesture_event_init.idl",
+   "//third_party/blink/renderer/modules/domicile/domicile_file_search.idl",
++  "//third_party/blink/renderer/modules/domicile/domicile_hint_target.idl",
+   "//third_party/blink/renderer/modules/domicile/domicile_fetch_header.idl",
+   "//third_party/blink/renderer/modules/domicile/domicile_fetch_response.idl",
+   "//third_party/blink/renderer/modules/domicile/domicile_shader_effect_image.idl",

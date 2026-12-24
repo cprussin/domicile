@@ -25,6 +25,16 @@ your config file, which the first change creates.
 | Agents | [Agents](AGENTS.md) that can use the desktop |
 | Advanced | The config file, in a text editor, and [logs to send with a bug report](TROUBLESHOOTING.md#still-stuck) |
 
+### Chromium flags
+
+Settings › Advanced › Chromium flags lists the browser's experiments. Search
+for one, choose an option, then press **Restart browser**. Your apps stay open.
+
+- Flags that would weaken a protection, or that do nothing here, are locked and
+  say why.
+- If a flag stops the browser from starting, the desktop starts without your
+  flags, and Settings says so. Reset the one at fault there.
+
 ## The config file
 
 `~/.config/domicile/domicile.json`. The desktop reloads it when you save;

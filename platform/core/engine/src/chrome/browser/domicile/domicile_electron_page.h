@@ -36,12 +36,20 @@ namespace blink {
 class WebInputEvent;
 }
 
+namespace blink::web_pref {
+struct WebPreferences;
+}
+
 namespace content {
 struct FocusedNodeDetails;
 class RenderFrameHost;
 class RenderProcessHost;
 class SiteInstance;
 }  // namespace content
+
+namespace network::mojom {
+class URLLoaderFactoryParams;
+}
 
 namespace domicile {
 
@@ -65,13 +73,28 @@ class ElectronPage final : public content::WebContentsObserver,
   // `session`. Before its first navigation, so
   // a `node` page's first renderer starts as one. A `node` page has Node.js,
   // as a window that isn't sandboxed has in Electron, and its preload is a
-  // file, `node->preload`, rather than `preload`.
+  // file, `node->preloads`, rather than `preload`. Without `web_security` it
+  // isn't held to the same-origin policy.
   static void Attach(content::WebContents& contents,
                      std::string preload,
                      std::vector<std::string> arguments,
                      std::optional<ElectronNode> node,
                      ElectronPageCalls calls,
-                     base::WeakPtr<ElectronSession> session);
+                     base::WeakPtr<ElectronSession> session,
+                     bool web_security);
+
+  // `contents`'s preferences when it is an Electron window's page, as
+  // Electron has them: a page from a file reads the app's other files and the
+  // network's answers, and one without `web_security` any origin's. From
+  // ChromeContentBrowserClient::OverrideWebPreferences.
+  static void OverrideWebPreferences(content::WebContents& contents,
+                                     blink::web_pref::WebPreferences& prefs);
+
+  // Lets a page without `web_security` read what its requests through `params`
+  // answer, whatever their origin. From
+  // ChromeContentBrowserClient::OverrideURLLoaderFactoryParams.
+  static void OverrideURLLoaderFactoryParams(
+      network::mojom::URLLoaderFactoryParams& params);
 
   // `frame`, a main frame, navigates into `site_instance`. When `frame` is a
   // Node page's, the renderer the navigation goes to is to start for Node:
@@ -252,7 +275,8 @@ class ElectronPage final : public content::WebContentsObserver,
                std::vector<std::string> arguments,
                std::optional<ElectronNode> node,
                ElectronPageCalls calls,
-               base::WeakPtr<ElectronSession> session);
+               base::WeakPtr<ElectronSession> session,
+               bool web_security);
 
   // The frame an edit from the app goes to: the one with focus, or, while
   // focus is outside the page (in the shell's menu the edit was chosen from),
@@ -291,6 +315,7 @@ class ElectronPage final : public content::WebContentsObserver,
   const std::optional<ElectronNode> node_;
   const ElectronPageCalls calls_;
   const base::WeakPtr<ElectronSession> session_;
+  const bool web_security_;
   // The document that last committed, or is about to: its preload, IPC and
   // the app's scripts.
   mojo::AssociatedRemote<mojom::ElectronFrame> frame_;

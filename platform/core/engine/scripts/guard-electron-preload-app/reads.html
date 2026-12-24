@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- The page guard-electron-preload.sh opens to see what the page may read: a
+worker from the file beside it, and the answer of ?from, another origin. -->
+<meta charset="utf-8">
+<title>Electron reads guard</title>
+<script type="module">
+  const worked = () =>
+    new Promise((resolve) => {
+      try {
+        const worker = new Worker("./reads-worker.js");
+        worker.onmessage = ({ data }) => resolve(data);
+        worker.onerror = () => resolve("no-worker");
+      } catch {
+        resolve("no-worker");
+      }
+    });
+  const read = async () => {
+    try {
+      const from = new URLSearchParams(location.search).get("from");
+      const answer = await fetch(from);
+      return (await answer.text()).includes("Electron") ? "read" : "empty";
+    } catch {
+      return "refused";
+    }
+  };
+  document.title = `reads ${await worked()} ${await read()}`;
+</script>
+<p>An Electron app's window.</p>

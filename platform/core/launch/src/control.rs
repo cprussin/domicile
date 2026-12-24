@@ -11,7 +11,9 @@
 //! anything else.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
+use domicile_control::engine_flags::{EngineFlags, FlagChoice};
 use domicile_control::{
     to_line, AppReuse, ExportTo, Request, Response, SettingsFiles, Switch, ThemeChange,
 };
@@ -34,7 +36,7 @@ use crate::shell_path::{Shell, ShellFiles};
 use domicile_control::{
     browser_profiles::BrowserProfileList,
     extensions::{ExtensionSettings, InstalledExtension},
-    history::{BrowsingData, HistoryItem, HistoryQuery},
+    history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit},
     media_devices::{MediaDevices, MediaKind},
     site_data::SiteData,
     site_permissions::{SitePermission, SiteSettings},
@@ -205,6 +207,18 @@ pub type ListVisits<'a> = &'a dyn Fn(&str) -> Result<Vec<f64>, String>;
 /// [`crate::command_socket::delete_history`] in a desktop; a closure in tests.
 pub type DeleteHistory<'a> = &'a dyn Fn(&[f64]) -> Result<(), String>;
 
+/// Tells the engine to add another browser's visits, and gives how many it
+/// did not have.
+///
+/// [`crate::command_socket::import_visits`] in a desktop; a closure in tests.
+pub type ImportVisits<'a> = &'a dyn Fn(&[ImportedVisit]) -> Result<u32, String>;
+
+/// Tells the engine to delete every imported visit.
+///
+/// [`crate::command_socket::remove_imported_visits`] in a desktop; a closure
+/// in tests.
+pub type RemoveImportedVisits<'a> = &'a dyn Fn() -> Result<(), String>;
+
 /// Tells the engine to clear browsing data.
 ///
 /// [`crate::command_socket::clear_browsing_data`] in a desktop; a closure in
@@ -220,6 +234,28 @@ pub type ListSiteData<'a> = &'a dyn Fn() -> Result<Vec<SiteData>, String>;
 ///
 /// [`crate::command_socket::clear_site_data`] in a desktop; a closure in tests.
 pub type ClearSiteData<'a> = &'a dyn Fn(&str) -> Result<(), String>;
+
+/// Asks the engine for every one of Chromium's flags.
+///
+/// [`crate::command_socket::engine_flags`] in a desktop; a closure in tests.
+pub type ListEngineFlags<'a> = &'a dyn Fn() -> Result<EngineFlags, String>;
+
+/// Tells the engine to set one of Chromium's flags.
+///
+/// [`crate::command_socket::set_engine_flag`] in a desktop; a closure in tests.
+pub type SetEngineFlag<'a> = &'a dyn Fn(&FlagChoice) -> Result<(), String>;
+
+/// Tells the engine to set every flag to its default.
+///
+/// [`crate::command_socket::reset_engine_flags`] in a desktop; a closure in
+/// tests.
+pub type ResetEngineFlags<'a> = &'a dyn Fn() -> Result<(), String>;
+
+/// Has the supervisor start the engine again.
+///
+/// [`crate::engine_starts::EngineStarts::restart`] in a desktop; a closure in
+/// tests.
+pub type RestartEngine<'a> = &'a dyn Fn() -> Result<(), String>;
 
 /// Tells the engine whether the touchpads rest while a keyboard types, or with
 /// none only asks, and returns whether they do.
@@ -428,9 +464,15 @@ pub struct Desktop<'a> {
     pub history: SearchHistory<'a>,
     pub visits: ListVisits<'a>,
     pub delete_history: DeleteHistory<'a>,
+    pub import_visits: ImportVisits<'a>,
+    pub remove_imported_visits: RemoveImportedVisits<'a>,
     pub clear_browsing_data: ClearBrowsingData<'a>,
     pub site_data: ListSiteData<'a>,
     pub clear_site_data: ClearSiteData<'a>,
+    pub engine_flags: ListEngineFlags<'a>,
+    pub set_engine_flag: SetEngineFlag<'a>,
+    pub reset_engine_flags: ResetEngineFlags<'a>,
+    pub restart_engine: RestartEngine<'a>,
     pub disable_while_typing: DisableWhileTyping<'a>,
     pub theme: Theming<'a>,
     pub power_displays: PowerDisplays<'a>,
@@ -464,6 +506,8 @@ pub struct Desktop<'a> {
     pub agents: ListAgents<'a>,
     pub stop_agent: StoppingAgents<'a>,
     pub forget_agent: ForgettingAgents<'a>,
+    /// How long the shell has to give a browser window the user's keyboard.
+    pub focus_within: Duration,
 }
 
 /// A [`Request::VirtualMonitor`] and the connection it came on, which
@@ -517,6 +561,7 @@ fn serving(shell: &Shell) -> Response {
         module: shell.root.join(&shell.module),
         root: shell.root.clone(),
         dev_server: shell.files == ShellFiles::DevServer,
+        origins: shell.origins.clone(),
     }
 }
 
@@ -530,6 +575,7 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
             root,
             module,
             dev_server,
+            origins,
         }) => {
             let shell = Shell {
                 files: if dev_server {
@@ -538,6 +584,7 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
                     ShellFiles::Directory
                 },
                 module,
+                origins,
                 root,
             };
             to_line(&match (desktop.load)(&shell) {
@@ -704,6 +751,14 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
                 Err(why) => Response::Refused { why },
             })
         }
+        Ok(Request::ImportVisits { visits }) => to_line(&match (desktop.import_visits)(&visits) {
+            Ok(added) => Response::ImportedVisits { added },
+            Err(why) => Response::Refused { why },
+        }),
+        Ok(Request::RemoveImportedVisits) => to_line(&match (desktop.remove_imported_visits)() {
+            Ok(()) => Response::Deleted,
+            Err(why) => Response::Refused { why },
+        }),
         Ok(Request::ClearBrowsingData(data)) => {
             to_line(&match (desktop.clear_browsing_data)(&data) {
                 Ok(()) => Response::Cleared,
@@ -712,6 +767,22 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
         }
         Ok(Request::SiteData) => to_line(&match (desktop.site_data)() {
             Ok(sites) => Response::SiteData { sites },
+            Err(why) => Response::Refused { why },
+        }),
+        Ok(Request::EngineFlags) => to_line(&match (desktop.engine_flags)() {
+            Ok(flags) => Response::EngineFlags(flags),
+            Err(why) => Response::Refused { why },
+        }),
+        Ok(Request::SetEngineFlag(choice)) => to_line(&match (desktop.set_engine_flag)(&choice) {
+            Ok(()) => Response::Stored,
+            Err(why) => Response::Refused { why },
+        }),
+        Ok(Request::ResetEngineFlags) => to_line(&match (desktop.reset_engine_flags)() {
+            Ok(()) => Response::Stored,
+            Err(why) => Response::Refused { why },
+        }),
+        Ok(Request::RestartEngine) => to_line(&match (desktop.restart_engine)() {
+            Ok(()) => Response::Done,
             Err(why) => Response::Refused { why },
         }),
         Ok(Request::ClearSiteData { host }) => to_line(&match (desktop.clear_site_data)(&host) {
@@ -973,8 +1044,9 @@ fn opened(
 }
 
 /// Does `act` to the window `said` names, or the focused one, as
-/// [`aimed_window`] finds it. The engine closes a browser window, asking its
-/// page first as the shell's close does; the compositor acts on the rest.
+/// [`aimed_window`] finds it. The engine closes and focuses a browser window
+/// through the shell: closing asks its page first, as the shell's close does.
+/// The compositor acts on the rest.
 fn acted_on_window(
     desktop: &Desktop,
     said: Option<&str>,
@@ -982,29 +1054,57 @@ fn acted_on_window(
     agent: Option<u32>,
 ) -> Result<(), String> {
     let window = aimed_window(desktop, said, agent)?;
-    if act != WindowAct::Close {
-        return (desktop.act_on_window)(&window, act);
-    }
-    let windows = (desktop.windows)()?;
-    let browser = windows
-        .iter()
-        .find(|listed| listed.id == window && listed.kind == WindowKind::Browser);
-    let Some(listed) = browser else {
-        return (desktop.act_on_window)(&window, act);
+    let method = match act {
+        WindowAct::Close => CLOSE_METHOD,
+        WindowAct::Focus => FOCUS_METHOD,
+        // A browser window's process holds others; the compositor says so.
+        WindowAct::Kill => return (desktop.act_on_window)(&window, act),
     };
-    // As the compositor refuses its own windows' acts.
-    if (desktop.status)()?.locked {
-        return Err("the desktop is locked".to_string());
+    match browser_window(desktop, &window)? {
+        Some(engine_id) => told_of_a_browser_window(desktop, &engine_id, method),
+        None => (desktop.act_on_window)(&window, act),
     }
-    let engine_id = listed.engine_id.as_ref().ok_or_else(|| {
-        format!("the compositor listed browser window {window} without its id in the engine")
-    })?;
-    (desktop.devtools)(engine_id, None, CLOSE_METHOD, &serde_json::json!({})).map(|_| ())
 }
 
 /// The engine's own `devtools` method that closes a browser window as the
 /// shell's close does: `Domicile.close` in its `command_protocol.h`.
 const CLOSE_METHOD: &str = "Domicile.close";
+
+/// The engine's own `devtools` method that asks the shell to show a browser
+/// window and give it the user's keyboard: `Domicile.focus` in its
+/// `command_protocol.h`.
+const FOCUS_METHOD: &str = "Domicile.focus";
+
+/// The engine's id for `window`, or `None` when it is no browser window.
+fn browser_window(desktop: &Desktop, window: &str) -> Result<Option<String>, String> {
+    let listed = (desktop.windows)()?
+        .into_iter()
+        .find(|listed| listed.id == window && listed.kind == WindowKind::Browser);
+    listed
+        .map(|listed| {
+            listed.engine_id.ok_or_else(|| {
+                format!(
+                    "the compositor listed browser window {window} without its id in the engine"
+                )
+            })
+        })
+        .transpose()
+}
+
+/// Sends `method`, one of the engine's own, to the browser window `engine_id`
+/// for the user, while the desktop is unlocked, as the compositor acts on its
+/// own windows.
+fn told_of_a_browser_window(
+    desktop: &Desktop,
+    engine_id: &str,
+    method: &str,
+) -> Result<(), String> {
+    if (desktop.status)()?.locked {
+        Err("the desktop is locked".to_string())
+    } else {
+        (desktop.devtools)(engine_id, None, method, &serde_json::json!({})).map(|_| ())
+    }
+}
 
 /// The window `said` names, or the focused one as [`focused_window`] finds
 /// it. With `agent`, only a window that agent's seat holds, so an agent acts
@@ -1065,28 +1165,51 @@ fn aimed_window(
 }
 
 /// Sends `input` as [`Request::Emulate`] asks: into `window` when given,
-/// which agent session `agent`'s keyboard focuses first, or the user's.
+/// once agent session `agent`'s keyboard is in it, or the user's. The
+/// compositor moves an agent's keyboard, and the user's into a native window;
+/// only the engine knows when the user's is in a browser window.
 fn emulated_in(
     desktop: &Desktop,
     input: Vec<EmulatedInput>,
     agent: Option<u32>,
     window: Option<String>,
 ) -> Result<(), String> {
-    match (window, agent) {
-        (None, agent) => (desktop.emulate)(&input, agent),
-        (Some(window), Some(session)) => (desktop.emulate)(
-            &[vec![EmulatedInput::Focus { window }], input].concat(),
-            Some(session),
-        ),
-        (Some(window), None) => {
-            (desktop.act_on_window)(&window, WindowAct::Focus)?;
-            (desktop.emulate)(&input, None)
+    if let (Some(window), None) = (&window, agent) {
+        if let Some(engine_id) = browser_window(desktop, window)? {
+            told_of_a_browser_window(desktop, &engine_id, FOCUS_METHOD)?;
+            keyboard_reaches(desktop, window)?;
+            return (desktop.emulate)(&input, None);
         }
+    }
+    let focus = window.map(|window| EmulatedInput::Focus { window });
+    (desktop.emulate)(&focus.into_iter().chain(input).collect::<Vec<_>>(), agent)
+}
+
+/// How often [`keyboard_reaches`] looks.
+const LOOK_EVERY: Duration = Duration::from_millis(50);
+
+/// Waits until the user's keyboard is in browser window `window`. The engine
+/// knows its focused page and the compositor whether a native window has the
+/// keyboard, so neither can say when both are so.
+fn keyboard_reaches(desktop: &Desktop, window: &str) -> Result<(), String> {
+    let deadline = Instant::now() + desktop.focus_within;
+    loop {
+        if laid_out_windows(desktop)?
+            .iter()
+            .any(|listed| listed.id == window && listed.focused)
+        {
+            return Ok(());
+        } else if Instant::now() >= deadline {
+            return Err(format!(
+                "the shell didn't give window {window} the keyboard"
+            ));
+        }
+        std::thread::sleep(LOOK_EVERY);
     }
 }
 
-/// The compositor's windows, each browser window with the engine's focus
-/// and size for it. The shell's focused page has the user's keyboard only
+/// The compositor's windows, each browser window with the engine's focus,
+/// size and process for it. The shell's focused page has the user's keyboard only
 /// while no native window has it.
 fn laid_out_windows(desktop: &Desktop) -> Result<Vec<ListedWindow>, String> {
     let windows = (desktop.windows)()?;
@@ -1106,6 +1229,7 @@ fn laid_out_windows(desktop: &Desktop) -> Result<Vec<ListedWindow>, String> {
             };
             ListedWindow {
                 focused: layout.focused && !native_focused,
+                pid: layout.pid,
                 size: layout
                     .width
                     .zip(layout.height)

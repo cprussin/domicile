@@ -76,7 +76,8 @@ enum class VtState {
   // Waiting for the delegate to take DRM master back.
   kTaking,
   // Active, but taking DRM master back failed, so nothing draws. The next
-  // activation retries the take, and the next deactivation skips the drop.
+  // activation or GPU process retries the take, and the next deactivation skips
+  // the drop.
   kForegroundWithoutDisplay,
 };
 
@@ -118,8 +119,8 @@ struct VtStep {
 //
 // A successful take relights, as does a new GPU process while the session is
 // in front: it knows no CRTC's mode, and the connectors read the same as
-// before. A modeset from any other state would commit over another console's
-// frame.
+// before. In front without the display, it is asked to take it. A modeset from
+// any other state would commit over another console's frame.
 VtStep StepVtSwitch(VtState state, VtEvent event, bool succeeded);
 
 // Keeps `Ctrl+Alt+F<n>` from every window, so a page or client never sees the

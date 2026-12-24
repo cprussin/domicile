@@ -30,6 +30,7 @@ FIRST=(
   guard-client-window
   guard-client-window-in-memory
   guard-client-window-after-a-gpu-restart
+  guard-client-window-in-memory-on-headless
   guard-two-windows
   guard-buffer-transform
   guard-buffer-formats
@@ -97,9 +98,12 @@ TOGETHER=(
   guard-webview-history-new-window
   guard-webview-click
   guard-webview-focus-stays-in-shell
+  guard-webview-focus-not-echoed
+  guard-webview-focus-crossing
   guard-notification-server-late
   guard-webview-fullscreen
   guard-webview-moved
+  guard-webview-changes-site
   guard-agent-seat-in-pages
   guard-agent-popup
   guard-agent-popup-unseen
@@ -111,6 +115,7 @@ TOGETHER=(
   guard-webview-notifications
   guard-webview-find
   guard-site-privacy
+  guard-hidden-elements
   guard-popup-blocking
   guard-webview-framing
   guard-agent-input-keeps-focus
@@ -138,12 +143,14 @@ TOGETHER=(
   guard-webview-browser-page
   guard-webview-activate
   guard-webview-popup-window
+  guard-extension-move-tab
   guard-webview-private
   guard-webview-beforeunload
   guard-webview-wake-lock
   guard-webview-sign-in-with
   guard-webview-print
   guard-held-moments
+  guard-hidden-elements
   guard-pdf-after-hiding
   guard-app-window-reuse
   guard-webview-sign-in
@@ -178,6 +185,9 @@ TOGETHER=(
   guard-webview-media-devices
   guard-webview-count-matches
   guard-webview-click-match
+  guard-webview-pick
+  guard-webview-hint-targets
+  guard-webview-login
   guard-browser-protections
   guard-shell-handover
   guard-pdf-scaled-text
@@ -187,6 +197,7 @@ TOGETHER=(
   guard-electron-web-request
   guard-agent-devtools-shell
   guard-agent-private-areas
+  guard-debug-pipe
   guard-display-capture
   guard-webview-chrome-sheets
   guard-desktop-geometry
@@ -206,6 +217,7 @@ TOGETHER=(
   guard-video-codecs
   guard-widevine
   guard-browser-brand
+  guard-engine-flags
   guard-mobile-user-agent
 )
 
@@ -225,12 +237,14 @@ ONCE=(
   guard-agent-clipboard-in-view
   guard-agent-devtools-shell
   guard-agent-private-areas
+  guard-debug-pipe
   guard-asks-promise
   guard-browser-brand
   guard-click-activates-tab
   guard-desk-state
   guard-desktop-geometry
   guard-domicile-fetch
+  guard-engine-flags
   guard-engine-stays-quiet
   guard-shell-hmr
   guard-electron-menu-bar
@@ -249,7 +263,9 @@ ONCE=(
   guard-electron-views
   guard-electron-web-request
   guard-electron-window-open
+  guard-extension-move-tab
   guard-held-moments
+  guard-hidden-elements
   guard-mobile-user-agent
   guard-pdf-scaled-text
   guard-pdf-after-hiding

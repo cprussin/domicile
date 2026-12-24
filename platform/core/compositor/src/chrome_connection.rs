@@ -23,6 +23,7 @@ use domicile_protocol::{
 use tracing::{debug, error, info, warn};
 
 use crate::agent_seats::AgentStep;
+use crate::app_logins::AppLogins;
 use crate::chrome_hub::{broadcast_focus_request, Chrome, ChromeHub};
 use crate::client_requests::ClientRequest;
 use crate::config_overrides::ConfigChange;
@@ -267,6 +268,17 @@ impl Drop for TouchOwner<'_> {
     }
 }
 
+/// A page's drag ends with the connection that sent it, as its touches do.
+struct DragOwner<'a> {
+    hub: &'a ChromeHub,
+}
+
+impl Drop for DragOwner<'_> {
+    fn drop(&mut self) {
+        self.hub.send_request(ClientRequest::DragOwnerGone);
+    }
+}
+
 /// `scripted` as the screen cast picker would answer it, with the displays
 /// and windows `hub` lists: a display by any of its names, as
 /// [`output_named`] finds it. One nothing lists fails as not found.
@@ -351,6 +363,7 @@ fn read_chrome_messages(
         let portals = hub.portals.clone();
         move |window| portals.preview(window)
     })
+    .filling_logins_with(AppLogins { hub: hub.clone() })
     .sharing_shell_commands(hub.shell_commands.clone())
     .sharing_links(hub.portals.links())
     .sharing_idle_watches(hub.idle_watches.clone())
@@ -485,6 +498,7 @@ fn read_chrome_messages(
     let mut app = false;
     let mut gesture_owner = None;
     let mut touch_owner = None;
+    let mut drag_owner = None;
     for line in reader.lines() {
         let Ok(line) = line else { break };
         let said = parse_chrome(line.trim());
@@ -879,6 +893,15 @@ fn read_chrome_messages(
                     app_id,
                     touch,
                 });
+                Vec::new()
+            }
+            Ok(ChromeMessage::DragContents { items }) => {
+                hub.send_request(ClientRequest::DragContents { items });
+                Vec::new()
+            }
+            Ok(ChromeMessage::Drag { app_id, drag }) => {
+                drag_owner.get_or_insert_with(|| DragOwner { hub });
+                hub.send_request(ClientRequest::Drag { app_id, drag });
                 Vec::new()
             }
             Ok(ChromeMessage::PointerButton {
@@ -1294,14 +1317,9 @@ fn emulate(hub: &ChromeHub, input: &[EmulatedInput]) -> Result<(), Refused> {
     }
     let keyboard = desk_keyboard(hub)?;
     let steps = steps(input, &keyboard)?;
-    if steps
-        .iter()
-        .any(|step| matches!(step, Step::Focus { .. } | Step::Hold { .. }))
-    {
+    if steps.iter().any(|step| matches!(step, Step::Hold { .. })) {
         return Err(Refused::Unsendable(
-            "only an agent's own seat focuses or holds a window this way: \
-             give --agent, or use focus-window"
-                .to_string(),
+            "only an agent's own seat holds a window: give --agent".to_string(),
         ));
     }
     let eis = hub
@@ -1315,10 +1333,26 @@ fn emulate(hub: &ChromeHub, input: &[EmulatedInput]) -> Result<(), Refused> {
             Step::Send(emulated) => emulator.send(emulated),
             Step::Keysym { keysym, pressed } => emulator.keysym(keysym, pressed),
             Step::Wait(time) => std::thread::sleep(time),
-            Step::Focus { .. } | Step::Hold { .. } => unreachable!("refused above"),
+            Step::Focus { window } => focus_for_the_user(hub, &window)?,
+            Step::Hold { .. } => unreachable!("refused above"),
         }
     }
     Ok(())
+}
+
+/// How long the shell has to give a window the user's keyboard.
+const FOCUSING_A_WINDOW: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Ask the shell to give the native window `id` the user's keyboard, as
+/// `domicile focus-window` does, and wait until it is there.
+fn focus_for_the_user(hub: &ChromeHub, id: &str) -> Result<(), String> {
+    let (app_id, _) = hub.host.lock().unwrap().windows.native_window(id)?;
+    broadcast_focus_request(hub, &app_id);
+    if hub.keyboard.reaches(&app_id, FOCUSING_A_WINDOW) {
+        Ok(())
+    } else {
+        Err(format!("the shell didn't give window {id} the keyboard"))
+    }
 }
 
 /// How long an agent's input waits for the Wayland thread to carry it out.

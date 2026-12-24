@@ -1,0 +1,193 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a display read again keeps its HDR, and leaving HDR
+ clears it
+
+Every reading of the displays makes new DrmDisplays, which started in SDR. A
+reading that changes no mode is followed by no modeset, so an HDR display
+went to SDR on the wire while the browser still drew it in PQ. The new
+display is now driven as the one it replaces, if its panel takes PQ.
+
+A property was compared with the connector as it was read, before anything
+was set on it, and HDR_OUTPUT_METADATA was cleared only if count_blobs was
+not 0, which the kernel leaves at 0 for a blob property. Both now read the
+connector's value at the time. A tiled display's other connectors are set
+too when the first needs nothing.
+---
+ ui/ozone/platform/drm/gpu/drm_display.cc           | 56 +++++++++++++++-------
+ ui/ozone/platform/drm/gpu/drm_display.h            |  9 +++-
+ .../platform/drm/gpu/drm_gpu_display_manager.cc    |  6 ++-
+ 3 files changed, 52 insertions(+), 19 deletions(-)
+
+diff --git a/ui/ozone/platform/drm/gpu/drm_display.cc b/ui/ozone/platform/drm/gpu/drm_display.cc
+index 2ee1d7d..a62947d 100644
+--- a/ui/ozone/platform/drm/gpu/drm_display.cc
++++ b/ui/ozone/platform/drm/gpu/drm_display.cc
+@@ -62,6 +62,21 @@ void AskForBitsPerChannel(DrmDevice& drm,
+   }
+ }
+ 
++// DOMICILE: a property's value on the connector at this moment. The
++// drmModeConnector a display is made with keeps the values it was read with.
++std::optional<uint64_t> CurrentConnectorValue(DrmDevice& drm,
++                                              uint32_t connector_id,
++                                              uint32_t property_id) {
++  ScopedDrmObjectPropertyPtr values(
++      drm.GetObjectProperties(connector_id, DRM_MODE_OBJECT_CONNECTOR));
++  for (uint32_t i = 0; values && i < values->count_props; ++i) {
++    if (UNSAFE_TODO(values->props[i]) == property_id) {
++      return UNSAFE_TODO(values->prop_values[i]);
++    }
++  }
++  return std::nullopt;
++}
++
+ }  // namespace
+ 
+ DrmDisplay::PrivacyScreenProperty::PrivacyScreenProperty(
+@@ -203,7 +218,8 @@ std::vector<DrmDisplay::CrtcConnectorPair> CreateCrtcConnectorPairs(
+ 
+ DrmDisplay::DrmDisplay(const scoped_refptr<DrmDevice>& drm,
+                        HardwareDisplayControllerInfo* info,
+-                       const display::DisplaySnapshot& display_snapshot)
++                       const display::DisplaySnapshot& display_snapshot,
++                       bool domicile_hdr)
+     : display_id_(display_snapshot.display_id()),
+       base_connector_id_(display_snapshot.base_connector_id()),
+       drm_(drm),
+@@ -223,7 +239,8 @@ DrmDisplay::DrmDisplay(const scoped_refptr<DrmDevice>& drm,
+   // sync. HDR capability is determined in
+   // gfx::DisplayUtil::GetColorSpaceFromEdid
+   DomicileDriveColor(display_snapshot.color_space() ==
+-                     gfx::ColorSpace::CreateHDR10());
++                         gfx::ColorSpace::CreateHDR10() ||
++                     (domicile_hdr && DomicileTakesPq()));
+   // DOMICILE: the browser draws this display in 10 bits when this holds; see
+   // ui/ozone/platform/drm/domicile/ten_bit_scanout.h.
+   if (TenBitScanoutFourcc(display_snapshot).has_value()) {
+@@ -498,9 +515,12 @@ bool DrmDisplay::ClearHdrOutputMetadata() {
+       return false;
+     }
+ 
+-    if (hdr_output_metadata_property->count_blobs == 0) {
+-      // HDR metadata property was never set
+-      return true;
++    // DOMICILE: the kernel reports no count_blobs for a blob property, so read
++    // the value to learn whether there is metadata to clear.
++    if (CurrentConnectorValue(*drm_,
++                              crtc_connector_pair.connector->connector_id,
++                              hdr_output_metadata_property->prop_id) == 0u) {
++      continue;
+     }
+ 
+     // TODO(b/342617770): Atomically set connector properties across all
+@@ -612,10 +632,10 @@ bool DrmDisplay::SetColorspaceProperty(const char* color_space) {
+     }
+ 
+     // Get the current color space used by the DRM connector
+-    uint64_t prop_value;
+-    if (!GetConnectorPropertyValue(crtc_connector_pair.connector.get(),
+-                                   color_space_property->prop_id,
+-                                   &prop_value)) {
++    const std::optional<uint64_t> prop_value = CurrentConnectorValue(
++        *drm_, crtc_connector_pair.connector->connector_id,
++        color_space_property->prop_id);
++    if (!prop_value) {
+       PLOG(INFO) << "Couldn't retrieve connector's color space configuration";
+       return false;
+     }
+@@ -624,7 +644,7 @@ bool DrmDisplay::SetColorspaceProperty(const char* color_space) {
+         GetEnumValueForName(*drm_, color_space_property->prop_id, color_space);
+     if (prop_value == enum_value_for_colorspace) {
+       // The connector color space is already set to the desired value
+-      return true;
++      continue;
+     }
+ 
+     // TODO(b/342617770): Atomically set connector properties across all
+@@ -710,14 +730,16 @@ void DrmDisplay::DomicileDriveColor(bool hdr10) {
+   }
+ }
+ 
++bool DrmDisplay::DomicileTakesPq() const {
++  return hdr_static_metadata_.has_value() &&
++         hdr_static_metadata_->IsEotfSupported(
++             gfx::HDRStaticMetadata::Eotf::kPq);
++}
++
+ bool DrmDisplay::DomicileSetHdr(bool hdr) {
+-  // SetHdrOutputMetadata CHECKs both; the browser asks only where the EDID
+-  // says the panel takes PQ, so this is the guard against a stale ask.
+-  const bool takes_pq =
+-      hdr_static_metadata_.has_value() &&
+-      hdr_static_metadata_->IsEotfSupported(
+-          gfx::HDRStaticMetadata::Eotf::kPq);
+-  if (hdr && !takes_pq) {
++  // The browser asks only where the EDID says the panel takes PQ, so this is
++  // the guard against a stale ask.
++  if (hdr && !DomicileTakesPq()) {
+     LOG(ERROR) << "domicile: display " << display_id_
+                << " was asked for HDR, but its EDID takes no PQ";
+     return false;
+diff --git a/ui/ozone/platform/drm/gpu/drm_display.h b/ui/ozone/platform/drm/gpu/drm_display.h
+index ac6cc26..16a6a07 100644
+--- a/ui/ozone/platform/drm/gpu/drm_display.h
++++ b/ui/ozone/platform/drm/gpu/drm_display.h
+@@ -85,9 +85,12 @@ class DrmDisplay {
+ 
+   // Note that some of |info|'s references ownership will be handed to this
+   // DrmDisplay instance.
++  // DOMICILE: `domicile_hdr` is whether the display this one replaces was
++  // driven in HDR10. This one is too, if its panel takes PQ.
+   explicit DrmDisplay(const scoped_refptr<DrmDevice>& drm,
+                       HardwareDisplayControllerInfo* info,
+-                      const display::DisplaySnapshot& display_snapshot);
++                      const display::DisplaySnapshot& display_snapshot,
++                      bool domicile_hdr = false);
+ 
+   DrmDisplay(const DrmDisplay&) = delete;
+   DrmDisplay& operator=(const DrmDisplay&) = delete;
+@@ -129,6 +132,7 @@ class DrmDisplay {
+   // HDR_OUTPUT_METADATA) or SDR. False, and SDR, for a panel whose EDID takes
+   // no PQ. See docs/architecture/COLOR.md in the Domicile repository.
+   bool DomicileSetHdr(bool hdr);
++  bool domicile_hdr() const { return domicile_hdr_; }
+ 
+   // Replace CRTCs in |crtc_connector_pairs_| according to mapping provided by
+   // |current_to_new_crtc_ids|. Must replace all CRTCs in
+@@ -150,6 +154,9 @@ class DrmDisplay {
+   // DOMICILE: the Colorspace property, HDR_OUTPUT_METADATA and the planes'
+   // output color space, for HDR10 or SDR.
+   void DomicileDriveColor(bool hdr10);
++  // DOMICILE: whether the panel's EDID takes PQ, which SetHdrOutputMetadata
++  // CHECKs.
++  bool DomicileTakesPq() const;
+ 
+   const int64_t display_id_;
+   const int64_t base_connector_id_;
+diff --git a/ui/ozone/platform/drm/gpu/drm_gpu_display_manager.cc b/ui/ozone/platform/drm/gpu/drm_gpu_display_manager.cc
+index 8e4efd3..e795cac 100644
+--- a/ui/ozone/platform/drm/gpu/drm_gpu_display_manager.cc
++++ b/ui/ozone/platform/drm/gpu/drm_gpu_display_manager.cc
+@@ -380,15 +380,19 @@ MovableDisplaySnapshots DrmGpuDisplayManager::GetDisplays() {
+     display::DisplaySnapshot* snapshot = display_snapshots[i].get();
+     // If the DrmDisplay was present previously, copy its origin to the
+     // corresponding DisplaySnapshot before creating a new DrmDisplay.
++    // DOMICILE: and whether it is driven in HDR, which only a modeset sets and
++    // a reading that changes no mode does not follow with one.
++    bool domicile_hdr = false;
+     auto old_drm_display_it = std::ranges::find_if(
+         old_displays, DisplayComparator(params.drm, *params.display_info));
+     if (old_drm_display_it != old_displays.end()) {
+       snapshot->set_origin(old_drm_display_it->get()->origin());
++      domicile_hdr = old_drm_display_it->get()->domicile_hdr();
+       old_displays.erase(old_drm_display_it);
+     }
+ 
+     displays_.emplace_back(std::make_unique<DrmDisplay>(
+-        params.drm, params.display_info.get(), *snapshot));
++        params.drm, params.display_info.get(), *snapshot, domicile_hdr));
+   }
+ 
+   const bool multiple_connected_displays = display_snapshots.size() > 1;

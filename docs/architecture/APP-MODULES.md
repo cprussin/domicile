@@ -86,6 +86,7 @@ Domicile's own apps have fixed addresses, as Chrome's pages have
 |---|---|
 | `domicile://settings/` | Settings |
 | `domicile://settings/<page>` | Settings on `<page>`, its name in kebab case: `privacy`, `site-data` |
+| `domicile://settings/flags/<id>` | Settings on one Chromium flag |
 | `domicile://history/` | History |
 
 - `domicile open` and `domicile open --app` run the app on the address's page,
@@ -121,7 +122,8 @@ The engine builds it with the SDK's layer over a `DomicileAppHost`, which has
 - The engine dials the compositor's socket once per app document and says
   `app_hello` in place of `hello`. After a compositor restart it ends the
   app's calls with `compositor_gone` and dials the new one
-  ([ENGINE-FORK.md](ENGINE-FORK.md#a-compositor-restart)).
+  ([ENGINE-FORK.md](ENGINE-FORK.md#a-compositor-restart)). It does the same
+  when more than 64 MiB of calls wait for a compositor that is not reading.
 - The compositor answers an app connection's allowed `system_request`s with a
   `domicile_host::system` executor of its own and fails the rest with
   `permission_denied` (`domicile_host::system::refused_to_an_app`). It drops
@@ -171,7 +173,7 @@ An app reaches Domicile's own state through programs it spawns. Each inherits
 | App | Spawns | For |
 |---|---|---|
 | Settings | `domicile-app-host`, over stdio | config and shell files, site permissions, site data, media devices, extensions |
-| History | `domicile-app-host`, over stdio | history, favicons, clearing browsing data |
+| History | `domicile-app-host`, over stdio | history, favicons, importing other browsers' history, clearing browsing data |
 
 - Both spawn `domicile-app-host`, framed as a 4-byte length and JSON
   (`domicile_app_host`). It asks the desktop over `DOMICILE_SOCK`, and
@@ -182,6 +184,7 @@ An app reaches Domicile's own state through programs it spawns. Each inherits
   |---|---|
   | `extensions`, `set_extension_enabled` | `chrome.management` |
   | `history`, `visits`, `delete_history` | `chrome.history` |
+  | `import_visits`, `remove_imported_visits` | Chrome's import wizard |
   | `clear_browsing_data` | `chrome.browsingData` |
 
   `history` returns each row's favicon as a `data:` URL, since an app page

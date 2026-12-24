@@ -1,0 +1,18 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+// An element of the page in a <webview>, with what a shell needs to widen the
+// choice or find it again.
+dictionary DomicilePointedElement : DomicilePageElement {
+  // The elements around it, nearest first, up to ten. Reaches out of shadow
+  // roots.
+  required sequence<DomicilePageElement> ancestors;
+
+  // CSS selectors that each match it alone in the page's main document, the
+  // one likeliest to last first, up to six. Empty for an element in a shadow
+  // tree, which no document selector reaches.
+  required sequence<DOMString> selectors;
+
+  // A CSS selector for it and the others like it, or "" for none.
+  required DOMString similar;
+};

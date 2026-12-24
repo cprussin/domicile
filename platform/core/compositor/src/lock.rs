@@ -423,6 +423,8 @@ pub fn refused(asked: Asked) -> Option<Refusal> {
             | ClientRequest::PointerSwipe { .. }
             | ClientRequest::PointerHold { .. }
             | ClientRequest::Touch { .. }
+            | ClientRequest::DragContents { .. }
+            | ClientRequest::Drag { .. }
             | ClientRequest::PointerButton { .. }
             | ClientRequest::PointerAxis { .. },
         ) => Some(Refusal::Hand),
@@ -450,6 +452,7 @@ pub fn refused(asked: Asked) -> Option<Refusal> {
             ClientRequest::KeyboardFocus { .. }
             | ClientRequest::GestureOwnerGone { .. }
             | ClientRequest::TouchOwnerGone { .. }
+            | ClientRequest::DragOwnerGone
             | ClientRequest::SetOutputScale { .. }
             | ClientRequest::SetOutputSize { .. }
             | ClientRequest::SetAppBounds { .. }

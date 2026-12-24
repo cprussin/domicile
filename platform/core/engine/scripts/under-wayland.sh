@@ -41,6 +41,9 @@ if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "${XDG_RUNTIME_DIR:-}" ] &&
   exit $?
 fi
 
+# An inherited name nothing listens on would pass for the one started below.
+unset WAYLAND_DISPLAY
+
 command -v nix >/dev/null || {
   echo "no compositor on WAYLAND_DISPLAY, and no nix to fetch one" >&2
   exit 1

@@ -9,14 +9,23 @@ describe("line", () => {
       '{"packages":["zod"],"step":"installing"}',
     );
     expect(line(Step.Bundling())).toBe('{"step":"bundling"}');
-    expect(line(Step.Built("/c/k", "shell.js", true))).toBe(
-      '{"cached":true,"module":"shell.js","root":"/c/k","step":"built"}',
+    expect(
+      line(
+        Step.Built({
+          cached: true,
+          module: "shell.js",
+          origins: ["https://api.example.com"],
+          root: "/c/k",
+        }),
+      ),
+    ).toBe(
+      '{"cached":true,"module":"shell.js","origins":["https://api.example.com"],"root":"/c/k","step":"built"}',
     );
     expect(line(Step.Evaluated("/c/k.json", false))).toBe(
       '{"cached":false,"config":"/c/k.json","step":"evaluated"}',
     );
-    expect(line(Step.Serving("/run/d.sock", "domicile-dev-shell.js"))).toBe(
-      '{"module":"domicile-dev-shell.js","socket":"/run/d.sock","step":"serving"}',
+    expect(line(Step.Serving("/run/d.sock", "domicile-dev-shell.js", []))).toBe(
+      '{"module":"domicile-dev-shell.js","origins":[],"socket":"/run/d.sock","step":"serving"}',
     );
     expect(line(Step.Failed("no"))).toBe('{"step":"failed","why":"no"}');
   });

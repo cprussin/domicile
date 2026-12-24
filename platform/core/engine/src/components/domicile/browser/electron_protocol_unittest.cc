@@ -571,7 +571,7 @@ TEST(ElectronProtocolTest, OpenWindowMayGiveItsPageNode) {
       R"({"type":"open_window","window":1,"url":"file:///app/index.html"})");
   const auto node = ParseElectronRequest(
       R"({"type":"open_window","window":1,"url":"file:///app/index.html",)"
-      R"("node":{"preload":"/app/preload.js","integration":true,)"
+      R"("node":{"preloads":["/app/session.js","/app/preload.js"],"integration":true,)"
       R"("context_isolation":false,"app_path":"/res/app",)"
       R"("env":{"HOME":"/home/a"}}})");
   const auto bare = ParseElectronRequest(
@@ -581,7 +581,7 @@ TEST(ElectronProtocolTest, OpenWindowMayGiveItsPageNode) {
   ASSERT_TRUE(plain.has_value() && node.has_value() && bare.has_value());
   EXPECT_FALSE(std::get<ElectronOpenWindow>(*plain).node.has_value());
   EXPECT_EQ(std::get<ElectronOpenWindow>(*node).node,
-            (ElectronNode{.preload = "/app/preload.js",
+            (ElectronNode{.preloads = {"/app/session.js", "/app/preload.js"},
                           .integration = true,
                           .context_isolation = false,
                           .app_path = "/res/app",
@@ -595,8 +595,8 @@ TEST(ElectronProtocolTest, OpenWindowMayGiveItsPageNode) {
                        R"("url":"file:///a/","node":{"integration":1}})"),
             "open_window: `node.integration` is not true or false");
   EXPECT_EQ(WhyRefused(R"({"type":"open_window","window":1,)"
-                       R"("url":"file:///a/","node":{"preload":"p.js"}})"),
-            "\"node\"'s \"preload\" must be an absolute path");
+                       R"("url":"file:///a/","node":{"preloads":["/app/a.js","p.js"]}})"),
+            "\"node\"'s \"preloads\" must be absolute paths");
   EXPECT_EQ(WhyRefused(R"({"type":"open_window","window":1,)"
                        R"("url":"file:///a/","node":{"env":{"A":1}}})"),
             "open_window: `node.env[A]` is not a string");

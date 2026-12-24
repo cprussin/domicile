@@ -70,6 +70,7 @@ pub fn lay_out(bundle: &Path, splash: &Path) -> io::Result<Shell> {
         module: PathBuf::from("shell.js"),
         root: splash.to_path_buf(),
         files: ShellFiles::Directory,
+        origins: Vec::new(),
     })
 }
 
@@ -220,6 +221,7 @@ mod tests {
                 module: PathBuf::from("shell.js"),
                 root: splash.clone(),
                 files: ShellFiles::Directory,
+                origins: Vec::new(),
             }
         );
         assert_eq!(

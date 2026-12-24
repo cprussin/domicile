@@ -65,6 +65,7 @@ use tracing::{debug, error, info, warn};
 mod activation;
 mod agent_seats;
 mod anchors;
+mod app_logins;
 mod app_scope;
 mod bell;
 mod blanking;
@@ -118,6 +119,7 @@ mod held_frames;
 mod idle;
 mod input_trace;
 mod kept_config;
+mod keyboard_place;
 mod keymap;
 mod latency;
 mod latency_run;
@@ -134,6 +136,7 @@ mod once_per_window;
 mod opaque_region;
 mod outbound;
 mod outputs;
+mod page_drag;
 mod pam;
 mod peer_process;
 mod pinch;
@@ -385,6 +388,8 @@ struct DomicileCompositor {
     device_pixel_ratio: f64,
     /// Both clipboards and their protocols. See [`crate::selections`].
     selections: selections::Selections,
+    /// A page's drag over the native windows. See [`crate::page_drag`].
+    page_drag: page_drag::PageDrag,
     /// The display handle, for paths that do not start at the event loop:
     /// moving clipboard focus with the keyboard (a `SeatHandler` callback) and
     /// restoring a history entry (a chrome request).
@@ -1356,6 +1361,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             holding: [None, None],
             replaced: [0, 0],
         },
+        page_drag: page_drag::PageDrag::default(),
         display_handle: dh.clone(),
         seat,
         outputs,

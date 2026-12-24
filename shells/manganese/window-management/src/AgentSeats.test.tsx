@@ -11,11 +11,13 @@ const REPORT = {
   appId: "report",
   depth: 4,
   frame: { height: 300, width: 400, x: 500, y: 40 },
+  id: "app:report",
 };
 const NOTES = {
   appId: "notes",
   depth: 0,
   frame: { height: 300, width: 400, x: 0, y: 40 },
+  id: "app:notes",
 };
 
 const transitionEnd = (element: Element, propertyName: string) => {
@@ -54,24 +56,6 @@ const seats = (
   );
 
 describe("AgentSeats", () => {
-  it("rings the window an agent works in, with its name", () => {
-    const { container } = seats([seat()]);
-
-    const ring = container.querySelector("[data-agent-ring]");
-    expect(ring?.getAttribute("data-agent-ring")).toBe("report");
-    expect(ring?.textContent).toBe("Claude Code");
-    expect(container.querySelectorAll("[data-agent-ring]")).toHaveLength(1);
-  });
-
-  it("draws the ring over its window, under the next window up", () => {
-    const { container } = seats([seat()]);
-
-    const ring = container.querySelector<HTMLElement>("[data-agent-ring]");
-    expect(ring?.style.zIndex).toBe("5");
-    expect(ring?.style.insetInlineStart).toBe("500px");
-    expect(ring?.style.inlineSize).toBe("400px");
-  });
-
   it("draws the agent's pointer, named, where it points in a window it uses", () => {
     const { container } = seats([seat()]);
 
@@ -127,32 +111,6 @@ describe("AgentSeats", () => {
     expect(onGiveBack.mock.calls).toStrictEqual([["report"]]);
   });
 
-  it("turns the ring of a window the user took amber, and names it paused", () => {
-    const { container } = seats([seat({ holds: [], taken: ["report"] })]);
-
-    const ring = container.querySelector("[data-agent-ring]");
-    expect(ring?.hasAttribute("data-paused")).toBe(true);
-    expect(ring?.textContent).toBe("Claude Code · Paused");
-  });
-
-  it("keeps the same ring as a window is taken and given back, so it turns in place", () => {
-    const { container, rerender } = seats([seat()]);
-    const before = container.querySelector("[data-agent-ring]");
-
-    rerender(
-      <AgentSeats
-        onAnswer={() => undefined}
-        onGiveBack={() => undefined}
-        onStop={() => undefined}
-        seats={[seat({ taken: ["report"] })]}
-        windows={[NOTES, REPORT]}
-      />,
-    );
-
-    expect(container.querySelector("[data-agent-ring]")).toBe(before);
-    expect(before?.hasAttribute("data-paused")).toBe(true);
-  });
-
   it("stops the agent from the banner of a window the user took, which it can't hide", async () => {
     const onStop = mock((_seatId: string) => undefined);
     seats(
@@ -189,27 +147,6 @@ describe("AgentSeats", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("fades a ring out once the agent lets go of its window, then drops it", () => {
-    const { container, rerender } = seats([seat()]);
-
-    rerender(
-      <AgentSeats
-        onAnswer={() => undefined}
-        onGiveBack={() => undefined}
-        onStop={() => undefined}
-        seats={[seat({ holds: [], pointer: undefined })]}
-        windows={[NOTES, REPORT]}
-      />,
-    );
-    const ring = container.querySelector("[data-agent-ring]");
-    expect(ring?.hasAttribute("data-leaving")).toBe(true);
-
-    if (ring !== null) {
-      transitionEnd(ring, "opacity");
-    }
-    expect(container.querySelector("[data-agent-ring]")).toBeNull();
-  });
-
   it("grays the agent's pointer over a window the user took from it", () => {
     const { container } = seats([seat({ taken: ["report"] })]);
 
@@ -224,7 +161,7 @@ describe("AgentSeats", () => {
     const onAnswer = mock(
       (_seatId: string, _appId: string, _handOver: boolean) => undefined,
     );
-    const { container } = seats(
+    seats(
       [seat({ asking: { why: "To fill in the form.", window: "notes" } })],
       () => undefined,
       onAnswer,
@@ -234,9 +171,6 @@ describe("AgentSeats", () => {
       screen.getByText("Claude Code wants to use this window"),
     ).toBeDefined();
     expect(screen.getByText("“To fill in the form.”")).toBeDefined();
-    expect(
-      container.querySelector('[data-agent-ring="notes"]')?.textContent,
-    ).toBe("Claude Code · Asking");
     await userEvent.click(
       screen.getByRole("button", { name: "Hand over to Claude Code" }),
     );

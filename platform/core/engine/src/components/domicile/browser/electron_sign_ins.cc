@@ -78,7 +78,7 @@ ElectronSignInAsks::ElectronSignInAsks() = default;
 
 ElectronSignInAsks::~ElectronSignInAsks() {
   for (auto& entry : std::exchange(waiting_, {})) {
-    Waiting& waiting = entry.second;
+    Answered& waiting = entry.second.answered;
     if (auto* login = std::get_if<LoginAnswered>(&waiting)) {
       std::move(*login).Run(
           ElectronLoginAnswer{.action = ElectronLoginAction::kCancel});
@@ -91,33 +91,50 @@ ElectronSignInAsks::~ElectronSignInAsks() {
   }
 }
 
-int ElectronSignInAsks::Add(LoginAnswered answered) {
-  waiting_.emplace(next_, std::move(answered));
+int ElectronSignInAsks::Add(std::optional<int> window, LoginAnswered answered) {
+  waiting_.emplace(
+      next_, Waiting{.window = window, .answered = std::move(answered)});
   return next_++;
 }
 
-int ElectronSignInAsks::Add(CertificateAnswered answered) {
-  waiting_.emplace(next_, std::move(answered));
+int ElectronSignInAsks::Add(std::optional<int> window,
+                            CertificateAnswered answered) {
+  waiting_.emplace(
+      next_, Waiting{.window = window, .answered = std::move(answered)});
   return next_++;
 }
 
-int ElectronSignInAsks::Add(ClientCertificateAnswered answered, int offered) {
-  waiting_.emplace(next_, ClientCertificate{.answered = std::move(answered),
-                                            .offered = offered});
+int ElectronSignInAsks::Add(std::optional<int> window,
+                            ClientCertificateAnswered answered,
+                            int offered) {
+  waiting_.emplace(
+      next_, Waiting{.window = window,
+                     .answered = ClientCertificate{
+                         .answered = std::move(answered), .offered = offered}});
   return next_++;
+}
+
+void ElectronSignInAsks::Drop(int window) {
+  std::erase_if(waiting_, [window](const auto& entry) {
+    return entry.second.window == window;
+  });
 }
 
 std::optional<std::string> ElectronSignInAsks::Answer(
     const ElectronSignInReply& reply) {
   const int ask = std::visit([](const auto& each) { return each.ask; }, reply);
-  auto found = waiting_.find(ask);
-  if (found == waiting_.end()) {
+  if (ask < 1 || ask >= next_) {
     return base::StrCat(
         {"no sign-in or certificate question is waiting for "
          "answer ",
          base::NumberToString(ask)});
   }
-  Waiting waiting = std::move(found->second);
+  auto found = waiting_.find(ask);
+  // Its window closed before the app answered.
+  if (found == waiting_.end()) {
+    return std::nullopt;
+  }
+  Answered waiting = std::move(found->second.answered);
   if (auto* login = std::get_if<ElectronLoginReply>(&reply);
       login != nullptr && std::holds_alternative<LoginAnswered>(waiting)) {
     waiting_.erase(found);
@@ -146,7 +163,7 @@ std::optional<std::string> ElectronSignInAsks::Answer(
     return std::nullopt;
   }
   // Put back: the question still waits for its own kind of answer.
-  found->second = std::move(waiting);
+  found->second.answered = std::move(waiting);
   return base::StrCat({"answer ", base::NumberToString(ask),
                        " is for another kind of question"});
 }

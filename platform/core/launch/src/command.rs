@@ -21,9 +21,9 @@
 //! {"type":"set"}   |   {"type":"refused","why":"…"}
 //!
 //! {"type":"site_privacy","version":1}
-//! {"type":"site_privacy","sites":[{"profile":"work","site":"nytimes.com","block_ads_and_trackers":"off","protections":{"hide_device_details":false}}]}
+//! {"type":"site_privacy","sites":[{"profile":"work","site":"nytimes.com","block_ads_and_trackers":"off","protections":{"hide_device_details":false},"hidden":[{"selector":".promo","name":"Newsletter"}]}]}
 //!
-//! {"type":"set_site_privacy","version":1,"profile":"work","site":"nytimes.com","block_ads_and_trackers":null,"protections":{"hide_device_details":null}}
+//! {"type":"set_site_privacy","version":1,"profile":"work","site":"nytimes.com","block_ads_and_trackers":null,"protections":{"hide_device_details":null},"show":[".promo"]}
 //! {"type":"set"}   |   {"type":"refused","why":"…"}
 //!
 //! {"type":"load_unpacked","version":1,"directory":"/home/me/src/my-extension"}
@@ -60,6 +60,12 @@
 //! {"type":"delete_history","version":1,"visits":[1700000000123.5]}
 //! {"type":"deleted"}   |   {"type":"refused","why":"…"}
 //!
+//! {"type":"import_visits","version":1,"visits":[{"url":"…","title":"…","time":1700000000123.5,"typed":false}]}
+//! {"type":"imported_visits","added":1}   |   {"type":"refused","why":"…"}
+//!
+//! {"type":"remove_imported_visits","version":1}
+//! {"type":"deleted"}   |   {"type":"refused","why":"…"}
+//!
 //! {"type":"clear_browsing_data","version":1,"since":0,"types":["cookies"],"origins":["https://example.com"]}
 //! {"type":"cleared"}   |   {"type":"refused","why":"…"}
 //!
@@ -69,12 +75,27 @@
 //! {"type":"clear_site_data","version":1,"host":"mail.example"}
 //! {"type":"cleared"}   |   {"type":"refused","why":"…"}
 //!
+//! {"type":"engine_flags","version":1}
+//! {"type":"engine_flags","flags":[{"id":"overlay-scrollbars","name":"…","description":"…","options":["Default","Enabled","Disabled"],"chosen":1,"running":0,"on":false}],"left_out":false}
+//!
+//! {"type":"set_engine_flag","version":1,"flag":"overlay-scrollbars","option":1}
+//! {"type":"set"}   |   {"type":"refused","why":"…"}
+//!
+//! {"type":"reset_engine_flags","version":1}
+//! {"type":"set"}
+//!
 //! {"type":"set_log_levels","version":1,"min_level":0,"vmodule":"*/domicile/*=1"}
 //! {"type":"set"}   |   {"type":"refused","why":"…"}
 //!
 //! {"type":"disable_while_typing","version":1,"enabled":false}
 //! {"type":"disable_while_typing","enabled":false}   |   {"type":"refused","why":"…"}
+//!
+//! {"type":"debug_pipe","version":1,"agent":"agent-3"}
+//! {"type":"debug_pipe"}   |   {"type":"refused","why":"…"}
 //! ```
+//!
+//! After its reply, `debug_pipe`'s connection stays open and carries Chrome
+//! DevTools Protocol messages both ways, one JSON object a line.
 //!
 //! `options_url` is left out for an extension without an options page, and
 //! `favicon` for a history row without a favicon. `origins` is left out to
@@ -95,10 +116,12 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::shell_path::{Shell, ShellFiles};
+use domicile_control::shell_origin::ShellOrigin;
 use domicile_control::{
     browser_profiles::BrowserProfileList,
+    engine_flags::{EngineFlags, FlagChoice},
     extensions::{ExtensionSettings, InstalledExtension},
-    history::{BrowsingData, HistoryItem, HistoryQuery},
+    history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit},
     media_devices::{MediaDevices, MediaKind},
     site_data::SiteData,
     site_permissions::{Permission, Setting, SitePermission, SiteSettings},
@@ -139,7 +162,7 @@ pub enum Reply {
     /// Every browser profile's sites with their own ad blocking.
     SitePrivacy { sites: Vec<SitePrivacy> },
     /// The engine stored a site's setting, a preferred media device, whether
-    /// an extension is enabled or an extension's settings.
+    /// an extension is enabled, an extension's settings or a flag.
     Set,
     /// The engine loaded an unpacked extension, which has this id.
     LoadedUnpacked { id: String },
@@ -160,15 +183,21 @@ pub enum Reply {
     Visits { times: Vec<f64> },
     /// The engine deleted the visits.
     Deleted,
+    /// The engine added this many visits.
+    ImportedVisits { added: u32 },
     /// The engine cleared the browsing data or a host's site data.
     Cleared,
     /// Every host that stores data.
     SiteData { sites: Vec<SiteData> },
+    /// Every one of Chromium's flags the engine was built with.
+    EngineFlags(EngineFlags),
     /// Whether the touchpads rest while a keyboard types.
     DisableWhileTyping { enabled: bool },
     /// A DevTools Protocol method's result.
     #[serde(rename = "devtools")]
     DevTools { result: serde_json::Value },
+    /// The connection now carries DevTools Protocol messages.
+    DebugPipe,
     /// Every browser window as the user has it now, in open order.
     BrowserWindows { windows: Vec<BrowserWindowLayout> },
     /// Where private pages, and what the shell marks as showing them, are
@@ -191,6 +220,10 @@ pub struct BrowserWindowLayout {
     pub width: Option<u32>,
     #[serde(default)]
     pub height: Option<u32>,
+    /// The renderer process its page is in, absent for none, as for an
+    /// unloaded page.
+    #[serde(default)]
+    pub pid: Option<i32>,
 }
 
 /// A rectangle of the desk that shows a private page: the page itself, or
@@ -213,6 +246,7 @@ pub fn load_shell_line(shell: &Shell) -> String {
         module: &shell.module,
         root: &shell.root,
         dev_server: shell.files == ShellFiles::DevServer,
+        origins: &shell.origins,
         version: VERSION,
     })
 }
@@ -288,6 +322,11 @@ fn no_protections(protections: &&BTreeMap<SiteProtection, Option<bool>>) -> bool
     protections.is_empty()
 }
 
+/// Whether a change shows none of a site's hidden parts again.
+fn nothing_shown(show: &&[String]) -> bool {
+    show.is_empty()
+}
+
 /// The request for every browser profile's sites with their own ad blocking.
 pub fn site_privacy_line() -> String {
     line(&Command::SitePrivacy { version: VERSION })
@@ -302,6 +341,7 @@ pub fn set_site_privacy_line(change: &SitePrivacyChange) -> String {
         site: &change.site,
         block_ads_and_trackers: change.block_ads_and_trackers,
         protections: &change.protections,
+        show: &change.show,
     })
 }
 
@@ -408,6 +448,19 @@ pub fn delete_history_line(visits: &[f64]) -> String {
     })
 }
 
+/// The request to add `visits`, made in another browser.
+pub fn import_visits_line(visits: &[ImportedVisit]) -> String {
+    line(&Command::ImportVisits {
+        version: VERSION,
+        visits,
+    })
+}
+
+/// The request to delete every visit `import_visits` added.
+pub fn remove_imported_visits_line() -> String {
+    line(&Command::RemoveImportedVisits { version: VERSION })
+}
+
 /// The request to clear `data`.
 pub fn clear_browsing_data_line(data: &BrowsingData) -> String {
     line(&Command::ClearBrowsingData {
@@ -429,6 +482,26 @@ pub fn clear_site_data_line(host: &str) -> String {
         version: VERSION,
         host,
     })
+}
+
+/// The request for every one of Chromium's flags.
+pub fn engine_flags_line() -> String {
+    line(&Command::EngineFlags { version: VERSION })
+}
+
+/// The request to set one of Chromium's flags.
+pub fn set_engine_flag_line(choice: &FlagChoice) -> String {
+    line(&Command::SetEngineFlag {
+        version: VERSION,
+        flag: &choice.flag,
+        option: choice.option,
+        text: choice.text.as_deref(),
+    })
+}
+
+/// The request to set every flag to its default.
+pub fn reset_engine_flags_line() -> String {
+    line(&Command::ResetEngineFlags { version: VERSION })
 }
 
 /// The request to set whether the touchpads rest while a keyboard types, or,
@@ -465,6 +538,17 @@ pub fn devtools_line(
         agent: agent.map(|session| format!("agent-{session}")),
         method,
         params,
+    })
+}
+
+/// The request to turn the connection into a DevTools Protocol pipe for agent
+/// session `agent`: every browser window's page but private ones, and the
+/// shell's with `shell`.
+pub fn debug_pipe_line(agent: u32, shell: bool) -> String {
+    line(&Command::DebugPipe {
+        version: VERSION,
+        agent: format!("agent-{agent}"),
+        shell,
     })
 }
 
@@ -529,6 +613,9 @@ enum Command<'a> {
         /// Left out for a directory, which every engine reads.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         dev_server: bool,
+        /// Left out for none.
+        #[serde(skip_serializing_if = "<[_]>::is_empty")]
+        origins: &'a [ShellOrigin],
     },
     RunApp {
         version: u32,
@@ -575,7 +662,7 @@ enum Command<'a> {
         profile: &'a str,
         site: &'a str,
         // Left out to leave it, `null` to go back to the profile's. The
-        // engine refuses a request with neither this nor `protections`.
+        // engine refuses a request with none of this, `protections` and `show`.
         #[serde(skip_serializing_if = "Option::is_none")]
         #[schemars(extend("x-null-unsets" = true))]
         block_ads_and_trackers: Option<Option<AdBlocking>>,
@@ -583,6 +670,9 @@ enum Command<'a> {
         #[serde(skip_serializing_if = "no_protections")]
         #[schemars(extend("x-null-unsets" = true))]
         protections: &'a BTreeMap<SiteProtection, Option<bool>>,
+        // The selectors of the site's hidden parts to show again.
+        #[serde(skip_serializing_if = "nothing_shown")]
+        show: &'a [String],
     },
     LoadUnpacked {
         version: u32,
@@ -640,6 +730,13 @@ enum Command<'a> {
         version: u32,
         visits: &'a [f64],
     },
+    ImportVisits {
+        version: u32,
+        visits: &'a [ImportedVisit],
+    },
+    RemoveImportedVisits {
+        version: u32,
+    },
     ClearBrowsingData {
         version: u32,
         since: f64,
@@ -654,6 +751,20 @@ enum Command<'a> {
     ClearSiteData {
         version: u32,
         host: &'a str,
+    },
+    EngineFlags {
+        version: u32,
+    },
+    SetEngineFlag {
+        version: u32,
+        flag: &'a str,
+        option: u32,
+        // Left out for a flag that takes none.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<&'a str>,
+    },
+    ResetEngineFlags {
+        version: u32,
     },
     SetLogLevels {
         version: u32,
@@ -677,6 +788,14 @@ enum Command<'a> {
         // Left out for none: the engine sends an empty object.
         #[serde(skip_serializing_if = "serde_json::Value::is_null")]
         params: &'a serde_json::Value,
+    },
+    DebugPipe {
+        version: u32,
+        // The agent seat, `agent-<session>`, whose input it is.
+        agent: String,
+        // Left out unless the shell's page was asked for.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        shell: bool,
     },
     OpenDevtools {
         version: u32,

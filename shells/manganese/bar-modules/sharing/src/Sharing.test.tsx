@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { PortalsHost } from "@domicile-desktop/sdk/desktop/portals";
 import { portals } from "@domicile-desktop/sdk/desktop/portals";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import {
   fakeDesktop,
   installedApp,
@@ -56,9 +57,13 @@ class FakeHost {
   }
 }
 
-/** The desktop the indicator reads: `host`'s captures and `DOMICILE`'s entries. */
-const sharing = (host: FakeHost) => ({
+/**
+ * The desktop the indicator reads: `host`'s captures, `engine`'s browser
+ * windows and `DOMICILE`'s entries.
+ */
+const sharing = (host: FakeHost, engine = new FakeDesktop()) => ({
   ...DOMICILE,
+  browser: engine.domicile.browser,
   portals: portals(host as unknown as PortalsHost, {
     agents: () => {
       throw new Error("the bar lists no remembered agents");
@@ -249,6 +254,56 @@ describe("Sharing", () => {
       );
 
       expect(host.answers).toEqual([[5, { kind: "stop" }]]);
+    });
+  });
+
+  describe("a browser window a page shares", () => {
+    /** The indicator over a desk whose browser window 1 is shared. */
+    const planShared = () => {
+      const host = new FakeHost();
+      const engine = new FakeDesktop();
+      engine.openBrowser("https://example.com");
+      engine.changeBrowser("1", { isCaptured: true, isShared: true });
+      render(<Sharing domicile={sharing(host, engine)} />);
+      return { engine, host };
+    };
+
+    it("counts among what is shared, with a web page", async () => {
+      const { host } = planShared();
+      const button = screen.getByRole("button", { name: "Sharing window" });
+      await restOn(button);
+      expect(screen.getByRole("tooltip")).toHaveTextContent(
+        "Shared with a web page",
+      );
+
+      host.capture([
+        zoomSharing({ app_id: "", id: "app-3", title: "", type: "window" }),
+      ]);
+      expect(button).toHaveTextContent("Sharing 2 windows");
+    });
+
+    it("is named in the panel, by its address with no title, and stops there", async () => {
+      const { engine } = planShared();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Sharing window" }),
+      );
+
+      expect(
+        await screen.findByRole("list", { name: "Shared with a web page" }),
+      ).toHaveTextContent("https://example.comBrowser window");
+      await userEvent.click(
+        screen.getByRole("button", { name: "Stop sharing" }),
+      );
+      expect(engine.calls.at(-1)).toStrictEqual(["browser.stopSharing", "1"]);
+    });
+
+    it("goes away when the share ends", () => {
+      const { engine } = planShared();
+      act(() => {
+        engine.changeBrowser("1", { isCaptured: false, isShared: false });
+      });
+
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
     });
   });
 

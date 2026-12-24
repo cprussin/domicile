@@ -3,13 +3,17 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use domicile_config::AdBlocking;
+use domicile_control::engine_flags::{EngineFlag, EngineFlags, FlagChoice};
 use domicile_control::extensions::{
-    ExtensionSettings, InstalledExtension, SiteAccess, SiteAccessMode,
+    BlockedKeys, ExtensionCommand, ExtensionSettings, InstalledExtension, SiteAccess,
+    SiteAccessMode,
 };
-use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
+use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
 use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
+use domicile_control::shell_origin::ShellOrigin;
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
 use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange, SiteProtection};
@@ -44,6 +48,7 @@ fn a_desktop_says_which_shell_it_is_running() {
             module: PathBuf::from("/desktops/mine/shell.js"),
             root: PathBuf::from("/desktops/mine"),
             dev_server: false,
+            origins: Vec::new(),
         }
     );
 }
@@ -58,6 +63,7 @@ fn a_desktop_says_when_its_shell_comes_from_a_dev_server() {
             &Desktop {
                 shell: &Shell {
                     files: ShellFiles::DevServer,
+                    origins: Vec::new(),
                     module: PathBuf::from("domicile-dev-shell.js"),
                     root: PathBuf::from("/run/dev.sock"),
                 },
@@ -68,6 +74,7 @@ fn a_desktop_says_when_its_shell_comes_from_a_dev_server() {
             module: PathBuf::from("/run/dev.sock/domicile-dev-shell.js"),
             root: PathBuf::from("/run/dev.sock"),
             dev_server: true,
+            origins: Vec::new(),
         }
     );
 }
@@ -78,7 +85,8 @@ fn a_desktop_told_to_load_a_shell_tells_the_engine_and_says_what_it_serves() {
     // engine is needed.
     let told = Cell::new(None);
     let answered = answered(
-        "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\"}",
+        "{\"type\":\"load_shell\",\"root\":\"/desktops/other\",\"module\":\"shell.js\",\
+         \"origins\":[\"https://api.example.com\"]}",
         Path::new("/desktops/mine/shell.js"),
         &|shell| {
             told.set(Some(shell.clone()));
@@ -92,6 +100,9 @@ fn a_desktop_told_to_load_a_shell_tells_the_engine_and_says_what_it_serves() {
             root: PathBuf::from("/desktops/other"),
             module: PathBuf::from("shell.js"),
             files: ShellFiles::Directory,
+            origins: vec![
+                ShellOrigin::try_from("https://api.example.com".to_string()).expect("an origin")
+            ],
         })
     );
     // Replies with the new shell, as `which-shell` would.
@@ -101,6 +112,9 @@ fn a_desktop_told_to_load_a_shell_tells_the_engine_and_says_what_it_serves() {
             module: PathBuf::from("/desktops/other/shell.js"),
             root: PathBuf::from("/desktops/other"),
             dev_server: false,
+            origins: vec![
+                ShellOrigin::try_from("https://api.example.com".to_string()).expect("an origin")
+            ],
         }
     );
 }
@@ -125,6 +139,7 @@ fn a_desktop_told_to_load_a_shell_from_a_dev_server_tells_the_engine_so() {
             root: PathBuf::from("/run/user/1000/domicile-dev.7.sock"),
             module: PathBuf::from("domicile-dev-shell.js"),
             files: ShellFiles::DevServer,
+            origins: Vec::new(),
         })
     );
 }
@@ -1128,6 +1143,7 @@ fn nytimes_off_in(profile: &str) -> SitePrivacy {
         site: "nytimes.com".to_string(),
         block_ads_and_trackers: Some(AdBlocking::Off),
         protections: BTreeMap::new(),
+        hidden: Vec::new(),
     }
 }
 
@@ -1168,6 +1184,7 @@ fn a_desktop_told_to_clear_a_sites_ad_blocking_tells_the_engine() {
             site: "nytimes.com".to_string(),
             block_ads_and_trackers: Some(None),
             protections: BTreeMap::new(),
+            show: Vec::new(),
         })
     );
     assert_eq!(answered, Response::Stored);
@@ -1198,6 +1215,7 @@ fn a_desktop_told_to_change_a_sites_protections_tells_the_engine() {
                 (SiteProtection::HideDeviceDetails, Some(false)),
                 (SiteProtection::RemoveTrackingFromLinks, None),
             ]),
+            show: Vec::new(),
         })
     );
 }
@@ -1453,6 +1471,71 @@ fn a_desktop_told_to_delete_visits_tells_the_engine() {
 }
 
 #[test]
+fn a_desktop_told_to_import_visits_tells_the_engine() {
+    let told = RefCell::new(Vec::new());
+    let answered = reply_to(
+        "{\"type\":\"import_visits\",\"visits\":[{\"url\":\"https://a.example/\",\
+         \"title\":\"A\",\"time\":1700000000123.5,\"typed\":true}]}",
+        &Desktop {
+            import_visits: &|visits| {
+                told.replace(visits.to_vec());
+                Ok(1)
+            },
+            ..nothing_dialed()
+        },
+    );
+
+    assert_eq!(told.take(), vec![an_imported_visit()]);
+    assert_eq!(answered, Response::ImportedVisits { added: 1 });
+}
+
+#[test]
+fn a_desktop_whose_engine_adds_no_visits_says_why() {
+    let answered = reply_to(
+        "{\"type\":\"import_visits\",\"visits\":[]}",
+        &Desktop {
+            import_visits: &|_| Err("no history".into()),
+            ..nothing_dialed()
+        },
+    );
+
+    assert_eq!(
+        answered,
+        Response::Refused {
+            why: "no history".into()
+        }
+    );
+}
+
+#[test]
+fn a_desktop_told_to_remove_imported_visits_tells_the_engine() {
+    let told = Cell::new(false);
+    let answered = reply_to(
+        "{\"type\":\"remove_imported_visits\"}",
+        &Desktop {
+            remove_imported_visits: &|| {
+                told.set(true);
+                Ok(())
+            },
+            ..nothing_dialed()
+        },
+    );
+
+    assert!(told.get());
+    assert_eq!(answered, Response::Deleted);
+}
+
+/// A visit made in another browser.
+fn an_imported_visit() -> ImportedVisit {
+    ImportedVisit {
+        url: "https://a.example/".into(),
+        title: "A".into(),
+        time: 1_700_000_000_123.5,
+        typed: true,
+    }
+}
+
+#[test]
 fn a_desktop_told_to_clear_browsing_data_tells_the_engine() {
     let told = RefCell::new(None);
     let answered = reply_to(
@@ -1690,6 +1773,15 @@ fn an_extension() -> InstalledExtension {
             ..ExtensionSettings::default()
         },
         icon_path: Some("/ext/dark/128.png".to_string()),
+        commands: vec![ExtensionCommand {
+            name: "lock_vault".to_string(),
+            description: "Lock the vault".to_string(),
+            keys: "Ctrl+Shift+L".to_string(),
+            blocked: Some(BlockedKeys {
+                keys: "Ctrl+Shift+K".to_string(),
+                holder: "the desktop".to_string(),
+            }),
+        }],
     }
 }
 
@@ -1732,8 +1824,14 @@ fn nothing_dialed() -> Desktop<'static> {
         capture: &|_| panic!("only screenshot captures anything"),
         clear_browsing_data: &|_| panic!("only clear_browsing_data clears anything"),
         clear_site_data: &|_| panic!("only clear_site_data clears a site's data"),
+        engine_flags: &|| panic!("only engine_flags lists flags"),
+        set_engine_flag: &|_| panic!("only set_engine_flag sets one"),
+        reset_engine_flags: &|| panic!("only reset_engine_flags resets them"),
+        restart_engine: &|| panic!("only restart_engine restarts the engine"),
         config_extensions: &|| panic!("only config_extensions lists the config's extensions"),
         delete_history: &|_| panic!("only delete_history deletes visits"),
+        import_visits: &|_| panic!("only import_visits adds visits"),
+        remove_imported_visits: &|| panic!("only remove_imported_visits removes them"),
         disable_while_typing: &|_| panic!("only disable_while_typing sets it"),
         extensions: &|| panic!("only extensions lists every extension"),
         files: &NO_FILES,
@@ -1777,6 +1875,7 @@ fn nothing_dialed() -> Desktop<'static> {
         agents: &|| panic!("only agents lists the agents"),
         stop_agent: &|_| panic!("only stop_agent stops an agent"),
         forget_agent: &|_| panic!("only forget_agent forgets an agent"),
+        focus_within: Duration::from_secs(5),
         record: &|_| panic!("only screen_record records anything"),
         send: &|_, _| panic!("only send_shell sends anything"),
         site_data: &|| panic!("only site_data lists site data"),
@@ -1818,6 +1917,7 @@ fn served_from(module: impl AsRef<Path>) -> Shell {
     let module = module.as_ref();
     Shell {
         files: ShellFiles::Directory,
+        origins: Vec::new(),
         module: PathBuf::from(module.file_name().expect("a module is a file")),
         root: module.parent().expect("a module is in a directory").into(),
     }
@@ -2066,7 +2166,7 @@ fn three_windows() -> Result<Vec<ListedWindow>, String> {
 }
 
 #[test]
-fn windows_lists_a_browser_windows_focus_and_size_from_the_engine() {
+fn windows_lists_a_browser_windows_focus_size_and_process_from_the_engine() {
     let Response::Windows { windows } = reply_to(
         "{\"type\":\"windows\"}",
         &Desktop {
@@ -2089,12 +2189,14 @@ fn windows_lists_a_browser_windows_focus_and_size_from_the_engine() {
                         focused: true,
                         width: Some(1280),
                         height: Some(720),
+                        pid: Some(5151),
                     },
                     BrowserWindowLayout {
                         id: "7".to_string(),
                         focused: false,
                         width: None,
                         height: None,
+                        pid: None,
                     },
                 ])
             },
@@ -2106,14 +2208,14 @@ fn windows_lists_a_browser_windows_focus_and_size_from_the_engine() {
 
     let listed: Vec<_> = windows
         .iter()
-        .map(|window| (window.focused, window.size))
+        .map(|window| (window.focused, window.size, window.pid))
         .collect();
     assert_eq!(
         listed,
         vec![
-            (false, Some([640.0, 480.0])),
-            (true, Some([1280.0, 720.0])),
-            (false, None),
+            (false, Some([640.0, 480.0]), Some(4242)),
+            (true, Some([1280.0, 720.0]), Some(5151)),
+            (false, None, None),
         ]
     );
 }
@@ -2132,6 +2234,7 @@ fn a_browser_window_is_not_focused_while_a_native_one_has_the_keyboard() {
                     focused: true,
                     width: Some(1280),
                     height: Some(720),
+                    pid: None,
                 }])
             },
             ..nothing_dialed()
@@ -2766,14 +2869,133 @@ fn closing_a_browser_window_asks_the_engine() {
     );
 }
 
+/// The shell shows a browser window, so the engine asks it, as an extension
+/// focusing its tab does. A private one too: focusing reads nothing of it.
+#[test]
+fn focusing_a_browser_window_asks_the_engine() {
+    let asked = RefCell::new(Vec::new());
+    let desktop = Desktop {
+        windows: &three_windows,
+        status: &|| status(false),
+        act_on_window: &|_, _| panic!("the compositor focuses only native windows"),
+        devtools: &|window, agent, method, _| {
+            asked
+                .borrow_mut()
+                .push(format!("{method} {window} {agent:?}"));
+            Ok(serde_json::json!({}))
+        },
+        ..nothing_dialed()
+    };
+    let focus = |id: &str, desktop: &Desktop| {
+        reply_to(
+            &format!("{{\"type\":\"act_on_window\",\"id\":\"{id}\",\"act\":\"focus\"}}"),
+            desktop,
+        )
+    };
+    assert_eq!(focus(MAIL, &desktop), Response::Done);
+    assert_eq!(
+        focus("aU2iO9pE4rT7yW1qZ5xC8vB3nM6lK0jH", &desktop),
+        Response::Done
+    );
+    assert_eq!(
+        *asked.borrow(),
+        ["Domicile.focus 3 None", "Domicile.focus 7 None"]
+    );
+    assert_eq!(
+        focus(
+            MAIL,
+            &Desktop {
+                status: &|| status(true),
+                ..desktop
+            }
+        ),
+        Response::Refused {
+            why: "the desktop is locked".to_string()
+        }
+    );
+}
+
+/// `three_windows`' first browser window, window 3 in the engine.
+const MAIL: &str = "Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE";
+
+const TYPE_INTO_MAIL: &str = r#"{"type":"emulate","input":[{"kind":"text","text":"hi"}],"window":"Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE"}"#;
+
+/// The user's keyboard is in a browser window once the engine says its page is
+/// focused and no native window has the keyboard. Keys sent before go to the
+/// window they are leaving.
+#[test]
+fn input_into_a_named_browser_window_waits_for_the_keyboard() {
+    let done = RefCell::new(Vec::new());
+    let looks = Cell::new(0);
+    let desktop = Desktop {
+        // The native window keeps the keyboard for the first look after the
+        // page is focused.
+        windows: &|| {
+            three_windows().map(|windows| {
+                windows
+                    .into_iter()
+                    .map(|window| ListedWindow {
+                        focused: window.focused && looks.get() < 2,
+                        ..window
+                    })
+                    .collect()
+            })
+        },
+        browser_layouts: &|| {
+            looks.set(looks.get() + 1);
+            Ok(vec![BrowserWindowLayout {
+                id: "3".to_string(),
+                focused: true,
+                width: None,
+                height: None,
+                pid: None,
+            }])
+        },
+        status: &|| status(false),
+        devtools: &|window, _, method, _| {
+            done.borrow_mut().push(format!("{method} {window}"));
+            Ok(serde_json::json!({}))
+        },
+        emulate: &|input, agent| {
+            done.borrow_mut()
+                .push(format!("{input:?} {agent:?} after {} looks", looks.get()));
+            Ok(())
+        },
+        ..nothing_dialed()
+    };
+    assert_eq!(reply_to(TYPE_INTO_MAIL, &desktop), Response::Done);
+    assert_eq!(
+        *done.borrow(),
+        [
+            "Domicile.focus 3".to_string(),
+            "[Text { text: \"hi\" }] None after 3 looks".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn input_into_a_browser_window_the_shell_does_not_focus_is_refused() {
+    let desktop = Desktop {
+        windows: &three_windows,
+        browser_layouts: &|| Ok(Vec::new()),
+        status: &|| status(false),
+        devtools: &|_, _, _, _| Ok(serde_json::json!({})),
+        focus_within: Duration::ZERO,
+        ..nothing_dialed()
+    };
+    assert_eq!(
+        reply_to(TYPE_INTO_MAIL, &desktop),
+        Response::Refused {
+            why: format!("the shell didn't give window {MAIL} the keyboard")
+        }
+    );
+}
+
 #[test]
 fn input_into_a_named_window_focuses_it_first() {
     let done = RefCell::new(Vec::new());
     let desktop = Desktop {
-        act_on_window: &|id, act| {
-            done.borrow_mut().push(format!("{act:?} {id}"));
-            Ok(())
-        },
+        windows: &three_windows,
         emulate: &|input, agent| {
             done.borrow_mut().push(format!("{input:?} {agent:?}"));
             Ok(())
@@ -2792,9 +3014,115 @@ fn input_into_a_named_window_focuses_it_first() {
     assert_eq!(
         *done.borrow(),
         [
-            "Focus n2".to_string(),
-            "[Text { text: \"hi\" }] None".to_string(),
+            "[Focus { window: \"n2\" }, Text { text: \"hi\" }] None".to_string(),
             "[Focus { window: \"n2\" }, Text { text: \"hi\" }] Some(3)".to_string(),
         ]
     );
+}
+
+/// A flag set to a value other than the one the engine started with.
+fn a_flag() -> EngineFlag {
+    EngineFlag {
+        id: "overlay-scrollbars".to_string(),
+        name: "Overlay Scrollbars".to_string(),
+        description: "Scrollbars over the page.".to_string(),
+        options: vec!["Default".to_string(), "Enabled".to_string()],
+        chosen: 1,
+        running: 0,
+        on: Some(false),
+        text: None,
+        running_text: None,
+        unavailable: None,
+    }
+}
+
+#[test]
+fn a_desktop_asked_for_flags_asks_the_engine() {
+    let listed = EngineFlags {
+        flags: vec![a_flag()],
+        left_out: false,
+    };
+    let answered = reply_to(
+        "{\"type\":\"engine_flags\"}",
+        &Desktop {
+            engine_flags: &|| Ok(listed.clone()),
+            ..nothing_dialed()
+        },
+    );
+
+    assert_eq!(answered, Response::EngineFlags(listed));
+}
+
+#[test]
+fn a_desktop_told_to_set_a_flag_tells_the_engine_and_passes_on_its_refusal() {
+    let told = RefCell::new(None);
+    let line = "{\"type\":\"set_engine_flag\",\"flag\":\"overlay-scrollbars\",\"option\":1}";
+    let answered = reply_to(
+        line,
+        &Desktop {
+            set_engine_flag: &|choice| {
+                told.replace(Some(choice.clone()));
+                Ok(())
+            },
+            ..nothing_dialed()
+        },
+    );
+
+    assert_eq!(
+        told.take(),
+        Some(FlagChoice {
+            flag: "overlay-scrollbars".to_string(),
+            option: 1,
+            text: None,
+        })
+    );
+    assert_eq!(answered, Response::Stored);
+    assert_eq!(
+        reply_to(
+            line,
+            &Desktop {
+                set_engine_flag: &|_| Err("it is locked".to_string()),
+                ..nothing_dialed()
+            },
+        ),
+        Response::Refused {
+            why: "it is locked".to_string(),
+        }
+    );
+}
+
+#[test]
+fn a_desktop_told_to_reset_the_flags_tells_the_engine() {
+    let told = RefCell::new(false);
+    let answered = reply_to(
+        "{\"type\":\"reset_engine_flags\"}",
+        &Desktop {
+            reset_engine_flags: &|| {
+                told.replace(true);
+                Ok(())
+            },
+            ..nothing_dialed()
+        },
+    );
+
+    assert!(told.take());
+    assert_eq!(answered, Response::Stored);
+}
+
+#[test]
+fn a_desktop_told_to_restart_its_engine_has_the_supervisor_do_it() {
+    let told = RefCell::new(false);
+    let answered = reply_to(
+        "{\"type\":\"restart_engine\"}",
+        &Desktop {
+            restart_engine: &|| {
+                told.replace(true);
+                Ok(())
+            },
+            ..nothing_dialed()
+        },
+    );
+
+    assert!(told.take());
+    assert_eq!(answered, Response::Done);
 }

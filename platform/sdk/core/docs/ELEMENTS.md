@@ -68,6 +68,9 @@ Event names and full types are in `src/app-element.ts` and
   reach the page over every element, so a shell can take a Meta+drag before
   it has drawn anything over the window. Over an `<app>` the client still gets
   it unless the page calls `preventDefault()`.
+- **Drags:** a page's drag over the element goes to the client, as a copy of
+  the image, link or text it carries. `preventDefault()` on `dragenter` and
+  `dragover` keeps it.
 - **Keyboard:** the engine sends the keystrokes `document` hears to the window
   that has the keyboard. `domicile.windows.focus(appId)` and `domicile.windows.focusShell()`
   move it in code, both in the compositor's seat and for the page's keys.

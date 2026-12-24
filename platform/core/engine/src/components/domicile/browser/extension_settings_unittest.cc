@@ -56,6 +56,11 @@ TEST(ExtensionSettingsTest, RefusesWhatItCannotRead) {
   EXPECT_FALSE(ParseExtensionSettings(
       Dict(R"({"eimadpbcbfnmbkopoojfekhnkhdbieeh":)"
            R"({"site_access":["https://github.com/"]}})")));
+  // Commands that are not keys by name.
+  EXPECT_FALSE(ParseExtensionSettings(
+      Dict(R"({"eimadpbcbfnmbkopoojfekhnkhdbieeh":{"commands":["Alt+K"]}})")));
+  EXPECT_FALSE(ParseExtensionSettings(Dict(
+      R"({"eimadpbcbfnmbkopoojfekhnkhdbieeh":{"commands":{"lock":null}}})")));
 }
 
 TEST(ExtensionSettingsTest, WritesWhatItReads) {
@@ -63,9 +68,19 @@ TEST(ExtensionSettingsTest, WritesWhatItReads) {
   const base::DictValue spelled = Dict(
       R"({"eimadpbcbfnmbkopoojfekhnkhdbieeh":{"private":true,)"
       R"("site_access":["github.com"]},)"
-      R"("jinjaccalgkegednnccohejagnlnfdag":{"site_access":"all_sites"}})");
+      R"("jinjaccalgkegednnccohejagnlnfdag":{"site_access":"all_sites",)"
+      R"("commands":{"_execute_action":"","lock":"Ctrl+Shift+K"}}})");
 
   EXPECT_EQ(ExtensionSettingsValue(*ParseExtensionSettings(spelled)), spelled);
+}
+
+TEST(ExtensionSettingsTest, ALinesCommandsAreKeysByName) {
+  command_wire::ExtensionSettings line;
+  line.commands = {{"_execute_action", ""}, {"lock", "Ctrl+Shift+K"}};
+
+  ExtensionSettings expected;
+  expected.commands = {{"_execute_action", ""}, {"lock", "Ctrl+Shift+K"}};
+  EXPECT_EQ(ExtensionSettingsOf(line), expected);
 }
 
 TEST(ExtensionSettingsTest, SitesAreHostsChromeGrantsOnEveryScheme) {
@@ -136,6 +151,30 @@ TEST(ExtensionSettingsTest, WhatTheConfigNoLongerNamesGoesBackToChromes) {
   EXPECT_EQ(ReconcileSettings(/*wanted=*/{{kDark, still}},
                               /*previous=*/{{kDark, before}, {kMonkey, still}}),
             (ExtensionSettingsMap{{kDark, reset}, {kMonkey, gone}}));
+}
+
+TEST(ExtensionSettingsTest, ACommandTheConfigNoLongerNamesTakesItsOwnKeys) {
+  ExtensionSettings before;
+  before.commands = {{"fill", "Ctrl+Shift+F"}, {"lock", ""}};
+  ExtensionSettings still;
+  still.commands = {{"fill", ""}};
+
+  ExtensionSettings changes;
+  changes.commands = {{"fill", ""}, {"lock", std::nullopt}};
+  EXPECT_EQ(ReconcileSettings(/*wanted=*/{{kDark, still}},
+                              /*previous=*/{{kDark, before}}),
+            (ExtensionSettingsMap{{kDark, changes}}));
+}
+
+TEST(ExtensionSettingsTest, OnlyTheCommandsTheConfigNamesAreItsOwn) {
+  ExtensionSettings configured;
+  configured.commands = {{"lock", ""}};
+  ExtensionSettings wanted;
+  wanted.commands = {{"fill", "Ctrl+Shift+F"}};
+  EXPECT_EQ(SetByConfig(wanted, configured), std::nullopt);
+
+  wanted.commands.emplace("lock", "Ctrl+Shift+K");
+  EXPECT_EQ(SetByConfig(wanted, configured), "commands.lock");
 }
 
 TEST(ExtensionSettingsTest, ASettingTheConfigSetsIsNamed) {

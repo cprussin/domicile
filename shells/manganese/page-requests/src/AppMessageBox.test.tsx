@@ -12,6 +12,7 @@ const quit: MessageBox = {
   checkboxChecked: false,
   defaultButton: 1,
   detail: "Any conversation still generating will stop.",
+  id: 1,
   kind: "question",
   message: "Quit Claude?",
   title: "Claude",

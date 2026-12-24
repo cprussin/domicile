@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "base/files/file_path.h"
 
@@ -26,8 +27,8 @@ enum class ShellFiles {
 
 // The shell this browser serves: its root directory and module.
 //
-// Seeded from `--domicile-shell-root`, `--domicile-shell-module` and
-// `--domicile-shell-dev-server`, and
+// Seeded from `--domicile-shell-root`, `--domicile-shell-module`,
+// `--domicile-shell-dev-server` and `--domicile-shell-origins`, and
 // mutable so `domicile load-shell` can switch shells without restarting the
 // engine, which would close every window. See
 // docs/architecture/THE-DOMICILE-BINARY.md#the-engine-command-socket.
@@ -57,12 +58,17 @@ class ShellSource {
   // the shell document fail with an error.
   std::string Module() const;
 
-  // Replaces the shell. Set all three together: a module only makes sense
-  // with its root. Takes effect on the next navigation or reload of the
+  // The origins the shell may load from besides its own files and the home,
+  // as its package.json names them. See ShellContentSecurityPolicy.
+  const std::vector<std::string>& Origins() const;
+
+  // Replaces the shell. Set all four together: a module only makes sense
+  // with its root, and one shell's origins are not another's. Takes effect on the next navigation or reload of the
   // shell's window.
   void Set(const base::FilePath& root,
            const std::string& module,
-           ShellFiles files);
+           ShellFiles files,
+           const std::vector<std::string>& origins);
 
   // Counts each Set, so a shell document can be told apart from one served
   // before the last Set. The document names it, and its page reports it back
@@ -73,6 +79,7 @@ class ShellSource {
   base::FilePath root_;
   std::string module_;
   ShellFiles files_;
+  std::vector<std::string> origins_;
   uint64_t serial_ = 0;
 };
 

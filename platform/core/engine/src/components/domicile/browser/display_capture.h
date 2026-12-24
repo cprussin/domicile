@@ -59,6 +59,17 @@ class DisplayCapture : public mojom::DisplayCapture,
 
   ~DisplayCapture() override;
 
+  // Goes on in shared memory for the rest of the capture. A viz compositing in
+  // software cannot fill a dmabuf.
+  void UseSharedMemory();
+
+  // Captures `target` from the next frame on, for a source that is drawn by
+  // another frame sink now.
+  void ChangeTarget(const viz::FrameSinkId& target);
+
+  // The frame sink viz was last told to capture.
+  const viz::FrameSinkId& target() const { return target_; }
+
   // mojom::DisplayCapture implementation.
   void Resize(const gfx::Size& size) override;
 
@@ -80,6 +91,9 @@ class DisplayCapture : public mojom::DisplayCapture,
   // through OnStopped, not here.
   void OnLog(const std::string& message) override {}
 
+  // Starts viz's capture, or starts it again as `gpu_` now asks.
+  void StartCapturer();
+
   // Stops the capture and tells the owner. A `why` that is not empty, for an
   // ending the producer did not choose, is logged and closes both pipes with
   // it as the reason.
@@ -89,8 +103,9 @@ class DisplayCapture : public mojom::DisplayCapture,
   mojo::Receiver<mojom::DisplayCapture> control_;
   mojo::Remote<mojom::DisplayCaptureObserver> observer_;
   base::OnceClosure ended_;
-  const bool gpu_;
+  bool gpu_;
   bool captured_ = false;
+  viz::FrameSinkId target_;
 };
 
 }  // namespace domicile

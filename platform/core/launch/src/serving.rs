@@ -131,6 +131,7 @@ mod tests {
             module: PathBuf::from("shell.js"),
             root: PathBuf::from(root),
             files: ShellFiles::Directory,
+            origins: Vec::new(),
         }
     }
 

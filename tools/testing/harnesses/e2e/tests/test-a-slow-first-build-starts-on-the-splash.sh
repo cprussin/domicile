@@ -59,7 +59,7 @@ if grep -q broken "$entry"; then
 fi
 mkdir -p "$cache/built"
 : >"$cache/built/shell.js"
-printf '{"step":"built","root":"%s","module":"shell.js","cached":false}\n' "$cache/built"
+printf '{"step":"built","root":"%s","module":"shell.js","origins":[],"cached":false}\n' "$cache/built"
 BUILDER
 chmod +x "$WORK/builder"
 

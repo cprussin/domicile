@@ -95,6 +95,8 @@ base::DictValue FieldsOf(const SitePermission& value);
 base::Value ValueOf(const SitePermission& value);
 base::DictValue FieldsOf(const SiteSettings& value);
 base::DictValue FieldsOf(const ReplySitePermissions& value);
+base::DictValue FieldsOf(const HiddenElement& value);
+base::Value ValueOf(const HiddenElement& value);
 base::DictValue FieldsOf(const SitePrivacyProtections& value);
 base::Value ValueOf(const SitePrivacyProtections& value);
 base::DictValue FieldsOf(const SitePrivacy& value);
@@ -108,6 +110,10 @@ base::DictValue FieldsOf(const MediaDevice& value);
 base::Value ValueOf(const MediaDevice& value);
 base::DictValue FieldsOf(const MediaDevices& value);
 base::DictValue FieldsOf(const ReplyMediaDevices& value);
+base::DictValue FieldsOf(const BlockedKeys& value);
+base::Value ValueOf(const BlockedKeys& value);
+base::DictValue FieldsOf(const ExtensionCommand& value);
+base::Value ValueOf(const ExtensionCommand& value);
 base::Value ValueOf(const SiteAccess& value);
 base::DictValue FieldsOf(const ExtensionSettings& value);
 base::Value ValueOf(const ExtensionSettings& value);
@@ -127,12 +133,20 @@ base::Value ValueOf(const HistoryItem& value);
 base::DictValue FieldsOf(const ReplyHistory& value);
 base::DictValue FieldsOf(const ReplyVisits& value);
 base::DictValue FieldsOf(const ReplyDeleted& value);
+base::DictValue FieldsOf(const ReplyImportedVisits& value);
 base::DictValue FieldsOf(const ReplyCleared& value);
 base::DictValue FieldsOf(const SiteData& value);
 base::Value ValueOf(const SiteData& value);
 base::DictValue FieldsOf(const ReplySiteData& value);
+base::DictValue FieldsOf(const FlagUnavailable& value);
+base::Value ValueOf(const FlagUnavailable& value);
+base::DictValue FieldsOf(const EngineFlag& value);
+base::Value ValueOf(const EngineFlag& value);
+base::DictValue FieldsOf(const EngineFlags& value);
+base::DictValue FieldsOf(const ReplyEngineFlags& value);
 base::DictValue FieldsOf(const ReplyDisableWhileTyping& value);
 base::DictValue FieldsOf(const ReplyDevtools& value);
+base::DictValue FieldsOf(const ReplyDebugPipe& value);
 base::DictValue FieldsOf(const BrowserWindowLayout& value);
 base::Value ValueOf(const BrowserWindowLayout& value);
 base::DictValue FieldsOf(const ReplyBrowserWindows& value);
@@ -251,6 +265,17 @@ base::DictValue FieldsOf(const ReplySitePermissions& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const HiddenElement& value) {
+  base::DictValue dict;
+  dict.Set("name", ValueOf(value.name));
+  dict.Set("selector", ValueOf(value.selector));
+  return dict;
+}
+
+base::Value ValueOf(const HiddenElement& value) {
+  return base::Value(FieldsOf(value));
+}
+
 base::DictValue FieldsOf(const SitePrivacyProtections& value) {
   base::DictValue dict;
   if (value.block_popups) {
@@ -277,6 +302,7 @@ base::DictValue FieldsOf(const SitePrivacy& value) {
   if (value.block_ads_and_trackers) {
     dict.Set("block_ads_and_trackers", ValueOf(*value.block_ads_and_trackers));
   }
+  dict.Set("hidden", ValueOf(value.hidden));
   dict.Set("profile", ValueOf(value.profile));
   dict.Set("protections", ValueOf(value.protections));
   dict.Set("site", ValueOf(value.site));
@@ -341,12 +367,41 @@ base::DictValue FieldsOf(const ReplyMediaDevices& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const BlockedKeys& value) {
+  base::DictValue dict;
+  dict.Set("holder", ValueOf(value.holder));
+  dict.Set("keys", ValueOf(value.keys));
+  return dict;
+}
+
+base::Value ValueOf(const BlockedKeys& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const ExtensionCommand& value) {
+  base::DictValue dict;
+  if (value.blocked) {
+    dict.Set("blocked", ValueOf(*value.blocked));
+  }
+  dict.Set("description", ValueOf(value.description));
+  dict.Set("keys", ValueOf(value.keys));
+  dict.Set("name", ValueOf(value.name));
+  return dict;
+}
+
+base::Value ValueOf(const ExtensionCommand& value) {
+  return base::Value(FieldsOf(value));
+}
+
 base::Value ValueOf(const SiteAccess& value) {
   return std::visit([](const auto& held) { return ValueOf(held); }, value);
 }
 
 base::DictValue FieldsOf(const ExtensionSettings& value) {
   base::DictValue dict;
+  if (value.commands) {
+    dict.Set("commands", ValueOf(*value.commands));
+  }
   if (value.file_access) {
     dict.Set("file_access", ValueOf(*value.file_access));
   }
@@ -365,6 +420,7 @@ base::Value ValueOf(const ExtensionSettings& value) {
 
 base::DictValue FieldsOf(const InstalledExtension& value) {
   base::DictValue dict;
+  dict.Set("commands", ValueOf(value.commands));
   dict.Set("description", ValueOf(value.description));
   dict.Set("enabled", ValueOf(value.enabled));
   if (value.icon_path) {
@@ -475,6 +531,12 @@ base::DictValue FieldsOf(const ReplyDeleted& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const ReplyImportedVisits& value) {
+  base::DictValue dict;
+  dict.Set("added", ValueOf(value.added));
+  return dict;
+}
+
 base::DictValue FieldsOf(const ReplyCleared& value) {
   (void)value;
   base::DictValue dict;
@@ -499,6 +561,57 @@ base::DictValue FieldsOf(const ReplySiteData& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const FlagUnavailable& value) {
+  base::DictValue dict;
+  dict.Set("detail", ValueOf(value.detail));
+  dict.Set("reason", ValueOf(value.reason));
+  return dict;
+}
+
+base::Value ValueOf(const FlagUnavailable& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const EngineFlag& value) {
+  base::DictValue dict;
+  dict.Set("chosen", ValueOf(value.chosen));
+  dict.Set("description", ValueOf(value.description));
+  dict.Set("id", ValueOf(value.id));
+  dict.Set("name", ValueOf(value.name));
+  if (value.on) {
+    dict.Set("on", ValueOf(*value.on));
+  }
+  dict.Set("options", ValueOf(value.options));
+  dict.Set("running", ValueOf(value.running));
+  if (value.running_text) {
+    dict.Set("running_text", ValueOf(*value.running_text));
+  }
+  if (value.text) {
+    dict.Set("text", ValueOf(*value.text));
+  }
+  if (value.unavailable) {
+    dict.Set("unavailable", ValueOf(*value.unavailable));
+  }
+  return dict;
+}
+
+base::Value ValueOf(const EngineFlag& value) {
+  return base::Value(FieldsOf(value));
+}
+
+base::DictValue FieldsOf(const EngineFlags& value) {
+  base::DictValue dict;
+  dict.Set("flags", ValueOf(value.flags));
+  dict.Set("left_out", ValueOf(value.left_out));
+  return dict;
+}
+
+base::DictValue FieldsOf(const ReplyEngineFlags& value) {
+  base::DictValue dict =
+      FieldsOf(static_cast<const EngineFlags&>(value));
+  return dict;
+}
+
 base::DictValue FieldsOf(const ReplyDisableWhileTyping& value) {
   base::DictValue dict;
   dict.Set("enabled", ValueOf(value.enabled));
@@ -511,6 +624,12 @@ base::DictValue FieldsOf(const ReplyDevtools& value) {
   return dict;
 }
 
+base::DictValue FieldsOf(const ReplyDebugPipe& value) {
+  (void)value;
+  base::DictValue dict;
+  return dict;
+}
+
 base::DictValue FieldsOf(const BrowserWindowLayout& value) {
   base::DictValue dict;
   dict.Set("focused", ValueOf(value.focused));
@@ -518,6 +637,9 @@ base::DictValue FieldsOf(const BrowserWindowLayout& value) {
     dict.Set("height", ValueOf(*value.height));
   }
   dict.Set("id", ValueOf(value.id));
+  if (value.pid) {
+    dict.Set("pid", ValueOf(*value.pid));
+  }
   if (value.width) {
     dict.Set("width", ValueOf(*value.width));
   }
@@ -645,6 +767,12 @@ base::DictValue WriteLine(const ReplyDeleted& line) {
   return dict;
 }
 
+base::DictValue WriteLine(const ReplyImportedVisits& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "imported_visits");
+  return dict;
+}
+
 base::DictValue WriteLine(const ReplyCleared& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "cleared");
@@ -657,6 +785,12 @@ base::DictValue WriteLine(const ReplySiteData& line) {
   return dict;
 }
 
+base::DictValue WriteLine(const ReplyEngineFlags& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "engine_flags");
+  return dict;
+}
+
 base::DictValue WriteLine(const ReplyDisableWhileTyping& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "disable_while_typing");
@@ -666,6 +800,12 @@ base::DictValue WriteLine(const ReplyDisableWhileTyping& line) {
 base::DictValue WriteLine(const ReplyDevtools& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "devtools");
+  return dict;
+}
+
+base::DictValue WriteLine(const ReplyDebugPipe& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "debug_pipe");
   return dict;
 }
 
@@ -685,6 +825,22 @@ base::DictValue WriteLine(const ReplyRefused& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "refused");
   return dict;
+}
+
+std::string_view NameOf(FlagReason value) {
+  switch (value) {
+    case FlagReason::kPlatform:
+      return "platform";
+    case FlagReason::kMissingPart:
+      return "missing_part";
+    case FlagReason::kProtection:
+      return "protection";
+    case FlagReason::kUnchecked:
+      return "unchecked";
+    case FlagReason::kCommandLine:
+      return "command_line";
+  }
+  NOTREACHED();
 }
 
 }  // namespace domicile::command_wire

@@ -145,12 +145,20 @@ bool ReadFields(const base::DictValue& dict, CommandConfigureExtension& out, Pat
 bool ReadFields(const base::DictValue& dict, CommandHistory& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandVisits& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandDeleteHistory& out, Path& at);
+bool ReadFields(const base::DictValue& dict, ImportedVisit& out, Path& at);
+bool Read(const base::Value& value, ImportedVisit& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandImportVisits& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandRemoveImportedVisits& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandClearBrowsingData& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandSiteData& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandClearSiteData& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandEngineFlags& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandSetEngineFlag& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandResetEngineFlags& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandSetLogLevels& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandDisableWhileTyping& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandDevtools& out, Path& at);
+bool ReadFields(const base::DictValue& dict, CommandDebugPipe& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandOpenDevtools& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandBrowserWindows& out, Path& at);
 bool ReadFields(const base::DictValue& dict, CommandPrivateAreas& out, Path& at);
@@ -350,6 +358,7 @@ bool Defaulted(const base::DictValue& dict,
 bool ReadFields(const base::DictValue& dict, CommandLoadShell& out, Path& at) {
   return Optional(dict, "dev_server", out.dev_server, at) &&
          Required(dict, "module", out.module, at) &&
+         Optional(dict, "origins", out.origins, at) &&
          Required(dict, "root", out.root, at) &&
          Required(dict, "version", out.version, at);
 }
@@ -537,6 +546,7 @@ bool ReadFields(const base::DictValue& dict, CommandSetSitePrivacy& out, Path& a
   return Unsettable(dict, "block_ads_and_trackers", out.block_ads_and_trackers, at) &&
          Required(dict, "profile", out.profile, at) &&
          Optional(dict, "protections", out.protections, at) &&
+         Optional(dict, "show", out.show, at) &&
          Required(dict, "site", out.site, at) &&
          Required(dict, "version", out.version, at);
 }
@@ -649,7 +659,8 @@ bool Read(const base::Value& value, ExtensionSettings& out, Path& at) {
 }
 
 bool ReadFields(const base::DictValue& dict, ExtensionSettings& out, Path& at) {
-  return Optional(dict, "file_access", out.file_access, at) &&
+  return Optional(dict, "commands", out.commands, at) &&
+         Optional(dict, "file_access", out.file_access, at) &&
          Optional(dict, "site_access", out.site_access, at) &&
          Optional(dict, "user_scripts", out.user_scripts, at);
 }
@@ -677,6 +688,30 @@ bool ReadFields(const base::DictValue& dict, CommandDeleteHistory& out, Path& at
          Required(dict, "visits", out.visits, at);
 }
 
+bool Read(const base::Value& value, ImportedVisit& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, ImportedVisit& out, Path& at) {
+  return Required(dict, "time", out.time, at) &&
+         Required(dict, "title", out.title, at) &&
+         Required(dict, "typed", out.typed, at) &&
+         Required(dict, "url", out.url, at);
+}
+
+bool ReadFields(const base::DictValue& dict, CommandImportVisits& out, Path& at) {
+  return Required(dict, "version", out.version, at) &&
+         Required(dict, "visits", out.visits, at);
+}
+
+bool ReadFields(const base::DictValue& dict, CommandRemoveImportedVisits& out, Path& at) {
+  return Required(dict, "version", out.version, at);
+}
+
 bool ReadFields(const base::DictValue& dict, CommandClearBrowsingData& out, Path& at) {
   return Optional(dict, "origins", out.origins, at) &&
          Required(dict, "since", out.since, at) &&
@@ -691,6 +726,21 @@ bool ReadFields(const base::DictValue& dict, CommandSiteData& out, Path& at) {
 bool ReadFields(const base::DictValue& dict, CommandClearSiteData& out, Path& at) {
   return Required(dict, "host", out.host, at) &&
          Required(dict, "version", out.version, at);
+}
+
+bool ReadFields(const base::DictValue& dict, CommandEngineFlags& out, Path& at) {
+  return Required(dict, "version", out.version, at);
+}
+
+bool ReadFields(const base::DictValue& dict, CommandSetEngineFlag& out, Path& at) {
+  return Required(dict, "flag", out.flag, at) &&
+         Required(dict, "option", out.option, at) &&
+         Optional(dict, "text", out.text, at) &&
+         Required(dict, "version", out.version, at);
+}
+
+bool ReadFields(const base::DictValue& dict, CommandResetEngineFlags& out, Path& at) {
+  return Required(dict, "version", out.version, at);
 }
 
 bool ReadFields(const base::DictValue& dict, CommandSetLogLevels& out, Path& at) {
@@ -710,6 +760,12 @@ bool ReadFields(const base::DictValue& dict, CommandDevtools& out, Path& at) {
          Optional(dict, "params", out.params, at) &&
          Required(dict, "version", out.version, at) &&
          Required(dict, "window", out.window, at);
+}
+
+bool ReadFields(const base::DictValue& dict, CommandDebugPipe& out, Path& at) {
+  return Required(dict, "agent", out.agent, at) &&
+         Optional(dict, "shell", out.shell, at) &&
+         Required(dict, "version", out.version, at);
 }
 
 bool ReadFields(const base::DictValue& dict, CommandOpenDevtools& out, Path& at) {
@@ -790,6 +846,12 @@ bool ReadFields(const base::DictValue& dict, Command& out, Path& at) {
   if (*tag == "delete_history") {
     return ReadFields(dict, out.emplace<CommandDeleteHistory>(), at);
   }
+  if (*tag == "import_visits") {
+    return ReadFields(dict, out.emplace<CommandImportVisits>(), at);
+  }
+  if (*tag == "remove_imported_visits") {
+    return ReadFields(dict, out.emplace<CommandRemoveImportedVisits>(), at);
+  }
   if (*tag == "clear_browsing_data") {
     return ReadFields(dict, out.emplace<CommandClearBrowsingData>(), at);
   }
@@ -799,6 +861,15 @@ bool ReadFields(const base::DictValue& dict, Command& out, Path& at) {
   if (*tag == "clear_site_data") {
     return ReadFields(dict, out.emplace<CommandClearSiteData>(), at);
   }
+  if (*tag == "engine_flags") {
+    return ReadFields(dict, out.emplace<CommandEngineFlags>(), at);
+  }
+  if (*tag == "set_engine_flag") {
+    return ReadFields(dict, out.emplace<CommandSetEngineFlag>(), at);
+  }
+  if (*tag == "reset_engine_flags") {
+    return ReadFields(dict, out.emplace<CommandResetEngineFlags>(), at);
+  }
   if (*tag == "set_log_levels") {
     return ReadFields(dict, out.emplace<CommandSetLogLevels>(), at);
   }
@@ -807,6 +878,9 @@ bool ReadFields(const base::DictValue& dict, Command& out, Path& at) {
   }
   if (*tag == "devtools") {
     return ReadFields(dict, out.emplace<CommandDevtools>(), at);
+  }
+  if (*tag == "debug_pipe") {
+    return ReadFields(dict, out.emplace<CommandDebugPipe>(), at);
   }
   if (*tag == "open_devtools") {
     return ReadFields(dict, out.emplace<CommandOpenDevtools>(), at);
@@ -936,12 +1010,18 @@ bool ReadsCommand(std::string_view type) {
          type == "history" ||
          type == "visits" ||
          type == "delete_history" ||
+         type == "import_visits" ||
+         type == "remove_imported_visits" ||
          type == "clear_browsing_data" ||
          type == "site_data" ||
          type == "clear_site_data" ||
+         type == "engine_flags" ||
+         type == "set_engine_flag" ||
+         type == "reset_engine_flags" ||
          type == "set_log_levels" ||
          type == "disable_while_typing" ||
          type == "devtools" ||
+         type == "debug_pipe" ||
          type == "open_devtools" ||
          type == "browser_windows" ||
          type == "private_areas";

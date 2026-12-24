@@ -50,6 +50,10 @@ shell ─ dismissNotifications(ids) / invokeNotificationAction(id, key)
   has it wait for the name first, so it neither shows its own popups nor
   starts an activatable daemon that would hold the compositor's name.
   Notifications shown meanwhile are queued.
+- **Ids differ between runs of the compositor.** The engine and applications
+  outlive a compositor that restarts and remember its ids, so each run counts
+  from the time it started. An old id then replaces, closes and answers for
+  nothing.
 - **Sites ask before they notify.** The profile's default is ask, reset at
   every start, and the shell answers the prompt. An allow-all default would
   let any site a browser window opened push notifications from the

@@ -1,0 +1,17 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+// A link or control a browser window's page shows, for a shell to label for
+// the keyboard. See DomicileHost.browserWindowHintTargets().
+dictionary DomicileHintTarget {
+  // Names it to pressBrowserWindowTarget(). For an element outside an iframe
+  // it is the DevTools protocol's `backendNodeId`.
+  required DOMString ref;
+
+  // Where it shows, in the page's CSS pixels from the top left of the
+  // <webview> that draws it: the first of its boxes, clipped to what shows.
+  required DOMRectReadOnly box;
+
+  // Whether it goes to an address, so it can open in a new window.
+  required boolean link;
+};

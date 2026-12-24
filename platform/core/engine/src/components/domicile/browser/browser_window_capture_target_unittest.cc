@@ -5,7 +5,10 @@
 
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
+#include "base/callback_list.h"
 #include "base/functional/bind.h"
 #include "components/viz/common/surfaces/frame_sink_id.h"
 #include "testing/gtest/include/gtest/gtest.h"
@@ -44,6 +47,25 @@ TEST(BrowserWindowCaptureTargetTest, WindowsAreFoundThroughTheFinderOnceSet) {
             BrowserWindowCaptureTargetOf(kGuest, gfx::Size(10, 10), 1));
   EXPECT_EQ(FindBrowserWindowCaptureTarget("2"), std::nullopt);
   SetBrowserWindowCaptureTargetFinder(BrowserWindowCaptureTargetFinder());
+}
+
+TEST(BrowserWindowCaptureTargetTest, AWatcherHearsAPagesNewFrameSink) {
+  std::vector<std::pair<std::string, viz::FrameSinkId>> heard;
+  base::CallbackListSubscription subscription =
+      WatchBrowserWindowPages(base::BindRepeating(
+          [](std::vector<std::pair<std::string, viz::FrameSinkId>>* heard,
+             const std::string& window_id, const viz::FrameSinkId& sink) {
+            heard->emplace_back(window_id, sink);
+          },
+          &heard));
+
+  NotifyBrowserWindowPageSwapped("1", kGuest);
+  subscription = {};
+  NotifyBrowserWindowPageSwapped("2", kGuest);
+
+  EXPECT_EQ(
+      heard,
+      (std::vector<std::pair<std::string, viz::FrameSinkId>>{{"1", kGuest}}));
 }
 
 }  // namespace

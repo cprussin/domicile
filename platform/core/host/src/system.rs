@@ -34,9 +34,10 @@ use std::thread;
 use std::time::{Duration, UNIX_EPOCH};
 
 use domicile_protocol::{
-    named_window, AgentReach, Bus, DirEntry, FileType, HostMessage, InhibitorAction, KeymapChoice,
-    KnownAgents, PreviewedWindow, Scale, ScriptedRecording, Signal, Stream, SystemEnd, SystemError,
-    SystemErrorKind, SystemEvent, SystemReply, SystemRequest, TextField, WindowState,
+    named_window, AgentReach, Bus, DirEntry, FileType, FilledPassword, FilledUsername, HostMessage,
+    InhibitorAction, KeymapChoice, KnownAgents, PreviewedWindow, Scale, ScriptedRecording, Signal,
+    Stream, SystemEnd, SystemError, SystemErrorKind, SystemEvent, SystemReply, SystemRequest,
+    TextField, WindowState,
 };
 use domicile_xdg::base_dirs::process_env;
 use domicile_xdg::opening::Places;
@@ -118,6 +119,8 @@ pub struct System {
     screen_record: Option<ScreenRecord>,
     /// Draws window previews; `None` on a system that draws none.
     preview: Option<Preview>,
+    /// Finds and fills login forms; `None` on a system that reaches no apps.
+    logins: Option<Arc<dyn Logins>>,
     /// The pages that hear a `SystemRequest::SendShell`.
     shell_commands: ShellCommands,
     /// The pages that open links, by scheme.
@@ -202,6 +205,13 @@ pub trait MonitorLease: Send {
 }
 
 /// Why a system with no [`Agents`] refuses one.
+fn fills_no_logins() -> SystemError {
+    SystemError {
+        kind: SystemErrorKind::Other,
+        message: "this desktop fills no logins".into(),
+    }
+}
+
 fn no_agents() -> SystemError {
     SystemError {
         kind: SystemErrorKind::Other,
@@ -311,6 +321,27 @@ pub type ScreenRecord =
 /// Draws a window as it last drew itself, as a `data:` URL of a PNG. Blocks
 /// until it is drawn.
 pub type Preview = Arc<dyn Fn(PreviewedWindow) -> Result<String, SystemError> + Send + Sync>;
+
+/// Finds and fills the login forms of client windows. Each call blocks until
+/// the app answers.
+pub trait Logins: Send + Sync {
+    /// Where a login goes in the window `app_id`.
+    fn form(&self, app_id: &str) -> Result<LoginForm, SystemError>;
+    /// Types a login in fields [`Logins::form`] named.
+    fn fill(
+        &self,
+        app_id: &str,
+        username: Option<FilledUsername>,
+        password: Option<FilledPassword>,
+    ) -> Result<(), SystemError>;
+}
+
+/// A window's login fields, by their refs. Neither in a window with no form.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LoginForm {
+    pub username: Option<String>,
+    pub password: Option<String>,
+}
 
 /// Where a screenshot went.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -457,6 +488,8 @@ pub fn reach(request: &SystemRequest) -> Reach {
         | SystemRequest::Screenshot { .. }
         | SystemRequest::ScreenRecord { .. }
         | SystemRequest::PreviewWindow { .. }
+        | SystemRequest::LoginForm { .. }
+        | SystemRequest::FillLogin { .. }
         | SystemRequest::SendShell { .. }
         | SystemRequest::CompleteShell { .. }
         | SystemRequest::OpenLink { .. }
@@ -495,6 +528,8 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::Screenshot { .. }
         | SystemRequest::ScreenRecord { .. }
         | SystemRequest::PreviewWindow { .. }
+        | SystemRequest::LoginForm { .. }
+        | SystemRequest::FillLogin { .. }
         | SystemRequest::ShellCommands { .. }
         | SystemRequest::AnswerShellCommand { .. }
         | SystemRequest::ClaimLinks { .. }
@@ -570,6 +605,8 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::Screenshot { .. }
         | SystemRequest::ScreenRecord { .. }
         | SystemRequest::PreviewWindow { .. }
+        | SystemRequest::LoginForm { .. }
+        | SystemRequest::FillLogin { .. }
         | SystemRequest::ShellCommands { .. }
         | SystemRequest::AnswerShellCommand { .. }
         | SystemRequest::SendShell { .. }
@@ -631,6 +668,7 @@ impl System {
             screenshot: None,
             screen_record: None,
             preview: None,
+            logins: None,
             shell_commands: ShellCommands::default(),
             links: Links::default(),
             idle_watches: IdleWatches::new(|| {}),
@@ -689,6 +727,12 @@ impl System {
         preview: impl Fn(PreviewedWindow) -> Result<String, SystemError> + Send + Sync + 'static,
     ) -> System {
         self.preview = Some(Arc::new(preview));
+        self
+    }
+
+    /// This system, finding and filling login forms through `logins`.
+    pub fn filling_logins_with(mut self, logins: impl Logins + 'static) -> System {
+        self.logins = Some(Arc::new(logins));
         self
     }
 
@@ -1227,6 +1271,27 @@ impl System {
                     Ok(SystemReply::Preview {
                         frame: preview(window)?,
                     })
+                })
+            }
+            SystemRequest::LoginForm { app_id } => {
+                let logins = self.logins.clone();
+                self.on_a_thread(id, move |_| -> Result<SystemReply, SystemError> {
+                    let LoginForm { username, password } =
+                        logins.ok_or_else(fills_no_logins)?.form(&app_id)?;
+                    Ok(SystemReply::LoginForm { username, password })
+                })
+            }
+            SystemRequest::FillLogin {
+                app_id,
+                username,
+                password,
+            } => {
+                let logins = self.logins.clone();
+                self.on_a_thread(id, move |_| -> Result<SystemReply, SystemError> {
+                    logins
+                        .ok_or_else(fills_no_logins)?
+                        .fill(&app_id, username, password)?;
+                    Ok(SystemReply::Set)
                 })
             }
             SystemRequest::ShellCommands {

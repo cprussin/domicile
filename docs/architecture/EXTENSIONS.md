@@ -4,9 +4,10 @@
   profile that browser windows use.
 - Each extension's action appears in the shell's tray. Its popup opens in a
   `<webview>`.
-- To `chrome.tabs`, every `<webview>` is a tab, and the desktop is one
-  `chrome.windows` window. Extensions can also open `popup` windows, which the
-  shell draws.
+- To `chrome.tabs`, every `<webview>` is a tab except an Electron app's window,
+  and the desktop is one `chrome.windows` window. Extensions can also open
+  `popup` windows, which the shell draws, and move tabs into windows of their
+  own.
 - Shell API: [SHELL-EXTENSIONS.md](/docs/SHELL-EXTENSIONS.md).
 
 ## Problem
@@ -149,6 +150,9 @@ config and the Settings app:
       "jinjaccalgkegednnccohejagnlnfdag": {
         "user_scripts": true,
         "site_access": "on_click"
+      },
+      "nngceckbapebfimnlniiiahkandclblb": {
+        "commands": { "lock_vault": "Ctrl+Shift+K", "_execute_action": "" }
       }
     }
   }
@@ -160,6 +164,7 @@ config and the Settings app:
 | `file_access` | `util::SetAllowFileAccess` | off |
 | `user_scripts` | `UserScriptManager::SetUserScriptPrefEnabled` | off |
 | `site_access` | `ScriptingPermissionsModifier`: `"all_sites"` grants every host it asks for, `"on_click"` withholds them, a list grants `*://host/*` for each | `"all_sites"` |
+| `commands` | `CommandService::UpdateKeybindingPrefs` for each command named, `""` for none | the manifest's `suggested_key`, if no other command holds it |
 
 - Private windows are not a setting: a private browser profile's extension
   switches say what runs in its pages (below). The config refuses `private`,
@@ -175,10 +180,24 @@ config and the Settings app:
 - A Web Store id is still pending when the config arrives, so its settings are
   applied once it installs (`InstallWatch`).
 - `file_access` reloads the extension, as on chrome://extensions.
+- `commands` spells keys as `extensions.commands` reports them
+  (`ui::Command::AcceleratorToString`). The config refuses keys Chrome cannot
+  bind (`is_command_keys` in `domicile-config`).
+  - A command keeps its keys from others. `configure_extension` refuses keys
+    another command or the shell (`reserveExtensionKeys`) holds, and says who.
+    The config's are given to a command only if no other holds them: the
+    command is left with none, and the log says who has them.
+  - The config lets go of every key it changes before giving any, so two
+    commands can trade.
+  - A command given keys is no longer global, so they run it in pages.
+  - The engine's `extensions` lists each command with its keys, and `blocked`:
+    keys it was given and who holds them.
+  - Every profile has the shell's profile's keys (`TakeUpKeys`).
 
 Code: `components/domicile/browser/extension_settings.{h,cc}` (parse, write,
 reconcile) and `chrome/browser/domicile/domicile_extension_settings.{h,cc}`
-(read and set in the profile).
+(read and set in the profile), with commands' keys in
+`domicile_extension_keys.{h,cc}`.
 
 ### Private windows
 
@@ -305,7 +324,7 @@ interface DomicileExtension {
   ```
 
   - `extensionCommands` has every extension with commands, with an action or
-    without, each with the keys `CommandService` assigned at install
+    without, each with the keys `CommandService` has for it
     (`CommandsOf` in `domicile_extension_menus.cc`). It is JSON, as a window's
     `menu` is, so it needs no interface per row. `CommandService` keeps Chrome's
     own accelerators from extensions, and a patch lifts that: a desk has none.
@@ -375,8 +394,8 @@ its menu and popup panel in `shells/manganese/bar-modules/tray/src/`.
 
 | Chrome | On a desk |
 |---|---|
-| Tab | A `WebViewGuest` with view type `kTabContents` |
-| Window | One `DomicileWindowController : extensions::WindowController` in `WindowControllerList`. Its tabs are the live guests in creation order. |
+| Tab | A `WebViewGuest` with view type `kTabContents`, except an [Electron app's window](#electron-apps-windows) |
+| Window | One `DomicileWindowController : extensions::WindowController` in `WindowControllerList`. Its tabs are the live tab guests in creation order. Extensions open others (below). |
 | Active tab | The guest that last took the user's focus. The browser's own focus change makes it the active tab, which a press does before the page sees it, so a content script that asks for the active tab on focus gets its own page; its element taking focus does too. An agent's input never does: it gives a page focus of its own and leaves the user's where it is. Extension pages (popup windows, action popups) never become the active tab. |
 
 Patch 0056 attaches helpers to every tab guest on creation:
@@ -389,6 +408,24 @@ Patch 0056 attaches helpers to every tab guest on creation:
 - `HistoryTabHelper` and the favicon driver: visits for `chrome.history`. See
   [HISTORY.md](/docs/HISTORY.md).
 
+#### Electron apps' windows
+
+No extension sees or reaches an Electron app's window, as no Chrome extension
+does on Electron:
+
+- Its pages get no `SessionTabHelper`, `extensions::TabHelper` or
+  `WebNavigationTabObserver`, and join no desk
+  (`AttachElectronTabHelpers`). So they are in no `chrome.tabs`,
+  `chrome.scripting`, `chrome.webNavigation` or `chrome.debugger` answer, and
+  their menus and keys run no extension.
+- `webRequest` and `declarativeNetRequest` skip their frames' requests
+  (patch 0385).
+- Content scripts don't run in any `<webview partition>`; see
+  [Key decisions](#key-decisions).
+- An app's DevTools windows are browser windows, so those are tabs.
+- App modules' windows are tabs. An extension can't script or debug one, since
+  its page is on `domicile:`.
+
 The browser gets no focus notification for an inner `WebContents`, so the
 element reports it (`WebViewGuest.Focused`).
 
@@ -400,7 +437,7 @@ call to each of these, declared in
 |---|---|
 | `ExtensionTabUtil::GetTabById` | the guest, the desk's controller, its index |
 | `ExtensionTabUtil::CreateTabObject` | its index and `active` |
-| `ExtensionTabUtil::ForEachTab` | every guest too |
+| `ExtensionTabUtil::ForEachTab` | every tab guest too |
 | `ChromeExtensionFunctionDetails::GetCurrentWindowController` | the last focused desk the extension may see, since the shell's own window is not a desk window (patch 0206) |
 | `SendExecuteMimeTypeHandlerEvent` (patch 0154) | no tab id for a stream outside a guest, so the PDF viewer in the shell asks `chrome.tabs` nothing |
 
@@ -417,25 +454,27 @@ Mutations:
 
 | Call | Handled by |
 |---|---|
-| `tabs.create({url})` | The browser opens a browser window (`domicile_browser_windows.h`) in the profile's own storage, never the active tab's partition, which is an app's when an app has the focus. Resolves with the next new tab. |
+| `tabs.create({url})` | The browser opens a browser window (`domicile_browser_windows.h`) in the profile's own storage, never the active tab's partition, which is an app's when an app has the focus. Resolves with the next new tab. With no tab open, an Electron app's window makes the request, and with none of those either it fails. |
 | `tabs.update(id, {url})`, `{muted}` | The guest |
 | `tabs.update(id, {active: true})`, `windows.update(id, {focused: true})` | The shell, as `domicile-focus-request` on that element |
 | `tabs.remove(id)` | The browser closes that browser window. A shell's own `<webview src>` gets `domicile-close`. Resolves once every tab is gone, as in Chrome, so a `tabs.query` after it no longer lists them. |
 | `windows.get`, `getCurrent`, `getLastFocused`, `getAll` | The desk |
 | `windows.create({type: "popup", url})` | A popup window (below) |
-| `windows.remove(id)` | A popup window's tab, as `tabs.remove`. Refused for the desk window. |
+| `windows.create({tabId})` | The tab moves into a window of its own (below) |
+| `tabs.move(ids, {windowId, index})` | The tabs move to that window (below). Refused when it would reorder a window's tabs. |
+| `windows.remove(id)` | The tabs of a window an extension opened, as `tabs.remove`. Refused for the desk window. |
 | `tabs.setZoom`, `getZoom` | The guest: `WebViewGuest::ZoomTo`, per site via `HostZoomMap`, or per tab in its zoom mode. The element gets `domicile-zoom-change`. `0` is the default. Values outside Blink's browser range are refused, and so is any zoom in `disabled` mode. |
 | `tabs.getZoomSettings`, `setZoomSettings` | The guest's zoom mode, kept by Chrome's `ZoomController` as for a Chrome tab. `manual` keeps the page at the default zoom and reports the factor; the PDF viewer zooms its own pages this way. Manual and per-tab modes end when the page navigates away. |
 | `action.openPopup()` | The shell's tray (above) |
 | `sidePanel.open()`, `sidePanel.close()` | A popup window showing the side panel (above) |
-| `tabs.group`, `ungroup`; `tabGroups.get`, `query`, `update` | The desk's window (below) |
+| `tabs.group`, `ungroup`; `tabGroups.get`, `query`, `update` | The tab's window (below) |
 | `debugger.attach({tabId})` and its commands | The guest, as a Chrome tab (below) |
-| `tabs.move`, `discard`, `duplicate`, `createSplit`, `unsplit`, `detectLanguage`; `tabGroups.move`; `tabs.update`'s `pinned`, `openerTabId`, `autoDiscardable`; `windows.update` bounds and state; any `windows.create` other than a `popup` with one `url` | Error: `not supported on a Domicile desk` |
+| `tabs.discard`, `duplicate`, `createSplit`, `unsplit`, `detectLanguage`; `tabGroups.move`; `tabs.update`'s `pinned`, `openerTabId`, `autoDiscardable`; `windows.update` bounds and state; any `windows.create` other than a `popup` with one `url` or a `normal` window for a `tabId` | Error: `not supported on a Domicile desk` |
 
 ### Tab groups
 
 Claude in Chrome keeps its tabs in a group: `tabs.group`, then
-`tabs.query({groupId})` to find them again. The desk's window keeps groups as
+`tabs.query({groupId})` to find them again. A window keeps groups as
 Chrome's tab strip does (`DeskTabGroups` in
 `//components/domicile:desk_tabs`):
 
@@ -445,11 +484,12 @@ Chrome's tab strip does (`DeskTabGroups` in
   groups use.
 - Ids are unique across desks, from 1: Chrome's are never 0, and Claude in
   Chrome takes a 0 from `tabs.group` as a failure.
-- Only the desk's own window has groups, as Chrome groups only normal
-  windows' tabs. Grouping a popup window's tab fails as in Chrome.
+- Only normal windows have groups, as in Chrome. Grouping a popup window's
+  tab fails as in Chrome.
 - `tabs.group` groups tabs of one window. Chrome would move the others into
-  it; a desk moves no tab between windows, so that fails with `not supported
-  on a Domicile desk`.
+  it; a desk answers `not supported on a Domicile desk`. An extension moves
+  them with `tabs.move` first.
+- A tab that moves to another window leaves its group, as in Chrome.
 - `Tab.groupId` comes from the `CreateTabObject` hook. The desk fires
   `tabGroups.onCreated`, `onUpdated`, `onRemoved` and `tabs.onUpdated`'s
   `groupId`.
@@ -518,6 +558,40 @@ and closes it with `windows.remove`. A popup window is a second
 The desk window reports `left: 0, top: 0`. Bitwarden positions its popup
 relative to the source window and passes `NaN` without them.
 
+### Moving tabs between windows
+
+Vimium's `W` and Detach Tab call `windows.create({tabId})`. Tab managers call
+`tabs.move(ids, {windowId, index: -1})`. The window that makes is another
+`DomicileWindowController`, of type `normal`, owned by the desk's controller:
+
+1. `windows.create` makes the empty window and fires `windows.onCreated`
+   (`OpenWindow`).
+2. The tab leaves its window and joins the other, and `tabs.onDetached` and
+   `tabs.onAttached` fire (`DomicileWindowController::MoveTab`). Its guest and
+   its page stay as they are.
+3. A window left with no tabs closes and fires `windows.onRemoved`. The desk's
+   own window never closes.
+4. The shell gets the tab in `browserwindowschanged` with `extensionWindow`,
+   the window's id, or `null` in the desk's own window (`ListMovedBrowserWindow`),
+   and draws it where it likes. Manganese gathers a window's tabs in one tab
+   group.
+
+- **The engine keeps which window a tab is in.** A user who drags the tab
+  between a shell's groups changes nothing in `chrome.windows`.
+- **Order is the shell's.** A window's tabs are in creation order, or the order
+  they moved in. A move that keeps that order resolves as in Chrome; one that
+  would change it is refused.
+- **New tabs.** One the user opens joins the desk's own window. An extension's
+  `tabs.create` joins the window it names, or the current one.
+- **Focus.** The current window follows a moved tab that had the focus.
+  `windows.create` sends `domicile-focus-request` unless `focused` is `false`.
+- **Bounds and `state: "maximized"`** are the shell's: accepted and not
+  carried. The window reports `normal`. `minimized` and `fullscreen` are
+  refused.
+- **What stays put,** with Chrome's error where it has one: a popup window's
+  tab, DevTools, a tab asked to change profile (private or not), and a shell's
+  own `<webview src>` page.
+
 ## Key decisions
 
 - **Config over a store UI.** Home-manager writes the config, and the Store
@@ -530,18 +604,18 @@ relative to the source window and passes `NaN` without them.
   GUEST SiteInstance*), so content scripts and network rules see the pages the
   user browses.
   A `<webview partition>` page has a guest SiteInstance in its own
-  StoragePartition. Content scripts still run in it, but an extension page
-  opened there gets no extension APIs.
+  StoragePartition. Chrome sends no content scripts to a guest process, and an
+  extension page opened there gets no extension APIs.
 - **One window for all `<webview>`s.** Extensions expect many tabs and one
   active tab per window.
-- **Refuse unsupported calls.** A no-op `tabs.move` that reports success is a
-  bug the extension can't detect.
+- **Refuse unsupported calls.** A `tabs.move` that reports success and leaves
+  the order as it was is a bug the extension can't detect.
 - **Popup windows are real windows.** They have their own id, so
   `windows.remove` closes them and `tabs.query({windowType: "popup"})` finds
   them. The engine owns the window and its page, and the shell draws it.
-- **Only `popup` windows.** A `normal` window is a shell browser window, which
-  `tabs.create` already requests. Size is passed through. Position is the
-  shell's choice, as under Wayland in Chrome.
+- **Only `popup` windows at a `url`.** A `normal` window at one is a shell
+  browser window, which `tabs.create` already requests. Size is passed through.
+  Position is the shell's choice, as under Wayland in Chrome.
 - **Passkeys come from extensions.** The browser draws no WebAuthn UI (patch
   0048), so a password manager extension provides passkeys, by wrapping
   `navigator.credentials` in a content script or via
@@ -557,8 +631,8 @@ relative to the source window and passes `NaN` without them.
 
 ## Not in scope
 
-- Changing a command's keys: a desk has no chrome://extensions/shortcuts. The
-  keys are those Chrome assigned at install.
+- Recording a command's keys by pressing them, and different keys per
+  profile.
 - Global commands: `chrome.commands` says which are, and the browser runs
   a command's keys in pages only. Grab them with `grabShortcut` if
   needed.
@@ -581,4 +655,5 @@ Engine guards in `platform/core/engine/scripts/`:
 - `guard-webview-tabs.sh`
 - `guard-webview-active-tab.sh`
 - `guard-webview-popup-window.sh`
+- `guard-extension-move-tab.sh`
 - `guard-webview-passkey-extension.sh`

@@ -116,6 +116,31 @@
           "required": [
             "type"
           ]
+        },
+        {
+          "description": "How many of its visits the running import has copied.",
+          "type": "object",
+          "properties": {
+            "done": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "total": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "import_progress"
+            }
+          },
+          "required": [
+            "type",
+            "done",
+            "total"
+          ]
         }
       ]
     },
@@ -433,6 +458,45 @@
           ]
         },
         {
+          "description": "The other browsers' profiles whose history can be imported.",
+          "type": "object",
+          "properties": {
+            "sources": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ImportSource"
+              }
+            },
+            "type": {
+              "type": "string",
+              "const": "import_sources"
+            }
+          },
+          "required": [
+            "type",
+            "sources"
+          ]
+        },
+        {
+          "description": "How many visits an import added.",
+          "type": "object",
+          "properties": {
+            "added": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "type": {
+              "type": "string",
+              "const": "imported_history"
+            }
+          },
+          "required": [
+            "type",
+            "added"
+          ]
+        },
+        {
           "type": "object",
           "properties": {
             "type": {
@@ -461,6 +525,19 @@
           "required": [
             "type",
             "sites"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "engine_flags"
+            }
+          },
+          "$ref": "#/$defs/EngineFlags",
+          "required": [
+            "type"
           ]
         },
         {
@@ -1030,6 +1107,46 @@
           "properties": {
             "type": {
               "type": "string",
+              "const": "import_sources"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "import_history"
+            }
+          },
+          "required": [
+            "type",
+            "source"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "remove_imported_history"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
               "const": "clear_browsing_data"
             }
           },
@@ -1064,6 +1181,55 @@
           "required": [
             "type",
             "host"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "engine_flags"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "set_engine_flag"
+            }
+          },
+          "$ref": "#/$defs/FlagChoice",
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "reset_engine_flags"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "restart_engine"
+            }
+          },
+          "required": [
+            "type"
           ]
         },
         {
@@ -1222,6 +1388,23 @@
         }
       ]
     },
+    "BlockedKeys": {
+      "description": "Keys a command was given that something else holds.",
+      "type": "object",
+      "properties": {
+        "holder": {
+          "description": "Who holds them, such as `Bitwarden: Lock the vault`, or `the desktop`\nfor the shell's own keys.",
+          "type": "string"
+        },
+        "keys": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "keys",
+        "holder"
+      ]
+    },
     "BrowserProfileList": {
       "description": "Every browser profile, and where each listed site opens.",
       "type": "object",
@@ -1363,10 +1546,145 @@
         }
       ]
     },
-    "ExtensionSettings": {
-      "description": "One extension's chrome://extensions settings, in\n[`HostMessage::Extensions`]. Each is left as the user set it when absent.",
+    "EngineFlag": {
+      "description": "One of Chromium's flags.",
       "type": "object",
       "properties": {
+        "chosen": {
+          "description": "The option it is set to, an index into `options`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "description": {
+          "type": "string"
+        },
+        "id": {
+          "description": "Its name in `chrome://flags/#<id>`, such as `overlay-scrollbars`.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "on": {
+          "description": "Whether its feature is on in the running engine. Absent for a flag that\nis a command-line switch.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "options": {
+          "description": "What it can be set to. The first is its default.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "running": {
+          "description": "The option the engine started with, an index into `options`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "running_text": {
+          "description": "The text the engine started with.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "description": "The text of a flag that takes some, such as a list of sites.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unavailable": {
+          "description": "Why it can't be changed. Absent for one that can.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlagUnavailable"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "options",
+        "chosen",
+        "running"
+      ]
+    },
+    "EngineFlags": {
+      "description": "Every flag the engine was built with.",
+      "type": "object",
+      "properties": {
+        "flags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EngineFlag"
+          }
+        },
+        "left_out": {
+          "description": "The engine started without the chosen flags, because it kept failing\nwith them or was told to.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "flags",
+        "left_out"
+      ]
+    },
+    "ExtensionCommand": {
+      "description": "One of an extension's commands and its keys, which `settings.commands`\nchanges.",
+      "type": "object",
+      "properties": {
+        "blocked": {
+          "description": "Keys it was given and cannot have, since something else holds them.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BlockedKeys"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "description": {
+          "description": "What the extension says it does; empty for its action's own.",
+          "type": "string"
+        },
+        "keys": {
+          "description": "The keys that run it, such as `Ctrl+Shift+K`, or empty for none.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "keys"
+      ]
+    },
+    "ExtensionSettings": {
+      "description": "One extension's chrome://extensions settings, in\n[`HostMessage::Extensions`]. Each is left as the user set it when absent,\nas is a command `commands` leaves out.",
+      "type": "object",
+      "properties": {
+        "commands": {
+          "description": "Keys for its commands, by command name, as Chrome spells them, such as\n`\"Ctrl+Shift+K\"`; `\"\"` for none.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "file_access": {
           "description": "Runs on `file://` pages.",
           "type": [
@@ -1393,6 +1711,98 @@
           ]
         }
       }
+    },
+    "FlagChoice": {
+      "description": "The option to set a flag to.",
+      "type": "object",
+      "properties": {
+        "flag": {
+          "description": "The flag's id.",
+          "type": "string"
+        },
+        "option": {
+          "description": "An index into its options.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "text": {
+          "description": "The text of a flag that takes some.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "flag",
+        "option"
+      ]
+    },
+    "FlagReason": {
+      "description": "The kinds of reason a flag can't be changed.",
+      "oneOf": [
+        {
+          "description": "It is for other operating systems.",
+          "type": "string",
+          "const": "platform"
+        },
+        {
+          "description": "It is for a part of Chrome that Domicile doesn't have.",
+          "type": "string",
+          "const": "missing_part"
+        },
+        {
+          "description": "It would weaken a protection.",
+          "type": "string",
+          "const": "protection"
+        },
+        {
+          "description": "Nobody has checked what it does to Domicile yet.",
+          "type": "string",
+          "const": "unchecked"
+        },
+        {
+          "description": "The engine's command line sets it.",
+          "type": "string",
+          "const": "command_line"
+        }
+      ]
+    },
+    "FlagUnavailable": {
+      "description": "Why a flag can't be changed.",
+      "type": "object",
+      "properties": {
+        "detail": {
+          "description": "What it is about: the platforms a flag is for, what a site or an\nextension could do, or the switch that sets the flag. Empty when the\nreason says it all.",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/FlagReason"
+        }
+      },
+      "required": [
+        "reason",
+        "detail"
+      ]
+    },
+    "HiddenElement": {
+      "description": "A part of a site the user hid from a browser window.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "What the user saw it called, such as \"Newsletter\".",
+          "type": "string"
+        },
+        "selector": {
+          "description": "The CSS selector whose matches are hidden.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "selector",
+        "name"
+      ]
     },
     "HistoryItem": {
       "description": "One page in the history.",
@@ -1460,6 +1870,44 @@
         "path",
         "text",
         "writable"
+      ]
+    },
+    "ImportSource": {
+      "description": "A profile whose history can be imported.",
+      "type": "object",
+      "properties": {
+        "account": {
+          "description": "The account signed in to the profile.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "The browser's name, such as `Google Chrome`.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "last_import": {
+          "description": "When it was last imported, in milliseconds since the epoch.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "profile": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "from",
+        "profile",
+        "account",
+        "last_import"
       ]
     },
     "InstalledTheme": {
@@ -1707,6 +2155,14 @@
       "description": "An installed extension with its icon, which a page's sandbox cannot read\nfrom its file.",
       "type": "object",
       "properties": {
+        "commands": {
+          "description": "Its `chrome.commands`, its action's own (`_execute_action`) first.\nAn engine that lists none sends none.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ExtensionCommand"
+          }
+        },
         "description": {
           "type": "string"
         },
@@ -1757,6 +2213,7 @@
         "enabled",
         "options_url",
         "settings",
+        "commands",
         "icon"
       ]
     },
@@ -1859,11 +2316,11 @@
       ]
     },
     "SitePrivacy": {
-      "description": "One site with ad blocking or protections of its own in one browser\nprofile.",
+      "description": "One site with ad blocking, protections or hidden parts of its own in one\nbrowser profile.",
       "type": "object",
       "properties": {
         "block_ads_and_trackers": {
-          "description": "`None` for a site with only protections of its own.",
+          "description": "`None` for a site that keeps its profile's.",
           "anyOf": [
             {
               "$ref": "#/$defs/AdBlocking"
@@ -1872,6 +2329,14 @@
               "type": "null"
             }
           ]
+        },
+        "hidden": {
+          "description": "What the user hid on the site, oldest first.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/HiddenElement"
+          }
         },
         "profile": {
           "description": "The browser profile's id.",
@@ -1906,7 +2371,8 @@
         "profile",
         "site",
         "block_ads_and_trackers",
-        "protections"
+        "protections",
+        "hidden"
       ]
     },
     "SitePrivacyChange": {
@@ -1956,6 +2422,13 @@
             }
           },
           "additionalProperties": false
+        },
+        "show": {
+          "description": "The selectors of the site's hidden parts to show again.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "site": {
           "type": "string"

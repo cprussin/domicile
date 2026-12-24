@@ -20,8 +20,45 @@ TEST(DeskTabsTest, TheActiveTabIsTheOneThatLastHadFocus) {
   tabs.Focus(1);
   EXPECT_EQ(tabs.Active(), 1);
   // Index order is creation order, regardless of focus.
-  EXPECT_EQ(tabs.InCreationOrder(), (std::vector<int>{1, 2, 3}));
+  EXPECT_EQ(tabs.InOrder(), (std::vector<int>{1, 2, 3}));
   EXPECT_EQ(tabs.IndexOf(3), 2);
+}
+
+TEST(DeskTabsTest, ATabMovedInTakesTheIndexItWasGiven) {
+  DeskTabs tabs;
+  tabs.Add(1);
+  tabs.Add(2);
+  tabs.Focus(2);
+  tabs.Insert(3, 0);
+  tabs.Insert(4, 3);
+  EXPECT_EQ(tabs.InOrder(), (std::vector<int>{3, 1, 2, 4}));
+  // It joins behind the tab the user is on, as a new one does.
+  EXPECT_EQ(tabs.Active(), 2);
+}
+
+TEST(DeskTabsTest, AMovedTabGoesWhereChromePutsIt) {
+  std::vector<int> order = {1, 2, 3};
+  // From another window, before the tab at the index.
+  EXPECT_EQ(PlaceDeskTab(order, 4, 1), 1);
+  EXPECT_EQ(order, (std::vector<int>{1, 4, 2, 3}));
+  // -1 and anything past the end are the end.
+  EXPECT_EQ(PlaceDeskTab(order, 5, -1), 4);
+  EXPECT_EQ(PlaceDeskTab(order, 6, 40), 5);
+  EXPECT_EQ(order, (std::vector<int>{1, 4, 2, 3, 5, 6}));
+  // Within the window, the index is the one it ends at.
+  EXPECT_EQ(PlaceDeskTab(order, 1, 2), 2);
+  EXPECT_EQ(order, (std::vector<int>{4, 2, 1, 3, 5, 6}));
+  EXPECT_EQ(PlaceDeskTab(order, 4, -1), 5);
+  EXPECT_EQ(order, (std::vector<int>{2, 1, 3, 5, 6, 4}));
+}
+
+TEST(DeskTabsTest, AMoveThatReordersAWindowsOwnTabsIsTold) {
+  // The shell orders its tabs, so a desk moves tabs in and reorders none.
+  EXPECT_TRUE(KeepsDeskTabOrder({1, 2}, {1, 2}));
+  EXPECT_TRUE(KeepsDeskTabOrder({1, 2}, {3, 1, 4, 2}));
+  EXPECT_TRUE(KeepsDeskTabOrder({}, {3}));
+  EXPECT_FALSE(KeepsDeskTabOrder({1, 2}, {2, 1}));
+  EXPECT_FALSE(KeepsDeskTabOrder({1, 2}, {2, 3, 1}));
 }
 
 TEST(DeskTabsTest, BeforeAnyFocusTheFirstMadeIsActive) {
@@ -46,7 +83,7 @@ TEST(DeskTabsTest, ClosingTheActiveTabActivatesTheOneFocusedBeforeIt) {
   tabs.Focus(3);
   tabs.Remove(3);
   EXPECT_EQ(tabs.Active(), 2);
-  EXPECT_EQ(tabs.InCreationOrder(), (std::vector<int>{1, 2}));
+  EXPECT_EQ(tabs.InOrder(), (std::vector<int>{1, 2}));
   tabs.Remove(2);
   tabs.Remove(1);
   EXPECT_EQ(tabs.Active(), std::nullopt);
@@ -61,19 +98,33 @@ TEST(DeskTabsTest, AnExtensionPageNeverTakesTheActiveTab) {
 
 TEST(DeskTabsTest, WhatADeskDoesNotDoIsRefused) {
   for (const char* refused :
-       {"tabs.move", "tabs.discard", "tabs.duplicate", "tabs.createSplit",
-        "tabs.unsplit", "tabs.detectLanguage", "tabGroups.move"}) {
+       {"tabs.discard", "tabs.duplicate", "tabs.createSplit", "tabs.unsplit",
+        "tabs.detectLanguage", "tabGroups.move"}) {
     EXPECT_TRUE(IsRefusedOnDesk(refused)) << refused;
   }
-  for (const char* answered :
-       {"tabs.query", "tabs.get", "tabs.update", "tabs.create", "tabs.remove",
-        "tabs.reload", "tabs.setZoom", "tabs.getZoom", "tabs.setZoomSettings",
-        "tabs.getZoomSettings", "windows.get", "windows.update",
-        "windows.create", "windows.remove", "tabs.group", "tabs.ungroup",
-        "tabGroups.get", "tabGroups.query", "tabGroups.update"}) {
+  for (const char* answered : {"tabs.move",
+                               "tabs.query",
+                               "tabs.get",
+                               "tabs.update",
+                               "tabs.create",
+                               "tabs.remove",
+                               "tabs.reload",
+                               "tabs.setZoom",
+                               "tabs.getZoom",
+                               "tabs.setZoomSettings",
+                               "tabs.getZoomSettings",
+                               "windows.get",
+                               "windows.update",
+                               "windows.create",
+                               "windows.remove",
+                               "tabs.group",
+                               "tabs.ungroup",
+                               "tabGroups.get",
+                               "tabGroups.query",
+                               "tabGroups.update"}) {
     EXPECT_FALSE(IsRefusedOnDesk(answered)) << answered;
   }
-  EXPECT_EQ(RefusedOnDesk().size(), 7u);
+  EXPECT_EQ(RefusedOnDesk().size(), 6u);
 }
 
 DeskWindowCreate APopup() {
@@ -83,42 +134,78 @@ DeskWindowCreate APopup() {
 TEST(DeskTabsTest, APopupWindowAtOneAddressIsOpened) {
   // Bitwarden's sign-in: windows.create({type: "popup", url, width, height,
   // focused}). The shell handles the size.
-  EXPECT_TRUE(DeskOpensWindow(APopup()));
+  EXPECT_EQ(DeskOpensWindow(APopup()), DeskWindowType::kPopup);
   // Chrome opens the deprecated `panel` as a popup.
   DeskWindowCreate panel = APopup();
   panel.type = "panel";
-  EXPECT_TRUE(DeskOpensWindow(panel));
+  EXPECT_EQ(DeskOpensWindow(panel), DeskWindowType::kPopup);
   DeskWindowCreate normal_state = APopup();
   normal_state.state = "normal";
-  EXPECT_TRUE(DeskOpensWindow(normal_state));
+  EXPECT_EQ(DeskOpensWindow(normal_state), DeskWindowType::kPopup);
 }
 
-TEST(DeskTabsTest, AWindowThatIsNotAPopupAtOneAddressIsRefused) {
-  // tabs.create covers normal windows. The shell cannot create the rest.
-  DeskWindowCreate normal = APopup();
-  normal.type = "normal";
-  EXPECT_FALSE(DeskOpensWindow(normal));
-  DeskWindowCreate untyped = APopup();
-  untyped.type = "";
-  EXPECT_FALSE(DeskOpensWindow(untyped));
+TEST(DeskTabsTest, APopupWindowTheShellCannotMakeIsRefused) {
   DeskWindowCreate nowhere = APopup();
   nowhere.urls = 0;
-  EXPECT_FALSE(DeskOpensWindow(nowhere));
+  EXPECT_EQ(DeskOpensWindow(nowhere), std::nullopt);
   DeskWindowCreate two = APopup();
   two.urls = 2;
-  EXPECT_FALSE(DeskOpensWindow(two));
+  EXPECT_EQ(DeskOpensWindow(two), std::nullopt);
+  // Chrome moves tabs only into normal windows.
   DeskWindowCreate moved = APopup();
   moved.tab_id = true;
-  EXPECT_FALSE(DeskOpensWindow(moved));
+  EXPECT_EQ(DeskOpensWindow(moved), std::nullopt);
+  moved.urls = 0;
+  EXPECT_EQ(DeskOpensWindow(moved), std::nullopt);
   DeskWindowCreate incognito = APopup();
   incognito.incognito = true;
-  EXPECT_FALSE(DeskOpensWindow(incognito));
+  EXPECT_EQ(DeskOpensWindow(incognito), std::nullopt);
   DeskWindowCreate opened = APopup();
   opened.set_self_as_opener = true;
-  EXPECT_FALSE(DeskOpensWindow(opened));
+  EXPECT_EQ(DeskOpensWindow(opened), std::nullopt);
   DeskWindowCreate maximized = APopup();
   maximized.state = "maximized";
-  EXPECT_FALSE(DeskOpensWindow(maximized));
+  EXPECT_EQ(DeskOpensWindow(maximized), std::nullopt);
+}
+
+TEST(DeskTabsTest, ANormalWindowIsOpenedForATab) {
+  // Vimium's `W`: windows.create({tabId, incognito}).
+  const DeskWindowCreate moved{.tab_id = true};
+  EXPECT_EQ(DeskOpensWindow(moved), DeskWindowType::kNormal);
+  DeskWindowCreate normal = moved;
+  normal.type = "normal";
+  EXPECT_EQ(DeskOpensWindow(normal), DeskWindowType::kNormal);
+  // The tab's own privacy decides this one: see DeskWindowsCreateFunction.
+  DeskWindowCreate incognito = moved;
+  incognito.incognito = true;
+  EXPECT_EQ(DeskOpensWindow(incognito), DeskWindowType::kNormal);
+  // Detach Tab's: windows.create({tabId, state: "maximized"}). The shell
+  // sizes the window, as it does for bounds.
+  DeskWindowCreate maximized = moved;
+  maximized.state = "maximized";
+  EXPECT_EQ(DeskOpensWindow(maximized), DeskWindowType::kNormal);
+}
+
+TEST(DeskTabsTest, ANormalWindowTheShellCannotMakeIsRefused) {
+  // tabs.create covers a normal window at an address.
+  DeskWindowCreate addressed = APopup();
+  addressed.type = "normal";
+  EXPECT_EQ(DeskOpensWindow(addressed), std::nullopt);
+  addressed.type = "";
+  EXPECT_EQ(DeskOpensWindow(addressed), std::nullopt);
+  EXPECT_EQ(DeskOpensWindow(DeskWindowCreate()), std::nullopt);
+  const DeskWindowCreate moved{.tab_id = true};
+  DeskWindowCreate also_addressed = moved;
+  also_addressed.urls = 1;
+  EXPECT_EQ(DeskOpensWindow(also_addressed), std::nullopt);
+  DeskWindowCreate opened = moved;
+  opened.set_self_as_opener = true;
+  EXPECT_EQ(DeskOpensWindow(opened), std::nullopt);
+  for (const char* state : {"minimized", "fullscreen", "locked-fullscreen"}) {
+    DeskWindowCreate placed = moved;
+    placed.state = state;
+    EXPECT_EQ(DeskOpensWindow(placed), std::nullopt) << state;
+  }
 }
 
 TEST(DeskTabsTest, ZeroZoomsToTheDefaultAndOutOfRangeIsRefused) {

@@ -6,8 +6,6 @@ import { useCallback, useMemo, useSyncExternalStore } from "react";
 /** The message box an Electron app window shows, and how to answer it. */
 export type AppMessageBoxRequest = {
   box: MessageBox;
-  /** The box as listed, which names it apart from the app's next one. */
-  key: string;
   answer: (button: number, checked: boolean) => void;
 };
 
@@ -31,17 +29,17 @@ export const useAppMessageBox = (
     () =>
       domicile.browser.windows?.find(({ id }) => id === engineId)?.messageBox,
   );
-  return useMemo(
-    () =>
-      listed === undefined
-        ? undefined
-        : {
-            answer: (button, checked) => {
-              domicile.browser.answerMessageBox(engineId, button, checked);
-            },
-            box: messageBox(listed),
-            key: listed,
-          },
-    [domicile, engineId, listed],
-  );
+  return useMemo(() => {
+    if (listed === undefined) {
+      return undefined;
+    } else {
+      const box = messageBox(listed);
+      return {
+        answer: (button, checked) => {
+          domicile.browser.answerMessageBox(engineId, button, checked, box.id);
+        },
+        box,
+      };
+    }
+  }, [domicile, engineId, listed]);
 };

@@ -4,23 +4,32 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use domicile_config::AdBlocking;
-use domicile_control::extensions::{
-    ExtensionSettings, InstalledExtension, SiteAccess, SiteAccessMode,
+use domicile_control::engine_flags::{
+    EngineFlag, EngineFlags, FlagChoice, FlagReason, FlagUnavailable,
 };
-use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
+use domicile_control::extensions::{
+    BlockedKeys, ExtensionCommand, ExtensionSettings, InstalledExtension, SiteAccess,
+    SiteAccessMode,
+};
+use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
 use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
+use domicile_control::shell_origin::ShellOrigin;
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
-use domicile_control::site_privacy::{SitePrivacy, SitePrivacyChange, SiteProtection};
+use domicile_control::site_privacy::{
+    HiddenElement, SitePrivacy, SitePrivacyChange, SiteProtection,
+};
 use domicile_control::AppReuse;
 use domicile_launch::command::{
     browser_profiles_line, browser_windows_line, clear_browsing_data_line, clear_site_data_line,
-    config_extensions_line, configure_extension_line, delete_history_line, devtools_line,
-    disable_while_typing_line, extensions_line, history_line, load_shell_line, load_unpacked_line,
-    media_devices_line, open_app_line, open_devtools_line, open_url_line, pin_browser_site_line,
-    private_areas_line, reply, run_app_line, set_extension_enabled_line, set_log_levels_line,
-    set_media_device_line, set_site_permission_line, set_site_privacy_line, site_data_line,
-    site_permissions_line, site_privacy_line, uninstall_extension_line, visits_line, Reply,
+    config_extensions_line, configure_extension_line, debug_pipe_line, delete_history_line,
+    devtools_line, disable_while_typing_line, engine_flags_line, extensions_line, history_line,
+    import_visits_line, load_shell_line, load_unpacked_line, media_devices_line, open_app_line,
+    open_devtools_line, open_url_line, pin_browser_site_line, private_areas_line,
+    remove_imported_visits_line, reply, reset_engine_flags_line, run_app_line,
+    set_engine_flag_line, set_extension_enabled_line, set_log_levels_line, set_media_device_line,
+    set_site_permission_line, set_site_privacy_line, site_data_line, site_permissions_line,
+    site_privacy_line, uninstall_extension_line, visits_line, Reply,
 };
 use domicile_launch::shell_path::{Shell, ShellFiles};
 
@@ -32,6 +41,7 @@ fn a_load_shell_names_the_version_it_is_written_in() {
     assert_eq!(
         load_shell_line(&Shell {
             files: ShellFiles::Directory,
+            origins: Vec::new(),
             module: PathBuf::from("shell.js"),
             root: PathBuf::from("/x/dist"),
         }),
@@ -45,11 +55,28 @@ fn a_load_shell_from_a_dev_server_says_so() {
     assert_eq!(
         load_shell_line(&Shell {
             files: ShellFiles::DevServer,
+            origins: Vec::new(),
             module: PathBuf::from("domicile-dev-shell.js"),
             root: PathBuf::from("/run/dev.sock"),
         }),
         "{\"type\":\"load_shell\",\"version\":1,\"root\":\"/run/dev.sock\",\
          \"module\":\"domicile-dev-shell.js\",\"dev_server\":true}\n"
+    );
+}
+
+#[test]
+fn a_load_shell_names_the_origins_it_may_load_from() {
+    assert_eq!(
+        load_shell_line(&Shell {
+            files: ShellFiles::Directory,
+            origins: vec![
+                ShellOrigin::try_from("https://api.example.com".to_string()).expect("an origin")
+            ],
+            module: PathBuf::from("shell.js"),
+            root: PathBuf::from("/x/dist"),
+        }),
+        "{\"type\":\"load_shell\",\"version\":1,\"root\":\"/x/dist\",\
+         \"module\":\"shell.js\",\"origins\":[\"https://api.example.com\"]}\n"
     );
 }
 
@@ -187,6 +214,7 @@ fn a_sites_ad_blocking_is_set_by_profile_and_site() {
             site: "nytimes.com".to_string(),
             block_ads_and_trackers: Some(Some(AdBlocking::Strict)),
             protections: BTreeMap::new(),
+            show: Vec::new(),
         }),
         "{\"type\":\"set_site_privacy\",\"version\":1,\"profile\":\"work\",\"site\":\"nytimes.com\",\"block_ads_and_trackers\":\"strict\"}\n"
     );
@@ -201,6 +229,7 @@ fn a_sites_ad_blocking_goes_back_to_the_profiles_with_null() {
             site: "nytimes.com".to_string(),
             block_ads_and_trackers: Some(None),
             protections: BTreeMap::new(),
+            show: Vec::new(),
         }),
         "{\"type\":\"set_site_privacy\",\"version\":1,\"profile\":\"work\",\"site\":\"nytimes.com\",\"block_ads_and_trackers\":null}\n"
     );
@@ -217,15 +246,30 @@ fn a_sites_protections_are_set_by_name_leaving_its_ad_blocking() {
                 (SiteProtection::HideDeviceDetails, Some(false)),
                 (SiteProtection::RemoveTrackingFromLinks, None),
             ]),
+            show: Vec::new(),
         }),
         "{\"type\":\"set_site_privacy\",\"version\":1,\"profile\":\"work\",\"site\":\"zoom.us\",\"protections\":{\"hide_device_details\":false,\"remove_tracking_from_links\":null}}\n"
     );
 }
 
 #[test]
+fn a_part_of_a_site_the_user_hid_is_shown_again_by_its_selector() {
+    assert_eq!(
+        set_site_privacy_line(&SitePrivacyChange {
+            profile: "work".to_string(),
+            site: "harborpost.example".to_string(),
+            block_ads_and_trackers: None,
+            protections: BTreeMap::new(),
+            show: vec![".promo".to_string()],
+        }),
+        "{\"type\":\"set_site_privacy\",\"version\":1,\"profile\":\"work\",\"site\":\"harborpost.example\",\"show\":[\".promo\"]}\n"
+    );
+}
+
+#[test]
 fn the_sites_ad_blocking_is_read_from_the_engines_answer() {
     assert_eq!(
-        reply("{\"type\":\"site_privacy\",\"sites\":[{\"profile\":\"work\",\"site\":\"nytimes.com\",\"block_ads_and_trackers\":\"off\",\"protections\":{}},{\"profile\":\"work\",\"site\":\"zoom.us\",\"block_ads_and_trackers\":null,\"protections\":{\"hide_device_details\":false}}]}")
+        reply("{\"type\":\"site_privacy\",\"sites\":[{\"profile\":\"work\",\"site\":\"nytimes.com\",\"block_ads_and_trackers\":\"off\",\"protections\":{}},{\"profile\":\"work\",\"site\":\"zoom.us\",\"block_ads_and_trackers\":null,\"protections\":{\"hide_device_details\":false}},{\"profile\":\"work\",\"site\":\"harborpost.example\",\"protections\":{},\"hidden\":[{\"selector\":\".promo\",\"name\":\"Newsletter\"}]}]}")
             .expect("a reply"),
         Reply::SitePrivacy {
             sites: vec![
@@ -234,12 +278,24 @@ fn the_sites_ad_blocking_is_read_from_the_engines_answer() {
                     site: "nytimes.com".to_string(),
                     block_ads_and_trackers: Some(AdBlocking::Off),
                     protections: BTreeMap::new(),
+                    hidden: Vec::new(),
                 },
                 SitePrivacy {
                     profile: "work".to_string(),
                     site: "zoom.us".to_string(),
                     block_ads_and_trackers: None,
                     protections: BTreeMap::from([(SiteProtection::HideDeviceDetails, false)]),
+                    hidden: Vec::new(),
+                },
+                SitePrivacy {
+                    profile: "work".to_string(),
+                    site: "harborpost.example".to_string(),
+                    block_ads_and_trackers: None,
+                    protections: BTreeMap::new(),
+                    hidden: vec![HiddenElement {
+                        selector: ".promo".to_string(),
+                        name: "Newsletter".to_string(),
+                    }],
                 },
             ]
         }
@@ -346,7 +402,7 @@ fn an_engine_lists_every_installed_extension_and_its_options_page() {
     assert_eq!(
         reply(
             "{\"type\":\"extensions\",\"extensions\":[\
-             {\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"name\":\"Dark Reader\",\"description\":\"Dark mode\",\"version\":\"4.9\",\"enabled\":true,\"options_url\":\"chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html\",\"settings\":{\"file_access\":true,\"site_access\":[\"github.com\"]},\"icon_path\":\"/ext/dark/128.png\"},\
+             {\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"name\":\"Dark Reader\",\"description\":\"Dark mode\",\"version\":\"4.9\",\"enabled\":true,\"options_url\":\"chrome-extension://abcdefghijklmnopabcdefghijklmnop/options.html\",\"settings\":{\"file_access\":true,\"site_access\":[\"github.com\"]},\"icon_path\":\"/ext/dark/128.png\",\"commands\":[{\"name\":\"lock_vault\",\"description\":\"Lock the vault\",\"keys\":\"Ctrl+Shift+L\",\"blocked\":{\"keys\":\"Ctrl+Shift+K\",\"holder\":\"the desktop\"}}]},\
              {\"id\":\"bcdefghijklmnopabcdefghijklmnopa\",\"name\":\"Tabs\",\"description\":\"\",\"version\":\"1.0\",\"enabled\":false,\"settings\":{}}]}"
         )
         .unwrap(),
@@ -368,6 +424,15 @@ fn an_engine_lists_every_installed_extension_and_its_options_page() {
                         ..ExtensionSettings::default()
                     },
                     icon_path: Some("/ext/dark/128.png".to_string()),
+                    commands: vec![ExtensionCommand {
+                        name: "lock_vault".to_string(),
+                        description: "Lock the vault".to_string(),
+                        keys: "Ctrl+Shift+L".to_string(),
+                        blocked: Some(BlockedKeys {
+                            keys: "Ctrl+Shift+K".to_string(),
+                            holder: "the desktop".to_string(),
+                        }),
+                    }],
                 },
                 InstalledExtension {
                     id: "bcdefghijklmnopabcdefghijklmnopa".to_string(),
@@ -378,6 +443,7 @@ fn an_engine_lists_every_installed_extension_and_its_options_page() {
                     options_url: None,
                     settings: ExtensionSettings::default(),
                     icon_path: None,
+                    commands: vec![],
                 },
             ]
         }
@@ -396,6 +462,24 @@ fn an_extension_s_settings_are_changed_by_id_naming_only_those_that_change() {
             }
         ),
         "{\"type\":\"configure_extension\",\"version\":1,\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"settings\":{\"file_access\":true,\"site_access\":\"on_click\"}}\n"
+    );
+}
+
+#[test]
+fn an_extension_s_command_keys_are_changed_by_command_name() {
+    assert_eq!(
+        configure_extension_line(
+            "abcdefghijklmnopabcdefghijklmnop",
+            &ExtensionSettings {
+                commands: [
+                    ("_execute_action".to_string(), "Ctrl+Shift+Y".to_string()),
+                    ("lock_vault".to_string(), String::new()),
+                ]
+                .into(),
+                ..ExtensionSettings::default()
+            }
+        ),
+        "{\"type\":\"configure_extension\",\"version\":1,\"id\":\"abcdefghijklmnopabcdefghijklmnop\",\"settings\":{\"commands\":{\"_execute_action\":\"Ctrl+Shift+Y\",\"lock_vault\":\"\"}}}\n"
     );
 }
 
@@ -524,6 +608,32 @@ fn visits_are_deleted_by_their_times() {
 }
 
 #[test]
+fn imported_visits_say_when_they_were_and_whether_they_were_typed() {
+    assert_eq!(
+        import_visits_line(&[ImportedVisit {
+            url: "https://a.example/".into(),
+            title: "A".into(),
+            time: 1_700_000_000_123.5,
+            typed: true,
+        }]),
+        "{\"type\":\"import_visits\",\"version\":1,\"visits\":[{\"url\":\"https://a.example/\",\
+         \"title\":\"A\",\"time\":1700000000123.5,\"typed\":true}]}\n"
+    );
+    assert_eq!(
+        reply("{\"type\":\"imported_visits\",\"added\":3}").unwrap(),
+        Reply::ImportedVisits { added: 3 }
+    );
+}
+
+#[test]
+fn imported_visits_are_removed_all_at_once() {
+    assert_eq!(
+        remove_imported_visits_line(),
+        "{\"type\":\"remove_imported_visits\",\"version\":1}\n"
+    );
+}
+
+#[test]
 fn browsing_data_is_cleared_since_a_time_and_for_every_origin_unless_some_are_named() {
     let since = BrowsingData {
         since: 1_700_000_000_123.5,
@@ -627,6 +737,24 @@ fn devtools_sends_a_method_to_a_browser_window() {
 }
 
 #[test]
+fn debug_pipe_names_the_agent_and_the_shell_only_when_asked_for() {
+    // `shell` is left out unless the script asked for the shell's page, so a
+    // script that did not can't be given it by a changed default.
+    assert_eq!(
+        debug_pipe_line(3, false),
+        "{\"type\":\"debug_pipe\",\"version\":1,\"agent\":\"agent-3\"}\n"
+    );
+    assert_eq!(
+        debug_pipe_line(3, true),
+        "{\"type\":\"debug_pipe\",\"version\":1,\"agent\":\"agent-3\",\"shell\":true}\n"
+    );
+    assert_eq!(
+        reply("{\"type\":\"debug_pipe\"}").unwrap(),
+        Reply::DebugPipe
+    );
+}
+
+#[test]
 fn open_devtools_names_the_page_to_inspect() {
     assert_eq!(
         open_devtools_line("shell"),
@@ -639,5 +767,62 @@ fn private_areas_names_the_version_it_is_written_in() {
     assert_eq!(
         private_areas_line(),
         "{\"type\":\"private_areas\",\"version\":1}\n"
+    );
+}
+
+#[test]
+fn chromium_s_flags_are_listed() {
+    assert_eq!(
+        engine_flags_line(),
+        "{\"type\":\"engine_flags\",\"version\":1}\n"
+    );
+    assert_eq!(
+        reply(
+            "{\"type\":\"engine_flags\",\"left_out\":true,\"flags\":[{\"id\":\"a\",\"name\":\"A\",\
+             \"description\":\"\",\"options\":[\"Default\",\"Enabled\"],\"chosen\":1,\"running\":0,\
+             \"unavailable\":{\"reason\":\"missing_part\",\"detail\":\"\"}}]}"
+        )
+        .expect("the engine answered"),
+        Reply::EngineFlags(EngineFlags {
+            left_out: true,
+            flags: vec![EngineFlag {
+                id: "a".to_string(),
+                name: "A".to_string(),
+                description: String::new(),
+                options: vec!["Default".to_string(), "Enabled".to_string()],
+                chosen: 1,
+                running: 0,
+                on: None,
+                text: None,
+                running_text: None,
+                unavailable: Some(FlagUnavailable {
+                    reason: FlagReason::MissingPart,
+                    detail: String::new(),
+                }),
+            }],
+        })
+    );
+}
+
+#[test]
+fn a_flag_is_set_by_its_option_and_text() {
+    let mut choice = FlagChoice {
+        flag: "isolate-origins".to_string(),
+        option: 1,
+        text: None,
+    };
+    assert_eq!(
+        set_engine_flag_line(&choice),
+        "{\"type\":\"set_engine_flag\",\"version\":1,\"flag\":\"isolate-origins\",\"option\":1}\n"
+    );
+    choice.text = Some("https://a.example".to_string());
+    assert_eq!(
+        set_engine_flag_line(&choice),
+        "{\"type\":\"set_engine_flag\",\"version\":1,\"flag\":\"isolate-origins\",\"option\":1,\
+         \"text\":\"https://a.example\"}\n"
+    );
+    assert_eq!(
+        reset_engine_flags_line(),
+        "{\"type\":\"reset_engine_flags\",\"version\":1}\n"
     );
 }

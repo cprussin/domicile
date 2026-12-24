@@ -45,7 +45,10 @@ export type Player = {
   title: string;
   artists: string[];
   album: string;
-  /** The cover's address, for a track that has one. */
+  /**
+   * The cover's address, for a track that has one. A shell draws one on the
+   * web only from an origin it names in its `package.json`.
+   */
   art: string | undefined;
   /** The track's object path, which `SetPosition` names. */
   track: string | undefined;

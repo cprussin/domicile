@@ -67,63 +67,51 @@ class FakeServiceWorkerWatch final : public ElectronServiceWorkerWatch {
 // A desk that numbers its windows from 10 and writes down each call.
 class FakeDesk final : public ElectronDesk {
  public:
-  std::optional<std::string> Adopt(std::unique_ptr<ElectronHeldPage> page,
-                                   const std::string& app_id,
-                                   const std::string& preload,
-                                   const std::vector<std::string>& arguments,
-                                   const std::optional<ElectronNode>& node,
-                                   ElectronPageCalls page_calls,
-                                   base::WeakPtr<ElectronSession> session,
-                                   const std::string& title,
-                                   bool hidden,
-                                   const std::string& user_agent) override {
+  std::optional<std::string> Adopt(std::unique_ptr<ElectronHeldPage> held_page,
+                                   ElectronWindowPage page) override {
     if (!has_shell) {
       return std::nullopt;
     }
     calls.push_back(
-        "adopt " + static_cast<FakeHeldPage&>(*page).name() + " as " + app_id +
-        (preload.empty() ? "" : " with " + preload) +
-        (title.empty() ? "" : " titled " + title) + (hidden ? " hidden" : "") +
-        (user_agent.empty() ? "" : " as agent " + user_agent));
-    adopted.push_back(std::move(page));
+        "adopt " + static_cast<FakeHeldPage&>(*held_page).name() + " as " +
+        page.app_id + (page.preload.empty() ? "" : " with " + page.preload) +
+        (page.title.empty() ? "" : " titled " + page.title) +
+        (page.hidden ? " hidden" : "") +
+        (page.user_agent.empty() ? "" : " as agent " + page.user_agent) +
+        (page.web_security ? "" : " without web security"));
+    adopted.push_back(std::move(held_page));
     const std::string id = base::NumberToString(next_id++);
-    pages.emplace(id, std::move(page_calls));
-    sessions.emplace(id, std::move(session));
+    pages.emplace(id, std::move(page.calls));
+    sessions.emplace(id, std::move(page.session));
     return id;
   }
   std::optional<std::string> Open(const GURL& url,
                                   const std::optional<ElectronHistory>& history,
-                                  const std::string& app_id,
                                   const WebViewPartition& partition,
-                                  const std::string& preload,
-                                  const std::vector<std::string>& arguments,
-                                  const std::optional<ElectronNode>& node,
-                                  ElectronPageCalls page_calls,
-                                  base::WeakPtr<ElectronSession> session,
                                   bool view,
-                                  const std::string& title,
-                                  bool hidden,
-                                  const std::string& user_agent) override {
+                                  ElectronWindowPage page) override {
     if (!has_shell) {
       return std::nullopt;
     }
     calls.push_back(
         std::string(view ? "open view " : "open ") + url.spec() + " as " +
-        app_id + (preload.empty() ? "" : " with " + preload) +
-        (arguments.empty()
+        page.app_id + (page.preload.empty() ? "" : " with " + page.preload) +
+        (page.arguments.empty()
              ? ""
-             : " with arguments " + base::JoinString(arguments, " ")) +
-        (node.has_value() ? " with node" : "") +
-        (title.empty() ? "" : " titled " + title) + (hidden ? " hidden" : "") +
+             : " with arguments " + base::JoinString(page.arguments, " ")) +
+        (page.node.has_value() ? " with node" : "") +
+        (page.title.empty() ? "" : " titled " + page.title) +
+        (page.hidden ? " hidden" : "") +
         (history.has_value()
              ? " restoring " + base::NumberToString(history->entries.size()) +
                    " entries at " + base::NumberToString(history->index)
              : "") +
-        (user_agent.empty() ? "" : " as agent " + user_agent));
+        (page.user_agent.empty() ? "" : " as agent " + page.user_agent) +
+        (page.web_security ? "" : " without web security"));
     const std::string id = base::NumberToString(next_id++);
-    pages.emplace(id, std::move(page_calls));
+    pages.emplace(id, std::move(page.calls));
     partitions.emplace(id, partition);
-    sessions.emplace(id, std::move(session));
+    sessions.emplace(id, std::move(page.session));
     return id;
   }
   void Load(const std::string& id, const GURL& url) override {
@@ -666,7 +654,7 @@ TEST_F(ElectronAppTest, AWindowsNodeReachesTheDesk) {
   Hello();
 
   app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/",)"
-             R"("node":{"preload":"/a/preload.js"}})");
+             R"("node":{"preloads":["/a/preload.js"]}})");
 
   EXPECT_EQ(desk_.calls,
             Lines{"open https://a.test/ as com.anthropic.Claude with node"});
@@ -1358,6 +1346,44 @@ TEST_F(ElectronAppTest, AnInvokeFromAClosedWindowFails) {
   EXPECT_TRUE(sent_.empty());
 }
 
+TEST_F(ElectronAppTest, APageThatGoesFailsItsInvokesAndNoOthers) {
+  Hello();
+  app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/"})");
+  app_->Take(R"({"type":"open_window","window":3,"url":"https://a.test/"})");
+  Answer going;
+  Answer staying;
+  desk_.pages.at("10").invoked.Run("get", base::ListValue(), Into(going));
+  desk_.pages.at("11").invoked.Run("get", base::ListValue(), Into(staying));
+  sent_.clear();
+
+  desk_.pages.at("10").gone.Run();
+
+  EXPECT_EQ(going, base::unexpected("the page is gone"));
+  EXPECT_FALSE(staying.has_value());
+
+  // The app's handlers settle late: electron-host exits on a refusal.
+  app_->Take(R"({"type":"ipc_reply","invoke":1,"result":1})");
+  app_->Take(R"({"type":"ipc_reply","invoke":2,"error":"no handler"})");
+
+  EXPECT_EQ(sent_, Lines{R"({"type":"page_gone","window":2})"
+                         "\n"});
+  EXPECT_EQ(staying, base::unexpected("no handler"));
+}
+
+TEST_F(ElectronAppTest, AWindowThatClosesFailsItsPagesInvokes) {
+  Hello();
+  app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/"})");
+  Answer invoke;
+  Answer sync;
+  desk_.pages.at("10").invoked.Run("get", base::ListValue(), Into(invoke));
+  desk_.pages.at("10").sent_sync.Run("get", base::ListValue(), Into(sync));
+
+  app_->Listed({});
+
+  EXPECT_EQ(invoke, base::unexpected("the window is closed"));
+  EXPECT_EQ(sync, base::unexpected("the window is closed"));
+}
+
 TEST_F(ElectronAppTest, TheAppsSendReachesItsWindowsPage) {
   Hello();
   app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/"})");
@@ -1671,6 +1697,55 @@ TEST_F(ElectronAppTest, AStreamedBodyComesInPiecesUntilItEnds) {
       log, (Lines{"respond 206 streamed", "data hi", "data !", "end", "gone"}));
   EXPECT_EQ(sent_, Lines{R"({"type":"refused","why":"no protocol request 1 )"
                          R"(is waiting"})"
+                         "\n"});
+}
+
+// Fetches in `session` what the app answers with a stream, and returns the
+// request's number. `log` hears the answer.
+int FetchStreamed(ElectronApp& app,
+                  ElectronSession& session,
+                  std::vector<std::string>& log) {
+  const int request =
+      session.Fetch(Get("file:///a"), std::make_unique<FakeResponder>(log));
+  app.Take(base::StrCat({R"({"type":"protocol_response","request":)",
+                         base::NumberToString(request),
+                         R"(,"status":200,"headers":[],"stream":true})"}));
+  return request;
+}
+
+TEST_F(ElectronAppTest, TheAppHearsWhatThePageTook) {
+  std::vector<std::string> log;
+  Hello();
+  app_->Take(kOpenOwn);
+  base::WeakPtr<ElectronSession> session = desk_.sessions.at("10");
+  const int request = FetchStreamed(*app_, *session, log);
+  app_->Take(R"({"type":"protocol_data","request":1,"data":"aGk="})");
+  sent_.clear();
+
+  session->FetchTaken(request, 2);
+  app_->Take(R"({"type":"protocol_end","request":1})");
+  // Of a request the app has ended, nothing.
+  session->FetchTaken(request, 2);
+
+  EXPECT_EQ(sent_, Lines{R"({"bytes":2,"request":1,"type":"protocol_taken"})"
+                         "\n"});
+}
+
+TEST_F(ElectronAppTest, ACanceledRequestTakesPiecesUntilTheAppEndsIt) {
+  std::vector<std::string> log;
+  Hello();
+  app_->Take(kOpenOwn);
+  base::WeakPtr<ElectronSession> session = desk_.sessions.at("10");
+  const int request = FetchStreamed(*app_, *session, log);
+  sent_.clear();
+
+  session->CancelFetch(request);
+  // Sent before the app heard: a refusal would end the app.
+  app_->Take(R"({"type":"protocol_data","request":1,"data":"aGk="})");
+  app_->Take(R"({"type":"protocol_end","request":1})");
+  session->CancelFetch(request);
+
+  EXPECT_EQ(sent_, Lines{R"({"request":1,"type":"protocol_canceled"})"
                          "\n"});
 }
 
@@ -2487,6 +2562,17 @@ TEST_F(ElectronAppTest, APageReportReachesTheApp) {
                          "\"window\":1}\n"});
 }
 
+TEST_F(ElectronAppTest, AWindowOpensWithoutWebSecurityWhenItsAppAsks) {
+  Hello();
+
+  app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+             R"("web_security":false})");
+
+  EXPECT_EQ(desk_.calls,
+            Lines{"open https://a.test/ as com.anthropic.Claude without web "
+                  "security"});
+}
+
 TEST_F(ElectronAppTest, APagesOwnUserAgentOutlastsItsSessionsAndTheFallback) {
   Hello();
   app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/",)"
@@ -2624,6 +2710,45 @@ TEST_F(ElectronAppTest, AnAppThatGoesCancelsItsSignInsAndRefusesCertificates) {
             (ElectronLoginAnswer{.action = ElectronLoginAction::kCancel}));
   EXPECT_EQ(allowed, false);
   EXPECT_EQ(chosen, std::optional<std::optional<int>>(std::in_place, std::nullopt));
+}
+
+TEST_F(ElectronAppTest, AWindowThatClosesDropsItsPagesQuestions) {
+  Hello();
+  app_->Take(kOpenOwn);
+  app_->Take(R"({"type":"permission_handler","session":"","handle":true})");
+  ElectronSession& session = *desk_.sessions.at("10");
+  std::optional<bool> granted;
+  std::optional<ElectronLoginAnswer> login;
+  std::optional<bool> allowed;
+  std::optional<std::optional<int>> chosen;
+  // A sign-in of no window's page, which the app may still answer.
+  std::optional<ElectronLoginAnswer> background;
+  session.AskPermission(
+      "10", {.permission = "media", .requesting_url = GURL("https://a.test/")},
+      Into(granted));
+  session.AskToSignIn("10", {.url = GURL("https://a.test/")}, IntoAny(login));
+  session.AskAboutCertificateError("10", {.url = GURL("https://a.test/")},
+                                   IntoAny(allowed));
+  session.AskForClientCertificate("10", {.host_and_port = "a.test:443"},
+                                  IntoAny(chosen));
+  session.AskToSignIn(std::nullopt, {.url = GURL("https://a.test/")},
+                      IntoAny(background));
+  app_->Listed({});
+  sent_.clear();
+
+  app_->Take(R"({"type":"permission_answer","ask":1,"granted":true})");
+  app_->Take(R"({"type":"login_answer","ask":1,"action":"cancel"})");
+  app_->Take(R"({"type":"certificate_answer","ask":2,"allow":true})");
+  app_->Take(R"({"type":"client_certificate_answer","ask":3})");
+  app_->Take(R"({"type":"login_answer","ask":4,"action":"cancel"})");
+
+  EXPECT_TRUE(sent_.empty());
+  EXPECT_EQ(granted, std::nullopt);
+  EXPECT_EQ(login, std::nullopt);
+  EXPECT_EQ(allowed, std::nullopt);
+  EXPECT_EQ(chosen, std::nullopt);
+  EXPECT_EQ(background,
+            (ElectronLoginAnswer{.action = ElectronLoginAction::kCancel}));
 }
 
 TEST_F(ElectronAppTest, ANetworkSessionCallIsTheDesksToAnswer) {

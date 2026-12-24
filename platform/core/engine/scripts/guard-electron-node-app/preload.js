@@ -4,10 +4,16 @@
 // biome-ignore-all lint/style/noCommonJs: a preload is CommonJS, as Electron runs it.
 // A block, so its names stay its own rather than the page's globals.
 {
-  const { contextBridge, ipcRenderer } = require("electron");
+  const { clipboard, contextBridge, ipcRenderer, shell } = require("electron");
   const { readFile } = require("node:fs");
   const { setImmediate, setTimeout } = require("node:timers");
   const { answer } = require("./helper.js");
+
+  // What @electron/remote reads of Electron's own Node as it loads.
+  const v8Util = process._linkedBinding("electron_common_v8_util");
+  const features = process._linkedBinding("electron_common_features");
+  const marked = {};
+  v8Util.setHiddenValue(marked, "guard", "hidden");
 
   // What Node in this page is, for the app to check.
   ipcRenderer.send("preload", {
@@ -17,7 +23,14 @@
     env: process.env.DOMICILE_GUARD_NODE,
     helper: answer,
     isolated: process.contextIsolated,
+    linked:
+      features.isDesktopCapturerEnabled() &&
+      v8Util.getHiddenValue(marked, "guard") === "hidden" &&
+      Object.keys(marked).length === 0 &&
+      typeof process.contextId === "string",
+    modules: `${typeof shell?.openExternal} ${typeof clipboard?.readText}`,
     node: typeof process.versions.node,
+    session: globalThis.guardSession === true,
     type: process.type,
   });
 

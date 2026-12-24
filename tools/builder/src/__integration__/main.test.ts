@@ -1,5 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { env } from "node:process";
@@ -198,6 +205,40 @@ describe("domicile-builder", () => {
     expect(sandboxed.stderr).not.toContain("domicile-sandbox:");
     expect(Object.keys(sandboxed.files).length).toBeGreaterThan(0);
     expect(sandboxed.files).toEqual(plain.files);
+  }, 60_000);
+
+  it("lets a config that runs manganese load from manganese's origins and its own", async () => {
+    const desk = await mkdtemp(join(ROOT, "tools/builder/.desk-"));
+    try {
+      const entry = join(desk, "domicile.ts");
+      await writeFile(
+        join(desk, "package.json"),
+        '{"domicile":{"origins":["https://api.example.com"]}}',
+      );
+      await writeFile(
+        entry,
+        'import { runManganese } from "@domicile-desktop/manganese";\nexport const Shell = runManganese();\n',
+      );
+      const child = Bun.spawn(
+        [
+          "bun",
+          join(ROOT, MAIN),
+          "--entry",
+          entry,
+          "--domicile",
+          ROOT,
+          "--cache",
+          await mkdtemp(join(tmpdir(), "builder-cache-")),
+        ],
+        { cwd: ROOT, stdout: "pipe" },
+      );
+      const steps = await new Response(child.stdout).text();
+      const { origins } = JSON.parse(steps.trim().split("\n").at(-1) ?? "");
+      expect(origins).toContain("https://api.example.com");
+      expect(origins).toContain("https://commons.wikimedia.org");
+    } finally {
+      await rm(desk, { force: true, recursive: true });
+    }
   }, 60_000);
 
   it("builds a shell by its vite config, and leaves its package.json as it is", async () => {

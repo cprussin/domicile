@@ -205,6 +205,12 @@ They hide the same in Standard and Strict; Off hides nothing.
   `display: none !important` rule, as the document element is made: it
   applies from the first style, and the page's own `!important` can't undo
   it. A selector with `{` or `}` in it is dropped.
+- **What the user hid** on a site (`hideElement`) is a stylesheet of its own
+  in the same frame, sent with the rest, blocker or none, and again to the
+  site's open pages when it changes, which replaces it. It is kept in the
+  profile's prefs (`domicile.hidden_elements.sites`, `site_privacy.h`), by
+  registrable domain, each selector with the name a shell gave it. It applies
+  in the page's main frame, and nowhere on a page whose mode is `off`.
 - **Generic class and id rules** are tens of thousands, so they aren't sent.
   The renderer gathers the document's classes and ids once it has parsed,
   once it has loaded and every 2 seconds for 30 seconds after, as pages add
@@ -472,6 +478,7 @@ the screen's size.
 - [x] `$redirect`, `$removeparam`, `$csp`, redirects and CNAME uncloaking
 - [x] each list kept as long as its `! Expires:` says
 - [x] Electron apps' pages, when the config asks
+- [x] parts of a site the user hides (`hideElement`)
 - [x] procedural filters, with Brave's own script
 - [x] fingerprinting protection: canvas, audio and processor count farbled
 - [x] popups: without a click, `$popup`, `$popunder` and tab-unders, each

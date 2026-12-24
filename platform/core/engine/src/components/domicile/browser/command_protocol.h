@@ -21,6 +21,7 @@
 #include "components/domicile/browser/extension_settings.h"
 #include "components/domicile/browser/shell_source.h"
 #include "components/domicile/browser/site_privacy.h"
+#include "components/domicile/common/command_replies.h"
 #include "components/domicile/mojom/browser_windows.mojom-shared.h"
 #include "components/domicile/mojom/web_view_guest.mojom-shared.h"
 #include "components/domicile/mojom/web_view_names.mojom-shared.h"
@@ -83,10 +84,12 @@ using ShellLoaded =
 // Carries out `load_shell`: serves this shell and shows it. Runs `loaded`
 // once, possibly after returning, as the shell window's first page may still
 // be loading and the new shell has yet to run.
-using LoadShell = base::FunctionRef<void(const base::FilePath& root,
-                                         const std::string& module,
-                                         ShellFiles files,
-                                         ShellLoaded loaded)>;
+using LoadShell =
+    base::FunctionRef<void(const base::FilePath& root,
+                           const std::string& module,
+                           ShellFiles files,
+                           const std::vector<std::string>& origins,
+                           ShellLoaded loaded)>;
 
 // Runs once with whether `run_app` opened its window: false if there is no
 // shell to own it.
@@ -186,6 +189,8 @@ struct SitePrivacyChange {
   // Unset: left as it is.
   std::optional<std::optional<AdBlockingMode>> block_ads_and_trackers;
   std::vector<std::pair<PageProtection, std::optional<bool>>> protections;
+  // The selectors of what the user hid on the site to show again.
+  std::vector<std::string> show;
 };
 
 // Runs once with every profile's sites with their own mode, or nothing if
@@ -227,6 +232,19 @@ using UninstallExtension =
 using ListConfigExtensions =
     base::FunctionRef<std::optional<std::vector<std::string>>()>;
 
+// One of an extension's commands, as the Settings app lists it.
+struct ListedCommand {
+  std::string name;
+  // Empty for its action's own.
+  std::string description;
+  // The keys that run it, as ui::Command spells them, or empty for none.
+  std::string keys;
+  // Keys it was given that `holder` holds instead, or empty for none.
+  std::string blocked_keys;
+  // Another command, or the desktop. Set with `blocked_keys`.
+  std::string holder;
+};
+
 // An extension in the shell's profile, as the Settings app lists it.
 struct InstalledExtension {
   InstalledExtension();
@@ -242,8 +260,10 @@ struct InstalledExtension {
   // Its chrome://extensions settings, each unset where it cannot use it: in
   // private windows where its manifest keeps it out, file access and site
   // access where it asks for no sites, user scripts where it asks for no
-  // chrome.userScripts.
+  // chrome.userScripts. Its commands' keys are in `commands`.
   ExtensionSettings settings;
+  // Its action's own first.
+  std::vector<ListedCommand> commands;
   // Empty when the extension has no options page.
   GURL options_url;
   // The absolute path of its manifest icon closest to 128px, for a list to
@@ -418,6 +438,31 @@ using DeleteVisits =
     base::FunctionRef<void(const std::vector<base::Time>& visits,
                            CommandDone done)>;
 
+// A visit made in another browser.
+struct ImportedVisit {
+  // An `http:` or `https:` page.
+  GURL url;
+  // The page's title, or empty when the other browser had none.
+  std::string title;
+  base::Time time;
+  // Whether the user typed the address.
+  bool typed = false;
+};
+
+// Runs once with how many visits `import_visits` added, or why it could not.
+using VisitsImported =
+    base::OnceCallback<void(base::expected<int, std::string> added)>;
+
+// Carries out `import_visits`: adds to the shell's profile each visit it does
+// not have. Runs `imported` once, possibly after returning.
+using ImportVisits =
+    base::FunctionRef<void(std::vector<ImportedVisit> visits,
+                           VisitsImported imported)>;
+
+// Carries out `remove_imported_visits`: removes every visit `import_visits`
+// added, as their user would. Runs `done` once, possibly after returning.
+using RemoveImportedVisits = base::FunctionRef<void(CommandDone done)>;
+
 // The kinds of data `clear_browsing_data` clears, as `chrome.browsingData`
 // names them.
 enum class BrowsingDataKind {
@@ -477,6 +522,19 @@ using ListSiteData = base::FunctionRef<void(SiteDataFound found)>;
 using ClearSiteData =
     base::FunctionRef<void(const std::string& host, CommandDone done)>;
 
+// Carries out `engine_flags`: Chromium's flags as the engine has them.
+using ListFlags = base::FunctionRef<command_wire::EngineFlags()>;
+
+// Carries out `set_engine_flag`: sets `flag` to its option at index `option`,
+// with `text` if it takes some, from the engine's next start.
+using SetFlag = base::FunctionRef<base::expected<void, std::string>(
+    const std::string& flag,
+    uint32_t option,
+    const std::optional<std::string>& text)>;
+
+// Carries out `reset_engine_flags`, from the engine's next start.
+using ResetFlags = base::FunctionRef<void()>;
+
 // Carries out `disable_while_typing`: sets whether the touchpads rest while a
 // keyboard types when `enabled` has a value, and returns whether they do. Says
 // why not where the engine reads no touchpad.
@@ -496,6 +554,9 @@ using DisableWhileTyping =
 //   Domicile.loading -> {"loading":true}, from a navigation's start until
 //                       its page and frames stop loading
 //   Domicile.close -> {}, then the window closes once its page agrees
+//   Domicile.focus -> {}, then the shell shows the window and gives it the
+//                     user's keyboard, unless it decides not to. Refused for
+//                     an agent, whose keyboard is its own seat's.
 //
 // `mode` and the rest are the `domicile-file-chooser` event's. See
 // docs/architecture/AGENT-SEATS.md.
@@ -503,6 +564,7 @@ inline constexpr char kFileChooserMethod[] = "Domicile.fileChooser";
 inline constexpr char kChooseFilesMethod[] = "Domicile.chooseFiles";
 inline constexpr char kLoadingMethod[] = "Domicile.loading";
 inline constexpr char kCloseMethod[] = "Domicile.close";
+inline constexpr char kFocusMethod[] = "Domicile.focus";
 
 // The methods `devtools` sends: Chrome DevTools Protocol methods and
 // Domicile's own. Page.navigate goes only to http and https addresses.
@@ -513,6 +575,7 @@ inline constexpr std::string_view kDevToolsMethods[] = {
     kChooseFilesMethod,
     kCloseMethod,
     kFileChooserMethod,
+    kFocusMethod,
     kLoadingMethod,
     "Accessibility.getFullAXTree",
     "Accessibility.getPartialAXTree",
@@ -560,6 +623,18 @@ using SendDevTools =
                            base::DictValue params,
                            DevToolsAnswered answered)>;
 
+// What a `debug_pipe` asked for.
+struct DebugPipe {
+  // The agent seat its input is, such as "agent-3".
+  std::string agent;
+  // Whether it reaches the shell's page too, which names private windows.
+  bool shell = false;
+};
+
+// Carries out `debug_pipe`: once its reply is sent, its connection carries
+// DevTools Protocol messages for the script on it. Run before the reply.
+using StartDebugPipe = base::FunctionRef<void(const DebugPipe& pipe)>;
+
 // Runs once with the id of the browser window DevTools is open in, or why it
 // isn't.
 using DevToolsOpened =
@@ -581,6 +656,8 @@ struct BrowserWindowLayout {
   // shell doesn't draw it.
   int width = 0;
   int height = 0;
+  // The renderer process its page's main frame is in; 0 for none.
+  int pid = 0;
 };
 
 // Carries out `browser_windows`: every browser window, in open order.
@@ -625,11 +702,17 @@ struct CommandActions {
   SearchHistory search_history;
   ListVisits list_visits;
   DeleteVisits delete_visits;
+  ImportVisits import_visits;
+  RemoveImportedVisits remove_imported_visits;
   ClearBrowsingData clear_browsing_data;
   ListSiteData list_site_data;
   ClearSiteData clear_site_data;
+  ListFlags list_flags;
+  SetFlag set_flag;
+  ResetFlags reset_flags;
   DisableWhileTyping disable_while_typing;
   SendDevTools send_devtools;
+  StartDebugPipe start_debug_pipe;
   OpenDevToolsFor open_devtools;
   SetLogLevels set_log_levels;
   ListBrowserWindowLayouts list_browser_windows;
@@ -641,10 +724,10 @@ using CommandReply = base::OnceCallback<void(std::string)>;
 
 // Answers one request line (without its newline). `reply` runs once: before
 // this returns, except for `load_shell`, `run_app`, `open_url`,
-// `load_unpacked`, `browser_profiles`, `site_privacy`, `history`, `visits`, `delete_history`,
+// `load_unpacked`, `browser_profiles`, `site_privacy`, `history`, `visits`,
+// `delete_history`, `import_visits`, `remove_imported_visits`,
 // `clear_browsing_data`, `site_data`, `clear_site_data`, `devtools`,
-// `open_devtools` and `private_areas`, which
-// answer once their action is done.
+// `open_devtools` and `private_areas`, which answer once their action is done.
 void AnswerCommand(std::string_view line,
                    const CommandActions& actions,
                    CommandReply reply);

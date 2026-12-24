@@ -10,8 +10,9 @@ use domicile_config::AdBlocking;
 use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
 };
+use domicile_control::engine_flags::{EngineFlag, EngineFlags, FlagChoice};
 use domicile_control::extensions::{ExtensionSettings, InstalledExtension};
-use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery};
+use domicile_control::history::{BrowsingData, HistoryItem, HistoryQuery, ImportedVisit};
 use domicile_control::media_devices::{MediaDevice, MediaDevices, MediaKind};
 use domicile_control::site_data::SiteData;
 use domicile_control::site_permissions::{Permission, Setting, SitePermission, SiteSettings};
@@ -19,18 +20,21 @@ use domicile_control::site_privacy::{SitePrivacy, SiteProtection};
 use domicile_launch::command::{
     browser_profiles_line, browser_windows_line, clear_browsing_data_line, clear_site_data_line,
     config_extensions_line, configure_extension_line, delete_history_line, devtools_line,
-    disable_while_typing_line, extensions_line, history_line, load_shell_line, load_unpacked_line,
-    media_devices_line, open_devtools_line, open_url_line, pin_browser_site_line,
-    private_areas_line, set_extension_enabled_line, set_log_levels_line, set_media_device_line,
+    disable_while_typing_line, engine_flags_line, extensions_line, history_line,
+    import_visits_line, load_shell_line, load_unpacked_line, media_devices_line,
+    open_devtools_line, open_url_line, pin_browser_site_line, private_areas_line,
+    remove_imported_visits_line, reset_engine_flags_line, set_engine_flag_line,
+    set_extension_enabled_line, set_log_levels_line, set_media_device_line,
     set_site_permission_line, site_data_line, site_permissions_line, site_privacy_line,
     uninstall_extension_line, visits_line, BrowserWindowLayout, PrivateArea,
 };
 use domicile_launch::command_socket::{
     browser_profiles, browser_windows, clear_browsing_data, clear_site_data, config_extensions,
-    configure_extension, delete_history, devtools, disable_while_typing, extensions, history,
-    load_shell, load_unpacked, media_devices, open_devtools, open_url, pin_browser_site,
-    private_areas, set_extension_enabled, set_log_levels, set_media_device, set_site_permission,
-    site_data, site_permissions, site_privacy, uninstall_extension, visits, CommandError,
+    configure_extension, delete_history, devtools, disable_while_typing, engine_flags, extensions,
+    history, import_visits, load_shell, load_unpacked, media_devices, open_devtools, open_url,
+    pin_browser_site, private_areas, remove_imported_visits, reset_engine_flags, set_engine_flag,
+    set_extension_enabled, set_log_levels, set_media_device, set_site_permission, site_data,
+    site_permissions, site_privacy, uninstall_extension, visits, CommandError,
 };
 use domicile_launch::shell_path::{Shell, ShellFiles};
 
@@ -95,12 +99,12 @@ fn the_engine_is_asked_where_private_pages_are_drawn() {
 }
 
 #[test]
-fn the_engine_is_asked_for_each_browser_windows_focus_and_size() {
+fn the_engine_is_asked_for_each_browser_windows_focus_size_and_process() {
     let (_scratch, path) = scratch();
     let heard = an_engine(
         &path,
         Some(
-            "{\"type\":\"browser_windows\",\"windows\":[{\"id\":\"3\",\"focused\":true,\"width\":1280,\"height\":720},{\"id\":\"7\",\"focused\":false}]}\n",
+            "{\"type\":\"browser_windows\",\"windows\":[{\"id\":\"3\",\"focused\":true,\"width\":1280,\"height\":720,\"pid\":4242},{\"id\":\"7\",\"focused\":false}]}\n",
         ),
     );
 
@@ -118,12 +122,14 @@ fn the_engine_is_asked_for_each_browser_windows_focus_and_size() {
                 focused: true,
                 width: Some(1280),
                 height: Some(720),
+                pid: Some(4242),
             },
             BrowserWindowLayout {
                 id: "7".to_string(),
                 focused: false,
                 width: None,
                 height: None,
+                pid: None,
             },
         ]
     );
@@ -251,6 +257,7 @@ fn the_engine_is_asked_for_the_sites_ad_blocking_and_lists_them() {
             site: "nytimes.com".to_string(),
             block_ads_and_trackers: Some(AdBlocking::Off),
             protections: BTreeMap::from([(SiteProtection::HideDeviceDetails, false)]),
+            hidden: Vec::new(),
         }]
     );
     assert_eq!(
@@ -473,6 +480,7 @@ fn the_engine_lists_every_installed_extension() {
             options_url: None,
             settings: ExtensionSettings::default(),
             icon_path: None,
+            commands: vec![],
         }]
     );
     assert_eq!(
@@ -585,6 +593,40 @@ fn the_engine_is_told_to_delete_visits_and_says_it_deleted_them() {
 }
 
 #[test]
+fn the_engine_is_told_to_import_visits_and_says_how_many_it_added() {
+    let (_scratch, path) = scratch();
+    let heard = an_engine(&path, Some("{\"type\":\"imported_visits\",\"added\":1}\n"));
+    let visits = [ImportedVisit {
+        url: "https://a.example/".into(),
+        title: "A".into(),
+        time: 1_700_000_000_123.5,
+        typed: false,
+    }];
+
+    assert_eq!(
+        import_visits(&path, &visits, BRIEFLY).expect("the engine added them"),
+        1
+    );
+    assert_eq!(
+        heard.join().expect("the engine was listening"),
+        import_visits_line(&visits)
+    );
+}
+
+#[test]
+fn the_engine_is_told_to_remove_imported_visits_and_says_it_deleted_them() {
+    let (_scratch, path) = scratch();
+    let heard = an_engine(&path, Some("{\"type\":\"deleted\"}\n"));
+
+    remove_imported_visits(&path, BRIEFLY).expect("the engine deleted them");
+
+    assert_eq!(
+        heard.join().expect("the engine was listening"),
+        remove_imported_visits_line()
+    );
+}
+
+#[test]
 fn the_engine_is_told_to_clear_browsing_data_and_says_it_cleared_it() {
     let (_scratch, path) = scratch();
     let heard = an_engine(&path, Some("{\"type\":\"cleared\"}\n"));
@@ -599,6 +641,74 @@ fn the_engine_is_told_to_clear_browsing_data_and_says_it_cleared_it() {
     assert_eq!(
         heard.join().expect("the engine was listening"),
         clear_browsing_data_line(&data)
+    );
+}
+
+#[test]
+fn the_engine_lists_its_flags() {
+    let (_scratch, path) = scratch();
+    let heard = an_engine(
+        &path,
+        Some("{\"type\":\"engine_flags\",\"left_out\":true,\"flags\":[{\"id\":\"overlay-scrollbars\",\"name\":\"Overlay Scrollbars\",\"description\":\"\",\"options\":[\"Default\",\"Enabled\"],\"chosen\":1,\"running\":0,\"on\":false}]}\n"),
+    );
+
+    assert_eq!(
+        engine_flags(&path, BRIEFLY).expect("the engine listed them"),
+        EngineFlags {
+            flags: vec![EngineFlag {
+                id: "overlay-scrollbars".into(),
+                name: "Overlay Scrollbars".into(),
+                description: String::new(),
+                options: vec!["Default".into(), "Enabled".into()],
+                chosen: 1,
+                running: 0,
+                on: Some(false),
+                text: None,
+                running_text: None,
+                unavailable: None,
+            }],
+            left_out: true,
+        }
+    );
+    assert_eq!(
+        heard.join().expect("the engine was listening"),
+        engine_flags_line()
+    );
+}
+
+#[test]
+fn the_engine_sets_a_flag_or_says_why_not() {
+    let choice = FlagChoice {
+        flag: "overlay-scrollbars".into(),
+        option: 1,
+        text: None,
+    };
+    let (_scratch, path) = scratch();
+    let heard = an_engine(&path, Some("{\"type\":\"set\"}\n"));
+    set_engine_flag(&path, &choice, BRIEFLY).expect("the engine set it");
+    assert_eq!(
+        heard.join().expect("the engine was listening"),
+        set_engine_flag_line(&choice)
+    );
+
+    let (_scratch, path) = scratch();
+    let heard = an_engine(
+        &path,
+        Some("{\"type\":\"refused\",\"why\":\"no flag overlay-scrollbars\"}\n"),
+    );
+    let error = set_engine_flag(&path, &choice, BRIEFLY).expect_err("the engine refused it");
+    assert!(error.to_string().contains("no flag overlay-scrollbars"));
+    heard.join().expect("the engine was listening");
+}
+
+#[test]
+fn the_engine_resets_every_flag() {
+    let (_scratch, path) = scratch();
+    let heard = an_engine(&path, Some("{\"type\":\"set\"}\n"));
+    reset_engine_flags(&path, BRIEFLY).expect("the engine reset them");
+    assert_eq!(
+        heard.join().expect("the engine was listening"),
+        reset_engine_flags_line()
     );
 }
 
@@ -690,6 +800,7 @@ fn the_engine_opens_devtools_and_names_its_window() {
 fn other() -> Shell {
     Shell {
         files: ShellFiles::Directory,
+        origins: Vec::new(),
         module: PathBuf::from("shell.js"),
         root: PathBuf::from("/desktops/other"),
     }

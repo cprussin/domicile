@@ -60,6 +60,18 @@ export type Windows = {
    */
   requests: System["windowRequests"];
   /**
+   * Find where a login goes in client window `appId`, for a password manager
+   * to fill, or `None` in a window that asks for none. Read from the app's
+   * accessibility tree, so an app without one fails.
+   */
+  loginForm: System["loginForm"];
+  /**
+   * Type a login in the fields {@link Windows.loginForm} named in window
+   * `appId`, replacing what they hold. A password goes only in a field that
+   * hides its text.
+   */
+  fillLogin: System["fillLogin"];
+  /**
    * Hear each time a client rings the bell, such as a terminal's `\a`. The
    * compositor makes no sound. Allowed while the desktop is locked.
    */
@@ -83,7 +95,10 @@ export type WindowsHost = Pick<
 
 export const windows = (
   host: WindowsHost,
-  calls: Pick<System, "bells" | "setWindowStates" | "windowRequests">,
+  calls: Pick<
+    System,
+    "bells" | "fillLogin" | "loginForm" | "setWindowStates" | "windowRequests"
+  >,
 ): Windows => {
   const listOf = memoizeLast((list: readonly DomicileWindow[]) =>
     list.map(defined),
@@ -93,6 +108,7 @@ export const windows = (
     close: (appId) => {
       host.closeApp(appId);
     },
+    fillLogin: (appId, login) => calls.fillLogin(appId, login),
     focus: (appId) => {
       host.focusApp(appId);
     },
@@ -105,6 +121,7 @@ export const windows = (
     get list() {
       return listOf(host.windows);
     },
+    loginForm: (appId) => calls.loginForm(appId),
     on: on<WindowsListeners>({
       change: (listener) => hostEvent(host, "windowschanged", () => listener()),
       focuschange: (listener) =>

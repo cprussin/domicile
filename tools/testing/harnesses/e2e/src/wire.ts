@@ -462,6 +462,12 @@ export const chosenTriggerSchema = z.object({
     .transform((value) => value ?? undefined),
 });
 
+/** One thing a drag can be dropped as. */
+export const dragItemSchema = z.object({
+  data: z.string(),
+  mime_types: z.array(z.string()),
+});
+
 /** The physical source of a scroll, matching `wl_pointer.axis_source`. */
 export const pointerAxisSourceSchema = z.enum([
   "wheel",
@@ -655,7 +661,7 @@ export const logLevelsSchema = z.object({
 export const configKeySchema = z.union([z.number().int().min(0), z.string()]);
 
 /**
- * A passphrase typed at the lock screen.
+ * A passphrase typed at the lock screen, or a password filled in an app.
  *
  * A newtype so that its [`Debug`] never prints the secret: a `debug!` of a
  * [`ChromeMessage::Unlock`] must not put the passphrase in the journal. Read
@@ -788,6 +794,18 @@ export const previewedWindowSchema = z.union([
     type: z.literal("browser"),
   }),
 ]);
+
+/** The password a [`SystemRequest::FillLogin`] types, and the field's ref. */
+export const filledPasswordSchema = z.object({
+  field: z.string(),
+  value: passphraseSchema,
+});
+
+/** The username a [`SystemRequest::FillLogin`] types, and the field's ref. */
+export const filledUsernameSchema = z.object({
+  field: z.string(),
+  value: z.string(),
+});
 
 /** One key or gesture a shell binds, as `domicile list-bindings` prints it. */
 export const shellBindingSchema = z.object({
@@ -996,6 +1014,20 @@ export const systemRequestSchema = z.union([
   z.object({
     call: z.literal("preview_window"),
     window: previewedWindowSchema,
+  }),
+  z.object({
+    app_id: z.string(),
+    call: z.literal("login_form"),
+  }),
+  z.object({
+    app_id: z.string(),
+    call: z.literal("fill_login"),
+    password: filledPasswordSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
+    username: filledUsernameSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
   }),
   z.object({
     bindings: z.array(shellBindingSchema).prefault([]),
@@ -1520,6 +1552,27 @@ export const chromeMessageSchema = z.union([
     type: z.literal("touch"),
   }),
   z.object({
+    items: z.array(dragItemSchema),
+    type: z.literal("drag_contents"),
+  }),
+  z.object({
+    app_id: z.string(),
+    phase: z.literal("motion"),
+    type: z.literal("drag"),
+    x: z.number(),
+    y: z.number(),
+  }),
+  z.object({
+    app_id: z.string(),
+    phase: z.literal("leave"),
+    type: z.literal("drag"),
+  }),
+  z.object({
+    app_id: z.string(),
+    phase: z.literal("drop"),
+    type: z.literal("drag"),
+  }),
+  z.object({
     app_id: z.string(),
     button: z.number().int().min(0).max(4_294_967_295),
     pressed: z.boolean(),
@@ -1886,9 +1939,11 @@ export const siteAccessSchema = z.union([
 
 /**
  * One extension's chrome://extensions settings, in
- * [`HostMessage::Extensions`]. Each is left as the user set it when absent.
+ * [`HostMessage::Extensions`]. Each is left as the user set it when absent,
+ * as is a command `commands` leaves out.
  */
 export const extensionSettingsSchema = z.object({
+  commands: z.record(z.string(), z.string()).optional(),
   file_access: z
     .boolean()
     .nullish()
@@ -2360,6 +2415,17 @@ export const systemReplySchema = z.union([
   z.object({
     frame: z.string(),
     kind: z.literal("preview"),
+  }),
+  z.object({
+    kind: z.literal("login_form"),
+    password: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    username: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
   }),
   z.object({
     kind: z.literal("sent"),

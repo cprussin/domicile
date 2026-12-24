@@ -43,6 +43,9 @@ class AgentClipboards {
   // Agent seat `seat`'s session ended: its copies go with it.
   void Gone(const std::string& seat);
 
+  // Every seat's session ended.
+  void AllGone();
+
  private:
   base::flat_map<std::string, std::unique_ptr<ui::Clipboard>> clipboards_;
   // For every page whose agent's session ended, emptied each time one uses it.

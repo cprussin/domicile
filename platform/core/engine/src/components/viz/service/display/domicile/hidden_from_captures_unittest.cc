@@ -130,6 +130,25 @@ TEST_F(HiddenFromCapturesTest, ACopyIsDrawnWhole) {
             copy.shared_quad_state_list.front());
 }
 
+TEST_F(HiddenFromCapturesTest, ACopyIsDrawnByTheMeshEffectItsOriginalIs) {
+  AggregatedRenderPassList passes;
+  passes.push_back(Pass(3));
+  passes.push_back(Pass(2, {3}));
+  passes.back()->domicile_drawn_by_mesh_effect = true;
+  passes.push_back(Pass(1, {2}));
+  Request(*passes.back());
+
+  HideFromCaptures(passes, {Id(3)}, [](AggregatedRenderPassId id) {
+    return Id(id.value() + 100);
+  });
+
+  ASSERT_EQ(passes.size(), 5u);
+  ASSERT_EQ(passes[1]->id, Id(102));
+  EXPECT_TRUE(passes[1]->domicile_drawn_by_mesh_effect);
+  ASSERT_EQ(passes[3]->id, Id(101));
+  EXPECT_FALSE(passes[3]->domicile_drawn_by_mesh_effect);
+}
+
 TEST_F(HiddenFromCapturesTest, AFrameNobodyCapturesIsLeftAlone) {
   AggregatedRenderPassList passes;
   passes.push_back(Pass(2));

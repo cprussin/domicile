@@ -107,6 +107,7 @@ start() { # $1 log
   "$CHROMIUM/$OUT/chrome" \
     --ozone-platform=headless \
     --disable-gpu \
+    --host-resolver-rules="MAP localhost 127.0.0.1" \
     --window-size=1024,768 \
     --app="domicile://shell/?lock=$LOCK&hung=$HUNG" \
     --domicile-shell-root="$SCRIPTS" \

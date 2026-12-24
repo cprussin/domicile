@@ -18,24 +18,29 @@ namespace domicile {
 //   tabs.update {url, muted}      the guest's WebContents
 //   tabs.update {active}          the shell, as `domicile-focus-request`
 //   windows.update {focused}      the same, on that window's active tab
-//   tabs.create {url}             opens a browser window. Answered with the
-//                                 next tab the desk gains
+//   tabs.create {url}             opens a browser window in the current normal
+//                                 window. Answered with the next tab it gains
+//   tabs.move                     the window its tab is in, which the shell
+//                                 hears as `extensionWindow`. Reordering a
+//                                 window's tabs is refused
 //   windows.create {type: popup,  a popup window, made here with no tab, plus
 //   url}                          a browser window as its tab. Answered once
 //                                 the tab is attached
+//   windows.create {tabId}        a normal window, holding that tab
 //   tabs.remove                   closes a browser window, or fires
 //                                 `domicile-close` on a shell's own page.
 //                                 Answered immediately
-//   windows.remove                a popup window's tab, the same way. The
-//                                 desk's own window is refused
+//   windows.remove                an extension's window's tabs, the same way.
+//                                 The desk's own window is refused
 //   tabs.setZoom, getZoom         the guest's zoom, as its element's setZoom
 //                                 sets it: per site, through HostZoomMap, or
 //                                 per tab in its zoom mode
 //   tabs.getZoomSettings,         the guest's zoom mode, which Chrome's
 //   setZoomSettings               ZoomController keeps, as for a Chrome tab
-//   windows.get, getCurrent,      the desk's window and its popup windows.
-//   getLastFocused, getAll        "Current" is the caller's tab's window, or
-//                                 the desk's for a caller in no tab
+//   windows.get, getCurrent,      the desk's window and those extensions
+//   getLastFocused, getAll        opened. "Current" is the caller's tab's
+//                                 window, or for a caller in no tab the normal
+//                                 one whose tab last took focus
 //   action.openPopup              the shell's tray, as
 //                                 `extensionpopuprequested`. Answered once the
 //                                 shell is asked

@@ -67,7 +67,9 @@ constexpr char kSerialMetaName[] = "domicile-shell-serial";
 //
 // ONLY UNTIL `Shell` RETURNS. After that the page belongs to the shell, and a
 // report painted over a working desktop would be worse than the blank window
-// this exists to replace.
+// this exists to replace. An async `Shell` that rejects is said too, since it
+// fails after it returned: on the console, and on the screen while the shell
+// has drawn nothing.
 constexpr char kRunShell[] = R"js((async (module, host, layer, drawn) => {
   let failure;
   const say = (what) => {
@@ -101,7 +103,17 @@ constexpr char kRunShell[] = R"js((async (module, host, layer, drawn) => {
         return;
       }
       try {
-        shell.Shell(document.body, desktop);
+        const returned = shell.Shell(document.body, desktop);
+        if (typeof returned?.then === "function") {
+          returned.then(undefined, (failure) => {
+            const what = "the shell's Shell rejected: " + failure;
+            if (document.body.childElementCount === 0) {
+              say(what);
+            } else {
+              console.error("domicile: " + what);
+            }
+          });
+        }
       } catch (failure) {
         say("the shell's Shell threw: " + failure);
       }

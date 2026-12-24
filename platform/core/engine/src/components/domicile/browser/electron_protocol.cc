@@ -208,10 +208,15 @@ Read Convert(electron_wire::RequestHello hello) {
 }
 
 base::expected<ElectronNode, std::string> NodeOf(electron_wire::Node node) {
-  if (node.preload.has_value() && !base::FilePath(*node.preload).IsAbsolute()) {
-    return base::unexpected("\"node\"'s \"preload\" must be an absolute path");
+  std::vector<std::string> preloads =
+      std::move(node.preloads).value_or(std::vector<std::string>());
+  if (!std::ranges::all_of(preloads, [](const std::string& preload) {
+        return base::FilePath(preload).IsAbsolute();
+      })) {
+    return base::unexpected(
+        "\"node\"'s \"preloads\" must be absolute paths");
   }
-  ElectronNode made{.preload = std::move(node.preload).value_or(""),
+  ElectronNode made{.preloads = std::move(preloads),
                     .integration = node.integration,
                     .context_isolation = node.context_isolation,
                     .app_path = std::move(node.app_path)};
@@ -280,7 +285,8 @@ Read OpenWindowOf(Line& line, ElectronWindow window, GURL url) {
       .view = line.view,
       .title = std::move(line.title).value_or(""),
       .hidden = line.hidden,
-      .user_agent = std::move(line.user_agent).value_or("")};
+      .user_agent = std::move(line.user_agent).value_or(""),
+      .web_security = line.web_security};
 }
 
 Read Convert(electron_wire::RequestOpenWindow line) {
@@ -1709,6 +1715,15 @@ std::string ElectronProtocolRequest(int request,
       .request = request,
       .session = std::string(session),
       .url = fetch.url.spec()});
+}
+
+std::string ElectronProtocolTaken(int request, int bytes) {
+  return LineOf(
+      electron_wire::EventProtocolTaken{.bytes = bytes, .request = request});
+}
+
+std::string ElectronProtocolCanceled(int request) {
+  return LineOf(electron_wire::EventProtocolCanceled{.request = request});
 }
 
 }  // namespace domicile

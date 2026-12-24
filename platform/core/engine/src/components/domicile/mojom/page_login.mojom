@@ -1,0 +1,35 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+module domicile.mojom;
+
+// Which login fields a page shows. At least one: a page that asks in two steps
+// shows one at a time.
+struct PageLoginForm {
+  bool username;
+  bool password;
+};
+
+// A frame's login form, in the renderer, so a shell can fill it from a
+// password manager. Every frame has one; the browser asks a <webview>'s page
+// (WebViewGuest.FindLogin, FillLogin and AskForLogin). See
+// components/domicile/renderer/page_login_agent.h.
+interface PageLogin {
+  // The login fields the frame shows, or null for none.
+  Find() => (PageLoginForm? form);
+
+  // Fills the fields Find finds, as Chrome's autofill does, so the page's
+  // script hears it as typing. Null leaves a field alone. False, and nothing
+  // filled, when the frame no longer shows a field given a value.
+  Fill(string? username, string? password) => (bool filled);
+
+  // What the login form's fields hold once a password manager fills them, or
+  // the user types in them and submits it. A field the form lacks answers
+  // empty. Null when the document went first.
+  NextLogin() => (PageLoginValues? login);
+};
+
+struct PageLoginValues {
+  string username;
+  string password;
+};

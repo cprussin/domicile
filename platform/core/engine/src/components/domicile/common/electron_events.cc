@@ -133,6 +133,8 @@ base::DictValue FieldsOf(const EventPortMessage& value);
 base::DictValue FieldsOf(const EventPortClosed& value);
 base::DictValue FieldsOf(const EventJavascriptResult& value);
 base::DictValue FieldsOf(const EventProtocolRequest& value);
+base::DictValue FieldsOf(const EventProtocolCanceled& value);
+base::DictValue FieldsOf(const EventProtocolTaken& value);
 base::DictValue FieldsOf(const EventWebRequest& value);
 base::DictValue FieldsOf(const EventPermissionRequest& value);
 base::DictValue FieldsOf(const EventWillDownload& value);
@@ -649,6 +651,19 @@ base::DictValue FieldsOf(const EventProtocolRequest& value) {
   dict.Set("request", ValueOf(value.request));
   dict.Set("session", ValueOf(value.session));
   dict.Set("url", ValueOf(value.url));
+  return dict;
+}
+
+base::DictValue FieldsOf(const EventProtocolCanceled& value) {
+  base::DictValue dict;
+  dict.Set("request", ValueOf(value.request));
+  return dict;
+}
+
+base::DictValue FieldsOf(const EventProtocolTaken& value) {
+  base::DictValue dict;
+  dict.Set("bytes", ValueOf(value.bytes));
+  dict.Set("request", ValueOf(value.request));
   return dict;
 }
 
@@ -1404,6 +1419,18 @@ base::DictValue WriteLine(const EventJavascriptResult& line) {
 base::DictValue WriteLine(const EventProtocolRequest& line) {
   base::DictValue dict = FieldsOf(line);
   dict.Set("type", "protocol_request");
+  return dict;
+}
+
+base::DictValue WriteLine(const EventProtocolCanceled& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "protocol_canceled");
+  return dict;
+}
+
+base::DictValue WriteLine(const EventProtocolTaken& line) {
+  base::DictValue dict = FieldsOf(line);
+  dict.Set("type", "protocol_taken");
   return dict;
 }
 

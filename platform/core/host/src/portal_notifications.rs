@@ -231,7 +231,7 @@ mod tests {
     use domicile_protocol::{Notification, Urgency};
 
     fn held() -> Notifications {
-        Notifications::new(TrayIcons::new(Vec::new(), None))
+        Notifications::new(TrayIcons::new(Vec::new(), None), 1_000)
     }
 
     fn sent(title: &str) -> PortalNotification<&'static str> {

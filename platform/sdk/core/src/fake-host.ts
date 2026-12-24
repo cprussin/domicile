@@ -146,6 +146,8 @@ export const describedWindow = (
 /** The methods that return a promise. The fake's never settle. */
 const ASKS = new Set([
   "browserProfileFor",
+  "browserWindowElementAt",
+  "browserWindowHintTargets",
   "clickBrowserWindowMatch",
   "configureExtension",
   "confinePointer",
@@ -153,6 +155,7 @@ const ASKS = new Set([
   "fetchWithCookies",
   "nextBrowserWindowMatchCount",
   "pointerPosition",
+  "pressBrowserWindowTarget",
   "registerShaderEffect",
   "searchFiles",
   "setExtensionEnabled",
@@ -251,6 +254,11 @@ export class FakeDomicileHost {
             calls.push([name, id]);
             this.discardBrowser(id);
           };
+        } else if (name === "stopSharingBrowserWindow") {
+          return (id: string) => {
+            calls.push([name, id]);
+            this.shareBrowser(id, false);
+          };
         } else if (name === "clearDownloads") {
           return () => {
             calls.push([name]);
@@ -315,7 +323,8 @@ export class FakeDomicileHost {
 
   /**
    * The engine opened a browser window at `url`, as for `domicile open`,
-   * `target="_blank"`, with `popupWindow` an extension's popup window, or with
+   * `target="_blank"`, with `popupWindow` an extension's popup window, with
+   * `extensionWindow` as a tab of a window an extension made, or with
    * `isApp` `domicile open --app`. `openBrowserWindow` calls this too, and
    * `openPrivateBrowserWindow` with `isPrivate`, and `openApp` with `isApp`
    * and `appId`. Ids count up from `"1"`; the asked-for size is 0 unless
@@ -332,12 +341,14 @@ export class FakeDomicileHost {
     {
       agent = null,
       appId = "",
+      extensionWindow = null,
       isApp = false,
       isHidden = false,
       isPrivate = false,
       opener = null,
       parent = null,
       partition = "",
+      pid = null,
       popupWindow = null,
       profile,
       width = 0,
@@ -349,6 +360,7 @@ export class FakeDomicileHost {
         DomicileBrowserWindow,
         | "agent"
         | "appId"
+        | "extensionWindow"
         | "height"
         | "isApp"
         | "isHidden"
@@ -356,6 +368,7 @@ export class FakeDomicileHost {
         | "opener"
         | "parent"
         | "partition"
+        | "pid"
         | "popupWindow"
         | "profile"
         | "width"
@@ -375,6 +388,7 @@ export class FakeDomicileHost {
         {
           agent,
           appId,
+          extensionWindow,
           height,
           id: this.#browsersOpened.toString(),
           ignoresPointer: false,
@@ -383,6 +397,7 @@ export class FakeDomicileHost {
           isDiscarded: false,
           isHidden,
           isPrivate,
+          isShared: false,
           menu: null,
           menuBarAutoHide: false,
           menuBarVisible: true,
@@ -390,6 +405,7 @@ export class FakeDomicileHost {
           opener,
           parent,
           partition,
+          pid,
           popupMenu: null,
           popupWindow,
           profile: profile ?? (isApp ? null : fallback),
@@ -450,6 +466,21 @@ export class FakeDomicileHost {
     this.set({
       browserWindows: (this.#state.browserWindows ?? []).map((window) =>
         window.id === id ? { ...window, isCaptured: captured } : window,
+      ),
+    });
+  }
+
+  /**
+   * A page started sharing browser window `id`'s page, as on a call, or with
+   * `shared` false the share ended. A share is a capture of the page alone.
+   * `stopSharingBrowserWindow` calls this too.
+   */
+  shareBrowser(id: string, shared = true): void {
+    this.set({
+      browserWindows: (this.#state.browserWindows ?? []).map((window) =>
+        window.id === id
+          ? { ...window, isCaptured: shared, isShared: shared }
+          : window,
       ),
     });
   }
@@ -547,6 +578,18 @@ export class FakeDomicileHost {
     this.set({
       browserWindows: (this.#state.browserWindows ?? []).map((window) =>
         window.id === id ? { ...window, messageBox: box } : window,
+      ),
+    });
+  }
+
+  /**
+   * An extension moved browser window `id` to the window it made
+   * `extensionWindow`, or back to the desk's own for null.
+   */
+  moveToExtensionWindow(id: string, extensionWindow: number | null): void {
+    this.set({
+      browserWindows: (this.#state.browserWindows ?? []).map((window) =>
+        window.id === id ? { ...window, extensionWindow } : window,
       ),
     });
   }

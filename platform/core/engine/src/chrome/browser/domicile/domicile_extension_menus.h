@@ -21,6 +21,10 @@ namespace extensions {
 class Extension;
 }  // namespace extensions
 
+namespace ui {
+class Command;
+}  // namespace ui
+
 // Extensions' chrome.contextMenus items and chrome.commands, for the shell to
 // draw and run. Chrome's own matcher picks the items, so a menu holds what
 // Chrome's would.
@@ -56,6 +60,12 @@ ExtensionMenu ActionMenuOf(content::BrowserContext& context,
 void RunActionMenuItem(content::BrowserContext& context,
                        const extensions::MenuItem::Id& item,
                        content::WebContents* tab);
+
+// `extension`'s commands as its manifest declares them, with the keys it
+// suggests, its action's own (`_execute_action`) first. The manifest's, so
+// they last as long as `extension`.
+std::vector<const ui::Command*> DeclaredCommandsOf(
+    const extensions::Extension& extension);
 
 // `extension`'s commands with the keys now bound to them, the action's own
 // (`_execute_action`) included.

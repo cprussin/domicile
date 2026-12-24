@@ -3,13 +3,16 @@
 
 #include "chrome/browser/domicile/domicile_desk_functions.h"
 
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "base/auto_reset.h"
 #include "base/check.h"
 #include "base/functional/bind.h"
+#include "base/memory/raw_ptr.h"
 #include "base/memory/scoped_refptr.h"
 #include "base/strings/pattern.h"
 #include "base/strings/string_number_conversions.h"
@@ -17,11 +20,13 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/types/expected.h"
 #include "base/values.h"
+#include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "chrome/browser/domicile/domicile_extension_tray.h"
 #include "chrome/browser/domicile/domicile_window_controller.h"
 #include "chrome/browser/extensions/api/side_panel/side_panel_service.h"
 #include "chrome/browser/extensions/api/tabs/tabs_constants.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
+#include "chrome/browser/profiles/profile.h"
 #include "chrome/common/extensions/api/side_panel.h"
 #include "chrome/common/extensions/api/tab_groups.h"
 #include "chrome/common/extensions/api/tabs.h"
@@ -35,6 +40,7 @@
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
+#include "content/public/common/url_constants.h"
 #include "extensions/browser/extension_action.h"
 #include "extensions/browser/extension_action_manager.h"
 #include "extensions/browser/extension_function.h"
@@ -70,9 +76,16 @@ constexpr char kGroupParamsError[] =
 constexpr char kGroupInPopupError[] =
     "Tabs can only be grouped in normal windows.";
 
-// Returned when the desk has no tab to ask the shell through.
+// Returned when the desk has no window to ask the shell through.
 constexpr char kNoWindowToAskError[] =
     "No browser window on this Domicile desk to ask the shell through.";
+
+// Returned when the window a new tab was to join closes first.
+constexpr char kTabNotCreatedError[] =
+    "The window closed before the tab opened in it.";
+
+// tabs.move's error for no ids, in Chrome's words.
+constexpr char kNoTabsToMoveError[] = "No tabs given.";
 
 // action.openPopup's errors, in Chrome's words.
 constexpr char kNoActiveWindowFound[] =
@@ -121,7 +134,7 @@ DomicileWindowController* CurrentDeskOf(ExtensionFunction& function) {
 }
 
 // chrome.windows' "current" window: the caller's tab's window, or for a
-// caller with no tab the last focused desk's own window. Null with no desk.
+// caller with no tab the last focused desk's CurrentWindow. Null with no desk.
 DomicileWindowController* CurrentWindowOf(ExtensionFunction& function) {
   DomicileWindowController* desk = CurrentDeskOf(function);
   if (desk == nullptr) {
@@ -130,7 +143,7 @@ DomicileWindowController* CurrentWindowOf(ExtensionFunction& function) {
   content::WebContents* sender = function.GetSenderWebContents();
   DomicileWindowController* window =
       sender == nullptr ? nullptr : desk->WindowOf(*sender);
-  return window == nullptr ? desk : window;
+  return window == nullptr ? &desk->CurrentWindow() : window;
 }
 
 // The window `window_id` names, including kCurrentWindowId, or null.
@@ -189,19 +202,20 @@ DomicileWindowController* WindowOfTab(ExtensionFunction& function,
   return nullptr;
 }
 
-// The desk window holding group `group_id`, or null. Only a desk's own
-// window has groups.
+// The window holding group `group_id`, or null.
 DomicileWindowController* WindowOfGroup(ExtensionFunction& function,
                                         int group_id) {
   for (DomicileWindowController* desk : DesksOf(function)) {
-    if (desk->FindGroup(group_id) != nullptr) {
-      return desk;
+    for (DomicileWindowController* window : desk->Windows()) {
+      if (window->FindGroup(group_id) != nullptr) {
+        return window;
+      }
     }
   }
   return nullptr;
 }
 
-// tabs.group's and tabs.ungroup's `tabIds`: one id or a list.
+// `tabIds` as tabs.move, group and ungroup take them: one id or a list.
 template <typename TabIds>
 std::vector<int> IdsOf(const TabIds& ids) {
   if (ids.as_integer) {
@@ -210,10 +224,45 @@ std::vector<int> IdsOf(const TabIds& ids) {
   return ids.as_integers.value_or(std::vector<int>());
 }
 
+// The page to open a window on `desk` through, which gives it its profile: the
+// active tab, or with no tab an Electron app's window, which is none. Null with
+// neither.
+content::WebContents* AskerOn(DomicileWindowController& desk) {
+  content::WebContents* active = desk.CurrentWindow().GetActiveTab();
+  return active == nullptr ? AnElectronWindowIn(*desk.profile()) : active;
+}
+
 WebViewGuest& GuestOf(content::WebContents& tab) {
   WebViewGuest* guest = WebViewGuest::FromWebContents(&tab);
   CHECK(guest);
   return *guest;
+}
+
+// Why no extension may move `tab`, in `window`, to another window, in Chrome's
+// words where it refuses too, or nothing if one may. A shell's own page stays
+// where its element is.
+std::optional<std::string> WhyTabStays(DomicileWindowController& window,
+                                       content::WebContents& tab) {
+  if (tab.GetLastCommittedURL().SchemeIs(content::kChromeDevToolsScheme)) {
+    return extensions::tabs_constants::kNotAllowedForDevToolsError;
+  }
+  if (window.IsPopup()) {
+    return ExtensionTabUtil::kCanOnlyMoveTabsWithinNormalWindowsError;
+  }
+  if (GuestOf(tab).window_id().empty()) {
+    return kNotOnADesk;
+  }
+  return std::nullopt;
+}
+
+// Moves tab `tab_id` to index `index` of `window`, on the same desk, and tells
+// the shell.
+void MoveTab(int tab_id, DomicileWindowController& window, int index) {
+  DomicileWindowController* desk =
+      DomicileWindowController::Find(window.profile());
+  CHECK(desk);
+  desk->MoveTab(tab_id, window, index);
+  ListMovedBrowserWindow(*window.TabWithId(tab_id));
 }
 
 // The profile's default zoom, which `tabs.setZoom(id, 0)` restores.
@@ -445,17 +494,18 @@ class DeskTabsCreateFunction : public ExtensionFunction {
     const auto& create = params->create_properties;
 
     // Placement, pinning, splitting and openers belong to the shell, and a
-    // tab needs a URL to open as a browser window. It opens on the current
-    // desk, or the one `windowId` names: private, from a private page.
+    // tab needs a URL to open as a browser window. It opens in the current
+    // normal window, or the one `windowId` names: private, from a private
+    // page.
     const bool current =
         !create.window_id || *create.window_id == kCurrentWindowId;
-    DomicileWindowController* desk = current ? CurrentDeskOf(*this) : nullptr;
-    for (DomicileWindowController* visible : DesksOf(*this)) {
-      if (!current && *create.window_id == visible->GetWindowId()) {
-        desk = visible;
-      }
+    DomicileWindowController* window =
+        current ? CurrentWindowOf(*this)
+                : WindowNamed(*this, *create.window_id);
+    if (current && window != nullptr && window->IsPopup()) {
+      window = &CurrentDeskOf(*this)->CurrentWindow();
     }
-    const bool on_desk = current || desk != nullptr;
+    const bool on_desk = current || (window != nullptr && !window->IsPopup());
     if (!on_desk || create.index || create.pinned.value_or(false) ||
         create.opener_tab_id || create.split_with_tab_id || !create.url) {
       return RespondNow(Error(kNotOnADesk));
@@ -470,34 +520,147 @@ class DeskTabsCreateFunction : public ExtensionFunction {
 
     // An extension's own page opens on the profile's desk, as Chrome opens a
     // spanning extension's pages in a normal window.
-    if (url->SchemeIs(extensions::kExtensionScheme) && desk != nullptr &&
-        desk != DeskOf(*this)) {
-      desk = DeskOf(*this);
+    DomicileWindowController* own = DeskOf(*this);
+    if (url->SchemeIs(extensions::kExtensionScheme) && window != nullptr &&
+        window->profile() != own->profile()) {
+      window = &own->CurrentWindow();
     }
 
-    content::WebContents* asker =
-        desk == nullptr ? nullptr : desk->GetActiveTab();
+    DomicileWindowController* desk =
+        window == nullptr ? nullptr
+                          : DomicileWindowController::Find(window->profile());
+    content::WebContents* asker = desk == nullptr ? nullptr : AskerOn(*desk);
     if (asker == nullptr) {
       return RespondNow(Error(kNoWindowToAskError));
     }
-    // The new tab is the next one the desk gains; this function is retained
+    // The new tab is the next one the window gains; this function is retained
     // until then. RequestWindow usually opens it synchronously, so this has
     // often already responded.
-    desk->WhenNextTab(base::BindOnce(&DeskTabsCreateFunction::Created,
-                                     base::WrapRefCounted(this)));
-    GuestOf(*asker).RequestWindow(*url);
+    window->WhenNextTab(base::BindOnce(&DeskTabsCreateFunction::Created,
+                                       base::WrapRefCounted(this)));
+    {
+      const base::AutoReset<int> joins = desk->NewTabsJoin(*window);
+      GuestOf(*asker).RequestWindow(*url);
+    }
     return did_respond() ? AlreadyResponded() : RespondLater();
   }
 
-  // Never null: the desk's own window is never closed.
+  // Null if the window closed before it gained the tab.
   void Created(content::WebContents* tab) {
-    CHECK(tab);
-    Respond(WithArguments(TabValue(*this, *tab)));
+    Respond(tab == nullptr ? Error(kTabNotCreatedError)
+                           : WithArguments(TabValue(*this, *tab)));
   }
 };
 
-// tabs.group: groups tabs of one desk window, which Chrome would move into
-// the group's window first. A desk moves no tab between windows.
+// tabs.move: moves tabs between the desk's own window and those extensions
+// made (windows.create), in place: a page is not reloaded. The shell orders a
+// window's tabs, so a move that would reorder them is refused, and one that
+// leaves them as they are answers as Chrome's does.
+class DeskTabsMoveFunction : public ExtensionFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("tabs.move", TABS_MOVE)
+
+ private:
+  ~DeskTabsMoveFunction() override = default;
+
+  // One of the tabs asked for, and where it goes.
+  struct Move {
+    int tab_id;
+    raw_ptr<DomicileWindowController> to;
+  };
+
+  ResponseAction Run() override {
+    std::optional<tabs::Move::Params> params =
+        tabs::Move::Params::Create(args());
+    EXTENSION_FUNCTION_VALIDATE(params);
+    const std::vector<int> ids = IdsOf(params->tab_ids);
+    if (ids.empty()) {
+      return RespondNow(Error(kNoTabsToMoveError));
+    }
+    DomicileWindowController* named = nullptr;
+    if (params->move_properties.window_id) {
+      named = WindowNamed(*this, *params->move_properties.window_id);
+      if (named == nullptr) {
+        return RespondNow(
+            Error(WindowNotFound(*params->move_properties.window_id)));
+      }
+    }
+
+    // Resolve every move first so one refused moves nothing.
+    std::vector<Move> moves;
+    for (int id : ids) {
+      DomicileWindowController* from = WindowOfTab(*this, id);
+      if (from == nullptr) {
+        return RespondNow(Error(TabNotFound(id)));
+      }
+      DomicileWindowController* to = named == nullptr ? from : named;
+      if (std::optional<std::string> why = WhyNotMoved(*from, *to, id)) {
+        return RespondNow(Error(std::move(*why)));
+      }
+      moves.push_back({.tab_id = id, .to = to});
+    }
+
+    // Each window's tabs as Chrome would leave them, one tab after another.
+    std::map<DomicileWindowController*, std::vector<int>> orders;
+    int index = params->move_properties.index;
+    for (const Move& move : moves) {
+      std::vector<int>& order =
+          orders.try_emplace(move.to, move.to->TabIds()).first->second;
+      index = PlaceDeskTab(order, move.tab_id, index) + 1;
+    }
+    for (const auto& [window, order] : orders) {
+      if (!KeepsDeskTabOrder(window->TabIds(), order)) {
+        return RespondNow(Error(kNotOnADesk));
+      }
+    }
+
+    for (const Move& move : moves) {
+      // Not again for an id given twice.
+      if (move.to->TabWithId(move.tab_id) == nullptr) {
+        // After the tabs already there that come before it.
+        int at = 0;
+        for (int before : orders[move.to]) {
+          if (before == move.tab_id) {
+            break;
+          }
+          at += move.to->TabWithId(before) == nullptr ? 0 : 1;
+        }
+        MoveTab(move.tab_id, *move.to, at);
+      }
+    }
+
+    base::ListValue moved;
+    for (const Move& move : moves) {
+      moved.Append(TabValue(*this, *move.to->TabWithId(move.tab_id)));
+    }
+    return RespondNow(moved.size() == 1u
+                          ? WithArguments(std::move(moved.front()))
+                          : WithArguments(std::move(moved)));
+  }
+
+  // Why tab `id` does not move from `from` to `to`, or nothing if it does.
+  std::optional<std::string> WhyNotMoved(DomicileWindowController& from,
+                                         DomicileWindowController& to,
+                                         int id) {
+    if (&from == &to) {
+      return std::nullopt;
+    }
+    if (to.IsPopup()) {
+      return ExtensionTabUtil::kCanOnlyMoveTabsWithinNormalWindowsError;
+    }
+    if (std::optional<std::string> why =
+            WhyTabStays(from, *from.TabWithId(id))) {
+      return why;
+    }
+    if (from.profile() != to.profile()) {
+      return ExtensionTabUtil::kCanOnlyMoveTabsWithinSameProfileError;
+    }
+    return std::nullopt;
+  }
+};
+
+// tabs.group: groups tabs of one window, which Chrome would move into the
+// group's window first. An extension moves them with tabs.move.
 class DeskTabsGroupFunction : public ExtensionFunction {
  public:
   DECLARE_EXTENSION_FUNCTION("tabs.group", TABS_GROUP)
@@ -626,12 +789,14 @@ class DeskTabGroupsQueryFunction : public ExtensionFunction {
 
     std::vector<tab_groups::TabGroup> found;
     for (DomicileWindowController* desk : DesksOf(*this)) {
-      if (only != nullptr && only != desk) {
-        continue;
-      }
-      for (const DeskTabGroup& group : desk->Groups()) {
-        if (DeskTabGroupMatches(query, group)) {
-          found.push_back(desk->GroupValue(group));
+      for (DomicileWindowController* window : desk->Windows()) {
+        if (only != nullptr && only != window) {
+          continue;
+        }
+        for (const DeskTabGroup& group : window->Groups()) {
+          if (DeskTabGroupMatches(query, group)) {
+            found.push_back(window->GroupValue(group));
+          }
         }
       }
     }
@@ -850,7 +1015,7 @@ class DeskTabsGetZoomSettingsFunction : public ExtensionFunction {
   }
 };
 
-// Base for the chrome.windows reads over the desk's window and its popups.
+// Base for the chrome.windows reads over the desk's windows.
 class DeskWindowReadFunction : public ExtensionFunction {
  protected:
   ~DeskWindowReadFunction() override = default;
@@ -994,11 +1159,13 @@ class DeskWindowsUpdateFunction : public DeskWindowReadFunction {
   }
 };
 
-// windows.create for a popup at one URL, which the shell draws.
-// DeskOpensWindow in //components/domicile:desk_tabs decides what is refused.
+// windows.create for a popup at one URL, which the shell draws, or for a normal
+// window holding a tab that is already open. DeskOpensWindow in
+// //components/domicile:desk_tabs decides what is refused.
 //
-// Creates the window with no tab, then asks the shell for a browser window as
-// its tab. Responds once that tab attaches.
+// Creates the window with no tab. For a popup, asks the shell for a browser
+// window as its tab, and responds once that tab attaches; a normal window's tab
+// moves into it at once, and the shell is told where it is.
 class DeskWindowsCreateFunction : public DeskWindowReadFunction {
  public:
   DECLARE_EXTENSION_FUNCTION("windows.create", WINDOWS_CREATE)
@@ -1033,8 +1200,15 @@ class DeskWindowsCreateFunction : public DeskWindowReadFunction {
                      ? std::string()
                      : std::string(windows::ToString(create.state)),
         .set_self_as_opener = create.set_self_as_opener.value_or(false)};
-    if (!DeskOpensWindow(asked)) {
+    const std::optional<DeskWindowType> type = DeskOpensWindow(asked);
+    if (!type.has_value()) {
       return RespondNow(Error(kNotOnADesk));
+    }
+    if (*type == DeskWindowType::kNormal) {
+      return OpenForTab(
+          *create.tab_id,
+          create.incognito.value_or(browser_context()->IsOffTheRecord()),
+          create.focused.value_or(true));
     }
 
     base::expected<GURL, std::string> url =
@@ -1045,12 +1219,11 @@ class DeskWindowsCreateFunction : public DeskWindowReadFunction {
     }
 
     DomicileWindowController* desk = DeskOf(*this);
-    content::WebContents* asker =
-        desk == nullptr ? nullptr : desk->GetActiveTab();
+    content::WebContents* asker = desk == nullptr ? nullptr : AskerOn(*desk);
     if (asker == nullptr) {
       return RespondNow(Error(kNoWindowToAskError));
     }
-    DomicileWindowController& popup = desk->OpenPopup();
+    DomicileWindowController& popup = desk->OpenWindow(DeskWindowType::kPopup);
     // Retained until the window gets its tab or is removed. Usually responds
     // before RequestPopupWindow returns, as in tabs.create.
     popup.WhenNextTab(base::BindOnce(&DeskWindowsCreateFunction::Opened,
@@ -1062,7 +1235,41 @@ class DeskWindowsCreateFunction : public DeskWindowReadFunction {
     return did_respond() ? AlreadyResponded() : RespondLater();
   }
 
-  // Responds with the tabs populated, as Chrome's windows.create does.
+  // Moves tab `tab_id` into a new window, private or not as Chrome's would be,
+  // which the tab must be too. The shell decides whether a new window takes the
+  // focus, so `focused` asks it, as tabs.update's `active` does.
+  ResponseAction OpenForTab(int tab_id, bool in_private, bool focused) {
+    DomicileWindowController* from = WindowOfTab(*this, tab_id);
+    if (from == nullptr) {
+      return RespondNow(Error(TabNotFound(tab_id)));
+    }
+    content::WebContents& tab = *from->TabWithId(tab_id);
+    if (std::optional<std::string> why = WhyTabStays(*from, tab)) {
+      return RespondNow(Error(std::move(*why)));
+    }
+    if (from->profile()->IsOffTheRecord() != in_private) {
+      return RespondNow(
+          Error(ExtensionTabUtil::kCanOnlyMoveTabsWithinSameProfileError));
+    }
+    DomicileWindowController* desk =
+        DomicileWindowController::Find(from->profile());
+    CHECK(desk);
+    DomicileWindowController& window =
+        desk->OpenWindow(DeskWindowType::kNormal);
+    MoveTab(tab_id, window, 0);
+    if (focused) {
+      GuestOf(tab).RequestFocus();
+    }
+    return RespondNow(WithArguments(Populated(window)));
+  }
+
+  // `window` with its tabs, as Chrome's windows.create responds.
+  base::DictValue Populated(DomicileWindowController& window) {
+    windows::QueryOptions populated;
+    populated.populate = true;
+    return WindowValue(window, std::move(populated));
+  }
+
   void Opened(int window_id, content::WebContents* tab) {
     if (tab == nullptr) {
       Respond(Error(WindowNotFound(window_id)));
@@ -1072,14 +1279,13 @@ class DeskWindowsCreateFunction : public DeskWindowReadFunction {
     CHECK(desk);
     DomicileWindowController* popup = desk->WindowWithId(window_id);
     CHECK(popup);
-    windows::QueryOptions populated;
-    populated.populate = true;
-    Respond(WithArguments(WindowValue(*popup, std::move(populated))));
+    Respond(WithArguments(Populated(*popup)));
   }
 };
 
-// windows.remove for a popup: closes its tab, which closes the window, or
-// closes a tabless popup at once. The desk's own window cannot be removed.
+// windows.remove for a window an extension opened: closes its tabs, which
+// closes the window, or closes a tabless popup at once. The desk's own window
+// cannot be removed.
 class DeskWindowsRemoveFunction : public ExtensionFunction {
  public:
   DECLARE_EXTENSION_FUNCTION("windows.remove", WINDOWS_REMOVE)
@@ -1097,12 +1303,12 @@ class DeskWindowsRemoveFunction : public ExtensionFunction {
     if (window == nullptr) {
       return RespondNow(Error(WindowNotFound(params->window_id)));
     }
-    if (!window->IsPopup()) {
+    if (window->IsDesk()) {
       return RespondNow(Error(kNotOnADesk));
     }
     // Not awaited, as in tabs.remove: windows.onRemoved reports it.
     if (window->GetTabCount() == 0) {
-      desk->ClosePopup(params->window_id);
+      desk->CloseWindow(params->window_id);
     } else {
       for (int i = 0; i < window->GetTabCount(); ++i) {
         GuestOf(*window->GetWebContentsAt(i)).RequestClose();
@@ -1136,16 +1342,16 @@ class DeskActionOpenPopupFunction : public ExtensionFunction {
       }
     }
 
-    // The current window is the desk's, as Chrome's is the active browser
-    // window rather than the caller's. A named one may be a private desk, for
-    // an extension allowed there.
+    // The current window is the desk's current one, as Chrome's is the active
+    // browser window rather than the caller's. A named one may be a private
+    // desk, for an extension allowed there.
     DomicileWindowController* desk = DeskOf(*this);
     if (desk == nullptr) {
       return RespondNow(Error(kNoActiveWindowFound));
     }
     DomicileWindowController* window =
         !window_id.has_value() || *window_id == kCurrentWindowId
-            ? desk
+            ? &desk->CurrentWindow()
             : WindowNamed(*this, *window_id);
     if (window == nullptr) {
       return RespondNow(Error(WindowNotFound(*window_id)));
@@ -1267,11 +1473,11 @@ class DeskSidePanelOpenFunction : public ExtensionFunction {
       GuestOf(*open->GetActiveTab()).RequestFocus();
       return RespondNow(NoArguments());
     }
-    content::WebContents* asker = desk->GetActiveTab();
+    content::WebContents* asker = AskerOn(*desk);
     if (asker == nullptr) {
       return RespondNow(Error(kNoWindowToAskError));
     }
-    DomicileWindowController& window = desk->OpenPopup();
+    DomicileWindowController& window = desk->OpenWindow(DeskWindowType::kPopup);
     GuestOf(*asker).RequestPopupWindow(window.GetWindowId(), panel, 0, 0);
     return RespondNow(NoArguments());
   }
@@ -1313,6 +1519,7 @@ void RegisterDeskFunctions() {
   registry.RegisterFunction<DeskTabsUpdateFunction>();
   registry.RegisterFunction<DeskTabsCreateFunction>();
   registry.RegisterFunction<DeskTabsRemoveFunction>();
+  registry.RegisterFunction<DeskTabsMoveFunction>();
   registry.RegisterFunction<DeskTabsGroupFunction>();
   registry.RegisterFunction<DeskTabsUngroupFunction>();
   registry.RegisterFunction<DeskTabGroupsGetFunction>();

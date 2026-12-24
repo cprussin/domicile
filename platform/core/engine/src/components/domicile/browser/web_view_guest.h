@@ -14,6 +14,7 @@
 
 #include "base/callback_list.h"
 #include "base/files/file_path.h"
+#include "base/functional/bind.h"
 #include "base/functional/callback.h"
 #include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
@@ -27,8 +28,13 @@
 #include "components/domicile/browser/browser_profiles.h"
 #include "components/domicile/browser/given_captures.h"
 #include "components/domicile/browser/guest_dialogs.h"
+#include "components/domicile/browser/login_page.h"
+#include "components/domicile/browser/paced_report.h"
+#include "components/domicile/browser/page_element_picker.h"
 #include "components/domicile/browser/screen_choice.h"
 #include "components/domicile/browser/web_view_partition.h"
+#include "components/domicile/mojom/page_elements.mojom.h"
+#include "components/domicile/mojom/page_login.mojom.h"
 #include "components/domicile/mojom/page_matches.mojom.h"
 #include "components/domicile/mojom/web_view_guest.mojom.h"
 #include "components/input/native_web_keyboard_event.h"
@@ -65,6 +71,7 @@
 #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
 #include "ui/base/page_transition_types.h"
 #include "ui/gfx/geometry/point.h"
+#include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/size.h"
 
@@ -146,9 +153,11 @@ class BrowserWindowHost {
 
   // Makes a browser window for a page's `window.open()` or `target="_blank"`
   // from content's `params`, which name the opener and the window. Content
-  // holds the page until it shows it with AdoptOpenedWindow.
+  // holds the page until it shows it with AdoptOpenedWindow. `electron` when
+  // the page is an Electron app's, whose window this is then to be.
   virtual std::unique_ptr<content::WebContents> MakeOpenedWindow(
-      const content::WebContents::CreateParams& params) = 0;
+      const content::WebContents::CreateParams& params,
+      bool electron) = 0;
 
   // Lists the window MakeOpenedWindow made, now that content shows it.
   // `target_url` is the address content navigates it to next; the list shows
@@ -177,6 +186,12 @@ class BrowserWindowHost {
   // Returns window `id` in `context`, or null.
   virtual WebViewGuest* Find(content::BrowserContext& context,
                              const std::string& id) = 0;
+
+  // Lists the window whose page `page` is as shared (BrowserWindow.shared)
+  // until the returned runner runs. `stop` ends the share, for
+  // mojom::BrowserWindows.StopSharing. A page that is no window lists nothing.
+  virtual base::ScopedClosureRunner Share(content::WebContents& page,
+                                          base::RepeatingClosure stop) = 0;
 
   // The browser profile window `guest`'s page moves to as the user takes it
   // from `from` to `to`, or nothing when it stays: never for a private page
@@ -216,6 +231,10 @@ class BrowserWindowHost {
   // it has been destroyed.
   virtual void PrivatePageOpened(content::BrowserContext& context) = 0;
   virtual void PrivatePageClosed(content::BrowserContext& context) = 0;
+
+  // `page` is about to show a login form of Domicile's own (AskForLogin), at
+  // a site's address the user never visited: record no visits from now on.
+  virtual void LoginPageOpening(content::WebContents& page) = 0;
 };
 
 // Opens DevTools on `frame`'s page, at `root_point` (a context menu's click,
@@ -380,7 +399,8 @@ class WebViewGuest : public mojom::WebViewGuest,
                      public content_settings::Observer,
                      public content::DownloadManager::Observer,
                      public zoom::ZoomObserver,
-                     public mojom::PagePicker {
+                     public mojom::PagePicker,
+                     public PageElementPicker::Listener {
  public:
   // Creates a guest for `placeholder`, a child frame of `owner`, and starts
   // attaching it. The attach replaces and destroys `placeholder`; a refused
@@ -596,8 +616,13 @@ class WebViewGuest : public mojom::WebViewGuest,
   }
 
   // A person's own press or key reached this page: its file requests ask the
-  // shell again.
+  // shell again, and one held for an agent is canceled, since the page may
+  // have only one open.
   void NotePersonInput();
+
+  // Cancels the request agent_file_request() describes, if one waits: its
+  // agent is gone.
+  void DropAgentFileRequest();
 
   // A file request held for the agent whose input set it off: a chooser,
   // dialog or download's save, as FileChooserRequested would have asked the
@@ -778,6 +803,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   // extension action popup instead of a tab. Always false for a browser
   // window. See //chrome/browser/domicile/domicile_tab_helpers.h.
   bool extension_popup() const { return extension_popup_; }
+
+  // The login form AskForLogin shows, once it has been asked for one.
+  const std::optional<LoginPage>& login_page() const { return login_page_; }
 
   // Runs `focused` when the element takes focus, which makes this guest the
   // active tab.
@@ -980,6 +1008,13 @@ class WebViewGuest : public mojom::WebViewGuest,
                               std::optional<bool> on) override;
   void OpenBlockedPopup(int32_t id) override;
 
+  // Kept in the profile's prefs (site_privacy.h). CosmeticFiltering
+  // (domicile_ad_blocking.cc) hears the change and hides or shows them in the
+  // site's open pages.
+  void HideElement(const std::string& selector,
+                   const std::string& name) override;
+  void ShowElement(const std::string& selector) override;
+
   // The profile's camera and microphone preference, through MediaAccess.
   void ListMediaDevices(ListMediaDevicesCallback callback) override;
   void SetMediaDevice(mojom::WebViewMediaDeviceKind kind,
@@ -997,6 +1032,31 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Clicks in the primary main frame, as CountMatches counts.
   void ClickMatch(const std::string& selector,
                   ClickMatchCallback callback) override;
+  // Read in the primary main frame. See page_element_picker.h.
+  void ElementAt(const gfx::PointF& at, ElementAtCallback callback) override;
+  void ElementFor(int32_t ref, ElementForCallback callback) override;
+  void StartPicking() override;
+  void StopPicking() override;
+  void Outline(const std::vector<int32_t>& refs,
+               const std::string& selector) override;
+
+  // PageElementPicker::Listener:
+  void PickHoverChanged(mojom::PointedElementPtr element,
+                        base::OnceClosure heard) override;
+  void Picked(mojom::PointedElementPtr element) override;
+  void OutlinesChanged(mojom::PageOutlinesPtr outlines,
+                       base::OnceClosure heard) override;
+
+  // Through LoginFrame's PageLoginAgent. A newer ask answers an older one
+  // that is still waiting with nothing.
+  void FindLogin(FindLoginCallback callback) override;
+  void FillLogin(const std::optional<std::string>& username,
+                 const std::optional<std::string>& password,
+                 FillLoginCallback callback) override;
+  // Loads the form, which LoginPageInterceptor serves, and asks its
+  // PageLoginAgent once it is parsed (DOMContentLoaded).
+  void AskForLogin(mojom::WebViewLoginRequestPtr request,
+                   AskForLoginCallback callback) override;
 
   // content::BrowserPluginGuestDelegate:
   content::WebContents* GetOwnerWebContents() override;
@@ -1015,6 +1075,10 @@ class WebViewGuest : public mojom::WebViewGuest,
 
   // content::WebContentsDelegate:
   //
+  // A login form of Domicile's own is at a site's address, whose service
+  // worker would otherwise answer for it.
+  bool DisallowsServiceWorkerControl() override;
+
   // Catches desktop chords while a guest has focus. Keys in a focused guest
   // never reach the shell's document or the compositor, so this is the only
   // place to match claimed chords (`guard-webview-keyboard.sh` checks this).
@@ -1116,6 +1180,7 @@ class WebViewGuest : public mojom::WebViewGuest,
   void RendererResponsive(
       content::WebContents* source,
       content::RenderWidgetHost* render_widget_host) override;
+  void WithdrawUnresponsivePrompt();
 
   // Returns this, so the page's dialogs reach the shell. Content's default
   // has none, which dismisses each dialog at once.
@@ -1318,6 +1383,10 @@ class WebViewGuest : public mojom::WebViewGuest,
       const std::vector<blink::mojom::FaviconURLPtr>& candidates,
       blink::mojom::FaviconUpdateReason reason) override;
 
+  // Withdraws the unresponsive prompt when the frame's widget is the one it
+  // asks about.
+  void RenderFrameDeleted(content::RenderFrameHost* render_frame_host) override;
+
   // Reads the page's description once its head is parsed. See
   // DescriptionChanged in the mojom.
   void DOMContentLoaded(content::RenderFrameHost* render_frame_host) override;
@@ -1328,7 +1397,8 @@ class WebViewGuest : public mojom::WebViewGuest,
       content::RenderFrameHost* render_frame_host) override;
 
   // On a new page: clears the previous favicon and description (a page
-  // without them reports nothing), ends any find as Chrome does, sizes an
+  // without them reports nothing), withdraws the unresponsive prompt, which
+  // was about the last page, ends any find as Chrome does, sizes an
   // extension popup's new page from its content, and reports the new site's
   // permissions.
   void PrimaryPageChanged(content::Page& page) override;
@@ -1456,9 +1526,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Withdraws the shell's picker when its page closes the pipe that asked.
   void PagePickerClosed();
 
-  // Reads the description of `frame`, the guest's main frame, in an isolated
-  // world, so the page's own scripts cannot see or change the read.
-  void ReadDescription(content::RenderFrameHost& frame);
+  // Reads the description of the guest's main frame in an isolated world, so
+  // the page's own scripts cannot see or change the read.
+  void ReadDescription();
 
   // Reports the description read from `document`, unless a new page
   // replaced it while it was read. A reply that is not a string, as from a
@@ -1469,14 +1539,12 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Sends the page's description to the element if it changed.
   void ReportDescription(const std::string& description);
 
-  // Reports `icon`, the page's best linked icon. The shell may load a web
-  // address, so that is sent as it is. Any other, such as an extension page's
-  // or a file's, is read in the guest, whose page may load it, and sent as a
-  // PNG `data:` URL.
-  void ReportFaviconAt(const GURL& icon);
+  // Reads the page's best linked icon in the guest, whose page may load it, at
+  // most kFaviconPixels a side, and sends it as a PNG `data:` URL.
+  void ReportLinkedFavicon();
 
-  // Sends the largest of `bitmaps`, the icon ReportFaviconAt read, as a PNG
-  // `data:` URL, or no icon when the guest could not read one.
+  // Sends the largest of `bitmaps`, the icon ReportLinkedFavicon read, as a
+  // PNG `data:` URL, or no icon when the guest could not read one.
   void FaviconRead(int id,
                    int http_status_code,
                    const GURL& image_url,
@@ -1657,10 +1725,16 @@ class WebViewGuest : public mojom::WebViewGuest,
   mojom::WebViewSecurity reported_security_ = mojom::WebViewSecurity::kNeutral;
   double reported_zoom_ = 1.0;
   GURL reported_favicon_;
-  // The icon the page links, which `reported_favicon_` may hold as a `data:`
-  // URL. See ReportFaviconAt.
+  // The icon the page links, which `reported_favicon_` holds as a `data:` URL.
+  // See ReportLinkedFavicon.
   GURL linked_favicon_;
   std::string reported_description_;
+  // Unretained: both are members, so neither runs after this is gone.
+  PacedReport favicon_reports_{
+      base::BindRepeating(&WebViewGuest::ReportLinkedFavicon,
+                          base::Unretained(this))};
+  PacedReport description_reads_{base::BindRepeating(
+      &WebViewGuest::ReadDescription, base::Unretained(this))};
   GURL reported_target_url_;
   mojom::WebViewRenderProcess reported_render_process_ =
       mojom::WebViewRenderProcess::kRunning;
@@ -1691,6 +1765,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   // The unresponsive-page prompt's number while it is asked, or 0. See
   // RendererUnresponsive.
   int unresponsive_prompt_ = 0;
+  // The widget it asks about, as RenderWidgetHost::FromID's arguments.
+  std::pair<int, int> unresponsive_widget_;
   // Whether the page is fullscreen. Also what IsFullscreenForTabOrPending
   // answers, so the renderer's state and the element's never differ.
   bool page_fullscreen_ = false;
@@ -1746,8 +1822,27 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Answers ask `id` with `next` and forgets it; nothing for one already
   // answered.
   void MatchCountAnswered(int id, std::optional<int32_t> next);
+  // The frame FindLogin and FillLogin ask: the focused one, or the main one.
+  content::RenderFrameHost& LoginFrame();
+  // Binds `agent` to `frame`'s PageLoginAgent. The frame going resets it,
+  // which answers its asks with nothing.
+  static void BindLoginAgent(content::RenderFrameHost& frame,
+                             mojo::AssociatedRemote<mojom::PageLogin>& agent);
+  // Answers AskForLogin, if it is waiting.
+  void AnswerLogin(mojom::PageLoginValuesPtr login);
+
+  mojo::AssociatedRemote<mojom::PageLogin> login_frame_;
+  std::optional<LoginPage> login_page_;
+  mojo::AssociatedRemote<mojom::PageLogin> login_page_frame_;
+  AskForLoginCallback login_callback_;
+
   std::map<int, MatchWaiter> match_waiters_;
   int next_match_waiter_ = 0;
+
+  // The element's picking and outlining. Null until it asks for either, and
+  // gone with it.
+  PageElementPicker& ElementPicker();
+  std::unique_ptr<PageElementPicker> element_picker_;
 
   // The last SitePermissionsChanged sent. Empty, as the element starts.
   std::vector<

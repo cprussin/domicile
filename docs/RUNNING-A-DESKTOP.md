@@ -245,6 +245,8 @@ whitespace: `DOMICILE_ENGINE_ARGS='--log-level=0 --enable-features=Vulkan'`.
   feature in both lists is disabled.
 - Every other switch goes after the launcher's, and the last copy of a switch
   wins.
+- Settings, Advanced, Chromium flags lists Chromium's flags and saves what you
+  choose. A flag set here is locked there ([SETTINGS.md](SETTINGS.md#flags)).
 
 ### GPU flags
 

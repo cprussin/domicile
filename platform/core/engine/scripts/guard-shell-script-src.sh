@@ -4,8 +4,8 @@
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-shell-script-src.sh /build/chromium/src
 #
-# The shell document is served with `Content-Security-Policy: script-src
-# 'self'` (ShellURLLoaderFactory::ShellDocumentHead). The page adds an inline
+# The shell document's Content-Security-Policy has `script-src 'self'`
+# (ShellContentSecurityPolicy). The page adds an inline
 # `<script>` and an `<img onerror=...>`, as markup from a notification body or
 # window title could, and both must not run. Its control is in the same run: a
 # `<script src>` from the shell root must run, so the page can see a script

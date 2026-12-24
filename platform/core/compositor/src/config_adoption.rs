@@ -106,6 +106,7 @@ fn settings_on_the_wire(
             SiteAccess::Mode(SiteAccessMode::AllSites) => WireAccess::Mode(WireMode::AllSites),
             SiteAccess::Sites(sites) => WireAccess::Sites(sites.clone()),
         }),
+        commands: settings.commands.clone(),
     }
 }
 
@@ -596,6 +597,11 @@ mod tests {
                             file_access: Some(false),
                             user_scripts: Some(true),
                             site_access: Some(SiteAccess::Mode(SiteAccessMode::OnClick)),
+                            commands: [
+                                ("_execute_action".to_string(), "Alt+Shift+T".to_string()),
+                                ("open_dashboard".to_string(), String::new()),
+                            ]
+                            .into(),
                         },
                     ),
                 ]
@@ -626,6 +632,11 @@ mod tests {
                             site_access: Some(domicile_protocol::SiteAccess::Mode(
                                 domicile_protocol::SiteAccessMode::OnClick
                             )),
+                            commands: [
+                                ("_execute_action".to_string(), "Alt+Shift+T".to_string()),
+                                ("open_dashboard".to_string(), String::new()),
+                            ]
+                            .into(),
                         },
                     ),
                 ]

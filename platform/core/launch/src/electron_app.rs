@@ -151,16 +151,21 @@ fn program(
 
 /// The app directory `at` leads to, following up to `wrappers` scripts.
 ///
-/// - A directory holding an app, or whose `resources/` does.
+/// - A directory holding an app, or whose `resources/` does, or the unpacked
+///   `app/` itself, as a generic Electron is given.
 /// - An `.asar` file's directory.
 /// - A program beside a `resources/` holding an app, as Electron's binary
 ///   is.
 /// - A script or compiled wrapper, through each existing absolute path it
 ///   names, in order.
+/// - A script that starts a Nix FHS sandbox, through what the sandbox's own
+///   init script starts, found under the sandbox's root.
 fn resources(at: &Path, wrappers: usize) -> Option<PathBuf> {
     if at.is_dir() {
+        let above = at.parent().filter(|_| at.ends_with("app"));
         return [at.to_path_buf(), at.join("resources")]
             .into_iter()
+            .chain(above.map(Path::to_path_buf))
             .find(|dir| holds_app(dir));
     }
     if at.extension().is_some_and(|ext| ext == "asar") {
@@ -174,21 +179,7 @@ fn resources(at: &Path, wrappers: usize) -> Option<PathBuf> {
     if wrappers == 0 {
         return None;
     }
-    let text = if let Some(command) = compiled_wrapper_command(at) {
-        command
-    } else {
-        // Only a regular file small enough to be a script: never a device
-        // such as /dev/zero, which a script may name.
-        let meta = fs::metadata(at).ok()?;
-        if !meta.is_file() || meta.len() > SCRIPT_MAX {
-            return None;
-        }
-        let text = fs::read(at).ok()?;
-        if !text.starts_with(b"#!") {
-            return None;
-        }
-        String::from_utf8_lossy(&text).into_owned()
-    };
+    let text = compiled_wrapper_command(at).or_else(|| script_text(at))?;
     let named: Vec<PathBuf> = named_paths(&text)
         .filter_map(|named| fs::canonicalize(named).ok())
         .filter(|named| named != at)
@@ -196,6 +187,40 @@ fn resources(at: &Path, wrappers: usize) -> Option<PathBuf> {
     named
         .iter()
         .find_map(|named| resources(named, wrappers - 1))
+        .or_else(|| {
+            named
+                .iter()
+                .flat_map(|root| named.iter().map(move |init| (root, init)))
+                .filter_map(|(root, init)| Some(root.join("usr/bin").join(bare_exec(init)?)))
+                .filter_map(|program| fs::canonicalize(program).ok())
+                .find_map(|program| resources(&program, wrappers - 1))
+        })
+}
+
+/// The program the script `init` ends in by its bare name, as the init script
+/// of nixpkgs' `buildFHSEnv` starts the app: `exec heroic "$@"`.
+fn bare_exec(init: &Path) -> Option<String> {
+    let text = script_text(init)?;
+    let program = text
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("exec "))?
+        .split_whitespace()
+        .next()?;
+    (!program.contains(['/', '$', '"'])).then(|| program.to_string())
+}
+
+/// The text of the script `at`. Only of a regular file small enough to be
+/// one: never a device such as /dev/zero, which a script may name.
+fn script_text(at: &Path) -> Option<String> {
+    let meta = fs::metadata(at).ok()?;
+    if meta.is_file() && meta.len() <= SCRIPT_MAX {
+        let text = fs::read(at).ok()?;
+        text.starts_with(b"#!")
+            .then(|| String::from_utf8_lossy(&text).into_owned())
+    } else {
+        None
+    }
 }
 
 /// Whether `dir` holds an Electron app as `resources/` does.
@@ -251,7 +276,8 @@ pub fn journal_name(target: &str, resources: &Path) -> String {
 
 /// The `package.json` an `app.asar` holds. The archive opens with a pickle
 /// giving its header's size, then the header, a pickle holding a JSON
-/// index whose offsets count from the header's end.
+/// index whose offsets count from the header's end. A file the index calls
+/// unpacked is in the directory beside the archive.
 fn asar_package(asar: &Path) -> Result<Vec<u8>, String> {
     let bytes = fs::read(asar).map_err(|why| why.to_string())?;
     let word = |at: usize| -> Result<usize, String> {
@@ -268,6 +294,10 @@ fn asar_package(asar: &Path) -> Result<Vec<u8>, String> {
     let index: serde_json::Value =
         serde_json::from_slice(json).map_err(|why| format!("its index: {why}"))?;
     let entry = &index["files"]["package.json"];
+    if entry["unpacked"] == true {
+        let beside = asar.with_extension("asar.unpacked").join("package.json");
+        return fs::read(&beside).map_err(|why| format!("{}: {why}", beside.display()));
+    }
     let offset: usize = entry["offset"]
         .as_str()
         .and_then(|offset| offset.parse().ok())

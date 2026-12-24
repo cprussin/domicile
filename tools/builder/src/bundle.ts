@@ -7,16 +7,12 @@ import { shellBuild } from "@domicile-desktop/sdk-vite";
 import type { Plugin } from "vite";
 import { build } from "vite";
 
-import { projectOf } from "./project";
+import { manganeseIn, projectOf } from "./project";
 import { stylesheets } from "./stylesheets";
 import { withViteConfig } from "./vite-config";
 
 /** Imports resolved from Domicile's install instead of the user's project. */
 const FROM_DOMICILE = /^(@domicile-desktop\/[^/]+|react|react-dom)(\/.*)?$/;
-
-/** The manganese package directory in a Domicile install. */
-export const manganeseIn = (domicile: string): string =>
-  path.join(domicile, "shells", "manganese", "shell");
 
 /** The directories of a Domicile install that hold its workspace packages. */
 const PACKAGE_TREES = [

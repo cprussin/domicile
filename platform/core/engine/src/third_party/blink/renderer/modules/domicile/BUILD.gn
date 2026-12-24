@@ -68,6 +68,7 @@ blink_modules_sources("domicile") {
     "domicile_host.h",
     "domicile_layer_script.cc",
     "domicile_layer_script.h",
+    "web_domicile_role_name.cc",
   ]
 
   deps = [
@@ -91,6 +92,8 @@ blink_modules_sources("domicile") {
     # way.
     "//components/domicile:theme",
     "//components/domicile/mojom:mojom_blink",
+    # An element's role. See web_domicile_role_name.h.
+    "//third_party/blink/renderer/modules/accessibility",
     # A key pressed on the page is a DOM `code`; a chord the shell grabbed is
     # an evdev key. See DomicileHost::PageKeyDown.
     "//ui/events:dom_keycode_converter",

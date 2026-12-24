@@ -502,7 +502,7 @@ bool ReadFields(const base::DictValue& dict, Node& out, Path& at) {
          Defaulted(dict, "context_isolation", out.context_isolation, at) &&
          Optional(dict, "env", out.env, at) &&
          Defaulted(dict, "integration", out.integration, at) &&
-         Optional(dict, "preload", out.preload, at);
+         Optional(dict, "preloads", out.preloads, at);
 }
 
 bool ReadFields(const base::DictValue& dict, RequestOpenWindow& out, Path& at) {
@@ -516,6 +516,7 @@ bool ReadFields(const base::DictValue& dict, RequestOpenWindow& out, Path& at) {
          Required(dict, "url", out.url, at) &&
          Optional(dict, "user_agent", out.user_agent, at) &&
          Defaulted(dict, "view", out.view, at) &&
+         Defaulted(dict, "web_security", out.web_security, at) &&
          Required(dict, "window", out.window, at);
 }
 
@@ -552,6 +553,7 @@ bool ReadFields(const base::DictValue& dict, RequestWindowOpenAnswer& out, Path&
          Optional(dict, "title", out.title, at) &&
          Optional(dict, "user_agent", out.user_agent, at) &&
          Defaulted(dict, "view", out.view, at) &&
+         Defaulted(dict, "web_security", out.web_security, at) &&
          Optional(dict, "window", out.window, at);
 }
 

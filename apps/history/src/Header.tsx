@@ -11,6 +11,7 @@ type Props = {
   /** The heading, which takes focus from a button that goes once pressed. */
   heading: Ref<HTMLHeadingElement>;
   onClearData: () => void;
+  onImport: () => void;
   onDay: (day: number | undefined) => void;
   onSite: (site: string | undefined) => void;
   /** The one site listed, unless every site is. */
@@ -23,6 +24,7 @@ export const Header = ({
   heading,
   onClearData,
   onDay,
+  onImport,
   onSite,
   site,
 }: Props) => (
@@ -57,6 +59,9 @@ export const Header = ({
         Show every site
       </Button>
     )}
+    <Button onClick={onImport} size="sm" variant="ghost">
+      Import
+    </Button>
     <Button onClick={onClearData} size="sm" variant="outline">
       Clear browsing data
     </Button>

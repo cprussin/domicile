@@ -713,6 +713,8 @@ impl Windows {
             | ChromeMessage::PointerSwipe { .. }
             | ChromeMessage::PointerHold { .. }
             | ChromeMessage::Touch { .. }
+            | ChromeMessage::DragContents { .. }
+            | ChromeMessage::Drag { .. }
             | ChromeMessage::PointerButton { .. }
             | ChromeMessage::PointerAxis { .. }
             | ChromeMessage::Key { .. }

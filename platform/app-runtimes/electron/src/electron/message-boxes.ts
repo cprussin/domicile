@@ -39,6 +39,12 @@ export type ShowMessageBoxMessage = Extract<
   { type: "show_message_box" }
 >;
 
+/** What a box asks of the engine: itself, and a window for one with none. */
+export type MessageBoxRequest = Extract<
+  ElectronRequest,
+  { type: "show_message_box" | "open_window" | "destroy_window" }
+>;
+
 /** The engine's answer to a box. */
 export type MessageBoxAnswered = Extract<
   z.infer<typeof electronEventSchema>,
@@ -97,19 +103,51 @@ export const boxFor = (
 
 /** Asks boxes of the engine and hears their answers. */
 export const createMessageBoxes = (
-  send: (message: ShowMessageBoxMessage) => void,
+  send: (message: MessageBoxRequest) => void,
 ) => {
   const waiting = new Map<number, (answer: MessageBoxReturnValue) => void>();
+  /** The windows opened to show a box, which the app doesn't know of. */
+  const own = new Set<number>();
   let next = 1;
+  /** Shows `options` over `window`; resolves with the user's answer. */
+  const ask = (window: number, options: MessageBoxOptions) =>
+    new Promise<MessageBoxReturnValue>((resolve) => {
+      const box = next++;
+      const message = boxFor(window, box, options);
+      waiting.set(box, resolve);
+      send(message);
+    });
+  /** Closes `window` if it is still up and was opened to show a box. */
+  const putAway = (window: number) => {
+    if (own.delete(window)) {
+      send({ type: "destroy_window", window });
+    }
+  };
   return {
-    /** Shows `options` over `window`; resolves with the user's answer. */
-    ask: (window: number, options: MessageBoxOptions) =>
-      new Promise<MessageBoxReturnValue>((resolve) => {
-        const box = next++;
-        const message = boxFor(window, box, options);
-        waiting.set(box, resolve);
-        send(message);
-      }),
+    ask,
+    /**
+     * Shows `options` in an empty window of its own, numbered `window` and
+     * titled `app`, for an app with no window to show it over: the engine
+     * shows a box only over a page. Resolves with the user's answer.
+     */
+    askAlone: async (
+      window: number,
+      app: string,
+      options: MessageBoxOptions,
+    ) => {
+      own.add(window);
+      send({ title: app, type: "open_window", url: "about:blank", window });
+      try {
+        return await ask(window, options);
+      } finally {
+        putAway(window);
+      }
+    },
+    /**
+     * The user asked to close `window`. One opened for a box goes, and the
+     * engine then answers the box with its cancel.
+     */
+    closeAsked: putAway,
     /** The engine answered a box. */
     hear: (answered: MessageBoxAnswered) => {
       const resolve = waiting.get(answered.box);

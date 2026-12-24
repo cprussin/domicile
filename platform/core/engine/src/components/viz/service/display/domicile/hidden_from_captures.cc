@@ -41,6 +41,8 @@ std::unique_ptr<AggregatedRenderPass> CopyWithout(
   copy->damage_rect = copy->output_rect;
   copy->has_damage_from_contributing_content = true;
   copy->cache_render_pass = false;
+  // `Copy` leaves this out.
+  copy->domicile_drawn_by_mesh_effect = pass.domicile_drawn_by_mesh_effect;
   const SharedQuadState* copied_state = nullptr;
   for (const DrawQuad* quad : pass.quad_list) {
     const std::optional<AggregatedRenderPassId> drawn = DrawnPass(quad);

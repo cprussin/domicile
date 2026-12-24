@@ -99,6 +99,17 @@ pub enum ClientRequest {
     TouchOwnerGone {
         owner: usize,
     },
+    /// What a page's drag carries; see [`crate::page_drag`].
+    DragContents {
+        items: Vec<domicile_protocol::drag::DragItem>,
+    },
+    /// A page's drag over a window.
+    Drag {
+        app_id: String,
+        drag: domicile_protocol::drag::Drag,
+    },
+    /// A connection that sent a page's drag went away.
+    DragOwnerGone,
     /// Somebody used the desk; see [`ChromeMessage::Activity`](domicile_protocol::ChromeMessage::Activity).
     Activity {
         input: Option<String>,
@@ -483,7 +494,9 @@ impl ClientRequest {
                 keycode: *keycode,
                 pressed: *pressed,
             },
-            ClientRequest::PointerLeave | ClientRequest::Touch { .. } => Seen::Other,
+            ClientRequest::PointerLeave
+            | ClientRequest::Touch { .. }
+            | ClientRequest::Drag { .. } => Seen::Other,
             _ => return None,
         })
     }
@@ -519,6 +532,7 @@ impl DomicileCompositor {
             self.cancel_pinch();
             self.cancel_swipe();
             self.cancel_touches();
+            self.page_drag_leaves();
             // The capture takes their releases.
             self.release_pressed_keys();
             self.release_held_buttons();
@@ -542,6 +556,10 @@ impl DomicileCompositor {
                 touch,
             } => self.forward_touch(owner, &app_id, touch),
             ClientRequest::TouchOwnerGone { owner } => self.touch_owner_gone(owner),
+            // One another page still runs enters again as it moves.
+            ClientRequest::DragOwnerGone => self.page_drag_leaves(),
+            ClientRequest::DragContents { items } => self.a_page_drag_carries(items),
+            ClientRequest::Drag { app_id, drag } => self.a_page_drags(&app_id, drag),
             ClientRequest::PointerMotion { app_id, x, y, .. } => {
                 if self.pointer.app.as_deref() != Some(&app_id) {
                     self.cancel_pinch();
@@ -568,6 +586,9 @@ impl DomicileCompositor {
                     self.the_users_pointer_passes(Some(&app_id));
                     return;
                 }
+                // The page's own drags take every pointer event, so this one
+                // ended without saying so, as when its page crashed.
+                self.page_drag_leaves();
                 self.the_users_pointer_passes(None);
                 self.yield_to_the_person(&surface, false);
                 // `cursor_surface` outlives the motion: a client sets it once,

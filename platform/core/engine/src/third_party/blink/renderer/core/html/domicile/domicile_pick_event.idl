@@ -1,0 +1,15 @@
+// Copyright 2026 Connor Prussin
+// SPDX-License-Identifier: MIT
+
+// Dispatched by a <webview> as `domicile-pick` while `startPicking()` is on,
+// when the mouse's main button is pressed on an element of its page.
+//
+// Domicile-only, not a web standard. No constructor: only the browser creates
+// one.
+[
+    RuntimeEnabled=DomicileWebView,
+    Exposed=Window
+] interface DomicilePickEvent : Event {
+  // The element pressed on.
+  DomicilePointedElement element();
+};

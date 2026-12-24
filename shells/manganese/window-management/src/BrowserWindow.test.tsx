@@ -4064,6 +4064,7 @@ describe("an Electron app's message box", () => {
     checkboxLabel: "Don't ask again",
     defaultId: 1,
     detail: "Any conversation still generating will stop.",
+    id: 1,
     message: "Quit Claude?",
     title: "Claude",
     type: "question",
@@ -4123,7 +4124,7 @@ describe("an Electron app's message box", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: "Quit" }));
 
-    expect(answers()).toEqual([["browser.answerMessageBox", "1", 1, true]]);
+    expect(answers()).toEqual([["browser.answerMessageBox", "1", 1, true, 1]]);
   });
 
   it("focuses the default button", () => {
@@ -4142,7 +4143,7 @@ describe("an Electron app's message box", () => {
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
-  it("starts the app's next box with its own checkbox", async () => {
+  it("starts the app's next box, though it reads the same, with its own checkbox", async () => {
     const { host } = appWindow();
     await userEvent.click(
       screen.getByRole("switch", { name: "Don't ask again" }),
@@ -4150,10 +4151,7 @@ describe("an Electron app's message box", () => {
 
     act(() => {
       host.changeBrowser("1", {
-        messageBox: JSON.stringify({
-          ...JSON.parse(BOX),
-          message: "Really quit?",
-        }),
+        messageBox: JSON.stringify({ ...JSON.parse(BOX), id: 2 }),
       });
     });
 

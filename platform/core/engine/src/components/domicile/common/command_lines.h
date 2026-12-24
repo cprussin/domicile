@@ -31,6 +31,8 @@ struct CommandLoadShell {
   // Left out for a directory, which every engine reads.
   std::optional<bool> dev_server;
   std::string module;
+  // Left out for none.
+  std::optional<std::vector<std::string>> origins;
   std::string root;
   uint32_t version = 0;
 
@@ -135,6 +137,7 @@ struct CommandSetSitePrivacy {
   std::optional<std::optional<AdBlocking>> block_ads_and_trackers;
   std::string profile;
   std::optional<CommandSetSitePrivacyProtections> protections;
+  std::optional<std::vector<std::string>> show;
   std::string site;
   uint32_t version = 0;
 
@@ -231,8 +234,12 @@ enum class SiteAccessMode {
 using SiteAccess = std::variant<SiteAccessMode, std::vector<std::string>>;
 
 // One extension's chrome://extensions settings, in
-// [`HostMessage::Extensions`]. Each is left as the user set it when absent.
+// [`HostMessage::Extensions`]. Each is left as the user set it when absent,
+// as is a command `commands` leaves out.
 struct ExtensionSettings {
+  // Keys for its commands, by command name, as Chrome spells them, such as
+  // `"Ctrl+Shift+K"`; `""` for none.
+  std::optional<base::flat_map<std::string, std::string>> commands;
   // Runs on `file://` pages.
   std::optional<bool> file_access;
   // Which sites it runs on.
@@ -278,6 +285,32 @@ struct CommandDeleteHistory {
                          const CommandDeleteHistory&) = default;
 };
 
+// A visit made in another browser.
+struct ImportedVisit {
+  double time = 0;
+  std::string title;
+  // Whether the user typed the address.
+  bool typed = false;
+  std::string url;
+
+  friend bool operator==(const ImportedVisit&, const ImportedVisit&) = default;
+};
+
+struct CommandImportVisits {
+  uint32_t version = 0;
+  std::vector<ImportedVisit> visits;
+
+  friend bool operator==(const CommandImportVisits&,
+                         const CommandImportVisits&) = default;
+};
+
+struct CommandRemoveImportedVisits {
+  uint32_t version = 0;
+
+  friend bool operator==(const CommandRemoveImportedVisits&,
+                         const CommandRemoveImportedVisits&) = default;
+};
+
 struct CommandClearBrowsingData {
   std::optional<std::vector<std::string>> origins;
   double since = 0;
@@ -301,6 +334,30 @@ struct CommandClearSiteData {
 
   friend bool operator==(const CommandClearSiteData&,
                          const CommandClearSiteData&) = default;
+};
+
+struct CommandEngineFlags {
+  uint32_t version = 0;
+
+  friend bool operator==(const CommandEngineFlags&,
+                         const CommandEngineFlags&) = default;
+};
+
+struct CommandSetEngineFlag {
+  std::string flag;
+  uint32_t option = 0;
+  std::optional<std::string> text;
+  uint32_t version = 0;
+
+  friend bool operator==(const CommandSetEngineFlag&,
+                         const CommandSetEngineFlag&) = default;
+};
+
+struct CommandResetEngineFlags {
+  uint32_t version = 0;
+
+  friend bool operator==(const CommandResetEngineFlags&,
+                         const CommandResetEngineFlags&) = default;
 };
 
 struct CommandSetLogLevels {
@@ -329,6 +386,15 @@ struct CommandDevtools {
 
   friend bool operator==(const CommandDevtools&,
                          const CommandDevtools&) = default;
+};
+
+struct CommandDebugPipe {
+  std::string agent;
+  std::optional<bool> shell;
+  uint32_t version = 0;
+
+  friend bool operator==(const CommandDebugPipe&,
+                         const CommandDebugPipe&) = default;
 };
 
 struct CommandOpenDevtools {
@@ -379,12 +445,18 @@ using Command = std::variant<
     CommandHistory,
     CommandVisits,
     CommandDeleteHistory,
+    CommandImportVisits,
+    CommandRemoveImportedVisits,
     CommandClearBrowsingData,
     CommandSiteData,
     CommandClearSiteData,
+    CommandEngineFlags,
+    CommandSetEngineFlag,
+    CommandResetEngineFlags,
     CommandSetLogLevels,
     CommandDisableWhileTyping,
     CommandDevtools,
+    CommandDebugPipe,
     CommandOpenDevtools,
     CommandBrowserWindows,
     CommandPrivateAreas>;
@@ -470,6 +542,12 @@ template <>
 inline constexpr std::string_view kTypeOf<CommandDeleteHistory> =
     "delete_history";
 template <>
+inline constexpr std::string_view kTypeOf<CommandImportVisits> =
+    "import_visits";
+template <>
+inline constexpr std::string_view kTypeOf<CommandRemoveImportedVisits> =
+    "remove_imported_visits";
+template <>
 inline constexpr std::string_view kTypeOf<CommandClearBrowsingData> =
     "clear_browsing_data";
 template <>
@@ -479,6 +557,15 @@ template <>
 inline constexpr std::string_view kTypeOf<CommandClearSiteData> =
     "clear_site_data";
 template <>
+inline constexpr std::string_view kTypeOf<CommandEngineFlags> =
+    "engine_flags";
+template <>
+inline constexpr std::string_view kTypeOf<CommandSetEngineFlag> =
+    "set_engine_flag";
+template <>
+inline constexpr std::string_view kTypeOf<CommandResetEngineFlags> =
+    "reset_engine_flags";
+template <>
 inline constexpr std::string_view kTypeOf<CommandSetLogLevels> =
     "set_log_levels";
 template <>
@@ -487,6 +574,9 @@ inline constexpr std::string_view kTypeOf<CommandDisableWhileTyping> =
 template <>
 inline constexpr std::string_view kTypeOf<CommandDevtools> =
     "devtools";
+template <>
+inline constexpr std::string_view kTypeOf<CommandDebugPipe> =
+    "debug_pipe";
 template <>
 inline constexpr std::string_view kTypeOf<CommandOpenDevtools> =
     "open_devtools";

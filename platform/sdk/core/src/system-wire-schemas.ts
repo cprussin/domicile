@@ -214,6 +214,17 @@ export const systemReplySchema = z.union([
     kind: z.literal("preview"),
   }),
   z.object({
+    kind: z.literal("login_form"),
+    password: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    username: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+  }),
+  z.object({
     kind: z.literal("sent"),
     output: z
       .string()

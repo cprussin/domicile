@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -78,6 +85,39 @@ describe("a shell build", () => {
     expect(urls).toHaveLength(2);
     for (const url of urls) {
       expect(await readFile(path.join(out, url), "utf8")).toContain(LARGE);
+    }
+  });
+
+  it("carries the origins the shell's package.json names", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "shell-build-"));
+    const manifestFor = async (domicile: object) => {
+      await writeFile(
+        path.join(root, "package.json"),
+        JSON.stringify({ domicile, name: "shell", policy: { layer: "app" } }),
+      );
+      const shell = shellBuild({ entry: "index.ts" });
+      await build({
+        build: { ...shell.build, emptyOutDir: true, outDir: "out" },
+        configFile: false,
+        logLevel: "error",
+        plugins: shell.plugins,
+        root,
+      });
+      const manifest = Bun.file(path.join(root, "out", "package.json"));
+      return (await manifest.exists()) ? await manifest.json() : undefined;
+    };
+    try {
+      await writeFile(
+        path.join(root, "index.ts"),
+        'export const Shell = () => "";\n',
+      );
+      const origins = ["https://api.example.com"];
+      expect(await manifestFor({ origins, shell: "out/shell.js" })).toEqual({
+        domicile: { origins },
+      });
+      expect(await manifestFor({ shell: "out/shell.js" })).toBeUndefined();
+    } finally {
+      await rm(root, { force: true, recursive: true });
     }
   });
 

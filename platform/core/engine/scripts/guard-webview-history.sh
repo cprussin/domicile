@@ -288,12 +288,14 @@ security_at() { # $1 point
 }
 TWO_PATH="$(path_at two-pages)"
 TWO_SECURITY="$(security_at two-pages)"
-# The favicon the page links, which a launcher uses for a bookmark's icon.
-# Read at /two, which links /two.png. Console lines are logged as
-# `"GUARD ...", source: ...`, so the path ends at a quote or a space.
+# The width of the favicon the page links, which a launcher uses for a
+# bookmark's icon. Read at /two, which links /two.png, 32 wide. /one.png is 16.
+# The shell names no origin, so an address in place of the icon is 0 wide.
+# Console lines are logged as `"GUARD ...", source: ...`, so the width ends at
+# a quote or a space.
 favicon_at() { # $1 point
-  grep -o "GUARD favicon-state at=$1 path=[^ \"]*" "$ENGINE_LOG" |
-    sed -n 's/^.* path=//p' | head -1
+  grep -o "GUARD favicon-state at=$1 width=[^ \"]*" "$ENGINE_LOG" |
+    sed -n 's/^.* width=//p' | head -1
 }
 TWO_FAVICON="$(favicon_at two-pages)"
 BACK_PATH="$(path_at after-back)"
@@ -344,11 +346,11 @@ elif [ "$TWO_PATH" != "/two" ]; then
 visible entry, pushed from the browser, and a chrome that cannot read it shows \
 the user the page they left. An empty reading is the browser never having sent \
 PageChanged; a stale one is it having sent the wrong entry"
-elif [ "$TWO_FAVICON" != "/two.png" ]; then
-  FAILURE="the guest was showing /two, whose page links /two.png, and the \
-element named \"$TWO_FAVICON\" as the icon the page links. An empty reading \
-is the browser never having sent FaviconChanged; /one.png is it having sent \
-the last page's. Either way a chrome learning a site's icon from its own \
+elif [ "$TWO_FAVICON" != "32" ]; then
+  FAILURE="the guest was showing /two, whose page links /two.png, 32 wide, and \
+the element held an icon \"$TWO_FAVICON\" wide as the icon the page links. 0 \
+is the browser never having sent FaviconChanged, or an address the shell may \
+not load; 16 is it having sent the last page's. Either way a chrome learning a site's icon from its own \
 signed-in page would draw it with the wrong one, or none"
 elif [ "$TWO_SECURITY" = "" ] || [ "$TWO_SECURITY" = "undefined" ]; then
   FAILURE="the element reported no security for a page that had committed, \

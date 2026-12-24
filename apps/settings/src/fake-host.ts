@@ -5,6 +5,8 @@ import { parseDocument, valueAt } from "./config-document";
 import type {
   BrowserProfiles,
   ConfigOverride,
+  EngineFlag,
+  EngineFlags,
   ExtensionSettings,
   InstalledExtension,
   InstalledThemes,
@@ -30,6 +32,8 @@ export type FakeHostState = {
   configExtensions: string[];
   /** The extensions in the profile, which switches change. */
   installed: InstalledExtension[];
+  /** Who holds each of these keys, which no command can take. */
+  heldKeys?: Record<string, string> | undefined;
   sites: SiteSettings;
   /** The sites with their own ad blocking; none by default. */
   sitePrivacy?: SitePrivacy[] | undefined;
@@ -50,6 +54,8 @@ export type FakeHostState = {
   detailed?: boolean | undefined;
   /** The temporary changes to the config; none by default. */
   overrides?: ConfigOverride[] | undefined;
+  /** Chromium's flags; none by default. */
+  flags?: EngineFlags | undefined;
   /** The reason every write is refused, if any. */
   refuse?: string | undefined;
 };
@@ -83,6 +89,7 @@ export const fakeHost = (initial: FakeHostState) => {
   /** Each site pinned to a profile. */
   const pinned: { site: string; profile: string }[] = [];
   /** How many times Try again asked the desk for a certificate now. */
+  const restarted = { times: 0 };
   const retried = { times: 0 };
   /** Each Save logs, by whether it hid addresses and titles. */
   const exported: boolean[] = [];
@@ -120,12 +127,35 @@ export const fakeHost = (initial: FakeHostState) => {
       if (found === undefined) {
         throw new Error(`No extension ${id}`);
       } else {
+        const { commands = {}, ...rest } = structuredClone(settings);
+        const taken = Object.values(commands).find(
+          (keys) => state.heldKeys?.[keys] !== undefined,
+        );
+        if (taken !== undefined) {
+          return Promise.reject(
+            new Error(`${taken} is taken by ${state.heldKeys?.[taken]}`),
+          );
+        }
+        for (const [index, command] of found.commands.entries()) {
+          const keys = commands[command.name];
+          if (keys !== undefined) {
+            found.commands.splice(index, 1, {
+              ...command,
+              blocked: undefined,
+              keys,
+            });
+          }
+        }
         configured.push({ id, settings: structuredClone(settings) });
-        found.settings = { ...found.settings, ...structuredClone(settings) };
+        found.settings = { ...found.settings, ...rest };
         return Promise.resolve();
       }
     },
     detailedLogging: () => Promise.resolve(state.detailed ?? false),
+    engineFlags: () =>
+      Promise.resolve(
+        structuredClone(state.flags ?? { flags: [], left_out: false }),
+      ),
     exportLogs: (redact) => {
       exported.push(redact);
       return Promise.resolve({
@@ -151,6 +181,7 @@ export const fakeHost = (initial: FakeHostState) => {
       const id = "c".repeat(32);
       if (!state.installed.some((extension) => extension.id === id)) {
         state.installed.push({
+          commands: [],
           description: "",
           enabled: true,
           icon: undefined,
@@ -204,6 +235,17 @@ export const fakeHost = (initial: FakeHostState) => {
       );
       return Promise.resolve(structuredClone(state.overrides));
     },
+    resetEngineFlags: () => {
+      state.flags = {
+        flags: (state.flags?.flags ?? []).map(atDefault),
+        left_out: state.flags?.left_out ?? false,
+      };
+      return Promise.resolve();
+    },
+    restartEngine: () => {
+      restarted.times += 1;
+      return Promise.resolve();
+    },
     retryWebAgents: () => {
       retried.times += 1;
       return Promise.resolve();
@@ -227,6 +269,15 @@ export const fakeHost = (initial: FakeHostState) => {
     setDetailedLogging: (on) => {
       state.detailed = on;
       return Promise.resolve(on);
+    },
+    setEngineFlag: ({ flag, option, text }) => {
+      state.flags = {
+        flags: (state.flags?.flags ?? []).map((each) =>
+          each.id === flag ? { ...each, chosen: option, text } : each,
+        ),
+        left_out: state.flags?.left_out ?? false,
+      };
+      return Promise.resolve();
     },
     setExtensionEnabled: (id, enabled, profile) => {
       if (profile !== undefined) {
@@ -306,6 +357,9 @@ export const fakeHost = (initial: FakeHostState) => {
           change.block_ads_and_trackers === undefined
             ? kept?.block_ads_and_trackers
             : (change.block_ads_and_trackers ?? undefined),
+        hidden: (kept?.hidden ?? []).filter(
+          ({ selector }) => !(change.show ?? []).includes(selector),
+        ),
         profile: change.profile,
         protections,
         site: change.site,
@@ -313,7 +367,8 @@ export const fakeHost = (initial: FakeHostState) => {
       // As the engine: a site with nothing of its own isn't kept.
       state.sitePrivacy =
         changed.block_ads_and_trackers === undefined &&
-        Object.keys(protections).length === 0
+        Object.keys(protections).length === 0 &&
+        changed.hidden.length === 0
           ? others
           : [...others, changed];
       return Promise.resolve();
@@ -387,6 +442,7 @@ export const fakeHost = (initial: FakeHostState) => {
     loaded,
     opened,
     pinned,
+    restarted,
     retried,
     state,
     switched,
@@ -398,3 +454,9 @@ export const fakeHost = (initial: FakeHostState) => {
 /** Whether `path` is `under` or below it. */
 const startsWith = (path: ConfigPath, under: ConfigPath) =>
   under.every((key, at) => path[at] === key);
+
+const atDefault = (flag: EngineFlag): EngineFlag => ({
+  ...flag,
+  chosen: 0,
+  text: undefined,
+});

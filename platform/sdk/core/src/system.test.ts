@@ -778,6 +778,53 @@ describe("screen recordings", () => {
   });
 });
 
+describe("logins", () => {
+  it("finds where a window's login goes", async () => {
+    const host = new FakeHost();
+    const finding = system(host).loginForm("app-3");
+    host.reply(1, {
+      kind: "login_form",
+      password: ":1.7/pass",
+      username: ":1.7/user",
+    });
+
+    expect(host.calls).toStrictEqual([
+      [1, { app_id: "app-3", call: "login_form" }],
+    ]);
+    expect(await finding).toStrictEqual(
+      Ok(Some({ password: ":1.7/pass", username: ":1.7/user" })),
+    );
+  });
+
+  it("finds none in a window that asks for no login", async () => {
+    const host = new FakeHost();
+    const finding = system(host).loginForm("app-3");
+    host.reply(1, { kind: "login_form" });
+
+    expect(await finding).toStrictEqual(Ok(None()));
+  });
+
+  it("types a login in the fields it goes in", async () => {
+    const host = new FakeHost();
+    const filling = system(host).fillLogin("app-3", {
+      password: { field: ":1.7/pass", value: "s3cret" },
+    });
+    host.reply(1, { kind: "set" });
+
+    expect(host.calls).toStrictEqual([
+      [
+        1,
+        {
+          app_id: "app-3",
+          call: "fill_login",
+          password: { field: ":1.7/pass", value: "s3cret" },
+        },
+      ],
+    ]);
+    expect(await filling).toStrictEqual(Ok("set"));
+  });
+});
+
 describe("window previews", () => {
   it("draws a client's window by its host app id", async () => {
     const host = new FakeHost();

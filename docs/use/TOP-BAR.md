@@ -14,8 +14,8 @@ From left to right:
   one to go there. The button before them opens
   [the overview](WINDOWS.md#overview).
 - **Clock**, in the middle.
-- **Sharing**: a red pill while an app records or shares your screen. Click
-  it to see who, and stop them.
+- **Sharing**: a red pill while an app or a site records or shares your
+  screen. Click it to see who, and stop them.
 - **Agents**: while an [agent](AGENTS.md) is using the desktop.
 - **Eye**: while something keeps the screens on. Click it to see what.
 - **Cast**: while a TV is nearby. See [Casting](MONITORS.md#cast-to-a-tv).

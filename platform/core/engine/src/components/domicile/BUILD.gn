@@ -114,6 +114,18 @@ source_set("browser_window_listing") {
   public_deps = [ "//base" ]
 }
 
+# How often a page's or an extension's changes are sent to the shell. A target
+# of its own because the browser windows and the extension tray in //chrome
+# pace theirs too.
+source_set("paced_report") {
+  sources = [
+    "browser/paced_report.cc",
+    "browser/paced_report.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
 # Where a shell marks what shows a private page, for `private_areas`.
 source_set("private_areas") {
   sources = [
@@ -422,6 +434,38 @@ source_set("dropped_image") {
   ]
 }
 
+# What a page's drag offers a native window. Without //content, which the
+# control channel that sends it stays free of.
+source_set("page_drag") {
+  sources = [
+    "browser/page_drag.cc",
+    "browser/page_drag.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//url",
+  ]
+
+  deps = [ "//ui/base/clipboard:clipboard_types" ]
+}
+
+# The same, out of the drop the shell's view was given.
+source_set("page_drag_drop_data") {
+  sources = [
+    "browser/page_drag_drop_data.cc",
+    "browser/page_drag_drop_data.h",
+  ]
+
+  public_deps = [ ":page_drag" ]
+
+  deps = [
+    "//base",
+    "//content/public/common",
+    "//net",
+  ]
+}
+
 # Whether an origin is the shell's or an app's. Its own target for
 # :web_view_url's reason: the check needs no browser, so its tests need none
 # either.
@@ -458,6 +502,7 @@ source_set("shell_scheme") {
     ":app_roots",
     ":common",
     ":desk_lock",
+    ":shell_content_security_policy",
     ":shell_source",
     "//base",
     "//content/public/browser",
@@ -543,6 +588,20 @@ source_set("shell_source") {
   ]
 }
 
+# What the shell's page and its workers may load. Its own target because the
+# scheme sends it and :command_protocol checks a shell's origins against it,
+# and it needs only //base and //url.
+source_set("shell_content_security_policy") {
+  sources = [
+    "browser/shell_content_security_policy.cc",
+    "browser/shell_content_security_policy.h",
+  ]
+
+  public_deps = [ "//base" ]
+
+  deps = [ "//url" ]
+}
+
 # Swaps the shell for `load_shell` and puts the old one back when the new one
 # does not run, and relays what the shell's page says of its module from the
 # control channel. Its own target so both are tested without a window: the
@@ -596,6 +655,7 @@ source_set("command_protocol") {
 
   public_deps = [
     ":browser_profiles",
+    ":command_replies",
     ":common",
     ":extension_settings",
     ":shell_source",
@@ -610,8 +670,60 @@ source_set("command_protocol") {
   # The names of site permissions and their settings.
   deps = [
     ":command_lines",
-    ":command_replies",
+    ":shell_content_security_policy",
     ":site_permissions",
+  ]
+}
+
+# What a script on `debug_pipe` may send, judged on strings: the pipe itself
+# is in //chrome/browser/domicile.
+source_set("debug_pipe_rules") {
+  sources = [
+    "browser/debug_pipe_rules.cc",
+    "browser/debug_pipe_rules.h",
+  ]
+
+  public_deps = [ "//base" ]
+
+  deps = [
+    # Which input gives a page user activation.
+    ":command_protocol",
+    "//url",
+  ]
+}
+
+# Another browser's visits in a profile's history: `import_visits` and
+# `remove_imported_visits`. Its own target so its tests need no browser.
+source_set("history_import") {
+  sources = [
+    "browser/history_import.cc",
+    "browser/history_import.h",
+  ]
+
+  public_deps = [ ":command_protocol" ]
+
+  deps = [
+    "//base",
+    "//components/history/core/browser",
+    "//sql",
+    "//ui/base",
+    "//url",
+  ]
+}
+
+# Reads request lines off the command socket and writes their replies, with a
+# time limit on each stage. Its own target so the limits are tested without a
+# browser; it needs //net.
+source_set("command_server") {
+  sources = [
+    "browser/command_server.cc",
+    "browser/command_server.h",
+  ]
+
+  public_deps = [
+    ":command_protocol",
+    "//base",
+    "//net",
   ]
 }
 
@@ -757,7 +869,10 @@ source_set("web_view_url") {
 
   public_deps = [ "//url" ]
 
-  deps = [ ":common" ]
+  deps = [
+    ":common",
+    ":shell_origin",
+  ]
 }
 
 # Whether a <webview>'s frame is ready for a guest. Its own target for
@@ -851,8 +966,25 @@ source_set("frame_editor_agent") {
   ]
 }
 
+# Which of a page's icons is its favicon. Its own target for the reason
+# :file_choice is one: it needs no browser, which is where its tests are.
+source_set("favicon_bitmap") {
+  sources = [
+    "browser/favicon_bitmap.cc",
+    "browser/favicon_bitmap.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//skia",
+  ]
+}
+
 source_set("web_view_guest") {
   sources = [
+    "browser/page_element_picker.cc",
+    "browser/page_element_picker.h",
+
     # Here, not a target of its own: it closes and asks the guest, and the
     # guest tells it what its page opens.
     "browser/popup_blocking.cc",
@@ -871,12 +1003,17 @@ source_set("web_view_guest") {
     ":desk_faults",
     # Favicons as data: URLs, for the history menus.
     ":extension_tray_entry",
+    ":favicon_bitmap",
     ":file_choice",
     ":frame_edits",
     # What the shell let the page capture (CheckMediaAccessPermission).
     ":given_captures",
     ":guest_dialogs",
     ":history_menu",
+    ":login_page",
+    ":newest_sender",
+    ":paced_report",
+    ":page_elements",
     ":page_matches",
     ":placeholder_stage",
     ":render_process",
@@ -1030,6 +1167,8 @@ source_set("screen_capture") {
     "browser/screen_choice.h",
     "browser/session_bus_hold.cc",
     "browser/session_bus_hold.h",
+    "browser/tab_share.cc",
+    "browser/tab_share.h",
   ]
 
   public_deps = [
@@ -1155,6 +1294,77 @@ source_set("history_menu") {
   ]
 }
 
+# Which of a page's fields a login goes in. No browser and no Blink, which is
+# where its tests are.
+source_set("login_fields") {
+  sources = [
+    "common/login_fields.cc",
+    "common/login_fields.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
+# The login form Domicile serves for a password manager to fill. Its own target
+# for the reason :file_choice is one: it needs no browser, which is where its
+# tests are.
+source_set("login_page") {
+  sources = [
+    "browser/login_page.cc",
+    "browser/login_page.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//url",
+  ]
+}
+
+# Serves it, in place of the network. See browser/login_page_interceptor.h.
+source_set("login_page_interceptor") {
+  sources = [
+    "browser/login_page_interceptor.cc",
+    "browser/login_page_interceptor.h",
+  ]
+
+  public_deps = [ "//content/public/browser" ]
+
+  deps = [
+    ":login_page",
+    ":web_view_guest",
+    "//base",
+    "//mojo/public/cpp/bindings",
+    "//mojo/public/cpp/system",
+    "//net",
+    "//services/network/public/cpp",
+    "//services/network/public/mojom",
+  ]
+}
+
+# A frame's login form, in the renderer. See renderer/page_login_agent.h.
+source_set("page_login_agent") {
+  sources = [
+    "renderer/page_login_agent.cc",
+    "renderer/page_login_agent.h",
+  ]
+
+  public_deps = [
+    "//components/domicile/mojom",
+    "//content/public/renderer",
+    "//mojo/public/cpp/bindings",
+  ]
+
+  deps = [
+    ":login_fields",
+    ":login_page",
+    ":page_matches",
+    "//base",
+    "//third_party/blink/public:blink",
+    "//third_party/blink/public/common",
+    "//ui/gfx/geometry",
+  ]
+}
+
 # Counting the elements in a <webview>'s page that match a selector. Its own
 # target beside :web_view_guest for the reason :file_choice is one: it needs no
 # browser, which is where its tests are.
@@ -1192,6 +1402,128 @@ source_set("page_matches_agent") {
   ]
 }
 
+# What a page may say about its elements. Its own target beside
+# :web_view_guest for the reason :file_choice is one: it needs no browser, which
+# is where its tests are.
+source_set("page_elements") {
+  sources = [
+    "browser/page_elements.cc",
+    "browser/page_elements.h",
+  ]
+
+  public_deps = [ "//components/domicile/mojom" ]
+
+  deps = [
+    ":selector_text",
+    "//base",
+    "//ui/gfx/geometry",
+  ]
+}
+
+# What a selector may hold unescaped: css_selectors writes it, and page_elements
+# holds a renderer to it.
+source_set("selector_text") {
+  sources = [
+    "common/selector_text.cc",
+    "common/selector_text.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
+# Its own target beside :web_view_guest, since it needs no browser, which is
+# where its tests are.
+source_set("newest_sender") {
+  sources = [ "browser/newest_sender.h" ]
+
+  public_deps = [ "//base" ]
+}
+
+# The CSS selectors that name an element. Its own target beside
+# :page_elements_agent, since it needs no page, which is where its tests are.
+source_set("css_selectors") {
+  sources = [
+    "renderer/css_selectors.cc",
+    "renderer/css_selectors.h",
+  ]
+
+  public_deps = [ "//base" ]
+
+  deps = [ ":selector_text" ]
+}
+
+# A frame's elements, in the renderer, for a shell that asks what is at a point
+# or follows them as the page moves. See renderer/page_elements_agent.h.
+source_set("page_elements_agent") {
+  sources = [
+    "renderer/page_element_reader.cc",
+    "renderer/page_element_reader.h",
+    "renderer/page_element_watch.cc",
+    "renderer/page_element_watch.h",
+    "renderer/page_elements_agent.cc",
+    "renderer/page_elements_agent.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//components/domicile/mojom",
+    "//content/public/renderer",
+    "//mojo/public/cpp/bindings",
+    "//third_party/blink/public:blink",
+    "//ui/gfx/geometry",
+  ]
+
+  deps = [
+    ":css_selectors",
+    "//third_party/blink/public/common",
+    "//ui/accessibility:ax_base",
+  ]
+}
+
+# The links and controls a browser window's page shows, for a shell to label,
+# and pressing one. See browser/page_targets.h.
+source_set("page_targets") {
+  sources = [
+    "browser/page_targets.cc",
+    "browser/page_targets.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//components/domicile/mojom",
+    "//third_party/blink/public/common",
+    "//ui/gfx/geometry",
+  ]
+
+  deps = [
+    "//content/public/browser",
+    "//mojo/public/cpp/bindings",
+    "//ui/events:events_base",
+  ]
+}
+
+# A frame's own share of them, in the renderer. See
+# renderer/page_targets_agent.h.
+source_set("page_targets_agent") {
+  sources = [
+    "renderer/page_targets_agent.cc",
+    "renderer/page_targets_agent.h",
+  ]
+
+  public_deps = [
+    "//components/domicile/mojom",
+    "//content/public/renderer",
+    "//mojo/public/cpp/bindings",
+  ]
+
+  deps = [
+    "//base",
+    "//third_party/blink/public:blink",
+    "//third_party/blink/public/common",
+    "//ui/gfx/geometry",
+  ]
+}
+
 # A <webview>'s storage partition, named by its `partition` attribute. Its own
 # target beside :web_view_guest for the reason :file_choice is one: it needs no
 # browser, which is where its tests are.
@@ -1205,7 +1537,7 @@ source_set("web_view_partition") {
 }
 
 # Electron's contextBridge: copying values between a preload's isolated world
-# and its page's main world. Its own target so its tests need only V8.
+# and its page's main world. Its own target so its tests need no frame.
 source_set("context_bridge") {
   sources = [
     "renderer/context_bridge.cc",
@@ -1213,6 +1545,9 @@ source_set("context_bridge") {
   ]
 
   public_deps = [ "//v8" ]
+
+  # For the blobs and files that cross.
+  deps = [ "//third_party/blink/public:blink" ]
 }
 
 # Node.js in the page of an Electron window that isn't sandboxed, as
@@ -1396,6 +1731,20 @@ source_set("electron_app") {
     "//base",
     "//components/domicile/mojom",
     "//url",
+  ]
+}
+
+# The message boxes an Electron app asks over a window. Its own target because
+# the windows are //chrome's, which its tests can't reach.
+source_set("message_boxes") {
+  sources = [
+    "browser/message_boxes.cc",
+    "browser/message_boxes.h",
+  ]
+
+  public_deps = [
+    ":electron_app",
+    "//base",
   ]
 }
 
@@ -1635,6 +1984,32 @@ source_set("line_framer") {
   ]
 }
 
+# What waits for a slow reader, up to a limit.
+source_set("waiting_bytes") {
+  sources = [
+    "browser/waiting_bytes.cc",
+    "browser/waiting_bytes.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
+# An Electron app's connection to the engine, line by line. Its own target so
+# its tests need no //chrome.
+source_set("electron_line_socket") {
+  sources = [
+    "browser/electron_line_socket.cc",
+    "browser/electron_line_socket.h",
+  ]
+
+  public_deps = [
+    ":line_framer",
+    ":waiting_bytes",
+    "//base",
+    "//net",
+  ]
+}
+
 # The color scheme every page in the browser process is drawn in.
 #
 # Its own target beside :keyboard_layout, for that one's reason: it is the
@@ -1867,6 +2242,18 @@ source_set("page_privacy") {
 # desk's window lists. Its own target because that is where a test reaches it.
 source_set("take_matching") {
   sources = [ "browser/take_matching.h" ]
+}
+
+# Which of Chromium's flags Settings changes, and why it doesn't the rest.
+source_set("engine_flags") {
+  sources = [
+    "browser/engine_flags.cc",
+    "browser/engine_flags.h",
+  ]
+
+  public_deps = [ ":command_replies" ]
+
+  deps = [ "//base" ]
 }
 
 # How a profile checks spelling: the config's `spellcheck`, in Chrome's prefs.
@@ -2141,6 +2528,7 @@ source_set("control_channel") {
     ":agent_input_lines",
     ":input_method_lines",
     ":line_framer",
+    ":page_drag",
     ":portal_request",
     ":shell_swap",
     ":shortcut_registry",
@@ -2174,9 +2562,11 @@ source_set("unit_tests") {
     "browser/browser_window_listing_unittest.cc",
     "browser/color_scheme_unittest.cc",
     "browser/command_protocol_unittest.cc",
+    "browser/command_server_unittest.cc",
     "browser/context_menu_unittest.cc",
     "browser/control_channel_unittest.cc",
     "browser/cursor_display_unittest.cc",
+    "browser/debug_pipe_rules_unittest.cc",
     "browser/desk_activity_reporter_unittest.cc",
     "browser/desk_activity_unittest.cc",
     "browser/desk_faults_unittest.cc",
@@ -2197,6 +2587,7 @@ source_set("unit_tests") {
     "browser/download_file_watch_unittest.cc",
     "browser/download_list_unittest.cc",
     "browser/electron_app_unittest.cc",
+    "browser/electron_line_socket_unittest.cc",
     "browser/electron_page_call_unittest.cc",
     "browser/electron_input_unittest.cc",
     "browser/electron_page_reports_unittest.cc",
@@ -2205,6 +2596,7 @@ source_set("unit_tests") {
     "common/electron_schemes_unittest.cc",
     "renderer/context_bridge_unittest.cc",
     "renderer/cosmetic_stylesheet_unittest.cc",
+    "renderer/css_selectors_unittest.cc",
     "common/device_details_unittest.cc",
     "browser/link_tracking_unittest.cc",
     "browser/browser_profiles_unittest.cc",
@@ -2213,11 +2605,16 @@ source_set("unit_tests") {
     "browser/extension_settings_unittest.cc",
     "browser/extension_tray_entry_unittest.cc",
     "browser/force_dark_unittest.cc",
+    "browser/engine_flags_unittest.cc",
+    "browser/socket_peer_unittest_util.cc",
+    "browser/socket_peer_unittest_util.h",
     "browser/spellcheck_settings_unittest.cc",
+    "browser/favicon_bitmap_unittest.cc",
     "browser/file_choice_unittest.cc",
     "browser/frame_sink_broker_unittest.cc",
     "browser/given_captures_unittest.cc",
     "browser/guest_dialogs_unittest.cc",
+    "browser/history_import_unittest.cc",
     "browser/history_menu_unittest.cc",
     "browser/identity_dialog_unittest.cc",
     "browser/agent_clipboards_unittest.cc",
@@ -2226,8 +2623,14 @@ source_set("unit_tests") {
     "browser/input_method_lines_unittest.cc",
     "browser/line_framer_unittest.cc",
     "browser/memory_stall_unittest.cc",
+    "browser/message_boxes_unittest.cc",
+    "browser/newest_sender_unittest.cc",
     "browser/notification_window_unittest.cc",
+    "browser/login_page_unittest.cc",
+    "browser/paced_report_unittest.cc",
+    "browser/page_elements_unittest.cc",
     "browser/page_matches_unittest.cc",
+    "browser/page_targets_unittest.cc",
     "browser/page_privacy_unittest.cc",
     "browser/placeholder_stage_unittest.cc",
     "browser/picture_in_picture_videos_unittest.cc",
@@ -2243,11 +2646,15 @@ source_set("unit_tests") {
     "browser/portal_file_chooser_unittest.cc",
     "browser/screen_capture_unittest.cc",
     "browser/screen_choice_unittest.cc",
+    "browser/lost_bus_unittest.cc",
     "browser/session_bus_hold_unittest.cc",
+    "browser/shell_content_security_policy_unittest.cc",
+    "browser/tab_share_unittest.cc",
     "browser/shell_source_unittest.cc",
     "browser/shell_url_loader_factory_unittest.cc",
     "browser/shell_fetch_unittest.cc",
     "browser/dropped_image_unittest.cc",
+    "browser/page_drag_unittest.cc",
     "browser/shell_origin_unittest.cc",
     "browser/shell_death_unittest.cc",
     "browser/shell_oom_score_unittest.cc",
@@ -2260,6 +2667,7 @@ source_set("unit_tests") {
     "browser/system_call_unittest.cc",
     "browser/take_matching_unittest.cc",
     "browser/unfocused_web_views_unittest.cc",
+    "browser/waiting_bytes_unittest.cc",
     "browser/web_view_partition_unittest.cc",
     "browser/web_view_url_unittest.cc",
     "browser/will_navigate_unittest.cc",
@@ -2270,6 +2678,7 @@ source_set("unit_tests") {
     "common/host_lines_unittest.cc",
     "common/held_chords_unittest.cc",
     "common/locale_fallback_unittest.cc",
+    "common/login_fields_unittest.cc",
     "common/native_gesture_sequence_unittest.cc",
     "common/pinch_metadata_unittest.cc",
     "common/scroll_metadata_unittest.cc",
@@ -2301,12 +2710,14 @@ source_set("unit_tests") {
     ":browser_window_listing",
     ":color_scheme",
     ":command_protocol",
+    ":command_server",
     # The domicile scheme, which GivenCapturesTest registers.
     ":common",
     ":context_menu",
     ":control_channel",
     ":cursor_display",
     ":cursor_shape",
+    ":debug_pipe_rules",
     ":desk_activity",
     ":desk_activity_reporter",
     ":desk_faults",
@@ -2328,24 +2739,29 @@ source_set("unit_tests") {
     ":electron_app",
     ":electron_downloads",
     ":electron_input",
+    ":electron_line_socket",
     ":electron_protocol",
     ":electron_schemes",
     ":context_bridge",
     ":cosmetic_stylesheet",
+    ":css_selectors",
     ":device_details",
     ":link_tracking",
     ":extension_installer",
     ":extension_menu",
     ":extension_settings",
     ":extension_tray_entry",
+    ":favicon_bitmap",
     ":file_choice",
     ":force_dark",
     ":host_lines",
+    ":engine_flags",
     ":spellcheck_settings",
     ":forwarded_keys",
     ":given_captures",
     ":guest_dialogs",
     ":held_chords",
+    ":history_import",
     ":history_menu",
     ":identity_dialog",
     ":agent_clipboards",
@@ -2355,9 +2771,16 @@ source_set("unit_tests") {
     ":keyboard_layout",
     ":line_framer",
     ":memory_stall",
+    ":message_boxes",
+    ":newest_sender",
     ":notification_window",
+    ":paced_report",
+    ":page_elements",
     ":page_privacy",
+    ":login_fields",
+    ":login_page",
     ":page_matches",
+    ":page_targets",
     ":picture_in_picture_videos",
     ":placeholder_stage",
     ":pointer_hiding",
@@ -2370,9 +2793,12 @@ source_set("unit_tests") {
     ":screen_capture",
     ":shell_fetch",
     ":dropped_image",
+    ":page_drag",
+    ":page_drag_drop_data",
     ":shell_origin",
     ":shell_death",
     ":shell_oom_score",
+    ":shell_content_security_policy",
     ":shell_scheme",
     ":shell_source",
     ":shell_swap",
@@ -2385,6 +2811,7 @@ source_set("unit_tests") {
     ":take_matching",
     ":theme",
     ":unfocused_web_views",
+    ":waiting_bytes",
     ":warp_landing",
     ":web_view_names",
     ":web_view_partition",
@@ -2413,6 +2840,9 @@ source_set("unit_tests") {
     "//components/content_settings/core/browser",
     "//components/content_settings/core/common",
     "//components/permissions",
+    # The history that imports go into, in their tests.
+    "//components/history/core/browser",
+    "//components/history/core/test",
     # Global Privacy Control's pref, in the protections' tests.
     "//components/universal_optout",
     # MockDownloadItem, an Electron app's download in its tests.
@@ -2462,6 +2892,7 @@ source_set("unit_tests") {
     "//ui/events/ozone/layout",
     # The provider data :identity_dialog's tests build.
     "//ui/gfx",
+    "//content/public/common",
     "//url",
     "//ui/gfx/geometry",
     # The pointer's colors are views' and live beside it, not here: //ui may
@@ -2469,6 +2900,7 @@ source_set("unit_tests") {
     "//ui/views/widget/desktop_aura/domicile:unit_tests",
     # Where a pointer on another monitor goes: aura, and its tests are with
     # the fork's like the pointer's colors above.
+    "//sandbox/policy/linux/domicile:unit_tests",
     "//ui/aura/domicile:unit_tests",
     # The pointer theme and the XCursor reader the DRM platform draws it with,
     # beside //ui/base/cursor for the same reason.
