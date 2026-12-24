@@ -26,6 +26,7 @@ import {
   searchClipboard,
   stepWorkspace,
   terminal,
+  tour,
   virtualMonitor,
   volume,
 } from "./commands";
@@ -43,6 +44,10 @@ describe("manganese's command builders", () => {
       { args: ["idle-inhibitor"], kind: KeyActionKind.SendShell },
       { args: ["night-light"], kind: KeyActionKind.SendShell },
     ]);
+  });
+
+  it("build the tour command manganese parses", () => {
+    expect(tour()).toEqual({ args: ["tour"], kind: KeyActionKind.SendShell });
   });
 
   it("build the hint commands manganese parses", () => {

@@ -109,6 +109,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 - Your password manager's own keys, such as Ctrl+Shift+L for Bitwarden, fill in an app's login too, in GTK, Qt and Electron apps. [Passwords](PASSWORDS.md)
 - Hold Meta+M and talk to type into any window. Your voice becomes text on your own computer and is never sent anywhere. The first time, it downloads what it needs. [Dictation](DICTATION.md)
+- A one-minute tour shows you around: open two windows, put them side by side, and move between workspaces, with the keys for each. Start it with `domicile send-shell tour`. [First steps](FIRST-STEPS.md)
 - Resting the pointer on a background tab shows a picture of its page, and on a workspace number in the bar, the names of its windows. [Windows and workspaces](WINDOWS.md)
 - Choose your own buttons on tabs and tab rails in your config, such as a **+** that opens a terminal. [Windows](WINDOWS.md#change-a-tabs-buttons)
 - A fresh install logs in to manganese without a config file. [Install](INSTALL.md)

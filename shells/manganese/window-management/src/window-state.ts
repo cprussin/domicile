@@ -612,6 +612,7 @@ export enum WindowActionKind {
   TabStripLeft,
   TabSubgrouped,
   TerminalOpened,
+  TourStarted,
   TreeLoaded,
   VirtualMonitorAdded,
   VirtualMonitorRemoved,
@@ -1320,6 +1321,11 @@ export const WindowAction = {
    */
   TerminalOpened: () => ({
     kind: WindowActionKind.TerminalOpened as const,
+  }),
+
+  /** `tour`. The shell shows a new person around. */
+  TourStarted: () => ({
+    kind: WindowActionKind.TourStarted as const,
   }),
 
   /** `set-tree`: lay the desk out as `tree` says. See `load-tree.ts`. */
@@ -2154,6 +2160,7 @@ const reduceAction = (
     case WindowActionKind.IdleInhibitorToggled:
     case WindowActionKind.LoginFillToggled:
     case WindowActionKind.NightLightToggled:
+    case WindowActionKind.TourStarted:
     case WindowActionKind.VirtualMonitorAdded:
     case WindowActionKind.VirtualMonitorRemoved: {
       // The shell carries these out; no window changes.
