@@ -1,18 +1,18 @@
 import type { ReactNode } from "react";
 
 import { NIGHT } from "../benchmarks/night";
+import { Build } from "./Build";
 import { Compositor } from "./Compositor";
-import { Different } from "./Different";
-import { Electron } from "./Electron";
-import { Faster } from "./Faster";
-import { Proof } from "./Proof";
+import { Lighter } from "./Lighter";
+import { Tricks } from "./Tricks";
+import { Try } from "./Try";
 
 type Where = "page" | "window";
 
 /** The homepage's chapters, in order: each is also a desk window's page. */
 export const CHAPTERS: readonly {
   slug: string;
-  /** Its window's title on the desk. */
+  /** Its window's title on the desk, and its name on the tour. */
   title: string;
   render: (where: Where) => ReactNode;
 }[] = [
@@ -22,24 +22,24 @@ export const CHAPTERS: readonly {
     title: "What is this?",
   },
   {
-    render: (where) => <Faster heading={headingIn(where)} night={NIGHT} />,
-    slug: "faster",
-    title: "Faster",
+    render: (where) => <Lighter heading={headingIn(where)} night={NIGHT} />,
+    slug: "lighter",
+    title: "Lighter",
   },
   {
-    render: (where) => <Electron heading={headingIn(where)} night={NIGHT} />,
-    slug: "electron",
-    title: "Electron",
+    render: (where) => <Build heading={headingIn(where)} />,
+    slug: "build",
+    title: "Build your own",
   },
   {
-    render: (where) => <Proof heading={headingIn(where)} night={NIGHT} />,
-    slug: "proof",
-    title: "Benchmarks",
+    render: (where) => <Tricks heading={headingIn(where)} />,
+    slug: "tricks",
+    title: "Tricks",
   },
   {
-    render: (where) => <Different heading={headingIn(where)} />,
-    slug: "different",
-    title: "What else?",
+    render: (where) => <Try heading={headingIn(where)} night={NIGHT} />,
+    slug: "try",
+    title: "Try it",
   },
 ];
 

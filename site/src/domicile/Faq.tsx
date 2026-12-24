@@ -16,7 +16,7 @@ const QUESTIONS: readonly {
   {
     answer:
       "In places. A web page is composited once instead of twice, and a browser opens much faster. Some things are slower, and memory is about even so far. The benchmarks above show every measure, losses included.",
-    link: { href: "#proof", label: "The benchmarks" },
+    link: { href: "#try", label: "The benchmarks" },
     question: "Is it faster than my current desktop?",
   },
   {

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-
+import { TourKeys } from "../../../desk/TourKeys";
 import { CHAPTERS } from "../../../home/chapter-list";
 import { Accent } from "../../../page/Accent";
 
@@ -31,6 +31,7 @@ const ChapterPage = async ({ params }: { params: Promise<Params> }) => {
   return (
     <Accent product="domicile">
       <main>{chapterNamed(chapter).render("window")}</main>
+      <TourKeys />
     </Accent>
   );
 };

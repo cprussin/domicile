@@ -34,3 +34,22 @@ test("takes the splash away for a visitor who left the desk before", () => {
 
   expect(document.documentElement.dataset.desk).toBe("plain");
 });
+
+test("takes the splash away in a frame: no desk inside a desk", () => {
+  roomy(true);
+  Object.defineProperty(window, "frameElement", {
+    configurable: true,
+    value: document.createElement("iframe"),
+  });
+  try {
+    render(<DeskBoot chapters={[]} />);
+
+    expect(document.documentElement.dataset.desk).toBe("plain");
+  } finally {
+    // Back to happy-dom's own: none.
+    Object.defineProperty(window, "frameElement", {
+      configurable: true,
+      value: undefined,
+    });
+  }
+});

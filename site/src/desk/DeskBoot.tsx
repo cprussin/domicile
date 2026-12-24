@@ -26,6 +26,8 @@ export const DeskBoot = ({ chapters }: Props) => {
   const here = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const roomy =
+      // A desk window showing the homepage gets the plain page.
+      (window.frameElement ?? undefined) === undefined &&
       window.matchMedia(ROOMY).matches &&
       window.localStorage.getItem(PLAIN) === null &&
       !new URLSearchParams(window.location.search).has("plain");
