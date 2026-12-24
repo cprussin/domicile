@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
 import type { Report } from "./config-editor";
 import type { SettingsHost, SitePermission, SiteSettings } from "./host";
 import { resetSite } from "./site-groups";
+import { useReadOnFocus } from "./useReadOnFocus";
 
-/** The engine's site settings, listed again after each change. */
+/**
+ * The engine's site settings, listed again after each change and as the window
+ * gains focus.
+ */
 export const useSiteSettings = (host: SettingsHost, report: Report) => {
   const [settings, setSettings] = useState<SiteSettings | undefined>(undefined);
   const [failure, setFailure] = useState<unknown>(undefined);
@@ -21,9 +25,7 @@ export const useSiteSettings = (host: SettingsHost, report: Report) => {
     );
   }, [host]);
 
-  useEffect(() => {
-    reload();
-  }, [reload]);
+  useReadOnFocus(reload);
 
   const set = useCallback(
     (site: SitePermission) => {
