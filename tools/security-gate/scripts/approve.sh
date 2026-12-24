@@ -51,7 +51,9 @@ approve_one() {
   # the head being signed, so a push while you read can't swap it.
   compare="repos/$repo/compare/$base_ref...$head"
   diff="$(gh api -H "Accept: application/vnd.github.diff" "$compare")"
-  files="$(gh api --paginate "$compare" --jq '.files[].filename')"
+  # Read from the diff, as GitHub's own list stops at 300 files. Only a file's
+  # header starts so: a line of its content starts with a space, + or -.
+  files="$(sed -n 's/^diff --git //p' <<< "$diff")"
 
   # What the gate finds at this head, and what to check for each: the flake's
   # gate checks (DOMICILE_GATE_FINDINGS), or without it the checks of the
