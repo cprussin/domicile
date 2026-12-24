@@ -233,6 +233,9 @@ domicile load-shell ./my-desktop/dist/shell.js
 
 A reload or `load-shell` restarts nothing: every window keeps running, and only
 state kept in the shell's page starts over ([No watch mode](#no-watch-mode)).
+After either, or an engine restart, Manganese puts the windows still open back
+where they were (`useKeptTree`), less what changed in the last few seconds
+before a crash.
 An engine restarted under `domicile dev` serves the dev server again.
 
 ```
