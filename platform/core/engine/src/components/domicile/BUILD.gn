@@ -1250,6 +1250,28 @@ source_set("screen_capture") {
   ]
 }
 
+# The desktop's print dialog, over the session bus, and how a page is drawn for
+# it. Its own target so its tests need no browser.
+source_set("print_portal") {
+  sources = [
+    "browser/print_portal.cc",
+    "browser/print_portal.h",
+    "browser/print_settings.cc",
+    "browser/print_settings.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//dbus",
+    "//ui/gfx/geometry",
+  ]
+  deps = [
+    "//components/dbus",
+    "//printing",
+    "//printing/mojom",
+  ]
+}
+
 # Whether an address is a page Chrome serves itself, which no <webview> is
 # given. Its own target beside :browser_page_throttle for the reason
 # :file_choice is one: it is the part of the refusal that needs no browser,
@@ -2740,6 +2762,8 @@ source_set("unit_tests") {
     "browser/parsed_line.cc",
     "browser/parsed_line.h",
     "browser/portal_request_unittest.cc",
+    "browser/print_portal_unittest.cc",
+    "browser/print_settings_unittest.cc",
     "browser/private_pages_unittest.cc",
     "browser/render_process_unittest.cc",
     "browser/rtkit_unittest.cc",
@@ -2898,6 +2922,7 @@ source_set("unit_tests") {
     ":portal_file_chooser",
     ":rtkit",
     ":portal_request",
+    ":print_portal",
     ":private_pages",
     ":render_process",
     ":screen_capture",
@@ -2968,8 +2993,12 @@ source_set("unit_tests") {
     "//components/domicile/spike:window_diff",
     "//components/viz/service",
     "//components/viz/test:test_support",
-    # The compositor's reply to a portal pick, read by :screen_capture.
+    # The compositor's reply to a portal pick, read by :screen_capture, and its
+    # print dialogs.
     "//dbus",
+    "//dbus:test_support",
+    # What Chrome's printing makes of :print_portal's settings.
+    "//printing",
 
     # TestSharedImageInterface, the broker's GPU in its buffer tests.
     # The context bridge's tests run two V8 worlds.

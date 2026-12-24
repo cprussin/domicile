@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# A browser window's page prints through the system print dialog: the shell's
-# `print()`, and then the page's own `window.print()`.
+# A browser window's page prints through the desktop's print dialog, drawn for
+# each layout the dialog asks for: the shell's `print()`, and then the page's
+# own `window.print()`.
 #
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-webview-print.sh /build/chromium/src
@@ -8,29 +9,30 @@
 # Headless with software compositing, like guard-webview-beforeunload.sh:
 # nothing here is measured in pixels.
 #
-# `print()` reaches WebViewGuest::Print, which runs domicile::PrintPage:
-# Chrome's StartBasicPrint on the guest, answered by the PrintViewManager
-# domicile::AttachPrinting gives every guest. The page's `beforeprint` and
-# `afterprint` bracket the print. The page then calls `window.print()`, which
-# reaches the same dialog only with Print Preview off
-# (domicile::PrintWithTheSystemDialog). A unit test cannot check this: happy-dom
-# has no guest and no renderer to print.
-#
-# The engine runs on a session bus nothing listens on, so no portal answers and
-# the dialog fails at once. A dialog on the machine's own bus could wait for a
-# person forever.
+# `print()` reaches WebViewGuest::Print, which runs domicile::PrintPage. That,
+# or the page's `window.print()`, starts Chrome's Print Preview, which patch
+# 0430 hands to domicile::PagePrint in place of chrome://print. The desktop is
+# guard-webview-print-desktop.py on a private bus: it asks for the first print
+# upright and then turned, and for a picture of what was drawn, and cancels the
+# second. The page's `beforeprint` and `afterprint` bracket each. A unit test
+# cannot check this: happy-dom has no guest and no renderer to print.
 #
 # Assertions, in order; each is meaningful only if the previous one holds:
 #
 #   the shell page ran               or nothing was set up
 #   there is a page in the window    a guest was made, attached and navigated
-#   nothing dumped a signal          Print Preview on a guest crashes
+#   nothing dumped a signal          Chrome's own Print Preview has no tab here
 #   the shell asked to print         the page finished loading
 #   the browser printed              WebViewGuest::Print ran PrintPage
 #   the page started printing        a PrintViewManager answered
-#   the page finished printing       the dialog was answered
+#   the desktop was asked            PagePrint called PrintPage on the bus
+#   the page was drawn upright       the renderer drew it, and it was joined
+#   the page was drawn turned        a second layout reached the renderer
+#   the page finished printing       the print's end reached the page
+#   the drawing became a picture     StartPrintPictures serves the desktop
 #   the page printed itself          window.print() started
-#   that print finished too          it went to the dialog, not to a preview
+#   it was drawn too                 the renderer draws while it waits
+#   that print finished too          canceling let window.print() return
 #
 # NEGATIVE=1 is the control: the shell never calls `print()`. The page must see
 # no print, or the run's prints could come from something other than
@@ -77,6 +79,9 @@ WHICH=""
 [ "$NEGATIVE" = "1" ] && WHICH="-negative"
 ENGINE_LOG="${ENGINE_LOG:-/tmp/domicile-webview-print$WHICH-engine.log}"
 HTTP_LOG="${HTTP_LOG:-/tmp/domicile-webview-print$WHICH-http.log}"
+DESKTOP_LOG="${DESKTOP_LOG:-/tmp/domicile-webview-print$WHICH-desktop.log}"
+BUS="${BUS:-/tmp/domicile-webview-print-bus}"
+BUS_CONFIG="${BUS_CONFIG:-/tmp/domicile-webview-print-bus.conf}"
 
 PRINT=1
 [ "$NEGATIVE" = "1" ] && PRINT=0
@@ -87,6 +92,7 @@ cleanup() {
     kill "${STARTED[@]}" 2>/dev/null
   fi
   remove_profile "$PROFILE"
+  rm -f "$BUS" "$BUS_CONFIG"
 }
 trap cleanup EXIT
 
@@ -94,10 +100,12 @@ trap cleanup EXIT
   annotate "guard-webview-print: no engine at $CHROMIUM/$OUT/chrome; build it with ./platform/core/engine/scripts/build.sh"
   exit 1
 }
-command -v python3 >/dev/null || {
-  skip "guard-webview-print: no python3, and the page in the window is served by one"
-  exit 77
-}
+for tool in dbus-daemon python3; do
+  command -v "$tool" >/dev/null || {
+    skip "guard-webview-print: no $tool here; run inside nix develop .#full"
+    exit 77
+  }
+done
 
 fresh_broker; rm -rf "$PROFILE"; mkdir -p "$PROFILE"
 
@@ -128,12 +136,47 @@ PORT="$(served_port "$HTTP_LOG")" || {
 SITE="http://127.0.0.1:$PORT"
 echo "serving a page to print at $SITE/page"
 
-# 2. The engine, on a domicile:// document, because the browser binds
-#    BrowserWindows and WebViewGuestHost for that origin only. Its session bus
-#    is a socket nothing listens on: see the header.
+# 2. The desktop, on a bus of its own. No <servicedir>: a portal on the host
+#    must not be started, whose dialog could wait for a person forever.
+cat >"$BUS_CONFIG" <<EOF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>session</type>
+  <listen>unix:path=$BUS</listen>
+  <auth>EXTERNAL</auth>
+  <policy context="default">
+    <allow send_destination="*"/>
+    <allow own="*"/>
+    <allow receive_sender="*"/>
+  </policy>
+</busconfig>
+EOF
+rm -f "$BUS"
+dbus-daemon --config-file="$BUS_CONFIG" --nofork --nopidfile >/dev/null 2>&1 &
+STARTED+=($!)
+for _ in $(seq 1 40); do
+  [ -S "$BUS" ] && break
+  sleep 0.25
+done
+[ -S "$BUS" ] || {
+  annotate "guard-webview-print: the private bus never came up at $BUS"
+  exit 1
+}
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$BUS"
+
+rm -f "$DESKTOP_LOG"
+python3 "$SCRIPTS/guard-webview-print-desktop.py" >"$DESKTOP_LOG" 2>&1 &
+STARTED+=($!)
+wait_for_line 60 "took " "$DESKTOP_LOG" || {
+  annotate_from "guard-webview-print: its desktop never took the portal's name" "$DESKTOP_LOG"
+  exit 1
+}
+
+# 3. The engine, on a domicile:// document, because the browser binds
+#    BrowserWindows and WebViewGuestHost for that origin only.
 rm -f "$ENGINE_LOG"
-DBUS_SESSION_BUS_ADDRESS="unix:path=$PROFILE/no-bus" \
-  "$CHROMIUM/$OUT/chrome" \
+"$CHROMIUM/$OUT/chrome" \
   --ozone-platform=headless \
   --disable-gpu \
   --app="domicile://shell/?print=$PRINT&src=$SITE/page" \
@@ -154,7 +197,7 @@ wait_for_line "$TRIES" "GUARD shell-loaded" "$ENGINE_LOG" || {
   exit 1
 }
 
-# 3. The page, then both prints, or in the control a wait for a print that must
+# 4. The page, then both prints, or in the control a wait for a print that must
 #    not come.
 wait_for_line "$TRIES" "GUARD page-loaded" "$ENGINE_LOG" ||
   echo "nothing ever loaded in the window" >&2
@@ -163,27 +206,36 @@ if [ "$NEGATIVE" = "1" ]; then
 else
   wait_for_line "$TRIES" "GUARD page-afterprint 2" "$ENGINE_LOG" ||
     echo "the page never finished its second print" >&2
+  # Drawn beside the prints, so it may come after them.
+  wait_for_line 60 "PICTURE " "$DESKTOP_LOG" ||
+    echo "the first drawing never became a picture" >&2
 fi
 
-saw() { # $1 pattern
-  grep -qF "$1" "$ENGINE_LOG" && echo 1 || echo 0
+saw() { # $1 pattern, $2 file (the engine's log)
+  grep -qF "$1" "${2:-$ENGINE_LOG}" && echo 1 || echo 0
 }
 
 SAW_SHELL=$(saw "GUARD shell-loaded")
 SAW_PAGE=$(saw "GUARD page-loaded")
 SAW_CRASH=$(saw "Received signal")
 SAW_ASKED=$(saw "GUARD printing")
-SAW_PRINTED=$(saw "domicile: printing a <webview>'s page with the system dialog.")
+SAW_PRINTED=$(saw "domicile: printing a <webview>'s page with the desktop's dialog.")
 SAW_BEFORE=$(saw "GUARD page-beforeprint 1")
+SAW_DESKTOP=$(saw "PRINT 1 a page to print" "$DESKTOP_LOG")
+SAW_UPRIGHT=$(saw "DRAWN 1 612x792" "$DESKTOP_LOG")
+SAW_TURNED=$(saw "DRAWN 1 792x612" "$DESKTOP_LOG")
 SAW_AFTER=$(saw "GUARD page-afterprint 1")
 SAW_OWN_BEFORE=$(saw "GUARD page-beforeprint 2")
+SAW_OWN_DRAWN=$(saw "DRAWN 2 612x792" "$DESKTOP_LOG")
 SAW_OWN_AFTER=$(saw "GUARD page-afterprint 2")
+SAW_PICTURE=$(saw "PICTURE 1275x1650" "$DESKTOP_LOG")
 SAW_ANY=$(saw "GUARD page-beforeprint")
 
 echo
 echo "shell=$SAW_SHELL page=$SAW_PAGE crash=$SAW_CRASH"
 echo "print(): asked=$SAW_ASKED printed=$SAW_PRINTED before=$SAW_BEFORE after=$SAW_AFTER"
-echo "window.print(): before=$SAW_OWN_BEFORE after=$SAW_OWN_AFTER any=$SAW_ANY"
+echo "the desktop: asked=$SAW_DESKTOP upright=$SAW_UPRIGHT turned=$SAW_TURNED picture=$SAW_PICTURE"
+echo "window.print(): before=$SAW_OWN_BEFORE drawn=$SAW_OWN_DRAWN after=$SAW_OWN_AFTER any=$SAW_ANY"
 echo
 
 # The verdict: names the component to blame. Checks run in dependency order.
@@ -199,7 +251,7 @@ elif [ "$SAW_PAGE" != "1" ]; then
 is the guest: it was not made, attached or navigated"
 elif [ "$SAW_CRASH" = "1" ]; then
   FAILURE="a process dumped a signal. A print on a guest crashes when it \
-reaches Print Preview, which has no tab to show in"
+reaches Chrome's Print Preview page, which has no tab to show in"
 elif [ "$NEGATIVE" = "1" ]; then
   if [ "$SAW_ANY" = "1" ]; then
     FAILURE="the control's shell never called print() and the page printed \
@@ -216,19 +268,36 @@ element dropped it, or WebViewGuest::Print did not run PrintPage"
 elif [ "$SAW_BEFORE" != "1" ]; then
   FAILURE="the browser printed and the page never started. No \
 PrintViewManager answered: AttachPrinting did not run on this guest"
+elif [ "$SAW_DESKTOP" != "1" ]; then
+  FAILURE="the page started printing and the desktop was never asked. \
+PagePrint did not run in place of Chrome's Print Preview (patch 0430), or it \
+did not reach the session bus"
+elif [ "$SAW_UPRIGHT" != "1" ]; then
+  FAILURE="the desktop asked for the page on Letter and got no such drawing. \
+The desktop's log says NOTDRAWN and why, or nothing when the renderer never \
+answered PagePrint::Draw"
+elif [ "$SAW_TURNED" != "1" ]; then
+  FAILURE="the page was drawn once and never turned: a second layout did not \
+reach the renderer, or PrintSettingsFor dropped its orientation"
 elif [ "$SAW_AFTER" != "1" ]; then
-  FAILURE="the page started printing and never finished. The system dialog \
-was never answered, so the page is stuck in print"
+  FAILURE="the desktop said the page was printed and the page never heard: \
+PagePrint::End did not tell its PrintViewManager"
+elif [ "$SAW_PICTURE" != "1" ]; then
+  FAILURE="the drawing never became a picture, so print dialogs show no \
+pages: StartPrintPictures did not ask the desktop for documents, or its PDF \
+reader failed"
 elif [ "$SAW_OWN_BEFORE" != "1" ]; then
   FAILURE="the page's own window.print() never started. The renderer \
 throttled or refused it"
+elif [ "$SAW_OWN_DRAWN" != "1" ]; then
+  FAILURE="the page's own window.print() was never drawn. Print Preview is \
+off, so it went to the system dialog: PrintWithPreview did not turn it on"
 elif [ "$SAW_OWN_AFTER" != "1" ]; then
-  FAILURE="the page's own window.print() never finished. Print Preview is on, \
-so the page asked for a preview the engine cannot show: \
-PrintWithTheSystemDialog did not turn it off"
+  FAILURE="the page's own window.print() never finished once it was canceled, \
+so the page is stuck in print"
 else
-  PASSED="print() and the page's window.print() both went through the system \
-dialog"
+  PASSED="print() and the page's window.print() were both drawn for the \
+desktop's dialog, and ended with it"
 fi
 
 if [ -n "$PASSED" ]; then
@@ -239,4 +308,6 @@ fi
 annotate "guard-webview-print: $FAILURE"
 echo "the engine's last words:" >&2
 last_words "$ENGINE_LOG" >&2
+echo "the desktop's log:" >&2
+tail -20 "$DESKTOP_LOG" >&2
 exit 1

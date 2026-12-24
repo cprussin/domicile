@@ -437,8 +437,18 @@ One request channel carries all dialogs. Each interface's backend builds on it.
     `SHELL_APP_ID`, which the dialog draws without an asker. Given a file,
     it writes the whole desk there without a dialog. `domicile screenshot`
     sends either, with the file it was given or none.
-- **No print preview.** The portal sends the document only after the dialog
-  closes, so there is nothing to preview. Gtk's backend has none either.
+- **Print previews two ways.** An application sends its document only after
+  the dialog closes.
+  - A web page previews beside the options (`PrintPreview.Live`): the engine
+    draws it again for each paper and layout.
+  - Another application's dialog offers Preview (`PrintPreview.Offered`). Its
+    `Print` then shows the document in a second dialog
+    (`PrintPreview.Prepared`) before anything prints. The document is laid out
+    already, so its paper and layout are fixed.
+- **The engine turns documents into pictures.** A document is an untrusted PDF,
+  so Chromium's sandboxed converter reads it, not the compositor. It answers
+  with PWG raster, which `domicile_portal_print::raster` turns into one PNG a
+  page as the dialog scrolls.
 - **Print speaks IPP itself.** `domicile_portal_print::ipp` encodes the few message
   shapes CUPS needs, rather than adding the `ipp` crate and its HTTP stack. A
   token's choice lives in memory until `Print` takes it. Page ranges go to
@@ -449,10 +459,19 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   the file. GTK's settings say "Print to File" with that `output-uri`, and
   `Print` writes the application's own PDF there. A document that is not a
   PDF ends with `2`.
-- **Browser windows print through the portal.** The engine's print dialog is
-  Chromium's `PrintDialogLinuxPortal`, so `view.print()` and a page's
-  `window.print()` reach this backend as any application's print does. Print
-  Preview is off: it is a `chrome://` page.
+- **Browser windows print through `com.domicile_desktop.Print`.** It is an
+  interface of this backend's own, on its bus name and path, for
+  `view.print()` and a page's `window.print()`. Chrome's Print Preview is a
+  `chrome://` page, so the engine draws the page as it would and hands it to
+  the desktop's dialog.
+  - The engine makes every call and serves nothing. `PrintPage(title)` opens
+    the dialog. `Next` waits for a step: draw the page for a layout, or that
+    the print ended. `Drawn` or `NotDrawn` answers a drawing, and `Stop` closes
+    the dialog of a page that went away.
+  - `NextDocument` waits for a PDF to turn into pictures, and `Converted` or
+    `NotConverted` answers it.
+  - Chromium's D-Bus client waits an hour at most, so the engine asks
+    `Next` and `NextDocument` again when a wait runs out.
 - **Browser windows capture through the portal.** A page's
   `getDisplayMedia()` opens a ScreenCast session from the engine, as any
   application does, through webrtc's PipeWire capturer. The page gets the
@@ -658,7 +677,7 @@ now. See [AGENTS.md](AGENTS.md).
 | Wallpaper | copies the picture; `set-on` background, lock screen or both | preview dialog, shell wallpaper and lock screen |
 | DynamicLauncher | `PrepareInstall` asks; no install tokens; `SupportedLauncherTypes` application and web app | install confirm, name editable |
 | Usb | names each device from its udev properties, else udev's database | device grant, all or none |
-| Print | printers and options from CUPS over IPP (`domicile_portal_print::cups`, its own IPP codec); GTK `settings`/`page-setup` round-trip; `Print-Job` with the token's choice; Save to PDF writes the application's PDF to the file picked | printer or PDF, paper, copies, pages, sides, color, orientation, quality |
+| Print | printers and options from CUPS over IPP (`domicile_portal_print::cups`, its own IPP codec); GTK `settings`/`page-setup` round-trip; `Print-Job` with the token's choice; Save to PDF writes the application's PDF to the file picked; `com.domicile_desktop.Print` for browser windows and previews | page preview, printer or PDF, paper, copies, pages, sides, color, orientation, quality |
 | Secret | keyring, not Domicile | — |
 
 Outside the portal, the compositor serves `ext-data-control-v1`, so clipboard

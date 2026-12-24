@@ -68,8 +68,14 @@ const sharing = (host: FakeHost, engine = new FakeDesktop()) => ({
     agents: () => {
       throw new Error("the bar lists no remembered agents");
     },
+    drawPrint: () => {
+      throw new Error("the bar draws no prints");
+    },
     forgetAgent: () => {
       throw new Error("the bar forgets no agents");
+    },
+    printPage: () => {
+      throw new Error("the bar shows no printed pages");
     },
   }),
   session: engine.domicile.session,

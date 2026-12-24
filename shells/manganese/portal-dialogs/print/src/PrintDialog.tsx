@@ -14,6 +14,7 @@ import {
   PortalAnswer as Answer,
   ColorMode,
   Orientation,
+  PrintPreview,
   PrintQuality,
   Sides,
 } from "@domicile-desktop/sdk/portal";
@@ -29,7 +30,11 @@ import { PrinterIcon } from "@phosphor-icons/react/dist/ssr/Printer";
 import { useState } from "react";
 import { css } from "../styled-system/css";
 import { grid } from "../styled-system/patterns";
+import { PreviewedPages } from "./PreviewedPages";
 import { pageRanges } from "./page-ranges";
+import type { PrintPortals } from "./print-portals";
+import { pickedPages, sheetsOfPaper } from "./sheets";
+import { PagesKind, usePrintPages } from "./usePrintPages";
 
 const SIDES = {
   [Sides.OneSided]: "Off",
@@ -70,6 +75,7 @@ const PAGE_CHOICES = [
 export const PrintPortalDialog = ({
   answer,
   asker,
+  domicile,
   folders,
   presence,
   request,
@@ -79,7 +85,9 @@ export const PrintPortalDialog = ({
     answer={answer}
     asker={asker}
     body={request.body}
+    dialog={request.id}
     folders={folders}
+    portals={domicile.portals}
     presence={presence}
     screen={screen}
   />
@@ -90,8 +98,11 @@ type Props = {
   /** Who asks, as the dialog names them. */
   asker: string;
   body: PrintBody;
+  /** The request's id. */
+  dialog: number;
   /** The folders the PDF's file picker browses. */
   folders: Folders;
+  portals: PrintPortals;
   /** Whether it is up; see {@link Presence}. */
   presence: Presence;
   screen: string | undefined;
@@ -99,14 +110,17 @@ type Props = {
 
 /**
  * A print dialog: a printer or Save to PDF, and the options each supports.
- * Saving to a PDF picks its file after. Dismissing it cancels. No preview:
- * the document arrives only after it closes.
+ * Saving to a PDF picks its file after. Dismissing it cancels. The pages show
+ * beside the options, or behind a Preview button where the application makes
+ * its document only once the dialog closes.
  */
 export const PrintDialog = ({
   answer,
   asker,
   body,
+  dialog: request,
   folders,
+  portals,
   presence,
   screen,
 }: Props) => {
@@ -114,6 +128,49 @@ export const PrintDialog = ({
   const { dialog, picker, setPicking } = usePicking(presence);
   const options = readOptions(chosen);
   const pdf = chosen.printer === body.pdf;
+  const pages = usePrintPages(request, body.preview, chosen.options, portals);
+  const twoSided = (chosen.options.sides ?? Sides.OneSided) !== Sides.OneSided;
+  const printed =
+    pages.kind === PagesKind.Drawn && options !== undefined
+      ? pickedPages(pages.print.pages, options.pages).length
+      : undefined;
+  const form = (
+    <div className={formStyles}>
+      <div className={wideStyles}>
+        <Field
+          hint={
+            body.printers.length === 0 ? "No printers are set up." : undefined
+          }
+          label="Destination"
+        >
+          <Select
+            onValueChange={(picked) => {
+              if (picked !== null) {
+                setChosen(movedTo(picked, chosen));
+              }
+            }}
+            options={[...body.printers, body.pdf].map((listed) => ({
+              label: (
+                <span className={destinationStyles}>
+                  <DestinationIcon pdf={listed === body.pdf} />
+                  {nameOf(listed)}
+                </span>
+              ),
+              textLabel: nameOf(listed),
+              value: listed,
+            }))}
+            prefixIcon={<DestinationIcon pdf={pdf} />}
+            value={chosen.printer}
+          />
+        </Field>
+      </div>
+      <Options
+        chosen={chosen}
+        laidOut={body.preview === PrintPreview.Prepared}
+        onChange={setChosen}
+      />
+    </div>
+  );
   return (
     <>
       {picker !== undefined && options !== undefined && (
@@ -133,6 +190,17 @@ export const PrintDialog = ({
         closeButton={false}
         footer={
           <>
+            {printed !== undefined && options !== undefined && (
+              <span className={countStyles} role="status">
+                {pdf
+                  ? counted(printed, "page", "pages")
+                  : counted(
+                      sheetsOfPaper(printed, twoSided, options.copies),
+                      "sheet of paper",
+                      "sheets of paper",
+                    )}
+              </span>
+            )}
             <Button
               onClick={() => {
                 answer(Answer.Canceled());
@@ -141,8 +209,26 @@ export const PrintDialog = ({
             >
               Cancel
             </Button>
+            {body.preview === PrintPreview.Offered && (
+              <Button
+                disabled={options === undefined}
+                onClick={() => {
+                  if (options !== undefined) {
+                    answer(
+                      Answer.PreviewPrint(
+                        pdf ? undefined : chosen.printer.name,
+                        options,
+                      ),
+                    );
+                  }
+                }}
+                variant="outline"
+              >
+                Preview
+              </Button>
+            )}
             <Button
-              disabled={options === undefined}
+              disabled={options === undefined || printed === 0}
               onClick={() => {
                 if (options !== undefined) {
                   if (pdf) {
@@ -165,42 +251,30 @@ export const PrintDialog = ({
         }}
         {...dialog}
         screen={screen}
+        size={pages.kind === PagesKind.None ? "md" : "lg"}
         title="Print"
       >
         <p className={askerStyles}>{`${asker} prints “${body.title}”`}</p>
-        <div className={formStyles}>
-          <div className={wideStyles}>
-            <Field
-              hint={
-                body.printers.length === 0
-                  ? "No printers are set up."
-                  : undefined
-              }
-              label="Destination"
-            >
-              <Select
-                onValueChange={(picked) => {
-                  if (picked !== null) {
-                    setChosen(movedTo(picked, chosen));
-                  }
-                }}
-                options={[...body.printers, body.pdf].map((listed) => ({
-                  label: (
-                    <span className={destinationStyles}>
-                      <DestinationIcon pdf={listed === body.pdf} />
-                      {nameOf(listed)}
-                    </span>
-                  ),
-                  textLabel: nameOf(listed),
-                  value: listed,
-                }))}
-                prefixIcon={<DestinationIcon pdf={pdf} />}
-                value={chosen.printer}
-              />
-            </Field>
+        {pages.kind === PagesKind.None ? (
+          form
+        ) : (
+          <div className={besideStyles}>
+            <PreviewedPages
+              dialog={request}
+              grayscale={chosen.options.colorMode === ColorMode.Monochrome}
+              pages={pages}
+              picked={options?.pages ?? []}
+              portals={portals}
+              twoSided={twoSided}
+            />
+            <div className={optionsStyles}>
+              {form}
+              {body.preview === PrintPreview.Prepared && (
+                <p className={laidOutStyles}>{laidOut(chosen)}</p>
+              )}
+            </div>
           </div>
-          <Options chosen={chosen} onChange={setChosen} />
-        </div>
+        )}
       </ModalDialog>
     </>
   );
@@ -223,9 +297,12 @@ type Chosen = {
 /** The options `chosen.printer` supports, each in a labeled field. */
 const Options = ({
   chosen,
+  laidOut,
   onChange,
 }: {
   chosen: Chosen;
+  /** Whether the paper and layout are settled, so not offered. */
+  laidOut: boolean;
   onChange: (chosen: Chosen) => void;
 }) => {
   const { options, printer } = chosen;
@@ -278,7 +355,7 @@ const Options = ({
           />
         </Field>
       )}
-      {printer.media.length > 0 && (
+      {!laidOut && printer.media.length > 0 && (
         <Field label="Paper">
           <Select
             onValueChange={(media) => {
@@ -293,15 +370,17 @@ const Options = ({
           />
         </Field>
       )}
-      <Choice
-        label="Layout"
-        labels={ORIENTATIONS}
-        offered={printer.orientations}
-        onChange={(orientation) => {
-          set({ orientation });
-        }}
-        value={options.orientation}
-      />
+      {!laidOut && (
+        <Choice
+          label="Layout"
+          labels={ORIENTATIONS}
+          offered={printer.orientations}
+          onChange={(orientation) => {
+            set({ orientation });
+          }}
+          value={options.orientation}
+        />
+      )}
       <Choice
         label="Two-sided"
         labels={SIDES}
@@ -412,8 +491,31 @@ const askerStyles = css({ color: "muted", fontSize: "sm", margin: 0 });
 const formStyles = grid({
   columnGap: 3,
   columns: 2,
-  marginBlockStart: 4,
   rowGap: 4,
+});
+
+// As tall as a sheet needs, whatever the options, so the dialog holds still
+// as they change.
+const besideStyles = grid({
+  blockSize: "min({spacing.140}, 64cqh)",
+  columnGap: 5,
+  gridTemplateColumns: "minmax(0, 1fr) {spacing.80}",
+  gridTemplateRows: "minmax(0, 1fr)",
+});
+
+const optionsStyles = css({ minBlockSize: 0, overflowY: "auto" });
+
+const laidOutStyles = css({
+  color: "muted",
+  fontSize: "sm",
+  marginBlockEnd: 0,
+  marginBlockStart: 4,
+});
+
+const countStyles = css({
+  color: "muted",
+  fontSize: "sm",
+  marginInlineEnd: "auto",
 });
 
 const wideStyles = css({ gridColumn: "1 / -1" });
@@ -430,6 +532,22 @@ const pagesStyles = grid({
   columns: 2,
   gridColumn: "1 / -1",
 });
+
+/** What the application laid the document out for, and how to change it. */
+const laidOut = ({ options, printer }: Chosen): string => {
+  const paper = printer.media.find(({ name }) => name === options.media)?.label;
+  const layout =
+    options.orientation === undefined
+      ? undefined
+      : ORIENTATIONS[options.orientation];
+  const settled = [paper, layout?.toLowerCase()].filter(
+    (part) => part !== undefined,
+  );
+  return `${settled.length === 0 ? "" : `${settled.join(", ")}. `}To change the pages, paper or layout, cancel and print again.`;
+};
+
+const counted = (count: number, one: string, many: string): string =>
+  `${String(count)} ${count === 1 ? one : many}`;
 
 /** `printer` for people. */
 const nameOf = (printer: Printer): string =>

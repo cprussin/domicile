@@ -4,6 +4,8 @@
 #include "chrome/browser/domicile/domicile_printing.h"
 
 #include "base/logging.h"
+#include "chrome/browser/domicile/domicile_page_print.h"
+#include "chrome/browser/domicile/domicile_print_pictures.h"
 #include "chrome/browser/printing/print_view_manager_common.h"
 #include "chrome/browser/printing/printing_init.h"
 #include "chrome/browser/profiles/profile.h"
@@ -13,8 +15,13 @@
 
 namespace domicile {
 
-void PrintWithTheSystemDialog(Profile& profile) {
-  profile.GetPrefs()->SetBoolean(prefs::kPrintPreviewDisabled, true);
+void StartPrinting() {
+  PagePrint::Install();
+  StartPrintPictures();
+}
+
+void PrintWithPreview(Profile& profile) {
+  profile.GetPrefs()->SetBoolean(prefs::kPrintPreviewDisabled, false);
 }
 
 void AttachPrinting(content::WebContents& guest) {
@@ -24,8 +31,10 @@ void AttachPrinting(content::WebContents& guest) {
 void PrintPage(content::WebContents& guest) {
   // guard-webview-print.sh reads this to tell "never asked" from "asked and
   // the page never printed".
-  LOG(INFO) << "domicile: printing a <webview>'s page with the system dialog.";
-  printing::StartBasicPrint(&guest);
+  LOG(INFO)
+      << "domicile: printing a <webview>'s page with the desktop's dialog.";
+  printing::StartPrint(&guest, /*print_preview_disabled=*/false,
+                       /*has_selection=*/false);
 }
 
 }  // namespace domicile

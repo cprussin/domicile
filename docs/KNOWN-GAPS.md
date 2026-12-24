@@ -59,8 +59,7 @@ the detail, when there is one. Remove a gap when it's fixed.
   [ENGINE-FORK-MEASUREMENTS.md](/docs/architecture/ENGINE-FORK-MEASUREMENTS.md#host-shortcut-inhibitor).
 - **Some permission requests are refused,** such as storage access, an
   extension's `chrome.tabCapture`, and keyboard and pointer lock prompts.
-- **No `chrome://` pages,** so no Print Preview: printing goes straight to
-  the desktop's print dialog.
+- **No `chrome://` pages.**
 - **Some extension calls are refused.**
   [EXTENSIONS.md](/docs/architecture/EXTENSIONS.md).
 - **Settings' Site permissions and Site data cover one browser profile,** the

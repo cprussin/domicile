@@ -4,6 +4,7 @@ What's new for shells and apps built on Domicile, in each release. What's new
 in the manganese desktop is in
 [manganese's release notes](use/RELEASE-NOTES.md).
 
+- Show a document before it prints: a print request says how in `preview`, `portals.drawPrint` draws it, `portals.printPage` gives each page's picture, and `PortalAnswer.PreviewPrint` asks an app for its document first. [Portals](PORTALS.md#key-decisions)
 - Electron apps that add to JavaScript's built-in objects open, such as Standard Notes, Logseq and Delta Chat. [Design](architecture/ELECTRON-APPS.md)
 ## 1.4.0
 

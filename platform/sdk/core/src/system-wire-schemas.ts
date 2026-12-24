@@ -86,6 +86,12 @@ export const foundIconSchema = z.object({
   url: z.string(),
 });
 
+/** A page [`SystemReply::PrintDrawn`] lists: its picture's size in pixels. */
+export const printedPageSchema = z.object({
+  height: z.number().int().min(0).max(4_294_967_295),
+  width: z.number().int().min(0).max(4_294_967_295),
+});
+
 /**
  * An agent the user let reach the whole desk without asking again, until
  * [`SystemRequest::ForgetAgent`].
@@ -212,6 +218,11 @@ export const systemReplySchema = z.union([
   z.object({
     frame: z.string(),
     kind: z.literal("preview"),
+  }),
+  z.object({
+    document: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("print_drawn"),
+    pages: z.array(printedPageSchema),
   }),
   z.object({
     kind: z.literal("login_form"),

@@ -7135,6 +7135,29 @@
           ]
         },
         {
+          "description": "The user sees a [`PortalKind::Print`]'s document before it prints, on\n`printer`, or as a PDF without one. Only where the dialog's preview is\n[`PrintPreview::Offered`]: a second one, [`PrintPreview::Prepared`],\nfollows once the application made the document for `options`.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "preview_print"
+            },
+            "options": {
+              "$ref": "#/$defs/PrintOptions"
+            },
+            "printer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "options"
+          ]
+        },
+        {
           "description": "The user stopped a [`Capturing`] session.",
           "type": "object",
           "properties": {
@@ -7823,6 +7846,17 @@
           "description": "What saving to a PDF offers, as a printer would. Its `name` is not a\nCUPS queue.",
           "$ref": "#/$defs/Printer"
         },
+        "preview": {
+          "description": "How the document's pages can be seen before it prints. Absent when\nthey cannot.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PrintPreview"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "printer": {
           "description": "The printer to start with: the application's last, else CUPS's\ndefault.",
           "type": [
@@ -7918,6 +7952,31 @@
         "pages"
       ]
     },
+    "PrintPreview": {
+      "description": "How a print dialog can show the document's pages. In all but\n[`Self::Offered`] the shell gets them with [`SystemRequest::DrawPrint`].",
+      "oneOf": [
+        {
+          "description": "Drawn again for other options, as a web page is.",
+          "type": "string",
+          "const": "live"
+        },
+        {
+          "description": "The application's finished document, which no option redraws.",
+          "type": "string",
+          "const": "document"
+        },
+        {
+          "description": "The document of a [`PortalAnswer::PreviewPrint`], in a dialog of its\nown. The application laid it out for that answer's pages, paper and\norientation, so no printer here offers those.",
+          "type": "string",
+          "const": "prepared"
+        },
+        {
+          "description": "Not yet: the application makes its document once this dialog closes.\n[`PortalAnswer::PreviewPrint`] shows it before it prints.",
+          "type": "string",
+          "const": "offered"
+        }
+      ]
+    },
     "PrintQuality": {
       "description": "IPP's `print-quality`.",
       "type": "string",
@@ -7925,6 +7984,26 @@
         "draft",
         "normal",
         "high"
+      ]
+    },
+    "PrintedPage": {
+      "description": "A page [`SystemReply::PrintDrawn`] lists: its picture's size in pixels.",
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "width",
+        "height"
       ]
     },
     "Printer": {
@@ -9217,7 +9296,7 @@
           ]
         },
         {
-          "description": "A window's frame, as a `data:` URL of a PNG.",
+          "description": "A window's frame or a printed page, as a `data:` URL of a PNG.",
           "type": "object",
           "properties": {
             "frame": {
@@ -9231,6 +9310,32 @@
           "required": [
             "kind",
             "frame"
+          ]
+        },
+        {
+          "description": "A print dialog's document was drawn. `document` names this drawing to\n[`SystemRequest::PrintPage`].",
+          "type": "object",
+          "properties": {
+            "document": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "print_drawn"
+            },
+            "pages": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PrintedPage"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "document",
+            "pages"
           ]
         },
         {
@@ -9998,6 +10103,60 @@
           "required": [
             "call",
             "window"
+          ]
+        },
+        {
+          "description": "Draw the document of the print dialog `dialog`, a\n[`PortalRequest::id`], as `options` print it, every page whatever its\n`pages`. Answered with [`SystemReply::PrintDrawn`], or\n[`SystemErrorKind::Canceled`] when the shell asks again first or the\ndialog closes.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "draw_print"
+            },
+            "dialog": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "options": {
+              "$ref": "#/$defs/PrintOptions"
+            }
+          },
+          "required": [
+            "call",
+            "dialog",
+            "options"
+          ]
+        },
+        {
+          "description": "The picture of `page`, counted from 1, of a\n[`SystemReply::PrintDrawn`]'s `document`. Answered with\n[`SystemReply::Preview`]. Fails once a later drawing replaced it.",
+          "type": "object",
+          "properties": {
+            "call": {
+              "type": "string",
+              "const": "print_page"
+            },
+            "dialog": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "document": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "page": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "call",
+            "dialog",
+            "document",
+            "page"
           ]
         },
         {

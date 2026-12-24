@@ -83,6 +83,24 @@ impl Preset {
         }
     }
 
+    /// What a web page starts from after one printed on `printer`, or as a
+    /// PDF, with `options`: the paper and the printer's own options, not that
+    /// page's copies, orientation and pages.
+    pub fn after(printer: Option<String>, options: &PrintOptions) -> Preset {
+        Preset {
+            printer,
+            paper: options
+                .media
+                .as_deref()
+                .and_then(Paper::of)
+                .map(|paper| paper.name),
+            sides: options.sides,
+            color_mode: options.color_mode,
+            quality: options.quality,
+            ..Preset::default()
+        }
+    }
+
     /// `printer`'s options, with this preset where the printer supports it.
     pub fn applied(&self, printer: &Printer) -> PrintOptions {
         let initial = &printer.initial;

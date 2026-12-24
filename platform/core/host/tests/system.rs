@@ -11,8 +11,8 @@ use base64::Engine;
 use domicile_host::priority;
 use domicile_host::system::{locked_out, reach, refused_to_an_app, Handled, Reach, System};
 use domicile_protocol::{
-    Bus, FileType, FilledPassword, HostMessage, PreviewedWindow, Signal, Stream, SystemEnd,
-    SystemErrorKind, SystemEvent, SystemReply, SystemRequest,
+    Bus, FileType, FilledPassword, HostMessage, PreviewedWindow, PrintOptions, Signal, Stream,
+    SystemEnd, SystemErrorKind, SystemEvent, SystemReply, SystemRequest,
 };
 
 /// How long a test waits for the next message before failing.
@@ -979,6 +979,105 @@ mod previews {
                 window: PreviewedWindow::App { id: "app-1".into() },
             },
         );
+
+        assert_eq!(failure(reply(&heard, 1)), SystemErrorKind::Other);
+    }
+}
+
+/// Two copies on the printer's own paper.
+fn two_copies() -> PrintOptions {
+    PrintOptions {
+        media: None,
+        copies: 2,
+        sides: None,
+        color_mode: None,
+        orientation: None,
+        quality: None,
+        pages: Vec::new(),
+    }
+}
+
+mod print_pages {
+    use domicile_host::system::PrintPages;
+    use domicile_protocol::{PrintedPage, SystemError};
+
+    use super::*;
+
+    /// Draws one page for dialog 4, and names what was asked in its picture.
+    struct OnePage;
+
+    const PAGE: PrintedPage = PrintedPage {
+        width: 1275,
+        height: 1650,
+    };
+
+    impl PrintPages for OnePage {
+        fn draw(
+            &self,
+            dialog: u32,
+            options: &PrintOptions,
+        ) -> Result<(u32, Vec<PrintedPage>), SystemError> {
+            assert_eq!(options, &two_copies());
+            if dialog == 4 {
+                Ok((1, vec![PAGE]))
+            } else {
+                Err(SystemError {
+                    kind: SystemErrorKind::NotFound,
+                    message: "no such dialog".into(),
+                })
+            }
+        }
+
+        fn page(&self, dialog: u32, document: u32, page: u32) -> Result<String, SystemError> {
+            Ok(format!("data:,{dialog}/{document}/{page}"))
+        }
+    }
+
+    fn draw(dialog: u32) -> SystemRequest {
+        SystemRequest::DrawPrint {
+            dialog,
+            options: two_copies(),
+        }
+    }
+
+    #[test]
+    fn a_print_dialogs_pages_are_listed_and_fetched() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard) = system_in(home.path());
+        let system = system.drawing_prints_with(std::sync::Arc::new(OnePage));
+
+        system.handle(1, draw(4));
+        assert_eq!(
+            reply(&heard, 1),
+            SystemReply::PrintDrawn {
+                document: 1,
+                pages: vec![PAGE],
+            }
+        );
+        system.handle(
+            2,
+            SystemRequest::PrintPage {
+                dialog: 4,
+                document: 1,
+                page: 1,
+            },
+        );
+        assert_eq!(
+            reply(&heard, 2),
+            SystemReply::Preview {
+                frame: "data:,4/1/1".into(),
+            }
+        );
+        system.handle(3, draw(5));
+        assert_eq!(failure(reply(&heard, 3)), SystemErrorKind::NotFound);
+    }
+
+    #[test]
+    fn a_system_that_prints_nothing_says_so() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard) = system_in(home.path());
+
+        system.handle(1, draw(4));
 
         assert_eq!(failure(reply(&heard, 1)), SystemErrorKind::Other);
     }
@@ -2951,6 +3050,15 @@ mod locked {
             SystemRequest::PreviewWindow {
                 window: PreviewedWindow::App { id: "app-1".into() },
             },
+            SystemRequest::DrawPrint {
+                dialog: 4,
+                options: two_copies(),
+            },
+            SystemRequest::PrintPage {
+                dialog: 4,
+                document: 1,
+                page: 1,
+            },
             SystemRequest::LoginForm {
                 app_id: "app-1".into(),
             },
@@ -3026,6 +3134,15 @@ mod apps {
             SystemRequest::ScreenRecord { scripted: None },
             SystemRequest::PreviewWindow {
                 window: PreviewedWindow::App { id: "app-1".into() },
+            },
+            SystemRequest::DrawPrint {
+                dialog: 4,
+                options: two_copies(),
+            },
+            SystemRequest::PrintPage {
+                dialog: 4,
+                document: 1,
+                page: 1,
             },
             SystemRequest::LoginForm {
                 app_id: "app-1".into(),

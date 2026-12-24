@@ -110,6 +110,8 @@ source_set("domicile") {
     "domicile_modifier_taps.h",
     "domicile_page_discarding.cc",
     "domicile_page_discarding.h",
+    "domicile_page_print.cc",
+    "domicile_page_print.h",
     "domicile_page_unloading.cc",
     "domicile_page_unloading.h",
     "domicile_permissions.cc",
@@ -122,6 +124,8 @@ source_set("domicile") {
     "domicile_pointer_confinement.h",
     "domicile_pointer_warp.cc",
     "domicile_pointer_warp.h",
+    "domicile_print_pictures.cc",
+    "domicile_print_pictures.h",
     "domicile_printing.cc",
     "domicile_printing.h",
     "domicile_prompts.cc",
@@ -395,6 +399,13 @@ source_set("domicile") {
     # Printing a guest's page: Chrome's PrintViewManager and its system
     # dialog.
     "//chrome/browser/printing",
+    # The desktop's print dialog, and a page's PDF, joined from its pages.
+    "//components/domicile:print_portal",
+    "//components/printing/browser",
+    "//components/printing/common:mojo_interfaces",
+    "//components/services/print_compositor/public/mojom",
+    "//printing",
+    "//ui/accessibility",
     # An Electron app's getPrintersAsync: the system's printers, from CUPS.
     "//printing/backend",
     "//printing/mojom",

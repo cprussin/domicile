@@ -323,7 +323,8 @@ import { PortalDialogs } from "@domicile-desktop/manganese-portal-dialogs";
   device grant), `ScreenCast` (a picker of the windows, browser windows or
   screens to share, each previewed on the desk, or a region to draw; pass
   `shownWindows` here too), `Print` (a
-  printer and its options, or "No printers are set up."), `Screenshot` (pick
+  printer and its options, with a preview of the pages; draw your own with
+  `portals.drawPrint` and `portals.printPage`), `Screenshot` (pick
   the desk, a monitor, a window or a dragged area of a frozen frame, and save
   it or copy it with Ctrl+C; pass `shownWindows` so a window includes your
   frame around it) and

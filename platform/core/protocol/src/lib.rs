@@ -1715,6 +1715,14 @@ impl PortalKind {
             (PortalKind::Print(_), PortalAnswer::SaveToPdf { path, options }) => {
                 path.starts_with('/') && real_pages(options)
             }
+            (PortalKind::Print(dialog), PortalAnswer::PreviewPrint { printer, options }) => {
+                let offered =
+                    |name: &String| dialog.printers.iter().any(|printer| &printer.name == name);
+                dialog.preview == Some(PrintPreview::Offered)
+                    && printer.as_ref().is_none_or(offered)
+                    && options.copies >= 1
+                    && real_pages(options)
+            }
             (PortalKind::Screenshot(desk), PortalAnswer::Screenshot { area, .. }) => {
                 desk.holds(area)
             }
@@ -2519,6 +2527,35 @@ pub struct PrintDialog {
     /// What saving to a PDF offers, as a printer would. Its `name` is not a
     /// CUPS queue.
     pub pdf: Printer,
+    /// How the document's pages can be seen before it prints. Absent when
+    /// they cannot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<PrintPreview>,
+}
+
+/// How a print dialog can show the document's pages. In all but
+/// [`Self::Offered`] the shell gets them with [`SystemRequest::DrawPrint`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PrintPreview {
+    /// Drawn again for other options, as a web page is.
+    Live,
+    /// The application's finished document, which no option redraws.
+    Document,
+    /// The document of a [`PortalAnswer::PreviewPrint`], in a dialog of its
+    /// own. The application laid it out for that answer's pages, paper and
+    /// orientation, so no printer here offers those.
+    Prepared,
+    /// Not yet: the application makes its document once this dialog closes.
+    /// [`PortalAnswer::PreviewPrint`] shows it before it prints.
+    Offered,
+}
+
+/// A page [`SystemReply::PrintDrawn`] lists: its picture's size in pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PrintedPage {
+    pub width: u32,
+    pub height: u32,
 }
 
 /// A CUPS queue and the options it supports. An empty list means the
@@ -2666,6 +2703,15 @@ pub enum PortalAnswer {
     /// The user saves a [`PortalKind::Print`]'s document as a PDF at the
     /// absolute `path`, with the options of its `pdf`.
     SaveToPdf { path: String, options: PrintOptions },
+    /// The user sees a [`PortalKind::Print`]'s document before it prints, on
+    /// `printer`, or as a PDF without one. Only where the dialog's preview is
+    /// [`PrintPreview::Offered`]: a second one, [`PrintPreview::Prepared`],
+    /// follows once the application made the document for `options`.
+    PreviewPrint {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        printer: Option<String>,
+        options: PrintOptions,
+    },
     /// The user stopped a [`Capturing`] session.
     Stop,
     /// The chords the user chose in a [`PortalKind::GlobalShortcuts`].
@@ -2760,6 +2806,7 @@ impl PortalAnswer {
             | PortalAnswer::ScreenCast { .. }
             | PortalAnswer::Print { .. }
             | PortalAnswer::SaveToPdf { .. }
+            | PortalAnswer::PreviewPrint { .. }
             | PortalAnswer::Screenshot { .. }
             | PortalAnswer::ScreenshotWindow { .. }
             | PortalAnswer::ScreenshotBrowserWindow { .. }
@@ -3002,6 +3049,20 @@ pub enum SystemRequest {
     /// Draw `window` as it last drew itself, for a picker to preview one it
     /// cannot see on the frozen desk. Answered with [`SystemReply::Preview`].
     PreviewWindow { window: PreviewedWindow },
+    /// Draw the document of the print dialog `dialog`, a
+    /// [`PortalRequest::id`], as `options` print it, every page whatever its
+    /// `pages`. Answered with [`SystemReply::PrintDrawn`], or
+    /// [`SystemErrorKind::Canceled`] when the shell asks again first or the
+    /// dialog closes.
+    DrawPrint { dialog: u32, options: PrintOptions },
+    /// The picture of `page`, counted from 1, of a
+    /// [`SystemReply::PrintDrawn`]'s `document`. Answered with
+    /// [`SystemReply::Preview`]. Fails once a later drawing replaced it.
+    PrintPage {
+        dialog: u32,
+        document: u32,
+        page: u32,
+    },
     /// Find where a login goes in the client window `app_id`, for a password
     /// manager to fill. Read from the app's accessibility tree, so an app with
     /// none fails. Answered with [`SystemReply::LoginForm`].
@@ -3414,8 +3475,14 @@ pub enum SystemReply {
     Saved { path: String },
     /// The screenshot was put on the clipboard and not saved.
     Copied,
-    /// A window's frame, as a `data:` URL of a PNG.
+    /// A window's frame or a printed page, as a `data:` URL of a PNG.
     Preview { frame: String },
+    /// A print dialog's document was drawn. `document` names this drawing to
+    /// [`SystemRequest::PrintPage`].
+    PrintDrawn {
+        document: u32,
+        pages: Vec<PrintedPage>,
+    },
     /// The username and password fields a window shows, each by its ref in the
     /// accessibility tree. A form that asks in two steps has one of them, and
     /// a window with no login form neither.

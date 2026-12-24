@@ -49,7 +49,7 @@ mod lock_screen_readouts;
 pub mod named_icons;
 pub mod notifications;
 pub mod open_files;
-mod png;
+pub mod png;
 pub mod portal_notifications;
 pub mod portals;
 pub mod priority;

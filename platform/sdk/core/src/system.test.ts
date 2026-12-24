@@ -5,6 +5,7 @@ import type { SystemHost } from "./desktop/system-calls";
 import { system } from "./desktop/system-calls";
 import { InhibitorAction } from "./inhibitor-action";
 import { KeymapChoice } from "./keymap-choice";
+import { Orientation } from "./portal";
 import { PreviewedWindow } from "./previewed-window";
 import type { SystemError } from "./system";
 import {
@@ -890,6 +891,45 @@ describe("window previews", () => {
     expect(host.calls).toStrictEqual([
       [1, { call: "preview_window", window: { id: "7", type: "browser" } }],
     ]);
+  });
+});
+
+describe("print dialogs' pages", () => {
+  it("draws the document for the options, then fetches a page", async () => {
+    const host = new FakeHost();
+    const calls = system(host);
+    const drawing = calls.drawPrint(4, {
+      colorMode: undefined,
+      copies: 1,
+      media: "iso_a4_210x297mm",
+      orientation: Orientation.Landscape,
+      pages: [],
+      quality: undefined,
+      sides: undefined,
+    });
+    const pages = [{ height: 1240, width: 1754 }];
+    host.reply(1, { document: 2, kind: "print_drawn", pages });
+    const page = calls.printPage(4, 2, 1);
+    host.reply(2, { frame: "data:image/png;base64,AA==", kind: "preview" });
+
+    expect(host.calls).toStrictEqual([
+      [
+        1,
+        {
+          call: "draw_print",
+          dialog: 4,
+          options: {
+            copies: 1,
+            media: "iso_a4_210x297mm",
+            orientation: "landscape",
+            pages: [],
+          },
+        },
+      ],
+      [2, { call: "print_page", dialog: 4, document: 2, page: 1 }],
+    ]);
+    expect(await drawing).toStrictEqual(Ok({ document: 2, pages }));
+    expect(await page).toStrictEqual(Ok("data:image/png;base64,AA=="));
   });
 });
 

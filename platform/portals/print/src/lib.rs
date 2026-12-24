@@ -3,8 +3,13 @@
 //!
 //! `PreparePrint` asks and answers with GTK's `settings` and `page-setup` and
 //! a token. `Print` sends the document with that token's choice, or asks
-//! first without one. No preview: the document arrives after the dialog
-//! closes. Save to PDF writes the application's own PDF to the chosen file.
+//! first without one. Save to PDF writes the application's own PDF to the
+//! chosen file.
+//!
+//! An application's document arrives after `PreparePrint`'s dialog closes, so
+//! that dialog only offers a preview: `Print` then shows the pages in a second
+//! one before it sends them. A web page prints through [`engine`], and is
+//! drawn beside the options as they change. [`preview`] keeps the pages.
 //!
 //! The printing beneath it has no bus: [`cups`] and [`ipp`] reach CUPS,
 //! [`print_settings`] and [`print_media`] translate the dialog's options to
@@ -12,9 +17,12 @@
 //! file.
 
 pub mod cups;
+pub mod engine;
 pub mod ipp;
+pub mod preview;
 pub mod print_media;
 pub mod print_settings;
+mod raster;
 pub mod save_to_pdf;
 
 use std::collections::HashMap;
@@ -24,8 +32,12 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crate::cups::{Cups, Offered};
+use crate::preview::{is_pdf, Document, Previews, Source};
+use crate::print_media::label;
 use crate::print_settings::{page_setup, settings as gtk_settings, Preset};
-use domicile_protocol::{PortalAnswer, PortalKind, PrintDialog, PrintOptions, Printer};
+use domicile_protocol::{
+    Media, PortalAnswer, PortalKind, PrintDialog, PrintOptions, PrintPreview, Printer,
+};
 use tracing::debug;
 use zbus::message::Header;
 use zbus::object_server::ObjectServer;
@@ -35,12 +47,19 @@ use domicile_host::uri::file_uri;
 use domicile_portal::queue::{Call, Queue};
 use domicile_portal::reply::reply;
 
-/// The `Print` backend object.
-pub struct Print {
+/// What printing needs, whoever prints.
+#[derive(Clone)]
+pub struct Desk {
     pub queue: Arc<Queue>,
     pub cups: Cups,
     /// The user's home directory, where Save to PDF's picker starts.
     pub home: String,
+    pub previews: Arc<Previews>,
+}
+
+/// The `Print` backend object.
+pub struct Print {
+    pub desk: Desk,
     pub prepared: Mutex<Prepared>,
 }
 
@@ -58,11 +77,16 @@ struct Chosen {
     options: PrintOptions,
 }
 
-/// A CUPS queue, or a PDF file.
+/// Where a document goes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Destination {
+    /// A CUPS queue.
     Printer(String),
+    /// A PDF file.
     File(PathBuf),
+    /// Shown first, then to this CUPS queue, or a PDF file without one,
+    /// unless the user picks another.
+    Preview(Option<String>),
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Print")]
@@ -82,7 +106,7 @@ impl Print {
         page_setup: HashMap<String, OwnedVariant>,
         options: HashMap<String, OwnedVariant>,
     ) -> (u32, HashMap<String, OwnedVariant>) {
-        let call = Call::open(&self.queue, server, &header, handle).await;
+        let call = Call::open(&self.desk.queue, server, &header, handle).await;
         let preset = Preset::read(&strings(&settings), &strings(&page_setup));
         let asked = Asked {
             app_id,
@@ -90,7 +114,18 @@ impl Print {
             title,
             options,
         };
-        match self.choose(call, asked, &preset).await {
+        let dialog = PrintDialog {
+            preview: self
+                .desk
+                .previews
+                .available()
+                .then_some(PrintPreview::Offered),
+            ..self
+                .desk
+                .dialog(asked.title.clone(), asked.accept_label(), &preset)
+                .await
+        };
+        match self.choose(call, asked, dialog, None).await {
             Ok(chosen) => {
                 let results = HashMap::from([
                     (
@@ -132,7 +167,37 @@ impl Print {
             .get("token")
             .and_then(|token| u32::try_from(token).ok());
         let prepared = token.and_then(|token| self.prepared.lock().unwrap().take(token));
+        let document = match read(fd).await {
+            Ok(document) => Arc::new(document),
+            Err(why) => {
+                tracing::error!(%why, "an application's document could not be read");
+                return (2, HashMap::new());
+            }
+        };
+        let asked = Asked {
+            app_id,
+            parent_window,
+            title: title.clone(),
+            options,
+        };
         let chosen = match prepared {
+            Some(Chosen {
+                destination: Destination::Preview(printer),
+                options: laid_out,
+            }) => {
+                let call = Call::open(&self.desk.queue, server, &header, handle).await;
+                let dialog = self
+                    .desk
+                    .dialog(title.clone(), None, &Preset::default())
+                    .await;
+                let dialog = prepared_dialog(dialog, printer, &laid_out);
+                self.choose(call, asked, dialog, Some(&document))
+                    .await
+                    .map(|chosen| Chosen {
+                        options: as_laid_out(chosen.options, &laid_out),
+                        ..chosen
+                    })
+            }
             // The application read the pages in `PreparePrint`'s settings and
             // put only those in the document.
             Some(chosen) => Ok(Chosen {
@@ -143,42 +208,23 @@ impl Print {
                 ..chosen
             }),
             None => {
-                let call = Call::open(&self.queue, server, &header, handle).await;
-                let asked = Asked {
-                    app_id,
-                    parent_window,
-                    title: title.clone(),
-                    options,
+                let call = Call::open(&self.desk.queue, server, &header, handle).await;
+                let shown = self.desk.previews.available() && is_pdf(&document);
+                let dialog = PrintDialog {
+                    preview: shown.then_some(PrintPreview::Document),
+                    ..self
+                        .desk
+                        .dialog(title.clone(), asked.accept_label(), &Preset::default())
+                        .await
                 };
-                self.choose(call, asked, &Preset::default()).await
+                self.choose(call, asked, dialog, Some(&document)).await
             }
         };
-        match chosen {
-            Ok(chosen) => {
-                let cups = self.cups.clone();
-                let printed = off_thread(move || {
-                    let mut document = Vec::new();
-                    std::fs::File::from(std::os::fd::OwnedFd::from(fd))
-                        .read_to_end(&mut document)
-                        .map_err(|why| why.to_string())?;
-                    match &chosen.destination {
-                        Destination::Printer(printer) => cups
-                            .print(printer, &chosen.options, &title, &document)
-                            .map_err(|why| why.to_string()),
-                        Destination::File(path) => save_to_pdf::save(path, &document),
-                    }
-                })
-                .await;
-                match printed {
-                    Ok(()) => (0, HashMap::new()),
-                    Err(why) => {
-                        tracing::error!(%why, "a print job did not reach CUPS or its file");
-                        (2, HashMap::new())
-                    }
-                }
-            }
-            Err(response) => (response, HashMap::new()),
-        }
+        let printed = match chosen {
+            Ok(chosen) => self.desk.send(chosen, title, document).await,
+            Err(response) => return (response, HashMap::new()),
+        };
+        (if printed { 0 } else { 2 }, HashMap::new())
     }
 }
 
@@ -190,16 +236,99 @@ struct Asked {
     options: HashMap<String, OwnedVariant>,
 }
 
+impl Asked {
+    /// The print button's label, if the application chose one.
+    fn accept_label(&self) -> Option<String> {
+        self.options
+            .get("accept_label")
+            .and_then(|label| <&str>::try_from(label).ok())
+            .map(String::from)
+    }
+}
+
 impl Print {
-    /// Put the printers CUPS offers and Save to PDF to the shell, starting
-    /// from `preset`. `Err` is the portal's response: `1` when the user
-    /// dismissed it.
+    /// Put `dialog` to the shell, showing the pages of `document` if it is
+    /// there. `Err` is the portal's response: `1` when the user dismissed it.
     async fn choose(
         &self,
         call: Call<'_>,
-        mut asked: Asked,
-        preset: &Preset,
+        asked: Asked,
+        dialog: PrintDialog,
+        document: Option<&Document>,
     ) -> Result<Chosen, u32> {
+        let previews = &self.desk.previews;
+        let mut shown = None;
+        let answer = call
+            .ask_noting(
+                asked.app_id,
+                &asked.parent_window,
+                PortalKind::Print(dialog),
+                |id| {
+                    if let Some(document) = document {
+                        previews.show(id, Source::Document(Arc::clone(document)));
+                        shown = Some(id);
+                    }
+                },
+            )
+            .await;
+        if let Some(id) = shown {
+            previews.hide(id);
+        }
+        chosen(answer)
+    }
+}
+
+/// What the user chose in a print dialog. `Err` is the portal's response.
+fn chosen(answer: PortalAnswer) -> Result<Chosen, u32> {
+    match answer {
+        PortalAnswer::Print { printer, options } => Ok(Chosen {
+            destination: Destination::Printer(printer),
+            options,
+        }),
+        PortalAnswer::SaveToPdf { path, options } => Ok(Chosen {
+            destination: Destination::File(path.into()),
+            options,
+        }),
+        PortalAnswer::PreviewPrint { printer, options } => Ok(Chosen {
+            destination: Destination::Preview(printer),
+            options,
+        }),
+        PortalAnswer::Canceled => Err(1),
+        // The queue takes no other kind's answer; see `PortalKind::accepts`.
+        PortalAnswer::Refused
+        | PortalAnswer::Access
+        | PortalAnswer::AppChooser { .. }
+        | PortalAnswer::FileChooser(_)
+        | PortalAnswer::RemoteDesktop { .. }
+        | PortalAnswer::InputCapture
+        | PortalAnswer::DynamicLauncher { .. }
+        | PortalAnswer::ScreenCast { .. }
+        | PortalAnswer::Screenshot { .. }
+        | PortalAnswer::ScreenshotWindow { .. }
+        | PortalAnswer::ScreenshotBrowserWindow { .. }
+        | PortalAnswer::ScreenshotMarkedUp { .. }
+        | PortalAnswer::PickColor { .. }
+        | PortalAnswer::Agent { .. }
+        | PortalAnswer::Change
+        | PortalAnswer::GlobalShortcuts { .. }
+        | PortalAnswer::Pressed
+        | PortalAnswer::Released
+        | PortalAnswer::Stop
+        | PortalAnswer::Pause
+        | PortalAnswer::Resume
+        | PortalAnswer::Discard => Err(2),
+    }
+}
+
+impl Desk {
+    /// The dialog for the printers CUPS offers and Save to PDF, starting from
+    /// `preset`, with no preview.
+    async fn dialog(
+        &self,
+        title: String,
+        accept_label: Option<String>,
+        preset: &Preset,
+    ) -> PrintDialog {
         let cups = self.cups.clone();
         // No CUPS is a dialog that says there are no printers.
         let offered = off_thread(move || cups.printers())
@@ -211,53 +340,92 @@ impl Print {
                     default: None,
                 }
             });
-        let accept_label = asked
-            .options
-            .remove("accept_label")
-            .and_then(|label| String::try_from(label).ok());
-        let dialog = dialog(
-            asked.title,
-            accept_label,
-            offered,
-            preset,
-            self.home.clone(),
-        );
-        let kind = PortalKind::Print(dialog);
-        match call.ask(asked.app_id, &asked.parent_window, kind).await {
-            PortalAnswer::Print { printer, options } => Ok(Chosen {
-                destination: Destination::Printer(printer),
-                options,
-            }),
-            PortalAnswer::SaveToPdf { path, options } => Ok(Chosen {
-                destination: Destination::File(path.into()),
-                options,
-            }),
-            PortalAnswer::Canceled => Err(1),
-            // The queue takes no other kind's answer; see `PortalKind::accepts`.
-            PortalAnswer::Refused
-            | PortalAnswer::Access
-            | PortalAnswer::AppChooser { .. }
-            | PortalAnswer::FileChooser(_)
-            | PortalAnswer::RemoteDesktop { .. }
-            | PortalAnswer::InputCapture
-            | PortalAnswer::DynamicLauncher { .. }
-            | PortalAnswer::ScreenCast { .. }
-            | PortalAnswer::Screenshot { .. }
-            | PortalAnswer::ScreenshotWindow { .. }
-            | PortalAnswer::ScreenshotBrowserWindow { .. }
-            | PortalAnswer::ScreenshotMarkedUp { .. }
-            | PortalAnswer::PickColor { .. }
-            | PortalAnswer::Agent { .. }
-            | PortalAnswer::Change
-            | PortalAnswer::GlobalShortcuts { .. }
-            | PortalAnswer::Pressed
-            | PortalAnswer::Released
-            | PortalAnswer::Stop
-            | PortalAnswer::Pause
-            | PortalAnswer::Resume
-            | PortalAnswer::Discard => Err(2),
+        dialog(title, accept_label, offered, preset, self.home.clone())
+    }
+
+    /// Send `document` where the user chose. Returns whether it got there.
+    async fn send(&self, chosen: Chosen, title: String, document: Document) -> bool {
+        let cups = self.cups.clone();
+        let sent = off_thread(move || match &chosen.destination {
+            Destination::Printer(printer) => cups
+                .print(printer, &chosen.options, &title, &document)
+                .map_err(|why| why.to_string()),
+            Destination::File(path) => save_to_pdf::save(path, &document),
+            Destination::Preview(_) => {
+                unreachable!("a dialog that shows the pages does not offer to")
+            }
+        })
+        .await;
+        match sent {
+            Ok(()) => true,
+            Err(why) => {
+                tracing::error!(%why, "a print job did not reach CUPS or its file");
+                false
+            }
         }
     }
+}
+
+/// `dialog`, for a document laid out as `laid_out`: it starts on `printer`,
+/// or on saving to a PDF without one, and offers no other pages, paper or
+/// orientation.
+fn prepared_dialog(
+    dialog: PrintDialog,
+    printer: Option<String>,
+    laid_out: &PrintOptions,
+) -> PrintDialog {
+    let fixed = |offered: Printer| Printer {
+        media: laid_out
+            .media
+            .iter()
+            .map(|name| Media {
+                name: name.clone(),
+                label: label(name),
+            })
+            .collect(),
+        orientations: laid_out.orientation.into_iter().collect(),
+        page_ranges: false,
+        initial: as_laid_out(
+            if printer.as_ref() == Some(&offered.name) {
+                laid_out.clone()
+            } else {
+                PrintOptions {
+                    copies: laid_out.copies.min(offered.copies_max),
+                    ..offered.initial
+                }
+            },
+            laid_out,
+        ),
+        ..offered
+    };
+    PrintDialog {
+        printers: dialog.printers.into_iter().map(&fixed).collect(),
+        pdf: fixed(dialog.pdf),
+        preview: Some(PrintPreview::Prepared),
+        printer: printer.clone(),
+        ..dialog
+    }
+}
+
+/// `options`, for a document the application laid out as `laid_out`, with
+/// only the pages asked for.
+fn as_laid_out(options: PrintOptions, laid_out: &PrintOptions) -> PrintOptions {
+    PrintOptions {
+        media: laid_out.media.clone(),
+        orientation: laid_out.orientation,
+        pages: Vec::new(),
+        ..options
+    }
+}
+
+/// Everything in `fd`. Its writer may take its time.
+async fn read(fd: OwnedFd) -> std::io::Result<Vec<u8>> {
+    off_thread(move || {
+        let mut document = Vec::new();
+        std::fs::File::from(std::os::fd::OwnedFd::from(fd)).read_to_end(&mut document)?;
+        Ok(document)
+    })
+    .await
 }
 
 impl Prepared {
@@ -307,6 +475,7 @@ fn dialog(
             initial: preset.applied(&pdf),
             ..pdf
         },
+        preview: None,
     }
 }
 
@@ -328,17 +497,21 @@ fn kept(
     mut given: HashMap<String, OwnedVariant>,
     destination: &Destination,
 ) -> HashMap<String, OwnedVariant> {
-    if let Destination::Printer(_) = destination {
+    if let Destination::Printer(_) | Destination::Preview(_) = destination {
         given.remove("output-uri");
         given.remove("output-file-format");
     }
     given
 }
 
-/// GTK's settings for `chosen`. A file is GTK's own "Print to File".
+/// GTK's settings for `chosen`. A file is GTK's own "Print to File". One shown
+/// first has no file yet.
 fn settings_of(chosen: &Chosen) -> Vec<(&'static str, Variant<'static>)> {
     let settings = match &chosen.destination {
-        Destination::Printer(printer) => gtk_settings(printer, &chosen.options),
+        Destination::Printer(printer) | Destination::Preview(Some(printer)) => {
+            gtk_settings(printer, &chosen.options)
+        }
+        Destination::Preview(None) => gtk_settings("Print to File", &chosen.options),
         Destination::File(path) => gtk_settings("Print to File", &chosen.options)
             .into_iter()
             .chain([
@@ -419,6 +592,7 @@ mod tests {
     use std::time::Duration;
 
     use crate::cups::Endpoint;
+    use crate::engine::EnginePrint;
     use crate::ipp::{self, Attribute, Group, Message, Value};
     use domicile_protocol::{PageRange, PortalAnswer, PortalKind, PortalRequest, PrintDialog};
     use zbus::{ObjectPath, Variant};
@@ -442,6 +616,11 @@ mod tests {
     }
 
     fn served(endpoints: Vec<Endpoint>) -> Served {
+        served_showing(endpoints, Arc::default())
+    }
+
+    /// [`served`], with `showing` keeping the dialogs' pages.
+    fn served_showing(endpoints: Vec<Endpoint>, showing: Arc<Previews>) -> Served {
         let queue = Arc::new(Queue::default());
         let (publish, published) = channel();
         queue.listen(
@@ -452,16 +631,22 @@ mod tests {
             |_| None,
         );
         let serving = Arc::clone(&queue);
+        let desk = Desk {
+            queue: serving,
+            cups: Cups::new(endpoints, "me".into()),
+            home: "/home/me".into(),
+            previews: showing,
+        };
         let (server, client) = socket_pair::connected(move |builder| {
-            builder.serve_at(
-                OBJECT_PATH,
-                Print {
-                    queue: serving,
-                    cups: Cups::new(endpoints, "me".into()),
-                    home: "/home/me".into(),
-                    prepared: Mutex::default(),
-                },
-            )
+            builder
+                .serve_at(OBJECT_PATH, EnginePrint::new(desk.clone()))
+                .serve_at(
+                    OBJECT_PATH,
+                    Print {
+                        desk,
+                        prepared: Mutex::default(),
+                    },
+                )
         });
         Served {
             client,
@@ -955,5 +1140,364 @@ mod tests {
 
         assert_eq!(preparing.join().expect("answered").0, 2);
         assert!(served.published.try_iter().all(|items| items.is_empty()));
+    }
+
+    /// An engine that turns each PDF it is given into two pages, as
+    /// Domicile's does over the bus.
+    fn engine(served: &Served) {
+        let client = served.client.clone();
+        thread::spawn(move || {
+            while let Ok(given) = call_engine(&client, "NextDocument", &()) {
+                let (id, document, ..): (u32, OwnedFd, u32, u32, u32) =
+                    given.body().deserialize().expect("a document");
+                let mut pdf = Vec::new();
+                std::fs::File::from(std::os::fd::OwnedFd::from(document))
+                    .read_to_end(&mut pdf)
+                    .expect("the document");
+                assert!(is_pdf(&pdf));
+                let pages = piped(&crate::raster::testing::blank(2, 5, 7));
+                call_engine(&client, "Converted", &(id, pages)).expect("taken");
+            }
+        });
+    }
+
+    fn call_engine<B>(
+        client: &zbus::Connection,
+        method: &str,
+        body: &B,
+    ) -> zbus::Result<zbus::message::Message>
+    where
+        B: zbus::export::serde::Serialize + zbus::DynamicType,
+    {
+        socket_pair::call(client, "com.domicile_desktop.Print", method, body)
+    }
+
+    /// A pipe holding `document`.
+    fn piped(document: &[u8]) -> OwnedFd {
+        let (read, mut write) = std::io::pipe().expect("a pipe");
+        write
+            .write_all(document)
+            .expect("the document fits the pipe");
+        std::os::fd::OwnedFd::from(read).into()
+    }
+
+    /// [`served`] with an [`engine`] to draw pages.
+    fn served_with_an_engine(endpoints: Vec<Endpoint>) -> (Served, Arc<Previews>) {
+        let previews = Arc::new(Previews::default());
+        let served = served_showing(endpoints, Arc::clone(&previews));
+        engine(&served);
+        while !previews.available() {
+            thread::yield_now();
+        }
+        (served, previews)
+    }
+
+    /// The dialog's id, from [`asked`]'s list.
+    #[track_caller]
+    fn next_dialog(served: &Served) -> (u32, PrintDialog) {
+        loop {
+            let published = served
+                .published
+                .recv_timeout(Duration::from_secs(10))
+                .expect("the queue published");
+            if let [PortalRequest {
+                id,
+                kind: PortalKind::Print(dialog),
+                ..
+            }] = published.as_slice()
+            {
+                return (*id, dialog.clone());
+            }
+        }
+    }
+
+    fn pages(previews: &Previews, id: u32, options: &PrintOptions) -> usize {
+        use domicile_host::system::PrintPages;
+        previews.draw(id, options).expect("drawn").1.len()
+    }
+
+    #[test]
+    fn an_application_with_no_engine_to_draw_it_is_offered_no_preview() {
+        let served = served(Vec::new());
+        let preparing = prepare(&served, Results::new());
+
+        assert_eq!(asked(&served).preview, None);
+        served.queue.answer(1, PortalAnswer::Canceled);
+
+        assert_eq!(preparing.join().expect("the call returned").0, 1);
+    }
+
+    #[test]
+    fn a_previewed_job_shows_its_pages_before_it_prints() {
+        let (cups, jobs, _dir) = fake_cups(0);
+        let (served, previews) = served_with_an_engine(vec![cups]);
+        let preparing = prepare(&served, strings(&[("paper-format", "iso_a4")]));
+        let (first, dialog) = next_dialog(&served);
+        assert_eq!(dialog.preview, Some(PrintPreview::Offered));
+        served.queue.answer(
+            first,
+            PortalAnswer::PreviewPrint {
+                printer: Some("office".into()),
+                options: PrintOptions {
+                    pages: vec![PageRange { first: 3, last: 4 }],
+                    copies: 2,
+                    ..dialog.printers[0].initial.clone()
+                },
+            },
+        );
+        let (response, results) = preparing.join().expect("the call returned");
+        assert_eq!(response, 0);
+        assert_eq!(text(&dict(&results, "settings"), "printer"), "office");
+
+        let printing = print_prepared(&served, &results);
+
+        let (second, dialog) = next_dialog(&served);
+        assert_eq!(dialog.preview, Some(PrintPreview::Prepared));
+        assert_eq!(dialog.printer.as_deref(), Some("office"));
+        let office = &dialog.printers[0];
+        assert_eq!(office.initial.copies, 2, "as chosen the first time");
+        assert_eq!(office.initial.pages, [], "the document holds only those");
+        assert_eq!(
+            office.media,
+            [Media {
+                name: "iso_a4_210x297mm".into(),
+                label: "A4 (210 × 297 mm)".into(),
+            }],
+            "the paper it was laid out for, and no other"
+        );
+        assert!(!office.page_ranges);
+        assert_eq!(pages(&previews, second, &office.initial), 2);
+        assert!(jobs.try_recv().is_err(), "nothing printed yet");
+        served.queue.answer(
+            second,
+            PortalAnswer::Print {
+                printer: "office".into(),
+                options: PrintOptions {
+                    media: Some("na_letter_8.5x11in".into()),
+                    copies: 3,
+                    ..office.initial.clone()
+                },
+            },
+        );
+
+        assert_eq!(printing.join().expect("the call returned").0, 0);
+        let (job, document) = jobs.recv().expect("CUPS took the job");
+        assert_eq!(document, b"%PDF-1.7");
+        assert_eq!(job.values("copies"), [Value::Integer(3)]);
+        assert_eq!(
+            job.values("media"),
+            [Value::Keyword("iso_a4_210x297mm".into())],
+            "the paper it was laid out for"
+        );
+    }
+
+    #[test]
+    fn a_previewed_job_can_still_be_canceled() {
+        let (cups, jobs, _dir) = fake_cups(0);
+        let (served, previews) = served_with_an_engine(vec![cups]);
+        let preparing = prepare(&served, Results::new());
+        let (first, dialog) = next_dialog(&served);
+        served.queue.answer(
+            first,
+            PortalAnswer::PreviewPrint {
+                printer: None,
+                options: dialog.pdf.initial,
+            },
+        );
+        let (_, results) = preparing.join().expect("the call returned");
+        let settings = dict(&results, "settings");
+        assert_eq!(text(&settings, "printer"), "Print to File");
+        assert!(!settings.contains_key("output-uri"), "no file was picked");
+        let printing = print_prepared(&served, &results);
+        let (second, dialog) = next_dialog(&served);
+        assert_eq!(dialog.printer, None, "it starts on saving to a PDF");
+
+        served.queue.answer(second, PortalAnswer::Canceled);
+
+        assert_eq!(printing.join().expect("the call returned").0, 1);
+        assert!(jobs.try_recv().is_err());
+        use domicile_host::system::PrintPages;
+        assert!(
+            previews.draw(second, &dialog.pdf.initial).is_err(),
+            "its pages went with it"
+        );
+    }
+
+    #[test]
+    fn a_finished_document_shows_its_pages_beside_the_options() {
+        let (cups, jobs, _dir) = fake_cups(0);
+        let (served, previews) = served_with_an_engine(vec![cups]);
+        let printing = print(&served, b"%PDF-1.7", Results::new());
+
+        let (id, dialog) = next_dialog(&served);
+        assert_eq!(dialog.preview, Some(PrintPreview::Document));
+        assert_eq!(pages(&previews, id, &dialog.printers[0].initial), 2);
+        served.queue.answer(id, two_copies(&dialog));
+
+        assert_eq!(printing.join().expect("the call returned").0, 0);
+        assert_eq!(jobs.recv().expect("CUPS took the job").1, b"%PDF-1.7");
+    }
+
+    /// What the engine is told is next for a page.
+    type Next = (u32, u32, u32, bool, Vec<(u32, u32)>);
+
+    /// Prints a web page from another thread, as the engine does: it draws
+    /// each layout as a PDF that names it, and hands over the layouts and how
+    /// it ended.
+    fn print_page(served: &Served) -> thread::JoinHandle<(Vec<Next>, u32)> {
+        let client = served.client.clone();
+        thread::spawn(move || {
+            let page = call_engine(&client, "PrintPage", &("News",)).expect("a page");
+            let id: u32 = page.body().deserialize().expect("its number");
+            let first = call_engine(&client, "Next", &(id,)).expect("asked");
+            let mut next: Next = first.body().deserialize().expect("what is first");
+            let mut layouts = Vec::new();
+            while next.0 == 0 {
+                let pdf = piped(format!("%PDF-{next:?}").as_bytes());
+                layouts.push(next);
+                let reply = call_engine(&client, "Drawn", &(id, pdf)).expect("taken");
+                next = reply.body().deserialize().expect("what is next");
+            }
+            (layouts, next.0)
+        })
+    }
+
+    const LETTER: (u32, u32, u32, bool) = (0, 215_900, 279_400, false);
+
+    fn layout(pages: Vec<(u32, u32)>) -> Next {
+        let (what, width, height, landscape) = LETTER;
+        (what, width, height, landscape, pages)
+    }
+
+    #[test]
+    fn a_web_page_is_drawn_beside_its_options_and_printed_as_drawn() {
+        let (cups, jobs, _dir) = fake_cups(0);
+        let (served, previews) = served_with_an_engine(vec![cups]);
+        let printing = print_page(&served);
+
+        let (id, dialog) = next_dialog(&served);
+        assert_eq!(dialog.title, "News");
+        assert_eq!(dialog.preview, Some(PrintPreview::Live));
+        assert_eq!(pages(&previews, id, &dialog.printers[0].initial), 2);
+        served.queue.answer(id, two_pages(&dialog));
+
+        let (layouts, ended) = printing.join().expect("the page ended");
+        assert_eq!(layouts, [layout(Vec::new())], "drawn once");
+        assert_eq!(ended, 1, "printed");
+        let (job, document) = jobs.recv().expect("CUPS took the job");
+        assert_eq!(document, format!("%PDF-{:?}", layouts[0]).as_bytes());
+        assert_eq!(
+            job.values("page-ranges"),
+            [Value::Range { lower: 3, upper: 4 }]
+        );
+    }
+
+    #[test]
+    fn a_web_page_saved_as_a_pdf_holds_only_the_pages_picked() {
+        let (served, previews) = served_with_an_engine(Vec::new());
+        let dir = tempfile::tempdir().expect("a directory");
+        let path = dir.path().join("News.pdf");
+        let printing = print_page(&served);
+        let (id, dialog) = next_dialog(&served);
+        pages(&previews, id, &dialog.pdf.initial);
+
+        served.queue.answer(
+            id,
+            PortalAnswer::SaveToPdf {
+                path: path.display().to_string(),
+                options: PrintOptions {
+                    pages: vec![PageRange { first: 2, last: 2 }],
+                    ..dialog.pdf.initial
+                },
+            },
+        );
+
+        let (layouts, ended) = printing.join().expect("the page ended");
+        assert_eq!(layouts, [layout(Vec::new()), layout(vec![(2, 2)])]);
+        assert_eq!(ended, 1);
+        assert_eq!(
+            std::fs::read_to_string(path).expect("the file"),
+            format!("%PDF-{:?}", layouts[1])
+        );
+    }
+
+    #[test]
+    fn the_next_web_page_starts_with_the_last_ones_paper_and_printer() {
+        let (cups, _jobs, _dir) = fake_cups(0);
+        let (served, _previews) = served_with_an_engine(vec![cups]);
+        let printing = print_page(&served);
+        let (id, dialog) = next_dialog(&served);
+        served.queue.answer(
+            id,
+            PortalAnswer::Print {
+                printer: "office".into(),
+                options: PrintOptions {
+                    media: Some("iso_a4_210x297mm".into()),
+                    copies: 5,
+                    ..dialog.printers[0].initial.clone()
+                },
+            },
+        );
+        assert_eq!(printing.join().expect("the page ended").1, 1);
+
+        let printing = print_page(&served);
+
+        let (id, dialog) = next_dialog(&served);
+        let initial = &dialog.printers[0].initial;
+        assert_eq!(initial.media.as_deref(), Some("iso_a4_210x297mm"));
+        assert_eq!(initial.copies, 1, "the copies were that page's");
+        served.queue.answer(id, PortalAnswer::Canceled);
+        assert_eq!(printing.join().expect("the page ended").1, 2, "canceled");
+    }
+
+    #[test]
+    fn a_web_page_that_cups_refuses_is_said_to_have_failed() {
+        let (cups, _jobs, _dir) = fake_cups(0x0504);
+        let (served, _previews) = served_with_an_engine(vec![cups]);
+        let printing = print_page(&served);
+        let (id, dialog) = next_dialog(&served);
+
+        served.queue.answer(id, two_copies(&dialog));
+
+        assert_eq!(printing.join().expect("the page ended").1, 3);
+    }
+
+    #[test]
+    fn an_engine_that_asks_again_is_told_what_is_next() {
+        let (served, previews) = served_with_an_engine(Vec::new());
+        let printing = print_page(&served);
+        let (id, dialog) = next_dialog(&served);
+        let client = served.client.clone();
+        let again = thread::spawn(move || {
+            let next = call_engine(&client, "Next", &(1_u32,)).expect("asked");
+            let next: Next = next.body().deserialize().expect("what is next");
+            let pdf = piped(b"%PDF-");
+            call_engine(&client, "Drawn", &(1_u32, pdf)).expect("taken");
+            next
+        });
+        assert!(printing.join().is_err(), "the first call was given up on");
+
+        assert_eq!(pages(&previews, id, &dialog.pdf.initial), 2);
+
+        served.queue.answer(id, PortalAnswer::Canceled);
+        assert_eq!(again.join().expect("the page ended"), layout(Vec::new()));
+    }
+
+    #[test]
+    fn a_web_page_that_closes_takes_its_dialog_with_it() {
+        let (served, _previews) = served_with_an_engine(Vec::new());
+        let client = &served.client;
+        let page = call_engine(client, "PrintPage", &("News",)).expect("a page");
+        let id: u32 = page.body().deserialize().expect("its number");
+        next_dialog(&served);
+
+        call_engine(client, "Stop", &(id,)).expect("stopped");
+
+        assert_eq!(
+            served.published.recv_timeout(Duration::from_secs(10)),
+            Ok(Vec::new()),
+            "the dialog went"
+        );
+        assert!(call_engine(client, "Next", &(id,)).is_err(), "let go");
     }
 }

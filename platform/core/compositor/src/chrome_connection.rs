@@ -372,6 +372,7 @@ fn read_chrome_messages(
         let portals = hub.portals.clone();
         move |window| portals.preview(window)
     })
+    .drawing_prints_with(hub.portals.prints())
     .filling_logins_with(AppLogins { hub: hub.clone() })
     .sharing_shell_commands(hub.shell_commands.clone())
     .sharing_links(hub.portals.links())

@@ -53,6 +53,19 @@ export type Portals = {
   readonly agentsFullControl: boolean | undefined;
   /** Answer request `id`. The first answer to reach the compositor wins. */
   answer: (id: number, answer: PortalAnswer) => void;
+  /**
+   * Draw {@link PortalKind.Print} request `id`'s document as `options` print
+   * it: every page, whatever its `pages`. Only where the request's `preview`
+   * says it can be. Fails `SystemErrorKind.Canceled` when asked again first,
+   * or once the request is answered.
+   */
+  drawPrint: System["drawPrint"];
+  /**
+   * The picture of `page`, counted from 1, of drawing `document` of request
+   * `id`, as a `data:` URL of a PNG. Ask for each as it comes on screen: a
+   * long document's are large.
+   */
+  printPage: System["printPage"];
   /** End capturing session `id`. */
   stopCapturing: (id: number) => void;
   /**
@@ -93,7 +106,7 @@ export type PortalsHost = Pick<
 /** Listens from the start: the engine sends the latest push to a new listener. */
 export const portals = (
   host: PortalsHost,
-  calls: Pick<System, "agents" | "forgetAgent">,
+  calls: Pick<System, "agents" | "drawPrint" | "forgetAgent" | "printPage">,
 ): Portals => {
   const latest: {
     requests?: readonly PortalRequest[];
@@ -137,6 +150,7 @@ export const portals = (
     discardRecording: (id) => {
       discardRecording(host, id);
     },
+    drawPrint: (id, options) => calls.drawPrint(id, options),
     fireShortcut: (id, kind) => {
       host.answerPortalRequest(id, JSON.stringify({ kind }));
     },
@@ -147,6 +161,7 @@ export const portals = (
     pauseRecording: (id) => {
       pauseRecording(host, id);
     },
+    printPage: (id, document, page) => calls.printPage(id, document, page),
     get requests() {
       return latest.requests;
     },

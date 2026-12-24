@@ -64,6 +64,8 @@ use domicile_portal_inhibit::{Inhibit, Inhibitors};
 use domicile_portal_input_capture::InputCapture;
 use domicile_portal_lockdown::Lockdown;
 use domicile_portal_notification::Notification;
+use domicile_portal_print::engine::EnginePrint;
+use domicile_portal_print::preview::Previews;
 use domicile_portal_print::Print;
 use domicile_portal_remote_desktop::Remoting;
 pub use domicile_portal_remote_desktop::Selection;
@@ -357,6 +359,11 @@ impl Portals {
         zbus::block_on(domicile_portal_screenshot::preview(&self.shots, window))
     }
 
+    /// The pages print dialogs show.
+    pub fn prints(&self) -> Arc<Previews> {
+        Arc::clone(&self.backends.prints)
+    }
+
     fn tell(&self, told: Told) {
         self.backends.tell(told);
     }
@@ -379,6 +386,8 @@ struct Backends {
     shortcuts: Arc<Shortcuts>,
     apps: Arc<RunningApps>,
     pictures: Arc<Pictures>,
+    /// The pages print dialogs show.
+    prints: Arc<Previews>,
     /// `$XDG_CONFIG_HOME`, for autostart entries.
     config_home: Option<PathBuf>,
 }
@@ -422,6 +431,7 @@ impl Backends {
             pictures: Arc::new(Pictures::load(
                 std::env::temp_dir().join("domicile-portals-unloaded"),
             )),
+            prints: Arc::default(),
             config_home: None,
         };
         (backends, telling)
@@ -790,6 +800,12 @@ fn export<'a>(
     home: String,
 ) -> Builder<'a> {
     let applications = application_dirs(&data_dirs);
+    let printing = domicile_portal_print::Desk {
+        queue: Arc::clone(&backends.queue),
+        cups: starting.cups,
+        home: home.clone(),
+        previews: Arc::clone(&backends.prints),
+    };
     builder
         .serve_at(OBJECT_PATH, starting.settings)
         .serve_at(
@@ -888,12 +904,11 @@ fn export<'a>(
         .serve_at(
             OBJECT_PATH,
             Print {
-                queue: Arc::clone(&backends.queue),
-                cups: starting.cups,
-                home,
+                desk: printing.clone(),
                 prepared: Mutex::default(),
             },
         )
+        .serve_at(OBJECT_PATH, EnginePrint::new(printing))
         .serve_at(
             OBJECT_PATH,
             Screenshot {

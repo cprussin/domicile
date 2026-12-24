@@ -30,6 +30,7 @@ import {
   Orientation,
   PortalAnswer,
   PortalKind,
+  PrintPreview,
   PrintQuality,
   SHELL_APP_ID,
   Sides,
@@ -736,6 +737,7 @@ describe("watchPortalRequests", () => {
         body: {
           home: "/home/u",
           pdf,
+          preview: "live",
           printer: "office",
           printers: [
             {
@@ -779,6 +781,7 @@ describe("watchPortalRequests", () => {
           acceptLabel: undefined,
           home: "/home/u",
           pdf: parsedPdf,
+          preview: PrintPreview.Live,
           printer: "office",
           printers: [
             {
@@ -814,6 +817,7 @@ describe("watchPortalRequests", () => {
           acceptLabel: undefined,
           home: "/home/u",
           pdf: parsedPdf,
+          preview: undefined,
           printer: undefined,
           printers: [],
           title: "Report",
@@ -1534,6 +1538,27 @@ describe("answerPortalRequest for a print dialog", () => {
         2,
         { kind: "print", options: { copies: 1, pages: [] }, printer: "label" },
       ],
+    ]);
+  });
+
+  it("asks to see the document first, on a printer or as a PDF", () => {
+    const host = new FakeHost();
+    const options = {
+      colorMode: undefined,
+      copies: 1,
+      media: undefined,
+      orientation: undefined,
+      pages: [],
+      quality: undefined,
+      sides: undefined,
+    };
+    answerPortalRequest(host, 1, PortalAnswer.PreviewPrint("office", options));
+    answerPortalRequest(host, 2, PortalAnswer.PreviewPrint(undefined, options));
+
+    const wire = { kind: "preview_print", options: { copies: 1, pages: [] } };
+    expect(host.answers).toEqual([
+      [1, { ...wire, printer: "office" }],
+      [2, wire],
     ]);
   });
 

@@ -36,9 +36,9 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use domicile_protocol::{
     named_window, AgentReach, Bus, DirEntry, FileType, FilledPassword, FilledUsername, HostMessage,
-    InhibitorAction, KeymapChoice, KnownAgents, PreviewedWindow, Scale, ScriptedRecording, Signal,
-    Stream, SystemEnd, SystemError, SystemErrorKind, SystemEvent, SystemReply, SystemRequest,
-    TextField, WindowState,
+    InhibitorAction, KeymapChoice, KnownAgents, PreviewedWindow, PrintOptions, PrintedPage, Scale,
+    ScriptedRecording, Signal, Stream, SystemEnd, SystemError, SystemErrorKind, SystemEvent,
+    SystemReply, SystemRequest, TextField, WindowState,
 };
 use domicile_xdg::base_dirs::process_env;
 use domicile_xdg::opening::Places;
@@ -125,6 +125,8 @@ pub struct System {
     screen_record: Option<ScreenRecord>,
     /// Draws window previews; `None` on a system that draws none.
     preview: Option<Preview>,
+    /// Draws print dialogs' pages; `None` on a system that prints nothing.
+    prints: Option<Arc<dyn PrintPages>>,
     /// Finds and fills login forms; `None` on a system that reaches no apps.
     logins: Option<Arc<dyn Logins>>,
     /// The pages that hear a `SystemRequest::SendShell`.
@@ -215,6 +217,13 @@ fn fills_no_logins() -> SystemError {
     SystemError {
         kind: SystemErrorKind::Other,
         message: "this desktop fills no logins".into(),
+    }
+}
+
+fn shows_no_prints() -> SystemError {
+    SystemError {
+        kind: SystemErrorKind::Other,
+        message: "this desktop shows no printed pages".into(),
     }
 }
 
@@ -333,6 +342,21 @@ pub type ScreenRecord =
 /// Draws a window as it last drew itself, as a `data:` URL of a PNG. Blocks
 /// until it is drawn.
 pub type Preview = Arc<dyn Fn(PreviewedWindow) -> Result<String, SystemError> + Send + Sync>;
+
+/// The pages print dialogs show. Each call blocks until the engine has drawn
+/// what it asks for.
+pub trait PrintPages: Send + Sync {
+    /// Draws print dialog `dialog`'s document, and lists its pages. Returns
+    /// the drawing's number too. See [`SystemRequest::DrawPrint`].
+    fn draw(
+        &self,
+        dialog: u32,
+        options: &PrintOptions,
+    ) -> Result<(u32, Vec<PrintedPage>), SystemError>;
+    /// Page `page` of drawing `document`, as a `data:` URL of a PNG. See
+    /// [`SystemRequest::PrintPage`].
+    fn page(&self, dialog: u32, document: u32, page: u32) -> Result<String, SystemError>;
+}
 
 /// Finds and fills the login forms of client windows. Each call blocks until
 /// the app answers.
@@ -505,6 +529,8 @@ pub fn reach(request: &SystemRequest) -> Reach {
         | SystemRequest::SendShell { .. }
         | SystemRequest::CompleteShell { .. }
         | SystemRequest::OpenLink { .. }
+        | SystemRequest::DrawPrint { .. }
+        | SystemRequest::PrintPage { .. }
         | SystemRequest::VirtualMonitor { .. }
         | SystemRequest::Agent { .. }
         | SystemRequest::AgentDid { .. }
@@ -540,6 +566,8 @@ pub fn locked_out(id: u32, request: &SystemRequest) -> Option<HostMessage> {
         | SystemRequest::Screenshot { .. }
         | SystemRequest::ScreenRecord { .. }
         | SystemRequest::PreviewWindow { .. }
+        | SystemRequest::DrawPrint { .. }
+        | SystemRequest::PrintPage { .. }
         | SystemRequest::LoginForm { .. }
         | SystemRequest::FillLogin { .. }
         | SystemRequest::ShellCommands { .. }
@@ -614,6 +642,8 @@ pub fn refused_to_an_app(id: u32, request: &SystemRequest) -> Option<HostMessage
         | SystemRequest::AppNames { .. }
         | SystemRequest::Icons { .. }
         | SystemRequest::DeskTerminal
+        | SystemRequest::DrawPrint { .. }
+        | SystemRequest::PrintPage { .. }
         | SystemRequest::Screenshot { .. }
         | SystemRequest::ScreenRecord { .. }
         | SystemRequest::PreviewWindow { .. }
@@ -680,6 +710,7 @@ impl System {
             screenshot: None,
             screen_record: None,
             preview: None,
+            prints: None,
             logins: None,
             shell_commands: ShellCommands::default(),
             links: Links::default(),
@@ -739,6 +770,12 @@ impl System {
         preview: impl Fn(PreviewedWindow) -> Result<String, SystemError> + Send + Sync + 'static,
     ) -> System {
         self.preview = Some(Arc::new(preview));
+        self
+    }
+
+    /// This system, drawing print dialogs' pages through `prints`.
+    pub fn drawing_prints_with(mut self, prints: Arc<dyn PrintPages>) -> System {
+        self.prints = Some(prints);
         self
     }
 
@@ -1292,6 +1329,28 @@ impl System {
                     })?;
                     Ok(SystemReply::Preview {
                         frame: preview(window)?,
+                    })
+                })
+            }
+            SystemRequest::DrawPrint { dialog, options } => {
+                let prints = self.prints.clone();
+                self.on_a_thread(id, move |_| -> Result<SystemReply, SystemError> {
+                    let (document, pages) =
+                        prints.ok_or_else(shows_no_prints)?.draw(dialog, &options)?;
+                    Ok(SystemReply::PrintDrawn { document, pages })
+                })
+            }
+            SystemRequest::PrintPage {
+                dialog,
+                document,
+                page,
+            } => {
+                let prints = self.prints.clone();
+                self.on_a_thread(id, move |_| -> Result<SystemReply, SystemError> {
+                    Ok(SystemReply::Preview {
+                        frame: prints
+                            .ok_or_else(shows_no_prints)?
+                            .page(dialog, document, page)?,
                     })
                 })
             }

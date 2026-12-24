@@ -525,6 +525,17 @@ export const printerSchema = z.object({
 });
 
 /**
+ * How a print dialog can show the document's pages. In all but
+ * [`Self::Offered`] the shell gets them with [`SystemRequest::DrawPrint`].
+ */
+export const printPreviewSchema = z.enum([
+  "live",
+  "document",
+  "prepared",
+  "offered",
+]);
+
+/**
  * A print dialog: the printers CUPS offers, each with what it supports, and
  * saving to a PDF.
  */
@@ -535,6 +546,9 @@ export const printDialogSchema = z.object({
     .transform((value) => value ?? undefined),
   home: z.string(),
   pdf: printerSchema,
+  preview: printPreviewSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
   printer: z
     .string()
     .nullish()

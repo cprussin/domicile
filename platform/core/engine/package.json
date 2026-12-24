@@ -222,6 +222,12 @@
         },
         "why": "Starts the engine library's link flags empty when alloc tokens are on, before the --wrap flags below."
       },
+      "memfd_create(\"domicile-print\", MFD_CLOEXEC)": {
+        "files": {
+          "src/components/domicile/browser/print_portal.cc": 1
+        },
+        "why": "Holds the PDF of one print in memory, so the desktop's print portal is handed a file no program can find by a path. Nothing in it runs."
+      },
       "node_module_version = 154": {
         "files": {
           "src/build/args/domicile_node.gn": 1

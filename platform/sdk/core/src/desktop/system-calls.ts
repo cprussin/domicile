@@ -16,7 +16,7 @@ import { wireInhibitorAction } from "../inhibitor-action";
 import type { KeymapChoice, Keymaps } from "../keymap-choice";
 import { wireKeymapChoice } from "../keymap-choice";
 import type { FilledLogin, LoginForm } from "../login-form";
-import type { KnownAgents } from "../portal";
+import type { DrawnPrint, KnownAgents, PrintOptions } from "../portal";
 import type { PreviewedWindow } from "../previewed-window";
 import { PreviewedWindowKind } from "../previewed-window";
 import type { KeyboardField, ScreenTyping } from "../screen-keyboard";
@@ -69,7 +69,7 @@ import type {
 import { parseSystemMessage } from "../system-message";
 import type { Bell, WindowState } from "../window-state";
 import { ResizeEdge, WindowRequest, wireWindowState } from "../window-state";
-import { readAgentReach } from "./portal-wire";
+import { readAgentReach, wireOptions } from "./portal-wire";
 
 /**
  * The calls. A relative path starts at the home. The compositor runs each in
@@ -181,6 +181,24 @@ export type System = {
    */
   previewWindow: (
     window: PreviewedWindow,
+  ) => Promise<Result<string, SystemError>>;
+  /**
+   * Draw print dialog `dialog`'s document as `options` print it, every page
+   * whatever its `pages`. Fails `Canceled` when asked again first, or once
+   * the dialog closes.
+   */
+  drawPrint: (
+    dialog: number,
+    options: PrintOptions,
+  ) => Promise<Result<DrawnPrint, SystemError>>;
+  /**
+   * The picture of `page`, counted from 1, of drawing `document`, as a
+   * `data:` URL of a PNG. Fails once a later drawing replaced it.
+   */
+  printPage: (
+    dialog: number,
+    document: number,
+    page: number,
   ) => Promise<Result<string, SystemError>>;
   /**
    * Hear each command `domicile send-shell` sends. Every page listening hears
@@ -507,6 +525,15 @@ export const system = (host: SystemHost): System => {
           ? someIfSet(reply.argv)
           : unexpected(reply),
       ),
+    drawPrint: (dialog, options) =>
+      oneShot(
+        calls,
+        { call: "draw_print", dialog, options: wireOptions(options) },
+        (reply) =>
+          reply.kind === "print_drawn"
+            ? { document: reply.document, pages: reply.pages }
+            : unexpected(reply),
+      ),
     fillLogin: (appId, { username, password }) =>
       oneShot(
         calls,
@@ -586,6 +613,10 @@ export const system = (host: SystemHost): System => {
         calls,
         { call: "preview_window", window: wirePreviewedWindow(window) },
         (reply) => (reply.kind === "preview" ? reply.frame : unexpected(reply)),
+      ),
+    printPage: (dialog, document, page) =>
+      oneShot(calls, { call: "print_page", dialog, document, page }, (reply) =>
+        reply.kind === "preview" ? reply.frame : unexpected(reply),
       ),
     readDir: (path) =>
       oneShot(calls, { call: "read_dir", path }, (reply) =>

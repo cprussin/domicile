@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a page's print preview is the desktop's
+
+Chrome shows Print Preview as chrome://print, in a dialog on the page's
+tab. A <webview>'s page has no tab, so no page could be previewed:
+Print Preview was off.
+
+`PrintPreviewDialogController` takes a presenter, which draws and prints
+the page in place of that dialog, and answers the renderer when it asks
+whether to stop drawing. //chrome/browser/domicile sets one that shows
+the page in the desktop's print dialog (domicile_page_print.h).
+
+guard-webview-print.sh covers it.
+---
+ .../print_preview_dialog_controller.cc       | 20 +++++++++++++
+ .../print_preview_dialog_controller.h        | 27 ++++++++++++++++++
+ .../browser/printing/print_view_manager.cc   |  7 +++++
+ 3 files changed, 54 insertions(+)
+
+diff --git a/chrome/browser/printing/print_preview_dialog_controller.cc b/chrome/browser/printing/print_preview_dialog_controller.cc
+index 89b027a..d0d1336 100644
+--- a/chrome/browser/printing/print_preview_dialog_controller.cc
++++ b/chrome/browser/printing/print_preview_dialog_controller.cc
+@@ -54,6 +54,9 @@ namespace printing {
+ 
+ namespace {
+ 
++// DOMICILE: see PrintPreviewDialogController::Presenter.
++PrintPreviewDialogController::Presenter* g_presenter = nullptr;
++
+ PrintPreviewUI* GetPrintPreviewUIForDialog(WebContents* dialog) {
+   content::WebUI* web_ui = dialog->GetWebUI();
+   return web_ui ? web_ui->GetController()->GetAs<PrintPreviewUI>() : nullptr;
+@@ -201,6 +204,17 @@ bool HasWebContentsModalDialogHost(WebContents* initiator) {
+ PrintPreviewDialogController::PrintPreviewDialogController()
+     : web_contents_collection_(this) {}
+ 
++// static
++void PrintPreviewDialogController::SetPresenter(Presenter* presenter) {
++  g_presenter = presenter;
++}
++
++// static
++PrintPreviewDialogController::Presenter*
++PrintPreviewDialogController::GetPresenter() {
++  return g_presenter;
++}
++
+ // static
+ PrintPreviewDialogController* PrintPreviewDialogController::GetInstance() {
+   if (!g_browser_process)
+@@ -216,6 +230,12 @@ void PrintPreviewDialogController::PrintPreview(
+     return;
+   }
+ 
++  // DOMICILE: see PrintPreviewDialogController::Presenter.
++  if (g_presenter) {
++    g_presenter->PrintPreview(*initiator, params, is_pdf);
++    return;
++  }
++
+   // `initiator` can be destroyed inside GetOrCreatePreviewDialog().
+   base::WeakPtr<content::WebContents> weak_initiator = initiator->GetWeakPtr();
+   if (GetOrCreatePreviewDialog(initiator, params, is_pdf)) {
+diff --git a/chrome/browser/printing/print_preview_dialog_controller.h b/chrome/browser/printing/print_preview_dialog_controller.h
+index b3bd3ec..25722fd 100644
+--- a/chrome/browser/printing/print_preview_dialog_controller.h
++++ b/chrome/browser/printing/print_preview_dialog_controller.h
+@@ -5,12 +5,15 @@
+ #ifndef CHROME_BROWSER_PRINTING_PRINT_PREVIEW_DIALOG_CONTROLLER_H_
+ #define CHROME_BROWSER_PRINTING_PRINT_PREVIEW_DIALOG_CONTROLLER_H_
+ 
++#include <stdint.h>
++
+ #include <map>
+ #include <memory>
+ #include <optional>
+ 
+ #include "base/check.h"
+ #include "base/functional/callback.h"
++#include "base/unguessable_token.h"
+ #include "chrome/browser/tab_contents/web_contents_collection.h"
+ #include "components/printing/common/print.mojom.h"
+ #include "components/tabs/public/tab_interface.h"
+@@ -45,6 +48,30 @@ class PrintPreviewDialogController : public WebContentsCollection::Observer {
+ 
+   ~PrintPreviewDialogController() override;
+ 
++  // DOMICILE: prints a page in place of Chrome's Print Preview dialog, which
++  // needs a tab-modal host no <webview> has. See
++  // //chrome/browser/domicile/domicile_page_print.h.
++  class Presenter {
++   public:
++    virtual ~Presenter() = default;
++
++    // Draws and prints `initiator`, whose PrintViewManager is told with
++    // `PrintPreviewDone()` when it ends.
++    virtual void PrintPreview(content::WebContents& initiator,
++                              const mojom::RequestPrintPreviewParams& params,
++                              bool is_pdf) = 0;
++
++    // Whether `initiator` can stop drawing `request_id` for `preview_ui_id`.
++    virtual bool ShouldCancelRequest(
++        content::WebContents& initiator,
++        const base::UnguessableToken& preview_ui_id,
++        int32_t request_id) = 0;
++  };
++
++  // Set once, before any page prints. Outlives the pages.
++  static void SetPresenter(Presenter* presenter);
++  static Presenter* GetPresenter();
++
+   // Returns the existing instance in the global `BrowserProcess`.
+   static PrintPreviewDialogController* GetInstance();
+ 
+diff --git a/chrome/browser/printing/print_view_manager.cc b/chrome/browser/printing/print_view_manager.cc
+index bfe42eb..d90bbfa 100644
+--- a/chrome/browser/printing/print_view_manager.cc
++++ b/chrome/browser/printing/print_view_manager.cc
+@@ -686,6 +686,13 @@ void PrintViewManager::CheckForCancel(
+     return;
+   }
+ 
++  // DOMICILE: see PrintPreviewDialogController::Presenter.
++  if (auto* presenter = PrintPreviewDialogController::GetPresenter()) {
++    std::move(callback).Run(presenter->ShouldCancelRequest(
++        *web_contents(), preview_ui_id, request_id));
++    return;
++  }
++
+   std::move(callback).Run(
+       PrintPreviewUI::ShouldCancelRequest(preview_ui_id, request_id));
+ }
+-- 
+2.43.0

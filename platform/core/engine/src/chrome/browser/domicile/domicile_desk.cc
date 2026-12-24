@@ -120,7 +120,8 @@ void StartDesk(Profile* profile) {
     StartElectronSocket();
     // DevTools for the context menu's "inspect" and <webview>.inspect().
     WebViewGuest::SetInspect(base::BindRepeating(&OpenDevTools));
-    // The system print dialog for <webview>.print().
+    // The desktop's print dialog, for pages and for <webview>.print().
+    StartPrinting();
     WebViewGuest::SetPrint(base::BindRepeating(&PrintPage));
     // The config's spell checking, and the context menu's "Add to
     // dictionary".
@@ -147,7 +148,7 @@ void StartDesk(Profile* profile) {
   }();
   CHECK(installed);
 
-  PrintWithTheSystemDialog(*profile);
+  PrintWithPreview(*profile);
   DomicileWindowController::For(profile);
 }
 

@@ -36,6 +36,7 @@ import {
   PortalAnswer,
   PortalAnswerKind,
   PortalRequest,
+  PrintPreview,
   PrintQuality,
   Sides,
   WallpaperTarget,
@@ -55,6 +56,7 @@ import type {
   printDialogSchema,
   printerSchema,
   printOptionsSchema,
+  printPreviewSchema,
   printQualitySchema,
   screenCastDialogSchema,
   shortcutsDialogSchema,
@@ -585,6 +587,13 @@ const ORIENTATIONS: Pairs<Wire<typeof orientationSchema>, Orientation> = [
   ["reverse_portrait", Orientation.ReversePortrait],
 ];
 
+const PREVIEWS: Pairs<Wire<typeof printPreviewSchema>, PrintPreview> = [
+  ["live", PrintPreview.Live],
+  ["document", PrintPreview.Document],
+  ["prepared", PrintPreview.Prepared],
+  ["offered", PrintPreview.Offered],
+];
+
 const QUALITIES: Pairs<Wire<typeof printQualitySchema>, PrintQuality> = [
   ["draft", PrintQuality.Draft],
   ["normal", PrintQuality.Normal],
@@ -629,6 +638,8 @@ const printBody = (body: Wire<typeof printDialogSchema>): PrintBody => ({
   acceptLabel: body.accept_label,
   home: body.home,
   pdf: printer(body.pdf),
+  preview:
+    body.preview === undefined ? undefined : valueFor(PREVIEWS, body.preview),
   printer: body.printer,
   printers: body.printers.map((listed) => printer(listed)),
   title: body.title,
@@ -698,6 +709,12 @@ const wireAnswer = (answer: PortalAnswer): WireAnswer => {
         options: wireOptions(answer.options),
         printer: answer.printer,
       };
+    case PortalAnswerKind.PreviewPrint:
+      return {
+        kind: "preview_print",
+        options: wireOptions(answer.options),
+        ...(answer.printer === undefined ? {} : { printer: answer.printer }),
+      };
     case PortalAnswerKind.SaveToPdf:
       return {
         kind: "save_to_pdf",
@@ -754,7 +771,7 @@ const wireReach = (reach: AgentReach): WireReach =>
         })),
       };
 
-const wireOptions = (options: PrintOptions): WirePrintOptions => ({
+export const wireOptions = (options: PrintOptions): WirePrintOptions => ({
   color_mode: wireOf(COLOR_MODES, options.colorMode),
   copies: options.copies,
   media: options.media,

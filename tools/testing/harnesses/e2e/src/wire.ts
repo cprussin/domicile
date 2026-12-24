@@ -813,6 +813,53 @@ export const previewedWindowSchema = z.union([
   }),
 ]);
 
+/** IPP's `print-color-mode`, as far as a dialog offers it. */
+export const colorModeSchema = z.enum(["color", "monochrome"]);
+
+/** IPP's `orientation-requested`. */
+export const orientationSchema = z.enum([
+  "portrait",
+  "landscape",
+  "reverse_landscape",
+  "reverse_portrait",
+]);
+
+/** Pages `first` to `last`, counted from 1, both included. */
+export const pageRangeSchema = z.object({
+  first: z.number().int().min(0).max(4_294_967_295),
+  last: z.number().int().min(0).max(4_294_967_295),
+});
+
+/** IPP's `print-quality`. */
+export const printQualitySchema = z.enum(["draft", "normal", "high"]);
+
+/** IPP's `sides`. */
+export const sidesSchema = z.enum([
+  "one_sided",
+  "two_sided_long_edge",
+  "two_sided_short_edge",
+]);
+
+/** A print job's options. An absent option is the printer's default. */
+export const printOptionsSchema = z.object({
+  color_mode: colorModeSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+  copies: z.number().int().min(0).max(4_294_967_295),
+  media: z
+    .string()
+    .nullish()
+    .transform((value) => value ?? undefined),
+  orientation: orientationSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+  pages: z.array(pageRangeSchema),
+  quality: printQualitySchema
+    .nullish()
+    .transform((value) => value ?? undefined),
+  sides: sidesSchema.nullish().transform((value) => value ?? undefined),
+});
+
 /** The password a [`SystemRequest::FillLogin`] types, and the field's ref. */
 export const filledPasswordSchema = z.object({
   field: z.string(),
@@ -1034,6 +1081,17 @@ export const systemRequestSchema = z.union([
     window: previewedWindowSchema,
   }),
   z.object({
+    call: z.literal("draw_print"),
+    dialog: z.number().int().min(0).max(4_294_967_295),
+    options: printOptionsSchema,
+  }),
+  z.object({
+    call: z.literal("print_page"),
+    dialog: z.number().int().min(0).max(4_294_967_295),
+    document: z.number().int().min(0).max(4_294_967_295),
+    page: z.number().int().min(0).max(4_294_967_295),
+  }),
+  z.object({
     app_id: z.string(),
     call: z.literal("login_form"),
   }),
@@ -1225,53 +1283,6 @@ export const fileChooserAnswerSchema = z.object({
   paths: z.array(z.string()),
 });
 
-/** IPP's `print-color-mode`, as far as a dialog offers it. */
-export const colorModeSchema = z.enum(["color", "monochrome"]);
-
-/** IPP's `orientation-requested`. */
-export const orientationSchema = z.enum([
-  "portrait",
-  "landscape",
-  "reverse_landscape",
-  "reverse_portrait",
-]);
-
-/** Pages `first` to `last`, counted from 1, both included. */
-export const pageRangeSchema = z.object({
-  first: z.number().int().min(0).max(4_294_967_295),
-  last: z.number().int().min(0).max(4_294_967_295),
-});
-
-/** IPP's `print-quality`. */
-export const printQualitySchema = z.enum(["draft", "normal", "high"]);
-
-/** IPP's `sides`. */
-export const sidesSchema = z.enum([
-  "one_sided",
-  "two_sided_long_edge",
-  "two_sided_short_edge",
-]);
-
-/** A print job's options. An absent option is the printer's default. */
-export const printOptionsSchema = z.object({
-  color_mode: colorModeSchema
-    .nullish()
-    .transform((value) => value ?? undefined),
-  copies: z.number().int().min(0).max(4_294_967_295),
-  media: z
-    .string()
-    .nullish()
-    .transform((value) => value ?? undefined),
-  orientation: orientationSchema
-    .nullish()
-    .transform((value) => value ?? undefined),
-  pages: z.array(pageRangeSchema),
-  quality: printQualitySchema
-    .nullish()
-    .transform((value) => value ?? undefined),
-  sides: sidesSchema.nullish().transform((value) => value ?? undefined),
-});
-
 /**
  * The shell's answer to a [`PortalRequest`].
  *
@@ -1327,6 +1338,14 @@ export const portalAnswerSchema = z.union([
     kind: z.literal("save_to_pdf"),
     options: printOptionsSchema,
     path: z.string(),
+  }),
+  z.object({
+    kind: z.literal("preview_print"),
+    options: printOptionsSchema,
+    printer: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
   }),
   z.object({
     kind: z.literal("stop"),
@@ -2324,6 +2343,12 @@ export const notificationSchema = z.object({
   urgency: urgencySchema,
 });
 
+/** A page [`SystemReply::PrintDrawn`] lists: its picture's size in pixels. */
+export const printedPageSchema = z.object({
+  height: z.number().int().min(0).max(4_294_967_295),
+  width: z.number().int().min(0).max(4_294_967_295),
+});
+
 /**
  * An agent the user let reach the whole desk without asking again, until
  * [`SystemRequest::ForgetAgent`].
@@ -2450,6 +2475,11 @@ export const systemReplySchema = z.union([
   z.object({
     frame: z.string(),
     kind: z.literal("preview"),
+  }),
+  z.object({
+    document: z.number().int().min(0).max(4_294_967_295),
+    kind: z.literal("print_drawn"),
+    pages: z.array(printedPageSchema),
   }),
   z.object({
     kind: z.literal("login_form"),
@@ -2843,6 +2873,17 @@ export const printerSchema = z.object({
 });
 
 /**
+ * How a print dialog can show the document's pages. In all but
+ * [`Self::Offered`] the shell gets them with [`SystemRequest::DrawPrint`].
+ */
+export const printPreviewSchema = z.enum([
+  "live",
+  "document",
+  "prepared",
+  "offered",
+]);
+
+/**
  * A print dialog: the printers CUPS offers, each with what it supports, and
  * saving to a PDF.
  */
@@ -2853,6 +2894,9 @@ export const printDialogSchema = z.object({
     .transform((value) => value ?? undefined),
   home: z.string(),
   pdf: printerSchema,
+  preview: printPreviewSchema
+    .nullish()
+    .transform((value) => value ?? undefined),
   printer: z
     .string()
     .nullish()

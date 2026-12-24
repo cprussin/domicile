@@ -315,8 +315,9 @@ impl<'a> Call<'a> {
         self.ask_noting(app_id, parent_window, kind, |_| ()).await
     }
 
-    /// [`Self::ask`], handing `noted` the dialog's id once it is queued.
-    async fn ask_noting(
+    /// [`Self::ask`], handing `noted` the dialog's id once it is queued,
+    /// before the shell sees it.
+    pub async fn ask_noting(
         self,
         app_id: String,
         parent_window: &str,
