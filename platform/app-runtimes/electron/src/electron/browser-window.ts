@@ -200,12 +200,33 @@ export type WindowOpenAnswer =
     };
 
 /**
- * A new window's options: the opener's webPreferences, as Electron's child
- * windows inherit them, the size window.open asked for, and what the
- * handler overrides.
+ * What a new window at `url` takes from its opener's webPreferences, as in
+ * Electron: its session, and the settings that hold the page back. The
+ * opener's preload and Node are the app's own, and `url` may be anyone's. Only
+ * a blank window, which the opener writes itself, takes them all.
+ */
+const inheritedPreferences = (
+  opener: WebPreferences,
+  url: string,
+): WebPreferences =>
+  url === "about:blank"
+    ? opener
+    : {
+        partition: opener.partition,
+        session: opener.session,
+        ...(opener.contextIsolation === true && { contextIsolation: true }),
+        ...(opener.nodeIntegration === false && { nodeIntegration: false }),
+        ...(opener.sandbox === true && { sandbox: true }),
+        ...(opener.webviewTag === false && { webviewTag: false }),
+      };
+
+/**
+ * A new window's options: what it inherits from the opener's webPreferences,
+ * the size window.open asked for, and what the handler overrides.
  */
 export const childWindowOptions = (
   opener: WebPreferences,
+  url: string,
   features: string,
   override: BrowserWindowOptions = {},
 ): BrowserWindowOptions => {
@@ -225,7 +246,10 @@ export const childWindowOptions = (
     ...(width === undefined ? {} : { width }),
     ...(height === undefined ? {} : { height }),
     ...override,
-    webPreferences: { ...opener, ...override.webPreferences },
+    webPreferences: {
+      ...inheritedPreferences(opener, url),
+      ...override.webPreferences,
+    },
   };
 };
 
@@ -1528,6 +1552,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       }
       const options = childWindowOptions(
         this.preferences,
+        event.url,
         event.features,
         answer.overrideBrowserWindowOptions,
       );
