@@ -9,6 +9,7 @@
 //! and no `flags` before 2.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use smithay::reexports::calloop::timer::{TimeoutAction, Timer};
@@ -63,6 +64,8 @@ pub struct Shared {
 /// made.
 pub struct CopyFrame {
     stream: Option<StreamId>,
+    /// The buffer size the frame offered, once it has.
+    offered: OnceLock<(u32, u32)>,
     /// Whether the frame has been copied. A frame copies once.
     used: AtomicBool,
 }
@@ -78,6 +81,12 @@ impl Frame {
     /// `buffer`, so a second one makes its second copy a protocol error.
     fn describe(&self, constraints: &Constraints) {
         let frame = &self.0;
+        frame
+            .data::<CopyFrame>()
+            .expect("a frame is made with one")
+            .offered
+            .set(constraints.size)
+            .expect("a frame is offered its buffers once");
         let (width, height) = constraints.size;
         let stride = buffer::stride(width);
         if let Some(&pixel) = constraints.shm.first() {
@@ -148,6 +157,7 @@ impl DomicileCompositor {
                     new,
                     CopyFrame {
                         stream: None,
+                        offered: OnceLock::new(),
                         used: AtomicBool::new(false),
                     },
                 );
@@ -159,6 +169,7 @@ impl DomicileCompositor {
             new,
             CopyFrame {
                 stream: Some(stream),
+                offered: OnceLock::new(),
                 used: AtomicBool::new(false),
             },
         ));
@@ -268,6 +279,13 @@ impl DomicileCompositor {
             Ok(()) if !damage => self.cast_news(ToWayland::Wanted { stream }),
             Ok(()) => {}
             Err(Unlent::Ended) => frame.failed(),
+            Err(Unlent::Unfit) if self.resized_since_offered(stream, data) => {
+                debug!(
+                    ?stream,
+                    "a screencopy frame's source changed size before its copy"
+                );
+                frame.failed();
+            }
             Err(Unlent::Unfit) => frame.post_error(
                 zwlr_screencopy_frame_v1::Error::InvalidBuffer,
                 "the buffer is not one the frame offered",
@@ -277,6 +295,22 @@ impl DomicileCompositor {
                 frame.failed();
             }
         }
+    }
+
+    /// Whether the cast `stream` changed size since it offered `frame` its
+    /// buffers, so that a buffer made for them no longer fits.
+    fn resized_since_offered(&self, stream: StreamId, frame: &CopyFrame) -> bool {
+        let size = self
+            .screencopy
+            .copies
+            .casts
+            .get(&stream)
+            .and_then(|copy| copy.taking.constraints())
+            .map(|constraints| constraints.size);
+        frame
+            .offered
+            .get()
+            .is_some_and(|offered| Some(*offered) != size)
     }
 
     /// A frame of `stream` was copied: the cast stops once none follows for

@@ -1,10 +1,11 @@
 //! Tests for what `domicile dev` asks the desktop for.
 
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
 use domicile_control::shell_origin::ShellOrigin;
 use domicile_control::{Request, Response};
-use domicile_launch::dev::{dev_socket, going_back, loading};
+use domicile_launch::dev::{dev_socket, going_back, loaded, loading};
 use domicile_launch::shell_path::{Shell, ShellFiles};
 
 fn origin(text: &str) -> ShellOrigin {
@@ -103,4 +104,55 @@ fn a_module_outside_its_root_is_not_a_shell_to_go_back_to() {
         panic!("the engine cannot serve a module outside its root");
     };
     assert!(why.contains("/elsewhere/shell.js"), "{why}");
+}
+
+fn starting() -> Response {
+    Response::EngineStarting {
+        why: "the engine is not answering".into(),
+    }
+}
+
+#[test]
+fn going_back_waits_for_an_engine_that_is_restarting() {
+    // The dev server stops next, so a desktop left on it has no shell.
+    let (asks, waits) = (Cell::new(0), Cell::new(0));
+    let answer = loaded(
+        &|| {
+            asks.set(asks.get() + 1);
+            Ok(match asks.get() {
+                3 => Response::Shell {
+                    dev_server: false,
+                    origins: Vec::new(),
+                    module: PathBuf::from("/c/shells/abc/shell.js"),
+                    root: PathBuf::from("/c/shells/abc"),
+                },
+                _ => starting(),
+            })
+        },
+        &|| false,
+        &|| waits.set(waits.get() + 1),
+    );
+    assert_eq!((answer, asks.get(), waits.get()), (Ok(()), 3, 2));
+}
+
+#[test]
+fn an_engine_that_never_comes_back_is_given_up_on() {
+    let answer = loaded(&|| Ok(starting()), &|| true, &|| {
+        panic!("given up on, so not waited for")
+    });
+    assert_eq!(answer, Err("the engine is not answering".to_string()));
+}
+
+#[test]
+fn a_shell_the_engine_refuses_is_not_asked_for_again() {
+    let answer = loaded(
+        &|| {
+            Ok(Response::Refused {
+                why: "no Shell export".into(),
+            })
+        },
+        &|| false,
+        &|| panic!("a refusal is final"),
+    );
+    assert_eq!(answer, Err("no Shell export".to_string()));
 }

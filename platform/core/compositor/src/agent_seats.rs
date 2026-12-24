@@ -683,11 +683,13 @@ impl DomicileCompositor {
 
     /// Tells what waits on the user's keyboard which window it is in, their
     /// seat's keyboard being in `focused`. One that waits outside an app an
-    /// agent is in counts as in its window: a key there takes the app.
+    /// agent is in counts as in its window, though the browser's stand-in
+    /// editor holds it: a key there takes the app.
     pub fn say_where_the_users_keyboard_is(&self, focused: Option<&WlSurface>) {
-        let window = focused
-            .or(self.agent_seats.users_keyboard_waits.as_ref())
-            .and_then(|surface| self.window_of(surface));
+        let window = [focused, self.agent_seats.users_keyboard_waits.as_ref()]
+            .into_iter()
+            .flatten()
+            .find_map(|surface| self.window_of(surface));
         self.hub.keyboard.moved_to(window);
     }
 

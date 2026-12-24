@@ -415,7 +415,9 @@ impl DomicileCompositor {
         broadcast_focus_decision(&self.hub, ChromeMessage::FocusChrome);
     }
 
-    /// Take the keyboard from any window for the lock screen.
+    /// Take the keyboard from any window for the lock screen. An open menu
+    /// goes, and a keyboard waiting on an agent's app stops waiting: either
+    /// would hand the keyboard back to its window under the lock screen.
     ///
     /// The chrome's toplevel, or nothing when there is none. Every chrome is
     /// told, so the engine stops sending keys to the window that had it.
@@ -424,9 +426,8 @@ impl DomicileCompositor {
             .chrome_toplevel
             .as_ref()
             .map(|toplevel| toplevel.wl_surface().clone());
-        let keyboard = self.seat.get_keyboard().unwrap();
-        let serial = SERIAL_COUNTER.next_serial();
-        keyboard.set_focus(self, chrome, serial);
+        self.dismiss_the_menus();
+        self.the_users_keyboard_goes_to(chrome);
         broadcast_focus_decision(&self.hub, ChromeMessage::FocusChrome);
     }
 
@@ -549,11 +550,28 @@ impl DomicileCompositor {
         // The grab kept the pointer on the holder, so enter the window the
         // press is over. The location is already local to it; see
         // `ClientRequest::PointerMotion`.
+        self.put_the_pointer_over(target);
+    }
+
+    /// Release the held buttons as the desktop locks, which refuses their real
+    /// releases. Off every window first: a drag released over one drops there.
+    pub fn release_held_buttons_dropping_nothing(&mut self) {
+        if !self.pointer.held_buttons.is_empty() {
+            self.put_the_pointer_over(None);
+            self.release_held_buttons();
+            self.put_the_pointer_over(self.pointer.surface.clone());
+        }
+    }
+
+    /// Move the pointer over `surface`, or off every window, without changing
+    /// its location.
+    fn put_the_pointer_over(&mut self, surface: Option<WlSurface>) {
+        let pointer = self.seat.get_pointer().unwrap();
         let (serial, time) = (SERIAL_COUNTER.next_serial(), self.now_ms());
         let location = pointer.current_location();
         pointer.motion(
             self,
-            target.map(|surface| (surface, (0.0, 0.0).into())),
+            surface.map(|surface| (surface, (0.0, 0.0).into())),
             &MotionEvent {
                 location,
                 serial,

@@ -33,7 +33,7 @@ fn answer(typed: &str, config: &Path, confdir: &Path) -> Option<i32> {
 fn only_the_passphrase_opens() {
     let directory = tempfile::tempdir().expect("a directory of PAM services");
     declare_the_service(directory.path(), directory.path());
-    let none = Path::new("-");
+    let none = &directory.path().join("not-kept.json");
 
     let answer = |typed, config| answer(typed, config, directory.path());
     assert_eq!(answer(THE_PASSPHRASE, none), Some(OPENS.into()));
@@ -46,12 +46,16 @@ fn only_the_passphrase_opens() {
 fn a_passphrase_that_cannot_be_checked_does_not_open() {
     let directory = tempfile::tempdir().expect("an empty directory");
     assert_eq!(
-        answer(THE_PASSPHRASE, Path::new("-"), directory.path()),
+        answer(
+            THE_PASSPHRASE,
+            &directory.path().join("not-kept.json"),
+            directory.path()
+        ),
         Some(COULD_NOT_CHECK.into())
     );
 }
 
-/// A config that no longer loads still has the default service asked, so the
+/// A kept config that does not load still has the default service asked, so the
 /// person can get in to fix it, with the passphrase alone.
 #[test]
 fn a_broken_config_leaves_the_default_service() {
