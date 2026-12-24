@@ -78,6 +78,7 @@
     "./unseen": "./src/unseen.ts",
     "./useClientIcons": "./src/useClientIcons.ts",
     "./useGrabCursor": "./src/useGrabCursor.ts",
+    "./useKeptTree": "./src/useKeptTree.ts",
     "./useListedBrowserWindows": "./src/useListedBrowserWindows.ts",
     "./usePointerWarp": "./src/usePointerWarp.ts",
     "./useWindows": "./src/useWindows.ts",
