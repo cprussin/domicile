@@ -13,6 +13,7 @@ import type { FileAct } from "./file-act";
 import { CURSOR, optionProps } from "./file-act";
 import { Thumb, ThumbSize } from "./Thumb";
 import type { Thumbnails } from "./thumbnails";
+import { useInWindow } from "./useInWindow";
 
 /** The files as tiles: a picture over a name. */
 export const FileGrid = ({
@@ -21,34 +22,54 @@ export const FileGrid = ({
   focusable,
   naming,
   paths,
+  scroller,
   search,
   thumbnails,
-}: FilesProps) => (
-  <div
-    aria-label="Files"
-    aria-multiselectable
-    className={gridStyles}
-    role="listbox"
-  >
-    {entries.map((entry) => (
-      <Tile
-        act={act}
-        entry={entry}
-        focusable={entry.path === focusable}
-        key={entry.path}
-        naming={entry.path === naming?.path ? naming.caret : undefined}
-        picked={paths.has(entry.path)}
-        search={search}
-        thumbnails={thumbnails}
-      />
-    ))}
-  </div>
-);
+}: FilesProps) => {
+  const { props, shown } = useInWindow({
+    entries,
+    focusable,
+    guess: TILES,
+    naming: naming !== undefined,
+    // The lines words are in make some rows taller.
+    same: search === undefined,
+    scroller,
+  });
+  return (
+    <div
+      aria-label="Files"
+      aria-multiselectable
+      className={gridStyles}
+      role="listbox"
+      {...props}
+    >
+      {shown.map(({ entry, index }) => (
+        <Tile
+          act={act}
+          count={index === undefined ? undefined : entries.length}
+          entry={entry}
+          focusable={entry.path === focusable}
+          index={index}
+          key={entry.path}
+          naming={entry.path === naming?.path ? naming.caret : undefined}
+          picked={paths.has(entry.path)}
+          search={search}
+          thumbnails={thumbnails}
+        />
+      ))}
+    </div>
+  );
+};
+
+/** Until the tiles can be measured. */
+const TILES = { columns: 4, pitch: 165 };
 
 type TileProps = {
   act: FileAct;
+  count: number | undefined;
   entry: Entry;
   focusable: boolean;
+  index: number | undefined;
   naming: Caret | undefined;
   picked: boolean;
   search: Search | undefined;
@@ -58,8 +79,10 @@ type TileProps = {
 const Tile = memo(
   ({
     act,
+    count,
     entry,
     focusable,
+    index,
     naming,
     picked,
     search,
@@ -69,7 +92,7 @@ const Tile = memo(
       className={tileStyles}
       {...optionProps(
         entry,
-        { focusable, naming: naming !== undefined, picked },
+        { count, focusable, index, naming: naming !== undefined, picked },
         act,
       )}
     >
@@ -93,6 +116,7 @@ const gridStyles = grid({
 const tileStyles = css({
   ...CURSOR,
   ...DROPPING,
+  "[data-from] > &": { contentVisibility: "visible" },
   "&:hover:not([aria-selected=true])": { backgroundColor: "fillSubtle" },
   "&[aria-selected=true]": { backgroundColor: "accentTint" },
   borderRadius: "xl",
@@ -115,7 +139,7 @@ const pictureStyles = css({
 const nameStyles = css({
   lineClamp: 2,
   lineHeight: "tight",
-  minBlockSize: 8,
+  minBlockSize: "2lh",
   overflowWrap: "anywhere",
   textAlign: "center",
 });

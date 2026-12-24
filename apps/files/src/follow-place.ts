@@ -9,8 +9,10 @@ type Options<Held> = {
   load: () => Promise<Held>;
   onLoaded: (held: Held) => void;
   onFailure: (error: unknown) => void;
-  /** Resolves when the next load may start, so a busy folder can't flood. */
-  pause: () => Promise<void>;
+  /** The time, in milliseconds. */
+  now: () => number;
+  /** Resolves in `ms`, when the next load may start. */
+  pause: (ms: number) => Promise<void>;
   /** Calls `changed` on each change in the folder at `path`, until stopped. */
   watch: (path: string, changed: () => void) => () => void;
 };
@@ -31,6 +33,7 @@ type Following = {
 export const followPlace = <Held extends { folders: readonly string[] }>({
   folders,
   load,
+  now,
   onFailure,
   onLoaded,
   pause,
@@ -56,6 +59,7 @@ export const followPlace = <Held extends { folders: readonly string[] }>({
     }
   };
   const once = async () => {
+    const start = now();
     try {
       const held = await load();
       if (!following.stopped) {
@@ -67,7 +71,7 @@ export const followPlace = <Held extends { folders: readonly string[] }>({
         onFailure(error);
       }
     }
-    await pause();
+    await pause(pauseAfter(now() - start));
     following.loading = false;
     if (following.stale) {
       reload();
@@ -92,3 +96,13 @@ export const followPlace = <Held extends { folders: readonly string[] }>({
     watchOnly([]);
   };
 };
+
+/** The least and the most time from one load to the next. */
+const PAUSE_MS = { least: 250, most: 5000 };
+
+/**
+ * How long to leave a place that took `took` milliseconds to load: a folder of
+ * thousands that keeps changing takes a fourth of the time, not all of it.
+ */
+export const pauseAfter = (took: number): number =>
+  Math.min(Math.max(took * 3, PAUSE_MS.least), PAUSE_MS.most);

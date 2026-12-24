@@ -288,7 +288,7 @@ export const spawnedFilesService = (spawn: Spawn): FilesService => {
   };
 };
 
-/** How much of a file one message holds, in bytes: 16 MiB is the most it can. */
+/** How much of a file one message holds, in bytes, as it is all in memory. */
 const PART = 8 * 1024 * 1024;
 
 const base64Of = async (part: Blob): Promise<string> =>

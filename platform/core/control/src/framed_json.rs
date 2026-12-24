@@ -6,9 +6,9 @@ use std::io::{Error, ErrorKind, Read, Write};
 
 use serde_json::Value;
 
-/// The largest message read or written. A settings file, or a page of
-/// history with its icons, is far smaller.
-const MOST_A_MESSAGE_HOLDS: u32 = 16 * 1024 * 1024;
+/// The largest message read or written: what a folder of a million files takes
+/// to list.
+const MOST_A_MESSAGE_HOLDS: u32 = 256 * 1024 * 1024;
 
 /// Reads one message, or `None` once the app closes the input.
 pub fn read_message(input: &mut impl Read) -> std::io::Result<Option<Value>> {

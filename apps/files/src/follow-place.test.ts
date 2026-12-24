@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { settled } from "@domicile-desktop/app-host-client/fake";
 
-import { followPlace } from "./follow-place";
+import { followPlace, pauseAfter } from "./follow-place";
 
 /** Loads a test answers one at a time, and watches it sets off. */
 const driven = (folders: readonly string[] = []) => {
@@ -16,6 +16,7 @@ const driven = (folders: readonly string[] = []) => {
       loads.push(load);
       return load.promise;
     },
+    now: () => 0,
     onFailure: (error) => failed.push(error),
     onLoaded: (held) => shown.push(held),
     pause: () => Promise.resolve(),
@@ -69,5 +70,13 @@ describe(followPlace, () => {
     expect(stopped.shown).toEqual([]);
     expect(stopped.watched.size).toBe(0);
     expect(shown).toEqual([]);
+  });
+});
+
+describe(pauseAfter, () => {
+  it("leaves a slow place longer, within reason", () => {
+    expect(pauseAfter(10)).toBe(250);
+    expect(pauseAfter(1000)).toBe(3000);
+    expect(pauseAfter(60_000)).toBe(5000);
   });
 });

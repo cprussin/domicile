@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{Read, Result, Write};
+use std::io::{ErrorKind, Read, Result, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -27,7 +27,7 @@ use crate::thumbnails::Thumbnails;
 use crate::transfer::{transfer, Manner, Transferred};
 use crate::trash::{device_of, InTheTrash, Trashes};
 use crate::trouble::FilesError;
-use crate::wire::{Clash, FilesEvent, FilesReply, FilesRequest, Hit, Move, Opener, Query};
+use crate::wire::{Clash, FilesEvent, FilesReply, FilesRequest, Hit, Move, Opener, Query, Trouble};
 
 /// The most a search finds.
 const MOST_FOUND: usize = 2000;
@@ -84,9 +84,7 @@ pub fn serve(desk: &Desk, input: &mut impl Read, output: &mut (impl Write + Send
                         why: why.to_string(),
                     });
                 service.under_way.end(id);
-                let mut reply = serde_json::to_value(reply).expect("a reply is JSON");
-                reply["id"] = id.into();
-                service.app.say(&reply);
+                service.app.answer(id, &reply);
             });
         }
         Ok(())
@@ -102,8 +100,32 @@ struct App<Output> {
 }
 
 impl<Output: Write> App<Output> {
+    /// Answers the request `id`: a reply no message can hold is refused, as the
+    /// app waits for one.
+    fn answer(&self, id: u64, reply: &FilesReply) {
+        let send = |reply| {
+            let mut reply = serde_json::to_value(reply).expect("a reply is JSON");
+            reply["id"] = id.into();
+            self.send(&reply)
+        };
+        self.keep(match send(reply) {
+            Err(why) if why.kind() == ErrorKind::InvalidData => send(&FilesReply::Refused {
+                trouble: Trouble::Other,
+                why: why.to_string(),
+            }),
+            sent => sent,
+        });
+    }
+
     fn say(&self, message: &Value) {
-        let sent = write_message(&mut *self.output.lock().expect("no writer panics"), message);
+        self.keep(self.send(message));
+    }
+
+    fn send(&self, message: &Value) -> Result<()> {
+        write_message(&mut *self.output.lock().expect("no writer panics"), message)
+    }
+
+    fn keep(&self, sent: Result<()>) {
         if sent.is_err() {
             *self.lost.lock().expect("no thread panics holding it") = sent;
         }
@@ -728,6 +750,40 @@ mod tests {
                 (&json!("refused"), &json!("other")),
             ]
         );
+    }
+
+    #[test]
+    fn a_reply_no_message_can_hold_is_refused() {
+        /// Takes nothing as large as a listing.
+        #[derive(Default)]
+        struct Small(Vec<u8>);
+        impl Write for Small {
+            fn write(&mut self, more: &[u8]) -> Result<usize> {
+                if more.len() > 200 {
+                    return Err(ErrorKind::InvalidData.into());
+                }
+                self.0.write(more)
+            }
+            fn flush(&mut self) -> Result<()> {
+                Ok(())
+            }
+        }
+        let folder = tempdir().expect("a folder");
+        for index in 0..10 {
+            File::create(folder.path().join(format!("{index}"))).expect("a file");
+        }
+        let mut input = Vec::new();
+        let list = json!({"id": 1, "type": "list", "folder": folder.path()});
+        write_message(&mut input, &list).expect("a Vec");
+        let mut output = Small::default();
+        serve(
+            &bare_desk(folder.path()),
+            &mut input.as_slice(),
+            &mut output,
+        )
+        .expect("the app was answered");
+        let said = String::from_utf8_lossy(&output.0);
+        assert!(said.contains("\"type\":\"refused\""), "{said}");
     }
 
     #[test]

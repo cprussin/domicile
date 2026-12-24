@@ -8,9 +8,6 @@ import { foldersOf, loadPlace } from "./load-place";
 import type { Place } from "./place";
 import { PlaceKind } from "./place";
 
-/** The least time between two loads of a place. */
-const PAUSE_MS = 250;
-
 const NONE: readonly string[] = [];
 
 export enum ContentsKind {
@@ -58,15 +55,16 @@ export const usePlace = ({
         folders: foldersOf(place, { home, userFolders: searched }),
         load: () =>
           loadPlace(service, place, { home, userFolders: searched }, clock()),
+        now: clock,
         onFailure: (error) => {
           setShown({ contents: Contents.Unreadable(error), place });
         },
         onLoaded: (held) => {
           setShown({ contents: Contents.Listed(held), place });
         },
-        pause: () =>
+        pause: (ms) =>
           new Promise((resolve) => {
-            setTimeout(resolve, PAUSE_MS);
+            setTimeout(resolve, ms);
           }),
         watch: folders.watch,
       }),

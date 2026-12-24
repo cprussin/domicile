@@ -492,18 +492,21 @@ export const App = ({
     },
     [order],
   );
-  const drag = useCallback(
-    ({ path }: Entry, data: DataTransfer) => {
-      const paths = selection.paths.has(path)
-        ? order.filter((each) => selection.paths.has(each))
-        : [path];
-      setPicked((current) =>
-        current.paths.has(path) ? current : pickedOnly(path),
-      );
-      carryIn(data, { cut: true, paths });
-    },
-    [order, selection.paths],
-  );
+  // Every file is drawn again with a new `act`, so it stays when these change.
+  const latest = useRef({ order, paths: selection.paths });
+  useEffect(() => {
+    latest.current = { order, paths: selection.paths };
+  }, [order, selection.paths]);
+  const drag = useCallback(({ path }: Entry, data: DataTransfer) => {
+    const { order: all, paths: chosen } = latest.current;
+    const paths = chosen.has(path)
+      ? all.filter((each) => chosen.has(each))
+      : [path];
+    setPicked((current) =>
+      current.paths.has(path) ? current : pickedOnly(path),
+    );
+    carryIn(data, { cut: true, paths });
+  }, []);
   const act = useMemo(
     () => ({
       onDrag: drag,
@@ -552,8 +555,9 @@ export const App = ({
   const walk = (by: number, extend: boolean) => {
     const from =
       selection.at === undefined ? undefined : order.indexOf(selection.at);
-    const path =
-      order[from === undefined ? 0 : steppedTo(from, by, order.length)];
+    // From nowhere, a step is to the first file, and End still to the last.
+    const nowhere = from === undefined && by !== Number.POSITIVE_INFINITY;
+    const path = order[nowhere ? 0 : steppedTo(from ?? 0, by, order.length)];
     if (path !== undefined) {
       setPicked(extend ? extendedTo(selection, order, path) : pickedOnly(path));
     }
@@ -777,6 +781,7 @@ export const App = ({
                 }}
                 paths={selection.paths}
                 place={trail.at}
+                scroller={scroller}
                 search={search}
                 thumbnails={previews.thumbnails}
               />

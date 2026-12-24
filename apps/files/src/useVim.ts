@@ -451,15 +451,15 @@ export const useVim = ({
         break;
       }
       case Act.ScrollBottom: {
-        scrollTo(scroller.current, selection.at, "end");
+        scrollTo(scroller.current, at, "end");
         break;
       }
       case Act.ScrollMiddle: {
-        scrollTo(scroller.current, selection.at, "center");
+        scrollTo(scroller.current, at, "center");
         break;
       }
       case Act.ScrollTop: {
-        scrollTo(scroller.current, selection.at, "start");
+        scrollTo(scroller.current, at, "start");
         break;
       }
       case Act.Search: {

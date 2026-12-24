@@ -24,7 +24,15 @@ export type FileAct = {
 };
 
 /** How one file is shown among the others. */
-export type Standing = { focusable: boolean; naming: boolean; picked: boolean };
+export type Standing = {
+  /** How many files there are, when only some are on the page. */
+  count: number | undefined;
+  focusable: boolean;
+  /** Where it is among all `count`. */
+  index: number | undefined;
+  naming: boolean;
+  picked: boolean;
+};
 
 /**
  * A ring on the file the keys move from, when its color does not tell: it is
@@ -41,11 +49,13 @@ export const CURSOR = {
 /** What every tile and row has to be picked, opened, dragged and dropped on. */
 export const optionProps = (
   entry: Entry,
-  { focusable, naming, picked }: Standing,
+  { count, focusable, index, naming, picked }: Standing,
   { onDrag, onDrop, onMenu, onOpen, onPick }: FileAct,
 ) => ({
   "aria-label": entry.name,
+  "aria-posinset": index === undefined ? undefined : index + 1,
   "aria-selected": picked,
+  "aria-setsize": count,
   "data-path": entry.path,
   draggable: !naming && entry.was === undefined,
   onClick: (event: MouseEvent) => {

@@ -14,6 +14,7 @@ import type { FileAct } from "./file-act";
 import { CURSOR, optionProps } from "./file-act";
 import { Thumb, ThumbSize } from "./Thumb";
 import type { Thumbnails } from "./thumbnails";
+import { useInWindow } from "./useInWindow";
 import { when } from "./when";
 
 /** The columns, and how pressing each sorts. */
@@ -39,50 +40,69 @@ export const FileList = ({
   now,
   onSort,
   paths,
+  scroller,
   search,
   sort,
   thumbnails,
-}: Props) => (
-  <div className={listStyles}>
-    <div className={cx(columnStyles, headStyles)} data-head="">
-      {COLUMNS.map((column) => (
-        <button
-          aria-pressed={column.sort === sort}
-          className={columnHeadStyles}
-          data-column={column.label}
-          key={column.label}
-          onClick={(event) => {
-            event.stopPropagation();
-            onSort(column.sort);
-          }}
-          type="button"
-        >
-          {column.label}
-        </button>
-      ))}
+}: Props) => {
+  const { props, shown } = useInWindow({
+    entries,
+    focusable,
+    guess: ROWS,
+    naming: naming !== undefined,
+    // The lines words are in make some rows taller.
+    same: search === undefined,
+    scroller,
+  });
+  return (
+    <div className={listStyles}>
+      <div className={cx(columnStyles, headStyles)} data-head="">
+        {COLUMNS.map((column) => (
+          <button
+            aria-pressed={column.sort === sort}
+            className={columnHeadStyles}
+            data-column={column.label}
+            key={column.label}
+            onClick={(event) => {
+              event.stopPropagation();
+              onSort(column.sort);
+            }}
+            type="button"
+          >
+            {column.label}
+          </button>
+        ))}
+      </div>
+      <div aria-label="Files" aria-multiselectable role="listbox" {...props}>
+        {shown.map(({ entry, index }) => (
+          <Row
+            act={act}
+            count={index === undefined ? undefined : entries.length}
+            entry={entry}
+            focusable={entry.path === focusable}
+            index={index}
+            key={entry.path}
+            naming={entry.path === naming?.path ? naming.caret : undefined}
+            now={now}
+            picked={paths.has(entry.path)}
+            search={search}
+            thumbnails={thumbnails}
+          />
+        ))}
+      </div>
     </div>
-    <div aria-label="Files" aria-multiselectable role="listbox">
-      {entries.map((entry) => (
-        <Row
-          act={act}
-          entry={entry}
-          focusable={entry.path === focusable}
-          key={entry.path}
-          naming={entry.path === naming?.path ? naming.caret : undefined}
-          now={now}
-          picked={paths.has(entry.path)}
-          search={search}
-          thumbnails={thumbnails}
-        />
-      ))}
-    </div>
-  </div>
-);
+  );
+};
+
+/** Until the rows can be measured. */
+const ROWS = { columns: 1, pitch: 42 };
 
 type RowProps = {
   act: FileAct;
+  count: number | undefined;
   entry: Entry;
   focusable: boolean;
+  index: number | undefined;
   naming: Caret | undefined;
   now: number;
   picked: boolean;
@@ -93,8 +113,10 @@ type RowProps = {
 const Row = memo(
   ({
     act,
+    count,
     entry,
     focusable,
+    index,
     naming,
     now,
     picked,
@@ -105,7 +127,7 @@ const Row = memo(
       className={cx(columnStyles, rowStyles)}
       {...optionProps(
         entry,
-        { focusable, naming: naming !== undefined, picked },
+        { count, focusable, index, naming: naming !== undefined, picked },
         act,
       )}
     >
@@ -179,6 +201,7 @@ const columnHeadStyles = css({
 const rowStyles = css({
   ...CURSOR,
   ...DROPPING,
+  "[data-from] > &": { contentVisibility: "visible" },
   "&:hover:not([aria-selected=true])": { backgroundColor: "fillSubtle" },
   "&[aria-selected=true]": { backgroundColor: "accentTint" },
   borderRadius: "lg",

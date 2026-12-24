@@ -6,6 +6,8 @@ import { FolderOpenIcon } from "@phosphor-icons/react/dist/ssr/FolderOpen";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
 import { TrashIcon } from "@phosphor-icons/react/dist/ssr/Trash";
 
+import type { RefObject } from "react";
+
 import { css } from "../styled-system/css";
 import type { Caret } from "./EntryName";
 import type { Entry, Sort } from "./entry";
@@ -36,6 +38,8 @@ export type FilesProps = {
   naming: Naming | undefined;
   /** The paths picked. */
   paths: ReadonlySet<string>;
+  /** What scrolls the files. */
+  scroller: RefObject<HTMLElement | null>;
   /** The search these were found by, if one. */
   search: Search | undefined;
   thumbnails: Thumbnails;
