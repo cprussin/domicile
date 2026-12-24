@@ -77,6 +77,7 @@ class ElectronPreload final
   // mojom::ElectronFrame:
   void Preload(
       const std::string& source,
+      bool context_isolation,
       const std::vector<std::string>& arguments,
       mojom::ElectronAppFactsPtr app,
       mojom::ElectronNodePtr node,
@@ -106,6 +107,8 @@ class ElectronPreload final
   // A preload for a document.
   struct ToRun {
     std::string source;
+    // Whether `source` runs in a world of its own, not the page's.
+    bool context_isolation = true;
     // webPreferences.additionalArguments, for process.argv.
     std::vector<std::string> arguments;
     // What the app said of itself, for process.

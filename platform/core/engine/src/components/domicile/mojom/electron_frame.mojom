@@ -41,12 +41,13 @@ struct ElectronNode {
 // The browser to the renderer.
 interface ElectronFrame {
   // Runs the window's preload in the next document this frame commits,
-  // before the page's own scripts: `source` in an isolated world when the
-  // page is sandboxed, or, with `node`, the files Node loads, in the world
-  // `node` says. Its ipcRenderer talks to `host`. Its process.argv has
+  // before the page's own scripts: `source` when the page is sandboxed, in a
+  // world of its own with `context_isolation` and in the page's without, or,
+  // with `node`, the files Node loads, in the world `node` says. Its ipcRenderer talks to `host`. Its process.argv has
   // `arguments`, the window's webPreferences.additionalArguments, after the
   // renderer's own. Its process has what `app` says.
   Preload(string source,
+          bool context_isolation,
           array<string> arguments,
           ElectronAppFacts app,
           ElectronNode? node,

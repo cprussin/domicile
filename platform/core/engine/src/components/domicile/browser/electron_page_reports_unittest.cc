@@ -212,6 +212,28 @@ TEST(ElectronPageReportsTest, OpenWindowTakesItsPagesWebSecurity) {
   EXPECT_FALSE(std::get<ElectronOpenWindow>(*free).web_security);
 }
 
+TEST(ElectronPageReportsTest, OpenWindowTakesASandboxedPreloadsWorld) {
+  const auto own = ParseElectronRequest(
+      R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+      R"("preload":"1"})");
+  const auto pages = ParseElectronRequest(
+      R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+      R"("preload":"1","context_isolation":false})");
+  const auto twice = ParseElectronRequest(
+      R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+      R"("node":{"app_path":"/app","context_isolation":true,"env":{},)"
+      R"("integration":false,"preloads":[]},"context_isolation":false})");
+
+  ASSERT_TRUE(own.has_value()) << own.error().why;
+  ASSERT_TRUE(pages.has_value()) << pages.error().why;
+  EXPECT_TRUE(std::get<ElectronOpenWindow>(*own).context_isolation);
+  EXPECT_FALSE(std::get<ElectronOpenWindow>(*pages).context_isolation);
+  ASSERT_FALSE(twice.has_value());
+  EXPECT_EQ(twice.error().why,
+            "a page with Node.js has its context isolation in \"node\"'s "
+            "\"context_isolation\"");
+}
+
 TEST(ElectronPageReportsTest, OpenWindowTakesThePagesOwnUserAgent) {
   const auto request = ParseElectronRequest(
       R"({"type":"open_window","window":1,"url":"https://a.test/",)"

@@ -25,6 +25,7 @@
 #include "components/version_info/version_info.h"
 #include "gin/converter.h"
 #include "node.h"
+#include "third_party/blink/public/web/web_v8_features.h"
 #include "v8/include/v8-context.h"
 #include "v8/include/v8-exception.h"
 #include "v8/include/v8-function-callback.h"
@@ -256,6 +257,12 @@ void StartNodeOnce() {
   // The arguments are the engine's own, so Node refusing them is its bug.
   CHECK_EQ(result->early_return(), 0)
       << "domicile: Node.js did not start in this renderer";
+  // V8 asks one hook of the isolate about every import() and import.meta, and
+  // Blink stops the renderer on a module or a script that isn't its own. As
+  // Electron does, Node is asked first.
+  blink::WebV8Features::SetModuleHost(
+      {.initialize_import_meta = &node::InitializeImportMetaIfNodeModule,
+       .import_dynamically = &node::ImportModuleDynamicallyIfNodeCode});
 }
 
 std::string Describe(v8::Isolate* isolate, const v8::TryCatch& try_catch) {
@@ -433,11 +440,14 @@ ElectronNodeEnvironment::~ElectronNodeEnvironment() {
     v8::HandleScope handle_scope(isolate_);
     v8::Local<v8::Context> context = context_.Get(isolate_);
     v8::Context::Scope context_scope(context);
-    // Freeing it runs its loop's last callbacks, which enter Node. None run
-    // script, which Blink forbids as a frame goes: kNodeInit emits 'exit'.
+    // Freeing it runs its loop's last callbacks, which enter Node, and V8 to
+    // look for a listener to call. None run script, which Blink forbids as a
+    // frame goes: Node throws for it, and kNodeInit emits 'exit'.
     ExplicitMicrotasks microtasks(context->GetMicrotaskQueue());
-    node::FreeEnvironment(environment_.ExtractAsDangling());
-    node::FreeIsolateData(isolate_data_.ExtractAsDangling());
+    blink::WebV8Features::EnterV8WhereScriptIsForbidden([this] {
+      node::FreeEnvironment(environment_.ExtractAsDangling());
+      node::FreeIsolateData(isolate_data_.ExtractAsDangling());
+    });
   }
   context_.Reset();
   uv_close(reinterpret_cast<uv_handle_t*>(&wakeup_), nullptr);

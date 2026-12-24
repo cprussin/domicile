@@ -269,6 +269,11 @@ Read OpenWindowOf(Line& line, ElectronWindow window, GURL url) {
         "a page with Node.js loads its preload from a file, "
         "\"node\"'s \"preload\", not from \"preload\"",
         window);
+  } else if (node.has_value() && !line.context_isolation) {
+    return Refuse(
+        "a page with Node.js has its context isolation in \"node\"'s "
+        "\"context_isolation\"",
+        window);
   } else if (line.view && (line.title.has_value() || line.hidden)) {
     return Refuse(
         "a view has no title or hidden of its own: its window has them",
@@ -278,6 +283,7 @@ Read OpenWindowOf(Line& line, ElectronWindow window, GURL url) {
       .window = window,
       .url = std::move(url),
       .preload = std::move(line.preload).value_or(""),
+      .context_isolation = line.context_isolation,
       .node = std::move(node),
       .arguments =
           std::move(line.arguments).value_or(std::vector<std::string>()),

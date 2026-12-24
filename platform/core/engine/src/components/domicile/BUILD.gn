@@ -1596,6 +1596,7 @@ source_set("electron_node") {
 
     # Node starts each page's environment from scratch, not from a snapshot.
     "//third_party/electron_node:node_snapshot_stub",
+    "//third_party/blink/public:blink",
   ]
 }
 

@@ -164,6 +164,7 @@ mojom::ElectronNodePtr ToMojom(const ElectronNode& node) {
 
 ElectronPage::ElectronPage(content::WebContents* contents,
                            std::string preload,
+                           bool context_isolation,
                            std::vector<std::string> arguments,
                            std::optional<ElectronNode> node,
                            ElectronPageCalls calls,
@@ -172,6 +173,7 @@ ElectronPage::ElectronPage(content::WebContents* contents,
     : content::WebContentsObserver(contents),
       content::WebContentsUserData<ElectronPage>(*contents),
       preload_(std::move(preload)),
+      context_isolation_(context_isolation),
       arguments_(std::move(arguments)),
       node_(std::move(node)),
       calls_(std::move(calls)),
@@ -188,15 +190,16 @@ ElectronPage::~ElectronPage() = default;
 // static
 void ElectronPage::Attach(content::WebContents& contents,
                           std::string preload,
+                          bool context_isolation,
                           std::vector<std::string> arguments,
                           std::optional<ElectronNode> node,
                           ElectronPageCalls calls,
                           base::WeakPtr<ElectronSession> session,
                           bool web_security) {
   CHECK(!FromWebContents(&contents));
-  CreateForWebContents(&contents, std::move(preload), std::move(arguments),
-                       std::move(node), std::move(calls), std::move(session),
-                       web_security);
+  CreateForWebContents(&contents, std::move(preload), context_isolation,
+                       std::move(arguments), std::move(node), std::move(calls),
+                       std::move(session), web_security);
   // They were worked out before it was an Electron window's.
   contents.OnWebPreferencesChanged();
 }
@@ -873,7 +876,7 @@ void ElectronPage::ReadyToCommitNavigation(
       return;
     }
     const ElectronHello& hello = session_->hello();
-    frame_->Preload(preload_, arguments_,
+    frame_->Preload(preload_, context_isolation_, arguments_,
                     mojom::ElectronAppFacts::New(hello.electron_version,
                                                  hello.resources_path),
                     node_.has_value() ? ToMojom(*node_) : nullptr,

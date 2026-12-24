@@ -2594,6 +2594,11 @@
               },
               "type": "array"
             },
+            "context_isolation": {
+              "default": true,
+              "description": "webPreferences.contextIsolation of a sandboxed page: whether its preload runs in a world of its own, not the page's. A page with `node` has it there.",
+              "type": "boolean"
+            },
             "hidden": {
               "default": false,
               "description": "Whether the window opens hidden, as `show: false`. Never a view.",
@@ -2666,6 +2671,11 @@
               "description": "The engine's number for the question, which the answer names.",
               "format": "int32",
               "type": "integer"
+            },
+            "context_isolation": {
+              "default": true,
+              "description": "webPreferences.contextIsolation of a sandboxed page: whether its preload runs in a world of its own, not the page's. A page with `node` has it there.",
+              "type": "boolean"
             },
             "hidden": {
               "default": false,

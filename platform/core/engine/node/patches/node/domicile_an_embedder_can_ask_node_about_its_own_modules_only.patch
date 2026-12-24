@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: an embedder can ask Node about its own modules only
+
+A page of an Electron app has Blink's modules and Node's in one V8 isolate,
+whose hooks for import.meta and import() are one each. These two functions
+do what Node's own hooks do for Node's modules and code, and say when a
+module or code isn't Node's, so the embedder can ask Blink instead.
+---
+ src/module_wrap.cc | 40 ++++++++++++++++++++++++++++++++++++++++
+ src/node.h         | 17 +++++++++++++++++
+ 2 files changed, 57 insertions(+)
+
+diff --git a/src/module_wrap.cc b/src/module_wrap.cc
+index 7045f5d..d5617c3 100644
+--- a/src/module_wrap.cc
++++ b/src/module_wrap.cc
+@@ -1704,6 +1704,46 @@ void ModuleWrap::RegisterExternalReferences(
+   registry->Register(ThrowIfPromiseRejected);
+ }
+ }  // namespace loader
++
++bool InitializeImportMetaIfNodeModule(Local<Context> context,
++                                      Local<Module> module,
++                                      Local<Object> meta) {
++  Environment* env = Environment::GetCurrent(context);
++  if (env == nullptr ||
++      loader::ModuleWrap::GetFromModule(env, module) == nullptr) {
++    return false;
++  }
++  loader::ModuleWrap::HostInitializeImportMetaObjectCallback(
++      context, module, meta);
++  return true;
++}
++
++bool ImportModuleDynamicallyIfNodeCode(Local<Context> context,
++                                       Local<Data> host_defined_options,
++                                       Local<Value> resource_name,
++                                       Local<String> specifier,
++                                       ModuleImportPhase phase,
++                                       Local<FixedArray> import_attributes,
++                                       MaybeLocal<Promise>* promise) {
++  // Node names all it compiles with one symbol. Blink's options are more, or
++  // none.
++  if (Environment::GetCurrent(context) == nullptr ||
++      host_defined_options.IsEmpty() ||
++      !host_defined_options->IsFixedArray()) {
++    return false;
++  }
++  Local<FixedArray> options = host_defined_options.As<FixedArray>();
++  if (options->Length() != loader::HostDefinedOptions::kLength) {
++    return false;
++  }
++  *promise = loader::ImportModuleDynamicallyWithPhase(context,
++                                                      host_defined_options,
++                                                      resource_name,
++                                                      specifier,
++                                                      phase,
++                                                      import_attributes);
++  return true;
++}
+ }  // namespace node
+ 
+ NODE_BINDING_CONTEXT_AWARE_INTERNAL(
+diff --git a/src/node.h b/src/node.h
+index 70e2b41..98f3141 100644
+--- a/src/node.h
++++ b/src/node.h
+@@ -926,6 +926,23 @@ NODE_EXTERN void SetAbortHandler(AbortHandler handler);
+ // This may return nullptr if context is not associated with a Node instance.
+ NODE_EXTERN Environment* GetCurrentEnvironment(v8::Local<v8::Context> context);
+ NODE_EXTERN IsolateData* GetEnvironmentIsolateData(Environment* env);
++
++// Domicile: for an embedder that has modules of its own in Node's contexts and
++// so sets V8's two module hooks itself. Each does what Node's own hook does
++// and returns true if the module, or the code that calls import(), is Node's;
++// else it does nothing and returns false.
++NODE_EXTERN bool InitializeImportMetaIfNodeModule(
++    v8::Local<v8::Context> context,
++    v8::Local<v8::Module> module,
++    v8::Local<v8::Object> meta);
++NODE_EXTERN bool ImportModuleDynamicallyIfNodeCode(
++    v8::Local<v8::Context> context,
++    v8::Local<v8::Data> host_defined_options,
++    v8::Local<v8::Value> resource_name,
++    v8::Local<v8::String> specifier,
++    v8::ModuleImportPhase phase,
++    v8::Local<v8::FixedArray> import_attributes,
++    v8::MaybeLocal<v8::Promise>* promise);
+ NODE_EXTERN ArrayBufferAllocator* GetArrayBufferAllocator(IsolateData* data);
+ // This is mostly useful for Environment* instances that were created through
+ // a snapshot and have a main context that was read from that snapshot.
