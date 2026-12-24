@@ -2,7 +2,7 @@
 //! `Content-Length` body of `text/parameters`.
 
 use std::fmt;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, Read, Take, Write};
 
 /// A request or a response.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +38,9 @@ pub enum ReadError {
 }
 
 const VERSION: &str = "RTSP/1.0";
+
+/// The longest message read. A TV's are under 2 KiB.
+const MOST_BYTES: u64 = 64 * 1024;
 
 /// Headers are matched without case.
 fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
@@ -146,6 +149,7 @@ pub fn write(stream: &mut impl Write, message: &Message) -> io::Result<()> {
 /// the `Io` error of the timeout, so a caller can do other work and read
 /// again.
 pub fn read(stream: &mut impl BufRead) -> Result<Message, ReadError> {
+    let stream = &mut stream.take(MOST_BYTES);
     let start = line(stream)?;
     let start = start.ok_or(ReadError::Closed)?;
     let mut headers = Vec::new();
@@ -162,8 +166,11 @@ pub fn read(stream: &mut impl BufRead) -> Result<Message, ReadError> {
     let length = match header(&headers, "Content-Length") {
         None => 0,
         Some(length) => length
-            .parse::<usize>()
-            .map_err(|_| ReadError::Malformed(format!("Content-Length: {length}")))?,
+            .parse::<u64>()
+            .ok()
+            .filter(|bytes| *bytes <= stream.limit())
+            .and_then(|bytes| usize::try_from(bytes).ok())
+            .ok_or_else(|| ReadError::Malformed(format!("Content-Length: {length}")))?,
     };
     let mut body = vec![0; length];
     stream.read_exact(&mut body)?;
@@ -190,9 +197,12 @@ pub fn read(stream: &mut impl BufRead) -> Result<Message, ReadError> {
 }
 
 /// A line without its `\r\n`, or `None` at the end of the stream.
-fn line(stream: &mut impl BufRead) -> Result<Option<String>, ReadError> {
+fn line(stream: &mut Take<impl BufRead>) -> Result<Option<String>, ReadError> {
     let mut text = String::new();
     match stream.read_line(&mut text)? {
+        _ if stream.limit() == 0 => Err(ReadError::Malformed(format!(
+            "over {MOST_BYTES} bytes long"
+        ))),
         0 => Ok(None),
         _ => Ok(Some(text.trim_end_matches(['\r', '\n']).to_string())),
     }
@@ -250,6 +260,20 @@ mod tests {
         assert_eq!(request.method, "OPTIONS");
         assert_eq!(request.header("require"), Some("org.wfa.wfd1.0"));
         assert_eq!(request.ok().cseq(), Some(1));
+    }
+
+    #[test]
+    fn refuses_a_message_longer_than_any_tv_sends() {
+        let body = |length: &str| format!("RTSP/1.0 200 OK\r\nContent-Length: {length}\r\n\r\n");
+        for text in [
+            body("18446744073709551615"),
+            body("4000000000000"),
+            format!("RTSP/1.0 200 {}", "K".repeat(100_000)),
+            format!("OPTIONS * RTSP/1.0\r\n{}", "A: b\r\n".repeat(20_000)),
+        ] {
+            let read = read(&mut text.as_bytes());
+            assert!(matches!(read, Err(ReadError::Malformed(_))), "{read:?}");
+        }
     }
 
     #[test]

@@ -8,8 +8,10 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
+use domicile_relay::sni::server_name;
 use domicile_relay::{hex, label, DeskSays, Relay, RelaySays, PROOF_CONTEXT};
 use ed25519_dalek::{Signer, SigningKey};
+use test_noise::{damaged, each_seed, number, Random};
 
 const ZONE: &str = "relay.example";
 
@@ -428,4 +430,25 @@ fn a_relay_out_of_threads_serves_again_once_it_has_some() {
         matches!(welcome, Some(RelaySays::Welcome { .. })),
         "{welcome:?}"
     );
+}
+
+/// Reads `count` hellos, each damaged on the way.
+fn broken_hellos(seed: u64, count: usize) {
+    let mut random = Random::seeded(seed);
+    let hello = client_hello("desk.relay.example");
+    for _ in 0..count {
+        server_name(&damaged(&mut random, &hello));
+    }
+}
+
+#[test]
+fn a_broken_hello_is_read_or_refused() {
+    broken_hellos(number("SEED", 1), 10_000);
+}
+
+/// Hours of it, by hand: `RUNS=1000 cargo test … -- --ignored`.
+#[test]
+#[ignore = "long; run by hand"]
+fn a_broken_hello_is_read_or_refused_for_hours() {
+    each_seed(|seed| broken_hellos(seed, 1_000_000));
 }
