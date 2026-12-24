@@ -156,6 +156,22 @@ describe("Menu.buildFromTemplate", () => {
     expect(clicked).toEqual(["home"]);
   });
 
+  it("keeps what else the app put on an item, which its click reads", () => {
+    const { Menu } = setUp();
+    const read: unknown[] = [];
+
+    const menu = Menu.buildFromTemplate([
+      {
+        click: (item: { path?: string }) => read.push(item.path),
+        label: "notes.md",
+        path: "/home/me/notes.md",
+      } as never,
+    ]);
+    menu.items[0]?.click();
+
+    expect(read).toEqual(["/home/me/notes.md"]);
+  });
+
   it("puts an item before or after the one it names", () => {
     const { Menu } = setUp();
 

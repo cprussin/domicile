@@ -581,6 +581,22 @@ The host carries out the webContents members that act on the page with
   its window), the host relays between the two. What a port's other end
   sent before it went follows the message that names the port there.
 
+### `<webview>`
+
+A window with `webPreferences.webviewTag` has Electron's `<webview>`, built in
+the host with no part of the engine's own.
+
+- `src/electron/webview-preload.cjs` runs ahead of the app's preload. It gives
+  the page's `<webview>`s their attributes, methods and events, in the
+  preload's world and the page's own.
+- `src/electron/webviews.ts` opens each one's page as a `WebContentsView` of
+  the window, on `will-attach-webview`'s terms, and moves it with its element.
+- A `<webview>`'s page is held to what its window's is: a sandboxed or
+  isolated window's can't leave either, and Node needs the window's too.
+- **Limits:** its page draws over the window's, so it hides while the app shows
+  something over more than a sixth of it, such as a dialog. A smaller cover,
+  such as a toast, stays under it. One in a shadow root doesn't open.
+
 ### Requests
 
 - **Sessions** are partitions inside the app's own: `session.fromPartition`
@@ -794,7 +810,7 @@ The host carries out the webContents members that act on the page with
 | `Menu`, `MenuItem` | built in the host (`src/electron/menu.ts`): roles get Electron's Linux labels and accelerators, and role menus (`editMenu`, `viewMenu`, …) expand as Electron's do; macOS-only roles are hidden. The tray and the menu bar draw a menu's model and click its entries by number; a click toggles a checkbox or picks a radio first. The Edit and View menus' roles act on the clicked window's page, and About shows a message box. A role Electron doesn't have draws its item and runs its `click`. `before`/`after` place items; group positions keep template order |
 | `Tray` | a StatusNotifierItem on D-Bus, as Electron does on Linux ([SYSTEM-TRAY.md](SYSTEM-TRAY.md)), built in the host (`src/electron/tray.ts`). Each tray has its own bus connection, so `destroy` takes the icon down. The icon goes as `IconPixmap`, the tooltip as `ToolTip`'s title, and the context menu as a `com.canonical.dbusmenu` at `/MenuBar` that the shell draws and clicks; a change anywhere in the menu sends `LayoutUpdated`. `Activate` is `click`, `SecondaryActivate` `middle-click` and `ContextMenu` `right-click`. The click's activation token isn't needed: the engine raises the app's windows itself. Balloons, pressed images, `setTitle` and `getBounds` are other platforms' and do nothing |
 | `Notification` | `org.freedesktop.Notifications`, as Electron does on Linux ([NOTIFICATIONS.md](NOTIFICATIONS.md)): a click is the `default` action, buttons are actions numbered from 0, `hasReply` is `inline-reply`, labeled with `replyPlaceholder` or else "Reply", and `desktop-entry` names the app. An icon is a file path; a `nativeImage` icon throws until the host has `nativeImage`. `sound` is the `sound-file` hint for a path, else `sound-name`; `closeButtonText` is kept, as the desktop's notifications have no close button text. Every one shown closes once one of the app's windows takes the keyboard, as the compositor reads a native app's |
-| `dialog` | file dialogs through the file chooser portal ([PORTALS.md](/docs/PORTALS.md)), built in the host (`src/electron/dialog.ts`): Electron's properties, filters, button label and default path become the portal's options, and its URIs come back as paths. The `Sync` calls block on a child process that asks the portal (`src/choose-file.ts`), as Electron's block the main process. Dialogs aren't tied to the app's window yet: Electron windows are the shell's pages, not toplevels a portal can name. `showMessageBox` sends `show_message_box` over the window the app names, or its most recent open one, leaving out windows the app hid, and resolves with the `message_box_answered` the shell's answer brings (`src/electron/message-boxes.ts`); with none to show it over, it gets a window of its own. As Electron, no buttons is one OK, and the cancel button the app names none for is the first labeled Cancel or No. `showMessageBoxSync` throws, as nothing can block for the shell's answer; `showErrorBox` writes to the host's log |
+| `dialog` | file dialogs through the file chooser portal ([PORTALS.md](/docs/PORTALS.md)), built in the host (`src/electron/dialog.ts`): Electron's properties, filters, button label and default path become the portal's options, and its URIs come back as paths. The `Sync` calls block on a child process that asks the portal (`src/choose-file.ts`), as Electron's block the main process. Dialogs aren't tied to the app's window yet: Electron windows are the shell's pages, not toplevels a portal can name. `showMessageBox` sends `show_message_box` over the window the app names, or its most recent open one, leaving out windows the app hid, and resolves with the `message_box_answered` the shell's answer brings (`src/electron/message-boxes.ts`); with none to show it over, it gets a window of its own. As Electron, no buttons is one OK, and the cancel button the app names none for is the first labeled Cancel or No. `showMessageBoxSync` blocks on a child process that asks the engine on a connection of its own (`src/ask-message-box.ts`), in a window of its own, as the app's page waits on the app. `showErrorBox` does too once the app is ready, and always writes to the host's log |
 | `nativeTheme` | the settings portal's `org.freedesktop.appearance` `color-scheme` and `contrast`, read before the app's main runs and followed after; the app's `themeSource` overrides `shouldUseDarkColors` |
 | `shell.openExternal`, `openPath`, `showItemInFolder` | `domicile open` (the item's folder for `showItemInFolder`) |
 | `shell.trashItem` | the freedesktop.org trash, as file managers keep it (`src/electron/trash.ts`): `$XDG_DATA_HOME/Trash` for an item on its device, else the trash at the top of the item's own device, with each item's `.trashinfo` |
@@ -845,11 +861,10 @@ the app's name, which the host opens and closes and the app never sees.
 An app the engine can't run doesn't open. Its own Electron never runs in its
 place, so a gap is plain the first time it's hit.
 
-- `electron-host` gives up, whatever the app catches, when a sandboxed window
-  asks for `contextIsolation: false` (its preload would run in the page's own
-  world without Node), a window asks for `webPreferences.offscreen`, or the
-  quirks table names the app (before its main runs). A window with Node in
-  its page runs on the engine (see [Preload and IPC](#preload-and-ipc)).
+- `electron-host` gives up, whatever the app catches, when a window asks
+  for `webPreferences.offscreen`, or the quirks table names the app (before its
+  main runs). A window with Node in its page runs on the engine (see
+  [Preload and IPC](#preload-and-ipc)).
 - A host that gives up exits 1 after an error line starting
   `electron-host: gave up: `, then why.
 - `domicile open --electron` passes the host's stderr on through a pipe and
@@ -973,10 +988,10 @@ Node as Electron builds it, rather than porting a Node to this V8:
    existing preload surface.
 3. **The main process on that Node.** Done: `electron-host` runs the
    engine as Node (above).
-4. **`<webview>` in Electron pages**, as Zulip uses it, over the guests the
-   engine already has.
-5. **App by app:** Joplin, Teams for Linux, Zulip and Signal, each leaving
-   the quirks table as it runs.
+4. **`<webview>` in Electron pages**, as Zulip uses it. Done, in the host
+   ([above](#webview)).
+5. **App by app:** Joplin, Teams for Linux, Zulip and Signal. Done: none is in
+   the quirks table.
 
 ## Apps inspected
 
@@ -1083,5 +1098,5 @@ Inspected 2026-11-13: every `.node` file's imports and every window's
 - [x] phase 2, engine: Node in the pages of windows that ask for it (`guard-electron-node.sh`)
 - [ ] phase 2, engine: native modules in pages (Node's symbols are exported, patch 0340; loading one past the renderer's sandbox is untested)
 - [x] phase 2, `electron-host`: the main process on the engine's Node
-- [ ] phase 2, engine: `<webview>` in Electron pages
-- [ ] phase 2: Joplin, Teams for Linux, Zulip and Signal on the engine, out of the quirks table
+- [x] phase 2, `electron-host`: `<webview>` in Electron pages
+- [x] phase 2: Joplin, Teams for Linux, Zulip and Signal on the engine, out of the quirks table

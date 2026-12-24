@@ -167,6 +167,7 @@
         "@domicile-desktop/sandbox": "workspace:*",
         "@domicile-desktop/test-runner": "workspace:*",
         "@domicile-desktop/test-support": "workspace:*",
+        "@happy-dom/global-registrator": "catalog:",
         "@types/bun": "catalog:",
         "typescript": "catalog:",
       },

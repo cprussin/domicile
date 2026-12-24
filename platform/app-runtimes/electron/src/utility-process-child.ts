@@ -10,6 +10,7 @@ import { exit } from "node:process";
 import type { MessagePortMain } from "./electron/message-port-main.ts";
 import { createLinkedPorts } from "./electron/message-port-main.ts";
 import { createNet } from "./electron/net.ts";
+import { servedModules } from "./electron/served-modules.ts";
 import type { UtilityMessage } from "./electron/utility-process.ts";
 import {
   addUtilityProcessMembers,
@@ -91,13 +92,7 @@ if (resourcesPath === undefined || modulePath === undefined) {
   addUtilityProcessMembers(resourcesPath, parentPort);
   // Electron's utility processes have no `net.WebSocket`.
   const electron = { net: createNet(appNetwork(), undefined) };
-  serveModules(
-    {
-      electron,
-      "electron/utility": electron,
-    },
-    { "original-fs": "node:fs" },
-  );
+  serveModules(servedModules(electron), { "original-fs": "node:fs" });
   process.argv = [process.execPath, modulePath, ...args];
   // Not awaited at the top level: a message that comes while this module
   // still evaluates can be lost.

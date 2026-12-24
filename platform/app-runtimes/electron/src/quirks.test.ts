@@ -3,23 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { quirksOf } from "./quirks.ts";
 
 describe(quirksOf, () => {
-  it("names why an app known to need Node in its pages can't run on the engine", () => {
-    expect(quirksOf("signal-desktop").unsupported).toBe(
-      "needs Node in its pages, which Domicile's engine doesn't run yet: its pages load libsignal and ringrtc",
-    );
-  });
-
-  it("knows each app inspected for phase 2 by its package name", () => {
-    for (const name of [
-      "signal-desktop",
-      "teams-for-linux",
-      "zulip",
-      "@joplin/app-desktop",
-    ]) {
-      expect(quirksOf(name).unsupported).toStartWith("needs Node");
-    }
-  });
-
   it("gives up on ChatGPT, as it refuses to start on anything but OpenAI's Owl", () => {
     expect(quirksOf("openai-codex-electron").unsupported).toBe(
       "needs OpenAI's own build of Electron, Owl, and refuses to start on any other",

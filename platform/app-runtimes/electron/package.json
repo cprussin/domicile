@@ -13,6 +13,7 @@
     "@domicile-desktop/sandbox": "workspace:*",
     "@domicile-desktop/test-runner": "workspace:*",
     "@domicile-desktop/test-support": "workspace:*",
+    "@happy-dom/global-registrator": "catalog:",
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   },
@@ -49,7 +50,7 @@
       "{}": {
         "files": {
           "scripts/electron-surface.ts": 1,
-          "src/desktop.ts": 12,
+          "src/desktop.ts": 14,
           "src/electron/browser-window.ts": 1,
           "src/electron/utility-process.ts": 1,
           "src/host-hand-offs.node-test.ts": 1,
@@ -57,7 +58,7 @@
           "src/host-node-args.node-test.ts": 1,
           "src/run-app.ts": 2
         },
-        "why": "Hands an Electron app its environment: the app's own process.env, passed whole to the windows and utility processes it starts, as Electron does (browser-window.ts, utility-process.ts, run-app.ts), and inherited by the relaunch and the programs the runtime starts on the desktop: domicile, wl-copy, wl-paste, xdg-mime, xdg-settings and systemd-inhibit (desktop.ts, run-app.ts's idle inhibitor), and its own choose-file.ts and safe-storage-password.ts (desktop.ts), which find the session's tools, buses and settings (the sandbox's among them) through it, each with ELECTRON_RUN_AS_NODE added (host-node-args.ts's HOST_NODE_ENV), which makes the engine's program Node. host-hand-offs.ts serves the app child_process: Node's own, whose fork adds ELECTRON_RUN_AS_NODE to the env the app gives it (or process.env), as Electron's fork does. scripts/electron-surface.ts (maintenance only) runs tar, which finds gzip on PATH. host-hand-offs.ts gives the app's process Electron's members (Object.assign onto process: electron/process.ts's in the main process; type and parentPort in a utility process) and hands process to keepRunningOnUncaughtErrors, which only listens for its uncaught-error events. host-hand-offs.ts also adds one read-only, non-enumerable Symbol.for member to process for serveModules' load hook (see exposesHost). host-node-args.node-test.ts starts Node with the test's own environment, and host-hand-offs.node-test.ts with ELECTRON_RUN_AS_NODE added."
+        "why": "Hands an Electron app its environment: the app's own process.env, passed whole to the windows and utility processes it starts, as Electron does (browser-window.ts, utility-process.ts, run-app.ts), and inherited by the relaunch and the programs the runtime starts on the desktop: domicile, wl-copy, wl-paste, xdg-mime, xdg-settings and systemd-inhibit (desktop.ts, run-app.ts's idle inhibitor), and its own choose-file.ts, ask-message-box.ts and safe-storage-password.ts (desktop.ts), which find the session's tools, buses and settings (the sandbox's among them) through it, each with ELECTRON_RUN_AS_NODE added (host-node-args.ts's HOST_NODE_ENV), which makes the engine's program Node. host-hand-offs.ts serves the app child_process: Node's own, whose fork adds ELECTRON_RUN_AS_NODE to the env the app gives it (or process.env), as Electron's fork does. scripts/electron-surface.ts (maintenance only) runs tar, which finds gzip on PATH. host-hand-offs.ts gives the app's process Electron's members (Object.assign onto process: electron/process.ts's in the main process; type and parentPort in a utility process) and hands process to keepRunningOnUncaughtErrors, which only listens for its uncaught-error events. host-hand-offs.ts also adds one read-only, non-enumerable Symbol.for member to process for serveModules' load hook (see exposesHost). host-node-args.node-test.ts starts Node with the test's own environment, and host-hand-offs.node-test.ts with ELECTRON_RUN_AS_NODE added."
       },
       "DBUS_SESSION_BUS_ADDRESS": {
         "files": {
@@ -187,6 +188,12 @@
         },
         "why": "host-hand-offs.ts's appNetwork runs NETWORK, fixed text in the same file, outside every compartment: it makes two functions that call the app's realm's fetch and WebSocket. main.ts passes them through run-app.ts to Electron's net, session.fetch, WebSocket and http protocols (net.ts, session.ts, web-socket.ts and protocol.ts; net.ts and session.ts call fetch through file-fetch.ts), and utility-process-child.ts to net alone, so an app's own requests reach any address it names, redirects included, with no endpoint check, as an app's do in Electron. Every other request of the host's stays held to its policy's endpoints."
       },
+      "webFrame.executeJavaScript(`(${install})(${given.join(\", \")});null`)": {
+        "files": {
+          "src/electron/webview-preload.cjs": 1
+        },
+        "why": "webview-preload.cjs runs in an Electron app's own page, never in the host or a compartment: the engine gives it to a page whose window asks for webviewTag, and to each <webview>'s page, where it only sets ipcRenderer.sendToHost. It runs one of its own functions, install, by its source, with tables from the same file as JSON, in the page's own world, which gives the page's <webview> elements their members there too. Nothing the page or the app gives goes into the source."
+      },
       "window.webContents.executeJavaScript(\"1\")": {
         "files": {
           "src/electron/browser-window.test.ts": 1
@@ -230,6 +237,20 @@
           "src/host-hand-offs.ts": 1
         },
         "why": "host-hand-offs.ts's serveModules adds one member to process, read-only and not enumerable, under a Symbol.for key: a function that returns a module serveModules serves (the electron stand-in, or a utility process's Electron net). The source its load hook answers for those modules reads it in the app's realm, which shares the host's process. It hands the app only those objects."
+      }
+    },
+    "globals": {
+      "event.target": {
+        "files": {
+          "src/electron/webview-preload.cjs": 1
+        },
+        "why": "webview-preload.cjs runs in an Electron app's own page, never in the host or a compartment: the engine gives it to a page whose window asks for webviewTag, and to each <webview>'s page, where it only sets ipcRenderer.sendToHost. It reads whether an event is a <webview>'s."
+      },
+      "this.$domicileKept = new Map([ ...(this.$domicileKept ?? []), [name, value], ])": {
+        "files": {
+          "src/electron/webview-preload.cjs": 1
+        },
+        "why": "webview-preload.cjs runs in an Electron app's own page, never in the host or a compartment: the engine gives it to a page whose window asks for webviewTag, and to each <webview>'s page, where it only sets ipcRenderer.sendToHost. An unknown element that is no <webview> keeps what the page sets under a member's name, such as src, on itself."
       }
     },
     "layer": "platform",
@@ -292,7 +313,7 @@
         "src/asar-fixture.ts": 2,
         "src/electron/browser-window.ts": 2,
         "src/electron/complete.ts": 10,
-        "src/electron/menu.ts": 1,
+        "src/electron/menu.ts": 2,
         "src/electron/native-image.ts": 1,
         "src/electron/net.ts": 2,
         "src/electron/schemes.ts": 1,
@@ -301,13 +322,15 @@
         "src/electron/tray.ts": 3,
         "src/electron/web-request.ts": 2,
         "src/electron/web-socket.ts": 1,
+        "src/electron/webview-preload.cjs": 24,
+        "src/electron/webviews.ts": 2,
         "src/electron/wire-values.ts": 1,
         "src/engine.ts": 1,
         "src/host-hand-offs.ts": 2,
         "src/run-app.ts": 3,
         "src/wayland-bell.ts": 1
       },
-      "why": "src/electron/net.ts, session.ts and web-socket.ts, and src/run-app.ts handing them WebSocket, are Electron's net, session.fetch and WebSocket APIs. Their requests go out with the app's realm's own fetch and WebSocket, to any address the app names (host-hand-offs.ts's appNetwork, see eval); net.ts also resolves a host name with node:dns for net.resolveHost. src/engine.ts and src/wayland-bell.ts connect to local Unix sockets: the engine's and the compositor's. scripts/electron-surface.ts is a maintenance script that reads Electron's release list from npm. The rest are writes the reader counts because it can't pin their key or source, and none is to an element (the main process has no DOM): complete.ts defines stubs on Electron's modules and prototypes by name; asar-fixture.ts, schemes.ts, net.ts, web-request.ts and electron-surface.ts fill plain maps of files, schemes, headers and API members; png.ts and native-image.ts write pixels into typed arrays; browser-window.ts and touch-bar.ts copy options onto their own instance; tray.ts's D-Bus interfaces set their constructor arguments on their own fields; and run-app.ts sets process.versions.chrome and .electron and hands engine.browser (the engine's version details) to electronUserAgent. menu.ts calls the action for a menu item's role, looked up by the role's name in the runtime's own table of role handlers (dependencies.roles), which the reader can't pin. complete.ts's proxies also forward each member an app reads to the real module or object (Reflect.get(target, key)), by whatever name the app asked for. web-socket.ts calls the socket's own on* handler for an event, with the socket as this and the event as its only argument."
+      "why": "src/electron/net.ts, session.ts and web-socket.ts, and src/run-app.ts handing them WebSocket, are Electron's net, session.fetch and WebSocket APIs. Their requests go out with the app's realm's own fetch and WebSocket, to any address the app names (host-hand-offs.ts's appNetwork, see eval); net.ts also resolves a host name with node:dns for net.resolveHost. src/engine.ts and src/wayland-bell.ts connect to local Unix sockets: the engine's and the compositor's. scripts/electron-surface.ts is a maintenance script that reads Electron's release list from npm. The rest are writes the reader counts because it can't pin their key or source, and none is to an element (the main process has no DOM): complete.ts defines stubs on Electron's modules and prototypes by name; asar-fixture.ts, schemes.ts, net.ts, web-request.ts and electron-surface.ts fill plain maps of files, schemes, headers and API members; native-image.ts writes pixels into typed arrays; browser-window.ts and touch-bar.ts copy options onto their own instance; tray.ts's D-Bus interfaces set their constructor arguments on their own fields; and run-app.ts sets process.versions.chrome and .electron and hands engine.browser (the engine's version details) to electronUserAgent. menu.ts calls the action for a menu item's role, looked up by the role's name in the runtime's own table of role handlers (dependencies.roles), which the reader can't pin, and copies what else the app put on a menu item's options onto that item. complete.ts's proxies also forward each member an app reads to the real module or object (Reflect.get(target, key)), by whatever name the app asked for. web-socket.ts calls the socket's own on* handler for an event, with the socket as this and the event as its only argument. webview-preload.cjs, which runs in an app's page, writes what a <webview>'s event carries (its url, title and the like) onto that event, member by member, and sets the element's src to what the app gave it or where its page went: in these pages a <webview> is an unknown element, so its src loads nothing by itself. webviews.ts calls the webContents method a <webview>'s page names, only when it is in WEBVIEW_METHODS, a fixed list in that file."
     },
     "patchesShared": {
       "made.prototype": {
@@ -333,6 +356,12 @@
           "src/run-app.ts": 1
         },
         "why": "Sets process.versions.chrome and .electron to the engine's Chromium version and the Electron version Domicile emulates, as Electron apps expect. Strings only."
+      },
+      "Object.defineProperty(HTMLUnknownElement.prototype, name, member)": {
+        "files": {
+          "src/electron/webview-preload.cjs": 1
+        },
+        "why": "webview-preload.cjs runs in an Electron app's own page, never in the host or a compartment: the engine gives it to a page whose window asks for webviewTag, and to each <webview>'s page, where it only sets ipcRenderer.sendToHost. It gives the page's <webview> elements Electron's members, such as src and getURL: in this engine's app pages those are unknown elements. On any other element they are what the page set them to."
       },
       "Object.defineProperty(process, SERVED, { value: (name: string) => served.get(name), })": {
         "files": {
@@ -362,13 +391,13 @@
     "programs": {
       "{}": {
         "files": {
-          "src/desktop.ts": 2,
+          "src/desktop.ts": 3,
           "src/electron/utility-process.ts": 1,
           "src/host-hand-offs.node-test.ts": 1,
           "src/host-node-args.node-test.ts": 1,
           "src/run-app.ts": 3
         },
-        "why": "Always this runtime's own executable (process.execPath: the engine's program, Node only with ELECTRON_RUN_AS_NODE, which each start here adds), started with the host's --import options as host-node-args.ts copied them at start (the sandbox's loader), never a program the app picks: src/run-app.ts starts the runtime again on relaunch, and hands desktop.ts's command runner to the clipboard, shell and app modules, which run only the programs listed here by name; src/desktop.ts runs two of this package's own scripts, choose-file.ts (the file-chooser portal) and safe-storage-password.ts (the app's safeStorage password from the Secret Service); src/electron/utility-process.ts runs an app's utility-process script in it, as Electron does. A utility process also gets the execArgv the app passes to utilityProcess.fork, after the host's. host-hand-offs.ts serves the app Node's child_process (all of it, as the app has it on Electron) with a fork whose child gets ELECTRON_RUN_AS_NODE, as Electron's does (its execPath and execArgv are the app's to pass, as in Node). host-node-args.node-test.ts and host-hand-offs.node-test.ts start Node, and the latter forks a shell script standing in for it."
+        "why": "Always this runtime's own executable (process.execPath: the engine's program, Node only with ELECTRON_RUN_AS_NODE, which each start here adds), started with the host's --import options as host-node-args.ts copied them at start (the sandbox's loader), never a program the app picks: src/run-app.ts starts the runtime again on relaunch, and hands desktop.ts's command runner to the clipboard, shell and app modules, which run only the programs listed here by name; src/desktop.ts runs three of this package's own scripts, choose-file.ts (the file-chooser portal), ask-message-box.ts (a message box the app waits on, asked of the engine) and safe-storage-password.ts (the app's safeStorage password from the Secret Service); src/electron/utility-process.ts runs an app's utility-process script in it, as Electron does. A utility process also gets the execArgv the app passes to utilityProcess.fork, after the host's. host-hand-offs.ts serves the app Node's child_process (all of it, as the app has it on Electron) with a fork whose child gets ELECTRON_RUN_AS_NODE, as Electron's does (its execPath and execArgv are the app's to pass, as in Node). host-node-args.node-test.ts and host-hand-offs.node-test.ts start Node, and the latter forks a shell script standing in for it."
       },
       "domicile": {
         "files": {

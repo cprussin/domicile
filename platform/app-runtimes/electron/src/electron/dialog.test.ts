@@ -14,10 +14,16 @@ const setUp = (answer: ChooserAnswer) => {
   const asked: [ChooserMethod, string, ChooserOptions][] = [];
   const printed: string[] = [];
   const boxes: [unknown, MessageBoxOptions][] = [];
+  const blocking: MessageBoxOptions[] = [];
+  let isReady = false;
   const dialog = createDialog({
     askMessageBox: (window, options) => {
       boxes.push([window, options]);
       return Promise.resolve({ checkboxChecked: true, response: 1 });
+    },
+    askMessageBoxSync: (options) => {
+      blocking.push(options);
+      return { checkboxChecked: false, response: 1 };
     },
     choose: (...call) => {
       asked.push(call);
@@ -28,9 +34,19 @@ const setUp = (answer: ChooserAnswer) => {
       return answer;
     },
     isDirectory,
+    isReady: () => isReady,
     printError: (text) => printed.push(text),
   });
-  return { asked, boxes, dialog, printed };
+  return {
+    asked,
+    blocking,
+    boxes,
+    dialog,
+    printed,
+    ready: () => {
+      isReady = true;
+    },
+  };
 };
 
 describe("openOptions", () => {
@@ -161,13 +177,6 @@ describe("dialog", () => {
     expect(dialog.showOpenDialogSync({})).toEqual(["/home/me/notes.txt"]);
   });
 
-  it("writes an error box out", () => {
-    const { dialog, printed } = setUp({ response: 1, uris: [] });
-
-    dialog.showErrorBox("Oops", "It broke");
-    expect(printed).toEqual(["Oops\nIt broke"]);
-  });
-
   it("asks a message box over the window named, or none", async () => {
     const { boxes, dialog } = setUp({ response: 1, uris: [] });
     const window = { id: 3 };
@@ -184,11 +193,27 @@ describe("dialog", () => {
     ]);
   });
 
-  it("refuses a message box it would have to block for, naming why", () => {
-    const { dialog } = setUp({ response: 1, uris: [] });
+  it("blocks for a message box, answering with the button pressed", () => {
+    const { blocking, dialog } = setUp({ response: 1, uris: [] });
 
-    expect(() => dialog.showMessageBoxSync({ message: "Hi" })).toThrow(
-      "use dialog.showMessageBox",
-    );
+    expect(dialog.showMessageBoxSync({ id: 3 }, { message: "Quit?" })).toBe(1);
+    expect(blocking).toEqual([{ message: "Quit?" }]);
+  });
+
+  it("shows an error box once the app is ready, and prints one always", () => {
+    const { blocking, dialog, printed, ready } = setUp({
+      response: 1,
+      uris: [],
+    });
+
+    dialog.showErrorBox("Oops", "Too early");
+    expect(blocking).toEqual([]);
+    ready();
+    dialog.showErrorBox("Oops", "It broke");
+
+    expect(blocking).toEqual([
+      { detail: "It broke", message: "Oops", type: "error" },
+    ]);
+    expect(printed).toEqual(["Oops\nToo early", "Oops\nIt broke"]);
   });
 });
