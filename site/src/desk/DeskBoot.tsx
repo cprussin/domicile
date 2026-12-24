@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { css } from "../../styled-system/css";
+import { BootSplash } from "./BootSplash";
 
 const Desk = dynamic(() => import("./Desk").then(({ Desk }) => Desk), {
   ssr: false,
@@ -24,11 +25,18 @@ export const DeskBoot = ({ chapters }: Props) => {
   const [shown, setShown] = useState(false);
   const here = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    setShown(
+    const roomy =
       window.matchMedia(ROOMY).matches &&
-        window.localStorage.getItem(PLAIN) === null &&
-        !new URLSearchParams(window.location.search).has("plain"),
-    );
+      window.localStorage.getItem(PLAIN) === null &&
+      !new URLSearchParams(window.location.search).has("plain");
+    setShown(roomy);
+    if (!roomy) {
+      // No desk: the splash goes at once.
+      document.documentElement.dataset.desk = "plain";
+    }
+  }, []);
+  const ready = useCallback(() => {
+    document.documentElement.dataset.desk = "ready";
   }, []);
   useEffect(() => {
     // The page under the desk is out of reach of the keyboard and screen
@@ -55,12 +63,22 @@ export const DeskBoot = ({ chapters }: Props) => {
   }, []);
   const enter = () => {
     window.localStorage.removeItem(PLAIN);
+    // The splash covers the windows opening.
+    delete document.documentElement.dataset.desk;
     setShown(true);
   };
   return (
+    // The splash sits beside the desk, out of the page made inert under it,
+    // so it takes the clicks made while the desk boots.
     <div ref={here}>
+      <BootSplash />
       {shown ? (
-        <Desk chapters={chapters} onFail={fail} onLeave={leave} />
+        <Desk
+          chapters={chapters}
+          onFail={fail}
+          onLeave={leave}
+          onReady={ready}
+        />
       ) : (
         <button className={enterStyles} onClick={enter} type="button">
           Boot the desktop
