@@ -78,6 +78,8 @@ export const virtualMonitor = (size?: {
 export const removeVirtualMonitor = () => command("virtual-monitor", "remove");
 /** Toggle the night light. */
 export const nightLight = () => command("night-light");
+/** Show a new person around, from the first step. */
+export const tour = () => command("tour");
 /** Take a screenshot, picking the area in a dialog. */
 export const screenshot = () => command("screenshot");
 /**

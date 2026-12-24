@@ -5,7 +5,7 @@
 //   `overview`, `layer`, `clipboard`, `search-clipboard`, `fill-login`, `screenshot`, `terminal`,
 //   `volume`, `mic`, `hints`,
 //   `brightness`, `browser`, `keymap`, `notifications`, `idle-inhibitor`,
-//   `night-light`, `address-bar`, `set-tree`, `virtual-monitor`, `dictation` and
+//   `night-light`, `tour`, `address-bar`, `set-tree`, `virtual-monitor`, `dictation` and
 //   `resize grow <direction>` are manganese's own.
 // - `exec <argv…>` runs the argv directly, not through `sh -c` as sway does.
 // - An unknown command is a config error, so it returns an `Err`, not a throw.
@@ -83,6 +83,8 @@ const COMMANDS: ReadonlyMap<string, Action> = new Map<string, Action>([
   ["idle-inhibitor", WindowAction.IdleInhibitorToggled()],
   // The brightness popover's switch; a toggle.
   ["night-light", WindowAction.NightLightToggled()],
+  // Manganese's: setup and Settings start it.
+  ["tour", WindowAction.TourStarted()],
   // Manganese's: the bar on the same page, with no reload.
   [
     "address-bar toggle",
@@ -317,6 +319,10 @@ export const COMMAND_HELP: readonly ShellCommandHelp[] = [
   },
   { description: "Toggle keeping the screens on.", usage: "idle-inhibitor" },
   { description: "Toggle the night light.", usage: "night-light" },
+  {
+    description: "Show a new person around, from the first step.",
+    usage: "tour",
+  },
   {
     description:
       "Lay the desk out as a tree `get-tree` printed. Prints the windows it names that aren't open.",

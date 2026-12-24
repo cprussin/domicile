@@ -1903,6 +1903,54 @@ describe("Shell", () => {
     });
   });
 
+  describe("the tour", () => {
+    const step = () =>
+      screen.queryByRole("region", { name: "Tour" })?.querySelector("h2")
+        ?.textContent;
+
+    it("goes on as the desk does what it teaches, and starts again", async () => {
+      await renderingShell([LEFT], undefined, {
+        keybindings: {
+          ...DEFAULT_KEYBINDINGS,
+          "Meta+y": KeyAction.SendShell(["tour"]),
+        },
+      });
+      expect(step()).toBeUndefined();
+      press("y");
+      expect(step()).toBe("Open anything");
+      clientAppears("one");
+      expect(step()).toBe("Now open a second one");
+      clientAppears("two");
+      expect(step()).toBe("Put them side by side");
+      press("b");
+      expect(step()).toBe("Hop between them");
+      press("Left");
+      expect(step()).toBe("Get a fresh desk");
+      press("2");
+      expect(step()).toBe("See all of it");
+      press("o");
+      expect(step()).toBe("See all of it");
+      press("o");
+      expect(step()).toBe("It's all yours");
+
+      press("y");
+      expect(step()).toBe("Open anything");
+      fireEvent.click(screen.getByRole("button", { name: "End the tour" }));
+      expect(step()).toBeUndefined();
+    });
+
+    it("leaves the lock screen alone", async () => {
+      await renderingShell([LEFT], undefined, {
+        keybindings: { "Meta+y": KeyAction.SendShell(["tour"]) },
+      });
+      press("y");
+      act(() => {
+        domicile.set({ session: { locked: true } });
+      });
+      expect(step()).toBeUndefined();
+    });
+  });
+
   describe("the labels to press from the keyboard", () => {
     const hints = () => [...document.querySelectorAll("[data-hint]")];
 
