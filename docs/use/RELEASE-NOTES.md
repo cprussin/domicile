@@ -146,7 +146,6 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Claude, Slack and other apps put the keyboard back where you were typing, and their shortcuts follow your keyboard layout, including Ctrl++ and Ctrl+Shift+7 on a German one.
 - Spelling suggestions, Cut, Copy and Paste, find, and zoom work.
 - Find next goes to the next match, instead of staying on the first.
-- Quitting an app closes its windows first, so an editor asks about unsaved files.
 - Downloads keep their file names, and sharing an app's window in a call shows its content.
 - Apps reconnect after suspend, and apps that start at login open their window reliably.
 - An app's open menu shows its new choice when the app switches between options, such as light and dark.
@@ -157,7 +156,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - VSCodium picks up your login shell's environment.
 - An app started from a terminal, such as `slack`, runs on the desktop's browser too, instead of as a second copy.
 - An app's Zoom In, Zoom Out, Developer Tools and About menu items work.
-- An app asked to stop, as when you log out, closes its windows first, so it saves your work.
+- Quitting an app, or logging out, closes its windows first, so it saves your work or asks about it.
 - Editors that ask before they close, such as draw.io, get their answer, so closing one no longer loses your work.
 - More apps open, such as Joplin, Teams for Linux, Zulip, Wire, Session, WebCord and Headlamp.
 - After a download from Claude, the next Save dialog opens in the folder you last saved to.
@@ -203,6 +202,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Shift, Ctrl and other modifiers you hold while switching to an app count there, and so does Caps Lock.
 - A window an agent's page opens works for the agent straight away, even on a workspace nobody is on. It used to have no size until you went there, so the agent couldn't click in it.
 - What you type right after a shortcut that switches windows goes to the new window.
+- Closing the last tiled window puts the keyboard in the floating window in front, instead of in none.
 
 #### Sharing and recording
 
@@ -251,12 +251,15 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The lock screen's passphrase field keeps focus, also after you close the lid, switch monitors or click a window as it locks.
 - A locked desktop that crashes comes back locked, and with your own wallpaper once you unlock.
 - If the system's login service fails or restarts, the desktop still locks before your computer sleeps.
+- Locking while you hold a mouse button lets go of it, so nothing is still being dragged when you unlock.
+- File pickers and other dialogs no longer stop until your next login if the screen locks just as an app, such as a video player, asks to keep it awake.
 - The screen still locks when `lock.pam_service` names a service this computer lacks. [Locking and sleep](LOCK-AND-IDLE.md)
 - Switching workspaces right after login sticks.
 - The overview opens without a hitch the first time, also with an empty bar.
 - `domicile send-shell` commands that name a window, such as `kill --window <id>`, work while the overview is open.
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
 - Settings keeps your changes on a desktop with no config file: the first one creates it. [Configure](CONFIGURE.md#the-settings-app)
+- Opening a file the launcher can't read, such as a mistyped path, says so instead of doing nothing.
 - The launcher finds files you just saved, and previews sites signed in to the row's profile.
 - Bar panels stay on their own screen and resize smoothly.
 - After you press something in the top bar, typing goes to your window again without clicking it first.
