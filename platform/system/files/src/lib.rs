@@ -9,6 +9,7 @@ pub mod free_name;
 pub mod listing;
 pub mod md5;
 pub mod mounts;
+pub mod office;
 pub mod removing;
 pub mod rename;
 pub mod search;

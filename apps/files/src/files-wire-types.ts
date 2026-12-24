@@ -106,6 +106,9 @@ export type Query = {
   endings: readonly string[];
   /** Only files of more bytes. */
   larger_than?: number | null | undefined;
-  /** Words that must each be in the name, or in the text of a text file. */
+  /**
+   * Words that must each be in the name, or in the words of a text file or
+   * Office document.
+   */
   text: string;
 };

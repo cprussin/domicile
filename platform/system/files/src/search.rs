@@ -1,5 +1,5 @@
 //! Searches a folder, and every folder in it, by name and by what is in
-//! text files.
+//! text files and Office documents.
 
 use std::collections::VecDeque;
 use std::fs::{self, File};
@@ -9,9 +9,10 @@ use std::path::{Path, PathBuf};
 use domicile_xdg::shared_mime_info::reads_as_text;
 
 use crate::listing::item;
+use crate::office::words_in;
 use crate::wire::{Hit, ItemKind, Query};
 
-/// How much of a file is searched.
+/// How much of a text file is searched.
 const SEARCHED: u64 = 4 * 1024 * 1024;
 
 /// The most characters a hit shows of its line.
@@ -116,20 +117,10 @@ fn has_ending(name: &str, endings: &[String]) -> bool {
         })
 }
 
-/// The first line of the text file at `path` with one of `words`, when every
-/// one is in it.
+/// The first line of the file at `path` with one of `words`, when every one
+/// is in it.
 fn line_with(path: &Path, words: &[&str]) -> Option<String> {
-    // Reading a file the kernel makes up can wait forever. It has no size.
-    if fs::metadata(path).ok()?.len() == 0 || !reads_as_text(path).ok()? {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    File::open(path)
-        .ok()?
-        .take(SEARCHED)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    let text = String::from_utf8_lossy(&bytes);
+    let text = text_of(path)?;
     let lowered = text.to_lowercase();
     if words.iter().all(|word| lowered.contains(word)) {
         text.lines().find_map(|line| {
@@ -139,6 +130,24 @@ fn line_with(path: &Path, words: &[&str]) -> Option<String> {
         })
     } else {
         None
+    }
+}
+
+/// The text in the text file or Office document at `path`.
+fn text_of(path: &Path) -> Option<String> {
+    // Reading a file the kernel makes up can wait forever. It has no size.
+    if fs::metadata(path).ok()?.len() == 0 {
+        None
+    } else if reads_as_text(path).ok()? {
+        let mut bytes = Vec::new();
+        File::open(path)
+            .ok()?
+            .take(SEARCHED)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    } else {
+        words_in(path)
     }
 }
 
@@ -156,10 +165,13 @@ fn cut(line: &str, at: usize) -> String {
 #[cfg(test)]
 mod tests {
     use std::fs::{create_dir_all, write};
+    use std::io::Write as _;
     use std::os::unix::fs::symlink;
     use std::time::{Duration, UNIX_EPOCH};
 
     use tempfile::{tempdir, TempDir};
+    use zip::write::SimpleFileOptions;
+    use zip::ZipWriter;
 
     use super::*;
 
@@ -233,6 +245,21 @@ mod tests {
         assert_eq!(
             hits(&folder, &words(" lease  RENT ")),
             vec![("lease.txt".into(), Some("The rent is due".into()))]
+        );
+    }
+
+    #[test]
+    fn the_words_in_an_office_document_are_searched() {
+        let folder = folder_with(&[("a.odt", "")]);
+        let mut zip = ZipWriter::new(File::create(folder.path().join("a.odt")).expect("a file"));
+        zip.start_file("content.xml", SimpleFileOptions::DEFAULT)
+            .expect("a part");
+        zip.write_all(b"<text:p>Tea</text:p><text:p>Good coffee</text:p>")
+            .expect("its XML");
+        zip.finish().expect("a zip");
+        assert_eq!(
+            hits(&folder, &words("tea coffee")),
+            vec![("a.odt".into(), Some("Tea".into()))]
         );
     }
 
