@@ -1,8 +1,8 @@
 //! The logic behind the `domicile` binary and the compositor's command line.
 //!
 //! - `domicile <shell>`: parse the command line ([`cli`]), resolve the shell
-//!   ([`shell_path`]), config ([`config_path`], [`config_shell`]), profile ([`profile_path`],
-//!   [`profile_claim`]), platform ([`platform`]) and components
+//!   ([`shell_path`]), config ([`config_path`], [`config_shell`],
+//!   [`last_config`]), profile ([`profile_path`], [`profile_claim`]), platform ([`platform`]) and components
 //!   ([`components`]), then start ([`spawn`]), order ([`supervise`]) and
 //!   restart ([`restart`], [`freeze`]) them. A slow first build of the shell
 //!   runs behind the [`splash`]. The engine loads each shell through
@@ -81,6 +81,7 @@ pub mod help;
 pub mod idle_inhibit;
 pub mod install_app;
 pub mod kept_lock;
+pub mod last_config;
 pub mod launcher_log;
 pub mod lending;
 pub mod listing;

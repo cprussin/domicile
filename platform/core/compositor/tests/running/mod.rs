@@ -122,7 +122,29 @@ impl Compositor {
 
     /// The same, started by a launcher that keeps the config through a crash.
     pub fn started_keeping_its_config(config: &str, kept_config: &std::path::Path) -> Compositor {
-        Compositor::started(Some(config), None, &[], true, None, None, Some(kept_config))
+        Compositor::started(
+            Some(config),
+            None,
+            &[],
+            true,
+            None,
+            None,
+            Some((kept_config, "no")),
+        )
+    }
+
+    /// The same, started by a launcher that says a mistake in the config on
+    /// the desk, so it may start on the defaults.
+    pub fn started_whatever_its_config(config: &str, kept_config: &std::path::Path) -> Compositor {
+        Compositor::started(
+            Some(config),
+            None,
+            &[],
+            true,
+            None,
+            None,
+            Some((kept_config, "yes")),
+        )
     }
 
     /// Kill the compositor, as a crash would.
@@ -140,7 +162,8 @@ impl Compositor {
         declared: bool,
         open_files: Option<libc::rlim_t>,
         kept_lock: Option<&mut KeptLock>,
-        kept_config: Option<&std::path::Path>,
+        // With whether the config may not load.
+        kept_config: Option<(&std::path::Path, &str)>,
     ) -> Compositor {
         let directory = tempfile::tempdir().expect("a runtime directory");
         let pam_confdir = directory.path().join("pam.d");
@@ -166,8 +189,9 @@ impl Compositor {
                 .args(["--lock-on-stdin", "yes"])
                 .stdin(kept_lock.lend().expect("the lock is lent"));
         }
-        if let Some(kept_config) = kept_config {
+        if let Some((kept_config, may_not_load)) = kept_config {
             command.arg("--kept-config").arg(kept_config);
+            command.args(["--config-may-not-load", may_not_load]);
         }
         let child = command
             .arg("--chrome-socket")

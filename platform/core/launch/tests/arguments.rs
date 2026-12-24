@@ -73,6 +73,30 @@ fn a_config_may_come_later_only_when_said() {
     ]));
 }
 
+/// A config that does not load is fatal unless the launcher can say so on the
+/// desk.
+#[test]
+fn a_config_may_not_load_only_when_said() {
+    let may = |said: &[&str]| {
+        arguments(
+            the_required_two()
+                .iter()
+                .chain(said)
+                .map(|argument| OsString::from(*argument)),
+        )
+        .expect("all of them are there")
+        .config_may_not_load
+    };
+
+    assert!(!may(&["--config", "/run/config.json"]));
+    assert!(may(&[
+        "--config",
+        "/run/config.json",
+        "--config-may-not-load",
+        "yes"
+    ]));
+}
+
 /// `--flag=value` and `--flag value` mean the same.
 #[test]
 fn a_value_may_be_joined_to_its_flag() {
