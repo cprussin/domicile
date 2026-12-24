@@ -244,7 +244,8 @@ To switch between layouts, list them in `keymaps` instead:
 ```
 
 - Each entry is a whole keymap with the same `xkb_*` fields and defaults. It
-  takes nothing from the fields beside `keymaps`, which must stay unset.
+  takes nothing from the `xkb_*` fields beside `keymaps`, which must stay
+  unset. `repeat` can be set beside it.
 - `name` is what the shell shows and selects. Each is unique, and none is
   `next`. A keyboard without `keymaps` is one keymap, named for its variant,
   or its layout when it has none.
