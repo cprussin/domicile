@@ -9,6 +9,9 @@
 // How long a page that starts by itself has to say so.
 const SETTLE_MS = 3000;
 
+// How often to ask whether the page has loaded.
+const POLL_MS = 100;
+
 export const HostShell = (_root, host) => {
   const parameters = new URLSearchParams(location.search);
   const src = parameters.get("src");
@@ -33,11 +36,13 @@ export const HostShell = (_root, host) => {
 
   const drawAndCrash = () => {
     const view = draw();
-    view.addEventListener("domicile-loading-change", () => {
+    // Polled: a page that loaded before the <webview> drew it sends no event.
+    const loaded = setInterval(() => {
       if (!view.loading && view.url === src) {
+        clearInterval(loaded);
         view.src = "chrome://crash";
       }
-    });
+    }, POLL_MS);
     view.addEventListener(
       "domicile-render-process-change",
       () => {
