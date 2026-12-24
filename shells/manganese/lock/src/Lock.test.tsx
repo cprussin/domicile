@@ -1,4 +1,4 @@
-import { describe, expect, it, jest, onTestFinished } from "bun:test";
+import { describe, expect, it, jest, onTestFinished, spyOn } from "bun:test";
 import {
   OnOneScreen,
   SCREEN,
@@ -87,6 +87,19 @@ describe("Lock", () => {
     expect(
       document.querySelector("img[data-lock-picture]")?.getAttribute("src"),
     ).toBe("blob:moon");
+  });
+
+  it("is gone only once faded, and there at once", () => {
+    // A `display` transition starts from its first value, `none`, and a field
+    // that is not drawn refuses the focus.
+    lock();
+
+    const fades = "display {durations.slowest} allow-discrete";
+    const sheet = screen.getByLabelText("Passphrase").closest("[role=dialog]");
+    expect(sheet?.className).toContain(
+      css({ "&[inert]": { transition: fades } }),
+    );
+    expect(sheet?.className).not.toContain(` ${css({ transition: fades })}`);
   });
 
   it("springs the clock and field up as the desk shuts, and back as it opens", () => {
@@ -468,6 +481,44 @@ describe("Lock", () => {
       await nextTask();
 
       expect(document.activeElement).toBe(field());
+    });
+
+    it("is taken when the desk locks in the middle of a focus change", async () => {
+      // The rest of that change moves the focus on, with no event.
+      const unseen = (event: Event) => {
+        event.stopImmediatePropagation();
+      };
+      window.addEventListener("focusin", unseen, true);
+      window.addEventListener("focusout", unseen, true);
+      onTestFinished(() => {
+        window.removeEventListener("focusin", unseen, true);
+        window.removeEventListener("focusout", unseen, true);
+      });
+      const { field } = lock();
+      field().blur();
+
+      await nextTask();
+
+      expect(document.activeElement).toBe(field());
+    });
+
+    it("is taken back when the active field is not focused", async () => {
+      // The engine ignores `focus()` on the active element, even when it is not
+      // focused.
+      const passphrase = lock().field();
+      await nextTask();
+      const drawnFocused = spyOn(passphrase, "matches").mockReturnValue(false);
+      let taken = 0;
+      passphrase.addEventListener("focus", () => {
+        drawnFocused.mockRestore();
+        taken += 1;
+      });
+
+      window.dispatchEvent(new Event("blur"));
+      await nextTask();
+
+      expect(taken).toBe(1);
+      expect(document.activeElement).toBe(passphrase);
     });
 
     it("comes back to the field when a panel the bar opened closes", async () => {

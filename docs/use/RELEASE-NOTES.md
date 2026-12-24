@@ -238,7 +238,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A full disk no longer empties your config, or makes the desktop forget the agents and apps you allowed.
 - The Wi-Fi panel keeps the password you're typing when the network changes, and joins WPA3-only networks.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
-- The lock screen's passphrase field keeps focus, also after you close the lid or switch monitors.
+- The lock screen's passphrase field keeps focus, also after you close the lid, switch monitors or click a window as it locks.
 - A locked desktop that crashes comes back locked.
 - If the system's login service fails or restarts, the desktop still locks before your computer sleeps.
 - The screen still locks when `lock.pam_service` names a service this computer lacks. [Locking and sleep](LOCK-AND-IDLE.md)
