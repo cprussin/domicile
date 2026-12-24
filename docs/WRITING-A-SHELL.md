@@ -114,6 +114,29 @@ domicile dev ./my-desktop/src/shell.tsx
   ([DOMICILE-SCHEME.md](/docs/architecture/DOMICILE-SCHEME.md#dev-server)).
 - The Settings app shows no options for a shell served this way.
 
+### With no screen
+
+`OZONE=headless` runs the desktop with no display, GPU or login session, for
+tests and CI:
+
+```sh
+OZONE=headless domicile ./my-desktop/dist/shell.js
+```
+
+Drive it from another terminal of the same user:
+
+```sh
+domicile key Meta+Return
+domicile send-shell focus right
+domicile list-windows
+domicile screenshot ./desk.png
+```
+
+- With no session bus, start it under `dbus-run-session`. Otherwise it has no
+  portals, tray or notifications.
+- Monitors, sizes and scale: [CLI.md](CLI.md). How it works:
+  [A-HEADLESS-DESKTOP.md](/docs/architecture/A-HEADLESS-DESKTOP.md).
+
 ### DevTools
 
 `domicile devtools --window shell`, in a terminal inside the desktop, opens
@@ -198,8 +221,9 @@ export const Shell = (root, domicile) => {
 - A call the compositor answers returns a promise of a `Result`
   (`@cprussin/option-result`): `Ok` with the answer, or `Err` with a
   `SystemError`. Read it with `match({ Ok, Err })`, `map`, `unwrapOr(fallback)`
-  or `isOk()`; a refused call never throws. `files.search` rejects an older search with an `AbortError`
-  when a newer one starts.
+  or `isOk()`; a refused call never throws. To import `Ok` and `Err`, add the
+  package to your own `package.json`. `files.search` rejects an older search
+  with an `AbortError` when a newer one starts.
 - Only Domicile calls a shell, so there is no plain-browser case to check
   for. Develop against a real desktop.
 
@@ -1112,19 +1136,17 @@ export const options = defineOptions({
 { "shell_options": { "clock": { "format": "12h" }, "gaps": 4 } }
 ```
 
-Read them with `watchShellOptions`:
+Read them:
 
 <!-- tab: React -->
 
 ```tsx
-import type { OptionValues } from "@domicile-desktop/sdk/options";
-import { watchShellOptions } from "@domicile-desktop/sdk/options";
+import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
+import { useShellOptions } from "@domicile-desktop/sdk-react/use-shell-options";
 
-const useOptions = () => {
-  const domicile = useDomicile();
-  const [values, setValues] = useState<OptionValues<typeof options>>();
-  useEffect(() => watchShellOptions(domicile, options, setValues), [domicile]);
-  return values; // undefined until the first read, in the effect
+const Windows = () => {
+  const { gaps } = useShellOptions(useDomicile(), options); // rerenders on each change
+  return <main style={{ gap: gaps }}>{/* … */}</main>;
 };
 ```
 
@@ -1155,10 +1177,8 @@ watchShellOptions(domicile, options, (values) => {
   (`@domicile-desktop/sdk-vite`). A shell with no
   `options` export has no options.
 - `watchShellOptions(domicile, options, listener)` calls `listener` with the
-  values now and on every change. A change needs no rebuild or reload.
-  With React, `useShellOptions(domicile, options)`
-  (`@domicile-desktop/sdk-react/use-shell-options`) is the values, rerendering on
-  each change.
+  values now and on every change, and `useShellOptions(domicile, options)` is
+  the values. A change needs no rebuild or reload.
 - An option the config leaves out takes its default. An unknown key or a bad
   value is dropped and logged, so the shell starts whatever the file says.
 - The Settings app refuses to write a value the declaration refuses. A config
