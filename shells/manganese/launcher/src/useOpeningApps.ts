@@ -1,6 +1,7 @@
 import { logger } from "@domicile-desktop/sdk/logger";
 import { useEffect, useRef, useState } from "react";
 
+import type { AppSearch } from "./app-search";
 import type { FoundApps } from "./found-apps";
 
 const log = logger("launcher");
@@ -13,11 +14,13 @@ const NOTHING: FoundApps = { apps: [], bookmarks: [] };
  * it opens.
  *
  * Read at startup and on every close, not on open, so rows don't shift in
- * after the panel appears. Reading on close picks up newly installed apps.
+ * after the panel appears. What is installed is reread on open too, so typing
+ * finds an app installed since the last close. Nothing is read while the
+ * desktop is locked, when it refuses.
  */
 export const useOpeningApps = (
-  opening: () => Promise<FoundApps>,
-  open: boolean,
+  { opening, reread }: Pick<AppSearch, "opening" | "reread">,
+  { locked, open }: { locked: boolean; open: boolean },
 ): FoundApps => {
   const [found, setFound] = useState<FoundApps>(NOTHING);
   // Request counter, so an older answer never replaces a newer one. Not an
@@ -26,7 +29,7 @@ export const useOpeningApps = (
   const latest = useRef(0);
 
   useEffect(() => {
-    if (!open) {
+    if (!(open || locked)) {
       latest.current += 1;
       const ask = latest.current;
       opening()
@@ -39,7 +42,15 @@ export const useOpeningApps = (
           log.error("Could not read the installed applications", error);
         });
     }
-  }, [opening, open]);
+  }, [opening, open, locked]);
+
+  useEffect(() => {
+    if (open && !locked) {
+      reread().catch((error: unknown) => {
+        log.error("Could not reread the installed applications", error);
+      });
+    }
+  }, [reread, open, locked]);
 
   return found;
 };
