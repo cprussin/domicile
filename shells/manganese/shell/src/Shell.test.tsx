@@ -3465,7 +3465,7 @@ describe("Shell", () => {
         await settled();
       });
 
-      expect(screen.getByRole("status")).toHaveTextContent(
+      expect(screen.getByRole("status", { name: "" })).toHaveTextContent(
         "KeymapusEnglish (US)",
       );
     });
@@ -3481,7 +3481,7 @@ describe("Shell", () => {
 
       domicile.press("XF86MonBrightnessUp");
 
-      expect(await screen.findByRole("status")).toHaveTextContent(
+      expect(await screen.findByRole("status", { name: "" })).toHaveTextContent(
         "Brightness65%",
       );
     });
@@ -3517,7 +3517,9 @@ describe("Shell", () => {
         domicile.fake.press("Meta+m");
         await settled();
       });
-      expect(screen.getByText("Listening")).toBeInTheDocument();
+      expect(
+        screen.getByRole("region", { name: "Dictation" }),
+      ).toHaveTextContent("Listening");
       expect(did).toEqual([]);
 
       await act(async () => {

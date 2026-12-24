@@ -434,6 +434,7 @@ const Query = ({
             id={listId}
             items={choices}
             keyOf={keyOf}
+            label="Results"
             onChoose={(choice) => {
               choose(choice, false);
             }}

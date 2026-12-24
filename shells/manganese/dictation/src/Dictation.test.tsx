@@ -65,6 +65,18 @@ describe(Dictation, () => {
     expect(asked).toEqual(["cancel"]);
   });
 
+  it("tells a screen reader what it is doing, from a place there before", () => {
+    const { enter } = drawn(DictationState.Idle());
+    const said = screen.getByRole("status");
+    expect(said).toBeEmptyDOMElement();
+    enter(DictationState.Listening(Date.now(), []));
+    expect(said).toHaveTextContent("Listening");
+    enter(DictationState.Kept("Hi there.", KeptBecause.NoWindow));
+    expect(said).toHaveTextContent("Not typed: no window is open to type in");
+    enter(DictationState.Idle());
+    expect(said).toBeEmptyDOMElement();
+  });
+
   it("leaves the keyboard where it is when it is pressed", async () => {
     render(<input aria-label="Message" />);
     const message = screen.getByRole("textbox");

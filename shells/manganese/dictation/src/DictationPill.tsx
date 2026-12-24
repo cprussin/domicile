@@ -6,6 +6,7 @@ import { css } from "../styled-system/css";
 import { hstack } from "../styled-system/patterns";
 import type { DictationState } from "./state";
 import { DictationStateKind, LEVELS_KEPT } from "./state";
+import { titleOf } from "./title-of";
 
 type Props = {
   state: Extract<
@@ -30,9 +31,7 @@ export const DictationPill = ({ onCancel, state }: Props) => {
       >
         <MicrophoneIcon size={20} weight="fill" />
       </span>
-      <output className={stateStyles}>
-        {listening ? "Listening" : "Writing"}
-      </output>
+      <span className={stateStyles}>{titleOf(state)}</span>
       {listening ? (
         <>
           <Levels levels={state.levels} />
