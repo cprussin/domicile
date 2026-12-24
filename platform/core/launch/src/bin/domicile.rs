@@ -33,6 +33,7 @@ use domicile_control::socket::{
     NotInADesktop, PATIENCE as ANSWER_WITHIN, VARIABLE,
 };
 use domicile_control::{ExportTo, Request, Response, SettingsFiles, EXPORT_WITHIN};
+use domicile_host::open_files;
 use domicile_launch::agent_lending::{admit, forward_actions, DECIDING_WITHIN, STOPPED};
 use domicile_launch::app_entry::{app_entry, AppEntry};
 use domicile_launch::build_progress::{bar, heard, Heard as BuilderHeard, Step};
@@ -1665,6 +1666,8 @@ fn milliseconds_now() -> u64 {
 
 /// Serves agents on `listener`, which they reach at `base`.
 fn agents_served_at(listener: std::net::TcpListener, base: String) -> Result<ExitCode, String> {
+    // An agent's connection through the relay is about ten files.
+    open_files::raise().map_err(|why| format!("mcp: could not open more files: {why}"))?;
     let binary = myself()?;
     let web = mcp::Web {
         listener,
@@ -1683,6 +1686,7 @@ fn agents_served_at(listener: std::net::TcpListener, base: String) -> Result<Exi
         random: Box::new(mcp::web::secret),
         sweep_every: std::time::Duration::from_secs(60),
         let_go_after: mcp::LET_GO_AFTER,
+        limits: mcp::Limits::default(),
         debug: Box::new(|said: &str| {
             domicile_log::desk::say(
                 domicile_protocol::Subsystem::Agents,
@@ -1697,7 +1701,8 @@ fn agents_served_at(listener: std::net::TcpListener, base: String) -> Result<Exi
         let admitting = binary.clone();
         mcp::Agent::new(
             move |args: &[String]| {
-                let output = Command::new(&binary).args(args).output()?;
+                let output =
+                    open_files::as_started_with(Command::new(&binary).args(args)).output()?;
                 Ok(mcp::Ran {
                     success: output.status.success(),
                     stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -1819,6 +1824,7 @@ fn let_in(
     socket: Option<&Path>,
 ) -> Result<mcp::Grant, mcp::NotLetIn> {
     let mut command = Command::new(binary);
+    open_files::as_started_with(&mut command);
     if let Some(socket) = socket {
         command.env(VARIABLE, socket);
     }
