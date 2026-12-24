@@ -158,9 +158,12 @@ overrides:
       - gstreamer1.0-plugins-ugly
       - gstreamer1.0-libav
       - gstreamer1.0-pipewire
-      # Scanning, and the driver for network scanners.
+      # Scanning: the drivers, the one for network scanners, what reads the
+      # text on pages and what draws the pages of an added PDF.
       - libsane1
       - sane-airscan
+      - tesseract-ocr
+      - poppler-utils
     # AppArmor 4 {
     scripts:
       postinstall: "@distro@/postinstall-deb.sh"
@@ -222,9 +225,12 @@ overrides:
       - gstreamer1-plugins-bad-free
       - gstreamer1-plugin-libav
       - pipewire-gstreamer
-      # Scanning, and the driver for network scanners.
+      # Scanning: the drivers, the one for network scanners, what reads the
+      # text on pages and what draws the pages of an added PDF.
       - libsane.so.1()(64bit)
       - sane-airscan
+      - tesseract
+      - poppler-utils
 
   # nfpm writes no `optdepend`; `distro/arch-optdepends.sh` adds the list in
   # `distro/arch-optdepends`.

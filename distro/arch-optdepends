@@ -17,3 +17,6 @@ gst-plugins-ugly: Miracast casts without a hardware H.264 encoder
 gst-libav: sound in Miracast casts
 sane: scanning
 sane-airscan: scanning with network scanners
+tesseract: searchable text in scanned documents
+tesseract-data-eng: reads English in scanned documents
+poppler: adding PDFs to a scan

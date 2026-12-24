@@ -48,6 +48,21 @@ pub enum ScannerRequest {
     /// Finds the pages and photos in the PNG at `from`, a scan of the glass
     /// at `dpi`.
     FindThings { from: PathBuf, dpi: f64 },
+    /// Adds the pages of a picture or PDF the user has.
+    Add { path: PathBuf },
+    /// Makes a page of blank paper, `width` by `height` pixels.
+    Blank { width: u32, height: u32, dpi: f64 },
+    /// Makes a page ready for the files `making` asks for, so that saving it
+    /// is quick and its size is known.
+    Prepare { page: PageToSave, making: Making },
+    /// Deletes pages and files made days ago, but for the pages in `keep`.
+    Tidy { keep: Vec<PathBuf> },
+    /// Makes files of pages.
+    Save {
+        files: Vec<FileToSave>,
+        making: Making,
+        clash: Clash,
+    },
 }
 
 /// The reply to one request.
@@ -79,6 +94,28 @@ pub enum ScannerReply {
     /// it from the lid.
     Things {
         areas: Vec<Area>,
+    },
+    /// The file's pages, in order, or the blank one.
+    Added {
+        pages: Vec<AddedPage>,
+    },
+    Prepared {
+        /// What the page adds to its file.
+        bytes: u64,
+        /// What it would add as most scanner programs save it: a picture
+        /// alone, hardly shrunk.
+        plain_bytes: u64,
+        text: TextRead,
+        first_line: Option<String>,
+    },
+    /// The files, in the order asked for, under the names they got.
+    Saved {
+        files: Vec<SavedFile>,
+    },
+    /// Files are there already, and the app asked to hear of it. Nothing was
+    /// saved.
+    NameTaken {
+        paths: Vec<PathBuf>,
     },
     /// Done, with nothing to say.
     Done,
@@ -263,6 +300,146 @@ impl Default for Recipe {
     }
 }
 
+/// A page from a file the user has, or a blank one.
+#[derive(Clone, Debug, JsonSchema, PartialEq, Serialize)]
+pub struct AddedPage {
+    pub page: Page,
+    /// The dots an inch it is on paper.
+    pub dpi: f64,
+}
+
+/// A page to put in a file.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq)]
+pub struct PageToSave {
+    pub path: PathBuf,
+    pub dpi: f64,
+    pub turns: Turns,
+}
+
+/// One file to make.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq)]
+pub struct FileToSave {
+    /// Where to save it. Only a name makes a file to hand to another app, in
+    /// a folder the service keeps.
+    pub path: PathBuf,
+    /// One, for a format that holds no more.
+    pub pages: Vec<PageToSave>,
+}
+
+/// How files are made.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq)]
+pub struct Making {
+    pub format: Format,
+    /// From 1 to 100, for pictures that lose detail to be smaller.
+    pub quality: u8,
+    pub shrink: Shrink,
+    pub compression: Compression,
+    /// The language to read the text in, by Tesseract's name, or none to
+    /// leave it unread.
+    pub language: Option<String>,
+    /// Keeps 16 bits a sample, in a format that can.
+    pub deep: bool,
+    pub color_space: ColorSpace,
+    /// Whether the file says what its colors mean.
+    pub embed_profile: bool,
+    /// Makes a PDF that programs far in the future can open: PDF/A.
+    pub archive: bool,
+    pub paper: Paper,
+    /// The file's own name, if empty.
+    pub title: String,
+    pub author: String,
+    /// What a PDF asks for before it opens. Empty for nothing.
+    pub password: String,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Format {
+    Pdf,
+    Jpeg,
+    Png,
+    Tiff,
+    Webp,
+    Pnm,
+    Postscript,
+    Text,
+}
+
+/// How far pages are shrunk.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Shrink {
+    /// Text at full detail over a softer background.
+    Balanced,
+    /// As `Balanced`, with a background softer still.
+    Smallest,
+    /// Every pixel as scanned.
+    Lossless,
+    /// Hardly at all.
+    Off,
+}
+
+/// How pixels are packed where nothing is lost.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Compression {
+    /// What makes the smallest file.
+    Automatic,
+    None,
+    Zip,
+    Lzw,
+    Jbig2,
+    Fax,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorSpace {
+    Srgb,
+    AdobeRgb,
+    DisplayP3,
+}
+
+/// The size of a PDF's pages.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Paper {
+    /// Each page's own.
+    Scan,
+    Letter,
+    A4,
+}
+
+/// What to do about a file that is there already.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Clash {
+    /// Saves under the name with a number after it.
+    Number,
+    /// Saves nothing and answers [`ScannerReply::NameTaken`].
+    Ask,
+    Replace,
+}
+
+/// A file made.
+#[derive(Clone, Debug, JsonSchema, PartialEq, Serialize)]
+pub struct SavedFile {
+    pub path: PathBuf,
+    pub bytes: u64,
+}
+
+/// What came of reading a page's text.
+#[derive(Clone, Copy, Debug, JsonSchema, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextRead {
+    NotAsked,
+    Read,
+    /// Tesseract is not installed.
+    NoReader,
+    /// Tesseract has no data for the language.
+    NoLanguage,
+}
+
 /// A box on a page, in shares of its width and height, turned about the
 /// box's middle.
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize)]
@@ -276,7 +453,7 @@ pub struct Area {
 }
 
 /// Quarter turns clockwise.
-#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, JsonSchema, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Turns {
     None,
@@ -375,6 +552,10 @@ pub enum Trouble {
     Unreachable,
     /// The scanner refuses the option's value, or a scan as set.
     Unsupported,
+    /// The disk has no room for the files.
+    DiskFull,
+    /// This user may not save in the folder.
+    FolderClosed,
     /// Anything else.
     Other,
 }

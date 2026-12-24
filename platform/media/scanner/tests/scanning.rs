@@ -1,8 +1,9 @@
 //! Runs `domicile-scanner` against SANE's own fake scanner, the `test`
 //! driver, which has an option of every kind and a feeder of ten pages.
 
-use std::fs::File;
+use std::fs::{File, Permissions};
 use std::io::BufReader;
+use std::os::unix::fs::PermissionsExt as _;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use domicile_control::framed_json::{read_message, write_message};
@@ -328,6 +329,98 @@ fn a_scanned_page_is_made_to_a_recipe() {
 }
 
 #[test]
+fn pages_are_saved_with_their_text() {
+    let mut app = App::start();
+    app.open();
+    let (scanned, _) = app.scan();
+    let page = json!({"path": scanned["page"]["path"], "dpi": 50.0, "turns": "none"});
+    let bill = app.folder.path().join("bill.pdf");
+    let save = json!({
+        "type": "save",
+        "files": [{"path": bill, "pages": [page, page]}],
+        "making": making("eng"),
+        "clash": "ask",
+    });
+
+    // This computer has no Tesseract, then no French.
+    let prepare = |language| json!({"type": "prepare", "page": page, "making": making(language)});
+    let unread = app.ask(prepare("eng"));
+    assert_eq!(unread["text"], "no_reader", "{unread}");
+    app.install_tesseract();
+    assert_eq!(app.ask(prepare("fra"))["text"], "no_language");
+    let read = app.ask(prepare("eng"));
+    assert_eq!(read["text"], "read");
+    assert_eq!(read["first_line"], "Gas bill");
+    assert!(read["bytes"].as_u64() > Some(0));
+
+    let saved = app.ask(save.clone());
+    assert_eq!(saved["type"], "saved", "{saved}");
+    let pdf = std::fs::read(&bill).expect("it was saved");
+    assert!(pdf.starts_with(b"%PDF-1.7"));
+    assert_eq!(saved["files"][0]["bytes"], pdf.len());
+
+    let taken = app.ask(save.clone());
+    assert_eq!(taken["type"], "name_taken");
+    assert_eq!(taken["paths"], json!([bill]));
+
+    // Only a name: the file is on its way to another app.
+    let mut sent = save.clone();
+    sent["files"][0]["path"] = json!("bill.pdf");
+    let sent = app.ask(sent);
+    let path = app.folder.path().join("domicile/scanner/sent/bill.pdf");
+    assert_eq!(sent["files"][0]["path"], json!(path));
+    assert!(path.exists());
+
+    let mut nowhere = save;
+    nowhere["files"][0]["path"] = json!("/nowhere/bill.pdf");
+    assert_eq!(app.ask(nowhere)["type"], "refused");
+}
+
+#[test]
+fn files_and_blank_paper_are_added_as_pages() {
+    let mut app = App::start();
+    app.open();
+    let (scanned, _) = app.scan();
+    let page = json!({"path": scanned["page"]["path"], "dpi": 50.0, "turns": "none"});
+    let blank = app.ask(json!({"type": "blank", "width": 60, "height": 40, "dpi": 150.0}));
+    assert_eq!(blank["type"], "added", "{blank}");
+    let blank = &blank["pages"][0];
+    assert_eq!(
+        (&blank["page"]["width"], &blank["dpi"]),
+        (&json!(60), &json!(150.0))
+    );
+    let blank = json!({"path": blank["page"]["path"], "dpi": 150.0, "turns": "none"});
+
+    // Two pages saved, one gray and one black and white, come back.
+    let file = app.folder.path().join("two.tiff");
+    let mut making = making("eng");
+    making["format"] = json!("tiff");
+    making["language"] = Value::Null;
+    let saved = app.ask(json!({
+        "type": "save",
+        "files": [{"path": file, "pages": [page, blank]}],
+        "making": making,
+        "clash": "ask",
+    }));
+    assert_eq!(saved["type"], "saved", "{saved}");
+    let added = app.ask(json!({"type": "add", "path": file}));
+    assert_eq!(added["pages"].as_array().map(Vec::len), Some(2), "{added}");
+    assert_eq!(added["pages"][0]["page"]["width"], scanned["page"]["width"]);
+    assert_eq!(added["pages"][1]["page"]["width"], 60);
+    assert_eq!(added["pages"][1]["dpi"], 150.0);
+
+    // Nothing here reads PDFs.
+    let pdf = app.folder.path().join("a.pdf");
+    std::fs::write(&pdf, "%PDF-1.7").expect("the folder takes a file");
+    let refused = app.ask(json!({"type": "add", "path": pdf}));
+    assert_eq!(refused["why"], "pdftoppm, from Poppler, is not installed");
+    assert_eq!(
+        app.ask(json!({"type": "add", "path": "/nowhere"}))["type"],
+        "refused"
+    );
+}
+
+#[test]
 fn a_page_is_kept_until_the_app_removes_it() {
     let mut app = App::start();
     app.open();
@@ -383,6 +476,8 @@ impl App {
         let mut service = Command::new(env!("CARGO_BIN_EXE_domicile-scanner"))
             .env("SANE_CONFIG_DIR", folder.path())
             .env("XDG_STATE_HOME", folder.path())
+            // Where nothing is, until a test puts it there.
+            .env("PATH", folder.path().join("programs"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -396,9 +491,30 @@ impl App {
         }
     }
 
+    /// Puts a stand-in for Tesseract on the service's path. It knows one
+    /// language, and reads the same on every page.
+    fn install_tesseract(&self) {
+        let programs = self.folder.path().join("programs");
+        std::fs::create_dir(&programs).expect("the folder takes another");
+        let script = "#!/bin/sh
+if [ \"$4\" != eng ]; then
+  echo \"Failed loading language '$4'\" >&2
+  exit 1
+fi
+while read -r _; do :; done
+printf 'level\\n4\\t1\\t1\\t1\\t1\\t0\\t5\\t5\\t60\\t10\\t-1\\t\\n'
+printf '5\\t1\\t1\\t1\\t1\\t1\\t5\\t5\\t25\\t10\\t96\\tGas\\n'
+printf '5\\t1\\t1\\t1\\t1\\t2\\t35\\t5\\t30\\t10\\t95\\tbill\\n'
+";
+        let program = programs.join("tesseract");
+        std::fs::write(&program, script).expect("the folder takes a file");
+        std::fs::set_permissions(&program, Permissions::from_mode(0o755))
+            .expect("it is this test's");
+    }
+
     /// How many pages are kept.
     fn pages(&self) -> usize {
-        std::fs::read_dir(self.folder.path().join("domicile/scanner"))
+        std::fs::read_dir(self.folder.path().join("domicile/scanner/pages"))
             .expect("the service made it")
             .count()
     }
@@ -475,6 +591,25 @@ impl Drop for App {
         let _ = self.service.kill();
         let _ = self.service.wait();
     }
+}
+
+/// How to make a PDF, with its text read in `language`.
+fn making(language: &str) -> Value {
+    json!({
+        "format": "pdf",
+        "quality": 80,
+        "shrink": "balanced",
+        "compression": "automatic",
+        "language": language,
+        "deep": false,
+        "color_space": "srgb",
+        "embed_profile": false,
+        "archive": false,
+        "paper": "scan",
+        "title": "",
+        "author": "",
+        "password": "",
+    })
 }
 
 fn options(reply: Value) -> Vec<Value> {
