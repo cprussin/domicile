@@ -105,6 +105,12 @@ pub fn domicile_state(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
     home(BaseDir::State, env).map(|state| state.join("domicile"))
 }
 
+/// The file that says setup opens at the next login: made at the first, and
+/// removed once the person finishes or skips it.
+pub fn setup_pending(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    domicile_state(env).map(|directory| directory.join("setup-pending"))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

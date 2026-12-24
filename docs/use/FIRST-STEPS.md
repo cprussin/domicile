@@ -1,6 +1,8 @@
 # First steps
 
-You logged in to Domicile with manganese. Here is how to get around.
+You logged in to Domicile with manganese. The first time, a short setup asks
+for your keyboard, your theme and when to lock. Skip it if you like, and run it
+again from Settings › Advanced. Here is how to get around.
 
 ![The manganese desktop](../media/manganese-hero.png)
 
@@ -20,7 +22,8 @@ You logged in to Domicile with manganese. Here is how to get around.
 ## Take the tour
 
 Six things to try, a minute in all, each with the keys to press. It goes on as
-you do each one. Start it from a terminal:
+you do each one. Setup starts it at the end. To start it again, use Settings ›
+Advanced, or a terminal:
 
 ```sh
 domicile send-shell tour

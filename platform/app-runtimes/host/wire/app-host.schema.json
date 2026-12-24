@@ -246,6 +246,22 @@
         {
           "type": "object",
           "properties": {
+            "offered": {
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "tour_offered"
+            }
+          },
+          "required": [
+            "type",
+            "offered"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
             "type": {
               "type": "string",
               "const": "site_permissions"
@@ -759,6 +775,57 @@
             "type": {
               "type": "string",
               "const": "read"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Setup was finished or skipped, so no login opens it again.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "finish_setup"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Fill the screen with the focused window, on a shell with a command for\nit.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "fill_screen"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "description": "Whether the running shell has a tour to take.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "tour_offered"
+            }
+          },
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "start_tour"
             }
           },
           "required": [

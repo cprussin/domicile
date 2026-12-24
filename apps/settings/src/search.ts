@@ -113,6 +113,11 @@ export const SETTINGS: readonly Setting[] = [
   },
   { page: PageId.Power, title: "Lock after", words: "idle password" },
   { page: PageId.Power, title: "PAM service", words: "password sign in" },
+  {
+    page: PageId.Advanced,
+    title: "Setup",
+    words: "run setup again first welcome tour start over",
+  },
   { page: PageId.Apps, title: "Open at startup", words: "autostart commands" },
   {
     page: PageId.Apps,
