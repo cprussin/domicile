@@ -1125,6 +1125,34 @@ describe("Shell", () => {
 
       expect(container.querySelector("[data-wallpaper]")).toBeInTheDocument();
     });
+
+    it("reads the picture an application set again once a locked desktop unlocks", async () => {
+      await renderCountedShell();
+      const reads = () =>
+        domicile.calls.filter(([call]) => call === "files.read");
+      domicile.fake.answer("files.read", () =>
+        Promise.resolve(
+          Err({ kind: SystemErrorKind.Locked, message: "locked" }),
+        ),
+      );
+
+      await act(async () => {
+        domicile.fake.set({
+          portals: {
+            wallpaper: { background: "/sky.png", lockscreen: undefined },
+          },
+          session: { locked: true },
+        });
+        await settled();
+      });
+      expect(reads()).toHaveLength(1);
+
+      await act(async () => {
+        domicile.fake.set({ session: { locked: false } });
+        await settled();
+      });
+      expect(reads()).toHaveLength(2);
+    });
   });
 
   describe("the top bar", () => {
@@ -5417,6 +5445,22 @@ describe("the launcher", () => {
     press("space");
 
     expect(reads()).toHaveLength(1);
+  });
+
+  it("reads the installed applications again on unlock, and not while locked", async () => {
+    await renderCountedShell();
+    const reads = () =>
+      domicile.calls.filter(([call]) => call === "apps.installed");
+
+    act(() => {
+      domicile.fake.set({ session: { locked: true } });
+    });
+    expect(reads()).toHaveLength(1);
+
+    act(() => {
+      domicile.fake.set({ session: { locked: false } });
+    });
+    expect(reads()).toHaveLength(2);
   });
 
   it("shows the files the host answered with", async () => {
