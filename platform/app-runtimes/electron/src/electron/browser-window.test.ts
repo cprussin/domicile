@@ -523,6 +523,47 @@ describe(createBrowserWindow, () => {
     ]);
   });
 
+  it("adds what loadFile is given to the file's address", () => {
+    const { BrowserWindow, sent } = setUp();
+
+    void new BrowserWindow().loadFile("error.html", {
+      hash: "top",
+      query: { why: "offline" },
+    });
+
+    expect(sent).toMatchObject([
+      {
+        type: "open_window",
+        url: "file:///cache/x/resources/app.asar/error.html?why=offline#top",
+      },
+    ]);
+  });
+
+  it("loads a page as the user agent loadURL is given", () => {
+    const { BrowserWindow } = setUp();
+    const window = new BrowserWindow();
+
+    void window.loadURL("https://notes.test/", { userAgent: "Notes/1.0" });
+
+    expect(window.webContents.getUserAgent()).toBe("Notes/1.0");
+  });
+
+  it("takes a title set as a property", () => {
+    const { BrowserWindow, sent } = setUp();
+    const window = new BrowserWindow();
+    void window.loadURL("https://notes.test/");
+
+    window.title = "Ideas";
+
+    expect(window.title).toBe("Ideas");
+    expect(window.getTitle()).toBe("Ideas");
+    expect(sent.at(-1)).toEqual({
+      title: "Ideas",
+      type: "set_title",
+      window: 1,
+    });
+  });
+
   it("resolves a load once its page loads, and is ready to show", async () => {
     const { BrowserWindow, say } = setUp();
     const window = new BrowserWindow();

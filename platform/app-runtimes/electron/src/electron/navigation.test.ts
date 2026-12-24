@@ -295,6 +295,7 @@ describe("a page's failed loads", () => {
     const window = new BrowserWindow();
     const loading = window.loadURL("https://notes.test/");
 
+    say({ type: "navigation_started", ...navigation("https://notes.test/") });
     say(failed(-105, "ERR_NAME_NOT_RESOLVED", true));
 
     const error = await loading.then(
@@ -308,6 +309,28 @@ describe("a page's failed loads", () => {
       message: "ERR_NAME_NOT_RESOLVED (-105) loading 'https://notes.test/'",
       url: "https://notes.test/",
     });
+  });
+
+  it("leaves alone the load a listener starts on hearing of one", async () => {
+    const { BrowserWindow, say } = setUp();
+    const window = new BrowserWindow();
+    const first = window.loadURL("https://notes.test/").catch(() => "failed");
+    const second = new Promise((resolve) => {
+      window.webContents.once("did-fail-load", () => {
+        resolve(window.loadURL("https://notes.test/offline"));
+      });
+    });
+
+    say({ type: "navigation_started", ...navigation("https://notes.test/") });
+    say(failed(-105, "ERR_NAME_NOT_RESOLVED", true));
+    say({
+      type: "navigation_started",
+      ...navigation("https://notes.test/offline"),
+    });
+    say({ type: "window_loaded", window: 1 });
+
+    expect(await first).toBe("failed");
+    expect(await second).toBeUndefined();
   });
 });
 

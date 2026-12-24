@@ -47,6 +47,15 @@ describe("boxFor", () => {
     expect(box.box_type).toBe("none");
   });
 
+  it("shows no mark of a button's access key when the app says it has them", () => {
+    const buttons = ["&Save", "Save && Quit", "Cancel"];
+
+    expect(
+      boxFor(1, 1, { buttons, message: "", normalizeAccessKeys: true }).buttons,
+    ).toEqual(["Save", "Save & Quit", "Cancel"]);
+    expect(boxFor(1, 1, { buttons, message: "" }).buttons).toEqual(buttons);
+  });
+
   it("finds the cancel button as Electron does when the app names none", () => {
     expect(
       boxFor(1, 1, { buttons: ["Save", "Don't Save", "&Cancel"], message: "" })

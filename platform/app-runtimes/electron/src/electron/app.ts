@@ -2,12 +2,14 @@
 // command-line switches.
 
 import { EventEmitter } from "node:events";
+import { mkdirSync } from "node:fs";
 import { cwd, env as processEnv } from "node:process";
-
 import { apart, throwApart } from "../apart.ts";
 import type { AppPackage } from "../app-package.ts";
-import { Priority, say } from "../journal.ts";
 import type { PathName } from "../paths.ts";
+import type { AboutPanel } from "./about.ts";
+import { aboutBox } from "./about.ts";
+import type { MessageBoxOptions } from "./message-boxes.ts";
 import { nativeImage } from "./native-image.ts";
 import type { SecondInstance } from "./single-instance.ts";
 import { createSingleInstanceLock } from "./single-instance.ts";
@@ -39,6 +41,8 @@ export type AppHooks = {
   focus?: () => void;
   /** The app's open windows, which `app.quit()` closes first. */
   windows?: () => readonly { readonly close: () => void }[];
+  /** Shows the app's about panel. */
+  showAbout?: (box: MessageBoxOptions) => void;
   /** `app.applicationMenu`, which `Menu` owns. */
   applicationMenu?: { get: () => unknown; set: (menu: unknown) => void };
   /** `app.userAgentFallback`, which needs the engine's user agent. */
@@ -48,6 +52,9 @@ export type AppHooks = {
     set: (agent: string) => void;
   };
 };
+
+/** The folders Electron makes as an app asks for them: Signal lists the first. */
+const MADE_WHEN_ASKED: ReadonlySet<string> = new Set(["crashDumps", "logs"]);
 
 /** What Electron's `child-process-gone` says of a process that went. */
 export type ChildProcessGoneDetails = {
@@ -131,6 +138,7 @@ export class ElectronApp extends EventEmitter {
   readonly commandLine: ReturnType<typeof commandLine>;
   readonly isPackaged = true;
   #name: string;
+  #version: string;
   #paths: Map<string, string>;
   #ready = Promise.withResolvers<void>();
   #isReady = false;
@@ -138,7 +146,7 @@ export class ElectronApp extends EventEmitter {
   #quitting = false;
   #badgeCount = 0;
   #relaunchWith: readonly string[] | undefined;
-  #aboutPanel: Record<string, unknown> = {};
+  #aboutPanel: AboutPanel = {};
   #desktopName: string | undefined;
   #lock;
 
@@ -174,6 +182,7 @@ export class ElectronApp extends EventEmitter {
     this.rethrow = rethrow;
     this.commandLine = commandLine(argv);
     this.#name = pkg.productName;
+    this.#version = pkg.version;
     this.#paths = new Map(Object.entries(paths));
     this.#lock = createSingleInstanceLock(
       () => this.getPath("userData"),
@@ -392,16 +401,23 @@ export class ElectronApp extends EventEmitter {
 
   readonly setProxy = async (_config: unknown) => undefined;
 
-  readonly setAboutPanelOptions = (options: Record<string, unknown>) => {
+  readonly setAboutPanelOptions = (options: AboutPanel) => {
     this.#aboutPanel = { ...options };
   };
 
   readonly showAboutPanel = () => {
-    // Electron's about panel is a GTK dialog, which Domicile has no stand-in for.
-    say(
-      Priority.Warning,
-      `electron-host: ${this.#name} asked for its about panel, which Domicile doesn't show: ${JSON.stringify(this.#aboutPanel)}`,
-    );
+    if (this.hooks.showAbout === undefined) {
+      throw new Error(
+        "the app's main hasn't started, so nothing shows its about panel",
+      );
+    } else {
+      this.hooks.showAbout(
+        aboutBox(
+          { name: this.#name, version: this.#version },
+          this.#aboutPanel,
+        ),
+      );
+    }
   };
 
   readonly setAppLogsPath = (path?: string) => {
@@ -459,11 +475,14 @@ export class ElectronApp extends EventEmitter {
     if (path === undefined) {
       throw new Error(`Failed to get '${name}' path`);
     } else {
+      if (MADE_WHEN_ASKED.has(name)) {
+        mkdirSync(path, { recursive: true });
+      }
       return path;
     }
   };
 
-  readonly getVersion = () => this.pkg.version;
+  readonly getVersion = () => this.#version;
 
   readonly isReady = () => this.#isReady;
 
@@ -536,6 +555,12 @@ export class ElectronApp extends EventEmitter {
   readonly setName = (name: string) => {
     this.#name = name;
     // Before the engine, it reads the name when it reaches it.
+    this.hooks.userAgentFallback?.renamed();
+  };
+
+  /** Electron has it, undocumented: Headlamp names its own version. */
+  readonly setVersion = (version: string) => {
+    this.#version = version;
     this.hooks.userAgentFallback?.renamed();
   };
 

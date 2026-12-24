@@ -615,6 +615,73 @@ describe("BrowserWindow.fromWebContents", () => {
 });
 
 describe("BrowserView", () => {
+  it("opens a window that only holds views, once it shows and the app has had its turn", async () => {
+    const { BrowserWindow, sent, WebContentsView } = setUp();
+    const window = new BrowserWindow({ show: false });
+    const view = new WebContentsView();
+    load(view.webContents, "https://notes.test/chat");
+    window.contentView.addChildView(view);
+    view.setBounds({ height: 50, width: 100, x: 0, y: 0 });
+    const opens = () =>
+      sent.filter(
+        (request) =>
+          request.type === "open_window" && request.window === window.id,
+      );
+    const turn = () => new Promise((resolve) => setImmediate(resolve));
+
+    await turn();
+    expect(opens()).toEqual([]);
+    window.show();
+    expect(opens()).toEqual([]);
+    await turn();
+
+    expect(opens()).toMatchObject([{ url: "about:blank" }]);
+    expect(placed(sent, window.id)).toMatchObject({
+      views: [{ window: view.id }],
+    });
+  });
+
+  it("keeps its title over its blank page's when it only holds views", async () => {
+    const { BrowserWindow, say, sent, WebContentsView } = setUp();
+    const window = new BrowserWindow({ title: "Mail" });
+    const titles: unknown[] = [];
+    window.on("page-title-updated", (_event, title) => titles.push(title));
+    const view = new WebContentsView();
+    load(view.webContents, "https://notes.test/chat");
+    view.setBounds({ height: 50, width: 100, x: 0, y: 0 });
+    window.contentView.addChildView(view);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    say({ title: "about:blank", type: "title_changed", window: window.id });
+
+    expect(titles).toEqual([]);
+    expect(window.getTitle()).toBe("Mail");
+    expect(sent.at(-1)).toEqual({
+      title: "Mail",
+      type: "set_title",
+      window: window.id,
+    });
+  });
+
+  it("leaves a window that holds views to the page the app loads", async () => {
+    const { BrowserWindow, sent, WebContentsView } = setUp();
+    const window = new BrowserWindow();
+    const view = new WebContentsView();
+    load(view.webContents, "https://notes.test/chat");
+    window.contentView.addChildView(view);
+    view.setBounds({ height: 50, width: 100, x: 0, y: 0 });
+    load(window, "https://notes.test/");
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(
+      sent.filter(
+        (request) =>
+          (request.type === "open_window" || request.type === "load_url") &&
+          request.window === window.id,
+      ),
+    ).toMatchObject([{ url: "https://notes.test/" }]);
+  });
+
   it("is a window's one view with setBrowserView, and none with null", () => {
     const { BrowserView, BrowserWindow, sent } = setUp();
     const window = new BrowserWindow();

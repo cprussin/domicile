@@ -6,7 +6,8 @@
 //! it in scripts that set flags and variables (`makeWrapper` on NixOS, shell
 //! scripts in `/usr/bin`). So the program is followed through symlinks and
 //! through the paths a wrapper script, or a compiled wrapper, names until one of them is beside an
-//! app: a directory holding `app.asar`, or an unpacked `app/`.
+//! app: a directory holding `app.asar`, or an unpacked `app/`; or until one is
+//! an app itself, by its `package.json`, as a generic Electron is given.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -26,8 +27,8 @@ const SCRIPT_MAX: u64 = 4 << 20;
 /// An installed Electron app, ready for `electron-host`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ElectronApp {
-    /// The directory holding the app's `app.asar` or `app/`, which
-    /// `electron-host` takes first.
+    /// The directory holding the app's `app.asar` or `app/`, or the app's own,
+    /// holding its `package.json`, which `electron-host` takes first.
     pub resources: PathBuf,
     /// The arguments the app's command gave its program, which the app's
     /// main reads from `process.argv`.
@@ -53,7 +54,7 @@ pub enum ElectronError {
     Unreadable { path: String, why: String },
     #[error(
         "{target} doesn't look like an Electron app: nothing {from} leads to \
-         holds an app.asar or an app/ directory"
+         holds an app.asar or an app/ directory, or is an app's package"
     )]
     NotElectron { target: String, from: String },
 }
@@ -98,10 +99,12 @@ pub fn electron_app(
         path: start.display().to_string(),
         why: why.to_string(),
     })?;
-    let resources = resources(&start, WRAPPERS).ok_or_else(|| ElectronError::NotElectron {
-        target: target.to_string(),
-        from: start.display().to_string(),
-    })?;
+    let resources = resources(&start, WRAPPERS)
+        .or_else(|| package(&start))
+        .ok_or_else(|| ElectronError::NotElectron {
+            target: target.to_string(),
+            from: start.display().to_string(),
+        })?;
     Ok(ElectronApp {
         resources,
         args: argv
@@ -160,6 +163,8 @@ fn program(
 ///   names, in order.
 /// - A script that starts a Nix FHS sandbox, through what the sandbox's own
 ///   init script starts, found under the sandbox's root.
+/// - When none of those lead to one, a path a script names that is an app
+///   itself: see [`package`].
 fn resources(at: &Path, wrappers: usize) -> Option<PathBuf> {
     if at.is_dir() {
         let above = at.parent().filter(|_| at.ends_with("app"));
@@ -195,6 +200,29 @@ fn resources(at: &Path, wrappers: usize) -> Option<PathBuf> {
                 .filter_map(|program| fs::canonicalize(program).ok())
                 .find_map(|program| resources(&program, wrappers - 1))
         })
+        .or_else(|| named.iter().find_map(|named| package(named)))
+}
+
+/// The app's own directory, when `at` is one or its `main`, as a generic
+/// Electron runs: `electron /usr/lib/webcord`, or
+/// `electron /opt/threema/dist/main.js`. Its `package.json` must name a `main`
+/// that is there, as many directories hold a `package.json` and no app.
+fn package(at: &Path) -> Option<PathBuf> {
+    let main = |dir: &Path| {
+        let text = fs::read(dir.join("package.json")).ok()?;
+        let package: serde_json::Value = serde_json::from_slice(&text).ok()?;
+        fs::canonicalize(dir.join(package.get("main")?.as_str()?)).ok()
+    };
+    if at.is_dir() {
+        main(at)
+            .filter(|main| main.is_file())
+            .map(|_| at.to_path_buf())
+    } else {
+        at.ancestors()
+            .skip(1)
+            .find(|dir| main(dir).is_some_and(|main| main == at))
+            .map(Path::to_path_buf)
+    }
 }
 
 /// The program the script `init` ends in by its bare name, as the init script
@@ -240,11 +268,16 @@ fn named_paths(script: &str) -> impl Iterator<Item = &str> + '_ {
 /// The name the app in `resources` gives itself: its package's
 /// `productName`, else its `name`, as Electron's `app.getName()` does.
 pub fn app_name(resources: &Path) -> Result<String, String> {
+    let asar = resources.join("app.asar");
+    let read =
+        |at: &Path| fs::read(at).map_err(|why| format!("cannot read {}: {why}", at.display()));
     let unpacked = resources.join("app").join("package.json");
+    let own = resources.join("package.json");
     let package = if unpacked.is_file() {
-        fs::read(&unpacked).map_err(|why| format!("cannot read {}: {why}", unpacked.display()))?
+        read(&unpacked)?
+    } else if own.is_file() && !asar.is_file() {
+        read(&own)?
     } else {
-        let asar = resources.join("app.asar");
         asar_package(&asar).map_err(|why| format!("cannot read {}: {why}", asar.display()))?
     };
     let package: serde_json::Value =
