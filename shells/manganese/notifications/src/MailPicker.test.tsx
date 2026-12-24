@@ -62,6 +62,14 @@ describe(MailPicker, () => {
     ).toBeInTheDocument();
   });
 
+  it("shows a link's broken escape as it is written", () => {
+    picker({ link: "mailto:100%@example.com" });
+
+    expect(
+      screen.getByRole("dialog", { name: "Write to 100%@example.com" }),
+    ).toBeInTheDocument();
+  });
+
   it("writes from the first address", async () => {
     const first = picker();
     await userEvent.click(screen.getByRole("button", { name: "Write email" }));
