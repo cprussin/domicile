@@ -314,8 +314,6 @@ export const ScreenshotDialog = ({
           frozen={body}
           markup={{
             layer: (region) => {
-              // All of the area, as it fills the layer, though only what is
-              // on the desk is kept.
               const { crop, density, picture, size } = onDesk(
                 body,
                 frameBoxOf(body, region),
@@ -536,7 +534,7 @@ const onFrameOf = (desk: FrozenDesk, region: Region): ShotRect => {
   }
 };
 
-/** `region` of the page in `desk`'s frame pixels, though it runs off it. */
+/** `region` of the page in `desk`'s frame pixels, not rounded to whole ones. */
 const frameBoxOf = (desk: FrozenDesk, region: Region): ShotRect => {
   const scale = densityOf(desk);
   return {
