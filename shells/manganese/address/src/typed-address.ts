@@ -1,7 +1,7 @@
 // Interprets a typed line as a site or a search.
 //
-// A line is a site only when that is certain: an explicit scheme, or a host
-// under a real TLD. Everything else is a search.
+// A line is a site only when that is certain: an explicit scheme, a host under
+// a real TLD, `localhost` or an IP address. Everything else is a search.
 //
 // The launcher and the browser address bar share this so they agree on what
 // input like `localhost:5173` means.
@@ -25,7 +25,7 @@ export const TypedAddress = {
     query,
     url,
   }),
-  /** An explicit scheme, or a host under a real TLD. */
+  /** An explicit scheme, or a host. */
   Site: (url: string) => ({ kind: TypedAddressKind.Site as const, url }),
 };
 
@@ -40,11 +40,16 @@ export type TypedAddress = ReturnType<
  */
 export const typedAddress = (typed: string): TypedAddress | undefined => {
   const query = typed.trim();
+  // For this computer and IP addresses, as Chrome does: what answers there
+  // seldom has a certificate.
+  const overHttp = `http://${query}`;
   if (query === "") {
     return undefined;
   } else if (hasScheme(query)) {
     return TypedAddress.Site(query);
-  } else if (isHost(query)) {
+  } else if (isLocalOrNumeric(hostOf(query)) && URL.canParse(overHttp)) {
+    return TypedAddress.Site(overHttp);
+  } else if (isDomain(hostOf(query))) {
     // https, not http: do not make the insecure guess for the user.
     return TypedAddress.Site(`https://${query}`);
   } else {
@@ -79,19 +84,37 @@ const hasScheme = (typed: string): boolean =>
  */
 const HOST = /^[\p{L}\p{M}\p{N}\p{Join_Control}._-]+$/u;
 
+/** A line's host, if only a port, path, query or fragment follows it. */
+const LEADING_HOST = /^(\[[\da-f:.]+\]|[^[/:?#]+)(?::\d*)?(?:[/?#]|$)/i;
+
+/** Four numbers up to 255, as in `192.168.1.1`. */
+const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?!$)|$)){4}$/;
+
+/** A TLD in the ASCII form of its other script, as in `xn--p1ai`. */
+const PUNYCODE_TLD = /^xn--[a-z\d-]+$/i;
+
 /**
- * Whether `typed` is a host, optionally with a port and path.
+ * The host `typed` starts with, if only a port, path, query or fragment
+ * follows it, or else the empty string.
+ */
+const hostOf = (typed: string): string => LEADING_HOST.exec(typed)?.[1] ?? "";
+
+/** Whether `host` is `localhost`, which has no TLD, or written as an IP address. */
+const isLocalOrNumeric = (host: string): boolean =>
+  host === "localhost" || host.startsWith("[") || IPV4.test(host);
+
+/**
+ * Whether `host` is a name under a real TLD.
  *
- * `localhost` is special-cased as the one dotless hostname people type. The
- * host must be all {@link HOST} characters. Anything else is a search: a space
+ * It must be all {@link HOST} characters. Anything else is a search: a space
  * means words, and a URL reads `@` as ending a login, so `@prussin.net` would
  * load prussin.net.
  */
-const isHost = (typed: string): boolean => {
-  const host = typed.split(/[/:?#]/)[0] ?? "";
+const isDomain = (host: string): boolean => {
   const tld = host.split(".").at(-1) ?? "";
   return (
-    host === "localhost" ||
-    (HOST.test(host) && host.includes(".") && TLDS.has(tld.toLowerCase()))
+    HOST.test(host) &&
+    host.includes(".") &&
+    (TLDS.has(tld.toLowerCase()) || PUNYCODE_TLD.test(tld))
   );
 };
