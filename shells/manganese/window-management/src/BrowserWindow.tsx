@@ -1148,6 +1148,9 @@ export const BrowserWindow = ({
       */}
         <div
           className={pageStyles}
+          // What is drawn over the page can name its site, which an agent must
+          // not see of a private window.
+          data-domicile-private={isPrivate ? "" : undefined}
           ref={setPage}
           // Inline because an Electron app's shape (`setShape`) is a runtime
           // value Panda cannot extract. The page draws and takes input only
@@ -1298,12 +1301,7 @@ export const BrowserWindow = ({
             />
           )}
           {(askedOverPage !== undefined || deviceRequest !== undefined) && (
-            <div
-              className={asksStyles}
-              // Both name the page's site, which an agent must not see of a
-              // private window.
-              data-domicile-private={isPrivate ? "" : undefined}
-            >
+            <div className={asksStyles}>
               {askedOverPage !== undefined && (
                 <div className={askStyles}>
                   <PermissionAsk

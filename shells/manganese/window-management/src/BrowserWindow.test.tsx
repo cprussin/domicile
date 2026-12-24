@@ -2449,6 +2449,21 @@ describe("BrowserWindow", () => {
       ).not.toBeNull();
     });
 
+    it("marks a private page's link bubble as private", () => {
+      const { container } = renderWindow({ isPrivate: true, popupWindow: 7 });
+      const element = view(container);
+      Object.defineProperty(element, "targetUrl", {
+        value: "https://example.com/inbox",
+      });
+      fireEvent(element, new Event(WEBVIEW_TARGET_URL_CHANGE_EVENT));
+
+      expect(
+        screen
+          .getByRole("status", { name: "Link" })
+          .closest("[data-domicile-private]"),
+      ).not.toBeNull();
+    });
+
     it("stores a setting on the page's site", async () => {
       const stored: string[] = [];
       const { container } = renderWindow();
