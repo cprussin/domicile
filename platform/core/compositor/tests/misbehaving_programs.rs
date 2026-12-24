@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use test_noise::{Lines, Random};
+use test_noise::{each_seed, number, Lines, Random};
 
 use crate::noise::program::{Program, ANSWERED, SERVED};
 use crate::noise::shell::Shell;
@@ -33,13 +33,6 @@ fn a_config(configs: &Lines, random: &mut Random) -> String {
         }
     }
     config.to_string()
-}
-
-fn number(name: &str, otherwise: u64) -> u64 {
-    std::env::var(name)
-        .ok()
-        .and_then(|text| text.parse().ok())
-        .unwrap_or(otherwise)
 }
 
 /// Whether every service still answers a plain call.
@@ -150,13 +143,5 @@ fn random_messages_on_the_bus_end_nothing() {
 #[test]
 #[ignore = "long; run by hand"]
 fn random_messages_on_the_bus_end_nothing_for_hours() {
-    let first = number("SEED", 1);
-    let mut failed = Vec::new();
-    for seed in first..first + number("RUNS", 50) {
-        let messages = number("MESSAGES", 2000) as usize;
-        if std::panic::catch_unwind(|| a_run(seed, messages)).is_err() {
-            failed.push(seed);
-        }
-    }
-    assert!(failed.is_empty(), "seeds {failed:?}");
+    each_seed(|seed| a_run(seed, number("MESSAGES", 2000) as usize));
 }

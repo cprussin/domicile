@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use domicile_config::{
     AccentColor, AdBlocking, BrowserConfig, Config, ConfigError, ConfigStore, Contrast,
@@ -385,6 +385,18 @@ fn a_lock_timeout_stands_on_its_own_clock() {
             Some(Duration::from_secs(lock_after)),
             "{stated}"
         );
+    }
+}
+
+#[test]
+fn an_idle_timeout_too_long_for_the_clock_to_count_is_cut_short() {
+    let idle = Config::parse(
+        r#"{ "idle": { "blank_after_seconds": 18446744073709551615, "lock_after_seconds": 9223372036854775807 } }"#,
+    )
+    .unwrap()
+    .idle;
+    for after in [idle.blank_after(), idle.lock_after()] {
+        assert!(Instant::now().checked_add(after.unwrap()).is_some());
     }
 }
 
