@@ -10,7 +10,9 @@ use smithay::utils::{Logical, Point, Rectangle, Transform};
 use smithay::wayland::viewporter::ViewportCachedState;
 use smithay::wayland::{
     compositor::{get_role, is_sync_subsurface, with_states, BufferAssignment, SurfaceAttributes},
-    shell::xdg::{PopupSurface, PositionerState, XdgPopupSurfaceData, XDG_POPUP_ROLE},
+    shell::xdg::{
+        PopupSurface, PositionerState, ToplevelSurface, XdgPopupSurfaceData, XDG_POPUP_ROLE,
+    },
 };
 use tracing::debug;
 
@@ -36,29 +38,48 @@ impl DomicileCompositor {
     }
 
     /// Disconnect `popup`'s client with `invalid_popup_parent`.
-    ///
-    /// Smithay keeps the popup until the client's objects are cleaned up, so
-    /// its parent is cleared for [`DomicileCompositor::menus_from`] to end.
     pub fn refuse_its_parent(&self, popup: &PopupSurface, why: &'static str) {
-        let surface = popup.wl_surface();
-        debug!(surface = ?surface.id(), why, "refused a popup's parent");
-        with_states(surface, |states| {
-            states
-                .data_map
-                .get::<XdgPopupSurfaceData>()
-                .expect("an xdg popup's surface has its role data")
-                .lock()
-                .unwrap()
-                .parent = None;
-        });
-        self.xdg_wm_base_of(surface)
+        debug!(surface = ?popup.wl_surface().id(), why, "refused a popup's parent");
+        forget_the_parent(popup.wl_surface());
+        self.xdg_wm_base_of(popup.xdg_popup())
             .post_error(xdg_wm_base::Error::InvalidPopupParent, why);
     }
 
-    /// The `xdg_wm_base` of the client that owns `surface`, an xdg surface.
-    /// Smithay does not expose the one a popup came from.
-    fn xdg_wm_base_of(&self, surface: &WlSurface) -> XdgWmBase {
-        let client = surface.client().expect("a request's client is connected");
+    /// Disconnect the client that asked for `shown`, a new window or popup, on
+    /// a `surface` that can't have one, and return whether it did.
+    ///
+    /// Smithay lets it have a destroyed surface, or one that shows another
+    /// window. The desktop would go on giving input to a surface that is gone.
+    pub fn refuses_the_surface(&self, shown: &impl Resource, surface: &WlSurface) -> bool {
+        let shell = &self.xdg_shell_state;
+        let windows = shell
+            .toplevel_surfaces()
+            .iter()
+            .map(ToplevelSurface::wl_surface);
+        let popups = shell.popup_surfaces().iter().map(PopupSurface::wl_surface);
+        let (error, why) = if !surface.is_alive() {
+            (
+                xdg_wm_base::Error::InvalidSurfaceState,
+                "the surface was destroyed",
+            )
+        } else if windows.chain(popups).filter(|its| *its == surface).count() > 1 {
+            (
+                xdg_wm_base::Error::Role,
+                "the surface has a window or popup already",
+            )
+        } else {
+            return false;
+        };
+        debug!(surface = ?surface.id(), why, "refused a window or popup");
+        forget_the_parent(surface);
+        self.xdg_wm_base_of(shown).post_error(error, why);
+        true
+    }
+
+    /// The `xdg_wm_base` of the client that owns `shown`, a window or popup.
+    /// Smithay does not expose the one it came from.
+    fn xdg_wm_base_of(&self, shown: &impl Resource) -> XdgWmBase {
+        let client = shown.client().expect("a request's client is connected");
         let mut wm_base = None;
         self.display_handle
             .backend_handle()
@@ -325,6 +346,18 @@ impl DomicileCompositor {
             menu_on(&menu.get_parent_surface()?)
         })
     }
+}
+
+/// Clear the parent of the popup `surface` shows, if it shows one.
+///
+/// Smithay keeps a refused popup until its client's objects are cleaned up. One
+/// under itself would have [`DomicileCompositor::menus_from`] never end.
+fn forget_the_parent(surface: &WlSurface) {
+    with_states(surface, |states| {
+        if let Some(popup) = states.data_map.get::<XdgPopupSurfaceData>() {
+            popup.lock().unwrap().parent = None;
+        }
+    });
 }
 
 /// Whether `surface`'s commit has a buffer the compositor has not taken.
