@@ -23,6 +23,22 @@ describe("findBookmarks", () => {
     expect(findBookmarks(OFFERED, "mail nope", 10)).toStrictEqual([]);
   });
 
+  it.each([
+    ["its query string", "@prussin.net"],
+    ["its fragment", "week"],
+    ["its scheme", "https:"],
+    ["the slash after its host", "/"],
+  ])("does not match a URL by %s", (_, query) => {
+    const calendar = {
+      name: "Calendar",
+      url: "https://calendar.google.com/?authuser=connor@prussin.net#week",
+    };
+    expect(findBookmarks([calendar], query, 10)).toStrictEqual([]);
+    expect(findBookmarks([calendar], "google.com", 10)).toStrictEqual([
+      calendar,
+    ]);
+  });
+
   it("puts names that start with the query first, then sorts by name", () => {
     expect(names(findBookmarks(OFFERED, "c", 10))).toStrictEqual([
       "Calendar",

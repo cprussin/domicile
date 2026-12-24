@@ -26,6 +26,7 @@ type Props = {
   readonly floating: FloatingRules;
   readonly inboxes?: readonly Inbox[] | undefined;
   readonly keybindings?: ShellKeybindings | undefined;
+  readonly launcherHint?: string | undefined;
   readonly tab?: Partial<TabControls> | undefined;
   readonly tabRail?: Partial<TabRailControls> | undefined;
   readonly themeOverrides?: ManganeseTheme | undefined;
@@ -39,6 +40,7 @@ export const Manganese = ({
   floating,
   inboxes,
   keybindings,
+  launcherHint,
   tab,
   tabRail,
   themeOverrides,
@@ -60,6 +62,7 @@ export const Manganese = ({
       floating={floating}
       inboxes={inboxes}
       keybindings={keybindings}
+      launcherHint={launcherHint}
       tab={tab}
       tabRail={tabRail}
       theme={theme}

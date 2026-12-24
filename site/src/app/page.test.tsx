@@ -47,3 +47,10 @@ test("the questions say the project is built with Claude", () => {
   expect(faq).toContain("Was Domicile built with AI?");
   expect(faq).toContain("Claude");
 });
+
+test("the splash comes before the page, so a slow load never shows the page first", () => {
+  expect(html.indexOf("Booting Domicile")).toBeGreaterThan(-1);
+  expect(html.indexOf("Booting Domicile")).toBeLessThan(
+    html.indexOf("<header"),
+  );
+});

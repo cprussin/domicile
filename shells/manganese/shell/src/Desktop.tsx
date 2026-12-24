@@ -228,6 +228,8 @@ type Props = {
   inboxes: readonly Inbox[];
   /** The keys this desktop binds, merged under the config's. */
   keybindings: ShellKeybindings;
+  /** The launcher's empty-box hint, if not its own. */
+  launcherHint?: string | undefined;
   /** Token overrides, under the config's `shell_options.theme`. */
   themeOverrides: ManganeseTheme;
   /** Each theme's wallpaper photographs. */
@@ -254,6 +256,7 @@ export const Desktop = ({
   floating,
   inboxes,
   keybindings,
+  launcherHint,
   themeOverrides,
   wallpapers,
 }: Props) => {
@@ -1206,6 +1209,7 @@ export const Desktop = ({
             <Launcher
               fromPrivate={activeIsPrivate(windows)}
               glances={glances}
+              hint={launcherHint}
               line={windows.launcherLine}
               onClosed={launcherClosed}
               onDismiss={launcherDismissed}
