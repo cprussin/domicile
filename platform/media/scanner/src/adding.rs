@@ -1,7 +1,7 @@
 //! Reads the files a user adds to their pages: pictures and PDFs.
 
 use std::fs::File;
-use std::io::{BufReader, ErrorKind, Read as _, Seek as _};
+use std::io::{BufRead, BufReader, ErrorKind, Read as _, Seek};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -92,10 +92,8 @@ fn pdf<E: From<BadFile>>(
 ) -> Result<(), E> {
     let folder = tempfile::tempdir().map_err(BadFile::Read)?;
     for page in drawn(path, folder.path())? {
-        keep(Added {
-            picture: drawing(&page)?,
-            dpi: PDF_DPI,
-        })?;
+        let page = BufReader::new(File::open(page).map_err(BadFile::Read)?);
+        keep(drawing(page)?)?;
     }
     Ok(())
 }
@@ -127,8 +125,18 @@ fn drawn(path: &Path, folder: &Path) -> Result<Vec<PathBuf>, BadFile> {
     }
 }
 
-fn drawing(page: &Path) -> Result<Picture, BadFile> {
-    Ok(Picture::read_png(BufReader::new(File::open(page)?))?)
+/// A page Poppler drew. It draws one dot for a page too large for it, and says
+/// it succeeded.
+fn drawing(page: impl BufRead + Seek) -> Result<Added, BadFile> {
+    let picture = Picture::read_png(page)?;
+    if (picture.width(), picture.height()) == (1, 1) {
+        Err(BadPicture::Large.into())
+    } else {
+        Ok(Added {
+            picture,
+            dpi: PDF_DPI,
+        })
+    }
 }
 
 fn png(mut input: BufReader<File>) -> Result<Added, BadFile> {
@@ -304,6 +312,8 @@ const ORIENTATION: u16 = 0x0112;
 
 #[cfg(test)]
 mod tests {
+    use std::io::Cursor;
+
     use super::*;
 
     /// The pages of a file of `bytes`.
@@ -346,6 +356,16 @@ mod tests {
         let pages = read_bytes(&file).expect("a PNG");
         assert_eq!(pages[0].picture.bytes(), [9, 9, 9, 255, 255, 255]);
         assert_eq!(pages[0].dpi.round(), 300.0);
+    }
+
+    #[test]
+    fn a_pdf_page_too_large_to_draw_is_refused() {
+        let page = |dots: &[u8]| drawing(Cursor::new(png(png::ColorType::Grayscale, dots, None)));
+        assert!(matches!(
+            page(&[255]),
+            Err(BadFile::Picture(BadPicture::Large))
+        ));
+        assert!(page(&[255, 255]).is_ok());
     }
 
     #[test]

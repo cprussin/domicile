@@ -107,6 +107,7 @@ impl ServiceError {
             Self::Sane(why) => why.trouble(),
             Self::Save(why) => why.trouble(),
             Self::Card(why) => why.trouble(),
+            Self::Folder(why) => why.trouble(),
             Self::NoneOpen
             | Self::Added(_)
             | Self::Page(_)
@@ -114,7 +115,6 @@ impl ServiceError {
             | Self::Reading(_)
             | Self::File(_)
             | Self::Name(_)
-            | Self::Folder(_)
             | Self::Unread(_)
             | Self::Unsaid(_) => Trouble::Other,
         }
@@ -459,4 +459,25 @@ impl Progress {
 
 fn read(from: &Path) -> Result<Picture, ServiceError> {
     Ok(Picture::read_png(BufReader::new(File::open(from)?))?)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::ErrorKind;
+
+    use super::*;
+
+    #[test]
+    fn a_page_that_does_not_fit_on_the_disk_says_so() {
+        for full in [ErrorKind::StorageFull, ErrorKind::QuotaExceeded] {
+            for why in [
+                FolderError::File(full.into()),
+                FolderError::Png(png::EncodingError::IoError(full.into())),
+            ] {
+                assert_eq!(ServiceError::from(why).trouble(), Trouble::DiskFull);
+            }
+        }
+        let closed = FolderError::File(ErrorKind::PermissionDenied.into());
+        assert_eq!(ServiceError::from(closed).trouble(), Trouble::Other);
+    }
 }

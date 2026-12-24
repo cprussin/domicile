@@ -7,12 +7,13 @@ use std::rc::Rc;
 
 use super::bitmap::Bitmap;
 use super::color::profile;
+use super::direction::{runs, Run};
 use super::jpeg::{self, BadJpeg, Packing, Pixels};
 use super::layers::{taken_apart, Ink, Small};
 use super::moment::Moment;
 use super::objects::{hex, Id, Objects};
 use super::pack::{differences, zipped, Shades};
-use super::text::Text;
+use super::text::{Text, Word};
 use super::unseen_font::{truetype, ADVANCE};
 use super::How;
 use crate::picture::Picture;
@@ -132,19 +133,28 @@ impl Sheet {
                 let size = (line.height * point).max(1.0);
                 say(format_args!("/F {} Tf", number(size)));
                 let bottom = height - (line.top + line.height) * point;
-                for word in &line.words {
-                    let letters: Vec<u16> = word.text.encode_utf16().collect();
-                    let natural = letters.len() as f64 * size * f64::from(ADVANCE) / 1000.0;
-                    let mut bytes: Vec<u8> = letters
-                        .iter()
+                let words: Vec<Placed> = line.words.iter().flat_map(placed).collect();
+                // Readers tell words apart by the gaps in a line with letters
+                // that run leftward, and join some if it has spaces.
+                let is_spaced = words.iter().all(|placed| !placed.run.leftward);
+                for Placed { run, start, wide } in words {
+                    let mut bytes: Vec<u8> = run
+                        .text
+                        .encode_utf16()
                         .flat_map(|letter| letter.to_be_bytes())
                         .collect();
-                    // A space, so words stay apart when copied.
-                    bytes.extend([0, 0x20]);
+                    if is_spaced {
+                        // So words stay apart when copied.
+                        bytes.extend([0, 0x20]);
+                    }
+                    let natural = size * f64::from(ADVANCE) / 1000.0;
+                    // Letters that run leftward are mirrored, which does not
+                    // show, so readers take them in this order.
                     say(format_args!(
-                        "{} Tz 1 0 0 1 {} {} Tm {} Tj",
-                        number((word.width * point / natural * 100.0).max(1.0)),
-                        number(word.left * point),
+                        "{} Tz {} 0 0 1 {} {} Tm {} Tj",
+                        number((wide * point / natural * 100.0).max(1.0)),
+                        if run.leftward { -1 } else { 1 },
+                        number(start * point),
                         number(bottom),
                         hex(&bytes),
                     ));
@@ -155,6 +165,35 @@ impl Sheet {
         say(format_args!("Q"));
         (size, content)
     }
+}
+
+/// Letters where they go on a page, in its pixels.
+struct Placed {
+    run: Run,
+    /// The edge they start from: the right one if they run leftward.
+    start: f64,
+    /// Each letter's width.
+    wide: f64,
+}
+
+/// Where the letters of `word` go, in reading order.
+fn placed(word: &Word) -> Vec<Placed> {
+    let runs = runs(&word.text);
+    let wide = word.width / word.text.encode_utf16().count() as f64;
+    // Runs follow each other leftward: a word has several only in a script
+    // that does.
+    let mut right = word.left + word.width;
+    let mut placed = Vec::with_capacity(runs.len());
+    for run in runs {
+        let left = right - run.text.encode_utf16().count() as f64 * wide;
+        placed.push(Placed {
+            start: if run.leftward { right } else { left },
+            run,
+            wide,
+        });
+        right = left;
+    }
+    placed
 }
 
 /// Writes a PDF of `pages` called `title`.
@@ -250,7 +289,12 @@ fn small(
                     images.push(bilevel(&layers.text, how, Colors::Stencil(*color)));
                 }
                 Ink::Many(colors) => {
-                    images.push(bilevel(&layers.text, how, Colors::Mask));
+                    // A mask is stretched over the same place as its picture,
+                    // which can go past the page's edges.
+                    let text = layers
+                        .text
+                        .padded(colors.width * colors.shrunk, colors.height * colors.shrunk);
+                    images.push(bilevel(&text, how, Colors::Mask));
                     images.push(soft(colors, gray, how.quality, dpi)?);
                 }
             }
@@ -564,7 +608,7 @@ fn number(value: f64) -> String {
 mod tests {
     use super::*;
     use crate::saving::tests::{how, making};
-    use crate::saving::text::{Line, Word};
+    use crate::saving::text::Line;
     use crate::wire::Format;
 
     fn made(page: &Picture, text: Text, how: &How, making: &Making) -> Vec<u8> {
@@ -636,6 +680,75 @@ BT 3 Tr
 ET
 Q
 "
+        );
+    }
+
+    fn word(left: f64, width: f64, text: &str) -> Word {
+        Word {
+            left,
+            width,
+            text: text.to_owned(),
+            sure: 96.0,
+        }
+    }
+
+    /// Where `words` go in a line, as the page's content says it.
+    fn laid(words: Vec<Word>) -> Vec<String> {
+        let text = Text {
+            lines: vec![Line {
+                block: 1,
+                top: 100.0,
+                height: 50.0,
+                words,
+            }],
+        };
+        let sheet = sheet(&page(), 300.0, &how(Format::Pdf)).expect("a page");
+        let (_, content) = sheet.content(&text, Paper::Scan);
+        content
+            .lines()
+            .filter(|line| line.contains(" Tm "))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn right_to_left_words_run_from_their_right_edge_and_their_numbers_do_not() {
+        assert_eq!(
+            laid(vec![
+                word(325.0, 100.0, "גז"),
+                word(25.0, 200.0, "ב-20"),
+                word(5.0, 10.0, "Hi"),
+            ]),
+            [
+                "200 Tz -1 0 0 1 102 36 Tm <05d205d6> Tj",
+                "200 Tz -1 0 0 1 54 36 Tm <05d1002d> Tj",
+                "200 Tz 1 0 0 1 6 36 Tm <00320030> Tj",
+                "20 Tz 1 0 0 1 1.2 36 Tm <00480069> Tj",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mask_covers_as_much_as_the_colors_it_shows() {
+        // Neither side is a whole number of the colors' pixels.
+        let page = Picture::drawn(610, 605, |x, y| {
+            match (x % 24 < 6 && y % 60 > 30, y < 300) {
+                (false, _) => [240, 238, 230],
+                (true, true) => [200, 20, 20],
+                (true, false) => [10, 10, 10],
+            }
+        });
+        let sheet = sheet(&page, 300.0, &how(Format::Pdf)).expect("a page");
+        let [_, mask, colors] = sheet.images.as_slice() else {
+            panic!("the page is not in layers");
+        };
+        assert!(matches!(mask.colors, Colors::Mask));
+        assert_eq!(colors.covers, (615, 615));
+        assert_eq!(mask.covers, colors.covers);
+        assert!(
+            mask.entries.starts_with("/Width 615/Height 615"),
+            "{}",
+            mask.entries
         );
     }
 

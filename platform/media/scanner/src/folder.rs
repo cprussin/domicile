@@ -3,13 +3,15 @@
 //! Domicile's state folder, so pages not yet saved are there after a crash.
 
 use std::fs::{DirBuilder, File};
-use std::io::{BufWriter, Write as _};
+use std::io::{BufWriter, ErrorKind, Write as _};
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tempfile::NamedTempFile;
 use thiserror::Error;
+
+use crate::wire::Trouble;
 
 pub struct Folder {
     pages: PathBuf,
@@ -29,6 +31,18 @@ pub enum FolderError {
     Png(#[from] png::EncodingError),
     #[error("{} is not a page kept here", .0.display())]
     NotHere(PathBuf),
+}
+
+impl FolderError {
+    pub fn trouble(&self) -> Trouble {
+        match self {
+            Self::File(why) | Self::Png(png::EncodingError::IoError(why)) => match why.kind() {
+                ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Trouble::DiskFull,
+                _ => Trouble::Other,
+            },
+            Self::Png(_) | Self::NotHere(_) => Trouble::Other,
+        }
+    }
 }
 
 impl Folder {

@@ -9,6 +9,8 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use domicile_control::framed_json::{read_message, write_message};
 use serde_json::{json, Value};
 use tempfile::TempDir;
+use tiff::encoder::colortype::{Gray8, CMYK8};
+use tiff::encoder::TiffEncoder;
 
 #[test]
 fn it_finds_scanners() {
@@ -471,6 +473,24 @@ fn files_and_blank_paper_are_added_as_pages() {
         app.ask(json!({"type": "add", "path": "/nowhere"}))["type"],
         "refused"
     );
+}
+
+#[test]
+fn a_file_with_a_page_that_does_not_read_adds_none() {
+    let mut app = App::start();
+    let path = app.folder.path().join("two.tiff");
+    let mut file = File::create(&path).expect("the folder takes a file");
+    let mut encoder = TiffEncoder::new(&mut file).expect("a TIFF");
+    encoder
+        .write_image::<Gray8>(2, 1, &[0, 255])
+        .expect("written");
+    // CMYK, which is not read.
+    encoder
+        .write_image::<CMYK8>(1, 1, &[0; 4])
+        .expect("written");
+    let refused = app.ask(json!({"type": "add", "path": path}));
+    assert_eq!(refused["type"], "refused", "{refused}");
+    assert_eq!(app.pages(), 0);
 }
 
 #[test]
