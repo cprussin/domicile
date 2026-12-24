@@ -1743,12 +1743,12 @@ fn drag(from: (f64, f64), to: (f64, f64)) -> Vec<EmulatedInput> {
 fn chord_input(chord: &str) -> Vec<EmulatedInput> {
     let keys: Vec<&str> = chord
         .split('+')
-        .map(|key| match key {
+        .map(|key| match key.to_ascii_lowercase().as_str() {
             "ctrl" | "control" => "Control_L",
             "shift" => "Shift_L",
             "alt" => "Alt_L",
             "super" | "meta" => "Super_L",
-            key => key,
+            _ => key,
         })
         .collect();
     let key = |key: &&str, pressed| EmulatedInput::Key {
