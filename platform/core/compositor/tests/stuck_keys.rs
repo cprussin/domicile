@@ -32,8 +32,11 @@ const KEY_A: u32 = 30;
 const LEFT_SHIFT: u32 = 42;
 const RIGHT_SHIFT: u32 = 54;
 const CAPS_LOCK: u32 = 58;
-/// Escape's neighbor, `1`, sent after what a test asserts on.
-const LAST_KEY: u32 = 2;
+/// `b`, sent after what a test asserts on.
+///
+/// Not a code of 2: `, 2, 0)` would also match the `modifiers(...)` line of a
+/// locked Caps Lock, and end the wait before this key is in.
+const LAST_KEY: u32 = 48;
 
 /// Shift in the mask of a `modifiers` event.
 const SHIFT_MASK: u32 = 1;
