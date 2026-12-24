@@ -338,14 +338,16 @@ const LockPicture = ({
 // sheet spans every display, since the page is the whole desktop. It paints
 // nothing itself; its veils and content fade.
 //
-// `allow-discrete` delays `display: none` until the fade ends.
+// `allow-discrete` delays `display: none` until the fade ends. Only while inert:
+// run on the way in too, it leaves the field undrawn for a moment, and a field
+// that is not drawn refuses the focus.
 const sheetStyles = css({
   "&[inert]": {
     display: "none",
+    transition: "display {durations.slowest} allow-discrete",
   },
   inset: 0,
   position: "fixed",
-  transition: "display {durations.slowest} allow-discrete",
   zIndex: "lock",
 });
 
@@ -514,8 +516,8 @@ const refusalStyles = css({
  * the lock screen's focus is kept.
  *
  * The rule: `field` has focus unless a panel is open in `panels`. It is
- * checked now, so the first key typed is not lost, and again after anything
- * that can move focus:
+ * checked now, so the first key typed is not lost, again once the change that
+ * locked the desk has finished, and after anything that can move focus:
  *
  * - focus landing elsewhere (`focusin`),
  * - focus leaving the field, including to nothing or to a `<webview>`'s page,
@@ -530,6 +532,10 @@ const refusalStyles = css({
  * Focusing the field from inside the change re-enters it: when it was a
  * `<webview>` taking focus, the engine then hands its page the focus after the
  * field took it, and the field holds the keys without being drawn focused.
+ *
+ * Locking can itself happen inside such a change: React runs the effect that
+ * calls this when a focus event arrives before it has. That is why one more
+ * check follows the first.
  */
 const holdKeyboard = (
   field: RefObject<HTMLInputElement | null>,
@@ -541,6 +547,11 @@ const holdKeyboard = (
       !panelOpen(panels) &&
       !hasFocus(field.current)
     ) {
+      // The engine ignores `focus()` on the document's active element, even
+      // when it is not focused.
+      if (document.activeElement === field.current) {
+        field.current.blur();
+      }
       field.current.focus();
     }
   };
@@ -559,6 +570,7 @@ const holdKeyboard = (
   window.addEventListener("focus", holdLater);
   window.addEventListener("blur", holdLater);
   window.addEventListener("keydown", hold, true);
+  holdLater();
   return () => {
     clearTimeout(pending);
     panelsChanged.disconnect();
