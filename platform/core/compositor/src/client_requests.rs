@@ -17,8 +17,8 @@ use domicile_host::system::DisplayPower;
 use domicile_host::theme_turnover::{Turnover, CAPTURE_WITHIN};
 use domicile_host::white_point::WhitePoint;
 use domicile_protocol::{
-    InhibitorAction, KeymapChoice, Passphrase, PointerAxisSource, PortalAnswer, Scale, Theme,
-    TrayAction, WindowState,
+    InhibitorAction, KeyModifiers, KeymapChoice, Passphrase, PointerAxisSource, PortalAnswer,
+    Scale, Theme, TrayAction, WindowState,
 };
 
 use crate::activation;
@@ -142,6 +142,7 @@ pub enum ClientRequest {
     Key {
         keycode: u32,
         pressed: bool,
+        modifiers: Option<KeyModifiers>,
     },
     /// The browser's focused text field. See [`crate::chrome_editor`].
     TextInput {
@@ -456,7 +457,11 @@ impl From<SeatInput> for ClientRequest {
                 stop_x,
                 stop_y,
             },
-            SeatInput::Key { keycode, pressed } => ClientRequest::Key { keycode, pressed },
+            SeatInput::Key { keycode, pressed } => ClientRequest::Key {
+                keycode,
+                pressed,
+                modifiers: None,
+            },
         }
     }
 }
@@ -490,7 +495,11 @@ impl ClientRequest {
                 stop_x: *stop_x,
                 stop_y: *stop_y,
             },
-            ClientRequest::Key { keycode, pressed } => Seen::Key {
+            ClientRequest::Key {
+                keycode,
+                pressed,
+                modifiers: None,
+            } => Seen::Key {
                 keycode: *keycode,
                 pressed: *pressed,
             },
@@ -717,7 +726,11 @@ impl DomicileCompositor {
                 pointer.axis(self, frame);
                 pointer.frame(self);
             }
-            ClientRequest::Key { keycode, pressed } => {
+            ClientRequest::Key {
+                keycode,
+                pressed,
+                modifiers,
+            } => {
                 // Start timing here, the moment the client can know about the
                 // key.
                 //
@@ -727,7 +740,13 @@ impl DomicileCompositor {
                     self.pending_key.get_or_insert_with(Instant::now);
                     self.the_person_keys(keycode);
                 }
+                if let (Some(modifiers), true) = (modifiers, pressed) {
+                    self.follow_the_modifiers(modifiers);
+                }
                 self.inject_key(keycode, pressed);
+                if let (Some(modifiers), false) = (modifiers, pressed) {
+                    self.follow_the_modifiers(modifiers);
+                }
                 self.tell_the_chromes_the_modifiers();
             }
             ClientRequest::TextInput { field } => self.take_the_browsers_field(field),

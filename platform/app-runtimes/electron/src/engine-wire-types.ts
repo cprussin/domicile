@@ -46,6 +46,8 @@ export type ElectronRequest =
   | {
       /** webPreferences.additionalArguments, in the page's process.argv. Left out for none. */
       arguments?: readonly string[] | undefined;
+      /** webPreferences.contextIsolation of a sandboxed page: whether its preload runs in a world of its own, not the page's. A page with `node` has it there. */
+      context_isolation?: boolean | undefined;
       /** Whether the window opens hidden, as `show: false`. Never a view. */
       hidden?: boolean | undefined;
       /** navigationHistory.restore: the page opens with this history at entry `index`, whose address `url` is, instead of loading `url`. */
@@ -75,6 +77,8 @@ export type ElectronRequest =
       arguments?: readonly string[] | undefined;
       /** The engine's number for the question, which the answer names. */
       ask: number;
+      /** webPreferences.contextIsolation of a sandboxed page: whether its preload runs in a world of its own, not the page's. A page with `node` has it there. */
+      context_isolation?: boolean | undefined;
       /** Whether the window opens hidden, as `show: false`. Never a view. */
       hidden?: boolean | undefined;
       /** Node.js in the page of a window that isn't sandboxed; left out when it is. Its `preloads` are files Node loads, so the top-level `preload` is left out. */

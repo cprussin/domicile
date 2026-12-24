@@ -80,9 +80,13 @@ constexpr char kGroupInPopupError[] =
 constexpr char kNoWindowToAskError[] =
     "No browser window on this Domicile desk to ask the shell through.";
 
-// Returned when the window a new tab was to join closes first.
-constexpr char kTabNotCreatedError[] =
-    "The window closed before the tab opened in it.";
+// Returned when there is no shell to show a new tab.
+constexpr char kNoShellError[] = "No shell on this Domicile desk to open a tab.";
+
+// Returned when the config opens the new tab's site in another browser profile.
+constexpr char kOpenedInAnotherProfileError[] =
+    "The site opened in another browser profile, whose tabs this extension "
+    "can't see.";
 
 // tabs.move's error for no ids, in Chrome's words.
 constexpr char kNoTabsToMoveError[] = "No tabs given.";
@@ -464,6 +468,18 @@ class DeskTabsUpdateFunction : public ExtensionFunction {
       url = *prepared;
     }
 
+    // An app module's window is its app's, and Chrome too refuses to navigate
+    // DevTools.
+    if (url.has_value()) {
+      if (tab->GetLastCommittedURL().SchemeIs(content::kChromeDevToolsScheme)) {
+        return RespondNow(
+            Error(extensions::tabs_constants::kNotAllowedForDevToolsError));
+      }
+      if (!GuestOf(*tab).app_host().empty()) {
+        return RespondNow(Error(kNotOnADesk));
+      }
+    }
+
     if (update.muted) {
       tab->SetAudioMuted(*update.muted);
     }
@@ -533,22 +549,20 @@ class DeskTabsCreateFunction : public ExtensionFunction {
     if (asker == nullptr) {
       return RespondNow(Error(kNoWindowToAskError));
     }
-    // The new tab is the next one the window gains; this function is retained
-    // until then. RequestWindow usually opens it synchronously, so this has
-    // often already responded.
-    window->WhenNextTab(base::BindOnce(&DeskTabsCreateFunction::Created,
-                                       base::WrapRefCounted(this)));
+    WebViewGuest* created = nullptr;
     {
       const base::AutoReset<int> joins = desk->NewTabsJoin(*window);
-      GuestOf(*asker).RequestWindow(*url);
+      created = GuestOf(*asker).RequestWindow(*url);
     }
-    return did_respond() ? AlreadyResponded() : RespondLater();
-  }
-
-  // Null if the window closed before it gained the tab.
-  void Created(content::WebContents* tab) {
-    Respond(tab == nullptr ? Error(kTabNotCreatedError)
-                           : WithArguments(TabValue(*this, *tab)));
+    if (created == nullptr) {
+      return RespondNow(Error(kNoShellError));
+    }
+    content::WebContents& tab = created->contents();
+    // The site's profile may be another: `browser.sites` in the config.
+    if (tab.GetBrowserContext() != window->profile()) {
+      return RespondNow(Error(kOpenedInAnotherProfileError));
+    }
+    return RespondNow(WithArguments(TabValue(*this, tab)));
   }
 };
 
@@ -1225,7 +1239,7 @@ class DeskWindowsCreateFunction : public DeskWindowReadFunction {
     }
     DomicileWindowController& popup = desk->OpenWindow(DeskWindowType::kPopup);
     // Retained until the window gets its tab or is removed. Usually responds
-    // before RequestPopupWindow returns, as in tabs.create.
+    // before RequestPopupWindow returns.
     popup.WhenNextTab(base::BindOnce(&DeskWindowsCreateFunction::Opened,
                                      base::WrapRefCounted(this),
                                      popup.GetWindowId()));

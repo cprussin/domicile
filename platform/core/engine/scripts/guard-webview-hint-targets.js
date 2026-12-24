@@ -12,6 +12,8 @@
 //                                 it, and of them all, how many are links
 //   GUARD pressed …/…             how many were pressed, of how many
 //   GUARD gone pressed=…          whether an element that isn't there was
+//   GUARD stale pressed=…         how many of them were once the window showed
+//                                 another page
 //   GUARD done                    nothing is left to press
 //   GUARD failed …                a call rejected
 //
@@ -43,7 +45,7 @@ export const HostShell = (_root, host) => {
     }
   };
 
-  const run = async (id) => {
+  const run = async (id, view) => {
     try {
       await host.browserWindowHintTargets("not-a-window");
       say("unknown-window name=none");
@@ -54,7 +56,11 @@ export const HostShell = (_root, host) => {
     // cover. The control wants none, so it waits here.
     await wait(5000);
     const targets = await listed(id, 40);
-    const inFrame = targets.filter(({ ref }) => ref.includes(":")).length;
+    // The page's own come first.
+    const own = targets[0]?.ref.split(":")[0];
+    const inFrame = targets.filter(
+      ({ ref }) => ref.split(":")[0] !== own,
+    ).length;
     const links = targets.filter(({ link }) => link).length;
     say(
       `targets page=${targets.length - inFrame} frame=${inFrame} links=${links}`,
@@ -65,20 +71,31 @@ export const HostShell = (_root, host) => {
     }
     say(`pressed ${pressed.filter(Boolean).length}/${targets.length}`);
     say(
-      `gone pressed=${await host.pressBrowserWindowTarget(id, "99999999", false)}`,
+      `gone pressed=${await host.pressBrowserWindowTarget(id, `${own ?? "1"}:99999999`, false)}`,
+    );
+    // The same page from another site, whose elements have the same numbers in
+    // a renderer of its own.
+    view.src = page.replace("127.0.0.1", "localhost");
+    await wait(5000);
+    const stale = [];
+    for (const { ref } of targets) {
+      stale.push(await host.pressBrowserWindowTarget(id, ref, false));
+    }
+    say(
+      `stale pressed=${stale.filter(Boolean).length} moved=${view.url !== page}`,
     );
     say("done");
   };
 
   // `window` is set before the element enters the document, when it asks for
   // its page. A window can be listed before it has an address.
-  const drawn = new Set();
+  const drawn = new Map();
   let started = false;
   host.addEventListener("browserwindowschanged", () => {
     for (const { id, url } of host.browserWindows ?? []) {
       if (!drawn.has(id)) {
-        drawn.add(id);
         const view = document.createElement("webview");
+        drawn.set(id, view);
         view.style.display = "block";
         view.style.inlineSize = "800px";
         view.style.blockSize = "600px";
@@ -87,7 +104,7 @@ export const HostShell = (_root, host) => {
       }
       if (url === page && !started) {
         started = true;
-        run(id).catch((error) => {
+        run(id, drawn.get(id)).catch((error) => {
           say(`failed ${error}`);
         });
       }

@@ -7,6 +7,7 @@
 //! the files of the subsystems asked for. The engine applies both in every
 //! process; see the engine's `set_log_levels` command.
 
+use crate::engine_log::{CONSOLE, DOMICILE_CONSOLE};
 use domicile_protocol::{LogLevel, LogLevels, Subsystem};
 
 use domicile_log::journal::Priority;
@@ -269,9 +270,6 @@ pub struct Gate {
     subsystems: Vec<(Subsystem, Priority)>,
 }
 
-/// Where Chromium says a `console` line came from.
-const CONSOLE: &str = "CONSOLE";
-
 impl Gate {
     /// The gate for `levels`.
     pub fn new(levels: &LogLevels) -> Gate {
@@ -290,13 +288,14 @@ impl Gate {
     /// Whether a line at `at` from `file` shows. `shell` says whether it is
     /// the shell's console.
     pub fn shows(&self, at: Priority, file: &str, shell: bool) -> bool {
-        if file == CONSOLE && !shell {
+        let console = [CONSOLE, DOMICILE_CONSOLE].contains(&file);
+        if console && !shell {
             return !less_severe(at, self.all) && !less_severe(Priority::Info, self.all);
         }
         // A VLOG. The shell's `console.debug` needs Chromium at VERBOSE, and
         // that turns on every file's VLOG(1) in every process, not only the
         // `--vmodule` ones: so everything at `debug` means Domicile's files.
-        if at == Priority::Debug && file != CONSOLE && self.all == Priority::Debug {
+        if at == Priority::Debug && !console && self.all == Priority::Debug {
             return std::iter::once(DOMICILE)
                 .chain(FILES.iter().flat_map(|(_, files)| files.iter().copied()))
                 .any(|pattern| covers(pattern, file));
@@ -306,7 +305,7 @@ impl Gate {
         }
         self.subsystems.iter().any(|(subsystem, shown)| {
             !less_severe(at, *shown)
-                && match file == CONSOLE {
+                && match console {
                     true => *subsystem == Subsystem::Shell,
                     false => files(*subsystem).any(|pattern| covers(pattern, file)),
                 }

@@ -40,6 +40,7 @@ run_block() { # $1 NEGATIVE, then NAME=value overrides
     TARGETS="page=2 frame=1 links=1"
     PRESSED=3/3
     GONE=pressed=false
+    STALE="pressed=0 moved=true"
     CLICKS=3
     UNTRUSTED=0
     NEXT=opened=true
@@ -99,6 +100,12 @@ expect "one not pressed is a failure" "fail" "$(verdict 0 PRESSED=2/3)"
 expect "and blames PointOn" "yes" "$(blames "PointOn" 0 PRESSED=2/3)"
 expect "pressing what isn't there is a failure" "fail" \
   "$(verdict 0 GONE=pressed=true)"
+expect "pressing the page before's is a failure" "fail" \
+  "$(verdict 0 'STALE="pressed=1 moved=true"')"
+expect "and blames the document's number" "yes" \
+  "$(blames "DocumentNumber" 0 'STALE="pressed=1 moved=true"')"
+expect "a window that never left the page is a failure" "fail" \
+  "$(verdict 0 'STALE="pressed=0 moved=false"')"
 expect "an untrusted click is a failure" "fail" "$(verdict 0 UNTRUSTED=1)"
 expect "a click never heard is a failure" "fail" "$(verdict 0 CLICKS=2)"
 expect "a link that opened no window is a failure" "fail" "$(verdict 0 NEXT=)"

@@ -190,6 +190,7 @@ fn chrome_messages_round_trip() {
         app_id: "term".into(),
         keycode: 30,
         pressed: true,
+        modifiers: None,
     });
     chrome_round_trip(&ChromeMessage::SearchFiles {
         query: "plan".into(),

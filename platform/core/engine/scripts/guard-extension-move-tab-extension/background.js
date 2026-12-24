@@ -11,6 +11,9 @@
 //   GUARD back window=<id>               the tab, as tabs.move resolved with it
 //   GUARD refused <message>              tabs.move's error for a popup window
 //   GUARD stayed window=<id>             the tab after that refusal
+//   GUARD captured <answer>              what captureVisibleTab said of the tab
+//                                        closed under it: `image`, its error, or
+//                                        `nothing` when it never answered
 //   GUARD done
 //   GUARD heard <event> …                an event, whenever it came
 //   GUARD failed <message>               a call failed that should not have
@@ -69,7 +72,22 @@
       },
     );
     say(`stayed window=${(await tabs.get(tab)).windowId}`);
+    say(`captured ${await captureAsItCloses(tab, desk)}`);
     say("done");
+  };
+
+  const captureAsItCloses = async (tab, window) => {
+    const captured = tabs.captureVisibleTab(window).then(
+      () => "image",
+      (error) => error.message,
+    );
+    await tabs.remove(tab);
+    return Promise.race([
+      captured,
+      new Promise((resolve) => {
+        setTimeout(resolve, 5000, "nothing");
+      }),
+    ]);
   };
 
   let started = false;

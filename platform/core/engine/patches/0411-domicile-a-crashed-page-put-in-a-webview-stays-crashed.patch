@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: a crashed page put in a webview stays crashed
+
+Putting a page in a <webview> starts a renderer for it, for a page that
+never navigated. A page whose renderer had died got one too, as an empty
+page: it reported that it runs, so the shell took its crash card down and
+the window was blank. Showing a crashed browser window's workspace again
+was enough.
+
+The empty page was also the same RenderFrameHost as the dead one, so
+Chromium's CPU measurements had two results for one frame, which fails a
+DCHECK in cpu_measurement_monitor.cc and ends a checked engine.
+
+A crashed page is now left as it is. It has no view, as when it crashes in
+its <webview>, and gets one as it loads again.
+
+guard-webview-crash-redrawn.sh covers it.
+---
+ content/browser/web_contents/web_contents_impl.cc | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+index 7f678ea..059565e 100644
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -3662,6 +3662,12 @@ void WebContentsImpl::AttachInnerWebContentsImpl(
+       }
+     }
+ 
++    // Domicile's engine fork: a crashed page stays crashed. The calls below
++    // would run it again, as an empty page. It gets a view as it loads again.
++    if (rfh->must_be_replaced_for_crash()) {
++      continue;
++    }
++
+     // When the WebContents being initialized has not already navigated, the
+     // browser side Render{View,Frame}Host must be initialized and the
+     // RenderWidgetHostView created. This is needed because the usual
+@@ -4146,7 +4152,12 @@ void WebContentsImpl::ReattachToOuterWebContentsFrame() {
+   DCHECK(node_.outer_web_contents());
+   auto* render_manager = GetRenderManager();
+   auto* child_rwhv = render_manager->GetRenderWidgetHostView();
+-  DCHECK(child_rwhv);
++  // Domicile's engine fork: a crashed page has no view.
++  // RenderFrameHostManager::CommitPending() sets one as it loads again.
++  if (!child_rwhv) {
++    DCHECK(GetPrimaryMainFrame()->must_be_replaced_for_crash());
++    return;
++  }
+   DCHECK(child_rwhv->IsRenderWidgetHostViewChildFrame());
+   render_manager->SetRWHViewForInnerFrameTree(
+       static_cast<RenderWidgetHostViewChildFrame*>(child_rwhv));
+-- 
+2.43.0
+

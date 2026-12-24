@@ -402,6 +402,12 @@ source_set("window_frame") {
   public_deps = [ "//components/viz/common" ]
 }
 
+# Which of a page's focus asks the compositor has answered. Header-only and
+# without dependencies, so Blink can include it.
+source_set("focus_asks") {
+  sources = [ "common/focus_asks.h" ]
+}
+
 # Where each forwarded key's release goes, and which presses were taken as
 # chords. Header only and templated over the window id, for :held_chords'
 # reason.
@@ -466,9 +472,9 @@ source_set("page_drag_drop_data") {
   ]
 }
 
-# Whether an origin is the shell's or an app's. Its own target for
-# :web_view_url's reason: the check needs no browser, so its tests need none
-# either.
+# Whether an origin is the shell's or an app's, and an address the shell's. Its
+# own target for :web_view_url's reason: the check needs no browser, so its tests
+# need none either.
 source_set("shell_origin") {
   sources = [
     "browser/shell_origin.cc",
@@ -1215,10 +1221,27 @@ source_set("browser_page_throttle") {
     ":browser_pages",
     ":link_tracking_throttle",
     ":profile_route_throttle",
+    ":shell_navigation_throttle",
     ":web_view_guest",
     ":web_view_url",
     ":will_navigate_throttle",
     "//base",
+  ]
+}
+
+# Keeps the shell's window on the shell. :browser_page_throttle adds it.
+source_set("shell_navigation_throttle") {
+  sources = [
+    "browser/shell_navigation_throttle.cc",
+    "browser/shell_navigation_throttle.h",
+  ]
+
+  public_deps = [ "//content/public/browser" ]
+
+  deps = [
+    ":shell_origin",
+    "//base",
+    "//url",
   ]
 }
 
@@ -1573,6 +1596,7 @@ source_set("electron_node") {
 
     # Node starts each page's environment from scratch, not from a snapshot.
     "//third_party/electron_node:node_snapshot_stub",
+    "//third_party/blink/public:blink",
   ]
 }
 
@@ -2674,6 +2698,7 @@ source_set("unit_tests") {
     "common/cursor_shape_unittest.cc",
     "common/display_transform_unittest.cc",
     "common/edge_swipe_unittest.cc",
+    "common/focus_asks_unittest.cc",
     "common/forwarded_keys_unittest.cc",
     "common/host_lines_unittest.cc",
     "common/held_chords_unittest.cc",
@@ -2757,6 +2782,7 @@ source_set("unit_tests") {
     ":host_lines",
     ":engine_flags",
     ":spellcheck_settings",
+    ":focus_asks",
     ":forwarded_keys",
     ":given_captures",
     ":guest_dialogs",

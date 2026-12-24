@@ -39,6 +39,9 @@ run_block() { # $1 NEGATIVE, then NAME=value overrides
     HEARD_USERNAME=1
     HEARD_PASSWORD=1
     HEARD_OTHERS=0
+    MOVED=1
+    UNFRAMED=1
+    HEARD_LATE=0
     REFUSED_HTTP=1
     REPLACED=1
     REMOVED=1
@@ -46,6 +49,8 @@ run_block() { # $1 NEGATIVE, then NAME=value overrides
     UNANSWERED=0
     LOGIN_VISITS=0
     SITE_VISITS=1
+    FORM_ASKS=0
+    PAGE_ASKS=1
     NEGATIVE="$1"
     [ "$NEGATIVE" = "1" ] && ASKED=0 && UNANSWERED=1 && LOGIN_VISITS="" &&
       SITE_VISITS=""
@@ -89,6 +94,12 @@ expect "a password the page never heard is a failure" "fail" \
 expect "filling another field is a failure" "fail" "$(verdict 0 HEARD_OTHERS=1)"
 expect "and names FindLoginFields" "yes" \
   "$(blames "FindLoginFields" 0 HEARD_OTHERS=1)"
+expect "filling another site's page is a failure" "fail" "$(verdict 0 MOVED=0)"
+expect "filling the page around a frame that went is a failure" "fail" \
+  "$(verdict 0 UNFRAMED=0)"
+expect "a page hearing a login for another is a failure" "fail" \
+  "$(verdict 0 HEARD_LATE=1)"
+expect "and names FillLogin" "yes" "$(blames "WebViewGuest::FillLogin" 0 MOVED=0)"
 
 echo
 echo "the engine's login form"
@@ -108,6 +119,12 @@ expect "a history never read is a failure" "fail" \
   "$(verdict 0 LOGIN_VISITS= SITE_VISITS=)"
 expect "and blames the harness" "yes" \
   "$(blames "the harness" 0 LOGIN_VISITS= SITE_VISITS=)"
+expect "a connection to the form's address is a failure" "fail" \
+  "$(verdict 0 FORM_ASKS=1)"
+expect "and names what stops it" "yes" \
+  "$(blames "ShouldPreconnectNavigation" 0 FORM_ASKS=1)"
+expect "a net log without the page is a failure" "fail" \
+  "$(verdict 0 PAGE_ASKS=0)"
 
 echo
 echo "the control run -- no extension"

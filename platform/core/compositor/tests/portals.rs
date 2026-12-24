@@ -365,6 +365,7 @@ fn a_key_and_button_held_as_a_capture_starts_are_let_go_of_for_the_client() {
             app_id: app_id.clone(),
             keycode: 30,
             pressed: true,
+            modifiers: None,
         },
         ChromeMessage::PointerButton {
             app_id: app_id.clone(),

@@ -11,6 +11,7 @@
 #include "components/domicile/browser/link_tracking_throttle.h"
 #include "components/domicile/browser/popup_blocking.h"
 #include "components/domicile/browser/profile_route_throttle.h"
+#include "components/domicile/browser/shell_navigation_throttle.h"
 #include "components/domicile/browser/web_view_guest.h"
 #include "components/domicile/browser/web_view_url.h"
 #include "components/domicile/browser/will_navigate_throttle.h"
@@ -39,6 +40,8 @@ void BrowserPageThrottle::MaybeCreateAndAdd(
     // Last too: what a popup or its opener may not go to is checked where it
     // ends up going.
     PopupThrottle::Add(registry);
+  } else {
+    ShellNavigationThrottle::MaybeAdd(registry);
   }
 }
 

@@ -4,7 +4,8 @@ an `<app>` routes its own input.
 
 It answers `hello` with a `welcome`, then describes two windows: `term`, whose
 surface is 400x200, and `menu`, a popup over it that grabbed the pointer. It
-answers every `focus_app` with the `focus_changed` a real compositor sends, and
+answers every `focus_app` and `focus_chrome` with the `focus_changed` a real
+compositor sends, except the second `focus_app`, whose answer never comes, and
 prints every line the browser writes -- `said: {...}` -- which is what the
 guard reads: the pointer, wheel and key messages the engine sent, in the order
 it sent them, in the client's surface coordinates.
@@ -65,11 +66,17 @@ def is_hello(line):
     return json.loads(line).get("type") == "hello"
 
 
-def answer(connection, line):
-    """What a compositor says back to a line, if anything."""
+def answer(connection, line, asks):
+    """What a compositor says back to a line, if anything. `asks` holds each
+    `focus_app` before it."""
     message = json.loads(line)
-    if message.get("type") == "focus_app":
-        send(connection, {"type": "focus_changed", "app_id": message.get("app_id")})
+    if message.get("type") == "focus_chrome":
+        send(connection, {"type": "focus_changed", "app_id": ""})
+    elif message.get("type") == "focus_app":
+        asks.append(message)
+        # A key is typed while this one's answer is on its way.
+        if len(asks) != 2:
+            send(connection, {"type": "focus_changed", "app_id": message.get("app_id")})
 
 
 def serve(path):
@@ -84,6 +91,7 @@ def serve(path):
         print("a channel connected", flush=True)
         with connection:
             remainder = b""
+            asks = []
             while True:
                 chunk = connection.recv(65536)
                 if not chunk:
@@ -95,7 +103,7 @@ def serve(path):
                     print("said: %s" % text, flush=True)
                     if is_hello(line):
                         greet(connection)
-                    answer(connection, text)
+                    answer(connection, text, asks)
         print("the channel went away", flush=True)
 
 

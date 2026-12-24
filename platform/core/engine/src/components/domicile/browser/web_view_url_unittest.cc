@@ -3,9 +3,12 @@
 
 #include "components/domicile/browser/web_view_url.h"
 
+#include <optional>
+
 #include "components/domicile/common/domicile_scheme.h"
 #include "testing/gtest/include/gtest/gtest.h"
 #include "url/gurl.h"
+#include "url/origin.h"
 #include "url/url_util.h"
 
 namespace domicile {
@@ -80,6 +83,37 @@ TEST_F(WebViewUrlTest, NoOtherWindowMayShowAnApp) {
   EXPECT_FALSE(MayShowInWebView(
       GURL("domicile://app-00000000000000000000000000000000/"), kNotes));
   EXPECT_FALSE(MayShowInWebView(GURL("domicile://shell/"), kNotes));
+}
+
+TEST_F(WebViewUrlTest, ALoginIsForTheAddressItsFormIsAt) {
+  const url::Origin mail = url::Origin::Create(GURL("https://mail.example"));
+  EXPECT_EQ(LoginAddress(GURL("https://me:x@mail.example/in?next=1#top"), mail,
+                         url::Origin::Create(GURL("file:///app.html"))),
+            GURL("https://mail.example/in"));
+  // A sandboxed frame has no origin, but its address is still where it is from.
+  EXPECT_EQ(LoginAddress(GURL("https://mail.example/in"), url::Origin(), mail),
+            GURL("https://mail.example/in"));
+}
+
+TEST_F(WebViewUrlTest, ALoginInADocumentWithNoAddressIsForItsSite) {
+  const url::Origin mail = url::Origin::Create(GURL("https://mail.example"));
+  const url::Origin app = url::Origin::Create(GURL("file:///app.html"));
+  EXPECT_EQ(LoginAddress(GURL("about:srcdoc"), mail, app),
+            GURL("https://mail.example/"));
+}
+
+TEST_F(WebViewUrlTest, APagesOwnLoginMayHaveNoAddress) {
+  const url::Origin app = url::Origin::Create(GURL("file:///app.html"));
+  EXPECT_EQ(LoginAddress(GURL("file:///app.html"), app, app), GURL());
+  EXPECT_EQ(LoginAddress(GURL("about:srcdoc"), app, app), GURL());
+}
+
+TEST_F(WebViewUrlTest, AnotherSitesFrameWithNoAddressHasNoLogin) {
+  const url::Origin app = url::Origin::Create(GURL("file:///app.html"));
+  const GURL other("http://other.example/");
+  EXPECT_EQ(LoginAddress(other, url::Origin::Create(other), app), std::nullopt);
+  EXPECT_EQ(LoginAddress(GURL("about:srcdoc"), url::Origin(), app),
+            std::nullopt);
 }
 
 }  // namespace

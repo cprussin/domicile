@@ -339,6 +339,19 @@ struct Notification {
   string browser_window;
 };
 
+// The modifiers held as a key went down or came up, and whether Caps Lock is
+// on. A window's client never heard those pressed while a page or a browser
+// window had the keyboard, so they go with each press of any other key, and
+// with each release whose press the page sent nowhere.
+struct KeyModifiers {
+  bool alt;
+  bool alt_gr;
+  bool caps_lock;
+  bool ctrl;
+  bool logo;
+  bool shift;
+};
+
 // Page -> browser -> compositor.
 interface ControlChannel {
   // Hand the browser the page's end of the other direction.
@@ -565,6 +578,12 @@ interface ControlChannel {
   // WarpPointer's reason. See DeskPointer.
   PointerPosition() => (gfx.mojom.PointF? at);
 
+  // Hear where the pointer is, by PointerMoved, from now until `watching` is
+  // false or the page goes away. Answered in the browser process for
+  // WarpPointer's reason. Nothing is sent while the page does not watch, so a
+  // page that never asks wakes for none of the pointer's moves.
+  WatchPointer(bool watching);
+
   // The shell's module ran: its `Shell` returned. Or it did not, and `why` is
   // what the page's error screen says. `serial` is the ShellSource serial the
   // document names, so the browser hears only the page it served. Sent once
@@ -577,7 +596,10 @@ interface ControlChannel {
 
   // Input forwarding. Coordinates are surface-local and keycodes are evdev,
   // because that is what a Wayland client expects to be handed.
-  Key(string app_id, uint32 keycode, bool pressed);
+  //
+  // `modifiers` is null except where the compositor's seat may not know them:
+  // see KeyModifiers.
+  Key(string app_id, uint32 keycode, bool pressed, KeyModifiers? modifiers);
   // `moved` is false for the move aura synthesizes under a still pointer
   // after a window changes, which the compositor does not count as somebody
   // at the desk.
@@ -851,6 +873,11 @@ interface ControlChannelClient {
   // once more to a chrome that has just connected. A desktop with no passphrase
   // configured sends none of these at all, because it cannot lock.
   Locked(bool locked);
+
+  // Where the pointer is, in the shell page's CSS pixels, or none off the desk:
+  // once when the page starts to watch it, then on each move. Sent only while
+  // the page watches (WatchPointer).
+  PointerMoved(gfx.mojom.PointF? at);
 
   // Which way round the desk's windows are drawn now: ThemeChanged's other
   // half. It arrives once every chrome has called ThemeCaptured -- or the

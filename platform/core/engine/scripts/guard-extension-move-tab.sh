@@ -31,6 +31,9 @@
 #   closed     windows.onRemoved named the emptied window
 #   refused    the control: a move into a popup window failed in Chrome's
 #              words, and the tab stayed
+#   captured   tabs.captureVisibleTab answered though its tab closed under it:
+#              left unanswered, it stops a checked engine and hangs the
+#              extension on others
 #
 # Its control is in the same run, so it runs once (run-checks.sh ONCE).
 set -u
@@ -192,9 +195,12 @@ CLOSED=$(saw "\"GUARD heard removed window=$MADE\"")
 REFUSED=$(both \
   "$(saw '"GUARD refused Tabs can only be moved to and from normal windows."')" \
   "$(saw "\"GUARD stayed window=$DESK\"")")
+CAPTURED=0
+grep -F '"GUARD captured ' "$ENGINE_LOG" | grep -qvF '"GUARD captured nothing"' &&
+  CAPTURED=1
 
 MEASURED="$INSTALLED $SHOWN $MOVED $HEARD $TOLD $KEPT $BACK $UNTOLD $CLOSED \
-$REFUSED"
+$REFUSED $CAPTURED"
 echo
 echo "measured: $MEASURED"
 echo "what the extension and the shell said:"
@@ -202,14 +208,14 @@ grep -F '"GUARD ' "$ENGINE_LOG" | tail -30 || true
 
 # WHICH END TO BLAME. `platform/core/engine/tests/test-extension-move-tab-guard.sh`
 # runs this block directly. MEASURED is "<installed> <shown> <moved> <heard>
-# <told> <kept> <back> <untold> <closed> <refused>".
+# <told> <kept> <back> <untold> <closed> <refused> <captured>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1 1 1 1")
   PASSED="an extension moved a tab into a window of its own and back, its \
-page was not reloaded, Chrome's events and the shell's list followed it, and a \
-move into a popup window was refused"
+page was not reloaded, Chrome's events and the shell's list followed it, a \
+move into a popup window was refused, and a capture of it answered as it closed"
   ;;
 "0 "*)
   FAILURE="the fixture was never installed and listening: the control \
@@ -249,9 +255,13 @@ extension's window: ListMovedBrowserWindow"
   FAILURE="the extension's window was emptied and never closed: MoveTab \
 closes one, with windows.onRemoved"
   ;;
-"1 1 1 1 1 1 1 1 1 0")
+"1 1 1 1 1 1 1 1 1 0 "*)
   FAILURE="the control failed: a move into a popup window was not refused in \
 Chrome's words, or moved the tab anyway, or no popup window opened to try it"
+  ;;
+"1 1 1 1 1 1 1 1 1 1 0")
+  FAILURE="tabs.captureVisibleTab never answered once its tab closed: \
+CopyDomicileViewAfterRedraw dropped its callback with the page's view"
   ;;
 *)
   FAILURE="there is no measurement here of any kind ($MEASURED): the run did \

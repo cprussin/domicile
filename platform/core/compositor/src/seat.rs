@@ -4,7 +4,7 @@
 use smithay::backend::input::{ButtonState, KeyState};
 use smithay::delegate_cursor_shape;
 use smithay::input::{
-    keyboard::Keycode,
+    keyboard::{Keycode, Keysym},
     pointer::{ButtonEvent, CursorIcon, CursorImageStatus, MotionEvent},
     Seat, SeatHandler, SeatState,
 };
@@ -20,7 +20,7 @@ use smithay::wayland::{
 };
 use tracing::debug;
 
-use domicile_protocol::{ChromeMessage, CursorShape, HostMessage};
+use domicile_protocol::{ChromeMessage, CursorShape, HostMessage, KeyModifiers};
 
 use crate::chrome_hub::broadcast_focus_decision;
 use crate::client_requests::ClientRequest;
@@ -474,6 +474,59 @@ impl DomicileCompositor {
             }
         }
         keyboard.input_forward(self, key, state, serial, time, modifiers_changed);
+    }
+
+    /// Hold the modifiers `said` names on the seat, and set Caps Lock as it
+    /// says.
+    ///
+    /// A key pressed while a page or a browser window had the keyboard never
+    /// reached the seat. The window the keyboard moved to hears it here, before
+    /// its next key.
+    pub fn follow_the_modifiers(&mut self, said: KeyModifiers) {
+        let keyboard = self.seat.get_keyboard().unwrap();
+        // Caps Lock first: a modifier can change what its key does.
+        if keyboard.modifier_state().caps_lock != said.caps_lock {
+            // A Caps Lock still down turns off as it comes up.
+            if let Some(key) = self
+                .key_for(Keysym::Caps_Lock)
+                .filter(|key| !keyboard.pressed_keys().contains(&(key + 8).into()))
+            {
+                self.inject_key(key, true);
+                self.inject_key(key, false);
+            }
+        }
+        let now = keyboard.modifier_state();
+        for (keysym, held, already) in [
+            (Keysym::Alt_L, said.alt, now.alt),
+            (Keysym::ISO_Level3_Shift, said.alt_gr, now.iso_level3_shift),
+            (Keysym::Control_L, said.ctrl, now.ctrl),
+            (Keysym::Super_L, said.logo, now.logo),
+            (Keysym::Shift_L, said.shift, now.shift),
+        ] {
+            if !held {
+                if let Some(key) = self.modifiers_followed.remove(&keysym) {
+                    self.inject_key(key, false);
+                }
+            } else if !already {
+                if let Some(key) = self.key_for(keysym) {
+                    self.modifiers_followed.insert(keysym, key);
+                    self.inject_key(key, true);
+                }
+            }
+        }
+    }
+
+    /// The lowest evdev key that is `keysym` with nothing held.
+    fn key_for(&mut self, keysym: Keysym) -> Option<u32> {
+        let keyboard = self.seat.get_keyboard().unwrap();
+        keyboard.with_xkb_state(self, |context| {
+            let xkb = context.xkb().lock().unwrap();
+            let layout = xkb.active_layout();
+            (1..=247_u32).find(|key| {
+                xkb.raw_syms_for_key_in_layout((key + 8).into(), layout)
+                    .contains(&keysym)
+            })
+        })
     }
 
     /// Release every key the seat still has down.

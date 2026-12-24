@@ -437,6 +437,7 @@ fn a_modifier_held_through_a_switch_comes_up() {
                 app_id: app_id.clone(),
                 keycode,
                 pressed,
+                modifiers: None,
             })
             .expect("the chrome socket takes a key");
     };

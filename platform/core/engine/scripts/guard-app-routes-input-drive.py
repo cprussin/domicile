@@ -15,6 +15,8 @@ script -- and it is why the guard cannot be a page alone.
 
 The sequence, in the shell's CSS pixels:
 
+    key      a with Shift held, down and up, and a right Shift that only
+             comes up: it went down where no page heard it
     move     to 450,150       inside `term`
     press    left at 450,150  and release it
     wheel    100px down at 450,150
@@ -24,6 +26,8 @@ The sequence, in the shell's CSS pixels:
     press    left at 450,150  inside `term`
     move     to 700,600       off every window, still held
     release  left at 700,600
+    press    left at 720,520  inside `menu`, which the page then removes, and
+                              release it
 """
 
 import argparse
@@ -49,7 +53,11 @@ def press(point):
     ]
 
 
-def key(kind):
+# DevTools' bit for Shift.
+SHIFT = 8
+
+
+def key(kind, modifiers=0):
     return (
         "Input.dispatchKeyEvent",
         {
@@ -59,12 +67,26 @@ def key(kind):
             "windowsVirtualKeyCode": 65,
             # evdev 30 + 8: see guard-webview-keyboard-key.py.
             "nativeVirtualKeyCode": 38,
+            "modifiers": modifiers,
         },
     )
 
 
+RIGHT_SHIFT_UP = (
+    "Input.dispatchKeyEvent",
+    {
+        "type": "keyUp",
+        "code": "ShiftRight",
+        "key": "Shift",
+        "windowsVirtualKeyCode": 16,
+        # evdev 54 + 8.
+        "nativeVirtualKeyCode": 62,
+    },
+)
+
 SEQUENCE = (
-    [mouse("mouseMoved", INSIDE_TERM)]
+    [key("rawKeyDown", SHIFT), key("keyUp", SHIFT), RIGHT_SHIFT_UP]
+    + [mouse("mouseMoved", INSIDE_TERM)]
     + press(INSIDE_TERM)
     + [mouse("mouseWheel", INSIDE_TERM, deltaX=0, deltaY=100)]
     + [key("rawKeyDown"), key("keyUp")]
@@ -75,6 +97,8 @@ SEQUENCE = (
     + [mouse("mousePressed", INSIDE_TERM, button="left", buttons=1, clickCount=1)]
     + [mouse("mouseMoved", OFF_EVERY_WINDOW, button="left", buttons=1)]
     + [mouse("mouseReleased", OFF_EVERY_WINDOW, button="left", buttons=0, clickCount=1)]
+    + [mouse("mouseMoved", INSIDE_MENU)]
+    + press(INSIDE_MENU)
 )
 
 

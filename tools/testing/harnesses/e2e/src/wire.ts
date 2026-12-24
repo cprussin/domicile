@@ -477,6 +477,19 @@ export const pointerAxisSourceSchema = z.enum([
 ]);
 
 /**
+ * The modifiers held as a key went down or came up, and whether Caps Lock is
+ * on.
+ */
+export const keyModifiersSchema = z.object({
+  alt: z.boolean(),
+  alt_gr: z.boolean(),
+  caps_lock: z.boolean(),
+  ctrl: z.boolean(),
+  logo: z.boolean(),
+  shift: z.boolean(),
+});
+
+/**
  * Whether the desktop is drawn dark or light, in the config file and on the
  * wire.
  *
@@ -1593,6 +1606,9 @@ export const chromeMessageSchema = z.union([
   z.object({
     app_id: z.string(),
     keycode: z.number().int().min(0).max(4_294_967_295),
+    modifiers: keyModifiersSchema
+      .nullish()
+      .transform((value) => value ?? undefined),
     pressed: z.boolean(),
     type: z.literal("key"),
   }),
@@ -2580,6 +2596,9 @@ export const systemEventSchema = z.union([
   z.object({
     kind: z.literal("device_changed"),
     subsystem: z.string(),
+  }),
+  z.object({
+    kind: z.literal("missed"),
   }),
   z.object({
     agent: z

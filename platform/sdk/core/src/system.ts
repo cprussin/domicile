@@ -277,8 +277,9 @@ export enum ListenedKind {
   /** A change or a signal. */
   Heard,
   /**
-   * The compositor restarted, and the call was sent again for the next one.
-   * Changes in between were not heard: read again what the items told you.
+   * The compositor restarted, and the call was sent again for the next one, or
+   * the D-Bus daemon did, and the match joined the next one. Changes in between
+   * were not heard: read again what the items told you.
    */
   Missed,
 }

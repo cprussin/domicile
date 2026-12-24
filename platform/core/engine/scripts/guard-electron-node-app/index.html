@@ -1,8 +1,29 @@
 <!doctype html>
 <!-- The page guard-electron-node.sh opens in an Electron app's windows. -->
 <meta charset="utf-8">
+<!-- No WebAssembly without Node, and no strings: no 'unsafe-eval'. -->
+<meta content="script-src 'self' 'unsafe-inline'" http-equiv="Content-Security-Policy" >
 <title>Electron Node guard</title>
 <script>
+  // Whether this world compiles the empty WebAssembly module.
+  const compiles = () => {
+    try {
+      const empty = new Uint8Array([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]);
+      return new WebAssembly.Module(empty) instanceof WebAssembly.Module;
+    } catch {
+      return false;
+    }
+  };
+
+  // Whether this world compiles a string.
+  const evals = () => {
+    try {
+      return new Function("return true")();
+    } catch {
+      return false;
+    }
+  };
+
   // Runs as the page parses, after the preload.
   if (typeof require === "function") {
     // nodeIntegration without context isolation: Node is the page's too.
@@ -10,11 +31,14 @@
     const nodeRequire = require;
     nodeRequire("electron").ipcRenderer.send("page", {
       dirname: typeof __dirname,
+      evals: evals(),
       // The page's own, which Node must leave alone.
       events: typeof EventSource,
       helper: nodeRequire("./helper.js").answer,
       joined: nodeRequire("node:path").join("a", "b"),
+      main: typeof nodeRequire("electron/main").ipcRenderer,
       process: typeof process,
+      wasm: compiles(),
       worker: typeof Worker,
     });
   } else if (typeof window.guard === "object") {
@@ -22,6 +46,7 @@
     window.guard.send("page", {
       process: typeof process,
       require: typeof require,
+      wasm: compiles(),
     });
   } else if (typeof window.guardSend === "function") {
     // Neither: Node's globals left once the preload ran.

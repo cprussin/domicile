@@ -101,6 +101,7 @@ mod tests {
         let said = described(&ClientRequest::Key {
             keycode: 30,
             pressed: true,
+            modifiers: None,
         })
         .unwrap();
         assert_eq!(said, "a key down");

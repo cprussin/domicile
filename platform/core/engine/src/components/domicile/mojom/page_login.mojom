@@ -12,7 +12,8 @@ struct PageLoginForm {
 
 // A frame's login form, in the renderer, so a shell can fill it from a
 // password manager. Every frame has one; the browser asks a <webview>'s page
-// (WebViewGuest.FindLogin, FillLogin and AskForLogin). See
+// (WebViewGuest.FindLogin, FillLogin and AskForLogin). A connection is to the
+// document the frame shows then, and closes when that goes. See
 // components/domicile/renderer/page_login_agent.h.
 interface PageLogin {
   // The login fields the frame shows, or null for none.

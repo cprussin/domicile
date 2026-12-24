@@ -59,6 +59,8 @@ Event names and full types are in `src/app-element.ts` and
   client, in the client's surface coordinates, through its layout box and
   every transform above it (`zoom` and perspective included). A
   `preventDefault()` on the event takes it from the client.
+  Only what the user or an agent did is sent: a pointer or wheel event a script
+  dispatches at the element never reaches the client.
 - **Press capture:** a press the client gets captures the pointer for the
   element until the button is up, so the client gets the drag and the release
   wherever the pointer goes. A page that captures the pointer itself in its
@@ -71,8 +73,9 @@ Event names and full types are in `src/app-element.ts` and
 - **Drags:** a page's drag over the element goes to the client, as a copy of
   the image, link or text it carries. `preventDefault()` on `dragenter` and
   `dragover` keeps it.
-- **Keyboard:** the engine sends the keystrokes `document` hears to the window
-  that has the keyboard. `domicile.windows.focus(appId)` and `domicile.windows.focusShell()`
+- **Keyboard:** the engine sends the user's and agents' keystrokes `document`
+  hears to the window that has the keyboard, and not key events a script
+  dispatches. `domicile.windows.focus(appId)` and `domicile.windows.focusShell()`
   move it in code, both in the compositor's seat and for the page's keys.
   Each press sent (not a modifier, a repeat or a grabbed chord) fires
   `domicile-key-delivered` on the `<app>`: a plain `Event` that names no key.

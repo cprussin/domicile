@@ -3,6 +3,7 @@
 
 #include "components/domicile/browser/page_targets.h"
 
+#include <cstddef>
 #include <memory>
 #include <utility>
 
@@ -15,10 +16,12 @@
 #include "base/time/time.h"
 #include "base/timer/timer.h"
 #include "components/domicile/mojom/page_targets.mojom.h"
+#include "content/public/browser/document_user_data.h"
 #include "content/public/browser/global_routing_id.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/render_widget_host.h"
 #include "content/public/browser/render_widget_host_view.h"
+#include "content/public/browser/weak_document_ptr.h"
 #include "mojo/public/cpp/bindings/associated_remote.h"
 #include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
 #include "third_party/blink/public/common/input/web_input_event.h"
@@ -44,13 +47,34 @@ gfx::PointF InPage(content::RenderWidgetHostView& page,
       view.TransformPointToRootCoordSpaceF(point));
 }
 
-// The frame's iframe id in a ref: nothing for the page's main frame.
-std::optional<int32_t> FrameOf(content::RenderFrameHost& frame,
-                               content::RenderFrameHost& main_frame) {
-  return &frame == &main_frame
-             ? std::nullopt
-             : std::make_optional(frame.GetFrameTreeNodeId().value());
-}
+// The most targets a listing holds. A page's renderer says how many it has,
+// and the shell draws a label for each.
+constexpr size_t kMostTargets = 2000;
+
+// The number a ref names a document by, which goes with the document.
+class DocumentNumber final : public content::DocumentUserData<DocumentNumber> {
+ public:
+  ~DocumentNumber() override = default;
+
+  int32_t value() const { return value_; }
+
+ private:
+  explicit DocumentNumber(content::RenderFrameHost* frame)
+      : content::DocumentUserData<DocumentNumber>(frame) {}
+
+  friend DocumentUserData;
+  DOCUMENT_USER_DATA_KEY_DECL();
+
+  static int32_t Next() {
+    static int32_t last = 0;
+    last += 1;
+    return last;
+  }
+
+  const int32_t value_ = Next();
+};
+
+DOCUMENT_USER_DATA_KEY_IMPL(DocumentNumber);
 
 // One ListTargets: asks every frame at once and answers when all have, or in
 // kAnswersWithin with what came. Deletes itself then.
@@ -62,16 +86,16 @@ class Listing final : public base::SelfDeleting {
       : base::SelfDeleting(key),
         main_frame_(main_frame.GetGlobalId()),
         callback_(std::move(callback)) {
-    main_frame.ForEachRenderFrameHost(
-        [this, &main_frame](content::RenderFrameHost* frame) {
-          if (frame->IsRenderFrameLive()) {
-            asked_.push_back(std::make_unique<Asked>());
-            asked_.back()->frame = frame->GetGlobalId();
-            asked_.back()->id = FrameOf(*frame, main_frame);
-            frame->GetRemoteAssociatedInterfaces()->GetInterface(
-                &asked_.back()->page);
-          }
-        });
+    main_frame.ForEachRenderFrameHost([this](content::RenderFrameHost* frame) {
+      if (frame->IsRenderFrameLive()) {
+        asked_.push_back(std::make_unique<Asked>());
+        asked_.back()->document = frame->GetWeakDocumentPtr();
+        asked_.back()->number =
+            DocumentNumber::GetOrCreateForCurrentDocument(frame)->value();
+        frame->GetRemoteAssociatedInterfaces()->GetInterface(
+            &asked_.back()->page);
+      }
+    });
     waiting_ = asked_.size();
   }
   Listing(const Listing&) = delete;
@@ -97,8 +121,8 @@ class Listing final : public base::SelfDeleting {
 
  private:
   struct Asked {
-    content::GlobalRenderFrameHostId frame;
-    std::optional<int32_t> id;
+    content::WeakDocumentPtr document;
+    int32_t number;
     mojo::AssociatedRemote<mojom::PageTargets> page;
     std::vector<mojom::PageTargetPtr> targets;
     bool answered = false;
@@ -128,7 +152,7 @@ class Listing final : public base::SelfDeleting {
     if (page != nullptr) {
       for (const std::unique_ptr<Asked>& asked : asked_) {
         content::RenderFrameHost* frame =
-            content::RenderFrameHost::FromID(asked->frame);
+            asked->document.AsRenderFrameHostIfValid();
         content::RenderWidgetHostView* view =
             frame == nullptr ? nullptr : frame->GetView();
         if (view != nullptr) {
@@ -149,6 +173,9 @@ class Listing final : public base::SelfDeleting {
                   std::vector<mojom::HintTargetPtr>& all) {
     const gfx::RectF shown(gfx::SizeF(page.GetViewBounds().size()));
     for (const mojom::PageTargetPtr& target : asked.targets) {
+      if (all.size() == kMostTargets) {
+        return;
+      }
       gfx::RectF box =
           &view == &page ? target->box
                          : gfx::BoundingRect(
@@ -157,7 +184,7 @@ class Listing final : public base::SelfDeleting {
       box.Intersect(shown);
       if (!box.IsEmpty()) {
         all.push_back(mojom::HintTarget::New(
-            RefOf({.frame = asked.id, .node = target->node}), box,
+            RefOf({.document = asked.number, .node = target->node}), box,
             target->link));
       }
     }
@@ -180,7 +207,7 @@ class Pressing final : public base::SelfDeleting {
            mojom::BrowserWindows::PressTargetCallback callback,
            base::SelfDeletingPassKey key)
       : base::SelfDeleting(key),
-        frame_(frame.GetGlobalId()),
+        document_(frame.GetWeakDocumentPtr()),
         new_window_(new_window),
         callback_(std::move(callback)) {
     frame.GetRemoteAssociatedInterfaces()->GetInterface(&page_);
@@ -208,7 +235,7 @@ class Pressing final : public base::SelfDeleting {
   // Sent to the frame's own widget, so an iframe of another site hears it
   // without the desk's hit test finding the way to it.
   bool Press(const gfx::PointF& point) {
-    content::RenderFrameHost* frame = content::RenderFrameHost::FromID(frame_);
+    content::RenderFrameHost* frame = document_.AsRenderFrameHostIfValid();
     content::RenderWidgetHostView* view =
         frame == nullptr ? nullptr : frame->GetView();
     if (view == nullptr) {
@@ -222,14 +249,14 @@ class Pressing final : public base::SelfDeleting {
     return true;
   }
 
-  const content::GlobalRenderFrameHostId frame_;
+  const content::WeakDocumentPtr document_;
   const bool new_window_;
   mojom::BrowserWindows::PressTargetCallback callback_;
   mojo::AssociatedRemote<mojom::PageTargets> page_;
   base::OneShotTimer late_;
 };
 
-// A DOMNodeId or FrameTreeNodeId as RefOf writes one: both start at 1.
+// A document's number or a DOMNodeId as RefOf writes one: both start at 1.
 std::optional<int32_t> IdFrom(std::string_view text) {
   int32_t id = 0;
   return base::StringToInt(text, &id) && id > 0 &&
@@ -241,30 +268,22 @@ std::optional<int32_t> IdFrom(std::string_view text) {
 }  // namespace
 
 std::string RefOf(const TargetElement& element) {
-  const std::string node = base::NumberToString(element.node);
-  return element.frame.has_value()
-             ? base::StrCat({base::NumberToString(*element.frame), ":", node})
-             : node;
+  return base::StrCat({base::NumberToString(element.document), ":",
+                       base::NumberToString(element.node)});
 }
 
 std::optional<TargetElement> ElementFor(std::string_view ref) {
   const std::vector<std::string_view> parts = base::SplitStringPiece(
       ref, ":", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
-  if (parts.empty() || parts.size() > 2) {
+  if (parts.size() != 2) {
     return std::nullopt;
   }
+  const std::optional<int32_t> document = IdFrom(parts.front());
   const std::optional<int32_t> node = IdFrom(parts.back());
-  if (!node.has_value()) {
+  if (!document.has_value() || !node.has_value()) {
     return std::nullopt;
   }
-  if (parts.size() == 1) {
-    return TargetElement{.frame = std::nullopt, .node = *node};
-  }
-  const std::optional<int32_t> frame = IdFrom(parts.front());
-  if (!frame.has_value()) {
-    return std::nullopt;
-  }
-  return TargetElement{.frame = frame, .node = *node};
+  return TargetElement{.document = *document, .node = *node};
 }
 
 std::vector<blink::WebMouseEvent> PressAt(const gfx::PointF& point,
@@ -298,7 +317,9 @@ void PressTarget(content::RenderFrameHost& main_frame,
   content::RenderFrameHost* found = nullptr;
   if (element.has_value()) {
     main_frame.ForEachRenderFrameHost([&](content::RenderFrameHost* frame) {
-      if (FrameOf(*frame, main_frame) == element->frame) {
+      const DocumentNumber* number =
+          DocumentNumber::GetForCurrentDocument(frame);
+      if (number != nullptr && number->value() == element->document) {
         found = frame;
       }
     });

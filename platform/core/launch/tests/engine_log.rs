@@ -62,7 +62,7 @@ fn the_older_file_and_line_form_is_read_too() {
 fn the_shells_console_is_the_shells_log() {
     // A shell author reads `journalctl -t domicile-shell`, not the engine's.
     let entry = one(
-        "[1:1:1013/000000.000000:ERROR:CONSOLE:30] \"no layout\", source: domicile://shell/main.js (30)",
+        "[1:1:1013/000000.000000:ERROR:DOMICILE_CONSOLE:30] \"no layout\", source: domicile://shell/main.js (30)",
     );
     assert_eq!(entry.identifier, "domicile-shell");
     assert_eq!(entry.priority, Priority::Error);
@@ -77,7 +77,7 @@ fn a_shell_loggers_subsystem_is_a_field() {
     // `logger("notifications").error(...)` from the SDK starts its message
     // with the name, so `journalctl DOMICILE_SUBSYSTEM=notifications` finds it.
     let entry = one(
-        "[1:1:1013/000000.000000:VERBOSE1:CONSOLE:12] \"[notifications] shown 3\", source: domicile://shell/main.js (12)",
+        "[1:1:1013/000000.000000:VERBOSE1:DOMICILE_CONSOLE:12] \"[notifications] shown 3\", source: domicile://shell/main.js (12)",
     );
     assert_eq!(entry.priority, Priority::Debug);
     assert!(
@@ -88,7 +88,7 @@ fn a_shell_loggers_subsystem_is_a_field() {
         entry.fields
     );
     let plain = one(
-        "[1:1:1013/000000.000000:ERROR:CONSOLE:30] \"no layout\", source: domicile://shell/main.js (30)",
+        "[1:1:1013/000000.000000:ERROR:DOMICILE_CONSOLE:30] \"no layout\", source: domicile://shell/main.js (30)",
     );
     assert!(
         !plain
@@ -112,7 +112,7 @@ fn a_line_without_a_prefix_continues_the_one_before() {
     // A multi-line message, such as a stack, keeps its priority.
     let mut log = EngineLog::new();
     log.entry(
-        "[1:1:1013/000000.000000:ERROR:CONSOLE:30] \"boom\", source: domicile://shell/main.js (30)",
+        "[1:1:1013/000000.000000:ERROR:DOMICILE_CONSOLE:30] \"boom\", source: domicile://shell/main.js (30)",
     );
     let next = log.entry("    at main (domicile://shell/main.js:30:5)");
     assert_eq!(next.identifier, "domicile-shell");
@@ -140,6 +140,56 @@ fn a_library_line_after_an_error_is_a_warning_not_an_error() {
     assert_eq!(v8.priority, Priority::Warning);
 }
 
+#[test]
+fn a_console_message_of_several_lines_is_one_entry() {
+    // The engine writes a line break in a message as its symbol.
+    let entry = one(
+        "[1:1:1121/090510.773:ERROR:DOMICILE_CONSOLE:88] \"boom␊    at main␍␊    at start\", source: domicile://shell/main.js (88)",
+    );
+    assert_eq!(entry.identifier, "domicile-shell");
+    assert_eq!(
+        entry.message,
+        "\"boom\n    at main\r\n    at start\", source: domicile://shell/main.js (88)"
+    );
+}
+
+#[test]
+fn a_pages_message_stays_on_one_line() {
+    // Off the journal its second line would read as an entry of its own.
+    let entry = one(
+        "[1:1:1121/090510.773:INFO:CONSOLE:1] \"x␊domicile-shell: y\", source: https://example.com/a.js (1)",
+    );
+    assert_eq!(
+        entry.message,
+        "\"x␊domicile-shell: y\", source: https://example.com/a.js (1)"
+    );
+}
+
+#[test]
+fn a_page_cannot_log_as_the_shell() {
+    for line in [
+        // A message that writes a source of its own.
+        "[1:1:1121/090510.773:INFO:CONSOLE:1] \"x\", source: domicile://shell/main.js (1)\", source: https://example.com/a.js (1)",
+        // A script that names itself the shell's, with `sourceURL`.
+        "[1:1:1121/090510.773:INFO:CONSOLE:1] \"x\", source: domicile://shell/main.js (1)",
+        // The same from an app module, which has the engine's mark.
+        "[1:1:1121/090510.773:INFO:DOMICILE_CONSOLE:1] \"x\", source: domicile://shell/main.js (1)\", source: domicile://settings/a.js (1)",
+    ] {
+        assert_eq!(one(line).identifier, "domicile-engine", "{line}");
+    }
+}
+
+#[test]
+fn a_line_after_a_console_message_is_not_part_of_it() {
+    let mut log = EngineLog::new();
+    log.entry("[1:1:1121/090510.773:ERROR:DOMICILE_CONSOLE:88] \"channel: stable");
+    let next = log.entry("Fontconfig error: no such file");
+    assert_eq!(
+        (next.identifier, next.priority),
+        ("domicile-engine", Priority::Warning)
+    );
+}
+
 mod gate {
     use domicile_launch::engine_log::EngineLog;
     use domicile_launch::engine_log_levels::Gate;
@@ -157,8 +207,8 @@ mod gate {
         let mut log = EngineLog::new();
         lines
             .iter()
-            .flat_map(|line| log.through(line, Some(gate)))
-            .map(|(entry, _)| entry.message)
+            .filter_map(|line| log.through(line, gate))
+            .map(|entry| entry.message)
             .collect()
     }
 
@@ -171,7 +221,7 @@ mod gate {
     const PAGE: &str = "[1:1:1121/093043.697:INFO:CONSOLE:1] \"FetchHttpApi: --> GET https://example.com/sync\", source: vector://vector/webapp/init.js (1)";
     const EXTENSION_ERROR: &str = "[1:1:1121/093039.296:ERROR:CONSOLE:88] \"[AppIntegration] Desktop app port disconnected.\", source: chrome-extension://aeblfdkhhhdcdjpifhhbdiojplfjncoa/background/background.js (88)";
     const SHELL_DEBUG: &str =
-        "[1:1:1121/093043.697:VERBOSE1:CONSOLE:4] \"[bar] drew\", source: domicile://shell/main.js (4)";
+        "[1:1:1121/093043.697:VERBOSE1:DOMICILE_CONSOLE:4] \"[bar] drew\", source: domicile://shell/main.js (4)";
     const PAGE_DEBUG: &str =
         "[1:1:1121/093043.697:VERBOSE1:CONSOLE:4] \"drew\", source: https://example.com/a.js (4)";
     const ENGINE_ERROR: &str = "[1:1:1121/093029.359:ERROR:dbus/bus.cc:405] the bus is gone";
@@ -251,14 +301,12 @@ mod gate {
             shown(
                 &Gate::default(),
                 &[
-                    "[1:1:1121/093043.697:ERROR:CONSOLE:4] \"[bar] broke TypeError: x",
-                    "    at f (domicile://shell/main.js:1:2)",
-                    "    at g (domicile://shell/main.js:3:4)\", source: domicile://shell/main.js (4)",
+                    "[1:1:1121/093043.697:ERROR:DOMICILE_CONSOLE:4] \"[bar] broke TypeError: x␊    at f (domicile://shell/main.js:1:2)\", source: domicile://shell/main.js (4)",
                     ENGINE_ERROR,
                 ]
             ),
             [
-                "\"[bar] broke TypeError: x\n    at f (domicile://shell/main.js:1:2)\n    at g (domicile://shell/main.js:3:4)\", source: domicile://shell/main.js (4)",
+                "\"[bar] broke TypeError: x\n    at f (domicile://shell/main.js:1:2)\", source: domicile://shell/main.js (4)",
                 "the bus is gone",
             ]
         );
@@ -270,43 +318,12 @@ mod gate {
             shown(
                 &Gate::default(),
                 &[
-                    "[1:1:1121/093039.296:ERROR:CONSOLE:88] \"[Background] channel: stable",
-                    "a line that isn't indented",
-                    "\", source: domicile://shell/main.js (1)\", source: https://example.com/a.js (88)",
+                    "[1:1:1121/093039.296:ERROR:CONSOLE:88] \"stable␊\", source: domicile://shell/main.js (1)\", source: https://example.com/a.js (88)",
                     ENGINE_ERROR,
                 ]
             ),
             ["the bus is gone"]
         );
-    }
-
-    #[test]
-    fn a_console_message_that_never_ends_does_not_hold_the_next() {
-        assert_eq!(
-            shown(
-                &levels(Some(LogLevel::Info), &[]),
-                &["[1:1:1121/093039.296:ERROR:CONSOLE:88] \"cut", ENGINE_ERROR]
-            ),
-            ["\"cut", "the bus is gone"]
-        );
-    }
-
-    #[test]
-    fn the_rest_of_a_message_too_long_to_hold_is_dropped() {
-        let page = "x".repeat(1 << 20);
-        let showed = shown(
-            &levels(Some(LogLevel::Warn), &[]),
-            &[
-                "[1:1:1121/093039.296:ERROR:CONSOLE:88] \"long",
-                &page,
-                "more of the page",
-                "its end\", source: https://example.com/a.js (88)",
-                "a library's own line",
-                ENGINE_ERROR,
-            ],
-        );
-
-        assert_eq!(showed, ["a library's own line", "the bus is gone"]);
     }
 
     #[test]

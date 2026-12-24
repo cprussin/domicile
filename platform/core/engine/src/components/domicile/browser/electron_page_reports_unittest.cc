@@ -161,6 +161,10 @@ TEST(ElectronPageReportsTest, ASentEventIsOneOfElectronsKinds) {
                       R"("type":"mouseDown","x":"left"}})")
                 .why,
             "send_input_event: `event.x` is not a number");
+  EXPECT_EQ(RefusalOf(R"({"type":"send_input_event","window":1,"event":{)"
+                      R"("type":"mouseWheel","delta_y":-1e308}})")
+                .why,
+            "a mouse event's numbers must each be within a million of 0");
 }
 
 TEST(ElectronPageReportsTest, ThePagesSoundMenuColorZoomAndSizeRequests) {
@@ -206,6 +210,28 @@ TEST(ElectronPageReportsTest, OpenWindowTakesItsPagesWebSecurity) {
   ASSERT_TRUE(free.has_value()) << free.error().why;
   EXPECT_TRUE(std::get<ElectronOpenWindow>(*held).web_security);
   EXPECT_FALSE(std::get<ElectronOpenWindow>(*free).web_security);
+}
+
+TEST(ElectronPageReportsTest, OpenWindowTakesASandboxedPreloadsWorld) {
+  const auto own = ParseElectronRequest(
+      R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+      R"("preload":"1"})");
+  const auto pages = ParseElectronRequest(
+      R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+      R"("preload":"1","context_isolation":false})");
+  const auto twice = ParseElectronRequest(
+      R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+      R"("node":{"app_path":"/app","context_isolation":true,"env":{},)"
+      R"("integration":false,"preloads":[]},"context_isolation":false})");
+
+  ASSERT_TRUE(own.has_value()) << own.error().why;
+  ASSERT_TRUE(pages.has_value()) << pages.error().why;
+  EXPECT_TRUE(std::get<ElectronOpenWindow>(*own).context_isolation);
+  EXPECT_FALSE(std::get<ElectronOpenWindow>(*pages).context_isolation);
+  ASSERT_FALSE(twice.has_value());
+  EXPECT_EQ(twice.error().why,
+            "a page with Node.js has its context isolation in \"node\"'s "
+            "\"context_isolation\"");
 }
 
 TEST(ElectronPageReportsTest, OpenWindowTakesThePagesOwnUserAgent) {
