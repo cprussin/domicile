@@ -72,7 +72,8 @@ Event names and full types are in `src/app-element.ts` and
   it unless the page calls `preventDefault()`.
 - **Drags:** a page's drag over the element goes to the client, as a copy of
   the image, link or text it carries. `preventDefault()` on `dragenter` and
-  `dragover` keeps it.
+  `dragover` keeps it. A client's own drag reaches another `<app>` only when
+  the page reports both boxes with `windows.setBounds`.
 - **Keyboard:** the engine sends the user's and agents' keystrokes `document`
   hears to the window that has the keyboard, and not key events a script
   dispatches. `domicile.windows.focus(appId)` and `domicile.windows.focusShell()`
