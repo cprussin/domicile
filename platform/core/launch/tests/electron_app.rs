@@ -592,3 +592,80 @@ fn an_apps_icon_by_path_is_found_beside_its_resources_too() {
         "slack"
     );
 }
+
+#[test]
+fn a_generic_electron_is_followed_to_the_apps_own_directory() {
+    // As nixpkgs wraps WebCord and Session: Electron, given the package.
+    let root = tempfile::tempdir().unwrap();
+    let app = root.path().join("lib/node_modules/webcord");
+    write(&app, "app/code/main.js", "");
+    write(
+        &app,
+        "package.json",
+        r#"{"name":"webcord","main":"app/code/main.js"}"#,
+    );
+    // Named first, and no app: it has a package.json with no main.
+    let no_app = root.path().join("lib/tools");
+    write(&no_app, "package.json", r#"{"name":"tools"}"#);
+    let electron = script(root.path(), "electron/bin/electron", "\x7fELF");
+    let wrapper = script(
+        root.path(),
+        "bin/webcord",
+        &format!(
+            "#! /bin/bash -e\nexport NODE_PATH='{}'\nexec \"{}\" {}/ \"$@\"\n",
+            no_app.display(),
+            electron.display(),
+            app.display(),
+        ),
+    );
+
+    let found = |target: &Path| {
+        electron_app(&target.display().to_string(), &[], root.path(), &[], None)
+            .unwrap()
+            .resources
+    };
+
+    assert_eq!(found(&wrapper), canonical(app.clone()));
+    assert_eq!(found(&app), canonical(app.clone()));
+    assert_eq!(app_name(&app), Ok("webcord".into()));
+    assert!(matches!(
+        electron_app(&no_app.display().to_string(), &[], root.path(), &[], None),
+        Err(ElectronError::NotElectron { .. })
+    ));
+}
+
+#[test]
+fn a_generic_electron_is_followed_to_the_app_whose_main_it_is_given() {
+    // As nixpkgs wraps Threema: Electron, given the package's main.
+    let root = tempfile::tempdir().unwrap();
+    let app = root.path().join("opt/threema");
+    let main = write(&app, "dist/src/main.js", "");
+    let other = write(&app, "dist/src/menu.js", "");
+    write(&app, "dist/package.json", r#"{"type":"module"}"#);
+    write(
+        &app,
+        "package.json",
+        r#"{"name":"threema","main":"dist/src/main.js"}"#,
+    );
+    let electron = script(root.path(), "electron/bin/electron", "\x7fELF");
+    let wrapper = script(
+        root.path(),
+        "bin/threema",
+        &format!(
+            "#! /bin/bash -e\nexec \"{}\" {} \"$@\"\n",
+            electron.display(),
+            main.display(),
+        ),
+    );
+
+    let found = |target: &Path| {
+        electron_app(&target.display().to_string(), &[], root.path(), &[], None)
+            .map(|app| app.resources)
+    };
+
+    assert_eq!(found(&wrapper), Ok(canonical(app)));
+    assert!(matches!(
+        found(&other),
+        Err(ElectronError::NotElectron { .. })
+    ));
+}

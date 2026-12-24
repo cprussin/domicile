@@ -28,7 +28,7 @@ it("serves the app Node's own child_process, with a fork that starts its child a
     const printed = (child) => new Promise((resolve) => {
       let text = "";
       child.stdout.on("data", (chunk) => { text += chunk; });
-      child.once("exit", () => resolve(text));
+      child.once("close", () => resolve(text));
     });
     const options = { env: { KEPT: "yes" }, execPath: ${JSON.stringify(node)}, silent: true };
     console.log(JSON.stringify({

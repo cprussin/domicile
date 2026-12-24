@@ -63,13 +63,42 @@ export type ProtocolSource = {
 };
 
 /**
+ * The schemes whose requests the engine never hands an app, as Chromium
+ * answers them itself. Matches `IsElectronHandleableScheme` in the engine's
+ * `electron_schemes.cc`. Signal intercepts eight of them to refuse them.
+ */
+const NEVER_ASKED: ReadonlySet<string> = new Set([
+  "about",
+  "blob",
+  "chrome",
+  "chrome-error",
+  "chrome-extension",
+  "chrome-native",
+  "chrome-search",
+  "chrome-untrusted",
+  "data",
+  "devtools",
+  "domicile",
+  "filesystem",
+  "googlechrome",
+  "intent",
+  "isolated-app",
+  "javascript",
+  "view-source",
+  "ws",
+  "wss",
+]);
+
+/**
  * The protocols of an app's sessions, named by Electron partition ("" the
  * app's own). Every session serves `file:` from the file system, as Electron
- * does, until the app handles `file:` itself. `send` asks the engine.
+ * does, until the app handles `file:` itself. `send` asks the engine, and
+ * `warn` tells the app's developer.
  */
 export const createProtocols = (
   send: (request: ProtocolRequest) => void,
   network: Network,
+  warn: (why: string) => void,
 ) => {
   const sessions = new Map<string, SessionHandlers>();
   /** The flow of each request a handler is answering, by its number. */
@@ -98,14 +127,18 @@ export const createProtocols = (
     const add = <T>(table: Map<string, T>, scheme: string, handler: T) => {
       const reached = reaches(scheme);
       table.set(scheme, handler);
-      if (!reached) {
+      if (NEVER_ASKED.has(scheme)) {
+        warn(
+          `the app's handler for ${scheme}: never runs: the engine answers that scheme itself`,
+        );
+      } else if (!reached) {
         send({ scheme, session, type: "handle_protocol" });
       }
     };
     /** Removes `scheme` from `table`, telling the engine if it no longer reaches. */
     const remove = <T>(table: Map<string, T>, scheme: string) => {
       const had = table.delete(scheme);
-      if (had && !reaches(scheme)) {
+      if (had && !reaches(scheme) && !NEVER_ASKED.has(scheme)) {
         send({ scheme, session, type: "unhandle_protocol" });
       }
       return had;

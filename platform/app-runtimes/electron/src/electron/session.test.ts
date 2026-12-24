@@ -31,7 +31,11 @@ const setUp = (given?: ReturnType<typeof createSessionCalls>) => {
     );
   const created: unknown[] = [];
   const sessions = createSessions(
-    createProtocols((r) => sent.push(r), NETWORK),
+    createProtocols(
+      (r) => sent.push(r),
+      NETWORK,
+      () => undefined,
+    ),
     createWebRequests(
       (m) => sent.push(m),
       () => undefined,
@@ -100,6 +104,17 @@ describe(createSessions, () => {
     expect(netLog.currentlyLogging).toBe(false);
     await expect(netLog.startLogging("/tmp/net.log")).rejects.toThrow(
       "net log",
+    );
+  });
+
+  it("has no browser extensions, and says why one won't load", async () => {
+    const { defaultSession } = setUp().sessions;
+
+    expect(defaultSession.getAllExtensions()).toEqual([]);
+    expect(defaultSession.getExtension("abc")).toBeNull();
+    expect(defaultSession.extensions.getAllExtensions()).toEqual([]);
+    await expect(defaultSession.loadExtension("/x/devtools")).rejects.toThrow(
+      "/x/devtools wasn't loaded",
     );
   });
 
@@ -181,7 +196,11 @@ describe(createSessions, () => {
       () => "",
     );
     const sessions = createSessions(
-      createProtocols(() => undefined, NETWORK),
+      createProtocols(
+        () => undefined,
+        NETWORK,
+        () => undefined,
+      ),
       createWebRequests(
         () => undefined,
         () => undefined,
@@ -407,6 +426,23 @@ describe(createSessions, () => {
       { scheme: "file", session: "persist:a", type: "handle_protocol" },
       { scheme: "app", session: "persist:a", type: "handle_protocol" },
     ]);
+  });
+
+  it("takes the TLS versions the engine has, and refuses a narrower choice", () => {
+    const { sessions } = setUp();
+    const session = sessions.defaultSession;
+
+    // As WebCord asks.
+    session.setSSLConfig({ minVersion: "tls1.2" });
+    session.setSSLConfig({ maxVersion: "tls1.3", minVersion: "tls1" });
+
+    for (const narrower of [
+      { minVersion: "tls1.3" },
+      { maxVersion: "tls1.2" },
+      { disabledCipherSuites: [0x00_9c] },
+    ] as const) {
+      expect(() => session.setSSLConfig(narrower)).toThrow("TLS 1.2 and 1.3");
+    }
   });
 
   it("gives each session its own webRequest", () => {

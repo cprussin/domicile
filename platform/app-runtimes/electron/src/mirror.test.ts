@@ -11,7 +11,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { Err } from "@cprussin/option-result";
+import { Err, Ok } from "@cprussin/option-result";
 
 import { writeAsar } from "./asar-fixture.ts";
 import { mirrorResources, sweepMirrors } from "./mirror.ts";
@@ -103,6 +103,14 @@ describe(mirrorResources, () => {
     expect(second).toEqual(first);
     expect(await readdir(join(mirror, "app.asar/lib"))).toHaveLength(300);
     expect(await partialsIn(cache)).toEqual([]);
+  });
+
+  it("runs an app with no archive where it is", async () => {
+    const { cache, resources } = await install();
+    await rm(join(resources, "app.asar"));
+
+    expect(await mirrorResources(resources, cache)).toEqual(Ok(resources));
+    await expect(readdir(cache)).rejects.toThrow("ENOENT");
   });
 
   it("leaves nothing of a mirror it couldn't make", async () => {
