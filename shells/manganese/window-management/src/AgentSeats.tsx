@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { css } from "../styled-system/css";
 import { flex, hstack } from "../styled-system/patterns";
 import type { HoldableWindow } from "./holdable-windows";
-import { AGENT_POINTER, raised } from "./placement";
+import { AGENT_POINTER, popupDepthOf } from "./placement";
 import type { Rect } from "./rect";
 import { TITLE_BAR } from "./rect";
 import { useLeftAnyway } from "./useLeftAnyway";
@@ -42,7 +42,7 @@ type Props = {
  * - and each agent's pointer, named, while over a window it uses; gray where
  *   it is paused.
  *
- * Each banner sits at its window's raised depth, so it covers its window and
+ * Each banner sits at its window's popups' depth, so it covers its window and
  * the windows stacked above stay above. The pointers go over everything, as
  * the user's own does.
  *
@@ -247,7 +247,7 @@ const Banner = ({
           height: Math.max(0, frame.height - TITLE_BAR),
           y: frame.y + TITLE_BAR,
         },
-        raised(window.depth),
+        popupDepthOf(window.depth),
       )}
     >
       <div

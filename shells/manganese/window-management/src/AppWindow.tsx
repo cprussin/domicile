@@ -14,7 +14,7 @@ import { useContext, useEffect, useRef, useState } from "react";
 import { css, cx } from "../styled-system/css";
 import { AppPopup } from "./AppPopup";
 import { endsOwnAnimation } from "./own-animation";
-import { CROSSING, raised } from "./placement";
+import { CROSSING, popupDepthOf } from "./placement";
 import type { WindowPopup } from "./popup";
 import type { Rect } from "./rect";
 import type { Restack } from "./restacking";
@@ -397,8 +397,9 @@ export const AppWindow = ({
         />
       </div>
       {/*
-        Its popups, placed, moved and eased as the box is, just over it. Not in
-        the box, which would clip a menu reaching past the window.
+        Its popups, placed, moved and eased as the box is, over it and its
+        strip. Not in the box, which would clip a menu reaching past the
+        window.
       */}
       {rect !== undefined && popups.length > 0 && (
         <div
@@ -411,7 +412,7 @@ export const AppWindow = ({
           inert={leaving}
           ref={layer}
           style={{
-            ...placedAt(rect, raised(depth)),
+            ...placedAt(rect, popupDepthOf(depth)),
             ...clippedAlong(sliding, rect),
             ...moved,
           }}

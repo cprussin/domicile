@@ -2380,7 +2380,7 @@ describe("Shell", () => {
 
     it("draws the drop target and the selection tint over a window's bubble", async () => {
       // Firefox draws its whole window into a bubble, which ties with them at
-      // the window's raised depth; the later element wins the tie.
+      // the depth of the window's popups; the later element wins the tie.
       const { container } = await renderShell();
       clientAppears("one");
       clientAppears("two");

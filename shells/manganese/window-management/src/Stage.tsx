@@ -40,7 +40,7 @@ import type {
   Placement,
   Screenful,
 } from "./placement";
-import { contentsOf, raised, TILED, wellDepthOf } from "./placement";
+import { contentsOf, popupDepthOf, TILED, wellDepthOf } from "./placement";
 import type { Spot } from "./pointer-warp";
 import type { Popup, WindowPopup } from "./popup";
 import { popupsOf } from "./popup";
@@ -974,13 +974,13 @@ export const Stage = memo(
                 },
               )}
               {/*
-          After every window and tab, at the open tab's raised depth, so it
+          After every window and tab, at the depth of popups, so it
           covers the selected container's windows and every tab. It follows
           the focused window as its glow does.
         */}
               {working && lit?.selection !== undefined && (
                 <Sliding
-                  depth={raised(lit.depth)}
+                  depth={popupDepthOf(lit.depth)}
                   frame={active?.placement?.frame}
                   motion={activeMotion}
                   on={screenNamed(desk, active?.screen)}
@@ -993,7 +993,7 @@ export const Stage = memo(
                   }
                 >
                   <SelectionTint
-                    depth={raised(lit.depth)}
+                    depth={popupDepthOf(lit.depth)}
                     dragging={
                       stretching ||
                       (activeId !== undefined && held.has(activeId))
@@ -1005,7 +1005,7 @@ export const Stage = memo(
                 </Sliding>
               )}
               {/*
-          After every window and tab, each at its window's raised depth, so
+          After every window and tab, each at its window's popups' depth, so
           it covers its window and the windows above stay above.
         */}
               <WindowMarks

@@ -296,9 +296,7 @@ describe("AppWindow", () => {
       }
     };
 
-    // Firefox draws its whole window into one, so it must slide, open and
-    // close with the window.
-    it("are drawn over it, playing its motion", () => {
+    it("are drawn over it and its tab strip, playing its motion", () => {
       const { container } = render(
         <AppWindow
           {...windowProps}
@@ -314,7 +312,7 @@ describe("AppWindow", () => {
       expect(layer).toHaveStyle({
         insetBlockStart: "32px",
         insetInlineStart: "0px",
-        zIndex: "5",
+        zIndex: "7",
       });
       expect(popupElement(container, "menu")).toHaveStyle({
         insetBlockStart: "30px",
