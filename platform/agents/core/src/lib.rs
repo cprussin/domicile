@@ -103,6 +103,8 @@ pub struct Door {
     scripts: Mutex<HashSet<u32>>,
     /// Told each session that ends, so its seat goes with it.
     gone: OnceLock<Box<dyn Fn(u32) + Send + Sync>>,
+    /// Told when the first agent comes in, and when the last one leaves.
+    any_in: OnceLock<Box<dyn Fn(bool) + Send + Sync>>,
 }
 
 impl Door {
@@ -132,6 +134,7 @@ impl Door {
             debugging: AtomicBool::new(false),
             scripts: Mutex::new(HashSet::new()),
             gone: OnceLock::new(),
+            any_in: OnceLock::new(),
         })
     }
 
@@ -154,6 +157,22 @@ impl Door {
     pub fn when_gone(&self, gone: impl Fn(u32) + Send + Sync + 'static) {
         if self.gone.set(Box::new(gone)).is_err() {
             panic!("the door is told where agents go once");
+        }
+    }
+
+    /// Tells `any` when the first agent comes in, and when the last one
+    /// leaves. Set once, at startup.
+    pub fn when_any_in(&self, any: impl Fn(bool) + Send + Sync + 'static) {
+        if self.any_in.set(Box::new(any)).is_err() {
+            panic!("the door is told where agents being in goes once");
+        }
+    }
+
+    /// Tells whoever listens whether any agent is in. Called holding
+    /// `connected`, so each is told in the order it happened.
+    fn say_any_in(&self, any: bool) {
+        if let Some(told) = self.any_in.get() {
+            told(any);
         }
     }
 
@@ -264,6 +283,9 @@ impl Door {
             // Asked under the lock, so it comes in order with a lease's drop.
             let mut connected = self.connected.lock().unwrap();
             connected.push((id, Arc::clone(&session)));
+            if connected.len() == 1 {
+                self.say_any_in(true);
+            }
             self.accessibility.on(done);
         }
         // The agent's first read needs the trees.
@@ -595,6 +617,7 @@ impl Drop for Lease {
         self.door.scripts.lock().unwrap().remove(&self.id);
         if connected.is_empty() {
             self.door.accessibility.off();
+            self.door.say_any_in(false);
         }
         drop(connected);
         self.door.queue.end(self.id);
@@ -977,6 +1000,21 @@ mod tests {
         drop(second.expect("let in").lease);
         drop(third.expect("let in").lease);
         assert_eq!(desk.switched.recv_timeout(SOON), Ok(false));
+    }
+
+    #[test]
+    fn the_first_agent_in_and_the_last_one_out_are_told() {
+        let desk = desk(None, PATIENCE);
+        let (tell, told) = channel();
+        desk.door
+            .when_any_in(move |any| tell.send(any).expect("the test listens"));
+        let (first, _) = let_in_answering(&desk, vec![], |_| allow(AgentReach::Desk));
+        let (second, _) = let_in_answering(&desk, vec![], |_| allow(AgentReach::Desk));
+        assert_eq!(told.try_iter().collect::<Vec<_>>(), [true]);
+        drop(first.expect("let in").lease);
+        assert_eq!(told.try_iter().next(), None, "one agent is in still");
+        drop(second.expect("let in").lease);
+        assert_eq!(told.try_iter().collect::<Vec<_>>(), [false]);
     }
 
     /// Lets an agent in and out of `desk`, which leaves accessibility alone.

@@ -78,6 +78,7 @@ impl DomicileCompositor {
             // After the chromes hear `locked`, so a shell does not hand the
             // keyboard straight back to the window.
             self.hand_the_keyboard_to_the_lock_screen();
+            self.the_agents_hold_changed("this desktop locked");
         } else if !self.locking.lock.locked() {
             error!(
                 why,
@@ -148,6 +149,7 @@ impl DomicileCompositor {
                 info!("the passphrase opened this desktop");
                 self.tell_the_chromes_whether_the_desk_is_locked();
                 self.take_up_the_waiting_keymaps();
+                self.the_agents_hold_changed("this desktop opened to its agents");
             }
             Unlocking::Refused(refused) => {
                 warn!(

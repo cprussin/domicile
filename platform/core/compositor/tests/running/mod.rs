@@ -10,6 +10,7 @@
 // it, so the rest is dead code in that binary.
 #![allow(dead_code)]
 
+pub mod agents;
 pub mod bus;
 
 use std::path::PathBuf;
