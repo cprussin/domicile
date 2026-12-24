@@ -35,12 +35,13 @@ export type Leaving = {
 /** A closed window, with what is needed to keep drawing it. */
 export type Closing = Leaving & {
   /**
-   * Its index in the window list.
+   * The windows ahead of it in the window list as it closed.
    *
-   * Keeps it in place while it leaves: moving a `<webview>` in the document
-   * reloads its page, which would blank the window during the animation.
+   * Keeps it in place while it leaves: moving a `<webview>` in the document is
+   * slow and can reload its page, which would blank the window during the
+   * animation.
    */
-  at: number;
+  ahead: ReadonlySet<string>;
 };
 
 /**
@@ -58,7 +59,12 @@ export const departed = (
     return windows.some((open) => open.id === window.id) ||
       placement === undefined
       ? []
-      : [{ ...closingFrom(before, window, placement), at }];
+      : [
+          {
+            ...closingFrom(before, window, placement),
+            ahead: new Set(before.windows.slice(0, at).map(({ id }) => id)),
+          },
+        ];
   });
 
 /**
@@ -142,24 +148,21 @@ export const movesAsTab = ({ soleTab, tabbed }: Placement): boolean =>
   tabbed !== undefined && !soleTab;
 
 /**
- * The open windows with the closing ones reinserted at their old indices.
+ * The open windows with the closing ones, in the order they closed, put back
+ * in their places.
  *
- * Inserts in ascending index order so simultaneous closes keep their order.
+ * Undoes the closes from the last to the first, so each goes back into the
+ * list it left. A place is after the windows ahead of it and not an index,
+ * which would be off once a window that closed later has finished leaving.
  */
 export const withClosing = (
   windows: readonly ShellWindow[],
   closing: readonly Closing[],
 ): readonly ShellWindow[] =>
-  [...closing]
-    .sort((one, other) => one.at - other.at)
-    .reduce<readonly ShellWindow[]>(
-      (drawn, { at, window }) => [
-        ...drawn.slice(0, at),
-        window,
-        ...drawn.slice(at),
-      ],
-      windows,
-    );
+  closing.reduceRight<readonly ShellWindow[]>((drawn, { ahead, window }) => {
+    const at = drawn.findLastIndex(({ id }) => ahead.has(id)) + 1;
+    return [...drawn.slice(0, at), window, ...drawn.slice(at)];
+  }, windows);
 
 /**
  * The snapshot of `window`, last drawn at `placement`, as it leaves, scaling
