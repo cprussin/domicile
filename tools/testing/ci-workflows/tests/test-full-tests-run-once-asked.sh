@@ -62,6 +62,22 @@ bun -e '
     }
   }
 
+  // GitHub takes the required check from the newest run, so the run another
+  // label starts repeats the result under the same name.
+  const { repeat } = read("nix-build").jobs;
+  for (const [what, github, runs] of [
+    ["another label repeats the result", pull("labeled", ["full tests", "pool"], "pool"), true],
+    ["the label itself does not", pull("labeled", ["full tests"], "full tests"), false],
+    ["nor does a push", pull("synchronize", ["full tests"]), false],
+    ["nor another label on a pull request without it", pull("labeled", ["pool"], "pool"), false],
+    ["nor a push to main", { event_name: "push", ref: "refs/heads/main", run_id: 1, event: {} }, false],
+  ]) {
+    const ok = Boolean(evaluate(repeat.if, github)) === runs
+      && (evaluate(repeat.name, github) === "Full tests") === runs;
+    console.log(`  ${ok ? "ok   " : "FAIL "} nix-build.yml: ${what}`);
+    failed ||= ok ? 0 : 1;
+  }
+
   // Renovate merges its own weekly pull request, so it asks for them itself.
   const renovate = JSON.parse(readFileSync(`${root}/renovate.json`, "utf8"));
   const asks = (renovate.addLabels ?? []).includes("full tests");

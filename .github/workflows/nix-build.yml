@@ -104,6 +104,32 @@ jobs:
           path: ${{ runner.temp }}/domicile-check-logs
           retention-days: 14
 
+  # Another label added after the full tests ran starts this run, and GitHub
+  # takes a required check from the newest run only. So it repeats their result.
+  repeat:
+    # Another name when it skips, as above.
+    name: >-
+      ${{ (github.event.action == 'labeled'
+      && github.event.label.name != 'full tests'
+      && contains(github.event.pull_request.labels.*.name, 'full tests'))
+      && 'Full tests' || 'Full tests, repeated' }}
+    if: >-
+      github.event.action == 'labeled'
+      && github.event.label.name != 'full tests'
+      && contains(github.event.pull_request.labels.*.name, 'full tests')
+    runs-on: ubuntu-latest
+    # Longer than the tests it may wait for.
+    timeout-minutes: 75
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: .github/scripts/full-tests-repeat.sh "$SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+
   # Adds main's build to Domicile's Nix cache, so a pull request that leaves
   # the Rust alone substitutes the compositor's release build here and in
   # e2e.yml instead of repeating it. Only a push: a pull request's run must
