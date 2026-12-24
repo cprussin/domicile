@@ -291,7 +291,7 @@ config's `browser.profiles`. See
   `browser.on("profilesChange")` fires when it changes.
 - Every browser window is listed with its `profile` id, a site's app window
   (`browser.openApp`) included. An app module's or Electron app's window has
-  `null`.
+  `undefined`.
 - **`browser.open(url, { profile })`** and
   **`browser.openApp(url, { profile })`** open a window in `profile`. Without
   one, it opens where its site goes: the most specific of the config's `browser.sites` and the pinned sites that

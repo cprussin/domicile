@@ -194,10 +194,10 @@ describe("createMessageBoxes", () => {
 });
 
 describe("boxWindow", () => {
-  const window = (id: number, open: boolean, destroyed = false) => ({
+  const window = (id: number, open: boolean, showing = true) => ({
     id,
-    isDestroyed: () => destroyed,
     isOpen: () => open,
+    isShowing: () => showing,
   });
 
   it("goes over the window named, else the latest with a page, else none", async () => {
@@ -213,11 +213,19 @@ describe("boxWindow", () => {
       boxWindow({ id: 3 }, windows(window(2, true), window(3, false))),
     ).toBe(2);
     expect(
-      boxWindow(undefined, windows(window(2, true), window(3, true, true))),
+      boxWindow(undefined, windows(window(2, true), window(3, true, false))),
     ).toBe(2);
     expect(boxWindow({ id: 1 }, windows(window(1, false)))).toBeUndefined();
     expect(() => boxWindow({}, windows())).toThrow(
       expect.objectContaining({ name: "TypeError" }),
     );
+  });
+
+  it("goes over no window the app hid, even the one named", async () => {
+    const { boxWindow } = await import("./message-boxes.ts");
+    const hidden = { getAllWindows: () => [window(1, true, false)] };
+
+    expect(boxWindow(undefined, hidden)).toBeUndefined();
+    expect(boxWindow({ id: 1 }, hidden)).toBeUndefined();
   });
 });

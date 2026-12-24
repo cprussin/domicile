@@ -5,6 +5,7 @@ import {
   copyFile,
   mkdir,
   open,
+  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -29,11 +30,10 @@ export const extractAsar = async (
       for (const directory of directories) {
         await mkdir(join(destination, directory), { recursive: true });
       }
-      for (const { path, executable } of unpacked) {
+      for (const path of unpacked) {
         await copyUnpacked(
           join(`${archive}.unpacked`, path),
           join(destination, path),
-          executable,
         );
       }
       for (const batch of batches(packed)) {
@@ -134,13 +134,11 @@ type PackedFile = {
   readonly size: number;
 };
 
-type UnpackedFile = Pick<PackedFile, "executable" | "path">;
-
 /** What the tree at `root` holds, each path within the archive. */
 const listed = (root: DirectoryEntry, archive: string) => {
   const directories: string[] = [];
   const packed: PackedFile[] = [];
-  const unpacked: UnpackedFile[] = [];
+  const unpacked: string[] = [];
   const links: { readonly link: string; readonly path: string }[] = [];
   const list = (directory: DirectoryEntry, within: string) => {
     directories.push(within);
@@ -154,16 +152,19 @@ const listed = (root: DirectoryEntry, archive: string) => {
       } else if ("link" in entry) {
         links.push({ link: entry.link, path });
       } else {
-        const executable = entry.executable === true;
         if (entry.unpacked === true) {
-          unpacked.push({ executable, path });
+          unpacked.push(path);
         } else if (entry.offset === undefined) {
           throw new Error(
             `${archive}: ${path} has no offset and is not unpacked`,
           );
         } else {
-          const offset = Number(entry.offset);
-          packed.push({ executable, offset, path, size: entry.size });
+          packed.push({
+            executable: entry.executable === true,
+            offset: Number(entry.offset),
+            path,
+            size: entry.size,
+          });
         }
       }
     }
@@ -238,11 +239,11 @@ const writeBatch = async (
 
 const modeOf = (executable: boolean) => (executable ? 0o755 : 0o644);
 
-const copyUnpacked = async (
-  source: string,
-  target: string,
-  executable: boolean,
-) => {
+/**
+ * Copies `source`, executable if it is: `@electron/asar` up to 4.2.0 doesn't
+ * say in the archive that an unpacked file is.
+ */
+const copyUnpacked = async (source: string, target: string) => {
   try {
     await copyFile(source, target);
   } catch (error) {
@@ -255,7 +256,8 @@ const copyUnpacked = async (
     }
     throw error;
   }
-  await chmod(target, modeOf(executable));
+  const { mode } = await stat(source);
+  await chmod(target, modeOf((mode & 0o100) !== 0));
 };
 
 const readAt = async (handle: FileHandle, position: number, length: number) => {

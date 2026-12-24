@@ -95,6 +95,37 @@ describe("bundle", () => {
     expect(built).toContain("hello from the config");
   }, 120_000);
 
+  // The config SHELL-PACKAGING.md has a project build itself with. Its
+  // policies.json plugin doesn't know Domicile's install, which holds the SDK.
+  it("builds a project whose vite config uses `shellBuild`", async () => {
+    const desk = mkdtempSync(path.join(tmpdir(), "domicile-builder-"));
+    const entry = path.join(desk, "index.tsx");
+    const config = path.join(desk, "vite.config.ts");
+    symlinkSync(
+      path.join(import.meta.dir, "..", "node_modules"),
+      path.join(desk, "node_modules"),
+    );
+    writeFileSync(path.join(desk, "package.json"), "{}");
+    writeFileSync(
+      entry,
+      `import { mount } from "@domicile-desktop/sdk-react/mount";
+         export const Shell = mount(() => <p>hello</p>);`,
+    );
+    writeFileSync(
+      config,
+      `import { shellBuild } from "@domicile-desktop/sdk-vite";
+       const { build, plugins } = shellBuild({ entry: "index.tsx" });
+       export default { build, plugins: [Promise.resolve([plugins, false])] };`,
+    );
+
+    const out = path.join(desk, "out");
+    await bundle(entry, out, DOMICILE, config);
+
+    expect(readFileSync(path.join(out, "policies.json"), "utf8")).toContain(
+      "@domicile-desktop/sdk-react@",
+    );
+  }, 120_000);
+
   // SHELL-PACKAGING.md's Panda recipe: the user's `css()` calls get rules.
   it("builds the rules of the user's `css()` calls with a Panda vite config", async () => {
     // Outside Domicile's packages, as a user's config is, with this

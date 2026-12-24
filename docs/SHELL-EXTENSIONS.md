@@ -63,7 +63,7 @@ domicile.extensions.on("change", () => {
 | `title` | The action's tooltip and the icon's accessible name |
 | `icon` | A `data:image/png` URL at the page's device pixel ratio |
 | `badgeText`, `badgeColor` | The badge. `badgeColor` is `#rrggbbaa`, transparent when unset |
-| `popup` | The popup's `chrome-extension://` URL, or `null` |
+| `popup` | The popup's `chrome-extension://` URL, or `undefined` |
 | `enabled` | `false` after `action.disable()` |
 
 The row type is `DomicileExtension`. `extensionSchema`, from
@@ -235,7 +235,8 @@ An extension such as Vimium or Detach Tab moves a tab into a window of its own,
 or between such windows. The page is not reloaded.
 
 - Each entry in `browser.windows` has `extensionWindow`: the `chrome.windows` id
-  of the window an extension made for it, or `null` in the desktop's own window.
+  of the window an extension made for it, or `undefined` in the desktop's own
+  window.
 - Entries with the same `extensionWindow` belong together. How is yours:
   Manganese puts them in one tab group, away from the group they left.
 - It changes only when an extension moves the tab. Moving the view yourself

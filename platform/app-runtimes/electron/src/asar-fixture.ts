@@ -34,12 +34,15 @@ export const writeAsar = async (
     placeEntry(
       root,
       path,
-      file.executable ? { ...entry, executable: true } : entry,
+      // @electron/asar up to 4.2.0 says so of packed files alone.
+      file.executable && !file.unpacked
+        ? { ...entry, executable: true }
+        : entry,
     );
     if (file.unpacked) {
       const target = join(`${archive}.unpacked`, path);
       await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, data);
+      await writeFile(target, data, { mode: file.executable ? 0o755 : 0o644 });
     } else {
       chunks.push(data);
       offset += data.length;

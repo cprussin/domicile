@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { isOurs } from "./bundle";
+import { optionsModule } from "./options-module";
 import { manganeseIn } from "./project";
 
 /** Imports resolved from Domicile's install instead of the user's project. */
@@ -41,6 +42,7 @@ export const evaluate = async (
 /**
  * Write the `options` export of the shell `entry`, built to `built`, to
  * `out` as JSON. A shell without one has no options, and nothing is written.
+ * With its project's vite `config`, the shell is bundled by it, as `built` was.
  *
  * Only a shell whose build exports `options` is bundled and run: any other
  * may import what only its vite config resolves, or need a page at import,
@@ -51,13 +53,16 @@ export const extractOptions = async (
   built: string,
   out: string,
   domicile: string,
+  config?: string,
 ): Promise<void> => {
   const { exports } = new Bun.Transpiler({ loader: "js" }).scan(
     readFileSync(built, "utf8"),
   );
   if (exports.includes("options")) {
-    await withBundler(async (bundled) => {
-      const module = await bundled(entry, domicile);
+    await withBundler(async (bundled, scratch) => {
+      const module = await (config === undefined
+        ? bundled(entry, domicile)
+        : optionsModule(entry, scratch, domicile, config));
       const { options } = await import(module);
       writeFileSync(out, `${JSON.stringify(options)}\n`);
     });
@@ -81,13 +86,19 @@ type Bundler = (
   ...bundling: [entry: string, domicile: string]
 ) => Promise<string>;
 
-/** Run `use` with a bundler whose files are removed once it is done. */
+/**
+ * Run `use` with a bundler and the directory its files are in, which is removed
+ * once it is done.
+ */
 const withBundler = async <T>(
-  use: (bundled: Bundler) => Promise<T>,
+  use: (bundled: Bundler, scratch: string) => Promise<T>,
 ): Promise<T> => {
   const scratch = mkdtempSync(path.join(tmpdir(), "domicile-config-"));
   try {
-    return await use((...bundling) => bundledInto(scratch, ...bundling));
+    return await use(
+      (...bundling) => bundledInto(scratch, ...bundling),
+      scratch,
+    );
   } finally {
     rmSync(scratch, { force: true, recursive: true });
   }

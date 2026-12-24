@@ -21,6 +21,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
@@ -30,6 +31,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { reasonFor } from "./failure";
+import { foundIn, keyWith, listOf } from "./found-files";
 import { importGraph, mergedGraph } from "./graph";
 import {
   installedName,
@@ -188,37 +190,51 @@ const installed = ({
   }
 };
 
+/** Where the files the last build of the project keyed `key` found are listed. */
+const listFor = (cache: string, key: string): string =>
+  path.join(cache, "found", `${key}.json`);
+
 /**
- * Build `entry` into a directory of its own, and move it to `root` once it is
- * whole: a build that fails or is killed partway is never taken for a cached
- * one, and two at once never write over each other.
+ * Build `entry`, whose project is keyed `key`, into a directory of its own, and
+ * move it to its place in `cache` once it is whole: a build that fails or is
+ * killed partway is never taken for a cached one, and two at once never write
+ * over each other. Returns that place.
  */
 const buildInto = async (
-  root: string,
+  cache: string,
+  key: string,
   entry: string,
+  { config, graph, project }: ReturnType<typeof prepared>,
   domicile: string,
-  config: string | undefined,
-): Promise<void> => {
-  const cache = path.dirname(root);
+): Promise<string> => {
   mkdirSync(cache, { recursive: true });
   const building = mkdtempSync(path.join(cache, "building-"));
   try {
     // Imported lazily: vite takes most of a second to load, and a cached
     // build needs none of it.
     const { bundle } = await import("./bundle");
-    await bundle(entry, building, domicile, config);
+    const read = await bundle(entry, building, domicile, config);
     const { extractOptions } = await import("./evaluate");
     await extractOptions(
       entry,
       path.join(building, MODULE),
       path.join(building, OPTIONS),
       domicile,
+      config,
     );
+    const known = new Set([...graph.files.keys()].map((f) => realpathSync(f)));
+    const found = new Map([...read].filter(([file]) => !known.has(file)));
+    const root = path.join(cache, keyWith(key, found, entry, project));
+    const list = path.join(building, "found.json");
+    writeFileSync(list, listOf(found));
+    mkdirSync(path.dirname(listFor(cache, key)), { recursive: true });
+    renameSync(list, listFor(cache, key));
     // Another build of the same files may have finished first.
     if (readFile(path.join(root, MODULE)) === undefined) {
       rmSync(root, { force: true, recursive: true });
       renameSync(building, root);
     }
+    return root;
   } finally {
     rmSync(building, { force: true, recursive: true });
   }
@@ -231,21 +247,36 @@ const build = async (
   installer?: string,
 ): Promise<void> => {
   const read = prepared(entry, installer);
-  const root = path.join(cache, keyOf(read, domicile));
-  const cached = readFile(path.join(root, MODULE)) !== undefined;
-  if (!cached) {
+  const key = keyOf(read, domicile);
+  const cached = cachedBuild(cache, key, entry, read.project);
+  if (cached === undefined) {
     installed(read);
     say(Step.Bundling());
-    await buildInto(root, entry, domicile, read.config);
   }
   say(
     Step.Built({
-      cached,
+      cached: cached !== undefined,
       module: MODULE,
       origins: originsFor(read, domicile),
-      root,
+      root: cached ?? (await buildInto(cache, key, entry, read, domicile)),
     }),
   );
+};
+
+/** Where `cache` has a build of `entry` as its files are now, if it has one. */
+const cachedBuild = (
+  cache: string,
+  key: string,
+  entry: string,
+  project: string,
+): string | undefined => {
+  const list = readFile(listFor(cache, key));
+  if (list === undefined) {
+    return undefined;
+  } else {
+    const root = path.join(cache, keyWith(key, foundIn(list), entry, project));
+    return readFile(path.join(root, MODULE)) === undefined ? undefined : root;
+  }
 };
 
 /**

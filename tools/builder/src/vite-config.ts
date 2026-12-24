@@ -5,6 +5,8 @@ import { parseEnv } from "node:util";
 import type {
   ConfigEnv,
   InlineConfig,
+  Plugin,
+  PluginOption,
   UserConfig,
   UserConfigExport,
 } from "vite";
@@ -61,6 +63,25 @@ export const withViteConfig = async (
       ...mergeConfig(configSchema.parse(made), ours),
       configFile: false,
     };
+  }
+};
+
+/** The plugins in a config's `option`, but those named as one of `others`. */
+export const pluginsWithout = async (
+  option: PluginOption,
+  others: readonly Plugin[],
+): Promise<readonly Plugin[]> => {
+  const names = new Set(others.map(({ name }) => name));
+  return (await flattened(option)).filter(({ name }) => !names.has(name));
+};
+
+/** The plugins in `option`, which can nest them, promise them or leave them out. */
+const flattened = async (option: PluginOption): Promise<readonly Plugin[]> => {
+  const plugins = await option;
+  if (Array.isArray(plugins)) {
+    return (await Promise.all(plugins.map(flattened))).flat();
+  } else {
+    return plugins ? [plugins] : [];
   }
 };
 

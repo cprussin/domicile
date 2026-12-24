@@ -116,6 +116,23 @@ describe("FakeDesktop", () => {
     expect(replaced).toBe(1);
   });
 
+  it("refuses an event the desktop doesn't have, as the desktop does", () => {
+    const { domicile } = new FakeDesktop();
+
+    expect(() =>
+      // @ts-expect-error a plain JavaScript shell has no compiler to say so
+      domicile.windows.on("changed", () => undefined),
+    ).toThrow(
+      new TypeError(
+        "no event changed here; there is change, focuschange, focusrequest",
+      ),
+    );
+    expect(() =>
+      // @ts-expect-error as above
+      domicile.on("windows.change", () => undefined),
+    ).toThrow("no event windows.change here; there is compositorreplaced");
+  });
+
   it("presses a chord, with its modifiers held", () => {
     const fake = new FakeDesktop();
     const pressed: Shortcut[] = [];
@@ -322,6 +339,41 @@ describe("FakeDesktop", () => {
     expect(
       fake.domicile.browser.windows?.map(({ profile }) => profile),
     ).toStrictEqual(["work", "guest", "work", "home"]);
+  });
+
+  it("takes an unset profile or partition as one left out, as the desktop does", () => {
+    const fake = new FakeDesktop();
+    const { browser } = fake.domicile;
+
+    // @ts-expect-error a plain JavaScript shell may pass on what it has not set
+    browser.open("https://example.com/", {
+      partition: undefined,
+      profile: undefined,
+    });
+    browser.open("https://example.com/", { profile: "" });
+    browser.openApp("https://example.com/", { profile: "" });
+
+    expect(
+      browser.windows?.map(({ partition, profile }) => [partition, profile]),
+    ).toStrictEqual([
+      ["", "default"],
+      ["", "default"],
+      ["", "default"],
+    ]);
+  });
+
+  it("ends a browser window's share when the shell stops it", () => {
+    const fake = new FakeDesktop();
+    fake.openBrowser("https://example.com/", {
+      isCaptured: true,
+      isShared: true,
+    });
+
+    fake.domicile.browser.stopSharing("1");
+
+    expect(fake.domicile.browser.windows).toMatchObject([
+      { isCaptured: false, isShared: false },
+    ]);
   });
 
   it("reuses an app window with the same id, as the engine does", () => {

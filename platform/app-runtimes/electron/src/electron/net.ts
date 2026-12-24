@@ -96,7 +96,10 @@ export const clientRequest = (
   /** The response, once it starts. */
   let message: ReturnType<typeof incomingMessage> | undefined;
 
-  /** The response to `hop`, past the redirects the app follows by hand. */
+  /**
+   * The response to `hop`, past its redirects. The app hears of each, and
+   * with `redirect: "manual"` says whether to follow it.
+   */
   const responseTo = async (hop: Hop, followed = 0): Promise<Response> => {
     const { body, method, url } = hop;
     const go = () =>
@@ -104,7 +107,7 @@ export const clientRequest = (
         body,
         headers,
         method,
-        redirect: opts.redirect ?? "follow",
+        redirect: opts.redirect === "error" ? "error" : "manual",
         signal: abort.signal,
       });
     const first = await go();
@@ -113,16 +116,21 @@ export const clientRequest = (
       headers.set("authorization", signIn);
     }
     const response = signIn === undefined ? first : await go();
-    const next =
-      opts.redirect === "manual" ? redirectOf(hop, response) : undefined;
+    const next = redirectOf(hop, response);
     if (next === undefined) {
       return response;
     } else if (followed === MAX_REDIRECTS) {
       throw new Error("net::ERR_TOO_MANY_REDIRECTS");
     } else {
       await response.body?.cancel();
-      follows = false;
-      request.emit("redirect", response.status, next.method, next.url, {});
+      follows = opts.redirect !== "manual";
+      request.emit(
+        "redirect",
+        response.status,
+        next.method,
+        next.url,
+        valuesByName(response.headers),
+      );
       abort.signal.throwIfAborted();
       if (follows) {
         for (const name of headersToDrop(hop, next)) {
@@ -145,6 +153,10 @@ export const clientRequest = (
       message = incomingMessage(response);
       request.emit("response", message);
       message.on("end", () => request.emit("close"));
+      message.on("error", (error) => {
+        request.emit("error", error);
+        request.emit("close");
+      });
     } catch (error) {
       if (abort.signal.aborted) {
         request.emit("abort");
@@ -231,21 +243,38 @@ type Hop = {
 const REDIRECTS: readonly number[] = [301, 302, 303, 307, 308];
 const MAX_REDIRECTS = 20;
 
-/** Where `response` redirects `hop`, or none. Its method and body are what fetch sends on. */
+/** Electron's headers of a redirect: each name's values. */
+const valuesByName = (headers: Headers): Record<string, string[]> =>
+  Object.fromEntries(
+    [...headers.entries()].map(([name, value]) => [
+      name,
+      name === "set-cookie" ? headers.getSetCookie() : [value],
+    ]),
+  );
+
+/**
+ * Where `response` redirects `hop`, or none. Its method and body are what
+ * fetch sends on. Throws for one to what isn't HTTP, which fetch would read
+ * when asked for it by itself.
+ */
 const redirectOf = (hop: Hop, { headers, status }: Response) => {
   const location = headers.get("location");
   if (location === null || !REDIRECTS.includes(status)) {
     return undefined;
   } else {
-    const url = new URL(location, hop.url).href;
-    const method = hop.method.toUpperCase();
-    const becomesGet =
-      status === 303
-        ? method !== "GET" && method !== "HEAD"
-        : (status === 301 || status === 302) && method === "POST";
-    return becomesGet
-      ? { body: undefined, method: "GET", url }
-      : { ...hop, url };
+    const { href: url, protocol } = new URL(location, hop.url);
+    if (protocol === "http:" || protocol === "https:") {
+      const method = hop.method.toUpperCase();
+      const becomesGet =
+        status === 303
+          ? method !== "GET" && method !== "HEAD"
+          : (status === 301 || status === 302) && method === "POST";
+      return becomesGet
+        ? { body: undefined, method: "GET", url }
+        : { ...hop, url };
+    } else {
+      throw new Error("net::ERR_UNSAFE_REDIRECT");
+    }
   }
 };
 
