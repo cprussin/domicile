@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import { cva } from "../../styled-system/css";
 import type { Rect } from "../rect";
 import type { Seen } from "./sight";
-import { fromOrigin, matrixOf } from "./tiles";
+import { fromOrigin, inverseOf, matrixOf } from "./tiles";
 
 /**
  * The box inside each part of a window's wrapper that the overview moves: by
@@ -78,7 +78,9 @@ export const seenStyles = cva({
 
 /**
  * Inline style moving part of a window by `seen`, or none outside the
- * overview. While a pinch moves it, it keeps up rather than eases.
+ * overview. While a pinch moves it, it keeps up rather than eases, and so does
+ * a window held in place, with the wrapper that moves it back (see
+ * {@link seenClip}).
  *
  * About its `screen`'s corner, so the move stays the same when a display that
  * joins or leaves moves the screen on the desk, and nothing eases.
@@ -102,7 +104,9 @@ export const seenAt = (
         ? {}
         : { "--overview-from": matrixOf(fromOrigin(seen.arriving, screen)) }),
       transformOrigin: `${screen.x.toString()}px ${screen.y.toString()}px`,
-      ...(seen.following === undefined ? {} : { transition: "none" }),
+      ...(seen.following === undefined && seen.inPlace === undefined
+        ? {}
+        : { transition: "none" }),
     };
   }
 };
@@ -115,6 +119,11 @@ export const seenAt = (
  * The box inside is transformed, and so a stacking context, so the wrapper
  * takes the part's own `depth`: the parts still stack as they would at full
  * size.
+ *
+ * For a window held in place (see `Seen.inPlace`), it undoes the box's move
+ * instead, and the box's own clip keeps the window on its screen. The box
+ * already sits where the overview brings it in from, so opening it only drops
+ * this and the box eases into its tile from there.
  */
 export const seenClip = (
   seen: Seen | undefined,
@@ -123,6 +132,8 @@ export const seenClip = (
 ): CSSProperties => {
   if (seen === undefined || screen === undefined) {
     return {};
+  } else if (seen.inPlace === true) {
+    return { transform: matrixOf(inverseOf(seen.view)), zIndex: depth };
   } else {
     return { clip: screenRectOf(screen), zIndex: depth };
   }

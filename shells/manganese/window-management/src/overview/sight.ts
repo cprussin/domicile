@@ -3,9 +3,9 @@
 
 import type { Placement } from "../placement";
 import type { ScreenOverview } from "./overview";
-import { cameraOf, shownViewOf } from "./overview";
+import { besideShownOf, shownViewOf, tileViewOf } from "./overview";
 import type { View } from "./tiles";
-import { composed, partway, viewOf } from "./tiles";
+import { partway } from "./tiles";
 
 /**
  * A window seen through a tile. A hidden workspace's windows arrive, as the
@@ -18,6 +18,12 @@ export type Seen = {
   fading: boolean;
   /** Set while a pinch moves it, which it keeps up with rather than eases. */
   following?: true;
+  /**
+   * Set outside the overview, for a hidden workspace's window laid out unseen
+   * (see `unseenOf`): `view` is where the overview brings it in from, and its
+   * wrapper moves it back to its place on the screen until then.
+   */
+  inPlace?: true;
   shut: boolean;
   view: View;
 };
@@ -52,29 +58,26 @@ export const sightOf = (
 ): OverviewSight => ({
   hidden: new Map(
     overviews.flatMap((overview) => {
-      const { closing, others, screen, tiles } = overview;
-      const camera = cameraOf(overview);
+      const { closing, others, screen } = overview;
       return others.flatMap(({ name, placements }) => {
-        const tile = tiles.find((found) => found.name === name);
-        if (tile === undefined) {
-          throw new Error(`shell: workspace ${name} has no overview tile`);
-        } else {
-          const view = viewOf(screen.geometry.screen, tile.box);
-          const beside = composed(camera, view);
-          const seen = {
-            arriving: closing ? undefined : beside,
-            fading: closing,
-            shut: true,
-            ...followed(closing ? beside : view, beside, progress),
-          };
-          return placements.map(
-            (placement) =>
-              [
-                placement.id,
-                { placement, screen: screen.geometry.name, seen },
-              ] as const,
-          );
-        }
+        const beside = besideShownOf(overview, name);
+        const seen = {
+          arriving: closing ? undefined : beside,
+          fading: closing,
+          shut: true,
+          ...followed(
+            closing ? beside : tileViewOf(overview, name),
+            beside,
+            progress,
+          ),
+        };
+        return placements.map(
+          (placement) =>
+            [
+              placement.id,
+              { placement, screen: screen.geometry.name, seen },
+            ] as const,
+        );
       });
     }),
   ),

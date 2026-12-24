@@ -9,7 +9,14 @@ import type { StageScreen } from "../screens/stage-screens";
 import type { WindowState } from "../window-state";
 import { workspaceNamed, workspacesOn } from "../window-state";
 import type { OverviewTile, View } from "./tiles";
-import { inverseOf, seenThrough, tileAt, tilesOf, viewOf } from "./tiles";
+import {
+  besideOf,
+  inverseOf,
+  seenThrough,
+  tileAt,
+  tilesOf,
+  viewOf,
+} from "./tiles";
 
 /** The overview on one screen. */
 export type ScreenOverview = {
@@ -24,6 +31,9 @@ export type ScreenOverview = {
   /** Every workspace its bar lists, the shown one included, in order. */
   tiles: readonly OverviewTile[];
 };
+
+/** A screen and its tiles, which place each workspace. */
+type OverviewTiles = Pick<ScreenOverview, "screen" | "tiles">;
 
 /** The overview on each of `screens`. */
 export const screenOverviewsOf = (
@@ -94,14 +104,28 @@ const covers = ({ height, width, x, y }: Rect, [atX, atY]: Spot): boolean =>
   atX >= x && atX < x + width && atY >= y && atY < y + height;
 
 /** The view of `overview`'s shown workspace in its tile. */
-export const shownViewOf = ({ screen, tiles }: ScreenOverview): View => {
-  const tile = tiles.find(({ name }) => name === screen.current);
+export const shownViewOf = (overview: OverviewTiles): View =>
+  tileViewOf(overview, overview.screen.current);
+
+/** The view of workspace `name` in its tile. */
+export const tileViewOf = (
+  { screen, tiles }: OverviewTiles,
+  name: string,
+): View => {
+  const tile = tiles.find((found) => found.name === name);
   if (tile === undefined) {
-    throw new Error(`shell: workspace ${screen.current} has no overview tile`);
+    throw new Error(`shell: workspace ${name} has no overview tile`);
   } else {
     return viewOf(screen.geometry.screen, tile.box);
   }
 };
+
+/**
+ * Where hidden workspace `name` sits beside the shown one, which the overview
+ * brings it in from as it opens.
+ */
+export const besideShownOf = (overview: OverviewTiles, name: string): View =>
+  besideOf(shownViewOf(overview), tileViewOf(overview, name));
 
 /**
  * The camera on `overview`'s shown workspace: the view that fills the screen
