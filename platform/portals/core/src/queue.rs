@@ -12,7 +12,7 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use domicile_host::portals::{Portals, Unknown};
+use domicile_host::portals::{NotAsked, Portals, Unknown};
 use domicile_protocol::{Capturing, CapturingKind, PortalAnswer, PortalKind, PortalRequest};
 use tracing::{debug, warn};
 use zbus::message::Header;
@@ -113,8 +113,9 @@ impl Queue {
     }
 
     /// List an inhibitor until [`Self::withdraw`], whether or not a chrome
-    /// listens. Returns its id.
-    pub fn hold(&self, app_id: String, parent_window: &str, kind: PortalKind) -> u32 {
+    /// listens. Returns its id, or `None` when its application has too many
+    /// listed already.
+    pub fn hold(&self, app_id: String, parent_window: &str, kind: PortalKind) -> Option<u32> {
         // An inhibitor takes no answer, so nothing awaits this one.
         let (replier, _) = reply();
         let parent = self
@@ -167,22 +168,22 @@ impl Queue {
         self.change(|held| held.end(id));
     }
 
-    /// Queue a request unpublished, or hand the replier back when nobody
-    /// listens. [`ask`] publishes it once its `Request` is exported.
+    /// Queue a request unpublished. [`ask`] publishes it once its `Request`
+    /// is exported.
     fn submit(
         &self,
         app_id: String,
         parent_window: &str,
         kind: PortalKind,
         replier: Replier<PortalAnswer>,
-    ) -> Result<u32, Replier<PortalAnswer>> {
+    ) -> Result<u32, NotAsked> {
         match self.listener.get() {
             Some(listener) => {
                 let mut held = self.held.lock().unwrap();
                 held.set_listening((listener.listening)());
                 held.submit(app_id, (listener.parent)(parent_window), kind, replier)
             }
-            None => Err(replier),
+            None => Err(NotAsked::NoShell),
         }
     }
 
@@ -336,8 +337,8 @@ impl<'a> Call<'a> {
         answer
     }
 
-    /// Queue the dialog unpublished. `None` when nobody listens, or when the
-    /// application closed the call.
+    /// Queue the dialog unpublished. `None` when it can't be asked, or when
+    /// the application closed the call.
     fn submit(
         &self,
         app_id: String,
@@ -355,8 +356,8 @@ impl<'a> Call<'a> {
                 *stage = Stage::Asking(id);
                 Some((id, answered))
             }
-            Err(_) => {
-                debug!(handle = %self.handle, "no shell is listening for portal dialogs; refused");
+            Err(why) => {
+                debug!(%why, handle = %self.handle, "a portal dialog was refused unasked");
                 None
             }
         }

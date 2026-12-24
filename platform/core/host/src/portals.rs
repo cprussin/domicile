@@ -30,6 +30,22 @@ pub enum Refusal {
     Mismatched,
 }
 
+/// Why a dialog was not put to the shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum NotAsked {
+    /// No chrome is connected to answer.
+    #[error("no shell is listening for portal dialogs")]
+    NoShell,
+    /// The application has [`MOST_WAITING`] waiting.
+    #[error("the application has {MOST_WAITING} portal dialogs waiting")]
+    TooMany,
+}
+
+/// How many dialogs an application can have waiting, and how many inhibitors
+/// it can have listed. Each change sends the whole list to the shell, so an
+/// application that asks without end would fill memory and stall the desktop.
+pub const MOST_WAITING: usize = 16;
+
 /// A request and what answers it.
 #[derive(Debug)]
 struct Pending<W> {
@@ -70,32 +86,39 @@ impl<W, S> Portals<W, S> {
         self.listening = listening;
     }
 
-    /// Queue a request and return its id, or hand `waiter` back when no chrome
-    /// listens. The caller then answers the application with response `2`.
+    /// Queue a request and return its id. The caller answers the application
+    /// with response `2` when it was not asked.
     pub fn submit(
         &mut self,
         app_id: String,
         parent_app_id: Option<String>,
         kind: PortalKind,
         waiter: W,
-    ) -> Result<u32, W> {
-        if self.listening {
-            Ok(self.push(app_id, parent_app_id, kind, waiter))
+    ) -> Result<u32, NotAsked> {
+        if !self.listening {
+            Err(NotAsked::NoShell)
+        } else if self.is_full(&app_id, &kind) {
+            Err(NotAsked::TooMany)
         } else {
-            Err(waiter)
+            Ok(self.push(app_id, parent_app_id, kind, waiter))
         }
     }
 
     /// List `kind`, an inhibitor, until it is withdrawn, whether or not a
-    /// chrome listens.
+    /// chrome listens. `None` when the application has [`MOST_WAITING`]
+    /// listed.
     pub fn hold(
         &mut self,
         app_id: String,
         parent_app_id: Option<String>,
         kind: PortalKind,
         waiter: W,
-    ) -> u32 {
-        self.push(app_id, parent_app_id, kind, waiter)
+    ) -> Option<u32> {
+        if self.is_full(&app_id, &kind) {
+            None
+        } else {
+            Some(self.push(app_id, parent_app_id, kind, waiter))
+        }
     }
 
     /// Take the request `id` off the queue to answer it with `answer`,
@@ -123,6 +146,18 @@ impl<W, S> Portals<W, S> {
     pub fn withdraw(&mut self, id: u32) -> Option<W> {
         self.position(id)
             .map(|index| self.pending.remove(index).waiter)
+    }
+
+    /// Whether `app_id` has [`MOST_WAITING`] requests like `kind`: inhibitors,
+    /// or dialogs.
+    fn is_full(&self, app_id: &str, kind: &PortalKind) -> bool {
+        let inhibits = |kind: &PortalKind| matches!(kind, PortalKind::Inhibit(_));
+        self.pending
+            .iter()
+            .map(|pending| &pending.request)
+            .filter(|request| request.app_id == app_id && inhibits(&request.kind) == inhibits(kind))
+            .count()
+            >= MOST_WAITING
     }
 
     fn position(&self, id: u32) -> Option<usize> {
@@ -278,14 +313,47 @@ mod tests {
     }
 
     #[test]
-    fn a_request_nobody_listens_for_is_handed_back() {
+    fn a_request_nobody_listens_for_is_not_asked() {
         let mut portals = Portals::<_, ()>::new();
 
         assert_eq!(
             portals.submit("org.example.App".into(), None, access(), "camera"),
-            Err("camera")
+            Err(NotAsked::NoShell)
         );
         assert_eq!(portals.items(), []);
+    }
+
+    #[test]
+    fn an_application_has_only_so_many_dialogs_waiting() {
+        let mut portals = listening();
+        let mut ask = |app: &str| portals.submit(app.into(), None, access(), "camera");
+        for _ in 0..MOST_WAITING {
+            ask("one").expect("queued");
+        }
+
+        assert_eq!(ask("one"), Err(NotAsked::TooMany));
+        let other = ask("two").expect("another application's dialog");
+
+        portals.answer(1, &PortalAnswer::Access).expect("answered");
+        assert_eq!(
+            portals.submit("one".into(), None, access(), "camera"),
+            Ok(other + 1)
+        );
+    }
+
+    #[test]
+    fn an_application_has_only_so_many_inhibitors_listed_beside_its_dialogs() {
+        let mut portals = listening();
+        for _ in 0..MOST_WAITING {
+            portals
+                .hold("one".into(), None, logout(), "editor")
+                .expect("listed");
+        }
+
+        assert_eq!(portals.hold("one".into(), None, logout(), "editor"), None);
+        assert!(portals
+            .submit("one".into(), None, access(), "camera")
+            .is_ok());
     }
 
     #[test]
@@ -418,7 +486,10 @@ mod tests {
         // A shell that connects later still shows who holds off logout.
         let mut portals = Portals::<_, ()>::new();
 
-        assert_eq!(portals.hold("one".into(), None, logout(), "editor"), 1);
+        assert_eq!(
+            portals.hold("one".into(), None, logout(), "editor"),
+            Some(1)
+        );
         assert_eq!(portals.items().len(), 1);
     }
 
@@ -426,7 +497,9 @@ mod tests {
     fn an_inhibitor_takes_no_answer_and_goes_when_withdrawn() {
         // A shell that refuses every request must not end an inhibitor.
         let mut portals = listening();
-        let id = portals.hold("one".into(), None, logout(), "editor");
+        let id = portals
+            .hold("one".into(), None, logout(), "editor")
+            .expect("listed");
 
         assert_eq!(
             portals.answer(id, &PortalAnswer::Refused),
