@@ -36,32 +36,39 @@ export const standInForWindows = (
     loading.add(frame);
     frame.addEventListener("load", () => loaded(frame), { once: true });
   };
-  const showIn = (element: Element, url: string | undefined) => {
+  const showIn = (element: Element, asked: string | undefined) => {
     const shown = element.querySelector(":scope > iframe");
-    if (url === undefined) {
+    if (asked === undefined) {
       if (shown !== null) {
         // A frame out of the document never loads.
         shown.remove();
         loaded(shown);
       }
-    } else if (shown?.getAttribute("src") !== url) {
-      const frame = shown ?? document.createElement("iframe");
-      loadingIn(frame);
-      frame.setAttribute("src", url);
-      frame.setAttribute("title", element.getAttribute("title") ?? "Window");
-      frame.setAttribute(
-        "style",
-        "border:0;display:block;inline-size:100%;block-size:100%;background:transparent",
-      );
-      if (shown === null) {
-        element.setAttribute(
+    } else {
+      const url = shownFor(asked);
+      if (shown?.getAttribute("src") !== url) {
+        const frame = shown ?? document.createElement("iframe");
+        loadingIn(frame);
+        frame.setAttribute("data-asked", asked);
+        frame.setAttribute("src", url);
+        // A chapter's video can go full screen.
+        frame.setAttribute("allow", "fullscreen");
+        frame.setAttribute("title", element.getAttribute("title") ?? "Window");
+        frame.setAttribute(
           "style",
-          `${element.getAttribute("style") ?? ""};display:block`,
+          "border:0;display:block;inline-size:100%;block-size:100%;background:transparent",
         );
-        element.append(frame);
+        if (shown === null) {
+          element.setAttribute(
+            "style",
+            `${element.getAttribute("style") ?? ""};display:block`,
+          );
+          element.append(frame);
+        }
       }
     }
   };
+
   const frameFor = (element: Element) => {
     if (element.localName === "webview") {
       answerAsAView(element);
@@ -116,6 +123,20 @@ export const standInForWindows = (
       observer.disconnect();
     },
   };
+};
+
+/** Where another site's page is explained: it won't load in a frame. */
+const ELSEWHERE = "/desk/elsewhere";
+
+/**
+ * What a frame shows for `url`: the page itself on this site, else why
+ * another site's page won't open in here.
+ */
+const shownFor = (url: string): string => {
+  const parsed = URL.parse(url, window.location.href);
+  return parsed === null || parsed.origin === window.location.origin
+    ? url
+    : `${ELSEWHERE}?url=${encodeURIComponent(parsed.href)}`;
 };
 
 const ANSWERED = Symbol("answered");
@@ -216,7 +237,7 @@ const answerAsAView = (element: Element) => {
     zoom: 1,
   });
   Object.defineProperty(view, "url", {
-    get: () => view.querySelector("iframe")?.getAttribute("src") ?? "",
+    get: () => view.querySelector("iframe")?.getAttribute("data-asked") ?? "",
   });
   // The window read the zoom before this answered it.
   view.dispatchEvent(new Event(WEBVIEW_ZOOM_CHANGE_EVENT));

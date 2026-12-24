@@ -5,8 +5,7 @@ import type { Measure } from "../benchmarks/compare";
 import type { Night } from "../benchmarks/night";
 import { NIGHT } from "../benchmarks/night";
 import { Compositor } from "./Compositor";
-import { Electron } from "./Electron";
-import { Faster } from "./Faster";
+import { Lighter } from "./Lighter";
 
 /** `NIGHT` with Domicile's median on `measure` moved to `median`. */
 const withDomicile = (
@@ -49,29 +48,27 @@ describe("Compositor", () => {
   });
 });
 
-describe("Faster", () => {
+describe("Lighter", () => {
   test("claims how much faster a browser opens when the night shows it", () => {
-    render(<Faster night={withDomicile("browserLaunch", 1)} />);
+    render(<Lighter night={withDomicile("browserLaunch", 1)} />);
 
     expect(screen.getByText(/opens 2.7× faster/)).toBeInTheDocument();
   });
 
   test("claims nothing when the night shows no clear win", () => {
-    render(<Faster night={withDomicile("browserLaunch", 2.8)} />);
+    render(<Lighter night={withDomicile("browserLaunch", 2.8)} />);
 
     expect(screen.queryByText(/faster than on/)).not.toBeInTheDocument();
   });
-});
 
-describe("Electron", () => {
   test("claims the memory saved when the night shows it", () => {
-    render(<Electron night={withDomicile("busyMemory", 1500)} />);
+    render(<Lighter night={withDomicile("busyMemory", 1500)} />);
 
     expect(screen.getByText(/% less memory/)).toBeInTheDocument();
   });
 
-  test("claims nothing when the night shows no clear win", () => {
-    render(<Electron night={withDomicile("busyMemory", 2050)} />);
+  test("claims no memory saved when the night shows no clear win", () => {
+    render(<Lighter night={withDomicile("busyMemory", 2050)} />);
 
     expect(screen.queryByText(/% less memory/)).not.toBeInTheDocument();
   });

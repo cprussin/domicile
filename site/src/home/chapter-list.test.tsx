@@ -6,10 +6,10 @@ import { CHAPTERS } from "./chapter-list";
 test("lists the chapters in the homepage's order", () => {
   expect(CHAPTERS.map(({ slug }) => slug)).toEqual([
     "compositor",
-    "faster",
-    "electron",
-    "proof",
-    "different",
+    "lighter",
+    "build",
+    "tricks",
+    "try",
   ]);
 });
 

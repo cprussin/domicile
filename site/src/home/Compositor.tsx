@@ -1,4 +1,5 @@
 import { css } from "../../styled-system/css";
+import { Media } from "../media/Media";
 import { Chapter } from "./Chapter";
 
 type Props = {
@@ -35,6 +36,10 @@ export const Compositor = ({ where }: Props) => (
         CSS; rewrite it in React.
       </li>
     </ul>
+    <Media
+      alt="SuperTuxKart, a web page and Big Buck Bunny side by side in one shell"
+      name="hero"
+    />
     {where === "window" ? (
       <p className={asideStyles}>
         You&apos;re looking at it. That bar, these windows, the tabs:

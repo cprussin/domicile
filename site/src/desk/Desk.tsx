@@ -1,9 +1,15 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { Ok } from "@cprussin/option-result";
+import type { DbusSignal, Listened } from "@domicile-desktop/sdk/system";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { css } from "../../styled-system/css";
+import { watchChapters } from "./chapter-watch";
+import { siteApps, siteLaunch } from "./site-apps";
 import { standInForWindows } from "./stand-ins";
+import { Tour } from "./Tour";
+import { useTourKeys } from "./tour-keys";
 
 type Props = {
   /** Each chapter's page, in order: one workspace each. */
@@ -18,21 +24,93 @@ type Props = {
 
 const TERMINAL = "/desk/app/terminal";
 
+/** Set once the visitor has seen the tip about workspaces. */
+const TOURED = "domicile-site:toured";
+
+/** What the page can ask of the desk once it's booted. */
+type Driver = { goTo: (index: number) => void };
+
 /**
  * Manganese, for real, on a pretend computer: each chapter's page in a
  * browser window on a workspace of its own.
  */
 export const Desk = ({ chapters, onLeave, onFail, onReady }: Props) => {
   const root = useRef<HTMLDivElement>(null);
+  const driver = useRef<Driver>(undefined);
+  const [ready, setReady] = useState(false);
+  // For the callbacks the desk holds from its boot, which see no new state.
+  const isReady = useRef(false);
+  const [current, setCurrent] = useState(0);
+  const [tip, setTip] = useState(false);
+  const booted = useCallback((driving: Driver) => {
+    driver.current = driving;
+  }, []);
+  const up = useCallback(() => {
+    isReady.current = true;
+    setReady(true);
+    setTip(window.localStorage.getItem(TOURED) === null);
+    onReady();
+  }, [onReady]);
+  const tipDone = useCallback(() => {
+    window.localStorage.setItem(TOURED, "");
+    setTip(false);
+  }, []);
+  const chapterShown = useCallback(
+    (index: number) => {
+      setCurrent(index);
+      // Once the visitor can move around, moving at all means they found the
+      // workspaces: the tip's done its job. The boot's own moves, which end
+      // on the first chapter perhaps a moment after it's up, don't count.
+      if (isReady.current && index !== 0) {
+        tipDone();
+      }
+    },
+    [tipDone],
+  );
+  const go = useCallback(
+    (index: number) => {
+      if (
+        driver.current !== undefined &&
+        index >= 0 &&
+        index < chapters.length
+      ) {
+        driver.current.goTo(index);
+        tipDone();
+      }
+    },
+    [chapters.length, tipDone],
+  );
   useEffect(() => {
     const mountedIn = root.current;
     if (mountedIn === null) {
       throw new Error("desk: nothing to mount manganese in");
     } else {
-      return boot(mountedIn, chapters, { onFail, onLeave, onReady });
+      return boot(mountedIn, chapters, {
+        onBooted: booted,
+        onChapter: chapterShown,
+        onFail,
+        onLeave,
+        onReady: up,
+      });
     }
-  }, [chapters, onLeave, onFail, onReady]);
-  return <div className={deskStyles} ref={root} />;
+  }, [chapters, onLeave, onFail, up, booted, chapterShown]);
+  useTourKeys(ready, (step) => {
+    go(current + step);
+  });
+  return (
+    <>
+      <div className={deskStyles} ref={root} />
+      {ready ? (
+        <Tour
+          chapters={chapters.map(({ title }) => title)}
+          current={current}
+          onGo={go}
+          onTipDone={tipDone}
+          tip={tip}
+        />
+      ) : undefined}
+    </>
+  );
 };
 
 /**
@@ -42,7 +120,18 @@ export const Desk = ({ chapters, onLeave, onFail, onReady }: Props) => {
 const boot = (
   mountedIn: HTMLElement,
   chapters: Props["chapters"],
-  { onFail, onLeave, onReady }: Pick<Props, "onFail" | "onLeave" | "onReady">,
+  {
+    onBooted,
+    onChapter,
+    onFail,
+    onLeave,
+    onReady,
+  }: Pick<Props, "onFail" | "onLeave" | "onReady"> & {
+    /** How to drive the desk, once it's up. */
+    onBooted: (driver: Driver) => void;
+    /** Which chapter is on screen, each time it changes. */
+    onChapter: (index: number) => void;
+  },
 ): (() => void) => {
   let pageOf = (_window: string): string | undefined => undefined;
   const { framesLoaded, stop } = standInForWindows(mountedIn, {
@@ -51,42 +140,84 @@ const boot = (
   });
   let stopped = false;
   let resize: (() => void) | undefined;
+  const watching = watchChapters(
+    mountedIn,
+    chapters.map(({ slug }) => slug),
+    onChapter,
+  );
   Promise.all([
     import("@domicile-desktop/manganese"),
     import("@domicile-desktop/sdk/fake-desktop"),
   ])
-    .then(async ([{ DEFAULT_BAR, runManganese }, { FakeDesktop }]) => {
-      // Strict mode's first run stops before the imports land.
-      if (!stopped) {
-        const fake = new FakeDesktop();
-        pageOf = (window) =>
-          fake.domicile.browser.windows?.find(({ id }) => id === window)?.url;
-        fake.set({ displays: { list: [display()] } });
-        runManganese({
-          bar: {
-            ...DEFAULT_BAR,
-            right: [
-              <SiteLinks key="site" onLeave={onLeave} />,
-              ...DEFAULT_BAR.right,
-            ],
-          },
-        })(mountedIn, fake.domicile);
-        resize = () => {
-          fake.set({ displays: { list: [display()] } });
-        };
-        window.addEventListener("resize", resize);
-        await openChapters(fake, chapters);
-        await Promise.race([
-          framesLoaded().then(() => settled(mountedIn)),
-          // A page that never loads, or a motion that never ends, mustn't
-          // keep the desk behind the splash.
-          new Promise((resolve) => setTimeout(resolve, READY_AT_MOST)),
-        ]);
+    .then(
+      async ([
+        { DEFAULT_BAR, runManganese },
+        { FakeDesktop, fakeListening },
+      ]) => {
+        // Strict mode's first run stops before the imports land.
         if (!stopped) {
-          onReady();
+          const fake = new FakeDesktop();
+          pageOf = (window) =>
+            fake.domicile.browser.windows?.find(({ id }) => id === window)?.url;
+          fake.set({ displays: { list: [display()] } });
+          const goTo = (index: number) => {
+            fake.press(`Meta+${(index + 1).toString()}`);
+          };
+          fake.answer("apps.installed", () => Ok(siteApps(chapters)));
+          // The launcher waits on the icon theme, which a pretend computer has
+          // none of: no signal ever comes, and nothing is set. Anything else
+          // asked of D-Bus stays unanswered, as it was.
+          fake.answer(
+            "dbus.match",
+            fakeListening<Listened<DbusSignal>>().answer,
+          );
+          fake.answer("dbus.call", ({ member }) =>
+            member === "ReadAll"
+              ? Ok({ body: [{}], signature: "a{sa{sv}}" })
+              : new Promise<never>(() => undefined),
+          );
+          fake.answer("processes.launch", (argv) => {
+            const known = siteLaunch(argv, chapters, {
+              goTo,
+              open: (url) => {
+                window.open(url, "_blank", "noopener");
+              },
+              terminal: () => {
+                goTo(0);
+              },
+            });
+            if (!known) {
+              // biome-ignore lint/suspicious/noConsole: a pretend computer runs nothing else
+              console.error("desk: nothing here runs", argv);
+            }
+          });
+          runManganese({
+            bar: {
+              ...DEFAULT_BAR,
+              right: [
+                <SiteLinks key="site" onLeave={onLeave} />,
+                ...DEFAULT_BAR.right,
+              ],
+            },
+          })(mountedIn, fake.domicile);
+          resize = () => {
+            fake.set({ displays: { list: [display()] } });
+          };
+          window.addEventListener("resize", resize);
+          await openChapters(fake, chapters);
+          await Promise.race([
+            framesLoaded().then(() => settled(mountedIn)),
+            // A page that never loads, or a motion that never ends, mustn't
+            // keep the desk behind the splash.
+            new Promise((resolve) => setTimeout(resolve, READY_AT_MOST)),
+          ]);
+          if (!stopped) {
+            onBooted({ goTo });
+            onReady();
+          }
         }
-      }
-    })
+      },
+    )
     .catch((error: unknown) => {
       // biome-ignore lint/suspicious/noConsole: the plain page stands in, so say why
       console.error("desk: manganese didn't boot", error);
@@ -94,6 +225,7 @@ const boot = (
     });
   return () => {
     stopped = true;
+    watching.disconnect();
     if (resize !== undefined) {
       window.removeEventListener("resize", resize);
     }
