@@ -9,10 +9,16 @@
 //! when the process dies, so a killed desktop leaves no stale lock. The
 //! supervisor holds it, not the engine, so the profile stays locked across
 //! engine restarts.
+//!
+//! Chromium's own lock on the profile does go stale. It names a process, and if
+//! that number is another `chrome`'s by the next start, Chromium waits 20 s for
+//! it to answer and then kills it. So a claim takes off the lock of an engine
+//! that is gone.
 
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 
 /// A profile this process holds, for as long as this is alive.
@@ -35,6 +41,7 @@ pub fn claim(kept: &Path) -> io::Result<Claimed> {
     loop {
         let path = numbered(kept, number);
         if let Some(held) = hold(&path)? {
+            forget_a_dead_engine(&path)?;
             return Ok(Claimed { path, _held: held });
         }
         number += 1;
@@ -74,5 +81,36 @@ fn hold(profile: &Path) -> io::Result<Option<File>> {
                 _ => Err(why),
             }
         }
+    }
+}
+
+/// Removes the lock Chromium left on `profile`, unless its engine still
+/// answers, as one that is shutting down does.
+fn forget_a_dead_engine(profile: &Path) -> io::Result<()> {
+    if answers(&profile.join("SingletonSocket"))? {
+        return Ok(());
+    }
+    match std::fs::remove_file(profile.join("SingletonLock")) {
+        Err(why) if why.kind() != io::ErrorKind::NotFound => Err(why),
+        _ => Ok(()),
+    }
+}
+
+/// Whether a process listens on the socket `link` leads to.
+fn answers(link: &Path) -> io::Result<bool> {
+    // Connects to the target: a profile's own path may be too long for a
+    // socket's.
+    let reached = std::fs::read_link(link).and_then(UnixStream::connect);
+    match reached {
+        Ok(_) => Ok(true),
+        Err(why)
+            if matches!(
+                why.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(why) => Err(why),
     }
 }
