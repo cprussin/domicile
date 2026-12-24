@@ -1199,6 +1199,77 @@ describe("the screens", () => {
     expect(currentOn(state, "left")).toBe("1");
   });
 
+  it("gives a monitor plugged in again the workspaces it had", () => {
+    const docked = reduce(
+      desktop("kitty"),
+      WindowAction.ScreensDescribed(sideBySide("laptop", "dock")),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.AppAppeared("notes", "notes"),
+      WindowAction.WorkspaceSelected("5"),
+      WindowAction.AppAppeared("mail", "mail"),
+    );
+    const undocked = reduce(
+      docked,
+      WindowAction.ScreensDescribed(sideBySide("laptop")),
+    );
+    expect(undocked.homes).toEqual({
+      "1": "laptop",
+      "2": "laptop",
+      "5": "laptop",
+    });
+
+    const back = reduce(
+      undocked,
+      WindowAction.ScreensDescribed(sideBySide("laptop", "dock")),
+    );
+
+    expect(currentOn(back, "laptop")).toBe("1");
+    expect(currentOn(back, "dock")).toBe("5");
+    expect(back.homes).toEqual({ "1": "laptop", "2": "dock", "5": "dock" });
+  });
+
+  it("gives each monitor its own back when all go dark, whichever returns first", () => {
+    const state = reduce(
+      desktop("kitty"),
+      WindowAction.ScreensDescribed(sideBySide("left", "right")),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.WorkspaceSelected("7"),
+      WindowAction.ScreensDescribed(sideBySide()),
+      WindowAction.ScreensDescribed(sideBySide("right")),
+      WindowAction.ScreensDescribed(sideBySide("left", "right")),
+    );
+
+    expect(currentOn(state, "left")).toBe("1");
+    expect(currentOn(state, "right")).toBe("7");
+  });
+
+  it("leaves a workspace the user is on where it is when its monitor returns", () => {
+    const state = reduce(
+      desktop("kitty"),
+      WindowAction.ScreensDescribed(sideBySide("laptop", "dock")),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.AppAppeared("notes", "notes"),
+      WindowAction.ScreensDescribed(sideBySide("laptop")),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.ScreensDescribed(sideBySide("laptop", "dock")),
+    );
+
+    expect(currentOn(state, "laptop")).toBe("2");
+    expect(currentOn(state, "dock")).toBe("3");
+  });
+
+  it("shows an empty workspace on a new monitor, not a hidden one's windows", () => {
+    const state = reduce(
+      desktop("kitty"),
+      WindowAction.ScreensDescribed(sideBySide("laptop")),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.ScreensDescribed(sideBySide("laptop", "projector")),
+    );
+
+    expect(currentOn(state, "projector")).toBe("3");
+    expect(state.homes["1"]).toBe("laptop");
+  });
+
   it("moves the keyboard to the first screen when the one it was on goes", () => {
     const state = reduce(
       desktop("kitty"),
