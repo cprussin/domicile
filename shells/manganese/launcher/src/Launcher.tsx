@@ -1231,7 +1231,7 @@ const FilePreviewPane = ({
           title={row.name}
         />
       ) : (
-        <FolderPreview entries={shown.entries} row={row} />
+        <FolderPreview entries={shown.entries} holds={shown.holds} row={row} />
       );
     }
     case FilePreviewKind.Audio: {

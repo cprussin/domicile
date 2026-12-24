@@ -1,3 +1,4 @@
+import type { Holds } from "@domicile-desktop/sdk/file-preview";
 import { FileIcon } from "@phosphor-icons/react/dist/ssr/File";
 import { FileAudioIcon } from "@phosphor-icons/react/dist/ssr/FileAudio";
 import { FileCodeIcon } from "@phosphor-icons/react/dist/ssr/FileCode";
@@ -26,9 +27,13 @@ const HEAD_ICON_SIZE = 24;
  */
 export const FolderPreview = ({
   entries,
+  holds,
   row,
 }: {
+  /** The entries to draw, which can be the first of many. */
   entries: readonly string[];
+  /** How many it holds in all. */
+  holds: Holds;
   row: FileRow;
 }) => {
   const folders = entries.filter((entry) => entry.endsWith("/"));
@@ -42,8 +47,7 @@ export const FolderPreview = ({
         <div className={headTextStyles}>
           <h2 className={nameStyles}>{row.name}</h2>
           <span className={countStyles}>
-            {counted(folders.length, "folder")} ·{" "}
-            {counted(files.length, "file")}
+            {`${counted(holds.folders, "folder")} · ${counted(holds.files, "file")}`}
           </span>
         </div>
       </header>
@@ -124,7 +128,7 @@ const ICONS: Readonly<Record<EntryKind, typeof FileIcon>> = {
 
 /** A count with its noun pluralized, e.g. `1 folder`, `2 files`. */
 const counted = (count: number, noun: string): string =>
-  `${count} ${noun}${count === 1 ? "" : "s"}`;
+  `${count.toLocaleString("en-US")} ${noun}${count === 1 ? "" : "s"}`;
 
 const paneStyles = css({
   display: "flex",

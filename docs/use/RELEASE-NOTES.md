@@ -268,6 +268,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Choosing a file from a folder of thousands no longer freezes the desktop.
 - The launcher finds files you just saved, and previews sites signed in to the row's profile.
 - Bar panels stay on their own screen and resize smoothly.
+- The launcher's preview of a folder with more than 200 files counts them all.
 - After you press something in the top bar, typing goes to your window again without clicking it first.
 - Small gray text in the bar's panels is brighter, so it reads over a bright wallpaper or page.
 - In the dark theme, small gray text in the launcher and other frosted panels is brighter, and so are red buttons such as Remove.
