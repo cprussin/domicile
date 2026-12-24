@@ -12,6 +12,7 @@
 //!   logout, so it never asks monitors to end (query-end).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use domicile_protocol::{Inhibited, Inhibition, PortalKind};
@@ -97,7 +98,11 @@ pub struct Inhibit {
     pub queue: Arc<Queue>,
     pub inhibitors: Arc<Inhibitors>,
     /// Whether the screens are blanked or locked.
-    pub screensaver_active: bool,
+    ///
+    /// Changed without locking the object. An `Inhibit` call holds it while
+    /// it waits for the object server's tree, so one waiting to change it
+    /// would hold back whoever reads it with that tree in hand, for good.
+    pub screensaver_active: AtomicBool,
 }
 
 #[zbus::interface(name = "org.freedesktop.impl.portal.Inhibit")]
@@ -209,14 +214,12 @@ pub fn screensaver(
     active: bool,
 ) -> zbus::Result<()> {
     let monitors = {
-        let mut inhibit = zbus::block_on(served.get_mut());
-        let changed = inhibit.screensaver_active != active;
-        inhibit.screensaver_active = active;
-        if changed {
-            inhibit.inhibitors.monitors.lock().unwrap().clone()
-        } else {
-            Vec::new()
+        let inhibit = zbus::block_on(served.get());
+        if inhibit.screensaver_active.swap(active, Ordering::SeqCst) == active {
+            return Ok(());
         }
+        let monitors = inhibit.inhibitors.monitors.lock().unwrap().clone();
+        monitors
     };
     for monitor in monitors {
         zbus::block_on(Inhibit::state_changed(
@@ -234,14 +237,15 @@ async fn say_state(connection: &zbus::Connection, monitor: OwnedObjectPath) -> z
         .object_server()
         .interface::<_, Inhibit>(OBJECT_PATH)
         .await?;
-    // Held until it is sent, so a change is sent after it.
-    let inhibit = served.get().await;
-    Inhibit::state_changed(
-        served.signal_emitter(),
-        monitor,
-        state(inhibit.screensaver_active),
-    )
-    .await
+    // Said again if it changed meanwhile, as the change may have been sent
+    // first.
+    loop {
+        let active = served.get().await.screensaver_active.load(Ordering::SeqCst);
+        Inhibit::state_changed(served.signal_emitter(), monitor.clone(), state(active)).await?;
+        if served.get().await.screensaver_active.load(Ordering::SeqCst) == active {
+            return Ok(());
+        }
+    }
 }
 
 /// `StateChanged`'s state, with the screensaver `active`.
@@ -449,7 +453,7 @@ mod tests {
                 Inhibit {
                     queue: Arc::clone(&queue),
                     inhibitors: Arc::clone(&inhibitors),
-                    screensaver_active: false,
+                    screensaver_active: AtomicBool::new(false),
                 },
             )
         });
@@ -489,6 +493,34 @@ mod tests {
         assert!(close("/request/1_21/call").is_ok());
     }
 
+    /// It would hold back the calls after it, which that one may wait for.
+    #[test]
+    fn the_screensaver_starts_while_a_call_is_answered() {
+        let (server, _client) = connected(|builder| {
+            builder.serve_at(
+                OBJECT_PATH,
+                Inhibit {
+                    queue: Arc::default(),
+                    inhibitors: Arc::default(),
+                    screensaver_active: AtomicBool::new(false),
+                },
+            )
+        });
+        let served =
+            zbus::block_on(server.object_server().interface(OBJECT_PATH)).expect("it is served");
+        let answering = zbus::block_on(served.get());
+        let (tell, told) = std::sync::mpsc::channel();
+        let starting = served.clone();
+        std::thread::spawn(move || {
+            screensaver(&starting, true).expect("the monitors are told");
+            tell.send(()).expect("the test listens");
+        });
+
+        told.recv_timeout(std::time::Duration::from_secs(10))
+            .expect("it waits for no call");
+        assert!(answering.screensaver_active.load(Ordering::SeqCst));
+    }
+
     #[test]
     fn a_new_monitor_hears_the_state_after_its_session_is_answered() {
         let (_server, client) = connected(|builder| {
@@ -497,7 +529,7 @@ mod tests {
                 Inhibit {
                     queue: Arc::default(),
                     inhibitors: Arc::default(),
-                    screensaver_active: true,
+                    screensaver_active: AtomicBool::new(true),
                 },
             )
         });
