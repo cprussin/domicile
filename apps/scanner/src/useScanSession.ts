@@ -3,10 +3,16 @@
 import { useCallback, useMemo, useReducer, useRef, useState } from "react";
 import { scanBothSides } from "./both-sides";
 import type { Box } from "./boxes";
-import { boxForPaper } from "./boxes";
-import { flipsStack, glassOf } from "./driver";
+import { startingBox } from "./boxes";
+import {
+  flipsStack,
+  glassOf,
+  isSetForScans,
+  optionNamed,
+  settingsOn,
+} from "./driver";
 import type { Preset } from "./presets";
-import { DOCUMENT_PRESET } from "./presets";
+import { DOCUMENT_PRESET, withoutPassword } from "./presets";
 import type {
   Follow,
   Preview,
@@ -58,7 +64,7 @@ export type ScanSession = {
   options: readonly ScannerOption[];
   settings: Settings;
   preset: Preset;
-  /** Whether the settings are no longer the preset's. */
+  /** Whether the settings, but for the password, are no longer the preset's. */
   changed: boolean;
   change: (settings: Partial<Settings>) => void;
   choose: (preset: Preset) => void;
@@ -120,7 +126,11 @@ export const useScanSession = ({
 }: Options): ScanSession => {
   const [options, setOptions] = useState(opened);
   const [preset, setPreset] = useState(DOCUMENT_PRESET);
-  const [settings, setSettings] = useState(preset.settings);
+  const [chosen, setSettings] = useState(preset.settings);
+  const settings = useMemo(
+    () => settingsOn(options, chosen),
+    [options, chosen],
+  );
   const [bed, changeBed] = useReducer(
     (now: Bed, change: Partial<Bed>) => ({ ...now, ...change }),
     EMPTY,
@@ -130,6 +140,8 @@ export const useScanSession = ({
   const cancel = useRef<(() => void) | undefined>(undefined);
   // Kept past the end of what it stopped, for a press between two pages.
   const stopped = useRef(false);
+  // What each of the scanner's own options held before the app first set it.
+  const before = useRef(new Map<string, ScannerOption["value"]>());
   const resume = useRef<(() => void) | undefined>(undefined);
   // Kept here as well as in `busy`, so a second press before React renders
   // starts no second scan.
@@ -159,14 +171,14 @@ export const useScanSession = ({
 
   /** Finds what is on `preview`, for `wanted`'s paper and straightening. */
   const refind = useCallback(
-    (preview: Preview, wanted: Settings) => {
+    (
+      preview: Preview,
+      wanted: Settings,
+      put: (found: Box[]) => Partial<Bed>,
+    ) => {
       findBoxes(service, wanted, preview).then(
         (found) => {
-          changeBed({
-            drawn: undefined,
-            preview: { ...preview, boxes: found },
-            selected: 1,
-          });
+          changeBed({ ...put(found), selected: 1 });
         },
         (error: unknown) => {
           fail(error, "Can't find the page's edges");
@@ -186,7 +198,11 @@ export const useScanSession = ({
         if (bed.preview === undefined) {
           changeBed({ drawn: undefined, selected: 1 });
         } else {
-          refind(bed.preview, next);
+          const { preview } = bed;
+          refind(preview, next, (found) => ({
+            drawn: undefined,
+            preview: { ...preview, boxes: found },
+          }));
         }
       }
     },
@@ -209,15 +225,13 @@ export const useScanSession = ({
         setBusy(start(undefined));
         try {
           return await job({
+            isStopped: () => stopped.current,
             onOptions: setOptions,
             onProgress: (percent) => {
               setBusy(start(percent));
             },
             onScanning: (stop) => {
               cancel.current = stop;
-              if (stopped.current) {
-                stop();
-              }
             },
           });
         } catch (error) {
@@ -233,11 +247,37 @@ export const useScanSession = ({
     [fail],
   );
 
+  /**
+   * `wanted` on this scanner. Its own options the app set, but `wanted` does
+   * not, go back to what they held.
+   */
+  const forScanner = (wanted: Settings): Settings => {
+    for (const name of Object.keys(wanted.driver)) {
+      if (!before.current.has(name)) {
+        before.current.set(name, optionNamed(options, name)?.value);
+      }
+    }
+    // The last set goes back first, as it may depend on one set earlier. Those
+    // `wanted` sets are left out, so they keep its order.
+    const putBack = [...before.current]
+      .toReversed()
+      .flatMap(([name, value]) =>
+        value === undefined || isSetForScans(name) || name in wanted.driver
+          ? []
+          : [[name, valueKept(value)] as const],
+      );
+    return {
+      ...settingsOn(options, wanted),
+      driver: { ...Object.fromEntries(putBack), ...wanted.driver },
+    };
+  };
+
   const preview = async (): Promise<void> => {
     const taken = await work(
       Busy.Previewing,
       "Can't take a preview",
-      (follow) => takePreview({ follow, options, service, settings }),
+      (follow) =>
+        takePreview({ follow, service, settings: forScanner(settings) }),
     );
     if (taken !== undefined) {
       dropPreview(bed.preview);
@@ -289,13 +329,15 @@ export const useScanSession = ({
     if (working.current) {
       return false;
     }
-    const wanted = by?.settings ?? settings;
+    const wanted = forScanner(by?.settings ?? settings);
     if (by !== undefined) {
       setPreset(by);
       setSettings(by.settings);
     }
     let pages = 0;
-    const run = (follow: Follow, take: ScanJob["onPage"], drawn = boxes) =>
+    // The paper's own box is left to the scan, which knows the glass by then.
+    const shown = bed.drawn ?? (settings.paper === "find" ? boxes : []);
+    const run = (follow: Follow, take: ScanJob["onPage"], drawn = shown) =>
       scanPages({
         boxes: by === undefined ? drawn : [],
         follow,
@@ -303,7 +345,6 @@ export const useScanSession = ({
           pages += 1;
           take(page, sheet);
         },
-        options,
         service,
         settings: wanted,
       });
@@ -336,7 +377,7 @@ export const useScanSession = ({
           const { nextAfter } = wanted;
           if (nextAfter !== undefined && wanted.source !== "feeder") {
             // The next page lies elsewhere on the glass, so it is found anew.
-            const next = wanted.paper === "custom" ? boxes : [];
+            const next = wanted.paper === "custom" ? shown : [];
             while (!ran.canceled && (await passed(nextAfter))) {
               ran = await run(follow, onPage, next);
             }
@@ -378,7 +419,9 @@ export const useScanSession = ({
     change: (change) => {
       apply({ ...settings, ...change });
     },
-    changed: JSON.stringify(settings) !== JSON.stringify(preset.settings),
+    changed:
+      JSON.stringify(withoutPassword(settings)) !==
+      JSON.stringify(settingsOn(options, preset.settings)),
     choose: (next) => {
       setPreset(next);
       apply(next.settings);
@@ -393,7 +436,9 @@ export const useScanSession = ({
     failure,
     findAgain: () => {
       if (bed.preview !== undefined) {
-        refind(bed.preview, { ...settings, paper: "find" });
+        refind(bed.preview, { ...settings, paper: "find" }, (found) => ({
+          drawn: found,
+        }));
       }
     },
     needsUser:
@@ -414,13 +459,20 @@ export const useScanSession = ({
       work(
         (percent) => Busy.Scanning(percent, 0),
         "Can't scan the card",
-        (follow) => scanCard({ follow, options, service, settings }, selected),
+        (follow) =>
+          scanCard(
+            { follow, service, settings: forScanner(settings) },
+            selected,
+          ),
       ),
     select: (selected) => {
       changeBed({ selected });
     },
     selected,
     setDriver: (option, value) => {
+      if (!before.current.has(option.name)) {
+        before.current.set(option.name, option.value);
+      }
       setSettings({
         ...settings,
         driver: { ...settings.driver, [option.name]: valueKept(value) },
@@ -429,6 +481,7 @@ export const useScanSession = ({
     },
     setDriverAutomatic: (option) => {
       const { [option.name]: _set, ...driver } = settings.driver;
+      before.current.delete(option.name);
       setSettings({ ...settings, driver });
       setOption(option, () => service.setAutomatic(option.option));
     },
@@ -448,9 +501,7 @@ const boxesOn = (
   } else if (glass === undefined) {
     return [];
   } else {
-    // Custom starts from the whole glass, for the user to make smaller.
-    const paper = settings.paper === "custom" ? "whole" : settings.paper;
-    const box = boxForPaper(paper, glass);
+    const box = startingBox(settings.paper, glass);
     return box === undefined ? [] : [box];
   }
 };

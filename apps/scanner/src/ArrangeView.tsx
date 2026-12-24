@@ -48,6 +48,7 @@ import type { PageFiles } from "./page-files";
 import { plural } from "./plural";
 import { SavePanel } from "./SavePanel";
 import { ShareMenu } from "./ShareMenu";
+import type { KeepUnsaved } from "./save-options";
 import { saveRows } from "./save-options";
 import type { PageMaker, SavedFile } from "./scanner-service";
 import type { Settings } from "./settings";
@@ -69,6 +70,7 @@ type Props = {
   chooser: FileChooser;
   settings: Settings;
   onSettings: (settings: Partial<Settings>) => void;
+  keepUnsaved: KeepUnsaved;
   folder: string | undefined;
   onFolder: (folder: string) => void;
   desk: Desk;
@@ -80,7 +82,8 @@ type Props = {
   /** What went wrong with the scanner, and how the user puts it away. */
   failure: Failure | undefined;
   onDismiss: () => void;
-  onScanMore: () => void;
+  /** Scans another page, or `undefined` with no scanner open. */
+  onScanMore: (() => void) | undefined;
   /** Goes back to the scanner's settings. */
   onBack: () => void;
   /** Lets every page go and goes back. */
@@ -96,9 +99,18 @@ enum OpenKind {
 }
 
 const Open = {
-  Crop: (id: string) => ({ id, kind: OpenKind.Crop as const }),
+  /** Shows the page `id`, for a crop of each of `ids`. */
+  Crop: (id: string, ids: ReadonlySet<string>) => ({
+    id,
+    ids,
+    kind: OpenKind.Crop as const,
+  }),
   None: () => ({ kind: OpenKind.None as const }),
-  Page: (id: string) => ({ id, kind: OpenKind.Page as const }),
+  Page: (id: string) => ({
+    id,
+    ids: new Set([id]),
+    kind: OpenKind.Page as const,
+  }),
 };
 
 type Open = ReturnType<(typeof Open)[keyof typeof Open]>;
@@ -115,6 +127,7 @@ export const ArrangeView = ({
   faxCommand,
   files,
   folder,
+  keepUnsaved,
   maker,
   onBack,
   onDismiss,
@@ -146,6 +159,13 @@ export const ArrangeView = ({
     setFailure(failureOf(error, doing, "Try again."));
   }, []);
   const pages = useMemo(() => pagesOf(documents), [documents]);
+  const openPage =
+    open.kind === OpenKind.None
+      ? undefined
+      : pages.find(({ id }) => id === open.id);
+  // What is picked can change while a page is open, unseen.
+  const acted =
+    open.kind === OpenKind.None || openPage === undefined ? picked : open.ids;
   const prepared = usePrepared({
     maker,
     onFailure: useCallback(
@@ -163,6 +183,7 @@ export const ArrangeView = ({
     deep: settings.deep,
     fail,
     maker,
+    on: acted,
   });
   const saving = useSaving({
     chooser,
@@ -207,9 +228,7 @@ export const ArrangeView = ({
   };
   const unsaved = documents.filter(({ id }) => !arrange.isSaved(id));
 
-  const openId = open.kind === OpenKind.None ? undefined : open.id;
-  const openPage = pages.find(({ id }) => id === openId);
-  const inPlace = `${noun === "page" ? "Page" : "Picture"} ${String(pages.findIndex(({ id }) => id === openId) + 1)} of ${String(pages.length)}`;
+  const inPlace = `${noun === "page" ? "Page" : "Picture"} ${String(pages.findIndex(({ id }) => id === openPage?.id) + 1)} of ${String(pages.length)}`;
   const close = () => {
     setOpen(Open.None());
   };
@@ -234,12 +253,18 @@ export const ArrangeView = ({
     const onKey = (event: KeyboardEvent) => {
       const action = keyAction(event, {
         ...arrange,
+        acted,
         close,
+        isOpen: openPage !== undefined,
         pages,
         // Delete would take away the page being cropped.
         remove: open.kind === OpenKind.Crop ? undefined : actions.remove,
       });
-      if (action !== undefined && !isBusyElsewhere()) {
+      if (
+        action !== undefined &&
+        !event.defaultPrevented &&
+        !isBusyElsewhere()
+      ) {
         event.preventDefault();
         action();
       }
@@ -452,7 +477,7 @@ export const ArrangeView = ({
       {index === documents.length - 1 && (
         <BaseButton
           className={addStyles}
-          disabled={scanning || actions.adding}
+          disabled={scanning || actions.adding || onScanMore === undefined}
           focusableWhenDisabled
           onClick={onScanMore}
           type="button"
@@ -500,7 +525,7 @@ export const ArrangeView = ({
     } else if (open.kind === OpenKind.Crop) {
       return (
         <CropView
-          count={picked.size}
+          count={acted.size}
           files={files}
           key={openPage.id}
           maker={maker}
@@ -523,7 +548,7 @@ export const ArrangeView = ({
           maker={maker}
           onBack={close}
           onCrop={() => {
-            setOpen(Open.Crop(openPage.id));
+            setOpen(Open.Crop(openPage.id, acted));
           }}
           onFailure={(error) => {
             fail(error, "Can't show the page");
@@ -543,7 +568,7 @@ export const ArrangeView = ({
   const cropPicked = () => {
     const first = pages.find(({ id }) => picked.has(id));
     if (first !== undefined) {
-      setOpen(Open.Crop(first.id));
+      setOpen(Open.Crop(first.id, picked));
     }
   };
 
@@ -594,7 +619,10 @@ export const ArrangeView = ({
         <main
           className={mainStyles}
           onClick={(event) => {
-            if (event.target === event.currentTarget) {
+            if (
+              event.target === event.currentTarget &&
+              openPage === undefined
+            ) {
               pick([]);
             }
           }}
@@ -605,6 +633,7 @@ export const ArrangeView = ({
               onDismiss={() => {
                 setFailure(undefined);
                 onDismiss();
+                prepared.retry();
               }}
             />
           )}
@@ -667,9 +696,13 @@ export const ArrangeView = ({
       </div>
       <aside aria-label="Save settings" className={asideStyles}>
         <Inspector
-          rows={saveRows(save, (next) => {
-            onSettings({ save: { ...save, ...next } });
-          })}
+          rows={saveRows(
+            save,
+            (next) => {
+              onSettings({ save: { ...save, ...next } });
+            },
+            keepUnsaved,
+          )}
           sections={[Section.Save]}
         />
         <SavePanel
@@ -867,7 +900,10 @@ const takenText = (paths: readonly string[]): string => {
     : `${String(paths.length)} of these files are there already.`;
 };
 
-type Keyed = Pick<Arrange, "pick" | "picked" | "redo" | "undo"> & {
+type Keyed = Pick<Arrange, "pick" | "redo" | "undo"> & {
+  /** The pages acted on: those picked, or the one open. */
+  acted: ReadonlySet<string>;
+  isOpen: boolean;
   close: () => void;
   pages: readonly Page[];
   remove: (() => void) | undefined;
@@ -876,12 +912,12 @@ type Keyed = Pick<Arrange, "pick" | "picked" | "redo" | "undo"> & {
 /** What a key does, if anything. */
 const keyAction = (
   { ctrlKey, key, metaKey, shiftKey }: KeyboardEvent,
-  { close, pages, pick, picked, redo, remove, undo }: Keyed,
+  { acted, close, isOpen, pages, pick, redo, remove, undo }: Keyed,
 ): (() => void) | undefined => {
   const held = ctrlKey || metaKey;
   switch (key.toLowerCase()) {
     case "delete": {
-      return picked.size > 0 && remove !== undefined
+      return acted.size > 0 && remove !== undefined
         ? () => {
             close();
             remove();
@@ -891,7 +927,9 @@ const keyAction = (
     case "a": {
       return held
         ? () => {
-            pick(pages.map(({ id }) => id));
+            if (!isOpen) {
+              pick(pages.map(({ id }) => id));
+            }
           }
         : undefined;
     }

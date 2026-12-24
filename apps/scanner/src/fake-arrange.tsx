@@ -72,6 +72,7 @@ const Arranged = ({ documents, service, ...given }: Props) => {
       faxCommand=""
       files={FILES}
       folder={undefined}
+      keepUnsaved={{ on: true, onChange: nothing }}
       maker={service}
       onBack={nothing}
       onDismiss={nothing}

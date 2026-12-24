@@ -56,6 +56,38 @@ describe("plannedFiles", () => {
     ]);
   });
 
+  it("gives no two files one name", () => {
+    expect(
+      names([
+        document("1", "a", "A"),
+        document("2", "b", "A"),
+        document("3", "c", "A 1"),
+      ]),
+    ).toEqual(["A 2.pdf", "A 3.pdf", "A 1.pdf"]);
+    const long = "é".repeat(300);
+    expect(
+      new Set(
+        names([
+          document("1", "a", `${long}1`),
+          document("2", "b", `${long}2`),
+          document("3", "c", long),
+        ]),
+      ).size,
+    ).toBe(3);
+    expect(
+      new Set(
+        plannedFiles(
+          [document("1", "a"), document("2", "b")],
+          What.Everything(),
+          {
+            ...naming({ name: "{first line} {number}" }),
+            firstLine: () => long,
+          },
+        ).map(({ name }) => name),
+      ).size,
+    ).toBe(2);
+  });
+
   it("puts the number where the name asks for it", () => {
     expect(names([document("1", "a")], { name: "{number} of {time}" })).toEqual(
       ["1 of 09.05.pdf"],

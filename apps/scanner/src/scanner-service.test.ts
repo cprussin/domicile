@@ -1,4 +1,5 @@
 import { describe, expect, it, mock } from "bun:test";
+import { Ok } from "@cprussin/option-result";
 import { settled, started } from "@domicile-desktop/app-host-client/fake";
 import type { ScannerService } from "./scanner-service";
 import { Scanned, spawnedScannerService, troubleOf } from "./scanner-service";
@@ -88,6 +89,39 @@ describe(spawnedScannerService, () => {
     hosts[0]?.answer({ id: 3, type: "done" });
     const [added] = await asked;
     expect(added).toEqual([{ ...PAGE, dpi: 300 }]);
+  });
+
+  it("opens the scanner again in a new process", async () => {
+    const { asked, host, hosts } = await asking((service) => service.open("a"));
+    hosts[0]?.answer({ id: 1, options: [], type: "options" });
+    await asked;
+    hosts[0]?.end(Ok({ code: undefined, signal: 11 }));
+    await settled();
+    const read = host.refresh();
+    await settled();
+    expect(hosts[1]?.sent).toEqual([{ device: "a", id: 2, type: "open" }]);
+    hosts[1]?.answer({ id: 2, options: [], type: "options" });
+    await settled();
+    expect(hosts[1]?.sent[1]).toEqual({ id: 3, type: "refresh" });
+    hosts[1]?.answer({ id: 3, options: [], type: "options" });
+    expect(await read).toEqual([]);
+  });
+
+  it("tries to open the scanner again until it can", async () => {
+    const { asked, host, hosts } = await asking((service) => service.open("a"));
+    hosts[0]?.answer({ id: 1, options: [], type: "options" });
+    await asked;
+    hosts[0]?.end(Ok({ code: undefined, signal: 11 }));
+    await settled();
+    const read = host.refresh();
+    await settled();
+    hosts[1]?.answer({ id: 2, trouble: "busy", type: "refused", why: "Busy" });
+    await expect(read).rejects.toThrow("Busy");
+    host.finish().catch(() => {
+      /* not under test */
+    });
+    await settled();
+    expect(hosts[1]?.sent[1]).toEqual({ device: "a", id: 3, type: "open" });
   });
 
   it("gives the trouble a refusal names", async () => {

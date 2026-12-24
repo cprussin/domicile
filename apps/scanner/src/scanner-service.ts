@@ -195,7 +195,11 @@ export type PageMaker = Pick<
  */
 export const spawnedScannerService = (spawn: Spawn): ScannerService => {
   const progress = new Map<number, (percent: number | undefined) => void>();
-  const { ask, send } = framedClient<
+  /** The scanner the app has open. */
+  let device: string | undefined;
+  /** Its opening in the running process. */
+  let opening: Promise<ScannerOption[]> | undefined;
+  const { ask, send, start } = framedClient<
     ScannerRequest,
     z.output<typeof scannerReplySchema>,
     z.output<typeof scannerEventSchema>
@@ -206,10 +210,40 @@ export const spawnedScannerService = (spawn: Spawn): ScannerService => {
     },
     parseEvent: (message) => scannerEventSchema.parse(message),
     parseReply: (message) => scannerReplySchema.parse(message),
-    spawn,
+    spawn: () => {
+      opening = undefined;
+      return spawn();
+    },
   });
   const options = async (request: ScannerRequest) =>
     (await ask(request, "options")).options;
+
+  const open = (name: string): Promise<ScannerOption[]> => {
+    const asked = options({ device: name, type: "open" });
+    device = name;
+    opening = asked;
+    asked.catch(() => {
+      // The next request opens it again. This one's failure is told to its
+      // caller.
+      if (opening === asked) {
+        opening = undefined;
+      }
+    });
+    return asked;
+  };
+
+  /** Opens the scanner again if the process that had it open ended. */
+  const opened = async (): Promise<void> => {
+    start();
+    if (device !== undefined) {
+      await (opening ?? open(device));
+    }
+  };
+
+  const scannerOptions = async (request: ScannerRequest) => {
+    await opened();
+    return options(request);
+  };
 
   const added = async (
     request: Extract<ScannerRequest, { type: "add" | "blank" }>,
@@ -242,13 +276,14 @@ export const spawnedScannerService = (spawn: Spawn): ScannerService => {
       return turns;
     },
     finish: async () => {
+      await opened();
       await ask({ type: "finish" }, "done");
     },
     makeProfile: async (card) =>
       (await ask({ ...card, type: "make_profile" }, "profile_made")).path,
     measureCard: async (card) =>
       ask({ ...card, type: "measure_card" }, "card_measured"),
-    open: (device) => options({ device, type: "open" }),
+    open,
     prepare: async (page, making) => {
       const prepared = await ask({ making, page, type: "prepare" }, "prepared");
       return {
@@ -258,9 +293,9 @@ export const spawnedScannerService = (spawn: Spawn): ScannerService => {
         text: prepared.text,
       };
     },
-    press: (option) => options({ option, type: "press" }),
+    press: (option) => scannerOptions({ option, type: "press" }),
     profiles: async () => (await ask({ type: "profiles" }, "profiles")).paths,
-    refresh: () => options({ type: "refresh" }),
+    refresh: () => scannerOptions({ type: "refresh" }),
     remove: async (pages) => {
       await ask({ pages, type: "remove" }, "done");
     },
@@ -281,8 +316,8 @@ export const spawnedScannerService = (spawn: Spawn): ScannerService => {
         }),
       };
     },
-    set: (option, value) => options({ option, type: "set", value }),
-    setAutomatic: (option) => options({ option, type: "set_automatic" }),
+    set: (option, value) => scannerOptions({ option, type: "set", value }),
+    setAutomatic: (option) => scannerOptions({ option, type: "set_automatic" }),
     tidy: async (keep) => {
       await ask({ keep, type: "tidy" }, "done");
     },

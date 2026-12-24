@@ -10,20 +10,31 @@ import { css } from "../styled-system/css";
 import { center, flex, stack } from "../styled-system/patterns";
 import { scannerAt } from "./address";
 import { deviceTitle, deviceWhere } from "./device";
+import { ScannedStrip } from "./ScannedStrip";
 import type { Device } from "./scanner-service";
 import type { Failure } from "./trouble";
+import type { Arrange } from "./useArrange";
 import { useKeptFocus } from "./useKeptFocus";
 import type { Scanners } from "./useScanners";
 import { ScannersKind } from "./useScanners";
 
 type Props = {
+  arrange: Arrange;
+  /** Leaves for the pages there are. */
+  onArrange: () => void;
   scanners: Exclude<Scanners, { kind: ScannersKind.Open }>;
   onLook: () => void;
   onOpen: (device: Device) => void;
 };
 
 /** The scanners found, or how to get one found. */
-export const ChooseScanner = ({ onLook, onOpen, scanners }: Props) => {
+export const ChooseScanner = ({
+  arrange,
+  onArrange,
+  onLook,
+  onOpen,
+  scanners,
+}: Props) => {
   switch (scanners.kind) {
     case ScannersKind.Looking: {
       return (
@@ -78,6 +89,9 @@ export const ChooseScanner = ({ onLook, onOpen, scanners }: Props) => {
             </>
           )}
           {more}
+          <div className={stripStyles}>
+            <ScannedStrip arrange={arrange} onArrange={onArrange} />
+          </div>
         </main>
       );
     }
@@ -193,6 +207,12 @@ const listStyles = stack({
   margin: 0,
   maxInlineSize: 120,
   padding: 0,
+});
+
+const stripStyles = css({
+  _empty: { display: "none" },
+  inlineSize: "100%",
+  maxInlineSize: 120,
 });
 
 const deviceStyles = flex({

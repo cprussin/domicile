@@ -55,8 +55,8 @@ const WORDS: Record<
     title: "The scanner's cover is open",
   },
   disk_full: {
-    hint: "Free some space, or save to another disk.",
-    title: "There isn't enough room to save",
+    hint: "Free some space, then try again. Files can also be saved to another disk.",
+    title: "There isn't enough room on the disk",
   },
   folder_closed: {
     hint: "Choose another folder.",

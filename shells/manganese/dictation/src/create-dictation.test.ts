@@ -60,6 +60,8 @@ const played = ({
   };
 };
 
+type Played = ReturnType<typeof played>;
+
 const last = <T>(all: readonly T[]): T => {
   const found = all.at(-1);
   if (found === undefined) {
@@ -163,6 +165,32 @@ describe(createDictation, () => {
     );
     dictation.dismiss();
     expect(dictation.state()).toEqual(DictationState.Idle());
+  });
+
+  it("keeps the words on the card through a dictation that says nothing", async () => {
+    for (const ends of [
+      ({ recording }: Played) => {
+        recording().say({ kind: "text", text: "" });
+      },
+      ({ dictation }: Played) => {
+        dictation.cancel();
+      },
+      async ({ recording }: Played) => {
+        recording().fail(new Error("no microphone"));
+        await settled();
+      },
+    ]) {
+      const run = played({ refuses: true });
+      run.dictation.press();
+      run.recording().say({ kind: "text", text: "Hi." });
+      await settled();
+      const kept = DictationState.Kept("Hi.", KeptBecause.NotTyped);
+      expect(run.dictation.state()).toEqual(kept);
+      run.dictation.press();
+      run.recording().say({ kind: "listening" });
+      await ends(run);
+      expect(run.dictation.state()).toEqual(kept);
+    }
   });
 
   it("keeps what was said with no window to type into", () => {

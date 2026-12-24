@@ -9,6 +9,7 @@ import type { Point } from "./boxes";
 import { ColorCard } from "./ColorCard";
 import { scanCommand } from "./command";
 import { deviceTitle } from "./device";
+import { pagesOf } from "./documents";
 import { glassOf, sourcesOf } from "./driver";
 import { ExactArea } from "./ExactArea";
 import { FailureNotice } from "./FailureNotice";
@@ -25,11 +26,14 @@ import type { PageFiles } from "./page-files";
 import { plural } from "./plural";
 import type { Preset } from "./presets";
 import { DOCUMENT_PRESET, PRESETS, presetNamed } from "./presets";
+import { ScannedStrip } from "./ScannedStrip";
+import type { KeepUnsaved } from "./save-options";
 import { saveRows } from "./save-options";
 import type { Device, ScannerOption, ScannerService } from "./scanner-service";
 import { PLAIN_LEVELS } from "./settings";
 import type { Color } from "./tone-picker";
 import { pickedLevels } from "./tone-picker";
+import type { Arrange } from "./useArrange";
 import { useColorCard } from "./useColorCard";
 import { findHeading, useKeptFocus } from "./useKeptFocus";
 import { previewRecipe, usePreviewPictures } from "./usePreviewPictures";
@@ -58,7 +62,8 @@ type Props = {
   ownPresets: readonly Preset[];
   onOwnPresets: (presets: Preset[]) => void;
   /** The pages scanned so far. */
-  pageCount: number;
+  arrange: Arrange;
+  keepUnsaved: KeepUnsaved;
   /** Leaves for the pages scanned. */
   onArrange: () => void;
   onOtherScanner: () => void;
@@ -67,17 +72,18 @@ type Props = {
 
 /** Ready to scan: what to scan, the glass, and how to scan it. */
 export const ScanView = ({
+  arrange,
   chooseCardData,
   chooseProfile,
   copy,
   device,
   files,
+  keepUnsaved,
   onArrange,
   onOtherScanner,
   onOwnPresets,
   onScan,
   ownPresets,
-  pageCount,
   readColor,
   service,
   session,
@@ -148,9 +154,13 @@ export const ScanView = ({
       setDriverAutomatic: session.setDriverAutomatic,
       settings,
     }),
-    ...saveRows(settings.save, (save) => {
-      session.change({ save: { ...settings.save, ...save } });
-    }),
+    ...saveRows(
+      settings.save,
+      (save) => {
+        session.change({ save: { ...settings.save, ...save } });
+      },
+      keepUnsaved,
+    ),
   ];
 
   /** Reads the spot as the levels see it, then sets them by it. */
@@ -242,6 +252,8 @@ export const ScanView = ({
                 const preset = presetNamed(name, settings, crypto.randomUUID());
                 onOwnPresets([...ownPresets, preset]);
                 session.choose(preset);
+                // The preset lacks the password, which these pages still get.
+                session.change({ save: settings.save });
               }}
             />
           )}
@@ -303,19 +315,11 @@ export const ScanView = ({
             </>
           )}
         </div>
-        {pageCount > 0 && (
-          <div className={stripStyles}>
-            {plural(pageCount, "page")} scanned
-            <Button
-              disabled={!idle}
-              onClick={onArrange}
-              size="sm"
-              variant="outline"
-            >
-              Arrange and save
-            </Button>
-          </div>
-        )}
+        <ScannedStrip
+          arrange={arrange}
+          disabled={!idle}
+          onArrange={onArrange}
+        />
       </main>
       <aside aria-label="Scan settings" className={asideStyles} inert={!idle}>
         <Inspector
@@ -386,7 +390,11 @@ export const ScanView = ({
           size="lg"
           variant="accent"
         >
-          {scanLabel(busy, { boxes: boxes.length, fed, pageCount })}
+          {scanLabel(busy, {
+            boxes: boxes.length,
+            fed,
+            pageCount: pagesOf(arrange.documents).length,
+          })}
         </Button>
       </footer>
       <ColorCard
@@ -604,18 +612,6 @@ const statusStyles = css({
   fontSize: "ui",
   fontVariantNumeric: "tabular-nums",
   minInlineSize: 40,
-});
-
-const stripStyles = flex({
-  align: "center",
-  backgroundColor: "accentTint",
-  borderRadius: "xl",
-  flexShrink: 0,
-  fontSize: "sm",
-  justify: "space-between",
-  paddingBlock: 2.5,
-  paddingInlineEnd: 2.5,
-  paddingInlineStart: 4,
 });
 
 const asideStyles = flex({

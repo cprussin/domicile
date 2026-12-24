@@ -37,6 +37,13 @@ impl Bitmap {
         self.bytes[y * self.width.div_ceil(8) + x / 8] & (0x80 >> (x % 8)) != 0
     }
 
+    /// It with white added at its right and bottom to be this large.
+    pub fn padded(&self, width: usize, height: usize) -> Self {
+        Self::new(width, height, |x, y| {
+            x < self.width && y < self.height && self.is_black(x, y)
+        })
+    }
+
     /// Its bytes, set bits black.
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
@@ -89,6 +96,12 @@ mod tests {
         assert_eq!(bitmap.bytes(), [0, 0x80, 0x80, 0x80]);
         assert_eq!(bitmap.white_set(), [0xff, 0x7f, 0x7f, 0x7f]);
         assert!(bitmap.is_black(8, 0) && !bitmap.is_black(7, 0));
+    }
+
+    #[test]
+    fn padding_is_white() {
+        let padded = Bitmap::new(7, 1, |_, _| true).padded(9, 2);
+        assert_eq!(padded.bytes(), [0xfe, 0, 0, 0]);
     }
 
     #[test]

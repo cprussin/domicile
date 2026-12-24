@@ -83,6 +83,79 @@ describe("usePrepared", () => {
     expect(hook.result.current.ready).toBeTrue();
   });
 
+  it("makes the rest ready when one can't be, and that one when told to", async () => {
+    const answers = [() => Promise.reject(new Error("full"))];
+    const { hook, maker, onFailure } = render(
+      () => answers.shift()?.() ?? Promise.resolve(READY),
+    );
+    await waitFor(() => {
+      expect(onFailure).toHaveBeenCalledTimes(1);
+    });
+    expect(hook.result.current.of(page("a"))).toBeUndefined();
+    expect(hook.result.current.of(page("b"))).toEqual(READY);
+    act(() => {
+      hook.result.current.retry();
+    });
+    await waitFor(() => {
+      expect(hook.result.current.ready).toBeTrue();
+    });
+    expect(maker.prepare).toHaveBeenCalledTimes(3);
+  });
+
+  it("says nothing again when told to try and it still can't", async () => {
+    const { hook, maker, onFailure } = render(
+      () => Promise.reject(new Error("full")),
+      [page("a")],
+    );
+    await waitFor(() => {
+      expect(onFailure).toHaveBeenCalledTimes(1);
+    });
+    act(() => {
+      hook.result.current.retry();
+    });
+    await waitFor(() => {
+      expect(maker.prepare).toHaveBeenCalledTimes(2);
+    });
+    await act(async () => undefined);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it("says a page can't be made ready though told to try before it failed", async () => {
+    const making = Promise.withResolvers<Prepared>();
+    const { hook, maker, onFailure } = render(
+      () => making.promise,
+      [page("a")],
+    );
+    await waitFor(() => {
+      expect(maker.prepare).toHaveBeenCalledTimes(1);
+    });
+    act(() => {
+      hook.result.current.retry();
+    });
+    making.reject(new Error("full"));
+    await waitFor(() => {
+      expect(onFailure).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("makes a page ready that failed as another came in", async () => {
+    const making = Promise.withResolvers<Prepared>();
+    const answers = [making.promise];
+    const { hook, maker, onFailure } = render(
+      () => answers.shift() ?? Promise.resolve(READY),
+      [page("a")],
+    );
+    await waitFor(() => {
+      expect(maker.prepare).toHaveBeenCalledTimes(1);
+    });
+    hook.rerender({ pages: [page("a"), page("b")], save: DOCUMENT.save });
+    making.reject(new Error("full"));
+    await waitFor(() => {
+      expect(hook.result.current.ready).toBeTrue();
+    });
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
   it("says why a page can't be made ready", async () => {
     const why = new Error("full");
     const { hook, onFailure } = render(() => Promise.reject(why));

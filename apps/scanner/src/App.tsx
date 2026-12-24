@@ -3,21 +3,20 @@ import { createToastManager } from "@domicile-desktop/sdk-component-library/Toas
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { Point } from "./boxes";
-import { ChooseScanner } from "./ChooseScanner";
 import type { Desk } from "./desk";
-import type { Documents } from "./documents";
 import { pagesOf } from "./documents";
 import type { FileChooser } from "./file-chooser";
 import type { PageFiles } from "./page-files";
 import type { Preset } from "./presets";
 import { SavedToaster, tellSaved } from "./SavedToaster";
-import type { PageMaker, ScannerService } from "./scanner-service";
+import type { PageMaker, SavedFile, ScannerService } from "./scanner-service";
 import type { Store } from "./store";
 import type { Color } from "./tone-picker";
 import { useArrange } from "./useArrange";
-import { findHeading, useKeptFocus } from "./useKeptFocus";
+import { findShown, useKeptFocus } from "./useKeptFocus";
 import { ScannersKind, useScanners } from "./useScanners";
 import { useThumbnails } from "./useThumbnails";
+import { WithoutScanner } from "./WithoutScanner";
 import { Workspace } from "./Workspace";
 
 type Props = {
@@ -44,11 +43,7 @@ export const App = ({
   const { look, open, scanners } = useScanners(service, store);
   // Asked for by the user, rather than opened as the app starts.
   const [asked, setAsked] = useState(false);
-  useKeptFocus(
-    [asked ? scanners.kind : undefined],
-    // With no scanner there is no heading, but a button that looks again.
-    () => findHeading() ?? document.querySelector<HTMLElement>("main button"),
-  );
+  useKeptFocus([asked ? scanners.kind : undefined], findShown);
   const lookAgain = () => {
     setAsked(true);
     look();
@@ -59,12 +54,15 @@ export const App = ({
   const [faxCommand, setFaxCommand] = useState(() => store.fax.read());
   const [unsaved] = useState(() => store.unsaved?.read() ?? []);
   const arrange = useArrange(unsaved);
-  const keepUnsaved = useCallback(
-    (documents: Documents) => {
-      store.unsaved?.write(documents);
-    },
-    [store],
+  const { documents, isSaved } = arrange;
+  const [keepsUnsaved, setKeepsUnsaved] = useState(() =>
+    store.keepUnsaved.read(),
   );
+  useEffect(() => {
+    store.unsaved?.write(
+      keepsUnsaved ? documents.filter(({ id }) => !isSaved(id)) : [],
+    );
+  }, [documents, isSaved, keepsUnsaved, store]);
   useEffect(() => {
     if (store.unsaved !== undefined) {
       maker
@@ -81,7 +79,7 @@ export const App = ({
       // biome-ignore lint/suspicious/noConsole: the page stays gray, and opening it says why
       console.error("cannot show a page", error);
     }, []),
-    pages: useMemo(() => pagesOf(arrange.documents), [arrange.documents]),
+    pages: useMemo(() => pagesOf(documents), [documents]),
   });
   const onOwnPresets = useCallback(
     (next: Preset[]) => {
@@ -91,49 +89,61 @@ export const App = ({
     [store],
   );
 
+  /** What the pages need, whether or not a scanner is open. */
+  const arranged = {
+    arrange,
+    chooser,
+    desk,
+    faxCommand,
+    files,
+    folder,
+    keepUnsaved: {
+      on: keepsUnsaved,
+      onChange: (on: boolean) => {
+        store.keepUnsaved.write(on);
+        setKeepsUnsaved(on);
+      },
+    },
+    maker,
+    onFaxCommand: (command: string) => {
+      store.fax.write(command);
+      setFaxCommand(command);
+    },
+    onFolder: (next: string) => {
+      store.folder.write(next);
+      setFolder(next);
+    },
+    onNewScan: () => {
+      thumbnails.clear();
+      const pages = arrange.clear();
+      maker.remove(pages).catch((error: unknown) => {
+        // biome-ignore lint/suspicious/noConsole: the pages are not shown again
+        console.error("cannot delete the pages discarded", error);
+      });
+    },
+    onSaved: (saved: readonly SavedFile[]) => {
+      tellSaved(toasts, saved);
+    },
+    thumbnails,
+  };
+
   return (
     <>
       {scanners.kind === ScannersKind.Open ? (
         <Workspace
-          arrange={arrange}
-          chooser={chooser}
-          desk={desk}
+          {...arranged}
           device={scanners.device}
-          faxCommand={faxCommand}
-          files={files}
-          folder={folder}
           key={scanners.device.name}
-          maker={maker}
-          onFaxCommand={(command) => {
-            store.fax.write(command);
-            setFaxCommand(command);
-          }}
-          onFolder={(next) => {
-            store.folder.write(next);
-            setFolder(next);
-          }}
-          onNewScan={() => {
-            thumbnails.clear();
-            const pages = arrange.clear();
-            maker.remove(pages).catch((error: unknown) => {
-              // biome-ignore lint/suspicious/noConsole: the pages are not shown again
-              console.error("cannot delete the pages discarded", error);
-            });
-          }}
           onOtherScanner={lookAgain}
           onOwnPresets={onOwnPresets}
-          onSaved={(saved) => {
-            tellSaved(toasts, saved);
-          }}
-          onUnsaved={keepUnsaved}
           opened={scanners.options}
           ownPresets={presets}
           readColor={readColor}
           service={service}
-          thumbnails={thumbnails}
         />
       ) : (
-        <ChooseScanner
+        <WithoutScanner
+          {...arranged}
           onLook={lookAgain}
           onOpen={(device) => {
             setAsked(true);
