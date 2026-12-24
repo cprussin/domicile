@@ -13,6 +13,10 @@ describe(scanCommand, () => {
   });
 
   it("quotes for the shell", () => {
+    const named = testScanner()
+      .filter(({ name }) => name === "mode")
+      .map((option) => ({ ...option, name: "my mode; x" }));
+    expect(scanCommand("test:0", named)).toContain(" '--my mode; x=Gray' ");
     expect(scanCommand("epson: it's", [])).toBe(
       String.raw`scanimage -d 'epson: it'\''s' --format=png -o scan.png`,
     );
