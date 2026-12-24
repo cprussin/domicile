@@ -27,7 +27,9 @@ const FOUND = 50;
 export type AppSearch = {
   /** Reads what is installed again, then offers the empty box's rows. */
   opening: () => Promise<FoundApps>;
-  /** What matches `query`, from what was read on the last opening. */
+  /** Reads what is installed again, for the searches after it. */
+  reread: () => Promise<void>;
+  /** What matches `query`, from what was read last. */
   search: (query: string) => Promise<FoundApps>;
 };
 
@@ -47,7 +49,7 @@ export type WebApp = {
   profile?: string | undefined;
 };
 
-/** What is installed, as read on an opening. */
+/** What is installed, as last read. */
 type Installed = { entries: InstalledApp[]; icon: IconLookup };
 
 /**
@@ -55,8 +57,8 @@ type Installed = { entries: InstalledApp[]; icon: IconLookup };
  * those `config` omits, and `config`'s bookmarks. Application icons come from
  * the config's icon theme. `webApps` are offered as applications too.
  *
- * Lists the applications on {@link AppSearch.opening} only, so a keystroke
- * makes no system call. Bookmark icons are fetched in the background, so a
+ * Lists the applications on {@link AppSearch.opening} and
+ * {@link AppSearch.reread} only, so a keystroke makes no system call. Bookmark icons are fetched in the background, so a
  * later search has them.
  */
 export const appSearch = (
@@ -110,6 +112,10 @@ export const appSearch = (
     opening: () => {
       installed = read(domicile, omits, iconTheme);
       return search("");
+    },
+    reread: async () => {
+      installed = read(domicile, omits, iconTheme);
+      await installed;
     },
     search,
   };

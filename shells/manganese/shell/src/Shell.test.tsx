@@ -5434,9 +5434,9 @@ describe("the launcher", () => {
     expect(domicile.calls).toContainEqual(["files.search", ""]);
   });
 
-  it("reads the installed applications before it is opened", async () => {
+  it("reads the installed applications before it is opened, and again as it opens", async () => {
     // Unlike files, read before opening so late results do not push rows
-    // down. See `launcher/useOpeningApps.ts`.
+    // down, and again for what is typed. See `launcher/useOpeningApps.ts`.
     await renderCountedShell();
     const reads = () =>
       domicile.calls.filter(([call]) => call === "apps.installed");
@@ -5445,7 +5445,7 @@ describe("the launcher", () => {
 
     press("space");
 
-    expect(reads()).toHaveLength(1);
+    expect(reads()).toHaveLength(2);
   });
 
   it("reads the installed applications again on unlock, and not while locked", async () => {

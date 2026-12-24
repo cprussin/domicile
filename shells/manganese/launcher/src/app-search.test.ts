@@ -225,6 +225,23 @@ describe("appSearch", () => {
     ]);
   });
 
+  it("searches what is installed when it was last reread", async () => {
+    const installed = [entry("Editor")];
+    const apps = appSearch(
+      installing(installed),
+      { bookmarks: [], omit: [] },
+      configured(),
+      knownIcons({}).icons,
+    );
+    await apps.opening();
+
+    installed.push(entry("Paint"));
+    await apps.reread();
+
+    const { apps: found } = await apps.search("paint");
+    expect(found.map(({ name }) => name)).toStrictEqual(["Paint"]);
+  });
+
   it("fails when the desktop refuses to list them", async () => {
     const system = installing([]);
     const apps = appSearch(
