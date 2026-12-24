@@ -159,6 +159,7 @@ export const Lock = memo(
           <div className={entryStyles}>
             <form
               className={formStyles({ shaken: shaken(refusals), wrong })}
+              data-surface="glass"
               onSubmit={(event) => {
                 // Prevent navigation: reloading would drop the connection the
                 // shell runs on.

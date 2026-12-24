@@ -108,6 +108,9 @@ export const domicilePreset = definePreset({
       // Panda's default `_light` matches a `light` class; we use
       // `data-theme="light"` on `<html>`.
       light: "[data-theme=light] &",
+      // On a frosted dialog's panel (`data-surface="glass"`) in the dark theme,
+      // where a bright page behind the panel grays it.
+      onGlass: ":root:not([data-theme=light]) [data-surface=glass] &",
       // A panel over the wallpaper, such as a bar's popover: dark whatever
       // the theme. See `darkOverPhoto`.
       onPhoto: "[data-tone=overPhoto] &",
@@ -445,7 +448,7 @@ export const domicilePreset = definePreset({
               "color-mix(in oklab, {colors.foreground} 6%, {colors.background})",
           },
           danger: {
-            value: { _light: "{colors.red.600}", base: "{colors.red.500}" },
+            value: { _light: "{colors.red.600}", base: "{colors.red.400}" },
           },
           // A `danger` button's fill, dark enough for `onDanger` text in either
           // theme; `danger` itself is lighter on dark, for red text.
@@ -516,12 +519,19 @@ export const domicilePreset = definePreset({
             value: {
               _contrastHigh:
                 "color-mix(in oklab, {colors.foreground} 80%, {colors.background})",
+              _onGlass: "{colors.mutedOnGlass}",
               _onPhoto:
                 "color-mix(in oklab, {colors.onPhoto} 78%, transparent)",
               // Readable on a tile on a card; `pandacss-preset.test.ts`
               // checks this.
               base: "color-mix(in oklab, {colors.foreground} 65%, {colors.background})",
             },
+          },
+          // What `muted` is `_onGlass`. A theme that changes `muted` changes it
+          // too; see `applyThemeOverrides`.
+          mutedOnGlass: {
+            value:
+              "color-mix(in oklab, {colors.foreground} 88%, {colors.background})",
           },
           // Text on an `agent` fill.
           onAgent: {

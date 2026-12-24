@@ -100,7 +100,7 @@ const pillStyles = hstack({
 });
 
 const microphoneStyles = css({
-  "&[data-on]": { backgroundColor: "danger", color: "onDanger" },
+  "&[data-on]": { backgroundColor: "dangerFill", color: "onDanger" },
   alignItems: "center",
   backgroundColor: "border",
   blockSize: 10,
