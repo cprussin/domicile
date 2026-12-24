@@ -111,7 +111,7 @@ use domicile_launch::serving::{serve, serve_in_place_of, Replaced, Serving};
 use domicile_launch::session::Session;
 use domicile_launch::shell_manifest::origins_in;
 use domicile_launch::shell_path::{Shell, ShellFiles};
-use domicile_launch::shell_source::{shell_source, ShellSource};
+use domicile_launch::shell_source::{shell_source, ShellSource, DEFAULT_SHELL};
 use domicile_launch::software_compositing::{self, on_the_cpu};
 use domicile_launch::spawn::{
     composite_on_the_cpu, compositor, engine, give_agents_full_control, let_the_config_come_later,
@@ -2211,7 +2211,7 @@ fn subscribed(topics: Vec<WatchTopic>) -> Result<ExitCode, String> {
 /// only one process reports errors in it. A module config is first evaluated
 /// to JSON by the builder, since the compositor runs no JavaScript. With no
 /// `shell`, the config's `Shell` export or `shell` key is used, relative to
-/// the config.
+/// the config, and with neither [`DEFAULT_SHELL`].
 fn desktop(
     shell: Option<&str>,
     flag: Option<&Path>,
@@ -2245,7 +2245,7 @@ fn desktop(
     let wanted = match (shell, named) {
         (Some(shell), _) => wanted(shell, env("DOMICILE_PAGE").as_deref(), None)?,
         (None, Some((named, from))) => wanted(&named, None, Some(&from))?,
-        (None, None) => return Err(CliError::NoShell.to_string()),
+        (None, None) => wanted(DEFAULT_SHELL, None, None)?,
     };
 
     // The profile persists across runs to keep sign-ins. Fail rather than
