@@ -74,6 +74,11 @@ export type ManganeseOptions = {
    */
   readonly keybindings?: ShellKeybindings;
   /**
+   * The launcher's hint in its empty box. Defaults to what it opens, naming a
+   * few tags, such as `!yt`.
+   */
+  readonly launcherHint?: string;
+  /**
    * The controls at the end of every tab: `onHover`, shown under the pointer
    * (defaults to float and maximize), and `always` (defaults to close). See
    * `@domicile-desktop/manganese-window-management`'s
@@ -116,6 +121,7 @@ export const runManganese = (options: ManganeseOptions = {}): ShellModule => {
       floating={floating}
       inboxes={options.inboxes}
       keybindings={options.keybindings}
+      launcherHint={options.launcherHint}
       tab={options.tab}
       tabRail={options.tabRail}
       themeOverrides={themeOverrides}

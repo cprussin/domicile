@@ -25,6 +25,8 @@ export const metadata = shared({
 /** domicile-desktop.com: Domicile, and building on it. */
 const DomicilePage = () => (
   <Accent product="domicile">
+    {/* First, so its splash arrives before the page it covers. */}
+    <DeskBoot chapters={CHAPTERS.map(({ slug, title }) => ({ slug, title }))} />
     <SiteHeader
       action={{ href: "#quickstart", label: "Quickstart" }}
       brand={<DomicileMark />}
@@ -59,7 +61,6 @@ const DomicilePage = () => (
         didn't stop to think if they should."
       </blockquote>
     </SiteFooter>
-    <DeskBoot chapters={CHAPTERS.map(({ slug, title }) => ({ slug, title }))} />
   </Accent>
 );
 

@@ -220,6 +220,7 @@ const launcher = (
   profiles: readonly BrowserProfile[] = [],
   windows: readonly OpenWindow[] = [],
   line = "",
+  hint: string | undefined = undefined,
 ) => {
   previewed.length = 0;
   const launched: Launch[] = [];
@@ -228,6 +229,7 @@ const launcher = (
     <Launcher
       fromPrivate={fromPrivate}
       glances={glances}
+      hint={hint}
       line={line}
       onClosed={() => undefined}
       onDismiss={() => {
@@ -481,6 +483,24 @@ describe("Launcher", () => {
     expect(panel.box().getAttribute("placeholder")).toBe(
       "Open an app, a file, a URL, or search. Try !yt, !wiki or !gh.",
     );
+  });
+
+  it("shows the hint its desktop gives instead", () => {
+    using panel = launcher(
+      FILES,
+      false,
+      [],
+      [],
+      false,
+      new Map(),
+      AT_ONCE,
+      [],
+      [],
+      "",
+      "Open a chapter",
+    );
+
+    expect(panel.box().getAttribute("placeholder")).toBe("Open a chapter");
   });
 
   it("emboldens the letters typed without widening them", async () => {
