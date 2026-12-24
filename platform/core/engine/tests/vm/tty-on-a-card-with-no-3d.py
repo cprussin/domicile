@@ -60,7 +60,8 @@ def a_driver_s_threads_are_in_the_sandbox_too():
     machine.succeed(
         "cat > /tmp/threads/start <<'EOF'\n"
         "engine=$(dirname $(readlink /proc/$(pgrep -u alice -f -- --type=gpu-process)/exe))/chrome\n"
-        "exec $engine --app=domicile://shell/ --domicile-shell-root=/tmp/threads/shell "
+        f"exec env __EGL_VENDOR_LIBRARY_FILENAMES={NIX['eglVendor']} "
+        "$engine --app=domicile://shell/ --domicile-shell-root=/tmp/threads/shell "
         "--domicile-shell-module=shell.js --domicile-broker-socket=/tmp/threads/broker "
         "--user-data-dir=/tmp/threads/profile --ozone-platform=headless --use-gl=angle "
         "--use-angle=gl-egl --ignore-gpu-blocklist --password-store=basic --no-first-run "

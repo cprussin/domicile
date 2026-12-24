@@ -12,6 +12,10 @@ ttyDesktopTest {
   name = "tty-on-a-card-with-no-3d";
   script = ./tty-on-a-card-with-no-3d.py;
   nix.webgl = ./tty-on-a-card-with-no-3d.webgl.js;
+  # The VM has no graphics driver installed, so EGL has no vendor and the
+  # second engine's GPU process can't start GL. Mesa's, for that engine only:
+  # the desktop itself must stay on the CPU.
+  nix.eglVendor = "${pkgs.mesa}/share/glvnd/egl_vendor.d/50_mesa.json";
   extraPythonPackages = python: [ python.pillow ];
   desktop = "simple";
   environment = {
