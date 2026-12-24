@@ -2,6 +2,7 @@
 //! the ICC profile that tells programs of it.
 
 use crate::picture::Picture;
+use crate::srgb;
 use crate::wire::ColorSpace;
 
 /// Each space's red, green and blue in XYZ under ICC's light, D50, by rows.
@@ -40,13 +41,7 @@ impl ColorSpace {
     /// A sample of this space for `light`, both from 0 to 1.
     fn curved(self, light: f64) -> f64 {
         match self {
-            Self::Srgb | Self::DisplayP3 => {
-                if light <= 0.003_130_8 {
-                    light * 12.92
-                } else {
-                    1.055 * light.powf(1.0 / 2.4) - 0.055
-                }
-            }
+            Self::Srgb | Self::DisplayP3 => srgb::curved(light),
             Self::AdobeRgb => light.powf(256.0 / 563.0),
         }
     }
@@ -66,16 +61,7 @@ pub fn converted(picture: Picture, space: ColorSpace) -> Picture {
         picture
     } else {
         let into = multiplied(&inverted(&space.matrix()), &SRGB);
-        let light: Vec<f64> = (0..=u16::MAX)
-            .map(|v| {
-                let v = f64::from(v) / 65_535.0;
-                if v <= 0.040_45 {
-                    v / 12.92
-                } else {
-                    ((v + 0.055) / 1.055).powf(2.4)
-                }
-            })
-            .collect();
+        let light: Vec<f64> = (0..=u16::MAX).map(srgb::light).collect();
         let samples: Vec<u16> = (0..=u16::MAX)
             .map(|v| {
                 let curved = space.curved(f64::from(v) / 65_535.0);

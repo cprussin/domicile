@@ -46,6 +46,8 @@ type Props = {
   files: PageFiles;
   /** Reads a spot's color, from a picture's bytes. */
   readColor: (bytes: Uint8Array, spot: Point) => Promise<Color>;
+  /** Asks for a color profile: its path, or `undefined` if canceled. */
+  chooseProfile: () => Promise<string | undefined>;
   copy: (text: string) => Promise<void>;
   ownPresets: readonly Preset[];
   onOwnPresets: (presets: Preset[]) => void;
@@ -59,6 +61,7 @@ type Props = {
 
 /** Ready to scan: what to scan, the glass, and how to scan it. */
 export const ScanView = ({
+  chooseProfile,
   copy,
   device,
   files,
@@ -101,6 +104,18 @@ export const ScanView = ({
   const rows = [
     ...optionRows({
       change: session.change,
+      chooseProfile: () => {
+        chooseProfile().then(
+          (profile) => {
+            if (profile !== undefined) {
+              session.change({ profile });
+            }
+          },
+          (error: unknown) => {
+            fail(error, "Can't open the color profile");
+          },
+        );
+      },
       options,
       press: session.press,
       setDriver: session.setDriver,

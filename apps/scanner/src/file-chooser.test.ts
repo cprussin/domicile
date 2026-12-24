@@ -53,6 +53,25 @@ describe("portalFileChooser", () => {
     });
   });
 
+  it("asks for a color profile by its ending", async () => {
+    const { call, chooser } = answering(chose("file:///home/me/scanner.icc"));
+    expect(await chooser.openProfile()).toBe("/home/me/scanner.icc");
+    expect(call.mock.calls[0]?.[0].body?.[4]).toEqual({
+      filters: {
+        signature: "a(sa(us))",
+        value: [
+          [
+            "Color profiles",
+            [
+              [0, "*.icc"],
+              [0, "*.icm"],
+            ],
+          ],
+        ],
+      },
+    });
+  });
+
   it("asks for one folder for several files", async () => {
     const { call, chooser } = answering(
       chose("file:///tmp/1.jpg", "file:///tmp/2.jpg"),

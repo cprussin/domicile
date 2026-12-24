@@ -9,6 +9,7 @@ import { DOCUMENT } from "./settings";
 
 const context = (over: Partial<Context> = {}): Context => ({
   change: mock(),
+  chooseProfile: mock(),
   options: testScanner(),
   press: mock(),
   setDriver: mock(),
@@ -68,6 +69,29 @@ describe(optionRows, () => {
     expect(rowOf({ settings }, "saturation")).toBeUndefined();
     expect(rowOf({}, "black-below")).toBeUndefined();
     expect(rowOf({}, "saturation")).toBeDefined();
+  });
+
+  it("matches colors by the profile chosen", () => {
+    expect(rowOf({}, "intent")).toBeUndefined();
+    const change = mock();
+    const chooseProfile = mock();
+    const settings = { ...DOCUMENT, profile: "/home/me/ET-3760.icc" };
+    const over = { change, chooseProfile, settings };
+    expect(rowOf(over, "intent")).toBeDefined();
+    const control = rowOf(over, "profile")?.control;
+    if (control?.kind !== ControlKind.Pick) {
+      throw new Error("The profile is not picked from a list");
+    }
+    expect(control.choices.map(({ label }) => label)).toEqual([
+      "Built in",
+      "ET-3760.icc",
+      "Choose a file…",
+    ]);
+    control.onChange("choose");
+    expect(chooseProfile).toHaveBeenCalledTimes(1);
+    expect(change).not.toHaveBeenCalled();
+    control.onChange("built-in");
+    expect(change).toHaveBeenCalledWith({ profile: undefined });
   });
 
   it("changes the setting its row is for", () => {

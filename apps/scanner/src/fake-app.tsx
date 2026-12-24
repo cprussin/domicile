@@ -33,6 +33,9 @@ export const fakeChooser = () => ({
   open: mock(
     async (): Promise<readonly string[] | undefined> => ["/home/me/letter.pdf"],
   ),
+  openProfile: mock(
+    async (): Promise<string | undefined> => "/home/me/ET-3760.icc",
+  ),
   saveAll: mock(async ({ names }: { names: readonly string[] }) =>
     names.map((name) => `/home/me/Scans/${name}`),
   ),

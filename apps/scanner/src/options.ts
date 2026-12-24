@@ -24,6 +24,8 @@ export type Context = {
   setDriver: (option: ScannerOption, value: Value) => void;
   setDriverAutomatic: (option: ScannerOption) => void;
   press: (option: ScannerOption) => void;
+  /** Asks the user for a color profile and sets it. */
+  chooseProfile: () => void;
 };
 
 /** All rows, in the order they show. */
@@ -39,6 +41,7 @@ const SIZE = "Size and pages";
 const COLOR = "Levels and color";
 const CLEAN = "Clean up";
 const PREVIEW = "Preview";
+const MATCHING = "Color matching";
 
 const scanRows = ({ change, options, settings }: Context): OptionRow[] => {
   const set = setterFor(settings, change);
@@ -364,39 +367,107 @@ const lookRows = ({ change, settings }: Context): OptionRow[] => {
   ];
 };
 
-const advancedRows = ({ change, options, settings }: Context): OptionRow[] => [
-  {
-    control: Control.Pick({
-      choices: [50, 75, 150, 300].map(detail),
-      onChange: (id) => {
-        change({ previewDpi: Number(id) });
-      },
-      value: String(settings.previewDpi),
+const advancedRows = (context: Context): OptionRow[] => {
+  const { change, options, settings } = context;
+  return [
+    ...profileRows(context),
+    {
+      control: Control.Pick({
+        choices: [50, 75, 150, 300].map(detail),
+        onChange: (id) => {
+          change({ previewDpi: Number(id) });
+        },
+        value: String(settings.previewDpi),
+      }),
+      fold: PREVIEW,
+      id: "preview-dpi",
+      section: Section.Advanced,
+      title: "Preview detail",
+      words: "preview resolution",
+    },
+    {
+      control: setterFor(settings, change).switch("previewInGray"),
+      fold: PREVIEW,
+      hint: "Faster on old scanners.",
+      id: "preview-in-gray",
+      section: Section.Advanced,
+      title: "Preview in gray",
+      words: "preview-in-gray monochrome",
+    },
+    ...when(buttonsOf(options).length > 0, {
+      control: Control.Pick(
+        setterFor(settings, change).choice("button", BUTTON),
+      ),
+      fold: "Scanner",
+      id: "button",
+      section: Section.Advanced,
+      title: "Scan button on the scanner",
+      words: "hardware button scanbd",
     }),
-    fold: PREVIEW,
-    id: "preview-dpi",
-    section: Section.Advanced,
-    title: "Preview detail",
-    words: "preview resolution",
-  },
-  {
-    control: setterFor(settings, change).switch("previewInGray"),
-    fold: PREVIEW,
-    hint: "Faster on old scanners.",
-    id: "preview-in-gray",
-    section: Section.Advanced,
-    title: "Preview in gray",
-    words: "preview-in-gray monochrome",
-  },
-  ...when(buttonsOf(options).length > 0, {
-    control: Control.Pick(setterFor(settings, change).choice("button", BUTTON)),
-    fold: "Scanner",
-    id: "button",
-    section: Section.Advanced,
-    title: "Scan button on the scanner",
-    words: "hardware button scanbd",
-  }),
-];
+  ];
+};
+
+const profileRows = ({
+  change,
+  chooseProfile,
+  settings,
+}: Context): OptionRow[] => {
+  const set = setterFor(settings, change);
+  const { profile } = settings;
+  return [
+    {
+      control: Control.Pick({
+        choices: [
+          { id: BUILT_IN, label: "Built in" },
+          ...(profile === undefined
+            ? []
+            : [
+                {
+                  id: profile,
+                  label: profile.slice(profile.lastIndexOf("/") + 1),
+                },
+              ]),
+          { id: OTHER_PROFILE, label: "Choose a file…" },
+        ],
+        onChange: (id) => {
+          if (id === OTHER_PROFILE) {
+            chooseProfile();
+          } else {
+            change({ profile: id === BUILT_IN ? undefined : id });
+          }
+        },
+        value: profile ?? BUILT_IN,
+      }),
+      fold: MATCHING,
+      hint: "The ICC file made for your scanner, for exact colors.",
+      id: "profile",
+      section: Section.Advanced,
+      title: "Scanner profile",
+      words: "icc icm color management",
+    },
+    ...when(profile !== undefined, {
+      control: Control.Pick(set.choice("intent", INTENTS)),
+      fold: MATCHING,
+      id: "intent",
+      section: Section.Advanced,
+      title: "Out-of-range colors",
+      words: "rendering intent perceptual colorimetric",
+    }),
+    ...when(profile !== undefined, {
+      control: set.switch("matchBlack"),
+      fold: MATCHING,
+      hint: "Turns the darkest your scanner sees black.",
+      id: "match-black",
+      section: Section.Advanced,
+      title: "Match black points",
+      words: "black point compensation",
+    }),
+  ];
+};
+
+/** Not paths, which are what the other choices are. */
+const BUILT_IN = "built-in";
+const OTHER_PROFILE = "choose";
 
 /** The scanner's options that have a plain name, and can be set now. */
 const namedDriverRows = (context: Context): OptionRow[] =>
@@ -630,6 +701,13 @@ const BUTTON: Choices<"button"> = [
   { id: "document", label: "Always Document" },
   { id: "photos", label: "Always Photos" },
   { id: "nothing", label: "Do nothing" },
+];
+
+const INTENTS: Choices<"intent"> = [
+  { id: "relative", label: "Cut off" },
+  { id: "perceptual", label: "Shift all" },
+  { id: "absolute", label: "Keep tint" },
+  { id: "saturation", label: "Keep vivid" },
 ];
 
 const DROPOUTS: Choices<"leaveOut"> = [

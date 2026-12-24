@@ -245,6 +245,31 @@
         "blue"
       ]
     },
+    "Intent": {
+      "description": "ICC's ways to fit colors into a smaller space.",
+      "oneOf": [
+        {
+          "description": "Shifts every color, so they keep their distance.",
+          "type": "string",
+          "const": "perceptual"
+        },
+        {
+          "description": "Keeps the colors that fit, on the paper's white.",
+          "type": "string",
+          "const": "relative"
+        },
+        {
+          "description": "As `Relative`, with the paper's own tint.",
+          "type": "string",
+          "const": "absolute"
+        },
+        {
+          "description": "Keeps colors vivid.",
+          "type": "string",
+          "const": "saturation"
+        }
+      ]
+    },
     "Kind": {
       "type": "string",
       "enum": [
@@ -591,12 +616,21 @@
           "format": "float",
           "default": 0.0
         },
+        "intent": {
+          "description": "What becomes of colors sRGB lacks. Only some profiles tell them apart.",
+          "$ref": "#/$defs/Intent"
+        },
         "leave_out": {
           "description": "The color that reads as paper in gray and in black and white.",
           "$ref": "#/$defs/Dropout"
         },
         "levels": {
           "$ref": "#/$defs/LevelsByColor"
+        },
+        "match_black": {
+          "description": "Whether the darkest the scanner sees turns black.",
+          "type": "boolean",
+          "default": false
         },
         "mirror": {
           "type": "boolean",
@@ -606,6 +640,14 @@
           "description": "Whether light and dark change places, as a film negative needs.",
           "type": "boolean",
           "default": false
+        },
+        "profile": {
+          "description": "The scanner's own colors, an ICC profile. sRGB's if unset.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         },
         "saturation": {
           "type": "number",
