@@ -212,6 +212,8 @@ A page's drag goes on into a native window:
   Wayland drags send it (`components/domicile/browser/page_drag.h`).
 - Links go only if they are `http:` or `https:`: a page picks what its drag
   carries, and a window opens a dropped `file:` address.
+- An app module may drag files, which it could read anyway
+  ([APP-MODULES.md](APP-MODULES.md#dragging-files)).
 - The compositor holds a `wl_data_device` drag of its own on the seat while
   the drag is over a window (`platform/core/compositor/src/page_drag.rs`).
 

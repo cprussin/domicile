@@ -45,6 +45,7 @@
 #include "components/domicile/browser/desk_downloads.h"
 #include "components/domicile/browser/desk_faults.h"
 #include "components/domicile/browser/desk_lock.h"
+#include "components/domicile/browser/dragged_files.h"
 #include "components/domicile/browser/extension_tray_entry.h"
 #include "components/domicile/browser/favicon_bitmap.h"
 #include "components/domicile/browser/favicon_candidates.h"
@@ -68,6 +69,7 @@
 #include "components/permissions/permission_decision_auto_blocker.h"
 #include "components/permissions/permissions_client.h"
 #include "components/domicile/browser/web_view_url.h"
+#include "components/domicile/common/domicile_scheme.h"
 #include "components/domicile/mojom/page_matches.mojom.h"
 #include "components/security_interstitials/content/security_interstitial_page.h"
 #include "components/security_interstitials/content/security_interstitial_tab_helper.h"
@@ -102,6 +104,7 @@
 #include "content/public/browser/unowned_inner_web_contents_client.h"
 #include "content/public/browser/web_contents_media_capture_id.h"
 #include "content/public/browser/render_widget_host_view.h"
+#include "content/public/common/drop_data.h"
 #include "content/public/common/javascript_dialog_type.h"
 #include "content/public/common/referrer.h"
 #include "content/public/common/result_codes.h"
@@ -4569,6 +4572,17 @@ void WebViewGuest::AskToKeepNext() {
 
 void WebViewGuest::ManagerGoingDown(content::DownloadManager* manager) {
   download_manager_observation_.Reset();
+}
+
+void WebViewGuest::DidStartDrag(content::RenderFrameHost* source,
+                                const content::DropData& data) {
+  // As for an app's channel (PopulateChromeFrameBinders): the document is on
+  // the app's origin, in the window opened for it.
+  const url::Origin& origin = source->GetLastCommittedOrigin();
+  if (!app_host_.empty() && origin.scheme() == kDomicileScheme &&
+      origin.host() == app_host_ && data.drag_id) {
+    CarryDraggedFiles(*data.drag_id, origin, data.custom_data);
+  }
 }
 
 void WebViewGuest::DidReceiveFindReply(int request_id,

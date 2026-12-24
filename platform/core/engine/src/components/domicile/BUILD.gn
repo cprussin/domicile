@@ -47,6 +47,9 @@ source_set("browser") {
     # is in, and tells the focus owner when a frame shows a window nowhere.
     ":shortcut_registry",
     ":window_left_page",
+    # Public for the same reason: //content gives another page the files an app
+    # drags to it.
+    ":dragged_files",
     # Public for the same reason: //content gives the shell's restriction
     # targets the id captures of the desk leave out.
     "//components/viz/service/display/domicile:hidden_from_captures_id",
@@ -481,6 +484,22 @@ source_set("dropped_image") {
   ]
 }
 
+# The files an app's drag carries to another page. Its own target for
+# :web_view_url's reason: the rule needs no browser, so its tests need none
+# either.
+source_set("dragged_files") {
+  sources = [
+    "browser/dragged_files.cc",
+    "browser/dragged_files.h",
+  ]
+
+  public_deps = [
+    "//base",
+    "//ui/base/clipboard:file_info",
+    "//url",
+  ]
+}
+
 # What a page's drag offers a native window. Without //content, which the
 # control channel that sends it stays free of.
 source_set("page_drag") {
@@ -491,6 +510,7 @@ source_set("page_drag") {
 
   public_deps = [
     "//base",
+    "//ui/base/clipboard:file_info",
     "//url",
   ]
 
@@ -1105,6 +1125,7 @@ source_set("web_view_guest") {
     ":context_menu",
     ":desk_downloads",
     ":desk_faults",
+    ":dragged_files",
     # Favicons as data: URLs, for the history menus.
     ":extension_tray_entry",
     ":favicon_bitmap",
@@ -3111,6 +3132,7 @@ source_set("unit_tests") {
     "browser/shell_source_unittest.cc",
     "browser/shell_url_loader_factory_unittest.cc",
     "browser/shell_fetch_unittest.cc",
+    "browser/dragged_files_unittest.cc",
     "browser/dropped_image_unittest.cc",
     "browser/page_drag_unittest.cc",
     "browser/shell_origin_unittest.cc",
@@ -3274,6 +3296,7 @@ source_set("unit_tests") {
     ":render_process",
     ":screen_capture",
     ":shell_fetch",
+    ":dragged_files",
     ":dropped_image",
     ":page_drag",
     ":page_drag_drop_data",

@@ -11,7 +11,7 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 - Keys you type into an app while manganese reloads reach the app.
 - Dead keys make accented letters in browser windows without an input method installed.
 ### A Files app
-Browse your folders with a preview beside them, search what is in your files, and drag to move or copy, with Undo for each change. USB sticks show up with their free space and an Eject button, and ones locked with a password ask for it. "Show in folder" in any app picks the file there, and a right click opens a terminal in a folder, pins it to the sidebar, or makes and unpacks zips. It has vim-style keys too, down to `3dd`, marks and `:%s/old/new/` renames: press `?` for the list.
+Browse your folders with a preview beside them, search what is in your files, and drag to move or copy, with Undo for each change. Drag a file onto a web page or another app to hand it over. USB sticks show up with their free space and an Eject button, and ones locked with a password ask for it. "Show in folder" in any app picks the file there, and a right click opens a terminal in a folder, pins it to the sidebar, or makes and unpacks zips. It has vim-style keys too, down to `3dd`, marks and `:%s/old/new/` renames: press `?` for the list.
 [Files](../FILES.md)
 ### Other desktops, safely
 - Domicile asks before a desktop you installed first runs, with a switch for each private thing it wants.

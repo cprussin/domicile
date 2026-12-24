@@ -1,0 +1,118 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 00:00:00 +0000
+Subject: [PATCH] domicile: files dragged out of an app reach the page they are
+ dropped on
+
+A drag from the Files app gave another page only the files' paths, as
+text. The browser drops every path a page puts in a drag, as the target
+may read what is dropped on it.
+
+- An app module may read every file already, so its own window's drag
+  may name them. WebViewGuest::DidStartDrag() keeps them by the drag's
+  id (components/domicile/browser/dragged_files.h).
+- Once FilterDropData() has taken out what the drag itself claims,
+  GiveDraggedFiles() gives any other page those files, in place of
+  their paths. The delegate then offers them to a native window too.
+- The type an app names them under reaches that app alone: from another
+  page's drag it would have the app move files the page picked.
+
+- The shell's page no longer loads what is dropped on it: a link or file
+  opened in a tab beside the shell, unseen.
+
+Verified: every file it touches type-checked against the pin; not
+built. The engine job builds it on `crux`.
+---
+ .../web_contents/web_contents_view_aura.cc    | 26 +++++++++++++++++++
+ .../web_contents/web_contents_view_aura.h     |  5 ++++
+ .../renderer/core/page/drag_controller.cc     |  6 ++++-
+ 3 files changed, 36 insertions(+), 1 deletion(-)
+
+diff --git a/content/browser/web_contents/web_contents_view_aura.cc b/content/browser/web_contents/web_contents_view_aura.cc
+index ba66c75..05d15c0 100644
+--- a/content/browser/web_contents/web_contents_view_aura.cc
++++ b/content/browser/web_contents/web_contents_view_aura.cc
+@@ -27,6 +27,7 @@
+ #include "base/task/current_thread.h"
+ #include "base/task/thread_pool.h"
+ #include "build/build_config.h"
++#include "components/domicile/browser/dragged_files.h"
+ #include "components/input/render_widget_host_input_event_router.h"
+ #include "components/viz/common/features.h"
+ #include "content/browser/browser_plugin/browser_plugin_guest.h"
+@@ -763,6 +764,30 @@ void WebContentsViewAura::DropImageIfInaccessible(
+   drop_data->file_contents_filename_extension.clear();
+ }
+ 
++// DOMICILE: AN APP'S DRAGGED FILES. Gives `drop_data` the files of an app
++// module's drag, once FilterDropData() has taken out any a page named. See
++// components/domicile/browser/dragged_files.h.
++void WebContentsViewAura::GiveDraggedFiles(
++    DropData* drop_data,
++    RenderWidgetHostImpl* target_rwh) const {
++  FrameTree* target = target_rwh->frame_tree();
++  if (target &&
++      domicile::IsAppsOwnDrag(drop_data->drag_id,
++                              target->root()
++                                  ->current_frame_host()
++                                  ->GetLastCommittedOrigin())) {
++    return;
++  }
++  drop_data->custom_data.erase(domicile::kDraggedFilesType);
++  std::vector<ui::FileInfo> files = domicile::DraggedFiles(drop_data->drag_id);
++  if (!files.empty()) {
++    drop_data->filenames = std::move(files);
++    // Where the files are is not the page's to know, as with files dragged
++    // from another program.
++    drop_data->text.reset();
++  }
++}
++
+ void WebContentsViewAura::PrepareDropData(
+     DropData* drop_data,
+     const ui::OSExchangeData& data) const {
+@@ -1634,6 +1659,7 @@ void WebContentsViewAura::DragEnteredCallback(
+   current_drag_data_ = std::move(drop_data);
+   DropImageIfInaccessible(current_drag_data_.get(), target_rwh);
+   current_rwh_for_drag_->FilterDropData(current_drag_data_.get());
++  GiveDraggedFiles(current_drag_data_.get(), target_rwh);
+ 
+   blink::DragOperationsMask op_mask =
+       ConvertToDragOperationsMask(drop_metadata.source_operations);
+diff --git a/content/browser/web_contents/web_contents_view_aura.h b/content/browser/web_contents/web_contents_view_aura.h
+index 04cf37d..3f5d52f 100644
+--- a/content/browser/web_contents/web_contents_view_aura.h
++++ b/content/browser/web_contents/web_contents_view_aura.h
+@@ -277,6 +277,11 @@ class CONTENT_EXPORT WebContentsViewAura
+   void DropImageIfInaccessible(DropData* drop_data,
+                                RenderWidgetHostImpl* target_rwh) const;
+ 
++  // DOMICILE: AN APP'S DRAGGED FILES. Gives `drop_data` the files an app module
++  // drags to `target_rwh`.
++  void GiveDraggedFiles(DropData* drop_data,
++                        RenderWidgetHostImpl* target_rwh) const;
++
+   // Virtual for testing.
+   virtual bool IsDragAllowedByDataControlPolicy(const ClipboardEndpoint& source,
+                                                 const DropData& drop_data);
+diff --git a/third_party/blink/renderer/core/page/drag_controller.cc b/third_party/blink/renderer/core/page/drag_controller.cc
+index e4ce52b..a3912fd 100644
+--- a/third_party/blink/renderer/core/page/drag_controller.cc
++++ b/third_party/blink/renderer/core/page/drag_controller.cc
+@@ -416,8 +416,12 @@ DragController::Operation DragController::DragEnteredOrUpdated(
+ 
+   // TODO(crbug.com/331682039): Replace `AcceptsLoadDrops` with a Setting used
+   // in core.
++  // Domicile: the shell's page, the only one with <app>, loads nothing dropped
++  // on it. It would open in a tab beside the shell, which nobody sees.
+   drag_destination_action_ =
+-      page_->GetChromeClient().AcceptsLoadDrops()
++      page_->GetChromeClient().AcceptsLoadDrops() &&
++              !RuntimeEnabledFeatures::DomicileExternalSurfaceEnabled(
++                  local_root.DomWindow())
+           ? kDragDestinationActionAny
+           : static_cast<DragDestinationAction>(kDragDestinationActionDHTML |
+                                                kDragDestinationActionEdit);
+-- 
+2.43.0
+

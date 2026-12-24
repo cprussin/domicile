@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "base/values.h"
+#include "ui/base/clipboard/file_info.h"
 #include "url/gurl.h"
 
 namespace domicile {
@@ -27,6 +28,9 @@ struct PageDragContents {
   PageDragContents& operator=(PageDragContents&&);
   ~PageDragContents();
 
+  // Files an app drags (dragged_files.h). The browser takes out any path a page
+  // puts in a drag before this is filled.
+  std::vector<ui::FileInfo> files;
   std::vector<DraggedLink> links;
   std::optional<std::u16string> html;
   std::optional<std::u16string> text;
@@ -40,7 +44,7 @@ struct PageDragContents {
 // base64. Named as Chromium names its own drags on Wayland, which is what
 // native Chromium and Electron windows read.
 //
-// Only web addresses are offered as links. A page picks what its drag carries,
+// Files go alone, as a file manager's do. Only web addresses are offered as links. A page picks what its drag carries,
 // and a window reads a `file:` address as a file the person dropped on it.
 base::ListValue PageDragItems(const PageDragContents& contents);
 

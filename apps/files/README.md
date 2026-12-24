@@ -13,8 +13,9 @@ domicile open --app .vite/app/files.js
   user's folders, such as Documents.
 - Every change but deleting forever can be undone, from its toast or with
   Ctrl+Z, until the window closes.
-- Files are cut, copied and dragged between its windows only: other apps get
-  their paths as text.
+- Files are cut and copied between its windows only: other apps get their paths
+  as text. Dragged ones reach any app
+  ([how](/docs/architecture/APP-MODULES.md#dragging-files)).
 - Vim-style keys are always on: they are letters that did nothing before, and
   what they change can be undone. They go by the character typed, so they are
   the same on every layout. There are no registers or macros.

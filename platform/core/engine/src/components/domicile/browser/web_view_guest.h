@@ -1592,6 +1592,11 @@ class WebViewGuest : public mojom::WebViewGuest,
   // content::WebContentsObserver:
   void WebContentsDestroyed() override;
 
+  // Keeps the files an app's own page drags, for the page or native window
+  // they are dropped on. See dragged_files.h.
+  void DidStartDrag(content::RenderFrameHost* source,
+                    const content::DropData& data) override;
+
   // Reports load progress. See LoadProgressChanged in the mojom.
   void LoadProgressChanged(double progress) override;
 

@@ -113,6 +113,25 @@ Domicile's own apps have fixed addresses, as Chrome's pages have
 - The engine serves neither host, so a page, `target="_blank"` and an
   extension's `tabs.update` cannot reach them ([Windows](#windows)).
 
+### Dragging files
+
+An app drags files to other apps by naming them:
+
+```ts
+event.dataTransfer.setData(
+  "application/x-domicile-files",
+  JSON.stringify({ paths: ["/home/me/notes.txt"] }),
+);
+```
+
+- A page they are dropped on gets them as `dataTransfer.files`, and may read
+  them. A native window gets their addresses. Neither gets the drag's text.
+- Only an app's own document, in its own window, may name files (patch `0458`,
+  `components/domicile/browser/dragged_files.h`). Every path is absolute, with
+  no `..`, or none is taken.
+- The type itself reaches that app's own windows alone, so no page can hand an
+  app files to move.
+
 ### The host
 
 `main` gets an `AppDomicile`: the shell's `files`, `processes` and `dbus`
