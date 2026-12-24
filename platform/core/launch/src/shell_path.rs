@@ -57,6 +57,12 @@ pub enum ShellPathError {
          `\"domicile\": {{ \"shell\": \"dist/shell.js\" }}`."
     )]
     Directory(String),
+    #[error(
+        "'{0}' is no shell: a shell is a JavaScript module your build emits, \
+         such as `dist/shell.js`, or a `.ts`, `.tsx`, `.jsx` or `.js` entry \
+         Domicile builds"
+    )]
+    NotAScript(String),
     #[error("cannot read {file}: {why}")]
     Manifest { file: String, why: String },
     #[error("{file} names {module} as its shell, and that is not a file")]
@@ -114,14 +120,18 @@ pub(crate) fn located_module(
     // Errors show the resolved path, so a surprising `~` or relative path is
     // visible.
     match exists(&path) {
-        Some(false) => Ok((file_shell(&path, declared_origins(&path, read)?), false)),
+        Some(false) if is_script(&path) => {
+            Ok((file_shell(&path, declared_origins(&path, read)?), false))
+        }
+        Some(false) => Err(ShellPathError::NotAScript(said(&path))),
         // A directory is never searched for a fixed file name: its
         // `package.json` names the module, as a package's does, or it is
         // refused.
         Some(true) => match declared_shell(&path, read)? {
-            Some(module) if exists(&module) == Some(false) => {
-                Ok((file_shell(&module, origins_in(&path, read)?), true))
-            }
+            Some(module) if exists(&module) == Some(false) => match is_script(&module) {
+                true => Ok((file_shell(&module, origins_in(&path, read)?), true)),
+                false => Err(ShellPathError::NotAScript(said(&module))),
+            },
             Some(module) => Err(ShellPathError::NotAModule {
                 file: said(&path.join("package.json")),
                 module: said(&module),
@@ -130,6 +140,14 @@ pub(crate) fn located_module(
         },
         None => Err(ShellPathError::NotThere(said(&path))),
     }
+}
+
+/// Whether the file at `path` can be a shell, by its extension: the engine
+/// serves a module by it, and refuses to run any other type.
+fn is_script(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| ["js", "mjs", "ts", "tsx", "mts", "jsx"].contains(&extension))
 }
 
 /// The shell at `path`, which `exists` said is a file, that may load from

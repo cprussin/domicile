@@ -200,6 +200,25 @@ fn a_directory_is_refused_and_says_which_file_to_name() {
 }
 
 #[test]
+fn a_file_that_is_no_script_is_refused() {
+    // Vite's own output, a packed package and a file with no extension.
+    for file in ["dist/index.html", "my-shell-1.0.0.tgz", "shell"] {
+        let path = format!("/work/{file}");
+        assert_eq!(
+            shell_module(
+                &format!("./{file}"),
+                None,
+                Path::new("/work"),
+                None,
+                &|asked| (asked == Path::new(&path)).then_some(false),
+                &no_files,
+            ),
+            Err(ShellPathError::NotAScript(path.clone()))
+        );
+    }
+}
+
+#[test]
 fn a_directory_whose_package_json_names_a_prebuilt_shell_serves_it() {
     // As a package does: `"domicile": { "shell": ... }` names a module that is
     // served as it is (#2468).
