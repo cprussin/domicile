@@ -222,16 +222,16 @@ export class ElectronApp extends EventEmitter {
   }
 
   readonly exit = (code = 0) => {
-    this.#leave();
-    this.exitWith(code);
+    this.#leave(code);
   };
 
-  /** What every way out does first: free the lock, start again if asked. */
-  readonly #leave = () => {
+  /** Every way out: frees the lock, starts again if asked, and exits. */
+  readonly #leave = (code: number) => {
     this.#lock.release();
     if (this.#relaunchWith !== undefined) {
       this.relaunchWith(this.#relaunchWith);
     }
+    this.exitWith(code);
   };
 
   // Settings the engine decides, or Chromium's that an app's own Electron
@@ -527,9 +527,15 @@ export class ElectronApp extends EventEmitter {
     if (willQuit.defaultPrevented) {
       this.#quitting = false;
     } else {
-      this.emit("quit", eventObject(), 0);
-      this.#leave();
-      this.exitWith(0);
+      try {
+        this.emit("quit", eventObject(), 0);
+      } catch (error) {
+        // The app goes all the same, as in Electron, but once its
+        // uncaughtException has heard of this.
+        setImmediate(() => this.#leave(0));
+        throw error;
+      }
+      this.#leave(0);
     }
   };
 

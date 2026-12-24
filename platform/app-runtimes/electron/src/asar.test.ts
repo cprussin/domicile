@@ -102,6 +102,20 @@ describe(extractAsar, () => {
     expect(await readFile(join(dir, "out/main.js"), "utf8")).toBe("packed");
   });
 
+  it("keeps an unpacked program executable, which the archive may not say it is", async () => {
+    const dir = await scratch();
+    const archive = join(dir, "app.asar");
+    await writeAsar(archive, {
+      "bin/data": { content: "data", unpacked: true },
+      "bin/tool": { content: "#!/bin/sh", executable: true, unpacked: true },
+    });
+
+    await extractAsar(archive, join(dir, "out"));
+
+    expect((await stat(join(dir, "out/bin/tool"))).mode & 0o777).toBe(0o755);
+    expect((await stat(join(dir, "out/bin/data"))).mode & 0o777).toBe(0o644);
+  });
+
   it("leaves out an unpacked file its package pruned, as Electron only fails reading it", async () => {
     // nixpkgs deletes other platforms' prebuilt modules from ChatGPT's
     // app.asar.unpacked, leaving the archive's header naming them.

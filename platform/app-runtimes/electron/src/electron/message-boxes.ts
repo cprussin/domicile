@@ -167,22 +167,23 @@ export const createMessageBoxes = (
 
 /**
  * The window a message box goes over: the one the app named, else its most
- * recent window with a page, or none when no window has one: the engine
- * shows a box only over a window's page.
+ * recent one, of the windows with a page that show. None when there is none:
+ * the engine shows a box only over a window's page, and the shell draws none
+ * for a window the app hid.
  */
 export const boxWindow = (
   named: unknown,
   windows: {
     getAllWindows: () => {
       id: number;
-      isDestroyed: () => boolean;
       isOpen: () => boolean;
+      isShowing: () => boolean;
     }[];
   },
 ): number | undefined => {
   const shown = windows
     .getAllWindows()
-    .filter((window) => !window.isDestroyed() && window.isOpen());
+    .filter((window) => window.isShowing() && window.isOpen());
   if (named !== undefined && named !== null) {
     const { id } = named as { id: unknown };
     if (typeof id !== "number") {

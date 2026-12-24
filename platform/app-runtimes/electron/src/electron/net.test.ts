@@ -1,4 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { json } from "node:stream/consumers";
 
 import { createNet } from "./net.ts";
@@ -42,15 +44,16 @@ const guarded = Bun.serve({
 afterAll(() => guarded.stop());
 
 /**
- * `/hop` redirects to `/seen`, and `/loop` to itself, with the status their
- * query gives; `/away` to `/seen` on another origin. `/seen` answers what
- * reached it.
+ * `/hop` redirects to `/seen`, setting two cookies, and `/loop` to itself,
+ * with the status their query gives; `/away` to `/seen` on another origin and
+ * `/data` to a `data:` URL. `/seen` answers what reached it.
  */
 const redirecting = Bun.serve({
   fetch: async (request) => {
     const { pathname, port, search } = new URL(request.url);
     const locations: Readonly<Record<string, string>> = {
       "/away": `http://127.0.0.1:${port}/seen`,
+      "/data": "data:text/plain,hi",
       "/hop": "/seen",
       "/loop": `/loop${search}`,
     };
@@ -64,7 +67,11 @@ const redirecting = Bun.serve({
           method: request.method,
         })
       : new Response("moved", {
-          headers: { location },
+          headers: [
+            ["location", location],
+            ["set-cookie", "a=1"],
+            ["set-cookie", "b=2"],
+          ],
           status: Number(search.slice(1)),
         });
   },
@@ -188,6 +195,35 @@ describe("net.request", () => {
     await closed;
 
     expect(heard).toEqual(["aborted", "abort"]);
+  });
+
+  it("emits error, then close, when the connection is lost mid-body", async () => {
+    let lose: () => unknown = () => undefined;
+    const broken = createServer((_request, response) => {
+      lose = () => response.destroy();
+      response.writeHead(200, { "content-length": "100" });
+      response.write("part");
+    });
+    await new Promise<void>((resolve) => broken.listen(0, resolve));
+    const { port } = broken.address() as AddressInfo;
+    const request = net.request(`http://localhost:${port}/`);
+    const heard: string[] = [];
+    const closed = new Promise<void>((resolve) => {
+      request.on("response", (response) => {
+        response.on("data", () => {
+          heard.push("data");
+          lose();
+        });
+        response.on("end", () => heard.push("end"));
+      });
+      request.on("error", () => heard.push("error"));
+      request.on("close", () => resolve());
+    });
+    request.end();
+    await closed;
+    broken.close();
+
+    expect(heard).toEqual(["data", "error"]);
   });
 
   it("emits error when the request can't be made", async () => {
@@ -330,5 +366,43 @@ describe("ClientRequest's redirects, left to the app", () => {
 
     await expect(seen).rejects.toThrow("net::ERR_TOO_MANY_REDIRECTS");
     expect(redirects).toBe(20);
+  });
+});
+
+describe("ClientRequest's redirects, followed by itself", () => {
+  const following = (path: string) =>
+    net.request({
+      headers: { authorization: "Bearer a", "x-app": "slack" },
+      url: `http://localhost:${redirecting.port}${path}`,
+    });
+
+  it("says where each redirect goes, with its headers, and goes on", async () => {
+    const request = following("/away?302");
+    const heard: unknown[][] = [];
+    request.on("redirect", (...redirect) => heard.push(redirect));
+    const seen = seenOf(request);
+    request.end();
+
+    expect(await seen).toMatchObject({ authorization: null, kept: "slack" });
+    const url = `http://127.0.0.1:${redirecting.port}/seen`;
+    expect(heard).toEqual([
+      [
+        302,
+        "GET",
+        url,
+        expect.objectContaining({
+          location: [url],
+          "set-cookie": ["a=1", "b=2"],
+        }),
+      ],
+    ]);
+  });
+
+  it("fails on a redirect to what isn't HTTP, as Chromium does", async () => {
+    const request = following("/data?302");
+    const seen = seenOf(request);
+    request.end();
+
+    await expect(seen).rejects.toThrow("net::ERR_UNSAFE_REDIRECT");
   });
 });

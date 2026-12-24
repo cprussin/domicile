@@ -144,7 +144,7 @@ const renameUnlessMade = async (partial: string, root: string) => {
 };
 
 /** Goes up when mirrors made before are no longer to be used. */
-const MIRROR_VERSION = 2;
+const MIRROR_VERSION = 3;
 
 const mirrorKey = async (resources: string, archives: readonly string[]) => {
   const stamps = await Promise.all(

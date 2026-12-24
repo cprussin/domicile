@@ -173,6 +173,18 @@ describe(createApp, () => {
       expect(exits).toEqual([0]);
     });
 
+    it("exits when a quit listener throws, once its throw is heard", async () => {
+      const exited = Promise.withResolvers<number>();
+      const { app } = make(exited.resolve);
+      app.on("quit", () => {
+        throw new Error("the app's listener failed");
+      });
+
+      expect(() => app.quit()).toThrow("the app's listener failed");
+
+      expect(await exited.promise).toBe(0);
+    });
+
     it("is ready when a listener for what comes first throws", () => {
       const thrown: unknown[] = [];
       const { app, markReady, sessionCreated } = make(undefined, undefined, {
