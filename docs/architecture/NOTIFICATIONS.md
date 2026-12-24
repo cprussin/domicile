@@ -71,6 +71,8 @@ shell ─ dismissNotifications(ids) / invokeNotificationAction(id, key)
   - It keeps a notification until the user clears it, reads it or its
     application closes it, up to 100.
   - Only toasts expire; notifications do not.
+  - Manganese takes a list at most every 100 ms (`at-most-every.ts`): drawing
+    each of a burst's lists froze the desktop.
 - **The shell decides what to toast.** A new id, or a replaced one (its `time`
   changed), shows a toast. So does what came
   while no page was there to show it, as at login: the shell keeps how far its

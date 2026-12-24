@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, jest } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import type { Notification } from "@domicile-desktop/sdk/notification";
 import type { ToastManager } from "@domicile-desktop/sdk-component-library/Toaster";
@@ -6,7 +6,7 @@ import { act, renderHook } from "@testing-library/react";
 
 import { notification } from "./notification.fixture";
 import { PauseLength } from "./pause";
-import { useNotifications } from "./useNotifications";
+import { LISTS_APART_MS, useNotifications } from "./useNotifications";
 
 /** A fake host whose notifications a test sets. Records the hook's requests. */
 const client = () => {
@@ -14,9 +14,18 @@ const client = () => {
   return {
     asked: fake.calls,
     domicile: fake.domicile,
+    /** Says each list in turn, too fast for all to be taken. */
+    floods: (lists: readonly (readonly Notification[])[]) => {
+      act(() => {
+        for (const list of lists) {
+          fake.set({ notifications: { list } });
+        }
+      });
+    },
     says: (items: readonly Notification[]) => {
       act(() => {
         fake.set({ notifications: { list: items } });
+        jest.advanceTimersByTime(LISTS_APART_MS);
       });
     },
   };
@@ -58,6 +67,10 @@ const mounted = (
 describe("useNotifications", () => {
   beforeEach(() => {
     globalThis.localStorage.clear();
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   describe("the list", () => {
@@ -140,6 +153,26 @@ describe("useNotifications", () => {
           type: undefined,
         },
       ]);
+    });
+
+    it("takes a flood together, and misses none", () => {
+      const { host, result, shown } = mounted();
+      const first = notification({ id: 1, time: 1_000_001 });
+      const second = notification({ id: 2, time: 1_000_002 });
+      const third = notification({ id: 3, time: 1_000_003 });
+
+      host.floods([[first], [first, second], [first, second, third]]);
+      expect(shown.added).toHaveLength(1);
+
+      act(() => {
+        jest.advanceTimersByTime(LISTS_APART_MS);
+      });
+      expect(shown.added).toMatchObject([
+        { id: "1" },
+        { id: "2" },
+        { id: "3" },
+      ]);
+      expect(result.current.items).toEqual([third, second, first]);
     });
 
     it("marks a critical one as danger", () => {
@@ -272,7 +305,6 @@ describe("useNotifications", () => {
     });
 
     it("resumes by itself when a timed pause ends, even in a sleep, and toasts again", () => {
-      jest.useFakeTimers();
       const clock = { now: NOW };
       const { host, result, shown } = mounted([], [], clock);
       host.says([]);
@@ -293,7 +325,6 @@ describe("useNotifications", () => {
 
       expect(result.current.pause).toBeUndefined();
       expect(shown.added).toEqual([expect.objectContaining({ id: "9" })]);
-      jest.useRealTimers();
     });
 
     it("is not paused by a stored pause that has already ended", () => {
