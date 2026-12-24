@@ -31,7 +31,7 @@ fn fake_cups(status: impl Fn(&Message) -> u16 + Send + 'static) -> FakeCups {
             let (request, data) = read_request(&mut stream);
             let answer = answered(&request, status(&request));
             let _ = hear.send((request, data));
-            let body = answer.encoded(&[]);
+            let body = answer.encoded(&[]).unwrap();
             // Chunked, as cupsd answers.
             write!(
                 stream,
@@ -213,6 +213,37 @@ fn a_job_carries_its_options_and_document_to_the_printer() {
     assert_eq!(
         job.values("page-ranges"),
         [Value::Range { lower: 2, upper: 3 }]
+    );
+}
+
+#[test]
+fn a_job_past_what_ipp_holds_asks_for_the_most_it_does() {
+    let fake = fake_cups(|_| 0x0000);
+    let options = PrintOptions {
+        media: None,
+        copies: u32::MAX,
+        sides: None,
+        color_mode: None,
+        orientation: None,
+        quality: None,
+        pages: vec![PageRange {
+            first: 1,
+            last: u32::MAX,
+        }],
+    };
+
+    let printed = fake.cups.print("office", &options, "Report", b"%PDF");
+
+    assert_eq!(printed, Ok(()));
+    let (request, _) = fake.heard.recv().expect("the job arrived");
+    let job = request.groups(ipp::JOB).next().expect("job attributes");
+    assert_eq!(job.values("copies"), [Value::Integer(i32::MAX)]);
+    assert_eq!(
+        job.values("page-ranges"),
+        [Value::Range {
+            lower: 1,
+            upper: i32::MAX
+        }]
     );
 }
 

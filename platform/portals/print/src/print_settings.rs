@@ -207,22 +207,24 @@ fn page_ranges(text: &str) -> Option<Vec<PageRange>> {
     text.split(',')
         .map(|range| {
             let (first, last) = range.split_once('-').unwrap_or((range, range));
-            let first = first.trim().parse::<u32>().ok()? + 1;
-            let last = last.trim().parse::<u32>().ok()? + 1;
+            let first = first.trim().parse::<u32>().ok()?.checked_add(1)?;
+            let last = last.trim().parse::<u32>().ok()?.checked_add(1)?;
             (first <= last).then_some(PageRange { first, last })
         })
         .collect()
 }
 
-/// `pages` as GTK's `page-ranges`, counted from 0.
+/// `pages` as GTK's `page-ranges`, counted from 0. A shell's page 0, which
+/// there is none of, is the first.
 fn gtk_ranges(pages: &[PageRange]) -> String {
     pages
         .iter()
         .map(|range| {
-            if range.first == range.last {
-                format!("{}", range.first - 1)
+            let (first, last) = (range.first.saturating_sub(1), range.last.saturating_sub(1));
+            if first == last {
+                format!("{first}")
             } else {
-                format!("{}-{}", range.first - 1, range.last - 1)
+                format!("{first}-{last}")
             }
         })
         .collect::<Vec<_>>()
@@ -365,6 +367,21 @@ mod tests {
         );
 
         assert_eq!(preset, Preset::default());
+    }
+
+    #[test]
+    fn a_page_past_the_last_there_can_be_reads_as_absent() {
+        let settings = [("print-pages", "ranges"), ("page-ranges", "0-4294967295")];
+
+        assert_eq!(
+            Preset::read(&strings(&settings), &HashMap::new()),
+            Preset::default()
+        );
+    }
+
+    #[test]
+    fn a_shells_page_zero_is_written_as_the_first() {
+        assert_eq!(gtk_ranges(&[PageRange { first: 0, last: 0 }]), "0");
     }
 
     #[test]
