@@ -87,6 +87,11 @@ the detail, when there is one. Remove a gap when it's fixed.
 
 - **A native window's drag doesn't reach a page:** the compositor's
   `wl_data_device` drags stay among native windows.
+- **A native window's drag by touch stays in its window.**
+- **A native window's drag passes through what covers another native window:**
+  the compositor doesn't hear where web pages and the shell's panels are, so a
+  drop on one goes to the native window behind it.
+  [A-DESKTOP-ON-A-TTY.md](/docs/architecture/A-DESKTOP-ON-A-TTY.md#drag-and-drop).
 - **A page's drag shows a copy over every native window,** including one that
   takes nothing it carries.
   [A-DESKTOP-ON-A-TTY.md](/docs/architecture/A-DESKTOP-ON-A-TTY.md#drag-and-drop).

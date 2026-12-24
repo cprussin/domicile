@@ -39,6 +39,12 @@ const HELD: [xdg_toplevel::State; 6] = [
     xdg_toplevel::State::TiledBottom,
 ];
 
+/// Whether `toplevel` is tiled, maximized or fullscreen.
+pub fn is_held(toplevel: &ToplevelSurface) -> bool {
+    let states = toplevel.current_state().states;
+    HELD.iter().any(|state| states.contains(*state))
+}
+
 impl DomicileCompositor {
     pub fn toplevel_for(&self, app_id: &str) -> Option<ToplevelSurface> {
         self.toplevels
@@ -167,8 +173,7 @@ impl DomicileCompositor {
     /// stretch it over its box. See
     /// [`crate::configure_answers::ConfigureAnswers::drew`].
     pub fn hold_to_the_box(&mut self, app_id: &str, toplevel: &ToplevelSurface, size: (f64, f64)) {
-        let states = toplevel.current_state().states;
-        let held = HELD.iter().any(|state| states.contains(*state));
+        let held = is_held(toplevel);
         let acked = with_states(toplevel.wl_surface(), |states| {
             states
                 .data_map
