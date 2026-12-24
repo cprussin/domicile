@@ -125,7 +125,9 @@ it does to a client. It asks the browser instead:
   reported with `person_in_agents_window`, and the compositor takes it from
   the agent, as it does for a client window. Their pointer
   moving over it takes nothing (`TakenBy` in
-  `components/domicile/browser/agent_seat_takeover.h`).
+  `components/domicile/browser/agent_seat_takeover.h`), nor does their press on
+  what the shell draws over it, such as the overview or a dialog: the browser
+  asks the shell's page where a press goes (`DomicileFindPressedWidget`).
 
 ### Taking over
 

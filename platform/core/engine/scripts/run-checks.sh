@@ -108,6 +108,7 @@ TOGETHER=(
   guard-webview-changes-site
   guard-agent-seat-in-pages
   guard-agent-popup
+  guard-agent-popup-covered
   guard-agent-popup-unseen
   guard-agent-hidden-window
   guard-agent-clipboard
@@ -358,6 +359,9 @@ one() { # name, args...
       SOFTWARE=1 HEADLESS=1 engine_guard_and_control guard-client-window.sh ;;
     guard-shell-manganese)
       engine_guard_and_control_under_wayland guard-shell.sh manganese ;;
+    guard-agent-popup-covered)
+      # No control: guard-agent-popup's shows a click in the page is heard.
+      COVERED=1 engine_guard guard-agent-popup.sh ;;
     guard-agent-popup-unseen)
       UNSEEN=1 engine_guard_and_control guard-agent-popup.sh ;;
     guard-agent-clipboard-in-view-seat)
