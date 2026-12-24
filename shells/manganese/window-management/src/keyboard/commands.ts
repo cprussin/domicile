@@ -45,6 +45,8 @@ export const layer = (way: "down" | "up") => command("layer", way);
 export const clipboard = () => command("clipboard");
 /** Open the newest copy as a site if it is a URL, else search for it. */
 export const searchClipboard = () => command("search-clipboard");
+/** Fill the focused window's login from the user's password manager. */
+export const fillLogin = () => command("fill-login");
 /** Toggle the notification drawer. */
 export const notifications = () => command("notifications");
 /** Clear every notification. */
@@ -184,6 +186,7 @@ export const DEFAULT_KEYBINDINGS: ModeKeybindings = {
   "Meta+m": dictation(),
   "Meta+minus": scratchpad(),
   "Meta+o": overview(),
+  "Meta+p": fillLogin(),
   "Meta+Return": terminal(),
   "Meta+Shift+a": focus("child"),
   "Meta+Shift+f": fullscreen(true),

@@ -103,6 +103,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 #### Desktop
 
+- Meta+P fills in an app's login from your password manager, such as Bitwarden or KeePassXC, in GTK, Qt and Electron apps. [Passwords](PASSWORDS.md)
 - The screen still locks when `lock.pam_service` names a service this computer lacks. [Locking and sleep](LOCK-AND-IDLE.md)
 - Hold Meta+M and talk to type into any window. Your voice becomes text on your own computer and is never sent anywhere. The first time, it downloads what it needs. [Dictation](DICTATION.md)
 - Resting the pointer on a background tab shows a picture of its page, and on a workspace number in the bar, the names of its windows. [Windows and workspaces](WINDOWS.md)

@@ -44,6 +44,7 @@ describe("parseCommand", () => {
     ["notifications clear", WindowAction.NotificationsCleared()],
     ["idle-inhibitor", WindowAction.IdleInhibitorToggled()],
     ["night-light", WindowAction.NightLightToggled()],
+    ["fill-login", WindowAction.LoginFillToggled()],
     [
       "address-bar toggle",
       WindowAction.AddressBarSwitched(AddressBarChange.Toggle),

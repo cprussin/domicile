@@ -2,7 +2,7 @@
 //
 // - Commands use sway's syntax where sway has one (`focus left`, `layout
 //   tabbed`), so sway bindings can be copied over. `lock`, `launcher`, `reopen`,
-//   `overview`, `layer`, `clipboard`, `search-clipboard`, `screenshot`, `terminal`,
+//   `overview`, `layer`, `clipboard`, `search-clipboard`, `fill-login`, `screenshot`, `terminal`,
 //   `volume`, `mic`,
 //   `brightness`, `keymap`, `notifications`, `idle-inhibitor`,
 //   `night-light`, `address-bar`, `set-tree`, `virtual-monitor`, `dictation` and
@@ -73,6 +73,9 @@ const COMMANDS: ReadonlyMap<string, Action> = new Map<string, Action>([
   // The drawer; a toggle, like the launcher.
   ["notifications", WindowAction.NotificationsToggled()],
   ["notifications clear", WindowAction.NotificationsCleared()],
+  // Manganese's: the focused window's login, from the password manager. Again
+  // calls it off.
+  ["fill-login", WindowAction.LoginFillToggled()],
   // The bar's eye; a toggle.
   ["idle-inhibitor", WindowAction.IdleInhibitorToggled()],
   // The brightness popover's switch; a toggle.
@@ -291,6 +294,11 @@ export const COMMAND_HELP: readonly ShellCommandHelp[] = [
   {
     description: "Toggle the notification drawer, or clear every notification.",
     usage: "notifications [clear]",
+  },
+  {
+    description:
+      "Fill the focused window's login from your password manager, or call it off.",
+    usage: "fill-login",
   },
   { description: "Toggle keeping the screens on.", usage: "idle-inhibitor" },
   { description: "Toggle the night light.", usage: "night-light" },

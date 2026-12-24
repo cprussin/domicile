@@ -6,6 +6,7 @@ import type {
   KeyboardEvent,
   ReactElement,
   ReactNode,
+  RefObject,
 } from "react";
 import {
   createContext,
@@ -83,6 +84,11 @@ type Props = ExtendProps<
     closeButton?: boolean | undefined;
     footer?: ReactNode | undefined;
     /**
+     * What opening focuses, such as a `<webview>`, which is never picked by
+     * itself. Without it, the first control.
+     */
+    initialFocus?: RefObject<HTMLElement | null> | undefined;
+    /**
      * What the popup springs from and back into, such as the window that
      * asked or the button that opened it. Without one, `DialogOrigin`'s;
      * without that, it grows in place.
@@ -126,6 +132,7 @@ const ModalDialogComponent = ({
   children,
   closeButton = true,
   footer,
+  initialFocus,
   origin: ownOrigin,
   placement = "center",
   popup = true,
@@ -195,6 +202,7 @@ const ModalDialogComponent = ({
               data-size={size}
               data-surface={surface}
               finalFocus={returnFocus}
+              initialFocus={initialFocus}
               onFocus={popupFocused}
               onKeyDown={moveFooterFocus}
               onPointerDown={pin?.back}

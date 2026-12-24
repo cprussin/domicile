@@ -572,6 +572,7 @@ export enum WindowActionKind {
   ModeSwapped,
   NewTabRun,
   NewTabPressed,
+  LoginFillToggled,
   NightLightToggled,
   NotificationsCleared,
   NotificationsToggled,
@@ -1059,6 +1060,14 @@ export const WindowAction = {
   LayoutSet: (layout: Layout) => ({
     kind: WindowActionKind.LayoutSet as const,
     layout,
+  }),
+
+  /**
+   * `fill-login`. The shell fills the focused window's login from the user's
+   * password manager, or calls off the one it is asking for.
+   */
+  LoginFillToggled: () => ({
+    kind: WindowActionKind.LoginFillToggled as const,
   }),
 
   /** A volume, microphone or brightness key. The shell sets the level. */
@@ -2111,6 +2120,7 @@ const reduceAction = (
     case WindowActionKind.NotificationsToggled:
     case WindowActionKind.NotificationsCleared:
     case WindowActionKind.IdleInhibitorToggled:
+    case WindowActionKind.LoginFillToggled:
     case WindowActionKind.NightLightToggled:
     case WindowActionKind.VirtualMonitorAdded:
     case WindowActionKind.VirtualMonitorRemoved: {

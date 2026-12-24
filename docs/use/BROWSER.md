@@ -315,7 +315,7 @@ The browser is Chromium, with the desktop in place of Chrome's own window and
 menus. So:
 
 - **No saved passwords, autofill or translation.** Use a password manager
-  extension. Bitwarden is the one checked here: its popup, sign-in window and
+  extension, which also fills in apps: [Passwords](PASSWORDS.md). Bitwarden is the one checked here: its popup, sign-in window and
   passkeys. Others are untested.
 - **Passkeys come from your password manager extension.** The browser has no
   passkey prompt of its own.
