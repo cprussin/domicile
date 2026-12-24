@@ -22,6 +22,9 @@
 #   the locale the environment names (LC_ALL), Node's module hooks, an
 #   environment without the variable, as Electron's main process has, and a
 #   child started from `process.execPath` with the variable is Node again.
+#   It starts from Node's embedded snapshot: V8 accepts the code cache of
+#   every builtin that has one, so no process compiles them again. Another V8
+#   flags hash than the snapshot's would have it reject them all.
 #   Without it (the control), `--version` is the browser's.
 set -euo pipefail
 
@@ -112,6 +115,15 @@ if (extra === "app") {
       env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", LC_ALL: "de_DE.UTF-8" } });
   check(`ICU's locale is the environment's: ${german.stdout}${german.stderr}`,
     german.status === 0 && german.stdout.trim() === "1.234,5");
+  const cached = require("node:child_process").spawnSync(
+    process.execPath, ["-e", "require('node:http')"],
+    { encoding: "utf8",
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1", NODE_DEBUG_NATIVE: "CODE_CACHE", NODE_OPTIONS: "" } });
+  const caches = cached.stderr.split("\n")
+    .filter((line) => line.startsWith("Code cache of "));
+  check(`V8 accepts Node's code cache of http and all it loads: ${caches.filter((line) => !line.endsWith("is accepted")).join(", ") || `${caches.length} in all`}`,
+    cached.status === 0 && caches.some((line) => line.startsWith("Code cache of http ")) &&
+      caches.every((line) => line.endsWith("is accepted")));
 }
 
 const storage = new AsyncLocalStorage();

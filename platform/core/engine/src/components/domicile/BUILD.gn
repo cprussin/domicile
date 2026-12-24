@@ -1667,8 +1667,9 @@ source_set("electron_node") {
     "//components/version_info",
     "//gin",
 
-    # Node starts each page's environment from scratch, not from a snapshot.
-    "//third_party/electron_node:node_snapshot_stub",
+    # Node starts each page's environment from scratch. libnode needs one
+    # snapshot target, and this is the program's, as :run_as_node says.
+    "//third_party/electron_node:node_snapshot",
     "//third_party/blink/public:blink",
   ]
 }
@@ -1689,8 +1690,8 @@ source_set("run_as_node") {
     "//third_party/electron_node:libnode",
     "//third_party/icu",
 
-    # As the renderer: Node bootstraps from its sources, not a snapshot.
-    "//third_party/electron_node:node_snapshot_stub",
+    # Node's startup snapshot and its builtins' code cache.
+    "//third_party/electron_node:node_snapshot",
     "//v8",
   ]
 }
