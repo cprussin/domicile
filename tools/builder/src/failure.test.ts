@@ -30,4 +30,14 @@ describe("reasonFor", () => {
     expect(reasonFor(new Error("no network"))).toBe("no network");
     expect(reasonFor("stopped")).toBe("stopped");
   });
+
+  it("is plain text, as Vite colors its message on a terminal", () => {
+    expect(
+      reasonFor(
+        new Error(
+          "\u001B[31m[MISSING_EXPORT] \u001B[0m\u001B[38;5;246m│\u001B[0m x",
+        ),
+      ),
+    ).toBe("[MISSING_EXPORT] │ x");
+  });
 });
