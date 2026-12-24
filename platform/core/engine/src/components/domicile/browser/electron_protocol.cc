@@ -120,12 +120,22 @@ base::expected<ElectronHeaders, std::string> HeadersOf(
       return base::unexpected(
           base::StrCat({"\"", name, "\" is not a header name"}));
     } else if (!net::HttpUtil::IsValidHeaderValue(value)) {
-      return base::unexpected(base::StrCat(
-          {"header ", name, " has a value no message can carry"}));
+      return base::unexpected(
+          base::StrCat({"header ", name, " has a value no header can carry"}));
     }
     headers.emplace_back(std::move(name), std::move(value));
   }
   return base::ok(std::move(headers));
+}
+
+// The bytes `text` holds in base64, or why it holds none.
+base::expected<std::string, std::string> Base64Of(std::string_view key,
+                                                  std::string_view text) {
+  std::string bytes;
+  if (!base::Base64Decode(text, &bytes)) {
+    return base::unexpected(base::StrCat({"\"", key, "\" must be base64"}));
+  }
+  return base::ok(std::move(bytes));
 }
 
 constexpr std::string_view kElectronStorages[] = {
@@ -253,6 +263,43 @@ base::expected<ElectronHistory, std::string> HistoryOf(
   return made;
 }
 
+// What a load of `url` carries besides it.
+base::expected<ElectronLoadOptions, std::string> LoadOptionsOf(
+    std::optional<electron_wire::LoadOptions> load,
+    const GURL& url) {
+  ElectronLoadOptions made;
+  if (!load.has_value()) {
+    return made;
+  }
+  if (load->referrer.has_value()) {
+    made.referrer = GURL(load->referrer->url);
+    made.referrer_policy = load->referrer->policy;
+    if (!made.referrer.is_valid()) {
+      return base::unexpected(
+          base::StrCat({load->referrer->url, " is not a URL"}));
+    }
+  }
+  if (load->headers.has_value()) {
+    ASSIGN_OR_RETURN(made.headers, HeadersOf(std::move(*load->headers)));
+  }
+  if (load->post_data.has_value()) {
+    ASSIGN_OR_RETURN(made.post_data, Base64Of("post_data", *load->post_data));
+  }
+  if (load->base_url_for_data_url.has_value()) {
+    // Content dies of a data load of any other address.
+    if (!url.SchemeIs(url::kDataScheme)) {
+      return base::unexpected(
+          "only a data: URL loads with a \"base_url_for_data_url\"");
+    } else if (made.post_data.has_value()) {
+      return base::unexpected(
+          "a load with a \"base_url_for_data_url\" has no \"post_data\"");
+    }
+    ASSIGN_OR_RETURN(made.base_url_for_data_url,
+                     UrlFrom(*load->base_url_for_data_url));
+  }
+  return made;
+}
+
 // The page `line` opens, for window `window` at `url`: an open_window's, or a
 // window_open_answer's that allows the window.
 template <typename Line>
@@ -311,9 +358,20 @@ Read Convert(electron_wire::RequestOpenWindow line) {
     }
     history = std::move(*made);
   }
+  if (history.has_value() && line.load.has_value()) {
+    return Refuse("a page that opens with a \"history\" has no \"load\"",
+                  line.window);
+  }
+  base::expected<ElectronLoadOptions, std::string> load =
+      LoadOptionsOf(std::move(line.load), *url);
+  if (!load.has_value()) {
+    return Refuse(std::move(load.error()), line.window);
+  }
   Read open = OpenWindowOf(line, line.window, std::move(*url));
   if (open.has_value()) {
-    std::get<ElectronOpenWindow>(*open).history = std::move(history);
+    ElectronOpenWindow& opened = std::get<ElectronOpenWindow>(*open);
+    opened.history = std::move(history);
+    opened.load = std::move(*load);
   }
   return open;
 }
@@ -371,7 +429,13 @@ Read Convert(electron_wire::RequestLoadUrl line) {
   if (!url.has_value()) {
     return Refuse(std::move(url.error()), line.window);
   }
-  return ElectronLoadUrl{.window = line.window, .url = std::move(*url)};
+  base::expected<ElectronLoadOptions, std::string> load =
+      LoadOptionsOf(std::move(line.load), *url);
+  if (!load.has_value()) {
+    return Refuse(std::move(load.error()), line.window);
+  }
+  return ElectronLoadUrl{
+      .window = line.window, .url = std::move(*url), .load = std::move(*load)};
 }
 
 Read Convert(electron_wire::RequestFocusWindow line) {
@@ -641,6 +705,13 @@ Read Convert(electron_wire::RequestShowMessageBox line) {
                                 .cancel_id = line.cancel_id};
 }
 
+Read Convert(electron_wire::RequestCloseMessageBox line) {
+  if (line.box < 1) {
+    return Refuse("\"box\" must be a whole number from 1", line.window);
+  }
+  return ElectronCloseMessageBox{.window = line.window, .box = line.box};
+}
+
 constexpr char kNotPort[] =
     "\"port\" must name a port: \"m\" or \"r\", then a number";
 
@@ -750,16 +821,6 @@ Read Convert(electron_wire::RequestUnhandleProtocol line) {
 
 constexpr std::string_view kNotProtocolRequest =
     "\"request\" must be a whole number from 1";
-
-// The bytes `text` holds in base64, or why it holds none.
-base::expected<std::string, std::string> Base64Of(std::string_view key,
-                                                  std::string_view text) {
-  std::string bytes;
-  if (!base::Base64Decode(text, &bytes)) {
-    return base::unexpected(base::StrCat({"\"", key, "\" must be base64"}));
-  }
-  return base::ok(std::move(bytes));
-}
 
 base::expected<ElectronResponse, std::string> ResponseOf(
     electron_wire::RequestProtocolResponse line) {

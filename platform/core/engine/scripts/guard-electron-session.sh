@@ -3,8 +3,10 @@
 # and a cookie before its window opens, and the page loads as that agent
 # with that cookie; cookies.get then finds the cookie the page set too, and
 # clearStorageData leaves the page's next load with no cookies and no
-# localStorage; setCodeCachePath moves its code cache, and pages load on. See
-# "Sessions" in docs/architecture/ELECTRON-APPS.md.
+# localStorage; setCodeCachePath moves its code cache, and pages load on. A
+# load's options go with it: its referrer, headers and body reach the server,
+# and a data: page has the base address it was given. See "Sessions" and
+# `loadURL` in docs/architecture/ELECTRON-APPS.md.
 #
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-electron-session.sh /build/chromium/src
@@ -20,6 +22,9 @@
 #            no localStorage, and clearData of the cookies alone answered
 #   moved    setCodeCachePath answered, for a session in memory too, which has
 #            no code cache, and the page loaded again after it
+#   posted   the server was sent a load's body, header and referrer
+#   based    a data: page loaded over a base address had that address and
+#            its origin
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -115,11 +120,12 @@ sleep 1
 # it hears, then what it measured.
 python3 - "$ELECTRON" "$FOR_SECONDS" "$SCRIPTS/guard-electron-session-app" \
   >"$APP_LOG" 2>&1 <<'PY'
-import http.server, json, socket, sys, threading, time
+import base64, http.server, json, socket, sys, threading, time, urllib.parse
 
 path, seconds, root = sys.argv[1], float(sys.argv[2]), sys.argv[3]
 heard = []
 seen = []
+posts = []
 
 class Server(http.server.BaseHTTPRequestHandler):
     """The network: the page, and the headers each of its loads came with."""
@@ -136,6 +142,14 @@ class Server(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
         else:
             self.send_error(404)
+
+    def do_POST(self):
+        length = int(self.headers.get("content-length", "0"))
+        posts.append((self.path, self.rfile.read(length),
+                      self.headers.get("content-type", ""),
+                      self.headers.get("x-guard", ""),
+                      self.headers.get("referer", "")))
+        self.do_GET()
 
     def log_message(self, *args):
         pass
@@ -190,7 +204,7 @@ try:
     connection.connect(path)
 except OSError as failure:
     print("no socket: %s" % failure, flush=True)
-    print("measured: 0 0 0 0 0 0", flush=True)
+    print("measured: 0 0 0 0 0 0 0 0", flush=True)
     sys.exit(0)
 reader = connection.makefile("r", encoding="utf-8")
 
@@ -229,9 +243,21 @@ moved = call(5, "set_code_cache_path", path="/tmp/domicile-electron-session-code
 send({"type": "load_url", "window": 1, "url": origin + "/index.html?moved"})
 after_move = page_says("?moved")
 
+send({"type": "load_url", "window": 1, "url": origin + "/index.html?posted",
+      "load": {"headers": [["content-type", "text/plain"], ["x-guard", "1"]],
+               "post_data": base64.b64encode(b"guard body").decode(),
+               "referrer": {"url": origin + "/from", "policy": "default"}}})
+page_says("?posted")
+send({"type": "load_url", "window": 1,
+      "url": "data:text/html," + urllib.parse.quote(
+          "<script>document.title = ['done', document.baseURI, self.origin, "
+          "'', '?based'].join('|')</script>"),
+      "load": {"base_url_for_data_url": origin + "/base/"}})
+based = page_says("?based")
+
 names = sorted(cookie.get("name") for cookie in
                ((got or {}).get("result") or []))
-print("measured: %d %d %d %d %d %d" % (
+print("measured: %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     agent_set is not None and "error" not in agent_set and
     first[0] == "GuardAgent/1" and len(seen) > 0 and
@@ -243,7 +269,10 @@ print("measured: %d %d %d %d %d %d" % (
     second[1] == "" and second[2] == "none" and
     signed_out is not None and "error" not in signed_out,
     in_memory is not None and "error" not in in_memory and
-    moved is not None and "error" not in moved and after_move[0] != ""),
+    moved is not None and "error" not in moved and after_move[0] != "",
+    posts == [("/index.html?posted", b"guard body", "text/plain", "1",
+               origin + "/from")],
+    based[0] == origin + "/base/" and based[1] == origin),
     flush=True)
 server.shutdown()
 PY
@@ -251,17 +280,18 @@ PY
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready agent cookie got cleared moved)"
+echo "  (ready agent cookie got cleared moved posted based)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-session-guard.sh`
 # runs this block directly. MEASURED is "<ready> <agent> <cookie> <got>
-# <cleared> <moved>".
+# <cleared> <moved> <posted> <based>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1")
   PASSED="the app's session gave its page a user agent and a cookie, found \\
-the page's own cookie, cleared what the page kept, and moved its code cache"
+the page's own cookie, cleared what the page kept, and moved its code cache, \\
+and its page's loads carried their options"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \\
@@ -286,11 +316,20 @@ GetElectronCookies, or ElectronCookieMatches dropped one"
 ClearElectronStorage must clear every storage of the session's partition -- or \
 clearData of its cookies alone never answered, which RunElectronNetworkCall runs"
   ;;
-"1 1 1 1 1 0")
+"1 1 1 1 1 0 "*)
   FAILURE="setCodeCachePath stopped the session or its page: \\
 SetDomicileCodeCachePath must move the partition's started code cache \\
 (GeneratedCodeCacheContext::DomicileMoveTo), not initialize it again, and leave \
 a partition in memory, which has none, as it is"
+  ;;
+"1 1 1 1 1 1 0 "*)
+  FAILURE="A LOAD LOST ITS BODY, HEADERS OR REFERRER: ElectronGuestLoad and \\
+WebViewGuest::NavigateWith must put each on the navigation"
+  ;;
+"1 1 1 1 1 1 1 0")
+  FAILURE="a data: page did not have the base address its load gave it: \\
+WebViewGuest::NavigateWith must load it as LOAD_TYPE_DATA with \\
+base_url_for_data_url"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

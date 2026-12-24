@@ -142,6 +142,8 @@ struct ElectronDeskMenuBar {
 // ElectronShowMessageBox), how many buttons it has, and the button that
 // answers when the shell can't, as when the window closes first.
 struct ElectronDeskMessageBox {
+  // The app's number for it, which CloseMessageBox names.
+  int box = 0;
   std::string message_box;
   int buttons = 0;
   int cancel_id = 0;
@@ -382,12 +384,14 @@ class ElectronDesk {
  public:
   virtual ~ElectronDesk() = default;
 
-  // Opens an app window at `url` that shows `page`, in `partition`. A `view`
-  // is a WebContentsView's page, listed only while a window holds it. With a
-  // `history`, the page opens with it, at its entry `url`, instead of loading
-  // `url`. Returns its id, or nothing when there is no shell to open it in.
+  // Opens an app window at `url`, loaded with `load`, that shows `page`, in
+  // `partition`. A `view` is a WebContentsView's page, listed only while a
+  // window holds it. With a `history`, the page opens with it, at its entry
+  // `url`, instead of loading `url`. Returns its id, or nothing when there is
+  // no shell to open it in.
   virtual std::optional<std::string> Open(
       const GURL& url,
+      const ElectronLoadOptions& load,
       const std::optional<ElectronHistory>& history,
       const WebViewPartition& partition,
       bool view,
@@ -413,6 +417,9 @@ class ElectronDesk {
       ElectronDeskMessageBox box,
       base::OnceCallback<void(int response, bool checkbox_checked)>
           answered) = 0;
+  // Takes the app's box `box` off window `id`, answering it with its cancel
+  // button, if it still waits there.
+  virtual void CloseMessageBox(const std::string& id, int box) = 0;
   // Shows `menu` over window `id`, in place of any it shows, which closes
   // with nothing chosen, and runs `closed` with the entry the user chose, or
   // 0 once it is put away: by the user, by ClosePopupMenu or by the window
@@ -422,7 +429,9 @@ class ElectronDesk {
                              base::OnceCallback<void(int command)> closed) = 0;
   // Puts away the popup menu window `id` shows, if it shows one.
   virtual void ClosePopupMenu(const std::string& id) = 0;
-  virtual void Load(const std::string& id, const GURL& url) = 0;
+  virtual void Load(const std::string& id,
+                    const GURL& url,
+                    const ElectronLoadOptions& load) = 0;
   virtual void Focus(const std::string& id) = 0;
   // Shows entry `index` of window `id`'s page's history, if it has one.
   virtual void GoToIndex(const std::string& id, int index) = 0;
@@ -698,6 +707,10 @@ class ElectronApp {
   bool Opens(ElectronWindow number,
              const std::string& session,
              const GURL& url);
+  // The same of the base address `load` gives a data: page, if any.
+  bool OpensOver(ElectronWindow number,
+                 const std::string& session,
+                 const ElectronLoadOptions& load);
 
   void Open(const ElectronOpenWindow& open);
   // Asks the desk for window `id`, unless the app asked believing it had the
@@ -784,6 +797,7 @@ class ElectronApp {
   void ClosePopupMenu(const ElectronClosePopupMenu& close);
   void PopupMenuClosed(ElectronWindow number, int popup, int command);
   void ShowMessageBox(const ElectronShowMessageBox& box);
+  void CloseMessageBox(const ElectronCloseMessageBox& close);
   void MessageBoxAnswered(ElectronWindow number,
                           int box,
                           int response,

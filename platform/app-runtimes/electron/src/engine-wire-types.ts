@@ -52,6 +52,8 @@ export type ElectronRequest =
       hidden?: boolean | undefined;
       /** navigationHistory.restore: the page opens with this history at entry `index`, whose address `url` is, instead of loading `url`. */
       history?: History | undefined;
+      /** What the first load carries besides `url`. Left out for nothing, and with `history`. */
+      load?: LoadOptions | undefined;
       /** Node.js in the page of a window that isn't sandboxed; left out when it is. Its `preloads` are files Node loads, so the top-level `preload` is left out. */
       node?: Node | undefined;
       /** The preload's source, run before each page's own scripts, for a sandboxed page. Left out for none, and for a page with `node`. */
@@ -107,6 +109,8 @@ export type ElectronRequest =
       window: number;
     }
   | {
+      /** What the load carries besides `url`. Left out for nothing. */
+      load?: LoadOptions | undefined;
       type: "load_url";
       url: string;
       /** The window, numbered by the host from 1. */
@@ -300,6 +304,13 @@ export type ElectronRequest =
       /** The box's title. */
       title: string;
       type: "show_message_box";
+      /** The window, numbered by the host from 1. */
+      window: number;
+    }
+  | {
+      /** The show_message_box's number, from 1. */
+      box: number;
+      type: "close_message_box";
       /** The window, numbered by the host from 1. */
       window: number;
     }
@@ -1034,6 +1045,18 @@ export type InputType =
   | "contextMenu"
   | "mouseWheel";
 
+/** What a load carries besides its address: loadURL's options. */
+export type LoadOptions = {
+  /** baseURLForDataURL: what a data: page's relative addresses are resolved against, whose origin the page has. Left out for none, and for any other page. */
+  base_url_for_data_url?: string | undefined;
+  /** extraHeaders, as [name, value] pairs in order. Left out for none. */
+  headers?: readonly (readonly [string, string])[] | undefined;
+  /** postData, in base64: the load is a POST with this body. The host reads the files it names. Left out for a GET. */
+  post_data?: string | undefined;
+  /** httpReferrer. Left out for none. */
+  referrer?: Referrer | undefined;
+};
+
 /** How the app answers a sign-in: with a username and password, by canceling it, or by leaving it to the shell, which asks the user, when no listener took it. */
 export type LoginAction = "sign_in" | "cancel" | "default";
 
@@ -1093,6 +1116,23 @@ export type Rect = {
   x: number;
   y: number;
 };
+
+/** Electron's Referrer: the address a load says it came from, and how much of it the server is told. */
+export type Referrer = {
+  policy: ReferrerPolicy;
+  url: string;
+};
+
+/** A Referrer's policy. */
+export type ReferrerPolicy =
+  | "default"
+  | "unsafe-url"
+  | "no-referrer-when-downgrade"
+  | "no-referrer"
+  | "origin"
+  | "strict-origin-when-cross-origin"
+  | "same-origin"
+  | "strict-origin";
 
 /** resolveHost's secureDnsPolicy. */
 export type SecureDnsPolicy = "allow" | "disable";

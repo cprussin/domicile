@@ -19,6 +19,7 @@
 #include "base/functional/callback.h"
 #include "base/functional/callback_helpers.h"
 #include "base/memory/raw_ptr.h"
+#include "base/memory/scoped_refptr.h"
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_observation.h"
 #include "base/timer/timer.h"
@@ -86,6 +87,10 @@ class NavigationHandle;
 class RenderWidgetHost;
 class RenderWidgetHostView;
 }  // namespace content
+
+namespace network {
+class ResourceRequestBody;
+}  // namespace network
 
 namespace domicile {
 
@@ -357,6 +362,19 @@ enum class WebViewEmbedder {
   // ordinary browser window, with no opener and the profile's own storage, as
   // a link a native program opens is.
   kApp,
+};
+
+// What a guest's load carries besides its address: an Electron app's loadURL
+// options.
+struct GuestLoadOptions {
+  content::Referrer referrer;
+  // "name: value" lines, separated by "\n".
+  std::string extra_headers;
+  // The body of a POST; null for a GET.
+  scoped_refptr<network::ResourceRequestBody> post_data;
+  // Whose origin a data: page has, and what its relative addresses are
+  // resolved against. Empty for none, and for any other address.
+  GURL base_url_for_data_url;
 };
 
 // The page behind a <webview>: an inner WebContents attached as a guest.
@@ -881,6 +899,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   // Electron window's, whose app hears its size whatever its page does.
   using SizeHearing = base::RepeatingCallback<void(const gfx::Size& size)>;
   void HearSizesWith(SizeHearing hearing);
+
+  // Navigate, with what `options` say. A blocked address loads with none.
+  void NavigateWith(const GURL& url, const GuestLoadOptions& options);
 
   // An address and title a page's restored history holds.
   struct HistoryEntry {

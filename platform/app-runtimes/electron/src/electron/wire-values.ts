@@ -94,24 +94,35 @@ const tagged = (value: unknown): unknown => {
   }
 };
 
-const taggedObject = (value: object): unknown => {
+/** The bytes `value` holds, or `undefined` when it isn't a buffer or a view of one. */
+export const bytesOf = (value: unknown): Buffer | undefined => {
   // Node's checks, not instanceof or isView: the app's view of a resizable
   // buffer, as execa's output is, reaches the host as a proxy, which only a
   // check outside the sandbox sees through.
   if (types.isArrayBuffer(value)) {
-    return {
-      [VALUE]: ["buffer", { [BYTES]: Buffer.from(value).toString("base64") }],
-    };
+    return Buffer.from(value);
   } else if (types.isTypedArray(value) || types.isDataView(value)) {
-    const bytes = {
-      [BYTES]: Buffer.from(
-        value.buffer,
-        value.byteOffset,
-        value.byteLength,
-      ).toString("base64"),
-    };
+    return Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+  } else {
+    return undefined;
+  }
+};
+
+/** The bytes `value` holds, with which kind of buffer or view it is. */
+const taggedBytes = (value: object, held: Buffer): unknown => {
+  const bytes = { [BYTES]: held.toString("base64") };
+  if (types.isTypedArray(value) || types.isDataView(value)) {
     const kind = value[Symbol.toStringTag];
     return kind === "Uint8Array" ? bytes : { [VALUE]: ["view", [kind, bytes]] };
+  } else {
+    return { [VALUE]: ["buffer", bytes] };
+  }
+};
+
+const taggedObject = (value: object): unknown => {
+  const bytes = bytesOf(value);
+  if (bytes !== undefined) {
+    return taggedBytes(value, bytes);
   } else if (types.isRegExp(value)) {
     return { [VALUE]: ["regexp", [value.source, value.flags]] };
   } else if (Array.isArray(value)) {

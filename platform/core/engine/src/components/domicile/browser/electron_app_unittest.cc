@@ -64,6 +64,14 @@ class FakeServiceWorkerWatch final : public ElectronServiceWorkerWatch {
   const std::vector<ElectronRunningServiceWorker> running_;
 };
 
+// What a load carries, as FakeDesk writes it down.
+std::string Carried(const ElectronLoadOptions& load) {
+  return (load.post_data.has_value() ? " posting " + *load.post_data : "") +
+         (load.base_url_for_data_url.is_empty()
+              ? ""
+              : " based on " + load.base_url_for_data_url.spec());
+}
+
 // A desk that numbers its windows from 10 and writes down each call.
 class FakeDesk final : public ElectronDesk {
  public:
@@ -87,6 +95,7 @@ class FakeDesk final : public ElectronDesk {
     return id;
   }
   std::optional<std::string> Open(const GURL& url,
+                                  const ElectronLoadOptions& load,
                                   const std::optional<ElectronHistory>& history,
                                   const WebViewPartition& partition,
                                   bool view,
@@ -109,15 +118,17 @@ class FakeDesk final : public ElectronDesk {
              : "") +
         (page.user_agent.empty() ? "" : " as agent " + page.user_agent) +
         (page.web_security ? "" : " without web security") +
-        (page.context_isolation ? "" : " in its page's world"));
+        (page.context_isolation ? "" : " in its page's world") + Carried(load));
     const std::string id = base::NumberToString(next_id++);
     pages.emplace(id, std::move(page.calls));
     partitions.emplace(id, partition);
     sessions.emplace(id, std::move(page.session));
     return id;
   }
-  void Load(const std::string& id, const GURL& url) override {
-    calls.push_back("load " + id + " " + url.spec());
+  void Load(const std::string& id,
+            const GURL& url,
+            const ElectronLoadOptions& load) override {
+    calls.push_back("load " + id + " " + url.spec() + Carried(load));
   }
   void Focus(const std::string& id) override { calls.push_back("focus " + id); }
   void GoToIndex(const std::string& id, int index) override {
@@ -210,6 +221,10 @@ class FakeDesk final : public ElectronDesk {
     calls.push_back("show message box over " + id);
     message_boxes.push_back(
         {.id = id, .box = std::move(box), .answered = std::move(answered)});
+  }
+  void CloseMessageBox(const std::string& id, int box) override {
+    calls.push_back("close message box " + base::NumberToString(box) +
+                    " over " + id);
   }
   void ShowPopupMenu(const std::string& id,
                      ElectronDeskPopupMenu menu,
@@ -531,6 +546,34 @@ TEST_F(ElectronAppTest, RequestsReachTheDesksWindow) {
 
   EXPECT_EQ(desk_.calls, (Lines{"load 10 https://a.test/x", "focus 10",
                                 "ask to close 10", "close 10"}));
+}
+
+TEST_F(ElectronAppTest, ALoadsOptionsReachTheDesk) {
+  Hello();
+  desk_.calls.clear();
+
+  app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+             R"("load":{"post_data":"YT0x"}})");
+  app_->Take(R"({"type":"load_url","window":1,"url":"data:text/html,b",)"
+             R"("load":{"base_url_for_data_url":"https://b.test/"}})");
+
+  EXPECT_EQ(desk_.calls,
+            (Lines{"open https://a.test/ as com.anthropic.Claude posting a=1",
+                   "load 10 data:text/html,b based on https://b.test/"}));
+}
+
+TEST_F(ElectronAppTest, ABaseOfASchemeTheAppDoesNotHandleIsRefused) {
+  Hello();
+  app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/"})");
+  sent_.clear();
+  desk_.calls.clear();
+
+  app_->Take(R"({"type":"load_url","window":1,"url":"data:text/html,b",)"
+             R"("load":{"base_url_for_data_url":"file:///home/a/"}})");
+
+  EXPECT_EQ(desk_.calls, Lines{});
+  EXPECT_EQ(sent_, Lines{"{\"type\":\"window_refused\",\"why\":\"file: URLs "
+                         "open once the app handles file:\",\"window\":1}\n"});
 }
 
 // Claude Desktop focuses its page while it still thinks it has the keyboard.
@@ -1234,9 +1277,16 @@ TEST_F(ElectronAppTest, AMessageBoxGoesOverItsWindowAndItsAnswerBack) {
                           "a view: a message box goes over a window\","
                           "\"window\":2}\n"}));
 
+  desk_.calls.clear();
+  app_->Take(R"({"type":"close_message_box","window":1,"box":5})");
+  EXPECT_EQ(desk_.calls, Lines{"close message box 5 over 10"});
+
   // Answered even after the window closed, as the app waits on every box.
   app_->Listed({});
   sent_.clear();
+  // Its close raced the window's, which the app hears of.
+  app_->Take(R"({"type":"close_message_box","window":1,"box":5})");
+  EXPECT_EQ(sent_, Lines{});
   std::move(desk_.message_boxes[0].answered).Run(1, true);
   EXPECT_EQ(sent_, Lines{"{\"box\":5,\"checkbox_checked\":true,"
                          "\"response\":1,\"type\":\"message_box_answered\","

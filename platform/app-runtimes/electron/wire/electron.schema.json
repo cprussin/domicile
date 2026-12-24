@@ -2655,6 +2655,10 @@
               "$ref": "#/$defs/History",
               "description": "navigationHistory.restore: the page opens with this history at entry `index`, whose address `url` is, instead of loading `url`."
             },
+            "load": {
+              "$ref": "#/$defs/LoadOptions",
+              "description": "What the first load carries besides `url`. Left out for nothing, and with `history`."
+            },
             "node": {
               "$ref": "#/$defs/Node",
               "description": "Node.js in the page of a window that isn't sandboxed; left out when it is. Its `preloads` are files Node loads, so the top-level `preload` is left out."
@@ -2798,6 +2802,10 @@
         {
           "description": "webContents.loadURL.",
           "properties": {
+            "load": {
+              "$ref": "#/$defs/LoadOptions",
+              "description": "What the load carries besides `url`. Left out for nothing."
+            },
             "type": {
               "const": "load_url",
               "type": "string"
@@ -3432,6 +3440,27 @@
             "checkbox_label",
             "checkbox_checked"
           ],
+          "type": "object"
+        },
+        {
+          "description": "A message box's `signal` aborted: puts the box away, answering it with its cancel button, if it still waits.",
+          "properties": {
+            "box": {
+              "description": "The show_message_box's number, from 1.",
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": {
+              "const": "close_message_box",
+              "type": "string"
+            },
+            "window": {
+              "description": "The window, numbered by the host from 1.",
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          "required": ["type", "window", "box"],
           "type": "object"
         },
         {
@@ -5189,6 +5218,41 @@
       "enum": ["keyDown", "keyUp"],
       "type": "string"
     },
+    "LoadOptions": {
+      "description": "What a load carries besides its address: loadURL's options.",
+      "properties": {
+        "base_url_for_data_url": {
+          "description": "baseURLForDataURL: what a data: page's relative addresses are resolved against, whose origin the page has. Left out for none, and for any other page.",
+          "type": "string"
+        },
+        "headers": {
+          "description": "extraHeaders, as [name, value] pairs in order. Left out for none.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "post_data": {
+          "description": "postData, in base64: the load is a POST with this body. The host reads the files it names. Left out for a GET.",
+          "type": "string"
+        },
+        "referrer": {
+          "$ref": "#/$defs/Referrer",
+          "description": "httpReferrer. Left out for none."
+        }
+      },
+      "type": "object"
+    },
     "LoginAction": {
       "description": "How the app answers a sign-in: with a username and password, by canceling it, or by leaving it to the shell, which asks the user, when no listener took it.",
       "enum": ["sign_in", "cancel", "default"],
@@ -5399,6 +5463,33 @@
       },
       "required": ["x", "y", "width", "height"],
       "type": "object"
+    },
+    "Referrer": {
+      "description": "Electron's Referrer: the address a load says it came from, and how much of it the server is told.",
+      "properties": {
+        "policy": {
+          "$ref": "#/$defs/ReferrerPolicy"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": ["url", "policy"],
+      "type": "object"
+    },
+    "ReferrerPolicy": {
+      "description": "A Referrer's policy.",
+      "enum": [
+        "default",
+        "unsafe-url",
+        "no-referrer-when-downgrade",
+        "no-referrer",
+        "origin",
+        "strict-origin-when-cross-origin",
+        "same-origin",
+        "strict-origin"
+      ],
+      "type": "string"
     },
     "RunningServiceWorker": {
       "description": "A service worker that runs: Electron's ServiceWorkerInfo, by its version.",

@@ -616,6 +616,58 @@ describe(createBrowserWindow, () => {
     expect(window.webContents.getUserAgent()).toBe("Notes/1.0");
   });
 
+  it("tells the engine what loadURL is given, at the first load and later", () => {
+    const { BrowserWindow, sent } = setUp();
+    const window = new BrowserWindow();
+
+    void window.loadURL("https://notes.test/", {
+      extraHeaders: "pragma: no-cache\n",
+    });
+    void window.webContents.loadURL("https://notes.test/b", {
+      httpReferrer: "https://a.test/",
+      postData: [{ bytes: Buffer.from("a=1"), type: "rawData" }],
+    });
+
+    expect(sent.filter((request) => "load" in request)).toEqual([
+      expect.objectContaining({
+        load: { headers: [["pragma", "no-cache"]] },
+        type: "open_window",
+      }),
+      {
+        load: {
+          post_data: "YT0x",
+          referrer: { policy: "default", url: "https://a.test/" },
+        },
+        type: "load_url",
+        url: "https://notes.test/b",
+        window: 1,
+      },
+    ]);
+  });
+
+  it("fails a load whose upload the app can't read, sending nothing", async () => {
+    const { BrowserWindow, sent } = setUp();
+    const { webContents } = new BrowserWindow();
+    const failed: unknown[][] = [];
+    webContents.on("did-fail-load", (_event, ...failure: unknown[]) => {
+      failed.push(failure);
+    });
+
+    const loading = webContents.loadURL("https://notes.test/", {
+      postData: [{ filePath: "/no/such/file", type: "file" }],
+    });
+
+    await expect(loading).rejects.toMatchObject({
+      code: "ERR_FILE_NOT_FOUND",
+      errno: -6,
+      url: "https://notes.test/",
+    });
+    expect(failed).toEqual([
+      [-6, "ERR_FILE_NOT_FOUND", "https://notes.test/", true, -1, -1],
+    ]);
+    expect(sent).toEqual([]);
+  });
+
   it("takes a title set as a property", () => {
     const { BrowserWindow, sent } = setUp();
     const window = new BrowserWindow();

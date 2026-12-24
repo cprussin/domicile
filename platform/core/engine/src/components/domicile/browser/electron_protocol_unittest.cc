@@ -106,6 +106,95 @@ TEST(ElectronProtocolTest, AFileUrlParsesForTheAppToServe) {
             GURL("file:///opt/app/index.html"));
 }
 
+TEST(ElectronProtocolTest, ALoadCarriesItsOptionsTheFirstOneToo) {
+  const std::string load =
+      R"("load":{"referrer":{"url":"https://b.test/c","policy":"unsafe-url"},)"
+      R"("headers":[["pragma","no-cache"],["X-Empty",""]],)"
+      R"("post_data":"YT0x"}})";
+  const auto later = ParseElectronRequest(
+      R"({"type":"load_url","window":1,"url":"https://a.test/",)" + load);
+  const auto first = ParseElectronRequest(
+      R"({"type":"open_window","window":1,"url":"https://a.test/",)" + load);
+
+  ASSERT_TRUE(later.has_value()) << later.error().why;
+  ASSERT_TRUE(first.has_value()) << first.error().why;
+  for (const ElectronLoadOptions& options :
+       {std::get<ElectronLoadUrl>(*later).load,
+        std::get<ElectronOpenWindow>(*first).load}) {
+    EXPECT_EQ(options.referrer, GURL("https://b.test/c"));
+    EXPECT_EQ(options.referrer_policy,
+              electron_wire::ReferrerPolicy::kUnsafeUrl);
+    EXPECT_EQ(options.headers,
+              (ElectronHeaders{{"pragma", "no-cache"}, {"X-Empty", ""}}));
+    EXPECT_EQ(options.post_data, "a=1");
+    EXPECT_TRUE(options.base_url_for_data_url.is_empty());
+  }
+}
+
+TEST(ElectronProtocolTest, AnEmptyPostIsStillAPost) {
+  const auto request = ParseElectronRequest(
+      R"({"type":"load_url","window":1,"url":"https://a.test/",)"
+      R"("load":{"post_data":""}})");
+
+  ASSERT_TRUE(request.has_value()) << request.error().why;
+  EXPECT_EQ(std::get<ElectronLoadUrl>(*request).load.post_data, "");
+}
+
+TEST(ElectronProtocolTest, OnlyADataUrlLoadsWithABase) {
+  const auto request = ParseElectronRequest(
+      R"({"type":"load_url","window":1,"url":"data:text/html,a",)"
+      R"("load":{"base_url_for_data_url":"https://b.test/dir/"}})");
+  ASSERT_TRUE(request.has_value()) << request.error().why;
+  EXPECT_EQ(std::get<ElectronLoadUrl>(*request).load.base_url_for_data_url,
+            GURL("https://b.test/dir/"));
+
+  const auto why = [](const std::string& url, const std::string& load) {
+    return WhyRefused(R"({"type":"load_url","window":1,"url":")" + url +
+                      R"(","load":{)" + load + "}}");
+  };
+  EXPECT_EQ(
+      why("https://a.test/", R"("base_url_for_data_url":"https://b.test/")"),
+      "only a data: URL loads with a \"base_url_for_data_url\"");
+  EXPECT_EQ(why("data:text/html,a",
+                R"("base_url_for_data_url":"https://b.test/","post_data":"")"),
+            "a load with a \"base_url_for_data_url\" has no \"post_data\"");
+  // The page would have the shell's origin.
+  EXPECT_EQ(
+      why("data:text/html,a", R"("base_url_for_data_url":"domicile://shell/")"),
+      "domicile: URLs do not open in an app window");
+}
+
+TEST(ElectronProtocolTest, ABadLoadOptionIsRefused) {
+  const auto why = [](const std::string& load) {
+    return WhyRefused(
+        R"({"type":"load_url","window":1,"url":"https://a.test/","load":{)" +
+        load + "}}");
+  };
+  EXPECT_EQ(why(R"("referrer":{"url":"b","policy":"default"})"),
+            "b is not a URL");
+  // A line's end in a value would be another header.
+  EXPECT_EQ(why(R"("headers":[["x","a\nCookie: b"]])"),
+            "header x has a value no header can carry");
+  EXPECT_EQ(why(R"("headers":[["a b","c"]])"), "\"a b\" is not a header name");
+  EXPECT_EQ(why(R"("post_data":"*")"), "\"post_data\" must be base64");
+  EXPECT_EQ(
+      WhyRefused(R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+                 R"("history":{"entries":[{"url":"https://a.test/",)"
+                 R"("title":""}],"index":0},"load":{}})"),
+      "a page that opens with a \"history\" has no \"load\"");
+}
+
+TEST(ElectronProtocolTest, CloseMessageBoxNamesItsBox) {
+  const auto request = ParseElectronRequest(
+      R"({"type":"close_message_box","window":2,"box":7})");
+  ASSERT_TRUE(request.has_value()) << request.error().why;
+  const auto& close = std::get<ElectronCloseMessageBox>(*request);
+  EXPECT_EQ(close.window, 2);
+  EXPECT_EQ(close.box, 7);
+  EXPECT_EQ(WhyRefused(R"({"type":"close_message_box","window":2,"box":0})"),
+            "\"box\" must be a whole number from 1");
+}
+
 TEST(ElectronProtocolTest, OtherSchemesDoNotOpenAndTheRefusalIsTheWindows) {
   const auto request = ParseElectronRequest(
       R"({"type":"open_window","window":2,"url":"chrome://settings"})");
@@ -211,11 +300,10 @@ TEST(ElectronProtocolTest, ABadResponseIsRefusedAsItsRequests) {
                     R"("headers":[["bad name","x"]],"body":""})"),
             (ElectronRefusal{.why = "\"bad name\" is not a header name",
                              .request = 4}));
-  EXPECT_EQ(
-      refusal(R"({"type":"protocol_response","request":4,"status":200,)"
-              R"("headers":[["x","a\r\nb"]],"body":""})"),
-      (ElectronRefusal{.why = "header x has a value no response can carry",
-                       .request = 4}));
+  EXPECT_EQ(refusal(R"({"type":"protocol_response","request":4,"status":200,)"
+                    R"("headers":[["x","a\r\nb"]],"body":""})"),
+            (ElectronRefusal{.why = "header x has a value no header can carry",
+                             .request = 4}));
   EXPECT_EQ(refusal(R"({"type":"protocol_response","request":4,"status":200,)"
                     R"("headers":[],"body":"!!"})"),
             (ElectronRefusal{.why = "\"body\" must be base64", .request = 4}));

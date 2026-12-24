@@ -285,8 +285,10 @@ void ElectronApp::Take(std::string_view line) {
   } else if (const auto* load = std::get_if<ElectronLoadUrl>(&*request)) {
     if (const std::optional<std::string> id = IdOf(load->window);
         id.has_value() &&
-        Opens(load->window, windows_.at(load->window).session, load->url)) {
-      desk_->Load(*id, load->url);
+        Opens(load->window, windows_.at(load->window).session, load->url) &&
+        OpensOver(load->window, windows_.at(load->window).session,
+                  load->load)) {
+      desk_->Load(*id, load->url, load->load);
     }
   } else if (const auto* focus = std::get_if<ElectronFocusWindow>(&*request)) {
     if (const std::optional<std::string> id = IdOf(focus->window)) {
@@ -454,6 +456,9 @@ void ElectronApp::Take(std::string_view line) {
     SetMenuBar(*bar);
   } else if (auto* box = std::get_if<ElectronShowMessageBox>(&*request)) {
     ShowMessageBox(*box);
+  } else if (const auto* close =
+                 std::get_if<ElectronCloseMessageBox>(&*request)) {
+    CloseMessageBox(*close);
   } else if (auto* popup = std::get_if<ElectronPopupMenu>(&*request)) {
     PopupMenu(*popup);
   } else if (auto* close_popup =
@@ -550,7 +555,8 @@ void ElectronApp::Open(const ElectronOpenWindow& open) {
   if (!partition.has_value()) {
     send_.Run(ElectronWindowRefused(open.window, partition.error()));
     return;
-  } else if (!Opens(open.window, open.session, open.url)) {
+  } else if (!Opens(open.window, open.session, open.url) ||
+             !OpensOver(open.window, open.session, open.load)) {
     return;
   } else if (open.history.has_value() &&
              !std::ranges::all_of(open.history->entries,
@@ -560,8 +566,8 @@ void ElectronApp::Open(const ElectronOpenWindow& open) {
                                   })) {
     return;
   }
-  const std::optional<std::string> id =
-      desk_->Open(open.url, open.history, *partition, open.view, PageFor(open));
+  const std::optional<std::string> id = desk_->Open(
+      open.url, open.load, open.history, *partition, open.view, PageFor(open));
   if (!id.has_value()) {
     send_.Run(
         ElectronWindowRefused(open.window, "there is no shell to open it in"));
@@ -1232,11 +1238,20 @@ void ElectronApp::ShowMessageBox(const ElectronShowMessageBox& box) {
   }
   desk_->ShowMessageBox(
       *id,
-      ElectronDeskMessageBox{.message_box = box.message_box,
+      ElectronDeskMessageBox{.box = box.box,
+                             .message_box = box.message_box,
                              .buttons = box.buttons,
                              .cancel_id = box.cancel_id},
       base::BindOnce(&ElectronApp::MessageBoxAnswered,
                      weak_factory_.GetWeakPtr(), box.window, box.box));
+}
+
+void ElectronApp::CloseMessageBox(const ElectronCloseMessageBox& close) {
+  // A window that closed answered its boxes, which the app hears of.
+  if (const auto window = windows_.find(close.window);
+      window != windows_.end()) {
+    desk_->CloseMessageBox(window->second.id, close.box);
+  }
 }
 
 // Sent even when the window has closed since: the app waits on every box.
@@ -1557,6 +1572,13 @@ bool ElectronApp::Opens(ElectronWindow number,
       number, base::StrCat({url.scheme(), ": URLs open once the app handles ",
                             url.scheme(), ":"})));
   return false;
+}
+
+bool ElectronApp::OpensOver(ElectronWindow number,
+                            const std::string& session,
+                            const ElectronLoadOptions& load) {
+  return load.base_url_for_data_url.is_empty() ||
+         Opens(number, session, load.base_url_for_data_url);
 }
 
 int ElectronApp::StartFetch(const std::string& session,

@@ -93,11 +93,13 @@ bool ConnectedByUs(const net::UnixDomainServerSocket::Credentials& peer) {
 class ChromeElectronDesk final : public ElectronDesk {
  public:
   std::optional<std::string> Open(const GURL& url,
+                                  const ElectronLoadOptions& load,
                                   const std::optional<ElectronHistory>& history,
                                   const WebViewPartition& partition,
                                   bool view,
                                   ElectronWindowPage page) override {
-    return OpenElectronWindow(url, history, partition, view, std::move(page));
+    return OpenElectronWindow(url, load, history, partition, view,
+                              std::move(page));
   }
   std::optional<std::string> Adopt(std::unique_ptr<ElectronHeldPage> held,
                                    ElectronWindowPage page) override {
@@ -115,6 +117,9 @@ class ChromeElectronDesk final : public ElectronDesk {
                       base::OnceCallback<void(int, bool)> answered) override {
     ShowElectronMessageBox(id, std::move(box), std::move(answered));
   }
+  void CloseMessageBox(const std::string& id, int box) override {
+    CloseElectronMessageBox(id, box);
+  }
   void ShowPopupMenu(const std::string& id,
                      ElectronDeskPopupMenu menu,
                      base::OnceCallback<void(int)> closed) override {
@@ -123,8 +128,10 @@ class ChromeElectronDesk final : public ElectronDesk {
   void ClosePopupMenu(const std::string& id) override {
     CloseElectronPopupMenu(id);
   }
-  void Load(const std::string& id, const GURL& url) override {
-    LoadBrowserWindow(id, url);
+  void Load(const std::string& id,
+            const GURL& url,
+            const ElectronLoadOptions& load) override {
+    LoadBrowserWindow(id, url, load);
   }
   void Focus(const std::string& id) override { FocusBrowserWindow(id); }
   void GoToIndex(const std::string& id, int index) override {

@@ -97,6 +97,7 @@ bool AShellCanOwnElectronWindows();
 // docs/architecture/ELECTRON-APPS.md.
 std::optional<std::string> OpenElectronWindow(
     const GURL& url,
+    const ElectronLoadOptions& load,
     const std::optional<ElectronHistory>& history,
     const WebViewPartition& partition,
     bool view,
@@ -147,6 +148,10 @@ void ShowElectronMessageBox(const std::string& id,
                             ElectronDeskMessageBox box,
                             base::OnceCallback<void(int, bool)> answered);
 
+// Takes the box its app numbered `box` off Electron window `id`, answering it
+// with its cancel button, if it still waits there.
+void CloseElectronMessageBox(const std::string& id, int box);
+
 // Shows `menu` over Electron window `id`, listed with it for the shell to
 // draw, in place of any it shows, and runs `closed` with the entry the user
 // chose, or 0 once it is put away. With no shell, it closes at once.
@@ -161,12 +166,14 @@ void CloseElectronPopupMenu(const std::string& id);
 // logging when no such window is open or its page has no preload.
 ElectronPage* ElectronPageOf(const std::string& id);
 
-// Loads `url` in browser window `id` of the shell's profile.
 // Browser window `id`'s page loads as `user_agent` from its next navigation
 // on, its page's own included: session.setUserAgent for an Electron app's.
 void SetBrowserWindowUserAgent(const std::string& id,
                                const std::string& user_agent);
-void LoadBrowserWindow(const std::string& id, const GURL& url);
+// Loads `url` with `load` in browser window `id` of the shell's profile.
+void LoadBrowserWindow(const std::string& id,
+                       const GURL& url,
+                       const ElectronLoadOptions& load);
 
 // Browser window `id`'s page, or null when there is no shell or no such
 // window.

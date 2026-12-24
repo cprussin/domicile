@@ -111,6 +111,12 @@ bool ReadFields(const base::DictValue& dict, HistoryEntry& out, Path& at);
 bool Read(const base::Value& value, HistoryEntry& out, Path& at);
 bool ReadFields(const base::DictValue& dict, History& out, Path& at);
 bool Read(const base::Value& value, History& out, Path& at);
+bool Named(std::string_view name, ReferrerPolicy& out);
+bool Read(const base::Value& value, ReferrerPolicy& out, Path& at);
+bool ReadFields(const base::DictValue& dict, Referrer& out, Path& at);
+bool Read(const base::Value& value, Referrer& out, Path& at);
+bool ReadFields(const base::DictValue& dict, LoadOptions& out, Path& at);
+bool Read(const base::Value& value, LoadOptions& out, Path& at);
 bool ReadFields(const base::DictValue& dict, Node& out, Path& at);
 bool Read(const base::Value& value, Node& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestOpenWindow& out, Path& at);
@@ -158,6 +164,7 @@ bool ReadFields(const base::DictValue& dict, RequestPopupMenu& out, Path& at);
 bool Named(std::string_view name, MessageBoxType& out);
 bool Read(const base::Value& value, MessageBoxType& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestShowMessageBox& out, Path& at);
+bool ReadFields(const base::DictValue& dict, RequestCloseMessageBox& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestIpcSend& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestIpcPost& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestPortPost& out, Path& at);
@@ -492,6 +499,80 @@ bool ReadFields(const base::DictValue& dict, History& out, Path& at) {
          Required(dict, "index", out.index, at);
 }
 
+bool Named(std::string_view name, ReferrerPolicy& out) {
+  if (name == "default") {
+    out = ReferrerPolicy::kDefault;
+    return true;
+  }
+  if (name == "unsafe-url") {
+    out = ReferrerPolicy::kUnsafeUrl;
+    return true;
+  }
+  if (name == "no-referrer-when-downgrade") {
+    out = ReferrerPolicy::kNoReferrerWhenDowngrade;
+    return true;
+  }
+  if (name == "no-referrer") {
+    out = ReferrerPolicy::kNoReferrer;
+    return true;
+  }
+  if (name == "origin") {
+    out = ReferrerPolicy::kOrigin;
+    return true;
+  }
+  if (name == "strict-origin-when-cross-origin") {
+    out = ReferrerPolicy::kStrictOriginWhenCrossOrigin;
+    return true;
+  }
+  if (name == "same-origin") {
+    out = ReferrerPolicy::kSameOrigin;
+    return true;
+  }
+  if (name == "strict-origin") {
+    out = ReferrerPolicy::kStrictOrigin;
+    return true;
+  }
+  return false;
+}
+
+bool Read(const base::Value& value, ReferrerPolicy& out, Path& at) {
+  const std::string* name = value.GetIfString();
+  if (!name) {
+    return at.Fail("is not a string");
+  }
+  return Named(*name, out) ||
+         at.Fail(base::StrCat(
+             {"is `", *name, "`, which names no ReferrerPolicy"}));
+}
+
+bool Read(const base::Value& value, Referrer& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, Referrer& out, Path& at) {
+  return Required(dict, "policy", out.policy, at) &&
+         Required(dict, "url", out.url, at);
+}
+
+bool Read(const base::Value& value, LoadOptions& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, LoadOptions& out, Path& at) {
+  return Optional(dict, "base_url_for_data_url", out.base_url_for_data_url, at) &&
+         Optional(dict, "headers", out.headers, at) &&
+         Optional(dict, "post_data", out.post_data, at) &&
+         Optional(dict, "referrer", out.referrer, at);
+}
+
 bool Read(const base::Value& value, Node& out, Path& at) {
   const base::DictValue* dict = value.GetIfDict();
   if (!dict) {
@@ -513,6 +594,7 @@ bool ReadFields(const base::DictValue& dict, RequestOpenWindow& out, Path& at) {
          Defaulted(dict, "context_isolation", out.context_isolation, at) &&
          Defaulted(dict, "hidden", out.hidden, at) &&
          Optional(dict, "history", out.history, at) &&
+         Optional(dict, "load", out.load, at) &&
          Optional(dict, "node", out.node, at) &&
          Optional(dict, "preload", out.preload, at) &&
          Optional(dict, "session", out.session, at) &&
@@ -585,7 +667,8 @@ bool ReadFields(const base::DictValue& dict, RequestSetViews& out, Path& at) {
 }
 
 bool ReadFields(const base::DictValue& dict, RequestLoadUrl& out, Path& at) {
-  return Required(dict, "url", out.url, at) &&
+  return Optional(dict, "load", out.load, at) &&
+         Required(dict, "url", out.url, at) &&
          Required(dict, "window", out.window, at);
 }
 
@@ -912,6 +995,11 @@ bool ReadFields(const base::DictValue& dict, RequestShowMessageBox& out, Path& a
          Required(dict, "detail", out.detail, at) &&
          Required(dict, "message", out.message, at) &&
          Required(dict, "title", out.title, at) &&
+         Required(dict, "window", out.window, at);
+}
+
+bool ReadFields(const base::DictValue& dict, RequestCloseMessageBox& out, Path& at) {
+  return Required(dict, "box", out.box, at) &&
          Required(dict, "window", out.window, at);
 }
 
@@ -2017,6 +2105,9 @@ bool ReadFields(const base::DictValue& dict, Request& out, Path& at) {
   if (*tag == "show_message_box") {
     return ReadFields(dict, out.emplace<RequestShowMessageBox>(), at);
   }
+  if (*tag == "close_message_box") {
+    return ReadFields(dict, out.emplace<RequestCloseMessageBox>(), at);
+  }
   if (*tag == "ipc_send") {
     return ReadFields(dict, out.emplace<RequestIpcSend>(), at);
   }
@@ -2130,6 +2221,28 @@ base::expected<Request, std::string> ReadRequest(
     return base::unexpected(at.error());
   }
   return read;
+}
+
+std::string_view NameOf(ReferrerPolicy value) {
+  switch (value) {
+    case ReferrerPolicy::kDefault:
+      return "default";
+    case ReferrerPolicy::kUnsafeUrl:
+      return "unsafe-url";
+    case ReferrerPolicy::kNoReferrerWhenDowngrade:
+      return "no-referrer-when-downgrade";
+    case ReferrerPolicy::kNoReferrer:
+      return "no-referrer";
+    case ReferrerPolicy::kOrigin:
+      return "origin";
+    case ReferrerPolicy::kStrictOriginWhenCrossOrigin:
+      return "strict-origin-when-cross-origin";
+    case ReferrerPolicy::kSameOrigin:
+      return "same-origin";
+    case ReferrerPolicy::kStrictOrigin:
+      return "strict-origin";
+  }
+  NOTREACHED();
 }
 
 std::string_view NameOf(WindowOpenAction value) {
@@ -2425,6 +2538,7 @@ bool ReadsRequest(std::string_view type) {
          type == "set_menu_bar" ||
          type == "popup_menu" ||
          type == "show_message_box" ||
+         type == "close_message_box" ||
          type == "ipc_send" ||
          type == "ipc_post" ||
          type == "port_post" ||

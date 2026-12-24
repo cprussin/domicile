@@ -1661,6 +1661,11 @@ void WebViewGuest::PagePickerClosed() {
 }
 
 void WebViewGuest::Navigate(const GURL& url) {
+  NavigateWith(url, GuestLoadOptions());
+}
+
+void WebViewGuest::NavigateWith(const GURL& url,
+                                const GuestLoadOptions& options) {
   // This object is destroyed with the guest's WebContents, so guest_contents_
   // is never null here.
   // Navigating before the attach finishes is safe: content brings the guest
@@ -1668,9 +1673,12 @@ void WebViewGuest::Navigate(const GURL& url) {
   CHECK(guest_contents_);
 
   // The URL often comes from a page (`target="_blank"`) or an extension
-  // (`tabs.update`), and a guest on domicile:// would give it shell access.
+  // (`tabs.update`), and a guest on domicile:// would give it shell access,
+  // as would a data: page with that origin.
   // Show about:blank#blocked, as content does, so the address bar explains.
-  const bool may_show = MayShowInWebView(url, app_host_);
+  const bool may_show = MayShowInWebView(url, app_host_) &&
+                        MayShowInWebView(options.base_url_for_data_url,
+                                         app_host_);
   if (!may_show) {
     LOG(WARNING) << "domicile: a <webview> may not show "
                  << url.possibly_invalid_spec() << "; it is blocked.";
@@ -1682,6 +1690,17 @@ void WebViewGuest::Navigate(const GURL& url) {
   if (!guest_contents_->GetUserAgentOverride().ua_string_override.empty()) {
     params.override_user_agent =
         content::NavigationController::UA_OVERRIDE_TRUE;
+  }
+  if (may_show) {
+    params.referrer = options.referrer;
+    params.extra_headers = options.extra_headers;
+    if (!options.base_url_for_data_url.is_empty()) {
+      params.load_type = content::NavigationController::LOAD_TYPE_DATA;
+      params.base_url_for_data_url = options.base_url_for_data_url;
+    } else if (options.post_data) {
+      params.load_type = content::NavigationController::LOAD_TYPE_HTTP_POST;
+      params.post_data = options.post_data;
+    }
   }
   guest_contents_->GetController().LoadURLWithParams(params);
 }

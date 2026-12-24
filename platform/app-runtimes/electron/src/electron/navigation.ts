@@ -116,9 +116,10 @@ export const loadError = (
   errno: number,
   code: string,
   url: string,
+  options?: ErrorOptions,
 ): LoadError =>
   Object.assign(
-    new Error(`${code} (${errno}) loading '${url.slice(0, 2048)}'`),
+    new Error(`${code} (${errno}) loading '${url.slice(0, 2048)}'`, options),
     {
       code,
       errno,

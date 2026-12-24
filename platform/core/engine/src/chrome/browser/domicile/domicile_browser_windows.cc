@@ -45,6 +45,7 @@
 #include "base/types/expected.h"
 #include "chrome/browser/domicile/domicile_browser_profiles.h"
 #include "chrome/browser/domicile/domicile_desk.h"
+#include "chrome/browser/domicile/domicile_electron_loader.h"
 #include "chrome/browser/domicile/domicile_electron_page.h"
 #include "chrome/browser/domicile/domicile_electron_page_events.h"
 #include "chrome/browser/domicile/domicile_page_discarding.h"
@@ -427,6 +428,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
   // Returns its id, or nothing when the profile has no shell to own it.
   std::optional<std::string> OpenElectron(
       const GURL& url,
+      const ElectronLoadOptions& load,
       const std::optional<ElectronHistory>& history,
       const WebViewPartition& partition,
       bool view,
@@ -443,7 +445,7 @@ class DeskWindows final : public base::SupportsUserData::Data,
           if (history.has_value()) {
             guest.RestoreHistory(HistoryEntries(*history), history->index);
           } else {
-            guest.Navigate(url);
+            guest.NavigateWith(url, ElectronGuestLoad(load));
           }
         },
         /*popup_window=*/std::nullopt, 0, 0,
@@ -692,6 +694,21 @@ class DeskWindows final : public base::SupportsUserData::Data,
     // The shell lists only the first; later ones wait their turn.
     if (window->message_boxes.Ask(std::move(box), std::move(answered))) {
       Changed();
+    }
+  }
+
+  // Takes the box its app numbered `box` off window `id`, answering it with
+  // its cancel button. A window that closed, or a box answered already, is a
+  // close that raced it.
+  void CloseMessageBox(const std::string& id, int box) {
+    auto window = std::ranges::find(windows_, id, &Window::id);
+    if (window == windows_.end()) {
+      return;
+    }
+    base::OnceClosure cancel = window->message_boxes.Close(box);
+    if (!cancel.is_null()) {
+      Changed();
+      std::move(cancel).Run();
     }
   }
 
@@ -2434,6 +2451,7 @@ std::optional<std::string> AdoptElectronWindow(
 
 std::optional<std::string> OpenElectronWindow(
     const GURL& url,
+    const ElectronLoadOptions& load,
     const std::optional<ElectronHistory>& history,
     const WebViewPartition& partition,
     bool view,
@@ -2442,7 +2460,8 @@ std::optional<std::string> OpenElectronWindow(
   if (windows == nullptr) {
     return std::nullopt;
   }
-  return windows->OpenElectron(url, history, partition, view, std::move(page));
+  return windows->OpenElectron(url, load, history, partition, view,
+                               std::move(page));
 }
 
 void SetElectronTitle(const std::string& id, const std::string& title) {
@@ -2521,6 +2540,12 @@ void ShowElectronMessageBox(const std::string& id,
   }
 }
 
+void CloseElectronMessageBox(const std::string& id, int box) {
+  if (DeskWindows* windows = ShellDeskWindows()) {
+    windows->CloseMessageBox(id, box);
+  }
+}
+
 ElectronPage* ElectronPageOf(const std::string& id) {
   DeskWindows* windows = ShellDeskWindows();
   WebViewGuest* guest = windows == nullptr ? nullptr : windows->Find(id);
@@ -2544,14 +2569,16 @@ void SetBrowserWindowUserAgent(const std::string& id,
   }
 }
 
-void LoadBrowserWindow(const std::string& id, const GURL& url) {
+void LoadBrowserWindow(const std::string& id,
+                       const GURL& url,
+                       const ElectronLoadOptions& load) {
   DeskWindows* windows = ShellDeskWindows();
   WebViewGuest* guest = windows == nullptr ? nullptr : windows->Find(id);
   if (guest == nullptr) {
     LOG(WARNING) << "domicile: asked to load browser window " << id
                  << ", which is not open.";
   } else {
-    guest->Navigate(url);
+    guest->NavigateWith(url, ElectronGuestLoad(load));
   }
 }
 

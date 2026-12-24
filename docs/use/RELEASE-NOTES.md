@@ -5,6 +5,7 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 
 ### Browser
 - See a page before you print it: the print dialog shows its pages beside the options and redraws them as you change the paper or layout. Other apps' print dialogs get a Preview button.
+- Pages an app opens with form data, extra headers or a referrer load as it asked, and a question it takes back closes.
 - After the desktop falls back to drawing without your graphics card and its browser then restarts, app windows come back instead of staying blank until they draw again.
 ## 1.4.0
 

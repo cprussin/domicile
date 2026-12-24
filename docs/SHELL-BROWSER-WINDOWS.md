@@ -882,7 +882,8 @@ shell draws over the window's page, as it draws a page's
   asked another. An answer to a box the window no longer shows does nothing, so
   a double click can't answer the next one. Without `box`, the answer is to
   whichever box shows.
-- A window that closes under a box answers it with `cancelId`.
+- A window that closes under a box answers it with `cancelId`. The app can put
+  its box away too: `messageBox` then changes with no answer from the shell.
 - **`@domicile-desktop/sdk/message-box`**'s `messageBox` reads the JSON into
   what to draw, with no default or checkbox as `undefined`.
 

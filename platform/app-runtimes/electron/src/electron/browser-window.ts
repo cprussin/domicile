@@ -29,10 +29,13 @@ import { Debugger } from "./debugger.ts";
 import { createFrames, SubFrame } from "./frames.ts";
 import type { createIpcMain } from "./ipc-main.ts";
 import { IpcMain } from "./ipc-main.ts";
+import type { LoadURLOptions } from "./load-options.ts";
+import { loadOptionsFor } from "./load-options.ts";
 import type { MenuEntry } from "./menu.ts";
 import type { MessagePortMain } from "./message-port-main.ts";
 import { createPagePorts } from "./message-port-main.ts";
 import type { NativeImage } from "./native-image.ts";
+import type { LoadError } from "./navigation.ts";
 import {
   ABORTED,
   ASKS_BEFORE_NAVIGATING,
@@ -342,18 +345,6 @@ type LoadFileOptions = {
   readonly search?: string;
 };
 
-/** What the engine doesn't take with a load: each is said to be left out. */
-const UNSENT_LOAD_OPTIONS = [
-  "baseURLForDataURL",
-  "extraHeaders",
-  "httpReferrer",
-  "postData",
-] as const;
-
-type LoadURLOptions = {
-  readonly [name in (typeof UNSENT_LOAD_OPTIONS)[number]]?: unknown;
-} & { readonly userAgent?: string };
-
 /** Chromium's longest address (`url::kMaxURLChars`). */
 const MAX_URL_LENGTH = 2 * 1024 * 1024;
 
@@ -375,6 +366,11 @@ const warnOnce = (key: string, why: string) => {
     // The app's log is where a stated answer is told.
     say(Priority.Warning, `electron-host: ${why}`);
   }
+};
+
+/** Warns that a `loadURL` went without `what`, which it can't carry. */
+const leftOutOfLoad = (what: string) => {
+  warnOnce(`loadURL ${what}`, `loadURL left out its ${what}`);
 };
 
 const NO_BOUNDS: Rectangle = { height: 0, width: 0, x: 0, y: 0 };
@@ -1491,24 +1487,42 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
 
     /** Shows `url`. Resolves once the page loads, as Electron's does. */
     readonly loadURL = (url: string, options: LoadURLOptions = {}) => {
-      const loaded = this.#load(url);
-      if (options.userAgent !== undefined) {
-        this.webContents.setUserAgent(options.userAgent);
-      }
-      for (const name of UNSENT_LOAD_OPTIONS) {
-        if (options[name] !== undefined) {
-          warnOnce(
-            `loadURL ${name}`,
-            `the engine loads pages without loadURL's ${name}`,
-          );
-        }
-      }
-      if (this.opened) {
-        toEngine({ type: "load_url", url, window: this.id });
-      } else {
-        this.#open({ type: "open_window", url, ...this.#openKeys() });
-      }
-      return loaded;
+      this.assertAlive();
+      return loadOptionsFor(url, options, leftOutOfLoad).match({
+        Err: this.#neverLoaded,
+        Ok: (carried) => {
+          const loaded = this.#load(url);
+          if (options.userAgent !== undefined) {
+            this.webContents.setUserAgent(options.userAgent);
+          }
+          if (this.opened) {
+            toEngine({ type: "load_url", url, window: this.id, ...carried });
+          } else {
+            this.#open({
+              type: "open_window",
+              url,
+              ...carried,
+              ...this.#openKeys(),
+            });
+          }
+          return loaded;
+        },
+      });
+    };
+
+    /** Fails a load the engine never heard of, as one it said failed. */
+    readonly #neverLoaded = (why: LoadError) => {
+      this.webContents.emit(
+        "did-fail-load",
+        eventObject(),
+        why.errno,
+        why.code,
+        why.url,
+        true,
+        -1,
+        -1,
+      );
+      return Promise.reject<void>(why);
     };
 
     /**

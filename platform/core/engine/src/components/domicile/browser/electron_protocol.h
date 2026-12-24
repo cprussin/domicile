@@ -90,7 +90,15 @@ namespace domicile {
 //                                           showing entry "index", whose
 //                                           address "url" is)
 //
-//   {"type":"load_url","window":1,"url":"https://claude.ai/new"}
+//   {"type":"load_url","window":1,"url":"https://claude.ai/new",
+//    "load":{"referrer":{"url":"https://a/","policy":"default"},
+//            "headers":[["pragma","no-cache"]],
+//            "post_data":"<base64>"}}       (webContents.loadURL and its
+//                                           options, which open_window takes
+//                                           for its first load; left out for
+//                                           none. A data: URL's has
+//                                           "base_url_for_data_url", not
+//                                           "post_data")
 //   {"type":"focus_window","window":1,"focused":true}
 //   {"type":"go_to_index","window":1,"index":0}
 //                                          (navigationHistory.goToIndex,
@@ -167,6 +175,10 @@ namespace domicile {
 //                                           in it without them)
 //   {"type":"close_popup_menu","window":1,"popup":1}
 //                                          (Menu.closePopup)
+//   {"type":"close_message_box","window":1,"box":1}
+//                                          (the signal showMessageBox was
+//                                           given aborted: the box closes,
+//                                           answered with its cancel button)
 //   {"type":"close_window","window":1}     (the page may refuse)
 //   {"type":"destroy_window","window":1}   (closes without asking)
 //   {"type":"ipc_send","window":1,"channel":"c","args":[...]}
@@ -456,9 +468,29 @@ struct ElectronHistory {
                          const ElectronHistory&) = default;
 };
 
+// Headers as [name, value] pairs, in order.
+using ElectronHeaders = std::vector<std::pair<std::string, std::string>>;
+
+// loadURL's options: what a load carries besides its address.
+struct ElectronLoadOptions {
+  // Empty for none.
+  GURL referrer;
+  electron_wire::ReferrerPolicy referrer_policy =
+      electron_wire::ReferrerPolicy::kDefault;
+  // Each a header's name and a value it can carry.
+  ElectronHeaders headers;
+  // The body of a POST; none for a GET.
+  std::optional<std::string> post_data;
+  // What a data: page's relative addresses are resolved against, and whose
+  // origin it has. Empty for none, and for any other page.
+  GURL base_url_for_data_url;
+};
+
 struct ElectronOpenWindow {
   ElectronWindow window;
   GURL url;
+  // What the load of `url` carries. Nothing with a `history`.
+  ElectronLoadOptions load;
   // The history the page opens with instead of loading `url`, which is the
   // entry it shows; none for a page that loads `url`.
   std::optional<ElectronHistory> history;
@@ -557,9 +589,17 @@ struct ElectronShowMessageBox {
   int cancel_id = 0;
 };
 
+// A message box's `signal` aborted: takes box `box` off `window`, answering it
+// with its cancel button, if it still waits.
+struct ElectronCloseMessageBox {
+  ElectronWindow window;
+  int box = 0;
+};
+
 struct ElectronLoadUrl {
   ElectronWindow window;
   GURL url;
+  ElectronLoadOptions load;
 };
 
 struct ElectronFocusWindow {
@@ -866,9 +906,6 @@ struct ElectronPortClose {
   ElectronWindow window;
   std::string port;
 };
-
-// Headers as [name, value] pairs, in order.
-using ElectronHeaders = std::vector<std::pair<std::string, std::string>>;
 
 // webContents.downloadURL: the page's download of `url`, sent with `headers`.
 struct ElectronDownloadUrl {
@@ -1390,6 +1427,7 @@ using ElectronRequest = std::variant<ElectronHello,
                                      ElectronSetViews,
                                      ElectronSetMenuBar,
                                      ElectronShowMessageBox,
+                                     ElectronCloseMessageBox,
                                      ElectronPopupMenu,
                                      ElectronClosePopupMenu,
                                      ElectronExecuteJavaScript,

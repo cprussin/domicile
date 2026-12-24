@@ -23,6 +23,9 @@ class URLLoaderFactoryBuilder;
 
 namespace domicile {
 
+struct ElectronLoadOptions;
+struct GuestLoadOptions;
+
 // An Electron app window's page loads the schemes its session handles from
 // the app (protocol.handle), as components/domicile/browser/electron_app.h
 // describes. ChromeContentBrowserClient calls these; each does nothing for
@@ -65,6 +68,9 @@ void ProxyElectronNetworkLoads(content::RenderFrameHost* frame,
 // Whether `guest`, an Electron app window's page, may load `url`, whose
 // scheme content keeps out of guests: its session handles the scheme.
 bool MayElectronPageLoad(content::WebContents* guest, const GURL& url);
+
+// What an app's page navigates with for `load`, its loadURL options.
+GuestLoadOptions ElectronGuestLoad(const ElectronLoadOptions& load);
 
 }  // namespace domicile
 

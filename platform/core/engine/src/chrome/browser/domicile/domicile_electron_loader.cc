@@ -18,9 +18,12 @@
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
 #include "base/logging.h"
+#include "base/memory/scoped_refptr.h"
 #include "base/memory/self_deleting.h"
 #include "base/memory/weak_ptr.h"
+#include "base/notreached.h"
 #include "base/numerics/safe_conversions.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/string_view_util.h"
@@ -40,6 +43,7 @@
 #include "content/public/browser/storage_partition.h"
 #include "content/public/browser/storage_partition_config.h"
 #include "content/public/browser/web_contents.h"
+#include "content/public/common/referrer.h"
 #include "mojo/public/cpp/bindings/receiver.h"
 #include "mojo/public/cpp/bindings/remote.h"
 #include "mojo/public/cpp/system/data_pipe.h"
@@ -60,6 +64,7 @@
 #include "services/network/public/cpp/url_loader_completion_status.h"
 #include "services/network/public/cpp/url_loader_factory_builder.h"
 #include "services/network/public/mojom/data_pipe_getter.mojom.h"
+#include "services/network/public/mojom/referrer_policy.mojom.h"
 #include "services/network/public/mojom/url_loader.mojom.h"
 #include "services/network/public/mojom/url_loader_factory.mojom.h"
 #include "services/network/public/mojom/url_response_head.mojom.h"
@@ -635,7 +640,48 @@ std::optional<WebViewPartition> ElectronPartitionOf(
   return partition;
 }
 
+network::mojom::ReferrerPolicy ReferrerPolicyOf(
+    electron_wire::ReferrerPolicy policy) {
+  switch (policy) {
+    case electron_wire::ReferrerPolicy::kDefault:
+      return network::mojom::ReferrerPolicy::kDefault;
+    case electron_wire::ReferrerPolicy::kUnsafeUrl:
+      return network::mojom::ReferrerPolicy::kAlways;
+    case electron_wire::ReferrerPolicy::kNoReferrerWhenDowngrade:
+      return network::mojom::ReferrerPolicy::kNoReferrerWhenDowngrade;
+    case electron_wire::ReferrerPolicy::kNoReferrer:
+      return network::mojom::ReferrerPolicy::kNever;
+    case electron_wire::ReferrerPolicy::kOrigin:
+      return network::mojom::ReferrerPolicy::kOrigin;
+    case electron_wire::ReferrerPolicy::kStrictOriginWhenCrossOrigin:
+      return network::mojom::ReferrerPolicy::kStrictOriginWhenCrossOrigin;
+    case electron_wire::ReferrerPolicy::kSameOrigin:
+      return network::mojom::ReferrerPolicy::kSameOrigin;
+    case electron_wire::ReferrerPolicy::kStrictOrigin:
+      return network::mojom::ReferrerPolicy::kStrictOrigin;
+  }
+  NOTREACHED();
+}
+
 }  // namespace
+
+GuestLoadOptions ElectronGuestLoad(const ElectronLoadOptions& load) {
+  // Content splits these at "\n", which no header here holds.
+  std::string extra_headers;
+  for (const auto& [name, value] : load.headers) {
+    base::StrAppend(&extra_headers, {name, ": ", value, "\n"});
+  }
+  scoped_refptr<network::ResourceRequestBody> post_data;
+  if (load.post_data.has_value()) {
+    post_data = network::ResourceRequestBody::CreateFromCopyOfBytes(
+        base::as_byte_span(*load.post_data));
+  }
+  return {.referrer = content::Referrer(load.referrer.GetAsReferrer(),
+                                        ReferrerPolicyOf(load.referrer_policy)),
+          .extra_headers = std::move(extra_headers),
+          .post_data = std::move(post_data),
+          .base_url_for_data_url = load.base_url_for_data_url};
+}
 
 mojo::PendingRemote<network::mojom::URLLoaderFactory>
 ElectronNavigationLoaderFactory(const std::string& scheme,

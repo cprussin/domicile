@@ -62,6 +62,44 @@ struct History {
   friend bool operator==(const History&, const History&) = default;
 };
 
+// A Referrer's policy.
+enum class ReferrerPolicy {
+  kDefault,
+  kUnsafeUrl,
+  kNoReferrerWhenDowngrade,
+  kNoReferrer,
+  kOrigin,
+  kStrictOriginWhenCrossOrigin,
+  kSameOrigin,
+  kStrictOrigin,
+};
+
+// Electron's Referrer: the address a load says it came from, and how much of it
+// the server is told.
+struct Referrer {
+  ReferrerPolicy policy;
+  std::string url;
+
+  friend bool operator==(const Referrer&, const Referrer&) = default;
+};
+
+// What a load carries besides its address: loadURL's options.
+struct LoadOptions {
+  // baseURLForDataURL: what a data: page's relative addresses are resolved
+  // against, whose origin the page has. Left out for none, and for any other
+  // page.
+  std::optional<std::string> base_url_for_data_url;
+  // extraHeaders, as [name, value] pairs in order. Left out for none.
+  std::optional<std::vector<std::array<std::string, 2>>> headers;
+  // postData, in base64: the load is a POST with this body. The host reads the
+  // files it names. Left out for a GET.
+  std::optional<std::string> post_data;
+  // httpReferrer. Left out for none.
+  std::optional<Referrer> referrer;
+
+  friend bool operator==(const LoadOptions&, const LoadOptions&) = default;
+};
+
 // Node.js in a window's page, as Electron gives a window that isn't sandboxed:
 // its preload loads through Node's require, in its own world, or in the page's
 // without context isolation.
@@ -98,6 +136,9 @@ struct RequestOpenWindow {
   // navigationHistory.restore: the page opens with this history at entry
   // `index`, whose address `url` is, instead of loading `url`.
   std::optional<History> history;
+  // What the first load carries besides `url`. Left out for nothing, and with
+  // `history`.
+  std::optional<LoadOptions> load;
   // Node.js in the page of a window that isn't sandboxed; left out when it is.
   // Its `preloads` are files Node loads, so the top-level `preload` is left
   // out.
@@ -206,6 +247,8 @@ struct RequestSetViews {
 
 // webContents.loadURL.
 struct RequestLoadUrl {
+  // What the load carries besides `url`. Left out for nothing.
+  std::optional<LoadOptions> load;
   std::string url;
   // The window, numbered by the host from 1.
   int32_t window = 0;
@@ -585,6 +628,18 @@ struct RequestShowMessageBox {
 
   friend bool operator==(const RequestShowMessageBox&,
                          const RequestShowMessageBox&) = default;
+};
+
+// A message box's `signal` aborted: puts the box away, answering it with its
+// cancel button, if it still waits.
+struct RequestCloseMessageBox {
+  // The show_message_box's number, from 1.
+  int32_t box = 0;
+  // The window, numbered by the host from 1.
+  int32_t window = 0;
+
+  friend bool operator==(const RequestCloseMessageBox&,
+                         const RequestCloseMessageBox&) = default;
 };
 
 // webContents.send: a message to the page's ipcRenderer.
@@ -1665,6 +1720,7 @@ using Request = std::variant<
     RequestSetMenuBar,
     RequestPopupMenu,
     RequestShowMessageBox,
+    RequestCloseMessageBox,
     RequestIpcSend,
     RequestIpcPost,
     RequestPortPost,
@@ -1700,6 +1756,7 @@ using Request = std::variant<
     RequestClientCertificateAnswer>;
 
 // Each enum's value by its name on the wire.
+std::string_view NameOf(ReferrerPolicy value);
 std::string_view NameOf(WindowOpenAction value);
 std::string_view NameOf(EditCommand value);
 std::string_view NameOf(StopFindAction value);
@@ -1821,6 +1878,9 @@ inline constexpr std::string_view kTypeOf<RequestPopupMenu> =
 template <>
 inline constexpr std::string_view kTypeOf<RequestShowMessageBox> =
     "show_message_box";
+template <>
+inline constexpr std::string_view kTypeOf<RequestCloseMessageBox> =
+    "close_message_box";
 template <>
 inline constexpr std::string_view kTypeOf<RequestIpcSend> =
     "ipc_send";
