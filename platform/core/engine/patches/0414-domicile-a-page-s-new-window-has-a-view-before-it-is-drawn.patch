@@ -25,7 +25,7 @@ index 059565e..2b8aae5 100644
            return nullptr;
          }
        }
-+    } else if (!guest_site_instance) {
++    } else {
 +      // DOMICILE: a <webview>'s new window is a guest, and its page runs before
 +      // the shell draws it in a <webview>. Its view is the one an attach makes,
 +      // which AttachInnerWebContentsImpl() then keeps.
