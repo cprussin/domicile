@@ -34,6 +34,7 @@ use std::time::{Duration, Instant};
 use domicile_host::tray::{
     address, item, method, Landed, Pixmap, Properties, Reads, Registry, Status, TrayIcons,
 };
+use domicile_portal::value;
 use domicile_protocol::{TrayAction, TrayItem};
 use tracing::{debug, warn};
 use zbus::connection::Builder;
@@ -608,7 +609,7 @@ fn parse(mut properties: HashMap<String, OwnedVariant>) -> Properties {
     let mut pixmaps = |name: &str| {
         properties
             .remove(name)
-            .and_then(|value| Vec::<(i32, i32, Vec<u8>)>::try_from(value).ok())
+            .and_then(value::read::<Vec<(i32, i32, Vec<u8>)>>)
             .map(|pixmaps| {
                 pixmaps
                     .into_iter()
@@ -627,9 +628,7 @@ fn parse(mut properties: HashMap<String, OwnedVariant>) -> Properties {
     // used.
     let tooltip = properties
         .remove("ToolTip")
-        .and_then(|value| {
-            <(String, Vec<(i32, i32, Vec<u8>)>, String, String)>::try_from(value).ok()
-        })
+        .and_then(value::read::<(String, Vec<(i32, i32, Vec<u8>)>, String, String)>)
         .map(|(_, _, title, _)| title)
         .unwrap_or_default();
     Properties {
@@ -836,6 +835,19 @@ mod tests {
                 item_is_menu: true,
             }
         );
+    }
+
+    #[test]
+    fn an_icon_or_tooltip_with_too_few_parts_is_empty() {
+        let read = parse(answered(vec![
+            ("Id", Variant::from("sync")),
+            ("IconPixmap", Variant::from(vec![(1i32,)])),
+            ("ToolTip", Variant::from(("Syncing",))),
+        ]));
+
+        assert_eq!(read.id, "sync");
+        assert_eq!(read.icon_pixmaps, []);
+        assert_eq!(read.tooltip, "");
     }
 
     #[test]

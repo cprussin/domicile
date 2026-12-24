@@ -23,6 +23,7 @@ use zbus::object_server::ObjectServer;
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
 use domicile_portal::queue::{Call, Queue};
+use domicile_portal::value;
 
 /// A portal filter: its name and `(type, pattern)` pairs.
 type PortalFilter = (String, Vec<(u32, String)>);
@@ -149,11 +150,9 @@ impl Asked {
         let accept_label = text(take("accept_label"));
         let multiple = flag(take("multiple")).unwrap_or(false);
         let directory = flag(take("directory")).unwrap_or(false);
-        let mut portal_filters: Vec<PortalFilter> = take("filters")
-            .and_then(|value| Vec::try_from(value).ok())
-            .unwrap_or_default();
-        let current: Option<PortalFilter> =
-            take("current_filter").and_then(|value| PortalFilter::try_from(value).ok());
+        let mut portal_filters: Vec<PortalFilter> =
+            take("filters").and_then(value::read).unwrap_or_default();
+        let current: Option<PortalFilter> = take("current_filter").and_then(value::read);
         if let Some(current) = &current {
             if !portal_filters.contains(current) {
                 portal_filters.push(current.clone());
@@ -169,9 +168,7 @@ impl Asked {
         let current_filter = current
             .and_then(|current| filters.iter().position(|kept| *kept == current))
             .map(|index| index as u32);
-        let choices: Vec<PortalChoice> = take("choices")
-            .and_then(|value| Vec::try_from(value).ok())
-            .unwrap_or_default();
+        let choices: Vec<PortalChoice> = take("choices").and_then(value::read).unwrap_or_default();
         let files: Vec<Vec<u8>> = take("files")
             .and_then(|value| Vec::<Vec<u8>>::try_from(value).ok())
             .unwrap_or_default()
@@ -459,6 +456,19 @@ mod tests {
                 ],
             }
         );
+    }
+
+    #[test]
+    fn filters_and_choices_with_too_few_parts_are_left_out() {
+        let asked = opened(vec![
+            ("filters", Variant::from(vec![("All",)])),
+            ("current_filter", Variant::from(("All",))),
+            ("choices", Variant::from(vec![("encoding", "Encoding")])),
+        ]);
+
+        assert_eq!(asked.dialog.filters, []);
+        assert_eq!(asked.dialog.current_filter, None);
+        assert_eq!(asked.dialog.choices, []);
     }
 
     #[test]

@@ -263,6 +263,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - `domicile send-shell` commands that name a window, such as `kill --window <id>`, work while the overview is open.
 - The launcher finds an app you just installed the first time you open it.
 - An app's tray "Show" item always raises its window, and a headset's play button plays and pauses.
+- An app that describes its tray icon wrongly no longer stops the whole tray.
 - Settings keeps your changes on a desktop with no config file: the first one creates it. [Configure](CONFIGURE.md#the-settings-app)
 - Opening a file the launcher can't read, such as a mistyped path, says so instead of doing nothing.
 - Choosing a file from a folder of thousands no longer freezes the desktop.

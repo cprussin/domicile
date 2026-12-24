@@ -21,7 +21,7 @@ use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 use domicile_eis::barriers::{placed, Barrier, Zone};
 use domicile_eis::{self as eis, Capabilities, Captured, Eis};
 use domicile_portal::queue::{ask, Listed, Queue};
-use domicile_portal::{session, OBJECT_PATH};
+use domicile_portal::{session, value, OBJECT_PATH};
 
 /// The `org.freedesktop.impl.portal.InputCapture` version implemented.
 const INTERFACE_VERSION: u32 = 1;
@@ -444,7 +444,7 @@ fn activated(
 fn barrier(barrier: &HashMap<String, OwnedVariant>) -> Option<(u32, [i32; 4])> {
     let id = u32::try_from(barrier.get("barrier_id")?).ok()?;
     let (x1, y1, x2, y2) =
-        <(i32, i32, i32, i32)>::try_from(barrier.get("position")?.try_clone().ok()?).ok()?;
+        value::read::<(i32, i32, i32, i32)>(barrier.get("position")?.try_clone().ok()?)?;
     Some((id, [x1, y1, x2, y2]))
 }
 
@@ -567,6 +567,16 @@ mod tests {
                 devices: devices(3)
             }
         );
+    }
+
+    #[test]
+    fn a_barrier_with_too_few_coordinates_is_skipped() {
+        let sent = HashMap::from([
+            ("barrier_id".to_string(), OwnedVariant::from(1u32)),
+            ("position".to_string(), owned(Variant::from((0i32, 0i32)))),
+        ]);
+
+        assert_eq!(barrier(&sent), None);
     }
 
     #[test]

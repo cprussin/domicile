@@ -43,6 +43,7 @@ use domicile_host::portal_notifications::{
 };
 use domicile_host::tray::TrayIcons;
 use domicile_portal::reply::reply;
+use domicile_portal::value;
 use domicile_portal_notification::History;
 use domicile_protocol::Notification;
 use domicile_xdg::app_names::{app, application_dirs, App};
@@ -943,7 +944,7 @@ fn hints(mut sent: HashMap<String, OwnedVariant>) -> Hints {
     let urgency = first(&["urgency"]).and_then(|value| u8::try_from(value).ok());
     // `image-data` since 1.2, `image_data` in 1.1, `icon_data` before that.
     let image_data = first(&["image-data", "image_data", "icon_data"])
-        .and_then(|value| <(i32, i32, i32, bool, i32, i32, Vec<u8>)>::try_from(value).ok())
+        .and_then(value::read::<(i32, i32, i32, bool, i32, i32, Vec<u8>)>)
         .map(
             |(width, height, rowstride, has_alpha, bits_per_sample, channels, data)| Image {
                 width,
@@ -1951,6 +1952,13 @@ mod tests {
         }
         let read = hints(sent(vec![("image_path", Variant::from("firefox"))]));
         assert_eq!(read.image_path, Some("firefox".into()));
+    }
+
+    #[test]
+    fn a_picture_with_too_few_parts_is_absent() {
+        let read = hints(sent(vec![("image-data", Variant::from((1i32, 1i32)))]));
+
+        assert_eq!(read.image_data, None);
     }
 
     #[test]
