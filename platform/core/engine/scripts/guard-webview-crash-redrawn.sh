@@ -9,7 +9,7 @@
 #
 # Why: content starts a renderer for a page as it puts it in a <webview>, for
 # one that never navigated. For a crashed page that made an empty one: the
-# shell's crash card went, and the window was blank (patch 0410).
+# shell's crash card went, and the window was blank (patch 0411).
 #
 # The shell draws a browser window, crashes its page, draws it in a second
 # <webview>, and reloads it there. Asserted: the second <webview> says
@@ -118,7 +118,7 @@ case "$MEASURED" in
 "1 1 1 never "*) FAILURE="the shell never drew the page again" ;;
 "1 1 1 none "*)
   FAILURE="A CRASHED PAGE DRAWN AGAIN SAYS IT RUNS: content started an empty \
-one for it, so the window is blank with no crash card (patch 0410)"
+one for it, so the window is blank with no crash card (patch 0411)"
   ;;
 "1 1 1 crashed "*) FAILURE="the page did not load again on reload()" ;;
 *) FAILURE="the page says it went for another reason than its crash" ;;
