@@ -277,6 +277,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - If the desktop freezes for about 30 seconds, it restarts the part that froze by itself, instead of staying frozen.
 - After a crash with a mistake in your config, the desktop comes back on the last config that worked instead of not starting.
+- A config can list keyboard layouts to switch between and also set how held keys repeat, instead of being refused.
 - If the browser crashes and its restart fails too, the desktop starts the browser again instead of restarting itself and closing your apps.
 - After you pick a date or time on a page, typing goes to the page again.
 - In a page's time picker, the arrow keys, Home and End change the hour and minute, and Tab goes straight to the next column.

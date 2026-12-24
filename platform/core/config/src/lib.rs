@@ -171,6 +171,7 @@ impl KeyboardConfig {
         if *self
             != (KeyboardConfig {
                 keymaps: self.keymaps.clone(),
+                repeat: self.repeat,
                 ..KeyboardConfig::default()
             })
         {
