@@ -147,12 +147,10 @@ const ModalDialogComponent = ({
   onOpenChange,
   ...rootProps
 }: Props) => {
-  const region = useScreenRegion(screen);
-  const context = useContext(DialogPin);
-  // Pinned to its screen, it leaves the others to the user.
-  const pin = wide || region === undefined ? undefined : context;
-  const away = pin?.away === true;
-  const { popupFocused } = useFocusOnReturn(away);
+  const { away, back, modality, popupFocused, region } = useDialogPin(
+    screen,
+    wide,
+  );
   const openings = useOpenings(rootProps.open);
   const contextOrigin = useContext(DialogOrigin);
   const origin = ownOrigin ?? contextOrigin;
@@ -161,7 +159,7 @@ const ModalDialogComponent = ({
   return (
     <BaseDialog.Root
       {...rootProps}
-      {...(pin !== undefined && { modal: away ? false : "trap-focus" })}
+      {...modality}
       onOpenChange={(open, details) => {
         // Escape and focus on another screen are not for this dialog.
         if (away && !open && !ANSWERS.has(details.reason)) {
@@ -183,7 +181,7 @@ const ModalDialogComponent = ({
           className={backdropStyles({ surface })}
           data-backdrop=""
           data-surface={surface}
-          onPointerDown={pin?.back}
+          onPointerDown={back}
           style={wide ? undefined : region}
         />
         {/*
@@ -205,7 +203,7 @@ const ModalDialogComponent = ({
               initialFocus={initialFocus}
               onFocus={popupFocused}
               onKeyDown={moveFooterFocus}
-              onPointerDown={pin?.back}
+              onPointerDown={back}
               ref={attachPopup}
             >
               {title !== undefined && titleHidden && (
@@ -256,6 +254,34 @@ const ModalDialogComponent = ({
       </BaseDialog.Portal>
     </BaseDialog.Root>
   );
+};
+
+/**
+ * How a dialog on `screen` follows the {@link PinnedDialog} around it. For a
+ * dialog that is not a {@link ModalDialog}, which does this itself.
+ */
+export const useDialogPin = (screen: string | undefined, wide = false) => {
+  const region = useScreenRegion(screen);
+  const context = useContext(DialogPin);
+  // Pinned to its screen, it leaves the others to the user.
+  const pin = wide || region === undefined ? undefined : context;
+  const away = pin?.away === true;
+  const { popupFocused } = useFocusOnReturn(away);
+  return {
+    /** Whether the user is working on another screen. */
+    away,
+    /** Brings the user back, for a press on the dialog. */
+    back: pin?.back,
+    /** For base-ui's `Dialog.Root`. */
+    modality:
+      pin === undefined
+        ? {}
+        : { modal: away ? (false as const) : ("trap-focus" as const) },
+    /** The popup's `onFocus`. */
+    popupFocused,
+    /** Where `screen` is on the page. */
+    region,
+  };
 };
 
 /** The ways to close a dialog that are the user's answer to it. */

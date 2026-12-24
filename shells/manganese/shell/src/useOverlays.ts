@@ -144,10 +144,12 @@ export const useOverlays = ({ act, displays, focused, pressed }: Options) => {
       over = { screen: screenAt(event), target: event.target };
     };
     const pressedOn = (event: PointerEvent) => {
-      // A dialog's own menu can reach over another screen.
+      // A dialog's own menu can reach over another screen, and its picker of an
+      // area covers them all.
       if (
         !(event.target instanceof Element) ||
-        event.target.closest("[data-base-ui-portal]") === null
+        event.target.closest("[data-base-ui-portal], [data-covers-desk]") ===
+          null
       ) {
         goTo(screenAt(event));
       }

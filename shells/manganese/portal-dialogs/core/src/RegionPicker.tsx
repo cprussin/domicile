@@ -179,6 +179,9 @@ export const RegionPicker = ({
       aria-description="Or press Enter to select the middle of the screen. Arrow keys move the area, with Ctrl they size it, and with Shift they go further. Enter takes it."
       aria-label="Drag to select an area"
       className={deskStyles}
+      // A press on any screen is on the picker, so it goes to no other screen;
+      // see the shell's `useOverlays`.
+      data-covers-desk=""
       data-leaving={open ? undefined : ""}
       data-selected={selected === undefined ? undefined : ""}
       inert={!open}

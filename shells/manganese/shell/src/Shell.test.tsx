@@ -880,6 +880,18 @@ const CAMERA = PortalRequest.Access(
   },
 );
 
+/** An application asking to share an area of the screen. */
+const ANY_AREA = PortalRequest.ScreenCast(
+  { appId: "org.example.App", id: 1, parentAppId: undefined },
+  {
+    browserWindows: false,
+    desk: undefined,
+    multiple: false,
+    region: true,
+    sources: [],
+  },
+);
+
 /** The compositor reports the clipboard history, newest first. */
 const copied = (
   entries: readonly {
@@ -5241,6 +5253,24 @@ describe("an overlay on one of two monitors", () => {
         ([call]) => call === "windows.focus" || call === "windows.focusShell",
       ),
     ).toEqual(["windows.focusShell"]);
+  });
+
+  it("keeps the keyboard while an area to share is dragged on the other monitor", async () => {
+    await renderTwo();
+    domicile.requests(ANY_AREA);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Select on screen" }),
+    );
+    const desk = screen.getByRole("application", {
+      name: "Drag to select an area",
+    });
+    domicile.calls.length = 0;
+
+    fireEvent.pointerDown(desk, { button: 0, clientX: 2200, clientY: 500 });
+    fireEvent.pointerMove(desk, { clientX: 2400, clientY: 700 });
+    fireEvent.pointerUp(desk, { clientX: 2400, clientY: 700 });
+
+    expect(focusedApps()).toEqual([]);
   });
 });
 

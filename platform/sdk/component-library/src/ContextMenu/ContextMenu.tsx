@@ -5,9 +5,10 @@ import { CaretRightIcon } from "@phosphor-icons/react/dist/ssr/CaretRight";
 import { CheckIcon } from "@phosphor-icons/react/dist/ssr/Check";
 import { DotIcon } from "@phosphor-icons/react/dist/ssr/Dot";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
-import { useMemo, useRef } from "react";
+import { useContext, useMemo, useRef } from "react";
 import { css } from "../../styled-system/css";
 import type { ExtendProps } from "../extend-props";
+import { PopoverReturnsFocus } from "../Popover/Popover";
 import { usePopupBoundary } from "../PopupBoundary/PopupBoundary";
 import { useClosedWithScene } from "../PopupScene/PopupScene";
 import { popupStyles, positionerStyles } from "./menu-popup";
@@ -58,6 +59,7 @@ const ContextMenuComponent = ({ at, children, label, ...rootProps }: Props) => {
   const ownActions = useRef<BaseContextMenu.Root.Actions | null>(null);
   const actions = rootProps.actionsRef ?? ownActions;
   const heard = useClosedWithScene(actions, rootProps);
+  const returnsFocus = useContext(PopoverReturnsFocus);
   return (
     // The context menu's root, not `Menu.Root`: a `Menu.Root` with no trigger
     // closes when one of its submenus opens.
@@ -78,6 +80,7 @@ const ContextMenuComponent = ({ at, children, label, ...rootProps }: Props) => {
           <BaseMenu.Popup
             aria-label={label}
             className={popupStyles}
+            finalFocus={returnsFocus}
             onKeyDown={chooseByMnemonic}
             onMouseUp={(event) => {
               chooseByRelease(event, at);
