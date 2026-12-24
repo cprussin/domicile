@@ -4,7 +4,7 @@ import { None, Ok, Some } from "@cprussin/option-result";
 import type { ShellWindow as Window } from "@domicile-desktop/manganese-window-management/window";
 import { ShellWindow } from "@domicile-desktop/manganese-window-management/window";
 import type { ExtensionCommands } from "@domicile-desktop/sdk/extension";
-import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
+import { FakeDesktop, fakeWindow } from "@domicile-desktop/sdk/fake-desktop";
 import type { FilledLogin, LoginForm } from "@domicile-desktop/sdk/login-form";
 import {
   fakeDesktop,
@@ -70,6 +70,7 @@ const desk = ({
     said.push(String(options.title));
   });
   return {
+    fake,
     filled,
     press: async () => {
       await act(async () => {
@@ -109,6 +110,27 @@ describe(useLogins, () => {
     });
 
     expect(result.current.asking?.stage).toBe(AskStage.Panel);
+  });
+
+  it("names a sandboxed app by the id its sandbox gives it", async () => {
+    const { fake, press, result } = desk({ active: GEARY });
+    fake.set({
+      windows: {
+        list: [
+          fakeWindow("7", {
+            sandboxAppId: "com.example.Game",
+            sandboxed: true,
+          }),
+        ],
+      },
+    });
+
+    await press();
+
+    expect(result.current.asking).toMatchObject({
+      app: { name: "Game" },
+      login: { url: "https://com-example-game.domicile-app/" },
+    });
   });
 
   it("asks in the panel at once with any other, or none it knows", async () => {

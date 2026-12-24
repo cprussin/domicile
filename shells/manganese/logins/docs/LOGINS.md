@@ -41,5 +41,8 @@ login. For users:
 - A login goes only to the site it was asked for: the page is looked at again
   before it is filled, and nothing is filled once another site shows.
 - An app with no app id gets no login, since any app could share its address.
+- A sandboxed app goes by the id its sandbox gives it, and gets no login without
+  one. Any other app names itself.
+- A form with no address, in an Electron page that a site served, gets no login.
 - It is called off when another window takes the keyboard or the desktop locks.
 - The panel is marked `data-domicile-private`, and nothing typed is logged.
