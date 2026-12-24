@@ -72,8 +72,16 @@ pub trait Compositor {
     fn inject_into_the_engine(&mut self, input: DeskInput);
 }
 
-/// Send `emulated` where the compositor takes emulated input.
+/// Send `emulated` where the compositor takes emulated input. One with a
+/// number that is not finite is dropped: no pointer comes back from there.
 fn send(input: &mut Input, emulated: Emulated, compositor: &mut impl Compositor) {
+    if !emulated.is_finite() {
+        warn!(
+            ?emulated,
+            "an application sent input that is not on any desk"
+        );
+        return;
+    }
     let desk = compositor.desk();
     if compositor.engine_takes_input() {
         for event in input.for_the_engine(emulated, &desk) {

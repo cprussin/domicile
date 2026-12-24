@@ -86,6 +86,24 @@ pub enum Emulated {
     },
 }
 
+impl Emulated {
+    /// Whether every number in it is one, and not infinite.
+    pub fn is_finite(&self) -> bool {
+        match *self {
+            Emulated::Motion { dx, dy } | Emulated::Scroll { dx, dy } => {
+                dx.is_finite() && dy.is_finite()
+            }
+            Emulated::MotionAbsolute { x, y }
+            | Emulated::TouchDown { x, y, .. }
+            | Emulated::TouchMotion { x, y, .. } => x.is_finite() && y.is_finite(),
+            Emulated::Button { .. }
+            | Emulated::ScrollDiscrete { .. }
+            | Emulated::Key { .. }
+            | Emulated::TouchUp { .. } => true,
+        }
+    }
+}
+
 /// One event for the engine, as `domicile_input_inject` takes it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum DeskInput {

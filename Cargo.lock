@@ -745,10 +745,12 @@ name = "domicile-eis"
 version = "0.0.0"
 dependencies = [
  "calloop",
+ "domicile-eis",
  "domicile-protocol",
  "domicile-scene",
  "libc",
  "reis",
+ "test-noise",
  "tracing",
 ]
 

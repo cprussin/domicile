@@ -113,7 +113,10 @@ fn on_an_edge(
         false if at == bottom => (Edge::Bottom, (zone.x, right), at),
         _ => return None,
     };
-    let within = from >= span.0 && to < span.1;
+    // First, as the line may be longer than any display.
+    if from < span.0 || to >= span.1 {
+        return None;
+    }
     let outer = (from..=to).all(|along| {
         let (x, y) = if vertical {
             (beyond, along)
@@ -122,7 +125,7 @@ fn on_an_edge(
         };
         !zones.iter().any(|other| holds(other, x, y))
     });
-    (within && outer).then_some(Barrier {
+    outer.then_some(Barrier {
         id,
         edge,
         at,
@@ -184,11 +187,13 @@ mod tests {
                 (3, [0, 0, 10, 10]),
                 (4, [0, 0, 0, 2000]),
                 (5, [3839, 0, 3839, 1079]),
+                // Every place on it is one to check, so it takes minutes.
+                (6, [0, i32::MIN, 0, i32::MAX]),
             ],
         );
 
         assert!(placed.is_empty());
-        assert_eq!(failed, [1, 2, 3, 4, 5]);
+        assert_eq!(failed, [1, 2, 3, 4, 5, 6]);
     }
 
     #[test]
