@@ -7,7 +7,8 @@ use std::thread;
 use serde_json::{json, Value};
 
 use domicile_assistant::desk::{Desk, Kind, Works};
-use domicile_mcp::{serve_following, Grant, Ran, ThisDesktop, LET_GO_AFTER};
+use domicile_assistant::Failure;
+use domicile_mcp::{serve_following, Grant, NotLetIn, Ran, ThisDesktop, LET_GO_AFTER};
 use domicile_protocol::AgentReach;
 
 #[test]
@@ -84,4 +85,43 @@ fn it_lists_the_tools_calls_them_and_answers_what_the_desk_asks() {
     }
     drop(desk);
     served.join().unwrap().unwrap();
+}
+
+#[test]
+fn an_assistant_the_user_stopped_or_kept_out_ends_its_work() {
+    for let_in in [true, false] {
+        let (from_desk, to_client) = pipe().unwrap();
+        let (from_client, to_desk) = pipe().unwrap();
+        let served = thread::spawn(move || {
+            serve_following(
+                BufReader::new(from_client),
+                to_client,
+                |_: &[String]| unreachable!(),
+                |_: &str| match let_in {
+                    true => Ok(Grant {
+                        session: 7,
+                        reach: Box::new(|| AgentReach::Desk),
+                        stopped: Box::new(|| true),
+                        locked: Box::new(|| Ok(false)),
+                        gone: Box::new(|| false),
+                        did: Box::new(|_| {}),
+                    }),
+                    false => Err(NotLetIn::Refused("no".into())),
+                },
+                ThisDesktop,
+                LET_GO_AFTER,
+                true,
+            )
+        });
+        let mut desk = Desk::greet(BufReader::new(from_desk), to_desk).unwrap();
+        for (tool, arguments) in [
+            ("list_windows", json!({})),
+            ("batch", json!({"steps": [{"tool": "list_windows"}]})),
+        ] {
+            let ended = desk.call(tool, &arguments, &mut |_| true);
+            assert!(matches!(ended, Err(Failure::Desk(_))), "{let_in} {tool}");
+        }
+        drop(desk);
+        served.join().unwrap().unwrap();
+    }
 }

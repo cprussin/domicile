@@ -439,7 +439,7 @@ fn a_step_is_judged_by_a_small_model_from_the_same_place() {
         "end_turn",
     );
     openai.answers(200, allow);
-    let judged = |model| watchdog::allows(&models, model, &["Hi".into()], &[], "Run “ls”");
+    let judged = |model| watchdog::allows(&models, model, &["Hi".into()], &[], "Run “ls”", &[]);
     assert!(judged(Some("claude-opus-5-6")));
     openai.thinks(&[says("ASK")]);
     assert!(!judged(Some("a/b")));

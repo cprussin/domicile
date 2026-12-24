@@ -210,6 +210,10 @@ impl<R: BufRead, W: Write> Works for Desk<R, W> {
     ) -> Result<Outcome, Failure> {
         let params = json!({"name": tool, "arguments": arguments});
         let result = self.request("tools/call", &params, allows)?;
+        if result["_meta"]["com.domicile-desktop/kept-out"] == true {
+            // The turn ends there, or the model could go on asking them.
+            return Err(Failure::Desk("You kept it off your desktop".into()));
+        }
         Ok(Outcome {
             content: result["content"].as_array().cloned().unwrap_or_default(),
             failed: result["isError"] == true,

@@ -3187,6 +3187,8 @@ fn an_agent_the_user_stopped_is_refused() {
     });
     let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
     assert!(text.contains("stopped"), "{text}");
+    let meta = &replies[0]["result"]["_meta"];
+    assert_eq!(meta["com.domicile-desktop/kept-out"], true);
 }
 
 #[test]

@@ -381,6 +381,14 @@ fn the_desktops_own_switches_and_buttons_ask() {
     assert_eq!(
         asked(
             &desk,
+            "browser_drag",
+            json!({"window": "w1", "from": [1, 210], "to": [90, 210]})
+        ),
+        unread("Drag something in Settings")
+    );
+    assert_eq!(
+        asked(
+            &desk,
             "browser_type",
             json!({"window": "w1", "ref": "5", "text": "me"})
         ),
@@ -395,6 +403,54 @@ fn the_desktops_own_switches_and_buttons_ask() {
         asked(&page, "browser_click", json!({"window": "w1", "ref": "2"})),
         None
     );
+}
+
+#[test]
+fn keys_that_change_the_desktops_own_switches_ask() {
+    let nodes = [
+        (1, "RootWebArea", "Settings", 0),
+        (2, "switch", "Let it run programs", 1),
+        (3, "radio", "Full control", 1),
+        (4, "option", "report.pdf", 1),
+        (5, "tab", "Privacy", 1),
+    ];
+    let desktop = |focused| Desk {
+        url: "domicile://app-3f34b27d8967e876d882c16c62df92be/#assistant",
+        title: "Settings",
+        focused,
+        ..Desk::page(&nodes)
+    };
+    let press = |desk: &Desk, tool: &str, key: &str| {
+        asked(
+            desk,
+            tool,
+            json!({"window": "w1", "key": key, "chord": key}),
+        )
+    };
+    for tool in ["browser_key", "key"] {
+        assert_eq!(
+            press(&desktop(2), tool, "Space"),
+            unread("Press Space on “Let it run programs” in Settings")
+        );
+        assert_eq!(
+            press(&desktop(3), tool, "ArrowDown"),
+            unread("Press ArrowDown on “Full control” in Settings")
+        );
+        assert_eq!(
+            press(&desktop(4), tool, "Enter"),
+            unread("Press Enter on “report.pdf” in Settings")
+        );
+        // Moving through a list or a page's tabs changes nothing.
+        assert_eq!(press(&desktop(4), tool, "ArrowDown"), None);
+        assert_eq!(press(&desktop(5), tool, "Tab"), None);
+        // A page's own switch changes only that page.
+        let page = Desk {
+            focused: 2,
+            ..Desk::page(&nodes)
+        };
+        assert_eq!(press(&page, tool, "Space"), None);
+        assert_eq!(press(&page, tool, "ArrowDown"), None);
+    }
 }
 
 #[test]
@@ -589,10 +645,107 @@ fn a_native_apps_elements_ask_as_a_pages_do() {
         ),
         None
     );
+    // Where the text is an app's to read, its shortcuts are its own.
     assert_eq!(
-        asked(&mail(), "key", json!({"window": "n1", "chord": "ctrl+a"})),
+        asked(&desk, "key", json!({"window": "n1", "chord": "ctrl+b"})),
         None
     );
+}
+
+#[test]
+fn a_key_that_stands_for_enter_asks_as_it_does() {
+    // A terminal runs its line for each of these.
+    for chord in ["ctrl+j", "Control+m", "ctrl+o", "alt+x"] {
+        let press = asked(&mail(), "key", json!({"window": "n1", "chord": chord}));
+        let (what, kind) = press.expect(chord);
+        assert!(what.starts_with("Press "), "{what}");
+        assert_eq!(kind, "unread");
+    }
+    assert_eq!(
+        asked(&mail(), "key", json!({"window": "n1", "chord": "Tab"})),
+        None
+    );
+    assert_eq!(
+        asked(&mail(), "key", json!({"window": "n1", "chord": "l"})),
+        None
+    );
+}
+
+#[test]
+fn deleting_what_is_selected_asks() {
+    let files = Desk {
+        native:
+            "- frame \"Files\" [ref=:1.7/a/1]\n  - table cell \"tax.pdf\" [ref=:1.7/a/2] focused\n",
+        ..mail()
+    };
+    for (desk, chord) in [(&files, "Delete"), (&files, "shift+Delete")] {
+        let (_, kind) = asked(desk, "key", json!({"window": "n1", "chord": chord})).unwrap();
+        assert_eq!(kind, "known");
+    }
+    let press = |focused: u64| {
+        asked(
+            &Desk { focused, ..mail() },
+            "browser_key",
+            json!({"window": "w1", "key": "Delete"}),
+        )
+    };
+    assert_eq!(press(5), known("Press Delete on mail.example"));
+    // In a text it deletes a letter.
+    assert_eq!(press(6), None);
+}
+
+#[test]
+fn a_page_s_own_shortcuts_ask() {
+    let press = |focused: u64, key: Value| asked(&Desk { focused, ..mail() }, "browser_key", key);
+    // Mail sites delete with it.
+    let hash = json!({"window": "w1", "key": "3", "modifiers": ["shift"]});
+    assert_eq!(
+        press(0, hash.clone()),
+        unread("Press Shift+3 on mail.example")
+    );
+    assert_eq!(press(6, hash), None);
+    assert_eq!(press(0, json!({"window": "w1", "key": "ArrowDown"})), None);
+}
+
+#[test]
+fn giving_a_page_what_was_copied_asks() {
+    let desk = Desk {
+        focused: 6,
+        ..mail()
+    };
+    for (tool, press) in [
+        (
+            "browser_key",
+            json!({"window": "w1", "key": "v", "modifiers": ["ctrl"]}),
+        ),
+        ("key", json!({"window": "w1", "chord": "shift+Insert"})),
+    ] {
+        let (what, kind) = asked(&desk, tool, press).unwrap();
+        assert!(what.ends_with("which gives it what was copied"), "{what}");
+        assert_eq!(kind, "unread");
+    }
+    // Dropping it there does the same.
+    assert_eq!(
+        asked(&mail(), "drag", json!({"from": [1, 1], "to": [900, 1]})),
+        unread("Drag something from one point of the screen to another")
+    );
+}
+
+#[test]
+fn a_shell_command_asks_however_it_is_put() {
+    let send = |words: &[&str]| asked(&mail(), "send_shell", json!({ "words": words }));
+    for words in [
+        &["--window", "n1", "exec", "reboot"][..],
+        &["exec reboot"],
+        &["mic", "mute"],
+        &["search-clipboard"],
+    ] {
+        let (_, kind) = send(words).expect("it asks");
+        assert_eq!(kind, "unread");
+    }
+    for words in [&["move", "--window", "n1", "left"][..], &["get-tree"]] {
+        assert_eq!(send(words), None);
+    }
 }
 
 #[test]

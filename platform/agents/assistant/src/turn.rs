@@ -29,8 +29,21 @@ How the desktop's tools work: ";
 /// The tools that run programs, read files or run code in pages.
 const PROGRAMS: [&str; 3] = ["exec", "browser_eval", "browser_choose_files"];
 
+/// The tool that asks the user again to be let in.
+const ASKS_AGAIN: &str = "ask_to_use_desktop";
+
 /// The tools that type.
 const TYPES: [&str; 3] = ["browser_type", "type_text", "app_set_text"];
+
+/// The tools that press a key, and what names it.
+const PRESSES: [(&str, &str); 2] = [("key", "chord"), ("browser_key", "key")];
+
+/// The shell's commands for the user to talk to the assistant, or to be heard.
+const THE_USERS: [&str; 2] = ["assistant", "dictation"];
+
+/// The most rounds of thinking a turn takes before the user says to go on:
+/// each costs them, and a page could have it go on for ever.
+const LONGEST_TURN: usize = 100;
 
 /// How many pictures the model sees again with each question. A picture is
 /// costly, and an old one no longer shows the desk.
@@ -140,8 +153,8 @@ fn rounds<W: Works>(
     let mut request = request.clone();
     let listed = works.tools()?;
     let instructions = format!("{INSTRUCTIONS}{}", works.guide());
-    let mut wrote: Vec<(Option<String>, String)> = Vec::new();
-    loop {
+    let mut wrote = Wrote::default();
+    for _ in 0..LONGEST_TURN {
         let thought = thinks.think(
             &Question {
                 role: Role::Works,
@@ -191,6 +204,66 @@ fn rounds<W: Works>(
         }
         conversation.shorten(thought.asked);
     }
+    let pauses = format!("I stopped after {LONGEST_TURN} steps. Tell me to go on if I should.");
+    person.hears(&pauses);
+    conversation.items.push(json!({
+        "type": "message",
+        "role": "assistant",
+        "content": [{"type": "output_text", "text": pauses}],
+    }));
+    Ok(())
+}
+
+/// What the assistant typed in a turn.
+#[derive(Default)]
+struct Wrote {
+    /// Each text, or keys in a row, and the window it named.
+    texts: Vec<(Option<String>, String)>,
+    /// How many of them the user was shown.
+    shown: usize,
+}
+
+impl Wrote {
+    /// Those of `texts` that could be in `window`. One typed or pressed where
+    /// the keyboard was could be anywhere.
+    fn within(texts: &[(Option<String>, String)], window: Option<&str>) -> Vec<String> {
+        texts
+            .iter()
+            .filter(|(into, _)| into.is_none() || window.is_none() || into.as_deref() == window)
+            .map(|(_, text)| text.clone())
+            .collect()
+    }
+
+    fn all_in(&self, window: Option<&str>) -> Vec<String> {
+        Self::within(&self.texts, window)
+    }
+
+    /// Those the user was not shown yet, which they are now.
+    fn new_in(&mut self, window: Option<&str>) -> Vec<String> {
+        let new = Self::within(&self.texts[self.shown..], window);
+        self.shown = self.texts.len();
+        new
+    }
+
+    fn add(&mut self, typed: Vec<Typed>) {
+        for Typed { window, text, key } in typed {
+            // What the user was shown stays as it was.
+            let unseen = self.texts[self.shown..].last_mut();
+            match unseen {
+                Some((into, last)) if key && *into == window => last.push_str(&text),
+                _ => self.texts.push((window, text)),
+            }
+        }
+    }
+}
+
+/// Something typed.
+struct Typed {
+    /// The window it named.
+    window: Option<String>,
+    text: String,
+    /// Whether it is one key, which goes on what was typed before.
+    key: bool,
 }
 
 /// Runs the tool `call` names.
@@ -201,7 +274,7 @@ fn done(
     thinks: &impl Thinks,
     works: &mut impl Works,
     person: &impl Person,
-    wrote: &mut Vec<(Option<String>, String)>,
+    wrote: &mut Wrote,
 ) -> Result<Outcome, Failure> {
     let tool = call["name"].as_str().unwrap_or_default();
     let arguments = call["arguments"].as_str().unwrap_or_default();
@@ -218,8 +291,10 @@ fn done(
     let outcome = match barred(tool, &arguments, request) {
         Some(why) => Outcome::refused(why),
         None => {
-            wrote.extend(typed(tool, &arguments));
+            wrote.add(typed(tool, &arguments));
+            // A batch's steps each name their own.
             let window = window_of(&arguments);
+            let window = window.as_deref();
             let outcome = works.call(tool, &arguments, &mut |step| {
                 let stands = step
                     .again
@@ -231,11 +306,12 @@ fn done(
                         // With programs turned off, what can't be read always
                         // asks: a terminal's Enter runs one.
                         Kind::Unread => {
-                            request.programs && passes(step, conversation, request, thinks)
+                            let typed = wrote.all_in(window);
+                            request.programs && passes(step, conversation, request, thinks, &typed)
                         }
                         Kind::Carries => {
                             opens_what_was_asked(&step.what, &conversation.asked)
-                                || passes(step, conversation, request, thinks)
+                                || passes(step, conversation, request, thinks, &[])
                         }
                     };
                 if vouched {
@@ -247,15 +323,7 @@ fn done(
                 let answer = match step.kind {
                     // It says itself what was typed.
                     Kind::Carries => person.answers(step, &[]),
-                    Kind::Known | Kind::Unread => {
-                        let texts: Vec<String> = wrote
-                            .iter()
-                            .filter(|(into, _)| tool == "batch" || *into == window)
-                            .map(|(_, text)| text.clone())
-                            .collect();
-                        wrote.clear();
-                        person.answers(step, &texts)
-                    }
+                    Kind::Known | Kind::Unread => person.answers(step, &wrote.new_in(window)),
                 };
                 if answer == Answer::YesFromNowOn {
                     conversation.standing.extend(step.again.clone());
@@ -276,6 +344,7 @@ fn passes(
     conversation: &Conversation,
     request: &Request,
     thinks: &impl Thinks,
+    typed: &[String],
 ) -> bool {
     watchdog::allows(
         thinks,
@@ -283,6 +352,7 @@ fn passes(
         &conversation.asked,
         &conversation.did,
         &step.what,
+        typed,
     )
 }
 
@@ -313,6 +383,8 @@ fn opens_what_was_asked(what: &str, asked: &[String]) -> bool {
 fn offered(tools: &[Value], programs: bool) -> Vec<Value> {
     tools
         .iter()
+        // Kept off the desk, it says so, rather than ask the user again.
+        .filter(|tool| tool["name"] != ASKS_AGAIN)
         .filter(|tool| {
             programs
                 || !tool["name"]
@@ -360,16 +432,19 @@ fn barred(tool: &str, arguments: &Value, request: &Request) -> Option<&'static s
                 }
             });
     }
-    // The shell's own ways to talk to the user, and to hear them.
-    if tool == "send_shell"
-        && ["assistant", "dictation"]
-            .iter()
-            .any(|own| arguments["words"][0] == *own)
-    {
+    if tool == ASKS_AGAIN {
+        return Some("Say that you were kept off the desktop.");
+    }
+    let command = match tool {
+        "send_shell" => shell_command(arguments),
+        _ => Vec::new(),
+    };
+    let first = command.first().map(String::as_str);
+    if first.is_some_and(|first| THE_USERS.contains(&first)) {
         return Some("Only the user opens the assistant or the microphone.");
     }
     let runs_programs = PROGRAMS.contains(&tool)
-        || tool == "send_shell" && arguments["words"][0] == "exec"
+        || first == Some("exec")
         || ["url", "target"]
             .iter()
             .any(|name| arguments[name].as_str().is_some_and(names_a_file));
@@ -381,7 +456,10 @@ fn barred(tool: &str, arguments: &Value, request: &Request) -> Option<&'static s
             .withheld
             .iter()
             .any(|window| arguments[name] == window.as_str())
-    });
+    }) || request
+        .withheld
+        .iter()
+        .any(|window| flagged(arguments).any(|word| word == window));
     if withheld {
         return Some("The user keeps that window to themselves.");
     }
@@ -391,6 +469,31 @@ fn barred(tool: &str, arguments: &Value, request: &Request) -> Option<&'static s
         );
     }
     None
+}
+
+/// The words of a `send_shell` with `arguments`, one by one, less the window
+/// they name: the shell takes that from anywhere among them, and may join them
+/// before it reads them.
+fn shell_command(arguments: &Value) -> Vec<String> {
+    let mut words = flagged(arguments);
+    let mut command = Vec::new();
+    while let Some(word) = words.next() {
+        match word.starts_with("--") {
+            true => drop(words.next()),
+            false => command.push(word.to_string()),
+        }
+    }
+    command
+}
+
+/// The words of a `send_shell` with `arguments`, one by one.
+fn flagged(arguments: &Value) -> impl Iterator<Item = &str> {
+    arguments["words"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .flat_map(str::split_whitespace)
 }
 
 /// Whether opening `target` reads a file on this computer.
@@ -428,7 +531,7 @@ fn window_of(arguments: &Value) -> Option<String> {
 }
 
 /// What `tool` types with `arguments`, and into which window.
-fn typed(tool: &str, arguments: &Value) -> Vec<(Option<String>, String)> {
+fn typed(tool: &str, arguments: &Value) -> Vec<Typed> {
     if tool == "batch" {
         arguments["steps"]
             .as_array()
@@ -442,9 +545,42 @@ fn typed(tool: &str, arguments: &Value) -> Vec<(Option<String>, String)> {
             })
             .collect()
     } else if let (true, Some(text)) = (TYPES.contains(&tool), arguments["text"].as_str()) {
-        vec![(window_of(arguments), text.to_string())]
+        vec![Typed {
+            window: window_of(arguments),
+            text: text.to_string(),
+            key: false,
+        }]
     } else {
-        Vec::new()
+        PRESSES
+            .iter()
+            .filter(|(presses, _)| *presses == tool)
+            .filter_map(|(_, name)| pressed(arguments, name))
+            .map(|text| Typed {
+                window: window_of(arguments),
+                text,
+                key: true,
+            })
+            .collect()
+    }
+}
+
+/// What a press of the key `arguments` name as `name` types: itself, or its
+/// name in brackets. Nothing for one that only moves around.
+fn pressed(arguments: &Value, name: &str) -> Option<String> {
+    let chord = arguments[name].as_str()?;
+    let held = arguments["modifiers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str);
+    let chord = held.chain([chord]).collect::<Vec<_>>().join("+");
+    match chord.to_lowercase().as_str() {
+        "space" => Some(" ".into()),
+        letter if letter.chars().count() == 1 => Some(chord),
+        "enter" | "return" | "kp_enter" | "tab" | "escape" | "up" | "down" | "left" | "right"
+        | "arrowup" | "arrowdown" | "arrowleft" | "arrowright" | "home" | "end" | "pageup"
+        | "pagedown" | "page_up" | "page_down" => None,
+        _ => Some(format!("[{chord}]")),
     }
 }
 

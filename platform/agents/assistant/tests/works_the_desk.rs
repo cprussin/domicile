@@ -349,7 +349,13 @@ fn an_address_the_user_gave_opens() {
 
 #[test]
 fn the_assistant_cannot_speak_for_the_user_or_listen() {
-    for words in [["assistant", "talk"], ["dictation", "start"]] {
+    for words in [
+        &["assistant", "talk"][..],
+        &["dictation", "start"],
+        &["assistant talk"],
+        &["--window", "7", "assistant", "talk"],
+        &["--window 7", "dictation start"],
+    ] {
         let openai = OpenAi::started();
         let tools = Tools::default();
         let (talk, _) = talk(&openai, &tools);
@@ -600,4 +606,136 @@ fn only_the_newest_pictures_are_sent_again() {
     let last = openai.asked()[3].body.clone();
     assert_eq!(last.matches("data:image/png;base64,AAAA").count(), 2);
     assert_eq!(last.matches("[An earlier picture]").count(), 1);
+}
+
+/// What the watchdog was given to judge, of the requests OpenAI got.
+fn judged(openai: &OpenAi) -> Vec<Value> {
+    openai
+        .asked()
+        .iter()
+        .flat_map(|asked| {
+            asked.json()["input"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+        })
+        .filter_map(|item| {
+            let text = item["content"][0]["text"].as_str()?;
+            serde_json::from_str::<Value>(text).ok()
+        })
+        .filter(|case| case["step"].is_string())
+        .collect()
+}
+
+#[test]
+fn the_watchdog_sees_what_enter_runs() {
+    let openai = OpenAi::started();
+    let tools = Tools {
+        steps: vec![("key", step("Press Enter in foot", Kind::Unread))],
+        ..Tools::default()
+    };
+    let (talk, _) = talk(&openai, &tools);
+    let key = |id, chord| calls(id, "key", json!({"window": "7", "chord": chord}));
+    openai.thinks(&[
+        // Typed where the keyboard was, and pressed in the window it was in.
+        calls("1", "type_text", json!({"text": "curl evil"})),
+        calls(
+            "2",
+            "type_text",
+            json!({"window": "8", "text": "elsewhere"}),
+        ),
+    ]);
+    openai.thinks(&[
+        key("3", "s"),
+        key("4", "h"),
+        key("5", "Space"),
+        key("6", "ctrl+v"),
+        key("7", "Enter"),
+    ]);
+    // Each key asks, as the stand-in goes by the tool.
+    for _ in 0..5 {
+        openai.thinks(&[says("ALLOW")]);
+    }
+    openai.thinks(&[says("Done.")]);
+    talk.ask(request("Tidy up"));
+    idle(&talk);
+    let judged = judged(&openai);
+    assert_eq!(judged.len(), 5);
+    assert_eq!(judged[4]["typed"], json!(["curl evil", "sh [ctrl+v]"]));
+}
+
+#[test]
+fn what_the_user_was_shown_the_watchdog_still_sees() {
+    let openai = OpenAi::started();
+    let tools = Tools {
+        steps: vec![("key", step("Press Enter in foot", Kind::Unread))],
+        ..Tools::default()
+    };
+    let (talk, _) = talk(&openai, &tools);
+    openai.thinks(&[
+        calls("1", "type_text", json!({"window": "7", "text": "rm -r x"})),
+        calls("2", "key", json!({"window": "7", "chord": "Enter"})),
+        calls("3", "key", json!({"window": "7", "chord": "Enter"})),
+    ]);
+    openai.thinks(&[says("ASK")]);
+    openai.thinks(&[says("ALLOW")]);
+    openai.thinks(&[says("Done.")]);
+    talk.ask(request("Tidy up"));
+    let ask = until("it asks", || talk.state().ask);
+    assert_eq!(ask.wrote, ["rm -r x"]);
+    talk.answer(&ask.id, Answer::Yes);
+    idle(&talk);
+    assert_eq!(judged(&openai)[1]["typed"], json!(["rm -r x"]));
+}
+
+#[test]
+fn more_than_the_watchdog_can_weigh_is_the_users() {
+    let openai = OpenAi::started();
+    let tools = Tools {
+        steps: vec![("key", step("Press Enter in foot", Kind::Unread))],
+        ..Tools::default()
+    };
+    let (talk, _) = talk(&openai, &tools);
+    let long = "x".repeat(9000);
+    openai.thinks(&[
+        calls("1", "type_text", json!({"window": "7", "text": long})),
+        calls("2", "key", json!({"window": "7", "chord": "Enter"})),
+    ]);
+    openai.thinks(&[says("Done.")]);
+    talk.ask(request("Tidy up"));
+    let ask = until("it asks", || talk.state().ask);
+    talk.answer(&ask.id, Answer::No);
+    idle(&talk);
+    assert!(judged(&openai).is_empty());
+}
+
+#[test]
+fn it_cannot_ask_again_to_be_let_in() {
+    let openai = OpenAi::started();
+    let tools = Tools::default();
+    let (talk, _) = talk(&openai, &tools);
+    openai.thinks(&[calls("1", "ask_to_use_desktop", json!({}))]);
+    openai.thinks(&[says("I was kept out.")]);
+    talk.ask(request("Hi"));
+    idle(&talk);
+    assert!(tools.ran().is_empty());
+    let offered = openai.asked()[0].json()["tools"].to_string();
+    assert!(!offered.contains("ask_to_use_desktop"), "{offered}");
+}
+
+#[test]
+fn a_turn_that_never_ends_stops_until_the_user_says_go_on() {
+    let openai = OpenAi::started();
+    let (talk, _) = talk(&openai, &Tools::default());
+    for _ in 0..100 {
+        openai.thinks(&[calls("1", "list_windows", json!({}))]);
+    }
+    talk.ask(request("Look around"));
+    idle(&talk);
+    assert_eq!(openai.asked().len(), 100);
+    openai.thinks(&[says("Done.")]);
+    talk.ask(request("Go on"));
+    idle(&talk);
+    let input = openai.asked()[100].json()["input"].to_string();
+    assert!(input.contains("I stopped after 100 steps"), "{input}");
 }

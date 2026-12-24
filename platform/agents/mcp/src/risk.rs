@@ -7,7 +7,7 @@
 
 use std::io;
 
-use domicile_protocol::{focused_window, ListedWindow, WindowKind};
+use domicile_protocol::{focused_window, named_window, ListedWindow, WindowKind};
 use serde_json::{Map, Value};
 
 use super::browser::{self, Aim, Browser, Element, SHELL};
@@ -142,6 +142,61 @@ const CHOSEN: [&str; 9] = [
     "option",
 ];
 
+/// The shell commands that only look at or move windows, by their first word.
+const ARRANGES: [&str; 16] = [
+    "address-bar",
+    "floating",
+    "focus",
+    "fullscreen",
+    "group",
+    "kill",
+    "launcher",
+    "layout",
+    "move",
+    "overview",
+    "resize",
+    "scratchpad",
+    "split",
+    "splith",
+    "splitv",
+    "workspace",
+];
+
+/// The keys that move around or put something away, which press nothing.
+const MOVES: [&str; 22] = [
+    "tab",
+    "iso_left_tab",
+    "escape",
+    "backspace",
+    "up",
+    "down",
+    "left",
+    "right",
+    "arrowup",
+    "arrowdown",
+    "arrowleft",
+    "arrowright",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
+    "page_up",
+    "page_down",
+    "prior",
+    "next",
+    "insert",
+    "menu",
+];
+
+/// The roles whose choice [`MOVES`] keys change without a press.
+const SLIDES: [&str; 5] = [
+    "radio",
+    "radio button",
+    "slider",
+    "spinbutton",
+    "spin button",
+];
+
 /// The longest name a step shows, in characters.
 const LONGEST: usize = 80;
 
@@ -174,13 +229,25 @@ pub(super) fn risky(
         Tool::Exec => Some(spelled_out(format!("Run {}", as_typed(&words("argv"))))),
         Tool::SendShell => {
             let words = words("words");
-            (words.first().is_some_and(|first| first == "exec"))
+            // The shell takes a window's flag from anywhere among the words,
+            // and may join them before it reads them.
+            let command = named_window(&words).map_or_else(|_| words.clone(), |(_, rest)| rest);
+            let command = command.join(" ");
+            let first = command.split_whitespace().next().unwrap_or_default();
+            (!ARRANGES.contains(&first) && !first.starts_with("get-"))
                 .then(|| spelled_out(format!("Run the shell command {}", as_typed(&words))))
         }
         Tool::Open => opening(&text("target")),
         Tool::Click => Some(unread("Click at a point of the screen".to_string())),
-        Tool::Drag => short(point("from"), point("to"))
-            .then(|| unread("Click at a point of the screen".to_string())),
+        // A long one takes what it began on along, such as a file or a text,
+        // into any window it ends in.
+        Tool::Drag => Some(unread(
+            match short(point("from"), point("to")) {
+                true => "Click at a point of the screen",
+                false => "Drag something from one point of the screen to another",
+            }
+            .to_string(),
+        )),
         Tool::Key => {
             let chord = text("chord");
             match pressing(&chord) {
@@ -194,7 +261,7 @@ pub(super) fn risky(
                 let press = Press {
                     said: format!("Type “{}”", carried(&typed)),
                     held: false,
-                    enter: true,
+                    key: Key::Enter,
                 };
                 return in_the_seats_window(arguments, seat, press, domicile);
             }
@@ -403,6 +470,10 @@ fn in_a_page(
             (None, Err(_)) => None,
         },
         Browser::Drag => match (pair(arguments, "from"), pair(arguments, "to")) {
+            // Files moves what is dragged, and a dialog's slider sets it.
+            (Ok(_), Ok(_)) if page == Page::Desktop => {
+                Some(unread(format!("Drag something {place}")))
+            }
             (Ok(from), Ok(to)) => clicking(&reading(Aim::Point(from.0, from.1))?, &place, page)
                 .filter(is_known)
                 .or_else(|| {
@@ -421,7 +492,14 @@ fn in_a_page(
                 .collect();
             match pressing(&[modifiers.as_slice(), &[key.as_str()]].concat().join("+")) {
                 None => None,
-                Some(press) => pressed(press, &reading(Aim::Focus)?, &place, page),
+                Some(press) if press.key == Key::Move && page != Page::Desktop => None,
+                Some(press) => pressed(
+                    press,
+                    &reading(Aim::Focus)?,
+                    &place,
+                    page,
+                    WindowKind::Browser,
+                ),
             }
         }
         // A page asks before it deletes or sends, and hears the text.
@@ -470,29 +548,49 @@ fn in_a_page(
     Ok(Ok(step))
 }
 
-/// A key that may press or send: Enter, or Space.
+/// A key that may do more than move around.
 struct Press {
     /// Such as `Press Ctrl+Enter`.
     said: String,
     /// Ctrl, Alt or Meta is held, which sends from any field.
     held: bool,
-    enter: bool,
+    key: Key,
 }
 
-/// The press `chord` is, if its key is Enter or Space.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Key {
+    /// Or what a terminal takes for it, Ctrl+J and Ctrl+M.
+    Enter,
+    Space,
+    Delete,
+    /// Ctrl+V and the like, which give what was copied.
+    Paste,
+    /// A letter, a digit or a mark: typed in a field, and a shortcut
+    /// elsewhere.
+    Mark,
+    /// One of [`MOVES`].
+    Move,
+}
+
+/// The press `chord` is, if its key may do anything.
 fn pressing(chord: &str) -> Option<Press> {
     let mut keys: Vec<String> = chord.split('+').map(str::to_string).collect();
     let key = keys.pop()?;
-    let enter = matches!(
-        key.to_lowercase().as_str(),
-        "enter" | "return" | "kp_enter" | "iso_enter" | "linefeed"
-    );
-    if !enter && !key.eq_ignore_ascii_case("space") {
-        return None;
-    }
+    let holds = |start: &str| keys.iter().any(|key| key.to_lowercase().starts_with(start));
     let held = keys
         .iter()
         .any(|key| !key.to_lowercase().starts_with("shift"));
+    let pressed = match key.to_lowercase().as_str() {
+        "enter" | "return" | "kp_enter" | "iso_enter" | "linefeed" => Key::Enter,
+        "j" | "m" if holds("c") => Key::Enter,
+        "space" | "kp_space" => Key::Space,
+        "delete" | "kp_delete" => Key::Delete,
+        "v" if held => Key::Paste,
+        "insert" | "kp_insert" if holds("shift") => Key::Paste,
+        "paste" | "xf86paste" => Key::Paste,
+        moves if !held && MOVES.contains(&moves) => Key::Move,
+        _ => Key::Mark,
+    };
     let said = keys
         .iter()
         .map(|key| {
@@ -507,7 +605,7 @@ fn pressing(chord: &str) -> Option<Press> {
     Some(Press {
         said: format!("Press {said}"),
         held,
-        enter,
+        key: pressed,
     })
 }
 
@@ -525,6 +623,9 @@ fn in_the_seats_window(
     };
     let place = place_of(&window);
     let page = Page::of(&window);
+    if press.key == Key::Move && page != Page::Desktop {
+        return Ok(Ok(None));
+    }
     let focused = match window.kind {
         WindowKind::Browser => {
             browser::elements_at(&window.id, None, Aim::Focus, &|_| false, domicile)?
@@ -538,47 +639,101 @@ fn in_the_seats_window(
             .into_iter()
             .collect(),
     };
-    Ok(Ok(pressed(press, &focused, &place, page)))
+    Ok(Ok(pressed(press, &focused, &place, page, window.kind)))
 }
 
 /// The step `press` is with the focus in `focused`, an element and those it
-/// is in, if it waits.
-fn pressed(press: Press, focused: &[Element], place: &str, page: Page) -> Option<Step> {
-    let Some(element) = focused.first().filter(|element| !is_a_page(element)) else {
+/// is in, in a window of `kind`, if it waits.
+fn pressed(
+    press: Press,
+    focused: &[Element],
+    place: &str,
+    page: Page,
+    kind: WindowKind,
+) -> Option<Step> {
+    let what = format!("{} {place}", press.said);
+    let native = kind == WindowKind::Native;
+    let element = focused.first().filter(|element| !is_a_page(element));
+    let field = element.filter(|element| FIELDS.contains(&element.role.as_str()));
+    let role = element
+        .map(|element| element.role.as_str())
+        .unwrap_or_default();
+    // A switch turns on with Space, a slider moves with an arrow and Files
+    // opens a selected file with Enter.
+    let sets = page == Page::Desktop
+        && match press.key {
+            Key::Enter | Key::Space => CHOSEN.contains(&role),
+            Key::Move => SLIDES.contains(&role),
+            Key::Delete | Key::Paste | Key::Mark => false,
+        };
+    match (press.key, field, element) {
+        _ if sets => Some(unread(match element.map(|element| shown(&element.name)) {
+            Some(name) if !name.is_empty() => format!("{} on “{name}” {place}", press.said),
+            _ => what,
+        })),
+        (Key::Move, ..) => None,
+        // A page gets what was copied, wherever the focus is. An app only
+        // has it until it is sent.
+        (Key::Paste, ..) if !native => Some(unread(format!(
+            "{} {place}, which gives it what was copied",
+            press.said
+        ))),
+        (Key::Enter, Some(field), _) => {
+            let name = shown(&field.name);
+            let named = match name.is_empty() {
+                true => "a text field".to_string(),
+                false => format!("“{name}”"),
+            };
+            let searches = matches!(field.role.as_str(), "searchbox" | "combobox" | "combo box")
+                || words_of(&field.name).iter().any(|word| {
+                    ["search", "find", "address", "url", "filter"].contains(&word.as_str())
+                });
+            (press.held || !searches).then(|| known(format!("{} in {named} {place}", press.said)))
+        }
+        // It edits the text, or types.
+        (_, Some(_), _) => None,
+        // What is selected: files, messages, rows.
+        (Key::Delete, None, _) => Some(known(what)),
+        (Key::Enter | Key::Space, None, Some(_)) => {
+            pressed_on(focused, place, page).unwrap_or_else(|| {
+                // A terminal, or something else that takes the key itself.
+                let takes = !focused
+                    .first()
+                    .is_some_and(|element| HARMLESS.contains(&element.role.as_str()));
+                (press.key == Key::Enter && takes).then(|| unread(what))
+            })
+        }
         // Space with nothing focused scrolls a page; in an app that says
         // nothing of itself, it types.
-        return press
-            .enter
-            .then(|| unread(format!("{} {place}", press.said)));
-    };
-    if FIELDS.contains(&element.role.as_str()) {
-        let name = shown(&element.name);
-        let field = match name.is_empty() {
-            true => "a text field".to_string(),
-            false => format!("“{name}”"),
-        };
-        let searches = matches!(
-            element.role.as_str(),
-            "searchbox" | "combobox" | "combo box"
-        ) || words_of(&element.name)
-            .iter()
-            .any(|word| ["search", "find", "address", "url", "filter"].contains(&word.as_str()));
-        let sends = press.enter && (press.held || !searches);
-        return sends.then(|| known(format!("{} in {field} {place}", press.said)));
+        (Key::Enter, None, None) => Some(unread(what)),
+        (Key::Space, None, None) => None,
+        // In an app that says nothing of itself, or a terminal, a chord can
+        // run what was typed. Elsewhere it is the app's own shortcut.
+        (Key::Mark | Key::Paste, None, element) if native => (press.held
+            && element.is_none_or(|element| {
+                ![&PRESSED[..], &HARMLESS[..]]
+                    .concat()
+                    .contains(&element.role.as_str())
+            }))
+        .then(|| unread(what)),
+        // A page's own shortcut, which could delete or send. With Ctrl it is
+        // mostly the browser's.
+        (Key::Mark | Key::Paste, None, _) => (!press.held).then(|| unread(what)),
     }
-    let chain: Vec<Element> = focused.to_vec();
-    if chain
+}
+
+/// What Enter or Space does on `focused`: the step it is, if it waits, once
+/// that is something to press.
+fn pressed_on(focused: &[Element], place: &str, page: Page) -> Option<Option<Step>> {
+    focused
         .iter()
         .any(|element| PRESSED.contains(&element.role.as_str()))
-    {
-        return clicking(&chain, place, page).map(|step| Step {
-            what: step.what.replacen("Click", "Press", 1),
-            ..step
-        });
-    }
-    // A terminal, or something else that takes the key itself.
-    (press.enter && !HARMLESS.contains(&element.role.as_str()))
-        .then(|| unread(format!("{} {place}", press.said)))
+        .then(|| {
+            clicking(focused, place, page).map(|step| Step {
+                what: step.what.replacen("Click", "Press", 1),
+                ..step
+            })
+        })
 }
 
 /// The step a click is on the first of `chain`, an element and those it is

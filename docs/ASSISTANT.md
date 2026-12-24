@@ -122,8 +122,15 @@ page can't talk them round, since they read the window and not the model's word.
 - It can't run the shell's `assistant` and `dictation` commands, so it can't
   talk to itself.
 
+- Stopped from the bar, or refused, the turn ends. The assistant can't ask to be
+  let in again: the user's next message does.
+- A turn pauses after 100 rounds, until the user says to go on, since each costs
+  them.
+
 The second model sees what the user asked, the assistant's own account of what
-it did, and the step. It never sees a page, a file or a program's output.
+it did, the step, and what the assistant typed in that window. More than 8,000
+characters of that go to the user instead. It never sees a page, a file or a
+program's output.
 
 With `programs` off:
 
@@ -137,8 +144,8 @@ Limits:
   user watching are others.
 - The words that find a send are English, and a page can name a button
   anything.
-- Single letters pressed one at a time in a page are not typing, and could
-  spell something out.
+- Single letters pressed one at a time in a page's field don't ask, and could
+  spell something out. The next step that asks shows them.
 - `withheld` hides a window from the assistant's tools. A program it runs could
   still find it.
 

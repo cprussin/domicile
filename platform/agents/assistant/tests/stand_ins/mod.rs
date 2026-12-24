@@ -245,16 +245,22 @@ impl Works for Tools {
     }
 
     fn tools(&mut self) -> Result<Vec<Value>, Failure> {
-        Ok(["list_windows", "browser_click", "exec", "browser_eval"]
-            .iter()
-            .map(|name| {
-                json!({
-                    "name": name,
-                    "description": "Does it.",
-                    "inputSchema": {"type": "object", "properties": {"window": {"type": "string"}}},
-                })
+        Ok([
+            "list_windows",
+            "browser_click",
+            "exec",
+            "browser_eval",
+            "ask_to_use_desktop",
+        ]
+        .iter()
+        .map(|name| {
+            json!({
+                "name": name,
+                "description": "Does it.",
+                "inputSchema": {"type": "object", "properties": {"window": {"type": "string"}}},
             })
-            .collect())
+        })
+        .collect())
     }
 
     fn call(

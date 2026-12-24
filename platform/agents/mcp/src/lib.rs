@@ -1030,10 +1030,16 @@ fn guarded(
     }
     let grant = match admitted(admit, &name, &mut session.grant) {
         Ok(grant) => grant,
-        Err(why) => return alone(said(false, why)),
+        Err(why) => {
+            return alone(match session.grant {
+                Some(Err(_)) => kept_out(why),
+                // It could not ask the user, and may next time.
+                _ => said(false, why),
+            });
+        }
     };
     if (grant.stopped)() {
-        return alone(said(false, stopped(&name)));
+        return alone(kept_out(stopped(&name)));
     }
     match (grant.locked)() {
         Ok(false) => {}
@@ -1094,7 +1100,7 @@ fn guarded(
                     }
                     // They may have stopped the agent while it waited.
                     if (grant.stopped)() {
-                        return alone(said(false, stopped(&name)));
+                        return alone(kept_out(stopped(&name)));
                     }
                     allowed = Some(step);
                 }
@@ -1185,6 +1191,7 @@ fn batched(
     };
     let mut content = Vec::new();
     let mut failed = false;
+    let mut meta = Value::Null;
     // Each window a step acted on, in order, whether it is a browser's, and
     // where in it steps pressed or keyed: its page, or a view.
     let mut acted: Vec<(String, bool, Vec<Option<String>>)> = Vec::new();
@@ -1211,6 +1218,7 @@ fn batched(
         }
         if answer["isError"] != json!(false) {
             failed = true;
+            meta = answer["_meta"].clone();
             let (next, last) = (number + 2, steps.len());
             match next.cmp(&last) {
                 std::cmp::Ordering::Less => content.push(
@@ -1288,7 +1296,11 @@ fn batched(
             json!({"type": "text", "text": format!("In {window}: {notes}{}", changes.trim_end())}),
         );
     }
-    Ok(json!({"content": one_text_a_line(content), "isError": failed}))
+    let mut answer = json!({"content": one_text_a_line(content), "isError": failed});
+    if !meta.is_null() {
+        answer["_meta"] = meta;
+    }
+    Ok(answer)
 }
 
 /// The view a browser act that ran with `arguments` acted in, or none for its
@@ -1381,6 +1393,15 @@ fn admitted<'g>(
     }
     let asked = grant.as_mut().expect("it was asked for above");
     asked.as_mut().map_err(|why| why.clone())
+}
+
+/// A tool's failure as the desktop let no tool run, for a client that ends
+/// its work there rather than leave that to its model: `_meta`'s
+/// `com.domicile-desktop/kept-out`.
+fn kept_out(why: String) -> Value {
+    let mut answer = said(false, why);
+    answer["_meta"] = json!({"com.domicile-desktop/kept-out": true});
+    answer
 }
 
 fn stopped(name: &str) -> String {

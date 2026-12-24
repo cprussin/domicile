@@ -307,7 +307,9 @@ Known steps, by what the element is called:
   Delete, Publish, Share or Allow. On a link, only its first word counts.
 - Any button on a page whose address names a checkout, payment or billing.
 - Enter in a text field other than a search or address field, Ctrl+Enter in
-  any, and Enter or Space on a button that would ask when clicked.
+  any, and Enter or Space on a button that would ask when clicked. Ctrl+J and
+  Ctrl+M are Enter too.
+- Delete outside a text field.
 - Files given to a page.
 - Accepting a dialog a page shows, such as "Delete this?".
 
@@ -319,13 +321,17 @@ read:
 
 Unread steps:
 
-- `exec`, `browser_eval` and the shell's `exec` command.
+- `exec`, `browser_eval`, and every shell command but those that only arrange
+  windows or read (`ARRANGES` in `risk.rs`).
 - `open` of a file, or of an address no browser loads.
 - Typing, switches and buttons in the shell's own page and in Domicile's apps,
   such as Settings.
 - A click on something with no name, or at a point where no button above is
-  drawn.
-- Enter where the focus can't be read, as in a terminal.
+  drawn, and a raw `drag`.
+- Enter, or a key held with Ctrl or Alt, in a terminal or where the focus can't
+  be read.
+- Pasting into a page, which gives it what was copied.
+- A page's one-key shortcuts, pressed outside a field.
 
 Each step names what one yes could cover from then on (`again`), or nothing for
 a known step. After a yes the step is read again, and asked again if it changed.
@@ -336,8 +342,13 @@ Limits:
   is on a checkout page.
 - A page can name a button anything, and its own keys and scripts can send
   what a harmless click started. The rules catch an honest page's buttons.
-- Single letters pressed one at a time in a page don't ask, though they could
-  spell something out.
+- Single letters pressed one at a time in a page's field don't ask, though they
+  could spell something out.
+- Most of a page's own Ctrl shortcuts don't ask.
+
+A call the user's Stop or refusal kept from the desktop answers with
+`com.domicile-desktop/kept-out` in its `_meta`, so a client can end its work
+rather than have its model ask again.
 
 ## The relay
 

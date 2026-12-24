@@ -116,7 +116,8 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
             if hung_up.load(Ordering::Relaxed) || over(now, renewed, busy_at) {
                 return Ok(());
             }
-            if state.phase != Phase::Idle {
+            // A step that waits may wait for hours.
+            if state.phase == Phase::Working {
                 busy_at = now;
             }
             match live.hears()? {
