@@ -1,11 +1,12 @@
 import { describe, expect, it } from "bun:test";
+import type { Box } from "@domicile-desktop/sdk/desktop/windows";
 import {
   fakeBrowserWindow,
   fakeWindow,
 } from "@domicile-desktop/sdk/fake-desktop";
 import { openWindows } from "@domicile-desktop/showcase-kit/open-window";
 
-import { frameBox, moved, toggled, withFrames } from "./frames";
+import { frameBox, reachable, toggled, withFrames } from "./frames";
 
 const SCREEN = { height: 900, name: "A", width: 1440, x: 0, y: 0 };
 const named = (name: string) => ({ icon: undefined, name });
@@ -61,9 +62,27 @@ describe("withFrames", () => {
   });
 });
 
+const BOX = { height: 300, width: 400, x: 50, y: 60 };
+const BELOW = { ...SCREEN, name: "B", y: 900 };
+
+/** Where a window at `at` is drawn on `screens`. */
+const drawnAt = (
+  at: Pick<Box, "x" | "y">,
+  screens: Parameters<typeof reachable>[1],
+) => {
+  const frame = {
+    box: { ...BOX, ...at },
+    fullscreen: false,
+    shaded: false,
+    zoomed: false,
+  };
+  const box = reachable(new Map([["a", frame]]), screens).get("a")?.box;
+  return { x: box?.x, y: box?.y };
+};
+
 describe("a frame", () => {
   const frame = {
-    box: { height: 300, width: 400, x: 50, y: 60 },
+    box: BOX,
     fullscreen: false,
     shaded: false,
     zoomed: false,
@@ -96,11 +115,25 @@ describe("a frame", () => {
     expect(twice.get("a")).toEqual(frame);
   });
 
-  it("keeps its title bar below the menu bar as it is dragged", () => {
-    const frames = moved(new Map([["a", frame]]), "a", {
-      ...frame.box,
-      y: -200,
+  it("keeps its title bar below the menu bar of the screen it is on", () => {
+    expect(drawnAt({ x: 50, y: -200 }, [SCREEN])).toEqual({ x: 50, y: 32 });
+    expect(drawnAt({ x: 50, y: 905 }, [SCREEN, BELOW])).toEqual({
+      x: 50,
+      y: 932,
     });
-    expect(frames.get("a")?.box.y).toBe(32);
+  });
+
+  it("keeps enough of its title bar on its screen to drag it back by", () => {
+    expect(drawnAt({ x: 1430, y: 890 }, [SCREEN])).toEqual({
+      x: 1440 - 64,
+      y: 900 - 32,
+    });
+  });
+
+  it("comes to a screen that is left, and goes back with its own", () => {
+    const frames = new Map([["a", { ...frame, box: { ...BOX, x: 1600 } }]]);
+    const beside = { ...SCREEN, name: "B", x: 1440 };
+    expect(reachable(frames, [SCREEN]).get("a")?.box.x).toBe(1440 - 400);
+    expect(reachable(frames, [SCREEN, beside]).get("a")?.box.x).toBe(1600);
   });
 });
