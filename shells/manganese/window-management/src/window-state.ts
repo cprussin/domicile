@@ -3795,24 +3795,32 @@ const hideInScratchpad = (state: WindowState): WindowState => {
 /**
  * `scratchpad show`: hides the scratchpad window on screen at the back of the
  * scratchpad, or else shows the front one as a float, so presses rotate through
- * the windows as in sway.
+ * the windows as in sway. With none hidden, brings the one another workspace
+ * shows.
  */
 const showScratchpad = (state: WindowState): WindowState => {
   const up = scratchpadShownHere(state);
-  const [hidden] = state.scratchpad;
+  const next = state.scratchpad[0] ?? scratchpadShownElsewhere(state);
   if (up !== undefined) {
     return restowed(state, up);
-  } else if (hidden === undefined) {
+  } else if (next === undefined) {
     return state;
   } else {
-    return stashedShown(state, hidden);
+    return stashedShown(state, next);
   }
 };
 
-// Shows hidden scratchpad window `id` as a float on the current workspace.
+// Shows scratchpad window `id`, hidden or on another workspace, as a float on
+// the current workspace.
 const stashedShown = (state: WindowState, id: string): WindowState =>
   onCurrent(
-    { ...state, scratchpad: state.scratchpad.filter((held) => held !== id) },
+    {
+      ...state,
+      scratchpad: state.scratchpad.filter((held) => held !== id),
+      workspaces: state.workspaces.map((workspace) =>
+        holds(workspace, id) ? closed(workspace, id) : workspace,
+      ),
+    },
     (workspace) => shown(workspace, id, screenHere(state)),
   );
 
@@ -3833,6 +3841,15 @@ const scratchpadShownHere = (state: WindowState): string | undefined => {
     return front === undefined ? undefined : windowsIn(front.root)[0];
   }
 };
+
+/** The scratchpad window some workspace shows, once none here does. */
+const scratchpadShownElsewhere = ({
+  workspaces,
+}: WindowState): string | undefined =>
+  workspaces
+    .flatMap(({ floats }) => floats)
+    .filter(({ scratchpad }) => scratchpad)
+    .flatMap(({ root }) => windowsIn(root))[0];
 
 // Hides the shown scratchpad window `id` at the back of the scratchpad.
 const restowed = (state: WindowState, id: string): WindowState =>
