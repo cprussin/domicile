@@ -1,11 +1,13 @@
 //! Copies an item and everything in it.
 
+use std::collections::HashMap;
 use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{
     symlink, DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _,
 };
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use rustix::fs::{
     fsetxattr, getxattr, getxattr_query, listxattr, listxattr_query, seek, SeekFrom, XattrFlags,
@@ -33,29 +35,68 @@ pub fn measure(path: &Path) -> u64 {
     }
 }
 
+/// What a copy left out, and why.
+type LeftOut = Vec<(PathBuf, FilesError)>;
+
+/// What was copied, and how it was then.
+#[derive(Debug, Default)]
+pub struct Copied {
+    pub left_out: LeftOut,
+    seen: HashMap<PathBuf, Version>,
+}
+
+/// Tells one version of a file or link from the next: its size, and when its
+/// contents changed. A folder has none: what is in it does.
+type Version = Option<(u64, SystemTime)>;
+
+fn version(item: &Metadata) -> io::Result<Version> {
+    Ok(if item.is_dir() {
+        None
+    } else {
+        Some((item.len(), item.modified()?))
+    })
+}
+
+impl Copied {
+    /// What is at `path`, or in it, that this copy has not, or has otherwise.
+    pub fn missed(&self, path: &Path) -> io::Result<LeftOut> {
+        let item = match fs::symlink_metadata(path) {
+            Err(why) if why.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+            item => item?,
+        };
+        if self.seen.get(path) != Some(&version(&item)?) {
+            return Ok(vec![(path.to_path_buf(), FilesError::Changed)]);
+        }
+        let mut missed = Vec::new();
+        if item.is_dir() {
+            for entry in fs::read_dir(path)? {
+                missed.extend(self.missed(&entry?.path())?);
+            }
+        }
+        Ok(missed)
+    }
+}
+
 /// Copies the item at `from` to `to`, where nothing is. A copy keeps its
 /// permissions and dates, and a link stays a link.
 ///
 /// Fails when the item itself cannot be copied, the drive is full or `going`
 /// says to stop, leaving what it had copied. Anything else in the item that
 /// cannot be copied is left out, and returned with why.
-pub fn copy(
-    from: &Path,
-    to: &Path,
-    going: &mut Going<'_>,
-) -> Result<Vec<(PathBuf, FilesError)>, FilesError> {
-    let mut failed = Vec::new();
-    copy_item(from, to, going, &mut failed)?;
-    Ok(failed)
+pub fn copy(from: &Path, to: &Path, going: &mut Going<'_>) -> Result<Copied, FilesError> {
+    let mut copied = Copied::default();
+    copy_item(from, to, going, &mut copied)?;
+    Ok(copied)
 }
 
 fn copy_item(
     from: &Path,
     to: &Path,
     going: &mut Going<'_>,
-    failed: &mut Vec<(PathBuf, FilesError)>,
+    copied: &mut Copied,
 ) -> Result<(), FilesError> {
     let item = fs::symlink_metadata(from)?;
+    copied.seen.insert(from.to_path_buf(), version(&item)?);
     if item.is_symlink() {
         Ok(symlink(fs::read_link(from)?, to)?)
     } else if item.is_dir() {
@@ -64,11 +105,11 @@ fn copy_item(
         for entry in entries {
             let name = entry?.file_name();
             let inner = from.join(&name);
-            match copy_item(&inner, &to.join(&name), going, failed) {
+            match copy_item(&inner, &to.join(&name), going, copied) {
                 // Once either side can't be looked at, its drive is gone, and
                 // so would each of the rest be.
                 Err(why) if ends_it(&why) || !from.exists() || !to.exists() => return Err(why),
-                Err(why) => failed.push((inner, why)),
+                Err(why) => copied.left_out.push((inner, why)),
                 Ok(()) => {}
             }
         }
@@ -237,12 +278,12 @@ mod tests {
         set_permissions(at("from/deep"), Permissions::from_mode(0o500)).expect("a mode");
 
         let mut copied = 0;
-        let failed = copy(&at("from"), &at("to"), &mut |more| {
+        let done = copy(&at("from"), &at("to"), &mut |more| {
             copied += more;
             true
         })
         .expect("it copies");
-        assert!(failed.is_empty());
+        assert!(done.left_out.is_empty());
         assert_eq!(copied, 5);
         assert_eq!(measure(&at("from")), 5);
         assert_eq!(read(at("to/deep/run.sh")).expect("a file"), b"hello");
@@ -316,8 +357,8 @@ mod tests {
         write(at("from/a"), "a").expect("a file");
         let _socket = UnixListener::bind(at("from/socket")).expect("a socket");
 
-        let failed = copy(&at("from"), &at("to"), &mut |_| true).expect("the rest copies");
-        let paths: Vec<_> = failed.into_iter().map(|(path, _)| path).collect();
+        let done = copy(&at("from"), &at("to"), &mut |_| true).expect("the rest copies");
+        let paths: Vec<_> = done.left_out.into_iter().map(|(path, _)| path).collect();
         assert_eq!(paths, vec![at("from/socket")]);
         assert!(at("to/a").exists());
         copy(&at("from/socket"), &at("socket"), &mut |_| true).expect_err("no file to copy");

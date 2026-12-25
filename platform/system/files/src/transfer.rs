@@ -56,7 +56,7 @@ pub fn transfer(
             clash,
             trashes,
         };
-        match job.start(&mut done.replaced) {
+        match job.start(&mut done) {
             Ok(Started::There(to)) => done.moved.push(job.went(to)),
             Ok(Started::ToCopy) => to_copy.push((job, measure(path))),
             Err(why) => done.failed.push(why.about(path.clone())),
@@ -114,7 +114,7 @@ impl Job<'_> {
     }
 
     /// Checks that the item can go, and moves it if that takes no copy.
-    fn start(&self, replaced: &mut Vec<Move>) -> Result<Started, FilesError> {
+    fn start(&self, done: &mut Transferred) -> Result<Started, FilesError> {
         let item = match self.manner {
             Manner::Move => self.trashes.free_to_go(self.path)?,
             Manner::Copy => without_links(self.path)?,
@@ -129,7 +129,7 @@ impl Job<'_> {
         match self.manner {
             Manner::Copy => Ok(Started::ToCopy),
             Manner::Move if item == to => Ok(Started::There(self.path.to_path_buf())),
-            Manner::Move => match self.settle(&item, self.clash, replaced) {
+            Manner::Move => match self.settle(&item, self.clash, done) {
                 Err(FilesError::Io(why)) if why.kind() == ErrorKind::CrossesDevices => {
                     Ok(Started::ToCopy)
                 }
@@ -155,20 +155,32 @@ impl Job<'_> {
 
         // Hidden until it is whole.
         let partial = Partial::made_in(self.into)?;
-        let copied = copy(self.path, &partial.path, going).and_then(|left_out| {
-            let whole = self.manner == Manner::Copy || left_out.is_empty();
-            done.failed
-                .extend(left_out.into_iter().map(|(path, why)| why.about(path)));
-            whole
-                .then(|| self.settle(&partial.path, clash, &mut done.replaced))
-                .transpose()
-        });
-        if self.manner == Manner::Move && matches!(copied, Ok(Some(_))) {
-            // A drive pulled out next still has it.
-            syncfs(File::open(self.into)?).map_err(std::io::Error::from)?;
+        let mut copied = copy(self.path, &partial.path, going)?;
+        let moves = self.manner == Manner::Move;
+        if moves && copied.left_out.is_empty() {
+            // This can take minutes too.
+            self.sync()?;
+            copied.left_out = copied.missed(self.path)?;
+        }
+        let whole = copied.left_out.is_empty();
+        let left_out = copied.left_out.into_iter();
+        done.failed
+            .extend(left_out.map(|(path, why)| why.about(path)));
+        if moves && !whole {
+            return Ok(None);
+        }
+        let to = self.settle(&partial.path, clash, done)?;
+        if moves {
+            // A drive pulled out next still has it, by its name.
+            self.sync()?;
             self.trashes.delete(self.path)?;
         }
-        copied
+        Ok(Some(to))
+    }
+
+    /// Waits until the drive it goes to has all it was given.
+    fn sync(&self) -> std::io::Result<()> {
+        Ok(syncfs(File::open(self.into)?)?)
     }
 
     /// Moves `item` into the folder under the name it gets there.
@@ -176,7 +188,7 @@ impl Job<'_> {
         &self,
         item: &Path,
         clash: &Clash,
-        replaced: &mut Vec<Move>,
+        done: &mut Transferred,
     ) -> Result<PathBuf, FilesError> {
         let name = self.name();
         let to = self.into.join(name);
@@ -186,19 +198,17 @@ impl Job<'_> {
                 Ok(to)
             }
             Clash::KeepBoth => keep_both(item, self.into, &name.to_string_lossy()),
-            Clash::Replace { at } => {
-                match move_to_free(item, &to) {
-                    Err(why) if why.kind() == ErrorKind::AlreadyExists => {
-                        replaced.push(Move {
-                            to: self.trashes.put(&to, at)?,
-                            from: to.clone(),
-                        });
-                        move_to_free(item, &to)?;
-                    }
-                    moved => moved?,
+            Clash::Replace { at } => match move_to_free(item, &to) {
+                Err(why) if why.kind() == ErrorKind::AlreadyExists => {
+                    done.replaced.push(Move {
+                        to: self.trashes.put(&to, at)?,
+                        from: to.clone(),
+                    });
+                    move_to_free(item, &to)?;
+                    Ok(to)
                 }
-                Ok(to)
-            }
+                moved => Ok(moved.map(|()| to)?),
+            },
         }
     }
 
@@ -441,6 +451,41 @@ mod tests {
             let done = desk.transfer(manner, &["a/x"], "gone", Clash::Refuse);
             assert_eq!(troubles(&done), vec![Trouble::Missing]);
             assert_eq!(desk.says("a/x").as_deref(), Some("a/x"));
+        }
+    }
+
+    /// Deleting the original then would throw away what the copy has not.
+    #[test]
+    fn what_changes_while_it_goes_to_another_drive_stays() {
+        type Change = fn(&Desk);
+        let changes: [(&str, Change); 3] = [
+            ("a/x", |desk| write(desk.at("a/x"), "more").expect("a file")),
+            ("a/new", |desk| desk.file("a/new")),
+            ("a/empty", |desk| {
+                create_dir(desk.at("a/empty")).expect("a folder");
+            }),
+        ];
+        for (changed, change) in changes {
+            let desk = desk();
+            let drive = tempfile::tempdir_in("/dev/shm").expect("another drive");
+            let mut left = Some(change);
+            let done = transfer(
+                Manner::Move,
+                &[desk.at("a")],
+                drive.path(),
+                &Clash::Refuse,
+                &desk.trashes,
+                &mut |done, _| {
+                    if let Some(change) = left.take_if(|_| done > 0) {
+                        change(&desk);
+                    }
+                    true
+                },
+            );
+            assert_eq!(done.moved, vec![], "{changed}");
+            assert_eq!(done.failed[0].path, desk.at(changed));
+            assert!(desk.at(changed).exists());
+            assert_eq!(read_dir(drive.path()).expect("the drive").count(), 0);
         }
     }
 

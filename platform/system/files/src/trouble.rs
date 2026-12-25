@@ -27,6 +27,8 @@ pub enum FilesError {
     Locked,
     #[error("a device, pipe or socket is no file to copy")]
     NoFile,
+    #[error("it changed while it was copied")]
+    Changed,
     #[error("the app canceled it")]
     Canceled,
     #[error("it is not in the trash, or the trash does not say where it was")]
@@ -61,7 +63,11 @@ impl FilesError {
     pub fn trouble(&self) -> Trouble {
         match self {
             Self::BadName(_) => Trouble::BadName,
-            Self::Unread(_) | Self::NoFile | Self::BadPicture(_) | Self::Outside => Trouble::Other,
+            Self::Unread(_)
+            | Self::NoFile
+            | Self::BadPicture(_)
+            | Self::Outside
+            | Self::Changed => Trouble::Other,
             Self::Locked => Trouble::Locked,
             Self::IntoItself => Trouble::IntoItself,
             Self::Canceled => Trouble::Canceled,
