@@ -35,7 +35,7 @@ Each step is one JSON line on stdout. Other stdout lines are tool logs.
 {"packages":["date-fns"],"step":"installing"}
 {"step":"bundling"}
 {"cached":false,"module":"shell.js","origins":[],"root":"<cache>/<key>","step":"built"}
-{"cached":false,"config":"<cache>/configs/<key>.json","step":"evaluated"}
+{"cached":false,"config":"<cache>/configs/<key>.json","shell":true,"step":"evaluated"}
 {"module":"domicile-dev-shell.js","origins":[],"socket":"<socket>","step":"serving"}
 ```
 

@@ -19,15 +19,15 @@ const FROM_DOMICILE = /^(@domicile-desktop\/[^/]+|react|react-dom)(\/.*)?$/;
 
 /**
  * Evaluate the config module `config` and write every export but `Shell` and
- * `options` to `out` as JSON.
+ * `options` to `out` as JSON. Returns whether it exports a `Shell`.
  */
 export const evaluate = async (
   config: string,
   out: string,
   domicile: string,
-): Promise<void> => {
+): Promise<boolean> => {
   const {
-    Shell: _shell,
+    Shell,
     options: _options,
     ...sections
   } = await exportsOf(config, domicile);
@@ -37,6 +37,7 @@ export const evaluate = async (
     );
   }
   writeFileSync(out, `${JSON.stringify(sections)}\n`);
+  return Shell !== undefined;
 };
 
 /**
