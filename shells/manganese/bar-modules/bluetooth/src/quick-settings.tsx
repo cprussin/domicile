@@ -12,9 +12,15 @@ import {
 import { BLUETOOTH_ACTIONS } from "./bluetooth-actions";
 
 /** The desk's Bluetooth icon, for the quick settings button. */
-export const BluetoothIndicator = () => (
-  <BluetoothGlyph bluetooth={deskBluetooth(useDomicile())} />
-);
+export const BluetoothIndicator = () => {
+  const domicile = useDomicile();
+  return (
+    <BluetoothGlyph
+      bluetooth={deskBluetooth(domicile)}
+      hardware={deskBluetoothHardware(domicile)}
+    />
+  );
+};
 
 /** The desk's Bluetooth tile, for the quick settings panel. Only the state while locked. */
 export const BluetoothCard = ({
