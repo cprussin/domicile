@@ -62,6 +62,7 @@ const MODULES: [(Subsystem, &[&str]); 13] = [
             "foreign_toplevels",
             "configure_answers",
             "once_per_window",
+            "accepting",
             "clients",
             "client_requests",
             "activation",

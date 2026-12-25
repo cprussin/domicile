@@ -469,6 +469,26 @@ impl Compositor {
         )
     }
 
+    /// Lets the compositor have `files` open, and says how many it could. What
+    /// it has open already stays open.
+    pub fn limit_open_files(&self, files: libc::rlim_t) -> libc::rlim_t {
+        let pid = self.child.id() as libc::pid_t;
+        // SAFETY: `prlimit` only reads and writes the two structs, which are
+        // this frame's.
+        unsafe {
+            let mut had = std::mem::zeroed::<libc::rlimit>();
+            let read = libc::prlimit(pid, libc::RLIMIT_NOFILE, std::ptr::null(), &mut had);
+            assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
+            let has = libc::rlimit {
+                rlim_cur: files,
+                ..had
+            };
+            let set = libc::prlimit(pid, libc::RLIMIT_NOFILE, &has, std::ptr::null_mut());
+            assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+            had.rlim_cur
+        }
+    }
+
     /// Wait until the compositor's log contains `pattern`.
     ///
     /// For decisions that leave no trace on the socket, such as a refusal.
