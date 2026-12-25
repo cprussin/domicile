@@ -192,20 +192,22 @@ const arrangeWith = ({
   };
 
   const undoing = async (undo: Undo) => {
-    const [done] = undos.splice(
-      undos.findIndex((each) => each.undo === undo),
-      1,
-    );
-    if (done?.toast !== undefined) {
-      toasts.close(done.toast);
-    }
-    const failed = await attempt("undo that", undo);
-    if (failed !== undefined) {
-      if (done?.again !== undefined) {
-        redos.push(done.again);
+    const index = undos.findIndex((each) => each.undo === undo);
+    const done = undos[index];
+    // A second press of its Undo has nothing left to undo.
+    if (done !== undefined) {
+      undos.splice(index, 1);
+      if (done.toast !== undefined) {
+        toasts.close(done.toast);
       }
-      onArranged([]);
-      tellFailed("put back", failed);
+      const failed = await attempt("undo that", undo);
+      if (failed !== undefined) {
+        if (done.again !== undefined) {
+          redos.push(done.again);
+        }
+        onArranged([]);
+        tellFailed("put back", failed);
+      }
     }
   };
 

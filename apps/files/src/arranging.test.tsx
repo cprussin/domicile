@@ -1,7 +1,13 @@
 import { describe, expect, it, setDefaultTimeout } from "bun:test";
 import { RefusedError } from "@domicile-desktop/app-host-client/framed-client";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 
 import {
   drag,
@@ -141,6 +147,33 @@ describe("undoing", () => {
       ]);
     });
     await screen.findByRole("button", { name: "Backup" });
+    await user.keyboard("{Control>}z{/Control}");
+    await listed("Pictures", "alps.jpg", "notes.txt");
+  });
+
+  it("undoes one thing at two quick presses of its Undo", async () => {
+    const { user } = await rendered();
+    await inMenu(user, "alps.jpg", "Move to trash Delete");
+    await listed("Pictures", "notes.txt");
+    await inMenu(user, "notes.txt", "Move to trash Delete");
+    await screen.findByText("notes.txt moved to the trash");
+    const toast = screen
+      .getByText("notes.txt moved to the trash")
+      .closest<HTMLElement>("[data-toast]");
+    if (toast === null) {
+      throw new Error("the words are in no toast");
+    }
+    const button = within(toast).getByRole("button", { name: "Undo" });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await listed("Pictures", "notes.txt");
+    // Whatever the second press did is done.
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve);
+      });
+    });
+    expect(options()).toEqual(["Pictures", "notes.txt"]);
     await user.keyboard("{Control>}z{/Control}");
     await listed("Pictures", "alps.jpg", "notes.txt");
   });
