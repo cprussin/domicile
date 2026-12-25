@@ -2142,10 +2142,18 @@ const otherCpu = (load: Load): number =>
 const WHOLE_RUN = "the whole run";
 
 /** The night's usual always-on CPU for a stretch like this one. */
-const usualCpu = (night: Baseline, stretch: string): number | undefined =>
-  stretch === "the window" || stretch === WHOLE_RUN
-    ? night.cpu
-    : night.cpuSteps;
+const usualCpu = (night: Baseline, stretch: string): number | undefined => {
+  if (stretch === "the window" || stretch === WHOLE_RUN) {
+    return night.cpu;
+  }
+  // A step at the services' steady rate over the windows is no burst: the
+  // steps' median runs lower (most are launches of a few seconds), and a
+  // 20 s step at the windows' rate passed it (the 12-25 1-run's key test,
+  // on every desktop that ran one that long).
+  return night.cpuSteps === undefined || night.cpu === undefined
+    ? night.cpuSteps
+    : Math.max(night.cpuSteps, night.cpu);
+};
 
 /** The fixed part of a stretch's allowances: smaller for a timed step
  * (a launch of a few seconds) than for the window, where it is
