@@ -856,6 +856,7 @@ TEST_F(ControlChannelTest, AQuestionAboutTheShellIsAskedByTheBrowserAlone) {
                                            .reason = "To record"}},
                           .shell = "github:harbor/shell"}));
 
+  EXPECT_EQ(Heard(), kHello);
   tell.Run(wire::WriteLine(wire::ChromeLineAnswerAboutShell{
       .answer = wire::ShellAnswerAgreed{.allowed = {"screen"}}, .id = 7}));
   EXPECT_EQ(
@@ -881,6 +882,7 @@ TEST_F(ControlChannelTest, AnApplicationsRequestIsAskedByTheBrowserAlone) {
     "request": {"id": 3, "kind": "usb"}
   })"));
 
+  EXPECT_EQ(Heard(), kHello);
   tell.Run(base::test::ParseJsonDict(
       R"({"type": "answer_for_app", "id": 3, "answer": {"kind": "access"}})"));
   EXPECT_EQ(Heard(),

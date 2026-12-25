@@ -68,7 +68,7 @@ TEST_F(OwnScreenInputTest, AClickOnceReadAnswers) {
 }
 
 TEST_F(OwnScreenInputTest, AClickOnAScreenNotDrawnYetIsDropped) {
-  EXPECT_TRUE(Passes(Mouse(ui::EventType::kMouseMoved), kRead));
+  EXPECT_TRUE(Passes(Mouse(ui::EventType::kMouseMoved, ui::EF_NONE), kRead));
   EXPECT_FALSE(Passes(Mouse(ui::EventType::kMousePressed), kRead));
   EXPECT_FALSE(Passes(Mouse(ui::EventType::kMouseReleased), kRead));
 }

@@ -980,7 +980,8 @@ TEST(CommandProtocolTest, IgnoresFieldsItDoesNotKnow) {
   Told told;
   const std::string reply = Answer(
       R"({"type":"load_shell","version":1,"root":"/x/dist",)"
-      R"("module":"shell.js","because":"the bundler rebuilt"})",
+      R"("module":"shell.js","package":{"spec":"my-shell"},)"
+      R"("because":"the bundler rebuilt"})",
       &told);
   EXPECT_EQ(TypeOf(reply), "loaded");
   EXPECT_EQ(told.module, "shell.js");
