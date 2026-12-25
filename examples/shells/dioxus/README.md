@@ -7,6 +7,10 @@ The shell from [SHELL-QUICKSTART.md](/docs/SHELL-QUICKSTART.md), in Rust with
 - A box at the bottom that runs the command typed in it, such as `firefox`.
 - Meta+Enter opens `kitty`.
 
+It draws no lock screen, so it cannot be unlocked once the desktop locks, as it
+does before the machine sleeps. Add one before you use it as your desktop:
+[Locking](/docs/SHELL-IDLE-AND-LOCK.md#locking).
+
 ## Files
 
 - `src/lib.rs`: the shell. `Shell` is exported to JavaScript with
