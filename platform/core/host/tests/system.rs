@@ -101,6 +101,8 @@ fn exited(code: i32) -> SystemEnd {
 }
 
 mod files {
+    use std::os::unix::fs::PermissionsExt as _;
+
     use super::*;
 
     #[test]
@@ -191,6 +193,31 @@ mod files {
         }
         // An atomic write leaves no temporary file behind.
         assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn an_atomic_write_keeps_a_link_and_the_mode_of_the_file_it_names() {
+        let home = tempfile::tempdir().unwrap();
+        let (link, file) = (home.path().join("link"), home.path().join("file"));
+        std::fs::write(&file, "old").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let (system, heard) = system_in(home.path());
+
+        system.handle(
+            1,
+            SystemRequest::WriteFile {
+                path: "link".into(),
+                data: "aGk=".into(),
+                atomic: true,
+            },
+        );
+
+        assert_eq!(reply(&heard, 1), SystemReply::Written);
+        assert_eq!(std::fs::read(&file).unwrap(), b"hi");
+        assert_eq!(std::fs::read_link(&link).unwrap(), file);
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]
