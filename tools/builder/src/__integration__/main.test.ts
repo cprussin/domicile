@@ -772,6 +772,26 @@ describe("domicile-builder", () => {
     });
   });
 
+  it("says whether a config exports a shell", async () => {
+    const libexec = await mkdtemp(join(tmpdir(), "builder-install-"));
+    const config = join(libexec, "domicile.ts");
+    await mkdir(join(libexec, "workspace"));
+    await writeFile(config, "export const displays = [];\n");
+    for (const cached of [false, true]) {
+      expect(await evaluated(libexec, config)).toMatchObject({
+        cached,
+        shell: false,
+      });
+    }
+    await writeFile(config, "export const Shell = () => undefined;\n");
+    for (const cached of [false, true]) {
+      expect(await evaluated(libexec, config)).toMatchObject({
+        cached,
+        shell: true,
+      });
+    }
+  });
+
   it("never serves a build that failed partway from its cache", async () => {
     const desk = await mkdtemp(join(tmpdir(), "builder-desk-"));
     const entry = join(desk, "shell.ts");

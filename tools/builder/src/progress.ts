@@ -36,11 +36,15 @@ export const Step = {
   }),
   /** Bundling the entry against Domicile's packages. */
   Bundling: () => ({ kind: StepKind.Bundling as const }),
-  /** The config is evaluated; its sections are JSON at `config`. */
-  Evaluated: (config: string, cached: boolean) => ({
+  /**
+   * The config is evaluated; its sections are JSON at `config`, and `shell` is
+   * whether it exports a `Shell`.
+   */
+  Evaluated: (config: string, shell: boolean, cached: boolean) => ({
     cached,
     config,
     kind: StepKind.Evaluated as const,
+    shell,
   }),
   /** The build failed, with the reason. */
   Failed: (why: string) => ({ kind: StepKind.Failed as const, why }),
@@ -94,6 +98,7 @@ export const line = (step: Step): string => {
       return JSON.stringify({
         cached: step.cached,
         config: step.config,
+        shell: step.shell,
         step: "evaluated",
       });
     }

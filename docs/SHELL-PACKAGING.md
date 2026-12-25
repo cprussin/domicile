@@ -388,11 +388,13 @@ domicile @domicile-desktop/manganese     # Domicile's own, prebuilt
 - A new file that matches an `import.meta.glob` builds again when the project
   has another match beside it. Otherwise, edit the entry.
 - On first start, a build that takes over 500 ms runs behind a splash
-  ([`shell-splash`](/shells/splash/README.md)). Nothing else runs in
-  its place, so a desktop never shows a shell the user did not choose.
-- A failed first build is printed, or shown on the splash, and the desktop
-  does not start. A failed `load-shell` prints the error and keeps the
-  running shell.
+  ([`shell-splash`](/shells/splash/README.md)).
+- When the first build of the shell your usual config names fails, the desktop
+  starts on manganese, and a notification says why.
+- When the first build of a shell named on the command line, or by a
+  `--config` file, fails, the error is printed, or shown on the splash, and
+  the desktop does not start.
+- A failed `load-shell` prints the error and keeps the running shell.
 
 ## Build config
 

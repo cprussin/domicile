@@ -212,6 +212,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - Removing several virtual monitors at once no longer crashes the compositor.
 - The error screen of a shell that doesn't build has no color codes in it when you start Domicile from a terminal.
 - `domicile dev` keeps updating your shell after 30 seconds, after an edit to its `.env`, once you fix an edit that broke its entry, and once you fix an import that was broken when it started. [Hot module replacement](WRITING-A-SHELL.md#hot-module-replacement)
+- Saving a config module no longer replaces the shell you put on with `domicile dev` or `domicile load-shell`. [Reloading](SHELL-CONFIG.md#reloading)
 - A command your shell's `onCommand` throws on fails with the reason, and your shell still hears the next. One throw stopped every later `domicile send-shell`.
 - A shell that exports `options` builds when it imports a CSS module's classes by name, such as `import { desk } from "./desk.module.css"`.
 - A built shell finds the images and fonts its CSS names, a lazy `import()` of a module with its own CSS loads, and source maps have the right lines. [Shell packaging](SHELL-PACKAGING.md)

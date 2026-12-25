@@ -112,7 +112,7 @@ use domicile_launch::restart::{
     keep_a_desktop_up, keep_the_parts_up, restarts, Attempt, BothDown, Ending, PartAttempt, Policy,
     Started, CLEANLY,
 };
-use domicile_launch::serving::{serve, serve_in_place_of, Replaced, Serving};
+use domicile_launch::serving::{serve, serve_in_place_of, serve_the_configs, Replaced, Serving};
 use domicile_launch::session::Session;
 use domicile_launch::shell_manifest::origins_in;
 use domicile_launch::shell_path::{Shell, ShellFiles};
@@ -1258,14 +1258,15 @@ fn as_shell(heard: BuilderHeard) -> Result<Shell, String> {
     }
 }
 
-/// Evaluates the module config at `config` to JSON with the builder.
-fn evaluated_json(binary: &Path, config: &Path) -> Result<PathBuf, String> {
+/// Evaluates the module config at `config` to JSON with the builder. Returns
+/// the JSON's file, and whether the config exports a `Shell`.
+fn evaluated_json(binary: &Path, config: &Path) -> Result<(PathBuf, bool), String> {
     match built(
         binary,
         &["--evaluate".into(), config.as_os_str().to_os_string()],
         &mut |_| {},
     )? {
-        BuilderHeard::Evaluated(json) => Ok(json),
+        BuilderHeard::Evaluated { config, shell } => Ok((config, shell)),
         other => Err(format!(
             "the shell builder answered an evaluation with {other:?}"
         )),
@@ -2272,7 +2273,10 @@ fn desktop(
     let binary = std::env::current_exe().map_err(|why| format!("cannot find myself: {why}"))?;
     let (compositor_config, named) = match config.path() {
         Some(path) if is_module(path) => match (evaluated_json(&binary, path), &last) {
-            (Ok(json), _) => (Some(json), Some((path.display().to_string(), beside(path)))),
+            (Ok((json, exports_shell)), _) => (
+                Some(json),
+                exports_shell.then(|| (path.display().to_string(), beside(path))),
+            ),
             (Err(why), Some(last)) => {
                 mistake = Some(format!(
                     "The desktop started without it, and loads it once you fix it:\n{why}"
@@ -2485,6 +2489,10 @@ fn desktop(
             first,
             Arc::clone(&serving),
             places.command.clone(),
+            (shell.is_none() && last.is_some())
+                .then(|| config.path())
+                .flatten()
+                .map(|config| (config.to_path_buf(), places.session.clone())),
         );
     }
 
@@ -3612,7 +3620,7 @@ fn answer_a_command(
 ///
 /// Re-evaluates into `evaluated`, which the compositor watches. With `shell`
 /// (the served module and the engine socket), also rebuilds the config as the
-/// shell and loads it.
+/// shell and loads it, or Domicile's own when it exports none, unless a shell loaded by hand is served.
 fn watching_the_config(
     binary: &Path,
     config: &Path,
@@ -3622,23 +3630,41 @@ fn watching_the_config(
     let binary = binary.to_path_buf();
     let module_config = config.to_path_buf();
     config_watch::watch(&beside(config), Duration::from_millis(250), move || {
-        let reloaded = reevaluated(&binary, &module_config, &evaluated).and_then(|()| {
-            shell.as_ref().map_or(Ok(()), |(serving, engine)| {
-                built(
+        let reloaded = reevaluated(&binary, &module_config, &evaluated).and_then(|exports_shell| {
+            let Some((serving, engine)) = &shell else {
+                return Ok(Replaced::Yes);
+            };
+            let page = match exports_shell {
+                true => built(
                     &binary,
                     &["--entry".into(), module_config.clone().into_os_string()],
                     &mut |_| {},
                 )
-                .and_then(as_shell)
-                // A reload can land while the engine restarts after a crash.
-                .and_then(|page| {
-                    load_the_shell(engine, &page, serving, &while_the_engine_starts())
-                        .map_err(|why| why.to_string())
-                })
-            })
+                .and_then(as_shell)?,
+                false => shell_named(DEFAULT_SHELL, None, None)?,
+            };
+            // Domicile's own is prebuilt, so an edit changes nothing in it.
+            if !exports_shell && page == serving.shell() {
+                return Ok(Replaced::Yes);
+            }
+            // A reload can land while the engine restarts after a crash.
+            serve_the_configs(
+                &page,
+                serving,
+                &|page| load_shell(engine, page, LOAD_WITHIN),
+                &while_the_engine_starts(),
+                &mut || std::thread::sleep(ASK_EVERY),
+            )
+            .map_err(|why| why.to_string())
         });
         match reloaded {
-            Ok(()) => launcher_log::info(&format!("{} reloaded", module_config.display())),
+            Ok(Replaced::Yes) => {
+                launcher_log::info(&format!("{} reloaded", module_config.display()))
+            }
+            Ok(Replaced::No) => launcher_log::info(&format!(
+                "{} reloaded, and the shell loaded over its own stays",
+                module_config.display()
+            )),
             Err(why) => {
                 launcher_log::error(&format!(
                     "{} did not reload, and the desk is as it was: {why}",
@@ -3665,12 +3691,13 @@ fn say_on_the_desk(config: &Path, what: &str, why: &str) {
 }
 
 /// Re-evaluates `config` into `evaluated` atomically, so the compositor never
-/// reads a partial file.
-fn reevaluated(binary: &Path, config: &Path, evaluated: &Path) -> Result<(), String> {
-    let fresh = evaluated_json(binary, config)?;
+/// reads a partial file. Returns whether the config exports a `Shell`.
+fn reevaluated(binary: &Path, config: &Path, evaluated: &Path) -> Result<bool, String> {
+    let (fresh, exports_shell) = evaluated_json(binary, config)?;
     let staged = evaluated.with_extension("json.next");
     std::fs::copy(&fresh, &staged)
         .and_then(|_| std::fs::rename(&staged, evaluated))
+        .map(|()| exports_shell)
         .map_err(|why| format!("cannot place the evaluated config: {why}"))
 }
 
@@ -3750,8 +3777,10 @@ fn first_build(
 /// directory `splash`, on a thread. A shell loaded over the splash meanwhile
 /// stays.
 ///
-/// The splash plays its ending first, which it says by writing [`ENDED`]. A
-/// failed build or load stays on the splash, which shows why and logs out on a
+/// The splash plays its ending first, which it says by writing [`ENDED`]. With
+/// `named_by`, the config that named the shell and the session document of the
+/// desktop, a failed build loads Domicile's own shell and the desk says why.
+/// Any other failure stays on the splash, which shows why and logs out on a
 /// key.
 fn replacing_the_splash(
     building: Building,
@@ -3759,16 +3788,22 @@ fn replacing_the_splash(
     shown: Shell,
     serving: Arc<Serving>,
     engine: PathBuf,
+    named_by: Option<(PathBuf, PathBuf)>,
 ) {
     std::thread::spawn(move || {
-        let loaded = building
+        let built = building
             .recv()
-            .unwrap_or_else(|_| Err("the shell builder's thread ended without an answer".into()))
-            .and_then(|page| {
-                let module = page.root.join(&page.module);
-                if serving.shell() != shown {
-                    return Ok((Replaced::No, module));
-                }
+            .unwrap_or_else(|_| Err("the shell builder's thread ended without an answer".into()));
+        let mut mistake = None;
+        let page = match built {
+            Err(why) if named_by.is_some() && serving.shell() == shown => {
+                ours_instead(why, &mut mistake)
+            }
+            built => built,
+        };
+        let loaded = page.and_then(|page| {
+            let module = page.root.join(&page.module);
+            if serving.shell() == shown {
                 let ended = splash.join(ENDED);
                 if let Err(why) = tell(&splash, &Progress::Built { ended: &ended }) {
                     launcher_log::warn(&format!("the splash missed its ending: {why}"));
@@ -3778,17 +3813,18 @@ fn replacing_the_splash(
                 if !the_page_ends(&ended, PATIENCE) {
                     launcher_log::warn("the splash did not end, so the shell loads over it");
                 }
-                serve_in_place_of(
-                    &shown,
-                    &page,
-                    &serving,
-                    &|page| load_shell(&engine, page, LOAD_WITHIN),
-                    &while_the_engine_starts(),
-                    &mut || std::thread::sleep(ASK_EVERY),
-                )
-                .map(|replaced| (replaced, module))
-                .map_err(|why| why.to_string())
-            });
+            }
+            serve_in_place_of(
+                &shown,
+                &page,
+                &serving,
+                &|page| load_shell(&engine, page, LOAD_WITHIN),
+                &while_the_engine_starts(),
+                &mut || std::thread::sleep(ASK_EVERY),
+            )
+            .map(|replaced| (replaced, module))
+            .map_err(|why| why.to_string())
+        });
         match loaded {
             Ok((Replaced::Yes, module)) => {
                 launcher_log::info(&format!("the splash gave way to {}", module.display()))
@@ -3812,6 +3848,15 @@ fn replacing_the_splash(
                 // Last, so whoever reads this finds the splash told.
                 launcher_log::error(&format!("the desk stays on the splash: {why}"));
             }
+        }
+        if let (Some(why), Some((config, session))) = (mistake, named_by) {
+            launcher_log::error(&format!("{} has a mistake. {why}", config.display()));
+            // The compositor shows the notification, and may still be starting.
+            let given_up = while_the_engine_starts();
+            while !session.exists() && !given_up() {
+                std::thread::sleep(ASK_EVERY);
+            }
+            say_on_the_desk(&config, "has a mistake", &why);
         }
     });
 }

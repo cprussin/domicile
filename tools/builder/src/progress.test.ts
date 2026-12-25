@@ -21,8 +21,8 @@ describe("line", () => {
     ).toBe(
       '{"cached":true,"module":"shell.js","origins":["https://api.example.com"],"root":"/c/k","step":"built"}',
     );
-    expect(line(Step.Evaluated("/c/k.json", false))).toBe(
-      '{"cached":false,"config":"/c/k.json","step":"evaluated"}',
+    expect(line(Step.Evaluated("/c/k.json", true, false))).toBe(
+      '{"cached":false,"config":"/c/k.json","shell":true,"step":"evaluated"}',
     );
     expect(line(Step.Serving("/run/d.sock", "domicile-dev-shell.js", []))).toBe(
       '{"module":"domicile-dev-shell.js","origins":[],"socket":"/run/d.sock","step":"serving"}',
