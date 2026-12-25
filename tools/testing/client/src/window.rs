@@ -2928,9 +2928,13 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for Client {
                     }
                     offer.accept(serial, Some(mime_type.clone()));
                     offer.set_actions(DndAction::Copy, DndAction::Copy);
-                    paste("drag entered", connection, |fd| {
-                        offer.receive(mime_type, fd)
-                    });
+                    // A read waits on whoever offered it, so its own is not
+                    // read.
+                    if client.drag_out.is_none() {
+                        paste("drag entered", connection, |fd| {
+                            offer.receive(mime_type, fd)
+                        });
+                    }
                     client.drag = Some(offer);
                 }
                 drag_out_as_another(client, connection, handle, serial);
@@ -2959,6 +2963,23 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for Client {
     event_created_child!(Client, wl_data_device::WlDataDevice, [
         wl_data_device::EVT_DATA_OFFER_OPCODE => (wl_data_offer::WlDataOffer, ()),
     ]);
+}
+
+/// Traces the action the compositor chose for a drag taken by `--take-drag`,
+/// after which letting go drops it.
+impl Dispatch<wl_data_offer::WlDataOffer, ()> for Client {
+    fn event(
+        _: &mut Client,
+        _: &wl_data_offer::WlDataOffer,
+        event: wl_data_offer::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Client>,
+    ) {
+        if let wl_data_offer::Event::Action { dnd_action } = event {
+            crate::trace::say(format_args!("drag action: {dnd_action:?}"));
+        }
+    }
 }
 
 /// Pastes each primary selection when `--paste` is given.
@@ -3341,7 +3362,6 @@ impl Dispatch<zwp_keyboard_shortcuts_inhibitor_v1::ZwpKeyboardShortcutsInhibitor
     }
 }
 delegate_noop!(Client: ignore wl_data_device_manager::WlDataDeviceManager);
-delegate_noop!(Client: ignore wl_data_offer::WlDataOffer);
 delegate_noop!(Client: ignore zwp_primary_selection_device_manager_v1::ZwpPrimarySelectionDeviceManagerV1);
 delegate_noop!(Client: ignore zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1);
 delegate_noop!(Client: ignore wl_compositor::WlCompositor);

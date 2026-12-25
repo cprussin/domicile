@@ -630,8 +630,8 @@ impl DomicileCompositor {
         pointer.frame(self);
     }
 
-    /// Release the held buttons when their real releases will not come: as the
-    /// desktop locks, which refuses them, or as a new page starts. Off every
+    /// Release the held buttons where the user has not let go, as when the
+    /// desktop locks, a touch is canceled or a new page starts. Off every
     /// window first: a drag released over one drops there.
     pub fn release_held_buttons_dropping_nothing(&mut self) {
         if !self.pointer.held_buttons.is_empty() {

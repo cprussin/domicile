@@ -264,17 +264,14 @@ impl DomicileCompositor {
         };
         if active.native {
             let handle = self.seat.get_touch().unwrap();
-            let Some(surface) = self.surface_for(&active.app_id) else {
-                // The window is gone, and with it the client's touch focus.
-                handle.cancel(self);
-                return;
-            };
             // Smithay cancels only the points with an event since the last
-            // frame, so each point is first told where it already is.
+            // frame, so each point is first told where it already is. Off
+            // every window: a drag canceled over one drops there. A point
+            // that drags nothing stays on the window it went down in.
             for (id, location) in &active.points {
                 handle.motion(
                     self,
-                    Some((surface.clone(), (0.0, 0.0).into())),
+                    None,
                     &MotionEvent {
                         slot: slot(*id),
                         location: (*location).into(),
@@ -284,7 +281,7 @@ impl DomicileCompositor {
             }
             handle.cancel(self);
         } else if active.pointer.is_some() {
-            self.release_the_finger_button();
+            self.release_held_buttons_dropping_nothing();
         }
     }
 

@@ -94,7 +94,8 @@ pub struct Arguments {
     pub paste: bool,
 
     /// The MIME type to take from a drag over the window. Read when the drag
-    /// enters, as Chromium does, and traced.
+    /// enters, as Chromium does, and traced. With `--drag-out` it is taken
+    /// unread.
     pub take_drag: Option<String>,
 
     /// Whether to keep a dropped offer instead of finishing with it, and read
