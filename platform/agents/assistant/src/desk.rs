@@ -118,6 +118,16 @@ impl<R: BufRead, W: Write> Desk<R, W> {
         params: &Value,
         allows: &mut dyn FnMut(&Step) -> bool,
     ) -> Result<Value, Failure> {
+        self.asks(method, params, allows)?.map_err(Failure::Desk)
+    }
+
+    /// [`Desk::request`], or why the desk refused it.
+    fn asks(
+        &mut self,
+        method: &str,
+        params: &Value,
+        allows: &mut dyn FnMut(&Step) -> bool,
+    ) -> Result<Result<Value, String>, Failure> {
         self.asked += 1;
         let id = self.asked;
         self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
@@ -150,12 +160,10 @@ impl<R: BufRead, W: Write> Desk<R, W> {
                 };
                 self.send(&json!({"jsonrpc": "2.0", "id": message["id"], "result": result}))?;
             } else if message["id"] == id {
-                return match message.get("error") {
-                    Some(error) => Err(Failure::Desk(
-                        error["message"].as_str().unwrap_or_default().to_string(),
-                    )),
+                return Ok(match message.get("error") {
+                    Some(error) => Err(error["message"].as_str().unwrap_or_default().to_string()),
                     None => Ok(message["result"].clone()),
-                };
+                });
             }
         }
     }
@@ -209,7 +217,11 @@ impl<R: BufRead, W: Write> Works for Desk<R, W> {
         allows: &mut dyn FnMut(&Step) -> bool,
     ) -> Result<Outcome, Failure> {
         let params = json!({"name": tool, "arguments": arguments});
-        let result = self.request("tools/call", &params, allows)?;
+        let result = match self.asks("tools/call", &params, allows)? {
+            Ok(result) => result,
+            // There is no such tool: the model made it up.
+            Err(why) => return Ok(Outcome::refused(&why)),
+        };
         if result["_meta"]["com.domicile-desktop/kept-out"] == true {
             // The turn ends there, or the model could go on asking them.
             return Err(Failure::Desk("You kept it off your desktop".into()));

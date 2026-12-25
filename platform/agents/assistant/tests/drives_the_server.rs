@@ -61,6 +61,16 @@ fn it_lists_the_tools_calls_them_and_answers_what_the_desk_asks() {
     assert!(serde_json::from_str::<Vec<Value>>(text).is_ok(), "{text}");
     assert_eq!(*named.lock().unwrap(), "Assistant");
 
+    // A model can make one up, and goes on once it is told.
+    let outcome = desk
+        .call("open_terminal", &json!({}), &mut |_| unreachable!())
+        .unwrap();
+    assert!(outcome.failed);
+    assert!(outcome.content[0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("open_terminal"));
+
     let make = json!({"argv": ["make", "test"]});
     for allowed in [false, true] {
         let mut asked = Vec::new();
