@@ -37,12 +37,16 @@
 #include "third_party/blink/public/mojom/script/script_evaluation_params.mojom-shared.h"
 #include "third_party/blink/public/platform/scheduler/web_agent_group_scheduler.h"
 #include "third_party/blink/public/platform/web_isolated_world_info.h"
+#include "third_party/blink/public/platform/web_runtime_features.h"
 #include "third_party/blink/public/platform/web_string.h"
 #include "third_party/blink/public/platform/web_url.h"
 #include "third_party/blink/public/web/web_blob.h"
 #include "third_party/blink/public/web/web_console_message.h"
 #include "third_party/blink/public/web/web_css_origin.h"
+#include "third_party/blink/public/web/web_custom_element.h"
 #include "third_party/blink/public/web/web_document.h"
+#include "third_party/blink/public/web/web_element.h"
+#include "third_party/blink/public/web/web_frame.h"
 #include "third_party/blink/public/web/web_frame_widget.h"
 #include "third_party/blink/public/web/web_local_frame.h"
 #include "third_party/blink/public/web/web_script_execution_callback.h"
@@ -560,6 +564,13 @@ constexpr char kBootstrap[] = R"JS(
     getZoomLevel() {
       // Chromium's zoom levels: each one is 1.2 times the last.
       return Math.log(webFrame.getZoomFactor()) / Math.log(1.2);
+    },
+    // Domicile's own, for the app's host: `source`, a function the page's
+    // world runs with `hooks` and with what shows one of the app's windows in
+    // a frame (ShowWebview), defines <webview>. See webview-preload.cjs.
+    defineWebview(source, hooks) {
+      // A function's own source, never a string made up as it runs.
+      native.defineWebview(Function.prototype.toString.call(source), hooks);
     },
     findFrameByRoutingId(id) {
       return id === webFrame.routingId ? webFrame : null;
@@ -1299,6 +1310,16 @@ void ElectronPreload::Preload(
                .host = std::move(host)};
 }
 
+void ElectronPreload::SetBlinkFeatures(const std::vector<std::string>& on,
+                                       const std::vector<std::string>& off) {
+  for (const std::string& name : on) {
+    blink::WebRuntimeFeatures::EnableFeatureFromString(name, true);
+  }
+  for (const std::string& name : off) {
+    blink::WebRuntimeFeatures::EnableFeatureFromString(name, false);
+  }
+}
+
 void ElectronPreload::Deliver(const std::string& channel,
                               const std::string& args_json) {
   if (bootstrap_.IsEmpty()) {
@@ -1495,6 +1516,7 @@ bool ElectronPreload::Run(ToRun to_run) {
   add("cpuSeconds", &ElectronPreload::CpuSeconds);
   add("heapStatistics", &ElectronPreload::HeapStatistics);
   add("systemVersion", &ElectronPreload::SystemVersion);
+  add("defineWebview", &ElectronPreload::DefineWebview);
   // What the renderer knows of itself and this frame, for process and
   // webFrame.
   v8::Local<v8::Object> facts = v8::Object::New(isolate);
@@ -1973,6 +1995,87 @@ void ElectronPreload::FunctionOfPage(
   if (FunctionOfWorld(isolate, world, page, source).ToLocal(&function)) {
     info.GetReturnValue().Set(function);
   }
+}
+
+// static
+void ElectronPreload::DefineWebview(
+    const v8::FunctionCallbackInfo<v8::Value>& info) {
+  v8::Isolate* isolate = info.GetIsolate();
+  ElectronPreload* self = Of(isolate);
+  std::string source;
+  // The bootstrap is the only caller, and it passes a string and an object.
+  CHECK(gin::ConvertFromV8(isolate, info[0], &source) && info[1]->IsObject());
+  if (self == nullptr) {
+    return;
+  }
+  blink::WebLocalFrame& frame = *self->render_frame()->GetWebFrame();
+  v8::Local<v8::Context> world = isolate->GetCurrentContext();
+  v8::Local<v8::Context> page = frame.MainWorldScriptContext();
+  v8::Local<v8::Value> hooks;
+  if (!CopyAcrossWorlds(isolate, world, page, info[1]).ToLocal(&hooks)) {
+    // The exception is pending, for the preload to see.
+    return;
+  }
+  // "webview" has no hyphen, so only the engine may define it.
+  blink::WebCustomElement::AddEmbedderCustomElementName(
+      blink::WebString::FromAscii("webview"));
+  const blink::WebCustomElement::EmbedderNamesAllowedScope allowed;
+  v8::Context::Scope scope(page);
+  v8::Local<v8::Value> define = frame.ExecuteScriptAndReturnValue(
+      blink::WebScriptSource(blink::WebString::FromUtf8(source),
+                             GURL("domicile-electron:///webview.js")));
+  if (define.IsEmpty() || !define->IsFunction()) {
+    // As for the preload without context isolation: see Run.
+    LOG(WARNING) << "domicile: an Electron window's page may not run script, "
+                    "so it has no <webview>.";
+    return;
+  }
+  v8::Local<v8::Value> argv[] = {
+      hooks,
+      v8::Function::New(page, &ElectronPreload::ShowWebview).ToLocalChecked()};
+  std::ignore = frame.CallFunctionEvenIfScriptDisabled(
+      define.As<v8::Function>(), v8::Undefined(isolate),
+      static_cast<int>(std::size(argv)), argv);
+}
+
+// static
+void ElectronPreload::ShowWebview(
+    const v8::FunctionCallbackInfo<v8::Value>& info) {
+  v8::Isolate* isolate = info.GetIsolate();
+  ElectronPreload* self = Of(isolate);
+  if (self == nullptr || !self->host_.is_bound()) {
+    return;
+  }
+  const blink::WebElement element =
+      blink::WebElement::FromV8Value(isolate, info[0]);
+  blink::WebFrame* shown =
+      element.IsNull() ? nullptr
+                       : blink::WebFrame::FromFrameOwnerElement(element);
+  // The element's class calls with its frame and its window's number, but in
+  // the page's world, whose scripts may have changed what either is.
+  int32_t window = 0;
+  if (!gin::ConvertFromV8(isolate, info[1], &window) || shown == nullptr ||
+      !shown->IsWebLocalFrame() ||
+      shown->Parent() != self->render_frame()->GetWebFrame()) {
+    isolate->ThrowException(v8::Exception::Error(gin::StringToV8(
+        isolate, "this <webview> has no frame of its own to show a page in")));
+    return;
+  }
+  self->host_->ShowWebview(
+      shown->ToWebLocalFrame()->GetLocalFrameToken(), window,
+      base::BindOnce(
+          [](base::WeakPtr<ElectronPreload> self, uint64_t document,
+             bool shown) {
+            if (!shown && self && self->document_ == document) {
+              self->render_frame()->GetWebFrame()->AddMessageToConsole(
+                  blink::WebConsoleMessage(
+                      blink::mojom::ConsoleMessageLevel::kError,
+                      blink::WebString::FromUtf8(
+                          "A <webview> can't show its page; Domicile's log "
+                          "says why.")));
+            }
+          },
+          self->weak_factory_.GetWeakPtr(), self->document_));
 }
 
 }  // namespace domicile

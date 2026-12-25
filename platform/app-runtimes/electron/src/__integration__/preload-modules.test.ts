@@ -548,3 +548,28 @@ describe("a preload's IPC values", () => {
     expect(sent).toEqual([]);
   });
 });
+
+describe("webFrame.defineWebview", () => {
+  it("gives the engine a function's own source, and refuses a string", async () => {
+    const given: unknown[][] = [];
+    const { electron } = await runBootstrap(null, {
+      defineWebview: (...args: unknown[]) => {
+        given.push(args);
+      },
+    });
+    const { defineWebview } = z
+      .object({ defineWebview: z.custom<(...args: unknown[]) => void>() })
+      .parse(electron.webFrame);
+    const hooks = {};
+    const define = () => "mine";
+    // What a page could have put in its place.
+    define.toString = () => "() => 'theirs'";
+
+    defineWebview(define, hooks);
+
+    expect(given).toEqual([['() => "mine"', hooks]]);
+    expect(() => {
+      defineWebview("() => 'made up'", hooks);
+    }).toThrow("Type error");
+  });
+});

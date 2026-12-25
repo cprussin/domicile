@@ -67,15 +67,22 @@ class ElectronPage final : public content::WebContentsObserver,
   ElectronPage& operator=(const ElectronPage&) = delete;
   ~ElectronPage() override;
 
+  struct RunsWith {
+    // Held to the same-origin policy.
+    bool web_security = true;
+    // Its own scripts run. Its preload does either way.
+    bool javascript = true;
+    ElectronBlinkFeatures blink_features;
+  };
+
   // Makes `contents` an Electron window's page whose documents run `preload`,
   // in a world of its own with `context_isolation` and in the page's without,
   // with `arguments` in its process.argv, make `calls` and load through
   // `session`. Before its first navigation, so
   // a `node` page's first renderer starts as one. A `node` page has Node.js,
   // as a window that isn't sandboxed has in Electron, and its preload is a
-  // file, `node->preloads`, rather than `preload`. Without `web_security` it
-  // isn't held to the same-origin policy, and without `javascript` its own
-  // scripts don't run.
+  // file, `node->preloads`, rather than `preload`. `runs_with` are the rest of
+  // its webPreferences.
   static void Attach(content::WebContents& contents,
                      std::string preload,
                      bool context_isolation,
@@ -83,8 +90,7 @@ class ElectronPage final : public content::WebContentsObserver,
                      std::optional<ElectronNode> node,
                      ElectronPageCalls calls,
                      base::WeakPtr<ElectronSession> session,
-                     bool web_security,
-                     bool javascript);
+                     RunsWith runs_with);
 
   // `contents`'s preferences when it is an Electron window's page, as
   // Electron has them: a page from a file reads the app's other files and the
@@ -275,8 +281,7 @@ class ElectronPage final : public content::WebContentsObserver,
                std::optional<ElectronNode> node,
                ElectronPageCalls calls,
                base::WeakPtr<ElectronSession> session,
-               bool web_security,
-               bool javascript);
+               RunsWith runs_with);
 
   // The frame an edit from the app goes to: the one with focus, or, while
   // focus is outside the page (in the shell's menu the edit was chosen from),
@@ -316,6 +321,11 @@ class ElectronPage final : public content::WebContentsObserver,
 
   // Has the app's scripts reach the document `frame` shows or is about to.
   void BindFrame(content::RenderFrameHost& frame);
+  // Shows the app's window `window` in `placeholder`, a frame of the document
+  // in `frame`. See ShowWebview in electron_frame.mojom.
+  bool ShowWebview(content::RenderFrameHost& frame,
+                   const blink::LocalFrameToken& placeholder,
+                   int window);
 
   // Whether a document has a preload, or Node, and so hears IPC.
   bool HasPreload() const;
@@ -337,8 +347,7 @@ class ElectronPage final : public content::WebContentsObserver,
   const std::optional<ElectronNode> node_;
   const ElectronPageCalls calls_;
   const base::WeakPtr<ElectronSession> session_;
-  const bool web_security_;
-  const bool javascript_;
+  const RunsWith runs_with_;
   // The document that last committed, or is about to: its preload, IPC and
   // the app's scripts.
   mojo::AssociatedRemote<mojom::ElectronFrame> frame_;

@@ -46,13 +46,19 @@ export type ElectronRequest =
   | {
       /** webPreferences.additionalArguments, in the page's process.argv. Left out for none. */
       arguments?: readonly string[] | undefined;
+      /** webPreferences.enableBlinkFeatures: the Blink features turned on in the page, by name. Never one of the desktop's own. Left out for none. */
+      blink_features?: readonly string[] | undefined;
       /** webPreferences.contextIsolation of a sandboxed page: whether its preload runs in a world of its own, not the page's. A page with `node` has it there. */
       context_isolation?: boolean | undefined;
+      /** webPreferences.disableBlinkFeatures: the ones turned off. Left out for none. */
+      disabled_blink_features?: readonly string[] | undefined;
+      /** For a `<webview>`'s page, a view: the window whose page has the element. Only that page shows it, in the element (`webFrame.defineWebview`), and no window holds it (`set_views`). Left out for any other page. */
+      embedder?: number | undefined;
       /** Whether the window opens hidden, as `show: false`. Never a view. */
       hidden?: boolean | undefined;
       /** navigationHistory.restore: the page opens with this history at entry `index`, whose address `url` is, instead of loading `url`. */
       history?: History | undefined;
-      /** webPreferences.javascript: whether the page's own scripts run. */
+      /** webPreferences.javascript: whether the page's own scripts run. Its preload does either way, as in Electron. */
       javascript?: boolean | undefined;
       /** What the first load carries besides `url`. Left out for nothing, and with `history`. */
       load?: LoadOptions | undefined;
@@ -81,11 +87,15 @@ export type ElectronRequest =
       arguments?: readonly string[] | undefined;
       /** The engine's number for the question, which the answer names. */
       ask: number;
+      /** webPreferences.enableBlinkFeatures: the Blink features turned on in the page, by name. Never one of the desktop's own. Left out for none. */
+      blink_features?: readonly string[] | undefined;
       /** webPreferences.contextIsolation of a sandboxed page: whether its preload runs in a world of its own, not the page's. A page with `node` has it there. */
       context_isolation?: boolean | undefined;
+      /** webPreferences.disableBlinkFeatures: the ones turned off. Left out for none. */
+      disabled_blink_features?: readonly string[] | undefined;
       /** Whether the window opens hidden, as `show: false`. Never a view. */
       hidden?: boolean | undefined;
-      /** webPreferences.javascript: whether the page's own scripts run. */
+      /** webPreferences.javascript: whether the page's own scripts run. Its preload does either way, as in Electron. */
       javascript?: boolean | undefined;
       /** Node.js in the page of a window that isn't sandboxed; left out when it is. Its `preloads` are files Node loads, so the top-level `preload` is left out. */
       node?: Node | undefined;

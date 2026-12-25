@@ -193,12 +193,6 @@
         },
         "why": "Test only: checks a preload hears its script's answer before what follows, with a fixed string and a stand-in for the engine."
       },
-      "webFrame.executeJavaScript(`(${install})(${given.join(\", \")});null`)": {
-        "files": {
-          "src/electron/webview-preload.cjs": 1
-        },
-        "why": "webview-preload.cjs runs in an Electron app's own page, never in the host or a compartment: the engine gives it to a page whose window asks for webviewTag, and to each <webview>'s page, where it only sets ipcRenderer.sendToHost. It runs one of its own functions, install, by its source, with tables from the same file as JSON, in the page's own world, which gives the page's <webview> elements their members there too. Nothing the page or the app gives goes into the source."
-      },
       "window.webContents.executeJavaScript(\"1\")": {
         "files": {
           "src/electron/browser-window.test.ts": 1
@@ -242,20 +236,6 @@
           "src/host-hand-offs.ts": 1
         },
         "why": "host-hand-offs.ts's serveModules adds one member to process, read-only and not enumerable, under a Symbol.for key: a function that returns a module serveModules serves (the electron stand-in, or a utility process's Electron net). The source its load hook answers for those modules reads it in the app's realm, which shares the host's process. It hands the app only those objects."
-      }
-    },
-    "globals": {
-      "event.target": {
-        "files": {
-          "src/electron/webview-preload.cjs": 1
-        },
-        "why": "webview-preload.cjs runs in an Electron app's own page, never in the host or a compartment: the engine gives it to a page whose window asks for webviewTag, and to each <webview>'s page, where it only sets ipcRenderer.sendToHost. It reads whether an event is a <webview>'s."
-      },
-      "this.$domicileKept = new Map([ ...(this.$domicileKept ?? []), [name, value], ])": {
-        "files": {
-          "src/electron/webview-preload.cjs": 1
-        },
-        "why": "webview-preload.cjs runs in an Electron app's own page, never in the host or a compartment: the engine gives it to a page whose window asks for webviewTag, and to each <webview>'s page, where it only sets ipcRenderer.sendToHost. An unknown element that is no <webview> keeps what the page sets under a member's name, such as src, on itself."
       }
     },
     "layer": "platform",
@@ -328,7 +308,7 @@
         "src/electron/tray.ts": 3,
         "src/electron/web-request.ts": 2,
         "src/electron/web-socket.ts": 1,
-        "src/electron/webview-preload.cjs": 24,
+        "src/electron/webview-preload.cjs": 5,
         "src/electron/webviews.ts": 2,
         "src/electron/wire-values.ts": 2,
         "src/engine.ts": 1,
@@ -363,17 +343,17 @@
         },
         "why": "Sets process.versions.chrome and .electron to the engine's Chromium version and the Electron version Domicile emulates, as Electron apps expect. Strings only."
       },
-      "Object.defineProperty(HTMLUnknownElement.prototype, name, member)": {
-        "files": {
-          "src/electron/webview-preload.cjs": 1
-        },
-        "why": "webview-preload.cjs runs in an Electron app's own page, never in the host or a compartment: the engine gives it to a page whose window asks for webviewTag, and to each <webview>'s page, where it only sets ipcRenderer.sendToHost. It gives the page's <webview> elements Electron's members, such as src and getURL: in this engine's app pages those are unknown elements. On any other element they are what the page set them to."
-      },
       "Object.defineProperty(process, SERVED, { value: (name: string) => served.get(name), })": {
         "files": {
           "src/host-hand-offs.ts": 1
         },
         "why": "host-hand-offs.ts's serveModules adds one member to process, read-only and not enumerable, under a Symbol.for key: a function that returns a module serveModules serves (the electron stand-in, or a utility process's Electron net). The source its load hook answers for those modules reads it in the app's realm, which shares the host's process. It hands the app only those objects."
+      },
+      "Object.defineProperty(WebViewElement.prototype, name, { configurable: true, value(...args) { return ask(this.getWebContentsId(), name, args); }, writable: true, })": {
+        "files": {
+          "src/electron/webview-preload.cjs": 1
+        },
+        "why": "webview-preload.cjs's defineElement runs in an Electron app's own page, never in the host or a compartment: the engine runs it, by its source, in a page whose window asks for webviewTag. It gives that page's own <webview> class Electron's methods, such as getURL, by names written out in the same file. It changes no object but its own class."
       },
       "Object.getPrototypeOf(instance)": {
         "files": {

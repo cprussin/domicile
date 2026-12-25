@@ -21,9 +21,7 @@
     "Session.usb-device-removed": "the engine asks the shell's device chooser for an app's page, not the app yet",
     "Session.usb-device-revoked": "the engine asks the shell's device chooser for an app's page, not the app yet",
     "UtilityProcess.login": "the engine asks no sign-in or certificate question",
-    "WebContents.did-attach-webview": "Electron pages have no <webview> yet",
-    "WebContents.select-bluetooth-device": "no device chooser for apps",
-    "WebContents.will-attach-webview": "Electron pages have no <webview> yet"
+    "WebContents.select-bluetooth-device": "no device chooser for apps"
   },
   "honest": {
     "AutoUpdater.before-quit-for-update": "Electron has no autoUpdater on Linux",

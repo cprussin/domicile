@@ -4,6 +4,7 @@
 module domicile.mojom;
 
 import "mojo/public/mojom/base/values.mojom";
+import "third_party/blink/public/mojom/tokens/tokens.mojom";
 
 // An Electron app window's main frame, for its preload and IPC. See
 // docs/architecture/ELECTRON-APPS.md.
@@ -40,6 +41,11 @@ struct ElectronNode {
 
 // The browser to the renderer.
 interface ElectronFrame {
+  // webPreferences.enableBlinkFeatures and disableBlinkFeatures, before
+  // Preload: the renderer's, as Electron's are, so the app's pages that share
+  // it have them too. The browser refuses the shell's and Mojo's.
+  SetBlinkFeatures(array<string> on, array<string> off);
+
   // Runs the window's preload in the next document this frame commits,
   // before the page's own scripts: `source` when the page is sandboxed, in a
   // world of its own with `context_isolation` and in the page's without, or,
@@ -127,4 +133,10 @@ interface ElectronFrameHost {
   // SyntaxError): webContents' preload-error. `stack` is empty when the
   // thrown value had none.
   PreloadFailed(string name, string message, string stack);
+
+  // Shows the app's window `window` in `placeholder`, a frame the document
+  // made in its <webview>. Not `shown`, which the log explains, unless the app
+  // opened `window` for this page's <webview> and no element shows it.
+  ShowWebview(blink.mojom.LocalFrameToken placeholder, int32 window)
+      => (bool shown);
 };

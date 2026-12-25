@@ -28,9 +28,11 @@
 #include "base/task/sequenced_task_runner.h"
 #include "base/types/expected.h"
 #include "base/values.h"
+#include "chrome/browser/domicile/domicile_browser_windows.h"
 #include "components/domicile/browser/electron_downloads.h"
 #include "components/domicile/browser/electron_protocol.h"
 #include "components/domicile/browser/frame_edits.h"
+#include "components/domicile/browser/placeholder_stage.h"
 #include "components/domicile/browser/render_process.h"
 #include "components/domicile/browser/web_view_guest.h"
 #include "components/domicile/common/electron_node_switches.h"
@@ -202,7 +204,8 @@ mojom::ElectronNodePtr ToMojom(const ElectronNode& node) {
 // after it: what those send reaches the app.
 class ElectronPage::Document final : public mojom::ElectronFrameHost {
  public:
-  explicit Document(ElectronPage& page) : page_(page) {}
+  Document(ElectronPage& page, content::GlobalRenderFrameHostId frame)
+      : page_(page), frame_(frame) {}
   Document(const Document&) = delete;
   Document& operator=(const Document&) = delete;
   ~Document() override = default;
@@ -258,6 +261,13 @@ class ElectronPage::Document final : public mojom::ElectronFrameHost {
                      const std::string& stack) override {
     page_->PreloadFailed(name, message, stack);
   }
+  void ShowWebview(const blink::LocalFrameToken& placeholder,
+                   int32_t window,
+                   ShowWebviewCallback callback) override {
+    content::RenderFrameHost* frame = content::RenderFrameHost::FromID(frame_);
+    std::move(callback).Run(!leaving_ && frame != nullptr &&
+                            page_->ShowWebview(*frame, placeholder, window));
+  }
 
  private:
   void Answer(InvokeCallback callback, bool ok, const std::string& answer) {
@@ -269,6 +279,8 @@ class ElectronPage::Document final : public mojom::ElectronFrameHost {
   }
 
   const raw_ref<ElectronPage> page_;
+  // Its frame.
+  const content::GlobalRenderFrameHostId frame_;
   bool leaving_ = false;
   // The invokes answered as it left. Mojo takes a dropped answer only once the
   // receiver is gone, so this is declared before it.
@@ -284,8 +296,7 @@ ElectronPage::ElectronPage(content::WebContents* contents,
                            std::optional<ElectronNode> node,
                            ElectronPageCalls calls,
                            base::WeakPtr<ElectronSession> session,
-                           bool web_security,
-                           bool javascript)
+                           RunsWith runs_with)
     : content::WebContentsObserver(contents),
       content::WebContentsUserData<ElectronPage>(*contents),
       preload_(std::move(preload)),
@@ -294,8 +305,7 @@ ElectronPage::ElectronPage(content::WebContents* contents,
       node_(std::move(node)),
       calls_(std::move(calls)),
       session_(std::move(session)),
-      web_security_(web_security),
-      javascript_(javascript) {
+      runs_with_(std::move(runs_with)) {
   // The protocol keeps a Node page's preloads in node_->preloads.
   CHECK(!node_.has_value() || preload_.empty());
   download_manager_observation_.Observe(
@@ -312,12 +322,11 @@ void ElectronPage::Attach(content::WebContents& contents,
                           std::optional<ElectronNode> node,
                           ElectronPageCalls calls,
                           base::WeakPtr<ElectronSession> session,
-                          bool web_security,
-                          bool javascript) {
+                          RunsWith runs_with) {
   CHECK(!FromWebContents(&contents));
   CreateForWebContents(&contents, std::move(preload), context_isolation,
                        std::move(arguments), std::move(node), std::move(calls),
-                       std::move(session), web_security, javascript);
+                       std::move(session), std::move(runs_with));
   // They were worked out before it was an Electron window's.
   contents.OnWebPreferencesChanged();
 }
@@ -330,10 +339,9 @@ void ElectronPage::OverrideWebPreferences(
   if (page) {
     prefs.allow_file_access_from_file_urls = true;
     prefs.allow_universal_access_from_file_urls = true;
-    prefs.web_security_enabled = page->web_security_;
-    if (!page->javascript_) {
-      prefs.javascript_enabled = false;
-    }
+    prefs.web_security_enabled = page->runs_with_.web_security;
+    prefs.javascript_enabled =
+        prefs.javascript_enabled && page->runs_with_.javascript;
   }
 }
 
@@ -354,7 +362,7 @@ void ElectronPage::OverrideURLLoaderFactoryParams(
   }
   const ElectronPage* page =
       FromWebContents(content::WebContents::FromRenderFrameHost(frame));
-  if (page && !page->web_security_) {
+  if (page && !page->runs_with_.web_security) {
     params.disable_web_security = true;
     params.is_orb_enabled = false;
     // Its app may show a public site that talks to a server on this machine, as
@@ -1071,6 +1079,10 @@ void ElectronPage::ReadyToCommitNavigation(
   LOG(INFO) << "domicile: an Electron page commits in renderer "
             << process->GetDeprecatedID()
             << (node_.has_value() ? " (Node.js)" : " (sandboxed)");
+  const ElectronBlinkFeatures& features = runs_with_.blink_features;
+  if (!features.on.empty() || !features.off.empty()) {
+    frame_->SetBlinkFeatures(features.on, features.off);
+  }
   if (HasPreload() && !navigation->IsErrorPage()) {
     if (node_.has_value() && !IsNodeRenderer(*process)) {
       // Chromium put the page in a renderer started for another, sandboxed
@@ -1089,13 +1101,57 @@ void ElectronPage::ReadyToCommitNavigation(
       return;
     }
     const ElectronHello& hello = session_->hello();
-    document_ = std::make_unique<Document>(*this);
+    document_ = std::make_unique<Document>(
+        *this, navigation->GetRenderFrameHost()->GetGlobalId());
     frame_->Preload(preload_, context_isolation_, arguments_,
                     mojom::ElectronAppFacts::New(hello.electron_version,
                                                  hello.resources_path),
                     node_.has_value() ? ToMojom(*node_) : nullptr,
                     document_->Bind());
   }
+}
+
+bool ElectronPage::ShowWebview(content::RenderFrameHost& frame,
+                               const blink::LocalFrameToken& placeholder,
+                               int window) {
+  content::RenderFrameHost* element = content::RenderFrameHost::FromFrameToken(
+      content::GlobalRenderFrameHostToken(frame.GetProcess()->GetID(),
+                                          placeholder));
+  if (element != nullptr && element->GetParent() != &frame) {
+    mojo::ReportBadMessage(
+        "ElectronFrameHost: a page shows a <webview>'s page in its own frame");
+    return false;
+  }
+  // Removed as it asked, or a document that navigated away: a race.
+  if (element == nullptr || !frame.IsInPrimaryMainFrame()) {
+    LOG(WARNING) << "domicile: the frame of an Electron page's <webview> is "
+                    "gone; it shows nothing.";
+    return false;
+  }
+  // The renderer committed the frame's about:blank before it asked, on the
+  // same channel.
+  if (StageOf(/*frame_exists=*/true, element->GetLastCommittedURL()) !=
+      PlaceholderStage::kReady) {
+    LOG(ERROR) << "domicile: the frame of an Electron page's <webview> has no "
+                  "page yet; it shows nothing.";
+    return false;
+  }
+  const std::optional<std::string> id = calls_.webview_window.Run(window);
+  content::WebContents* shown =
+      id.has_value() ? BrowserWindowContents(*id) : nullptr;
+  if (shown == nullptr) {
+    // guard-electron-webview.sh greps for this.
+    LOG(WARNING) << "domicile: an Electron page's <webview> named window "
+                 << window
+                 << ", which its app opened for no <webview> of that page's; "
+                    "it shows nothing.";
+    return false;
+  }
+  // Every Electron window's page has a guest.
+  WebViewGuest* holder = WebViewGuest::FromWebContents(web_contents());
+  WebViewGuest* guest = WebViewGuest::FromWebContents(shown);
+  CHECK(holder && guest);
+  return guest->AttachToPage(*holder, *element);
 }
 
 std::optional<base::ListValue> ElectronPage::ArgsFrom(

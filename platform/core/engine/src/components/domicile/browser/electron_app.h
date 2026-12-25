@@ -126,6 +126,11 @@ struct ElectronPageCalls {
   // nothing when `window` names none of the app's windows, or a view.
   base::RepeatingCallback<std::optional<std::string>(int window)>
       window_source;
+  // The desk's id of the app's window `window`, which the page may show in an
+  // element of its own: nothing unless the app opened it for this page's
+  // <webview>.
+  base::RepeatingCallback<std::optional<std::string>(int window)>
+      webview_window;
 };
 
 // A window's menu bar, as the desk lists it: the menu's entries as JSON
@@ -387,8 +392,9 @@ struct ElectronWindowPage {
   std::string user_agent;
   // Without it, its pages read other origins' answers.
   bool web_security = true;
-  // Whether its pages' own scripts run.
+  // Without it, its pages' own scripts don't run.
   bool javascript = true;
+  ElectronBlinkFeatures blink_features;
 };
 
 // What an Electron app's windows are on the desk: app windows, named by the
@@ -653,6 +659,8 @@ class ElectronApp {
 
     // webContents.setUserAgent's, over its session's; empty for none.
     std::string user_agent;
+    // For a <webview>'s page, the window whose page has the element.
+    std::optional<ElectronWindow> embedder;
   };
 
   // A page's protocol request, waiting on the app's handler.

@@ -78,6 +78,8 @@ class ElectronPreload final
   void OnDestruct() override;
 
   // mojom::ElectronFrame:
+  void SetBlinkFeatures(const std::vector<std::string>& on,
+                        const std::vector<std::string>& off) override;
   void Preload(
       const std::string& source,
       bool context_isolation,
@@ -179,6 +181,9 @@ class ElectronPreload final
   static void CpuSeconds(const v8::FunctionCallbackInfo<v8::Value>& info);
   static void HeapStatistics(const v8::FunctionCallbackInfo<v8::Value>& info);
   static void SystemVersion(const v8::FunctionCallbackInfo<v8::Value>& info);
+  static void DefineWebview(const v8::FunctionCallbackInfo<v8::Value>& info);
+  // The one native the page's own world gets, for its <webview> class alone.
+  static void ShowWebview(const v8::FunctionCallbackInfo<v8::Value>& info);
 
   // webFrame.routingId: this frame's number in its renderer.
   const int routing_id_;

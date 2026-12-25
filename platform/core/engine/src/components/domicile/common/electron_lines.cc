@@ -596,7 +596,11 @@ bool ReadFields(const base::DictValue& dict, Node& out, Path& at) {
 
 bool ReadFields(const base::DictValue& dict, RequestOpenWindow& out, Path& at) {
   return Optional(dict, "arguments", out.arguments, at) &&
+         Optional(dict, "blink_features", out.blink_features, at) &&
          Defaulted(dict, "context_isolation", out.context_isolation, at) &&
+         Optional(dict, "disabled_blink_features", out.disabled_blink_features,
+                  at) &&
+         Optional(dict, "embedder", out.embedder, at) &&
          Defaulted(dict, "hidden", out.hidden, at) &&
          Optional(dict, "history", out.history, at) &&
          Defaulted(dict, "javascript", out.javascript, at) &&
@@ -638,7 +642,10 @@ bool ReadFields(const base::DictValue& dict, RequestWindowOpenAnswer& out, Path&
   return Required(dict, "action", out.action, at) &&
          Optional(dict, "arguments", out.arguments, at) &&
          Required(dict, "ask", out.ask, at) &&
+         Optional(dict, "blink_features", out.blink_features, at) &&
          Defaulted(dict, "context_isolation", out.context_isolation, at) &&
+         Optional(dict, "disabled_blink_features", out.disabled_blink_features,
+                  at) &&
          Defaulted(dict, "hidden", out.hidden, at) &&
          Defaulted(dict, "javascript", out.javascript, at) &&
          Optional(dict, "node", out.node, at) &&

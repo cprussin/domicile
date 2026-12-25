@@ -606,6 +606,19 @@ void ElectronApp::Open(const ElectronOpenWindow& open) {
                                   })) {
     return;
   }
+  if (open.embedder.has_value()) {
+    const auto embedder = windows_.find(*open.embedder);
+    if (embedder == windows_.end() || embedder->second.embedder.has_value()) {
+      send_.Run(ElectronWindowRefused(
+          open.window,
+          base::StrCat({"window ", base::NumberToString(*open.embedder),
+                        embedder == windows_.end()
+                            ? " is not open, so its page has no <webview>"
+                            : " is a <webview>'s page, which has none of its "
+                              "own"})));
+      return;
+    }
+  }
   const std::optional<std::string> id = desk_->Open(
       open.url, open.load, open.history, *partition, open.view, PageFor(open));
   if (!id.has_value()) {
@@ -618,7 +631,8 @@ void ElectronApp::Open(const ElectronOpenWindow& open) {
                                          .title = std::string(),
                                          .session = open.session,
                                          .view = open.view,
-                                         .user_agent = open.user_agent});
+                                         .user_agent = open.user_agent,
+                                         .embedder = open.embedder});
     send_.Run(ElectronWindowOpened(open.window));
   }
 }
@@ -637,6 +651,7 @@ ElectronWindowPage ElectronApp::PageFor(const ElectronOpenWindow& open) {
       .user_agent = open.user_agent,
       .web_security = open.web_security,
       .javascript = open.javascript,
+      .blink_features = open.blink_features,
   };
 }
 
@@ -714,6 +729,20 @@ ElectronPageCalls ElectronApp::CallsFor(ElectronWindow number) {
             return found->second.id;
           },
           weak_factory_.GetWeakPtr()),
+      .webview_window = base::BindRepeating(
+          [](base::WeakPtr<ElectronApp> app, ElectronWindow embedder,
+             int window) -> std::optional<std::string> {
+            if (!app) {
+              return std::nullopt;
+            }
+            const auto found = app->windows_.find(window);
+            if (found == app->windows_.end() ||
+                found->second.embedder != embedder) {
+              return std::nullopt;
+            }
+            return found->second.id;
+          },
+          weak_factory_.GetWeakPtr(), number),
   };
 }
 
@@ -1327,6 +1356,11 @@ void ElectronApp::SetViews(const ElectronSetViews& set) {
       return;
     } else if (!found->second.view) {
       refuse(base::StrCat({"window ", number, " is a window, not a view"}));
+      return;
+    } else if (found->second.embedder.has_value()) {
+      refuse(base::StrCat({"view ", number,
+                           " is a <webview>'s page, which only its element "
+                           "shows"}));
       return;
     } else if (!placed.insert(placement.view).second) {
       refuse(base::StrCat({"view ", number, " is listed twice"}));

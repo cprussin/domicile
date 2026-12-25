@@ -13,6 +13,7 @@ import { fromWire } from "./wire-values.ts";
 
 const ATTRIBUTES = {
   allowpopups: false,
+  blinkfeatures: "",
   disableblinkfeatures: "",
   disablewebsecurity: false,
   enableblinkfeatures: "",
@@ -26,6 +27,9 @@ const ATTRIBUTES = {
   useragent: "",
   webpreferences: "",
 };
+
+/** A load the element's attributes say nothing of. */
+const PLAIN = { httpReferrer: "", userAgent: "" };
 
 /** A window whose page may have <webview>s, open at a page. */
 const setUpPage = (webPreferences: object = { webviewTag: true }) => {
@@ -69,11 +73,11 @@ const setUpPage = (webPreferences: object = { webviewTag: true }) => {
 };
 
 describe("webviews", () => {
-  it("opens an element's page as a view of its window, where the element is", async () => {
+  it("opens an element's page for the element's own page alone", async () => {
     const { app, call, sent, told, window } = setUpPage();
-    const made: [string, WebContents | null][] = [];
+    const made: [string, number | undefined][] = [];
     app.on("web-contents-created", (_event, contents: WebContents) => {
-      made.push([contents.getType(), contents.hostWebContents]);
+      made.push([contents.getType(), contents.hostWebContents?.id]);
     });
     const attached: WebContents[] = [];
     window.webContents.on("did-attach-webview", (_event, contents) => {
@@ -81,28 +85,24 @@ describe("webviews", () => {
     });
 
     const answer = await call(1, "attach", ATTRIBUTES);
-    await call(1, "load", 2, "https://chat.test/");
-    await call(1, "place", 2, { height: 300, width: 400, x: 60, y: 10 });
+    await call(1, "load", 2, "https://chat.test/", PLAIN);
 
     expect(answer).toEqual([2, "https://chat.test/"]);
-    expect(made).toEqual([["webview", window.webContents]]);
+    expect(made).toEqual([["webview", 1]]);
     expect(attached.map((contents) => contents.id)).toEqual([2]);
     expect(sent).toContainEqual(
       expect.objectContaining({
         arguments: [WEBVIEW_GUEST],
+        embedder: 1,
         type: "open_window",
         url: "https://chat.test/",
         view: true,
         window: 2,
       }),
     );
-    const place = { height: 300, width: 400, window: 2, x: 60, y: 10 };
-    expect(sent.at(-2)).toMatchObject({ views: [place], window: 1 });
-
-    await call(1, "place", 2, null);
-    expect(sent.findLast((each) => each.type === "set_views")).toMatchObject({
-      views: [{ ...place, hidden: true }],
-    });
+    // The window has no view of it: its element is where it shows.
+    expect(sent.filter((each) => each.type === "set_views")).toEqual([]);
+    expect(window.contentView.children).toEqual([]);
 
     attached[0]?.emit("did-navigate", {}, "https://chat.test/a", 200, "OK");
     await call(2, "to-host", "unread", [3]);
@@ -118,12 +118,17 @@ describe("webviews", () => {
   it("lets the app change an element's page, or refuse it", async () => {
     const { call, sent, window } = setUpPage();
     window.webContents.once("will-attach-webview", (_event, preferences) => {
-      (preferences as { partition: string }).partition = "persist:mine";
+      Object.assign(preferences as object, {
+        partition: "persist:mine",
+        webviewTag: true,
+      });
     });
     await call(1, "attach", { ...ATTRIBUTES, partition: "persist:theirs" });
-    await call(1, "load", 2, "https://chat.test/");
+    await call(1, "load", 2, "https://chat.test/", PLAIN);
     expect(sent).toContainEqual(
       expect.objectContaining({
+        // No <webview>s of its own, whatever the app says.
+        arguments: [WEBVIEW_GUEST],
         session: "persist:mine",
         type: "open_window",
         window: 2,
@@ -178,12 +183,43 @@ describe("webviews", () => {
   });
 
   it("closes a page's <webview>s as it starts a new document", async () => {
-    const { call, window } = setUpPage();
+    const { call } = setUpPage();
     await call(1, "attach", ATTRIBUTES);
-    expect(window.contentView.children).toHaveLength(1);
+    expect(await call(1, "call", 2, "getZoomFactor", [])).toBe(1);
 
     await call(1, "start");
-    expect(window.contentView.children).toHaveLength(0);
+    await expect(call(1, "call", 2, "getZoomFactor", [])).rejects.toThrow(
+      "gone",
+    );
+  });
+
+  it.each([
+    ["its page leaves for one without the preload", { type: "page_gone" }],
+    [
+      "its page's renderer crashes",
+      {
+        entries: [],
+        focused: false,
+        frame_token: "f",
+        gone: { exit_code: 11, reason: "crashed" },
+        index: 0,
+        loading: false,
+        pid: 0,
+        process_id: 4,
+        routing_id: 1,
+        type: "page_state",
+        waiting: false,
+      },
+    ],
+  ] as const)("closes a page's <webview>s as %s", async (_when, event) => {
+    const { call, say, sent } = setUpPage();
+    await call(1, "attach", ATTRIBUTES);
+    await call(1, "load", 2, "https://chat.test/", PLAIN);
+    sent.length = 0;
+
+    say({ ...event, window: 1 } as never);
+
+    expect(sent).toEqual([{ type: "destroy_window", window: 2 }]);
   });
 
   it("opens no window for an element without allowpopups", async () => {
@@ -225,7 +261,7 @@ describe("webviews", () => {
       });
     });
     await call(1, "attach", ATTRIBUTES);
-    await call(1, "load", 2, "https://chat.test/");
+    await call(1, "load", 2, "https://chat.test/", PLAIN);
     say({ type: "window_closed", window: 1 });
     say({ type: "window_closed", window: 2 });
     expect(isTold).toBe(true);
@@ -239,20 +275,91 @@ describe("webviews", () => {
     await expect(call(1, "attach", ATTRIBUTES)).rejects.toThrow("offscreen");
   });
 
-  it("opens an element's page without scripts when it asks", async () => {
+  it("opens an element's page with the scripts, features and headers it asks for", async () => {
     const { call, sent } = setUpPage();
     await call(1, "attach", {
       ...ATTRIBUTES,
+      blinkfeatures: "CSSFoo",
+      disableblinkfeatures: "ExecCommand",
+      enableblinkfeatures: "PreciseMemoryInfo, CSSBar",
       webpreferences: "javascript=no",
     });
-    await call(1, "load", 2, "https://chat.test/");
+    await call(1, "load", 2, "https://chat.test/", {
+      httpReferrer: "https://from.test/",
+      userAgent: "Mine/1",
+    });
     expect(sent).toContainEqual(
       expect.objectContaining({
+        blink_features: ["CSSFoo", "PreciseMemoryInfo", "CSSBar"],
+        disabled_blink_features: ["ExecCommand"],
         javascript: false,
+        load: { referrer: { policy: "default", url: "https://from.test/" } },
         type: "open_window",
+        user_agent: "Mine/1",
         window: 2,
       }),
     );
+  });
+
+  it("gives an element's page the keyboard as part of its window", async () => {
+    const { BrowserWindow, call, say, window } = setUpPage();
+    const attached: WebContents[] = [];
+    window.webContents.on("did-attach-webview", (_event, contents) => {
+      attached.push(contents as WebContents);
+    });
+    await call(1, "attach", ATTRIBUTES);
+    await call(1, "load", 2, "https://chat.test/", PLAIN);
+    const [contents] = attached;
+    if (contents === undefined) {
+      throw new Error("nothing attached");
+    }
+    expect(BrowserWindow.fromWebContents(contents as never)?.id).toBe(1);
+
+    say({
+      entries: [],
+      focused: true,
+      frame_token: "f",
+      index: 0,
+      loading: false,
+      pid: 1,
+      process_id: 4,
+      routing_id: 1,
+      type: "page_state",
+      waiting: false,
+      window: 2,
+    });
+    expect(window.isFocused()).toBe(true);
+  });
+
+  it("has the page an element is in focus it as the app focuses its page", async () => {
+    const { call, sent, told, window } = setUpPage();
+    let contents: WebContents | undefined;
+    window.webContents.on("did-attach-webview", (_event, made) => {
+      contents = made as WebContents;
+    });
+    await call(1, "attach", ATTRIBUTES);
+    await call(1, "load", 2, "https://chat.test/", PLAIN);
+    sent.length = 0;
+
+    contents?.focus();
+
+    // The window alone would give the keyboard to what had it in its page.
+    expect(told(1)).toEqual([[2, "focus", []]]);
+    expect(sent).toContainEqual(
+      expect.objectContaining({ type: "focus_window", window: 2 }),
+    );
+  });
+
+  it("answers a picture of an element's page", async () => {
+    const { call, window } = setUpPage();
+    await call(1, "attach", ATTRIBUTES);
+    // Hidden, it draws nothing to take.
+    window.hide();
+    expect(await call(1, "call", 2, "capturePage", [])).toEqual({
+      height: 0,
+      png: Buffer.alloc(0),
+      width: 0,
+    });
   });
 
   it("runs the page's half ahead of the app's preload", () => {
@@ -272,14 +379,14 @@ describe("webviews", () => {
   it("has every method the page's half gives an element", () => {
     const half = readFileSync(WEBVIEW_PRELOAD, "utf8");
     const lists = half.slice(
-      half.indexOf("const METHODS = {"),
-      half.indexOf("const install ="),
+      half.indexOf("const ASYNC_METHODS = ["),
+      half.indexOf("const imageOf ="),
     );
     const named = [...lists.matchAll(/^ {6}"(\w+)",$/gmu)].map(
       ([, name]) => name,
     );
-    // The page's half answers this one itself.
-    expect(named.filter((name) => name !== "getWebContentsId").sort()).toEqual(
+    // The element's class has these itself.
+    expect([...named, "capturePage", "focus"].sort()).toEqual(
       [...WEBVIEW_METHODS].sort(),
     );
   });

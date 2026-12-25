@@ -1,6 +1,6 @@
 // `<webview>` in an Electron page. The page's half, webview-preload.cjs, asks
-// for each element's page here, over the page's IPC; it opens as a view of the
-// element's window, placed where the element is. See "<webview>" in
+// for each element's page here, over the page's IPC; the engine shows it in the
+// element, and only there. See "<webview>" in
 // docs/architecture/ELECTRON-APPS.md.
 
 import type { EventEmitter } from "node:events";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import type { Result } from "@cprussin/option-result";
 import { Err, Ok } from "@cprussin/option-result";
 import { z } from "zod";
-import type { Rectangle } from "./browser-window.ts";
+import { NativeImage } from "./native-image.ts";
 
 /** The IPC channel the page's half calls on, which no app names. */
 export const WEBVIEW_CHANNEL = "$domicile:webview";
@@ -24,6 +24,7 @@ export const WEBVIEW_GUEST = "--domicile-webview-guest";
 /** An element's attributes, by which its page opens: Electron's `params`. */
 const Params = z.object({
   allowpopups: z.boolean(),
+  blinkfeatures: z.string(),
   disableblinkfeatures: z.string(),
   disablewebsecurity: z.boolean(),
   enableblinkfeatures: z.string(),
@@ -39,21 +40,17 @@ const Params = z.object({
 });
 type Params = z.infer<typeof Params>;
 
-const Place = z
-  .object({
-    height: z.number(),
-    width: z.number(),
-    x: z.number(),
-    y: z.number(),
-  })
-  .nullable();
+/** What the element's attributes say of each load of its `src`. */
+const LoadOptions = z.object({
+  httpReferrer: z.string(),
+  userAgent: z.string(),
+});
 
 const Call = z.union([
   z.tuple([z.literal("start")]),
   z.tuple([z.literal("attach"), Params]),
   z.tuple([z.literal("detach"), z.number()]),
-  z.tuple([z.literal("load"), z.number(), z.string()]),
-  z.tuple([z.literal("place"), z.number(), Place]),
+  z.tuple([z.literal("load"), z.number(), z.string(), LoadOptions]),
   z.tuple([z.literal("call"), z.number(), z.string(), z.array(z.unknown())]),
   z.tuple([z.literal("to-host"), z.string(), z.array(z.unknown())]),
 ]);
@@ -64,6 +61,7 @@ export const WEBVIEW_METHODS: ReadonlySet<string> = new Set([
   "canGoBack",
   "canGoForward",
   "canGoToOffset",
+  "capturePage",
   "centerSelection",
   "clearHistory",
   "closeDevTools",
@@ -126,6 +124,7 @@ export const WEBVIEW_METHODS: ReadonlySet<string> = new Set([
 
 /** The ones an element's caller waits on. */
 const WAITED = new Set([
+  "capturePage",
   "executeJavaScript",
   "insertCSS",
   "insertText",
@@ -134,15 +133,6 @@ const WAITED = new Set([
   "printToPDF",
   "removeInsertedCSS",
 ]);
-
-/** The attributes that do nothing on this engine. */
-const UNUSED = [
-  "disableblinkfeatures",
-  "enableblinkfeatures",
-  "httpreferrer",
-  "nodeintegrationinsubframes",
-  "plugins",
-] as const;
 
 /** The page's events its element emits, with the event object's arguments. */
 const EVENTS = [
@@ -176,7 +166,10 @@ const EVENTS = [
 export type GuestPreferences = {
   additionalArguments?: readonly string[] | undefined;
   contextIsolation?: boolean | undefined;
-  /** False for a page whose own scripts don't run. */
+  /** Blink's names for its features, each after a comma. */
+  disableBlinkFeatures?: string | undefined;
+  enableBlinkFeatures?: string | undefined;
+  /** False for no scripts. */
   javascript?: boolean | undefined;
   nodeIntegration?: boolean | undefined;
   partition?: string | undefined;
@@ -189,7 +182,6 @@ export type GuestPreferences = {
 type Contents = EventEmitter & {
   readonly id: number;
   readonly close: () => void;
-  readonly getZoomFactor: () => number;
   readonly isDestroyed: () => boolean;
   readonly loadURL: (
     url: string,
@@ -202,13 +194,6 @@ type Contents = EventEmitter & {
   readonly setUserAgent: (userAgent: string) => void;
 };
 
-/** A <webview>'s page, and the view that shows it. */
-type Guest<Page extends Contents> = {
-  readonly contents: Page;
-  /** Puts it at `place` in its holder's page, or hides it. */
-  readonly place: (place: Rectangle | undefined) => void;
-};
-
 type Answer = Promise<Result<{ readonly result: unknown }, string>>;
 
 /**
@@ -216,12 +201,12 @@ type Answer = Promise<Result<{ readonly result: unknown }, string>>;
  * why the engine can't; `warn` says once what an attribute doesn't do here.
  */
 export const createWebviews = <Page extends Contents>(
-  open: (embedder: Page, preferences: GuestPreferences) => Guest<Page>,
+  open: (embedder: Page, preferences: GuestPreferences) => Page,
   eventObject: () => { readonly defaultPrevented: boolean },
   warn: (attribute: string, why: string) => void,
 ) => {
   /** Each open page of a <webview>'s, by the id of the page it is in. */
-  const guests = new Map<number, Map<number, Guest<Page>>>();
+  const guests = new Map<number, Map<number, Page>>();
   /** The page each <webview>'s page is in, by its id. */
   const embedders = new Map<number, Page>();
   /** The pages whose elements have no allowpopups. */
@@ -233,10 +218,11 @@ export const createWebviews = <Page extends Contents>(
     params: Params,
   ) => {
     const preferences = preferencesOf(runsWith, params);
-    for (const attribute of UNUSED) {
-      if (params[attribute] !== "" && params[attribute] !== false) {
-        warn(attribute, `a <webview>'s ${attribute} does nothing here`);
-      }
+    if (params.nodeintegrationinsubframes) {
+      warn(
+        "nodeintegrationinsubframes",
+        "a <webview>'s nodeintegrationinsubframes does nothing here",
+      );
     }
     const event = eventObject();
     // The app may change either, or refuse the page.
@@ -244,18 +230,17 @@ export const createWebviews = <Page extends Contents>(
     if (event.defaultPrevented) {
       return null;
     }
-    const guest = open(embedder, {
+    const contents = open(embedder, {
       ...preferences,
       additionalArguments: [
         ...(preferences.additionalArguments ?? []),
         WEBVIEW_GUEST,
       ],
     });
-    const { contents } = guest;
     const { id } = contents;
-    const held = guests.get(embedder.id) ?? new Map<number, Guest<Page>>();
+    const held = guests.get(embedder.id) ?? new Map<number, Page>();
     guests.set(embedder.id, held);
-    held.set(id, guest);
+    held.set(id, contents);
     embedders.set(id, embedder);
     for (const name of EVENTS) {
       contents.on(name, (_event: unknown, ...args: unknown[]) => {
@@ -308,44 +293,33 @@ export const createWebviews = <Page extends Contents>(
         return attach(page, runsWith, call[1]);
       }
       case "detach": {
-        guests.get(page.id)?.get(call[1])?.contents.close();
+        guests.get(page.id)?.get(call[1])?.close();
         return undefined;
       }
       case "load": {
-        // A load that fails is did-fail-load's to say.
-        guestOf(call[1])
-          .contents.loadURL(call[2])
-          .catch(() => undefined);
-        return undefined;
-      }
-      case "place": {
-        const zoom = page.getZoomFactor();
-        const [, id, place] = call;
+        const [, id, url, { httpReferrer, userAgent }] = call;
+        // Not one closed as it was asked. A load that fails is
+        // did-fail-load's to say.
         guests
           .get(page.id)
           ?.get(id)
-          ?.place(
-            place === null
-              ? undefined
-              : {
-                  height: Math.round(place.height * zoom),
-                  width: Math.round(place.width * zoom),
-                  x: Math.round(place.x * zoom),
-                  y: Math.round(place.y * zoom),
-                },
-          );
+          ?.loadURL(url, {
+            ...(httpReferrer === "" ? {} : { httpReferrer }),
+            ...(userAgent === "" ? {} : { userAgent }),
+          })
+          .catch(() => undefined);
         return undefined;
       }
       case "call": {
         const [, id, method, args] = call;
-        const { contents } = guestOf(id);
+        const contents = guestOf(id);
         const own: unknown = WEBVIEW_METHODS.has(method)
           ? Reflect.get(contents, method)
           : undefined;
         if (typeof own === "function") {
           const answer: unknown = Reflect.apply(own, contents, args);
           if (WAITED.has(method)) {
-            return await answer;
+            return pictured(await answer);
           } else {
             // Electron's element answers these at once, with no promise: a
             // reload's failure is did-fail-load's to say.
@@ -365,8 +339,8 @@ export const createWebviews = <Page extends Contents>(
 
   /** Closes the pages of `page`'s <webview>s: its document is gone. */
   const clear = (page: Page) => {
-    for (const { contents } of [...(guests.get(page.id)?.values() ?? [])]) {
-      contents.close();
+    for (const guest of [...(guests.get(page.id)?.values() ?? [])]) {
+      guest.close();
     }
     guests.delete(page.id);
   };
@@ -402,10 +376,20 @@ export const createWebviews = <Page extends Contents>(
       }
     },
     clear,
+    /** Has the page `page` is in focus its element. */
+    focus: (page: Page) => {
+      tell(page.id, "focus", []);
+    },
     /** Whether `page` may open windows, before the app is asked. */
     mayOpenWindows: (page: Page) => !popupless.has(page),
   };
 };
+
+/** `answer`, a picture of the app's as its page's half makes it one of the page's. */
+const pictured = (answer: unknown) =>
+  answer instanceof NativeImage
+    ? { ...answer.getSize(), png: answer.toPNG() }
+    : answer;
 
 /** A context menu's params as the element's event carries them: no page's frame. */
 const frameless = (params: unknown) =>
@@ -430,11 +414,20 @@ const preferencesOf = (
   );
   const nodeIntegration =
     embedder.nodeIntegration === true && params.nodeintegration;
+  const on = [params.blinkfeatures, params.enableblinkfeatures]
+    .filter((names) => names !== "")
+    .join(",");
   return {
     contextIsolation:
       embedder.contextIsolation !== false ||
       asked.get("contextisolation") !== false,
-    ...(asked.get("javascript") === false ? { javascript: false } : {}),
+    ...(params.disableblinkfeatures === ""
+      ? {}
+      : { disableBlinkFeatures: params.disableblinkfeatures }),
+    ...(on === "" ? {} : { enableBlinkFeatures: on }),
+    ...(embedder.javascript === false || asked.get("javascript") === false
+      ? { javascript: false }
+      : {}),
     nodeIntegration,
     sandbox:
       embedder.sandbox !== false || (asked.get("sandbox") ?? !nodeIntegration),

@@ -1045,6 +1045,17 @@ source_set("unfocused_web_views") {
   ]
 }
 
+# Whose question an app window's element shows, of the pages in it. Its own
+# target so its tests need no browser.
+source_set("web_view_turns") {
+  sources = [
+    "browser/web_view_turns.cc",
+    "browser/web_view_turns.h",
+  ]
+
+  public_deps = [ "//base" ]
+}
+
 # Edits at a named frame's selection, wherever the focus is, and the
 # renderer's half that does them. See browser/frame_edits.h.
 source_set("frame_edits") {
@@ -1124,6 +1135,10 @@ source_set("web_view_guest") {
     "browser/popup_blocking.h",
     "browser/web_view_guest.cc",
     "browser/web_view_guest.h",
+
+    # Nor this: the client of a guest in another guest's page.
+    "browser/web_view_in_page.cc",
+    "browser/web_view_in_page.h",
   ]
 
   public_deps = [
@@ -1163,6 +1178,7 @@ source_set("web_view_guest") {
     ":site_privacy",
     ":unfocused_web_views",
     ":web_view_partition",
+    ":web_view_turns",
     ":web_view_url",
     ":written_lines",
     "//base",
@@ -3187,6 +3203,7 @@ source_set("unit_tests") {
     "browser/unfocused_web_views_unittest.cc",
     "browser/waiting_bytes_unittest.cc",
     "browser/web_view_partition_unittest.cc",
+    "browser/web_view_turns_unittest.cc",
     "browser/web_view_url_unittest.cc",
     "browser/will_navigate_unittest.cc",
     "browser/agent_site_unittest.cc",
@@ -3363,6 +3380,7 @@ source_set("unit_tests") {
     ":warp_landing",
     ":web_view_names",
     ":web_view_partition",
+    ":web_view_turns",
     ":web_view_url",
     ":will_navigate",
     ":agent_site",

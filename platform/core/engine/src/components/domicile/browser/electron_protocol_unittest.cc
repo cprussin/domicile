@@ -685,6 +685,46 @@ TEST(ElectronProtocolTest, OpenWindowMayOpenAView) {
             "open_window: `view` is not true or false");
 }
 
+TEST(ElectronProtocolTest, OpenWindowMayOpenAWebviewsPage) {
+  const auto open = [](std::string_view rest) {
+    return base::StrCat({R"({"type":"open_window","window":2,)"
+                         R"("url":"https://a.test/",)",
+                         rest, "}"});
+  };
+  const auto webview =
+      ParseElectronRequest(open(R"("view":true,"embedder":1)"));
+
+  ASSERT_TRUE(webview.has_value());
+  EXPECT_EQ(std::get<ElectronOpenWindow>(*webview).embedder, 1);
+  for (const char* wrong : {R"("embedder":1)", R"("view":true,"embedder":2)",
+                            R"("view":true,"embedder":0)"}) {
+    EXPECT_EQ(WhyRefused(open(wrong)),
+              "a page with an \"embedder\" is a view, and in another window's "
+              "page");
+  }
+}
+
+TEST(ElectronProtocolTest, NoAppTurnsOnTheShellsOrMojosFeatures) {
+  const auto on = [](std::string_view name) {
+    return base::StrCat({R"({"type":"open_window","window":1,)"
+                         R"("url":"https://a.test/","blink_features":[")",
+                         name, R"("]})"});
+  };
+  const auto plain = ParseElectronRequest(on("CSSVariables"));
+  ASSERT_TRUE(plain.has_value());
+  EXPECT_EQ(std::get<ElectronOpenWindow>(*plain).blink_features,
+            (ElectronBlinkFeatures{.on = {"CSSVariables"}}));
+  for (const char* refused :
+       {"DomicileShell", "domicileWebView", "MojoJS", "MojoJSTest"}) {
+    EXPECT_EQ(WhyRefused(on(refused)),
+              base::StrCat(
+                  {"no app may turn on the Blink feature \"", refused, "\""}));
+  }
+  EXPECT_EQ(WhyRefused(on("A,MojoJS")),
+            "\"A,MojoJS\" is not a Blink feature's name");
+  EXPECT_EQ(WhyRefused(on("")), "\"\" is not a Blink feature's name");
+}
+
 TEST(ElectronProtocolTest, OpenWindowMayGiveATitleAndOpenHidden) {
   const auto plain = ParseElectronRequest(
       R"({"type":"open_window","window":1,"url":"https://a.test/"})");

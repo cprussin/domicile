@@ -624,19 +624,35 @@ The host carries out the webContents members that act on the page with
 
 ### `<webview>`
 
-A window with `webPreferences.webviewTag` has Electron's `<webview>`, built in
-the host with no part of the engine's own.
+A window with `webPreferences.webviewTag` has Electron's `<webview>`. Its page
+shows inside the element, as an `<iframe>`'s would: under what the app draws
+over it, in a shadow root too, and in no other page.
 
 - `src/electron/webview-preload.cjs` runs ahead of the app's preload. It gives
-  the page's `<webview>`s their attributes, methods and events, in the
-  preload's world and the page's own.
-- `src/electron/webviews.ts` opens each one's page as a `WebContentsView` of
-  the window, on `will-attach-webview`'s terms, and moves it with its element.
+  the engine the element's class (`webFrame.defineWebview`), which the engine
+  defines in the page's own world: "webview" has no hyphen, so only the engine
+  may (patch 0462). The element holds an `<iframe>` nothing else loads.
+- `src/electron/webviews.ts` makes each one's page, on `will-attach-webview`'s
+  terms, and opens it with `open_window`'s `embedder`, the window whose page
+  has the element. No window holds it as a view.
+- Once it is open the element asks the engine to show it in its frame
+  (`ElectronFrameHost.ShowWebview`). The engine does so only for the page
+  `embedder` named, and only in a frame that page itself made
+  (`guard-electron-webview.sh`). What the page asks of the desktop, such as a
+  permission or a file, the shell hears from the window
+  (`web_view_in_page.h`). A window's page and its `<webview>`s that ask at once
+  ask in turn (`web_view_turns.h`).
 - A `<webview>`'s page is held to what its window's is: a sandboxed or
-  isolated window's can't leave either, and Node needs the window's too.
-- **Limits:** its page draws over the window's, so it hides while the app shows
-  something over more than a sixth of it, such as a dialog. A smaller cover,
-  such as a toast, stays under it. One in a shadow root doesn't open.
+  isolated window's can't leave either, one without `javascript` has it off,
+  and Node needs the window's too. It has no `<webview>`s of its own.
+- `javascript=no` opens the page with `javascript` off. `enableblinkfeatures`
+  (or Electron's older `blinkfeatures`) and `disableblinkfeatures` go as
+  `blink_features` and `disabled_blink_features`. A window's `webPreferences`
+  go the same way. The engine refuses to turn on one of its own features or
+  Mojo's. As Blink keeps them for a whole process, other pages of the app that
+  share it get them too.
+- **Limits:** `nodeintegrationinsubframes` does nothing. `plugins` is always
+  on, as the PDF viewer is.
 
 ### Requests
 
@@ -1077,7 +1093,7 @@ Node as Electron builds it, rather than porting a Node to this V8:
    existing preload surface.
 3. **The main process on that Node.** Done: `electron-host` runs the
    engine as Node (above).
-4. **`<webview>` in Electron pages**, as Zulip uses it. Done, in the host
+4. **`<webview>` in Electron pages**, as Zulip uses it. Done
    ([above](#webview)).
 5. **App by app:** Joplin, Teams for Linux, Zulip and Signal. Done: none is in
    the quirks table.

@@ -78,6 +78,9 @@ export type WebPreferences = {
   readonly javascript?: boolean | undefined;
   /** Whether the webContents hears preferred-size-changed. */
   readonly enablePreferredSizeMode?: boolean | undefined;
+  /** Blink's names for the features to turn on, each after a comma. */
+  readonly enableBlinkFeatures?: string | undefined;
+  readonly disableBlinkFeatures?: string | undefined;
   /** Drawn to the app's `paint` listeners instead of the desk. */
   readonly offscreen?: boolean | undefined;
   readonly webviewTag?: boolean | undefined;
@@ -358,6 +361,18 @@ const unsupportedPage = (preferences: WebPreferences) =>
   preferences.offscreen === true
     ? "this window asks to be drawn offscreen, which Domicile's engine doesn't do"
     : undefined;
+
+/** The Blink features `names` has, as `open_window` takes them. */
+const featuresOf = <Key extends "blink_features" | "disabled_blink_features">(
+  key: Key,
+  names = "",
+) => {
+  const features = names
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
+  return features.length === 0 ? {} : { [key]: features };
+};
 
 /** As Electron decides: nodeIntegration turns the default sandbox off. */
 const isSandboxed = ({ nodeIntegration, sandbox }: WebPreferences) =>
@@ -838,11 +853,15 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         return "webview";
       }
     };
-    /** A view's page asks for the keyboard as a window's does. */
+    /**
+     * A view's page asks for the keyboard as a window's does. A <webview>'s
+     * has it only while its element does, in the window that has it.
+     */
     readonly focus = () => {
       if (this.owner instanceof BaseWindow) {
         this.owner.focus();
       } else if (this.owner.isOpen()) {
+        webviews.focus(this);
         askForKeyboard(this.owner.id);
       }
     };
@@ -1331,6 +1350,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     /** Node.js in its page, for a window that isn't sandboxed. */
     readonly #node: PageNode | undefined;
     readonly #view: boolean;
+    /** The pages of the <webview>s in its page. */
+    readonly webviews = new Set<Page>();
     /**
      * Its webPreferences with the defaults its page runs with filled in, which
      * the windows its page opens start from.
@@ -1582,6 +1603,14 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           : {}),
         ...(this.#webSecurity ? {} : { web_security: false }),
         ...(this.runsWith.javascript === false ? { javascript: false } : {}),
+        ...featuresOf("blink_features", this.runsWith.enableBlinkFeatures),
+        ...featuresOf(
+          "disabled_blink_features",
+          this.runsWith.disableBlinkFeatures,
+        ),
+        ...(this.embedder === undefined
+          ? {}
+          : { embedder: this.embedder.owner.id }),
         ...(session === "" ? {} : { session }),
         ...(this.#view ? { view: true } : {}),
         ...this.webContents.pageEvents.openKeys(),
@@ -1812,6 +1841,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         }
         case "page_gone": {
           ports.gone(this.id);
+          // The next document may have no preload to say it started.
+          webviews.clear(this.webContents);
           break;
         }
         case "menu_clicked": {
@@ -1844,6 +1875,9 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
               reject(loadError(FAILED, "ERR_FAILED", url));
             }
             this.#stoppedLoading();
+          }
+          if (state.gone !== undefined) {
+            webviews.clear(this.webContents);
           }
           this.webContents.takeState(state);
           break;
@@ -2320,8 +2354,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     to: BaseWindow | undefined,
   ) => {
     if (from !== to) {
-      from?.viewHeld(view, false);
-      to?.viewHeld(view, true);
+      from?.pagesHeld(view.pages(), false);
+      to?.pagesHeld(view.pages(), true);
     }
     for (const window of new Set([from, to])) {
       window?.placeViews();
@@ -2336,13 +2370,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
   class ViewPage extends Page {
     readonly view: View;
 
-    constructor(
-      view: View,
-      preferences: WebPreferences,
-      listed: boolean,
-      embedder?: WebContents,
-    ) {
-      super(preferences, "", true, listed, embedder);
+    constructor(view: View, preferences: WebPreferences, listed: boolean) {
+      super(preferences, "", true, listed);
       this.view = view;
       if (listed) {
         this.created();
@@ -2384,14 +2413,9 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
   class WebContentsView extends View {
     readonly #page: ViewPage;
 
-    constructor(options: ViewOptions = {}, embedder?: WebContents) {
+    constructor(options: ViewOptions = {}) {
       super();
-      this.#page = new ViewPage(
-        this,
-        options.webPreferences ?? {},
-        true,
-        embedder,
-      );
+      this.#page = new ViewPage(this, options.webPreferences ?? {}, true);
     }
 
     get webContents() {
@@ -2417,34 +2441,62 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     }
   }
 
-  /**
-   * The pages of `<webview>`s, each a view over the page it is in: the
-   * engine gives an app's page no `<webview>` of its own.
-   */
+  /** The page of a `<webview>` in `embedder`'s page, which alone shows it. */
+  class WebviewPage extends Page {
+    constructor(preferences: WebPreferences, embedder: WebContents) {
+      // A <webview>'s page has none of its own, whatever the app asks for.
+      super({ ...preferences, webviewTag: false }, "", true, true, embedder);
+      embedder.owner.webviews.add(this);
+      this.window()?.pagesHeld([this], true);
+      this.created();
+    }
+
+    /** The window it shows in, if one holds its element's page. */
+    readonly window = () =>
+      this.embedder === undefined ? undefined : windowOf(this.embedder);
+
+    readonly isShowing = () => this.embedder?.owner.isShowing() === true;
+
+    protected override wasClosed() {
+      this.embedder?.owner.webviews.delete(this);
+    }
+
+    /** Its window has the keyboard while its page does. */
+    override focusChanged(_focused: boolean) {
+      this.window()?.focusMoved();
+    }
+
+    /** The mouse's back and forward buttons in it are its window's. */
+    override appCommand(command: AppCommand) {
+      this.window()?.appCommand(command);
+    }
+  }
+
+  /** The window `contents` shows in, if one does. */
+  const windowOf = ({ owner }: WebContents): BaseWindow | undefined => {
+    if (owner instanceof BaseWindow) {
+      return owner;
+    } else if (owner instanceof ViewPage) {
+      return owner.view.window();
+    } else if (owner instanceof WebviewPage) {
+      return owner.window();
+    } else {
+      return undefined;
+    }
+  };
+
+  /** `pages` and those of their `<webview>`s. */
+  const withWebviews = (pages: readonly Page[]) =>
+    pages.flatMap((page) => [page, ...page.webviews]);
+
   const webviews = createWebviews<WebContents>(
     (embedder, webPreferences) => {
-      const { owner } = embedder;
       const unsupported = unsupportedPage(webPreferences);
       if (unsupported !== undefined) {
         // The one <webview>'s to say, not the app's end.
         throw new Error(unsupported);
       }
-      const view = new WebContentsView({ webPreferences }, embedder);
-      view.setVisible(false);
-      if (owner instanceof BaseWindow) {
-        owner.contentView.addChildView(view);
-      } else if (owner instanceof ViewPage) {
-        owner.view.addChildView(view);
-      }
-      return {
-        contents: view.webContents,
-        place: (place) => {
-          if (place !== undefined) {
-            view.setBounds(place);
-          }
-          view.setVisible(place !== undefined);
-        },
-      };
+      return new WebviewPage(webPreferences, embedder).webContents;
     },
     eventObject,
     warnOnce,
@@ -2662,10 +2714,10 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       const was = this.#contentView;
       if (view !== was) {
         was.beContentOf(undefined);
-        this.viewHeld(was, false);
+        this.pagesHeld(was.pages(), false);
         view.beContentOf(this);
         this.#contentView = view;
-        this.viewHeld(view, true);
+        this.pagesHeld(view.pages(), true);
         view.setBounds(this.getContentBounds());
         this.placeViews();
         this.focusMoved();
@@ -2720,19 +2772,19 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       const ignore = !this.isEnabled();
       if (ignore !== this.#ignoring) {
         this.#ignoring = ignore;
-        for (const page of [this, ...this.#contentView.pages()]) {
+        for (const page of withWebviews([this, ...this.#contentView.pages()])) {
           page.set({ ignore, method: "set_ignore_input" });
         }
       }
     };
 
-    /** The pages a view it now holds, or holds no more, shows take input as it does. */
-    readonly viewHeld = (view: View, held: boolean) => {
+    /** `pages`, which it now holds or holds no more, take input as it does. */
+    readonly pagesHeld = (pages: readonly Page[], held: boolean) => {
       if (this.#ignoring) {
         // A page that closed takes nothing more.
-        for (const page of view
-          .pages()
-          .filter((shown) => !shown.isDestroyed())) {
+        for (const page of withWebviews(pages).filter(
+          (shown) => !shown.isDestroyed(),
+        )) {
           page.set({ ignore: held, method: "set_ignore_input" });
         }
       }
@@ -3007,9 +3059,9 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
      * on its own.
      */
     readonly focusMoved = () => {
-      const focused =
-        this.webContents.isFocused() ||
-        this.#contentView.pages().some((page) => page.webContents.isFocused());
+      const focused = withWebviews([this, ...this.#contentView.pages()]).some(
+        (page) => page.webContents.isFocused(),
+      );
       if (focused !== this.#focused) {
         this.#focused = focused;
         if (focused) {
@@ -3362,7 +3414,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         closed(0);
       }
       // The engine lets go of the window's views; they live on unheld.
-      this.viewHeld(this.#contentView, false);
+      this.pagesHeld(this.#contentView.pages(), false);
       this.#contentView.beContentOf(undefined);
       // A listener that throws doesn't keep the app from quitting.
       try {
@@ -3389,16 +3441,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       BrowserWindow.getAllWindows().find((window) => window.isFocused()) ??
       null;
     /** The window of `webContents`' page, or of the view showing it. */
-    static readonly fromWebContents = (webContents: WebContents) => {
-      const { owner } = webContents;
-      if (owner instanceof BaseWindow) {
-        return owner;
-      } else if (owner instanceof ViewPage) {
-        return owner.view.window() ?? null;
-      } else {
-        return null;
-      }
-    };
+    static readonly fromWebContents = (webContents: WebContents) =>
+      windowOf(webContents) ?? null;
     static readonly fromBrowserView = (view: BrowserView) =>
       view.window() ?? null;
 

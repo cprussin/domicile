@@ -148,7 +148,14 @@ class FakeDesk final : public ElectronDesk {
         (page.user_agent.empty() ? "" : " as agent " + page.user_agent) +
         (page.web_security ? "" : " without web security") +
         (page.javascript ? "" : " without scripts") +
-        (page.context_isolation ? "" : " in its page's world") + Carried(load));
+        (page.context_isolation ? "" : " in its page's world") +
+        (page.blink_features.on.empty()
+             ? ""
+             : " with " + base::JoinString(page.blink_features.on, ",")) +
+        (page.blink_features.off.empty()
+             ? ""
+             : " without " + base::JoinString(page.blink_features.off, ",")) +
+        Carried(load));
     const std::string id = base::NumberToString(next_id++);
     pages.emplace(id, std::move(page.calls));
     partitions.emplace(id, partition);
@@ -1313,6 +1320,60 @@ TEST_F(ElectronAppTest, APageFindsTheAppsWindowsByTheirNumbers) {
 
   app_->Listed({});
   EXPECT_EQ(page.window_source.Run(3), std::nullopt);
+}
+
+TEST_F(ElectronAppTest, OnlyThePageAWebviewsPageWasOpenedForShowsIt) {
+  Hello();
+  app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/"})");
+  app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/"})");
+  app_->Take(R"({"type":"open_window","window":3,"url":"https://b.test/",)"
+             R"("view":true,"embedder":1})");
+  app_->Take(R"({"type":"open_window","window":4,"url":"https://b.test/",)"
+             R"("view":true})");
+  sent_.clear();
+
+  EXPECT_EQ(desk_.pages.at("10").webview_window.Run(3), "12");
+  // Not another page, nor its own, and no window that isn't a <webview>'s.
+  EXPECT_EQ(desk_.pages.at("11").webview_window.Run(3), std::nullopt);
+  EXPECT_EQ(desk_.pages.at("12").webview_window.Run(3), std::nullopt);
+  EXPECT_EQ(desk_.pages.at("10").webview_window.Run(2), std::nullopt);
+  EXPECT_EQ(desk_.pages.at("10").webview_window.Run(4), std::nullopt);
+  EXPECT_EQ(desk_.pages.at("10").webview_window.Run(9), std::nullopt);
+
+  // No window holds it: the shell never lists it.
+  app_->Take(R"({"type":"set_views","window":1,"views":[)"
+             R"({"window":3,"x":0,"y":0,"width":1,"height":1}]})");
+  // It has no <webview>s of its own, and one needs its window open.
+  app_->Take(R"({"type":"open_window","window":5,"url":"https://c.test/",)"
+             R"("view":true,"embedder":3})");
+  app_->Take(R"({"type":"open_window","window":5,"url":"https://c.test/",)"
+             R"("view":true,"embedder":9})");
+  EXPECT_EQ(
+      sent_,
+      (Lines{
+          "{\"type\":\"window_refused\",\"why\":\"view 3 is a "
+          "\\u003Cwebview>'s "
+          "page, which only its element shows\",\"window\":1}\n",
+          "{\"type\":\"window_refused\",\"why\":\"window 3 is a "
+          "\\u003Cwebview>'s page, which has none of its own\",\"window\":5}\n",
+          "{\"type\":\"window_refused\",\"why\":\"window 9 is not open, so "
+          "its page has no \\u003Cwebview>\",\"window\":5}\n"}));
+  EXPECT_TRUE(desk_.held.empty());
+
+  app_->Listed({});
+  EXPECT_EQ(desk_.pages.at("10").webview_window.Run(3), std::nullopt);
+}
+
+TEST_F(ElectronAppTest, APageOpensWithItsScriptsOffAndItsBlinkFeatures) {
+  Hello();
+  desk_.calls.clear();
+  app_->Take(R"({"type":"open_window","window":1,"url":"https://a.test/",)"
+             R"("javascript":false,"blink_features":["CSSVariables"],)"
+             R"("disabled_blink_features":["Auxclick","KeyboardEventKey"]})");
+  EXPECT_EQ(desk_.calls,
+            Lines{"open https://a.test/ as com.anthropic.Claude without "
+                  "scripts with CSSVariables without "
+                  "Auxclick,KeyboardEventKey"});
 }
 
 TEST_F(ElectronAppTest, AMessageBoxGoesOverItsWindowAndItsAnswerBack) {

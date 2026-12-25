@@ -234,6 +234,7 @@ TOGETHER=(
   guard-electron-certificates
   guard-electron-protocol
   guard-electron-web-request
+  guard-electron-webview
   guard-agent-devtools-shell
   guard-agent-private-areas
   guard-debug-pipe
@@ -310,6 +311,7 @@ ONCE=(
   guard-electron-socket
   guard-electron-views
   guard-electron-web-request
+  guard-electron-webview
   guard-electron-window-open
   guard-extension-listed
   guard-extension-move-tab

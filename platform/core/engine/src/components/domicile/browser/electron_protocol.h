@@ -490,6 +490,17 @@ struct ElectronLoadOptions {
   GURL base_url_for_data_url;
 };
 
+// The Blink features an app turns on and off in a page, by name, as
+// webPreferences.enableBlinkFeatures and disableBlinkFeatures. None turned on
+// is the engine's own or gives a page Mojo.
+struct ElectronBlinkFeatures {
+  std::vector<std::string> on;
+  std::vector<std::string> off;
+
+  friend bool operator==(const ElectronBlinkFeatures&,
+                         const ElectronBlinkFeatures&) = default;
+};
+
 struct ElectronOpenWindow {
   ElectronWindow window;
   GURL url;
@@ -523,8 +534,13 @@ struct ElectronOpenWindow {
   // webPreferences.webSecurity: whether the page is held to the same-origin
   // policy. Without it, it reads other origins' answers and frames.
   bool web_security = true;
+  // A <webview>'s page: the window whose page has the element, which alone may
+  // show it. None for any other page.
+  std::optional<ElectronWindow> embedder;
   // webPreferences.javascript: whether the page's own scripts run.
   bool javascript = true;
+  // webPreferences.enableBlinkFeatures and disableBlinkFeatures.
+  ElectronBlinkFeatures blink_features;
 };
 
 // Where a window holds one of its views, in CSS pixels from the top left of

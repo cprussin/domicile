@@ -53,6 +53,7 @@ const SOURCES: Record<keyof typeof ELECTRON_EVENTS, readonly string[]> = {
     "electron/navigation.ts",
     "electron/page-events.ts",
     "electron/sign-ins.ts",
+    "electron/webviews.ts",
   ],
   WebContentsView: ["electron/browser-window.ts"],
   WebFrameMain: ["electron/browser-window.ts"],

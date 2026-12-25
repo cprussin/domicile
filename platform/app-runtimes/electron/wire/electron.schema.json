@@ -2697,10 +2697,29 @@
               },
               "type": "array"
             },
+            "blink_features": {
+              "description": "webPreferences.enableBlinkFeatures: the Blink features turned on in the page, by name. Never one of the desktop's own. Left out for none.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "context_isolation": {
               "default": true,
               "description": "webPreferences.contextIsolation of a sandboxed page: whether its preload runs in a world of its own, not the page's. A page with `node` has it there.",
               "type": "boolean"
+            },
+            "disabled_blink_features": {
+              "description": "webPreferences.disableBlinkFeatures: the ones turned off. Left out for none.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "embedder": {
+              "description": "For a `<webview>`'s page, a view: the window whose page has the element. Only that page shows it, in the element (`webFrame.defineWebview`), and no window holds it (`set_views`). Left out for any other page.",
+              "format": "int32",
+              "type": "integer"
             },
             "hidden": {
               "default": false,
@@ -2713,7 +2732,7 @@
             },
             "javascript": {
               "default": true,
-              "description": "webPreferences.javascript: whether the page's own scripts run.",
+              "description": "webPreferences.javascript: whether the page's own scripts run. Its preload does either way, as in Electron.",
               "type": "boolean"
             },
             "load": {
@@ -2784,10 +2803,24 @@
               "format": "int32",
               "type": "integer"
             },
+            "blink_features": {
+              "description": "webPreferences.enableBlinkFeatures: the Blink features turned on in the page, by name. Never one of the desktop's own. Left out for none.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "context_isolation": {
               "default": true,
               "description": "webPreferences.contextIsolation of a sandboxed page: whether its preload runs in a world of its own, not the page's. A page with `node` has it there.",
               "type": "boolean"
+            },
+            "disabled_blink_features": {
+              "description": "webPreferences.disableBlinkFeatures: the ones turned off. Left out for none.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             "hidden": {
               "default": false,
@@ -2796,7 +2829,7 @@
             },
             "javascript": {
               "default": true,
-              "description": "webPreferences.javascript: whether the page's own scripts run.",
+              "description": "webPreferences.javascript: whether the page's own scripts run. Its preload does either way, as in Electron.",
               "type": "boolean"
             },
             "node": {

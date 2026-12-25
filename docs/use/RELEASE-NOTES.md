@@ -13,6 +13,8 @@ building shells is in [Domicile's release notes](../RELEASE-NOTES.md).
 ### A Files app
 Browse your folders with a preview beside them, search what is in your files, and drag to move or copy, with Undo for each change. Drag a file onto a web page or another app to hand it over, drag one back in to copy it, or a picture off a page to save it. USB sticks show up with their free space and an Eject button, and ones locked with a password ask for it. "Show in folder" in any app picks the file there, and a right click opens a terminal in a folder, pins it to the sidebar, or makes and unpacks zips. It has vim-style keys too, down to `3dd`, marks and `:%s/old/new/` renames: press `?` for the list.
 [Files](../FILES.md)
+### Electron apps
+- Sites inside an app, such as Zulip's servers and Wire's accounts, show as part of its window: the app's menus and dialogs open over them, and they no longer blink out under one.
 ### Other desktops, safely
 - Domicile asks before a desktop you installed first runs, with a switch for each private thing it wants.
 - A desktop can ask for one website, such as your mail, instead of all of them.

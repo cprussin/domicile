@@ -309,6 +309,41 @@ base::expected<ElectronLoadOptions, std::string> LoadOptionsOf(
 
 // The page `line` opens, for window `window` at `url`: an open_window's, or a
 // window_open_answer's that allows the window.
+// Whether `name` could be a Blink feature's.
+bool IsBlinkFeatureName(std::string_view name) {
+  return !name.empty() && std::ranges::all_of(name, [](char each) {
+    return base::IsAsciiAlphaNumeric(each);
+  });
+}
+
+// `names` as the Blink features `on` a page, or why the app may not have them:
+// no app reaches the shell's own API or the browser's Mojo interfaces.
+base::expected<ElectronBlinkFeatures, std::string> BlinkFeaturesOf(
+    std::optional<std::vector<std::string>> on,
+    std::optional<std::vector<std::string>> off) {
+  ElectronBlinkFeatures features{
+      .on = std::move(on).value_or(std::vector<std::string>()),
+      .off = std::move(off).value_or(std::vector<std::string>())};
+  for (const std::vector<std::string>* names : {&features.on, &features.off}) {
+    for (const std::string& name : *names) {
+      if (!IsBlinkFeatureName(name)) {
+        return base::unexpected(
+            base::StrCat({"\"", name, "\" is not a Blink feature's name"}));
+      }
+    }
+  }
+  for (const std::string& name : features.on) {
+    if (base::StartsWith(name, "Domicile",
+                         base::CompareCase::INSENSITIVE_ASCII) ||
+        base::StartsWith(name, "MojoJS",
+                         base::CompareCase::INSENSITIVE_ASCII)) {
+      return base::unexpected(base::StrCat(
+          {"no app may turn on the Blink feature \"", name, "\""}));
+    }
+  }
+  return features;
+}
+
 template <typename Line>
 Read OpenWindowOf(Line& line, ElectronWindow window, GURL url) {
   std::optional<ElectronNode> node;
@@ -335,6 +370,12 @@ Read OpenWindowOf(Line& line, ElectronWindow window, GURL url) {
         "a view has no title or hidden of its own: its window has them",
         window);
   }
+  base::expected<ElectronBlinkFeatures, std::string> blink_features =
+      BlinkFeaturesOf(std::move(line.blink_features),
+                      std::move(line.disabled_blink_features));
+  if (!blink_features.has_value()) {
+    return Refuse(std::move(blink_features.error()), window);
+  }
   return ElectronOpenWindow{
       .window = window,
       .url = std::move(url),
@@ -349,7 +390,8 @@ Read OpenWindowOf(Line& line, ElectronWindow window, GURL url) {
       .hidden = line.hidden,
       .user_agent = std::move(line.user_agent).value_or(""),
       .web_security = line.web_security,
-      .javascript = line.javascript};
+      .javascript = line.javascript,
+      .blink_features = std::move(*blink_features)};
 }
 
 Read Convert(electron_wire::RequestOpenWindow line) {
@@ -375,9 +417,16 @@ Read Convert(electron_wire::RequestOpenWindow line) {
   if (!load.has_value()) {
     return Refuse(std::move(load.error()), line.window);
   }
+  if (line.embedder.has_value() &&
+      (!line.view || *line.embedder < 1 || *line.embedder == line.window)) {
+    return Refuse(
+        "a page with an \"embedder\" is a view, and in another window's page",
+        line.window);
+  }
   Read open = OpenWindowOf(line, line.window, std::move(*url));
   if (open.has_value()) {
     ElectronOpenWindow& opened = std::get<ElectronOpenWindow>(*open);
+    opened.embedder = line.embedder;
     opened.history = std::move(history);
     opened.load = std::move(*load);
   }

@@ -37,6 +37,7 @@
 #include "components/domicile/browser/screen_choice.h"
 #include "components/domicile/browser/shell_package.h"
 #include "components/domicile/browser/web_view_partition.h"
+#include "components/domicile/browser/web_view_turns.h"
 #include "components/domicile/common/written_lines.h"
 #include "components/domicile/mojom/page_elements.mojom.h"
 #include "components/domicile/mojom/page_login.mojom.h"
@@ -592,6 +593,36 @@ class WebViewGuest : public mojom::WebViewGuest,
                        mojo::PendingReceiver<mojom::WebViewGuest> receiver,
                        mojo::PendingRemote<mojom::WebViewGuestClient> client,
                        MayCallback may);
+
+  // Shows this window in `placeholder`, a frame of `holder`'s page: an app
+  // page's <webview>. What this page needs the user for, the shell shows over
+  // `holder`; the app's page gets nothing. False, logged, when an element
+  // already shows it.
+  bool AttachToPage(WebViewGuest& holder,
+                    content::RenderFrameHost& placeholder);
+
+  // The element showing this page, which the shell hears.
+  mojom::WebViewGuestClient& element() { return *client_.get(); }
+
+  // Whose question that element shows: this page's, or that of a page one of
+  // its <webview>s shows.
+  WebViewTurns& turns() { return turns_; }
+
+  // Shows a question in an element. `answered` runs once it is answered.
+  using ShowQuestion =
+      base::OnceCallback<void(mojom::WebViewGuestClient& element,
+                              base::OnceClosure answered)>;
+
+  // Shows `asker`'s `question` in that element, in its turn.
+  void AskInTurn(WebViewQuestion question, int asker, ShowQuestion show);
+
+  // `point`, of `view` in this page or in a page this shows, from this page's
+  // top left.
+  gfx::Point InPage(content::RenderWidgetHostView& view,
+                    const gfx::Point& point) const;
+
+  // A page shown in this one started or stopped keeping the screens on.
+  void WakeLockInside(bool held);
 
   // Holds what is asked of this page to what a document may do, as
   // AttachToElement does. For BrowserWindows, whose shell can ask about a
@@ -1763,6 +1794,23 @@ class WebViewGuest : public mojom::WebViewGuest,
       content::WebContents::CreateParams params,
       const GuestCreatedCallback& created);
 
+  // Asks the shell a page's `type` dialog, for GuestDialogs.
+  void AskDialog(const GURL& origin,
+                 mojom::WebViewDialogType type,
+                 const std::string& message,
+                 const std::string& default_prompt,
+                 GuestDialogs::Closed answer);
+
+  // Attaches this window to `placeholder`, in `owner`'s page, where `client`
+  // hears it. Unless an element already shows it, which the log says.
+  bool ShowIn(content::RenderFrameHost& owner,
+              content::RenderFrameHost& placeholder,
+              mojo::PendingRemote<mojom::WebViewGuestClient> client,
+              MayCallback may);
+
+  // Whether this page or one shown in it keeps the screens on.
+  bool KeepsScreensOn() const { return wake_lock_ || wake_locks_inside_ > 0; }
+
   // Finishes AttachToElement once content has a frame safe to swap, or null
   // if the frame went away.
   void AttachWindowTo(content::RenderFrameHost* outer_contents_frame);
@@ -1807,9 +1855,6 @@ class WebViewGuest : public mojom::WebViewGuest,
   // The pointer in the page's coordinates. `pointer_` is in the widget under
   // it's, which for a frame in another process are the frame's own.
   gfx::Point PointerInPage(content::RenderWidgetHost& widget) const;
-  // `point`, in `view`'s coordinates, in the page's.
-  gfx::Point InPage(content::RenderWidgetHostView& view,
-                    const gfx::Point& point) const;
   // Withdraws the shell's picker when its page closes the pipe that asked.
   void PagePickerClosed();
 
@@ -2077,10 +2122,16 @@ class WebViewGuest : public mojom::WebViewGuest,
   // The device request Domicile's own screen has, if any.
   std::optional<OwnScreenDeviceRequest> own_screen_device_;
 
+  // The devices found while this page's request for one waits its turn.
+  std::optional<std::vector<mojom::WebViewDevicePtr>> waiting_devices_;
+
   mojo::Receiver<mojom::WebViewGuest> receiver_;
 
   // The element. Bound from creation, so every report has a receiver.
   mojo::Remote<mojom::WebViewGuestClient> client_;
+  WebViewTurns turns_;
+  // This page's own number in them.
+  const int asker_ = turns_.Join();
 
   // Last-reported values, used to skip unchanged reports. Each starts at the
   // element's initial value, so a fresh guest sends nothing redundant.
@@ -2149,6 +2200,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   base::OneShotTimer left_fullscreen_check_;
   // Whether the page holds a screen wake lock. See ScreenWakeLockChanged.
   bool wake_lock_ = false;
+  // How many pages shown in this one keep the screens on.
+  int wake_locks_inside_ = 0;
 
   // The page's open dialog. See RunJavaScriptDialog.
   GuestDialogs dialogs_;
