@@ -1,6 +1,6 @@
 import { describe, expect, it, mock, setDefaultTimeout } from "bun:test";
 import { spyOnConsoleError } from "@domicile-desktop/test-support/console-error";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import { drag } from "./drag.fixture";
 import type { Drive } from "./drives";
 import { WrongPasswordError } from "./drives";
@@ -61,6 +61,22 @@ describe("drives", () => {
     await user.click(sidebar("Backup"));
     await listed("Old", "photo.jpg");
     expect(drives.mount).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves the user where they went while one was mounted", async () => {
+    const { drives, user } = await rendered({ ...BACKUP, path: undefined });
+    const mounting = Promise.withResolvers<string>();
+    drives.mount.mockReturnValueOnce(mounting.promise);
+    await user.click(sidebar("Backup"));
+    await user.click(sidebar("Trash"));
+    await listed();
+    await act(async () => {
+      mounting.resolve(STICK);
+      await mounting.promise;
+    });
+    expect(screen.getByRole("navigation", { name: "Path" }).textContent).toBe(
+      "Trash",
+    );
   });
 
   it("asks for a locked one's password, again after a wrong one", async () => {

@@ -310,7 +310,10 @@ export const App = ({
     arrange.putBack(chosen.map(({ path }) => path));
   };
 
+  /** Counts where the user went, which a drive that mounts late leaves be. */
+  const gone = useRef(0);
   const go = useCallback((place: Place, pick: Selection = NONE_PICKED) => {
+    gone.current += 1;
     setTrail((current) => visited(current, place));
     setMode(Mode.Normal);
     setPicked(pick);
@@ -318,6 +321,7 @@ export const App = ({
     scroller.current?.scrollTo({ top: 0 });
   }, []);
   const seek = (next: Sought) => {
+    gone.current += 1;
     setSought(next);
     setPicked(NONE_PICKED);
     scroller.current?.scrollTo({ top: 0 });
@@ -341,9 +345,13 @@ export const App = ({
     } else if (drive?.locked === true) {
       setUnlocking(drive);
     } else if (drive !== undefined) {
+      gone.current += 1;
+      const asked = gone.current;
       source.mount(drive).then(
         (path) => {
-          go(Place.Folder(path));
+          if (gone.current === asked) {
+            go(Place.Folder(path));
+          }
         },
         (error: unknown) => {
           tellFailed(`Couldn't open ${drive.name}`, error);
@@ -373,6 +381,7 @@ export const App = ({
     );
   };
   const step = (by: -1 | 1, times = 1) => {
+    gone.current += 1;
     setTrail((current) =>
       repeated(current, times, (each) => stepped(each, by)),
     );
