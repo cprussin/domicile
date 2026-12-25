@@ -15,6 +15,7 @@ use zip::write::{FullFileOptions, SimpleFileOptions};
 use zip::{DateTime, ZipArchive, ZipWriter};
 
 use crate::copying::{copy_bytes, ends_it, measure, Going};
+use crate::free_name::names;
 use crate::partial::{sweep, Partial};
 use crate::transfer::{keep_both, Transferred};
 use crate::trouble::FilesError;
@@ -119,21 +120,29 @@ impl Zipping<'_> {
             read += more;
             going(read, total)
         };
+        let mut taken = HashSet::new();
         for path in paths {
-            self.add_or_tell(path, "", &mut going)?;
+            let name = path.file_name().unwrap_or_default();
+            // Those a search found can have one name, which a zip holds once.
+            let free = name.to_str().and_then(|name| {
+                names(name, path.is_dir()).find(|name| taken.insert(name.clone()))
+            });
+            let name = free.as_deref().map_or(name, OsStr::new);
+            self.add_or_tell(path, name, "", &mut going)?;
         }
         Ok(())
     }
 
-    /// Adds the item at `path` to the zip's folder `under`. Fails only when
-    /// nothing more can be added.
+    /// Adds the item at `path` to the zip's folder `under` as `name`. Fails
+    /// only when nothing more can be added.
     fn add_or_tell(
         &mut self,
         path: &Path,
+        name: &OsStr,
         under: &str,
         going: &mut Going<'_>,
     ) -> Result<(), FilesError> {
-        match self.add(path, under, going) {
+        match self.add(path, name, under, going) {
             Err(why) if ends_it(&why) => Err(why),
             Err(why) => {
                 self.failed.push((path.to_path_buf(), why));
@@ -146,8 +155,14 @@ impl Zipping<'_> {
         }
     }
 
-    fn add(&mut self, path: &Path, under: &str, going: &mut Going<'_>) -> Result<(), FilesError> {
-        let name = format!("{under}{}", utf8(path.file_name().unwrap_or_default())?);
+    fn add(
+        &mut self,
+        path: &Path,
+        name: &OsStr,
+        under: &str,
+        going: &mut Going<'_>,
+    ) -> Result<(), FilesError> {
+        let name = format!("{under}{}", utf8(name)?);
         let item = fs::symlink_metadata(path)?;
         let options = options_of(&item)?;
         if item.is_symlink() {
@@ -159,7 +174,8 @@ impl Zipping<'_> {
             let under = format!("{name}/");
             self.zip.add_directory(name, options)?;
             for entry in entries {
-                self.add_or_tell(&entry?.path(), &under, going)?;
+                let entry = entry?;
+                self.add_or_tell(&entry.path(), &entry.file_name(), &under, going)?;
             }
         } else if item.is_file() {
             let mut file = File::open(path)?;
@@ -547,6 +563,19 @@ mod tests {
             desk.names(""),
             ["Archive", "Archive (2).zip", "Archive.zip", "a", "b"]
         );
+    }
+
+    /// Such as two photos of one name that a search found.
+    #[test]
+    fn items_of_one_name_are_all_zipped() {
+        let desk = Folder::new();
+        desk.file("a/x.txt");
+        desk.file("b/x.txt");
+        let done = desk.compress(&["a/x.txt", "b/x.txt"], "Archive.zip");
+        assert_eq!(done.failed, vec![]);
+        desk.extract("a/Archive.zip").expect("it unpacks");
+        assert_eq!(desk.says("a/Archive/x.txt").as_deref(), Some("a/x.txt"));
+        assert_eq!(desk.says("a/Archive/x (2).txt").as_deref(), Some("b/x.txt"));
     }
 
     #[test]
