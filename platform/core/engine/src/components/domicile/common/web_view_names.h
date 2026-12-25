@@ -547,6 +547,8 @@ const char* WebViewPromptKindName(Enum value) {
       return "file-restricted";
     case Enum::kFileDangerous:
       return "file-dangerous";
+    case Enum::kFileInsecure:
+      return "file-insecure";
     case Enum::kClientCertificate:
       return "client-certificate";
     case Enum::kBluetoothPin:
@@ -582,6 +584,9 @@ std::optional<Enum> WebViewPromptKindNamed(std::string_view name) {
   }
   if (name == "file-dangerous") {
     return Enum::kFileDangerous;
+  }
+  if (name == "file-insecure") {
+    return Enum::kFileInsecure;
   }
   if (name == "client-certificate") {
     return Enum::kClientCertificate;

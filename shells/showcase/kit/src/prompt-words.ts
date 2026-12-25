@@ -60,6 +60,16 @@ export const promptWords = ({
         yes: "Save anyway",
       };
     }
+    case "file-insecure": {
+      return {
+        details,
+        message:
+          "It came over a connection that isn't private, so someone could have changed it on the way.",
+        no: "Cancel",
+        title: `Save ${subject} anyway?`,
+        yes: "Save anyway",
+      };
+    }
     case "client-certificate": {
       return {
         details: [],

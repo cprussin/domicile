@@ -5,13 +5,16 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/notreached.h"
+#include "base/task/bind_post_task.h"
 #include "components/domicile/browser/download_list.h"
+#include "mojo/public/cpp/bindings/callback_helpers.h"
 #include "url/gurl.h"
 
 namespace domicile {
@@ -75,8 +78,11 @@ void DeskDownloads::Drop(Predicate drop) {
 }
 
 void DeskDownloads::Add(download::DownloadItem* item,
-                        const std::string& window) {
-  entries_.push_back({.item = item, .window = window});
+                        const std::string& window,
+                        AskToKeep ask_to_keep) {
+  entries_.push_back({.item = item,
+                      .window = window,
+                      .ask_to_keep = std::move(ask_to_keep)});
   observations_.AddObservation(item);
   // Logged for guard-webview-download.sh.
   LOG(INFO) << "domicile: the desk listed a download from browser window \""
@@ -132,6 +138,9 @@ void DeskDownloads::RemoveObserver(Observer* observer) {
 void DeskDownloads::OnDownloadUpdated(download::DownloadItem* item) {
   switch (item->GetState()) {
     case download::DownloadItem::IN_PROGRESS:
+      AskIfInsecure(item);
+      Changed();
+      break;
     case download::DownloadItem::INTERRUPTED:
       Changed();
       break;
@@ -147,6 +156,40 @@ void DeskDownloads::OnDownloadUpdated(download::DownloadItem* item) {
       break;
     case download::DownloadItem::MAX_DOWNLOAD_STATE:
       NOTREACHED();
+  }
+}
+
+void DeskDownloads::AskIfInsecure(download::DownloadItem* item) {
+  auto entry = std::ranges::find_if(
+      entries_, [item](const Entry& entry) { return entry.item == item; });
+  if (!item->IsInsecure() || entry->ask_to_keep.is_null()) {
+    return;
+  }
+  // Answered on a later task: this runs while the item tells its observers,
+  // and keeping or canceling it tells them again. Not kept if the window closes
+  // unanswered. Unretained: DeskDownloads is never destroyed.
+  auto keep = mojo::WrapCallbackWithDefaultInvokeIfNotRun(
+      base::BindPostTaskToCurrentDefault(
+          base::BindOnce(&DeskDownloads::Keep, base::Unretained(this),
+                         item->GetGuid())),
+      false);
+  std::exchange(entry->ask_to_keep, {}).Run(*item, std::move(keep));
+}
+
+void DeskDownloads::Keep(const std::string& id, bool keep) {
+  auto entry = std::ranges::find_if(entries_, [&id](const Entry& entry) {
+    return entry.item->GetGuid() == id;
+  });
+  // Canceled or failed while the user was asked.
+  if (entry == entries_.end() || !InProgress(*entry->item)) {
+    return;
+  }
+  LOG(INFO) << "domicile: an insecure download was "
+            << (keep ? "kept." : "not kept.");
+  if (keep) {
+    entry->item->ValidateInsecureDownload();
+  } else {
+    entry->item->Cancel(/*user_cancel=*/true);
   }
 }
 
