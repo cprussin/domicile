@@ -118,7 +118,7 @@ setup() { # checked series, official series
 # What `distro/build.sh` writes.
 PACKAGES="$WORK/packages"
 mkdir -p "$PACKAGES"
-V=0.20261013.120000
+V=1.2.3+20261013.120000
 for file in "domicile_${V}_amd64.deb" "domicile_${V}_amd64.noapparmor.deb" \
   "domicile-$V-1.fedora.x86_64.rpm" "domicile-$V-1.opensuse.x86_64.rpm" \
   "domicile-$V-1-x86_64.pkg.tar.zst"; do
