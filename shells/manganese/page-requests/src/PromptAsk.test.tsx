@@ -272,6 +272,18 @@ describe("PromptAsk", () => {
     expect(answers).toStrictEqual(["dismiss"]);
   });
 
+  it("warns before saving a file that came unencrypted", async () => {
+    const answers: string[] = [];
+    ask(requestFor(answers, "file-insecure", { subject: "manual.pdf" }));
+
+    expect(
+      screen.getByRole("alertdialog", { name: "Save manual.pdf anyway?" }),
+    ).toHaveTextContent("someone could have changed it on the way.");
+    await userEvent.click(screen.getByRole("button", { name: "Save anyway" }));
+
+    expect(answers).toStrictEqual(["accept 0 "]);
+  });
+
   it("lists what an extension turned off for wanting more would get", async () => {
     const answers: string[] = [];
     ask(

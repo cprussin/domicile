@@ -14,7 +14,7 @@
     Exposed=Window
 ] interface DomicilePromptEvent : Event {
   // What is asked: "file-view", "file-edit", "file-restricted",
-  // "file-dangerous", "client-certificate", "bluetooth-pin",
+  // "file-dangerous", "file-insecure", "client-certificate", "bluetooth-pin",
   // "bluetooth-confirm", "extension-permissions", "extension-install",
   // "extension-re-enable", "resend-form" or "unresponsive".
   readonly attribute DOMString kind;

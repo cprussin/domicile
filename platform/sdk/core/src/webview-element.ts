@@ -697,6 +697,8 @@ export const WEBVIEW_PROMPT_WITHDRAWN_EVENT = "domicile-prompt-withdrawn";
  * - `file-restricted`: the site picked a folder that holds system files.
  *   Accepting picks another; dismissing gives up.
  * - `file-dangerous`: save `subject` anyway, though it may be harmful.
+ * - `file-insecure`: save the download `subject` anyway, though it came over a
+ *   connection others could have changed it on. Dismissing deletes it.
  * - `client-certificate`: pick one of `details` (each `"name\nissuer"`) to
  *   sign in to the site with; pass its index to `accept`. Dismissing continues
  *   without one.
@@ -718,6 +720,7 @@ export const WEBVIEW_PROMPT_KINDS = [
   "file-edit",
   "file-restricted",
   "file-dangerous",
+  "file-insecure",
   "client-certificate",
   "bluetooth-pin",
   "bluetooth-confirm",

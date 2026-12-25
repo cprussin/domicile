@@ -858,6 +858,7 @@ source_set("desk_downloads") {
 
   deps = [
     ":download_list",
+    "//mojo/public/cpp/bindings",
     "//url",
   ]
 }
@@ -2623,6 +2624,7 @@ source_set("unit_tests") {
     "browser/display_capture_target_unittest.cc",
     "browser/display_capture_unittest.cc",
     "browser/display_list_unittest.cc",
+    "browser/desk_downloads_unittest.cc",
     "browser/download_file_watch_unittest.cc",
     "browser/download_list_unittest.cc",
     "browser/electron_app_unittest.cc",
@@ -2774,6 +2776,7 @@ source_set("unit_tests") {
     ":site_privacy",
     ":device_choices",
     ":display_capture_target",
+    ":desk_downloads",
     ":display_transform",
     ":download_file_watch",
     ":download_list",
