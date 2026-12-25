@@ -3999,6 +3999,42 @@ describe("screen cast", () => {
           screenCast(false, MONITORS, true, {
             desk: FROZEN,
           }),
+    // It is picked as the dialog opens, so a window checked would share all.
+    it("shares only the window checked, not the whole desk too", async () => {
+      const host = new FakeHost();
+      render(<PortalDialogs domicile={host.domicile} />);
+      host.push([
+        screenCast(true, [...WINDOWS, ...MONITORS], true, { desk: FROZEN }),
+      ]);
+      await userEvent.click(
+        screen.getByRole("checkbox", { name: "Firefox: Notes" }),
+      );
+      await userEvent.click(screen.getByRole("button", { name: "Share" }));
+
+      expect(host.answers).toEqual([[5, PortalAnswer.ScreenCast([NOTES])]]);
+    });
+
+    it("shares the whole desk alone, picked after a window", async () => {
+      const host = new FakeHost();
+      render(<PortalDialogs domicile={host.domicile} />);
+      host.push([
+        screenCast(true, [...WINDOWS, ...MONITORS], true, { desk: FROZEN }),
+      ]);
+      await userEvent.click(
+        screen.getByRole("checkbox", { name: "Firefox: Notes" }),
+      );
+      await userEvent.click(
+        screen.getByRole("checkbox", { name: "Everything" }),
+      );
+
+      expect(
+        screen.getByRole("checkbox", { name: "Firefox: Notes" }),
+      ).not.toBeChecked();
+      expect(
+        screen.getByRole("checkbox", { name: "Everything" }),
+      ).toBeChecked();
+    });
+
         ]);
 
         expect(

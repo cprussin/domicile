@@ -372,7 +372,7 @@ export const ScreenCastDialog = ({
             }
           }}
           onPick={(ids) => {
-            setChosen(ids);
+            setChosen(apartFromWhole(ids, whole));
             setDragged(undefined);
             setPart(undefined);
           }}
@@ -575,6 +575,20 @@ const title = (
   } else {
     return multiple ? "Share windows" : "Share a window";
   }
+};
+
+/**
+ * `picked`, the last one picked last, with the `whole` desk shared alone: it
+ * drops the others, and picking another drops it.
+ */
+const apartFromWhole = (
+  picked: readonly string[],
+  whole: readonly Offered[],
+): readonly string[] => {
+  const isWhole = (picked: string | undefined) =>
+    whole.some(({ id }) => id === picked);
+  const last = picked.at(-1);
+  return picked.filter((id) => isWhole(id) === isWhole(last));
 };
 
 /** `source`, or `area` of it when it is a window. */
