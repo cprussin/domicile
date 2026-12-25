@@ -31,6 +31,8 @@ url::Origin OriginOf(const char* url) {
 TEST_F(ShellOriginTest, TheShellIsTheShell) {
   EXPECT_TRUE(IsShellOrigin(OriginOf("domicile://shell/")));
   EXPECT_TRUE(IsShellOrigin(OriginOf("domicile://shell/?kind=a")));
+  EXPECT_TRUE(IsShellOrigin(
+      OriginOf("domicile://shell-0123456789abcdef0123456789abcdef/")));
 }
 
 TEST_F(ShellOriginTest, NoOtherPageIsTheShell) {
@@ -38,6 +40,7 @@ TEST_F(ShellOriginTest, NoOtherPageIsTheShell) {
   EXPECT_FALSE(IsShellOrigin(OriginOf("file:///tmp/app.html")));
   // Same scheme, other host: the user's files, never a document that embeds.
   EXPECT_FALSE(IsShellOrigin(OriginOf("domicile://home/a.html")));
+  EXPECT_FALSE(IsShellOrigin(OriginOf("domicile://shells/")));
   EXPECT_FALSE(IsShellOrigin(url::Origin()));
 }
 

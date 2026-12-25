@@ -11,6 +11,7 @@
 
 #include "base/files/file_path.h"
 #include "components/domicile/common/written_lines.h"
+#include "url/gurl.h"
 
 namespace base {
 class CommandLine;
@@ -68,6 +69,12 @@ class ShellSource {
   // The package the shell is and what it lists, as the launcher read it.
   // nullopt when the browser was told of none, which allows everything.
   const std::optional<wire::ShellPackage>& Package() const;
+
+  // The host the shell is served from. See ShellHostFor.
+  std::string Host() const;
+
+  // `address`, one of a shell's, on the host the shell is served from.
+  GURL Served(const GURL& address) const;
 
   // Replaces the shell. Set all five together: a module only makes sense
   // with its root, and one shell's origins and permissions are not another's.

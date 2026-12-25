@@ -29,6 +29,11 @@ using AllowedPermissions = std::optional<std::vector<wire::Permission>>;
 AllowedPermissions AllowedUnasked(
     const std::optional<wire::ShellPackage>& package);
 
+// The host `package` is served from: `shell` for one that may do everything or
+// came with Domicile, and its own for any other. Its origin is what keeps its
+// storage from theirs. The package's spec names it, so an update keeps it.
+std::string ShellHostFor(const std::optional<wire::ShellPackage>& package);
+
 // Why `package`, which may use `allowed`, may not do what `permission` allows,
 // or nullopt when it may.
 std::optional<std::string> ShellRefusal(

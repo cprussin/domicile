@@ -4,6 +4,8 @@
 #ifndef COMPONENTS_DOMICILE_COMMON_DOMICILE_SCHEME_H_
 #define COMPONENTS_DOMICILE_COMMON_DOMICILE_SCHEME_H_
 
+#include <string_view>
+
 namespace domicile {
 
 // The scheme a Domicile shell is served over.
@@ -19,8 +21,19 @@ inline constexpr char kDomicileScheme[] = "domicile";
 
 // The shell's host. The bare root `domicile://shell/` is a page that
 // `ShellURLLoaderFactory` generates, not a file on disk. Requests to hosts
-// other than this, `kDomicileHomeHost` and an app's are refused.
+// other than a shell's, `kDomicileHomeHost` and an app's are refused.
 inline constexpr char kDomicileShellHost[] = "shell";
+
+// The host of a shell that may do only what it lists starts with this, followed
+// by an id from its package, so it reads nothing another shell stored:
+// `domicile://shell-3f34b27d8967e876d882c16c62df92be/`. See ShellHostFor.
+inline constexpr char kDomicileShellHostPrefix[] = "shell-";
+
+// Whether `host` is a shell's, served now or not.
+constexpr bool IsShellHost(std::string_view host) {
+  return host == kDomicileShellHost ||
+         host.starts_with(kDomicileShellHostPrefix);
+}
 
 // The user's home, for shell previews: `domicile://home/Notes/a.png` is
 // `$HOME/Notes/a.png`. Served only to the shell's own document (see

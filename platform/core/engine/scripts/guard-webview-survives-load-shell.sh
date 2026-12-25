@@ -32,6 +32,10 @@
 # document's own page. The reload must load it again, giving a second token.
 # Without this, a reload that reloaded nothing, or a miscounted page, would
 # read one token in both runs.
+#
+# APART=1 loads the second time a shell that may do only what it lists, which has
+# an origin of its own, so the window crosses to another page's process. Run by
+# guard-webview-survives-another-shell.sh.
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -60,6 +64,8 @@ MODE="window"
 OUT="${OUT:-out/Domicile}"
 WHICH=""
 [ "$NEGATIVE" = "1" ] && WHICH="-negative"
+APART="${APART:-0}"
+[ "$APART" = "1" ] && WHICH="-apart"
 BROKER="${BROKER:-/tmp/domicile-webview-survives-load-shell$WHICH-broker}"
 COMMAND="${COMMAND:-/tmp/domicile-webview-survives-load-shell$WHICH-command}"
 PROFILE="${PROFILE:-/tmp/domicile-webview-survives-load-shell$WHICH-profile}"
@@ -141,13 +147,16 @@ sleep 1
 
 # 4. The swap: load the same shell over itself by sending the supervisor's
 #    `domicile load-shell` line to the engine's socket.
-ANSWER="$(python3 - "$COMMAND" "$SCRIPTS" <<'EOF' 2>&1
+ANSWER="$(python3 - "$COMMAND" "$SCRIPTS" "$APART" <<'EOF' 2>&1
 import json, socket, sys
 
 path, root = sys.argv[1], sys.argv[2]
+package = {"spec": root}
+if sys.argv[3] == "1":
+    package["permissions"] = ["browser"]
 line = json.dumps({"type": "load_shell", "version": 1, "root": root,
                    "module": "guard-webview-survives-load-shell.js",
-                   "package": {"spec": root}})
+                   "package": package})
 try:
     connection = socket.socket(socket.AF_UNIX)
     connection.settimeout(10)

@@ -85,10 +85,14 @@ domicile ./my-desktop/dist/shell.js
 
 - The module path is the whole interface. Name the file what you like.
 - Domicile serves the directory the module is in, over `domicile://`.
-- Every shell has the origin `domicile://shell`, so all shells share
-  localStorage, IndexedDB, Cache Storage and cookies. A shell loaded later,
-  or a new version of yours, reads what earlier ones stored. Prefix your keys
-  and database names, and handle data in an older format.
+- A shell that lists its [permissions](SHELL-PERMISSIONS.md) has an origin of
+  its own, `domicile://shell-<id>`, so no other shell reads its localStorage,
+  IndexedDB or Cache Storage. `<id>` comes from its package, so a new version
+  reads what earlier ones stored. Handle data in an older format.
+- A shell with no list, and Domicile's own, share the origin
+  `domicile://shell`. Prefix your keys and database names.
+- The origin changes when you add the list, so the shell starts with nothing
+  stored.
 
 To load a rebuilt bundle, run `domicile load-shell ./dist/shell.js` in a
 terminal inside the desktop. Any shell works, and windows stay put

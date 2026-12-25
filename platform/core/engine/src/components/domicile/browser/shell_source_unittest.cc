@@ -5,12 +5,15 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "base/command_line.h"
 #include "base/files/file_path.h"
 #include "components/domicile/common/domicile_scheme.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
+#include "url/gurl.h"
+#include "url/url_util.h"
 
 namespace domicile {
 namespace {
@@ -93,6 +96,28 @@ TEST(ShellSourceTest, KeepsNoOriginOfTheShellBefore) {
   source.Set(base::FilePath("/opt/domicile/shell"), "shell.js",
              ShellFiles::kDirectory, {}, std::nullopt);
   EXPECT_THAT(source.Origins(), IsEmpty());
+}
+
+TEST(ShellSourceTest, ServesEachLimitedShellAtItsOwnAddress) {
+  url::ScopedSchemeRegistryForTests scheme_registry;
+  url::AddStandardScheme(kDomicileScheme, url::SCHEME_WITH_HOST);
+  const GURL shell("domicile://shell/?kind=a");
+  ShellSource source(WithShell("/opt/domicile/shell", "shell.js"));
+  EXPECT_EQ(source.Served(shell), shell);
+
+  source.Set(base::FilePath("/home/someone/desktop/dist"), "desktop.js",
+             ShellFiles::kDirectory, {},
+             wire::ShellPackage{
+                 .permissions = std::vector<wire::Permission>{},
+                 .spec = "harbor"});
+  const GURL harbor = source.Served(shell);
+  EXPECT_NE(harbor.host(), shell.host());
+  EXPECT_EQ(harbor.host(), source.Host());
+  EXPECT_EQ(harbor.query(), "kind=a");
+
+  source.Set(base::FilePath("/opt/domicile/shell"), "shell.js",
+             ShellFiles::kDirectory, {}, std::nullopt);
+  EXPECT_EQ(source.Served(harbor), shell);
 }
 
 TEST(ShellSourceTest, CountsEachNewShell) {

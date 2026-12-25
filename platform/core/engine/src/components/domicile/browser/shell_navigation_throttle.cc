@@ -7,6 +7,7 @@
 
 #include "base/logging.h"
 #include "components/domicile/browser/shell_origin.h"
+#include "components/domicile/browser/shell_source.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/navigation_throttle_registry.h"
 #include "content/public/browser/render_frame_host.h"
@@ -26,6 +27,13 @@ bool IsTheShells(content::NavigationHandle& navigation) {
                            ->GetLastCommittedOrigin());
 }
 
+// Whether `address` is the shell's that is served now. Another shell's holds
+// what that shell stored.
+bool IsTheServedShells(const GURL& address) {
+  return IsShellAddress(address) &&
+         address.host() == ShellSource::Get().Host();
+}
+
 }  // namespace
 
 // static
@@ -34,7 +42,7 @@ void ShellNavigationThrottle::MaybeAdd(
   content::NavigationHandle& navigation = registry.GetNavigationHandle();
   // The browser's own navigations are the user's or Domicile's.
   if (navigation.IsInOutermostMainFrame() && navigation.IsRendererInitiated() &&
-      IsTheShells(navigation) && !IsShellAddress(navigation.GetURL())) {
+      IsTheShells(navigation) && !IsTheServedShells(navigation.GetURL())) {
     registry.AddThrottle(std::make_unique<ShellNavigationThrottle>(registry));
   }
 }

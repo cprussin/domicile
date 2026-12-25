@@ -1,7 +1,9 @@
 // The shell guard-shell-package.sh serves, twice. Listening binds the channel,
 // whose `hello` the guard reads. The fetch goes on, since the user may allow it
-// later.
+// later. What it stores is for the guard to see the second shell not find.
 export const HostShell = (_root, desktop) => {
+  console.log(`guard: found "${localStorage.getItem("left") ?? ""}" stored`);
+  localStorage.setItem("left", "a secret");
   desktop.addEventListener("idlechanged", () => undefined);
   setInterval(() => {
     void said(

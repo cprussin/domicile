@@ -29,7 +29,7 @@ bool g_shell_may_die = false;
 }  // namespace
 
 bool IsTheShellsPage(const GURL& page) {
-  return page.SchemeIs(kDomicileScheme) && page.host() == kDomicileShellHost;
+  return page.SchemeIs(kDomicileScheme) && IsShellHost(page.host());
 }
 
 std::string ShellDeathMessage(const GURL& page,

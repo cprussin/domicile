@@ -91,6 +91,17 @@ const std::optional<wire::ShellPackage>& ShellSource::Package() const {
   return package_;
 }
 
+std::string ShellSource::Host() const {
+  return ShellHostFor(package_);
+}
+
+GURL ShellSource::Served(const GURL& address) const {
+  const std::string host = Host();
+  GURL::Replacements served;
+  served.SetHostStr(host);
+  return address.ReplaceComponents(served);
+}
+
 void ShellSource::Set(const base::FilePath& root,
                       const std::string& module,
                       ShellFiles files,

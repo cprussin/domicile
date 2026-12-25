@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "components/domicile/common/domicile_scheme.h"
 #include "testing/gmock/include/gmock/gmock.h"
 #include "testing/gtest/include/gtest/gtest.h"
 
@@ -72,6 +73,25 @@ TEST(ShellPackageTest, WaitsForTheUserBeforeMoreThanTheEveryday) {
           ElementsAre(wire::Permission::kSound, wire::Permission::kReadPages)));
   EXPECT_EQ(AllowedUnasked(MyShell()), std::nullopt);
   EXPECT_EQ(AllowedUnasked(std::nullopt), std::nullopt);
+}
+
+// A host of its own is an origin of its own, and so storage of its own.
+TEST(ShellPackageTest, ServesALimitedShellFromAHostOfItsOwn) {
+  const auto limited = [](const char* spec) {
+    return ShellHostFor(*ShellPackageListing(wire::ShellPackage{.spec = spec},
+                                             std::vector<std::string>{}));
+  };
+  EXPECT_TRUE(IsShellHost(limited("harbor")));
+  EXPECT_NE(limited("harbor"), kDomicileShellHost);
+  EXPECT_EQ(limited("harbor"), limited("harbor"));
+  EXPECT_NE(limited("harbor"), limited("cove"));
+
+  EXPECT_EQ(ShellHostFor(std::nullopt), kDomicileShellHost);
+  EXPECT_EQ(ShellHostFor(MyShell()), kDomicileShellHost);
+  EXPECT_EQ(ShellHostFor(*ShellPackageListing(
+                wire::ShellPackage{.bundled = true, .spec = "manganese"},
+                std::vector<std::string>{"sound"})),
+            kDomicileShellHost);
 }
 
 TEST(ShellPackageTest, RefusesWhatIsNotListedOrNotAllowed) {

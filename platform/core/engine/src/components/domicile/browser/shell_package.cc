@@ -7,6 +7,8 @@
 #include <utility>
 
 #include "base/strings/strcat.h"
+#include "components/domicile/browser/app_roots.h"
+#include "components/domicile/common/domicile_scheme.h"
 
 namespace domicile {
 namespace {
@@ -98,6 +100,15 @@ AllowedPermissions AllowedUnasked(
     });
   }
   return allowed;
+}
+
+std::string ShellHostFor(const std::optional<wire::ShellPackage>& package) {
+  const bool limited = package.has_value() &&
+                       package->permissions.has_value() &&
+                       !package->bundled.value_or(false);
+  return limited ? base::StrCat({kDomicileShellHostPrefix,
+                                 HostIdOf(package->spec)})
+                 : std::string(kDomicileShellHost);
 }
 
 std::optional<std::string> ShellRefusal(

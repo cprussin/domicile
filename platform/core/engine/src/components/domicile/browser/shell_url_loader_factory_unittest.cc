@@ -9,6 +9,8 @@
 
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
+#include "base/strings/strcat.h"
 #include "base/test/task_environment.h"
 #include "components/domicile/browser/shell_content_security_policy.h"
 #include "components/domicile/common/domicile_scheme.h"
@@ -406,6 +408,25 @@ TEST(ShellURLLoaderFactoryTest, ANavigationIsLeftToTheNavigationsGates) {
       GURL("domicile://shell/")));
 }
 
+// How `factory` answers a request for `url`.
+int AnswerOf(network::mojom::URLLoaderFactory& factory,
+             const std::string& url,
+             network::mojom::RequestMode mode,
+             const std::optional<url::Origin>& initiator) {
+  network::ResourceRequest request;
+  request.url = GURL(url);
+  request.mode = mode;
+  request.request_initiator = initiator;
+  mojo::PendingRemote<network::mojom::URLLoader> loader;
+  network::TestURLLoaderClient client;
+  factory.CreateLoaderAndStart(
+      loader.InitWithNewPipeAndPassReceiver(), /*request_id=*/0, /*options=*/0,
+      request, client.CreateRemote(),
+      net::MutableNetworkTrafficAnnotationTag(MISSING_TRAFFIC_ANNOTATION));
+  client.RunUntilComplete();
+  return client.completion_status().error_code;
+}
+
 // How the factory CreateForPage makes for `page` answers a request for `url`.
 // There is no shell root, so a request it allows fails as ERR_INVALID_URL.
 int AnswerTo(const char* page,
@@ -418,18 +439,35 @@ int AnswerTo(const char* page,
       ShellURLLoaderFactory::CreateForPage(base::FilePath(),
                                            url::Origin::Create(GURL(page)),
                                            std::move(may_read_files)));
-  network::ResourceRequest request;
-  request.url = GURL(url);
-  request.mode = mode;
-  request.request_initiator = initiator;
-  mojo::PendingRemote<network::mojom::URLLoader> loader;
-  network::TestURLLoaderClient client;
-  factory->CreateLoaderAndStart(
-      loader.InitWithNewPipeAndPassReceiver(), /*request_id=*/0, /*options=*/0,
-      request, client.CreateRemote(),
-      net::MutableNetworkTrafficAnnotationTag(MISSING_TRAFFIC_ANNOTATION));
-  client.RunUntilComplete();
-  return client.completion_status().error_code;
+  return AnswerOf(*factory.get(), url, mode, initiator);
+}
+
+// Another shell at its address would run with what it stored.
+TEST(ShellURLLoaderFactoryTest, ServesNoShellAtAnothersAddress) {
+  base::test::TaskEnvironment task_environment;
+  url::ScopedSchemeRegistryForTests scheme_registry;
+  url::AddStandardScheme(kDomicileScheme, url::SCHEME_WITH_HOST);
+
+  constexpr char kHarbor[] =
+      "domicile://shell-0123456789abcdef0123456789abcdef/";
+  for (const std::string& url :
+       {std::string(kHarbor), base::StrCat({kHarbor, "shell.js"})}) {
+    mojo::Remote<network::mojom::URLLoaderFactory> factory(
+        ShellURLLoaderFactory::Create(Root(), base::NullCallback()));
+    EXPECT_EQ(AnswerOf(*factory.get(), url,
+                       network::mojom::RequestMode::kNavigate, std::nullopt),
+              net::ERR_ACCESS_DENIED)
+        << url;
+  }
+  // The page a swap replaces has its own origin, and nothing more to load.
+  EXPECT_EQ(AnswerTo(kHarbor, base::StrCat({kHarbor, "shell.js"}),
+                     network::mojom::RequestMode::kCors,
+                     url::Origin::Create(GURL(kHarbor))),
+            net::ERR_INVALID_URL);
+  EXPECT_EQ(AnswerTo(kHarbor, "domicile://shell/shell.js",
+                     network::mojom::RequestMode::kCors,
+                     url::Origin::Create(GURL(kHarbor))),
+            net::ERR_ACCESS_DENIED);
 }
 
 TEST(ShellURLLoaderFactoryTest, APagesFactoryIgnoresWhoARequestSaysItIs) {

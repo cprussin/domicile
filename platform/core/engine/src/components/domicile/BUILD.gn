@@ -655,6 +655,7 @@ source_set("shell_source") {
     ":common",
     ":written_lines",
     "//base",
+    "//url",
   ]
 
   deps = [ ":shell_package" ]
@@ -672,6 +673,12 @@ source_set("shell_package") {
   public_deps = [
     ":written_lines",
     "//base",
+  ]
+
+  # A limited shell's host.
+  deps = [
+    ":app_roots",
+    ":common",
   ]
 }
 
@@ -1406,6 +1413,7 @@ source_set("shell_navigation_throttle") {
 
   deps = [
     ":shell_origin",
+    ":shell_source",
     "//base",
     "//url",
   ]

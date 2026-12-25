@@ -23,6 +23,16 @@ and the binding.
 
 ## `domicile://shell/`
 
+- A shell that may do only what it lists is served from
+  `domicile://shell-<id>/` instead, and everything here holds for it too
+  (`IsShellOrigin`). `<id>` is the first 32 hex digits of the SHA-256 of its
+  package's spec (`ShellHostFor`).
+  - Its storage is its own.
+  - Only the shell served now has an address: another shell's would run this
+    one's code with what the other stored.
+  - A swap to another host is a new page in another process, with no crossfade.
+    The launcher always opens `domicile://shell/`, and patch 0459 takes it to
+    the shell's host.
 - A standard scheme that is neither web-safe nor CORS-enabled. It has a real
   origin, and web content cannot navigate to it.
 - Registered through `ContentClient::AddAdditionalSchemes`, and in each

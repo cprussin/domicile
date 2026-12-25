@@ -205,7 +205,7 @@ const char DomicileShell::kSupplementName[] = "DomicileShell";
 void DomicileShell::Install(LocalDOMWindow& window) {
   const KURL& url = window.Url();
   if (!url.ProtocolIs(domicile::kDomicileScheme) ||
-      url.Host() != StringView(domicile::kDomicileShellHost)) {
+      !domicile::IsShellHost(url.Host().ToString().Utf8())) {
     return;
   }
   // <app>, canvas.embedExternalSurface() and the control channel's interfaces

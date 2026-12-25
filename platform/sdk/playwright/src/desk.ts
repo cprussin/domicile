@@ -7,6 +7,7 @@ import type { Domicile } from "./domicile.ts";
 import { domicile as installed } from "./domicile.ts";
 import type { Waiting } from "./elements.ts";
 import { launchApp } from "./launch.ts";
+import { isShellAddress } from "./shell-address.ts";
 import { nativeWindows } from "./windows.ts";
 
 export type { AppWindow } from "./app-window.ts";
@@ -116,5 +117,4 @@ export const connectDeskThrough = async (
 /** Wider than any desk, so a screenshot is never shrunk. */
 const WHOLE = 65_535;
 
-const isShell = (page: Page): boolean =>
-  page.url().startsWith("domicile://shell/");
+const isShell = (page: Page): boolean => isShellAddress(page.url());

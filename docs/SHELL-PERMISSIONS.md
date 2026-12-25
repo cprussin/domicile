@@ -178,6 +178,11 @@ const pictures = async ({ files }: Domicile) => {
 - Ask when they press something for it. After they pick none three times in a
   row, `askForFolder()` fails with `PermissionDenied` until the desktop restarts.
 
+## What it stores
+
+Listing gives your shell an origin of its own, so no other shell reads what it
+stores. See [WRITING-A-SHELL.md](WRITING-A-SHELL.md#running-it).
+
 ## What the user changes later
 
 Settings › Privacy › **What shells can do** has the same switches, for the

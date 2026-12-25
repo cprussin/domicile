@@ -11,7 +11,7 @@
 
 namespace domicile {
 
-// Whether `page` is the shell's own page: any path on domicile://shell.
+// Whether `page` is the shell's own page: any path on a shell's host.
 bool IsTheShellsPage(const GURL& page);
 
 // The line the engine dies with when the shell at `page` loses its renderer:

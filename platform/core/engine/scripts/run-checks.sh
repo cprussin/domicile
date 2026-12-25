@@ -96,6 +96,7 @@ TOGETHER=(
   guard-webview-escape
   guard-webview-hidden-theme
   guard-webview-survives-load-shell
+  guard-webview-survives-another-shell
   guard-webview-new-window
   guard-webview-empty-window
   guard-webview-file-access
@@ -330,6 +331,7 @@ ONCE=(
   guard-shadow-color-mix
   guard-shortcut-chords
   guard-video-codecs
+  guard-webview-survives-another-shell
   guard-widevine
   guard-windows-state
 )

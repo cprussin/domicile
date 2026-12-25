@@ -172,6 +172,9 @@ constexpr base::TimeDelta kShellRunsWithin = base::Seconds(5);
 // shell document's `@view-transition` crossfades the splash into the built
 // shell. Shell files are served `no-store` (ShellURLLoaderFactory), so a
 // rebuilt shell with the same URLs is read fresh.
+//
+// A shell with a host of its own (ShellHostFor) comes from another origin, which
+// no transition crosses. It opens as the first page did, without the fade.
 void LoadTheServedShell() {
   CHECK_CURRENTLY_ON(content::BrowserThread::UI);
   content::WebContents* shell = FindShellContents();
@@ -179,13 +182,17 @@ void LoadTheServedShell() {
     return;
   }
   content::RenderFrameHost* page = shell->GetPrimaryMainFrame();
-  content::NavigationController::LoadURLParams params(
-      shell->GetLastCommittedURL());
+  const GURL shown = shell->GetLastCommittedURL();
+  const GURL served = ShellSource::Get().Served(shown);
+  content::NavigationController::LoadURLParams params(served);
   params.transition_type = ui::PAGE_TRANSITION_LINK;
+  // Also keeps the old page out of the back-forward cache.
   params.should_replace_current_entry = true;
-  params.is_renderer_initiated = true;
-  params.initiator_origin = page->GetLastCommittedOrigin();
-  params.source_site_instance = page->GetSiteInstance();
+  if (served.host() == shown.host()) {
+    params.is_renderer_initiated = true;
+    params.initiator_origin = page->GetLastCommittedOrigin();
+    params.source_site_instance = page->GetSiteInstance();
+  }
   shell->GetController().LoadURLWithParams(params);
   LOG(INFO) << "domicile: now serving " << ShellSource::Get().Module()
             << " out of "

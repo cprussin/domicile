@@ -42,6 +42,7 @@ Reach one part of the system instead of running a program for it, so a shell can
 ### Ask before using something private
 Reading the clipboard's history, recording the screen or starting any program now needs the user's yes, for a shell they installed. Domicile asks on a screen of its own, which no shell can cover or answer.
 - **Breaking:** Domicile asks before it runs a shell from npm, GitHub or a path for the first time, with a switch, off to begin with, for each private thing its package lists. A package that lists no `permissions` is allowed none. Your own config's shell runs as before. [Before your shell first runs](SHELL-PERMISSIONS.md#before-your-shell-first-runs)
+- **Breaking:** what a shell stores is its own. One that lists its `permissions`, or comes from npm, GitHub or a path, no longer reads what another shell stored. [Running it](WRITING-A-SHELL.md#running-it)
 - Say why your shell wants something with `"reasons"` beside `"permissions"`. [Before your shell first runs](SHELL-PERMISSIONS.md#before-your-shell-first-runs)
 - `domicile.permissions.ask("screen", { reason })` asks the user, once, and resolves with their answer. [Ask for more later](SHELL-PERMISSIONS.md#ask-for-more-later)
 - `domicile.permissions.allows("screen")` says whether your shell may use it now, without asking. [Ask for more later](SHELL-PERMISSIONS.md#ask-for-more-later)

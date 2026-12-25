@@ -2,7 +2,8 @@
 # The compositor hears which package the running shell is and what it lists: from
 # the command line for the first shell, and from `load_shell` for one loaded over
 # it. And the engine refuses the calls it answers itself, until the compositor
-# says the user allowed them.
+# says the user allowed them. And a shell held to a list finds nothing another
+# shell stored.
 #
 #   nix develop .#full --command \
 #     ./platform/core/engine/scripts/guard-shell-package.sh /build/chromium/src
@@ -180,6 +181,16 @@ echo "the engine answered: $ANSWER"
 heard '{"name": "Second guard", "permissions": ["signed-in-pages"], "spec": "guard-second"}' \
   "the compositor never heard which package the second shell is"
 
+wait_for_line "$TRIES" 'source: domicile://shell-' "$ENGINE_LOG" || {
+  annotate_from "guard-shell-package: the second shell has no origin of its own" "$ENGINE_LOG"
+  grep "guard: " "$ENGINE_LOG" >&2
+  exit 1
+}
+grep -q 'guard: found "a secret" stored' "$ENGINE_LOG" && {
+  annotate_from "guard-shell-package: the second shell read what the first one stored" "$ENGINE_LOG"
+  exit 1
+}
+
 refused "fetch" "guard-second has not been allowed \"signed-in-pages\"" \
   "a request with the user's cookies, before the user allowed one"
 
@@ -187,7 +198,7 @@ refused "fetch" "guard-second has not been allowed \"signed-in-pages\"" \
 touch "$ALLOW"
 for _ in $(seq 1 "$TRIES"); do
   grep "guard: fetch was" "$ENGINE_LOG" | grep -qv "signed-in-pages" && {
-    echo "PASS: the compositor hears which shell runs, and the engine holds it to its list and the user's answers"
+    echo "PASS: the compositor hears which shell runs, and the engine holds it to its list and the user's answers, apart from what another stored"
     exit 0
   }
   sleep 0.25
