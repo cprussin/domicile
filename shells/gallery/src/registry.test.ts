@@ -143,6 +143,28 @@ describe("npm", () => {
     });
   });
 
+  // npm escapes the `@` of a scope there, as package URLs do.
+  test("reads what a scoped version was built from", async () => {
+    const registry = npm(
+      answering({
+        "https://registry.npmjs.org/-/npm/v1/attestations/@a/harbor@1.0.0":
+          attested(
+            statement({
+              subject: [
+                {
+                  digest: { sha512: "beef" },
+                  name: "pkg:npm/%40a/harbor@1.0.0",
+                },
+              ],
+            }),
+          ),
+      }),
+    );
+    expect((await registry.provenance("@a/harbor", "1.0.0"))?.commit).toBe(
+      "abc",
+    );
+  });
+
   test.each([
     [
       "for another package",

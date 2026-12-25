@@ -48,7 +48,11 @@ export const npm = (fetcher: typeof fetch = fetch): Registry => ({
     );
     return response === undefined
       ? undefined
-      : readProvenance(await response.json(), `pkg:npm/${name}@${version}`);
+      : readProvenance(
+          await response.json(),
+          // A package URL escapes the `@` a scope starts with.
+          `pkg:npm/${name.replace(/^@/, "%40")}@${version}`,
+        );
   },
   published: async (name) => {
     const response = await ask(
