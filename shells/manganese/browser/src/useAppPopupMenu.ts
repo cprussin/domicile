@@ -10,6 +10,8 @@ export type AppPopupMenuRequest = {
   key: string;
   /** The entry chosen, or 0 for none. */
   answer: (command: number) => void;
+  /** Answers that none was chosen. */
+  putAway: () => void;
 };
 
 /**
@@ -43,6 +45,9 @@ export const useAppPopupMenu = (
             },
             key: listed,
             popup: appPopupMenu(listed),
+            putAway: () => {
+              domicile.browser.answerPopupMenu(engineId, 0);
+            },
           },
     [domicile, engineId, listed],
   );

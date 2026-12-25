@@ -220,6 +220,23 @@ export const pageMenuFor = (
   ];
 };
 
+/**
+ * `groups` without what opens a window of the user's, which would take their
+ * keyboard: an agent opens its own.
+ */
+export const agentPageMenu = (
+  groups: readonly (readonly PageMenuItem[])[],
+): PageMenuItem[][] =>
+  groups
+    .map((group) => group.filter(({ command }) => !OPENS_WINDOW.has(command)))
+    .filter((group) => group.length > 0);
+
+const OPENS_WINDOW: ReadonlySet<PageMenuCommand> = new Set([
+  PageMenuCommand.OpenLink,
+  PageMenuCommand.OpenMedia,
+  PageMenuCommand.Search,
+]);
+
 /** What a window does that the browser does not. */
 export type PageMenuWindow = {
   /** Run one of the window's own commands: its history, its reload. */

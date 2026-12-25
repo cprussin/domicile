@@ -3,7 +3,10 @@
 import { AddressBar } from "@domicile-desktop/manganese-browser/AddressBar";
 import { AppAddress } from "@domicile-desktop/manganese-browser/AppAddress";
 import { AppMenuBar } from "@domicile-desktop/manganese-browser/AppMenuBar";
-import { AppPopupMenu } from "@domicile-desktop/manganese-browser/AppPopupMenu";
+import {
+  AgentAppPopupMenu,
+  AppPopupMenu,
+} from "@domicile-desktop/manganese-browser/AppPopupMenu";
 import {
   leftOrigin,
   siteOf,
@@ -15,13 +18,20 @@ import {
 import { FindBar } from "@domicile-desktop/manganese-browser/FindBar";
 import { LinkTarget } from "@domicile-desktop/manganese-browser/LinkTarget";
 import { mediaDeviceChoiceFor } from "@domicile-desktop/manganese-browser/media-devices";
-import { PageMenu } from "@domicile-desktop/manganese-browser/PageMenu";
+import {
+  AgentPageMenu,
+  PageMenu,
+} from "@domicile-desktop/manganese-browser/PageMenu";
 import { PagePicker } from "@domicile-desktop/manganese-browser/PagePicker";
 import { PagePopup } from "@domicile-desktop/manganese-browser/PagePopup";
 import { PageProblem } from "@domicile-desktop/manganese-browser/PageProblem";
 import { PageTooltip } from "@domicile-desktop/manganese-browser/PageTooltip";
 import { PageViews } from "@domicile-desktop/manganese-browser/PageViews";
 import { pageHistoryFor } from "@domicile-desktop/manganese-browser/page-history";
+import type {
+  PageContext,
+  PageMenuItem,
+} from "@domicile-desktop/manganese-browser/page-menu";
 import {
   choosePageCommand,
   pageMenuFor,
@@ -40,6 +50,10 @@ import { useFileRequest } from "@domicile-desktop/manganese-browser/useFileReque
 import { useHistoryAvailability } from "@domicile-desktop/manganese-browser/useHistoryAvailability";
 import { useLoading } from "@domicile-desktop/manganese-browser/useLoading";
 import { useLoadProgress } from "@domicile-desktop/manganese-browser/useLoadProgress";
+import {
+  MenuOpener,
+  useMenuOpener,
+} from "@domicile-desktop/manganese-browser/useMenuOpener";
 import { usePageDescription } from "@domicile-desktop/manganese-browser/usePageDescription";
 import { usePageFullscreen } from "@domicile-desktop/manganese-browser/usePageFullscreen";
 import { usePageIcon } from "@domicile-desktop/manganese-browser/usePageIcon";
@@ -178,6 +192,8 @@ type Props = {
   tab?: Rect | undefined;
   /** Whether this window is fullscreen, which removes its edge and corners. */
   fullscreen: boolean;
+  /** Whether an agent's seat holds this window, rather than the user. */
+  heldByAnAgent?: boolean | undefined;
   /** Lists a directory for the file picker. */
   folders?: typeof desktopFolders;
   /**
@@ -300,6 +316,7 @@ export const BrowserWindow = ({
   focused,
   frame,
   fullscreen,
+  heldByAnAgent = false,
   isPrivate = false,
   folders: foldersOf = desktopFolders,
   motion,
@@ -415,6 +432,8 @@ export const BrowserWindow = ({
   const [addressBox, setAddressBox] = useState<HTMLInputElement | null>(null);
   // The context menu the page asked for. The engine draws none.
   const [menu, dismissMenu] = usePageMenu(view);
+  const whoseWindow = { focused, heldByAnAgent };
+  const menuOpener = useMenuOpener(menu, whoseWindow, dismissMenu);
   // The page's site's permissions, and the request it is waiting on. The
   // engine draws no prompt; the address bar's site permissions panel does, or
   // this window over the page when it has no address bar.
@@ -440,6 +459,7 @@ export const BrowserWindow = ({
   const appBox = useAppMessageBox(domicile, window);
   // A popup menu the app opened (`Menu.popup`), such as its menu button's.
   const appPopup = useAppPopupMenu(domicile, window);
+  const popupOpener = useMenuOpener(appPopup, whoseWindow, appPopup?.putAway);
   const [appBoxButton, setAppBoxButton] = useState<HTMLElement | null>(null);
   // The link for an application the page opened, the application that opens
   // it, and the button to focus. The engine draws no dialog.
@@ -909,6 +929,29 @@ export const BrowserWindow = ({
     });
   };
 
+  /** What the menu for `context` offers, and what each choice does. */
+  const pageMenuOf = (context: PageContext) => ({
+    extensionItems: context.extensionItems,
+    items: pageMenuFor(context, {
+      canGoBack,
+      canGoForward,
+      canHide: privacy !== undefined && privacy.mode !== "off",
+      zoom,
+    }),
+    onChoose: (item: PageMenuItem) => {
+      choosePageCommand(item, context, {
+        browse: run,
+        hideAt: (at) => {
+          setHideAt(at);
+          setPicking(true);
+        },
+        openWindow,
+      });
+    },
+    onChooseExtensionItem: context.runExtensionItem,
+    onClose: dismissMenu,
+  });
+
   const navigate = (url: string) => {
     withView((loaded) => {
       // The attribute works without engine support; on a browser without
@@ -1268,38 +1311,39 @@ export const BrowserWindow = ({
               view={view}
             />
           )}
-          {menu !== undefined && (
-            <PageMenu
-              at={menu.at}
-              extensionItems={menu.context.extensionItems}
-              items={pageMenuFor(menu.context, {
-                canGoBack,
-                canGoForward,
-                canHide: privacy !== undefined && privacy.mode !== "off",
-                zoom,
-              })}
-              onChoose={(item) => {
-                choosePageCommand(item, menu.context, {
-                  browse: run,
-                  hideAt: (at) => {
-                    setHideAt(at);
-                    setPicking(true);
-                  },
-                  openWindow,
-                });
-              }}
-              onChooseExtensionItem={menu.context.runExtensionItem}
-              onClose={dismissMenu}
+          {menu !== undefined && menuOpener === MenuOpener.User && (
+            <PageMenu {...pageMenuOf(menu.context)} at={menu.at} />
+          )}
+          {/*
+            Not while nobody sees the page. The agent's press on an item would
+            land on what the user sees over it.
+          */}
+          {menu !== undefined && menuOpener !== MenuOpener.User && !unseen && (
+            <AgentPageMenu
+              {...pageMenuOf(menu.context)}
+              at={{ x: menu.context.x, y: menu.context.y }}
             />
           )}
-          {appPopup !== undefined && view !== null && (
-            <AppPopupMenu
-              at={pagePoint(view, appPopup.popup.at)}
-              entries={appPopup.popup.entries}
-              key={appPopup.key}
-              onAnswer={appPopup.answer}
-            />
-          )}
+          {appPopup !== undefined &&
+            view !== null &&
+            popupOpener === MenuOpener.User && (
+              <AppPopupMenu
+                at={pagePoint(view, appPopup.popup.at)}
+                entries={appPopup.popup.entries}
+                key={appPopup.key}
+                onAnswer={appPopup.answer}
+              />
+            )}
+          {appPopup !== undefined &&
+            popupOpener !== MenuOpener.User &&
+            !unseen && (
+              <AgentAppPopupMenu
+                at={appPopup.popup.at}
+                entries={appPopup.popup.entries}
+                key={appPopup.key}
+                onAnswer={appPopup.answer}
+              />
+            )}
           {(askedOverPage !== undefined || deviceRequest !== undefined) && (
             <div className={asksStyles}>
               {askedOverPage !== undefined && (

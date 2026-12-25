@@ -16,8 +16,8 @@ named after its file in `src/`:
   `usePageFullscreen`, `usePageProblem`.
 - **Browser and app window hooks:** `useAppMenuBar`, `useAppMessageBox`,
   `useAppPopupMenu`, `useAppWindowLooks`, `useAppWindowState`,
-  `useBrowserProfile`, `useFileRequest`, `usePageMenu`, `useSitePermissions`,
-  `useSitePrivacy`, `useZoomPopup`.
+  `useBrowserProfile`, `useFileRequest`, `useMenuOpener`, `usePageMenu`,
+  `useSitePermissions`, `useSitePrivacy`, `useZoomPopup`.
 - **Logic:** `app-origin`, `browser-command` (`BROWSER_KEYS`, a browser
   window's keys), `media-devices`, `page-history`, `page-menu`, `zoom-steps`.
 

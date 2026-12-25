@@ -29,6 +29,7 @@ import { GrabbingSheet } from "./GrabbingSheet";
 import { GroupTitleBar } from "./GroupTitleBar";
 import { GroupWell } from "./GroupWell";
 import type { HandedDrag, Press } from "./handed-drag";
+import { heldByAnAgent } from "./held-by-an-agent";
 import { holdableWindows } from "./holdable-windows";
 import type { Modifiers } from "./keyboard/useModifiers";
 import { seenAt, seenClip, seenStyles } from "./overview/seen-styles";
@@ -596,6 +597,7 @@ export const Stage = memo(
                     focused={focused && !lending.lent(window.id)}
                     fullscreen={desk.fullscreen.get(window.id) === false}
                     hasKeyboard={window.id === focusedId}
+                    heldByAnAgent={heldByAnAgent(seats, window.id)}
                     key={window.id}
                     motion={motion}
                     onDescription={onDescription}
@@ -1132,6 +1134,7 @@ type WindowContentsProps = {
   fillsScreen: boolean;
   fullscreen: boolean;
   hasKeyboard: boolean;
+  heldByAnAgent: boolean;
   motion: WindowMotion;
   onDescription: (window: string, description: string) => void;
   onFocusRequest: (id: string) => void;
@@ -1186,6 +1189,7 @@ const WindowContents = memo(
     focused,
     fullscreen,
     hasKeyboard,
+    heldByAnAgent,
     motion,
     onDescription,
     onFocusRequest,
@@ -1313,6 +1317,7 @@ const WindowContents = memo(
               focused={focused}
               frame={placement?.frame}
               fullscreen={fullscreen}
+              heldByAnAgent={heldByAnAgent}
               isPrivate={window.isPrivate}
               motion={motion}
               onDescription={onDescription}

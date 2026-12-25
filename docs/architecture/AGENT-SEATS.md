@@ -113,6 +113,13 @@ it does to a client. It asks the browser instead:
   tab, a hidden workspace's window, every window in the overview), and the
   engine hides its popups (patch 0335). An agent's stays open, hidden, and
   shows again when the shell drops `unseen`; the user's own closes.
+- The menu an agent's right click opens, and an Electron app's popup menu, are
+  the shell's to draw. Manganese draws them in the window, without the user's
+  keyboard or focus (`AgentMenu`), and not at all while the window is unseen:
+  a `browser_click` in the shell lands on whatever is on top there. The event
+  doesn't say who clicked, so it goes by whether the user is in the window
+  (`useMenuOpener`). "Open in new window" is left out, as that window would be
+  the user's.
 - A drag that starts from an agent's press is carried page to page by the
   browser, never as a platform drag that would move the user's pointer
   (patch 0277).
