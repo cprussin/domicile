@@ -1,5 +1,5 @@
 import { css, cx } from "../../styled-system/css";
-import type { Direction } from "../direction";
+import type { Direction, Stretch } from "../direction";
 import { Axis, axisOf } from "../direction";
 import { TILED } from "../placement";
 import type { Rect } from "../rect";
@@ -12,7 +12,7 @@ type Props = {
   id: string;
   onDrop: () => void;
   onGrab: () => void;
-  onStretch: (edge: Direction, by: number) => void;
+  onStretch: (edge: Direction, stretch: Stretch) => void;
   /** The window's border plus its half of the gap. See `borders.ts`. */
   rect: Rect;
 };

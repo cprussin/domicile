@@ -321,8 +321,9 @@ such as a Slack huddle.
   never drops it beside its container's open tab.
 - **Meta+right-drag** or **Meta+Shift+drag** resizes from the
   corner nearest the pointer. An edge on the screen's edge can't move, so the
-  opposite edge follows the pointer instead. See `tree/stretch.ts`. Unlike a
-  move, a resize does not make the window transparent.
+  opposite edge follows the pointer instead. An edge at its limit waits for
+  the pointer to come back to it. See `tree/stretch.ts`. Unlike a move, a
+  resize does not make the window transparent.
 - **Shared edges resize without a modifier**, over the window's border and the
   gap beside it (`tiled/borders.ts`).
 - An edge drag, tiled or floating, ends at its release. A release the page
