@@ -316,6 +316,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Adding `localhost:3000` in Settings, under Site permissions, adds it as http.
 - Settings names a site served over `http` by its whole address, under Site permissions, so it reads apart from the `https` one.
 - Settings lists the sites you allowed and the cameras you plugged in since you opened it, once you come back to its window.
+- A night light you switched on by hand goes off at sunrise once you set a schedule, instead of staying on for good.
 - Removing a site in Settings, under Site permissions, also removes what you allowed it while the page was open.
 - The code editor in Settings keeps what you type while it saves and while you visit other pages, and still warns that the file changed elsewhere after you switch tabs.
 - The cast panel lists your TVs again after the Miracast service restarts.

@@ -141,6 +141,21 @@ describe("nightLight", () => {
     expect(kept.override).toEqual({ on: true });
   });
 
+  it("follows a schedule set after it was turned on by hand", () => {
+    const { kept, light, tick, tints } = desk("2026-11-10T21:00");
+    const stop = light.run(BY_HAND);
+    light.toggle();
+
+    stop();
+    light.run(LATE);
+    tick("2026-11-11T06:00");
+    expect(light.on.current()).toBe(true);
+    tick("2026-11-11T07:00");
+
+    expect(tints.at(-1)).toBe(NEUTRAL);
+    expect(kept.override).toBeUndefined();
+  });
+
   it("keeps an override from before a reload", () => {
     const { light, tints } = desk("2026-11-10T15:00", { on: true });
 
