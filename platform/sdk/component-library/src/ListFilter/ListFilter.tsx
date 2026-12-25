@@ -27,7 +27,7 @@ type Props = Without<
   scroller: RefObject<HTMLElement | null>;
   /** Moves the highlight to row `at`. */
   onStep: (at: number) => void;
-  /** Any key that doesn't move the highlight. */
+  /** Any key that doesn't move the highlight and isn't already taken. */
   onKeyDown?: ((event: KeyboardEvent<HTMLInputElement>) => void) | undefined;
 };
 
@@ -35,6 +35,9 @@ type Props = Without<
  * A box that filters the list below it, and walks that list's highlight with
  * the keys `stepOf` knows while focus stays in the box: the launcher, the
  * clipboard history and the file picker.
+ *
+ * A key already taken, such as a shell's `Meta+Return`, is left alone: the
+ * engine prevents its default, and it still reaches the box.
  *
  * What's typed is names, paths and copies rather than prose, so it isn't
  * spell checked.
@@ -56,17 +59,19 @@ export const ListFilter = ({
     aria-controls={listId}
     aria-expanded
     onKeyDown={(event) => {
-      // An empty list may not be mounted to measure, and has no page.
-      const step = stepOf(event, count === 0 ? 1 : pageOf(scroller.current));
-      if (step === undefined) {
-        onKeyDown?.(event);
-      } else {
-        // Stop the box from moving the caret.
-        event.preventDefault();
-        if (count > 0) {
-          // Step from the clamped highlight, since the caller's step may be
-          // past the end of a narrowed list.
-          onStep(steppedTo(highlighted ?? 0, step, count));
+      if (!event.defaultPrevented) {
+        // An empty list may not be mounted to measure, and has no page.
+        const step = stepOf(event, count === 0 ? 1 : pageOf(scroller.current));
+        if (step === undefined) {
+          onKeyDown?.(event);
+        } else {
+          // Stop the box from moving the caret.
+          event.preventDefault();
+          if (count > 0) {
+            // Step from the clamped highlight, since the caller's step may be
+            // past the end of a narrowed list.
+            onStep(steppedTo(highlighted ?? 0, step, count));
+          }
         }
       }
     }}

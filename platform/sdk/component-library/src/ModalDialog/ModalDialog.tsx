@@ -14,6 +14,7 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -21,6 +22,7 @@ import {
 import { css, cva } from "../../styled-system/css";
 import { center, flex, hstack } from "../../styled-system/patterns";
 import { useEasedHeight } from "../_control/ease-height";
+import { useStableRef } from "../_control/useStableRef";
 import { Button } from "../Button/Button";
 import type { ExtendProps } from "../extend-props";
 import { useScreenRegion } from "../Screen/DisplayProvider";
@@ -155,7 +157,8 @@ const ModalDialogComponent = ({
   const contextOrigin = useContext(DialogOrigin);
   const origin = ownOrigin ?? contextOrigin;
   const springFrom = useSpringFrom(origin);
-  const attachPopup = useEasedHeight(springFrom);
+  const [popupRef, attachPopup] = useStableRef(useEasedHeight(springFrom));
+  useFocusLeavesOnClose(popupRef, rootProps.open);
   return (
     <BaseDialog.Root
       {...rootProps}
@@ -309,6 +312,26 @@ const useFocusOnReturn = (away: boolean) => {
       last.current = event.target;
     },
   };
+};
+
+/**
+ * Takes the focus out of `popup` as it closes. The popup stays drawn for its
+ * exit animation, and would answer keys meant for what is behind it.
+ */
+const useFocusLeavesOnClose = (
+  popup: RefObject<HTMLElement | null>,
+  open: boolean | undefined,
+) => {
+  useLayoutEffect(() => {
+    const focused = document.activeElement;
+    if (
+      open === false &&
+      focused instanceof HTMLElement &&
+      popup.current?.contains(focused) === true
+    ) {
+      focused.blur();
+    }
+  }, [open, popup]);
 };
 
 /** Counts the times `open` turned on, so each opening can key fresh content. */
