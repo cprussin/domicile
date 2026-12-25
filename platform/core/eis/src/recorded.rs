@@ -224,6 +224,7 @@ pub enum Got {
     Scroll(f32, f32),
     ScrollStop(bool, bool),
     Key(u32, bool),
+    Button(u32, bool),
 }
 
 /// An InputCapture client on `socket`: a receiver that binds everything and
@@ -259,6 +260,10 @@ pub fn a_receiver(socket: OwnedFd) -> Receiver<Got> {
                 EiEvent::KeyboardKey(key) => Some(Got::Key(
                     key.key,
                     key.state == ei::keyboard::KeyState::Press,
+                )),
+                EiEvent::Button(button) => Some(Got::Button(
+                    button.button,
+                    button.state == ei::button::ButtonState::Press,
                 )),
                 EiEvent::Disconnected(_) => return,
                 _ => None,

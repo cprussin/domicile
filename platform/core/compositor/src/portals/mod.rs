@@ -259,7 +259,8 @@ impl Portals {
     }
 
     /// Deactivate every global shortcut still held. Called on locking, which
-    /// refuses the shell's release answers.
+    /// refuses the shell's release answers, and as a page starts, which never
+    /// sends those of the page before.
     pub fn let_go_of_held_shortcuts(&self) {
         self.backends.shortcuts.let_go_of_everything();
     }
