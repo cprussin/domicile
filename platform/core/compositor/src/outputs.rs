@@ -135,7 +135,7 @@ impl FractionalScaleHandler for DomicileCompositor {
     /// A client asked for its surface's scale, often before the surface has a
     /// role.
     fn new_fractional_scale(&mut self, surface: WlSurface) {
-        self.prefer_scale(&surface, self.bounds_of(&surface));
+        self.prefer_scale(&surface, self.bounds_around(&surface));
     }
 }
 
@@ -427,8 +427,8 @@ impl DomicileCompositor {
             .expect("the compositor's own loop takes a timer");
     }
 
-    /// Tell every client which displays its windows and popups are on, and
-    /// the scale to draw at.
+    /// Tell every client which displays its windows and popups are on, with
+    /// their subsurfaces, and the scale to draw at.
     ///
     /// Runs when the displays or their scales change. A window the page moves
     /// (`ChromeMessage::SetAppBounds`) is placed alone with its popups, and a
@@ -454,6 +454,9 @@ impl DomicileCompositor {
 
     /// Put `surface` on the displays `bounds` overlaps, at the scale of the one
     /// holding most of it. `None` is every display, at the densest scale.
+    ///
+    /// Its subsurfaces go with it, by its bounds and not their own, so a window
+    /// draws all its parts at one scale.
     pub fn place_window(&self, surface: &WlSurface, bounds: Option<domicile_scene::Bounds>) {
         self.enter_only(surface, bounds);
         self.prefer_scale(surface, bounds);
@@ -461,6 +464,11 @@ impl DomicileCompositor {
             surface,
             Description::of_display(&self.screens.hdr_for(bounds)),
         );
+        for subsurface in &self.subsurfaces {
+            if subsurface.parent == *surface {
+                self.place_window(&subsurface.surface, bounds);
+            }
+        }
     }
 
     /// Record window `app_id`'s new CSS `zoom` and tell it, and its popups,

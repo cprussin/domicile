@@ -18,6 +18,8 @@ use smithay::wayland::compositor::{
 };
 use tracing::debug;
 
+use domicile_scene::Bounds;
+
 use crate::engine_session::Child;
 use crate::surface_commit::{window_geometry, Role};
 use crate::DomicileCompositor;
@@ -193,7 +195,22 @@ impl DomicileCompositor {
             surface: surface.clone(),
             parent,
         });
+        self.place_window(surface, self.bounds_around(surface));
         Some(app_id)
+    }
+
+    /// Where the window or popup that `surface` is, or is a subsurface of, is
+    /// on the desktop. `None` if the page has not placed it.
+    pub fn bounds_around(&self, surface: &WlSurface) -> Option<Bounds> {
+        if let Some(parent) = get_parent(surface) {
+            return self.bounds_around(&parent);
+        }
+        match self.by_surface.get(surface) {
+            Some((_, Role::Popup(popup))) => self.popup_bounds(popup),
+            Some((_, Role::Toplevel(_) | Role::Subsurface | Role::Candidates)) | None => {
+                self.bounds_of(surface)
+            }
+        }
     }
 
     /// Stop tracking a hidden or destroyed subsurface. Returns its parent,
@@ -205,6 +222,9 @@ impl DomicileCompositor {
             .position(|tracked| tracked.surface == *surface)?;
         let gone = self.subsurfaces.remove(at);
         self.by_surface.remove(&gone.surface);
+        for live in &self.outputs {
+            live.output.leave(&gone.surface);
+        }
         if self.pointer.surface.as_ref() == Some(&gone.surface) {
             self.pointer.surface = None;
         }

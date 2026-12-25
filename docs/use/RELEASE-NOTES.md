@@ -247,6 +247,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Closing a dialog puts the keyboard back in the window it was for, instead of in another floating window.
 - Hiding the scratchpad over a fullscreen window puts the keyboard back in that window, instead of in a floating one hidden behind it.
 - Meta+Tab in a fullscreen window goes to a dialog over it and back, instead of to a floating window hidden behind it.
+- Apps that draw their window in parts, such as Firefox, stay sharp when you change a monitor's scale or move them to another monitor.
 
 #### Sharing and recording
 

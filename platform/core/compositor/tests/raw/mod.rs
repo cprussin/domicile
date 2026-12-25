@@ -437,8 +437,14 @@ impl Dispatch<wl_surface::WlSurface, ()> for Heard {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_surface::Event::Enter { .. } = event {
-            heard.said.push("surface entered a display".to_string());
+        match event {
+            wl_surface::Event::Enter { .. } => {
+                heard.said.push("surface entered a display".to_string());
+            }
+            wl_surface::Event::Leave { .. } => {
+                heard.said.push("surface left a display".to_string());
+            }
+            _ => {}
         }
     }
 }
