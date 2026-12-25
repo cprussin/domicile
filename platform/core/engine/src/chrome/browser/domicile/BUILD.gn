@@ -182,6 +182,9 @@ source_set("domicile") {
     # What a script on `debug_pipe` may send.
     "//components/domicile:debug_pipe_rules",
 
+    # One question for a page that asks to read and write a folder.
+    "//components/domicile:file_access_asks",
+
     # Which pages are the shell's own, for the same pipe.
     "//components/domicile:shell_origin",
 

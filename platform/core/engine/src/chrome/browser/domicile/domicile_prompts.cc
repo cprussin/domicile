@@ -12,15 +12,20 @@
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
+#include "base/location.h"
 #include "base/logging.h"
+#include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
 #include "base/strings/strcat.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/supports_user_data.h"
+#include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/bluetooth/chrome_bluetooth_delegate_impl_client.h"
 #include "chrome/browser/extensions/extension_install_prompt.h"
 #include "chrome/browser/extensions/extension_install_prompt_show_params.h"
 #include "chrome/browser/file_system_access/chrome_file_system_access_permission_context.h"
 #include "chrome/browser/ssl/ssl_client_certificate_selector.h"
+#include "components/domicile/browser/file_access_asks.h"
 #include "components/domicile/browser/web_view_guest.h"
 #include "components/domicile/mojom/web_view_guest.mojom.h"
 #include "components/permissions/permission_uma_constants.h"
@@ -72,6 +77,84 @@ WebViewGuest* GuestFor(content::WebContents* web_contents, Kind kind) {
 
 // File System Access ----------------------------------------------------------
 
+// A page's questions about files and folders: asked on a later task, so that
+// reading and writing one folder is one question, and one at a time, so that
+// none answers another.
+class FileAccessQuestions : public base::SupportsUserData::Data {
+ public:
+  explicit FileAccessQuestions(content::WebContents& web_contents)
+      : web_contents_(web_contents) {}
+  FileAccessQuestions(const FileAccessQuestions&) = delete;
+  FileAccessQuestions& operator=(const FileAccessQuestions&) = delete;
+  ~FileAccessQuestions() override = default;
+
+  static FileAccessQuestions& Of(content::WebContents& web_contents) {
+    static const char kKey = 0;
+    if (!web_contents.GetUserData(&kKey)) {
+      web_contents.SetUserData(
+          &kKey, std::make_unique<FileAccessQuestions>(web_contents));
+    }
+    return *static_cast<FileAccessQuestions*>(web_contents.GetUserData(&kKey));
+  }
+
+  void Add(const url::Origin& origin,
+           const base::FilePath& path,
+           bool write,
+           FileAccessAsks::Answered answered) {
+    asks_.Add(origin, path, write, std::move(answered));
+    if (!asking_) {
+      asking_ = true;
+      AskNextLater();
+    }
+  }
+
+ private:
+  void AskNextLater() {
+    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+        FROM_HERE, base::BindOnce(&FileAccessQuestions::AskNext,
+                                  weak_factory_.GetWeakPtr()));
+  }
+
+  void AskNext() {
+    std::optional<FileAccessAsks::Ask> ask = asks_.TakeNext();
+    if (!ask.has_value()) {
+      asking_ = false;
+      return;
+    }
+    const Kind kind = ask->write ? Kind::kFileEdit : Kind::kFileView;
+    WebViewGuest* guest = GuestFor(&*web_contents_, kind);
+    if (!guest) {
+      std::move(*ask).Answer(permissions::PermissionAction::DISMISSED);
+      AskNextLater();
+      return;
+    }
+    mojom::WebViewPromptPtr prompt =
+        MakePrompt(kind, ask->origin.GetURL(),
+                   ask->path.BaseName().AsUTF8Unsafe(),
+                   {ask->path.AsUTF8Unsafe()});
+    guest->AskPrompt(
+        std::move(prompt),
+        base::BindOnce(
+            [](base::WeakPtr<FileAccessQuestions> questions,
+               FileAccessAsks::Ask ask, bool accepted, int, std::string) {
+              std::move(ask).Answer(
+                  accepted ? permissions::PermissionAction::GRANTED
+                           : permissions::PermissionAction::DENIED);
+              if (questions) {
+                questions->AskNextLater();
+              }
+            },
+            weak_factory_.GetWeakPtr(), *std::move(ask)));
+  }
+
+  // Owns this.
+  const raw_ref<content::WebContents> web_contents_;
+  FileAccessAsks asks_;
+  // Whether a question is asked, or about to be.
+  bool asking_ = false;
+  base::WeakPtrFactory<FileAccessQuestions> weak_factory_{this};
+};
+
 void AskFileAccess(
     content::WebContents* web_contents,
     const url::Origin& origin,
@@ -79,23 +162,8 @@ void AskFileAccess(
     FileContext::HandleType handle_type,
     bool write,
     base::OnceCallback<void(permissions::PermissionAction)> callback) {
-  const Kind kind = write ? Kind::kFileEdit : Kind::kFileView;
-  WebViewGuest* guest = GuestFor(web_contents, kind);
-  if (!guest) {
-    std::move(callback).Run(permissions::PermissionAction::DISMISSED);
-    return;
-  }
-  guest->AskPrompt(
-      MakePrompt(kind, origin.GetURL(), path.BaseName().AsUTF8Unsafe(),
-                 {path.AsUTF8Unsafe()}),
-      base::BindOnce(
-          [](base::OnceCallback<void(permissions::PermissionAction)> callback,
-             bool accepted, int, std::string) {
-            std::move(callback).Run(
-                accepted ? permissions::PermissionAction::GRANTED
-                         : permissions::PermissionAction::DENIED);
-          },
-          std::move(callback)));
+  FileAccessQuestions::Of(*web_contents)
+      .Add(origin, path, write, std::move(callback));
 }
 
 void AskRestrictedFolder(
