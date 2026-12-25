@@ -255,6 +255,18 @@ describe("Clipboard", () => {
       expect(panel.copied).toStrictEqual([]);
     });
 
+    it("keeps the box's focus as what is on the clipboard is removed", async () => {
+      const panel = clipboard();
+
+      await panel.user.click(
+        within(
+          screen.getByRole("group", { name: "On your clipboard" }),
+        ).getByRole("button", { name: "Remove" }),
+      );
+
+      expect(screen.getByRole("combobox")).toHaveFocus();
+    });
+
     it("removes the highlighted row with Delete", async () => {
       const panel = clipboard();
 

@@ -319,6 +319,17 @@ describe("FilePicker", () => {
       await cancel(answered);
     });
 
+    // Caps Lock capitalizes a letter without Shift.
+    it("shows hidden files on Ctrl+H with Caps Lock on", async () => {
+      const answered = picker(ChooserMode.Open);
+      await rows();
+
+      await userEvent.type(box(), "{Control>}H{/Control}");
+
+      expect(await rows()).toContain(".bashrc");
+      await cancel(answered);
+    });
+
     it("shows what changes in the folder while it is open", async () => {
       const { change, folders } = foldersOf();
       const answered = picker(ChooserMode.Open, { folders });

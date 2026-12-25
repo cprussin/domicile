@@ -40,6 +40,7 @@ import { flex, grid, hstack, vstack } from "../../styled-system/patterns";
 import { focusOnAttach } from "../_control/focusOnAttach";
 import { useStableRef } from "../_control/useStableRef";
 import { Button } from "../Button/Button";
+import { caseFolded } from "../case-folded";
 import { Input } from "../Input/Input";
 import { ListFilter } from "../ListFilter/ListFilter";
 import { highlightIn, keepInView, steppedTo } from "../list-walk";
@@ -1602,7 +1603,7 @@ const selectStem = (event: FocusEvent<HTMLInputElement>) => {
 
 /** Ctrl, or Cmd, and `key`. */
 const isChord = (event: KeyboardEvent, key: string): boolean =>
-  event.key === key && (event.ctrlKey || event.metaKey);
+  caseFolded(event) === key && (event.ctrlKey || event.metaKey);
 
 /** Why a folder could not be made, for the user. */
 const failureOf = (error: SystemError): string => {

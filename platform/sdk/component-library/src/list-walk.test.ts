@@ -6,6 +6,7 @@ const key = (name: string, ctrlKey = false, code = "") => ({
   code,
   ctrlKey,
   key: name,
+  shiftKey: false,
 });
 
 describe("stepOf", () => {
@@ -25,6 +26,21 @@ describe("stepOf", () => {
     [key("a", true), undefined],
   ])("moves %o by %p with a ten-row page", (pressed, step) => {
     expect(stepOf(pressed, 10)).toBe(step);
+  });
+
+  // Caps Lock capitalizes a letter without Shift.
+  it.each([
+    [key("N", true), 1],
+    [key("P", true), -1],
+    [key("D", true), 5],
+    [key("U", true), -5],
+    [key("N"), undefined],
+  ])("moves %o by %p with Caps Lock on", (pressed, step) => {
+    expect(stepOf(pressed, 10)).toBe(step);
+  });
+
+  it("leaves a letter with Ctrl and Shift alone", () => {
+    expect(stepOf({ ...key("U", true), shiftKey: true }, 10)).toBeUndefined();
   });
 
   it("moves at least one row for half a one-row page", () => {
