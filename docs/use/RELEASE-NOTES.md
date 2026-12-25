@@ -155,6 +155,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Claude desktop 18.19841.1 and later open again.
 - Apps made for an older Node.js no longer stop as they start.
 - VSCodium picks up your login shell's environment.
+- Apps that play protected media open, such as TIDAL Hi-Fi.
 - An app started from a terminal, such as `slack`, runs on the desktop's browser too, instead of as a second copy.
 - An app's Zoom In, Zoom Out, Developer Tools and About menu items work.
 - Quitting an app, or logging out, closes its windows first, so it saves your work or asks about it.

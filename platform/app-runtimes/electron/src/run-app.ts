@@ -29,6 +29,7 @@ import { createBrowserWindow } from "./electron/browser-window.ts";
 import { ClipboardItem, createClipboard } from "./electron/clipboard.ts";
 import type { InstanceType } from "./electron/complete.ts";
 import { completeElectron, completeInstances } from "./electron/complete.ts";
+import { components } from "./electron/components.ts";
 import { createCrashReporter } from "./electron/crash-reporter.ts";
 import { desktopCapturer } from "./electron/desktop-capturer.ts";
 import { createDialog } from "./electron/dialog.ts";
@@ -404,6 +405,7 @@ export const prepareApp = async (
       BrowserWindow,
       ClipboardItem,
       clipboard,
+      components,
       contentTracing: createContentTracing(tmpdir),
       crashReporter: createCrashReporter(),
       desktopCapturer,

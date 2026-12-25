@@ -896,6 +896,9 @@ measured against it, listing each gap it adds
 (`.github/scripts/electron-surface-refresh.sh`). That pull request isn't set
 to merge itself: close each new gap, or merge to accept it as listed.
 
+One module comes from castLabs' Electron, which apps with Widevine ship:
+`components`, always ready, since the engine downloads Widevine itself.
+
 At start the host fills what it lacks from the surface
 (`src/electron/complete.ts`):
 
