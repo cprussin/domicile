@@ -3632,6 +3632,41 @@ describe("Shell", () => {
       expect(did).toEqual(["wrote stop\n", "closed"]);
     });
 
+    it("listens through the program the shell's speech option names", async () => {
+      await renderingShell([LEFT], undefined, {
+        ...MANGANESE_KEYS,
+        keybindings: { "Meta+m": dictation() },
+      });
+      domicile.fake.answer(
+        "processes.spawn",
+        () => new Promise(() => undefined),
+      );
+      act(() => {
+        domicile.fake.set({
+          shell: { options: { speech: ["my-speech", "--model", "small en"] } },
+        });
+      });
+
+      await act(async () => {
+        domicile.fake.press("Meta+m");
+        await settled();
+        domicile.fake.emit("keyboard.shortcutrelease", {
+          altKey: false,
+          chord: "Meta+m",
+          ctrlKey: false,
+          keycode: 0,
+          metaKey: true,
+          shiftKey: false,
+        });
+      });
+
+      expect(domicile.calls).toContainEqual([
+        "processes.spawn",
+        ["my-speech", "--model", "small en"],
+        { stdin: true },
+      ]);
+    });
+
     it("gives a window's shortcuts back with `shortcuts-inhibitor`, saying why it could not", async () => {
       await renderingShell([LEFT], undefined, {
         ...MANGANESE_KEYS,

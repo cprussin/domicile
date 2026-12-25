@@ -627,6 +627,7 @@ export const Desktop = ({
   const dictation = useDictation(domicile, {
     locked: lock.locked,
     modifierHeld: anyHeld,
+    program: shellOptions.speech,
   });
 
   // Shift is spent whether or not a window was floated: the user pressed it

@@ -18,7 +18,7 @@ your config file, which the first change creates.
 | Keyboard | [Layouts](#keyboard-layout) |
 | Touchpad & mouse | [Speed, scrolling, clicks and the pointer](#touchpad-and-mouse) |
 | Power & lock | [Blank and lock when away](LOCK-AND-IDLE.md) |
-| Apps | [Apps to start when you log in](#start-apps-when-you-log-in), [files left out of the search](LAUNCHER.md#leave-files-out), and [what apps are asked not to do](#privacy) |
+| Apps | [Apps to start when you log in](#start-apps-when-you-log-in), [files left out of the search](LAUNCHER.md#leave-files-out), [what apps are asked not to do](#privacy), and [dictation's speech-to-text program](DICTATION.md#use-another-speech-program) |
 | Profiles | [Browser profiles](BROWSER.md#profiles) |
 | Privacy | [What sites can learn about you](BROWSER.md#privacy), and [what they may do and store](BROWSER.md#history-and-site-data) |
 | Extensions | [Browser extensions](BROWSER.md#extensions) |
