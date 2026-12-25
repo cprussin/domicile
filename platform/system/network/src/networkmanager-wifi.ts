@@ -49,6 +49,8 @@ const DEACTIVATED = 4;
 const NO_OBJECT = "/";
 /** `NM_DEVICE_TYPE_WIFI`. */
 const WIFI_DEVICE = 2;
+/** `NM_DEVICE_STATE_ACTIVATED`: on its network, with an address. */
+const DEVICE_ACTIVATED = 100;
 
 /** A read's outcome: Wi-Fi, if there is a device, or the first failure. */
 type Found = Result<Option<Wifi>, SystemError>;
@@ -389,10 +391,13 @@ const wifiOf = async (
         paths.add(point);
       }
       paths.add(device.Ip4Config);
+      // `ActiveAccessPoint` is set from the moment a join starts.
+      const active =
+        device.State === DEVICE_ACTIVATED ? radio.ActiveAccessPoint : NO_OBJECT;
       const [points, profiles, ip] = await Promise.all([
         accessPoints(domicile, radio.AccessPoints),
         savedProfiles(domicile),
-        radio.ActiveAccessPoint === NO_OBJECT || device.Ip4Config === NO_OBJECT
+        active === NO_OBJECT || device.Ip4Config === NO_OBJECT
           ? Promise.resolve(Ok<Option<Ip>, SystemError>(None()))
           : ipOf(domicile, device.Ip4Config),
       ]);
@@ -400,7 +405,7 @@ const wifiOf = async (
         profiles.andThen((saved) =>
           ip.map((address) => ({
             backend: WifiBackend.NetworkManager,
-            connection: connectionOf(read, radio, address),
+            connection: connectionOf(read, active, radio.Bitrate, address),
             device: path,
             enabled,
             hardwareAddress: device.HwAddress,
@@ -408,7 +413,7 @@ const wifiOf = async (
             networks: networksOf(
               read,
               availableOf(saved, device.AvailableConnections),
-              radio.ActiveAccessPoint,
+              active,
             ),
             saved,
             scanning: false,
@@ -595,18 +600,19 @@ const networksOf = (
 
 const connectionOf = (
   points: readonly Point[],
-  radio: Wireless,
+  active: string,
+  bitrate: number,
   ip: Option<Ip>,
 ): WifiConnection | undefined => {
-  const active = points.find(({ path }) => path === radio.ActiveAccessPoint);
-  return active === undefined
+  const point = points.find(({ path }) => path === active);
+  return point === undefined
     ? undefined
     : {
-        bitrate: radio.Bitrate / 1000,
-        frequency: active.Frequency,
+        bitrate: bitrate / 1000,
+        frequency: point.Frequency,
         ip: ip.match({ None: () => undefined, Some: (address) => address }),
-        ssid: active.Ssid,
-        strength: active.Strength / 100,
+        ssid: point.Ssid,
+        strength: point.Strength / 100,
       };
 };
 
@@ -668,6 +674,8 @@ const deviceSchema = z.object({
   HwAddress: variant(z.string()),
   Interface: variant(z.string()),
   Ip4Config: variant(z.string()),
+  /** An `NMDeviceState`. */
+  State: variant(z.number()),
 });
 
 type Device = z.infer<typeof deviceSchema>;
@@ -678,8 +686,6 @@ const wirelessSchema = z.object({
   /** In kbit/s. */
   Bitrate: variant(z.number()),
 });
-
-type Wireless = z.infer<typeof wirelessSchema>;
 
 const accessPointSchema = z.object({
   Flags: variant(z.number()),

@@ -23,6 +23,7 @@ import { XIcon } from "@phosphor-icons/react/dist/ssr/X";
 import type { ReactNode } from "react";
 import { useEffect } from "react";
 import type { BluetoothActions } from "./bluetooth-actions";
+import { stopScanning } from "./stop-scanning";
 
 const log = logger("bluetooth");
 
@@ -150,12 +151,26 @@ const VERBS: readonly Verb[] = ["connect", "disconnect", "pair", "forget"];
 /** Each request's key: what it does, to which device. */
 const keyOf = (verb: Verb, device: Device): string => `${verb}:${device.path}`;
 
+/**
+ * What can have failed of a device as it is: one that connected has nothing
+ * left to say about connecting.
+ */
+const failableOf = (device: Device): readonly Verb[] => {
+  if (device.connected) {
+    return ["disconnect", "forget"];
+  } else if (device.paired) {
+    return ["connect", "forget"];
+  } else {
+    return ["connect", "pair"];
+  }
+};
+
 /** The device's refused request, if any, and what it was. */
 const failedOf = (
   requests: ReturnType<typeof useRequests>,
   device: Device,
 ): { verb: Verb; error: SystemError } | undefined =>
-  VERBS.flatMap((verb) => {
+  failableOf(device).flatMap((verb) => {
     const error = requests.failed(keyOf(verb, device));
     return error === undefined ? [] : [{ error, verb }];
   })[0];
@@ -173,7 +188,7 @@ const Discovery = ({
   useEffect(() => {
     report("start scanning", actions.startDiscovery(host, adapter));
     return () => {
-      report("stop scanning", actions.stopDiscovery(host, adapter));
+      report("stop scanning", stopScanning(host, actions, adapter));
     };
   }, [actions, adapter, host]);
   return undefined;
@@ -200,7 +215,12 @@ const DeviceRow = ({ device, failed, onAsk, pending }: DeviceRowProps) => (
         <Button
           loading={pending}
           onClick={() => {
-            onAsk(primaryVerb(device), primaryRequest(device));
+            onAsk(
+              primaryVerb(device),
+              primaryRequest(device, () => {
+                onAsk("connect", connectTo(device));
+              }),
+            );
           }}
           size="xs"
           variant={device.connected ? "primary" : "accent"}
@@ -270,17 +290,27 @@ const primaryVerb = (device: Device): Verb => {
   }
 };
 
-/** Disconnect a connected device, connect a paired one, or pair a new one. */
-const primaryRequest = (device: Device): Request => {
+const connectTo =
+  (device: Device): Request =>
+  (host, actions) =>
+    actions.connect(host, device.path);
+
+/**
+ * Disconnect a connected device, connect a paired one, or pair a new one and
+ * call `onPaired`. Connecting is then a request of its own, so its refusal
+ * doesn't say that pairing failed.
+ */
+const primaryRequest = (device: Device, onPaired: () => void): Request => {
   if (device.connected) {
     return (host, actions) => actions.disconnect(host, device.path);
   } else if (device.paired) {
-    return (host, actions) => actions.connect(host, device.path);
+    return connectTo(device);
   } else {
     return async (host, actions) =>
-      (await actions.pair(host, device.path)).andThenAsync(() =>
-        actions.connect(host, device.path),
-      );
+      (await actions.pair(host, device.path)).map((done) => {
+        onPaired();
+        return done;
+      });
   }
 };
 

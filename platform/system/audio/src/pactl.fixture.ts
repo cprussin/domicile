@@ -57,6 +57,43 @@ export const LIST = `{
   ]
 }`;
 
+/** {@link LIST} with names past ASCII, as `pactl` writes them: not at all. */
+export const UNNAMED_LIST = LIST.replace(
+  `"description": "Built-in Audio Analog Stereo"`,
+  `"description": "(null)"`,
+)
+  .replace(`"description": "Headphones"`, `"description": "(null)"`)
+  .replace(`"media.name": "A song"`, `"media.name": "(null)"`)
+  .replace(`"Built-in Audio"}`, `"(null)"}`)
+  .replace(`"description": "Analog Stereo Output"`, `"description": "(null)"`);
+
+/** `LC_ALL=C pactl list` for {@link UNNAMED_LIST}, trimmed. */
+export const NAMES = [
+  "Sink #51",
+  "\tState: IDLE",
+  "\tName: alsa_output.analog-stereo",
+  "\tDescription: Audio interne Stéréo analogique",
+  "\tPorts:",
+  "\t\tanalog-output-speaker: Speakers (type: Speaker, priority: 10000, availability unknown)",
+  "\t\tanalog-output-headphones: Écouteurs (avant) (type: Headphones, priority: 9900, not available)",
+  "\tActive Port: analog-output-speaker",
+  "",
+  "Sink Input #42",
+  "\tDriver: protocol-native.c",
+  "\tProperties:",
+  '\t\tapplication.name = "Firefox"',
+  '\t\tmedia.name = "Sigur Rós – \\"Hoppípolla\\""',
+  "",
+  "Card #1",
+  "\tName: alsa_card.pci",
+  "\tProperties:",
+  '\t\tdevice.description = "Carte son intégrée"',
+  "\tProfiles:",
+  "\t\toff: Off (sinks: 0, sources: 0, priority: 0, available: yes)",
+  "\t\toutput:analog-stereo: Sortie Stéréo analogique (sinks: 1, sources: 0, priority: 6500, available: yes)",
+  "",
+].join("\n");
+
 /**
  * {@link LIST} behind a laptop's speaker correction: a filter sink to play
  * to, and its stream into the hardware, tied by their link group. The

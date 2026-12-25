@@ -87,7 +87,11 @@ const HOME_SECTIONS = {
 const HOME_SETTINGS = settings(HOME_SECTIONS);
 
 /** NetworkManager's replies, trimmed, for a laptop on its home Wi-Fi. */
-const recorded = (enabled: boolean, active: string): Replies =>
+const recorded = (
+  enabled: boolean,
+  active: string,
+  state = active === "/" ? 30 : 100,
+): Replies =>
   new Map([
     [
       `${ROOT} GetAll ${NM}`,
@@ -103,6 +107,7 @@ const recorded = (enabled: boolean, active: string): Replies =>
           HwAddress: { signature: "s", value: "52:54:00:12:34:56" },
           Interface: { signature: "s", value: "enp0s31f6" },
           Ip4Config: { signature: "o", value: "/" },
+          State: { signature: "u", value: 20 },
         }),
       ),
     ],
@@ -118,6 +123,7 @@ const recorded = (enabled: boolean, active: string): Replies =>
             signature: "o",
             value: active === "/" ? "/" : IP4,
           },
+          State: { signature: "u", value: state },
         }),
       ),
     ],
@@ -313,8 +319,12 @@ describe("watchNetworkManagerWifi", () => {
     expect(bus.matches).toStrictEqual([{ bus: Bus.System, sender: NM }]);
   });
 
-  it("reads no connection while disconnected", async () => {
-    const bus = fakeBus(byKey(recorded(true, "/")));
+  it.each([
+    ["disconnected", "/", 30],
+    ["waiting for a password", HOME, 60],
+    ["waiting for an address", HOME, 70],
+  ])("reads no connection while %s", async (_, active, state) => {
+    const bus = fakeBus(byKey(recorded(true, active, state)));
     const seen = reports<Option<Wifi>>();
 
     watchNetworkManagerWifi(bus.domicile, seen.on);

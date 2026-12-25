@@ -8,6 +8,7 @@ import type { DbusSignal, SystemError } from "@domicile-desktop/sdk/system";
 import { Bus } from "@domicile-desktop/sdk/system";
 import { z } from "zod";
 import { followBus } from "./follow";
+import { isOnline, stationStateSchema } from "./iwd-station";
 import type { Network, NetworkDesktop } from "./network-state";
 import { Connectivity, Link } from "./network-state";
 import { strengthOfDbm } from "./signal-strength";
@@ -112,21 +113,6 @@ const linkOf = async (
   }
 };
 
-/** Whether a station in `state` is on its network. */
-const isOnline = (state: StationState): boolean => {
-  switch (state) {
-    case "connected":
-    case "roaming": {
-      return true;
-    }
-    case "connecting":
-    case "disconnecting":
-    case "disconnected": {
-      return false;
-    }
-  }
-};
-
 const connectedNetwork = (path: string, station: Station): string => {
   if (station.ConnectedNetwork === undefined) {
     throw new Error(`iwd's station ${path} is online with no network`);
@@ -156,16 +142,6 @@ const signalOf = (
     return found[1];
   }
 };
-
-const stationStateSchema = z.enum([
-  "connected",
-  "connecting",
-  "disconnected",
-  "disconnecting",
-  "roaming",
-]);
-
-type StationState = z.infer<typeof stationStateSchema>;
 
 const stationSchema = z.object({
   ConnectedNetwork: variant(z.string()).optional(),
