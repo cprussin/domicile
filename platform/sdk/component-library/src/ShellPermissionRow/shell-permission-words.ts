@@ -25,7 +25,7 @@ export const SHELL_PERMISSION_WORDS: Readonly<
   },
   "app-requests": {
     does: "Answer your apps for you",
-    means: "Such as which screen an app may share.",
+    means: "It could share your screen or camera without asking you.",
   },
   apps: { does: "Open your apps", means: "And see which ones you have." },
   assistant: {
