@@ -131,15 +131,34 @@ describe(scanPages, () => {
     service: ScannerService,
     settings: Partial<Settings> = {},
     boxes = [BOX],
+    onUnturned = mock(),
   ) => {
     const pages: ScannedPage[] = [];
     await scanPages({
       ...job(service, settings),
       boxes,
       onPage: (page) => pages.push(page),
+      onUnturned,
     });
     return pages;
   };
+
+  it("keeps a page its text can't turn, and says so", async () => {
+    const onUnturned = mock();
+    const missing = new Error("Tesseract is missing");
+    const service = fakeService({
+      findUpright: mock(() =>
+        Promise.resolve("left" as const),
+      ).mockImplementationOnce(() => Promise.reject(missing)),
+      scan: feeder(2),
+    });
+    const settings = { source: "feeder", turns: "text" } as const;
+    expect(await scanned(service, settings, [], onUnturned)).toMatchObject([
+      { turned: 0 },
+      { turned: 3 },
+    ]);
+    expect(onUnturned.mock.calls).toEqual([[missing]]);
+  });
 
   it("turns a page by its text when asked", async () => {
     const service = fakeService({
@@ -257,6 +276,7 @@ describe(scanPages, () => {
       boxes: [],
       follow: { ...FOLLOW, isStopped: () => stopped },
       onPage,
+      onUnturned: mock(),
     });
     expect(ran).toEqual({ canceled: true, sheets: 1 });
     expect(service.scan).toHaveBeenCalledTimes(1);
