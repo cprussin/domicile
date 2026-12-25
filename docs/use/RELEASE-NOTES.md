@@ -425,6 +425,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - With automatic brightness on, pressing brightness up on a screen that is already full, as in the sun, no longer makes it dimmer in every other room.
 - Automatic brightness eases from the level another program set, such as `brightnessctl`, instead of jumping.
 - Right-clicking a tray icon whose app names a menu it doesn't have, such as Steam under Wine, opens the app's own menu instead of "Menu unavailable".
+- With Input Leap or Deskflow, what you type while the pointer is on the other computer goes there, instead of into the window here.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
 
