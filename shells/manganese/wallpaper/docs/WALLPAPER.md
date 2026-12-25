@@ -28,8 +28,12 @@ A photograph behind the whole desktop, changing every minute. Source:
 - **Photos**: `runManganese`'s `wallpapers` option sets each theme's list:
   web addresses, image files and folders of images (see the user guide's
   [Appearance](/docs/use/APPEARANCE.md#choose-the-photos)). `useWallpapers`
-  replaces each folder with its images, sorted by name, once at start. A path
-  that cannot be read is logged and left out.
+  replaces each folder with its images, sorted by name, and watches it: a second
+  after the last change to its images it is listed again. A path that cannot be
+  read is logged and left out.
+- **A changed list** (`rotation.ts`) keeps the photo on screen until its minute
+  is up, then shows every other photo of the new list. A photo no longer listed
+  is replaced at once.
 - **Random order**: each pass through a theme's photos is a fresh shuffle,
   never starting on the photo the last pass ended on.
 - **Paths** are read through `domicile.files` only while mounted, so at most

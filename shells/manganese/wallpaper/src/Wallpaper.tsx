@@ -16,6 +16,8 @@ import type { Order } from "./order";
 import { shuffledOrder } from "./order";
 import { Photo } from "./Photo";
 import { DEFAULT_WALLPAPERS, photoSizes, WALLPAPER_FALLBACKS } from "./photos";
+import type { Rotation as ThemeRotation } from "./rotation";
+import { photoAt, startRotation, withPhotos } from "./rotation";
 import type { Wallpapers } from "./wallpapers";
 import { isWebAddress } from "./wallpapers";
 
@@ -72,6 +74,9 @@ type Props = {
 /** No theme, before any photograph has loaded or is late. */
 const NEITHER: Readonly<Record<Theme, boolean>> = { dark: false, light: false };
 
+/** Each theme's rotation. */
+type Rotations = Readonly<Record<Theme, ThemeRotation>>;
+
 /** Each rotation's first step. */
 const STARTS: Readonly<Record<Theme, number>> = { dark: 0, light: 0 };
 
@@ -107,6 +112,18 @@ export const Wallpaper = ({
   );
   const order = givenOrder ?? shuffled;
   const [steps, setSteps] = useState(STARTS);
+  const [rotations, setRotations] = useState<Rotations>(() => ({
+    dark: startRotation(photos.dark),
+    light: startRotation(photos.light),
+  }));
+  // Taken up while rendering, so no frame shows the old list.
+  const upToDate = {
+    dark: withPhotos(rotations.dark, photos.dark, order, steps.dark),
+    light: withPhotos(rotations.light, photos.light, order, steps.light),
+  };
+  if (upToDate.dark !== rotations.dark || upToDate.light !== rotations.light) {
+    setRotations(upToDate);
+  }
   // Whether the shown rotation's fade has finished.
   const [settled, setSettled] = useState(true);
   // Whether a minute has passed since the last step.
@@ -187,8 +204,8 @@ export const Wallpaper = ({
           onPhotoError={showFallbacks}
           onPhotoShown={photoLoaded}
           order={order}
-          photos={photos}
           picture={picture}
+          rotations={upToDate}
           screen={undefined}
           settled={settled}
           shown={theme}
@@ -205,8 +222,8 @@ export const Wallpaper = ({
             onPhotoError={showFallbacks}
             onPhotoShown={photoLoaded}
             order={order}
-            photos={photos}
             picture={picture}
+            rotations={upToDate}
             screen={name}
             settled={settled}
             shown={theme}
@@ -231,8 +248,8 @@ type RotationProps = {
   onPhotoShown: (theme: Theme) => void;
   /** The order each pass shows the photographs in. */
   order: Order;
-  /** Each theme's photographs. */
-  photos: Wallpapers;
+  /** Each theme's rotation. */
+  rotations: Rotations;
   /** Whether the shown rotation's fade has finished. */
   settled: boolean;
   /** How wide the photographs show, as an `<img sizes>`. */
@@ -282,7 +299,7 @@ const Rotation = ({
   onPhotoError,
   onPhotoShown,
   order,
-  photos,
+  rotations,
   settled,
   shown,
   sizes,
@@ -307,7 +324,7 @@ const Rotation = ({
         />
         {mountedSteps(
           steps[theme],
-          photos[theme].length,
+          rotations[theme].photos.length,
           settled,
           theme === shown,
           still,
@@ -320,7 +337,7 @@ const Rotation = ({
             onShown={() => {
               onPhotoShown(theme);
             }}
-            photo={photoAt(order, photos[theme], step)}
+            photo={shownOn(rotations[theme], order, step)}
             sizes={sizes}
           />
         ))}
@@ -432,15 +449,13 @@ const layerOf = (photoStep: number, step: number, settled: boolean): Layer => {
   }
 };
 
-/** The photograph `photos` shows on `step`, in its pass's `order`. */
-const photoAt = (
+/** The photograph `rotation` shows on a mounted `step`. */
+const shownOn = (
+  rotation: ThemeRotation,
   order: Order,
-  photos: readonly string[],
   step: number,
 ): string => {
-  const photo = order(photos, Math.floor(step / photos.length))[
-    step % photos.length
-  ];
+  const photo = photoAt(rotation, order, step);
   if (photo === undefined) {
     throw new Error(
       `the wallpaper order has no photograph for step ${step.toString()}`,
