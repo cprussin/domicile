@@ -25,7 +25,8 @@
 #               throws: Node's process, the app's
 #               environment, Electron's versions, the app's own module by a
 #               relative require, `electron` with its shell and clipboard,
-#               and the bindings @electron/remote reads
+#               which takes what the app adds to it, and the bindings
+#               @electron/remote reads
 #
 # and, from the engine's log, that each Node page committed in a renderer
 # of its own, started for Node, and the sandboxed page in none of those. The
@@ -261,8 +262,8 @@ print("page 2: %s" % json.dumps(page_2), flush=True)
 print("page 3: %s" % json.dumps(page_3), flush=True)
 print("measured: %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
-    preload_1 == {"chrome": "string", "electron": "45.2.1", "env": "yes",
-                  "helper": 42, "isolated": False, "linked": True,
+    preload_1 == {"added": "the app's", "chrome": "string", "electron": "45.2.1",
+                  "env": "yes", "helper": 42, "isolated": False, "linked": True,
                   "modules": "function function", "node": "string",
                   "session": True, "type": "renderer"},
     page_1 == {"dirname": "string", "evals": False,
@@ -334,7 +335,8 @@ guard-electron-socket.sh is the guard for that"
 one: the renderer must start for Node (ElectronPage::AppendRendererSwitches), \
 ElectronPreload::Run start ElectronNodeEnvironment, and its kNodeInit set \
 process, its linked bindings, the app's env and require(\"electron\") (with \
-the bootstrap's shell and clipboard, electron_preload.cc) before loading the \
+the bootstrap's shell and clipboard, electron_preload.cc, in a copy the app \
+can add to) before loading the \
 preload -- the app's log has what the preload said, the engine's any Node error"
   ;;
 "1 1 0 "*)
