@@ -471,6 +471,34 @@ describe("FilePicker", () => {
       expect(await answered).toStrictEqual([`${HOME}/notes.txt`]);
     });
 
+    it("keeps the file selected as the folder changes around it", async () => {
+      const { change, folders } = foldersOf();
+      const answered = picker(ChooserMode.Open, { folders });
+      await userEvent.type(box(), "Pictures/");
+      await rows();
+      await userEvent.click(screen.getByRole("option", { name: "dog.png" }));
+
+      change(`${HOME}/Pictures`, ["bat.png", "cat.png", "dog.png", "trips/"]);
+      await rows();
+
+      expect(selection()).toHaveTextContent("~/Pictures/dog.png");
+      await userEvent.click(screen.getByRole("button", { name: "Open" }));
+      expect(await answered).toStrictEqual([`${HOME}/Pictures/dog.png`]);
+    });
+
+    it("keeps the file selected as hidden files show", async () => {
+      const answered = picker(ChooserMode.Open);
+      await rows();
+      await userEvent.click(screen.getByRole("option", { name: "notes.txt" }));
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Hidden files" }),
+      );
+
+      expect(selection()).toHaveTextContent("~/notes.txt");
+      await cancel(answered);
+    });
+
     it("has nothing to open while a directory is selected", async () => {
       const answered = picker(ChooserMode.Open);
       await rows();
