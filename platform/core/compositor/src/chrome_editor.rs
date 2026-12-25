@@ -49,6 +49,7 @@ use wayland_protocols::wp::text_input::zv3::client::{
 };
 
 use crate::clients::ClientState;
+use crate::seat::x_keycode;
 use crate::{CalloopData, DomicileCompositor};
 
 /// The browser's side of the input method relay: its stand-in editor, whether
@@ -281,8 +282,14 @@ impl DomicileCompositor {
 
     /// A browser key for the input method: through the seat to its grab
     /// while it composes, and straight back otherwise.
+    ///
+    /// Straight back too for the release of a key the seat does not hold: it
+    /// went down before the field took the keyboard, so the page had its
+    /// press.
     pub fn key_for_the_input_method(&mut self, keycode: u32, pressed: bool) {
-        if self.browser_ime.composing {
+        let keyboard = self.seat.get_keyboard().unwrap();
+        let the_pages = !pressed && !keyboard.pressed_keys().contains(&x_keycode(keycode));
+        if self.browser_ime.composing && !the_pages {
             if pressed {
                 self.browser_ime.keys_down.insert(keycode);
             } else {
