@@ -50,9 +50,10 @@ A new version shows by itself, with no pull request, once it passes the checks:
 - it lists its permissions, and all of them are in the listing's `permissions`
 - it has a license, and the module it names
 
-One that fails is held, and the last version that passed stays. To ask for
-more, add the permission to the listing in a pull request, with the version
-that needs it in `read`. A maintainer reads that version and signs again.
+One that fails is held, and the last version that passed stays, unless the 20
+newest all fail: then the one in `read` shows. To ask for more, add the
+permission to the listing in a pull request, with the version that needs it in
+`read`. A maintainer reads that version and signs again.
 
 ## Take a shell down
 

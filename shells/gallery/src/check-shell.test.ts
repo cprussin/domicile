@@ -98,18 +98,27 @@ describe("checkShell", () => {
     expect(version?.version).toBe("2.5.0");
   });
 
-  test("reads the newest few and then the one that was read", async () => {
-    const versions = Object.fromEntries(
-      ["2.4.0", "2.4.1", "2.4.2", "2.4.3", "2.4.4", "2.4.5"].map((version) => [
-        version,
-        version === "2.4.0" || version === "2.4.1"
-          ? {}
-          : { provenance: undefined },
+  /** 2.4.0 and 2.4.1, which pass, and then as many that don't. */
+  const failing = (count: number): Record<string, Version> => ({
+    "2.4.0": {},
+    "2.4.1": {},
+    ...Object.fromEntries(
+      Array.from({ length: count }, (_, at) => [
+        `2.4.${String(at + 2)}`,
+        { provenance: undefined },
       ]),
-    );
-    const { held, version } = await check(versions);
-    expect(version?.version).toBe("2.4.0");
+    ),
+  });
+
+  test("keeps the last that passed over several that don't", async () => {
+    const { held, version } = await check(failing(4));
+    expect(version?.version).toBe("2.4.1");
     expect(held?.version).toBe("2.4.5");
+  });
+
+  test("reads the 20 newest at most, and then the one that was read", async () => {
+    const { version } = await check(failing(20));
+    expect(version?.version).toBe("2.4.0");
   });
 
   test("says when npm has no such package", async () => {

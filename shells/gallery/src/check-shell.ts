@@ -15,8 +15,12 @@ import { permissionSchema } from "./permissions";
 import type { Provenance, Published, Registry } from "./registry";
 import { compareVersions, isRelease } from "./version";
 
-/** How many versions are read, newest first, before the one that was read. */
-const NEWEST = 3;
+/**
+ * How many versions are read, newest first, before the one a maintainer read:
+ * more than a maker releases while one waits for a permission, and few enough
+ * that a package with hundreds that fail doesn't stall the index.
+ */
+const NEWEST = 20;
 
 export type CheckedVersion = {
   commit: string;
