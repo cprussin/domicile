@@ -12,7 +12,7 @@ import {
   settingsOn,
 } from "./driver";
 import type { Preset } from "./presets";
-import { DOCUMENT_PRESET, withoutPassword } from "./presets";
+import { DOCUMENT_PRESET, presetNamed, withoutPassword } from "./presets";
 import type {
   Follow,
   Preview,
@@ -68,6 +68,11 @@ export type ScanSession = {
   changed: boolean;
   change: (settings: Partial<Settings>) => void;
   choose: (preset: Preset) => void;
+  /**
+   * Makes the settings a preset called `name`, and chooses it. It lacks the
+   * password, which the session keeps.
+   */
+  makePreset: (name: string) => Preset;
   setDriver: (option: ScannerOption, value: Value) => void;
   setDriverAutomatic: (option: ScannerOption) => void;
   press: (option: ScannerOption) => void;
@@ -444,6 +449,11 @@ export const useScanSession = ({
           drawn: found,
         }));
       }
+    },
+    makePreset: (name) => {
+      const made = presetNamed(name, settings, crypto.randomUUID());
+      setPreset(made);
+      return made;
     },
     needsUser:
       flipsStack(options, settings) ||

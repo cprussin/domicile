@@ -79,6 +79,19 @@ describe("useSaving", () => {
     expect(all.result.current.busy).toBeFalse();
   });
 
+  it("saves with the password set", async () => {
+    const all = render({ save: { password: "hush" } });
+    act(() => {
+      all.result.current.start([file("Scan.pdf")]);
+    });
+    await waitFor(() => {
+      expect(all.onSaved).toHaveBeenCalled();
+    });
+    expect(all.maker.save.mock.calls[0]?.[1]).toMatchObject({
+      password: "hush",
+    });
+  });
+
   it("saves nothing once canceled", async () => {
     const all = render({ one: undefined });
     act(() => {
