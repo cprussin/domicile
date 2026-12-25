@@ -1080,6 +1080,27 @@ fn a_key_held_as_a_page_field_goes_types_again() {
     );
 }
 
+/// A shortcut such as `/` opens a page's search field while it is down. The
+/// page had the press, so it gets the release, not the input method.
+#[test]
+fn a_key_held_as_a_page_field_opens_comes_up_in_the_page() {
+    let compositor = Compositor::started_with(A_DESK);
+    let mut chrome = compositor.chrome();
+    let ime = a_composing_page(&compositor, &mut chrome);
+
+    a_browser_key(&mut chrome, false);
+
+    let passed = chrome.wait_for(|message| {
+        matches!(message, HostMessage::KeyPassed { keycode, pressed: false, .. } if *keycode == EVDEV_KEY_A)
+    });
+    assert!(
+        passed.is_ok(),
+        "the page never heard its key come up; the input method heard {}\n{}",
+        ime.said(),
+        compositor.complaint()
+    );
+}
+
 /// `a` from a browser field while the input method composes, down or up.
 fn a_browser_key(chrome: &mut test_chrome::Chrome, pressed: bool) {
     chrome
