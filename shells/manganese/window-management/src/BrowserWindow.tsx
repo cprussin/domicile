@@ -110,6 +110,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -447,6 +448,9 @@ export const BrowserWindow = ({
     [view],
   );
   const permissionRequest = usePermissionRequest(view);
+  // The address bar's panel while it asks that request. It leaves the keyboard
+  // where the user types, and is focused only as the window gets it.
+  const [permissionBox, setPermissionBox] = useState<HTMLElement | null>(null);
   // The device the page asked for. The engine draws no chooser; this window
   // asks over the page, address bar or not.
   const deviceRequest = useDeviceRequest(view);
@@ -504,15 +508,14 @@ export const BrowserWindow = ({
       setHideAt(undefined);
     }
   }
+  // What must be answered before anything else in the page.
+  const blocking =
+    pickerBox ?? appBoxButton ?? dialogBox ?? signInBox ?? promptBox;
   // What the page waits on, which takes the keyboard while it is open. So does
   // the pick mode's note. The page's problem takes it only from the page: an
   // app's view the user works in may cover the problem.
   const waiting =
-    pickerBox ??
-    appBoxButton ??
-    dialogBox ??
-    signInBox ??
-    promptBox ??
+    blocking ??
     identityBox ??
     appAskBox ??
     pagePickerBox ??
@@ -586,7 +589,7 @@ export const BrowserWindow = ({
       const asked = ({ target }: Event) => {
         if (isWebView(target)) {
           setLastFocused(target);
-          if (holdsKeyboard) {
+          if (holdsKeyboard && !behindPanel) {
             focusOwn(target);
           }
           if (target === view) {
@@ -601,7 +604,7 @@ export const BrowserWindow = ({
         page.removeEventListener(WEBVIEW_FOCUS_REQUEST_EVENT, asked);
       };
     }
-  }, [focusOwn, holdsKeyboard, onFocusRequest, page, view]);
+  }, [behindPanel, focusOwn, holdsKeyboard, onFocusRequest, page, view]);
 
   // A page asking to stay is closing, perhaps behind a tab. Raise it so the
   // user sees the question, as Chrome switches to the tab.
@@ -809,23 +812,67 @@ export const BrowserWindow = ({
   // - Skips the page if focus is already in this window. Otherwise a click in
   //   the address bar would have its focus pulled into the page.
   // - Focuses the file picker or the page's dialog instead while one is open,
-  //   since the page is waiting on it.
-  useEffect(() => {
+  //   since the page is waiting on it. A failed load waits on nothing, so it
+  //   leaves an address being typed alone.
+  // - Focuses the site permissions panel while it asks, since focus going to
+  //   the page would shut it and dismiss the request.
+  const giveKeyboard = (
+    waiting: HTMLElement | null,
+    permissionBox: HTMLElement | null,
+  ) => {
     if (holdsKeyboard && pageFocus !== undefined) {
       domicile.windows.focusShell();
-      if (waiting !== null) {
+      const typesAddress =
+        addressBox !== null && addressBox === document.activeElement;
+      if (waiting !== null && !(waiting === problemBox && typesAddress)) {
         focusOwn(waiting);
       } else if (!holdsFocus(element.current)) {
-        focusOwn(pageFocus);
+        focusOwn(permissionBox ?? pageFocus);
       }
     }
-  }, [domicile, focusOwn, holdsKeyboard, pageFocus, waiting]);
+  };
+  // As the window gets the keyboard, or another of its pages does. Even behind
+  // a desktop panel: a page opened from an extension's popup shuts the popup.
+  const windowReached = useEffectEvent(() => {
+    giveKeyboard(waiting, permissionBox);
+  });
+  useEffect(() => {
+    if (holdsKeyboard && pageFocus !== undefined) {
+      windowReached();
+    }
+  }, [holdsKeyboard, pageFocus]);
+  // As what the page waits on changes, or its permissions panel comes or goes.
+  // Leaves the keyboard in a desktop panel, such as the launcher, until it
+  // closes.
+  const pageAsks = useEffectEvent(
+    (waiting: HTMLElement | null, permissionBox: HTMLElement | null) => {
+      if (!behindPanel) {
+        giveKeyboard(waiting, permissionBox);
+      }
+    },
+  );
+  useEffect(() => {
+    pageAsks(waiting, permissionBox);
+  }, [permissionBox, waiting]);
+  // As that panel closes, since the page may have taken the keyboard behind it.
+  // `useReclaimFocus` gives a page that waits on nothing its own back.
+  const panelClosed = useEffectEvent(() => {
+    if (waiting !== null) {
+      giveKeyboard(waiting, permissionBox);
+    }
+  });
+  useEffect(() => {
+    if (!behindPanel) {
+      panelClosed();
+    }
+  }, [behindPanel]);
 
   // Takes the keyboard back for the file picker or the page's dialog when the
   // waiting page takes focus. The PDF viewer refocuses its own button after
-  // asking where to save, and the keys would follow it into the page.
+  // asking where to save, and the keys would follow it into the page. Not
+  // behind a panel, where that is the engine's doing (see `onReach`).
   useEffect(() => {
-    if (view === null || waiting === null) {
+    if (view === null || waiting === null || behindPanel) {
       return undefined;
     } else {
       const reclaim = () => {
@@ -836,7 +883,7 @@ export const BrowserWindow = ({
         view.removeEventListener(WEBVIEW_GUEST_FOCUS_EVENT, reclaim);
       };
     }
-  }, [focusOwn, view, waiting]);
+  }, [behindPanel, focusOwn, view, waiting]);
 
   // Releases focus when the window loses it. The engine forwards keys from this
   // document to clients, but keys sent to a focused guest never reach the
@@ -852,7 +899,7 @@ export const BrowserWindow = ({
   // is open. Not behind a panel or the lock screen, whose keys must not reach
   // the page.
   useReclaimFocus<HTMLElement>(
-    waiting ?? pageFocus ?? null,
+    waiting ?? permissionBox ?? pageFocus ?? null,
     holdsKeyboard && !behindPanel,
     focusOwn,
   );
@@ -961,6 +1008,8 @@ export const BrowserWindow = ({
       // `<webview>` the property would not update the DOM.
       loaded.setAttribute("src", url);
       setSent(url);
+      // As Chrome's address bar does, so the next key is the page's.
+      focusOwn(loaded);
     });
   };
 
@@ -1003,12 +1052,15 @@ export const BrowserWindow = ({
       // arrive through `WEBVIEW_GUEST_FOCUS_EVENT`; see `onReach`.
       onFocus={reach}
       // Browser chords pressed in the address bar. `preventDefault` keeps the
-      // input from also handling them.
+      // input from also handling them. In what the page must have answered,
+      // such as its file picker, they do nothing: the page behind stays put.
       onKeyDown={(event) => {
         const command = browserCommandFor(event);
         if (command !== undefined) {
           event.preventDefault();
-          run(command);
+          if (blocking === null || !holdsFocus(page)) {
+            run(command);
+          }
         }
       }}
       ref={element}
@@ -1125,6 +1177,7 @@ export const BrowserWindow = ({
               run(BrowserCommand.ZoomReset);
             }}
             permissionRequest={permissionRequest}
+            permissionRequestRef={setPermissionBox}
             privacy={privacy}
             profile={
               pageProfile === undefined
@@ -1435,7 +1488,7 @@ const isWebView = (target: EventTarget | null): target is HTMLWebViewElement =>
   target instanceof HTMLElement && target.localName === "webview";
 
 /**
- * Whether focus is anywhere in this window, page or chrome.
+ * Whether focus is anywhere in `frame`, such as this window, page or chrome.
  *
  * The engine fork makes a `<webview>` with a focused guest the document's
  * `activeElement`, so page focus counts. `frame` is `null` before the ref
