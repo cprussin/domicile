@@ -277,6 +277,26 @@ describe(useScanSession, () => {
     expect(result.current.failure?.title).toBe("The feeder is empty");
   });
 
+  it("says when a page's text can't turn it, and scans on", async () => {
+    const { onPage, result } = renderSession(
+      fakeService({
+        findUpright: () => Promise.reject(new Error("no Tesseract")),
+        scan: stacks(2),
+      }),
+    );
+    act(() => {
+      result.current.change({ source: "feeder", turns: "text" });
+    });
+    await act(async () => {
+      expect(await result.current.scan()).toBe(true);
+    });
+    expect(onPage).toHaveBeenCalledTimes(2);
+    expect(result.current.failure).toMatchObject({
+      detail: "no Tesseract",
+      title: "Can't turn every page by its text",
+    });
+  });
+
   it("scans by another preset, and keeps it", async () => {
     const { result, service } = renderSession();
     await act(() => result.current.scan(PHOTOS_PRESET));
