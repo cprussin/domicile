@@ -23,9 +23,7 @@ export const startAt = async (
   files: Pick<Files, "stat">,
   hash: string,
 ): Promise<Start | undefined> => {
-  const path = decodeURIComponent(
-    hash.replace(/^#/u, "").replace(/\?pick$/u, ""),
-  );
+  const path = decoded(hash.replace(/^#/u, "").replace(/\?pick$/u, ""));
   if (path.startsWith("/")) {
     const parent = parentOf(path);
     const isFile = (await files.stat(path)).match({
@@ -37,5 +35,14 @@ export const startAt = async (
       : { folder: path, pick: undefined };
   } else {
     return undefined;
+  }
+};
+
+/** `path` decoded, or as it is when it was typed with no encoding. */
+const decoded = (path: string): string => {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
   }
 };

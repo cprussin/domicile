@@ -48,6 +48,13 @@ describe(startAt, () => {
     });
   });
 
+  it("takes a path that is not encoded as it is", async () => {
+    expect(await startAt(files, "#/home/me/100% done")).toEqual({
+      folder: "/home/me/100% done",
+      pick: undefined,
+    });
+  });
+
   it("names none without a path", async () => {
     expect(await startAt(files, "")).toBeUndefined();
   });
