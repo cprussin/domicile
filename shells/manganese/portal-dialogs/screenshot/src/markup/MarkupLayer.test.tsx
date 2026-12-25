@@ -117,6 +117,9 @@ describe(MarkupLayer, () => {
 
   it("shows the marks drawn", () => {
     layer(undefined, [Marks.Text([20, 40], "here", "red", 40)]);
-    expect(screen.getByText("here")).toBeInTheDocument();
+    const text = screen.getByText("here");
+    // Its baseline, where the saved picture has it too.
+    expect(text).toHaveAttribute("y", "78");
+    expect(text).not.toHaveAttribute("dominant-baseline");
   });
 });

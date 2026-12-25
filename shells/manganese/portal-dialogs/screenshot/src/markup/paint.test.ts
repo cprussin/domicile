@@ -16,7 +16,6 @@ const recording = (): { calls: string[]; canvas: Canvas2D<string> } => {
     | "lineJoin"
     | "lineWidth"
     | "strokeStyle"
-    | "textBaseline"
   > = {
     fillStyle: "",
     font: "",
@@ -25,7 +24,6 @@ const recording = (): { calls: string[]; canvas: Canvas2D<string> } => {
     lineJoin: "miter",
     lineWidth: 1,
     strokeStyle: "",
-    textBaseline: "alphabetic",
   };
   const canvas = Object.assign(state, {
     drawImage: (_image: unknown, ...at: number[]) =>
@@ -34,7 +32,7 @@ const recording = (): { calls: string[]; canvas: Canvas2D<string> } => {
       calls.push(`fillRect ${at.join(" ")} ${state.fillStyle}`),
     fillText: (text: string, x: number, y: number) =>
       calls.push(
-        `fillText ${text} ${String(x)} ${String(y)} ${state.fillStyle} ${state.font} ${state.textBaseline}`,
+        `fillText ${text} ${String(x)} ${String(y)} ${state.fillStyle} ${state.font}`,
       ),
     restore: () => calls.push("restore"),
     save: () => calls.push("save"),
@@ -83,8 +81,8 @@ describe(paint, () => {
       "stroke M10 20H30V40H10Z red 4 1 round round",
       "restore",
       "save",
-      "strokeText here 15 25 rgb(0 0 0 / 60%) 4",
-      "fillText here 15 25 red 600 20px sans-serif top",
+      "strokeText here 15 44 rgb(0 0 0 / 60%) 4",
+      "fillText here 15 44 red 600 20px sans-serif",
       "restore",
       "save",
       "fillRect 12 22 2 2 #111827",
