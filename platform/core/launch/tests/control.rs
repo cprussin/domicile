@@ -2981,6 +2981,26 @@ fn focusing_a_browser_window_asks_the_engine() {
     );
 }
 
+/// A shell gives the user's keyboard to no window an agent holds, and says
+/// nothing.
+#[test]
+fn focusing_a_window_an_agent_uses_says_why_not() {
+    assert_eq!(
+        reply_to(
+            r#"{"type":"act_on_window","id":"n2","act":"focus"}"#,
+            &Desktop {
+                windows: &|| Ok(two_keyboards()),
+                ..nothing_dialed()
+            },
+        ),
+        Response::Refused {
+            why: "agent-3 is using window n2: take it over on the window, or stop the agent \
+                  with domicile stop-agent 3"
+                .to_string()
+        }
+    );
+}
+
 /// `three_windows`' first browser window, window 3 in the engine.
 const MAIL: &str = "Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE";
 

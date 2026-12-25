@@ -1099,13 +1099,33 @@ fn acted_on_window(
     let window = aimed_window(desktop, said, agent)?;
     let method = match act {
         WindowAct::Close => CLOSE_METHOD,
-        WindowAct::Focus => FOCUS_METHOD,
+        WindowAct::Focus => {
+            no_agent_uses(desktop, &window)?;
+            FOCUS_METHOD
+        }
         // A browser window's process holds others; the compositor says so.
         WindowAct::Kill => return (desktop.act_on_window)(&window, act),
     };
     match browser_window(desktop, &window)? {
         Some(engine_id) => told_of_a_browser_window(desktop, &engine_id, method),
         None => (desktop.act_on_window)(&window, act),
+    }
+}
+
+/// Refuses a window an agent's pointer or keyboard is in. The shell leaves the
+/// user's keyboard where it is when such a window asks for it.
+fn no_agent_uses(desktop: &Desktop, window: &str) -> Result<(), String> {
+    let held_by = (desktop.windows)()?
+        .into_iter()
+        .find(|listed| listed.id == window)
+        .and_then(|listed| listed.held_by);
+    match held_by {
+        Some(seat) => Err(format!(
+            "{seat} is using window {window}: take it over on the window, or stop the agent \
+             with domicile stop-agent {}",
+            seat.trim_start_matches("agent-")
+        )),
+        None => Ok(()),
     }
 }
 

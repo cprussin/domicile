@@ -636,7 +636,9 @@ so this works with any shell that draws a lock screen.
 
 Ask the shell to show and focus the window `id`, as `list-windows`
 prints it. This is the request a window makes for itself when it wants
-attention, so the shell decides: Manganese switches to its workspace.
+attention, so the shell decides: Manganese switches to its workspace. A window
+an agent's pointer or keyboard is in is refused: take it over on the window, or
+stop the agent.
 
 With `--agent`, give the window agent `<session>`'s own keyboard instead, a
 native or a browser window, by the id `list-windows` prints. The user's focus
