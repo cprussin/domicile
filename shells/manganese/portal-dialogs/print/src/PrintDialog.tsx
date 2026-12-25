@@ -181,7 +181,7 @@ export const PrintDialog = ({
               <Select
                 onValueChange={(picked) => {
                   if (picked !== null) {
-                    setChosen(startOf(picked));
+                    setChosen(movedTo(picked, chosen));
                   }
                 }}
                 options={[...body.printers, body.pdf].map((listed) => ({
@@ -457,6 +457,22 @@ const startOf = (printer: Printer): Chosen => ({
   printer,
 });
 
+/**
+ * `chosen` with another `printer`: its initial options, with the copies and
+ * pages the user set that it can take.
+ */
+const movedTo = (printer: Printer, chosen: Chosen): Chosen => {
+  const before = startOf(chosen.printer);
+  const { copies, pageChoice, pages } = chosen;
+  const pagesSet = pageChoice !== before.pageChoice || pages !== before.pages;
+  return {
+    ...startOf(printer),
+    ...(copies !== before.copies &&
+      copiesOf(copies, printer) !== undefined && { copies }),
+    ...(pagesSet && printer.pageRanges && { pageChoice, pages }),
+  };
+};
+
 /** The pages chosen, or `undefined` while custom pages name none it reads. */
 const pagesOf = (chosen: Chosen): readonly PageRange[] | undefined => {
   switch (chosen.pageChoice) {
@@ -469,14 +485,18 @@ const pagesOf = (chosen: Chosen): readonly PageRange[] | undefined => {
 
 /** The options to print with, or `undefined` while copies or pages do not read. */
 const readOptions = (chosen: Chosen): PrintOptions | undefined => {
-  const copies = Number(chosen.copies);
+  const copies = copiesOf(chosen.copies, chosen.printer);
   const pages = pagesOf(chosen);
-  const copiesRead =
-    Number.isInteger(copies) &&
-    copies >= 1 &&
-    copies <= chosen.printer.copiesMax;
-  return copiesRead && pages !== undefined
+  return copies !== undefined && pages !== undefined
     ? { ...chosen.options, copies, pages }
+    : undefined;
+};
+
+/** The copies `typed`, or `undefined` for none `printer` makes. */
+const copiesOf = (typed: string, printer: Printer): number | undefined => {
+  const copies = Number(typed);
+  return Number.isInteger(copies) && copies >= 1 && copies <= printer.copiesMax
+    ? copies
     : undefined;
 };
 

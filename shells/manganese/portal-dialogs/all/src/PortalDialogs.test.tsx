@@ -2056,6 +2056,44 @@ describe("PortalDialogs", () => {
       const host = new FakeHost();
       render(<PortalDialogs domicile={host.domicile} />);
       host.push([print(1, twoPrinters)]);
+    it("keeps the pages and copies typed for another printer", async () => {
+      const user = userEvent.setup();
+      const host = new FakeHost();
+      render(<PortalDialogs domicile={host.domicile} />);
+      host.push([print(1, twoPrinters)]);
+
+      await choose(user, "Pages", "Custom");
+      await user.type(screen.getByRole("textbox", { name: "Page range" }), "2");
+      await user.type(
+        screen.getByRole("spinbutton", { name: "Copies" }),
+        "{Backspace}5",
+      );
+      await choose(user, "Destination", "lab printer");
+
+      expect(
+        screen.getByRole("combobox", { name: "Pages" }).textContent,
+      ).toContain("Custom");
+      expect(screen.getByRole("textbox", { name: "Page range" })).toHaveValue(
+        "2",
+      );
+      expect(screen.getByRole("spinbutton", { name: "Copies" })).toHaveValue(5);
+    });
+
+    it("drops the copies typed for a printer that makes fewer", async () => {
+      const user = userEvent.setup();
+      const host = new FakeHost();
+      render(<PortalDialogs domicile={host.with(home())} />);
+      host.push([print(1, twoPrinters)]);
+
+      await user.type(
+        screen.getByRole("spinbutton", { name: "Copies" }),
+        "{Backspace}5",
+      );
+      await choose(user, "Destination", "Save to PDF");
+
+      expect(screen.getByRole("button", { name: "Save…" })).toBeEnabled();
+    });
+
 
       await choose(user, "Layout", "Landscape");
       await user.click(screen.getByRole("button", { name: "Print it" }));
