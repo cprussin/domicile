@@ -1073,6 +1073,7 @@ export const Desktop = ({
     domicile,
     keybindings,
     launcherOpen: windows.launcherOpen,
+    locked: lock.locked,
     mode: windows.mode,
     onAction,
     onModeChanged: (mode) => {

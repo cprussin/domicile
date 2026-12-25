@@ -17,6 +17,8 @@ the page.
 - A lock at the chrome socket would block the shell's own keys, so nobody could
   type a passphrase.
 - The page keeps all its keys while locked so it can draw the lock screen.
+  A shell answers only the bindings that suit a lock screen; manganese's are in
+  `useKeybindings.ts`.
 
 The compositor checks each request in `handle_client_request`, and each
 connection request in `answer_on_the_connection`, against
