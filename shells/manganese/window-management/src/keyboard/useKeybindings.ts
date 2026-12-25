@@ -3,6 +3,7 @@ import { Err, Ok } from "@cprussin/option-result";
 import type { KeyBinding } from "@domicile-desktop/sdk/bind-keys";
 import { bindKeys } from "@domicile-desktop/sdk/bind-keys";
 import type { Domicile } from "@domicile-desktop/sdk/desktop/desktop";
+import { KeymapChoiceKind } from "@domicile-desktop/sdk/keymap-choice";
 import { logger } from "@domicile-desktop/sdk/logger";
 import type { ShellKeybindings } from "@domicile-desktop/sdk/own-keybindings";
 import type { CommandRan } from "@domicile-desktop/sdk/shell-command";
@@ -35,6 +36,8 @@ type Options = {
   domicile: Domicile;
   /** The shell's keybindings. */
   keybindings: ShellKeybindings;
+  /** The names of the config's keymaps, once the desktop has listed them. */
+  keymaps?: readonly string[] | undefined;
   /** Whether the launcher is open, which blocks every key but its own. */
   launcherOpen: boolean;
   /** Whether the desktop is locked, which blocks every key but a few. */
@@ -84,6 +87,7 @@ export const useKeybindings = ({
   answer,
   domicile,
   keybindings,
+  keymaps,
   launcherOpen,
   locked,
   mode,
@@ -118,7 +122,10 @@ export const useKeybindings = ({
       if (query !== undefined) {
         return Ok({ output: answer(query) });
       }
-      return parseCommand(args).map((action): CommandRan => {
+      const known = parseCommand(args).andThen((action) =>
+        withKnownKeymap(action, keymaps),
+      );
+      return known.map((action): CommandRan => {
         // A script sends it, so neither the launcher nor the overview holds it
         // back.
         if (action.kind === WindowActionKind.TreeLoaded) {
@@ -214,6 +221,21 @@ export const useKeybindings = ({
     binding.current?.setMode(mode);
   }, [mode]);
 };
+
+/** `action`, unless it switches to a keymap `keymaps` doesn't have. */
+const withKnownKeymap = (
+  action: WindowAction,
+  keymaps: readonly string[] | undefined,
+): Result<WindowAction, string> =>
+  action.kind === WindowActionKind.KeymapSelected &&
+  action.choice.kind === KeymapChoiceKind.Named &&
+  keymaps?.includes(action.choice.name) === false
+    ? Err(
+        `manganese: no keymap \`${action.choice.name}\`; the config has ${keymaps
+          .map((name) => `\`${name}\``)
+          .join(", ")}`,
+      )
+    : Ok(action);
 
 /** `set-tree`'s answer: a line for each window `ids` it left out. */
 const leftOut = (ids: readonly string[]): CommandRan =>

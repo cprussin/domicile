@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { Err, Ok } from "@cprussin/option-result";
 import { FakeDesktop, fakeListening } from "@domicile-desktop/sdk/fake-desktop";
 import { KeyAction } from "@domicile-desktop/sdk/key-action";
+import { KeymapChoice } from "@domicile-desktop/sdk/keymap-choice";
 import type { ShellKeybindings } from "@domicile-desktop/sdk/own-keybindings";
 import type { ShellCommand } from "@domicile-desktop/sdk/shell-command";
 import { act, renderHook } from "@testing-library/react";
@@ -83,6 +84,7 @@ const bound = (
   overviewOpen = false,
   notOpen: readonly string[] = [],
   locked = false,
+  keymaps: readonly string[] | undefined = undefined,
 ) => {
   const { answers, domicile, presses, sends } = client();
   const acted: Action[] = [];
@@ -98,6 +100,7 @@ const bound = (
         },
         domicile,
         keybindings: KEYS,
+        keymaps,
         launcherOpen,
         locked,
         mode,
@@ -379,5 +382,34 @@ describe("useKeybindings", () => {
         },
       ]);
     });
+  });
+
+  it("refuses a keymap the config doesn't have, naming those it does", async () => {
+    const { acted, answers, sends } = bound(false, false, [], false, [
+      "us",
+      "dvp",
+    ]);
+
+    await sends("keymap nope");
+
+    expect(acted).toEqual([]);
+    expect(answers()).toEqual([
+      {
+        ran: Err("manganese: no keymap `nope`; the config has `us`, `dvp`"),
+        sent: 4,
+      },
+    ]);
+  });
+
+  it("switches to a keymap the config has, and to the next", async () => {
+    const { acted, sends } = bound(false, false, [], false, ["us", "dvp"]);
+
+    await sends("keymap dvp");
+    await sends("keymap next");
+
+    expect(acted).toEqual([
+      WindowAction.KeymapSelected(KeymapChoice.Named("dvp")),
+      WindowAction.KeymapSelected(KeymapChoice.Next()),
+    ]);
   });
 });

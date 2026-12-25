@@ -48,7 +48,7 @@ declare module "react" {
         (
           | {
               "app-id": string;
-              frame?: string | undefined;
+              frame?: number | string | undefined;
               resizing?: string | undefined;
             }
           | { "picture-in-picture": string }
