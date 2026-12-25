@@ -14,6 +14,18 @@ import {
 import type { ElectronRequest } from "../engine-wire-types.ts";
 import { Priority, say } from "../journal.ts";
 
+/** The storages clearStorageData clears, as the engine names them. */
+const STORAGES = new Set([
+  "cachestorage",
+  "cookies",
+  "filesystem",
+  "indexdb",
+  "localstorage",
+  "serviceworkers",
+  "shadercache",
+  "websql",
+]);
+
 /** The calls the host makes on a session, by their names on the wire. */
 export type SessionCallMessage = Extract<
   ElectronRequest,
@@ -317,13 +329,16 @@ export const createSessionCalls = (
             method: "clear_shared_dictionary_cache_for_isolation_key",
           }),
         ),
-      clearStorageData: (options = {}) =>
-        nothing(
-          call(session, {
-            ...defined({ origin: options.origin, storages: options.storages }),
+      clearStorageData: async ({ origin, storages } = {}) => {
+        const known = storages === undefined ? undefined : knownOf(storages);
+        // The engine takes an empty list for every storage.
+        if (known?.length !== 0) {
+          await call(session, {
+            ...defined({ origin, storages: known }),
             method: "clear_storage_data",
-          }),
-        ),
+          });
+        }
+      },
       cookies: Object.assign<EventEmitter, Cookies>(cookiesEmitter(session), {
         flushStore: () => nothing(call(session, { method: "cookies_flush" })),
         get: async (filter) =>
@@ -464,4 +479,20 @@ export const createSessionCalls = (
   };
 
   return { forSession, hear, heardCookie };
+};
+
+/**
+ * The engine's names among `storages`, in any case. Electron skips the rest,
+ * as apps still name storages it no longer has, such as `appcache`.
+ */
+const knownOf = (storages: readonly string[]) => {
+  const names = storages.map((name) => name.toLowerCase());
+  const unknown = names.filter((name) => !STORAGES.has(name));
+  if (unknown.length > 0) {
+    say(
+      Priority.Warning,
+      `electron-host: clearStorageData skipped ${unknown.join(", ")}, no storage it knows`,
+    );
+  }
+  return names.filter((name) => STORAGES.has(name));
 };
