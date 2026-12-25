@@ -29,6 +29,7 @@ import {
   SHELL_APP_ID,
 } from "@domicile-desktop/sdk/portal";
 import { PreviewedWindow } from "@domicile-desktop/sdk/previewed-window";
+import { shortcutKey } from "@domicile-desktop/sdk/shortcut-key";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { ModalDialog } from "@domicile-desktop/sdk-component-library/ModalDialog";
 import { PanelNote } from "@domicile-desktop/sdk-component-library/PanelNote";
@@ -551,7 +552,7 @@ const isCopy = (event: KeyboardEvent): boolean =>
   !event.altKey &&
   !event.metaKey &&
   !event.shiftKey &&
-  event.key.toLowerCase() === "c";
+  shortcutKey(event).toLowerCase() === "c";
 
 /** The window `pick` is, to draw alone, or `undefined` for an area. */
 const previewedOf = (pick: Pick): PreviewedWindow | undefined => {

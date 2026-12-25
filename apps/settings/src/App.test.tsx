@@ -488,6 +488,16 @@ describe(App, () => {
       return rendered;
     };
 
+    it("focuses on Ctrl+F, on a layout without Latin letters too", async () => {
+      await renderApp("Agents");
+      fireEvent.keyDown(document.body, {
+        code: "KeyF",
+        ctrlKey: true,
+        key: "а",
+      });
+      expect(screen.getByRole("searchbox")).toHaveFocus();
+    });
+
     it("opens a setting on its page and marks its row", async () => {
       const { user } = await search("caps lock blank");
       expect(

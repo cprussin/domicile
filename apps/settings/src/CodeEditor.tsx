@@ -1,3 +1,4 @@
+import { shortcutKey } from "@domicile-desktop/sdk/shortcut-key";
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react/dist/ssr/ArrowCounterClockwise";
 import { FloppyDiskIcon } from "@phosphor-icons/react/dist/ssr/FloppyDisk";
@@ -72,7 +73,7 @@ export const CodeEditor = ({ draft, file, onDraft, onSave }: Props) => {
     leaving.current =
       event.key === "Escape" || (leaving.current && event.key === "Shift");
     const current = { end: selectionEnd, start: selectionStart, text: value };
-    if ((event.ctrlKey || event.metaKey) && event.key === "s") {
+    if ((event.ctrlKey || event.metaKey) && shortcutKey(event) === "s") {
       event.preventDefault();
       if (dirty && file.writable) {
         onSave(text);

@@ -1,3 +1,4 @@
+import { shortcutKey } from "@domicile-desktop/sdk/shortcut-key";
 import { useEffect, useState } from "react";
 
 import type { Mark, Marking, Tool } from "./marks";
@@ -29,7 +30,7 @@ export const useMarkup = (initial: Tool | undefined, active: boolean) => {
         event.ctrlKey &&
         !event.altKey &&
         !event.metaKey &&
-        event.key.toLowerCase() === "z"
+        shortcutKey(event).toLowerCase() === "z"
       ) {
         event.preventDefault();
         setMarking(event.shiftKey ? redone : undone);

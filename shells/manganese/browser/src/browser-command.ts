@@ -1,8 +1,11 @@
 // Browser window keybindings, matching Chrome's.
 //
-// Matches on `key` (the character), not `code`, as Chrome does, so Ctrl+plus
-// works on any layout. Desktop bindings are claimed from the compositor and
+// Matches on the character typed rather than the key's place, as Chrome does,
+// so Ctrl+plus works on any layout. A key that types no Latin letter or digit
+// is matched by its place; see `shortcutKey`. Desktop bindings are claimed from the compositor and
 // never reach here; see `keyboard/useKeybindings.ts`.
+
+import { shortcutKey } from "@domicile-desktop/sdk/shortcut-key";
 
 /** A browser action triggered from the keyboard. */
 export enum BrowserCommand {
@@ -46,7 +49,7 @@ export const BROWSER_KEYS: readonly string[] = [
 /** The `KeyboardEvent` fields a binding reads. */
 type Press = Pick<
   KeyboardEvent,
-  "altKey" | "ctrlKey" | "key" | "metaKey" | "shiftKey"
+  "altKey" | "code" | "ctrlKey" | "key" | "metaKey" | "shiftKey"
 >;
 
 /**
@@ -57,9 +60,9 @@ type Press = Pick<
  */
 export const browserCommandFor = (press: Press): BrowserCommand | undefined => {
   if (press.altKey && !press.ctrlKey && !press.metaKey && !press.shiftKey) {
-    return altCommandFor(caseFolded(press.key));
+    return altCommandFor(caseFolded(shortcutKey(press)));
   } else if (press.ctrlKey && !press.altKey && !press.metaKey) {
-    return ctrlCommandFor(caseFolded(press.key), press.shiftKey);
+    return ctrlCommandFor(caseFolded(shortcutKey(press)), press.shiftKey);
   } else {
     return undefined;
   }
