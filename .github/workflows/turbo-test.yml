@@ -87,14 +87,15 @@ jobs:
 
       # `TURBO_CACHE_DIR` points turbo at the restored cache. The
       # pull request's head and base let the pinned-engine check say whether a
-      # write-back is still coming; it fails either way.
+      # write-back is still coming; it fails either way. One suite for each
+      # core: turbo's default of 10 slows single tests past their time limits.
       - env:
           TURBO_CACHE_DIR: .turbo/cache
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DOMICILE_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           DOMICILE_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           FILTER: ${{ matrix.filter }}
-        run: bun run turbo run test --filter="$FILTER"
+        run: bun run turbo run test --concurrency=100% --filter="$FILTER"
 
       - if: ${{ !cancelled() }}
         run: .github/scripts/turbo-cache-prune.sh prune .turbo/cache
