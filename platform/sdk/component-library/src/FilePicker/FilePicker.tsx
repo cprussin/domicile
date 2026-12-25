@@ -156,6 +156,9 @@ export const FilePicker = ({ ref, request }: Props) => {
   );
   const filterIndex =
     filter === undefined ? undefined : request.filters?.indexOf(filter);
+  // Whether the last click entered a folder. The rest of a double click then
+  // lands on what is listed in its place.
+  const entered = useRef(false);
   const choose = (paths: readonly string[]) => {
     request.choose(paths, filterIndex);
   };
@@ -575,11 +578,16 @@ export const FilePicker = ({ ref, request }: Props) => {
                     data-tone={toneOf(row)}
                     id={resultId(listId, at)}
                     key={`${toneOf(row)}:${row.path}`}
-                    onClick={() => {
-                      pick(row);
+                    onClick={({ detail }) => {
+                      if (detail < 2 || !entered.current) {
+                        entered.current = row.kind !== RowKind.File;
+                        pick(row);
+                      }
                     }}
                     onDoubleClick={() => {
-                      doubleClick(row);
+                      if (!entered.current) {
+                        doubleClick(row);
+                      }
                     }}
                     // Keeps focus in the box.
                     onMouseDown={(event) => {

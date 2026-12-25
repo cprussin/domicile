@@ -499,6 +499,25 @@ describe("FilePicker", () => {
       await cancel(answered);
     });
 
+    it("enters a directory that is double-clicked, and only that", async () => {
+      const answered = picker(ChooserMode.Open);
+      await rows();
+
+      // The first click enters it, so the second lands on what is listed in
+      // its place: `..` for Documents, or here, a file.
+      fireEvent.click(screen.getByRole("option", { name: "Documents" }), {
+        detail: 1,
+      });
+      await rows();
+      const under = screen.getByRole("option", { name: "report.pdf" });
+      fireEvent.click(under, { detail: 2 });
+      fireEvent.doubleClick(under, { detail: 2 });
+
+      expect(await unanswered(answered)).toBe(true);
+      expect(where()).toStrictEqual(["~", "Documents"]);
+      await cancel(answered);
+    });
+
     it("has nothing to open while a directory is selected", async () => {
       const answered = picker(ChooserMode.Open);
       await rows();
