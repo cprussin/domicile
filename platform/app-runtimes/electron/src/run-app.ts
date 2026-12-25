@@ -436,7 +436,7 @@ export const prepareApp = async (
       }),
       nativeImage,
       nativeTheme,
-      net: createNet(network, WebSocket),
+      net: createNet(network, WebSocket, session),
       netLog: createNetLog(),
       powerMonitor: createPowerMonitor(
         desktopState.statuses,
