@@ -63,7 +63,8 @@ fi
 rm -rf "$dir"
 
 # The scene with stand-ins for the desktop and `ffmpeg`: a picture is the shell
-# and theme it was taken in.
+# and theme it was taken in. The desktop knows the answers it started with, and
+# would ask about any other shell.
 dir="$(mktemp -d)"
 mkdir -p "$dir/bin" "$dir/media" "$dir/tmp"
 cat >"$dir/bin/domicile" <<'STAND_IN'
@@ -72,6 +73,9 @@ cat >/dev/null # As a command that reads its stdin would.
 case "$1" in
   load-shell)
     [ "$2" != npm:broken@1.0.0 ] || exit 1
+    case "$2" in
+      npm:*) jq -e --arg shell "$2" '.shells[$shell] == {}' "$DESK/answers" >/dev/null || exit 1 ;;
+    esac
     echo "$2" >"$DESK/shell"
     ;;
   theme) echo "$2" >"$DESK/theme" ;;
@@ -92,7 +96,7 @@ LISTED
 said="$(env PATH="$dir/bin:$PATH" DESK="$dir" DOMICILE_BIN="$dir/bin/domicile" \
   GALLERY_LISTINGS="$dir/shells.json" MEDIA="$dir/media" SCENE_TMP="$dir/tmp" \
   bash -euo pipefail -c '
-    desktop() { :; }
+    desktop() { cp "$SCENE_TMP/state/domicile/shell-answers.json" "$DESK/answers"; }
     document() { :; }
     photo() { :; }
     settle() { :; }

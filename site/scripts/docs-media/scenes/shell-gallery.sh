@@ -28,6 +28,14 @@ gallery_pictures() { # package shell
   done
 }
 
+LISTINGS="${GALLERY_LISTINGS:-$ROOT/shells/gallery/shells.json}"
+
+# Nobody is there to be asked whether to run them, so the desktop starts with a
+# yes to each, and to nothing one asks for.
+mkdir -p "$SCENE_TMP/state/domicile"
+jq '{ shells: (map(select(.takenDown == null) | { key: "npm:\(.package)@\(.read)", value: {} }) | from_entries) }' \
+  "$LISTINGS" >"$SCENE_TMP/state/domicile/shell-answers.json"
+
 desktop @domicile-desktop/manganese
 document
 photo
@@ -39,7 +47,7 @@ gallery_pictures @domicile-desktop/manganese @domicile-desktop/manganese
 
 pictures='{}'
 listed="$(jq -r '.[] | select(.takenDown == null) | [.package, .read] | @tsv' \
-  "${GALLERY_LISTINGS:-$ROOT/shells/gallery/shells.json}")"
+  "$LISTINGS")"
 # Read whole first: a command in the loop would take the rest from its stdin.
 mapfile -t listed < <(printf '%s' "$listed")
 for shell in "${listed[@]}"; do
