@@ -131,6 +131,7 @@ const History = ({
 }: HistoryProps) => {
   const listId = useId();
   const nowId = useId();
+  const box = useRef<HTMLInputElement>(null);
   const rows = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [stepped, setStepped] = useState(0);
@@ -172,6 +173,7 @@ const History = ({
           onStep={setStepped}
           placeholder={PROMPT}
           prefixIcon={<MagnifyingGlassIcon size={ICON_SIZE} />}
+          ref={box}
           scroller={rows}
           size="lg"
           suffixIcon={
@@ -194,6 +196,8 @@ const History = ({
                 <Remove
                   onRemove={() => {
                     onRemove(now.id);
+                    // The button took the focus, and goes away with its row.
+                    box.current?.focus();
                   }}
                 />
               </span>
