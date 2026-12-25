@@ -380,8 +380,8 @@ pub enum Request {
     /// is open, as the user allows in the shell's dialog. Answered with
     /// [`Response::Agent`]; each later line is a [`Request::AgentDid`]. The
     /// desktop answers [`Response::Refused`] and hangs up when the user refuses
-    /// or stops it, and only hangs up when it could not ask them. See
-    /// `domicile agent`.
+    /// or stops it, and [`Response::NotAsked`] when it could not ask them. It
+    /// only hangs up when the compositor goes away. See `domicile agent`.
     /// `sign_in` is as in [`domicile_protocol::SystemRequest::Agent`].
     Agent {
         agent: String,
@@ -657,6 +657,10 @@ pub enum Response {
     /// The user let the agent reach this, as agent session `session`: the
     /// number `--agent` and `stop-agent` take.
     Agent { reach: AgentReach, session: u32 },
+
+    /// The user was not asked about the agent, for example because the desktop
+    /// is locked. Asked again later, they may be.
+    NotAsked { why: String },
 
     /// The engine is starting, frozen, or being restarted after a crash, so it
     /// did not say it took `load-shell`'s shell. Asked again later, it may.

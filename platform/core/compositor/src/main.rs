@@ -716,8 +716,10 @@ fn start_logging() -> Result<LogFilter, Box<dyn std::error::Error>> {
         .ok()
         .filter(|directives| tracing_subscriber::EnvFilter::try_new(directives).is_ok())
         .unwrap_or_else(|| "info".to_string());
-    let (filter, handle) =
-        tracing_subscriber::reload::Layer::new(tracing_subscriber::EnvFilter::try_new(&starting)?);
+    let (filter, handle) = tracing_subscriber::reload::Layer::new(log_levels::filter(
+        &starting,
+        &domicile_protocol::LogLevels::default(),
+    )?);
     let stdout = std::io::stdout();
     let journal = domicile_log::journal::is_the_journal(stdout.as_fd());
     tracing_subscriber::registry()

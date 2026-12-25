@@ -1053,7 +1053,7 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
 
 /// Opens `url` as [`Request::OpenUrl`] asks. For agent session `agent`, its
 /// seat's keyboard then goes in the window, so the seat holds it from the
-/// start.
+/// start. An agent opens nothing while the desktop is locked.
 ///
 /// A seat that can't take the window is refused, saying the window is open
 /// all the same, so the agent doesn't open the address again.
@@ -1063,10 +1063,11 @@ fn opened(
     profile: Option<&str>,
     agent: Option<u32>,
 ) -> Result<(), String> {
-    let window = (desktop.open)(url, profile, agent)?;
     let Some(session) = agent else {
-        return Ok(());
+        return (desktop.open)(url, profile, None).map(|_| ());
     };
+    unlocked(desktop)?;
+    let window = (desktop.open)(url, profile, agent)?;
     let window = window.ok_or(
         "the address opened, but the engine didn't name its window, so your seat can't \
          hold it. Don't open it again",
@@ -1098,13 +1099,33 @@ fn acted_on_window(
     let window = aimed_window(desktop, said, agent)?;
     let method = match act {
         WindowAct::Close => CLOSE_METHOD,
-        WindowAct::Focus => FOCUS_METHOD,
+        WindowAct::Focus => {
+            no_agent_uses(desktop, &window)?;
+            FOCUS_METHOD
+        }
         // A browser window's process holds others; the compositor says so.
         WindowAct::Kill => return (desktop.act_on_window)(&window, act),
     };
     match browser_window(desktop, &window)? {
         Some(engine_id) => told_of_a_browser_window(desktop, &engine_id, method),
         None => (desktop.act_on_window)(&window, act),
+    }
+}
+
+/// Refuses a window an agent's pointer or keyboard is in. The shell leaves the
+/// user's keyboard where it is when such a window asks for it.
+fn no_agent_uses(desktop: &Desktop, window: &str) -> Result<(), String> {
+    let held_by = (desktop.windows)()?
+        .into_iter()
+        .find(|listed| listed.id == window)
+        .and_then(|listed| listed.held_by);
+    match held_by {
+        Some(seat) => Err(format!(
+            "{seat} is using window {window}: take it over on the window, or stop the agent \
+             with domicile stop-agent {}",
+            seat.trim_start_matches("agent-")
+        )),
+        None => Ok(()),
     }
 }
 
@@ -1141,10 +1162,15 @@ fn told_of_a_browser_window(
     engine_id: &str,
     method: &str,
 ) -> Result<(), String> {
-    if (desktop.status)()?.locked {
-        Err("the desktop is locked".to_string())
-    } else {
-        (desktop.devtools)(engine_id, None, method, &serde_json::json!({})).map(|_| ())
+    unlocked(desktop)?;
+    (desktop.devtools)(engine_id, None, method, &serde_json::json!({})).map(|_| ())
+}
+
+/// Refuses while the desktop is locked.
+fn unlocked(desktop: &Desktop) -> Result<(), String> {
+    match (desktop.status)()?.locked {
+        true => Err("the desktop is locked".to_string()),
+        false => Ok(()),
     }
 }
 
@@ -1390,9 +1416,7 @@ fn engine_page(
     agent: Option<u32>,
     view: Option<&str>,
 ) -> Result<EnginePage, String> {
-    if (desktop.status)()?.locked {
-        return Err("the desktop is locked".to_string());
-    }
+    unlocked(desktop)?;
     let window = match window {
         Some(window) => window.to_string(),
         None => focused_window(&laid_out_windows(desktop)?, agent)?

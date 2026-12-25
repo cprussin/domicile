@@ -18,6 +18,9 @@ the terminal.
 By default, errors alone: something that broke and that you would notice.
 Turn more on with `domicile set-log-level` ([Levels](#levels)).
 
+A desktop started with `--agents-full-control` always warns that it was, and
+of each agent it lets in without asking.
+
 Besides, the desktop says one line when it is up, on stdout:
 
 ```text

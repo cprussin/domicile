@@ -23,6 +23,7 @@ pub mod web;
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::Duration;
 
@@ -45,6 +46,16 @@ const PARSE_ERROR: i64 = -32700;
 const METHOD_NOT_FOUND: i64 = -32601;
 const INVALID_PARAMS: i64 = -32602;
 
+/// The build `initialize` names, as [`versioned`] set it.
+static VERSION: OnceLock<String> = OnceLock::new();
+
+/// Names `version` as the server's from now on, rather than this crate's. The
+/// first call wins; a binary calls it once, before serving.
+pub fn versioned(version: String) {
+    // A second call changes nothing: the binary named its build already.
+    let _ = VERSION.set(version);
+}
+
 /// What a run of `domicile` printed, and whether it succeeded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ran {
@@ -61,6 +72,9 @@ pub struct Grant {
     pub reach: Box<dyn Fn() -> AgentReach>,
     /// Whether the user has stopped it since.
     pub stopped: Box<dyn Fn() -> bool>,
+    /// Whether the desktop is locked, when no tool runs, or why that can't be
+    /// told.
+    pub locked: Box<dyn Fn() -> Result<bool, String>>,
     /// Whether it ended with no word from the user, as when the compositor
     /// restarts. The next call asks again.
     pub gone: Box<dyn Fn() -> bool>,
@@ -366,7 +380,7 @@ fn initialized(params: &Value) -> Value {
     json!({
         "protocolVersion": version,
         "capabilities": {"tools": {}},
-        "serverInfo": {"name": "domicile", "version": env!("CARGO_PKG_VERSION")},
+        "serverInfo": {"name": "domicile", "version": VERSION.get().map_or(env!("CARGO_PKG_VERSION"), String::as_str)},
         "instructions": INSTRUCTIONS,
     })
 }
@@ -812,6 +826,11 @@ fn guarded(
     if (grant.stopped)() {
         return alone(said(false, stopped(&name)));
     }
+    match (grant.locked)() {
+        Ok(false) => {}
+        Ok(true) => return alone(said(false, "the desktop is locked".to_string())),
+        Err(why) => return alone(said(false, why)),
+    }
     // Read once per call: a change the user makes applies from the next.
     let reach = (grant.reach)();
     let focused;
@@ -1075,8 +1094,8 @@ fn admitted<'g>(
             )),
             Err(NotLetIn::Unreachable(why)) => {
                 return Err(format!(
-                    "{name} is not in yet: the desktop could not ask the user, as while it \
-                     restarts ({}). Try again in a moment.",
+                    "{name} is not in yet: the desktop could not ask the user ({}). Try again \
+                     in a moment.",
                     why.trim()
                 ))
             }
