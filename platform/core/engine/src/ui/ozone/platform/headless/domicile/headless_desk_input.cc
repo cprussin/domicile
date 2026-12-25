@@ -116,9 +116,12 @@ void HeadlessDeskInput::PressKey(uint32_t code, bool pressed) {
   if (!layout_->Lookup(dom_code, modifiers_, &dom_key, &key_code)) {
     return;
   }
-  // Caps Lock turns on or off with each press; any other modifier is held.
-  const int modifier = ModifierDomKeyToEventFlag(dom_key);
-  if (modifier == EF_CAPS_LOCK_ON) {
+  // Caps Lock and Num Lock turn on or off with each press; any other modifier
+  // is held. Chromium names no flag for Num Lock's key.
+  const int modifier = dom_key == DomKey::NUM_LOCK
+                           ? EF_NUM_LOCK_ON
+                           : ModifierDomKeyToEventFlag(dom_key);
+  if (modifier == EF_CAPS_LOCK_ON || modifier == EF_NUM_LOCK_ON) {
     if (pressed) {
       modifiers_ ^= modifier;
     }
