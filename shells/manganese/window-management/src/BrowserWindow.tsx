@@ -466,7 +466,7 @@ export const BrowserWindow = ({
   const popupOpener = useMenuOpener(appPopup, whoseWindow, appPopup?.putAway);
   const [appBoxButton, setAppBoxButton] = useState<HTMLElement | null>(null);
   // The link for an application the page opened, the application that opens
-  // it, and the button to focus. The engine draws no dialog.
+  // it, and the element to focus. The engine draws no dialog.
   const externalApp = useExternalAppRequest(view);
   const linkOpener = useLinkOpener(domicile, externalApp?.url);
   const [appAskBox, setAppAskBox] = useState<HTMLElement | null>(null);
@@ -478,7 +478,7 @@ export const BrowserWindow = ({
   // permissions, and the element to focus. The engine draws no dialog.
   const prompt = usePromptRequest(view);
   const [promptBox, setPromptBox] = useState<HTMLElement | null>(null);
-  // The "Sign in with" step the site's sign-in is on, and the answer to
+  // The "Sign in with" step the site's sign-in is on, and the element to
   // focus when it asks over the page. The engine draws no account chooser.
   const identity = useIdentityRequest(view);
   const [identityBox, setIdentityBox] = useState<HTMLElement | null>(null);

@@ -32,7 +32,51 @@ const requestFor = (
 
 const ask = (request: PromptRequest) => render(<PromptAsk request={request} />);
 
+/** Asks with the keyboard, as in the window the user is in. */
+const askFocused = (request: PromptRequest) =>
+  render(
+    <PromptAsk
+      ref={(element) => {
+        element?.focus();
+      }}
+      request={request}
+    />,
+  );
+
 describe("PromptAsk", () => {
+  describe("the keyboard", () => {
+    // The user may be typing in the page as it asks.
+    it("answers nothing until a button is picked", async () => {
+      const answers: string[] = [];
+      askFocused(requestFor(answers, "file-edit", { subject: "notes.md" }));
+      expect(screen.getByRole("alertdialog")).toHaveFocus();
+
+      await userEvent.keyboard(" {Enter}");
+      expect(answers).toStrictEqual([]);
+
+      await userEvent.tab();
+      expect(screen.getByRole("button", { name: "Don't allow" })).toHaveFocus();
+      await userEvent.tab();
+      await userEvent.keyboard("{Enter}");
+      expect(answers).toStrictEqual(["accept 0 "]);
+    });
+
+    it("refuses with Escape", async () => {
+      const answers: string[] = [];
+      askFocused(requestFor(answers, "bluetooth-confirm"));
+
+      await userEvent.keyboard("{Escape}");
+
+      expect(answers).toStrictEqual(["dismiss"]);
+    });
+
+    it("starts in the field for a PIN", () => {
+      askFocused(requestFor([], "bluetooth-pin"));
+
+      expect(screen.getByLabelText("PIN")).toHaveFocus();
+    });
+  });
+
   describe("file access", () => {
     it("asks to let the site edit the file, showing its path", () => {
       ask(

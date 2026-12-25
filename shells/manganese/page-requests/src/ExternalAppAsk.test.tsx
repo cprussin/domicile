@@ -29,7 +29,16 @@ const requestFor = (
 const ask = (
   request: ExternalAppRequest,
   app: Option<DescribedApp> = Some(ZOOM),
-) => render(<ExternalAppAsk app={app} request={request} />);
+) =>
+  render(
+    <ExternalAppAsk
+      app={app}
+      ref={(element) => {
+        element?.focus();
+      }}
+      request={request}
+    />,
+  );
 
 const button = (name: string): HTMLElement =>
   screen.getByRole("button", { name });
@@ -124,17 +133,29 @@ describe("ExternalAppAsk", () => {
       const answers: string[] = [];
       ask(requestFor(answers));
 
-      button("Open Zoom").focus();
       await userEvent.keyboard("{Escape}");
 
       expect(answers).toStrictEqual(["dismiss"]);
     });
 
-    it("closes when no app opens the link", async () => {
+    // The user may be typing in the page as it asks.
+    it("opens nothing from the keyboard until its button is picked", async () => {
+      const answers: string[] = [];
+      ask(requestFor(answers));
+
+      await userEvent.keyboard(" {Enter}");
+      expect(answers).toStrictEqual([]);
+
+      button("Open Zoom").focus();
+      await userEvent.keyboard("{Enter}");
+      expect(answers).toStrictEqual(["open false"]);
+    });
+
+    it("closes with Enter when no app opens the link", async () => {
       const answers: string[] = [];
       ask(requestFor(answers), None());
 
-      await userEvent.click(button("Close"));
+      await userEvent.keyboard("{Enter}");
 
       expect(answers).toStrictEqual(["dismiss"]);
     });

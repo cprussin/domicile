@@ -265,6 +265,29 @@ describe("IdentityAsk", () => {
       expect(answers).toStrictEqual(["dismiss"]);
     });
 
+    // The user may be typing in the page as it asks.
+    it.each([
+      ["one account", { accounts: [ALEX] }],
+      ["several accounts", { accounts: [ALEX, WORK] }],
+      ["the provider's sign-in", { accounts: [], step: "signed-out" }],
+    ] as const)("starts on no answer with %s", async (_, overrides) => {
+      const answers: string[] = [];
+      render(
+        <IdentityAsk
+          onOpenLink={() => undefined}
+          ref={(element) => {
+            element?.focus();
+          }}
+          request={requestFor(answers, overrides)}
+        />,
+      );
+      expect(screen.getByRole("alertdialog")).toHaveFocus();
+
+      await userEvent.keyboard(" {Enter}");
+
+      expect(answers).toStrictEqual([]);
+    });
+
     it("gives OK the keyboard on an error over the page", () => {
       const focused: HTMLElement[] = [];
       render(

@@ -21,8 +21,9 @@ type Props = {
   /** Opens a link the step shows, such as the site's privacy policy. */
   onOpenLink: (url: string) => void;
   /**
-   * Gets the element to focus: the step's first answer. Only after the
-   * page's own button: a step the site offers unasked takes no focus.
+   * Gets the element to focus: the dialog, or the button that dismisses a
+   * step with nothing to sign in with. Only after the page's own button: a
+   * step the site offers unasked takes no focus.
    */
   ref?: RefCallback<HTMLElement> | undefined;
   request: IdentityRequest;
@@ -37,7 +38,7 @@ type Props = {
  * sits in the page's top corner without dimming it, and ✕ closes it.
  */
 export const IdentityAsk = ({ onOpenLink, ref, request }: Props) => {
-  const step = stepFor(request, onOpenLink, request.button ? ref : undefined);
+  const step = stepFor(request, onOpenLink);
   return request.button ? (
     <PageModal
       footer={
@@ -59,6 +60,7 @@ export const IdentityAsk = ({ onOpenLink, ref, request }: Props) => {
       note={step.note}
       onDismiss={step.dismiss === undefined ? () => undefined : request.dismiss}
       onSubmit={step.submit}
+      ref={step.dismiss?.focused === false ? ref : undefined}
       title={<StepTitle icon={step.icon} title={step.title} />}
     >
       {step.body}
@@ -103,14 +105,14 @@ type Step = {
   message?: string | undefined;
   body?: ReactNode;
   note?: ReactNode;
-  /** The answer Enter gives, as its button. */
+  /** The step's answer, as its button. */
   primary?: ReactNode;
   submit: () => void;
   /** Answers beside it, such as "Use another account". */
   extra?: ReactNode;
   /**
    * The button that dismisses: Cancel, or OK where dismissing is the answer.
-   * `focused` where it is the step's first answer, so it takes the keyboard.
+   * `focused` where no other answer signs in, so it takes the keyboard.
    * None where the step takes no answer.
    */
   dismiss: { label: string; primary: boolean; focused: boolean } | undefined;
@@ -120,7 +122,6 @@ type Step = {
 const stepFor = (
   request: IdentityRequest,
   onOpenLink: (url: string) => void,
-  ref: RefCallback<HTMLElement> | undefined,
 ): Step => {
   const provider = providerAt(request, 0);
   const providerName = provider.name;
@@ -139,7 +140,7 @@ const stepFor = (
         title: titleFor(request),
       };
     case "accounts":
-      return accountsStep(request, onOpenLink, ref);
+      return accountsStep(request, onOpenLink);
     case "signed-out":
       return {
         dismiss: { focused: false, label: "Cancel", primary: false },
@@ -151,7 +152,6 @@ const stepFor = (
               request.signInToProvider(0);
             }}
             modal={request.button}
-            ref={ref}
           >
             {`Sign in to ${providerName}`}
           </AnswerButton>
@@ -202,7 +202,6 @@ const stepFor = (
 const accountsStep = (
   request: IdentityRequest,
   onOpenLink: (url: string) => void,
-  ref: RefCallback<HTMLElement> | undefined,
 ): Step => {
   const size = request.button ? "md" : "sm";
   const only = request.accounts.length === 1 ? request.accounts[0] : undefined;
@@ -221,7 +220,6 @@ const accountsStep = (
                 onClick={() => {
                   request.choose(index);
                 }}
-                ref={index === 0 ? ref : undefined}
                 type="button"
               >
                 <AccountLabel account={account} />
@@ -269,7 +267,6 @@ const accountsStep = (
             request.choose(0);
           }}
           modal={request.button}
-          ref={ref}
         >
           {`Continue as ${firstNameOf(only.name)}`}
         </AnswerButton>
@@ -286,21 +283,19 @@ const accountsStep = (
 
 /**
  * The step's answer. Over the page it submits the `PageModal`, whose submit
- * answers, so Enter does too; in the corner it answers on its own.
+ * answers; in the corner it answers on its own.
  */
 const AnswerButton = ({
   answer,
   children,
   modal,
-  ref,
 }: {
   answer: () => void;
   children: string;
   modal: boolean;
-  ref: RefCallback<HTMLElement> | undefined;
 }) =>
   modal ? (
-    <Button ref={ref} type="submit" variant="accent">
+    <Button type="submit" variant="accent">
       {children}
     </Button>
   ) : (
