@@ -326,6 +326,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Screen readers hear how many matches a page search has, and a locked desktop's wait once instead of every second.
 - Ads, players and other parts of a page that come from another site flash white less often as they change or close.
 - `domicile logs` no longer fills with harmless messages, such as those from video calls and resumes, a canceled screenshot or a computer without Wi-Fi Direct, and `domicile set-log-level debug` no longer adds Chromium's own debug lines.
+- The lock screen's clock follows the 12-hour clock you pick in Settings.
 - Caps Lock works in browser windows when the desktop runs without another one underneath, and its light comes on.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)

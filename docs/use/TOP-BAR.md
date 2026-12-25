@@ -50,7 +50,7 @@ show.
 <!-- tab: Settings app -->
 
 Open **Settings**, then **Appearance**. Pick a 12- or 24-hour clock, and whether
-it shows seconds.
+it shows seconds. The lock screen's clock follows the hours, not the seconds.
 
 <!-- tab: Config file -->
 
