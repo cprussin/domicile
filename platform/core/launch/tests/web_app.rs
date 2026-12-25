@@ -60,6 +60,26 @@ fn an_app_without_a_name_goes_by_its_short_name() {
 }
 
 #[test]
+fn an_empty_name_or_start_url_is_as_good_as_none() {
+    // What favicon generators write into `site.webmanifest`.
+    assert_eq!(
+        web_app(
+            r#"{ "name": "", "short_name": "M", "start_url": "" }"#,
+            MANIFEST,
+            PAGE
+        )
+        .map(|app| (app.name, app.start_url)),
+        Ok(("M".to_string(), PAGE.to_string()))
+    );
+    assert_eq!(
+        web_app(r#"{ "name": "", "short_name": " " }"#, MANIFEST, PAGE),
+        Err(WebAppError::Unnamed {
+            manifest: MANIFEST.to_string()
+        })
+    );
+}
+
+#[test]
 fn an_app_without_a_start_url_starts_on_the_page_that_linked_it() {
     assert_eq!(
         web_app(r#"{ "name": "Music" }"#, MANIFEST, PAGE).map(|app| app.start_url),
