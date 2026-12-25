@@ -584,6 +584,9 @@ screen-record`, the Screen Record launcher entry and the SDK's
   leaves no gap in the file. Discard deletes the file and the call fails
   `Canceled`. A source that goes, such as a closed window, ends the recording
   and keeps what was recorded.
+- **A failure is told on the desk.** `domicile screen-record` and `domicile
+  screenshot` notify the user of one when their stderr is the journal's, as
+  it is from the launcher or a binding.
 - **It can stop itself.** The picker's answer, or a scripted recording, may
   carry `seconds`: the recording stops and keeps its file once it has
   recorded that long, pauses left out. An application's cast refuses it.

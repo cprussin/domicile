@@ -15,7 +15,8 @@
 //! - `domicile open --app`: a site or an app module ([`app_entry`]),
 //!   forwarded to the engine like `load-shell`.
 //! - `domicile screenshot`: forwarded to the compositor
-//!   ([`compositor_socket`]).
+//!   ([`compositor_socket`]). One that fails with nobody at a terminal is told
+//!   as a notification ([`unsaved_capture`]).
 //! - `domicile monitor`: a virtual monitor the compositor keeps while the
 //!   command runs, lent over the control socket ([`monitor_lending`]).
 //! - `domicile power-off`, `domicile reboot` and `domicile log-out`: asked in
@@ -117,6 +118,7 @@ pub mod subscription;
 pub mod supervise;
 pub mod trace;
 pub mod uninstall_app;
+pub mod unsaved_capture;
 pub mod version;
 pub mod web_address;
 pub mod web_app;
