@@ -131,6 +131,15 @@ impl Windows {
         self.browser_windows.iter().any(|window| window.id == id)
     }
 
+    /// Whether the application with desktop id `app` has a browser window
+    /// open, as a web app or an Electron app on the engine does. The engine
+    /// lists none its app hid.
+    pub fn has_a_browser_window(&self, app: &str) -> bool {
+        self.browser_windows
+            .iter()
+            .any(|window| window.app_id == app)
+    }
+
     /// Whether the browser window with engine id `id` is private, or `None`
     /// when the engine listed none.
     pub fn browser_window_private(&self, id: &str) -> Option<bool> {

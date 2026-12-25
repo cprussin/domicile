@@ -808,7 +808,12 @@ impl DomicileCompositor {
                 if let Some(server) = self.hub.notifications.get() {
                     let pid = server.pid(id);
                     let token = activation::mint(&mut self.xdg_activation_state, pid, None);
-                    let windowed = pid.is_some_and(|pid| self.has_a_window(pid));
+                    // An Electron app on the engine draws browser windows.
+                    let windowed = pid.is_some_and(|pid| self.has_a_window(pid))
+                        || server.desktop_entry(id).is_some_and(|app| {
+                            let host = self.hub.host.lock().unwrap();
+                            host.windows.has_a_browser_window(&app)
+                        });
                     server.invoke(id, action, token, windowed);
                 }
             }

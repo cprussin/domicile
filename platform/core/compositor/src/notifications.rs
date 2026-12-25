@@ -99,7 +99,7 @@ enum Event {
     Dismiss { ids: Vec<u32> },
     /// The user pressed `action` on `id`. `token` lets its application raise
     /// its window; see [`crate::activation`].
-    /// `windowed` says whether the process that sent it has a window.
+    /// `windowed` says whether its application has a window.
     Invoke {
         id: u32,
         action: String,
@@ -169,8 +169,8 @@ impl NotificationServer {
     }
 
     /// The user pressed `action` on `id`. Its application gets `token` to
-    /// raise its window with. `windowed` says whether the process that sent
-    /// it has a window; one with none is started again to show one.
+    /// raise its window with. `windowed` says whether the application has a
+    /// window; one with none is started again to show one.
     ///
     /// The press reads the rest of its application's notifications too, as
     /// GNOME's does, so they clear.
@@ -190,6 +190,15 @@ impl NotificationServer {
     /// The process that sent `id`, if it came over the bus.
     pub fn pid(&self, id: u32) -> Option<u32> {
         self.store.held.lock().unwrap().notifications.pid(id)
+    }
+
+    /// The desktop id of the application that sent `id`, if it came over the
+    /// bus and named its desktop entry.
+    pub fn desktop_entry(&self, id: u32) -> Option<String> {
+        let held = self.store.held.lock().unwrap();
+        held.notifications
+            .application(id)
+            .map(|application| application.desktop_entry.clone())
     }
 
     /// The user replied `text` to `id`.
@@ -830,7 +839,7 @@ enum Reached<'a> {
 }
 
 /// How a press on a notification from `application` reaches it. `windowed`
-/// says whether its process has a window, `owned` whether a bus name is on
+/// says whether it has a window, `owned` whether a bus name is on
 /// the bus. One that names no desktop entry can only hear it.
 fn reach(
     application: Option<&Application>,
