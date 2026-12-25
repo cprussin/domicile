@@ -378,6 +378,34 @@ impl NotificationServer {
         self.remove_from_portal(OWN_APP, CONFIG_MISTAKE);
     }
 
+    /// Warn that the config names a keyboard `layout` that does not exist, so
+    /// the desktop types on the one it had. Urgent, so the shell keeps it up
+    /// until it is read. A later one replaces an earlier one.
+    pub fn warn_of_an_unknown_layout(&self, layout: &str) {
+        self.add_from_portal(
+            OWN_APP.into(),
+            UNKNOWN_LAYOUT.into(),
+            PortalNotification {
+                title: "No such keyboard layout".into(),
+                body: format!(
+                    "The desktop can't type on {layout}, so it keeps the layout it has. Change \
+                     it in Settings, under Keyboard."
+                ),
+                icon: None,
+                priority: Priority::Urgent,
+                default_action: None,
+                buttons: Vec::new(),
+                display_hint: Vec::new(),
+            },
+        );
+    }
+
+    /// Take down [`Self::warn_of_an_unknown_layout`]'s warning, once the
+    /// config's layouts all exist.
+    pub fn forget_the_unknown_layout(&self) {
+        self.remove_from_portal(OWN_APP, UNKNOWN_LAYOUT);
+    }
+
     /// Call `invoked` with each action the user takes on a portal
     /// notification, and the token its application raises its window with, in
     /// place of what was called before.
@@ -823,6 +851,9 @@ impl Starting {
 /// The app id Domicile's own notifications go by. Their actions run here,
 /// not through the portal.
 const OWN_APP: &str = "domicile";
+
+/// The id of the warning that a keyboard layout does not exist.
+const UNKNOWN_LAYOUT: &str = "unknown-layout";
 
 /// The checked engine's warning's button.
 const HOW_TO_SWITCH: &str = "how-to-switch";

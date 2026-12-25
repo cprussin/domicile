@@ -1019,6 +1019,32 @@ fn a_keymap_the_reload_cannot_compile_leaves_the_desktop_typing() {
     );
 }
 
+/// A layout xkb does not know, as mistyped in Settings, is said on the desktop,
+/// until the keyboard is one that works.
+#[test]
+fn a_keyboard_layout_that_does_not_exist_is_said_on_the_desktop() {
+    let said = |message: &HostMessage| match message {
+        HostMessage::Notifications { items } => Some(
+            items
+                .iter()
+                .any(|shown| shown.summary == "No such keyboard layout"),
+        ),
+        _ => None,
+    };
+    let compositor = Compositor::started_with(A_DVORAK_KEYBOARD);
+    let mut chrome = compositor.chrome();
+
+    compositor.reconfigure(A_KEYBOARD_XKB_HAS_NEVER_HEARD_OF);
+    chrome
+        .wait_for(|message| said(message) == Some(true))
+        .expect("the desktop says the layout does not exist");
+
+    compositor.reconfigure(A_DVORAK_KEYBOARD);
+    chrome
+        .wait_for(|message| said(message) == Some(false))
+        .expect("the notification goes once the layout is fixed");
+}
+
 /// A keymap the chrome was sent, compiled as the browser compiles it.
 ///
 /// The text itself varies by libxkbcommon version: 1.12 writes keysyms as hex

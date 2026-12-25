@@ -411,6 +411,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - If the desktop freezes for about 30 seconds, it restarts the part that froze by itself, instead of staying frozen.
 - With a mistake in your config, the desktop starts on the last settings that worked instead of not starting, at login and after a crash. If its shell or `domicile.tsx` does not build, the desktop starts on its own shell. A notification says what to fix. [Configure](CONFIGURE.md#the-config-file)
 - After you rename `domicile.json` to `domicile.tsx`, Settings no longer writes a second config beside it. With two configs, the desktop starts on the last settings that worked, instead of not starting, and a notification names the files. [Configure](CONFIGURE.md#a-config-module)
+- A keyboard layout that doesn't exist, such as a typo in Settings, says so in a notification instead of doing nothing until your next login, which then left out every setting you changed since.
 - A config can list keyboard layouts to switch between and also set how held keys repeat, instead of being refused.
 - The desktop's shortcuts, such as Meta+D, work on Russian, Greek, Hebrew, Arabic and other keyboard layouts without Latin letters.
 - In browser windows, Ctrl+L, Ctrl+F, Ctrl+R and the rest work on those layouts too, and Ctrl+0 works without Shift on a French or Czech one. So do shortcuts in History, Settings, Scanner, the launcher and the screenshot dialog.
