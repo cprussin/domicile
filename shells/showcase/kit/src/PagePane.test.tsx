@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
 import {
+  WEBVIEW_CONTEXT_MENU_EVENT,
   WEBVIEW_DIALOG_EVENT,
   WEBVIEW_GUEST_KEYDOWN_EVENT,
   WEBVIEW_PAGE_CHANGE_EVENT,
@@ -34,7 +35,7 @@ const Shell = () =>
     ) : undefined,
   );
 
-const page = () => {
+const page = (fields: Parameters<FakeDesktop["openBrowser"]>[1] = {}) => {
   const fake = new FakeDesktop();
   fake.set({ browser: { windows: [] } });
   render(
@@ -43,7 +44,7 @@ const page = () => {
     </FakeDomicile>,
   );
   act(() => {
-    fake.openBrowser("https://example.com/a");
+    fake.openBrowser("https://example.com/a", fields);
   });
   const view = document.querySelector("webview");
   if (view === null) {
@@ -64,6 +65,7 @@ const page = () => {
   });
   return {
     calls,
+    fake,
     press: (key: string) => {
       act(() => {
         view.dispatchEvent(
@@ -134,4 +136,70 @@ describe("PagePane", () => {
     });
     expect(screen.getByRole("dialog")).toHaveTextContent("Hello");
   });
+
+  it("opens a private page's link in its private profile", () => {
+    const { fake, view } = page({ isPrivate: true, profile: "secret" });
+    rightClickLink(view);
+    fireEvent.click(screen.getByRole("menuitem", { name: OPEN_LINK }));
+    expect(opened(fake)).toEqual([
+      ["https://example.com/b", { profile: "secret" }],
+    ]);
+  });
+
+  it("opens any other page's link in its site's profile", () => {
+    const { fake, view } = page({ profile: "work" });
+    rightClickLink(view);
+    fireEvent.click(screen.getByRole("menuitem", { name: OPEN_LINK }));
+    expect(opened(fake)).toEqual([["https://example.com/b", {}]]);
+  });
+
+  it("hides from an agent what names a private page", () => {
+    page({ isPrivate: true });
+    expect(
+      screen.getByLabelText("Address").closest("[data-domicile-private]"),
+    ).not.toBeNull();
+  });
+
+  it("hides nothing of any other page", () => {
+    page();
+    expect(document.querySelector("[data-domicile-private]")).toBeNull();
+  });
 });
+
+const OPEN_LINK = /open link/i;
+
+const opened = (fake: FakeDesktop): readonly unknown[] =>
+  fake.calls
+    .filter(([name]) => name === "browser.open")
+    .map(([, ...given]) => given);
+
+const LINK_MENU = {
+  canCopy: false,
+  canCut: false,
+  canDelete: false,
+  canPaste: false,
+  canPictureInPicture: false,
+  canRedo: false,
+  canSelectAll: false,
+  canUndo: false,
+  extensionItems: "[]",
+  hasImageContents: false,
+  inPictureInPicture: false,
+  isEditable: false,
+  linkUrl: "https://example.com/b",
+  mediaType: "none",
+  misspelledWord: "",
+  selectionText: "",
+  spellingSuggestions: [],
+  srcUrl: "",
+  x: 1,
+  y: 1,
+};
+
+const rightClickLink = (view: Element) => {
+  act(() => {
+    view.dispatchEvent(
+      Object.assign(new Event(WEBVIEW_CONTEXT_MENU_EVENT), LINK_MENU),
+    );
+  });
+};

@@ -20,8 +20,8 @@ const app = (name: string): InstalledApp => ({
 
 const APPS = [app("Files"), app("Firefox"), app("Maps")];
 const WINDOWS = [
-  { id: "app:1", title: "map.svg - Inkscape" },
-  { id: "page:2", title: "The news" },
+  { id: "app:1", isPrivate: false, title: "map.svg - Inkscape" },
+  { id: "page:2", isPrivate: true, title: "The news" },
 ];
 
 const labels = (query: string) =>
