@@ -310,6 +310,11 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Dialogs, screen shares, remote control and app shortcuts end when the desktop portal service stops, instead of staying up until you log out.
 - A monitor you plug in again gets back the workspaces it had, and a new one starts on an empty workspace. [Windows and workspaces](WINDOWS.md)
 - One printer that doesn't answer no longer empties the print dialog's list.
+- Typing a name on your own network, such as `homeassistant.local:8123` or `app.localhost:3000`, opens it instead of searching for it.
+- The launcher stays on the row you moved to while it is still finding files. Enter could open another one.
+- Pages typed out of order in the print dialog, such as `5, 1-3`, print. The printer could refuse them.
+- A site whose web app has no name, as many do, is refused or takes its short name, instead of being installed as a blank row in the launcher.
+- A sandboxed app, such as a Flatpak browser installing a web app, can add a launcher to your apps. It failed after you agreed.
 - Settings stays quick when your config's `shell` is a built `shell.js`, as in the NixOS example. Each change took up to half a second and ever more memory.
 - An app's print, account or shortcuts dialog no longer appears or stays up after the app gave up on it.
 - An app can change your wallpaper after the last picture's copy was deleted.

@@ -98,13 +98,12 @@ pub fn web_app(manifest: &str, manifest_url: &str, page_url: &str) -> Result<Web
         manifest: manifest_url.to_string(),
         why: why.to_string(),
     })?;
-    let name = read
-        .name
-        .or(read.short_name)
+    let name = given(read.name)
+        .or(given(read.short_name))
         .ok_or_else(|| WebAppError::Unnamed {
             manifest: manifest_url.to_string(),
         })?;
-    let start_url = match read.start_url {
+    let start_url = match given(read.start_url) {
         Some(start_url) => resolved(manifest_url, &start_url)?,
         None => page_url.to_string(),
     };
@@ -133,6 +132,11 @@ pub fn web_app(manifest: &str, manifest_url: &str, page_url: &str) -> Result<Web
         start_url,
         icon,
     })
+}
+
+/// `member`, unless it is blank: favicon generators write `"name": ""`.
+fn given(member: Option<String>) -> Option<String> {
+    member.filter(|text| !text.trim().is_empty())
 }
 
 /// The members of a web app manifest `domicile install-app` reads.

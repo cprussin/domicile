@@ -298,9 +298,9 @@ const Query = ({
   const [query, setQuery] = useState(
     `${fromPrivate ? `${PRIVATE_TAG} ` : ""}${line}`,
   );
-  // The requested highlight index. `highlightIn` clamps it to the current
-  // list.
-  const [stepped, setStepped] = useState(0);
+  // The key of the row walked to, or `undefined` for the first. A key, as
+  // files found late, or while the home is indexed, move the rows.
+  const [stepped, setStepped] = useState<string | undefined>(undefined);
 
   const found = useFound(search, query);
   const offered = useFoundApps(searchApps, query, opening);
@@ -321,7 +321,17 @@ const Query = ({
   const matched =
     choices.filter((choice) => choice.kind === ChoiceKind.Window).length +
     (offersPages(query) ? 0 : found.matched);
-  const highlighted = highlightIn(choices.length, stepped);
+  const highlighted = highlightIn(
+    choices.length,
+    Math.max(
+      choices.findIndex((choice) => keyOf(choice) === stepped),
+      0,
+    ),
+  );
+  const stepTo = (at: number) => {
+    const choice = choices[at];
+    setStepped(choice === undefined ? undefined : keyOf(choice));
+  };
   const chosen = highlighted === undefined ? undefined : choices[highlighted];
   // The previewed row: the highlighted one once it has settled, else the
   // previous one. Settles by key, since a choice is a new object per search.
@@ -358,7 +368,7 @@ const Query = ({
       choice.kind === ChoiceKind.ProfileTag
     ) {
       setQuery(choice.line);
-      setStepped(0);
+      setStepped(undefined);
     } else if (choice.kind === ChoiceKind.File && !openWith) {
       const { path } = choice.row;
       opens(path).then(
@@ -396,7 +406,7 @@ const Query = ({
           onChange={(event) => {
             setQuery(event.target.value);
             // Reset, since the old index refers to the previous list.
-            setStepped(0);
+            setStepped(undefined);
           }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && chosen !== undefined) {
@@ -417,7 +427,7 @@ const Query = ({
               }
             }
           }}
-          onStep={setStepped}
+          onStep={stepTo}
           placeholder={hint}
           prefixIcon={<MagnifyingGlassIcon size={ICON_SIZE} />}
           ref={box}
@@ -447,7 +457,7 @@ const Query = ({
             onChoose={(choice) => {
               choose(choice, false);
             }}
-            onHighlight={setStepped}
+            onHighlight={stepTo}
           >
             {(choice) => (
               <ChoiceRow choice={choice} learned={learned} query={query} />
