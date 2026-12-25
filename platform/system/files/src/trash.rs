@@ -58,19 +58,18 @@ impl Trashes {
     pub fn put(&self, path: &Path, at: &str) -> std::result::Result<PathBuf, FilesError> {
         let item = self.free_to_go(path)?;
         let device = (self.device_of)(&item)?;
-        let (trash, was) = if device == (self.device_of)(existing(&self.home)?)? {
+        if device == (self.device_of)(existing(&self.home)?)? {
             make_folders(&self.home)?;
-            (self.home.clone(), path)
-        } else {
-            let top = self.top_of(&item, device).map_err(FilesError::NoTrash)?;
-            let trash = self.make_at(top).map_err(FilesError::NoTrash)?;
-            (trash, item.strip_prefix(top).expect("the item is under it"))
-        };
-        let info = format!(
-            "[Trash Info]\nPath={}\nDeletionDate={at}\n",
-            percent_encoded(&was.to_string_lossy(), PATH)
-        );
-        Ok(put_in(&trash, &item, &info)?)
+            match put_in(&self.home, &item, &info_of(path, at)) {
+                // A folder of the drive mounted by itself is as another drive.
+                Err(why) if why.kind() == ErrorKind::CrossesDevices => {}
+                put => return Ok(put?),
+            }
+        }
+        let top = self.top_of(&item, device).map_err(FilesError::NoTrash)?;
+        let trash = self.make_at(top).map_err(FilesError::NoTrash)?;
+        let was = item.strip_prefix(top).expect("the item is under it");
+        Ok(put_in(&trash, &item, &info_of(was, at))?)
     }
 
     /// What every trash holds. Another drive's that cannot be read is left
@@ -278,6 +277,14 @@ fn value(info: &str, key: &str) -> Option<String> {
     info.lines()
         .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
         .map(str::to_string)
+}
+
+/// What a trash says of an item that was at `was` until `at`.
+fn info_of(was: &Path, at: &str) -> String {
+    format!(
+        "[Trash Info]\nPath={}\nDeletionDate={at}\n",
+        percent_encoded(&was.to_string_lossy(), PATH)
+    )
 }
 
 fn info_file(trash: &Path, name: &OsStr) -> PathBuf {
@@ -502,6 +509,29 @@ mod tests {
             .put(&computer.file("usb/a"), NOW)
             .expect_err("nowhere the trash would list");
         assert_eq!(why.trouble(), Trouble::NoTrash);
+    }
+
+    /// As a folder mounted from elsewhere on the home's drive is: nothing can
+    /// be renamed out of it. `/dev/shm` stands in for one.
+    #[test]
+    fn an_item_that_cannot_reach_the_home_trash_goes_in_one_beside_it() {
+        let mut computer = computer();
+        let mounted = tempfile::tempdir_in("/dev/shm").expect("another drive");
+        computer.trashes.mounts.push(mounted.path().to_path_buf());
+        computer.trashes.device_of = |_| Ok(1);
+        let item = mounted.path().join("a");
+        write(&item, "a").expect("a file");
+
+        let trashed = computer.trashes.put(&item, NOW).expect("it has a trash");
+        assert!(trashed.starts_with(mounted.path()));
+        assert_eq!(
+            computer.listed(),
+            vec![(Some(item.clone()), Some(NOW.into()))]
+        );
+        assert_eq!(
+            computer.trashes.put_back(&trashed).expect("it goes back"),
+            item
+        );
     }
 
     #[test]
