@@ -1,16 +1,23 @@
+import type { ClockOptions } from "@domicile-desktop/manganese-bar-module-clock/clock-options";
+import { ClockOptionsContext } from "@domicile-desktop/manganese-bar-module-clock/clock-options";
 import type { wallClock } from "@domicile-desktop/manganese-bar-module-clock/useNow";
 import {
   MINUTE_MS,
   useNow,
 } from "@domicile-desktop/manganese-bar-module-clock/useNow";
+import { use } from "react";
+
 import { css } from "../styled-system/css";
 import { vstack } from "../styled-system/patterns";
 
 /** The locale for the date; fixed for the reason in `clock/reading.ts`. */
 const LOCALE = "en-US";
 
-/** The hour and minute format. */
+/** The width of a zero-padded number. */
 const DIGITS = 2;
+
+/** The hours on a 12-hour clock. */
+const HALF_DAY = 12;
 
 type Props = {
   now?: typeof wallClock | undefined;
@@ -21,22 +28,34 @@ type Props = {
   locked: boolean;
 };
 
-/** The large clock on the lock screen. */
+/**
+ * The large clock on the lock screen, on 12 or 24 hours as
+ * {@link ClockOptionsContext} says.
+ */
 export const LockClock = ({ locked, now }: Props) => {
+  const { format } = use(ClockOptionsContext);
   const time = useNow(now, MINUTE_MS, locked);
 
   return (
     <time className={clockStyles} dateTime={time.toISOString()}>
-      <span className={hourStyles}>{hour(time)}</span>
+      <span className={hourStyles}>{hourAndMinute(time, format)}</span>
       <span className={dayStyles}>{day(time)}</span>
     </time>
   );
 };
 
-const hour = (now: Date): string =>
-  [now.getHours(), now.getMinutes()]
-    .map((value) => value.toString().padStart(DIGITS, "0"))
-    .join(":");
+// A 12-hour clock leaves out AM and PM, which would crowd the time at this
+// size.
+const hourAndMinute = (now: Date, format: ClockOptions["format"]): string => {
+  const hours = now.getHours();
+  const minutes = padded(now.getMinutes());
+  return format === "24h"
+    ? `${padded(hours)}:${minutes}`
+    : `${hours % HALF_DAY || HALF_DAY}:${minutes}`;
+};
+
+const padded = (value: number): string =>
+  value.toString().padStart(DIGITS, "0");
 
 const day = (now: Date): string =>
   now.toLocaleDateString(LOCALE, {
