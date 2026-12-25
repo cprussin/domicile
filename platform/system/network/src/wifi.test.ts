@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import type { Option } from "@cprussin/option-result";
 import { Err, None, Ok } from "@cprussin/option-result";
-import type { DbusCall } from "@domicile-desktop/sdk/system";
+import type { DbusBody, DbusCall } from "@domicile-desktop/sdk/system";
 
 import { DONE, fakeBus, reports, SERVICE_UNKNOWN } from "./fake-bus";
 import {
@@ -135,6 +135,28 @@ describe("Wi-Fi requests", () => {
     ssid: "Home",
   };
 
+  // NetworkManager reads a profile before it writes one back, and says
+  // whether a connection came up once asked.
+  const replyTo = ({ member }: DbusCall): DbusBody => {
+    switch (member) {
+      case "GetSettings": {
+        return { body: [{ connection: {} }], signature: "a{sa{sv}}" };
+      }
+      case "ActivateConnection": {
+        return { body: ["/active"], signature: "o" };
+      }
+      case "GetAll": {
+        return {
+          body: [{ State: { signature: "u", value: 2 } }],
+          signature: "a{sv}",
+        };
+      }
+      default: {
+        return DONE;
+      }
+    }
+  };
+
   it.each([
     ["setWifiEnabled", WifiBackend.NetworkManager, "Set", NETWORK_MANAGER],
     ["setWifiEnabled", WifiBackend.Iwd, "Set", IWD],
@@ -159,16 +181,9 @@ describe("Wi-Fi requests", () => {
     ["setWifiAutoJoin", WifiBackend.NetworkManager, "Update", NETWORK_MANAGER],
     ["setWifiAutoJoin", WifiBackend.Iwd, "Set", IWD],
   ] as const)(
-    "%s on backend %d ends with %s on %s",
+    "%s on backend %d calls %s on %s",
     async (name, backend, member, destination) => {
-      // NetworkManager reads a profile before it writes one back.
-      const bus = fakeBus((call) =>
-        Ok(
-          call.member === "GetSettings"
-            ? { body: [{ connection: {} }], signature: "a{sa{sv}}" }
-            : DONE,
-        ),
-      );
+      const bus = fakeBus((call) => Ok(replyTo(call)));
       const system = { ...bus.domicile, processes: { run: NO_RUN } };
       const asks = {
         connectWifi: () =>
@@ -182,11 +197,9 @@ describe("Wi-Fi requests", () => {
       };
 
       expect(await asks[name]()).toStrictEqual(Ok("done"));
-      const last = bus.calls.at(-1);
-      expect([last?.member, last?.destination]).toStrictEqual([
-        member,
-        destination,
-      ]);
+      expect(
+        bus.calls.map((call) => [call.member, call.destination]),
+      ).toContainEqual([member, destination]);
     },
   );
 });

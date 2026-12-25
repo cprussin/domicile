@@ -58,11 +58,12 @@ await connectWifi(domicile, device, network, "passphrase");
   not controlled.
 - Requests: `setWifiEnabled`, `scanWifi`, `connectWifi`, `disconnectWifi`,
   and for a saved network, `setWifiAutoJoin` and `forgetWifi`.
-  Each resolves `Ok` once the service accepts it; the watch reports the
-  outcome.
+  Each resolves `Ok` once the service accepts it, and `connectWifi` once the
+  network is joined; the watch reports the outcome.
 - `connectWifi` uses a network's saved profile when it has one. A new secured
   network needs a passphrase:
-  - NetworkManager: a new WPA2 or WPA3 Personal profile, saved.
+  - NetworkManager: a new WPA2 or WPA3 Personal profile, saved, and deleted
+    again if it never joins, as with a wrong passphrase.
   - iwd: `iwctl --passphrase … station <interface> connect <ssid>`, since iwd
     asks an agent for it and a page cannot serve one. `iwctl` must be on the
     compositor's `PATH`.
