@@ -6,7 +6,7 @@ use domicile_host::shell_questions::ShellPermissions;
 use domicile_protocol::{
     AccountDialog, ChromeMessage, ConfigKey, FileChooserDialog, HostMessage, Permission,
     PortalAnswer, PortalKind, PortalRequest, PortalWallpaper, RecordedSource, ScriptedRecording,
-    ShellPackage, Signal, SystemError, SystemErrorKind, SystemReply, SystemRequest,
+    ShellPackage, Signal, SystemError, SystemErrorKind, SystemReply, SystemRequest, WatchTopic,
 };
 
 /// What the libraries send, one call a line.
@@ -115,6 +115,14 @@ fn switching_a_profiles_extensions_needs_only_extensions() {
     };
     assert_eq!(needs(&set(path.clone())), any);
     assert_eq!(needs(&ChromeMessage::WhichConfigOverrides), any);
+    let watch = |topics: &[WatchTopic]| ChromeMessage::Watch {
+        topics: topics.to_vec(),
+    };
+    assert_eq!(
+        needs(&watch(&[WatchTopic::Windows, WatchTopic::ConfigOverrides])),
+        any
+    );
+    assert_eq!(needs(&watch(&[WatchTopic::Windows])), Needs::Nothing);
     // The profile around it, whose other settings are not the extensions'.
     assert_eq!(needs(&set(path[..3].to_vec())), one(Permission::Programs));
 }

@@ -9,7 +9,7 @@ use std::path::Path;
 
 use domicile_protocol::{
     ChromeMessage, ConfigKey, HostMessage, Permission, PortalKind, ShellPackage, SystemErrorKind,
-    SystemRequest,
+    SystemRequest, WatchTopic,
 };
 
 use crate::shell_questions::ShellPermissions;
@@ -331,7 +331,6 @@ pub fn needs(message: &ChromeMessage) -> Needs {
         | ChromeMessage::WhichShellBindings
         | ChromeMessage::WhichInputs
         | ChromeMessage::WhichIdleTime
-        | ChromeMessage::Watch { .. }
         // The browser's reports, which no page writes.
         | ChromeMessage::Activity { .. }
         | ChromeMessage::EngineFault { .. }
@@ -368,6 +367,11 @@ pub fn needs(message: &ChromeMessage) -> Needs {
         ChromeMessage::WhichConfigOverrides => {
             Needs::AnyOf(vec![Permission::Extensions, Permission::Programs])
         }
+        // It hears what the question above answers.
+        ChromeMessage::Watch { topics } => match topics.contains(&WatchTopic::ConfigOverrides) {
+            true => Needs::AnyOf(vec![Permission::Extensions, Permission::Programs]),
+            false => Needs::Nothing,
+        },
         ChromeMessage::ConfigureDisplay { .. } => only(Permission::Displays),
         ChromeMessage::CopyClipboardEntry { .. } | ChromeMessage::RemoveClipboardEntry { .. } => {
             only(Permission::ClipboardHistory)
