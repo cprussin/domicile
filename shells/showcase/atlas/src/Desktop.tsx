@@ -32,7 +32,7 @@ import {
   useWindowRequests,
 } from "@domicile-desktop/showcase-kit/window-requests";
 import type { CSSProperties, Dispatch, SetStateAction } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { BAND, Band } from "./Band";
 import type { Camera } from "./camera";
@@ -66,7 +66,7 @@ import { trailBetween } from "./trail";
 import { WindowSpot } from "./WindowSpot";
 import { PlaceName, StickyNote } from "./Written";
 import type { Spots } from "./windows";
-import { shareIn, withWindows } from "./windows";
+import { keeping, shareIn, withWindows } from "./windows";
 
 /** What is up over the map, one at a time. */
 enum PanelKind {
@@ -104,7 +104,7 @@ export const Desktop = () => {
   const [camera, setCamera] = useCamera();
   const [sheet, change] = useSheet();
   const [asked, setAsked] = useState<string | undefined>(undefined);
-  const spots: Spots = new Map(sheet.windows);
+  const [spots, setSpots] = useState<Spots>(new Map());
   const desk = useDeskState({
     // Closing a window leaves the user where they are.
     next: (recent) =>
@@ -133,6 +133,7 @@ export const Desktop = () => {
           screens={screens}
           setAsked={setAsked}
           setCamera={setCamera}
+          setSpots={setSpots}
           sheet={sheet}
         />
       )}
@@ -170,9 +171,9 @@ const useSheet = (): readonly [KeptSheet, Change] => {
   useEffect(() => {
     keptSheet.write(sheet);
   }, [sheet]);
-  const change: Change = (next) => {
+  const change: Change = useCallback((next) => {
     setSheet((was) => ({ ...was, ...next(was) }));
-  };
+  }, []);
   return [sheet, change];
 };
 
@@ -185,6 +186,7 @@ type MappedDeskProps = {
   sheet: KeptSheet;
   change: Change;
   held: Spots;
+  setSpots: Dispatch<SetStateAction<Spots>>;
   /** The window that asked to be gone to. */
   asked: string | undefined;
   setAsked: (id: string | undefined) => void;
@@ -200,6 +202,7 @@ const MappedDesk = ({
   screens,
   setAsked,
   setCamera,
+  setSpots,
   sheet,
 }: MappedDeskProps) => {
   const domicile = useDomicile();
@@ -225,9 +228,12 @@ const MappedDesk = ({
 
   const view = viewOf(first);
   const shown = shownIn(camera, view, view);
+  // Where windows were before a reload.
+  const [kept] = useState(() => new Map(sheet.windows));
   const spots = withWindows(
     held,
     windows,
+    kept,
     aim ?? centerOf(shown),
     { height: view.height - 120, width: view.width - 80 },
     [...sheet.notes, ...sheet.places].map(({ x, y }) => ({ ...WRITTEN, x, y })),
@@ -235,9 +241,12 @@ const MappedDesk = ({
   useEffect(() => {
     if (spots !== held) {
       setAim(undefined);
-      change(() => ({ windows: [...spots].slice(-MOST_KEPT) }));
+      setSpots(spots);
     }
   });
+  useEffect(() => {
+    change((was) => ({ windows: keeping(was.windows, windows, held) }));
+  }, [change, held, windows]);
   const boxOf = (id: string): Box | undefined => {
     const box = spots.get(id);
     return box !== undefined && fullscreens.has(id)
@@ -268,20 +277,18 @@ const MappedDesk = ({
   // A window that opens is gone to, and one used while mostly out of view.
   const activeId = active?.id;
   // Those from before a reload stay out of view, as the user left them.
-  const [running] = useState(held);
-  const visited = useRef<ReadonlySet<string>>(new Set(running.keys()));
+  const wasRunning =
+    active?.toplevelId !== undefined && kept.has(active.toplevelId);
+  const visited = useRef<ReadonlySet<string>>(new Set());
   const last = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (activeId !== last.current) {
-      const reloaded =
-        last.current === undefined &&
-        activeId !== undefined &&
-        running.has(activeId);
+      const reloaded = last.current === undefined && wasRunning;
       last.current = activeId;
       const box = activeId === undefined ? undefined : boxOf(activeId);
       if (activeId !== undefined && box !== undefined && !reloaded) {
         if (
-          !visited.current.has(activeId) ||
+          !(wasRunning || visited.current.has(activeId)) ||
           shareIn(shown, box) < IN_VIEW ||
           fullscreens.has(activeId)
         ) {
@@ -316,12 +323,7 @@ const MappedDesk = ({
   };
 
   const setSpot = (id: string, box: Box) => {
-    change((was) => ({
-      windows: was.windows.map(([each, spot]) => [
-        each,
-        each === id ? box : spot,
-      ]),
-    }));
+    setSpots((was) => new Map([...was, [id, box]]));
   };
   const setFullscreen = (id: string, now?: boolean) => {
     const box = spots.get(id);
@@ -843,9 +845,6 @@ const MappedDesk = ({
 
 /** About how large a note or a place's name is. */
 const WRITTEN = { height: 100, width: 220 };
-
-/** Closed windows' spots are kept too, but not without end. */
-const MOST_KEPT = 200;
 
 /** `fly` moves the camera over a moment, and `stay` stops waiting for it. */
 const useFlight = (camera: Camera, setCamera: (camera: Camera) => void) => {

@@ -18,7 +18,7 @@ const desk = () => {
   const fake = new FakeDesktop();
   fake.answer("windows.setStates", () => Ok("set"));
   fake.answer("apps.installed", () => Ok([]));
-  render(
+  const { unmount } = render(
     <FakeDomicile fake={fake}>
       <Desktop />
     </FakeDomicile>,
@@ -38,9 +38,14 @@ const desk = () => {
         .filter(([called]) => called === name)
         .map(([, first]) => first),
     fake,
-    open: (id: string) => {
+    open: (id: string, listed = id) => {
       act(() => {
-        fake.appear(id, { height: 300, title: id, width: 400 });
+        fake.appear(id, {
+          height: 300,
+          title: id,
+          toplevelId: listed,
+          width: 400,
+        });
       });
       return spot(id);
     },
@@ -49,6 +54,7 @@ const desk = () => {
         fake.press(chord);
       });
     },
+    unmount,
   };
 };
 
@@ -123,6 +129,28 @@ describe("Desktop", () => {
     drag(signOf("one"), 60, 0);
     expect(left("one")).toBe(from + 60);
     expect(localStorage.getItem("atlas.sheet.v1")).toContain(`${from + 60}`);
+  });
+
+  it("puts a window back where it was after a reload", () => {
+    const before = desk();
+    before.open("one", "first");
+    drag(signOf("one"), 60, 0);
+    const from = left("one");
+    before.unmount();
+    desk().open("one", "first");
+    expect(left("one")).toBe(from);
+  });
+
+  it("gives a window none of another's from before a restart", () => {
+    const before = desk();
+    before.open("one", "first");
+    drag(signOf("one"), 60, 0);
+    const from = left("one");
+    before.unmount();
+    const { called, open } = desk();
+    open("one", "second");
+    expect(left("one")).not.toBe(from);
+    expect(called("windows.focus")).toEqual(["one"]);
   });
 
   it("moves the map under a drag of its bare land", () => {
