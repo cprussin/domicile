@@ -30,9 +30,13 @@ pub const PATIENCE: Duration = Duration::from_secs(15);
 /// waits for it too.
 const TICK: Duration = Duration::from_millis(10);
 
-/// The most of a note it takes: 500 tokens, at three characters each to be
-/// sure.
+/// The most bytes of a note it takes: 500 tokens, at three bytes each to be
+/// sure. In bytes, as a character of Japanese or Chinese is about a token.
 const LONGEST_NOTE: usize = 1500;
+
+/// The most bytes it takes of what was said before: 8,192 tokens, less what
+/// it writes around each message.
+const LONGEST_BEFORE: usize = 22_000;
 
 const INSTRUCTIONS: &str = "\
 You are the voice of the assistant built into the user's desktop, on a call with \
@@ -103,7 +107,7 @@ impl Live {
                 "instructions": INSTRUCTIONS,
                 "audio": {"format": {"type": "audio/pcm", "rate": 24000}},
                 "delegation": {"type": "client"},
-                "input": before.iter().map(|(user, text)| message(*user, text)).collect::<Vec<_>>(),
+                "input": latest(before),
                 "store": false,
             },
         }))?;
@@ -163,13 +167,12 @@ impl Live {
 
     /// Tells it `text`, about what it handed over as `about` if that is known.
     pub fn notes(&mut self, note: Note, about: Option<&str>, text: &str) -> Result<(), Failure> {
-        let text: String = text.chars().take(LONGEST_NOTE).collect();
         self.says(&json!({
             "type": match note {
                 Note::Aloud => "session.commentary.append",
                 Note::Silent => "session.thinking.append",
             },
-            "content": text,
+            "content": start_of(text, LONGEST_NOTE),
             "delegation_id": about,
         }))
     }
@@ -217,6 +220,31 @@ fn said(event: &Value) -> Result<Option<Said>, Failure> {
         "error" => Err(error()),
         _ => Ok(None),
     }
+}
+
+/// `before` as messages, without the oldest where it is too long.
+fn latest(before: &[(bool, String)]) -> Vec<Value> {
+    let mut left = LONGEST_BEFORE;
+    let mut messages: Vec<Value> = before
+        .iter()
+        .rev()
+        .map_while(|(user, text)| {
+            let fits = start_of(text, left);
+            // Nothing goes before one that was cut.
+            left = match fits == text {
+                true => left - fits.len(),
+                false => 0,
+            };
+            (!fits.is_empty()).then(|| message(*user, fits))
+        })
+        .collect();
+    messages.reverse();
+    messages
+}
+
+/// As much of the start of `text` as is `bytes` long at most.
+fn start_of(text: &str, bytes: usize) -> &str {
+    &text[..text.floor_char_boundary(bytes)]
 }
 
 fn message(user: bool, text: &str) -> Value {

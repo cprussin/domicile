@@ -18,6 +18,7 @@ use tungstenite::{accept_hdr, Error, Message};
 
 use domicile_assistant::account::Accounts;
 use domicile_assistant::desk::{Kind, Step};
+use domicile_assistant::live::{Live, Note};
 use domicile_assistant::phone::Phone;
 use domicile_assistant::state::{self, Called, Phase};
 use domicile_assistant::talk::{End, Purpose, Talk};
@@ -362,4 +363,34 @@ fn a_call_that_is_not_encrypted_is_not_made() {
     assert_eq!(failure.kind, state::Kind::Unreachable);
     // A TLS handshake, rather than the key.
     assert_eq!(answers.join().unwrap(), [22]);
+}
+
+/// About how many tokens `text` is, counted high for most languages.
+fn tokens(text: &Value) -> usize {
+    text.as_str().unwrap().len() / 3
+}
+
+#[test]
+fn what_it_is_told_fits_what_openai_takes() {
+    let voice = Voice::started(None);
+    let long = "予定を確認しました。".repeat(300);
+    let before: Vec<(bool, String)> = (0..20)
+        .map(|at| (at % 2 == 0, format!("{at}: {long}")))
+        .collect();
+    let mut live = Live::call(&voice.at, "sk-1", &before).unwrap();
+    live.notes(Note::Aloud, None, &long).unwrap();
+    let note = until("the note", || {
+        voice.got("session.commentary.append").first().cloned()
+    });
+    assert!(tokens(&note["content"]) <= 500);
+    let start = &voice.got("session.start")[0]["session"];
+    let input = start["input"].as_array().unwrap();
+    let texts: Vec<&Value> = input
+        .iter()
+        .map(|message| &message["content"][0]["text"])
+        .collect();
+    assert!(texts.iter().map(|text| tokens(text)).sum::<usize>() < 8192);
+    // The latest whole, and as much before it as fits.
+    assert_eq!(texts.last().unwrap().as_str(), Some(&*before[19].1));
+    assert!(texts[0].as_str().unwrap().starts_with("17: "));
 }
