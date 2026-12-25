@@ -156,7 +156,8 @@ export const Shell = ({
       for (const window of toplevels) {
         if (!open.has(window.appId)) {
           open.add(window.appId);
-          if (caughtUp) {
+          // An agent works in a window it opened, beside the user.
+          if (caughtUp && window.heldBy === undefined) {
             domicile.windows.focus(window.appId);
           }
         }
