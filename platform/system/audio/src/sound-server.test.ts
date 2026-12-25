@@ -428,7 +428,7 @@ describe("meters", () => {
 
   const wanted = (entries: [string, MeterType][]) => new Map(entries);
 
-  it("records each with parec, as mono floats named as this library's", async () => {
+  it("records each with parec, as mono floats named as this library's monitor", async () => {
     const { meters, system } = metering();
 
     meters.meter(
@@ -447,6 +447,7 @@ describe("meters", () => {
       "--rate=1000",
       "--latency-msec=30",
       "--property=application.id=com.domicile_desktop.meter",
+      "--property=stream.monitor=true",
     ];
     expect(system.spawned.map(({ argv, options }) => [argv, options])).toEqual([
       [["parec", "--device=mic", ...common], C],
