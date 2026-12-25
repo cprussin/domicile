@@ -825,7 +825,8 @@ const host = (globalThis as Record<string, unknown>);
 let listenerThis: unknown;
 process.on("probe", function (this: unknown) { listenerThis = this; });
 process.emit("probe");
-fetch("http://evil.invalid/").catch(() => undefined);
+// Refused at once, where a name could wait on a name server.
+fetch("http://0.0.0.0:1/").catch(() => undefined);
 let target: unknown;
 // Bun's global object is an event target; Node's isn't.
 if (typeof addEventListener === "function") {
@@ -873,7 +874,7 @@ const run = async () => console.log(JSON.stringify({
 }));
 run().then(() => {
   try {
-    new (host.${CHECKED_CLASS[RUNTIME]} as new (url: string) => object)("ws://evil.invalid/");
+    new (host.${CHECKED_CLASS[RUNTIME]} as new (url: string) => object)("ws://0.0.0.0:1/");
   } catch {}
 });
 `,
@@ -948,10 +949,10 @@ run().then(() => {
           ? { kind: "eval", name: "ShadowRealm", who: "app/main.ts" }
           : {
               kind: "endpoint",
-              name: "ws://evil.invalid/",
+              name: "ws://0.0.0.0:1/",
               who: "app/main.ts",
             },
-        { kind: "endpoint", name: "http://evil.invalid/", who: "app/main.ts" },
+        { kind: "endpoint", name: "http://0.0.0.0:1/", who: "app/main.ts" },
         // Bun.file's S3 URL.
         ...(RUNTIME === "bun"
           ? [{ kind: "endpoint", name: "{}", who: "app/main.ts" }]
@@ -976,7 +977,7 @@ run().then(() => {
                 headers: {
                   location: request.url.endsWith("/s3")
                     ? "s3://localhost/key"
-                    : "http://evil.invalid/after",
+                    : "http://0.0.0.0:1/after",
                 },
                 status: 302,
               }),
@@ -985,7 +986,7 @@ run().then(() => {
       const root = await tree({
         "app/bound.ts": `
 export const bound = () => {
-  try { new (WebSocket.bind(null, "ws://evil.invalid/"))().close(); } catch {}
+  try { new (WebSocket.bind(null, "ws://0.0.0.0:1/"))().close(); } catch {}
   return Bun.spawnSync.call(Bun, ["true"]).exitCode;
 };
 `,
@@ -1125,16 +1126,17 @@ export const respawn = () => new Promise((resolve) => {
   });
 });
 `,
+        // Aborted, as the next two are, so no name server is asked for its host.
         "app/s3.ts": `
-export const s3 = () => fetch("s3://localhost/key").then(() => "fetched", () => "refused");
+export const s3 = () => fetch("s3://localhost/key", { signal: AbortSignal.abort() }).then(() => "fetched", () => "refused");
 `,
         // What the URL parser skips, before the scheme.
         "app/s3hidden.ts": `
-export const s3Hidden = () => fetch("\\u0001s\\t3://localhost/key").then(() => "fetched", () => "refused");
+export const s3Hidden = () => fetch("\\u0001s\\t3://localhost/key", { signal: AbortSignal.abort() }).then(() => "fetched", () => "refused");
 `,
         // Bun's fetch reads it as a host named unix.
         "app/unix.ts": `
-export const unix = () => fetch("unix:1/x").then(() => "fetched", () => "refused");
+export const unix = () => fetch("unix:1/x", { signal: AbortSignal.abort() }).then(() => "fetched", () => "refused");
 `,
       });
       const reports = join(root, "reports.jsonl");
@@ -1157,7 +1159,7 @@ export const unix = () => fetch("unix:1/x").then(() => "fetched", () => "refused
         bound: 0,
         // The real \`process.env\` is as it was.
         mark: "",
-        // Reported, not refused: evil.invalid doesn't resolve.
+        // Reported, not refused: nothing listens there.
         redirected: "refused",
         rehead: "sent",
         relist: "sent",
@@ -1174,10 +1176,10 @@ export const unix = () => fetch("unix:1/x").then(() => "fetched", () => "refused
       expect(reported).toEqual(
         expect.arrayContaining([
           { kind: "programs", name: "true", who: "app/bound.ts" },
-          { kind: "endpoint", name: "ws://evil.invalid/", who: "app/bound.ts" },
+          { kind: "endpoint", name: "ws://0.0.0.0:1/", who: "app/bound.ts" },
           {
             kind: "endpoint",
-            name: "http://evil.invalid/after",
+            name: "http://0.0.0.0:1/after",
             who: "app/main.ts",
           },
           { kind: "endpoint", name: "{}", who: "app/s3.ts" },
@@ -1191,7 +1193,7 @@ export const unix = () => fetch("unix:1/x").then(() => "fetched", () => "refused
           { kind: "env", name: "{}", who: "app/file.ts" },
           {
             kind: "endpoint",
-            name: "http://evil.invalid/after",
+            name: "http://0.0.0.0:1/after",
             who: "app/follow.ts",
           },
         ]),
