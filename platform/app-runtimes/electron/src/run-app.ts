@@ -381,12 +381,6 @@ export const prepareApp = async (
       }
     });
     const desktopState = subscribeDesktop();
-    hooks.focus = () => {
-      for (const window of BaseWindow.getAllWindows()) {
-        window.show();
-        window.focus();
-      }
-    };
     hooks.windows = () => BaseWindow.getAllWindows();
     hooks.applicationMenu = {
       get: Menu.getApplicationMenu,

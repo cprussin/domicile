@@ -37,10 +37,12 @@ export type AppOptions = {
 
 /** Hooks the rest of the host gives `app` once they exist. */
 export type AppHooks = {
-  /** Shows the app's windows, as `app.focus()` does. */
-  focus?: () => void;
   /** The app's open windows, which `app.quit()` closes first. */
-  windows?: () => readonly { readonly close: () => void }[];
+  windows?: () => readonly {
+    readonly close: () => void;
+    readonly focus: () => void;
+    readonly isShowing: () => boolean;
+  }[];
   /** Shows the app's about panel. */
   showAbout?: (box: MessageBoxOptions) => void;
   /** `app.applicationMenu`, which `Menu` owns. */
@@ -254,9 +256,12 @@ export class ElectronApp extends EventEmitter {
   readonly setClientCertRequestPasswordHandler = (_handler: unknown) =>
     undefined;
 
-  /** Shows the app's windows. */
+  /** Focuses the app's first window that shows, as Electron does on Linux. */
   readonly focus = (_options?: unknown) => {
-    this.hooks.focus?.();
+    this.hooks
+      .windows?.()
+      .find((window) => window.isShowing())
+      ?.focus();
   };
 
   /** This process, as Electron lists the app's processes. */
@@ -454,9 +459,9 @@ export class ElectronApp extends EventEmitter {
   readonly isSecureKeyboardEntryEnabled = () => false;
   readonly setUserTasks = (_tasks: unknown) => false;
 
-  /** Shows the app's windows, as on macOS. */
+  /** macOS's, which brings the app forward. */
   readonly show = () => {
-    this.hooks.focus?.();
+    this.focus();
   };
 
   /** Whether Unity's launcher shows the badge: no Domicile shell is Unity. */

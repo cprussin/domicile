@@ -797,6 +797,27 @@ describe(createBrowserWindow, () => {
     expect(sent).toEqual([]);
   });
 
+  it("reloads a page at an address with a # instead of moving in it", () => {
+    const { BrowserWindow, sent } = setUp();
+    const window = new BrowserWindow();
+    void window.loadURL("https://notes.test/#/today");
+    sent.length = 0;
+
+    void window.reload();
+    void window.loadURL("https://notes.test/");
+    void window.reload();
+
+    expect(sent).toEqual([
+      expect.objectContaining({
+        method: "reload_ignoring_cache",
+        type: "page_call",
+        window: 1,
+      }),
+      { type: "load_url", url: "https://notes.test/", window: 1 },
+      { type: "load_url", url: "https://notes.test/", window: 1 },
+    ]);
+  });
+
   it("puts the user's close to the app's close listeners", () => {
     const { BrowserWindow, say, sent } = setUp();
     const kept = new BrowserWindow();
@@ -852,6 +873,51 @@ describe(createBrowserWindow, () => {
       { hidden: false, type: "set_hidden", window: 1 },
     ]);
     expect(heard).toEqual(["show", "hide", "show"]);
+  });
+
+  it("shows a hidden window as it maximizes or minimizes, without focusing it", () => {
+    const { BrowserWindow, sent } = setUp();
+    const editor = new BrowserWindow({ show: false });
+    const player = new BrowserWindow({ show: false });
+    void editor.loadURL("https://a.test/");
+    void player.loadURL("https://b.test/");
+    sent.length = 0;
+
+    editor.maximize();
+    player.minimize();
+
+    expect(sent).toEqual([
+      {
+        fullscreen: false,
+        maximized: true,
+        minimized: false,
+        type: "set_window_state",
+        window: 1,
+      },
+      { hidden: false, type: "set_hidden", window: 1 },
+      {
+        fullscreen: false,
+        maximized: false,
+        minimized: true,
+        type: "set_window_state",
+        window: 2,
+      },
+      { hidden: false, type: "set_hidden", window: 2 },
+    ]);
+  });
+
+  it("focuses the app's first window that shows with app.focus()", () => {
+    const { app, BrowserWindow, sent } = setUp();
+    const worker = new BrowserWindow({ show: false });
+    void worker.loadURL("https://worker.test/");
+    for (const url of ["https://a.test/", "https://b.test/"]) {
+      void new BrowserWindow().loadURL(url);
+    }
+    sent.length = 0;
+
+    app.focus();
+
+    expect(sent).toEqual([{ focused: false, type: "focus_window", window: 2 }]);
   });
 
   it("hides a window not yet open by opening it hidden", () => {
