@@ -29,7 +29,10 @@ await playPause(domicile, "org.mpris.MediaPlayer2.mpv");
   player starts or quits, changes or seeks. Returns what stops it.
 - `readPlayers(domicile)` and `readPlayer(domicile, name)`: one reading.
 - A reading leaves out a player that does not answer within 2 seconds, such as
-  a suspended one.
+  a suspended one. A watch lists it once it answers, and doesn't wait for it
+  again until then.
+- playerctl's `playerctld` is left out: it passes calls on to a player that is
+  listed itself.
 - `playPause`, `next` and `previous` (or `control`): ask one player.
 - `positionAt(player, now)`: where a playing track is at `now`, from the
   position it was read at. Times are in microseconds, as MPRIS has them.
