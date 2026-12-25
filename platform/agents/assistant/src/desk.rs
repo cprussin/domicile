@@ -185,11 +185,27 @@ impl<R: BufRead, W: Write> Works for Desk<R, W> {
     }
 }
 
-/// The `domicile mcp` a turn works through, ended with it, so the desk lets
-/// go of the assistant's seat. Cloned to end it from another thread, which
-/// ends the call under way too.
+/// The `domicile mcp` a turn works through, ended with the last of it, so the
+/// desk lets go of the assistant's seat. Cloned to end it from another thread,
+/// which ends the call under way too.
 #[derive(Clone)]
-pub struct Server(Arc<Mutex<Child>>);
+pub struct Server(Arc<Mutex<Running>>);
+
+struct Running(Child);
+
+impl Running {
+    fn end(&mut self) {
+        // Gone already is as good.
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
 
 impl Server {
     /// Starts it, handing `pass` on to the desk's shell, which knows by it that
@@ -207,7 +223,7 @@ impl Server {
             .map_err(gone)?;
         let from = BufReader::new(child.stdout.take().expect("its stdout is piped"));
         let to = child.stdin.take().expect("its stdin is piped");
-        let server = Server(Arc::new(Mutex::new(child)));
+        let server = Server(Arc::new(Mutex::new(Running(child))));
         Desk::greet(from, to)
             .inspect_err(|_| server.end())
             .map(|desk| (server.clone(), desk))
@@ -216,12 +232,29 @@ impl Server {
     /// Ends it, if it still runs.
     pub fn end(&self) {
         let mut child = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        // Gone already is as good.
-        let _ = child.kill();
-        let _ = child.wait();
+        child.end();
     }
 }
 
 fn gone(why: impl std::fmt::Display) -> Failure {
     Failure::Desk(why.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    #[test]
+    fn a_server_nobody_has_any_more_is_gone() {
+        let child = Command::new("true").spawn().expect("it starts");
+        let process = format!("/proc/{}", child.id());
+        let server = Server(Arc::new(Mutex::new(Running(child))));
+        let other = server.clone();
+        drop(server);
+        assert!(Path::new(&process).exists(), "its turn still has it");
+        drop(other);
+        assert!(!Path::new(&process).exists());
+    }
 }
