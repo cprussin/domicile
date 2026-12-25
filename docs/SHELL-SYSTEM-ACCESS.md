@@ -188,6 +188,7 @@ const inbox = await domicile.browser.fetch(
 | `@domicile-desktop/sdk/dbusmenu` | a tray item's `com.canonical.dbusmenu` menu, on the item's own bus name |
 | `@domicile-desktop/sdk/sysfs` | `/sys` through `files`: `sysfsEntries` and `sysfsLine` read a missing directory or file as none, not an error, and `anyOf` tests names one at a time |
 | `@domicile-desktop/sdk/streams` | `eachOf(items, each)` calls `each` with every item a process, watch or D-Bus match brings, until it closes |
+| `@domicile-desktop/sdk/sleep` | `sleep(ms, signal)` waits between the tries of a watch that starts again, and ends at once when `signal` aborts |
 
 Each library owns its system's format and the safety rules for it (for
 example, `system-backlight` never sets the level to zero), with tests on
