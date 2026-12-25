@@ -1166,7 +1166,7 @@ frame.addEventListener(WEBVIEW_FILE_CHOOSER_EVENT, (event) => {
 ## Downloads
 
 `domicile.downloads` lists the desk's downloads, oldest first: every download
-a browser window's page started while the engine runs. A download stays listed
+a browser window's page or an extension started while the engine runs. A download stays listed
 after its window closes. The list is the engine's, so every shell document
 sees the same one.
 
@@ -1179,7 +1179,8 @@ sees the same one.
   `@domicile-desktop/sdk/desktop/downloads`: `InProgress`, `Complete` or
   `Failed`),
   `path`, `receivedBytes`, `totalBytes` (0 when the server sent no size),
-  `window` (the browser window that started it, or `undefined`) and `page`.
+  `window` (the browser window that started it, or `undefined`) and `page`
+  (empty for an extension's worker).
 - **`cancel(id)`** stops a download in progress; it leaves the list.
 - **`remove(id)`** and **`clear()`** take finished and failed downloads off
   the list. The files stay.

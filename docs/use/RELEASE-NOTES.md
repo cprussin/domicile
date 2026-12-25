@@ -32,6 +32,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 - The time picker counts hours the way the site's field does, and no longer scrolls sideways.
 - Settings says so when you open a page it doesn't have, such as `domicile-settings nope`. [Settings](../SETTINGS.md)
 ### Browser
+- What an extension downloads shows in the downloads list.
 - See a page before you print it: the print dialog shows its pages beside the options and redraws them as you change the paper or layout. Other apps' print dialogs get a Preview button.
 - An extension you loaded from a folder or the Chrome Web Store turns on when you list it in your config. [Extensions](BROWSER.md#extensions)
 - Files, links, text and images drag from native apps into pages, and from one native app to another.

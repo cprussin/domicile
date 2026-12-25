@@ -22,7 +22,8 @@ namespace domicile {
 // The desk's downloads, across profiles, kept after the window that started
 // each closes. See components/domicile/mojom/downloads.mojom.
 //
-// WebViewGuest adds each download its page starts. A DownloadItem is the
+// WebViewGuest adds each download its page starts, and patch 0307 the ones an
+// extension starts. A DownloadItem is the
 // profile's, and lives until the profile goes, so an entry outlives its page.
 // A finished download leaves the list once its file leaves its path.
 class DeskDownloads final : public download::DownloadItem::Observer {
@@ -60,6 +61,11 @@ class DeskDownloads final : public download::DownloadItem::Observer {
            bool off_the_record,
            AskToKeep ask_to_keep,
            base::OnceClosure settled);
+
+  // Lists `item`, which an extension started, unless its page is a <webview>'s
+  // and so listed it. An extension's worker has no page. `off_the_record` is as
+  // for Add.
+  void AddFromExtension(download::DownloadItem* item, bool off_the_record);
 
   // The listed downloads, oldest first. See IsListed in download_list.h.
   std::vector<mojom::DownloadPtr> List() const;

@@ -14,12 +14,15 @@ dialog and reported "Downloaded" before anyone chose.
 - DownloadTargetDeterminer::NeedsConfirmation asks nothing for any other
   extension download: `saveAs: false` saves to the download folder, where
   the shell's downloads list shows it.
+- DownloadsDownloadFunction puts the download in that list. An extension's
+  worker has no page, so no <webview> lists it.
 
 Verified: not built. Guarded by guard-extension-download.
 ---
- chrome/browser/download/download_target_determiner.cc    | 9 +++++++++
- chrome/browser/extensions/api/downloads/downloads_api.cc | 8 +++++---
- 2 files changed, 14 insertions(+), 3 deletions(-)
+ .../browser/download/download_target_determiner.cc   |  9 +++++++++
+ chrome/browser/extensions/BUILD.gn                   |  1 +
+ .../extensions/api/downloads/downloads_api.cc        | 12 +++++++++---
+ 3 files changed, 19 insertions(+), 3 deletions(-)
 
 diff --git a/chrome/browser/download/download_target_determiner.cc b/chrome/browser/download/download_target_determiner.cc
 index 16eb06c..c95bb27 100644
@@ -41,11 +44,31 @@ index 16eb06c..c95bb27 100644
    // Don't prompt for file types that are marked for opening automatically.
    if (download_prefs_->IsAutoOpenEnabled(download_->GetURL(), filename))
      return DownloadConfirmationReason::NONE;
+diff --git a/chrome/browser/extensions/BUILD.gn b/chrome/browser/extensions/BUILD.gn
+index 48a91fc..af4e5bf 100644
+--- a/chrome/browser/extensions/BUILD.gn
++++ b/chrome/browser/extensions/BUILD.gn
+@@ -626,6 +626,7 @@ source_set("extensions") {
+     "//components/crx_file",
+     "//components/data_sharing/public",
+     "//components/data_sharing/public:features",
++    "//components/domicile:desk_downloads",
+     "//components/download/content/public",
+     "//components/embedder_support",
+     "//components/enterprise",
 diff --git a/chrome/browser/extensions/api/downloads/downloads_api.cc b/chrome/browser/extensions/api/downloads/downloads_api.cc
-index 98c6033..baa0dcc 100644
+index 98c6033..9e3a84b 100644
 --- a/chrome/browser/extensions/api/downloads/downloads_api.cc
 +++ b/chrome/browser/extensions/api/downloads/downloads_api.cc
-@@ -1215,9 +1215,11 @@ ExtensionFunction::ResponseAction DownloadsDownloadFunction::RunInternal() {
+@@ -56,6 +56,7 @@
+ #include "chrome/browser/ui/extensions/download_danger_dialog.h"
+ #include "chrome/browser/ui/extensions/download_open_dialog.h"
+ #include "chrome/common/extensions/api/downloads.h"
++#include "components/domicile/browser/desk_downloads.h"
+ #include "components/download/public/common/download_danger_type.h"
+ #include "components/download/public/common/download_interrupt_reasons.h"
+ #include "components/download/public/common/download_item.h"
+@@ -1215,9 +1216,11 @@ ExtensionFunction::ResponseAction DownloadsDownloadFunction::RunInternal() {
      }
    }
  
@@ -60,3 +83,15 @@ index 98c6033..baa0dcc 100644
  
    if (options.headers) {
      for (const downloads::HeaderNameValuePair& header : *options.headers) {
+@@ -1282,6 +1285,11 @@ void DownloadsDownloadFunction::OnStarted(
+                                      creator_conflict_action);
+     }
+     new DownloadedByExtension(item, extension()->id(), extension()->name());
++    // Domicile's engine fork: Chrome's bubble shows it; here the desk's list
++    // does.
++    domicile::DeskDownloads::Get().AddFromExtension(
++        item, content::DownloadItemUtils::GetBrowserContext(item)
++                  ->IsOffTheRecord());
+     item->UpdateObservers();
+   } else {
+     CHECK_NE(download::DOWNLOAD_INTERRUPT_REASON_NONE, interrupt_reason,

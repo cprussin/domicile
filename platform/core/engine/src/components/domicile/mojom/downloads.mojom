@@ -5,8 +5,8 @@ module domicile.mojom;
 
 import "url/mojom/url.mojom";
 
-// The desk's downloads: every download a browser window's page started while
-// the browser runs, listed until the shell removes it. A download stays listed
+// The desk's downloads: every download a browser window's page or an extension
+// started while the browser runs, listed until the shell removes it. A download stays listed
 // after its window closes. See "Downloads" in the Domicile repository's
 // docs/SHELL-BROWSER-WINDOWS.md.
 //
@@ -40,10 +40,10 @@ struct Download {
   // 0 when the server sent no size.
   int64 total_bytes;
   // The browser window whose page started it, as BrowserWindow.id names it.
-  // Empty for a <webview> that is not a browser window. The window may have
-  // closed since.
+  // Empty for a <webview> that is not a browser window, and for an extension.
+  // The window may have closed since.
   string window;
-  // The address of the page that started it.
+  // The address of the page that started it. Empty for an extension's worker.
   url.mojom.Url page;
   // True when a private (off-the-record) page started it. The shell marks a
   // private download so an agent's screenshot and snapshot leave out its file

@@ -9,6 +9,7 @@
 
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
 #include "base/logging.h"
 #include "base/no_destructor.h"
 #include "base/notreached.h"
@@ -93,6 +94,15 @@ void DeskDownloads::Add(download::DownloadItem* item,
   LOG(INFO) << "domicile: the desk listed a download from browser window \""
             << window << "\".";
   Changed();
+}
+
+void DeskDownloads::AddFromExtension(download::DownloadItem* item,
+                                     bool off_the_record) {
+  if (!observations_.IsObservingSource(item)) {
+    // Chrome trusts an extension's downloads, so none is held to be kept.
+    Add(item, /*window=*/std::string(), off_the_record, AskToKeep(),
+        base::DoNothing());
+  }
 }
 
 std::vector<mojom::DownloadPtr> DeskDownloads::List() const {

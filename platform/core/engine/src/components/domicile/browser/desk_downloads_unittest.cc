@@ -27,14 +27,12 @@ using testing::_;
 using testing::NiceMock;
 using testing::Return;
 using testing::ReturnRef;
+using testing::SizeIs;
 
 class DeskDownloadsTest : public testing::Test {
  protected:
   DeskDownloadsTest() {
-    ON_CALL(item_, GetGuid()).WillByDefault(ReturnRef(id_));
-    ON_CALL(item_, GetTargetFilePath()).WillByDefault(ReturnRef(path_));
-    ON_CALL(item_, GetTabUrl()).WillByDefault(ReturnRef(page_));
-    Is(DownloadItem::IN_PROGRESS);
+    Describe(item_);
     downloads_.Add(&item_, "1", /*off_the_record=*/false,
                    base::BindRepeating(
                        [](DeskDownloadsTest* test, const DownloadItem&,
@@ -51,6 +49,13 @@ class DeskDownloadsTest : public testing::Test {
     item_.NotifyObserversDownloadUpdated();
     task_environment_.RunUntilIdle();
     return settled_;
+  }
+
+  void Describe(NiceMock<download::MockDownloadItem>& item) {
+    ON_CALL(item, GetGuid()).WillByDefault(ReturnRef(id_));
+    ON_CALL(item, GetTargetFilePath()).WillByDefault(ReturnRef(path_));
+    ON_CALL(item, GetTabUrl()).WillByDefault(ReturnRef(page_));
+    ON_CALL(item, GetState()).WillByDefault(Return(DownloadItem::IN_PROGRESS));
   }
 
   void Is(DownloadItem::DownloadState state) {
@@ -119,6 +124,18 @@ TEST_F(DeskDownloadsTest, ListCarriesTheWindowAndWhetherItIsPrivate) {
   EXPECT_FALSE(listed[0]->off_the_record);
   EXPECT_EQ(listed[1]->window, "2");
   EXPECT_TRUE(listed[1]->off_the_record);
+}
+
+TEST_F(DeskDownloadsTest, AnExtensionsDownloadIsListedOnce) {
+  downloads_.AddFromExtension(&item_, /*off_the_record=*/false);
+  EXPECT_THAT(downloads_.List(), SizeIs(1));
+
+  NiceMock<download::MockDownloadItem> workers;
+  Describe(workers);
+  downloads_.AddFromExtension(&workers, /*off_the_record=*/true);
+  EXPECT_THAT(downloads_.List(), SizeIs(2));
+  EXPECT_EQ(downloads_.List()[1]->window, "");
+  EXPECT_TRUE(downloads_.List()[1]->off_the_record);
 }
 
 TEST_F(DeskDownloadsTest, AnAnswerAfterTheDownloadFailedDoesNothing) {
