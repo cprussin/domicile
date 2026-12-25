@@ -446,6 +446,7 @@ for opener in "domicile open --app https://example.com/" domicile-settings domic
   WANT_URL="https://example.com/"
   # shellcheck disable=SC2086 # `opener` is a program and its arguments.
   if ! env DOMICILE_SOCK="$SOCK" DOMICILE_APP_MODULES="$WORK/app-modules" \
+         XDG_STATE_HOME="$WORK/state" \
          "$TARGET/debug/"$opener >"$WORK/app.log" 2>&1; then
     echo "FAIL: $opener failed:"
     sed 's/^/    /' "$WORK/app.log"
@@ -456,7 +457,7 @@ for opener in "domicile open --app https://example.com/" domicile-settings domic
   case "$opener" in
     domicile-settings | domicile-history)
       APP="${opener#domicile-}"
-      ROOT_DIR="$(realpath "$WORK/app-modules/$APP")"
+      ROOT_DIR="$WORK/state/domicile/app-modules/$APP"
       WANT="{\"type\":\"run_app\",\"version\":1,\"root\":\"$ROOT_DIR\",\"module\":\"$APP.js\"}"
       ;;
   esac

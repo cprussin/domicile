@@ -35,7 +35,7 @@ use domicile_control::socket::{
 use domicile_control::{ExportTo, Request, Response, SettingsFiles, EXPORT_WITHIN};
 use domicile_host::open_files;
 use domicile_launch::agent_lending::{admit, forward_actions, DECIDING_WITHIN, STOPPED};
-use domicile_launch::app_entry::{app_entry, AppEntry};
+use domicile_launch::app_entry::{app_entry, at_a_kept_address, AppEntry};
 use domicile_launch::build_progress::{bar, heard, Heard as BuilderHeard, Step};
 use domicile_launch::cli::{invocation, CliError, Invocation, Listing, MonitorMode};
 use domicile_launch::command_socket::{
@@ -797,7 +797,8 @@ fn ran_app(entry: &str, fragment: Option<String>, here: &Path) -> Result<ExitCod
 fn own_app_ran(app: OwnApp, here: &Path) -> Result<ExitCode, String> {
     let module = app_module(&myself()?, app.name, &process_env, &|path| path.exists())
         .map_err(|missing| missing.to_string())?;
-    let entry = app_entry(&module, here)?;
+    let state = domicile_state(&process_env).ok_or("there is no state directory")?;
+    let entry = at_a_kept_address(app_entry(&module, here)?, app.name, &state)?;
     asked(&Request::RunApp {
         root: entry.root,
         module: entry.module,

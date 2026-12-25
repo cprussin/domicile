@@ -185,9 +185,9 @@ pub fn app_module(
     Ok(root.join(format!("{name}.js")))
 }
 
-/// Runs `domicile open --app` on Domicile's own app `name`, at `#<page>` when
-/// a page is given, in place of this process: what `domicile-history` and
-/// `domicile-settings` do. Given `--help`, prints `help` instead. Otherwise
+/// Runs `domicile open --app domicile://<name>/<page>`, the address of
+/// Domicile's own app `name`, in place of this process: what `domicile-history`
+/// and `domicile-settings` do. Given `--help`, prints `help` instead. Otherwise
 /// returns only on failure, having said why on stderr as `command`.
 #[allow(
     clippy::print_stderr,
@@ -209,27 +209,15 @@ pub fn open_own_app(command: &str, name: &str, help: &str, page: Option<OsString
             return ExitCode::FAILURE;
         }
     };
-    let module = match app_module(&binary, name, &crate::environment::process_env, &|path| {
-        path.exists()
-    }) {
-        Ok(module) => module,
-        Err(missing) => {
-            eprintln!("{command}: {missing}");
-            return ExitCode::FAILURE;
-        }
-    };
-    // The app reads the page from its address, and opens on its first page
-    // when it names none it has.
-    let mut target = module.into_os_string();
+    let mut address = OsString::from(format!("domicile://{name}/"));
     if let Some(page) = page {
-        target.push("#");
-        target.push(page);
+        address.push(page);
     }
     let domicile = binary.with_file_name("domicile");
     let why = Command::new(&domicile)
         .arg("open")
         .arg("--app")
-        .arg(target)
+        .arg(address)
         .exec();
     eprintln!("{command}: could not run {}: {why}", domicile.display());
     ExitCode::FAILURE
