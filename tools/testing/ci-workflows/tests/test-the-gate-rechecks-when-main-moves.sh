@@ -150,6 +150,21 @@ if grep -qE '^ +types: \[opened, synchronize, reopened, edited, labeled, auto_me
 else
   fail "a label or auto-merge starts the trigger" "its types are something else"
 fi
+# Until the trigger's run completes, its event carries the pull request's title
+# in place of the run's name, and every push was judged.
+if awk '/^  workflow_run:/ { on = 1; next } /^  [^ ]/ { on = 0 } on' "$GATE" | grep -qF 'types: [completed]'; then
+  ok "the gate reads the trigger's name once it's there"
+else
+  fail "the gate reads the trigger's name once it's there" "it doesn't start on a completed trigger"
+fi
+if [ "$(bun -e '
+    const { jobs } = Bun.YAML.parse(await Bun.file(process.argv[1]).text());
+    console.log(Object.values(jobs).every((job) => job.if === false));
+  ' "$TRIGGER")" = true ]; then
+  ok "the trigger waits for no runner"
+else
+  fail "the trigger waits for no runner" "a job of it runs"
+fi
 # Whether a job of the gate runs for a trigger's run, its `if:` run as
 # JavaScript.
 runs() { # job, the trigger's name, `find`'s result, the pull requests the event names

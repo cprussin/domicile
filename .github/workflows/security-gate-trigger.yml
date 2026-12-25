@@ -21,7 +21,9 @@ run-name: >-
 # file, with no secrets. It does nothing; its start is the signal. The gate
 # runs from main on `workflow_run`, reads the pull request from the API, and
 # trusts nothing from this run but which branch moved, and whether this file
-# (held for a signature when changed) says nobody is landing it.
+# (held for a signature when changed) says nobody is landing it. The gate
+# starts when this run ends, because only then does its event carry the name
+# above: at the start it carries the pull request's title.
 #
 # Not `pull_request_target`, which GitHub blocks on public repositories by
 # default: kept blocked, no workflow here can run with secrets on a pull
@@ -35,7 +37,9 @@ on:
 permissions: {}
 
 jobs:
+  # Skipped, so the run ends at once and never waits for a runner.
   trigger:
+    if: false
     runs-on: ubuntu-latest
     steps:
-      - run: echo "the security gate runs from main, started with this run"
+      - run: echo "the security gate runs from main, started by this run"
