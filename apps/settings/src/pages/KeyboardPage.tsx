@@ -18,6 +18,7 @@ import type { Xkb } from "../keyboard";
 import {
   defaultOf,
   keyboardChange,
+  onLayout,
   typesOnSystem,
   writtenKeymap,
 } from "../keyboard";
@@ -92,10 +93,9 @@ export const KeyboardPage = ({
                   : undefined
               }
               onChange={(field, value) => {
-                // The computer's variant is one of the computer's layout.
                 change(
-                  onSystem && field === "xkb_layout"
-                    ? { xkb_layout: value, xkb_variant: "" }
+                  field === "xkb_layout"
+                    ? onLayout(keyboard, value)
                     : { [field]: value },
                 );
               }}
@@ -119,7 +119,7 @@ export const KeyboardPage = ({
           <KeymapCard
             editor={editor}
             index={index}
-            key={`${index}-${keymap.name}`}
+            key={index}
             keymap={keymap}
           />
         ))
@@ -258,10 +258,17 @@ const KeymapCard = ({ editor, index, keymap }: KeymapCardProps) => {
           editor={editor}
           labelOf={(field) => `${keymap.name} ${field.toLowerCase()}`}
           onChange={(field, value) => {
-            set(
-              [...path, field],
-              value === defaultOf(field) ? undefined : value,
-            );
+            if (field === "xkb_layout") {
+              set(path, {
+                name: keymap.name,
+                ...writtenKeymap(onLayout(keymap, value)),
+              });
+            } else {
+              set(
+                [...path, field],
+                value === defaultOf(field) ? undefined : value,
+              );
+            }
           }}
           path={path}
           xkb={keymap}

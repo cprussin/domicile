@@ -34,7 +34,14 @@ describe("calledBy", () => {
 
 describe("profileName", () => {
   it("prefers the panel, which any port keeps", () => {
-    expect(profileName(DELL)).toBe("DEL DELL U3219Q 2ZLS413");
-    expect(profileName(LAPTOP)).toBe("drm-2");
+    expect(profileName(DELL, [DELL, LAPTOP])).toBe("DEL DELL U3219Q 2ZLS413");
+    expect(profileName(LAPTOP, [DELL, LAPTOP])).toBe("drm-2");
+  });
+
+  it("tells apart two of a model that give no serial number", () => {
+    const left = monitor("drm-3", "DP-1", "DEL DELL P2419H");
+    const right = monitor("drm-4", "DP-2", "DEL DELL P2419H");
+    expect(profileName(left, [left, right])).toBe("drm-3");
+    expect(profileName(right, [left, right])).toBe("drm-4");
   });
 });

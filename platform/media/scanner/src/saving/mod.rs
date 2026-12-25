@@ -15,6 +15,7 @@ mod lock;
 mod moment;
 mod objects;
 mod pack;
+mod paper;
 mod pdf;
 mod postscript;
 mod text;
@@ -346,7 +347,7 @@ fn write(
     match making.format {
         Format::Pdf => pdf::write(output, &pdfs, &title, making)?,
         Format::Tiff => tiff::write(output, &tiffs)?,
-        Format::Postscript => postscript::write(output, &postscripts, &title)?,
+        Format::Postscript => postscript::write(output, &postscripts, &title, making.paper)?,
         Format::Text => {
             let texts: Vec<String> = pages.iter().map(|(_, text)| text.plain()).collect();
             output.write_all(texts.join("\n").as_bytes())?;

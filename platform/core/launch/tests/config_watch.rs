@@ -61,3 +61,40 @@ fn an_install_is_not_heard() {
 
     assert!(heard.recv_timeout(QUIET * 4).is_err());
 }
+
+/// Where home-manager and a dotfiles folder keep the files they link in.
+#[test]
+fn an_edit_to_the_file_a_linked_config_leads_to_is_heard() {
+    let root = tempfile::tempdir().expect("a directory");
+    let config = root.path().join("config");
+    let (old, new) = (root.path().join("old"), root.path().join("new"));
+    for directory in [&config, &old, &new] {
+        std::fs::create_dir(directory).unwrap();
+    }
+    std::fs::write(old.join("domicile.tsx"), "a").unwrap();
+    std::fs::write(new.join("domicile.tsx"), "a").unwrap();
+    std::os::unix::fs::symlink(old.join("domicile.tsx"), config.join("domicile.tsx")).unwrap();
+    let (told, heard) = mpsc::channel();
+    let _watching = watch(&config, QUIET, move || {
+        told.send(()).expect("the test is listening");
+    })
+    .expect("the directory can be watched");
+
+    std::fs::write(old.join("domicile.tsx"), "b").unwrap();
+    heard.recv_timeout(PATIENCE).expect("the edit was heard");
+
+    // Another file beside it is not the config's.
+    std::fs::write(old.join("notes.md"), "a").unwrap();
+    assert!(heard.recv_timeout(QUIET * 4).is_err());
+
+    // The link moves, and is followed there.
+    std::os::unix::fs::symlink(new.join("domicile.tsx"), config.join("next")).unwrap();
+    std::fs::rename(config.join("next"), config.join("domicile.tsx")).unwrap();
+    heard
+        .recv_timeout(PATIENCE)
+        .expect("the new link was heard");
+    std::fs::write(new.join("domicile.tsx"), "b").unwrap();
+    heard
+        .recv_timeout(PATIENCE)
+        .expect("an edit where it leads now was heard");
+}

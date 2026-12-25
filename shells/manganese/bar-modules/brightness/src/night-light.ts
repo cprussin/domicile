@@ -97,6 +97,18 @@ export const nightLight = ({
       .catch(log);
   };
 
+  // One made for good, before there was a schedule, would outlast every night.
+  const endOverrideWithTheNight = () => {
+    const { override } = state;
+    if (override !== undefined && override.until === undefined) {
+      const at = now();
+      const end = nightEnd(at, nights(at));
+      if (end !== undefined) {
+        setOverride({ ...override, until: end.getTime() });
+      }
+    }
+  };
+
   const follow = () => {
     const at = now();
     if (
@@ -136,6 +148,7 @@ export const nightLight = ({
     run: (settings) => {
       state.settings = settings;
       state.sent = undefined;
+      endOverrideWithTheNight();
       follow();
       const stop = every(TICK_MS, follow);
       return () => {
