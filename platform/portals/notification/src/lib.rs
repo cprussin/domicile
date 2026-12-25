@@ -224,12 +224,14 @@ fn icon(sent: OwnedVariant) -> Option<Icon> {
         "bytes" => Vec::<u8>::try_from(*value).ok().map(Icon::Bytes),
         "file-descriptor" => {
             let fd = std::os::fd::OwnedFd::try_from(Fd::try_from(*value).ok()?).ok()?;
+            let file = File::from(fd);
+            // Reading a pipe would wait for whoever writes it.
+            if !file.metadata().ok()?.is_file() {
+                return None;
+            }
             let mut bytes = Vec::new();
             // One byte past the limit, so the history can tell it is too big.
-            File::from(fd)
-                .take(LARGEST_FILE + 1)
-                .read_to_end(&mut bytes)
-                .ok()?;
+            file.take(LARGEST_FILE + 1).read_to_end(&mut bytes).ok()?;
             Some(Icon::Bytes(bytes))
         }
         _ => None,
@@ -345,6 +347,22 @@ mod tests {
 
         assert_eq!(bytes, Some(Icon::Bytes(b"\x89PNG".to_vec())));
         assert_eq!(from_file, Some(Icon::Bytes(b"\x89PNG".to_vec())));
+    }
+
+    #[test]
+    fn an_icon_is_not_waited_for_on_a_pipe() {
+        let (reader, _writer) = std::io::pipe().expect("a pipe");
+        let fd = std::os::fd::OwnedFd::from(reader);
+
+        let piped = icon(
+            OwnedVariant::try_from(Variant::from((
+                "file-descriptor",
+                Variant::from(Fd::from(fd)),
+            )))
+            .expect("ownable"),
+        );
+
+        assert_eq!(piped, None);
     }
 
     #[test]
