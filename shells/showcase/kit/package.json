@@ -74,9 +74,6 @@
     "clusterReason": "What the showcase desktops do alike, in one place each of them reads: the parts a shell author would write again for a desktop with a look of its own.",
     "endpoints": {
       "https://duckduckgo.com": {
-        "files": {
-          "src/start-page.ts": 1
-        },
         "kind": "opened",
         "why": "The page a new web window opens, unless the desk's config names another."
       }
