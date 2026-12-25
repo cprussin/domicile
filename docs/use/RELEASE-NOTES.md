@@ -360,6 +360,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Settings stays quick when your config's `shell` is a built `shell.js`, as in the NixOS example. Each change took up to half a second and ever more memory.
 - An app's print, account or shortcuts dialog no longer appears or stays up after the app gave up on it.
 - An app can change your wallpaper after the last picture's copy was deleted.
+- A startup command you type in Settings keeps its backslashes inside double quotes, such as `sh -c "printf 'done\n'"`.
+- Settings saves a color as you close its picker, and changing a setting no longer reorders your config file.
 - Settings keeps every change when you make several quickly, and puts back a field whose change the desktop refused.
 - The desktop and Settings pick up edits to a config that is a link, as in a dotfiles folder, whether it is JSON or a module such as `domicile.tsx`. Settings also keeps working while its folder picker is open or logs are being saved.
 - Adding `localhost:3000` in Settings, under Site permissions, adds it as http.

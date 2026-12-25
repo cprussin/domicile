@@ -120,10 +120,12 @@ const objectWith = (
   value: unknown,
 ): ConfigDocument => {
   const next = at(object[key], rest, value);
-  const { [key]: _old, ...others } = object;
-  return next === undefined || isEmptySection(next, rest)
-    ? others
-    : { ...others, [key]: next };
+  if (next === undefined || isEmptySection(next, rest)) {
+    const { [key]: _old, ...others } = object;
+    return others;
+  } else {
+    return { ...object, [key]: next };
+  }
 };
 
 const arrayWith = (
