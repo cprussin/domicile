@@ -2053,6 +2053,42 @@ describe("Shell", () => {
       expect(hints()).toEqual([]);
     });
 
+    it.each([
+      ["the launcher", "space", false],
+      ["the clipboard history", "v", true],
+    ] as const)(
+      "leaves the keys to %s once it opens",
+      async (_, keysym, shift) => {
+        await twoWindows();
+        press("c");
+        await waitFor(() => {
+          expect(hints()).toHaveLength(1);
+        });
+
+        press(keysym, shift);
+        await screen.findByRole("dialog");
+
+        await waitFor(() => {
+          expect(hints()).toHaveLength(0);
+        });
+        expect(fireEvent.keyDown(document.body, { key: "a" })).toBe(true);
+      },
+    );
+
+    it("labels the clipboard history, and goes as the launcher opens over it", async () => {
+      await twoWindows();
+      press("v", true);
+      await screen.findByRole("dialog");
+
+      press("c");
+      await waitFor(() => {
+        expect(hints()).toHaveLength(1);
+      });
+      press("space");
+
+      expect(hints()).toEqual([]);
+    });
+
     it("labels nothing while the overview is open", async () => {
       await twoWindows();
       press("o");

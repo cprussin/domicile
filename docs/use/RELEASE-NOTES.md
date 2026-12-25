@@ -264,6 +264,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - File pickers and other dialogs no longer stop until your next login if the screen locks just as an app, such as a video player, asks to keep it awake.
 - The screen still locks when `lock.pam_service` names a service this computer lacks. [Locking and sleep](LOCK-AND-IDLE.md)
 - Switching workspaces right after login sticks.
+- Opening the launcher over the clipboard history gives it the keyboard, instead of leaving it in the history.
 - An app that opens dialogs without end no longer stalls the desktop. Past 16 waiting, its next ones are refused.
 - The overview opens without a hitch the first time, also with an empty bar.
 - A window an agent opened on another workspace moves with that workspace as the overview opens.
