@@ -33,7 +33,7 @@ const renderDialog = (
       said.push([name, ...args]);
     };
   const unused = () => Promise.reject(new Error("not faked"));
-  render(
+  const dialog = (open: boolean) => (
     <ImportDialog
       importHistory={unused}
       importSources={() =>
@@ -44,12 +44,19 @@ const renderDialog = (
       onOpenChange={say("open")}
       onRemoved={say("removed")}
       onRemoveFailed={say("remove failed")}
-      open
+      open={open}
       removeImportedHistory={unused}
       {...overrides}
-    />,
+    />
   );
-  return { said, user: userEvent.setup() };
+  const { rerender } = render(dialog(true));
+  return {
+    said,
+    setOpen: (open: boolean) => {
+      rerender(dialog(open));
+    },
+    user: userEvent.setup(),
+  };
 };
 
 describe(ImportDialog, () => {
@@ -156,5 +163,20 @@ describe(ImportDialog, () => {
     await waitFor(() => {
       expect(said).toEqual([["open", false], ["removed"]]);
     });
+  });
+
+  it("opens on the choice after closing on the question of removing", async () => {
+    const { setOpen, user } = renderDialog({
+      importSources: () => Promise.resolve({ imported: true, sources: [] }),
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "Remove imported history" }),
+    );
+    await screen.findByRole("dialog", { name: "Remove imported history?" });
+    setOpen(false);
+    setOpen(true);
+    expect(
+      await screen.findByRole("dialog", { name: "Import history" }),
+    ).toBeInTheDocument();
   });
 });
