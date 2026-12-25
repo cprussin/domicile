@@ -477,6 +477,37 @@ describe("meters", () => {
     ]);
   });
 
+  it("records again after the sound server restarts", async () => {
+    const { heard, meters, system } = metering();
+    meters.meter(wanted([["input:mic", Meter.Source("mic")]]));
+    await system.spawnedAtLeast(1);
+
+    system.spawned[0]?.exit(1);
+    await system.spawnedAtLeast(2);
+    system.spawned[1]?.print(floats(0.5));
+    await until(() => heard.length > 0);
+    meters.stop();
+
+    expect(system.spawned.map(({ argv }) => argv[1])).toStrictEqual([
+      "--device=mic",
+      "--device=mic",
+    ]);
+    expect(heard[0]).toStrictEqual(new Map([["input:mic", 0.5]]));
+  });
+
+  it("records nothing again once it is no longer wanted", async () => {
+    const { meters, system } = metering();
+    meters.meter(wanted([["playback:4", Meter.Stream(4)]]));
+    await system.spawnedAtLeast(1);
+
+    system.spawned[0]?.exit(1);
+    meters.meter(wanted([]));
+    await pause(TIMING.reopenMs * 3);
+    meters.stop();
+
+    expect(system.spawned).toHaveLength(1);
+  });
+
   it("says once that parec cannot run", async () => {
     const { meters, reported, system } = metering();
     system.spawnFails = true;

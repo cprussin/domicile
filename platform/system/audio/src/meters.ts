@@ -11,7 +11,13 @@ import { MeterKind } from "./audio";
 import { C_LOCALE } from "./pactl";
 import { peak } from "./peak";
 import { METER_APPLICATION } from "./reading";
-import type { AudioDesktop, Levels, Meters, Report } from "./sound-server";
+import type {
+  AudioDesktop,
+  Levels,
+  Meters,
+  Report,
+  Timing,
+} from "./sound-server";
 
 const log = logger("audio");
 
@@ -32,7 +38,7 @@ type Recording = {
 export const meters = (
   domicile: AudioDesktop,
   onLevels: (levels: Levels) => void,
-  tickMs: number,
+  timing: Pick<Timing, "reopenMs" | "tickMs">,
   report: Report,
 ): Meters => {
   const running = new Map<string, Recording>();
@@ -42,7 +48,19 @@ export const meters = (
     if (levels.size > 0) {
       onLevels(levels);
     }
-  }, tickMs);
+  }, timing.tickMs);
+  // The sound server's restart ends every `parec`, and brings its devices
+  // back under the same ids, so nothing else would start their meters again.
+  const start = (id: string, meter: Meter) => {
+    const recording = record(domicile, meter, report, said, () => {
+      setTimeout(() => {
+        if (running.get(id) === recording) {
+          start(id, meter);
+        }
+      }, timing.reopenMs);
+    });
+    running.set(id, recording);
+  };
   return {
     // A meter whose source changed restarts: a stream moved to another
     // device keeps its id.
@@ -56,7 +74,7 @@ export const meters = (
       }
       for (const [id, meter] of wanted) {
         if (!running.has(id)) {
-          running.set(id, record(domicile, meter, report, said));
+          start(id, meter);
         }
       }
     },
@@ -83,12 +101,16 @@ const parecArguments = (meter: Meter): string[] => [
   `--property=application.id=${METER_APPLICATION}`,
 ];
 
-/** Starts a `parec` for `meter`. One that cannot start stays silent. */
+/**
+ * Starts a `parec` for `meter`, and calls `onEnd` if it ends. One that cannot
+ * start stays silent.
+ */
 const record = (
   domicile: AudioDesktop,
   meter: Meter,
   report: Report,
   said: { cannotRecord: boolean },
+  onEnd: () => void,
 ): Recording => {
   const made: Recording = {
     loudest: undefined,
@@ -113,12 +135,13 @@ const record = (
           }
           return Promise.resolve();
         },
-        Ok: (process) => {
+        Ok: async (process) => {
           made.process = process;
           if (made.stopped) {
             process.kill();
           }
-          return listen(process.stdout, made);
+          await listen(process.stdout, made);
+          onEnd();
         },
       });
     })
