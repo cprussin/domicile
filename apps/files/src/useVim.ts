@@ -92,6 +92,8 @@ type Options = {
   /** The folder shown, if one is. */
   folder: string | undefined;
   home: string;
+  /** Whether the files are in the trash, where they stay as they are. */
+  inTrash: boolean;
   /** Whether the files are rows, not tiles. */
   list: boolean;
   look: Look;
@@ -141,6 +143,7 @@ export const useVim = ({
   entries,
   folder,
   home,
+  inTrash,
   list,
   look,
   marks,
@@ -244,7 +247,9 @@ export const useVim = ({
 
   const operate = (operator: Operator, files: readonly Entry[]) => {
     const paths = files.map(({ path }) => path);
-    if (paths.length > 0) {
+    if (inTrash && operator !== Operator.Trash) {
+      refuse(PUT_BACK);
+    } else if (paths.length > 0) {
       settle(paths);
       switch (operator) {
         case Operator.Yank:
@@ -397,7 +402,9 @@ export const useVim = ({
       }
       case Act.PasteInto: {
         const [into] = picked();
-        paste(into?.kind === EntryKind.Folder ? into.path : undefined);
+        paste(
+          into?.kind === EntryKind.Folder && !inTrash ? into.path : undefined,
+        );
         break;
       }
       case Act.Preview: {
@@ -625,6 +632,13 @@ export const useVim = ({
   };
 
   const run = (read: ReadLine) => {
+    if (inTrash && NOT_IN_TRASH.has(read.line)) {
+      refuse(PUT_BACK);
+    } else {
+      runHere(read);
+    }
+  };
+  const runHere = (read: ReadLine) => {
     const { given, line: what, range, sure } = read;
     const files =
       range === undefined ? picked() : between(range.from, range.to);
@@ -940,6 +954,21 @@ const LOOKS: Partial<Record<string, Partial<Look>>> = {
   nopreview: { preview: false },
   preview: { preview: true },
 };
+
+/** Why a file in the trash is not changed: the trash would lose its place. */
+const PUT_BACK = "Put it back first";
+
+/** The lines that do nothing to a file in the trash. */
+const NOT_IN_TRASH: ReadonlySet<Line> = new Set([
+  Line.Copy,
+  Line.Cut,
+  Line.Move,
+  Line.Rename,
+  Line.Substitute,
+  Line.Unzip,
+  Line.Yank,
+  Line.Zip,
+]);
 
 /** The lines that `.` does again. */
 const CHANGES: ReadonlySet<Line> = new Set([

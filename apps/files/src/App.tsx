@@ -559,6 +559,7 @@ export const App = ({
     entries,
     folder: shownFolder,
     home,
+    inTrash,
     list: viewOf(look, search) === View.List,
     look,
     marks,

@@ -296,6 +296,35 @@ describe("vim-style keys", () => {
     });
   });
 
+  it("changes nothing in the trash but puts back and deletes", async () => {
+    const { drive, type, user } = await rendered();
+    await type("2jD");
+    await listed("Alps", "a2.txt", "b.jpg", "c.jpg", "notes.md");
+    await type("gt");
+    await listed("a1.txt");
+    await user.click(await option("a1.txt"));
+    for (const keys of [
+      "yy",
+      "dd",
+      ":rename z.txt{Enter}",
+      ":s/a/b/{Enter}",
+      `:mv ${ALPS}{Enter}`,
+      `:cp ${ALPS}{Enter}`,
+      ":zip{Enter}",
+      ":unzip{Enter}",
+    ]) {
+      await type(keys);
+      expect(screen.getByText("Put it back first")).toBeInTheDocument();
+      await type("{Escape}");
+    }
+    await listed("a1.txt");
+    expect((await drive.service.list(ALPS)).items).toHaveLength(2);
+    await type("gh");
+    await listed("Alps", "a2.txt", "b.jpg", "c.jpg", "notes.md");
+    await type("p");
+    await screen.findByText("Nothing to paste");
+  });
+
   it("lists every key", async () => {
     const { type } = await rendered();
     await type("?");
