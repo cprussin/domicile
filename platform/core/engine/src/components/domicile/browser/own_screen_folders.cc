@@ -56,15 +56,17 @@ base::DictValue FailedWithErrno() {
 
 base::DictValue List(const base::FilePath& folder) {
   base::ListValue names;
-  // Follows links, so a link to a folder is one.
+  // Names alone, as an entry whose type it can't read would be left out.
   base::FileEnumerator entries(
-      folder, /*recursive=*/false,
-      base::FileEnumerator::FILES | base::FileEnumerator::DIRECTORIES);
+      folder, /*recursive=*/false, base::FileEnumerator::NAMES_ONLY,
+      /*pattern=*/"*", base::FileEnumerator::FolderSearchPolicy::MATCH_ONLY,
+      base::FileEnumerator::ErrorPolicy::STOP_ENUMERATION);
   for (base::FilePath entry = entries.Next(); !entry.empty();
        entry = entries.Next()) {
     std::string name = entry.BaseName().value();
     if (base::IsStringUTF8(name)) {
-      names.Append(entries.GetInfo().IsDirectory() ? name + "/" : name);
+      // Follows links, so a link to a folder is one.
+      names.Append(base::DirectoryExists(entry) ? name + "/" : name);
     }
   }
   if (entries.GetError() != base::File::FILE_OK) {
