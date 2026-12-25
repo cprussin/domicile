@@ -265,12 +265,45 @@ struct Cast {
     filling: bool,
     /// The size last asked of PipeWire, so a resize is asked once.
     asked: (u32, u32),
-    /// The part of a window shown, in its frame's pixels, or `None` for all
-    /// of it.
-    part: Option<Rect>,
+    /// The part of a window shown, or `None` for all of it.
+    part: Option<Part>,
     /// Its [`ToPipewire::Start`], held until its source's size is known: a
     /// browser window's page has none until it draws.
     unstarted: Option<ToPipewire>,
+}
+
+/// A part of a window, as it was picked.
+#[derive(Clone, Copy)]
+struct Part {
+    /// In the pixels of the frame it was picked from.
+    rect: Rect,
+    /// That frame's pixels a point.
+    pixels_a_point: (f64, f64),
+}
+
+impl Part {
+    /// The part in the pixels of a frame of `pixels_a_point`.
+    ///
+    /// Densities are compared in 120ths, the steps `wp_fractional_scale_v1`
+    /// takes: a buffer is whole pixels, so a window's density is a little off
+    /// its scale, and differs as it is resized. An app may stretch a buffer
+    /// without limit, so the least is one step.
+    fn at(self, pixels_a_point: (f64, f64)) -> Rect {
+        let steps = |density: f64| (density * 120.0).round().max(1.0);
+        let along = |start: i32, length: i32, picked: f64, density: f64| {
+            let scale = steps(density) / steps(picked);
+            let edge = |at: i32| (f64::from(at) * scale).round() as i32;
+            let first = edge(start);
+            (
+                first,
+                edge(start.saturating_add(length)).saturating_sub(first),
+            )
+        };
+        let (x, y, width, height) = self.rect;
+        let (x, width) = along(x, width, self.pixels_a_point.0, pixels_a_point.0);
+        let (y, height) = along(y, height, self.pixels_a_point.1, pixels_a_point.1);
+        (x, y, width, height)
+    }
 }
 
 /// The pointer over a source.
@@ -487,13 +520,22 @@ impl Streams {
 
     /// `part` of window `app_id`, picked in the pixels of a shot of it alone,
     /// in the pixels of the window's own frame, which its cast is in.
-    fn part_picked(&self, app_id: &str, part: Rect) -> Rect {
-        // A window that has shown no frame has no shot to scale from.
-        self.shown.get(app_id).map_or(part, |shown| {
-            let (shot, _) =
-                self.shot_size_of(app_id, shown, &|surface| self.shown.contains_key(surface));
-            shots::part_in_frame(part, shot, shots::sampled(shown).upright_size())
-        })
+    fn part_picked(&self, app_id: &str, part: Rect) -> Part {
+        match self.shown.get(app_id) {
+            Some(shown) => {
+                let (shot, _) =
+                    self.shot_size_of(app_id, shown, &|surface| self.shown.contains_key(surface));
+                Part {
+                    rect: shots::part_in_frame(part, shot, shots::sampled(shown).upright_size()),
+                    pixels_a_point: shown.pixels_a_point,
+                }
+            }
+            // A window that has shown no frame has no shot to scale from.
+            None => Part {
+                rect: part,
+                pixels_a_point: self.densities.get(app_id).copied().unwrap_or((1.0, 1.0)),
+            },
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -523,10 +565,13 @@ impl Streams {
         };
         let part = match &shows {
             Shows::Window(app_id) => part.map(|part| self.part_picked(app_id, part)),
-            Shows::BrowserWindow(_) | Shows::Desk { .. } => part,
+            Shows::BrowserWindow(_) | Shows::Desk { .. } => part.map(|rect| Part {
+                rect,
+                pixels_a_point: (1.0, 1.0),
+            }),
         };
         let heard = heard(&shows, process, silent);
-        let size = match (&shows, part) {
+        let size = match (&shows, part.map(|part| part.rect)) {
             // Asks again with the first frame if the window is now smaller.
             (Shows::Window(_) | Shows::BrowserWindow(_), Some((_, _, width, height))) => {
                 (width.max(1) as u32, height.max(1) as u32)
@@ -2072,7 +2117,11 @@ impl Streams {
         // Damage is in the whole window's pixels, as the view was.
         let (view, damage) = match cast.part {
             Some(part) => {
-                let (view, shown) = cut(view, part);
+                let pixels_a_point = match &cast.shows {
+                    Shows::Window(app_id) => self.shots[app_id].pixels_a_point,
+                    Shows::BrowserWindow(_) | Shows::Desk { .. } => (1.0, 1.0),
+                };
+                let (view, shown) = cut(view, part.at(pixels_a_point));
                 let damage = damage
                     .into_iter()
                     .filter_map(|rect| within(rect, shown))
@@ -2552,7 +2601,7 @@ mod tests {
 
     use super::{
         compose, cut, damage_in_view, density, heard, most_framerate, view, Cast, Committed,
-        EnginePointer, Layout, Remapped, Shot, Shows, Streams,
+        EnginePointer, Layout, Part, Remapped, Shot, Shows, Streams,
     };
     use crate::buffer_transform::Sampled;
     use crate::casting::captures::Capturer;
@@ -2896,23 +2945,15 @@ mod tests {
         assert_eq!(shown((200, 200, 30, 20), (0.0, 0.0)).0, (100, 50));
     }
 
-    /// The preview a part is picked on is drawn at the density of the
-    /// window's densest subsurface, here two pixels to each of the window's
-    /// own, which are the cast's.
-    #[test]
-    fn a_window_part_is_the_one_picked_on_a_denser_preview() {
-        let (to_clients, heard) = channel();
-        let mut streams = Streams::new(channel().0, to_clients, None);
-        streams.shown("app-1", shown((200, 100), (1.0, 1.0)));
-        streams.shown("subsurface-1", shown((20, 20), (2.0, 2.0)));
-        streams.children("app-1", vec![small("subsurface-1")]);
+    /// Starts a client's cast of `part` of window `app-1`.
+    fn cast_a_part(streams: &mut Streams, part: Rect) -> StreamId {
         let stream = StreamId::numbered(1);
 
         streams.request(
             Request::Start {
                 stream,
                 source: Source::Window("app-1".into()),
-                part: Some((101, 50, 200, 100)),
+                part: Some(part),
                 most_pixels: None,
                 cursor: CursorMode::Hidden,
                 consumer: Consumer::Client,
@@ -2932,9 +2973,26 @@ mod tests {
             None,
             None,
         );
+        stream
+    }
+
+    /// The preview a part is picked on is drawn at the density of the
+    /// window's densest subsurface, here two pixels to each of the window's
+    /// own, which are the cast's.
+    #[test]
+    fn a_window_part_is_the_one_picked_on_a_denser_preview() {
+        let (to_clients, heard) = channel();
+        let mut streams = Streams::new(channel().0, to_clients, None);
+        streams.shown("app-1", shown((200, 100), (1.0, 1.0)));
+        streams.shown("subsurface-1", shown((20, 20), (2.0, 2.0)));
+        streams.children("app-1", vec![small("subsurface-1")]);
+        let stream = cast_a_part(&mut streams, (101, 50, 200, 100));
 
         // Rounded outward, so every pixel picked is in.
-        assert_eq!(streams.casts[&stream].part, Some((50, 25, 101, 50)));
+        assert_eq!(
+            streams.casts[&stream].part.map(|part| part.rect),
+            Some((50, 25, 101, 50))
+        );
         assert!(matches!(
             heard.try_recv(),
             Ok(ToPipewire::Start {
@@ -2942,6 +3000,62 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    /// A window moved to a denser monitor draws more pixels, and its cast shows
+    /// the part picked, not the part those pixels were.
+    #[test]
+    fn a_window_part_stays_the_one_picked_when_the_windows_density_changes() {
+        let (to_clients, heard) = channel();
+        let mut streams = Streams::new(channel().0, to_clients, None);
+        streams.shown("app-1", shown((200, 100), (1.0, 1.0)));
+        let stream = cast_a_part(&mut streams, (100, 50, 60, 40));
+        let now = Instant::now();
+        streams.news(
+            ToWayland::Format {
+                stream,
+                format: StreamFormat {
+                    pixel: Pixel::Bgrx,
+                    size: (60, 40),
+                    modifier: None,
+                },
+                framerate: 60,
+            },
+            None,
+            None,
+            now,
+        );
+        streams.news(ToWayland::Filling { stream, on: true }, None, None, now);
+        told(&heard);
+
+        streams.kept(
+            commit("app-1", (400, 200)),
+            Ok(shot_of((400, 200), Transform::Normal).snapshot),
+            None,
+            now,
+        );
+
+        assert!(matches!(
+            heard.try_recv(),
+            Ok(ToPipewire::Resize {
+                size: (120, 80),
+                ..
+            })
+        ));
+    }
+
+    /// A window's buffer is whole pixels, so resizing it moves its density a
+    /// little off its scale, which must not move the part.
+    #[test]
+    fn a_window_part_scales_with_the_windows_scale_alone() {
+        let part = Part {
+            rect: (1001, 50, 800, 40),
+            pixels_a_point: (1.5, 1.5),
+        };
+
+        assert_eq!(part.at((1501.0 / 1001.0, 1.5)), part.rect);
+        assert_eq!(part.at((3.0, 3.0)), (2002, 100, 1600, 80));
+        assert_eq!(part.at((1.0, 1.0)), (667, 33, 534, 27));
     }
 
     /// A turned window's part is cut from the right pixels of its buffer.
