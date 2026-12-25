@@ -483,13 +483,13 @@ mod tests {
     use std::os::unix::fs::symlink;
     use std::path::Path;
     use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use std::thread;
     use std::time::Duration;
 
     use domicile_config::Omit;
     use domicile_host::home_walk::Directory;
-    use notify::event::{CreateKind, EventKind};
+    use notify::event::{CreateKind, EventKind, RemoveKind};
 
     use super::{keep_the_index, Heard, Kept, SETTLE};
     use crate::drive_walks::Mounts;
@@ -650,7 +650,7 @@ mod tests {
         fs::write(home.path().join("NAS/film.mkv"), "").expect("the file");
         fs::create_dir(home.path().join("Notes")).expect("the directory");
         let (answer, answers) = channel::<()>();
-        let answers = std::sync::Mutex::new(answers);
+        let answers = Mutex::new(answers);
         let mounts = Mounts {
             drives: Box::new(|_, _| vec!["NAS".to_string()]),
             read: Arc::new(move |watcher, path| {
@@ -698,6 +698,49 @@ mod tests {
         go_on.send(()).expect("the index goes on");
 
         until(&announcements, &go_on, "NAS/Photos/2026/sea.jpg");
+    }
+
+    #[test]
+    fn a_drive_unmounted_and_mounted_again_is_offered_again() {
+        let home = tempfile::tempdir().expect("a home to lay out");
+        fs::create_dir(home.path().join("NAS")).expect("the directory");
+        fs::write(home.path().join("NAS/film.mkv"), "").expect("the file");
+        fs::write(home.path().join("today.org"), "").expect("the file");
+        let mounted = Arc::new(Mutex::new(vec!["NAS".to_string()]));
+        let mounts = Mounts {
+            drives: Box::new({
+                let mounted = mounted.clone();
+                move |_, _| mounted.lock().expect("the drives").clone()
+            }),
+            ..Mounts::real()
+        };
+        let (told, heard) = channel::<Heard>();
+        let (announcements, go_on) = keeping_with(home.path(), mounts, (told.clone(), heard));
+        until(&announcements, &go_on, "NAS/film.mkv");
+
+        // As the kernel says it: each directory watched on the drive is gone.
+        mounted.lock().expect("the drives").clear();
+        told.send(Heard::Filesystem(Ok(notify::Event::new(
+            EventKind::Remove(RemoveKind::Other),
+        )
+        .add_path(home.path().join("NAS")))))
+            .expect("the index hears");
+        go_on.send(()).expect("the index goes on");
+        loop {
+            let (files, _) = next(&announcements);
+            if files == ["today.org"] {
+                break;
+            }
+            go_on.send(()).expect("the index goes on");
+        }
+
+        mounted.lock().expect("the drives").push("NAS".to_string());
+        fs::write(home.path().join("tomorrow.org"), "").expect("the file");
+        go_on.send(()).expect("the index goes on");
+        assert_eq!(
+            until(&announcements, &go_on, "NAS/film.mkv"),
+            ["NAS/", "today.org", "tomorrow.org", "NAS/film.mkv"]
+        );
     }
 
     /// Announcements (files, indexing) and the sender that resumes the index.
