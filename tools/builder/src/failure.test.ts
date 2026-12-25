@@ -26,6 +26,24 @@ describe("reasonFor", () => {
     );
   });
 
+  it("is why a config module threw, without the files and packages that loaded it", () => {
+    const loading = (module: string, why: string) =>
+      `Failed to load module "${module}" in package "tools/builder/src/evaluate.ts" (1 underlying failures: ${why}`;
+    const why = "theme.colors.backgroud: no such token";
+    const thrown = loading("/tmp/domicile-config-x/domicile.js", why);
+
+    expect(reasonFor(new TypeError(thrown))).toBe(why);
+    expect(reasonFor(new TypeError(loading("./evaluate.ts", thrown)))).toBe(
+      why,
+    );
+  });
+
+  it("does not name the builder", () => {
+    expect(
+      reasonFor(new Error('domicile-builder: "./one" names no file')),
+    ).toBe('"./one" names no file');
+  });
+
   it("is any other error's message", () => {
     expect(reasonFor(new Error("no network"))).toBe("no network");
     expect(reasonFor("stopped")).toBe("stopped");

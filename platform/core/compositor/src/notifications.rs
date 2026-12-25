@@ -56,6 +56,9 @@ use zbus::OwnedVariant;
 
 use crate::bus_names::{Closing, Retry};
 
+/// The id of the notification of a mistake in the config.
+const CONFIG_MISTAKE: &str = "config-mistake";
+
 /// The name a notification server answers on.
 const SERVER_NAME: &str = "org.freedesktop.Notifications";
 
@@ -356,6 +359,32 @@ impl NotificationServer {
                 display_hint: Vec::new(),
             },
         );
+    }
+
+    /// Tell the person an edit to the config has a mistake, and `why`. Urgent,
+    /// as from the launcher at a login: the desktop does not match the config
+    /// until it is fixed. A later mistake replaces an earlier one.
+    pub fn warn_of_a_config_mistake(&self, why: &str) {
+        self.add_from_portal(
+            OWN_APP.into(),
+            CONFIG_MISTAKE.into(),
+            PortalNotification {
+                title: "Your config has a mistake".into(),
+                body: format!(
+                    "{why}\nThe desktop stays on the last settings that worked, until you fix it."
+                ),
+                icon: None,
+                priority: Priority::Urgent,
+                default_action: None,
+                buttons: Vec::new(),
+                display_hint: Vec::new(),
+            },
+        );
+    }
+
+    /// Take back [`Self::warn_of_a_config_mistake`], once the config loads.
+    pub fn the_config_mistake_is_fixed(&self) {
+        self.remove_from_portal(OWN_APP, CONFIG_MISTAKE);
     }
 
     /// Call `invoked` with each action the user takes on a portal

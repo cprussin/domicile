@@ -40,7 +40,7 @@ use crate::history_import::{
     import_history, import_sources, remove_imported_history, ImportSource,
 };
 use crate::shell_options::problems;
-use domicile_config::{is_module, SystemKeyboard};
+use domicile_config::{is_module, SystemKeyboard, MODULE_EXTENSIONS};
 use domicile_control::engine_flags::{EngineFlags, FlagChoice};
 use domicile_control::{
     browser_profiles::BrowserProfileList,
@@ -908,6 +908,13 @@ fn write(
     if !(host.writable)(path) {
         return Err(format!("{} is read-only", path.display()));
     }
+    if matches!(target, Target::Config) && is_module(path) && is_json_object(text) {
+        // A page that read a JSON config, which a module has since replaced.
+        return Err(format!(
+            "{} is code, so this setting can't be saved in it",
+            path.display()
+        ));
+    }
     if matches!(target, Target::Config) && !is_module(path) {
         let config = Config::parse(text)
             .map_err(|why| format!("the compositor would refuse this: {why}"))?;
@@ -919,6 +926,11 @@ fn write(
         }
     }
     (host.write)(path, text).map_err(|why| format!("cannot write {}: {why}", path.display()))
+}
+
+/// Whether `text` is a JSON config, not a config module.
+fn is_json_object(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(text).is_ok()
 }
 
 /// Refuses `config` when it gives the shell's options values the declaration
@@ -991,13 +1003,20 @@ fn sent_to_the_shell(host: &Host, words: &[&str]) -> Result<AppReply, String> {
     }
 }
 
-/// The paths an edit to `files` may change: each file, and each it leads to
-/// while it is a link.
+/// The paths an edit to `files` may change: each file, each it leads to while
+/// it is a link, and each config that would take the config's place.
 pub fn edited(files: &SettingsFiles) -> Vec<PathBuf> {
-    [files.config.as_deref(), files.shell.as_deref()]
-        .into_iter()
-        .flatten()
-        .flat_map(domicile_config::linked_files)
+    let configs = files.config.iter().flat_map(|config| {
+        let others = MODULE_EXTENSIONS
+            .into_iter()
+            .chain(["json"])
+            .map(|extension| config.with_extension(extension))
+            .filter(move |other| other != config);
+        std::iter::once(config.clone()).chain(others)
+    });
+    configs
+        .chain(files.shell.clone())
+        .flat_map(|path| domicile_config::linked_files(&path))
         .collect()
 }
 
