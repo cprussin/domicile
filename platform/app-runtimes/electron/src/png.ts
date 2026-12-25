@@ -165,6 +165,9 @@ export const decodePng = (bytes: Uint8Array): Bitmap => {
     );
   }
   const color = colorOf(colorType, depth, palette, transparency);
+  // Its rows hold R, G, B and maybe A as they are. A screenshot is one, and has
+  // too many pixels to make an array for each.
+  const isRgba = depth === 8 && channels >= 3 && transparency.length === 0;
   const inflated = inflateSync(Buffer.concat(data));
   const pixelBits = channels * depth;
   const rgba = new Uint8Array(width * height * 4);
@@ -185,13 +188,19 @@ export const decodePng = (bytes: Uint8Array): Bitmap => {
       for (let line = 0; line < lines; line += 1) {
         const row = rows.subarray(line * stride, (line + 1) * stride);
         for (let column = 0; column < columns; column += 1) {
-          const samples = Array.from({ length: channels }, (_, channel) =>
-            sampleAt(row, column * channels + channel, depth),
-          );
-          rgba.set(
-            color(samples),
-            ((y + line * dy) * width + x + column * dx) * 4,
-          );
+          const pixel = (y + line * dy) * width + x + column * dx;
+          if (isRgba) {
+            const from = column * channels;
+            rgba[pixel * 4] = row[from] ?? 0;
+            rgba[pixel * 4 + 1] = row[from + 1] ?? 0;
+            rgba[pixel * 4 + 2] = row[from + 2] ?? 0;
+            rgba[pixel * 4 + 3] = channels === 4 ? (row[from + 3] ?? 0) : 255;
+          } else {
+            const samples = Array.from({ length: channels }, (_, channel) =>
+              sampleAt(row, column * channels + channel, depth),
+            );
+            rgba.set(color(samples), pixel * 4);
+          }
         }
       }
     }
