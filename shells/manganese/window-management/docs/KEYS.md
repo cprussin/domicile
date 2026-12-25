@@ -170,6 +170,8 @@ Manganese-only commands:
 
 - Keysyms resolve through the compositor's keymap (`input.keyboard`).
   `Meta+h` is whatever key types `h` in your layout.
+- On a layout that can't type a letter, digit or symbol, such as Russian, the
+  key is the one it is on on a US keyboard.
 - Shift is literal: `Meta+Shift+parenleft` is the `parenleft` key with Shift
   held.
 

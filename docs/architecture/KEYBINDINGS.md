@@ -90,7 +90,9 @@ Settings › Keyboard         ─▶ ... ─▶ both, and which_global_shortcuts
   keys. Recover with `domicile load-shell` from another VT or ssh.
 - **Chords name keysyms** (`parenleft`), as in sway. The compositor owns the
   xkb keymap, so it reports which keys type each keysym. A chord fires from
-  every one: a headset's play button is not the keyboard's.
+  every one: a headset's play button is not the keyboard's. A letter, digit or
+  symbol the layout cannot type, such as `l` on a Russian one, is on its keys
+  of a plain `us` keyboard.
 - **The compositor sends the key table; the chords stay in the page.** Data
   flows one way, so it needs no reply message. The engine reads the table, so
   a chord is resolved where its press is matched.
