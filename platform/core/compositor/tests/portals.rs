@@ -504,6 +504,57 @@ fn a_remote_desktop_client_reaches_a_display_added_while_it_is_connected() {
     assert_eq!(displays_reached(), Some(2));
 }
 
+/// Its application can't write a paste any more, so the compositor does.
+#[test]
+fn a_remote_desktop_sessions_copy_pastes_after_the_session_ends() {
+    let bus = Bus::started();
+    let compositor = Compositor::started_on_a_bus(ONE_DISPLAY, &bus.address);
+    let mut chrome = compositor.chrome();
+    let connection = bus.client_once(BACKEND);
+    granted(&connection, &mut chrome, KEYBOARD_ONLY);
+    write_each_paste(&bus, &connection, b"from afar");
+    offer_text(&connection);
+    chrome
+        .wait_for(|message| {
+            matches!(message, HostMessage::Clipboard { entries }
+                if entries.first().is_some_and(|entry| entry.preview == "from afar"))
+        })
+        .expect("the application's copy reaches the shell's history");
+
+    close(&connection);
+
+    let mut pasting = compositor.client_with("pasting", &["--paste"]);
+    focus(&mut chrome, "pasting");
+    assert!(
+        pasting.wait_for_trace("clipboard: from afar", 1),
+        "it pasted:\n{}",
+        pasting.trace()
+    );
+}
+
+/// Offer text as the session's copy.
+fn offer_text(connection: &Connection) {
+    let offer = HashMap::from([("mime_types", Variant::from(vec![TEXT]))]);
+    call(
+        connection,
+        CLIPBOARD,
+        "SetSelection",
+        &(path(SESSION), offer),
+    );
+}
+
+/// End the session from the application's side.
+fn close(connection: &Connection) {
+    zbus::block_on(connection.call_method(
+        Some(BACKEND),
+        SESSION,
+        Some("org.freedesktop.impl.portal.Session"),
+        "Close",
+        &(),
+    ))
+    .expect("the session closes");
+}
+
 #[test]
 fn a_remote_desktop_session_shares_the_clipboard_both_ways() {
     let bus = Bus::started();
@@ -515,13 +566,7 @@ fn a_remote_desktop_session_shares_the_clipboard_both_ways() {
     // The application's copy, read into the history, which the browser pastes
     // with, and pasted by `wl-paste`.
     write_each_paste(&bus, &connection, b"from afar");
-    let offer = HashMap::from([("mime_types", Variant::from(vec![TEXT]))]);
-    call(
-        &connection,
-        CLIPBOARD,
-        "SetSelection",
-        &(path(SESSION), offer),
-    );
+    offer_text(&connection);
     chrome
         .wait_for(|message| {
             matches!(message, HostMessage::Clipboard { entries }

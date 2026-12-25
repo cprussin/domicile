@@ -15,7 +15,7 @@ use zbus::message::Header;
 use zbus::object_server::ObjectServer;
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
-use crate::{Remoting, Told};
+use crate::{Remoting, Selection, Told};
 use domicile_eis::{self as eis, Capabilities, Emulated, Emulator};
 use domicile_portal::queue::{ask_in_session, Listed};
 use domicile_portal::restore::Grant;
@@ -87,8 +87,7 @@ impl RemoteDesktop {
                 started: None,
             },
         );
-        let remotes = std::sync::Arc::clone(&self.remoting.remotes);
-        let transfers = std::sync::Arc::clone(&self.remoting.transfers);
+        let remoting = self.remoting.clone();
         let closing = session_handle.clone();
         session::open(
             server,
@@ -96,8 +95,12 @@ impl RemoteDesktop {
             &header,
             &session_handle,
             move || {
-                remotes.0.lock().unwrap().remove(&closing);
-                transfers.lock().unwrap().end(&closing);
+                remoting.remotes.0.lock().unwrap().remove(&closing);
+                remoting.transfers.lock().unwrap().end(&closing);
+                // Before the desktop has a clipboard, no session offers one.
+                if let Some(select) = remoting.selections.get() {
+                    select(Selection::Ended { session: closing });
+                }
             },
         )
         .await?;
