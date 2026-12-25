@@ -86,7 +86,7 @@ export const appMenu = (menu: string): readonly AppMenuEntry[] => {
     return entriesOf(parsed.data);
   } else {
     throw new Error(
-      `the engine listed a menu bar it should have refused: ${parsed.error.message}`,
+      `the engine listed a menu bar it should have refused: ${z.prettifyError(parsed.error)}`,
     );
   }
 };
@@ -113,7 +113,7 @@ export const appPopupMenu = (popup: string): AppPopupMenu => {
     };
   } else {
     throw new Error(
-      `the engine listed a popup menu it should have refused: ${parsed.error.message}`,
+      `the engine listed a popup menu it should have refused: ${z.prettifyError(parsed.error)}`,
     );
   }
 };

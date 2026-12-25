@@ -76,7 +76,9 @@ describe(appPopupMenu, () => {
   it("throws for a popup menu the engine should have refused", () => {
     expect(() =>
       appPopupMenu(JSON.stringify({ menu: [entry({ id: 2 })], x: 1 })),
-    ).toThrow("the engine listed a popup menu it should have refused");
+    ).toThrow(
+      /^the engine listed a popup menu it should have refused: ✖ .*\n {2}→ at y$/,
+    );
   });
 });
 
@@ -165,7 +167,7 @@ describe(appMenu, () => {
 
   it("throws for a menu the engine should have refused", () => {
     expect(() => appMenu(written([{ id: 0 }]))).toThrow(
-      "the engine listed a menu bar it should have refused",
+      "the engine listed a menu bar it should have refused: ✖ ",
     );
   });
 });

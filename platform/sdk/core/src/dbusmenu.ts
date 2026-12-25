@@ -214,7 +214,7 @@ const read = async (
         ? Ok<readonly MenuEntry[], SystemError>(entriesOf(parsed.data[1][2]))
         : Err<readonly MenuEntry[], SystemError>({
             kind: SystemErrorKind.Other,
-            message: `the menu's layout cannot be read: ${parsed.error.message}`,
+            message: `the menu's layout cannot be read: ${z.prettifyError(parsed.error)}`,
           });
     },
   );

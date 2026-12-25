@@ -10,7 +10,7 @@
 //
 // The engine logs a console message as text, where an object is only
 // `[object Object]`, so each object is written out first: an error as its
-// stack, anything else as its JSON.
+// stack and its causes', anything else as its JSON.
 
 /** Logs for one part of a shell. */
 export type Logger = {
@@ -69,10 +69,39 @@ export const logger = (subsystem: string, sink?: LogSink): Logger => {
 /** `said` as the journal can show it: an object as text, the rest as is. */
 const written = (said: unknown): unknown => {
   if (said instanceof Error) {
-    return said.stack ?? String(said);
+    return causesOf(said).map(stackOf).join("\nCaused by: ");
   } else if (typeof said === "object" && said !== null) {
-    return JSON.stringify(said);
+    return jsonOf(said);
   } else {
     return said;
+  }
+};
+
+/** `error`, what caused it, what caused that, and so on, each once. */
+const causesOf = (error: Error): unknown[] => {
+  const causes = new Set<unknown>();
+  let next: unknown = error;
+  while (next !== undefined && !causes.has(next)) {
+    causes.add(next);
+    next = next instanceof Error ? next.cause : undefined;
+  }
+  return [...causes];
+};
+
+const stackOf = (cause: unknown): string =>
+  cause instanceof Error
+    ? (cause.stack ?? String(cause))
+    : String(written(cause));
+
+/** `said` as JSON, or its name if JSON can't hold it, as a loop. */
+const jsonOf = (said: object): string => {
+  try {
+    return JSON.stringify(said, (_key, value: unknown) =>
+      value instanceof Error || typeof value === "bigint"
+        ? String(value)
+        : value,
+    );
+  } catch {
+    return String(said);
   }
 };

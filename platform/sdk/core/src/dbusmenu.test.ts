@@ -354,8 +354,13 @@ describe("watchMenu", () => {
 
       const menu = watchMenu(bus.system, MENU, heard.on);
 
-      expect((await heard.next()).mapErr(({ kind }) => kind)).toStrictEqual(
-        Err(SystemErrorKind.Other),
+      expect(await heard.next()).toStrictEqual(
+        Err({
+          kind: SystemErrorKind.Other,
+          message: expect.stringMatching(
+            /^the menu's layout cannot be read: ✖ /,
+          ),
+        }),
       );
       await bus.send(signal("LayoutUpdated", [8, 0]));
       expect(await heard.next()).toStrictEqual(Ok(parsed("Open", 0)));
