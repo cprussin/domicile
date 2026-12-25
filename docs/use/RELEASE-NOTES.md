@@ -151,6 +151,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Find next goes to the next match, instead of staying on the first.
 - Downloads keep their file names, and sharing an app's window in a call shows its content.
 - Apps reconnect after suspend, and apps that start at login open their window reliably.
+- Signing in works in apps whose sign-in goes through a redirect.
 - An app's open menu shows its new choice when the app switches between options, such as light and dark.
 - Clicking an app's tray icon, such as Element's, shows its window right away instead of after half a second.
 - An app's tray icon comes back after the session bus restarts.
