@@ -5,7 +5,8 @@
 
 use std::io::ErrorKind;
 use std::net::{TcpStream, ToSocketAddrs};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use base64::prelude::{Engine as _, BASE64_STANDARD};
 use serde_json::{json, Value};
@@ -22,8 +23,8 @@ use crate::Failure;
 /// The voice model. An alias would be better, but there is none.
 const MODEL: &str = "gpt-live-1.2";
 
-/// How long connecting, and sending, may take.
-const PATIENCE: Duration = Duration::from_secs(15);
+/// How long connecting, and sending, may take, and then the call starting.
+pub const PATIENCE: Duration = Duration::from_secs(15);
 
 /// How long [`Live::hears`] waits for something. Short, as the user's voice
 /// waits for it too.
@@ -107,6 +108,21 @@ impl Live {
             },
         }))?;
         Ok(live)
+    }
+
+    /// Waits until the other end is there, for `patience` at most. Answers
+    /// whether it is, rather than the user having `hung_up`.
+    pub fn starts(&mut self, hung_up: &AtomicBool, patience: Duration) -> Result<bool, Failure> {
+        let called = Instant::now();
+        while !hung_up.load(Ordering::Relaxed) {
+            if self.hears()? == Some(Said::Started) {
+                return Ok(true);
+            }
+            if called.elapsed() > patience {
+                return Err(unreachable("the call did not start"));
+            }
+        }
+        Ok(false)
     }
 
     /// The next thing it says, or `None` when it says nothing for now.
@@ -250,5 +266,30 @@ fn refused(status: u16, body: Option<&[u8]>) -> Failure {
         (401, _) => Failure::Key(format!("{} refused your API key", Provider::Openai.name())),
         (_, Some(why)) => Failure::Refused(format!("OpenAI: {why}")),
         (status, None) => Failure::Refused(format!("OpenAI answered {status}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::TcpListener;
+    use std::thread;
+
+    use super::*;
+
+    #[test]
+    fn a_call_that_never_starts_is_given_up_on() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+        let url = format!("ws://{}/", listener.local_addr().expect("an address"));
+        let picks_up = thread::spawn(move || {
+            let (client, _) = listener.accept().expect("a call");
+            tungstenite::accept(client).expect("a WebSocket")
+        });
+        let mut live = Live::call(&url, "sk-1", &[]).expect("it picks up");
+        let _says_nothing = picks_up.join().expect("it picks up");
+        let started = live.starts(&AtomicBool::new(false), Duration::from_millis(50));
+        assert!(matches!(started, Err(Failure::Unreachable(_))));
+        // The user can hang up before that.
+        let started = live.starts(&AtomicBool::new(true), Duration::from_secs(60));
+        assert_eq!(started, Ok(false));
     }
 }

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use crate::call::{Handed, Words};
 use crate::desk::Works;
 use crate::keyring::Keyring;
-use crate::live::{Live, Note, Said};
+use crate::live::{Live, Note, Said, PATIENCE};
 use crate::provider::Provider;
 use crate::state::{Called, Entry, Phase, State};
 use crate::talk::Talk;
@@ -89,15 +89,12 @@ impl<K: Keyring + 'static, W: Works + 'static> Talk<K, W> {
         let key = self.accounts.key(Provider::Openai)?;
         let before = said_before(&self.state());
         let mut live = Live::call(&self.accounts.endpoints().live, &key, &before)?;
-        while !hung_up.load(Ordering::Relaxed) {
-            if live.hears()? == Some(Said::Started) {
-                let done = self.talked(&mut live, hung_up);
-                live.ends();
-                return done;
-            }
-        }
+        let done = match live.starts(hung_up, PATIENCE)? {
+            true => self.talked(&mut live, hung_up),
+            false => Ok(()),
+        };
         live.ends();
-        Ok(())
+        done
     }
 
     fn talked(self: &Arc<Self>, live: &mut Live, hung_up: &AtomicBool) -> Result<(), Failure> {
