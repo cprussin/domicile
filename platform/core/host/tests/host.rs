@@ -294,6 +294,22 @@ fn a_browser_window_lists_the_views_it_holds() {
 }
 
 #[test]
+fn an_electron_apps_window_is_found_by_its_desktop_id() {
+    let mut host = Host::new();
+    host.windows.browser_windows(vec![BrowserWindow {
+        id: "5".into(),
+        title: "Claude".into(),
+        app_id: "claude-desktop".into(),
+        url: "app://claude/".into(),
+        private: false,
+        views: Vec::new(),
+    }]);
+
+    assert!(host.windows.has_a_browser_window("claude-desktop"));
+    assert!(!host.windows.has_a_browser_window("slack"));
+}
+
+#[test]
 fn a_browser_window_is_found_by_the_id_list_windows_gives_it() {
     // An agent names a window by the id list_windows gave it; the browser
     // knows the window by its own.
