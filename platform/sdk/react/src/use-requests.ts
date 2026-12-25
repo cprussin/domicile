@@ -1,7 +1,7 @@
 import type { Result } from "@cprussin/option-result";
 import { logger } from "@domicile-desktop/sdk/logger";
 import type { SystemError } from "@domicile-desktop/sdk/system";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 const log = logger("sdk");
 
@@ -20,6 +20,8 @@ export const useRequests = () => {
     failed: new Map(),
     pending: new Set(),
   });
+  /** The last request of each key. An earlier one's outcome is out of date. */
+  const last = useRef(new Map<string, Promise<unknown>>());
   const run = useCallback(
     <T extends NonNullable<unknown>>(
       key: string,
@@ -29,18 +31,24 @@ export const useRequests = () => {
         failed: without(was.failed, key),
         pending: new Set([...was.pending, key]),
       }));
-      request().then(
+      const sent = request();
+      last.current.set(key, sent);
+      sent.then(
         (result) => {
-          setState((was) => ({
-            failed: result.match({
-              Err: (error) => new Map([...was.failed, [key, error]]),
-              Ok: () => was.failed,
-            }),
-            pending: settled(was.pending, key),
-          }));
+          if (last.current.get(key) === sent) {
+            setState((was) => ({
+              failed: result.match({
+                Err: (error) => new Map([...was.failed, [key, error]]),
+                Ok: () => was.failed,
+              }),
+              pending: settled(was.pending, key),
+            }));
+          }
         },
         (error: unknown) => {
-          setState((was) => ({ ...was, pending: settled(was.pending, key) }));
+          if (last.current.get(key) === sent) {
+            setState((was) => ({ ...was, pending: settled(was.pending, key) }));
+          }
           log.error(`Failed to send ${key}`, error);
         },
       );

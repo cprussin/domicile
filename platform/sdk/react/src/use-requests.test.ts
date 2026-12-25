@@ -55,6 +55,33 @@ describe("useRequests", () => {
     expect(result.current.failed("connect")).toBeUndefined();
   });
 
+  // Such as a switch flipped twice before the first flip is answered.
+  it("follows the last of two requests with one key", async () => {
+    const { result } = renderHook(() => useRequests());
+    const first = held();
+    const second = held();
+
+    act(() => {
+      result.current.run("power", () => first.promise);
+      result.current.run("power", () => second.promise);
+    });
+    await act(async () => {
+      first.resolve(Err(REFUSED));
+      await first.promise;
+    });
+
+    expect(result.current.pending("power")).toBe(true);
+    expect(result.current.failed("power")).toBeUndefined();
+
+    await act(async () => {
+      second.resolve(Ok("done"));
+      await second.promise;
+    });
+
+    expect(result.current.pending("power")).toBe(false);
+    expect(result.current.failed("power")).toBeUndefined();
+  });
+
   it("logs a request that throws", async () => {
     const logged = new Promise<unknown[]>((resolve) => {
       spyOnConsoleError().mockImplementationOnce((...args) => {
