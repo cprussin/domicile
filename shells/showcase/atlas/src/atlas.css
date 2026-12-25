@@ -1,4 +1,6 @@
-:root {
+/* Both, so the font holds on a page that gives its own body one. */
+:root,
+body {
   font:
     500 15px / 1.35 "National Park",
     sans-serif;

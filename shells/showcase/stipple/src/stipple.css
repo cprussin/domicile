@@ -1,4 +1,6 @@
-:root {
+/* Both, so the font holds on a page that gives its own body one. */
+:root,
+body {
   color: #000;
   font:
     400 20px / 20px "Jersey 10",
@@ -310,7 +312,8 @@ body {
   border: var(--edge);
   border-radius: 6px;
   height: 24px;
-  padding: 0 10px;
+  /* The font leaves a pixel after each word's last letter. */
+  padding: 0 9px 0 10px;
 }
 
 .desk button:disabled {
