@@ -208,6 +208,8 @@ const LISTS: readonly WebViewNames[] = [
         "The site would save the file named `subject`, which Safe Browsing calls dangerous; `details` holds its full path. Accept saves anyway; dismiss does not.",
       "file-edit":
         "Let the site edit (save changes to) the file or folder named `subject`; `details` holds its full path. Accept allows.",
+      "file-insecure":
+        "The site's download named `subject` came unencrypted, or from a page that did; `details` holds its full path. Accept saves it; dismiss deletes it.",
       "file-restricted":
         "The site picked a folder that holds system files, which it may not open. Accept picks another; dismiss gives up.",
       "file-view":

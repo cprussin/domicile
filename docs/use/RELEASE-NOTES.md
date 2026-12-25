@@ -208,6 +208,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Sites that notify often, such as Google Messages, keep their permission to show notifications.
 - Agents can press a page's buttons and checkboxes with Space.
 - A page that downloads several files at once asks where to save each, one after the other. Only the last was saved before.
+- Downloads from `http://` sites, such as your router's, finish. Domicile asks before it saves one, since someone could have changed it on the way.
 - Allowing a site to edit a folder or file you open works: it used to be refused half of what you allowed.
 
 #### Windows

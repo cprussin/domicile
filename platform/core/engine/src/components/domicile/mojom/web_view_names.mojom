@@ -240,6 +240,9 @@ enum WebViewPromptKind {
   // dangerous; `details` holds its full path. Accept saves anyway; dismiss does
   // not.
   kFileDangerous,
+  // The site's download named `subject` came unencrypted, or from a page that
+  // did; `details` holds its full path. Accept saves it; dismiss deletes it.
+  kFileInsecure,
   // The site asks for a certificate to sign in with. `details` are the
   // certificates, each "name\nissuer"; `choice` is the one picked. Dismiss
   // continues without one.
