@@ -84,14 +84,18 @@ export const arranger = ({ clock, folders, service }: Options): Arranger => {
   const undoMove =
     (moved: readonly Move[], replaced: readonly Move[]) => async () => {
       const failed: Failure[] = [];
-      for (const [folder, items] of byFolder(moved)) {
-        // One that kept both had a new name, which its folder can hold too.
-        const renamed = items.some(
-          ({ from, to }) => nameOf(from) !== nameOf(to),
-        );
+      // The rest first, as one of them can have had another's new name.
+      const batches = [
+        ...batchesOf(
+          moved.filter((item) => !isRenamed(item)),
+          "refuse",
+        ),
+        ...batchesOf(moved.filter(isRenamed), "keep_both"),
+      ];
+      for (const { clash, folder, items } of batches) {
         const back = await service.transfer(
           {
-            clash: { type: renamed ? "keep_both" : "refuse" },
+            clash: { type: clash },
             into: folder,
             paths: items.map(({ to }) => to),
             type: "move",
@@ -263,11 +267,14 @@ const outOfTheWay = (renames: readonly Rename[]): readonly Rename[] => {
   return inOrder;
 };
 
-/** `moved` by the folder each item was in. */
-const byFolder = (
-  moved: readonly Move[],
-): ReadonlyMap<string, readonly Move[]> =>
-  Map.groupBy(moved, ({ from }) => parentOf(from) ?? "/");
+/** Whether `move` gave its item a new name, as one that kept both has. */
+const isRenamed = ({ from, to }: Move): boolean => nameOf(from) !== nameOf(to);
+
+/** `moved` by the folder each item was in, to move back there. */
+const batchesOf = (moved: readonly Move[], clash: "keep_both" | "refuse") =>
+  [...Map.groupBy(moved, ({ from }) => parentOf(from) ?? "/")].map(
+    ([folder, items]) => ({ clash, folder, items }),
+  );
 
 const create = async (
   folders: Pick<Folders, "create">,

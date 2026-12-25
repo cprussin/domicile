@@ -64,8 +64,13 @@ const arranging = (
           ? Promise.reject(new Error("no room"))
           : Promise.resolve(`${folder}/${name}`);
       },
-      transfer: ({ into: folder, paths, type }: Transfer) => {
-        asked.push([type, folder, ...paths]);
+      transfer: ({ clash, into: folder, paths, type }: Transfer) => {
+        asked.push([
+          type,
+          ...(clash.type === "refuse" ? [] : [clash.type]),
+          folder,
+          ...paths,
+        ]);
         const first = !started;
         started = true;
         return {
@@ -161,9 +166,27 @@ describe(arranger, () => {
     const { undo } = await arrange.transfer(move(["/f/a"]), () => undefined)
       .done;
     expect(await undone(undo)).toEqual([
-      ["move", "/f", "/g/a (2)"],
+      ["move", "keep_both", "/f", "/g/a (2)"],
       ["rename", "/f/a (2)", "a"],
       ["put back", "/trash/b"],
+    ]);
+  });
+
+  it("gives one that kept its name no other", async () => {
+    const { arrange, undone } = arranging([], {
+      moved: [
+        { from: "/f/a", to: "/g/a (2)" },
+        { from: "/f/b", to: "/g/b" },
+      ],
+    });
+    const { undo } = await arrange.transfer(
+      move(["/f/a", "/f/b"]),
+      () => undefined,
+    ).done;
+    expect(await undone(undo)).toEqual([
+      ["move", "/f", "/g/b"],
+      ["move", "keep_both", "/f", "/g/a (2)"],
+      ["rename", "/f/a (2)", "a"],
     ]);
   });
 
