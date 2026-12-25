@@ -140,6 +140,15 @@ impl<H: PartialEq> Ramps<H> {
         Ok(size)
     }
 
+    /// How many entries a ramp from `holder` has, or `None` for a holder that
+    /// holds no display.
+    pub fn entries(&self, holder: &H) -> Option<usize> {
+        self.held
+            .iter()
+            .find(|(_, held)| held.holder == *holder)
+            .map(|(display, _)| 3 * self.sizes[display] as usize)
+    }
+
     /// Sets the ramp of the display `holder` holds. Returns the display, or
     /// `None` for a holder that holds none: one that was refused or let go.
     pub fn set(&mut self, holder: &H, ramp: Vec<u16>) -> Result<Option<i64>, WrongLength> {
@@ -332,6 +341,14 @@ mod tests {
         ramps.hold(Some(7), 1).unwrap();
 
         assert_eq!(ramps.ramp(7, None), Some(ramp_of(WARM, 2)));
+    }
+
+    #[test]
+    fn only_a_client_holding_a_monitor_has_a_ramp_to_give() {
+        let mut ramps = with_sizes(&[(7, 2)]);
+        ramps.hold(Some(7), 1).unwrap();
+
+        assert_eq!((ramps.entries(&1), ramps.entries(&2)), (Some(6), None));
     }
 
     #[test]
