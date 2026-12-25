@@ -309,6 +309,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Opening a file the launcher can't read, such as a mistyped path, says so instead of doing nothing.
 - Choosing a file from a folder of thousands no longer freezes the desktop.
 - The launcher finds files you just saved, and previews sites signed in to the row's profile.
+- The volume and brightness keys, your layout switch shortcut and Meta+Shift+Enter to lock work while the launcher is open.
 - Bar panels stay on their own screen and resize smoothly.
 - The launcher's preview of a folder with more than 200 files counts them all.
 - After you press something in the top bar, typing goes to your window again without clicking it first.

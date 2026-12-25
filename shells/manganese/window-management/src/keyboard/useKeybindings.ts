@@ -238,34 +238,41 @@ const HEARD_WHILE_LOCKED: ReadonlySet<WindowActionKind> = new Set([
  * Whether an action runs while the launcher is open.
  *
  * The launcher is modal, so keys must not act on windows behind it. Its own
- * toggle runs, and so does a screenshot, which acts on no window and is how
- * the launcher is shot. So does the dictation chord's release, so the
- * microphone turns off.
+ * toggle runs, and so do the {@link HEARD_ANYWHERE} ones.
  */
 const heardOverLauncher = (action: WindowAction): boolean =>
   action.kind === WindowActionKind.LauncherToggled ||
-  action.kind === WindowActionKind.ScreenshotTaken ||
-  action.kind === WindowActionKind.DictationStopped;
+  HEARD_ANYWHERE.has(action.kind);
+
+/**
+ * The actions a key runs over the launcher and the overview alike, as they act
+ * on no window: locking, the hardware keys, a screenshot, which is how either
+ * is shot, a layout switch, as for a name typed in the launcher, and the
+ * dictation chord's release, so the microphone turns off.
+ */
+const HEARD_ANYWHERE: ReadonlySet<WindowActionKind> = new Set([
+  WindowActionKind.DeskLocked,
+  WindowActionKind.DictationStopped,
+  WindowActionKind.KeymapSelected,
+  WindowActionKind.MediaKeyPressed,
+  WindowActionKind.ScreenshotTaken,
+]);
 
 /**
  * The actions a key runs while the overview is open: its own, which steer it
  * (see `steeredInOverview`), close it or swap it for the launcher or the
- * clipboard, the dictation chord's release, and the keys a keyboard's hardware
- * labels, which act on no window. The overview is for picking a workspace, so
- * keys that open or work windows behind it wait.
+ * clipboard, and the {@link HEARD_ANYWHERE} ones. The overview is for picking a
+ * workspace, so keys that open or work windows behind it wait.
  */
 const HEARD_OVER_OVERVIEW: ReadonlySet<WindowActionKind> = new Set([
+  ...HEARD_ANYWHERE,
   WindowActionKind.ClipboardToggled,
-  WindowActionKind.DeskLocked,
-  WindowActionKind.DictationStopped,
   WindowActionKind.FocusStepped,
   WindowActionKind.LauncherToggled,
   WindowActionKind.LayerLowered,
   WindowActionKind.LayerRaised,
-  WindowActionKind.MediaKeyPressed,
   WindowActionKind.OverviewDismissed,
   WindowActionKind.OverviewShown,
   WindowActionKind.OverviewToggled,
-  WindowActionKind.ScreenshotTaken,
   WindowActionKind.WindowStepped,
 ]);
