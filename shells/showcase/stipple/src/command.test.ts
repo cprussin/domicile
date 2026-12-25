@@ -10,6 +10,12 @@ describe("commandOf", () => {
     expect(commandOf(["web", "nixos.org"])).toEqual(
       Ok({ kind: CommandKind.Web, typed: "nixos.org" }),
     );
+    expect(commandOf(["web", "open", "source"])).toEqual(
+      Ok({ kind: CommandKind.Web, typed: "open source" }),
+    );
+    expect(commandOf(["web"])).toEqual(
+      Ok({ kind: CommandKind.Web, typed: undefined }),
+    );
     expect(commandOf(["look", "grays"])).toEqual(
       Ok({ kind: CommandKind.Look, shades: "grays" }),
     );
