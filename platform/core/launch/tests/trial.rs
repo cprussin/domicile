@@ -257,6 +257,25 @@ fn a_shell_is_kept_or_its_crash_goes_back_but_never_both() {
 }
 
 #[test]
+fn a_trial_stays_on_when_the_shell_before_it_does_not_load_after_a_crash() {
+    let desk = Desk::new();
+    desk.try_shell(HARBOR);
+    let failed = desk
+        .trials
+        .back_after_a_crash(&|_| Err("no answer".to_string()));
+    assert_eq!(failed, Err("no answer".to_string()));
+    assert_eq!(
+        desk.state(),
+        trial(TrialState::Trying, "Harbor", Some("Mine"))
+    );
+    let back = || desk.trials.back_after_a_crash(&|page| desk.load(page));
+    assert_eq!(back(), Ok(true));
+    assert_eq!(desk.served(), "mine");
+    assert_eq!(desk.state().state, TrialState::Configured);
+    assert_eq!(back(), Ok(false));
+}
+
+#[test]
 fn an_edit_to_the_config_is_what_a_trial_goes_back_to() {
     let desk = Desk::new();
     desk.try_shell(HARBOR);

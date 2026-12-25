@@ -50,7 +50,7 @@ echo "{\"shell\": \"$WORK/mine/shell.js\"}" >"$WORK/config/domicile/domicile.jso
 
 # Stub engine: keeps the root of the shell it serves in $WORK/serving, and
 # answers `show_trial_card` once $WORK/picked says what the user picked, or
-# `hide_trial_card` comes.
+# `hide_trial_card` comes. It refuses one shell once $WORK/refuses is there.
 cat >"$WORK/engine/chrome" <<ENGINE
 #!/usr/bin/env python3
 import json, os, socket, sys, threading, time
@@ -83,7 +83,10 @@ def card(revision, changes):
 def answer(connection):
     global newest
     asked = json.loads(connection.makefile("rb").readline())
-    if asked["type"] == "load_shell":
+    if asked["type"] == "load_shell" and os.path.exists("$WORK/refuses"):
+        os.rename("$WORK/refuses", "$WORK/refused-one")
+        reply = {"type": "refused", "why": "it is busy"}
+    elif asked["type"] == "load_shell":
         serve(asked["root"])
         reply = {"type": "loaded"}
     elif asked["type"] == "show_trial_card":
@@ -237,6 +240,21 @@ pkill -KILL -f "$WORK/domicile-compositor"
 until_true "the engine serves the first shell" serves mine
 until_true "the card is gone" no_card
 echo "PASS"
+
+echo "== the trial goes on when the shell before it does not load then =="
+stop
+start
+ask try-shell "$WORK/harbor/shell.js" >/dev/null
+until_true "the card is up" test -e "$WORK/card"
+touch "$WORK/refuses"
+pkill -KILL -f "$WORK/domicile-compositor"
+until_true "the engine refuses the first shell" test -e "$WORK/refused-one"
+until_true "the desktop says that it did not change" grep -q "it is busy" "$LOG"
+until_true "the card is up" test -e "$WORK/card"
+SAID="$(ask leave-shell 2>&1)" || { echo "FAIL: $SAID"; sed 's/^/    /' "$LOG"; exit 1; }
+until_true "the engine serves the first shell" serves mine
+until_true "the card is gone" no_card
+echo "PASS: $SAID"
 
 echo "== logging out during a trial goes back =="
 stop

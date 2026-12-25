@@ -198,8 +198,30 @@ impl Trials {
         load(page)
     }
 
-    /// Ends the trial after the engine or the compositor died, and gives the
-    /// shell to start again on: the tried one may be why.
+    /// Serves the shell before the trial after the compositor died, as the
+    /// tried one may be why. Answers whether one was on. It stays on when that
+    /// shell does not load, so the user can still go back.
+    pub fn back_after_a_crash(&self, load: Load) -> Result<bool, String> {
+        // With none on, a change under way may wait for this compositor.
+        if !self.on() {
+            return Ok(false);
+        }
+        let _changing = self.change();
+        let before = self
+            .now()
+            .trying
+            .as_ref()
+            .map(|trying| trying.before.clone());
+        let Some(before) = before else {
+            return Ok(false);
+        };
+        load(&before)?;
+        self.now().trying = None;
+        Ok(true)
+    }
+
+    /// Ends the trial after the engine died, and gives the shell to start
+    /// again on: the tried one may be why.
     pub fn crashed(&self) -> Option<Shell> {
         self.now().trying.take().map(|trying| trying.before)
     }

@@ -3090,7 +3090,7 @@ struct Desktop<'a> {
     /// The graphical session registration, renewed by each desktop.
     said: &'a SaidSession,
     /// The shell the engine serves, which a new engine starts on.
-    switching: &'a Switching,
+    switching: &'a Arc<Switching>,
     /// The log levels set this run, which a new engine or compositor starts
     /// at.
     levels: &'a Mutex<LogLevels>,
@@ -3280,12 +3280,7 @@ fn one_part(
             Started::Compositor => clear_the_last_compositor(desktop.places)
                 .map_err(|leftover| Down::Failed(leftover.to_string()))
                 .and_then(|()| start_a_compositor(desktop, running, heard))
-                .and_then(|()| {
-                    desktop
-                        .switching
-                        .back_after_a_compositor_crash()
-                        .map_err(Down::Failed)
-                }),
+                .map(|()| desktop.switching.back_after_a_compositor_crash()),
             Started::Desktop => unreachable!("`restarts` names a part, never the desktop"),
         };
         match replaced {
@@ -4301,14 +4296,20 @@ impl Switching {
     }
 
     /// Ends a trial after the compositor started again, on the shell before
-    /// it.
-    fn back_after_a_compositor_crash(&self) -> Result<(), String> {
-        let Some(before) = self.trials.crashed() else {
-            return Ok(());
-        };
-        self.load_when_up(&before)?;
-        self.take_the_card_down();
-        Ok(())
+    /// it. When that does not load, the trial and its card stay.
+    fn back_after_a_compositor_crash(self: &Arc<Self>) {
+        match self
+            .trials
+            .back_after_a_crash(&|page| self.load_when_up(page))
+        {
+            Ok(true) => self.take_the_card_down(),
+            Ok(false) => {}
+            Err(why) => {
+                launcher_log::error(&why);
+                say_on_the_desk("Your desktop did not change", &why);
+                self.show_the_card();
+            }
+        }
     }
 
     /// The card as it should be now, or `None` with no trial on.
