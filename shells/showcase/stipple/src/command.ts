@@ -148,7 +148,7 @@ export const commandOf = (
     }
     default: {
       if (name === "web") {
-        return Ok(Command.Web(argument));
+        return Ok(Command.Web(words.slice(1).join(" ") || undefined));
       } else if (name === "look" && shades !== undefined) {
         return Ok(Command.Look(shades));
       } else {
