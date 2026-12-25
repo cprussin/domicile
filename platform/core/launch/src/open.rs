@@ -181,7 +181,13 @@ fn files_page(target: &str, path: &Path) -> Result<String, OpenError> {
     let named = named
         .to_str()
         .ok_or_else(|| unreadable(target, &std::io::ErrorKind::InvalidFilename.into()))?;
-    Ok(percent_encoded(named, PATH))
+    // Files knows a folder by its path without the slash a shell completes it
+    // with.
+    let folder = match named.trim_end_matches('/') {
+        "" => "/",
+        folder => folder,
+    };
+    Ok(percent_encoded(folder, PATH))
 }
 
 fn unreadable(target: &str, why: &std::io::Error) -> OpenError {

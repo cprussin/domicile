@@ -144,7 +144,7 @@ fn showing_in_a_folder_picks_the_item_in_files() {
             Path::new("/"),
             &places
         ),
-        page("dir/")
+        page("dir")
     );
     assert!(folders_open_in_files(&places));
 }
@@ -528,6 +528,8 @@ mod as_an_app {
         );
         assert_eq!(app_opening("./b", here), files(&folder("b")));
         assert_eq!(app_opening("b/../b", here), files(&folder("b")));
+        // As a shell completes its name.
+        assert_eq!(app_opening("b/", here), files(&folder("b")));
         assert_eq!(app_opening("/", here), files("/"));
     }
 
