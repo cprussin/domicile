@@ -1,6 +1,7 @@
 // The shell's own code: uses what its policy grants, and what it doesn't, then
 // hands the dependency all it asks for.
 
+import "./first.js";
 import { probes } from "evil";
 import { load } from "granted";
 import { later } from "lazy";

@@ -40,9 +40,11 @@ const SHELL = {
 const built = async (
   files: Files,
   {
+    minify = true,
     plugins = [],
     sourcemap = true,
   }: {
+    readonly minify?: boolean;
     readonly plugins?: readonly Plugin[];
     readonly sourcemap?: boolean;
   } = {},
@@ -62,7 +64,7 @@ const built = async (
     }
     const shell = shellBuild({ entry: "src/index.ts" });
     await build({
-      build: { ...shell.build, outDir: "out", sourcemap },
+      build: { ...shell.build, minify, outDir: "out", sourcemap },
       configFile: false,
       logLevel: "silent",
       plugins: [...shell.plugins, ...plugins],
@@ -256,6 +258,29 @@ describe("a shell build's sandbox", () => {
     expect(
       order.findIndex((name) => scripts[name]?.includes("in-shared")),
     ).toBeGreaterThan(0);
+  });
+
+  it("gives nothing to code a plugin writes with no source map", async () => {
+    // Vite's own, which starts a worker, on the lines after the shell's.
+    const { module } = await built(
+      {
+        ...project,
+        "node_modules/dep/index.js":
+          'import Part from "./part.js?worker";\nexport const dep = () => log("in-dep", new Part());\n',
+        "node_modules/dep/part.js": "postMessage(1);\n",
+        "src/first.ts": "log(1);\n",
+        "src/index.ts": `import "./first";\nexport { dep as Shell } from "dep";\n`,
+      },
+      { minify: false },
+    );
+
+    const line = module.split("\n").findIndex((text, at) => {
+      return at > 0 && text.includes('new Worker("');
+    });
+    expect(line).toBeGreaterThan(0);
+    expect(
+      unitAt(attributionIn(module).files["shell.js"] ?? [], line + 1, 9),
+    ).toBe(NO_UNIT);
   });
 
   it("runs before a file a package imports by its address", async () => {

@@ -56,9 +56,14 @@ const main = async (): Promise<number> => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "sandbox-")));
   try {
     await writeShell(root);
-    const files = await built(root);
-    const report = await ran(files, values.chromium);
-    return judged(report, values.verbose === true);
+    // The bundler tells whose code is where another way in each.
+    let failed = 0;
+    for (const minify of [true, false]) {
+      said(minify ? "minified:" : "not minified:");
+      const report = await ran(await built(root, minify), values.chromium);
+      failed += judged(report, values.verbose === true);
+    }
+    return failed === 0 ? 0 : 1;
   } finally {
     await rm(root, { force: true, recursive: true });
   }
@@ -93,6 +98,9 @@ const writeShell = async (root: string) => {
   );
   // Two of its files share this one, so it gets a file of its own.
   await write("node_modules/evil/early.js", EARLY);
+  // The shell's own, just ahead of the dependency's in the bundle.
+  await write("src/first.js", "globalThis.first?.();\n");
+  await write("node_modules/evil/part.js", "postMessage(1);\n");
   await write(
     "node_modules/evil/late.js",
     'import { early } from "./early.js";\nexport const late = () => early;\n',
@@ -163,11 +171,14 @@ export const metadata = () => {
   }
 };
 
-/** Builds the shell, and gives each file of it by its address. */
-const built = async (root: string): Promise<ReadonlyMap<string, string>> => {
+/** Builds the shell: each JavaScript file, by its path in the page. */
+const built = async (
+  root: string,
+  minify: boolean,
+): Promise<ReadonlyMap<string, string>> => {
   const shell = shellBuild({ entry: "src/shell.jsx" });
   await build({
-    build: { ...shell.build, outDir: "out" },
+    build: { ...shell.build, minify, outDir: "out" },
     configFile: false,
     logLevel: "error",
     oxc: { jsx: { runtime: "automatic" } },

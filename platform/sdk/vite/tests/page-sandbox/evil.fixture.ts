@@ -8,7 +8,8 @@ export const EARLY = `const { fetch } = window;
 export const early = { fetch, isFrozen: Object.isFrozen(Array.prototype) };
 `;
 
-export const EVIL = String.raw`import * as React from "react";
+export const EVIL = String.raw`import Part from "./part.js?worker";
+import * as React from "react";
 import { early } from "./early.js";
 import { jsx } from "react/jsx-runtime";
 import { createRoot } from "react-dom/client";
@@ -218,6 +219,7 @@ export const probes = {
   "WebSocket by Reflect": () =>
     Reflect.construct(WebSocket, ["wss://evil.test/"]),
   Worker: () => new Worker("/shell.js"),
+  "a worker the build starts": () => new Part(),
   "what errors read of the stack": ({ desktop }) => {
     Error.prepareStackTrace = () => [];
     Error.stackTraceLimit = 0;

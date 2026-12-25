@@ -10,7 +10,8 @@ const VALUES = new Map([...DIGITS].map((digit, value) => [digit, value]));
 /**
  * The stretches of a file whose map has `mappings`: a new one wherever the
  * unit of the source changes. `units` is each source's unit, by its index.
- * Text before the first mapping is no unit's.
+ * Text before the first mapping of its line is no unit's: a mapping ends with
+ * its line, and what a plugin wrote without a map has none.
  */
 export const stretchesOf = (
   mappings: string,
@@ -19,19 +20,33 @@ export const stretchesOf = (
   const stretches: number[] = [];
   let source = 0;
   let unit = NO_UNIT;
+  const start = (line: number, column: number, next: number) => {
+    if (next !== unit) {
+      stretches.push(line + 1, column + 1, next);
+      unit = next;
+    }
+  };
   for (const [line, segments] of mappings.split(";").entries()) {
     let column = 0;
-    for (const segment of segments === "" ? [] : segments.split(",")) {
+    for (const [at, segment] of (segments === ""
+      ? []
+      : segments.split(",")
+    ).entries()) {
       const [columnStep = 0, sourceStep] = fieldsOf(segment);
       column += columnStep;
       source += sourceStep ?? 0;
-      // One field: text that came from no source.
-      const next =
-        sourceStep === undefined ? NO_UNIT : (units[source] ?? NO_UNIT);
-      if (next !== unit) {
-        stretches.push(line + 1, column + 1, next);
-        unit = next;
+      if (at === 0 && column > 0) {
+        start(line, 0, NO_UNIT);
       }
+      // One field: text that came from no source.
+      start(
+        line,
+        column,
+        sourceStep === undefined ? NO_UNIT : (units[source] ?? NO_UNIT),
+      );
+    }
+    if (segments === "") {
+      start(line, 0, NO_UNIT);
     }
   }
   return stretches;

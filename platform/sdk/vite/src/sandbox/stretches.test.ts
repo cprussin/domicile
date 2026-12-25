@@ -7,7 +7,32 @@ describe(stretchesOf, () => {
   it("starts a stretch wherever the unit changes, counting from 1", () => {
     // Sources 0, 0, 1 at columns 0, 4, 8, then source 0 at the next line's 2.
     expect(stretchesOf("AAAA,IAAA,ICAA;EDAA", [7, 9])).toEqual([
-      1, 1, 7, 1, 9, 9, 2, 3, 7,
+      1,
+      1,
+      7,
+      1,
+      9,
+      9,
+      2,
+      1,
+      NO_UNIT,
+      2,
+      3,
+      7,
+    ]);
+  });
+
+  it("gives a line no mapping is on to no unit", () => {
+    expect(stretchesOf("AAAA;;AAAA", [7])).toEqual([
+      1,
+      1,
+      7,
+      2,
+      1,
+      NO_UNIT,
+      3,
+      1,
+      7,
     ]);
   });
 
