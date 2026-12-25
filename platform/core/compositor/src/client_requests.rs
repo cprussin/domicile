@@ -547,7 +547,7 @@ impl DomicileCompositor {
             self.page_drag_leaves();
             // The capture takes their releases.
             self.release_pressed_keys();
-            self.release_held_buttons();
+            self.release_held_buttons_dropping_nothing();
             return;
         }
         match event {
