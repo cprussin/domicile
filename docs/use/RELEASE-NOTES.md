@@ -319,6 +319,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A night light you switched on by hand goes off at sunrise once you set a schedule, instead of staying on for good.
 - A display profile you add in Settings works with two monitors of the same model that report no serial number.
 - Changing Layout on the Keyboard page in Settings works with a variant set, instead of leaving you on the old layout.
+- After you rename a monitor profile or a keymap in Settings, Tab goes to the next field and your next click counts.
 - Removing a site in Settings, under Site permissions, also removes what you allowed it while the page was open.
 - The code editor in Settings keeps what you type while it saves and while you visit other pages, and still warns that the file changed elsewhere after you switch tabs.
 - The cast panel lists your TVs again after the Miracast service restarts.

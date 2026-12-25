@@ -76,7 +76,7 @@ export const DisplaysPage = ({
         <ProfileCard
           editor={editor}
           index={index}
-          key={`${index}-${profile.name}`}
+          key={index}
           monitors={monitors ?? []}
           profile={profile}
           profiles={output.profiles.length}

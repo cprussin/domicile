@@ -1084,6 +1084,22 @@ describe(App, () => {
         });
       });
 
+      it("goes on to the next field after a keymap's new name", async () => {
+        const { host, user } = await renderApp("Keyboard", { config: TWO });
+        const name = screen.getByRole("textbox", { name: "us name" });
+        await user.clear(name);
+        await user.type(name, "qwerty");
+        await user.tab();
+        await waitFor(() => {
+          expect(written(host.writes).input.keyboard.keymaps[1]).toEqual({
+            name: "qwerty",
+          });
+        });
+        expect(
+          screen.getByRole("textbox", { name: "qwerty layout" }),
+        ).toHaveFocus();
+      });
+
       it("refuses a keymap name the keyboard already has", async () => {
         const { host, user } = await renderApp("Keyboard", { config: TWO });
         await user.type(
@@ -1959,6 +1975,24 @@ describe(App, () => {
           },
         ]);
       });
+    });
+
+    it("goes on to the next control after a profile's new name", async () => {
+      const { host, user } = await renderApp("Displays", {
+        config: {
+          output: {
+            profiles: [{ displays: [{ display: "drm-1" }], name: "desk" }],
+          },
+        },
+      });
+      const name = screen.getByRole("textbox", { name: "Profile 1 name" });
+      await user.clear(name);
+      await user.type(name, "home");
+      await user.tab();
+      await waitFor(() => {
+        expect(written(host.writes).output.profiles[0].name).toBe("home");
+      });
+      expect(screen.getByRole("switch", { name: "drm-1" })).toHaveFocus();
     });
 
     describe("a profile's arrangement", () => {

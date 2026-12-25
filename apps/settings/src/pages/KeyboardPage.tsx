@@ -119,7 +119,7 @@ export const KeyboardPage = ({
           <KeymapCard
             editor={editor}
             index={index}
-            key={`${index}-${keymap.name}`}
+            key={index}
             keymap={keymap}
           />
         ))
