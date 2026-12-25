@@ -1,8 +1,9 @@
+import { SearchField } from "@domicile-desktop/sdk-component-library/SearchField";
+
 import { flex, hstack } from "../styled-system/patterns";
 import { PageIcon } from "./PageIcon";
 import type { PageId } from "./pages";
 import { PAGES, SIDEBAR } from "./pages";
-import { SearchField } from "./SearchField";
 
 type Props = {
   /** The page shown, or `undefined` while a search is. */
@@ -15,7 +16,12 @@ type Props = {
 /** The search field over the list of pages. */
 export const Sidebar = ({ onPage, onQuery, page, query }: Props) => (
   <nav aria-label="Settings" className={sidebarStyles}>
-    <SearchField onQuery={onQuery} query={query} />
+    <SearchField
+      hotkey
+      label="Search settings"
+      onSearch={onQuery}
+      search={query}
+    />
     {SIDEBAR.map((pages) => (
       <ul className={listStyles} key={pages.join(" ")}>
         {pages.map((id) => (

@@ -65,6 +65,7 @@ Each export is `@domicile-desktop/sdk-component-library/<name>`.
 | `Screen` | Renders its children once per selected display. |
 | `DisplayProvider` | Supplies the host's displays to `Screen`. |
 | `display-source` | `Display` and `DisplaySource` types for `DisplayProvider`. |
+| `SearchField` | Search over the page or list it heads. Escape empties it, then leaves it; `hotkey` gives it `/` and Ctrl+F, for the one search a window has. |
 | `Select` | Select / listbox. |
 | `SlideOver` | Drawer anchored to a screen edge. |
 | `SliderRow` | A slider with what it sets, its value and an optional button, lined up with the rows around it. |

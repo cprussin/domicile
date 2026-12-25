@@ -1,13 +1,11 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { IconButton } from "@domicile-desktop/sdk-component-library/IconButton";
-import { Input } from "@domicile-desktop/sdk-component-library/Input";
-import { Kbd } from "@domicile-desktop/sdk-component-library/Kbd";
 import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
+import { SearchField } from "@domicile-desktop/sdk-component-library/SearchField";
 import { ArrowLeftIcon } from "@phosphor-icons/react/dist/ssr/ArrowLeft";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/ssr/CaretRight";
-import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
 import type { ReactNode } from "react";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 
 import { css } from "../styled-system/css";
 import { flex, hstack } from "../styled-system/patterns";
@@ -45,21 +43,7 @@ export const Inspector = ({
 }: Props) => {
   const [query, setQuery] = useState("");
   const [inAdvanced, setInAdvanced] = useState(false);
-  const search = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const focusSearch = (event: KeyboardEvent) => {
-      if (event.key === "/" && !isTyping()) {
-        event.preventDefault();
-        search.current?.focus();
-      }
-    };
-    addEventListener("keydown", focusSearch);
-    return () => {
-      removeEventListener("keydown", focusSearch);
-    };
-  }, []);
 
   const goTo = (page: boolean) => {
     setInAdvanced(page);
@@ -171,33 +155,16 @@ export const Inspector = ({
 
   return (
     <div className={rootStyles} ref={scroller}>
-      <Input
-        aria-label="Find an option"
-        clearable
-        onChange={(event) => {
-          setQuery(event.target.value);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            setQuery("");
-          }
-        }}
-        placeholder="Find an option"
-        prefixIcon={<MagnifyingGlassIcon />}
-        ref={search}
-        size="sm"
-        suffixIcon={query === "" ? <Kbd>/</Kbd> : undefined}
-        value={query}
+      <SearchField
+        hotkey
+        label="Find an option"
+        onSearch={setQuery}
+        search={query}
       />
       {body()}
     </div>
   );
 };
-
-/** Whether a field has the keyboard, so `/` is typed into it. */
-const isTyping = (): boolean =>
-  document.activeElement instanceof HTMLInputElement &&
-  document.activeElement.type !== "radio";
 
 /** The rows by fold, in the order the folds come. */
 const grouped = (rows: readonly OptionRow[]): [string, OptionRow[]][] => {
