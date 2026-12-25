@@ -1119,6 +1119,50 @@ describe("Electron host warnings", () => {
     expect(reasons).not.toContain("run 1, the window");
   });
 
+  test("holds a long timed step to the always-on services' rate over the windows, not only the steps'", () => {
+    // The services run at 18% of a core over each window; most steps are
+    // short launches that see 13%; the key test is 20 s at 20%, its usual
+    // rate, and one run's is a real burst at 60%.
+    const load = (alwaysOnCpuSeconds: number, seconds: number) => ({
+      alwaysOnCpuSeconds,
+      camerasRunning: false,
+      changed: [],
+      comeAndGoneCpuSeconds: 0,
+      gpuSamples: 0,
+      hostBusySeconds: 0,
+      otherServicesCpuSeconds: 0,
+      othersSmPercentSum: 0,
+      othersVideoPercentSum: 0,
+      ownCpuSeconds: 0,
+      seconds,
+      services: [],
+      units: {},
+      userCpuSeconds: 0,
+      zfsBusy: [],
+    });
+    const reasons = unpublishable(
+      summarize(
+        [4, 4, 12].map((keys, index) => ({
+          ...run("sway", "chat-and-web", 4096),
+          otherLoad: {
+            steps: {
+              "launch browser": load(0.26, 2),
+              "launch slack": load(0.39, 3),
+              "launch slack again": load(0.26, 2),
+              "smoothness and keys": load(keys, 20),
+            },
+            window: load(54, 300),
+          },
+          run: index + 1,
+        })),
+      ),
+    ).join("\n");
+    expect(reasons).not.toContain("run 1, smoothness and keys");
+    expect(reasons).toContain(
+      "run 3, smoothness and keys: crux's always-on services used 12.00 s of CPU in 20.0 s",
+    );
+  });
+
   test("holds the Nix daemon, other services and those that came and went to one limit together", () => {
     const window = {
       alwaysOnCpuSeconds: 5,
