@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { electronPaths } from "./paths.ts";
+import { electronPaths, pathsUnder } from "./paths.ts";
 
 const home = "/home/me";
 
@@ -17,11 +17,8 @@ describe(electronPaths, () => {
 
     expect(paths).toMatchObject({
       appData: "/home/me/.config",
-      crashDumps: "/home/me/.config/Claude/Crashpad",
       exe: "/usr/libexec/domicile/bun",
       home,
-      logs: "/home/me/.config/Claude/logs",
-      sessionData: "/home/me/.config/Claude",
       temp: "/tmp",
       userData: "/home/me/.config/Claude",
     });
@@ -57,6 +54,16 @@ describe(electronPaths, () => {
       music: "/srv/music",
       pictures: "/home/me/Pictures",
       videos: "/home/me/Videos",
+    });
+  });
+});
+
+describe(pathsUnder, () => {
+  it("names the folders Electron keeps in userData", () => {
+    expect(Object.fromEntries(pathsUnder("/home/me/.config/Claude"))).toEqual({
+      crashDumps: "/home/me/.config/Claude/Crashpad",
+      logs: "/home/me/.config/Claude/logs",
+      sessionData: "/home/me/.config/Claude",
     });
   });
 });

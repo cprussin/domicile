@@ -160,6 +160,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app that keeps sign-ins in your keyring, such as one started with `--password-store=gnome-libsecret`, asks you to make a keyring when you have none, instead of forgetting them at every start.
 - VSCodium picks up your login shell's environment.
 - Apps that play protected media open, such as TIDAL Hi-Fi.
+- Apps that keep a translation per language, not per country, start in your language instead of English.
 - An app started from a terminal, such as `slack`, runs on the desktop's browser too, instead of as a second copy.
 - Apps that open maximized show their window, an app coming to the front no longer shows its hidden windows, and Reload works in more apps.
 - An app's Zoom In, Zoom Out, Developer Tools and About menu items work.
