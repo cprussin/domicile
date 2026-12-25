@@ -53,6 +53,10 @@ With React, `mount(App)` from `@domicile-desktop/sdk-react/mount` is a `main`;
 - One origin per root: an app's storage (`localStorage`, IndexedDB, cookies)
   is its own, and two copies of an app in different directories do not share
   it.
+- Domicile's own apps have the root
+  `$XDG_STATE_HOME/domicile/app-modules/<name>`, a link to the installed one.
+  Their storage outlives an update that installs them in another directory, as
+  every one does with Nix.
 - `domicile://shell/` and `domicile://home/` keep their meaning. Any other
   host is refused. `domicile open` runs `domicile://settings/` and
   `domicile://history/` as Domicile's own apps
@@ -198,7 +202,7 @@ An app reaches Domicile's own state through programs it spawns. Each inherits
 
 - Domicile's apps are built into `libexec/domicile/app-modules/<name>/`, or
   `DOMICILE_APP_MODULES/<name>/`. `domicile-history` and `domicile-settings`
-  run `domicile open --app` on its `<name>.js`. Nothing is added to the profile.
+  run `domicile open --app` on its address. Nothing is added to the profile.
 - `domicile` links `domicile-app-host` into the apps' `PATH`, beside
   `xdg-open`.
 - Any other app ships a desktop entry:

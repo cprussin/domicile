@@ -1,5 +1,5 @@
 //! Opens the History app in an app window of the running desktop: `domicile
-//! open --app` with the app's entry module. See `docs/HISTORY.md`.
+//! open --app` with the app's address. See `docs/HISTORY.md`.
 
 use std::process::ExitCode;
 
