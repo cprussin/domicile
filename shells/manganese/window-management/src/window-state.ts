@@ -2972,9 +2972,31 @@ const closeWindow = (state: WindowState, id: string): WindowState => ({
   scratchpad: state.scratchpad.filter((hidden) => hidden !== id),
   windows: state.windows.filter((window) => window.id !== id),
   workspaces: state.workspaces.map((workspace) =>
-    holds(workspace, id) ? closed(workspace, id) : workspace,
+    holds(workspace, id)
+      ? openerReached(state, workspace, id, closed(workspace, id))
+      : workspace,
   ),
 });
+
+// `rest`, what closing window `id` left of `workspace`, with the keyboard back
+// in the window `id` was a dialog for, if the dialog had it. One in a hidden
+// tab or behind a fullscreen window stays there: the user was elsewhere.
+const openerReached = (
+  state: WindowState,
+  workspace: Workspace,
+  id: string,
+  rest: Workspace,
+): Workspace => {
+  const window = windowOf(state, id);
+  const opener = window?.kind === WindowKind.App ? window.opener : undefined;
+  return opener !== undefined &&
+    focusedOn(workspace) === id &&
+    holds(rest, opener) &&
+    hiding(rest, opener).length === 0 &&
+    uncovered(rest, opener) === rest
+    ? reached(rest, opener)
+    : rest;
+};
 
 // The closed windows with window `id`, closing now, as the newest. A
 // background app's window only hides, so it is no closed window.

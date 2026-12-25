@@ -2413,6 +2413,66 @@ describe("the pointer", () => {
     expect(activeIdOf(state)).toBe(APP("editor"));
   });
 
+  describe("when a dialog closes", () => {
+    const dialog = WindowAction.AppAppearedFloating(
+      "dialog",
+      "Open",
+      [600, 400],
+      false,
+      "editor",
+    );
+    // kitty floats, and editor, tiled, has the keyboard.
+    const besideFloat = reduce(
+      desktop("editor", "kitty"),
+      WindowAction.FloatToggled(),
+      WindowAction.ModeSwapped(),
+    );
+
+    it("goes back to the window it was for, not to another float", () => {
+      const state = reduce(
+        besideFloat,
+        dialog,
+        WindowAction.AppClosed("dialog"),
+      );
+
+      expect(activeIdOf(state)).toBe(APP("editor"));
+    });
+
+    it("stays on the user's tab when the window it was for is in a hidden one", () => {
+      const state = reduce(
+        desktop("editor", "kitty"),
+        dialog,
+        WindowAction.AppClosed("dialog"),
+      );
+
+      expect(activeIdOf(state)).toBe(APP("kitty"));
+    });
+
+    it("stays in a fullscreen window over the one it was for", () => {
+      const state = reduce(
+        desktop("editor"),
+        WindowAction.AppAppeared("kitty", "kitty"),
+        WindowAction.ContainerSplit(Axis.Horizontal),
+        WindowAction.FullscreenToggled(false),
+        dialog,
+        WindowAction.AppClosed("dialog"),
+      );
+
+      expect(activeIdOf(state)).toBe(APP("kitty"));
+    });
+
+    it("stays where the user has gone since", () => {
+      const state = reduce(
+        besideFloat,
+        dialog,
+        WindowAction.WindowSelected(APP("kitty")),
+        WindowAction.AppClosed("dialog"),
+      );
+
+      expect(activeIdOf(state)).toBe(APP("kitty"));
+    });
+  });
+
   describe("with a window filling the screen", () => {
     const filled = reduce(
       desktop("kitty", "editor"),
