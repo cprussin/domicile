@@ -217,41 +217,59 @@ fn rounds<W: Works>(
 /// What the assistant typed in a turn.
 #[derive(Default)]
 struct Wrote {
-    /// Each text, or keys in a row, and the window it named.
-    texts: Vec<(Option<String>, String)>,
-    /// How many of them the user was shown.
-    shown: usize,
+    texts: Vec<Text>,
+}
+
+/// A text, or keys in a row.
+struct Text {
+    /// The window it named.
+    window: Option<String>,
+    text: String,
+    /// Whether the user was shown it.
+    shown: bool,
+}
+
+impl Text {
+    /// Whether it could be in `window`. One typed or pressed where the
+    /// keyboard was could be anywhere.
+    fn within(&self, window: Option<&str>) -> bool {
+        self.window.is_none() || window.is_none() || self.window.as_deref() == window
+    }
 }
 
 impl Wrote {
-    /// Those of `texts` that could be in `window`. One typed or pressed where
-    /// the keyboard was could be anywhere.
-    fn within(texts: &[(Option<String>, String)], window: Option<&str>) -> Vec<String> {
-        texts
-            .iter()
-            .filter(|(into, _)| into.is_none() || window.is_none() || into.as_deref() == window)
-            .map(|(_, text)| text.clone())
-            .collect()
-    }
-
     fn all_in(&self, window: Option<&str>) -> Vec<String> {
-        Self::within(&self.texts, window)
+        self.texts
+            .iter()
+            .filter(|text| text.within(window))
+            .map(|text| text.text.clone())
+            .collect()
     }
 
     /// Those the user was not shown yet, which they are now.
     fn new_in(&mut self, window: Option<&str>) -> Vec<String> {
-        let new = Self::within(&self.texts[self.shown..], window);
-        self.shown = self.texts.len();
-        new
+        self.texts
+            .iter_mut()
+            .filter(|text| !text.shown && text.within(window))
+            .map(|text| {
+                text.shown = true;
+                text.text.clone()
+            })
+            .collect()
     }
 
     fn add(&mut self, typed: Vec<Typed>) {
         for Typed { window, text, key } in typed {
-            // What the user was shown stays as it was.
-            let unseen = self.texts[self.shown..].last_mut();
-            match unseen {
-                Some((into, last)) if key && *into == window => last.push_str(&text),
-                _ => self.texts.push((window, text)),
+            match self.texts.last_mut() {
+                // What the user was shown stays as it was.
+                Some(last) if key && !last.shown && last.window == window => {
+                    last.text.push_str(&text);
+                }
+                _ => self.texts.push(Text {
+                    window,
+                    text,
+                    shown: false,
+                }),
             }
         }
     }

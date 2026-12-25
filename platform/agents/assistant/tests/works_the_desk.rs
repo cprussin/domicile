@@ -207,6 +207,36 @@ fn an_ask_shows_what_was_typed_in_that_window() {
 }
 
 #[test]
+fn an_ask_in_one_window_leaves_what_was_typed_in_another_for_its_own() {
+    let openai = OpenAi::started();
+    let tools = Tools {
+        steps: vec![("browser_click", step("Click “Send”", Kind::Known))],
+        ..Tools::default()
+    };
+    let (talk, _) = talk(&openai, &tools);
+    openai.thinks(&[
+        calls(
+            "1",
+            "browser_type",
+            json!({"window": "8", "text": "elsewhere", "doing": "a"}),
+        ),
+        calls("2", "browser_click", json!({"window": "7", "doing": "b"})),
+        calls("3", "browser_click", json!({"window": "8", "doing": "c"})),
+    ]);
+    openai.thinks(&[says("Done.")]);
+    talk.ask(request("Send it"));
+    let first = until("it asks", || talk.state().ask);
+    assert_eq!(first.wrote, Vec::<String>::new());
+    talk.answer(&first.id, Answer::Yes);
+    let second = until("it asks again", || {
+        talk.state().ask.filter(|ask| ask.id != first.id)
+    });
+    assert_eq!(second.wrote, ["elsewhere"]);
+    talk.answer(&second.id, Answer::Yes);
+    idle(&talk);
+}
+
+#[test]
 fn a_step_that_cannot_be_read_runs_on_the_watchdogs_word_or_asks() {
     for (verdict, asks) in [("ALLOW", false), ("ASK", true), ("ALLOW it", true)] {
         let openai = OpenAi::started();
