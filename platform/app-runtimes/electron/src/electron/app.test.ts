@@ -76,6 +76,15 @@ describe(createApp, () => {
     expect(renamed).toBe(1);
   });
 
+  it("refuses a proxy it would not use", async () => {
+    const { app } = make();
+
+    await expect(app.setProxy({ mode: "direct" })).resolves.toBeUndefined();
+    await expect(app.setProxy({ proxyRules: "a.test:8080" })).rejects.toThrow(
+      "no proxy",
+    );
+  });
+
   it("shows its about panel, with what the app set", () => {
     const { app, hooks } = make();
     const shown: unknown[] = [];

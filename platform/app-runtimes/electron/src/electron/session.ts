@@ -25,6 +25,8 @@ import type {
   Permissions,
 } from "./permissions.ts";
 import type { createProtocols, Protocol } from "./protocol.ts";
+import type { ProxyConfig } from "./proxy.ts";
+import { setProxy } from "./proxy.ts";
 import { headersToDrop, MAX_REDIRECTS, redirectOf } from "./redirects.ts";
 import type { ServiceWorkerEvent } from "./service-workers.ts";
 import { createServiceWorkers } from "./service-workers.ts";
@@ -304,8 +306,8 @@ export class Session extends EventEmitter {
     return Promise.resolve("DIRECT");
   }
 
-  setProxy(_config: unknown) {
-    return Promise.resolve();
+  setProxy(config: ProxyConfig) {
+    return setProxy(config);
   }
 
   forceReloadProxyConfig() {
