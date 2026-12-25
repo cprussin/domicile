@@ -10,7 +10,7 @@ const PNG = Buffer.from(
 );
 
 /** A desktop clipboard holding `held` (type → bytes), as wl-paste reads it. */
-const setUp = (held: Record<string, Buffer> = {}) => {
+const setUp = (held: Record<string, Buffer> = {}, old = false) => {
   const ran: { command: readonly string[]; options: RunOptions }[] = [];
   const clipboard = createClipboard({
     run: (command, options): Ran => {
@@ -35,10 +35,20 @@ const setUp = (held: Record<string, Buffer> = {}) => {
       return found === undefined
         ? {
             code: 1,
-            stderr: "No suitable type of content copied\n",
+            // wl-clipboard's words before 2.2.0, and since.
+            stderr: old
+              ? "No suitable type of content copied\n"
+              : `Clipboard content is not available as requested type "${wanted}"\nUse "wl-paste --list-types" to view available types.\n`,
             stdout: Buffer.alloc(0),
           }
-        : { code: 0, stderr: "", stdout: found[1] };
+        : {
+            code: 0,
+            stderr: "",
+            stdout:
+              found[0].startsWith("text/") && !command.includes("--no-newline")
+                ? Buffer.concat([found[1], Buffer.from("\n")])
+                : found[1],
+          };
     },
   });
   return { clipboard, ran };
@@ -70,6 +80,31 @@ describe("reading", () => {
     expect(clipboard.readText()).toBe("");
     expect(clipboard.readImage().isEmpty()).toBe(true);
     expect(clipboard.availableFormats()).toEqual([]);
+  });
+
+  it.each([
+    ["before 2.2.0", true],
+    ["since 2.2.0", false],
+  ])(
+    "reads nothing of a type the copy isn't, with wl-clipboard %s",
+    (_version, old) => {
+      const text = setUp({ "text/plain": Buffer.from("hi") }, old).clipboard;
+      const image = setUp({ "image/png": PNG }, old).clipboard;
+
+      expect(text.readImage().isEmpty()).toBe(true);
+      expect(text.readHTML()).toBe("");
+      expect(text.readBuffer("image/png")).toHaveLength(0);
+      expect(image.readText()).toBe("");
+    },
+  );
+
+  it("reads text as copied, with no newline added", async () => {
+    const { clipboard } = setUp({ "text/plain": Buffer.from("hi") });
+    const [item] = await clipboard.read();
+
+    expect(clipboard.readText()).toBe("hi");
+    expect(clipboard.readBuffer("text/plain").toString()).toBe("hi");
+    expect(await (await item?.getType("text/plain"))?.text()).toBe("hi");
   });
 
   it("reads the primary selection when asked", () => {
