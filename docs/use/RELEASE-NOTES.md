@@ -392,6 +392,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - `domicile logs` no longer fills with harmless messages, such as those from video calls and resumes, a canceled screenshot or a computer without Wi-Fi Direct, and `domicile set-log-level debug` no longer adds Chromium's own debug lines.
 - The lock screen's clock follows the 12-hour clock you pick in Settings.
 - Caps Lock works in browser windows when the desktop runs without another one underneath, and its light comes on.
+- With automatic brightness on, pressing brightness up on a screen that is already full, as in the sun, no longer makes it dimmer in every other room.
+- Automatic brightness eases from the level another program set, such as `brightnessctl`, instead of jumping.
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
 

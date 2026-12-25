@@ -17,9 +17,23 @@ const DIMMEST = 0.01;
 export const brightnessFor = (lux: number, offset: number): number =>
   Math.min(1, Math.max(DIMMEST, curve(lux) + offset));
 
-/** The offset that makes {@link brightnessFor} give `level` at `lux`. */
-export const offsetFor = (lux: number, level: number): number =>
-  level - curve(lux);
+/** The largest offset, either way: from off to full. */
+const LARGEST_OFFSET = 1;
+
+/**
+ * The offset once the user chose `level` at `lux`, having had `offset`.
+ *
+ * Unchanged at an end of the range the curve is already at or past: pressing
+ * brighter on a full screen in the sun says nothing about other rooms.
+ */
+export const offsetFor = (
+  lux: number,
+  level: number,
+  offset: number,
+): number =>
+  brightnessFor(lux, offset) === Math.max(DIMMEST, level)
+    ? offset
+    : Math.min(LARGEST_OFFSET, Math.max(-LARGEST_OFFSET, level - curve(lux)));
 
 const curve = (lux: number): number =>
   IN_THE_DARK + PER_DECADE * Math.log10(1 + Math.max(0, lux));
