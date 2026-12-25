@@ -316,6 +316,30 @@ describe(App, () => {
       ).toBeChecked();
     });
 
+    it("asks nothing about the rows on Delete in a dialog or a menu", async () => {
+      const { user } = renderApp();
+      await user.click(
+        await screen.findByRole("checkbox", { name: "Select Cats" }),
+      );
+      const question = () =>
+        screen.queryByRole("dialog", { name: "Remove selected items?" });
+
+      await user.click(
+        screen.getByRole("button", { name: "Actions for Dogs" }),
+      );
+      await screen.findByRole("menu");
+      await user.keyboard("{Delete}");
+      expect(question()).toBeNull();
+      await user.keyboard("{Escape}");
+
+      await user.click(
+        screen.getByRole("button", { name: "Clear browsing data" }),
+      );
+      await screen.findByRole("dialog", { name: "Clear browsing data" });
+      await user.keyboard("{Delete}");
+      expect(question()).toBeNull();
+    });
+
     it("clears the selection on Cancel", async () => {
       const { user } = renderApp();
       await screen.findByRole("link", { name: /Cats/ });
