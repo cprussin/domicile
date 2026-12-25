@@ -223,6 +223,8 @@ and Advanced has **Run setup again**.
   `$XDG_STATE_HOME/domicile/setup-pending` is there until then. A config
   Settings can't write, such as one from Nix or a config module, never opens it.
 - **Skip:** every screen has it. Answers given so far stay.
+- **History still coming over:** at a first login, setup closes once the import
+  is done, and stays open to say why one failed.
 - **A config Settings can't write** gets no questions: setup says the config
   sets the desktop up already.
 - **The tour:** where the shell lists a `tour` command

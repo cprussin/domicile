@@ -70,6 +70,8 @@ export const Setup = ({ editor, firstLogin, host, onLeave }: Props) => {
   const heading = useHeadingFocus(at);
   useScreen(host, firstLogin);
   const [lock, setLock] = useState<LockAfter | undefined>(undefined);
+  const imports = useRef(new Set<Promise<number>>());
+  const [leaving, setLeaving] = useState(false);
 
   // A config changes for good only where Settings writes it. Any other
   // someone wrote by hand, so it sets the desktop up already.
@@ -77,7 +79,7 @@ export const Setup = ({ editor, firstLogin, host, onLeave }: Props) => {
   const steps = writes ? stepsFor(editor, sources) : [];
   const step = steps[at - 1];
 
-  const leave = (after: () => Promise<void> = nothing) => {
+  const finish = (after: () => Promise<void>) => {
     host
       .finishSetup()
       .catch((error: unknown) => {
@@ -88,6 +90,27 @@ export const Setup = ({ editor, firstLogin, host, onLeave }: Props) => {
         log.error("the shell did not start its tour", error);
       })
       .finally(onLeave);
+  };
+  const leave = (after: () => Promise<void> = nothing) => {
+    setLeaving(true);
+    // The window closes after a first login, which would end an import.
+    Promise.all(firstLogin ? imports.current : []).then(
+      () => {
+        finish(after);
+      },
+      () => {
+        // The import has reported why, so setup stays to show it.
+        setLeaving(false);
+      },
+    );
+  };
+  const addImport = (importing: Promise<number>) => {
+    const { current } = imports;
+    const remove = () => {
+      current.delete(importing);
+    };
+    current.add(importing);
+    importing.then(remove, remove);
   };
   const takeTour = () => {
     leave(host.startTour);
@@ -108,6 +131,7 @@ export const Setup = ({ editor, firstLogin, host, onLeave }: Props) => {
           <div className={buttonsStyles}>
             {steps.length > 0 ? (
               <Button
+                disabled={leaving}
                 onClick={() => {
                   // A shell with no command for it still does it for a click.
                   if (!fillsScreen()) {
@@ -122,12 +146,22 @@ export const Setup = ({ editor, firstLogin, host, onLeave }: Props) => {
               </Button>
             ) : (
               tour && (
-                <Button onClick={takeTour} size="lg" variant="accent">
+                <Button
+                  disabled={leaving}
+                  onClick={takeTour}
+                  size="lg"
+                  variant="accent"
+                >
                   Show me around
                 </Button>
               )
             )}
-            <Button onClick={skip} size="lg" variant="outline">
+            <Button
+              loading={leaving}
+              onClick={skip}
+              size="lg"
+              variant="outline"
+            >
               Skip to my desktop
             </Button>
           </div>
@@ -164,6 +198,7 @@ export const Setup = ({ editor, firstLogin, host, onLeave }: Props) => {
             {step === Step.History && (
               <HistoryStep
                 host={host}
+                onImport={addImport}
                 report={editor.report}
                 sources={sources}
               />
@@ -177,10 +212,11 @@ export const Setup = ({ editor, firstLogin, host, onLeave }: Props) => {
           <span className={countStyles}>
             {at} of {steps.length}
           </span>
-          <Button onClick={skip} size="lg" variant="ghost">
+          <Button disabled={leaving} onClick={skip} size="lg" variant="ghost">
             Skip the rest
           </Button>
           <Button
+            disabled={leaving}
             onClick={() => {
               setAt(at - 1);
             }}
@@ -189,7 +225,7 @@ export const Setup = ({ editor, firstLogin, host, onLeave }: Props) => {
           >
             Back
           </Button>
-          <Button onClick={next} size="lg" variant="accent">
+          <Button loading={leaving} onClick={next} size="lg" variant="accent">
             {at === steps.length && !tour ? "Finish" : "Next"}
           </Button>
         </footer>
