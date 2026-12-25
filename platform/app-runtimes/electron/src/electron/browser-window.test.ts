@@ -1409,6 +1409,52 @@ describe(createBrowserWindow, () => {
     expect(view.webContents.getType()).toBe("browserView");
   });
 
+  // Electron forwards these without documenting them, and apps call them, as
+  // WebTorrent does `send`.
+  it.each<
+    [
+      string,
+      (
+        window: InstanceType<ReturnType<typeof setUp>["BrowserWindow"]>,
+      ) => unknown,
+      unknown[],
+    ]
+  >([
+    ["closeDevTools", (window) => window.closeDevTools(), []],
+    [
+      "getBackgroundThrottling",
+      (window) => window.getBackgroundThrottling(),
+      [],
+    ],
+    ["getURL", (window) => window.getURL(), []],
+    ["inspectElement", (window) => window.inspectElement(1, 2), [1, 2]],
+    ["inspectServiceWorker", (window) => window.inspectServiceWorker(), []],
+    ["inspectSharedWorker", (window) => window.inspectSharedWorker(), []],
+    ["isDevToolsFocused", (window) => window.isDevToolsFocused(), []],
+    ["isDevToolsOpened", (window) => window.isDevToolsOpened(), []],
+    ["openDevTools", (window) => window.openDevTools(), []],
+    ["send", (window) => window.send("dispatch", 1), ["dispatch", 1]],
+    [
+      "setBackgroundThrottling",
+      (window) => window.setBackgroundThrottling(false),
+      [false],
+    ],
+    ["toggleDevTools", (window) => window.toggleDevTools(), []],
+  ])("forwards %s to its page", (method, call, args) => {
+    const { BrowserWindow } = setUp();
+    const window = new BrowserWindow();
+    const calls: unknown[][] = [];
+    Object.assign(window.webContents, {
+      [method]: (...given: unknown[]) => {
+        calls.push(given);
+        return "answered";
+      },
+    });
+
+    expect(call(window)).toBe("answered");
+    expect(calls).toEqual([args]);
+  });
+
   it("focuses its page, and leaves blurring it to the desktop", () => {
     const { BrowserWindow, sent } = setUp();
     const window = new BrowserWindow();
