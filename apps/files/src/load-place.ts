@@ -24,6 +24,24 @@ export type Held = {
 /** The folders Recent looks in: the home, but for its other folders. */
 export type UserPlaces = { home: string; userFolders: readonly string[] };
 
+/** The folders `place` is in, as far as is known before it is loaded. */
+export const foldersOf = (
+  place: Place,
+  { home, userFolders }: UserPlaces,
+): readonly string[] => {
+  switch (place.kind) {
+    case PlaceKind.Folder: {
+      return [place.path];
+    }
+    case PlaceKind.Recent: {
+      return [home, ...userFolders];
+    }
+    case PlaceKind.Trash: {
+      return [];
+    }
+  }
+};
+
 /** What `place` holds at `now`. Rejects when it can't be read. */
 export const loadPlace = async (
   service: FilesService,
@@ -34,12 +52,12 @@ export const loadPlace = async (
   switch (place.kind) {
     case PlaceKind.Folder: {
       const { entries, unnamed } = await listed(service, place.path);
-      return { entries, folders: [place.path], unnamed };
+      return { entries, folders: foldersOf(place, places), unnamed };
     }
     case PlaceKind.Recent: {
       return {
         entries: await recent(service, places, now - RECENT_MS),
-        folders: [places.home, ...places.userFolders],
+        folders: foldersOf(place, places),
         unnamed: 0,
       };
     }

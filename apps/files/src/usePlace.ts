@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { FilesService } from "./files-service";
 import { followPlace } from "./follow-place";
 import type { Held } from "./load-place";
-import { loadPlace } from "./load-place";
+import { foldersOf, loadPlace } from "./load-place";
 import type { Place } from "./place";
 import { PlaceKind } from "./place";
 
@@ -55,6 +55,7 @@ export const usePlace = ({
   useEffect(
     () =>
       followPlace({
+        folders: foldersOf(place, { home, userFolders: searched }),
         load: () =>
           loadPlace(service, place, { home, userFolders: searched }, clock()),
         onFailure: (error) => {

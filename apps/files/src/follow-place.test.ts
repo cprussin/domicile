@@ -4,12 +4,13 @@ import { settled } from "@domicile-desktop/app-host-client/fake";
 import { followPlace } from "./follow-place";
 
 /** Loads a test answers one at a time, and watches it sets off. */
-const driven = () => {
+const driven = (folders: readonly string[] = []) => {
   const loads: PromiseWithResolvers<{ folders: readonly string[] }>[] = [];
   const watched = new Map<string, () => void>();
   const shown: unknown[] = [];
   const failed: unknown[] = [];
   const stop = followPlace({
+    folders,
     load: () => {
       const load = Promise.withResolvers<{ folders: readonly string[] }>();
       loads.push(load);
@@ -43,6 +44,15 @@ describe(followPlace, () => {
     expect(shown).toEqual([{ folders: ["/f"] }, { folders: ["/g"] }]);
     stop();
     expect(watched.size).toBe(0);
+  });
+
+  it("hears a change made while it loads for the first time", async () => {
+    const { loads, stop, watched } = driven(["/f"]);
+    watched.get("/f")?.();
+    loads[0]?.resolve({ folders: ["/f"] });
+    await settled();
+    expect(loads).toHaveLength(2);
+    stop();
   });
 
   it("says why a load failed, and nothing once stopped", async () => {

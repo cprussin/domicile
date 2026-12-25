@@ -1,6 +1,11 @@
 // Loading a place, and again whenever it changes.
 
 type Options<Held> = {
+  /**
+   * The folders it is known to be in. They are watched from the start, as
+   * those a load names are only once it is over.
+   */
+  folders: readonly string[];
   load: () => Promise<Held>;
   onLoaded: (held: Held) => void;
   onFailure: (error: unknown) => void;
@@ -24,6 +29,7 @@ type Following = {
  * during a load make one more after it. Returns what stops it.
  */
 export const followPlace = <Held extends { folders: readonly string[] }>({
+  folders,
   load,
   onFailure,
   onLoaded,
@@ -79,6 +85,7 @@ export const followPlace = <Held extends { folders: readonly string[] }>({
       });
     }
   };
+  watchOnly(folders);
   reload();
   return () => {
     following.stopped = true;
