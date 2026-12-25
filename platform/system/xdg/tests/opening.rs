@@ -274,4 +274,5 @@ fn an_opener_hands_back_when_it_runs_xdg_open_or_domicile_open() {
     assert!(!hands_back(&argv(&["domicile", "open", "--app", "a"])));
     assert!(!hands_back(&argv(&["domicile", "open", "--electron", "a"])));
     assert!(!hands_back(&argv(&["editor", "a"])));
+    assert!(hands_back(&argv(&["env", "--chdir=/opt", "xdg-open", "a"])));
 }

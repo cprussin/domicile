@@ -18,7 +18,7 @@ use std::io;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use domicile_xdg::desktop_entry::DesktopEntry;
+use domicile_xdg::desktop_entry::{without_folder, DesktopEntry};
 
 /// The line marking an entry as one of these, so a later write removes only
 /// its own.
@@ -197,7 +197,7 @@ pub fn write_electron_entries(
                 fs::write(applications.join(&id), on_the_engine(&entry, &id))?;
                 let program = DesktopEntry::parse(&id, &entry)
                     .and_then(|parsed| parsed.command(None))
-                    .and_then(|argv| argv.into_iter().next());
+                    .and_then(|argv| without_folder(&argv).first().cloned());
                 match script_for(&id, program, path_dirs, is_electron, &programs) {
                     Ok((name, at)) => {
                         let partial = bin.join(format!(".{name}.partial"));

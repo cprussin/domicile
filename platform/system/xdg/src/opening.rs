@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use crate::base_dirs::process_env;
 use crate::data_dirs::data_dirs;
 use crate::desk_terminal;
-use crate::desktop_entry::{application_dirs, installed, DesktopEntry};
+use crate::desktop_entry::{application_dirs, installed, without_folder, DesktopEntry};
 use crate::mime_apps::{default_handler, defaults, lists, Handler};
 use crate::shared_mime_info::{aliases, content_type, reads_as_text, supertypes};
 
@@ -117,6 +117,7 @@ pub fn handler(mimes: &[&str], places: &Places) -> Result<Handler, NoOpener> {
 /// `domicile open --app` opens an app window, and `--electron` runs an
 /// Electron app, so neither is one.
 pub fn hands_back(argv: &[String]) -> bool {
+    let argv = without_folder(argv);
     let program = argv
         .first()
         .and_then(|first| Path::new(first).file_name())

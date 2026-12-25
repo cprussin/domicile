@@ -205,9 +205,9 @@ pub fn client_command(
     nice: i32,
     activation_token: Option<&str>,
 ) -> Option<Command> {
-    let (program, args) = command.split_first()?;
+    command.first()?;
     let words = match scope {
-        Some(random) => app_scope::scoped(program, args, random),
+        Some(random) => app_scope::scoped(command, random),
         None => command.to_vec(),
     };
     let (program, args) = words.split_first().expect("both start with a program");

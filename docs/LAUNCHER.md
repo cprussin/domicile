@@ -29,9 +29,9 @@ changes.
 
 Manganese lists the machine's desktop entries. Those that run in a terminal,
 such as htop and vim, are listed only when the config names a `terminal`, and
-run in it ([SHELL-CONFIG.md](SHELL-CONFIG.md#terminal)). Its `applications.omit` option
-hides some, using the same glob rules over desktop file IDs
-(`firefox.desktop`).
+run in it ([SHELL-CONFIG.md](SHELL-CONFIG.md#terminal)). An entry's `Path=` is
+the folder its application starts in. Manganese's `applications.omit` option hides some, using the same
+glob rules over desktop file IDs (`firefox.desktop`).
 
 ```tsx
 // ~/.config/domicile/domicile.tsx

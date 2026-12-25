@@ -6,17 +6,20 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
+use domicile_xdg::desktop_entry::without_folder;
+
 /// The most bytes of a program's name a unit name keeps.
 ///
 /// Escaping writes a byte as up to 4 characters, and the rest of the name is
 /// 36, so this stays under systemd's limit of 255.
 const NAME_BYTES: usize = 48;
 
-/// `program` and `args` run by `systemd-run` in a new scope named by
-/// [`unit`].
+/// `command`, which starts a program, run by `systemd-run` in a new scope that
+/// [`unit`] names after it.
 ///
 /// `random` keeps the name unique, as the convention's last part.
-pub fn scoped(program: &str, args: &[String], random: u64) -> Vec<String> {
+pub fn scoped(command: &[String], random: u64) -> Vec<String> {
+    let program = &without_folder(command)[0];
     [
         "systemd-run",
         "--user",
@@ -31,9 +34,8 @@ pub fn scoped(program: &str, args: &[String], random: u64) -> Vec<String> {
     .chain([
         format!("--unit={}", unit(program, random)),
         "--".to_string(),
-        program.to_string(),
     ])
-    .chain(args.iter().cloned())
+    .chain(command.iter().cloned())
     .collect()
 }
 
@@ -91,7 +93,7 @@ mod tests {
         // the client starts escapes the scope. `PartOf=` stops it when the
         // desk's session ends, daemons it left behind included.
         assert_eq!(
-            scoped("kitty", &words(&["--single-instance"]), 0xabc),
+            scoped(&words(&["kitty", "--single-instance"]), 0xabc),
             words(&[
                 "systemd-run",
                 "--user",
@@ -104,6 +106,22 @@ mod tests {
                 "--",
                 "kitty",
                 "--single-instance",
+            ])
+        );
+    }
+
+    #[test]
+    fn a_scope_is_named_after_the_program_started_in_a_folder() {
+        let command = scoped(&words(&["env", "--chdir=/opt/game", "./game"]), 1);
+
+        assert_eq!(
+            command[7..],
+            words(&[
+                "--unit=app-domicile-game-0000000000000001.scope",
+                "--",
+                "env",
+                "--chdir=/opt/game",
+                "./game",
             ])
         );
     }
