@@ -490,6 +490,9 @@ One request channel carries all dialogs. Each interface's backend builds on it.
   alone, so an Electron app's window with `WebContentsView`s (Claude's chat)
   gets the compositor's cast, which draws them. See
   [SHELL-BROWSER-WINDOWS.md](SHELL-BROWSER-WINDOWS.md#permissions).
+  - Every page is on the engine's one D-Bus connection, which this backend
+    takes for one app. So the engine opens one page's picker at a time, and
+    the next once it closes (`PickerTurns`).
 - **A cast carries its source's sound.** A window's cast holds a PipeWire
   `Audio/Source/Virtual` node, `domicile-sound-window-<stream id>`, into
   which the compositor links the audio streams of the window's client

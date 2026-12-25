@@ -4357,6 +4357,12 @@ bool PickedByExtension(content::WebContents& page,
              .type != content::DesktopMediaID::TYPE_NONE;
 }
 
+// Every guest's screen share pickers.
+PickerTurns& ScreenPickers() {
+  static base::NoDestructor<PickerTurns> turns;
+  return *turns;
+}
+
 }  // namespace
 
 namespace {
@@ -4460,29 +4466,38 @@ void WebViewGuest::CaptureScreen(content::WebContents& web_contents,
         /*ui=*/nullptr);
     return;
   }
-  const int choice = next_screen_choice_++;
+  const int id = next_screen_ask_++;
   const bool audio = WantsScreenSound(request.audio_type);
-  // Unretained: the guest owns the choice, which answers only while alive.
-  screen_choices_[choice] = std::make_unique<ScreenChoice>(
-      MakePortalPicker(), audio, base::BindOnce(&AskWhatThePortalPicked),
+  ScreenAsk& ask = screen_asks_[id];
+  // Unretained, here and below: the guest owns the ask, whose turn and
+  // choice run these only while alive.
+  ScreenChoice::Answer answer = base::BindOnce(
+      [](WebViewGuest* guest, int id, blink::mojom::MediaStreamType video,
+         blink::mojom::MediaStreamType audio,
+         content::MediaResponseCallback callback,
+         blink::mojom::StreamDevicesSetPtr devices,
+         blink::mojom::MediaStreamRequestResult result) {
+        guest->screen_asks_.erase(id);
+        std::unique_ptr<content::MediaStreamUI> share = ShareOf(*devices);
+        std::move(callback).Run(*AsRequested(video, audio, std::move(devices)),
+                                result, std::move(share));
+      },
+      base::Unretained(this), id, request.video_type, request.audio_type,
+      std::move(callback));
+  ask.turn = ScreenPickers().Wait(base::BindOnce(
+      [](WebViewGuest* guest, int id, bool audio,
+         ScreenChoice::CaptureBrowserWindow capture_browser_window,
+         ScreenChoice::Answer answer) {
+        guest->screen_asks_.at(id).choice = std::make_unique<ScreenChoice>(
+            MakePortalPicker(), audio,
+            base::BindOnce(&AskWhatThePortalPicked),
+            std::move(capture_browser_window), std::move(answer));
+      },
+      base::Unretained(this), id, audio,
       base::BindOnce(&PickedBrowserWindowTab, web_contents.GetWeakPtr(),
                      request.url_origin, audio,
                      request.suppress_local_audio_playback),
-      base::BindOnce(
-          [](WebViewGuest* guest, int choice,
-             blink::mojom::MediaStreamType video,
-             blink::mojom::MediaStreamType audio,
-             content::MediaResponseCallback callback,
-             blink::mojom::StreamDevicesSetPtr devices,
-             blink::mojom::MediaStreamRequestResult result) {
-            guest->screen_choices_.erase(choice);
-            std::unique_ptr<content::MediaStreamUI> share = ShareOf(*devices);
-            std::move(callback).Run(
-                *AsRequested(video, audio, std::move(devices)), result,
-                std::move(share));
-          },
-          base::Unretained(this), choice, request.video_type,
-          request.audio_type, std::move(callback)));
+      std::move(answer)));
 }
 
 std::optional<std::string> WebViewGuest::NamedWindowSource(

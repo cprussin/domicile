@@ -33,6 +33,7 @@
 #include "components/domicile/browser/login_page.h"
 #include "components/domicile/browser/paced_report.h"
 #include "components/domicile/browser/page_element_picker.h"
+#include "components/domicile/browser/picker_turns.h"
 #include "components/domicile/browser/screen_choice.h"
 #include "components/domicile/browser/web_view_partition.h"
 #include "components/domicile/common/written_lines.h"
@@ -2272,10 +2273,17 @@ class WebViewGuest : public mojom::WebViewGuest,
   // See AddZoomChangedCallback.
   base::RepeatingCallbackList<void(double, double)> zoom_callbacks_;
 
-  // The page's getDisplayMedia() requests whose picker is open, by a number
-  // of their own. Each leaves when the page is answered.
-  std::map<int, std::unique_ptr<ScreenChoice>> screen_choices_;
-  int next_screen_choice_ = 0;
+  // A page's getDisplayMedia() request that is not answered yet.
+  struct ScreenAsk {
+    // Its place among every page's pickers, and its picker, null while it
+    // waits. The picker goes first, so the next opens after it closed.
+    std::unique_ptr<PickerTurns::Turn> turn;
+    std::unique_ptr<ScreenChoice> choice;
+  };
+
+  // By a number of their own. Each leaves when the page is answered.
+  std::map<int, ScreenAsk> screen_asks_;
+  int next_screen_ask_ = 0;
 
   // The cameras and microphones the shell let the current page capture.
   GivenCaptures given_captures_;
