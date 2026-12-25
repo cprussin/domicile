@@ -61,7 +61,7 @@ and says so in a notification when it can't. The rest use sway's names:
 | `focus parent` / `focus child` | Select the enclosing container, or go back to the window. Both skip a container holding one child, such as a tab group of one window. |
 | `focus mode_toggle` | Switch between floating and tiled windows. |
 | `move left/right/up/down` | Move the window, or the `focus parent` selection: along its tabs, then out of its group. A window alone in its group, or a selected group, joins the next group that way as a tab. |
-| `move scratchpad` / `scratchpad show` | Hide the window / show the oldest hidden one, or hide the shown one, so presses rotate through them. |
+| `move scratchpad` / `scratchpad show` | Hide the window / show the oldest hidden one, or hide the shown one, so presses rotate through them. With none hidden, `scratchpad show` brings the one another workspace shows. |
 | `scratchpad bring` / `scratchpad hide` | Bring out the oldest hidden window / hide the shown one. Neither toggles. |
 | `move container to workspace <name>` | Send the window, or the `focus parent` selection, to workspace `1`–`10`. |
 | `workspace <name>` | Go to workspace `1`–`10`, or back to the previous one if it is already shown. From an agent, the workspace becomes the agent's own: the windows it opens open there, and no screen changes. An agent that chose none gets the last empty workspace no screen shows. |

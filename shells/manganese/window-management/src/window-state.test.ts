@@ -1913,6 +1913,34 @@ describe("the scratchpad", () => {
     expect(workspaceHere(state).floats).toEqual([]);
   });
 
+  // Its window stays out, in front, when another opens under it.
+  it("hides the one it is showing once the focus has moved on", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WindowSentToScratchpad(),
+      WindowAction.ScratchpadShown(),
+      WindowAction.AppAppeared("files", "files"),
+      WindowAction.ScratchpadShown(),
+    );
+
+    expect(state.scratchpad).toEqual([APP("editor")]);
+    expect(activeIdOf(state)).toBe(APP("files"));
+  });
+
+  it("brings the one out on another workspace when none is hidden", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WindowSentToScratchpad(),
+      WindowAction.ScratchpadShown(),
+      WindowAction.WorkspaceSelected("2"),
+      WindowAction.ScratchpadShown(),
+    );
+
+    expect(windowsOn(workspaceNamed(state, "1"))).toEqual([APP("kitty")]);
+    expect(windowsOn(workspaceNamed(state, "2"))).toEqual([APP("editor")]);
+    expect(activeIdOf(state)).toBe(APP("editor"));
+  });
+
   it("rotates through its windows, oldest first, as sway does", () => {
     const hidden = reduce(
       desktop("kitty", "editor"),
@@ -2145,6 +2173,20 @@ describe("moves across screens", () => {
         LayoutNode.Window(APP("editor"), 2),
       ]),
     );
+  });
+
+  it("leaves the keyboard in the front float when it was the last tiled", () => {
+    const state = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.ScreensDescribed(sideBySide("left", "right")),
+      WindowAction.FloatToggled(),
+      WindowAction.ModeSwapped(),
+      WindowAction.WindowStepped(Direction.Right),
+      WindowAction.FocusStepped(Direction.Left),
+    );
+
+    expect(state.focused).toBe("left");
+    expect(activeIdOf(state)).toBe(APP("editor"));
   });
 });
 
