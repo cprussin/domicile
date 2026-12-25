@@ -24,7 +24,7 @@ export type RoleWindow = {
   readonly minimize: () => void;
   readonly setFullScreen: (flag: boolean) => void;
   readonly webContents: Record<
-    EditRole | "reload" | "toggleDevTools",
+    EditRole | "reload" | "reloadIgnoringCache" | "toggleDevTools",
     () => void
   > & {
     readonly session: {
@@ -61,8 +61,7 @@ export const windowRoles = (quit: () => void, about: () => void) =>
     copy: (window) => window?.webContents.copy(),
     cut: (window) => window?.webContents.cut(),
     delete: (window) => window?.webContents.delete(),
-    // The engine has no reload that skips the cache yet.
-    forceReload: (window) => window?.webContents.reload(),
+    forceReload: (window) => window?.webContents.reloadIgnoringCache(),
     minimize: (window) => window?.minimize(),
     paste: (window) => window?.webContents.paste(),
     pasteAndMatchStyle: (window) => window?.webContents.pasteAndMatchStyle(),

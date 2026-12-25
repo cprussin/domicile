@@ -1038,7 +1038,18 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     readonly isLoadingMainFrame = () => this.isLoading();
     readonly isWaitingForResponse = () => this.#state?.waiting ?? false;
     readonly isCrashed = () => this.#state?.crashed ?? false;
-    readonly reload = () => this.owner.loadURL(this.owner.url);
+    /**
+     * Loads the page again. The engine takes a load of the page's own address
+     * with a `#` as a move within the page, so it reloads that one instead.
+     */
+    readonly reload = () => {
+      if (this.owner.url.includes("#")) {
+        this.reloadIgnoringCache();
+        return Promise.resolve();
+      } else {
+        return this.owner.loadURL(this.owner.url);
+      }
+    };
     // A workspace is DevTools', which the desktop doesn't give apps.
     readonly addWorkSpace = (_path: string) => undefined;
     readonly removeWorkSpace = (_path: string) => undefined;
@@ -2713,12 +2724,18 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         this.#state.minimized ||
         this.#state.fullscreen
       );
+    /** Shows a window the app hid, minimized, as Electron's. */
     readonly minimize = () => {
       this.#ask({ ...this.#wants, minimized: true });
+      this.#setHidden(false);
     };
-    /** Electron's restores a minimized window as it maximizes it. */
+    /**
+     * Shows a window the app hid, maximized, without focusing it. Electron's
+     * restores a minimized window as it maximizes it.
+     */
     readonly maximize = () => {
       this.#ask({ ...this.#wants, maximized: true, minimized: false });
+      this.#setHidden(false);
     };
     readonly unmaximize = () => {
       this.#ask({ ...this.#wants, maximized: false });
