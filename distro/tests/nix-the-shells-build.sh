@@ -10,6 +10,8 @@
 # fails here. That is why `engine.yml` can exclude that file from its path
 # filter, and why `tools/testing/ci-workflows/tests/test-engine-path-filter.sh` requires `nix-build.yml`
 # to run on every change.
+#
+# A config names a package's shell by its module, `${manganese}/shell.js`.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -17,4 +19,11 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 require_nix
 cd "$ROOT"
 
-nix build --print-build-logs .#manganese .#simple .#dioxus-shell-example
+built="$(nix build --print-build-logs --no-link --print-out-paths \
+  .#manganese .#simple .#dioxus-shell-example)"
+while IFS= read -r package; do
+  [ -f "$package/shell.js" ] || {
+    echo "FAIL: no shell.js in $package"
+    exit 1
+  }
+done <<<"$built"

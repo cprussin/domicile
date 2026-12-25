@@ -493,13 +493,8 @@ it:
 | Debian 13+, Ubuntu 24.04+ | `sudo apt install ./domicile_amd64.deb` |
 | Debian 12, Ubuntu 22.04 | `sudo apt install ./domicile_amd64.noapparmor.deb` |
 | Fedora, RHEL 10+ | `sudo dnf install ./domicile-fedora.x86_64.rpm` |
-| openSUSE Tumbleweed | `sudo zypper install --oldpackage --allow-unsigned-rpm ./domicile-opensuse.x86_64.rpm` |
+| openSUSE Tumbleweed | `sudo zypper install --allow-unsigned-rpm ./domicile-opensuse.x86_64.rpm` |
 | Arch | `sudo pacman -U ./domicile-x86_64.pkg.tar.zst` |
-
-Then [stop updates](use/INSTALL.md#stop-updates). The package's version is
-`0.<date>`, lower than any release, so an ordinary update replaces it with the
-last release, which empties websites' databases. On Debian and Ubuntu, stop
-updates after each install: installing a package ends the hold.
 
 ### After installing
 
@@ -530,8 +525,9 @@ The package installs what [the NixOS module](#the-machines-half) provides:
   ([thread priorities](#thread-priorities)), hwdata (monitor makers), `pactl`
   (the volume readout), curl, `xdg-desktop-portal`.
 
-Upgrade a `stable` package by downloading and installing it again. Once a
-release newer than it is out, [get updates again](use/INSTALL.md#stop-updates).
+Upgrade a `stable` package by downloading and installing it again. Its version
+is `<release>+<date>.<time>`: with the package repository added too, your
+package manager keeps it until a later release than `<release>`.
 
 ### Nix on another distribution
 
@@ -546,5 +542,13 @@ Domicile without the machine's half. Add it by hand, from this repository:
 - **Group and limits:** `distro/sysusers.conf` as
   `/etc/sysusers.d/domicile.conf` (then `sudo systemd-sysusers`), and
   `distro/limits.conf` as `/etc/security/limits.d/10-domicile.conf`.
-- **User units:** link `~/.nix-profile/lib/systemd/user/domicile-*.target`
+- **AppArmor, on Ubuntu 24.04+:** a profile that lets the engine's sandbox make
+  user namespaces. Without it the engine does not start, under `nix run` too.
+
+  ```sh
+  sed 's|/usr/libexec/domicile/engine/chrome|/nix/store/*-domicile-engine-*/.chrome-unwrapped|' \
+    distro/apparmor-engine | sudo tee /etc/apparmor.d/domicile-engine
+  sudo apparmor_parser --replace /etc/apparmor.d/domicile-engine
+  ```
+- **User units:** link `~/.nix-profile/lib/systemd/user/domicile-*`
   into `~/.config/systemd/user/`.

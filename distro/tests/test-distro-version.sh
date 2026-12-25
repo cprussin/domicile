@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests `distro/version.sh`, the version the distribution packages carry: the
-# commit's time, which sorts later for every later commit; for a release, the
-# version of `domicile`, the distribution package's manifest; for a prerelease,
+# version of `domicile`, the distribution package's manifest, with the commit's
+# time after it, which sorts later for every later commit; for a release,
+# that version alone; for a prerelease,
 # that version marked as coming before it, with the commit's time.
 set -u
 
@@ -34,7 +35,8 @@ GIT_COMMITTER_DATE="2026-10-19T08:09:10+02:00" \
   git -C "$WORK" -c user.name=t -c user.email=t@t commit -q -m one
 
 echo "a snapshot"
-expect "is the commit's time, in UTC" 0.20261019.060910 "$("$VERSION_SH" "$WORK" 2>&1)"
+expect "comes after domicile's version, by the commit's time in UTC" \
+  1.2.3+20261019.060910 "$("$VERSION_SH" "$WORK" 2>&1)"
 
 echo "a release"
 expect "is domicile's version" 1.2.3 "$(DOMICILE_RELEASE=1 "$VERSION_SH" "$WORK" 2>&1)"
@@ -49,6 +51,6 @@ echo "for Arch"
 expect "drops the tilde, which pacman sorts after the release" \
   1.2.3pre.20261019.060910 "$(DOMICILE_PRERELEASE=1 "$VERSION_SH" "$WORK" arch 2>&1)"
 expect "keeps a release's version" 1.2.3 "$(DOMICILE_RELEASE=1 "$VERSION_SH" "$WORK" arch 2>&1)"
-expect "keeps a snapshot's version" 0.20261019.060910 "$("$VERSION_SH" "$WORK" arch 2>&1)"
+expect "keeps a snapshot's version" 1.2.3+20261019.060910 "$("$VERSION_SH" "$WORK" arch 2>&1)"
 
 [ "$FAILED" -eq 0 ]

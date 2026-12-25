@@ -409,6 +409,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A native app that waits for its next frame without drawing one no longer keeps a processor core busy.
 - The battery and Bluetooth appear in the bar when their system services start after you log in.
 - After an update from your package manager, a desktop with its own config runs the new manganese at the next start, instead of keeping the old one until you edit the config.
+- On NixOS, the desktop starts manganese when your config names its `shell.js` as the install docs do. The file was missing, so the session ended at the login screen. [Install](INSTALL.md)
+- A `stable` package you downloaded stays until a newer release comes. A routine upgrade replaced it with the older release, which empties the databases websites saved. If you already run one, download it again before you upgrade. [The newest build](INSTALL.md#the-newest-build)
 - After you edit a stylesheet, font or image that your config's CSS names, the desktop runs your change at the next start, instead of keeping the old build.
 - Red buttons in dark mode, the default profile's name and warnings in light mode are easier to read, and the buttons at the end of a tab strip are easier to press.
 - A crashed page still says so when you come back to its workspace, instead of turning blank.

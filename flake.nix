@@ -44,6 +44,9 @@
       # Adds kitty to `PATH` because `simple` and the Dioxus example bind
       # Alt+Return to `domicile.spawn(["kitty"])`. `--suffix`, so a user's own
       # kitty wins.
+      #
+      # Links the shell's files too, so a config can name the package's
+      # `shell.js`.
       desktop = { name, description, module }:
         pkgs.runCommand name
           {
@@ -58,6 +61,7 @@
           makeWrapper ${pkgs.lib.getExe domicile} "$out/bin/${name}" \
             --add-flags ${module} \
             --suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.kitty ]}
+          ln -s "$(dirname ${module})"/* "$out/"
         '';
       shipped = name: "${domicile}/libexec/domicile/shells/${name}/shell.js";
 
@@ -67,11 +71,13 @@
           description = "The Domicile desktop: tabbed windows, a launcher, and a settings surface";
           module = shipped "manganese";
         };
-        simple = desktop {
+        # `lowPrio`, so one profile holds it and manganese: both have a
+        # `shell.js`.
+        simple = pkgs.lib.lowPrio (desktop {
           name = "simple";
           description = "The smallest Domicile desktop: floating windows on the Alt key, Alt+Enter for a terminal";
           module = shipped "simple";
-        };
+        });
       };
 
       dioxusShellExample = import ./examples/shells/dioxus/package.nix { inherit pkgs; };

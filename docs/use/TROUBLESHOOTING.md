@@ -7,6 +7,7 @@
 - Check your config: `domicile check-config ~/.config/domicile/domicile.json`.
 - On Ubuntu 24.04+, the package's AppArmor profile must be loaded for the
   browser engine to start. Reinstall the package if it is missing.
+  With Nix, [add it by hand](../RUNNING-A-DESKTOP.md#nix-on-another-distribution).
 
 ## The screen won't unlock
 

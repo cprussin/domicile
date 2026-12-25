@@ -3,10 +3,11 @@
 #
 #   distro/version.sh <workspace> [arch]
 #
-# - By default, `0.<date>.<time>` of <workspace>'s commit, in UTC, so later
-#   commits sort later in every format.
-# - With `DOMICILE_RELEASE=1`, the version changesets gave `domicile`, the
-#   distribution package's manifest.
+# - By default, `<version>+<date>.<time>`: the version changesets gave
+#   `domicile`, the distribution package's manifest, and the commit's time in
+#   UTC. apt, rpm and pacman sort it after `<version>`, by commit, and before
+#   the next version, so an upgrade never goes back to an older release.
+# - With `DOMICILE_RELEASE=1`, `<version>`.
 # - With `DOMICILE_PRERELEASE=1`, that version as a prerelease of the commit:
 #   `<version>~pre.<date>.<time>`, which apt and rpm sort before `<version>`.
 # - `arch` prints it for pacman, which sorts `~` after the release: it drops
@@ -19,12 +20,11 @@ set -euo pipefail
 }
 
 time="$(TZ=UTC git -C "$1" log -1 --format=%cd --date=format-local:%Y%m%d.%H%M%S)"
+version="$(jq -r .version "$1/platform/core/domicile/package.json")"
 if [ "${DOMICILE_PRERELEASE:-}" = 1 ]; then
-  version="$(jq -r .version "$1/platform/core/domicile/package.json")~pre.$time"
-elif [ "${DOMICILE_RELEASE:-}" = 1 ]; then
-  version="$(jq -r .version "$1/platform/core/domicile/package.json")"
-else
-  version="0.$time"
+  version="$version~pre.$time"
+elif [ "${DOMICILE_RELEASE:-}" != 1 ]; then
+  version="$version+$time"
 fi
 [ "$#" -eq 1 ] || version="${version//\~/}"
 echo "$version"

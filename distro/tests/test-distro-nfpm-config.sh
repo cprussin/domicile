@@ -27,12 +27,12 @@ lacks() { # what, config, needle
 }
 
 config() { # pam, flags...
-  "$CONFIG_SH" /stage "$1" 0.20260101.000000 2.34 "${@:2}" 2>&1
+  "$CONFIG_SH" /stage "$1" 1.2.3+20260101.000000 2.34 "${@:2}" 2>&1
 }
 
 echo "the values are filled in"
 debian="$(config debian)" || fail "nfpm-config.sh succeeds" "$debian"
-has "the version" "$debian" 'version: "0.20260101.000000"'
+has "the version" "$debian" 'version: "1.2.3+20260101.000000"'
 has "the glibc" "$debian" 'libc6 (>= 2.34)'
 has "the PAM file" "$debian" '/distro/pam/debian'
 lacks "every placeholder" "$debian" '@stage@'

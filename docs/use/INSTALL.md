@@ -123,6 +123,9 @@ nix run github:cprussin/domicile/release#manganese
 
 From a console login, the same command takes the whole screen.
 
+On Ubuntu 24.04+, first add the AppArmor profile the browser engine needs to
+start ([Nix on another distribution](../RUNNING-A-DESKTOP.md#nix-on-another-distribution)).
+
 `nix run` installs nothing on the system, so the password check the lock
 screen uses (`/etc/pam.d/domicile`) is missing. Without it the screen doesn't
 lock, not even when the computer sleeps, and a notification says so. To lock,
@@ -211,16 +214,11 @@ sha256sum --check --ignore-missing SHA256SUMS
 | Debian 13+, Ubuntu 24.04+ | `sudo apt install ./domicile_amd64.deb` |
 | Debian 12, Ubuntu 22.04 | `sudo apt install ./domicile_amd64.noapparmor.deb` |
 | Fedora, RHEL 10+ | `sudo dnf install ./domicile-fedora.x86_64.rpm` |
-| openSUSE Tumbleweed | `sudo zypper install --oldpackage --allow-unsigned-rpm ./domicile-opensuse.x86_64.rpm` |
+| openSUSE Tumbleweed | `sudo zypper install --allow-unsigned-rpm ./domicile-opensuse.x86_64.rpm` |
 | Arch | `sudo pacman -U ./domicile-x86_64.pkg.tar.zst` |
 
-Then [stop updates](#stop-updates). The build's version starts with `0.`, so an
-ordinary update replaces it with the last release, which empties websites'
-databases.
-
-- To upgrade, download and install it again. On Debian and Ubuntu, stop updates
-  again too: installing a package ends the hold.
-- Once a release newer than your build is out, get updates again.
+Download and install it again to upgrade. With the package repository added
+too, your package manager keeps this build until a newer release.
 
 More detail, including Nix on another distribution:
 [RUNNING-A-DESKTOP.md](../RUNNING-A-DESKTOP.md).

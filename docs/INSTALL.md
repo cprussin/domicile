@@ -137,6 +137,9 @@ current desktop, with nothing installed:
 nix run github:cprussin/domicile/release#manganese
 ```
 
+On Ubuntu 24.04+, first add the AppArmor profile the browser engine needs to
+start ([Nix on another distribution](RUNNING-A-DESKTOP.md#nix-on-another-distribution)).
+
 `nix run` installs nothing on the system, so the password check the lock
 screen uses (`/etc/pam.d/domicile`) is missing. Without it the screen doesn't
 lock, not even when the machine sleeps, and a notification says so. To lock,
