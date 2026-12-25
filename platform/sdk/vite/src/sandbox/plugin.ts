@@ -33,6 +33,9 @@ const SES = `${path.dirname(
 /** The bundler's own module, with how it runs a CommonJS one. */
 const BUNDLER_RUNTIME = "\0rolldown/runtime.js";
 
+/** React's own module, with its `createElement`. */
+const REACT = /[\\/]cjs[\\/]react\.(?:development|production)\.js$/u;
+
 /**
  * Whether `id` is a module the build itself wrote: this plugin's, or a helper
  * of the bundler's or Vite's. A package may name others in the same way, with
@@ -79,6 +82,16 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
     return known.index;
   };
 
+  const isReact = (id: string): boolean => {
+    const file = realFile(fileOf(id));
+    if (REACT.test(file)) {
+      const { installed, name } = ownerOf(file);
+      return installed && name === "react";
+    } else {
+      return false;
+    }
+  };
+
   return {
     buildStart() {
       units.clear();
@@ -95,7 +108,10 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
             const { dynamicImporters = [], importers = [] } =
               this.getModuleInfo(id) ?? {};
             for (const importer of [...importers, ...dynamicImporters]) {
-              if (unitOf(importer) !== SANDBOX_UNIT) {
+              // React imports what checks its `createElement`, and no more.
+              const checks =
+                realFile(fileOf(id)) === realFile(RUNTIME) && isReact(importer);
+              if (unitOf(importer) !== SANDBOX_UNIT && !checks) {
                 this.error(importsSandbox(importer, id));
               }
             }
@@ -161,7 +177,7 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
           `import { entering } from ${JSON.stringify(RUNTIME)};`,
           `import * as entry from ${entry};`,
           `export * from ${entry};`,
-          // A name written out wins over the same one from \`export *\`.
+          // A name written out wins over the same one from `export *`.
           `export const Shell = entering(Reflect.get(entry, "Shell"));`,
           `export const main = entering(Reflect.get(entry, "main"));`,
         ].join("\n");
@@ -214,10 +230,20 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
       },
       order: "pre",
     },
-    transform: (code, id) =>
-      id === BUNDLER_RUNTIME
-        ? { code: withFrozenExports(code), map: null }
-        : null,
+    transform: (code, id) => {
+      if (id === BUNDLER_RUNTIME) {
+        return { code: withFrozenExports(code), map: null };
+      } else if (isReact(id)) {
+        // JSX with a `key` after a spread calls this too. On the last line, so
+        // the lines above stay where the map has them.
+        return {
+          code: `${code}\nexports.createElement = require(${JSON.stringify(RUNTIME)}).askingJsx(exports.createElement);`,
+          map: null,
+        };
+      } else {
+        return null;
+      }
+    },
     writeBundle(_options, bundle) {
       for (const output of Object.values(bundle)) {
         if (

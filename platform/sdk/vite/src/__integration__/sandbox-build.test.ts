@@ -279,6 +279,22 @@ describe("a shell build's sandbox", () => {
     expect(indexWith(module, "in-data")).toBe(NO_UNIT);
   });
 
+  it("lets a package named react import only what checks its elements", async () => {
+    const window = path.join(
+      import.meta.dirname,
+      "../sandbox/runtime/host-window.ts",
+    );
+    const other = built({
+      ...project,
+      "node_modules/dep/index.js":
+        'export { dep } from "../react/cjs/react.production.js";\n',
+      "node_modules/react/cjs/react.production.js": `export { EngineError as dep } from ${JSON.stringify(window)};\n`,
+      "node_modules/react/package.json": JSON.stringify({ version: "3.0.0" }),
+    });
+
+    await expect(other).rejects.toThrow("imports the sandbox");
+  });
+
   it("fails on a package that imports the sandbox, by any path", async () => {
     const inSandbox = path.join(import.meta.dirname, "../sandbox/runtime");
     const page = path.join(inSandbox, "page.ts");

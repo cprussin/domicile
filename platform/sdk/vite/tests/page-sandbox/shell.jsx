@@ -4,6 +4,8 @@
 import { probes } from "evil";
 import { load } from "granted";
 import { later } from "lazy";
+import { createElement } from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 const tried = async (call) => {
@@ -33,6 +35,17 @@ export const Shell = async (root, desktop) => {
       const shared = {};
       shared.constructor = Page;
       return shared.constructor === Page;
+    }),
+    "a frame from createElement": await tried(() => {
+      const holder = document.createElement("div");
+      root.append(holder);
+      const src = "https://granted.test/made";
+      flushSync(() => {
+        createRoot(holder).render(
+          createElement("iframe", { src, title: "made" }),
+        );
+      });
+      return holder.querySelector("iframe")?.src;
     }),
     "a program not granted": await tried(() => desktop.processes.run(["sh"])),
     "an address not granted": await tried(() => fetch("https://evil.test/")),
