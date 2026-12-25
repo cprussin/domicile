@@ -29,7 +29,7 @@ export const QuestionForm = ({ question }: { question: Question }) => {
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.stopPropagation();
-          dismiss();
+          dismiss(values);
         }
       }}
       onSubmit={(event) => {
@@ -60,7 +60,14 @@ export const QuestionForm = ({ question }: { question: Question }) => {
       ))}
       <footer>
         {others.map(({ label, run }) => (
-          <button data-answer="other" key={label} onClick={run} type="button">
+          <button
+            data-answer="other"
+            key={label}
+            onClick={() => {
+              run(values);
+            }}
+            type="button"
+          >
             {label}
           </button>
         ))}
