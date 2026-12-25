@@ -21,8 +21,9 @@ in this repo.
   primitive is missing from the library, add it to the library and consume
   it — don't fork.
 
-**One package is exempt, deliberately:
-[`@domicile-desktop/shell-simple`](/shells/simple/README.md).** It exists to be
+**Exempt, deliberately: [`@domicile-desktop/shell-simple`](/shells/simple/README.md)
+and the [showcase shells](/shells/showcase/README.md).** The showcase shells
+exist to look nothing like the design system. `shell-simple` exists to be
 the smallest usable React shell — the thing somebody writing a desktop outside
 this repo reads to see what a shell is made of — and a design system is exactly
 what that has to be legible without. It uses plain CSS in one stylesheet and

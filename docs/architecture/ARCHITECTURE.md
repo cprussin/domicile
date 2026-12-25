@@ -217,6 +217,8 @@ Web side:
   window management, the browser UI, the launcher, notifications, clipboard,
   lock screen and wallpaper.
 - `shells/simple`: a desktop with only windows.
+- `shells/showcase/*`: three desktops with looks of their own, and the kit they
+  share.
 - `shells/splash`: the page shown while `domicile` builds a shell on
   first start.
 - `examples/shells/effects`: an example shell that builds the

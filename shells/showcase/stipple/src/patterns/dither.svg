@@ -1,0 +1,20 @@
+<svg height="4" shape-rendering="crispEdges" width="4" xmlns="http://www.w3.org/2000/svg" >
+  <!-- An ordered dither's thresholds. Mixed into a picture whose contrast then
+       goes all the way up, each shade becomes a density of black dots. -->
+  <path d="M0 0h1v1h-1z" fill="rgb(247 247 247)" />
+  <path d="M1 0h1v1h-1z" fill="rgb(120 120 120)" />
+  <path d="M2 0h1v1h-1z" fill="rgb(215 215 215)" />
+  <path d="M3 0h1v1h-1z" fill="rgb(88 88 88)" />
+  <path d="M0 1h1v1h-1z" fill="rgb(56 56 56)" />
+  <path d="M1 1h1v1h-1z" fill="rgb(183 183 183)" />
+  <path d="M2 1h1v1h-1z" fill="rgb(24 24 24)" />
+  <path d="M3 1h1v1h-1z" fill="rgb(151 151 151)" />
+  <path d="M0 2h1v1h-1z" fill="rgb(199 199 199)" />
+  <path d="M1 2h1v1h-1z" fill="rgb(72 72 72)" />
+  <path d="M2 2h1v1h-1z" fill="rgb(231 231 231)" />
+  <path d="M3 2h1v1h-1z" fill="rgb(104 104 104)" />
+  <path d="M0 3h1v1h-1z" fill="rgb(8 8 8)" />
+  <path d="M1 3h1v1h-1z" fill="rgb(135 135 135)" />
+  <path d="M2 3h1v1h-1z" fill="rgb(40 40 40)" />
+  <path d="M3 3h1v1h-1z" fill="rgb(167 167 167)" />
+</svg>

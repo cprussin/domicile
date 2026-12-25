@@ -42,7 +42,8 @@ nix run github:cprussin/domicile/release#simple
   Chromium ([how](/platform/core/engine/README.md#using-a-prebuilt-engine)).
 - Each desktop documents its own keys and settings:
   [simple](/shells/simple/README.md),
-  [manganese](/shells/manganese/shell/README.md).
+  [manganese](/shells/manganese/shell/README.md),
+  [the showcase shells](/shells/showcase/README.md).
 - Clients that draw in software are copied into a GPU buffer. This is checked
   on NVIDIA's driver and llvmpipe, not on Mesa hardware drivers
   ([status](/docs/architecture/WINDOW-COMPOSITING.md#wl_shm-clients-on-a-gpu)).

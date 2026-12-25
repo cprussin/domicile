@@ -1,0 +1,552 @@
+:root {
+  font:
+    400 15px / 20px "Commit Mono",
+    monospace;
+}
+
+body {
+  background: #000;
+  margin: 0;
+  overflow: hidden;
+}
+
+.desk {
+  background: var(--background);
+  color: var(--text);
+  height: 100vh;
+  position: relative;
+  user-select: none;
+  width: 100vw;
+}
+
+.desk :is(button, input, p, h2, ul, pre, dl, dd) {
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  margin: 0;
+  outline: 0;
+  padding: 0;
+}
+
+.desk input {
+  caret-color: var(--bright);
+  caret-shape: block;
+  user-select: text;
+}
+
+.desk ::placeholder {
+  color: var(--dim);
+}
+
+.desk ::selection {
+  background: var(--text);
+  color: var(--background);
+}
+
+.desk button:is(:hover, :focus-visible):enabled {
+  background: var(--text);
+  color: var(--background);
+}
+
+.dim {
+  color: var(--dim);
+}
+
+/* Panes: a border half a character in, with words set into it */
+
+.pane {
+  background: var(--background);
+  box-sizing: border-box;
+  position: absolute;
+}
+
+.pane::before {
+  border: 1px solid var(--dim);
+  content: "";
+  inset: 9px 4px;
+  pointer-events: none;
+  position: absolute;
+}
+
+.pane[data-active="true"]::before {
+  border-color: var(--text);
+  box-shadow: 0 0 0 1px var(--text);
+}
+
+.pane[data-active="true"] {
+  z-index: 1;
+}
+
+.pane[data-floating="true"] {
+  z-index: 10;
+}
+
+.pane[data-fullscreen="true"] {
+  background: #000;
+  z-index: 100;
+}
+
+.pane[data-fullscreen="true"]::before {
+  display: none;
+}
+
+.desk :is(.title, .corner, .foot) {
+  background: var(--background);
+  box-sizing: border-box;
+  color: var(--dim);
+  height: 20px;
+  line-height: 20px;
+  max-width: calc(100% - 36px);
+  overflow: hidden;
+  padding: 0 9px;
+  position: absolute;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.desk .title {
+  left: 18px;
+  top: 0;
+  z-index: 1;
+}
+
+.desk .corner {
+  right: 18px;
+  top: 0;
+}
+
+.desk .foot {
+  bottom: 0;
+  right: 18px;
+}
+
+.corner button + button {
+  margin-left: 9px;
+}
+
+.corner button:disabled {
+  display: none;
+}
+
+.desk .pane[data-active="true"] .title {
+  background: var(--text);
+  color: var(--background);
+}
+
+.pane[data-ringing="true"] .title {
+  animation: ring 240ms step-end 3;
+}
+
+@keyframes ring {
+  50% {
+    background: var(--bright);
+    color: var(--background);
+  }
+}
+
+.inside {
+  display: flex;
+  flex-direction: column;
+  inset: 20px 9px;
+  position: absolute;
+}
+
+.pane[data-fullscreen="true"] .inside {
+  inset: 0;
+}
+
+.app,
+[data-page] {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+/* The toolbar's words go in the pane's border. */
+[data-toolbar] {
+  inset: -20px -9px auto;
+  height: 20px;
+  position: absolute;
+}
+
+[data-address] {
+  display: inline;
+}
+
+[data-address] input {
+  field-sizing: content;
+  max-width: 480px;
+  text-overflow: ellipsis;
+}
+
+.title input::selection {
+  background: var(--background);
+  color: var(--text);
+}
+
+/* Apps and pages in one color: their grays, times the palette's light */
+
+[data-tint="true"] [data-surface] > * {
+  filter: grayscale(1) var(--tint);
+}
+
+[data-inverted="true"] [data-surface] > * {
+  filter: invert(1) hue-rotate(180deg);
+}
+
+[data-tint="true"] [data-inverted="true"] [data-surface] > * {
+  filter: grayscale(1) invert(1) var(--tint);
+}
+
+/* What is drawn over a page */
+
+[data-find],
+[data-menu],
+[data-question],
+.popped {
+  background: var(--background);
+  border: 1px solid var(--text);
+  outline: 4px solid var(--background);
+}
+
+[data-find] {
+  display: flex;
+  gap: 18px;
+  padding: 4px 9px;
+  position: absolute;
+  right: 18px;
+  top: 10px;
+  width: 300px;
+}
+
+[data-find] input {
+  flex: 1;
+  min-width: 0;
+}
+
+[data-problem] {
+  align-content: center;
+  background: var(--background);
+  display: grid;
+  gap: 20px;
+  inset: 0;
+  justify-items: center;
+  position: absolute;
+  text-align: center;
+}
+
+.desk :is([data-problem], [data-question]) h2,
+.desk .message h2 {
+  color: var(--bright);
+  font-weight: 700;
+}
+
+[data-menu] {
+  min-width: 200px;
+  padding: 6px 0;
+  z-index: 1;
+}
+
+[data-menu-group] + [data-menu-group] {
+  border-top: 1px solid var(--dim);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+
+.desk [data-menu] button {
+  display: block;
+  padding: 0 18px;
+  text-align: left;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.desk [data-menu] button:focus:enabled {
+  background: var(--text);
+  color: var(--background);
+}
+
+.desk [data-menu] button:disabled {
+  color: var(--dim);
+}
+
+[data-question] {
+  display: grid;
+  gap: 10px;
+  left: 50%;
+  max-width: calc(100% - 60px);
+  padding: 14px 18px;
+  position: absolute;
+  top: 20px;
+  transform: translateX(-50%);
+  width: 480px;
+}
+
+[data-question] ul {
+  color: var(--dim);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+[data-question] label:not([data-toggle]) {
+  display: grid;
+  grid-template-columns: 12ch 1fr;
+}
+
+.desk [data-question] input:not([type="checkbox"], [type="radio"]) {
+  border-bottom: 1px solid var(--dim);
+}
+
+[data-question] input:focus {
+  border-color: var(--text);
+}
+
+[data-question] fieldset {
+  border: 0;
+  display: grid;
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 0;
+}
+
+.desk :is([data-question], .message) footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  justify-content: flex-end;
+}
+
+.desk :is([data-question], .message) footer button::before {
+  content: "[ ";
+}
+
+.desk :is([data-question], .message) footer button::after {
+  content: " ]";
+}
+
+/* The prompt */
+
+.line {
+  color: var(--bright);
+  display: flex;
+}
+
+/* a reply */
+.message form::before {
+  content: "> ";
+}
+
+.line input {
+  flex: 1;
+}
+
+.prompt {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 9px;
+}
+
+.lines {
+  flex: 1;
+  overflow: hidden;
+  padding: 20px 0 0;
+}
+
+.desk .lines button {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: 4fr 3fr auto;
+  padding: 0 9px;
+  text-align: left;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.lines span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.desk .lines button[aria-selected="true"] {
+  background: var(--text);
+  color: var(--background);
+}
+
+.prompt .dim {
+  overflow: hidden;
+  white-space: nowrap;
+  word-spacing: 9px;
+}
+
+.under {
+  inset: 0;
+  position: absolute;
+  z-index: 1900;
+}
+
+/* Messages */
+
+.messages {
+  align-items: flex-end;
+  box-sizing: border-box;
+  display: grid;
+  gap: 20px;
+  justify-items: end;
+  padding-right: 27px;
+  pointer-events: none;
+  position: absolute;
+  z-index: 1500;
+}
+
+.popped {
+  border-color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--text);
+  pointer-events: auto;
+  position: relative;
+  width: 440px;
+}
+
+.popped > .title {
+  background: var(--text);
+  color: var(--background);
+  left: 14px;
+  top: -10px;
+}
+
+.message {
+  padding: 16px 18px 10px;
+}
+
+.message footer {
+  margin-top: 10px;
+}
+
+.log {
+  flex: 1;
+  outline: 0;
+  overflow: auto;
+  scrollbar-width: none;
+}
+
+.log .message {
+  padding: 0 9px 18px;
+}
+
+/* The desk's own pane */
+
+.top {
+  container-type: size;
+  display: grid;
+  flex: 1;
+  gap: 20px 18px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 100px 1fr;
+  overflow: hidden;
+}
+
+.graph {
+  justify-self: end;
+}
+
+.top > :first-child {
+  max-width: none;
+}
+
+.processes {
+  grid-column: 1 / -1;
+  overflow: hidden;
+}
+
+/* The status line */
+
+.status {
+  background: var(--text);
+  color: var(--background);
+  display: flex;
+  position: absolute;
+  white-space: pre;
+  z-index: 50;
+}
+
+.status > :is(span, button, time) {
+  flex: none;
+  padding: 0 9px;
+}
+
+.desk .status .gap {
+  flex: 1;
+  padding: 0;
+}
+
+.status .name {
+  background: var(--background);
+  color: var(--text);
+}
+
+.desk .status button:is(:hover, :focus-visible) {
+  background: var(--background);
+  color: var(--text);
+}
+
+.status [data-urgent="true"] {
+  animation: ring 480ms step-end infinite;
+}
+
+/* An empty session */
+
+.empty {
+  align-items: center;
+  display: flex;
+  justify-content: center;
+  position: absolute;
+}
+
+.keys > div {
+  display: grid;
+  gap: 27px;
+  grid-template-columns: 22ch auto;
+}
+
+.keys dt {
+  text-align: right;
+}
+
+.keys dd {
+  color: var(--dim);
+}
+
+[data-locked] {
+  background: var(--background);
+  position: absolute;
+  z-index: 2147480000;
+}
+
+[data-lock] {
+  padding: 0 9px;
+}
+
+[data-lock] label {
+  display: flex;
+  gap: 9px;
+}
+
+[data-lock] input {
+  flex: 1;
+}
+
+[data-lock] [role="status"] {
+  color: var(--dim);
+  min-height: 20px;
+}
+
+.scanlines {
+  background: repeating-linear-gradient(#0000 0 2px, #0004 2px 3px);
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 2147480001;
+}

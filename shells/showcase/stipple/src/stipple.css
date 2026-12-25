@@ -1,0 +1,731 @@
+:root {
+  color: #000;
+  font:
+    400 20px / 20px "Jersey 10",
+    sans-serif;
+  -webkit-font-smoothing: none;
+}
+
+body {
+  background: #fff;
+  margin: 0;
+  overflow: hidden;
+}
+
+.desk {
+  --edge: 2px solid #000;
+  --small: 400 11px / 16px "Departure Mono", monospace;
+
+  background: var(--pattern);
+  height: 100vh;
+  position: relative;
+  user-select: none;
+  width: 100vw;
+}
+
+[data-pattern="Bricks"] {
+  --pattern: url("./patterns/bricks.svg");
+}
+
+[data-pattern="Checks"] {
+  --pattern: url("./patterns/checks.svg");
+}
+
+[data-pattern="Dots"] {
+  --pattern: url("./patterns/dots.svg");
+}
+
+[data-pattern="Paper"] {
+  --pattern: url("./patterns/paper.svg");
+}
+
+[data-pattern="Scales"] {
+  --pattern: url("./patterns/scales.svg");
+}
+
+[data-pattern="Weave"] {
+  --pattern: url("./patterns/weave.svg");
+}
+
+.desk :is(button, input, form, h2, p, ul) {
+  color: inherit;
+  font: inherit;
+  margin: 0;
+}
+
+.desk button {
+  background: #fff;
+  border: 0;
+  padding: 0;
+}
+
+.desk
+  button:focus-visible:not(
+    [role^="menuitem"],
+    [role="option"],
+    .bar *,
+    .icons *
+  ) {
+  outline: 2px dotted #000;
+  outline-offset: 2px;
+}
+
+.desk input:not([type="checkbox"], [type="radio"]) {
+  background: #fff;
+  border: var(--edge);
+  border-radius: 0;
+  box-sizing: border-box;
+  font: var(--small);
+  height: 24px;
+  outline: 0;
+  padding: 0 8px;
+  user-select: text;
+  width: 100%;
+}
+
+.desk input:focus {
+  box-shadow: 0 0 0 2px #000;
+}
+
+.desk ::selection {
+  background: #000;
+  color: #fff;
+}
+
+.desk [data-paper] {
+  fill: #fff;
+}
+
+.screen,
+.panel,
+.over {
+  position: absolute;
+}
+
+/* The desktop's pictures */
+
+.icons {
+  bottom: 24px;
+  display: grid;
+  gap: 20px;
+  position: absolute;
+  right: 12px;
+}
+
+.icons button {
+  background: none;
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  outline: 0;
+  width: 100px;
+}
+
+.icons span {
+  background: #fff;
+  padding: 0 6px;
+}
+
+.icons [data-picked="true"] span {
+  background: #000;
+  color: #fff;
+}
+
+.icons [data-picked="true"] svg {
+  filter: invert(1);
+}
+
+/* Windows */
+
+.window {
+  background: #fff;
+  border: var(--edge);
+  box-shadow: 2px 2px 0 #000;
+  box-sizing: border-box;
+  position: absolute;
+}
+
+.window[data-fullscreen="true"] {
+  border: 0;
+  box-shadow: none;
+}
+
+.window[data-fullscreen="true"][data-active="true"] {
+  /* Over the menu bar. */
+  z-index: 1500 !important;
+}
+
+.window[data-arriving="true"] {
+  animation: arrive 240ms step-end;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+.title {
+  align-items: center;
+  background: #fff;
+  border-bottom: var(--edge);
+  box-sizing: border-box;
+  display: flex;
+  gap: 4px;
+  height: 30px;
+  justify-content: center;
+  padding: 0 12px;
+}
+
+[data-shaded="true"] .title {
+  border-bottom: 0;
+}
+
+[data-active="true"] > .title {
+  background:
+    repeating-linear-gradient(#fff 0 2px, #000 2px 4px) center 3px /
+    calc(100% - 8px) 22px no-repeat #fff;
+}
+
+.title span {
+  background: #fff;
+  margin: 0 auto;
+  overflow: hidden;
+  padding: 0 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title button {
+  border: var(--edge);
+  box-shadow: 0 0 0 4px #fff;
+  flex: none;
+  height: 18px;
+  position: relative;
+  visibility: hidden;
+  width: 18px;
+}
+
+[data-active="true"] > .title button {
+  visibility: visible;
+}
+
+.title button:active {
+  background: #000;
+}
+
+.title button:last-child::after {
+  border: solid #000;
+  border-width: 0 2px 2px 0;
+  content: "";
+  height: 8px;
+  left: 0;
+  position: absolute;
+  top: 0;
+  width: 8px;
+}
+
+.title:is([data-urgent="true"], [data-ringing="true"]) {
+  animation: ring 200ms step-end 3;
+}
+
+@keyframes ring {
+  50% {
+    filter: invert(1);
+  }
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.app,
+[data-page] {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+/* An app's own pixels, dithered as it draws them: mixed with the dots, and
+   then all contrast. */
+
+[data-surface] {
+  isolation: isolate;
+}
+
+[data-surface]::after {
+  background: url("./patterns/dither.svg") 0 0 / 8px 8px;
+  content: "";
+  image-rendering: pixelated;
+  inset: 0;
+  opacity: 0.5;
+  pointer-events: none;
+  position: absolute;
+}
+
+[data-shades="one-bit"] [data-surface] {
+  filter: grayscale(1) contrast(60);
+}
+
+[data-shades="one-bit"] [data-surface] > * {
+  /* Pushed apart first, so that small gray letters stay whole. */
+  filter: grayscale(1) brightness(0.92) contrast(1.9);
+}
+
+[data-shades="grays"] [data-surface] {
+  filter: grayscale(1);
+}
+
+[data-shades]:not([data-shades="one-bit"]) [data-surface]::after {
+  display: none;
+}
+
+/* What is drawn over a page */
+
+[data-toolbar] {
+  align-items: center;
+  border-bottom: var(--edge);
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  gap: 8px;
+  height: 36px;
+  padding: 0 8px;
+}
+
+[data-address] {
+  flex: 1;
+}
+
+.desk
+  :is(
+    [data-toolbar] button,
+    [data-find] button,
+    [data-problem] button,
+    [data-answer],
+    .alert footer button
+  ) {
+  border: var(--edge);
+  border-radius: 6px;
+  height: 24px;
+  padding: 0 10px;
+}
+
+.desk button:disabled {
+  color: #000;
+  opacity: 1;
+}
+
+.desk [data-toolbar] button:disabled {
+  border-style: dotted;
+}
+
+.desk
+  :is(
+    [data-toolbar] button,
+    [data-find] button,
+    [data-problem] button,
+    [data-answer],
+    .alert footer button
+  ):active {
+  background: #000;
+  color: #fff;
+}
+
+[data-find] {
+  background: #fff;
+  border: var(--edge);
+  box-shadow: 2px 2px 0 #000;
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  width: 280px;
+}
+
+[data-problem] {
+  align-content: center;
+  background: #fff;
+  display: grid;
+  gap: 12px;
+  inset: 0;
+  justify-items: center;
+  padding: 24px;
+  position: absolute;
+  text-align: center;
+}
+
+.desk h2 {
+  font:
+    400 30px / 28px "Jersey 10",
+    sans-serif;
+}
+
+.desk :is([data-problem], [data-question], .alert) p,
+.desk [data-question] ul,
+.alert small {
+  font: var(--small);
+}
+
+[data-question] {
+  background: #fff;
+  border: var(--edge);
+  box-shadow:
+    inset 0 0 0 4px #fff,
+    inset 0 0 0 8px #000,
+    2px 2px 0 #000;
+  box-sizing: border-box;
+  display: grid;
+  gap: 12px;
+  left: 50%;
+  max-width: calc(100% - 32px);
+  padding: 26px 28px;
+  position: absolute;
+  top: 24px;
+  transform: translateX(-50%);
+  width: 440px;
+}
+
+[data-question] ul {
+  list-style: square;
+  overflow-wrap: anywhere;
+  padding-left: 18px;
+}
+
+[data-question] label {
+  display: grid;
+  gap: 4px;
+}
+
+[data-toggle] {
+  align-items: center;
+  grid-template-columns: auto 1fr;
+}
+
+[data-question] fieldset {
+  border: 0;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 0;
+}
+
+.desk input:is([type="checkbox"], [type="radio"]) {
+  appearance: none;
+  border: var(--edge);
+  height: 16px;
+  margin: 0 6px 0 0;
+  width: 16px;
+}
+
+.desk [type="radio"] {
+  border-radius: 8px;
+}
+
+.desk input:is([type="checkbox"], [type="radio"]):checked {
+  background: #000;
+  box-shadow: inset 0 0 0 2px #fff;
+}
+
+.desk :is([data-question], .alert) footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  justify-content: flex-end;
+  padding: 8px 6px 4px;
+}
+
+.desk [data-answer][data-answer],
+.desk .alert footer button {
+  border-radius: 8px;
+  height: 30px;
+  padding: 0 18px;
+}
+
+.desk
+  :is([data-answer="yes"], .alert footer button:last-child:not([data-quiet])) {
+  outline: 4px solid #000;
+  outline-offset: 3px;
+}
+
+/* Menus */
+
+.over {
+  z-index: 1200;
+}
+
+.under {
+  inset: 0;
+  position: absolute;
+  z-index: 1100;
+}
+
+.bar {
+  align-items: stretch;
+  background: #fff;
+  border-bottom: var(--edge);
+  box-sizing: border-box;
+  display: flex;
+  height: 32px;
+  padding: 0 12px;
+}
+
+.bar button {
+  outline: 0;
+  padding: 0 12px;
+}
+
+.bar button[aria-expanded="true"],
+.bar button:focus-visible {
+  background: #000;
+  color: #fff;
+}
+
+.bar svg {
+  display: block;
+}
+
+.readouts {
+  align-items: center;
+  display: flex;
+  gap: 18px;
+  margin-left: auto;
+  padding: 0 4px;
+}
+
+[data-menu] {
+  background: #fff;
+  border: var(--edge);
+  box-shadow: 2px 2px 0 #000;
+  min-width: 200px;
+  outline: 0;
+  padding: 4px 0;
+  z-index: 1;
+}
+
+.over [data-menu] {
+  border-top: 0;
+  max-height: calc(100vh - 80px);
+  max-width: 420px;
+  overflow: auto;
+  scrollbar-width: none;
+}
+
+[data-menu-group] + [data-menu-group] {
+  background:
+    repeating-linear-gradient(90deg, #000 0 2px, #fff 2px 4px) 0 5px / 100% 2px
+    no-repeat;
+  padding-top: 12px;
+}
+
+[data-menu] button {
+  align-items: center;
+  box-sizing: border-box;
+  display: flex;
+  gap: 24px;
+  justify-content: space-between;
+  min-height: 28px;
+  outline: 0;
+  overflow: hidden;
+  padding: 0 14px 0 32px;
+  position: relative;
+  text-align: left;
+  white-space: nowrap;
+  width: 100%;
+}
+
+[data-menu] kbd {
+  font: inherit;
+}
+
+[data-menu] button:enabled:focus {
+  background: #000;
+  color: #fff;
+}
+
+/* Grayed out, as one bit does it: every other dot. */
+[data-menu] button:disabled::after {
+  background:
+    repeating-conic-gradient(#fff 0 25%, transparent 0 50%) 0 0 / 4px 4px;
+  content: "";
+  inset: 0;
+  position: absolute;
+}
+
+[data-menu] [aria-checked="true"]::before {
+  background:
+    linear-gradient(currentcolor 0 0) 0 4px / 2px 2px,
+    linear-gradient(currentcolor 0 0) 2px 6px / 2px 2px,
+    linear-gradient(currentcolor 0 0) 4px 8px / 2px 2px,
+    linear-gradient(currentcolor 0 0) 6px 6px / 2px 2px,
+    linear-gradient(currentcolor 0 0) 8px 4px / 2px 2px,
+    linear-gradient(currentcolor 0 0) 10px 2px / 2px 2px,
+    linear-gradient(currentcolor 0 0) 12px 0 / 2px 2px;
+  background-repeat: no-repeat;
+  content: "";
+  height: 10px;
+  left: 11px;
+  position: absolute;
+  top: 9px;
+  width: 14px;
+}
+
+/* Alerts */
+
+.alert {
+  background: #fff;
+  border: var(--edge);
+  box-shadow: 2px 2px 0 #000;
+  box-sizing: border-box;
+  padding: 4px;
+  width: 480px;
+}
+
+.alert-inside {
+  border: 4px solid #000;
+  display: flex;
+  gap: 18px;
+  padding: 16px 18px;
+}
+
+.alert-picture {
+  flex: none;
+}
+
+.alert-icon {
+  filter: grayscale(1) contrast(4);
+  height: 64px;
+  image-rendering: pixelated;
+  object-fit: contain;
+  width: 64px;
+}
+
+.alert-words {
+  display: grid;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.alert-words footer {
+  order: 1;
+}
+
+.alerts {
+  align-items: flex-end;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 140px 40px 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 1300;
+}
+
+.alerts > * {
+  pointer-events: auto;
+}
+
+.panel {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 1400;
+}
+
+.panel > * {
+  pointer-events: auto;
+}
+
+.letters {
+  display: grid;
+  gap: 12px;
+  max-height: calc(100% - 120px);
+  overflow: auto;
+  padding: 0 4px 4px 0;
+  scrollbar-width: none;
+}
+
+.found {
+  border: var(--edge);
+  border-top: 0;
+  box-sizing: border-box;
+  height: 228px;
+  overflow: auto;
+  scrollbar-width: none;
+}
+
+.found button {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  overflow: hidden;
+  padding: 4px 10px;
+  text-align: left;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.found button[aria-selected="true"] {
+  background: #000;
+  color: #fff;
+}
+
+/* Things that fly */
+
+.zoom-box,
+.outline {
+  box-shadow:
+    inset 0 0 0 2px #000,
+    inset 0 0 0 4px #fff;
+  pointer-events: none;
+  position: absolute;
+  z-index: 1000;
+}
+
+.zoom-box {
+  animation: flash 90ms step-end;
+  visibility: hidden;
+}
+
+@keyframes flash {
+  from {
+    visibility: visible;
+  }
+
+  to {
+    visibility: hidden;
+  }
+}
+
+[data-locked] {
+  align-items: center;
+  background: var(--pattern);
+  display: flex;
+  justify-content: center;
+  z-index: 2147480000;
+}
+
+[data-lock] {
+  display: grid;
+  gap: 8px;
+}
+
+[data-lock] label {
+  display: grid;
+  gap: 4px;
+}
+
+[data-lock] [role="status"] {
+  min-height: 16px;
+}

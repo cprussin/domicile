@@ -1,0 +1,70 @@
+// A question a web page asks the user, in one shape for every kind, so a shell
+// draws one form for all of them. The engine asks each kind by an event of its
+// own; see `usePageQuestion`.
+
+export enum FieldKind {
+  /** A line of text. */
+  Text,
+  /** A line of text nobody should read. */
+  Secret,
+  /** One of a few. */
+  Choice,
+  /** Yes or no. */
+  Toggle,
+  /** A value one of HTML's own inputs picks, such as a date or a color. */
+  Picker,
+}
+
+type Named = { name: string; label: string; initial: string };
+
+/** A {@link Field.Choice}'s option. */
+export type FieldOption = { value: string; label: string };
+
+/**
+ * What the question asks for. Every value is text: a toggle's is `"yes"` or
+ * `""`.
+ */
+export const Field = {
+  Choice: (named: Named, options: readonly FieldOption[]) => ({
+    ...named,
+    kind: FieldKind.Choice as const,
+    options,
+  }),
+  Picker: (
+    named: Named,
+    picks: {
+      type: "color" | "date" | "datetime-local" | "month" | "time" | "week";
+      min: string;
+      max: string;
+      step: string;
+    },
+  ) => ({ ...named, kind: FieldKind.Picker as const, ...picks }),
+  Secret: (named: Named) => ({ ...named, kind: FieldKind.Secret as const }),
+  Text: (named: Named) => ({ ...named, kind: FieldKind.Text as const }),
+  Toggle: (named: Named) => ({ ...named, kind: FieldKind.Toggle as const }),
+};
+
+export type Field = ReturnType<(typeof Field)[keyof typeof Field]>;
+
+/** A button besides the one that answers yes. */
+export type OtherAnswer = { label: string; run: () => void };
+
+export type Question = {
+  title: string;
+  message: string;
+  /** Lines to show under it, such as a file's path or a list of permissions. */
+  details: readonly string[];
+  fields: readonly Field[];
+  /** The button Enter presses, given each field's value by name. */
+  yes: { label: string; run: (values: Values) => void };
+  /** The rest, the one that dismisses it first. */
+  others: readonly OtherAnswer[];
+  /** What Escape does. */
+  dismiss: () => void;
+};
+
+export type Values = Readonly<Record<string, string>>;
+
+/** Each of `fields`' values before the user changes them. */
+export const initialValues = (fields: readonly Field[]): Values =>
+  Object.fromEntries(fields.map(({ initial, name }) => [name, initial]));
