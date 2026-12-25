@@ -7,6 +7,7 @@ import { useState } from "react";
 import { css } from "../styled-system/css";
 import { flex } from "../styled-system/patterns";
 import type { Answer } from "./browser";
+import { EverydayList } from "./EverydayList";
 import type { Question } from "./question";
 import { Sheet } from "./Sheet";
 import { ShellOrigin } from "./ShellOrigin";
@@ -19,12 +20,13 @@ type Props = {
 
 /**
  * Asks whether a shell that has not run before may be the desktop, and which of
- * the permissions it lists it may have. Each starts off.
+ * the permissions it lists it may have. Each starts off. The everyday ones it
+ * lists come with running it, so those are only told of.
  */
 export const FirstUse = ({
   answered,
   onAnswer,
-  question: { name, permissions, shell, starting },
+  question: { everyday, id, name, permissions, shell, starting },
 }: Props) => {
   const [allowed, setAllowed] = useState<ReadonlySet<Permission>>(new Set());
   return (
@@ -60,7 +62,7 @@ export const FirstUse = ({
       note={
         permissions.length === 0
           ? undefined
-          : "You can leave these off, and change them any time in Settings."
+          : "You can leave the switches off, and change them any time in Settings."
       }
       width="wide"
     >
@@ -96,6 +98,7 @@ export const FirstUse = ({
           </div>
         </>
       )}
+      {everyday.length > 0 && <EverydayList key={id} permissions={everyday} />}
     </Sheet>
   );
 };

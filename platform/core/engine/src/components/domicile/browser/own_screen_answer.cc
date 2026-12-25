@@ -206,6 +206,12 @@ base::DictValue QuestionForPage(const wire::ShellQuestion& question) {
     }
     permissions.Append(std::move(one));
   }
+  base::ListValue everyday;
+  if (question.everyday) {
+    for (const std::string& permission : *question.everyday) {
+      everyday.Append(permission);
+    }
+  }
   base::DictValue page;
   // The compositor's ids never come near two billion.
   page.Set("id", static_cast<int>(question.id));
@@ -214,6 +220,7 @@ base::DictValue QuestionForPage(const wire::ShellQuestion& question) {
   page.Set("firstUse", question.first_use);
   page.Set("starting", question.starting.value_or(false));
   page.Set("permissions", std::move(permissions));
+  page.Set("everyday", std::move(everyday));
   return page;
 }
 

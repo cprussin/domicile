@@ -2563,6 +2563,7 @@ export const settledSchema = z.enum(["agreed", "declined", "unanswered"]);
 
 /** A question about a shell, which Domicile's own screen asks the user. */
 export const shellQuestionSchema = z.object({
+  everyday: z.array(z.string()).optional(),
   first_use: z.boolean(),
   id: z.number().int().min(0).max(4_294_967_295),
   name: z.string(),

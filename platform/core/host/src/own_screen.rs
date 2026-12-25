@@ -319,6 +319,7 @@ mod tests {
             first_use: true,
             starting: false,
             permissions: vec![],
+            everyday: vec![],
         }
     }
 

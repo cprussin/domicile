@@ -331,6 +331,9 @@ struct AskedPermission {
 
 // A question about a shell, which Domicile's own screen asks the user.
 struct ShellQuestion {
+  // The everyday permissions the shell lists, which running it allows. Only
+  // before its first use.
+  std::optional<std::vector<std::string>> everyday;
   // Whether the user has never run this shell. Otherwise it is running,
   // and asks for something more.
   bool first_use = false;

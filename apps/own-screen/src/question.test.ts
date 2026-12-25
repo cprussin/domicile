@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { questionSchema } from "./question";
 
 const asked = {
+  everyday: ["sound"],
   firstUse: true,
   id: 1,
   name: "Harbor",
@@ -15,6 +16,7 @@ describe("questionSchema", () => {
   it("takes what the browser asks", () => {
     expect(questionSchema.parse(asked)).toEqual({
       ...asked,
+      everyday: ["sound"],
       permissions: [{ permission: "screen", reason: "For the Record button" }],
     });
   });
@@ -26,6 +28,12 @@ describe("questionSchema", () => {
         permissions: [{ permission: "fly" }],
       }),
     ).toThrow("no permission this page can ask for");
+  });
+
+  it("refuses an everyday permission the page has no words for", () => {
+    expect(() => questionSchema.parse({ ...asked, everyday: ["fly"] })).toThrow(
+      "no permission this page can ask for",
+    );
   });
 
   it("shortens a name the buttons can't fit", () => {

@@ -17,6 +17,7 @@ let showSite: Ask;
 const ask = async (question: Record<string, unknown>) => {
   await act(async () => {
     show({
+      everyday: [],
       firstUse: true,
       id: 1,
       name: "Harbor",
@@ -291,6 +292,36 @@ describe(mountPage, () => {
       expect(
         screen.getByRole("button", { name: "Keep my desktop" }),
       ).toBeDisabled();
+    });
+
+    it("tells of what running it allows, once unfolded", async () => {
+      await ask({ everyday: ["sound", "search-files"], permissions });
+      const fold = screen.getByRole("button", {
+        name: "Allowed automatically (2)",
+      });
+      expect(screen.queryAllByRole("listitem")).toEqual([]);
+      await userEvent.click(fold);
+      // What reaches the user's own things comes first.
+      expect(
+        screen.getAllByRole("listitem").map(({ textContent }) => textContent),
+      ).toEqual([
+        expect.stringContaining("Find your files"),
+        expect.stringContaining("Control sound"),
+      ]);
+      await press("Use Harbor");
+      expect(sent.at(-1)).toEqual(["answer", [1, "agreed", []]]);
+    });
+
+    it("folds the next shell's list again", async () => {
+      await ask({ everyday: ["sound"] });
+      await press("Allowed automatically (1)");
+      await ask({ everyday: ["sound"], id: 2, name: "Tidepool" });
+      expect(screen.queryAllByRole("listitem")).toEqual([]);
+    });
+
+    it("tells of nothing when the shell lists nothing everyday", async () => {
+      await ask({ permissions });
+      expect(screen.queryByText(/automatically/)).not.toBeInTheDocument();
     });
 
     it("starts the next shell's switches off", async () => {

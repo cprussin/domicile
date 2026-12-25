@@ -11,20 +11,24 @@ export type Question = z.infer<typeof questionSchema>;
 const isPermission = (name: string): name is Permission =>
   Object.hasOwn(SHELL_PERMISSION_WORDS, name);
 
+const permissionSchema = z
+  .string()
+  .refine(isPermission, { error: "no permission this page can ask for" });
+
 /**
  * What the browser calls `askAboutShell` with. A permission this page has no
  * words for is refused: the user can't be asked about it.
  */
 export const questionSchema = z.strictObject({
+  /** What the shell may do by running at all, before its first use. */
+  everyday: z.array(permissionSchema),
   /** Whether the shell has not run before. */
   firstUse: z.boolean(),
   id: z.int(),
   name: shellNameSchema,
   permissions: z.array(
     z.strictObject({
-      permission: z
-        .string()
-        .refine(isPermission, { error: "no permission this page can ask for" }),
+      permission: permissionSchema,
       reason: z.string().transform(plainText).optional(),
     }),
   ),

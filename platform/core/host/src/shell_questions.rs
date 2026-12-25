@@ -297,11 +297,14 @@ impl ShellPermissions {
             drop(state);
             settle(Settled::Agreed);
         } else {
-            let permissions = shell
+            let (everyday, asked): (Vec<Permission>, Vec<Permission>) = shell
                 .permissions
                 .iter()
                 .flatten()
-                .filter(|permission| !permission.is_everyday())
+                .copied()
+                .partition(|permission| permission.is_everyday());
+            let permissions = asked
+                .iter()
                 .map(|permission| AskedPermission {
                     permission: permission.to_string(),
                     reason: shell.reasons.get(permission).cloned(),
@@ -310,6 +313,7 @@ impl ShellPermissions {
             let question = ShellQuestion {
                 first_use: true,
                 starting,
+                everyday: everyday.iter().map(Permission::to_string).collect(),
                 ..about(shell, permissions)
             };
             state.question(asker, question, settle);
@@ -622,6 +626,7 @@ fn about(shell: &ShellPackage, permissions: Vec<AskedPermission>) -> ShellQuesti
         first_use: false,
         starting: false,
         permissions,
+        everyday: vec![],
     }
 }
 
@@ -824,6 +829,7 @@ mod tests {
                     permission: "screen".into(),
                     reason: Some("For the Record button".into()),
                 }],
+                everyday: vec![],
             }
         );
         assert!(settled.try_recv().is_err(), "nobody answered yet");
@@ -970,6 +976,7 @@ mod tests {
                         reason: None,
                     },
                 ],
+                everyday: vec!["sound".into()],
             }
         );
         assert!(settled.try_recv().is_err(), "nobody answered yet");

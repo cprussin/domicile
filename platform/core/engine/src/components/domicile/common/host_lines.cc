@@ -689,7 +689,8 @@ bool Read(const base::Value& value, ShellQuestion& out, Path& at) {
 }
 
 bool ReadFields(const base::DictValue& dict, ShellQuestion& out, Path& at) {
-  return Required(dict, "first_use", out.first_use, at) &&
+  return Optional(dict, "everyday", out.everyday, at) &&
+         Required(dict, "first_use", out.first_use, at) &&
          Required(dict, "id", out.id, at) &&
          Required(dict, "name", out.name, at) &&
          Required(dict, "permissions", out.permissions, at) &&

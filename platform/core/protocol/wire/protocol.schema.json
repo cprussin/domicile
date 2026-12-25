@@ -9243,6 +9243,13 @@
       "description": "A question about a shell, which Domicile's own screen asks the user.",
       "type": "object",
       "properties": {
+        "everyday": {
+          "description": "The everyday permissions the shell lists, which running it allows. Only\nbefore its first use.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "first_use": {
           "description": "Whether the user has never run this shell. Otherwise it is running,\nand asks for something more.",
           "type": "boolean"

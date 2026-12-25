@@ -18,7 +18,8 @@ namespace domicile {
 namespace {
 
 wire::ShellQuestion Harbor() {
-  return {.first_use = true,
+  return {.everyday = std::vector<std::string>{"sound", "search-files"},
+          .first_use = true,
           .id = 7,
           .name = "Harbor",
           .permissions = {{.permission = "screen", .reason = "To record"},
@@ -40,8 +41,16 @@ TEST(OwnScreenAnswerTest, ThePageReadsTheWholeQuestion) {
     "permissions": [
       {"permission": "screen", "reason": "To record"},
       {"permission": "programs"}
-    ]
+    ],
+    "everyday": ["sound", "search-files"]
   })"));
+}
+
+TEST(OwnScreenAnswerTest, ARunningShellsQuestionHasNothingEveryday) {
+  wire::ShellQuestion question = Harbor();
+  question.everyday.reset();
+  EXPECT_EQ(*QuestionForPage(question).FindList("everyday"),
+            base::ListValue());
 }
 
 TEST(OwnScreenAnswerTest, AgreeingAllowsWhatIsSwitchedOn) {
@@ -58,6 +67,8 @@ TEST(OwnScreenAnswerTest, DecliningAllowsNothing) {
 
 TEST(OwnScreenAnswerTest, APermissionNobodyAskedForIsNoAnswer) {
   EXPECT_EQ(Answered(R"([7, "agreed", ["screen", "files"]])"), std::nullopt);
+  // Running the shell allows it already.
+  EXPECT_EQ(Answered(R"([7, "agreed", ["sound"]])"), std::nullopt);
 }
 
 TEST(OwnScreenAnswerTest, AnotherQuestionsAnswerIsNoAnswer) {

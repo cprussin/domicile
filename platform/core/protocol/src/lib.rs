@@ -1001,6 +1001,10 @@ pub struct ShellQuestion {
     pub starting: bool,
     /// What the shell asks for beyond the everyday.
     pub permissions: Vec<AskedPermission>,
+    /// The everyday permissions the shell lists, which running it allows. Only
+    /// before its first use.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub everyday: Vec<String>,
 }
 
 /// A permission a [`ShellQuestion`] asks for.

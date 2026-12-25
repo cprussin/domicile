@@ -88,7 +88,8 @@ switch, off to begin with, for each of these your package lists: `agents`,
 `app-requests`, `assistant`, `clipboard-history`, `commands`, `dbus`,
 `dictation`, `files`, `fill-logins`, `notification-center`, `plain-keys`,
 `programs`, `read-pages`, `screen`, `screen-keyboard`, `signed-in-pages` and
-`web-pages`. The rest need only be listed.
+`web-pages`. The rest need only be listed. The question names those too, in a
+folded list with no switches.
 
 Say why your shell wants each one:
 

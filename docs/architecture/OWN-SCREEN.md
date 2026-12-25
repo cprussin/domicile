@@ -42,7 +42,7 @@ compositor ── ask_about_shell ──► browser ── askAboutShell(questio
 | The page | |
 |---|---|
 | `chrome.send("ready")` | it can take a question |
-| `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse`, `starting` and `permissions` |
+| `askAboutShell(question)` | what the browser calls, with `id`, `name`, `shell`, `firstUse`, `starting`, `permissions` and `everyday`, what the shell may do by running at all |
 | `askForApp(request)` | the same for an application, with its name (`asker`), its `PortalRequest`, the names of the applications whose windows that offers (`apps`), and what it may share (`offers`). With `for_a_shell`, a shell asks for a folder |
 | `askForSite(request)` | the same for a website, with `id`, `origin`, and `permissions`, what its file dialog needs (`files`), the devices it may use (`device`), a link for an app (`link`), a name and password (`signIn`), an account (`identity`), or another question of the browser's (`prompt`) |
 | `chrome.send("folders", [n, ask])` | the file dialog asks for something in the user's folders |
