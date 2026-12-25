@@ -39,6 +39,22 @@ const KEY_RIGHTALT: u32 = 100;
 // Boxed so a `Result` carrying it stays small.
 pub struct UnknownLayout(Box<Keymap>);
 
+impl UnknownLayout {
+    /// The layout as a person reads it, such as `us` or `us (dvorak)`.
+    pub fn layout(&self) -> String {
+        let Keymap {
+            xkb_layout,
+            xkb_variant,
+            ..
+        } = &*self.0;
+        if xkb_variant.is_empty() {
+            xkb_layout.clone()
+        } else {
+            format!("{xkb_layout} ({xkb_variant})")
+        }
+    }
+}
+
 /// A config keymap as `XKB_KEYMAP_FORMAT_TEXT_V1` text, the format a
 /// `wl_keyboard.keymap` fd carries.
 pub fn compiled_keymap(config: &Keymap) -> Result<String, UnknownLayout> {

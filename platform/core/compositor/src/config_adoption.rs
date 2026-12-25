@@ -328,10 +328,19 @@ impl DomicileCompositor {
     pub fn take_up_the_keymaps(&mut self, keyboard: &KeyboardConfig) {
         let keymaps = keyboard.keymaps();
         let compiled: Result<Vec<String>, _> = keymaps.iter().map(compiled_keymap).collect();
-        let Ok(compiled) = compiled.map_err(|why| error!(%why, "{}", grepped::KEYMAP_REFUSED))
-        else {
-            return;
+        let compiled = match compiled {
+            Ok(compiled) => compiled,
+            Err(why) => {
+                error!(%why, "{}", grepped::KEYMAP_REFUSED);
+                if let Some(server) = self.hub.notifications.get() {
+                    server.warn_of_an_unknown_layout(&why.layout());
+                }
+                return;
+            }
         };
+        if let Some(server) = self.hub.notifications.get() {
+            server.forget_the_unknown_layout();
+        }
         let active = self.active_keymap_name();
         let at = keymaps
             .iter()
