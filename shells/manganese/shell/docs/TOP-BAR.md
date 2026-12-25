@@ -636,7 +636,8 @@ extension with an action. See
     boxes and radio items; disabled entries are grayed and hidden ones left
     out. Choosing an entry sends it to the app and closes the menu. A menu
     that cannot be read shows "Menu unavailable".
-  - An app without a dbusmenu gets `ContextMenu` on right-click instead.
+  - An app without a dbusmenu, or that names one it doesn't serve, gets
+    `ContextMenu` on right-click instead.
   - An app that is only a menu (`ItemIsMenu`) gets the right-click
     behavior on click too.
   - Entries show their icon: the icon theme's for its name, else the app's

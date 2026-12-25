@@ -342,6 +342,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Ads, players and other parts of a page that come from another site flash white less often as they change or close.
 - `domicile logs` no longer fills with harmless messages, such as those from video calls and resumes, a canceled screenshot or a computer without Wi-Fi Direct, and `domicile set-log-level debug` no longer adds Chromium's own debug lines.
 - Caps Lock works in browser windows when the desktop runs without another one underneath, and its light comes on.
+- Right-clicking a tray icon whose app names a menu it doesn't have, such as Steam under Wine, opens the app's own menu instead of "Menu unavailable".
 
 Special thanks to: [ploug](https://github.com/ploug), [mecattaf](https://github.com/mecattaf), [Lillecarl](https://github.com/Lillecarl) & [yanbab](https://github.com/yanbab)
 

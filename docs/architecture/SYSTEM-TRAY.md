@@ -85,7 +85,9 @@ shell menu ─ domicile.dbus.call / match ──────▶ compositor ─�
   path is read each time, since applications rewrite one file in place.
 - **Secondary click opens the item's dbusmenu**, as KDE's and waybar's trays
   do. An item with no `Menu` (`menu` empty, for none or `/NO_DBUSMENU`) gets
-  `ContextMenu` and opens its own. Primary click is `Activate`, except for an
+  `ContextMenu` and opens its own. So does one whose `Menu` has no dbusmenu at
+  it (Steam under Wine), once the first read answers `UnknownMethod`,
+  `UnknownObject` or `UnknownInterface`. Primary click is `Activate`, except for an
   item that sets `ItemIsMenu` (`itemIsMenu`): it gets the secondary click's
   menu, as the spec asks.
 - **Menus are drawn by the shell, through the system calls.** Most
