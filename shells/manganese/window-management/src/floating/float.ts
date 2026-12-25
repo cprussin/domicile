@@ -29,6 +29,11 @@ export type Float = {
   /** How far down its tree the commands point. See `Tiling`. */
   depth: number;
   height: number;
+  /**
+   * Whether it opened while a window filled the screen, so it shows over that
+   * window until another fills the screen. See `placementsOf`.
+   */
+  overFullscreen?: true;
   /** The window or group in the box. */
   root: LayoutNode;
   /** Whether it came from the scratchpad, so `scratchpad show` hides it. */

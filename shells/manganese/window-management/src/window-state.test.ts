@@ -1948,6 +1948,23 @@ describe("the scratchpad", () => {
     expect(workspaceHere(state).floats).toEqual([]);
   });
 
+  // As from a notification click, or opening an app that is already running.
+  it("shows a hidden window that asks for the keyboard", () => {
+    const hidden = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WindowSentToScratchpad(),
+      WindowAction.WindowSentToScratchpad(),
+      WindowAction.WorkspaceSelected("2"),
+    );
+    const state = reduce(hidden, WindowAction.FocusRequested(APP("kitty")));
+
+    expect(state.scratchpad).toEqual([APP("editor")]);
+    expect(currentHere(state)).toBe("2");
+    expect(workspaceHere(state).floats).toMatchObject([{ scratchpad: true }]);
+    expect(activeIdOf(state)).toBe(APP("kitty"));
+    expect(state.pressed).toBe(hidden.pressed + 1);
+  });
+
   it("has nothing to hide while nothing is out", () => {
     const state = reduce(
       desktop("kitty", "editor"),
@@ -2394,6 +2411,195 @@ describe("the pointer", () => {
     );
 
     expect(activeIdOf(state)).toBe(APP("editor"));
+  });
+
+  describe("when a dialog closes", () => {
+    const dialog = WindowAction.AppAppearedFloating(
+      "dialog",
+      "Open",
+      [600, 400],
+      false,
+      "editor",
+    );
+    // kitty floats, and editor, tiled, has the keyboard.
+    const besideFloat = reduce(
+      desktop("editor", "kitty"),
+      WindowAction.FloatToggled(),
+      WindowAction.ModeSwapped(),
+    );
+
+    it("goes back to the window it was for, not to another float", () => {
+      const state = reduce(
+        besideFloat,
+        dialog,
+        WindowAction.AppClosed("dialog"),
+      );
+
+      expect(activeIdOf(state)).toBe(APP("editor"));
+    });
+
+    it("stays on the user's tab when the window it was for is in a hidden one", () => {
+      const state = reduce(
+        desktop("editor", "kitty"),
+        dialog,
+        WindowAction.AppClosed("dialog"),
+      );
+
+      expect(activeIdOf(state)).toBe(APP("kitty"));
+    });
+
+    it("stays in a fullscreen window over the one it was for", () => {
+      const state = reduce(
+        desktop("editor"),
+        WindowAction.AppAppeared("kitty", "kitty"),
+        WindowAction.ContainerSplit(Axis.Horizontal),
+        WindowAction.FullscreenToggled(false),
+        dialog,
+        WindowAction.AppClosed("dialog"),
+      );
+
+      expect(activeIdOf(state)).toBe(APP("kitty"));
+    });
+
+    it("stays where the user has gone since", () => {
+      const state = reduce(
+        besideFloat,
+        dialog,
+        WindowAction.WindowSelected(APP("kitty")),
+        WindowAction.AppClosed("dialog"),
+      );
+
+      expect(activeIdOf(state)).toBe(APP("kitty"));
+    });
+  });
+
+  it("goes back to the fullscreen window when the scratchpad over it hides, not to a float behind it", () => {
+    const state = reduce(
+      desktop("editor", "kitty", "music"),
+      WindowAction.WindowSentToScratchpad(),
+      WindowAction.WindowSelected(APP("kitty")),
+      WindowAction.FloatToggled(),
+      WindowAction.ModeSwapped(),
+      WindowAction.FullscreenToggled(false),
+      WindowAction.ScratchpadShown(),
+      WindowAction.ScratchpadShown(),
+    );
+
+    expect(state.scratchpad).toStrictEqual([APP("music")]);
+    expect(activeIdOf(state)).toBe(APP("editor"));
+  });
+
+  it("goes to the front float when a fullscreen float closes", () => {
+    const state = reduce(
+      desktop("editor", "kitty", "music"),
+      WindowAction.FloatToggled(),
+      WindowAction.WindowSelected(APP("kitty")),
+      WindowAction.FloatToggled(),
+      WindowAction.FullscreenToggled(false),
+      WindowAction.AppClosed("kitty"),
+    );
+
+    expect(activeIdOf(state)).toBe(APP("music"));
+  });
+
+  describe("switching between tiles and floats under a fullscreen window", () => {
+    // kitty floats behind editor, which fills the screen.
+    const filled = reduce(
+      desktop("editor", "kitty"),
+      WindowAction.FloatToggled(),
+      WindowAction.ModeSwapped(),
+      WindowAction.FullscreenToggled(false),
+    );
+
+    it("stays in it, not going to a float behind it", () => {
+      expect(activeIdOf(reduce(filled, WindowAction.ModeSwapped()))).toBe(
+        APP("editor"),
+      );
+    });
+
+    it("goes between it and a dialog over it", () => {
+      const back = reduce(
+        filled,
+        WindowAction.AppAppearedFloating(
+          "dialog",
+          "Open",
+          [600, 400],
+          false,
+          "editor",
+        ),
+        WindowAction.ModeSwapped(),
+      );
+
+      expect(activeIdOf(back)).toBe(APP("editor"));
+      expect(activeIdOf(reduce(back, WindowAction.ModeSwapped()))).toBe(
+        APP("dialog"),
+      );
+    });
+
+    it("goes back to a fullscreen float from a dialog over it", () => {
+      const state = reduce(
+        desktop("editor", "kitty"),
+        WindowAction.FloatToggled(),
+        WindowAction.FullscreenToggled(false),
+        WindowAction.AppAppearedFloating(
+          "dialog",
+          "Open",
+          [600, 400],
+          false,
+          "kitty",
+        ),
+        WindowAction.ModeSwapped(),
+      );
+
+      expect(activeIdOf(state)).toBe(APP("kitty"));
+    });
+  });
+
+  describe("with a window filling the screen", () => {
+    const filled = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.FullscreenToggled(false),
+    );
+
+    it.each([
+      ["the launcher", WindowAction.LauncherWindowPicked(APP("kitty"))],
+      ["the overview", WindowAction.OverviewWindowPicked(APP("kitty"))],
+      ["its own request", WindowAction.FocusRequested(APP("kitty"))],
+    ])("uncovers a window reached from %s", (_, reach) => {
+      const state = reduceWindows(filled, reach);
+
+      expect(activeIdOf(state)).toBe(APP("kitty"));
+      expect(workspaceHere(state).fullscreen).toBeUndefined();
+    });
+
+    it("keeps it filled going to its own dialog", () => {
+      const state = reduce(
+        filled,
+        WindowAction.AppAppearedFloating(
+          "dialog",
+          "Open",
+          [600, 400],
+          false,
+          "editor",
+        ),
+        WindowAction.WindowSelected(APP("editor")),
+        WindowAction.LauncherWindowPicked(APP("dialog")),
+      );
+
+      expect(activeIdOf(state)).toBe(APP("dialog"));
+      expect(workspaceHere(state).fullscreen).toBeDefined();
+    });
+
+    it("keeps a group filled going to a window in it", () => {
+      const state = reduce(
+        desktop("kitty", "editor"),
+        WindowAction.ParentFocused(),
+        WindowAction.FullscreenToggled(false),
+        WindowAction.LauncherWindowPicked(APP("kitty")),
+      );
+
+      expect(workspaceHere(state).fullscreen).toBeDefined();
+    });
   });
 
   it("goes to a fullscreen window a tab opened since would hide", () => {

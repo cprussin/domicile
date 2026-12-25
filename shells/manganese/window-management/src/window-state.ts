@@ -95,6 +95,7 @@ import {
   tabSplitOut,
   tabSubgrouped,
   tiledStretched,
+  uncovered,
   windowFloatToggled,
   windowGrown,
   windowMoved,
@@ -2079,7 +2080,9 @@ const reduceAction = (
     case WindowActionKind.OverviewWindowPicked: {
       // Counted as a press, so the pointer moves to the window.
       return {
-        ...reachWindow(state, action.id, picked),
+        ...reachWindow(state, action.id, (workspace, to) =>
+          picked(uncovered(workspace, to), to),
+        ),
         overviewOpen: false,
         pressed: state.pressed + 1,
       };
@@ -2969,9 +2972,31 @@ const closeWindow = (state: WindowState, id: string): WindowState => ({
   scratchpad: state.scratchpad.filter((hidden) => hidden !== id),
   windows: state.windows.filter((window) => window.id !== id),
   workspaces: state.workspaces.map((workspace) =>
-    holds(workspace, id) ? closed(workspace, id) : workspace,
+    holds(workspace, id)
+      ? openerReached(state, workspace, id, closed(workspace, id))
+      : workspace,
   ),
 });
+
+// `rest`, what closing window `id` left of `workspace`, with the keyboard back
+// in the window `id` was a dialog for, if the dialog had it. One in a hidden
+// tab or behind a fullscreen window stays there: the user was elsewhere.
+const openerReached = (
+  state: WindowState,
+  workspace: Workspace,
+  id: string,
+  rest: Workspace,
+): Workspace => {
+  const window = windowOf(state, id);
+  const opener = window?.kind === WindowKind.App ? window.opener : undefined;
+  return opener !== undefined &&
+    focusedOn(workspace) === id &&
+    holds(rest, opener) &&
+    hiding(rest, opener).length === 0 &&
+    uncovered(rest, opener) === rest
+    ? reached(rest, opener)
+    : rest;
+};
 
 // The closed windows with window `id`, closing now, as the newest. A
 // background app's window only hides, so it is no closed window.
@@ -3095,10 +3120,21 @@ const reaches = (root: LayoutNode, { id, up }: NodeRef): boolean => {
 // - A change is counted as a key press, so the pointer follows: it is
 //   elsewhere, and focus follows the pointer.
 const grantFocus = (state: WindowState, id: string): WindowState => {
-  const reached =
-    id === state.focusedId ? state : reachWindow(showBackground(state, id), id);
-  return reached === state ? state : { ...reached, pressed: state.pressed + 1 };
+  const granted =
+    id === state.focusedId
+      ? state
+      : reachWindow(broughtOut(state, id), id, (workspace, to) =>
+          reached(uncovered(workspace, to), to),
+        );
+  return granted === state ? state : { ...granted, pressed: state.pressed + 1 };
 };
+
+// Window `id` on the current workspace if it was on none: out of the
+// scratchpad, as `scratchpad show` brings it, or a hidden background app's.
+const broughtOut = (state: WindowState, id: string): WindowState =>
+  state.scratchpad.includes(id)
+    ? stashedShown(state, id)
+    : showBackground(state, id);
 
 // Follows compositor focus to its window and that window's workspace, so the
 // user can see where they are typing, and ends the replay (see
@@ -3747,17 +3783,22 @@ const showScratchpad = (state: WindowState): WindowState => {
   const workspace = workspaceHere(state);
   const id = focusedOn(workspace);
   const up = id === undefined ? undefined : floatOn(workspace, id);
-  const [hidden, ...rest] = state.scratchpad;
+  const [hidden] = state.scratchpad;
   if (up?.scratchpad === true && id !== undefined) {
     return restowed(state, id);
   } else if (hidden === undefined) {
     return state;
   } else {
-    return onCurrent({ ...state, scratchpad: rest }, (found) =>
-      shown(found, hidden, screenHere(state)),
-    );
+    return stashedShown(state, hidden);
   }
 };
+
+// Shows hidden scratchpad window `id` as a float on the current workspace.
+const stashedShown = (state: WindowState, id: string): WindowState =>
+  onCurrent(
+    { ...state, scratchpad: state.scratchpad.filter((held) => held !== id) },
+    (workspace) => shown(workspace, id, screenHere(state)),
+  );
 
 /**
  * The scratchpad window shown on the workspace on screen: the focused one, or

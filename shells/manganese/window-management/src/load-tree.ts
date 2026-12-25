@@ -255,7 +255,11 @@ const isEmpty = ({ height, width }: Rect): boolean =>
 
 const floatRefitted = (float: Float, from: Rect, to: Rect): Float => {
   if (float.scratchpad) {
-    return { ...scratchpadFloatFor(float.root, to), depth: float.depth };
+    return {
+      ...float,
+      ...scratchpadFloatFor(float.root, to),
+      depth: float.depth,
+    };
   } else {
     const across = spanRefitted(float.x, float.width, from.width, to.width);
     const down = spanRefitted(float.y, float.height, from.height, to.height);
