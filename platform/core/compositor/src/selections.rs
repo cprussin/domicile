@@ -244,12 +244,14 @@ impl DomicileCompositor {
                     Holder::Portal(session.clone()),
                 );
                 // Read like a client's copy, for the history and the browser.
+                self.selections.holding[at(Clipboard::Copy)] = None;
                 self.selections.replaced[at(Clipboard::Copy)] += 1;
                 self.selections.copying[at(Clipboard::Copy)] = read_as(&mime_types);
                 self.hub
                     .portals
                     .selection_changed(mime_types, Some(session));
             }
+            Selection::Ended { session } => self.outlive_the_portal_session(&session),
             // A copied screenshot is a copy like any other, so it is a row.
             Selection::Hold { contents } => {
                 if self.selections.history.record(contents.clone()) {
@@ -270,6 +272,19 @@ impl DomicileCompositor {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    /// Serve what `session` copied, now that its application can't. A copy
+    /// that was not read goes with the session.
+    fn outlive_the_portal_session(&mut self, session: &OwnedObjectPath) {
+        let offered = current_data_device_selection_userdata(&self.seat)
+            .is_some_and(|held| matches!(&*held, Holder::Portal(holder) if holder == session));
+        if offered {
+            match self.selections.holding[at(Clipboard::Copy)].clone() {
+                Some(contents) => self.hold_on_the_clipboard(contents),
+                None => self.empty_the_clipboard(),
             }
         }
     }
