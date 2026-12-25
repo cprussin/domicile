@@ -256,6 +256,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A full disk no longer empties your config, or makes the desktop forget the agents and apps you allowed.
 - Choosing a file in a short window, or on a small monitor beside a tall one, no longer hides Open and Cancel.
 - The Wi-Fi panel keeps the password you're typing when the network changes, and joins WPA3-only networks.
+- A computer without Bluetooth no longer shows a Bluetooth warning in the bar.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
 - The lock screen's passphrase field keeps focus, also after you close the lid, switch monitors or click a window as it locks.
 - A locked desktop that crashes comes back locked, and with your own wallpaper once you unlock.
@@ -266,6 +267,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Switching workspaces right after login sticks.
 - An app that opens dialogs without end no longer stalls the desktop. Past 16 waiting, its next ones are refused.
 - The overview opens without a hitch the first time, also with an empty bar.
+- The bar's highlight stays on the workspace you're on when moving a window empties an earlier one.
 - A window an agent opened on another workspace moves with that workspace as the overview opens.
 - `domicile send-shell` commands that name a window, such as `kill --window <id>`, work while the overview is open.
 - One `domicile send-shell` command that breaks no longer stops every later one, such as sending `idle-inhibitor` twice quickly.
