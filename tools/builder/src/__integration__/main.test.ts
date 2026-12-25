@@ -266,6 +266,27 @@ describe("domicile-builder", () => {
     });
   });
 
+  // The shells SHELL-QUICKSTART.md teaches start the app the user types, and a
+  // shell run by its path is held to what its package lists.
+  it.each([
+    ["react", "shell.tsx"],
+    ["vanilla", "shell.js"],
+  ])(
+    "lets the %s example start programs",
+    async (example, module) => {
+      const step = await lastStep([
+        "--entry",
+        join(ROOT, "examples/shells", example, module),
+        "--domicile",
+        ROOT,
+        "--cache",
+        await mkdtemp(join(tmpdir(), "builder-cache-")),
+      ]);
+      expect(step).toMatchObject({ package: { permissions: ["programs"] } });
+    },
+    60_000,
+  );
+
   it("lets a config that runs manganese do what manganese does, and what it lists", async () => {
     const desk = await mkdtemp(join(ROOT, "tools/builder/.desk-"));
     try {

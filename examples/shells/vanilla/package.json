@@ -1,0 +1,11 @@
+{
+  "domicile": {
+    "permissions": [
+      "programs"
+    ],
+    "reasons": {
+      "programs": "To start the app you type, and your terminal"
+    }
+  },
+  "policy": {}
+}

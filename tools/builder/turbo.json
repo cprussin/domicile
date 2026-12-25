@@ -20,7 +20,9 @@
         "$TURBO_ROOT$/tools/testing/harnesses/*/tests/*.sh",
         "$TURBO_ROOT$/platform/core/protocol/wire/**",
         "$TURBO_ROOT$/platform/core/engine/src/components/domicile/renderer/electron_preload.cc",
-        "$TURBO_ROOT$/examples/shells/effects/src/**"
+        "$TURBO_ROOT$/examples/shells/effects/src/**",
+        "$TURBO_ROOT$/examples/shells/react/**",
+        "$TURBO_ROOT$/examples/shells/vanilla/**"
       ]
     }
   }
