@@ -165,6 +165,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Editors that ask before they close, such as draw.io, get their answer, so closing one no longer loses your work.
 - More apps open, such as Joplin, Teams for Linux, Zulip, Wire, Session, WebCord and Headlamp.
 - After a download from Claude, the next Save dialog opens in the folder you last saved to.
+- Claude no longer shows "This page crashed" over its window about a minute after it opens.
 
 #### Browser
 

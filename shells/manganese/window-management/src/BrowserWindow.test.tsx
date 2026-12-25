@@ -23,6 +23,7 @@ import {
   WEBVIEW_PERMISSION_REQUEST_EVENT,
   WEBVIEW_PICKER_EVENT,
   WEBVIEW_PROMPT_EVENT,
+  WEBVIEW_RENDER_PROCESS_CHANGE_EVENT,
   WEBVIEW_SIGN_IN_EVENT,
   WEBVIEW_SITE_PERMISSIONS_CHANGE_EVENT,
   WEBVIEW_SITE_PRIVACY_CHANGE_EVENT,
@@ -4066,6 +4067,28 @@ describe("an Electron app's views and the keyboard", () => {
       return { chat, host, page: view(rendered.container), requests, workIn };
     }
   };
+
+  // Claude Desktop ends its window's own page while its chat view covers it, to
+  // save memory.
+  it("keeps the view over a crashed page's notice, and in the keyboard", () => {
+    const { chat, page } = appWindow();
+    act(() => {
+      chat.focus();
+    });
+
+    Object.defineProperty(page, "renderProcessGone", {
+      configurable: true,
+      value: "killed",
+    });
+    fireEvent(page, new Event(WEBVIEW_RENDER_PROCESS_CHANGE_EVENT));
+
+    const notice = screen.getByRole("region", { name: "This page crashed" });
+    // Later in the document is drawn on top.
+    expect(
+      notice.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(chat).toHaveFocus();
+  });
 
   it("gives the keyboard back to the view that had it when the user comes back", () => {
     const { chat, workIn } = appWindow();
