@@ -553,6 +553,7 @@ class ControlChannel : public mojom::ControlChannel {
 
   // Hands an application's request (`ask_for_app`) to AppRequestSink.
   void AskForApp(base::DictValue line);
+  void ForgetTextKey(const Chord& chord);
 
   const std::string socket_path_;
   const KeymapSink keymap_sink_;
@@ -566,7 +567,17 @@ class ControlChannel : public mojom::ControlChannel {
   const Page page_;
   // The package the page runs, for each compositor's `hello`.
   const std::optional<wire::ShellPackage> shell_;
+  // What of its list the page may use: what needs no answer of the user's,
+  // until the compositor says.
+  AllowedPermissions allowed_;
   const ShellPermissionsSink shell_permissions_sink_;
+  // The keys that type text the page asked for, claimed or not: a claim comes
+  // and goes with "plain-keys".
+  struct TextKey {
+    Chord chord;
+    bool while_inhibited = false;
+  };
+  std::vector<TextKey> text_keys_;
   mojo::Receiver<mojom::ControlChannel> receiver_;
   mojo::Remote<mojom::ControlChannelClient> client_;
 

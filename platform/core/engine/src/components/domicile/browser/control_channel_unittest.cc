@@ -318,7 +318,9 @@ class ControlChannelTest : public testing::Test {
     MakeChannel(Page{});
   }
 
-  void MakeChannel(const Page& page) {
+  void MakeChannel(const Page& page,
+                   std::vector<wire::Permission> permissions = {
+                       wire::Permission::kSound}) {
     const std::string path = dir_.GetPath().Append("control").value();
     // Self-owned, like every channel: dropping `control_` deletes it.
     new ControlChannel(
@@ -334,9 +336,7 @@ class ControlChannelTest : public testing::Test {
         cursor_theme_.GetRepeatingCallback(),
         force_dark_.GetRepeatingCallback(), page,
         wire::ShellPackage{
-            .permissions =
-                std::vector<wire::Permission>{wire::Permission::kSound},
-            .spec = "my-shell"},
+            .permissions = std::move(permissions), .spec = "my-shell"},
         allowed_.GetRepeatingCallback());
 
     compositor_.Accept(server_);
@@ -394,6 +394,32 @@ TEST_F(ControlChannelTest, AKeyThatTypesTextIsBoundOnlyByAShellThatMay) {
   EXPECT_FALSE(ShortcutRegistry::Get().Press(Chord{.keycode = kZ}, Page{}));
   EXPECT_TRUE(
       ShortcutRegistry::Get().Press(Chord{.keycode = kZ, .alt = true}, Page{}));
+}
+
+// A page binds its keys before the compositor says what the user allows, and
+// the user changes that in Settings while it runs.
+TEST_F(ControlChannelTest, AKeyThatTypesTextIsBoundWhileTheUserAllowsIt) {
+  constexpr uint32_t kZ = 44;
+  const auto pressed = [] {
+    return ShortcutRegistry::Get().Press(Chord{.keycode = kZ}, Page{});
+  };
+  control_.reset();
+  base::RunLoop().RunUntilIdle();
+  MakeChannel(Page{}, {wire::Permission::kPlainKeys});
+  control_->GrabShortcut(mojom::Shortcut::New(kZ, /*alt=*/false, /*ctrl=*/false,
+                                              /*shift=*/false,
+                                              /*meta=*/false),
+                         /*while_inhibited=*/false);
+  control_.FlushForTesting();
+  EXPECT_FALSE(pressed());
+
+  Say("{\"type\":\"shell_permissions\",\"allowed\":[\"plain-keys\"]}\n");
+  ASSERT_TRUE(allowed_.Take().has_value());
+  EXPECT_TRUE(pressed());
+
+  Say("{\"type\":\"shell_permissions\",\"allowed\":[]}\n");
+  ASSERT_TRUE(allowed_.Take().has_value());
+  EXPECT_FALSE(pressed());
 }
 
 // The compositor answers `hello` with the desk's state, and that answer can

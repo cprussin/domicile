@@ -349,6 +349,7 @@ ControlChannel::ControlChannel(
       force_dark_sink_(std::move(force_dark_sink)),
       page_(page),
       shell_(std::move(shell)),
+      allowed_(AllowedUnasked(shell_)),
       shell_permissions_sink_(std::move(shell_permissions_sink)),
       receiver_(this, std::move(receiver)),
       read_buffer_(
@@ -986,22 +987,30 @@ void ControlChannel::GrabShortcut(mojom::ShortcutPtr shortcut,
   // it.
   const Chord chord{shortcut->keycode, shortcut->alt, shortcut->ctrl,
                     shortcut->shift, shortcut->meta};
-  const std::optional<std::string> refusal =
-      TypesText(chord) ? ShellRefusal(shell_, AllowedUnasked(shell_),
-                                      wire::Permission::kPlainKeys)
-                       : std::nullopt;
-  if (refusal.has_value()) {
-    LOG(ERROR) << "domicile: refused a shortcut on a key that types text: "
-               << *refusal << ".";
-  } else {
-    ShortcutRegistry::Get().Grab(channel_, chord, while_inhibited);
+  if (TypesText(chord)) {
+    ForgetTextKey(chord);
+    text_keys_.push_back({chord, while_inhibited});
+    const std::optional<std::string> refusal =
+        ShellRefusal(shell_, allowed_, wire::Permission::kPlainKeys);
+    if (refusal.has_value()) {
+      LOG(ERROR) << "domicile: refused a shortcut on a key that types text: "
+                 << *refusal << ".";
+      return;
+    }
   }
+  ShortcutRegistry::Get().Grab(channel_, chord, while_inhibited);
+}
+
+void ControlChannel::ForgetTextKey(const Chord& chord) {
+  std::erase_if(text_keys_,
+                [&](const TextKey& key) { return key.chord == chord; });
 }
 
 void ControlChannel::UngrabShortcut(mojom::ShortcutPtr shortcut) {
-  ShortcutRegistry::Get().Ungrab(
-      channel_, Chord{shortcut->keycode, shortcut->alt, shortcut->ctrl,
-                      shortcut->shift, shortcut->meta});
+  const Chord chord{shortcut->keycode, shortcut->alt, shortcut->ctrl,
+                    shortcut->shift, shortcut->meta};
+  ForgetTextKey(chord);
+  ShortcutRegistry::Get().Ungrab(channel_, chord);
 }
 
 void ControlChannel::GrabGesture(mojom::GestureGrabPtr grab) {
@@ -1605,12 +1614,18 @@ void ControlChannel::AskForApp(base::DictValue line) {
 }
 
 // What the shell may use, for this process like the question that changed it.
-// The page asks with `permissions` instead.
+// The page asks with `permissions` instead. A page binds its keys as it loads,
+// often before this comes, so those waiting on "plain-keys" are claimed now.
 template <>
 void ControlChannel::Handle(wire::HostLineShellPermissions line) {
-  if (ShellRefusal(shell_, line.allowed, wire::Permission::kPlainKeys)
+  allowed_ = line.allowed;
+  if (ShellRefusal(shell_, allowed_, wire::Permission::kPlainKeys)
           .has_value()) {
     ShortcutRegistry::Get().UngrabTyping(channel_);
+  } else {
+    for (const TextKey& key : text_keys_) {
+      ShortcutRegistry::Get().Grab(channel_, key.chord, key.while_inhibited);
+    }
   }
   shell_permissions_sink_.Run(std::move(line.allowed));
 }
