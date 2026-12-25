@@ -26,6 +26,11 @@ const LONGEST_TARGET: u64 = 4096;
 /// The extra field with a date in seconds since 1970, by its id.
 const TIMESTAMP: u16 = 0x5455;
 
+/// Bytes from which a file is written as a large one, which a plain zip's 32
+/// bits can't tell the size of from 4 GiB. Less, as it may grow meanwhile, and
+/// what doesn't pack takes more.
+const LARGE: u64 = 2 * 1024 * 1024 * 1024;
+
 /// Makes a zip called `name` of `paths`, beside the first of them.
 ///
 /// Links stay links. What cannot be read is left out, and told. `going` hears
@@ -159,7 +164,9 @@ impl Zipping<'_> {
             let mut file = File::open(path)?;
             self.zip.start_file(name, options)?;
             let read = copy_bytes(&mut file, &mut self.zip, going);
-            if read.is_err() {
+            // The writer gives up a file it can't hold by itself. Once more
+            // would take the one before it out of the zip.
+            if read.is_err() && self.zip.is_writing_file() {
                 self.zip.abort_file()?;
             }
             read?;
@@ -178,6 +185,7 @@ fn options_of(item: &Metadata) -> Result<FullFileOptions<'static, 'static>, File
         .unwrap_or_default()
         .as_secs();
     Ok(SimpleFileOptions::DEFAULT
+        .large_file(item.len() >= LARGE)
         .unix_permissions(item.permissions().mode() & 0o777)
         .last_modified_time(date(since))
         .with_extended_timestamp(u32::try_from(since).ok(), None, None)?)
@@ -738,6 +746,25 @@ mod tests {
             extract(&desk.at("z.zip"), &mut |done, _| done < 1).expect_err("it was told to stop");
         assert_eq!(why.trouble(), Trouble::Canceled);
         assert_eq!(desk.names(""), ["a", "b", "z.zip"]);
+    }
+
+    #[test]
+    fn a_file_a_plain_zip_cannot_hold_is_written_as_a_large_one() {
+        let desk = Folder::new();
+        let big = File::create(desk.at("big")).expect("a file");
+        // It takes no room, and is not read: that takes a minute.
+        for (size, large) in [(1, false), (5 << 30, true)] {
+            big.set_len(size).expect("a size");
+            let item = big.metadata().expect("it is there");
+            desk.zip("a.zip", |zip| {
+                zip.start_file("big", options_of(&item).expect("a date"))
+                    .expect("an entry");
+            });
+            let bytes = fs::read(desk.at("a.zip")).expect("a zip");
+            // The extra field with sizes of 64 bits.
+            let has = bytes.windows(4).any(|some| some == [1, 0, 16, 0]);
+            assert_eq!(has, large, "{size}");
+        }
     }
 
     #[test]
