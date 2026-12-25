@@ -237,6 +237,7 @@ use domicile_launch::arguments::arguments;
 use domicile_launch::handshake::{silence, Handshake, WAIT_FOR_A_PAGE};
 use domicile_launch::kept_lock::{LockKeeper, Starts};
 use domicile_launch::session::{publish, Session};
+use domicile_protocol::WindowRequest;
 use domicile_xdg::data_dirs::data_dirs;
 use smithay::backend::renderer::gles::GlesRenderer;
 
@@ -537,9 +538,10 @@ struct DomicileCompositor {
     /// Each window's last buffer, for a commit that attaches none but changes
     /// how it maps. See `surface_commit`.
     last_buffers: HashMap<String, LastBuffer>,
-    /// Windows that have not drawn yet, which the chromes have not heard of.
-    /// See `announce_a_new_window`.
-    unannounced: HashSet<String>,
+    /// Windows that have not drawn yet, which the chromes have not heard of,
+    /// each with what its client asked of it, for the shell to hear after the
+    /// window. See `announce_a_new_window`.
+    unannounced: HashMap<String, Vec<WindowRequest>>,
     /// Every announced surface's app id and role, kept in step with
     /// `toplevels`, `popups` and `subsurfaces`, so a commit finds its window
     /// without searching them.
@@ -1441,7 +1443,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         shown: engine_damage::Shown::default(),
         size_limits: HashMap::new(),
         last_buffers: HashMap::new(),
-        unannounced: HashSet::new(),
+        unannounced: HashMap::new(),
         by_surface: HashMap::new(),
         first_frame_logged: OncePerWindow::default(),
         probes: Default::default(),

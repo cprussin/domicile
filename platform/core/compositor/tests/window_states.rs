@@ -182,6 +182,36 @@ fn a_client_asking_for_fullscreen_names_the_display_it_wants() {
     );
 }
 
+/// A client may ask before its first frame, as `foot --fullscreen` does. The
+/// shell can only act on a window it has heard of.
+#[test]
+fn a_request_from_before_the_first_frame_follows_the_window() {
+    let compositor = Compositor::started_with(ONE_DISPLAY);
+    let mut chrome = compositor.chrome();
+    listen(&mut chrome, 7);
+    let _client = compositor.client_with("app", &["--ask-to", "fullscreen"]);
+
+    let first = chrome
+        .wait_for(|message| {
+            matches!(
+                message,
+                HostMessage::AppAppeared { .. } | HostMessage::SystemEvent { .. }
+            )
+        })
+        .expect("the client's window or its request reaches the page");
+    let HostMessage::AppAppeared { app_id, .. } = first else {
+        panic!("the request came before its window: {first:?}");
+    };
+    assert!(
+        matches!(
+            requested(&mut chrome, 7),
+            SystemEvent::WindowRequest { app_id: of, request: WindowRequest::Fullscreen { .. } }
+                if of == app_id
+        ),
+        "the window's request follows it"
+    );
+}
+
 #[test]
 fn a_client_asking_to_leave_a_state_is_reported() {
     let compositor = Compositor::started_with(ONE_DISPLAY);

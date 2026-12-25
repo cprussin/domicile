@@ -227,6 +227,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - `domicile open --profile private` works right after the desktop starts.
 - A window that draws faster than your screen, such as a game, no longer keeps stale patches where it skipped a frame.
 - App popups that resize, such as Chrome's address bar suggestions, no longer look stretched.
+- An app that starts fullscreen, such as `foot --fullscreen`, opens fullscreen instead of as an ordinary window.
 - Press Escape while dragging a tab or tiled window to put it back. A tab drag the system cancels goes back too, and tab groups stay solid while merging.
 - Resizing a floating window past its smallest size, on a monitor scaled to 125% for example, no longer slides it along.
 - On a touchscreen, a finger drags windows, tabs, borders and floating videos all the way, and a second finger no longer takes the drag over.
