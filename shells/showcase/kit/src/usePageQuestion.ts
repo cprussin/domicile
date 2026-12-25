@@ -233,6 +233,7 @@ const signInQuestion = (request: SignInRequest): Question => ({
     Field.Text({ initial: "", label: "Username", name: "username" }),
     Field.Secret({ initial: "", label: "Password", name: "password" }),
   ],
+  key: [request.url, request.realm].join("\n"),
   message: request.secure
     ? ""
     : "Your connection to this site isn't private, so others could see the password.",

@@ -111,7 +111,8 @@ export const PagePane = ({
         {question === undefined ? undefined : (
           <QuestionForm
             active={active}
-            key={question.title}
+            // A new form per question, so each starts empty.
+            key={question.key ?? question.title}
             question={question}
           />
         )}
