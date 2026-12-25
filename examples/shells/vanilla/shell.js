@@ -1,7 +1,8 @@
 /** Every window side by side, the focused one outlined. */
 export const Shell = (root, domicile) => {
   const main = document.createElement("main");
-  main.style.cssText = "display: flex; gap: 8px; height: 100vh; padding: 8px";
+  main.style.cssText =
+    "box-sizing: border-box; display: flex; gap: 8px; height: 100vh; padding: 8px";
   root.append(main);
   const shown = new Map();
 

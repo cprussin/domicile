@@ -6,6 +6,9 @@ What a shell does when the screens blank and when the desktop locks. Part of
 [SHELL-CONFIG.md](SHELL-CONFIG.md#lock). Implementation:
 [IDLE.md](IDLE.md), [LOCK.md](LOCK.md).
 
+React samples leave out the imports of React's own hooks and of `useDomicile`,
+from `@domicile-desktop/sdk-react/domicile-provider`.
+
 ## Idle
 
 After `idle.blank_after_seconds` without input, the screens turn off and

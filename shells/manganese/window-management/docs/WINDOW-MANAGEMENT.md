@@ -266,6 +266,8 @@ A client window opens floating, as sway opens a dialog, when:
   draws. A rule matches when every pattern it gives does:
 
   ```ts
+  import { runManganese } from "@domicile-desktop/manganese";
+
   export const Shell = runManganese({
     floating: [{ app: "pinentry" }, { app: "^Slack$", title: "^Huddle" }],
   });
@@ -454,11 +456,13 @@ The tab face reads these tokens from the window-management Panda preset
   `0px` at zero and `1px` at any inset a theme sets. Give the inset a unit,
   since it goes into `calc()`.
 
-A theme sets them through `runManganese`'s `theme` option, which lands
-separately. A tab with four rounded corners, clear of the strip, as in Helium:
+A theme sets them through `runManganese`'s `theme` option. A tab
+with four rounded corners, clear of the strip, as in Helium:
 
 ```ts
-runManganese({
+import { runManganese } from "@domicile-desktop/manganese";
+
+export const Shell = runManganese({
   theme: {
     radii: { tabBottom: "{radii.lg}", tabTop: "{radii.lg}" },
     spacing: { tabInset: "{spacing.1}" },
@@ -469,7 +473,9 @@ runManganese({
 A black desk, with the open tab lifted off it:
 
 ```ts
-runManganese({
+import { runManganese } from "@domicile-desktop/manganese";
+
+export const Shell = runManganese({
   theme: {
     colors: {
       tabOpen: "color-mix(in oklab, {colors.foreground} 20%, {colors.background})",

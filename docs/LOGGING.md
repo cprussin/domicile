@@ -29,6 +29,19 @@ wait for `domicile is up.` and read the control socket off the end. A desktop
 that ends cleanly says `domicile is down:` and why. On a terminal, it prints
 the same as a block instead.
 
+## When a shell breaks
+
+- **`domicile load-shell ./shell.tsx`** prints why a shell didn't build or
+  start. The desktop keeps the one it had.
+- **On screen**, "Something went wrong, and this can't be shown." stands in for
+  what failed to draw, with the error under it.
+- **`domicile logs`** has the shell's errors, on lines that say `domicile-shell`.
+- **`domicile devtools --window shell`** opens Chrome DevTools on the shell: its
+  console, elements and breakpoints.
+
+With no terminal in reach, log in on another console, such as Ctrl+Alt+F3, and
+run `domicile load-shell @domicile-desktop/manganese`.
+
 ## Names
 
 | Name | What |
@@ -171,6 +184,9 @@ A shell's `console` messages keep their severity: `console.error` is an error,
 shown by default, and `console.debug` is a debug line, shown once
 `domicile set-log-level debug shell` asks for it. They are filed as
 `domicile-shell`.
+
+An object prints as `[object Object]`: log `JSON.stringify(value)`, or read it in
+`domicile devtools --window shell`.
 
 The SDK's `logger` names the part of the shell that said each line:
 

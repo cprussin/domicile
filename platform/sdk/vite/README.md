@@ -17,7 +17,7 @@ Spread `shellBuild` into the shell's own `vite.config.ts`:
 ```ts
 import { shellBuild } from "@domicile-desktop/sdk-vite";
 import { defineConfig } from "vite";
-import { options } from "./src/options";
+import { options } from "./src/options.ts";
 
 const shell = shellBuild({ entry: "src/index.tsx", options });
 

@@ -4,6 +4,9 @@
 `domicile --help` lists them. Commands for the running desktop work from any
 terminal on it.
 
+Give flags in the order each command shows them, such as
+`domicile key --agent 12 --window <id> Tab`. Another order is refused.
+
 ## `domicile [shell]`
 
 Run a desktop.
@@ -128,7 +131,8 @@ window ([LAUNCHER.md](LAUNCHER.md#opening-files)).
 ## `domicile install-app <url>`
 
 Add a site to your applications, named and drawn from its web app manifest.
-It opens with `domicile open --app`.
+It opens with `domicile open --app`. A site without a manifest is refused, but
+`domicile open --app` still opens it.
 
 ## `domicile uninstall-app <url>`
 
@@ -168,7 +172,7 @@ corner, then click the left, right or middle button there.
 
 `--agent` sends it on agent `<session>`'s own pointer and keyboard instead of
 the user's, as `pointer`, `drag`, `scroll`, `key`, `type` and `focus-window`
-take it. The session is the one [`agent`](#domicile-agent-name) prints. Native
+take it. The session is the one [`agent`](#domicile-agent---sign-in-id-name) prints. Native
 and browser windows take it, but not the shell, nor a window the user is in; a
 click gives the window the agent's keyboard. Refused, with why, otherwise.
 
@@ -524,11 +528,11 @@ it, its mode, its size and position in logical pixels, scale, rotation, HDR,
 adaptive sync, and whether it is lit or off.
 
 ```
-drm-1 (lit)
-  names     drm-1, eDP-1, BOE NE135A1M-NY1
-  mode      2256x1504 @ 59.999 Hz
-  layout    1128x752 at 0,0, scale 2, normal
-  color     HDR unsupported, adaptive sync off
+drm-1  ● lit
+  names   drm-1, eDP-1, BOE NE135A1M-NY1
+  mode    2256x1504 @ 59.999 Hz
+  layout  1128x752 at 0,0 · scale 2 · normal
+  color   HDR unsupported · adaptive sync off
 ```
 
 `--json` prints a JSON array instead, for scripts: each display's fields as
@@ -575,7 +579,7 @@ and app windows.
 ```
 ID                                KIND     APP    PID   SIZE     TITLE
 kD3mQ7nW1zT5yB8vC2xF6hJ9pL4sR0gA  native   emacs  4242  640x480   notes.org
-Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE  browser  mail   5151  1280x720  Inbox (focused)
+Xy7pQ2mN8vB4cZ1kL6tR9wF3hD5sJ0gE  browser  mail   5151  1280x720  Inbox ● focused
 ```
 
 - `ID` is the window's `ext-foreign-toplevel-list-v1` identifier, which
@@ -810,7 +814,7 @@ and stdout, so an agent can drive the running desktop. Add it to Claude Code
 with:
 
 ```
-claude mcp add domicile -- domicile mcp
+claude mcp add --scope user domicile -- domicile mcp
 ```
 
 The first tool call asks you, in Domicile's dialog, to let the agent in,
@@ -823,15 +827,16 @@ ends it. Every call after is checked against what you allowed:
 - **Only these windows**: `list_windows` lists only those windows, and
   `close_window` and the browser and app tools work on them alone. The tools
   that reach the whole desk (screenshots, the pointer and keyboard, `open`,
-  `send_shell`, `exec`, `focus_window`, `theme` and the other listings) are refused.
-  Private browser windows are never offered.
+  `send_shell`, `exec`, `focus_window`, `ask_for_window`, `theme` and the other
+  listings) are refused, as is choosing files. Private browser windows are never offered.
 
 An agent you cancel or stop is refused from then on, until it calls
 `ask_to_use_desktop`, which asks again, or its next session does. After a stop
-it asks even when remembered. If you turn on **Remember** with the entire desktop, it comes in
-without asking until you forget it in Settings › Agents or with
-`forget-agent`. **Change** in the bar asks again; what you pick applies from
-the agent's next call. See [AGENTS.md](AGENTS.md).
+it asks even when remembered, until the desktop restarts. If you turn on
+**Remember** with the entire desktop, it comes in without asking until you
+forget it in Settings › Agents or with `forget-agent`. **Change** in the bar
+asks again; what you pick applies from the agent's next call. See
+[AGENTS.md](AGENTS.md).
 
 An agent's app usually outlives the desktop: restart Domicile and the server
 still has the old desktop's `DOMICILE_SOCK`. Before each tool, it checks that
@@ -885,7 +890,7 @@ Every `browser_` and `app_` act of an agent let reach the whole desk runs `hold-
 `domicile mcp --http <address> [--url <url>]` serves the same tools over
 [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http)
 at `/mcp`, for agents that connect to a URL and sign in, such as Claude Code
-with `claude mcp add --transport http domicile http://127.0.0.1:7465/mcp`.
+with `claude mcp add --scope user --transport http domicile http://127.0.0.1:7465/mcp`.
 `<url>` is the address agents reach it at, if not `http://<address>`.
 
 - **Signing in** is OAuth 2.1, served by `domicile mcp` itself: the agent
@@ -937,9 +942,9 @@ Print the agents in now, with the session `stop-agent` takes and the windows
 they reach (or `desk`), then those remembered.
 
 ```text
-SESSION  STATE       REACH  AGENT
-12       in          kD3m   Claude Code
--        remembered  desk   Codex
+SESSION  STATE       REACH                             AGENT
+12       ● in        kD3mQ7nW1zT5yB8vC2xF6hJ9pL4sR0gA  Claude Code
+-        remembered  desk                              Codex
 ```
 
 `--json` prints `{"connected": [{"session", "agent", "reach"}],
@@ -978,6 +983,9 @@ that isn't remembered does nothing.
 Check a config file without a desktop. Exits non-zero with the reason the
 compositor would refuse it. home-manager runs it on the file it writes.
 
+It takes JSON, not a config module. It passes wrong `shell_options` and
+keyboard layouts that don't exist: the running desktop logs those.
+
 ## `domicile completions bash|zsh|fish|nushell|elvish|powershell`
 
 Print the shell's tab completion script. The flake and the distribution
@@ -986,7 +994,7 @@ packages install every one where its shell looks, so this is rarely needed.
 | Shell | Installed at |
 |---|---|
 | bash | `share/bash-completion/completions/domicile` |
-| zsh | `share/zsh/site-functions/_domicile` |
+| zsh | `share/zsh/site-functions/_domicile`, or `share/zsh/vendor-completions/_domicile` on Debian and Ubuntu |
 | fish | `share/fish/vendor_completions.d/domicile.fish` |
 | nushell | `share/nushell/vendor/autoload/domicile.nu`, loaded from `XDG_DATA_DIRS`. Needs nushell 0.116 or later. It sets the external completer, handing any set before it its `place` |
 | elvish | not installed: add `eval (domicile completions elvish \| slurp)` to `rc.elv` |
@@ -1058,12 +1066,14 @@ shell.
 ## While locked
 
 `screenshot`, `screen-record`, `send-shell`, `focus-window`, `close-window`,
-`kill-window`, `exec`, `pointer`, `drag`, `scroll`, `key`, `type`, `agent-pipe`, `devtools`, `accessibility`,
-`accessibility-act`, `agent`, `ask-for-window`, `hold-window`, `list-agents`, `stop-agent` and
-`forget-agent` are refused while the desktop is locked, as is adding a `monitor`. `theme`, `sleep-displays`,
-`wake-displays`, `lock`, `inhibit-idle`, `list-displays`, `list-windows`,
-`list-inputs`, `status`, `idle-time`, `subscribe`, `configure-display`,
-`list-shell-commands` and `list-bindings` work, and a `monitor` added before keeps resizing.
+`kill-window`, `exec`, `pointer`, `drag`, `scroll`, `key`, `type`,
+`agent-pipe`, `devtools`, `accessibility`, `accessibility-act`, `agent`,
+`ask-for-window`, `hold-window`, `list-agents` and `forget-agent` are refused
+while the desktop is locked, as are `open --agent` and adding a `monitor`.
+`theme`, `sleep-displays`, `wake-displays`, `lock`, `inhibit-idle`,
+`list-displays`, `list-windows`, `list-inputs`, `status`, `idle-time`,
+`subscribe`, `configure-display`, `list-shell-commands`, `list-bindings` and
+`stop-agent` work, and a `monitor` added before keeps resizing.
 
 ## Environment
 

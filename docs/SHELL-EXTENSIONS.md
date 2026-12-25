@@ -8,6 +8,10 @@ Part of [WRITING-A-SHELL.md](WRITING-A-SHELL.md). Design:
 [EXTENSIONS.md](/docs/architecture/EXTENSIONS.md). Manganese's tray button:
 [`extensions/ExtensionAction.tsx`](/shells/manganese/bar-modules/tray/src/extensions/ExtensionAction.tsx).
 
+React samples leave out the imports of React's own hooks, `useDomicile`
+(`@domicile-desktop/sdk-react/domicile-provider`) and `useWatch`
+(`@domicile-desktop/sdk-react/use-watch`).
+
 ## The config
 
 ```json
@@ -26,8 +30,11 @@ Part of [WRITING-A-SHELL.md](WRITING-A-SHELL.md). Design:
   asked for like a site's.
 - Removing one from the list uninstalls it on reload.
 - `domicile load-extension <directory>` loads an unpacked extension, or
-  reloads it after an edit, without a restart
+  reloads it after an edit, without a restart. A new one starts off in every
+  browser profile: turn it on in Settings › Profiles
   ([CLI.md](CLI.md#domicile-load-extension-directory)).
+- Extensions' media keys, and a key that opens a side panel, do nothing
+  ([KNOWN-GAPS.md](KNOWN-GAPS.md#windows-and-clients)).
 
 ## The list
 
@@ -65,9 +72,9 @@ domicile.extensions.on("change", () => {
 | `badgeText`, `badgeColor` | The badge. `badgeColor` is `#rrggbbaa`, transparent when unset |
 | `popup` | The popup's `chrome-extension://` URL, or `undefined` |
 | `enabled` | `false` after `action.disable()` |
+| `profile` | The browser profile it is in, which its popup opens in |
 
-The row type is `DomicileExtension`. `extensionSchema`, from
-`@domicile-desktop/sdk/extension`, parses one into an `Extension`.
+The row type is `Extension`, from `@domicile-desktop/sdk/extension`.
 
 ## A click
 
@@ -81,7 +88,7 @@ does, so `scripting.executeScript` and `tab.url` work there. Then:
 
 An extension can also ask for its popup with `action.openPopup()`. Phantom
 does this from `action.onClicked`, so its row has no `popup`.
-`extensions.on("popup", ({ id, popup }) => …)` reports the request: open
+`extensions.on("popup", ({ id, popup, profile }) => …)` reports the request: open
 `popup` under `id`'s icon as for a click. The request carries the URL because
 the extension may clear its row's `popup` straight after.
 
@@ -104,7 +111,14 @@ const Popup = ({
     view?.addEventListener(WEBVIEW_CLOSE_EVENT, onClose);
     return () => view?.removeEventListener(WEBVIEW_CLOSE_EVENT, onClose);
   }, [onClose]);
-  return <webview extensionpopup="" ref={viewRef} src={extension.popup} />;
+  return (
+    <webview
+      extensionpopup=""
+      profile={extension.profile}
+      ref={viewRef}
+      src={extension.popup}
+    />
+  );
 };
 ```
 
@@ -115,6 +129,7 @@ import { WEBVIEW_CLOSE_EVENT } from "@domicile-desktop/sdk/webview-element";
 
 const view = document.createElement("webview");
 view.setAttribute("extensionpopup", "");
+view.setAttribute("profile", extension.profile);
 view.setAttribute("src", extension.popup);
 view.addEventListener(WEBVIEW_CLOSE_EVENT, closePanel);
 panel.append(view);

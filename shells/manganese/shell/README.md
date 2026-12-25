@@ -65,8 +65,8 @@ A config module exports `Shell = runManganese(options)` (see
   `{ colors: { background: "#000000" } }`. See
   [Theming](/docs/guidelines/STYLING.md#theming).
 
-Its options, set under `shell_options` in the config or on the Settings app's
-Shell page ([WRITING-A-SHELL.md](/docs/WRITING-A-SHELL.md#options)), declared
+Its options, set under `shell_options` in the config or in the Settings app
+([WRITING-A-SHELL.md](/docs/WRITING-A-SHELL.md#options)), declared
 in `src/options.ts`:
 
 - **`clock.format`**: `24h` (the default) or `12h`.

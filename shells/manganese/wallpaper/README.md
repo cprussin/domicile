@@ -2,6 +2,9 @@
 
 Manganese's wallpaper: rotating photos per theme, crossfaded.
 
+Mounted in a shell of your own:
+[Take its parts](/docs/SHELL-FROM-MANGANESE.md#take-its-parts).
+
 ## Exports
 
 - `@domicile-desktop/manganese-wallpaper/photos`
