@@ -4938,6 +4938,21 @@ describe("the keyboard as a page comes, fails or asks", () => {
     fireEvent(element, new Event(WEBVIEW_PAGE_FAILURE_CHANGE_EVENT));
   };
 
+  /** Opens the page's `alert()`. */
+  const alerts = (element: HTMLWebViewElement): void => {
+    fireEvent(
+      element,
+      Object.assign(new Event(WEBVIEW_DIALOG_EVENT, { cancelable: true }), {
+        accept: () => undefined,
+        defaultValue: "",
+        dialogType: "alert",
+        dismiss: () => undefined,
+        message: "Time's up",
+        origin: "https://example.com",
+      }),
+    );
+  };
+
   /** A field elsewhere on the desk, such as the launcher's, being typed in. */
   const typingElsewhere = (): HTMLInputElement => {
     const field = document.createElement("input");
@@ -4966,6 +4981,8 @@ describe("the keyboard as a page comes, fails or asks", () => {
     await userEvent.click(
       await screen.findByRole("option", { name: /https:\/\/docs\.example/ }),
     );
+    // Past the list closing, which might hand focus back to the field.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
     expect(view(container)).toHaveFocus();
   });
@@ -4980,6 +4997,36 @@ describe("the keyboard as a page comes, fails or asks", () => {
     // By its text: the open suggestions hide the rest from screen readers.
     await screen.findByText("Try again");
     expect(address()).toHaveFocus();
+  });
+
+  it("stays in a desktop panel until it closes, though the page asks something", async () => {
+    const { container, rerender } = render(pageWindow({ behindPanel: true }));
+    const field = typingElsewhere();
+
+    alerts(view(container));
+
+    const ok = await screen.findByRole("button", { name: "OK" });
+    expect(field).toHaveFocus();
+
+    field.remove();
+    rerender(pageWindow());
+
+    await waitFor(() => {
+      expect(ok).toHaveFocus();
+    });
+  });
+
+  it("stays in a desktop panel though the page asks for the window in front", () => {
+    const { container } = render(pageWindow({ behindPanel: true }));
+    const field = typingElsewhere();
+
+    fireEvent(
+      view(container),
+      new Event(WEBVIEW_FOCUS_REQUEST_EVENT, { bubbles: true }),
+    );
+
+    expect(field).toHaveFocus();
+    field.remove();
   });
 
   /** A window the user is not in until they reach it, as the desk has it. */
@@ -5027,6 +5074,61 @@ describe("the keyboard as a page comes, fails or asks", () => {
     expect(field).toHaveFocus();
     expect(answers).toStrictEqual([]);
     field.remove();
+  });
+
+  it("stays in the page being typed in as it asks for a permission", async () => {
+    const { container } = render(pageWindow());
+    expect(view(container)).toHaveFocus();
+
+    const answers = asksToNotify(view(container));
+
+    const allow = await screen.findByRole("button", { name: "Allow" });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(view(container)).toHaveFocus();
+    await userEvent.click(allow);
+    expect(answers).toStrictEqual(["allow"]);
+  });
+
+  // Such as the pointer crossing onto it, where focus follows the pointer.
+  it("goes to a page's permission question as its window gets it", async () => {
+    const { container, rerender } = render(pageWindow({ focused: false }));
+    const answers = asksToNotify(view(container));
+    const allow = await screen.findByRole("button", { name: "Allow" });
+
+    rerender(pageWindow());
+
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(answers).toStrictEqual([]);
+    expect(view(container)).not.toHaveFocus();
+    await userEvent.click(allow);
+    expect(answers).toStrictEqual(["allow"]);
+  });
+
+  // Not to where the user was, such as another window's page.
+  it("goes to the page beside the user once it is allowed", async () => {
+    const { container } = render(<BesideTheUser />);
+    const field = typingElsewhere();
+    asksToNotify(view(container));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
+
+    // Past the panel closing, which hands focus back.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(view(container)).toHaveFocus();
+    field.remove();
+  });
+
+  it("goes to the page's question as a panel closes, though the page took it", async () => {
+    const { container, rerender } = render(pageWindow({ behindPanel: true }));
+    alerts(view(container));
+    const ok = await screen.findByRole("button", { name: "OK" });
+    act(() => {
+      view(container).focus();
+    });
+
+    rerender(pageWindow());
+
+    expect(ok).toHaveFocus();
   });
 
   it("lets a page beside the user be allowed what it asks for", async () => {

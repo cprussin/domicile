@@ -40,8 +40,8 @@ type Props = {
   /** The request the page is waiting on, if any. Opens the panel. */
   request: PermissionRequest | undefined;
   /**
-   * The panel while it asks {@link Props.request}, which takes the window's
-   * keyboard. See `BrowserWindow`.
+   * The panel while it asks {@link Props.request}, to focus as its window gets
+   * the keyboard. See `BrowserWindow`.
    */
   requestRef?: RefCallback<HTMLElement> | undefined;
   /**
@@ -87,7 +87,7 @@ export const SitePermissions = ({
       align="start"
       onOpenChange={changeOpen}
       open={open}
-      // A request may come from a window beside the one being typed in.
+      // A page asks at any time, such as while the user types.
       quiet={!browsing}
       side="bottom"
       title={
