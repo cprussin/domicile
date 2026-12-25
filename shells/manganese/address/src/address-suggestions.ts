@@ -40,14 +40,15 @@ export type AddressSuggestion = ReturnType<
 /**
  * The suggestions for `typed`, given the addresses `visited` (oldest first).
  *
- * An empty line offers recent visits only.
+ * An empty line offers recent visits only. An address visited again is offered
+ * once, at its latest visit.
  */
 export const addressSuggestions = (
   typed: string,
   visited: readonly string[],
 ): readonly AddressSuggestion[] => {
   const typedAction = typedAddress(typed);
-  const recent = [...visited].reverse();
+  const recent = [...new Set([...visited].reverse())];
   if (typedAction === undefined) {
     return recent.slice(0, MOST).map(AddressSuggestion.Visited);
   } else {
