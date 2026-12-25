@@ -52,10 +52,11 @@ export const Level = ({
 }: Props) => {
   const [held, setHeld] = useState<Held | undefined>(undefined);
   const [dragging, setDragging] = useState(false);
-  const shown =
-    held !== undefined && (dragging || held.over === level)
-      ? held.level
-      : level;
+  // Dropped for good, so the level coming back to `over` doesn't revive it.
+  if (held !== undefined && !dragging && held.over !== level) {
+    setHeld(undefined);
+  }
+  const shown = held?.level ?? level;
   const percent = Math.round(shown * 100);
   return (
     <span className={rowStyles({ muted })} data-muted={muted ? "" : undefined}>
