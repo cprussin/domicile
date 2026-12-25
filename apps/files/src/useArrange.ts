@@ -29,11 +29,14 @@ type Options = {
   clock: () => number;
   folders: Pick<Folders, "create">;
   roots: readonly Crumb[];
-  /** Hears where the files arranged are now. */
-  onArranged: (paths: readonly string[]) => void;
+  /** Hears that arranging begins, and gives what hears where the files are. */
+  onArranging: () => OnArranged;
   service: FilesService;
   toasts: ToastManager;
 };
+
+/** Hears where the files arranged are now. */
+type OnArranged = (paths: readonly string[]) => void;
 
 export type Arrange = {
   /** Makes a zip called `name`. */
@@ -69,7 +72,7 @@ export const useArrange = ({
   clock,
   folders,
   roots,
-  onArranged,
+  onArranging,
   service,
   toasts,
 }: Options): { arrange: Arrange; question: Question | undefined } => {
@@ -77,10 +80,10 @@ export const useArrange = ({
   const [questions, setQuestions] = useState<readonly Question[]>([]);
   // What can be undone is kept with these calls, so they stay when a drive is
   // plugged in.
-  const latest = useRef({ onArranged, roots });
+  const latest = useRef({ onArranging, roots });
   useEffect(() => {
-    latest.current = { onArranged, roots };
-  }, [onArranged, roots]);
+    latest.current = { onArranging, roots };
+  }, [onArranging, roots]);
   const arrange = useMemo(
     () =>
       arrangeWith({
@@ -94,9 +97,7 @@ export const useArrange = ({
           }),
         clock,
         folders,
-        onArranged: (paths) => {
-          latest.current.onArranged(paths);
-        },
+        onArranging: () => latest.current.onArranging(),
         roots: () => latest.current.roots,
         service,
         toasts,
@@ -118,7 +119,7 @@ const arrangeWith = ({
   clock,
   folders,
   roots,
-  onArranged,
+  onArranging,
   service,
   toasts,
 }: With): Arrange => {
@@ -200,6 +201,7 @@ const arrangeWith = ({
       if (done.toast !== undefined) {
         toasts.close(done.toast);
       }
+      const onArranged = onArranging();
       const failed = await attempt("undo that", undo);
       if (failed !== undefined) {
         if (done.again !== undefined) {
@@ -211,12 +213,16 @@ const arrangeWith = ({
     }
   };
 
-  /** Tells what was done, with Undo, and what was not. `again` redoes it. */
+  /**
+   * Tells what was done, with Undo, and what was not. `again` redoes it, and
+   * `onArranged` was given as it began.
+   */
   const tell = (
     what: string,
     { failed, paths, undo }: Arranged,
     did: string | undefined,
     again: Again,
+    onArranged: OnArranged,
   ) => {
     if (undo !== undefined) {
       const toast =
@@ -334,6 +340,7 @@ const arrangeWith = ({
       Question.Delete(paths.map(nameOf), noTrash, answered),
     );
     if (sure) {
+      const onArranged = onArranging();
       const failed = await attempt(`delete ${subjectAt(paths)}`, () =>
         service.delete(paths),
       );
@@ -345,6 +352,7 @@ const arrangeWith = ({
   };
 
   const trash = async (paths: readonly string[]) => {
+    const onArranged = onArranging();
     const done = await attempt(`delete ${subjectAt(paths)}`, () =>
       arranging.trash(paths),
     );
@@ -360,6 +368,7 @@ const arrangeWith = ({
         { ...done, failed, paths: [] },
         `${subjectAt(paths)} moved to the trash`,
         () => trash(paths),
+        onArranged,
       );
       if (noTrash.length > 0) {
         await deleteForever(
@@ -377,11 +386,18 @@ const arrangeWith = ({
     act: () => Promise<Arranged>,
     did: (done: Arranged) => string | undefined,
   ): Promise<readonly string[]> => {
+    const onArranged = onArranging();
     const done = await attempt(`${what} ${subject}`, act);
     if (done === undefined) {
       return [];
     } else {
-      tell(what, done, did(done), () => change(what, subject, act, did));
+      tell(
+        what,
+        done,
+        did(done),
+        () => change(what, subject, act, did),
+        onArranged,
+      );
       return done.paths;
     }
   };
@@ -428,6 +444,7 @@ const arrangeWith = ({
     },
     putBack: (paths) => {
       doing(async () => {
+        const onArranged = onArranging();
         const done = await attempt(`put back ${subjectAt(paths)}`, () =>
           arranging.putBack(paths),
         );
@@ -438,6 +455,7 @@ const arrangeWith = ({
             done,
             `${countOf(done.paths.length)} put back`,
             undefined,
+            onArranged,
           );
         }
       });

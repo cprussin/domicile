@@ -209,6 +209,29 @@ describe("a copy that takes long", () => {
     };
   };
 
+  it("leaves what was picked meanwhile picked", async () => {
+    const app = await slow(TREE);
+    await app.user.click(await option("alps.jpg"));
+    await app.user.keyboard("yyp");
+    await app.user.pointer({
+      keys: "[MouseRight]",
+      target: await option("notes.txt"),
+    });
+    const trash = await screen.findByRole("menuitem", {
+      name: "Move to trash Delete",
+    });
+    app.end();
+    await screen.findByText(/copied to Home/u);
+    await app.user.click(trash);
+    await waitFor(async () => {
+      expect(await app.names(HOME)).toEqual([
+        "Pictures",
+        "alps.jpg",
+        "alps.jpg (2)",
+      ]);
+    });
+  });
+
   it("asks its question after one already asked", async () => {
     const app = await slow({
       ...TREE,

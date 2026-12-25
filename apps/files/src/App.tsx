@@ -223,21 +223,31 @@ export const App = ({
     store.write(kept);
   };
 
-  const onArranged = useCallback(
-    (paths: readonly string[]) => {
-      setPicked((current) =>
-        paths.length === 0 ? cursorAt(current.at) : pickedAll(paths),
-      );
+  const lastPicked = useRef(picked);
+  useEffect(() => {
+    lastPicked.current = picked;
+  }, [picked]);
+  const onArranging = useCallback(() => {
+    const before = lastPicked.current;
+    return (paths: readonly string[]) => {
+      setPicked((current) => {
+        if (current === before) {
+          return paths.length === 0 ? cursorAt(current.at) : pickedAll(paths);
+        } else {
+          // The user picked others meanwhile, and what they do next is for
+          // those.
+          return current;
+        }
+      });
       // A search does not hear of changes, so it looks again.
       setSought((current) => ({ ...current }));
       measure();
-    },
-    [measure],
-  );
+    };
+  }, [measure]);
   const { arrange, question } = useArrange({
     clock,
     folders,
-    onArranged,
+    onArranging,
     roots,
     service,
     toasts,
