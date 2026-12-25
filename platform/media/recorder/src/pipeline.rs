@@ -37,9 +37,11 @@ impl Microphone {
     ///   stream nothing links, such as on a missing default microphone,
     ///   holds the start instead, which [`crate::recording`] times out.
     /// - It provides no clock: one that never runs would stop the pipeline's.
+    /// - It lingers, as [`LINGERS`] does, so an unplugged microphone falls
+    ///   silent rather than ends the recording.
     pub fn pipewire(node: Option<&str>, own_track: bool) -> Microphone {
         let stream = "pipewiresrc do-timestamp=true provide-clock=false \
-                      stream-properties=\"props,media.type=Audio,media.category=Capture\"";
+                      stream-properties=\"props,node.linger=true,media.type=Audio,media.category=Capture\"";
         let stream = match node {
             Some(node) => format!("{stream} target-object={}", quoted(node)),
             None => stream.to_string(),
@@ -316,6 +318,15 @@ mod tests {
     }
 
     #[test]
+    fn a_microphone_that_goes_falls_silent_rather_than_fails() {
+        for node in [None, Some("headset")] {
+            let microphone = Microphone::pipewire(node, false);
+
+            assert!(microphone.source.contains("\"props,node.linger=true,"));
+        }
+    }
+
+    #[test]
     fn a_dmabuf_reaches_the_gpu_as_it_is() {
         gst::init().expect("GStreamer starts");
         let chain = gst::parse::bin_from_description(&format!("{TO_THE_GPU} ! fakesink"), true)
@@ -405,7 +416,8 @@ mod tests {
 
         assert!(microphone.source.contains(
             " pipewiresrc do-timestamp=true provide-clock=false \
-             stream-properties=\"props,media.type=Audio,media.category=Capture\" ! queue ! "
+             stream-properties=\"props,node.linger=true,media.type=Audio,media.category=Capture\" \
+             ! queue ! "
         ));
     }
 
