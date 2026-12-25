@@ -272,6 +272,9 @@ the page in devtools does not unlock the desktop.
   during a check is dropped.
 - A newly loaded page reads the current state. A reloaded shell must check it
   before drawing an unlocked desktop.
+- Give each lock and each attempt a new passphrase field; do not keep one and
+  empty it. In React, mount the form only while locked, and change the input's
+  `key` on each refusal.
 - `locked` is `undefined` only until the compositor's first message. After
   that it is `true` or `false`.
 - Without the PAM service's file, nor `/etc/pam.d/domicile`, the
