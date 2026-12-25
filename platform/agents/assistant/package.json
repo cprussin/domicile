@@ -60,8 +60,8 @@
         "files": {
           "src/live.rs": 1
         },
-        "kind": "",
-        "why": ""
+        "kind": "not-fetched",
+        "why": "A test's own server on this computer, at a port the system picks: it takes a call and never starts it. The program never asks for it."
       },
       "wss://api.openai.com/v1/live/sessions": {
         "kind": "fetched",
