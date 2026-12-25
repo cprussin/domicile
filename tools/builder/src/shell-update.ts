@@ -22,7 +22,7 @@ import {
 import type { Pin } from "./pins";
 import { readPin, readPins, writePin } from "./pins";
 import { Step, say } from "./progress";
-import { isTooNew } from "./release-age";
+import { isTooNew, namesVersion } from "./release-age";
 import type { Releases } from "./releases";
 import { isHeldBack, publishedOn, waiting } from "./releases";
 import { withScratch } from "./scratch";
@@ -113,7 +113,12 @@ const pinnedAs = (asked: string, pins: string): Pinned => {
   const base = at?.[1] ?? at?.[2];
   const other = base === undefined ? undefined : readPin(pins, base);
   const pin = readPin(pins, asked);
-  if (base !== undefined && other !== undefined) {
+  if (
+    base !== undefined &&
+    other !== undefined &&
+    // One that ran by a tag or a branch is a shell of its own, with updates.
+    (pin === undefined || namesVersion(asked))
+  ) {
     return { named: true, pin: other, spec: base };
   } else if (pin === undefined) {
     throw new Error(

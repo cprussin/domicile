@@ -203,6 +203,22 @@ describe("updating a shell", () => {
     expect(await running()).toBe("1.0.0");
   }, 60_000);
 
+  it("is of the shell run by a tag, where the shell runs without one too", async () => {
+    await publish("1.0.0");
+    await running();
+    await run(["--package", "oak@latest"]);
+    await publish("1.1.0");
+    expect((await update("oak@latest", "accept")).at(-2)).toMatchObject({
+      spec: "oak@latest",
+      step: "update",
+    });
+    expect(await running()).toBe("1.0.0");
+    // A version is one to put the shell at, even one that ran by itself.
+    await run(["--package", "oak@1.1.0"]);
+    await update("oak@1.1.0", "accept");
+    expect(await running()).toBe("1.1.0");
+  }, 60_000);
+
   it("fails for a shell that never ran, saying how to run it", async () => {
     expect((await update("oak")).at(-1)).toMatchObject({
       step: "failed",
