@@ -15,11 +15,16 @@ pub const REMEMBERED: usize = 32;
 
 /// Longest text kept, in bytes, to bound memory.
 ///
-/// A larger copy still pastes from its client but is not added to history.
+/// A larger copy still pastes, up to [`LONGEST_PASTE`] in the browser, but is
+/// not added to history.
 pub const LONGEST_COPY: usize = 1024 * 1024;
 
 /// Largest image kept, in bytes. A screenshot of several monitors fits.
 pub const LONGEST_IMAGE: usize = 32 * 1024 * 1024;
+
+/// Longest text or image read from a client, in bytes, for the browser to
+/// paste. The history keeps less text: [`LONGEST_COPY`].
+pub const LONGEST_PASTE: usize = LONGEST_IMAGE;
 
 /// Most bytes the history holds. The oldest rows go first; the newest stays.
 pub const HELD_BYTES: usize = 128 * 1024 * 1024;
