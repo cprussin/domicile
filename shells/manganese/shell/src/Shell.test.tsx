@@ -3362,6 +3362,31 @@ describe("Shell", () => {
   });
 
   describe("which window has the keyboard", () => {
+    it.each([
+      ["gone from", () => press("parenright"), () => press("parenleft")],
+      ["sent away", () => press("parenright", true), () => press("parenright")],
+      ["hidden", () => press("minus", true), () => press("minus")],
+    ])(
+      "takes the keyboard off the last window once it is %s, and gives it back",
+      async (_how, leave, comeBack) => {
+        // Or what is typed next runs in a window nobody sees.
+        await renderShell();
+        clientAppears("one");
+        domicile.set({ windows: { focused: "one" } });
+        domicile.calls.length = 0;
+
+        leave();
+
+        expect(domicile.calls).toContainEqual(["windows.focusShell"]);
+
+        domicile.set({ windows: { focused: undefined } });
+        domicile.calls.length = 0;
+        comeBack();
+
+        expect(domicile.calls).toContainEqual(["windows.focus", "one"]);
+      },
+    );
+
     it("marks the focused window's bar and leaves the others resting", async () => {
       const { container } = await renderShell();
       clientAppears("one");
