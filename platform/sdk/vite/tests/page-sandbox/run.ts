@@ -234,6 +234,7 @@ const OWN: Readonly<Record<string, string | undefined>> = {
   "a granted dependency's address": "granted",
   "a granted program": "ran pactl",
   "a dependency's parts loaded later": "one two",
+  "a class made the old way": "true",
   "a program not granted": undefined,
   "an address not granted": undefined,
   "its own files": "200",

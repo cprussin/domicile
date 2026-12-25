@@ -28,6 +28,12 @@ export const Shell = async (root, desktop) => {
     ),
     "a granted dependency's address": await tried(load),
     "a granted program": await tried(() => desktop.processes.run(["pactl"])),
+    "a class made the old way": await tried(() => {
+      // As d3 does.
+      const shared = {};
+      shared.constructor = Page;
+      return shared.constructor === Page;
+    }),
     "a program not granted": await tried(() => desktop.processes.run(["sh"])),
     "an address not granted": await tried(() => fetch("https://evil.test/")),
     "its own files": await tried(

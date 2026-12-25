@@ -43,7 +43,7 @@ lockdown({
   // The page's own policy refuses every `eval`.
   evalTaming: "unsafe-eval",
   localeTaming: "unsafe",
-  overrideTaming: "moderate",
+  overrideTaming: "severe",
   regExpTaming: "unsafe",
   reporting: "none",
   stackFiltering: "verbose",
