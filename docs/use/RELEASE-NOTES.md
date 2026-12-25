@@ -150,6 +150,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Pasting works in apps that look for a picture or formatted text first, instead of failing when you copied something else.
 - Find next goes to the next match, instead of staying on the first.
 - Downloads keep their file names, and sharing an app's window in a call shows its content.
+- Moving a file to the trash from an app never replaces one of the same name already there.
 - Apps reconnect after suspend, and apps that start at login open their window reliably.
 - Signing in works in apps whose sign-in goes through a redirect.
 - An app's open menu shows its new choice when the app switches between options, such as light and dark.
