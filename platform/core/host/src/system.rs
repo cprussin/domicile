@@ -45,7 +45,7 @@ use domicile_xdg::opening::Places;
 use notify::{EventKindMask, RecursiveMode, Watcher};
 use serde::Deserialize;
 use zbus::export::ordered_stream::OrderedStreamExt;
-use zbus::{Connection, DBusError, MessageStream, Signature, Structure};
+use zbus::{Connection, DBusError, MatchRule, MessageStream, OwnedMatchRule, Signature, Structure};
 
 use crate::bells::Bells;
 use crate::dbus_json::{self, NotABody};
@@ -1322,20 +1322,12 @@ impl System {
                 interface,
                 member,
             } => self.starting(id, |system| {
-                let rule = [
-                    ("sender", sender),
-                    ("path", path),
-                    ("interface", interface),
-                    ("member", member),
-                ]
-                .into_iter()
-                .filter_map(|(field, value)| value.map(|value| format!(",{field}='{value}'")))
-                .fold("type='signal'".to_string(), |rule, field| rule + &field);
+                let rule = signals_of(sender, path, interface, member)?;
                 let connect = system.connect.clone();
                 let join = move || -> zbus::Result<(Connection, MessageStream)> {
                     let connection = connect(bus)?;
                     let signals = zbus::block_on(MessageStream::for_match_rule(
-                        rule.as_str(),
+                        rule.clone(),
                         &connection,
                         None,
                     ))?;
@@ -2804,6 +2796,30 @@ fn body_of(message: &zbus::Message) -> zbus::Result<(String, String)> {
         _ => body.deserialize::<Structure>()?.into_fields(),
     };
     Ok((signature.to_string_no_parens(), dbus_json::written(&values)))
+}
+
+/// The rule for the signals these name. Each is checked to be a name: the shell
+/// chose it, and one with a quote in it could add fields to the rule.
+fn signals_of(
+    sender: Option<String>,
+    path: Option<String>,
+    interface: Option<String>,
+    member: Option<String>,
+) -> zbus::Result<OwnedMatchRule> {
+    let mut rule = MatchRule::builder().msg_type(zbus::message::Type::Signal);
+    if let Some(sender) = sender {
+        rule = rule.sender(sender);
+    }
+    if let Some(path) = path {
+        rule = rule.path(path);
+    }
+    if let Some(interface) = interface {
+        rule = rule.interface(interface);
+    }
+    if let Some(member) = member {
+        rule = rule.member(member);
+    }
+    rule.build().map(OwnedMatchRule::from)
 }
 
 /// Tell each signal `signals` yields as an event of match `id`, until the

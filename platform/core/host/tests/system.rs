@@ -3456,6 +3456,26 @@ mod dbus {
         assert_eq!(failure(reply(&heard, 1)), SystemErrorKind::InvalidInput);
     }
 
+    /// A name with a quote in it could otherwise end its field and add others.
+    #[test]
+    fn a_match_takes_names_and_not_more_of_the_rule() {
+        let home = tempfile::tempdir().unwrap();
+        let (system, heard, _services) = connected(home.path());
+        let hearing = |sender: Option<&str>, path: Option<&str>| SystemRequest::DbusMatch {
+            bus: Bus::Session,
+            sender: sender.map(str::to_string),
+            path: path.map(str::to_string),
+            interface: Some("com.domicile_desktop.Test".into()),
+            member: None,
+        };
+
+        system.handle(1, hearing(Some(":1.1',type='method_call"), None));
+        system.handle(2, hearing(None, Some("/test',type='method_call")));
+
+        assert_eq!(failure(reply(&heard, 1)), SystemErrorKind::InvalidInput);
+        assert_eq!(failure(reply(&heard, 2)), SystemErrorKind::InvalidInput);
+    }
+
     #[test]
     fn a_match_reports_signals_until_it_is_stopped() {
         let home = tempfile::tempdir().unwrap();
