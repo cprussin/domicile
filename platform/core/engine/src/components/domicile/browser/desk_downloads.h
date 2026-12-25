@@ -95,6 +95,11 @@ class DeskDownloads final : public download::DownloadItem::Observer {
   void OnDownloadUpdated(download::DownloadItem* item) override;
   void OnDownloadDestroyed(download::DownloadItem* item) override;
 
+  // Takes the downloads `drop` picks, none in progress, off the list. Deletes
+  // what a failed one left on the disk, which nothing else names.
+  template <typename Predicate>
+  void RemoveDone(Predicate drop);
+
   // Asks whether to keep `item`, if it is insecure and was not asked about.
   void AskIfInsecure(download::DownloadItem* item);
 

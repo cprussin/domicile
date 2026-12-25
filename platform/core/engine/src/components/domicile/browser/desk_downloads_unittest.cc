@@ -24,6 +24,7 @@ namespace {
 
 using download::DownloadItem;
 using testing::_;
+using testing::IsEmpty;
 using testing::NiceMock;
 using testing::Return;
 using testing::ReturnRef;
@@ -136,6 +137,29 @@ TEST_F(DeskDownloadsTest, AnExtensionsDownloadIsListedOnce) {
   EXPECT_THAT(downloads_.List(), SizeIs(2));
   EXPECT_EQ(downloads_.List()[1]->window, "");
   EXPECT_TRUE(downloads_.List()[1]->off_the_record);
+}
+
+TEST_F(DeskDownloadsTest, RemovingAFailedDownloadDeletesItsPartialFile) {
+  Is(DownloadItem::INTERRUPTED);
+  // As the item does it: updated, then gone.
+  EXPECT_CALL(item_, Remove()).WillOnce([this] {
+    Is(DownloadItem::CANCELLED);
+    item_.NotifyObserversDownloadUpdated();
+  });
+  downloads_.Remove(id_);
+  EXPECT_THAT(downloads_.List(), IsEmpty());
+}
+
+TEST_F(DeskDownloadsTest, ClearingKeepsFinishedFilesAndWhatIsInProgress) {
+  NiceMock<download::MockDownloadItem> finished;
+  Describe(finished);
+  downloads_.AddFromExtension(&finished, /*off_the_record=*/false);
+  ON_CALL(finished, GetState()).WillByDefault(Return(DownloadItem::COMPLETE));
+
+  EXPECT_CALL(finished, Remove()).Times(0);
+  EXPECT_CALL(item_, Remove()).Times(0);
+  downloads_.Clear();
+  EXPECT_THAT(downloads_.List(), SizeIs(1));
 }
 
 TEST_F(DeskDownloadsTest, AnAnswerAfterTheDownloadFailedDoesNothing) {

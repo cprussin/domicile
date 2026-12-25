@@ -62,12 +62,12 @@ interface Downloads {
   // no longer in progress, is a cancel that raced its end, and does nothing.
   Cancel(string id);
 
-  // Removes download `id` from the list. The file stays. A download in
-  // progress, or an unknown id, is a remove that raced a change, and does
+  // Removes download `id` from the list. A finished file stays, and what a
+  // failed download left on the disk is deleted. A download in progress, or an unknown id, is a remove that raced a change, and does
   // nothing.
   Remove(string id);
 
-  // Removes every download not in progress from the list. The files stay.
+  // Removes every download not in progress from the list, each as Remove does.
   Clear();
 };
 

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include "base/files/file_path.h"
 #include "base/functional/bind.h"
@@ -79,6 +80,24 @@ void DeskDownloads::Drop(Predicate drop) {
   Changed();
 }
 
+template <typename Predicate>
+void DeskDownloads::RemoveDone(Predicate drop) {
+  std::vector<download::DownloadItem*> failed;
+  for (const Entry& entry : entries_) {
+    if (entry.item->GetState() == download::DownloadItem::INTERRUPTED &&
+        drop(*entry.item)) {
+      failed.push_back(entry.item);
+    }
+  }
+  Drop([&drop](const download::DownloadItem& item) {
+    return !InProgress(item) && drop(item);
+  });
+  // Off the list first: removing an item updates and destroys it.
+  for (download::DownloadItem* item : failed) {
+    item->Remove();
+  }
+}
+
 void DeskDownloads::Add(download::DownloadItem* item,
                         const std::string& window,
                         bool off_the_record,
@@ -133,13 +152,12 @@ void DeskDownloads::Cancel(const std::string& id) {
 }
 
 void DeskDownloads::Remove(const std::string& id) {
-  Drop([&id](const download::DownloadItem& item) {
-    return item.GetGuid() == id && !InProgress(item);
-  });
+  RemoveDone(
+      [&id](const download::DownloadItem& item) { return item.GetGuid() == id; });
 }
 
 void DeskDownloads::Clear() {
-  Drop([](const download::DownloadItem& item) { return !InProgress(item); });
+  RemoveDone([](const download::DownloadItem&) { return true; });
 }
 
 void DeskDownloads::AddObserver(Observer* observer) {
