@@ -186,6 +186,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - Your editor shows docs for every call on `domicile`; `apps`, `files` and some of `windows` and `session` had none. [The SDK](/platform/sdk/core/README.md)
 - The SDK's packages load in Node and type-check under TypeScript's `nodenext`, so Vite and Vitest work there, not only under Bun. [Packaging a shell](SHELL-PACKAGING.md#bundling)
 - A call given an argument of the wrong type, such as `processes.run("ls")`, fails `SystemErrorKind.InvalidInput` with what is wrong; it never settled before. `shell.links` fails for `http`, `https`, `file` and `domicile`, whose links never came. [System access](SHELL-SYSTEM-ACCESS.md#page-api)
+- `<app frame={window.frame}>` and `element.frame` type-check, as the docs use them. [Elements](/platform/sdk/core/docs/ELEMENTS.md)
 - Presses and drags with Meta held always reach your shell's page, never a `<webview>`. [Elements](/platform/sdk/core/docs/ELEMENTS.md)
 - A page's drag over an `<app>` goes to its window; `preventDefault()` keeps it. [Elements](/platform/sdk/core/docs/ELEMENTS.md)
 - Processes the compositor starts run in their own session, so one prompting on the tty can no longer stop the desktop. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md#page-api)
