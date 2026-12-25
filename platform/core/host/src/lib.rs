@@ -61,6 +61,8 @@ pub mod shell_commands;
 mod small_file;
 pub mod system;
 pub mod system_keyboard;
+#[cfg(test)]
+mod test_pipe;
 pub mod theme_turnover;
 pub mod thumbnail;
 pub mod tray;
