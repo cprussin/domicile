@@ -1,4 +1,6 @@
-:root {
+/* Both, so the font holds on a page that gives its own body one. */
+:root,
+body {
   font:
     400 15px / 20px "Commit Mono",
     monospace;
