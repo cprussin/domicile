@@ -242,8 +242,8 @@ pub struct History {
     /// Total entries ever taken, which is also the last id issued. Never
     /// reset, so a stale id never names a different row.
     taken: u32,
-    /// Whether the clipboard was emptied by removing the newest entry, so no
-    /// entry is what it holds.
+    /// Whether no entry is what the clipboard holds: the newest was removed,
+    /// which emptied it, or the last copy was not kept.
     cleared: bool,
 }
 
@@ -271,7 +271,8 @@ impl History {
     /// a drag, so a repeat of the newest entry returns `false`.
     pub fn record(&mut self, contents: Contents) -> bool {
         if contents.is_empty() || contents.too_big() {
-            false
+            // It is on the clipboard all the same, so no entry is.
+            !std::mem::replace(&mut self.cleared, true) && !self.entries.is_empty()
         } else {
             self.remember(contents)
         }
