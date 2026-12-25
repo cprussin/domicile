@@ -435,6 +435,24 @@ describe("TrayIcon", () => {
       ).toHaveAttribute("aria-disabled", "true");
     });
 
+    it("sends the secondary click when nothing serves the menu", async () => {
+      const refused = Err<never, SystemError>({
+        kind: SystemErrorKind.Dbus,
+        message: "org.freedesktop.DBus.Error.UnknownMethod: no GetLayout",
+      });
+      const { click, domicile } = clicked();
+      // `aboutToShow`'s.
+      spyOnConsoleError().mockImplementationOnce(() => undefined);
+      const { stopped, watch } = watching(refused, refused);
+      render(<TrayIcon domicile={domicile} item={network} watch={watch} />);
+
+      fireEvent.contextMenu(screen.getByRole("button"));
+
+      expect(await click).toStrictEqual([network.id, "context"]);
+      await stopped;
+      expect(screen.queryByRole("menu")).toBeNull();
+    });
+
     it("logs a request the application refused", async () => {
       const user = userEvent.setup();
       const refused: SystemError = {
