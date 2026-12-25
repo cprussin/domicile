@@ -49,12 +49,12 @@ export const rowsIn = ({
   hidden,
   mode,
 }: Listed): readonly Row[] => {
-  const lowered = filter.toLowerCase();
+  const lowered = folded(filter);
   const rows = entries
     .map((entry) => rowOf(directory, entry))
     .filter(
       ({ kind, name }) =>
-        name.toLowerCase().includes(lowered) &&
+        folded(name).includes(lowered) &&
         (hidden || !name.startsWith(".") || filter.startsWith(".")) &&
         (kind === RowKind.Directory || offersFile(mode, accept, name)),
     )
@@ -106,7 +106,13 @@ const offersFile = (
 };
 
 const startsWith = ({ name }: Row, lowered: string): boolean =>
-  name.toLowerCase().startsWith(lowered);
+  folded(name).startsWith(lowered);
+
+/**
+ * `text` in lower case, each accent joined to its letter. A keyboard types
+ * `é` as one character; a name from macOS can hold it as two.
+ */
+const folded = (text: string): string => text.normalize("NFC").toLowerCase();
 
 /**
  * Whether the lowercase file name has an accepted extension. Matches after a
