@@ -14,15 +14,13 @@
  */
 import { parseArgs } from "node:util";
 
-import { addedLines } from "./added-lines";
 import { approveView } from "./approve-view";
-import { changedContents } from "./changed-contents";
 import { changedFiles } from "./changed-files";
+import { fetchJudged } from "./fetch-judged";
 import { findingsBetween, reportOf } from "./findings-between";
 import { heldFingerprint } from "./held-fingerprint";
 import { mergedOnto } from "./merged-onto";
-import { packageUses } from "./package-uses";
-import { policyChanges } from "./policy-changes";
+import { policyChangesBetween } from "./policy-changes-between";
 import { runCommand } from "./run-command";
 
 const { values } = parseArgs({
@@ -40,6 +38,7 @@ const CONFLICT = 3;
 if (base === undefined || checkout === undefined || head === undefined) {
   throw new Error("--checkout, --base and --head are required");
 }
+await fetchJudged(base, head);
 // What merging it lands, as the gate judges it (./merged-onto).
 const judged = await mergedOnto(base, head);
 if (judged === undefined) {
@@ -53,9 +52,6 @@ if (judged === undefined) {
 const findings = await findingsBetween(base, judged, { checkout });
 const report = reportOf(head, findings);
 const files = await changedFiles(base, judged);
-const manifests = files.filter(({ path }) =>
-  /(?:^|\/)package\.json$/u.test(path),
-);
 process.stdout.write(
   `${JSON.stringify({
     ...report,
@@ -64,20 +60,7 @@ process.stdout.write(
       ? {
           view: await approveView({
             base,
-            changes: policyChanges(
-              await changedContents(base, judged, manifests),
-              await addedLines(base, judged),
-              // What each changed package's code uses, to show beside each
-              // entry its policy adds.
-              await packageUses(
-                judged,
-                manifests.map(({ path }) =>
-                  path.includes("/")
-                    ? path.slice(0, path.lastIndexOf("/"))
-                    : ".",
-                ),
-              ),
-            ),
+            changes: await policyChangesBetween(base, judged, files),
             files,
             findings: report.held,
             head: judged,

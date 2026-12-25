@@ -3,6 +3,8 @@
  * objects without checking it out: what `approve` shows beside each policy
  * entry, so an approver reads every place a package uses what it lists.
  */
+import { blobsAt } from "./blobs-at";
+import { fetchMissing, objectLines } from "./fetch-missing";
 import {
   holdsUncounted,
   packageOf,
@@ -86,74 +88,6 @@ export const uncountedPackagesAt = async (
   ]);
 };
 
-/** Each blob tracked at `commit`, by path. */
-const blobsAt = async (
-  commit: string,
-  run: typeof runCommand,
-): Promise<Map<string, string>> =>
-  new Map(
-    (await run(["git", "ls-tree", "-r", "-z", commit]))
-      .split("\0")
-      .flatMap((entry) => {
-        const match = /^\d+ blob ([0-9a-f]+)\t(.*)$/su.exec(entry);
-        const [, blob, path] = match ?? [];
-        return blob === undefined || path === undefined
-          ? []
-          : [[path, blob] as const];
-      }),
-  );
-
-/** `objects` as git reads them on its stdin, one a line. */
-const lines = (objects: readonly string[]) =>
-  new TextEncoder().encode(objects.map((object) => `${object}\n`).join(""));
-
-/**
- * Fetches those of `blobs` a partial clone, as approve keeps, lacks: in a few
- * fetches, where reading them one at a time would fetch each on its own.
- */
-const fetchMissing = async (
-  blobs: readonly string[],
-  run: typeof runCommand,
-): Promise<void> => {
-  const child = Bun.spawn(
-    ["git", "cat-file", "--batch-check=%(objectname) %(objecttype)"],
-    {
-      // biome-ignore lint/style/noProcessEnv: git runs as this does, but asks no remote for what it lacks
-      env: { ...process.env, GIT_NO_LAZY_FETCH: "1" },
-      stderr: "pipe",
-      stdin: lines(blobs),
-      stdout: "pipe",
-    },
-  );
-  const [output, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  if (code !== 0) {
-    throw new Error(`git cat-file --batch-check exited ${code}: ${stderr}`);
-  }
-  const missing = output
-    .split("\n")
-    .filter((line) => line.endsWith(" missing"))
-    .map((line) => line.slice(0, line.indexOf(" ")));
-  for (let start = 0; start < missing.length; start += 500) {
-    await run([
-      "git",
-      "-c",
-      "fetch.negotiationAlgorithm=noop",
-      "fetch",
-      "-q",
-      "--no-tags",
-      "--no-write-fetch-head",
-      "--recurse-submodules=no",
-      "--filter=blob:none",
-      "origin",
-      ...missing.slice(start, start + 500),
-    ]);
-  }
-};
-
 /** The text of each of `blobs`, by blob, read in one `git cat-file`. */
 const textsOf = async (
   blobs: readonly string[],
@@ -165,7 +99,7 @@ const textsOf = async (
   await fetchMissing(blobs, run);
   const child = Bun.spawn(["git", "cat-file", "--batch"], {
     stderr: "pipe",
-    stdin: lines(blobs),
+    stdin: new TextEncoder().encode(objectLines(blobs)),
     stdout: "pipe",
   });
   const [output, stderr, code] = await Promise.all([
