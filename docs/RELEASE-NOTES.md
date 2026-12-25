@@ -24,8 +24,8 @@ Keep working while an AI agent uses your desktop. Each agent gets its own pointe
 
 For shells, `domicile.seats` lists each agent's seat and the windows it holds, hands windows over, and answers an agent that asks for one.
 
-- Every command and MCP tool that acts on a window takes `--window <id>` or `window`, and input commands take `--agent <session>` to act as that agent.
-- New MCP tools: `browser_text`, `browser_find`, `browser_choose_files`, `browser_eval`, `ask_for_window` and `batch`. `browser_eval` runs JavaScript in a window the agent reaches, and in the shell with the whole desktop. Browser tools now wait for pages to load and can hold modifier keys.
+- Commands and MCP tools that act on a window use the focused one, or the one you name with `--window <id>` or `window`. `focus-window`, `hold-window` and `ask-for-window` take the id itself, and MCP `focus_window` takes `id`. Input commands take `--agent <session>` to act as that agent.
+- New MCP tools: `browser_text`, `browser_find`, `browser_choose_files`, `browser_drag`, `browser_scroll`, `browser_eval`, `ask_for_window` and `batch`. `browser_eval` runs JavaScript in a window the agent reaches, and in the shell with the whole desktop. Browser tools now wait for pages to load and can hold modifier keys.
 - `domicile --agents-full-control` lets every agent in with full control, unasked, for a desk nobody can answer the dialog on. Shells read it as `domicile.portals.agentsFullControl` and should show it the whole time.
 - Agents read less of a long page and do more on it: `browser_snapshot` takes `interactive`, `depth` and `limit`, `browser_find` a `role`, `browser_text` a `ref`, `browser_navigate` goes back, forward and reloads with `go`, `browser_screenshot` takes an `area`, and `browser_hover` is new.
 - An agent that signs in, such as one on the web, goes by the name it signed in with and its site: "Claude (claude.ai)". Remember holds for that sign-in, so one you remembered before asks once more.
@@ -60,8 +60,8 @@ A `<webview>` reports what it blocked and turns blocking and page protections of
 - An Extend cast captures its monitor on the GPU, not through the ScreenCast portal, so its frames are no longer copied on the CPU. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
 - Hidden pages unload when memory runs low; see `isDiscarded` and `browser.discard(id)`.
 - Pages animate at the display's full refresh rate on GPUs without vblank interrupts, such as in VMs.
-- Chrome's on-device model service and Gemini extensions no longer run, saving over 100 MB of memory.
-- Electron apps' host runs on the engine's own Node instead of Bun, as Electron's main process does, opening an app's first window about 0.5 s sooner and using less memory. [Electron apps](architecture/ELECTRON-APPS.md)
+- Chrome's on-device model service and Gemini extensions no longer run, saving about 100 MB of memory, and about 30 MB for each extension in each profile.
+- Electron apps' host runs on the engine's own Node instead of Bun, as Electron's main process does, opening VSCodium's window about 0.25 s sooner. [Electron apps](architecture/ELECTRON-APPS.md)
 - `fonts/inter.css` loads Inter as one face, so text in a new weight or size sets up one font, not seven.
 - File reads and writes and process input and output encode and decode base64 natively instead of one byte at a time, so moving megabytes no longer stalls a shell's main thread.
 
@@ -78,21 +78,29 @@ Every pull request passes a security gate that refuses code using more than its 
 - Reopen a closed browser window, with its history, using `browser.restoreClosed(id)`.
 - Hide a part of a site for good with a `<webview>`'s `hideElement(selector, name)`, and bring it back with `showElement(selector)`. [Ads and trackers](SHELL-BROWSER-WINDOWS.md#ads-and-trackers)
 - Label a page's links and controls for the keyboard, as Vimium does: `browser.hintTargets(id)` lists them with their places, and `browser.pressTarget(id, ref)` presses one. [Browser windows](SHELL-BROWSER-WINDOWS.md)
-- `isShared` says a page shares a browser window, as on a call, and `browser.stopSharing(id)` ends it, so a shell can mark the window and offer to stop. [Browser windows](SHELL-BROWSER-WINDOWS.md#the-engine-owns-browser-windows)
+- `isShared` says a page shares a browser window, as on a call, and `browser.stopSharing(id)` ends it, so a shell can mark the window and offer to stop. [Browser windows](SHELL-BROWSER-WINDOWS.md#basics)
 - A `<webview>`'s `frozen` stops its page drawing while the view keeps its last frame, so an overview or workspace slide animates windows without waking their pages. [Browser windows](SHELL-BROWSER-WINDOWS.md#the-engine-owns-browser-windows)
 - `<webview unseen>` marks a page you draw where nobody sees it, such as for an agent on a hidden workspace: the engine draws none of its popups over the desk. [Browser windows](SHELL-BROWSER-WINDOWS.md#the-engine-owns-browser-windows)
 - The engine is built on Chromium 162, up from 160.
 - An Electron app's message box has an `id`. Give it to `browser.answerMessageBox(id, button, checked, box)`, so a double click can't answer the app's next box. [Message boxes](SHELL-BROWSER-WINDOWS.md#message-boxes)
-- The engine includes Widevine, so DRM-protected media such as Spotify and Netflix plays.
-- `--use-mobile-user-agent` asks sites for their mobile pages, for Linux phones.
-- Extensions get `chrome.commands`, context menu items, tab groups and `chrome.debugger` on desk tabs, enough for Claude in Chrome to work. [Extensions](SHELL-EXTENSIONS.md)
+- The engine downloads Widevine, as Chrome does, so DRM-protected media such as Spotify and Netflix plays.
+- `DOMICILE_ENGINE_ARGS=--use-mobile-user-agent` asks sites for their mobile pages, for Linux phones. [Engine flags](RUNNING-A-DESKTOP.md#engine-flags)
+- Extensions get `chrome.commands`, context menu items, tab groups and `chrome.debugger` on desk tabs, enough for Claude in Chrome to work. [Extensions](SHELL-EXTENSIONS.md) · [The debugger](architecture/EXTENSIONS.md#the-debugger)
 - Extensions can move a tab into a window of its own and between windows (`windows.create({tabId})`, `tabs.move`). A browser window's `extensionWindow` says which it is in. [Tabs an extension moves](SHELL-EXTENSIONS.md#tabs-an-extension-moves)
 - The config's `extensions.settings.<id>.commands` gives an extension's commands their keys, or none. `configure_extension` does the same, and `extensions` lists each command with its keys and who holds those it can't have. [Extension settings](architecture/EXTENSIONS.md#settings)
 - `domicile.config` makes temporary config changes, and extensions are turned on per profile. [Temporary changes](SETTINGS.md#temporary-changes)
 - Load an unpacked extension with `domicile load-extension <directory>`. [`domicile load-extension`](CLI.md#domicile-load-extension-directory)
 - `domicile.downloads` drops a finished download once its file is moved, renamed or deleted. [Browser windows](SHELL-BROWSER-WINDOWS.md#downloads)
+- A download from an `http://` site asks as a `domicile-prompt` of the kind `file-insecure`: accept it, or the download is canceled. [Other prompts](SHELL-BROWSER-WINDOWS.md#other-prompts)
 - Scriptlets that need a trusted list, such as `trusted-set-cookie`, run only for uBlock Origin's own lists. [Ad and tracker blocking](architecture/AD-BLOCKING.md#scriptlets)
 - The component library's small controls (`size="sm"`) are 28px tall with 13px text, up from 24px and 12px. [Component library](/platform/sdk/component-library/README.md)
+- VSCodium runs on the engine: Electron apps get `original-fs` and `module.registerHooks`, and VSCodium's schemes register from the engine's first start. [Design](architecture/ELECTRON-APPS.md)
+- More popular Electron apps run: Altair, Bruno, Cherry Studio, FreeTube, GitHub Desktop, LosslessCut, Podman Desktop, Trilium, Vesktop and others. Preloads get `events`, `timers`, `url`, `Buffer`, `webUtils.getPathForFile` and `executeJavaScript`, pages with Node get `shell`, `clipboard` and their session's preloads, `webSecurity: false` works, web notifications show, and IPC carries dates, maps, sets, errors and bigints. [Design](architecture/ELECTRON-APPS.md)
+- More Electron apps open: an app's main has `SlowBuffer`, `require.main` and a working @electron/remote, and can add to `Reflect`, `JSON` and `Math`. [Design](architecture/ELECTRON-APPS.md)
+- Draw an extension's right-click menu items and its commands yourself: `extensions.menu`, `runMenuItem`, `commands` and `runCommand`. [Extensions](SHELL-EXTENSIONS.md#commands)
+- `view.blockedPopups()` lists the popups a page was refused, and `view.openBlockedPopup(id)` opens one. [Ads and trackers](SHELL-BROWSER-WINDOWS.md#ads-and-trackers)
+- `browser.on("memoryShort")` lets your shell choose which hidden windows unload. [Browser windows](SHELL-BROWSER-WINDOWS.md#basics)
+- `browser.block_lists`, `block_rules`, `cookie_banner_lists` and `block_in_electron_apps` tune ad blocking in the config. [Privacy](use/BROWSER.md#privacy)
 
 #### Shell building blocks
 
@@ -102,14 +110,14 @@ Every pull request passes a security gate that refuses code using more than its 
 - `casting(domicile).resume(backend)` lists the casts that a page before a reload started, so the shell can stop them. A backend of your own supports it with `resume`. [Casting to TVs](CASTING-TO-TVS.md#design)
 - `engineCast(domicile.googleCast, mode)` takes the mode an extended desk casts at, such as 720p30 for a host that encodes in software. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
 - `domicile.apps` lists apps, what opens each file type, icons and the terminal, so shells no longer parse desktop entries or icon themes. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md)
-- Draw an on-screen keyboard for a touch desk: `keyboard.screen()` hears the focused editor's purpose and text, `keyboard.typeOnScreen()` types into it, and `keyboard.tapOnScreen()` taps a named key. [Text input](architecture/TEXT-INPUT.md#on-screen-keyboard)
+- Draw an on-screen keyboard for a touch desk: `keyboard.screen()` hears the focused editor's purpose and text, `keyboard.typeOnScreen()` types into it, and `keyboard.tapOnScreen()` taps a named key. [Text input](architecture/TEXT-INPUT.md#on-screen-keyboard) · [Page API](SHELL-SYSTEM-ACCESS.md#page-api)
 - `onPage("displays", …)` puts a shell option, or a group of them, on the page of Settings it goes with. [Options](WRITING-A-SHELL.md#options)
 - Query the current pointer position with `domicile.pointer.position()`, and follow it as it moves, at most once a frame, with `domicile.pointer.follow(onMove)`. [Writing a shell](WRITING-A-SHELL.md#focus-follows-the-mouse)
 - `@domicile-desktop/sdk-react` adds hooks including `useShellOptions`, `useRequests` and `useNamedIcons`. [With React](WRITING-A-SHELL.md#with-react)
-- Shells that grab their own gestures can parse and match bindings with `@domicile-desktop/sdk/gesture-binding`. [Gestures](architecture/GESTURES.md#bindings)
+- Shells that grab their own gestures can parse and match bindings with `@domicile-desktop/sdk/gesture-binding`. [The SDK](/platform/sdk/core/README.md)
 - The SDK has helpers to grant pointer lock and confinement. [Windows](WRITING-A-SHELL.md#windows)
-- Screen recordings can now include microphone audio, and the `screen_record` system call's `scripted` records a monitor, window or region without the picker. [Portals](PORTALS.md#screen-recording)
-- `PortalAnswer.ScreenshotMarkedUp(png, copy)` answers a screenshot with a picture the shell drew, such as a pick with marks on it. `ToggleGroup` in the component library picks one of a few options. [Portals](PORTALS.md)
+- Screen recordings can include microphone audio, and `domicile screen-record --display`, `--window` or `--area` records without the picker. [Portals](PORTALS.md#screen-recording)
+- `PortalAnswer.ScreenshotMarkedUp(png, copy)` answers a screenshot with a picture the shell drew, such as a pick with marks on it. `ToggleGroup` in the component library picks one of a few options. [Portals](PORTALS.md) · [Component library](/platform/sdk/component-library/README.md)
 - `PinnedDialog` in the component library keeps a `ModalDialog` on the screen it opened on and the other screens usable, and `ModalDialog` takes `wide` to cover every screen. `PortalDialogs` takes `visit`, and calls `holdKeyboard` with the dialog's screen. [Portals](PORTALS.md)
 - The component library reads right to left: `<Provider direction="rtl">` mirrors every component's layout, motion, arrows and arrow keys. [Component library](/platform/sdk/component-library/README.md)
 - App modules follow the desktop's accent color, contrast and reduced motion: `followPortalAppearance(domicile)` from `@domicile-desktop/sdk-component-library/portal-appearance` applies them, and `watchPortalAppearance` from `@domicile-desktop/sdk/portal-appearance` only reads them. Settings and History use it. [Build an app](BUILD-AN-APP.md)
@@ -120,11 +128,17 @@ Every pull request passes a security gate that refuses code using more than its 
 - App modules can show pages in a `<webview>`, in storage of their own. `<app>` stays the shell's. [App modules](architecture/APP-MODULES.md#webview)
 - `windows.loginForm(appId)` finds the username and password fields of a GTK or Qt app, and `windows.fillLogin(appId, login)` types a login in them, so a shell can fill one from a password manager. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md#page-api)
 - A `<webview>`'s `loginForm()` and `fillLogin()` do the same for an Electron app or a page, and `askForLogin()` shows a login form for the user's password manager to fill. [Logins](SHELL-BROWSER-WINDOWS.md#logins)
-- `domicile.files.watchDevices(subsystems)` hears the kernel's device changes, such as a battery or a network link, so shells need not poll `/sys`. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md#wire)
+- `domicile.files.watchDevices(subsystems)` hears the kernel's device changes, such as a battery or a network link, so shells need not poll `/sys`. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md#page-api)
 - A `<webview>`'s `nextMatchCount(selector, count)` and `browser.nextMatchCount(id, selector, count)` answer once a count of matches changes, heard as the page changes it, so a shell follows a count without a timer. [Browser windows](SHELL-BROWSER-WINDOWS.md)
 - A `<webview>` finds the elements of its page: `elementAt(x, y)` names one with CSS selectors that match it alone, `startPicking()` lets the user pick one with the mouse, and `outline()` follows elements as the page moves. [Page elements](SHELL-BROWSER-WINDOWS.md#page-elements)
 - `@domicile-desktop/system-media` reads the MPRIS media players and plays, pauses and skips, on a locked desktop too, so a lock screen shows what plays and controls it. [Lock screen readouts](LOCK.md#lock-screen-readouts)
 - `shortcutKey(event)` in `@domicile-desktop/sdk/shortcut-key` is the key to match your page's own shortcuts against, so Ctrl+L is Ctrl+Д on a Russian layout. [SDK](/platform/sdk/core/README.md)
+- `@domicile-desktop/manganese-browser` has manganese's address bar, page menus and find bar, for your own shell. [Take its parts](SHELL-FROM-MANGANESE.md#take-its-parts)
+- `PortalAnswer.ScreenCast(sources, { microphone, seconds }, silent)` can record the microphone, stop after some seconds, and cast without sound. [Portals](PORTALS.md#screen-recording)
+- `bindKeys` commands can complete their arguments with `onComplete`, and act on a window named with `--window` (`window: true`). [Keybindings](WRITING-A-SHELL.md#keybindings)
+- A window's `launchedFrom` is the `from` you gave `processes.launch(argv, from)`, so the window can open from there. [Windows](WRITING-A-SHELL.md#windows)
+- Mark an element `data-domicile-private` to black it out in `domicile screenshot --hide-private` and agents' screenshots. [`domicile screenshot`](CLI.md#domicile-screenshot---fit-px---area-xywxh---hide-private-file)
+- `effects.on("lost")` says when to register a shader effect again. [When the GPU hangs](SHELL-SHADER-EFFECTS.md#when-the-gpu-hangs)
 
 #### The `domicile` command
 
@@ -132,7 +146,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - `domicile devtools` opens Chrome DevTools on your shell's page or any browser window's, with no port open. [`domicile devtools`](CLI.md#domicile-devtools---window-id---view-view)
 - `domicile list-windows` prints the renderer process of browser and app windows, and a shell reads it as a browser window's `pid`. [Browser windows](SHELL-BROWSER-WINDOWS.md#basics)
 - `domicile focus-window <id>` focuses browser windows too. [`domicile focus-window`](CLI.md#domicile-focus-window---agent-session-id)
-- The control socket lists, sets and resets Chromium's flags (`engine_flags`, `set_engine_flag`, `reset_engine_flags`) and restarts the engine (`restart_engine`). [Settings](SETTINGS.md#flags)
+- The control socket lists, sets and resets Chromium's flags (`engine_flags`, `set_engine_flag`, `reset_engine_flags`) and restarts the engine (`restart_engine`). [Settings](SETTINGS.md#how-it-works)
 - `domicile open` accepts `domicile://settings/<page>`, `domicile://history`, `domicile://scanner` and `--app <module>#<fragment>`. [The domicile command](CLI.md)
 - A display profile can name a virtual monitor (`virtual-<n>`) to place it, so a headless desk is laid out like real monitors, and `domicile configure-display` works there. [Profiles](DISPLAYS.md#profiles)
 - `idle.ignore_pointer_motion` keeps a drifting mouse from holding the desktop awake. [`idle`](SHELL-CONFIG.md#idle)
@@ -140,21 +154,36 @@ Every pull request passes a security gate that refuses code using more than its 
 
 ### Breaking changes
 
+#### Shells behave differently
+
+- Key events a script dispatches no longer reach windows. An on-screen keyboard uses `domicile.keyboard.typeOnScreen()` and `tapOnScreen()`. [Page API](SHELL-SYSTEM-ACCESS.md#page-api)
+- Your shell's page can't leave `domicile://shell/` or call `window.open`: show a site in a `<webview>`.
+- Pages in a `<webview>` lose ads, popups and other sites' cookies, which can break an embedded sign-in. Turn a protection off in a browser profile's `protections`. [Browser profiles](architecture/BROWSER-PROFILES.md#config)
+- An extension the user installs starts off in every browser profile: turn it on with `domicile.browser.setExtensionEnabled(profile, id, true)`.
+- A page's drag over an `<app>` goes to its window: call `preventDefault()` on `dragenter` and `dragover` to keep it. [Elements](/platform/sdk/core/docs/ELEMENTS.md#app)
+- `getUserMedia()` with `chromeMediaSource: "desktop"` works only in Electron apps and for a source an extension had the user pick: use `getDisplayMedia()`. [Permissions](SHELL-BROWSER-WINDOWS.md#permissions)
+- `domicile` refuses a config module that exports `shell`, which it ignored: rename it `Shell`. It also refuses a shell that isn't JavaScript or TypeScript, such as an HTML page.
+- With no layout in the config, the keyboard is the computer's own, not `us`: set `input.keyboard` to keep `us`. [Keyboard](SHELL-CONFIG.md#keyboard)
+- Programs the compositor starts run in the home directory: use absolute paths in commands.
+- The `zIndex` tokens `lock`, `modal` and `modalBackdrop` have new values. Use the tokens: a hard-coded 2147483646 now covers the lock.
+
+#### APIs, packages and commands
+
 - An installed Domicile refuses a shell's `postcss.config`. Move it to `css.postcss` in a `vite.config`. [Build config](SHELL-PACKAGING.md#build-config)
-- While locked, `keyboard.selectKeymap` picks only from the keymaps in the config file. [Reloading](SHELL-CONFIG.md)
+- While locked, `keyboard.selectKeymap` picks only from the keymaps in the config file. [The lock](LOCK.md#where-the-lock-is-enforced)
 - A shell's page and workers load only from the shell's own files, the user's files and the origins its `package.json` names in `"domicile": { "origins": ["https://api.example.com"] }`. [Network](SHELL-PACKAGING.md#network)
 - A `<webview>`'s `favicon` is the icon as a `data:` URL, not its address. [State](SHELL-BROWSER-WINDOWS.md#state-history-loading-address)
-- `useWorkspaces()` returns `titles` and `shared`; a shell that provides `WorkspacesContext` itself must fill them with `titlesByWorkspace` and `useSharedWorkspaces`. [The top bar](/shells/manganese/shell/docs/TOP-BAR.md#workspaces)
+- `useWorkspaces()` returns `agents`, `titles` and `shared`; a shell that provides `WorkspacesContext` itself must fill them with `workspacesAgentsAreOn`, `titlesByWorkspace` and `useSharedWorkspaces`. [The top bar](/shells/manganese/shell/docs/TOP-BAR.md#workspaces)
 - `@domicile-desktop/react` is now `@domicile-desktop/sdk-react`, and `@domicile-desktop/component-library` is `@domicile-desktop/sdk-component-library`. [Writing a shell](WRITING-A-SHELL.md)
-- Moved: `shellBuild` to `@domicile-desktop/sdk-vite`, `PortalDialogs` to `@domicile-desktop/manganese-portal-dialogs`, manganese's browser UI to `@domicile-desktop/manganese-browser`, agents bar item to `@domicile-desktop/manganese-bar-module-agents`.
-- `perDesktop` and the followed icon theme moved from the React package to `@domicile-desktop/sdk/per-desktop` and `@domicile-desktop/sdk/followed-icon-theme`, and `usePointerLock` from `@domicile-desktop/manganese-window-management` to `@domicile-desktop/sdk-react/pointer-lock`.
+- Moved: `shellBuild` to `@domicile-desktop/sdk-vite`, `PortalDialogs` to `@domicile-desktop/manganese-portal-dialogs`, the agents bar item to `@domicile-desktop/manganese-bar-module-agents`.
+- `perDesktop` moved from `@domicile-desktop/react/per-desktop` to `@domicile-desktop/sdk/per-desktop`, `followed-icon-theme` from `@domicile-desktop/manganese-host` to `@domicile-desktop/sdk/followed-icon-theme`, and `usePointerLock` from `@domicile-desktop/manganese-window-management` to `@domicile-desktop/sdk-react/pointer-lock`.
 - `SysfsDesktop` moved from `@domicile-desktop/system-audio`, `system-battery` and `system-bluetooth` to `@domicile-desktop/sdk/sysfs`.
-- In `@domicile-desktop/sdk/config`, `ThemeMode` is now `Theme` and `Transform` is `DisplayTransform`.
-- `@domicile-desktop/system-apps` no longer reads desktop entries, file types or icon themes itself: use `domicile.apps` in place of its `data-dirs`, `desktop-entry`, `mime-apps`, `openers` and `terminal`. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md)
-- In the component library, `RowMotion` takes `rise`, `onSlid` and `onClosed` in place of `onLeft`, and `app-host-frames` is gone.
+- In `@domicile-desktop/sdk/config`, `ThemeMode` is now `Theme` and `Transform` is `DisplayTransform`. In `sdk/config-schema`, `themeModeSchema` is `themeSchema` and `transformSchema` is `displayTransformSchema`.
+- `@domicile-desktop/system-apps` no longer reads desktop entries, file types or icon themes itself: use `domicile.apps` in place of its `data-dirs`, `desktop-entry`, `mime-apps`, `openers` and `terminal`. `installedApps`, `appIcons` and `themedIcons` no longer take `dataDirs`, and `installedApp` is gone: find the id in `domicile.apps.installed()`. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md)
+- In the component library, `RowMotion` takes `rise`, `onArrived`, `onSlid` and `onClosed` in place of `onLeft`, its `leaving` is a `Leaving` object, and `app-host-frames` is gone.
 - `@domicile-desktop/sdk-component-library`'s `followReducedMotion` is gone: use `followPortalAppearance`. [Build an app](BUILD-AN-APP.md)
-- `@domicile-desktop/manganese-host` is gone: its helpers are in `@domicile-desktop/sdk-react`. [`@domicile-desktop/sdk-react`](/platform/sdk/react/README.md)
-- `PortalDialogs` takes `dialogs` to replace individual dialogs, and `usePortalRequests` now takes the desktop as an argument. [Choosing dialogs](PORTALS.md#choosing-dialogs)
+- `@domicile-desktop/manganese-host` is gone: `useRequests`, `useShellOptions` and `domicile-elements` are in `@domicile-desktop/sdk-react`, as `/use-requests`, `/use-shell-options` and `/elements`. [`@domicile-desktop/sdk-react`](/platform/sdk/react/README.md)
+- `usePortalRequests(domicile)` takes the desktop, returns `[]` instead of `undefined` before the first push, and gives each request its own `answer`. `PortalDialogs` takes `dialogs` to replace individual dialogs. [Choosing dialogs](PORTALS.md#choosing-dialogs)
 - Shells using the component library's preset or manganese's Panda config need Panda CSS 2. [Shell packaging](SHELL-PACKAGING.md#panda-with-manganeses-tokens)
 - A shell Domicile builds no longer compiles Stylus, or Sass with the `sass` package: use `sass-embedded` or `less`. [Shell packaging](SHELL-PACKAGING.md)
 - `close-window`, `kill-window`, `accessibility` and `accessibility-act` take `--window <id>` instead of a positional argument, and MCP `close_window` takes `window`. An agent's `send_shell` now refuses commands that act on the whole desk, except those your shell marks `agent: true`. [The domicile command](CLI.md#a-window-by-its-id-or-the-focus)
@@ -163,15 +192,17 @@ Every pull request passes a security gate that refuses code using more than its 
 - `domicile.pointer.warp` requires an `onlyOver` list of boxes. [Writing a shell](WRITING-A-SHELL.md#focus-follows-the-mouse)
 - D-Bus names moved to `com.domicile_desktop.*`. [Casting to TVs](CASTING-TO-TVS.md)
 - `@domicile-desktop/system-audio`'s `Timing` requires `reopenMaxMs`.
-- The agents' DevTools command is `domicile agent-pipe`; `domicile devtools` opens the user's DevTools. [`domicile agent-pipe`](CLI.md#domicile-agent-pipe---agent-session---window-id---view-view-method-params)
-- `PortalAnswer.ScreenCast(sources, { microphone, seconds })` takes an options object. [Portals](PORTALS.md#screen-recording)
-- Package repositories are signed with a new key. [Install](use/INSTALL.md)
+- `domicile devtools <window> <method>` is now `domicile agent-pipe --window <id> <method>`; `domicile devtools` opens the user's DevTools. [`domicile agent-pipe`](CLI.md#domicile-agent-pipe---agent-session---window-id---view-view-method-params)
+- Package repositories and the Nix cache are signed with a new key: get it before you update. [How](use/RELEASE-NOTES.md#before-you-update)
 - `@domicile-desktop/sdk-react`'s `watchPresence` is gone: use `followDevices`, which rereads only when the kernel reports a change.
-- `FakeDomicileHost` (`@domicile-desktop/sdk/fake-host`) is gone: test with `FakeDesktop`, whose names and values are `domicile`'s own. `@domicile-desktop/system-backlight`'s `answerSystemCalls` is `answerBacklight`. [Tests](WRITING-A-SHELL.md#tests)
+- `FakeDomicileHost` (`@domicile-desktop/sdk/fake-host`) is gone: test with `FakeDesktop`, whose names and values are `domicile`'s own; `<FakeDomicile fake>` takes one too. `@domicile-desktop/system-backlight`'s `answerSystemCalls` is `answerBacklight`. [Tests](WRITING-A-SHELL.md#tests)
 - `@domicile-desktop/manganese-notifications`' `Inbox.Window` `countUnread` gets `nextMatchCount(selector, count)` instead of `countMatches(selector)`.
 - `@domicile-desktop/system-backlight`'s `watchBrightness` needs `files.watchDevices` instead of `processes.spawn`: it no longer runs `udevadm`.
 - `@domicile-desktop/system-network`'s `watchInterfaces` and `watchAddresses` no longer take an interval: they reread when the kernel reports a change.
 - `domicile mcp --relay <host>:<port>` dials the relay over TLS and checks its certificate; for one in plain TCP, use `tcp://<host>:<port>`. [Through the relay](CLI.md#through-the-relay)
+- `PanelHeader` no longer takes `titleId`: a `Popover` takes its name from its `title`, its new `label`, or its first `Panel`'s heading.
+- A `CastBackend` says `capturesOutput`, and its `send` also gets the cast's options and output. A `MiracastDesktop` needs `session`. [Casting to TVs](CASTING-TO-TVS.md#design)
+- Many hooks, props and helpers in manganese's packages changed: if your shell imports them, type-check it to find what to move.
 
 ### Fixes
 
@@ -181,7 +212,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - A cast that extends the desk onto a Google Cast TV keeps running: the SDK answers the second ScreenCast request Chrome's mirroring makes, whose refusal ended every such cast two seconds in. [Casting to TVs](CASTING-TO-TVS.md#google-cast-in-the-engine)
 - Screen capture works from the first login: OBS and other apps that ask for a cursor mode no longer get "Unavailable cursor mode" when the portal frontend started before the desktop. [Portals](PORTALS.md#key-decisions)
 - On a desktop that composites on the CPU, windows in XRGB, such as Qt apps and software-rendered GL, show their real colors instead of red and blue swapped. [Window compositing](architecture/WINDOW-COMPOSITING.md#wl_shm-clients-on-the-cpu)
-- A shell or config module that doesn't build says why, with the file and line. A config module that exports `shell` instead of `Shell` is refused; the export was ignored.
+- A shell or config module that doesn't build says why, with the file and line.
 - A shell's error with a stack trace reaches `domicile logs`; it was dropped. [Logging](LOGGING.md)
 - An `async` `Shell` that fails says why on the screen instead of leaving it blank, and `on("typo", …)` names the events there are. [Writing a shell](WRITING-A-SHELL.md#the-connection)
 - Your editor shows docs for every call on `domicile`; `apps`, `files` and some of `windows` and `session` had none. [The SDK](/platform/sdk/core/README.md)
@@ -189,7 +220,6 @@ Every pull request passes a security gate that refuses code using more than its 
 - A call given an argument of the wrong type, such as `processes.run("ls")`, fails `SystemErrorKind.InvalidInput` with what is wrong; it never settled before. `shell.links` fails for `http`, `https`, `file` and `domicile`, whose links never came. [System access](SHELL-SYSTEM-ACCESS.md#page-api)
 - `<app frame={window.frame}>` and `element.frame` type-check, as the docs use them. [Elements](/platform/sdk/core/docs/ELEMENTS.md)
 - Presses and drags with Meta held always reach your shell's page, never a `<webview>`. [Elements](/platform/sdk/core/docs/ELEMENTS.md)
-- A page's drag over an `<app>` goes to its window; `preventDefault()` keeps it. [Elements](/platform/sdk/core/docs/ELEMENTS.md)
 - Processes the compositor starts run in their own session, so one prompting on the tty can no longer stop the desktop. [Shells reaching the system](SHELL-SYSTEM-ACCESS.md#page-api)
 - `addEventListener` types an `<app>`'s events, such as `APP_FOCUS_REQUESTED_EVENT`, with their `detail`: no cast needed. [Focus](WRITING-A-SHELL.md#a-click-on-a-window)
 - OBS and `wf-recorder` can record the screen, and window screenshots include subsurfaces, such as Firefox's content.
@@ -198,12 +228,12 @@ Every pull request passes a security gate that refuses code using more than its 
 - Touchscreens that report only multitouch axes, such as the Fairphone 4's, now work.
 - A desktop on a second tty hands the session back to the compositor on the first when it exits.
 - A shell that connects while the desktop's state changes no longer misses the change.
+- A shell that stops reading a program's output still hears when the program ends.
 - `domicile-open-url`, which apps in the desktop run as `BROWSER`, says why and exits with an error when the desktop refuses an address, instead of exiting 0.
 - Keybindings fire from every key that produces their keysym, such as a headset's play button.
 - `domicile accessibility` and the `app_snapshot` MCP tool never show what's typed in a GTK 4 or Qt password field. [`domicile accessibility`](CLI.md)
 - `domicile type` types characters behind AltGr or a dead key, such as `@` and `~` on a Swedish keymap, holding Left Shift and Right Alt as a hand does.
 - Popovers now fit within the available screen space and animate height changes correctly.
-- A `Popover` takes its accessible name from its `title`, its new `label`, or its first `Panel`'s heading. `PanelHeader` no longer takes `titleId`.
 - `Drilldown` moves focus into the detail it opens and back to what opened it, instead of dropping it.
 - Pages get `pagehide` and `unload` at logout, poweroff and reboot, so apps can save their work.
 - Electron apps' `webContents.focus()` and logind sleep and shutdown signals work. [Electron apps](architecture/ELECTRON-APPS.md)
@@ -222,7 +252,7 @@ Every pull request passes a security gate that refuses code using more than its 
 - In the component library, a `Field`'s error no longer takes focus from the control being typed in, a disabled or read-only `Input` or `Textarea` has no clear button, `Menu` items answer their mnemonics, a `Switch`'s label works with an `id` of your own, and `Autocomplete` takes `defaultValue`.
 - A built shell keeps the `zIndex` tokens `lock`, `modal` and `modalBackdrop` apart.
 - Fixed engine crashes on an agent's fullscreen request, DevTools auto-attach, and extensions asking for a page's language.
-- On a tty, `--enable-native-gpu-memory-buffers` no longer hangs the GPU process until its watchdog kills it every 30 seconds. [GPU flags](RUNNING-A-DESKTOP.md#gpu-flags)
+- On a tty, `--enable-native-gpu-memory-buffers` no longer hangs the GPU process until its watchdog kills it every 30 seconds, and casting to a TV with it no longer restarts every 16 seconds. [GPU flags](RUNNING-A-DESKTOP.md#gpu-flags)
 - A compositor restarted right after a crash waits for the engine to listen again, instead of sometimes failing to start. [Engine fork](architecture/ENGINE-FORK.md#a-compositor-restart)
 - Editing a file your shell's CSS names with `@import` or `url()` builds the shell again, and a build that failed is never loaded from the cache. Builds no longer leave `domicile-config-*` directories in `/tmp`.
 - Editing a file your config module reaches by a `tsconfig` path, a `package.json` `imports` name or `import "."` applies the change. The old values stayed, even after a restart.
@@ -287,9 +317,6 @@ Grouped `--help`, `domicile help <command>` for usage and examples, and man page
 - Electron apps get `webContents.debugger`, on a DevTools client of their own, and `takeHeapSnapshot`, `savePage` as MHTML, `insertText`, `stop`, `scrollToTop`, `getPrintersAsync`, `setImageAnimationPolicy`, `setWebRTCUDPPortRange`, `forcefullyCrashRenderer`, `saveVideoFrameAs` and `collectJavaScriptCallStack`. [Page calls](architecture/ELECTRON-APPS.md#page-calls)
 - Electron apps control their pages, with `insertCSS`, `executeJavaScriptInIsolatedWorld`, `capturePage`, `printToPDF`, device emulation and frame subscription, and their windows have parents, modals and `setEnabled`. [Page calls](architecture/ELECTRON-APPS.md#page-calls)
 - Spell checking in pages and Electron apps, in the languages of `spellcheck`. A context menu event over a misspelling carries `misspelledWord`, `spellingSuggestions` and `replaceMisspelling()`, and runs `add-to-dictionary`. [`spellcheck`](SHELL-CONFIG.md#spelling) · [Context menus](SHELL-BROWSER-WINDOWS.md#the-keyboard)
-- VSCodium runs on the engine: Electron apps get `original-fs` and `module.registerHooks`, and VSCodium's schemes register from the engine's first start. [Design](architecture/ELECTRON-APPS.md)
-- More popular Electron apps run: Altair, Bruno, Cherry Studio, FreeTube, GitHub Desktop, LosslessCut, Podman Desktop, Trilium, Vesktop and others. Preloads get `events`, `timers`, `url`, `Buffer`, `webUtils.getPathForFile` and `executeJavaScript`, pages with Node get `shell`, `clipboard` and their session's preloads, `webSecurity: false` works, web notifications show, and IPC carries dates, maps, sets, errors and bigints. [Design](architecture/ELECTRON-APPS.md)
-- More Electron apps open: an app's main has `SlowBuffer`, `require.main` and a working @electron/remote, and can add to `Reflect`, `JSON` and `Math`. [Design](architecture/ELECTRON-APPS.md)
 - HDR and 10-bit color. [`hdr`](SHELL-CONFIG.md#hdr) · [Design](architecture/COLOR.md) · [#1974](https://github.com/cprussin/domicile/issues/1974)
 - `<app picture-in-picture>` floats a page's video as a shell window. [Picture-in-picture](SHELL-BROWSER-WINDOWS.md#picture-in-picture-video) · [#2077](https://github.com/cprussin/domicile/pull/2077) · [#2177](https://github.com/cprussin/domicile/pull/2177)
 - `system-network`: saved Wi-Fi networks in `Wifi.saved`, with `setWifiAutoJoin()` and `forgetWifi()`, from NetworkManager or iwd. [Libraries](SHELL-SYSTEM-ACCESS.md#libraries) · [#2334](https://github.com/cprussin/domicile/pull/2334)
