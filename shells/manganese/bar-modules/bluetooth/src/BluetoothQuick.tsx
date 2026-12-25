@@ -16,27 +16,35 @@ import type { BluetoothActions } from "./bluetooth-actions";
 import { labelOf, unavailableLabelOf } from "./bluetooth-labels";
 import { iconStateOf } from "./icon-state";
 
-type GlyphProps = {
+type WatchProps = {
   /** The desk's Bluetooth, from BlueZ. */
   bluetooth: SharedWatch<Result<Reading, SystemError>>;
 };
 
+type GlyphProps = WatchProps & {
+  /** Whether the machine has Bluetooth hardware, from `/sys`. */
+  hardware: SharedWatch<Result<boolean, SystemError>>;
+};
+
 /**
  * The Bluetooth icon in the quick settings button, shown only while a device
- * is connected, or in `warning` when BlueZ fails.
+ * is connected, or in `warning` when BlueZ fails on a machine with Bluetooth
+ * hardware.
  */
-export const BluetoothGlyph = ({ bluetooth }: GlyphProps) => {
+export const BluetoothGlyph = ({ bluetooth, hardware }: GlyphProps) => {
   const reading = useSharedWatch(bluetooth);
+  const present = useSharedWatch(hardware);
   return reading?.match({
-    Err: (error) => (
-      <span
-        aria-label={unavailableLabelOf(false, error.message)}
-        className={glyphStyles({ failed: true })}
-        role="img"
-      >
-        <AnimatedBluetoothIcon size={15} state="off" />
-      </span>
-    ),
+    Err: (error) =>
+      isAbsent(present) ? undefined : (
+        <span
+          aria-label={unavailableLabelOf(false, error.message)}
+          className={glyphStyles({ failed: true })}
+          role="img"
+        >
+          <AnimatedBluetoothIcon size={15} state="off" />
+        </span>
+      ),
     Ok: (found) => {
       const connected = found.devices.filter((device) => device.connected);
       return connected.length === 0 ? undefined : (
@@ -53,8 +61,6 @@ export const BluetoothGlyph = ({ bluetooth }: GlyphProps) => {
 };
 
 type TileProps = GlyphProps & {
-  /** Whether the machine has Bluetooth hardware, from `/sys`. */
-  hardware: SharedWatch<Result<boolean, SystemError>>;
   /** A locked desktop has no details, so the tile only shows the state. */
   locked?: boolean | undefined;
   /** Opens the devices panel, which has the power switch. */
@@ -135,7 +141,7 @@ const glyphStyles = cva({
   },
 });
 
-type DetailsProps = GlyphProps & {
+type DetailsProps = WatchProps & {
   /** Where requests go. */
   host: Domicile;
   actions: BluetoothActions;

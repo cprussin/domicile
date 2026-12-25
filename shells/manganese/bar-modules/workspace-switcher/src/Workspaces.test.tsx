@@ -70,6 +70,11 @@ const switcher = ({
   return {
     asked,
     highlight: () => screen.getByTestId("highlight"),
+    list: (workspaces: readonly string[]) => {
+      rerender(
+        <Workspaces current={current} {...props} workspaces={workspaces} />,
+      );
+    },
     switchTo: (name: string) => {
       rerender(<Workspaces current={name} {...props} />);
     },
@@ -104,6 +109,18 @@ describe("Workspaces", () => {
       );
       expect(highlight().style.getPropertyValue("--highlight-width")).toBe(
         "24px",
+      );
+    });
+
+    // The last window of 1 moved to 4: the row is as wide as before, so
+    // nothing resizes.
+    it("follows its chip as one before it goes and one after it comes", () => {
+      const { highlight, list } = switcher({ current: "2" });
+
+      list(["2", "3", "4", "10"]);
+
+      expect(highlight().style.getPropertyValue("--highlight-start")).toBe(
+        "0px",
       );
     });
 
