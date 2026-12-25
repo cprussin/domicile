@@ -1367,6 +1367,24 @@ fn each_synced_submit_of_a_surface_gets_the_next_frame() {
 }
 
 #[test]
+fn a_replaced_engine_starts_each_surface_at_frame_0() {
+    let mut host = Host::new();
+    let window = drawn(&mut host);
+    let (popup, _) = host
+        .windows
+        .popup_placed(&window, (12.0, 30.0), (180.0, 240.0), false)
+        .unwrap();
+    let before = host.windows.open_apps();
+    host.windows.sync_frame(&window);
+    host.windows.sync_frame(&popup);
+
+    host.windows.engine_replaced();
+
+    assert_eq!(host.windows.open_apps(), before);
+    assert_eq!(host.windows.sync_frame(&window), Some(1));
+}
+
+#[test]
 fn a_reloaded_chrome_is_told_the_frame_each_surface_is_at() {
     // A page that reloads allocates no new ids, so frame 0 would show a
     // stale frame until the next move.

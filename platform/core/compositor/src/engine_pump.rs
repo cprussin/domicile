@@ -621,8 +621,9 @@ impl DomicileCompositor {
                 self.engine_link.process = session.browser_pid().or(self.engine_link.process);
                 thread_priority::raise_the_engine_thread();
                 self.watch_the_engines_fd();
-                // The new engine numbers its boxes afresh, and shows none of
-                // the old one's frames.
+                // The new engine numbers its boxes and synced frames afresh,
+                // and shows none of the old one's frames.
+                self.hub.host.lock().unwrap().windows.engine_replaced();
                 self.configure_answers.clear();
                 self.shown.clear();
                 self.presentations.clear();
