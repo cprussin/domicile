@@ -17,7 +17,7 @@ const TITLE_ICON_SIZE = 32;
 type Props = {
   /** The application that opens the link; nothing when none does. */
   app: Option<DescribedApp>;
-  /** Gets the element to focus: the answer button. */
+  /** Gets the element to focus: the dialog, or Close when no app opens it. */
   ref?: RefCallback<HTMLElement> | undefined;
   request: ExternalAppRequest;
 };
@@ -28,8 +28,8 @@ type Props = {
  * application from its desktop entry. A site that may be remembered gets a
  * switch to stop asking.
  *
- * A `PageModal`: Enter opens and Escape cancels. Takes no focus itself: the
- * caller focuses `ref`'s element as its own focus rules allow.
+ * A `PageModal`: Escape cancels, and opening takes its button. Takes no focus
+ * itself: the caller focuses `ref`'s element as its own focus rules allow.
  */
 export const ExternalAppAsk = ({ app, ref, request }: Props) => {
   const [remember, setRemember] = useState(false);
@@ -55,7 +55,7 @@ export const ExternalAppAsk = ({ app, ref, request }: Props) => {
             <Button onClick={request.dismiss} variant="outline">
               Cancel
             </Button>
-            <Button ref={ref} type="submit" variant="accent">
+            <Button type="submit" variant="accent">
               {`Open ${name}`}
             </Button>
           </>
@@ -65,6 +65,7 @@ export const ExternalAppAsk = ({ app, ref, request }: Props) => {
         onSubmit={() => {
           request.open(remember);
         }}
+        ref={ref}
         title={
           <>
             {icon === undefined ? (
