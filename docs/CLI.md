@@ -878,7 +878,7 @@ Each tool runs a verb and answers what it printed, or its error:
 | `stop_using_desktop` | nothing: ends the agent's session, as **Stop** does, so its next call asks again |
 | `batch` | each of up to 20 `steps`, `{tool, arguments}`, in order, up to the first that fails; then reads each window they acted on once |
 
-Every `browser_` and `app_` act of an agent let reach the whole desk runs `hold-window --agent` on its window first, so the shell marks the window as the agent's while it acts, until it leaves. Every tool that acts on a window takes `window`, by its `list_windows` id. Left out, it acts on the window the agent's own keyboard is in, never the user's; an agent shared only some windows names one. The browser and app tools work on a window the desk hides and need no screenshot, so prefer them for browser windows and for native apps that support accessibility. The browser tools reach the shell's own bars, panels and dialogs as window `shell`, with the entire desktop. `initialize`'s instructions tell the agent so. Each browser and app act answers what it changed in the window since the agent last read it, or all of it, read a quarter second after. A `batch` waits that quarter second once, after its last step, and answers what changed in each window its steps acted on. An Electron app such as Claude or Slack draws its page in views: `browser_click` and `browser_hover` act in the view their ref names, and `browser_type`, `browser_key`, `browser_screenshot`, `browser_drag`, `browser_scroll`, and a `browser_click` or `browser_hover` at a point take a `view`. Points are for what has no ref, such as a canvas. Tools the lock refuses are refused while the desktop is locked.
+Every `browser_` and `app_` act of an agent let reach the whole desk runs `hold-window --agent` on its window first, so the shell marks the window as the agent's while it acts, until it leaves. Every tool that acts on a window takes `window`, by its `list_windows` id. Left out, it acts on the window the agent's own keyboard is in, never the user's; an agent shared only some windows names one. The browser and app tools work on a window the desk hides and need no screenshot, so prefer them for browser windows and for native apps that support accessibility. The browser tools reach the shell's own bars, panels and dialogs as window `shell`, with the entire desktop. `initialize`'s instructions tell the agent so. Each browser and app act answers what it changed in the window since the agent last read it, or all of it, read a quarter second after. A `batch` waits that quarter second once, after its last step, and answers what changed in each window its steps acted on. An Electron app such as Claude or Slack draws its page in views: `browser_click` and `browser_hover` act in the view their ref names, and `browser_type`, `browser_key`, `browser_screenshot`, `browser_drag`, `browser_scroll`, and a `browser_click` or `browser_hover` at a point take a `view`. Points are for what has no ref, such as a canvas. While the desktop is locked, every tool but `stop_using_desktop` is refused.
 
 ### Over HTTP
 
@@ -1058,12 +1058,14 @@ shell.
 ## While locked
 
 `screenshot`, `screen-record`, `send-shell`, `focus-window`, `close-window`,
-`kill-window`, `exec`, `pointer`, `drag`, `scroll`, `key`, `type`, `agent-pipe`, `devtools`, `accessibility`,
-`accessibility-act`, `agent`, `ask-for-window`, `hold-window`, `list-agents`, `stop-agent` and
-`forget-agent` are refused while the desktop is locked, as is adding a `monitor`. `theme`, `sleep-displays`,
-`wake-displays`, `lock`, `inhibit-idle`, `list-displays`, `list-windows`,
-`list-inputs`, `status`, `idle-time`, `subscribe`, `configure-display`,
-`list-shell-commands` and `list-bindings` work, and a `monitor` added before keeps resizing.
+`kill-window`, `exec`, `pointer`, `drag`, `scroll`, `key`, `type`,
+`agent-pipe`, `devtools`, `accessibility`, `accessibility-act`, `agent`,
+`ask-for-window`, `hold-window`, `list-agents` and `forget-agent` are refused
+while the desktop is locked, as are `open --agent` and adding a `monitor`.
+`theme`, `sleep-displays`, `wake-displays`, `lock`, `inhibit-idle`,
+`list-displays`, `list-windows`, `list-inputs`, `status`, `idle-time`,
+`subscribe`, `configure-display`, `list-shell-commands`, `list-bindings` and
+`stop-agent` work, and a `monitor` added before keeps resizing.
 
 ## Environment
 

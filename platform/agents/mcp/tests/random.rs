@@ -272,6 +272,7 @@ fn a_run(seed: u64, messages: usize) {
                     session: 7,
                     reach: Box::new(|| AgentReach::Desk),
                     stopped: Box::new(|| false),
+                    locked: Box::new(|| Ok(false)),
                     gone: Box::new(|| false),
                     did: Box::new(|_| ()),
                 },

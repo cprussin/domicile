@@ -168,6 +168,7 @@ fn desk_with(let_go_after: Duration, limits: Limits) -> Desk {
                             let _ = &held;
                             false
                         }),
+                        locked: Box::new(|| Ok(false)),
                         gone: Box::new(|| false),
                         did: Box::new(|_: &str| {}),
                     })

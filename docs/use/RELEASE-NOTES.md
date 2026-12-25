@@ -241,6 +241,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 
 #### Desktop
 
+- An agent already using your desktop can't do anything on it while it's locked. It could still list your windows, change the theme and open pages. [Agents](AGENTS.md)
 - `domicile inhibit-idle` stops its command when it's stopped, instead of leaving the command running.
 - Intel Haswell graphics, such as a Surface Pro 3, show the desk instead of a black screen.
 - Notifications clear when you switch to the window they came from, Claude Desktop's included.

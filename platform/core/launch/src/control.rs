@@ -1053,7 +1053,7 @@ pub fn answer(line: &str, desktop: &Desktop) -> String {
 
 /// Opens `url` as [`Request::OpenUrl`] asks. For agent session `agent`, its
 /// seat's keyboard then goes in the window, so the seat holds it from the
-/// start.
+/// start. An agent opens nothing while the desktop is locked.
 ///
 /// A seat that can't take the window is refused, saying the window is open
 /// all the same, so the agent doesn't open the address again.
@@ -1063,10 +1063,11 @@ fn opened(
     profile: Option<&str>,
     agent: Option<u32>,
 ) -> Result<(), String> {
-    let window = (desktop.open)(url, profile, agent)?;
     let Some(session) = agent else {
-        return Ok(());
+        return (desktop.open)(url, profile, None).map(|_| ());
     };
+    unlocked(desktop)?;
+    let window = (desktop.open)(url, profile, agent)?;
     let window = window.ok_or(
         "the address opened, but the engine didn't name its window, so your seat can't \
          hold it. Don't open it again",
@@ -1141,10 +1142,15 @@ fn told_of_a_browser_window(
     engine_id: &str,
     method: &str,
 ) -> Result<(), String> {
-    if (desktop.status)()?.locked {
-        Err("the desktop is locked".to_string())
-    } else {
-        (desktop.devtools)(engine_id, None, method, &serde_json::json!({})).map(|_| ())
+    unlocked(desktop)?;
+    (desktop.devtools)(engine_id, None, method, &serde_json::json!({})).map(|_| ())
+}
+
+/// Refuses while the desktop is locked.
+fn unlocked(desktop: &Desktop) -> Result<(), String> {
+    match (desktop.status)()?.locked {
+        true => Err("the desktop is locked".to_string()),
+        false => Ok(()),
     }
 }
 
@@ -1390,9 +1396,7 @@ fn engine_page(
     agent: Option<u32>,
     view: Option<&str>,
 ) -> Result<EnginePage, String> {
-    if (desktop.status)()?.locked {
-        return Err("the desktop is locked".to_string());
-    }
+    unlocked(desktop)?;
     let window = match window {
         Some(window) => window.to_string(),
         None => focused_window(&laid_out_windows(desktop)?, agent)?

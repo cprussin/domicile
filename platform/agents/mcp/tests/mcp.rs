@@ -1330,6 +1330,7 @@ fn a_batch_reads_nothing_again_once_the_user_stops_it() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(move || stopped.get()),
+                locked: Box::new(|| Ok(false)),
                 gone: Box::new(|| false),
                 did: Box::new(|_| {}),
             })
@@ -2491,6 +2492,7 @@ fn reaching(reach: AgentReach) -> (Grant, Rc<RefCell<Vec<String>>>) {
             session: 7,
             reach: Box::new(move || reach.clone()),
             stopped: Box::new(|| false),
+            locked: Box::new(|| Ok(false)),
             gone: Box::new(|| false),
             did: Box::new(move |said| told.borrow_mut().push(said.to_string())),
         },
@@ -2598,6 +2600,51 @@ fn an_agent_the_desktop_could_not_ask_about_is_not_refused_and_asks_again() {
     assert_eq!(asked.get(), 3);
 }
 
+/// The lock screen covers what the tools would read and change.
+#[test]
+fn a_locked_desktop_runs_no_tool_and_still_lets_the_agent_go() {
+    let replies = served_letting(
+        &[
+            call("list_windows", json!({})),
+            call("status", json!({})),
+            call("theme", json!({"change": "light"})),
+            call("open", json!({"target": "https://example.com"})),
+            call(
+                "batch",
+                json!({"steps": [{"tool": "list_windows"}, {"tool": "theme"}]}),
+            ),
+            call("stop_using_desktop", json!({})),
+        ],
+        never_run,
+        |_| {
+            Ok(Grant {
+                locked: Box::new(|| Ok(true)),
+                ..reaching(AgentReach::Desk).0
+            })
+        },
+    );
+    let said: Vec<(&Value, &str)> = replies
+        .iter()
+        .map(|reply| {
+            let result = &reply["result"];
+            let text = result["content"][0]["text"].as_str().expect("text");
+            (&result["isError"], text)
+        })
+        .collect();
+    let locked = (&json!(true), "the desktop is locked");
+    assert_eq!(said[..4], [locked; 4]);
+    assert_eq!(
+        said[4..],
+        [
+            (
+                &json!(true),
+                "1. the desktop is locked\nStep 2 did not run."
+            ),
+            (&json!(false), "An agent no longer uses this desktop."),
+        ]
+    );
+}
+
 #[test]
 fn an_agent_the_user_stopped_is_refused() {
     let replies = served_letting(&[call("status", json!({}))], never_run, |_| {
@@ -2605,6 +2652,7 @@ fn an_agent_the_user_stopped_is_refused() {
             session: 7,
             reach: Box::new(|| AgentReach::Desk),
             stopped: Box::new(|| true),
+            locked: Box::new(|| Ok(false)),
             gone: Box::new(|| false),
             did: Box::new(|_| ()),
         })
@@ -2637,6 +2685,7 @@ fn an_agent_whose_grant_went_without_a_stop_asks_again() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(|| false),
+                locked: Box::new(|| Ok(false)),
                 gone: Box::new(move || gone.get()),
                 did: Box::new(|_| {}),
             })
@@ -2668,6 +2717,7 @@ fn asking_again_after_the_desktop_restarted_forgets_what_was_read_before() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(|| false),
+                locked: Box::new(|| Ok(false)),
                 gone: Box::new(move || gone.get()),
                 did: Box::new(|_| {}),
             })
@@ -2732,6 +2782,7 @@ fn a_stopped_agent_asks_again_only_through_ask_to_use_desktop() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(move || stopped),
+                locked: Box::new(|| Ok(false)),
                 gone: Box::new(|| false),
                 did: Box::new(|_| ()),
             })
@@ -2822,6 +2873,7 @@ fn stop_using_desktop_lets_go_of_the_grant_and_the_next_call_asks_again() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(|| false),
+                locked: Box::new(|| Ok(false)),
                 gone: Box::new(|| false),
                 did: Box::new(move |_| {
                     let _ = &ends;
@@ -2872,6 +2924,7 @@ fn an_agent_that_calls_nothing_for_a_while_lets_go_and_its_next_call_asks_again(
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(|| false),
+                locked: Box::new(|| Ok(false)),
                 gone: Box::new(|| false),
                 did: Box::new(move |_| {
                     let _ = &ends;
@@ -2917,6 +2970,7 @@ fn an_agent_the_user_stopped_is_still_told_so_after_a_while() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(move || stopped.get()),
+                locked: Box::new(|| Ok(false)),
                 gone: Box::new(|| false),
                 did: Box::new(|_| {}),
             })
@@ -3167,6 +3221,7 @@ fn a_change_the_user_makes_applies_from_the_next_call() {
         session: 7,
         reach: Box::new(move || changing.borrow().clone()),
         stopped: Box::new(|| false),
+        locked: Box::new(|| Ok(false)),
         gone: Box::new(|| false),
         did: Box::new(|_| ()),
     });

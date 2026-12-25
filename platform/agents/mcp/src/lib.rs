@@ -61,6 +61,9 @@ pub struct Grant {
     pub reach: Box<dyn Fn() -> AgentReach>,
     /// Whether the user has stopped it since.
     pub stopped: Box<dyn Fn() -> bool>,
+    /// Whether the desktop is locked, when no tool runs, or why that can't be
+    /// told.
+    pub locked: Box<dyn Fn() -> Result<bool, String>>,
     /// Whether it ended with no word from the user, as when the compositor
     /// restarts. The next call asks again.
     pub gone: Box<dyn Fn() -> bool>,
@@ -812,6 +815,11 @@ fn guarded(
     if (grant.stopped)() {
         return alone(said(false, stopped(&name)));
     }
+    match (grant.locked)() {
+        Ok(false) => {}
+        Ok(true) => return alone(said(false, "the desktop is locked".to_string())),
+        Err(why) => return alone(said(false, why)),
+    }
     // Read once per call: a change the user makes applies from the next.
     let reach = (grant.reach)();
     let focused;
@@ -1075,8 +1083,8 @@ fn admitted<'g>(
             )),
             Err(NotLetIn::Unreachable(why)) => {
                 return Err(format!(
-                    "{name} is not in yet: the desktop could not ask the user, as while it \
-                     restarts ({}). Try again in a moment.",
+                    "{name} is not in yet: the desktop could not ask the user ({}). Try again \
+                     in a moment.",
                     why.trim()
                 ))
             }

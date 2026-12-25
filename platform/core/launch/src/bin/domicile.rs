@@ -1458,22 +1458,22 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
     }
 }
 
-/// Asks the running desktop for `listing` and prints it as a table, or with
-/// `json` as the JSON array it answered with.
-/// Serves the Model Context Protocol on stdio, each tool running this
-/// binary.
+/// Whether the desktop at `socket` is locked.
+fn locked(socket: &Path) -> Result<bool, String> {
+    match ask(socket, &Request::Status, Some(ANSWER_WITHIN)).map_err(|why| why.to_string())? {
+        Response::Status { status, .. } => Ok(status.locked),
+        other => Err(format!("the desktop answered status with {other:?}")),
+    }
+}
+
 /// The process and title of native window `id`, as `list-windows` lists it,
 /// while the desktop is unlocked.
 fn native_window(id: Option<&str>, agent: Option<u32>) -> Result<(u32, String), String> {
     let socket = this_desktop().map_err(|why| why.to_string())?;
     let asked =
         |request| ask(&socket, &request, Some(ANSWER_WITHIN)).map_err(|why| why.to_string());
-    match asked(Request::Status)? {
-        Response::Status { status, .. } if status.locked => {
-            return Err("the desktop is locked".to_string())
-        }
-        Response::Status { .. } => {}
-        other => return Err(format!("the desktop answered status with {other:?}")),
+    if locked(&socket)? {
+        return Err("the desktop is locked".to_string());
     }
     let Response::Windows { windows } = asked(Request::Windows)? else {
         return Err("the desktop did not answer with its windows".to_string());
@@ -1500,6 +1500,8 @@ fn native_window(id: Option<&str>, agent: Option<u32>) -> Result<(u32, String), 
     }
 }
 
+/// Serves the Model Context Protocol on stdio, each tool running this
+/// binary.
 fn agents_served() -> Result<ExitCode, String> {
     let binary = myself()?;
     let following = Following {
@@ -1897,10 +1899,15 @@ fn let_in(
             ended.store(true, Ordering::SeqCst);
         }
     });
+    let socket = socket.map(Path::to_path_buf);
     Ok(mcp::Grant {
         session,
         reach: Box::new(move || reach.lock().unwrap().clone()),
         stopped: Box::new(move || stopped.load(Ordering::SeqCst)),
+        locked: Box::new(move || match &socket {
+            Some(socket) => locked(socket),
+            None => locked(&this_desktop().map_err(|why| why.to_string())?),
+        }),
         gone: Box::new(move || gone.load(Ordering::SeqCst)),
         did: Box::new(move |said| {
             // Gone once it ended, which the next call finds.
@@ -1909,6 +1916,8 @@ fn let_in(
     })
 }
 
+/// Asks the running desktop for `listing` and prints it as a table, or with
+/// `json` as the JSON array it answered with.
 fn listed(listing: Listing, json: bool) -> Result<ExitCode, String> {
     let socket = this_desktop().map_err(|why| why.to_string())?;
     let answer =
@@ -2365,8 +2374,8 @@ fn desktop(
         println!("{}", row(paint, "socket", &control.display().to_string()));
         println!();
     }
-    // Said at any levels, on the terminal or in the journal, since it lets any agent that connects use the whole computer without
-    // asking.
+    // Said at any levels, on the terminal or in the journal, since it lets any
+    // agent that connects use the whole computer without asking.
     if agents_full_control {
         launcher_log::notice(FULL_CONTROL_WARNING);
     }
