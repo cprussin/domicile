@@ -3096,9 +3096,16 @@ const reaches = (root: LayoutNode, { id, up }: NodeRef): boolean => {
 //   elsewhere, and focus follows the pointer.
 const grantFocus = (state: WindowState, id: string): WindowState => {
   const reached =
-    id === state.focusedId ? state : reachWindow(showBackground(state, id), id);
+    id === state.focusedId ? state : reachWindow(broughtOut(state, id), id);
   return reached === state ? state : { ...reached, pressed: state.pressed + 1 };
 };
+
+// Window `id` on the current workspace if it was on none: out of the
+// scratchpad, as `scratchpad show` brings it, or a hidden background app's.
+const broughtOut = (state: WindowState, id: string): WindowState =>
+  state.scratchpad.includes(id)
+    ? stashedShown(state, id)
+    : showBackground(state, id);
 
 // Follows compositor focus to its window and that window's workspace, so the
 // user can see where they are typing, and ends the replay (see
@@ -3747,17 +3754,22 @@ const showScratchpad = (state: WindowState): WindowState => {
   const workspace = workspaceHere(state);
   const id = focusedOn(workspace);
   const up = id === undefined ? undefined : floatOn(workspace, id);
-  const [hidden, ...rest] = state.scratchpad;
+  const [hidden] = state.scratchpad;
   if (up?.scratchpad === true && id !== undefined) {
     return restowed(state, id);
   } else if (hidden === undefined) {
     return state;
   } else {
-    return onCurrent({ ...state, scratchpad: rest }, (found) =>
-      shown(found, hidden, screenHere(state)),
-    );
+    return stashedShown(state, hidden);
   }
 };
+
+// Shows hidden scratchpad window `id` as a float on the current workspace.
+const stashedShown = (state: WindowState, id: string): WindowState =>
+  onCurrent(
+    { ...state, scratchpad: state.scratchpad.filter((held) => held !== id) },
+    (workspace) => shown(workspace, id, screenHere(state)),
+  );
 
 /**
  * The scratchpad window shown on the workspace on screen: the focused one, or

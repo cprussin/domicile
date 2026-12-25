@@ -1948,6 +1948,23 @@ describe("the scratchpad", () => {
     expect(workspaceHere(state).floats).toEqual([]);
   });
 
+  // As from a notification click, or opening an app that is already running.
+  it("shows a hidden window that asks for the keyboard", () => {
+    const hidden = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.WindowSentToScratchpad(),
+      WindowAction.WindowSentToScratchpad(),
+      WindowAction.WorkspaceSelected("2"),
+    );
+    const state = reduce(hidden, WindowAction.FocusRequested(APP("kitty")));
+
+    expect(state.scratchpad).toEqual([APP("editor")]);
+    expect(currentHere(state)).toBe("2");
+    expect(workspaceHere(state).floats).toMatchObject([{ scratchpad: true }]);
+    expect(activeIdOf(state)).toBe(APP("kitty"));
+    expect(state.pressed).toBe(hidden.pressed + 1);
+  });
+
   it("has nothing to hide while nothing is out", () => {
     const state = reduce(
       desktop("kitty", "editor"),

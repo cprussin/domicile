@@ -136,8 +136,8 @@ Workspaces belong to the desktop, and screens show them, as in sway:
   names. See
   [AGENT-SEATS.md](../../../../docs/architecture/AGENT-SEATS.md).
 - **`xdg-activation` requests are granted.** The compositor forwards them as
-  `focus_requested`. Manganese switches to that window's workspace, shows its
-  tab, focuses it and warps the pointer to it. A browser window whose page or
+  `focus_requested`. Manganese switches to that window's workspace, or brings it
+  out of the scratchpad, shows its tab, focuses it and warps the pointer to it. A browser window whose page or
   extension asks to come forward (`domicile-focus-request`) is treated the
   same, as is one whose page asks to stay as it closes (a `beforeunload`
   dialog). The compositor drops requests made before the keyboard last moved, so a

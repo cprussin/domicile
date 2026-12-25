@@ -206,6 +206,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A window an agent's page opens works for the agent straight away, even on a workspace nobody is on. It used to have no size until you went there, so the agent couldn't click in it.
 - What you type right after a shortcut that switches windows goes to the new window.
 - Closing the last tiled window puts the keyboard in the floating window in front, instead of in none.
+- Pressing a notification, or opening an app that is already running, shows its window when it is hidden in the scratchpad, instead of doing nothing.
 
 #### Sharing and recording
 
