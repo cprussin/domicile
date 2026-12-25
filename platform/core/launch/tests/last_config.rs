@@ -207,6 +207,24 @@ fn a_login_with_a_mistake_starts_on_the_last_config() {
 }
 
 #[test]
+fn a_login_with_two_configs_starts_on_the_last_config() {
+    let files = [("domicile.tsx", "export {}"), ("domicile.json", DARK)];
+    for last in [Some(LIGHT), None] {
+        let mut login = Login::with_files(&files, BUILDS_NOTHING, last, &[]);
+
+        let said = login.compositor_said().expect("the compositor starts");
+
+        // Not the last config itself, which the compositor writes and would
+        // take for an edit.
+        let config = given(&said, "--config").expect("it is given a config");
+        assert_eq!(std::fs::read_to_string(config).ok().as_deref(), last);
+        let kept = login.at("state/domicile/last-config.json");
+        assert_eq!(given(&said, "--kept-config"), kept.to_str());
+        assert_eq!(given(&said, "--config-may-not-load"), Some("yes"));
+    }
+}
+
+#[test]
 fn a_mistake_in_a_config_named_at_a_terminal_is_refused() {
     let mut login = Login::with("{}", Some(LIGHT), &["--config", "broken.json"]);
 

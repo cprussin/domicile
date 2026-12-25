@@ -1756,7 +1756,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     // A config that fails to parse keeps the live one and is
                     // recorded as the last error.
-                    if let Err(err) = data.state.config.apply_watch(parsed) {
+                    let told = data.state.config.last_error().cloned();
+                    let applied = data.state.config.apply_watch(parsed);
+                    data.state.tell_of_a_config_mistake(told.as_ref(), &applied);
+                    if let Err(err) = applied {
                         tracing::error!(%err, "keeping the last config that parsed");
                         return;
                     }

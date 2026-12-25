@@ -14,8 +14,9 @@ For what a shell does with these settings, see
   can go before or after the shell.
 - Without the flag, `domicile` looks for
   `$XDG_CONFIG_HOME/domicile/domicile.{ts,tsx,js,mjs,json}` (or
-  `~/.config/domicile/` if `XDG_CONFIG_HOME` is unset). Two matches is an
-  error.
+  `~/.config/domicile/` if `XDG_CONFIG_HOME` is unset). With two
+  matches, the desktop starts on the last config that worked, or the defaults,
+  and a notification names the files.
 - With no config file, the compositor uses its defaults: one output that
   follows the engine's window (suits a nested dev run).
 - `--config` with no value, or given twice, is an error.

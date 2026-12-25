@@ -46,13 +46,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use system_keyboard::typed_on_the_systems;
 
+/// The extensions of a config module.
+pub const MODULE_EXTENSIONS: [&str; 4] = ["ts", "tsx", "js", "mjs"];
+
 /// Whether the config file at `path` is a module the shell's builder
 /// evaluates to this JSON, rather than the JSON itself.
 pub fn is_module(path: &Path) -> bool {
-    matches!(
-        path.extension().and_then(|extension| extension.to_str()),
-        Some("ts" | "tsx" | "js" | "mjs")
-    )
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| MODULE_EXTENSIONS.contains(&extension))
 }
 
 /// An error loading a config.
@@ -75,6 +77,26 @@ pub enum ConfigError {
 
     #[error("invalid config: {0}")]
     Validation(String),
+}
+
+impl ConfigError {
+    /// What is wrong, led by the line and column, for a notification, which
+    /// shows about two lines and names the file in its title.
+    pub fn reason(&self) -> String {
+        match self {
+            Self::Io { .. } => self.to_string(),
+            Self::At { why, .. } => why.reason(),
+            // serde_json ends its message with the place.
+            Self::Parse(why) => match why
+                .rsplit_once(" at line ")
+                .and_then(|(what, place)| Some((what, place.split_once(" column ")?)))
+            {
+                Some((what, (line, column))) => format!("line {line}, column {column}: {what}"),
+                None => why.clone(),
+            },
+            Self::Validation(why) => why.clone(),
+        }
+    }
 }
 
 /// Keyboard settings, named after SwayWM's `xkb_*` options.

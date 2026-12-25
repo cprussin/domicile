@@ -10,8 +10,8 @@ use std::time::Instant;
 use tracing::{debug, error, warn};
 
 use domicile_config::{
-    BrowserConfig, Config, ExtensionsConfig, IdleConfig, KeyRepeat, KeyboardConfig, Keymap,
-    LockConfig, Omit,
+    BrowserConfig, Config, ConfigError, ExtensionsConfig, IdleConfig, KeyRepeat, KeyboardConfig,
+    Keymap, LockConfig, Omit,
 };
 use domicile_host::keymaps::Listed;
 use domicile_host::Host;
@@ -122,6 +122,28 @@ pub fn hand_over_the_shell_config(
 }
 
 impl DomicileCompositor {
+    /// Shows what is wrong with a config the desktop `applied`, unless it was
+    /// `told` of the same mistake, and takes that back once the config loads.
+    ///
+    /// A file that cannot be read has no mistake in it: it may be about to be
+    /// replaced.
+    pub fn tell_of_a_config_mistake(
+        &self,
+        told: Option<&ConfigError>,
+        applied: &Result<(), ConfigError>,
+    ) {
+        let notifications =
+            self.hub.notifications.get().expect(
+                "the notification server is handed to the hub before the config is watched",
+            );
+        match (told, applied) {
+            (_, Err(ConfigError::Io { .. })) | (None, Ok(())) => {}
+            (Some(told), Err(why)) if told == why => {}
+            (_, Err(why)) => notifications.warn_of_a_config_mistake(&why.reason()),
+            (Some(_), Ok(())) => notifications.the_config_mistake_is_fixed(),
+        }
+    }
+
     /// Takes up the live config after it changed from `was`: a reload of the
     /// file, or a temporary change ([`crate::config_overrides`]).
     pub fn take_up_the_changed_config(&mut self, dh: &DisplayHandle, was: &Config) {

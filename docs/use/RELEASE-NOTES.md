@@ -318,7 +318,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A crashed page still says so when you come back to its workspace, instead of turning blank.
 - If the browser crashes as the desktop starts, the desktop comes back instead of staying black.
 - If the desktop freezes for about 30 seconds, it restarts the part that froze by itself, instead of staying frozen.
-- With a mistake in your config, the desktop starts on the last settings that worked instead of not starting, at login and after a crash. If its shell or `domicile.tsx` does not build, the desktop starts on its own shell. At login, a notification says what to fix. [Configure](CONFIGURE.md#the-config-file)
+- With a mistake in your config, the desktop starts on the last settings that worked instead of not starting, at login and after a crash. If its shell or `domicile.tsx` does not build, the desktop starts on its own shell. A notification says what to fix. [Configure](CONFIGURE.md#the-config-file)
+- After you rename `domicile.json` to `domicile.tsx`, Settings no longer writes a second config beside it. With two configs, the desktop starts on the last settings that worked, instead of not starting, and a notification names the files. [Configure](CONFIGURE.md#a-config-module)
 - A config can list keyboard layouts to switch between and also set how held keys repeat, instead of being refused.
 - If the browser crashes and its restart fails too, the desktop starts the browser again instead of restarting itself and closing your apps.
 - After you pick a date or time on a page, typing goes to the page again.

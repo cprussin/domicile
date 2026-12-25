@@ -260,6 +260,25 @@ fn a_json_config_the_compositor_would_refuse_is_not_written() {
     assert!(host.written.take().is_empty());
 }
 
+/// A page that read `domicile.json` may write before it hears that a module
+/// took its place.
+#[test]
+fn json_is_not_written_over_a_config_module() {
+    let host = a_host(SettingsFiles {
+        config: Some(PathBuf::from("/home/me/.config/domicile/domicile.tsx")),
+        ..FILES.clone()
+    });
+    let write = |text: &str| {
+        host.answer(&json!({"id": 3, "type": "write", "file": "config", "text": text}))
+    };
+
+    let reply = write("{\"theme\":{\"mode\":\"light\"}}");
+
+    assert_eq!(reply["type"], json!("refused"));
+    assert!(host.written.take().is_empty());
+    assert_eq!(write("export const theme = {};")["type"], json!("written"));
+}
+
 #[test]
 fn a_file_that_cannot_be_written_is_refused() {
     // Home-manager links the config into the Nix store, which is read-only.
@@ -966,6 +985,18 @@ fn the_host_watches_the_directory_of_each_file_once() {
 }
 
 #[test]
+fn a_config_that_appears_beside_the_first_may_change_what_is_edited() {
+    let edited = edited(&SettingsFiles {
+        config: Some(PathBuf::from("/nowhere/domicile.json")),
+        ..SettingsFiles::default()
+    });
+    for name in ["ts", "tsx", "js", "mjs", "json"] {
+        let config = PathBuf::from(format!("/nowhere/domicile.{name}"));
+        assert!(edited.contains(&config), "{edited:?}");
+    }
+}
+
+#[test]
 fn an_edit_to_a_linked_file_may_change_each_file_it_leads_to() {
     let directory = tempfile::tempdir().unwrap();
     let at = |name: &str| directory.path().canonicalize().unwrap().join(name);
@@ -985,6 +1016,10 @@ fn an_edit_to_a_linked_file_may_change_each_file_it_leads_to() {
             at("config/domicile.json"),
             at("config/second.json"),
             at("real.json"),
+            at("config/domicile.ts"),
+            at("config/domicile.tsx"),
+            at("config/domicile.js"),
+            at("config/domicile.mjs"),
             at("config/loop.ts"),
         ]
     );

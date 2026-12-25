@@ -24,7 +24,7 @@ pub fn last_config(env: &dyn Fn(&str) -> Option<String>) -> Option<PathBuf> {
 /// `None` when it runs on `config`.
 pub fn passed_over(config: &Path, last: &Path) -> Option<String> {
     match (Written::load(config), Written::load(last)) {
-        (Err(why), _) => Some(why.to_string()),
+        (Err(why), _) => Some(why.reason()),
         // The compositor keeps the config it runs on, and refuses one that
         // loads only for its layout.
         (Ok(config), Ok(last)) if config.to_json() != last.to_json() => {

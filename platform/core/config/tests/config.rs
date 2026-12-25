@@ -15,6 +15,27 @@ use domicile_config::{
 };
 use domicile_protocol::Theme;
 
+#[test]
+fn a_mistake_s_reason_leads_with_where_it_is() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("domicile.json");
+    for (text, reason) in [
+        (
+            "{\n  \"thme\": {}\n}",
+            "line 2, column 8: unknown field `thme`",
+        ),
+        (
+            "{ \"theme\": ",
+            "line 1, column 11: EOF while parsing a value",
+        ),
+        ("{ \"terminal\": [] }", "terminal is empty"),
+    ] {
+        std::fs::write(&path, text).unwrap();
+        let why = Written::load(&path).unwrap_err().reason();
+        assert!(why.starts_with(reason), "{why}");
+    }
+}
+
 // ---- parsing & defaults ---------------------------------------------------
 
 #[test]
