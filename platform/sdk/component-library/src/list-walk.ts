@@ -4,6 +4,8 @@
 
 import { shortcutKey } from "@domicile-desktop/sdk/shortcut-key";
 
+import { caseFolded } from "./case-folded";
+
 /**
  * How far a key press moves the highlight, or `undefined` if it does not move
  * it. Handles the arrows, Emacs-style `ctrl+n` / `ctrl+p`, Page Up / Page Down
@@ -16,11 +18,12 @@ export const stepOf = (
     code: string;
     ctrlKey: boolean;
     key: string;
+    shiftKey: boolean;
   },
   page: number,
 ): number | undefined => {
-  const { ctrlKey } = press;
-  switch (shortcutKey(press)) {
+  const { ctrlKey, shiftKey } = press;
+  switch (caseFolded({ key: shortcutKey(press), shiftKey })) {
     case "PageDown": {
       return page;
     }

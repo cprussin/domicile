@@ -378,7 +378,10 @@ const Query = ({
 
   // Not while it closes, when the press that closed it may be going to a window
   // on another screen.
-  useEffect(() => (open ? keepKeyboardIn(mounted(box)) : undefined), [open]);
+  useEffect(
+    () => (open ? keepKeyboardIn(mounted(box), mounted(pane)) : undefined),
+    [open],
+  );
   useEffect(() => scrollOnWheel(mounted(pane)), []);
 
   return (
@@ -482,12 +485,16 @@ const mounted = <T,>(ref: RefObject<T | null>): T => {
 
 /**
  * Keep focus in `box`: block focus changes from presses anywhere in the
- * document, and reclaim it from a focused preview page. Returns a cleanup.
+ * document, and reclaim it from a preview in `pane`: a page, a PDF's frame or a
+ * song's player, which take it on a press all the same. Returns a cleanup.
  *
  * Listens on the document because the dialog's title and footer are outside
  * the panel.
  */
-const keepKeyboardIn = (box: HTMLInputElement): (() => void) => {
+const keepKeyboardIn = (
+  box: HTMLInputElement,
+  pane: HTMLElement,
+): (() => void) => {
   const document = box.ownerDocument;
   const stayPut = (event: MouseEvent) => {
     if (event.target !== box) {
@@ -497,11 +504,31 @@ const keepKeyboardIn = (box: HTMLInputElement): (() => void) => {
   const takeBack = () => {
     box.focus();
   };
+  // A frame that takes the focus fires no `focusin`, only the window's `blur`.
+  // Taken back after it: during it, the box looks focused but the engine still
+  // sends the keys to the frame.
+  const waiting = new Set<ReturnType<typeof setTimeout>>();
+  const takeBackFromFrame = () => {
+    const wait = setTimeout(() => {
+      waiting.delete(wait);
+      if (pane.contains(document.activeElement)) {
+        takeBack();
+      }
+    }, 0);
+    waiting.add(wait);
+  };
   document.addEventListener("mousedown", stayPut);
   document.addEventListener(WEBVIEW_GUEST_FOCUS_EVENT, takeBack);
+  pane.addEventListener("focusin", takeBack);
+  globalThis.addEventListener("blur", takeBackFromFrame);
   return () => {
     document.removeEventListener("mousedown", stayPut);
     document.removeEventListener(WEBVIEW_GUEST_FOCUS_EVENT, takeBack);
+    pane.removeEventListener("focusin", takeBack);
+    globalThis.removeEventListener("blur", takeBackFromFrame);
+    for (const wait of waiting) {
+      clearTimeout(wait);
+    }
   };
 };
 

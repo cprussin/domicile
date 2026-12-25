@@ -189,6 +189,26 @@ const rowOf = (text: string): HTMLElement => {
 };
 
 describe("NotificationDrawer", () => {
+  it("stays open as Escape closes a reply field", async () => {
+    const asked: Asked = [];
+    await drawer(
+      [
+        notification({
+          actions: [{ key: "inline-reply", label: "Reply" }],
+          id: 1,
+        }),
+      ],
+      asked,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Reply" }));
+
+    await user.keyboard("On my way{Escape}");
+
+    expect(screen.getByRole("button", { name: "Reply" })).toHaveFocus();
+    expect(asked).toEqual([]);
+  });
+
   // The window with the keyboard takes the focus back only from nothing.
   it("leaves the focus on nothing as it closes, not on the bell", async () => {
     const { update } = await drawer([]);
