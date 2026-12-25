@@ -729,6 +729,21 @@ describe(App, () => {
       });
     });
 
+    it("changes the layout without the variant the old one had", async () => {
+      const { host, user } = await renderApp("Keyboard", {
+        config: { input: { keyboard: { xkb_variant: "dvp" } } },
+      });
+      const layout = screen.getByRole("textbox", { name: "Layout" });
+      await user.clear(layout);
+      await user.type(layout, "de");
+      await user.tab();
+      await waitFor(() => {
+        expect(written(host.writes).input.keyboard).toEqual({
+          xkb_layout: "de",
+        });
+      });
+    });
+
     it("puts back a number too large for the config", async () => {
       const { user } = await renderApp("Displays");
       const scale = screen.getByRole("textbox", { name: "Highest scale" });
@@ -1052,6 +1067,19 @@ describe(App, () => {
           expect(written(host.writes).input.keyboard).toEqual({
             ...TWO.input.keyboard,
             repeat,
+          });
+        });
+      });
+
+      it("changes a keymap's layout without the variant the old one had", async () => {
+        const { host, user } = await renderApp("Keyboard", { config: TWO });
+        const layout = screen.getByRole("textbox", { name: "dvp layout" });
+        await user.clear(layout);
+        await user.type(layout, "de");
+        await user.tab();
+        await waitFor(() => {
+          expect(written(host.writes).input.keyboard).toEqual({
+            keymaps: [{ name: "dvp", xkb_layout: "de" }, { name: "us" }],
           });
         });
       });

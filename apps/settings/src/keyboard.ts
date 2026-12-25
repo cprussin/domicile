@@ -97,6 +97,26 @@ export const keyboardChange = (
   }
 };
 
+/**
+ * `xkb` typing on `layout`. A variant is of the layout in its place, so it
+ * goes when that layout does: xkb refuses `de` with `us`'s `dvp`.
+ */
+export const onLayout = (xkb: Xkb, layout: string): Xkb => {
+  const was = xkb.xkb_layout.split(",");
+  const variants = xkb.xkb_variant.split(",");
+  return {
+    ...xkb,
+    xkb_layout: layout,
+    xkb_variant: layout
+      .split(",")
+      .map((name, at) =>
+        name.trim() === was[at]?.trim() ? (variants[at] ?? "") : "",
+      )
+      .join(",")
+      .replace(/,+$/u, ""),
+  };
+};
+
 /** `xkb` as a keymap in the config has it: only what isn't the default. */
 export const writtenKeymap = (xkb: Xkb): Partial<Xkb> => ({
   ...Object.fromEntries(
