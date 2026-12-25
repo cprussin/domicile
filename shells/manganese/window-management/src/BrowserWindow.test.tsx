@@ -4926,6 +4926,18 @@ describe("the keyboard as a page comes, fails or asks", () => {
     />
   );
 
+  /** Fails the page's load, as an address nobody answers does. */
+  const fails = (element: HTMLWebViewElement): void => {
+    Object.defineProperties(element, {
+      pageFailure: { configurable: true, value: "network" },
+      pageFailureCanProceed: { configurable: true, value: false },
+      pageFailureError: { configurable: true, value: "ERR_TIMED_OUT" },
+      pageFailureHttpStatus: { configurable: true, value: 0 },
+      pageFailureUrl: { configurable: true, value: "https://example.com/" },
+    });
+    fireEvent(element, new Event(WEBVIEW_PAGE_FAILURE_CHANGE_EVENT));
+  };
+
   /** A field elsewhere on the desk, such as the launcher's, being typed in. */
   const typingElsewhere = (): HTMLInputElement => {
     const field = document.createElement("input");
@@ -4956,6 +4968,18 @@ describe("the keyboard as a page comes, fails or asks", () => {
     );
 
     expect(view(container)).toHaveFocus();
+  });
+
+  it("stays in the address being typed as the page fails to load", async () => {
+    const { container } = render(pageWindow());
+    await userEvent.clear(address());
+    await userEvent.type(address(), "docs");
+
+    fails(view(container));
+
+    // By its text: the open suggestions hide the rest from screen readers.
+    await screen.findByText("Try again");
+    expect(address()).toHaveFocus();
   });
 
   /** A window the user is not in until they reach it, as the desk has it. */

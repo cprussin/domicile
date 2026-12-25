@@ -789,17 +789,28 @@ export const BrowserWindow = ({
   // - Skips the page if focus is already in this window. Otherwise a click in
   //   the address bar would have its focus pulled into the page.
   // - Focuses the file picker or the page's dialog instead while one is open,
-  //   since the page is waiting on it.
+  //   since the page is waiting on it. A failed load waits on nothing, so it
+  //   leaves an address being typed alone.
   useEffect(() => {
     if (holdsKeyboard && pageFocus !== undefined) {
       domicile.windows.focusShell();
-      if (waiting !== null) {
+      const typesAddress =
+        addressBox !== null && addressBox === document.activeElement;
+      if (waiting !== null && !(waiting === problemBox && typesAddress)) {
         focusOwn(waiting);
       } else if (!holdsFocus(element.current)) {
         focusOwn(pageFocus);
       }
     }
-  }, [domicile, focusOwn, holdsKeyboard, pageFocus, waiting]);
+  }, [
+    addressBox,
+    domicile,
+    focusOwn,
+    holdsKeyboard,
+    pageFocus,
+    problemBox,
+    waiting,
+  ]);
 
   // Takes the keyboard back for the file picker or the page's dialog when the
   // waiting page takes focus. The PDF viewer refocuses its own button after
