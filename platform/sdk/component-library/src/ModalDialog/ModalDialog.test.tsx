@@ -281,6 +281,24 @@ describe(ModalDialog, () => {
       expect(before).not.toHaveFocus();
     });
 
+    it("lets go of the keyboard as it closes, while it is still drawn", () => {
+      // A button, since base-ui lets go of a text box by itself, but only in
+      // WebKit, which the test's DOM passes for.
+      const dialog = (open: boolean) => (
+        <ModalDialog open={open} title="Settings">
+          <Button autoFocus>Send</Button>
+        </ModalDialog>
+      );
+      const { rerender } = render(dialog(true));
+      const send = screen.getByRole("button", { name: "Send" });
+      expect(send).toHaveFocus();
+
+      rerender(dialog(false));
+
+      expect(send).toBeInTheDocument();
+      expect(send).not.toHaveFocus();
+    });
+
     it("reports a press on a backdrop drawn without its popup", async () => {
       const user = userEvent.setup();
       const closed: boolean[] = [];
