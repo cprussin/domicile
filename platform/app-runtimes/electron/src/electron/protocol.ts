@@ -445,21 +445,24 @@ const whyFailed = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
 /** What an Electron 24-style protocol handler hands its callback. */
-type LegacyAnswer =
-  | string
-  | Uint8Array
-  | NodeJS.ReadableStream
-  | {
-      readonly error?: number;
-      readonly path?: string;
-      readonly data?: string | Uint8Array | NodeJS.ReadableStream;
-      readonly url?: string;
-      readonly method?: string;
-      readonly mimeType?: string;
-      readonly charset?: string;
-      readonly statusCode?: number;
-      readonly headers?: Record<string, string | string[]>;
-    };
+type LegacyAnswer = string | Uint8Array | NodeJS.ReadableStream | LegacyDetails;
+
+type LegacyDetails = {
+  readonly error?: number;
+  readonly path?: string;
+  readonly data?: string | Uint8Array | NodeJS.ReadableStream;
+  readonly url?: string;
+  readonly method?: string;
+  readonly mimeType?: string;
+  readonly charset?: string;
+  readonly statusCode?: number;
+  readonly headers?: Record<string, string | string[]>;
+  /** The body an HTTP answer sends. */
+  readonly uploadData?: {
+    readonly contentType?: string;
+    readonly data: string | Uint8Array<ArrayBuffer>;
+  };
+};
 
 type LegacyKind = "buffer" | "file" | "http" | "stream" | "string";
 
@@ -480,15 +483,34 @@ const isStream = (value: unknown): value is NodeJS.ReadableStream =>
   value !== null &&
   typeof (value as { pipe?: unknown }).pipe === "function";
 
-/** Chromium's net errors a handler answers with, as HTTP statuses. */
-const statusOfError = (error: number) =>
-  error === -6 || error === -10 ? 404 : 500;
+/** The types whose text a page reads in an encoding the answer names. */
+const HAS_CHARSET = /^text\/|(?:java|ecma)script$/i;
 
-/** The `Response` a legacy handler's answer of `kind` stands for. */
+/**
+ * An answer's content type, as Electron gives it: its headers', else its
+ * `mimeType`, else HTML, and in UTF-8 when it names no charset.
+ */
+const contentTypeOf = (
+  headers: Headers,
+  mimeType = "text/html",
+  charset?: string,
+) => {
+  const type = headers.get("content-type") ?? mimeType;
+  const named = /;\s*charset=/i.test(type);
+  return !named && (charset !== undefined || HAS_CHARSET.test(type))
+    ? `${type}; charset=${charset ?? "utf-8"}`
+    : type;
+};
+
+/**
+ * The `Response` a legacy handler's answer of `kind` to `request` stands for.
+ * Throws for one that fails the request.
+ */
 export const legacyResponse = async (
   network: Network,
   kind: LegacyKind,
   answer: LegacyAnswer,
+  request: Request,
 ): Promise<Response> => {
   const options =
     typeof answer === "string" ||
@@ -497,7 +519,7 @@ export const legacyResponse = async (
       ? {}
       : answer;
   if (options.error !== undefined) {
-    return new Response(null, { status: statusOfError(options.error) });
+    throw new Error(`the handler answered with net error ${options.error}`);
   }
   const headers = new Headers();
   for (const [name, value] of Object.entries(options.headers ?? {})) {
@@ -505,12 +527,11 @@ export const legacyResponse = async (
       headers.append(name, each);
     }
   }
-  if (options.mimeType !== undefined) {
+  // A file's type goes by its extension when the answer names none.
+  if (kind !== "file" || options.mimeType !== undefined) {
     headers.set(
       "content-type",
-      options.charset === undefined
-        ? options.mimeType
-        : `${options.mimeType}; charset=${options.charset}`,
+      contentTypeOf(headers, options.mimeType, options.charset),
     );
   }
   const status = options.statusCode ?? 200;
@@ -522,18 +543,21 @@ export const legacyResponse = async (
       : answer.data;
   if (kind === "file") {
     const path = typeof answer === "string" ? answer : options.path;
-    if (path === undefined) {
-      return new Response(null, { status: 404 });
+    const file =
+      path === undefined
+        ? undefined
+        : await fileResponse(path, headers, status);
+    if (file === undefined) {
+      throw new Error(FILE_NOT_FOUND);
+    } else {
+      return file;
     }
-    return (
-      (await fileResponse(path, headers, status)) ??
-      new Response(null, { status: 404 })
-    );
   } else if (kind === "http") {
     if (options.url === undefined) {
-      return new Response(null, { status: 500 });
+      throw new Error("the handler answered with no url");
+    } else {
+      return network.fetch(options.url, httpRequest(request, options));
     }
-    return network.fetch(options.url, { method: options.method ?? "GET" });
   } else if (isStream(data)) {
     const { Readable } = await import("node:stream");
     return new Response(
@@ -542,6 +566,22 @@ export const legacyResponse = async (
     );
   } else {
     return new Response(data ?? null, { headers, status });
+  }
+};
+
+/** What an HTTP answer sends: `request` as the page made it, with its own body. */
+const httpRequest = (
+  request: Request,
+  { method = request.method, uploadData }: LegacyDetails,
+): RequestInit => {
+  const headers = new Headers(request.headers);
+  if (method === "GET" || method === "HEAD" || uploadData === undefined) {
+    return { headers, method };
+  } else {
+    if (uploadData.contentType !== undefined) {
+      headers.set("content-type", uploadData.contentType);
+    }
+    return { body: uploadData.data, headers, method };
   }
 };
 
@@ -615,5 +655,5 @@ const fromLegacy =
     const answer = await new Promise<LegacyAnswer>((resolve) => {
       handler(asked, resolve);
     });
-    return legacyResponse(network, kind, answer);
+    return legacyResponse(network, kind, answer, request);
   };
