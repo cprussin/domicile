@@ -301,7 +301,8 @@ Configure it with `files.omit` and manganese's `applications` option:
   [NixOS module](#the-machines-half) or add
   `security.pam.services.domicile = {};`. A home-manager module cannot. The
   [distribution packages](#other-distributions) install it. Elsewhere, add
-  `/etc/pam.d/domicile` ([LOCK.md](LOCK.md#verifiers)). Without it the desktop
+  `/etc/pam.d/domicile`, and with Nix one more file
+  ([LOCK.md](LOCK.md#verifiers)). Without it the desktop
   does not lock, since nothing could unlock it. A notification says so, and
   the log names the file to add.
 - A `lock` edit applies on reload. It never unlocks a locked desktop
@@ -538,7 +539,10 @@ Domicile without the machine's half. Add it by hand, from this repository:
   `/usr/local/share/wayland-sessions/domicile.desktop`, with `@bin@` replaced
   by your profile's `bin` as an absolute path (`/home/<you>/.nix-profile/bin`).
 - **PAM:** your distribution's file from `distro/pam/` as
-  `/etc/pam.d/domicile`.
+  `/etc/pam.d/domicile`, and `distro/tmpfiles-nix.conf` as
+  `/etc/tmpfiles.d/domicile.conf` (then
+  `sudo systemd-tmpfiles --create /etc/tmpfiles.d/domicile.conf`), which links
+  the password helper Nix's PAM runs. Without both the desktop does not lock.
 - **Group and limits:** `distro/sysusers.conf` as
   `/etc/sysusers.d/domicile.conf` (then `sudo systemd-sysusers`), and
   `distro/limits.conf` as `/etc/security/limits.d/10-domicile.conf`.

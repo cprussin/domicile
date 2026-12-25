@@ -75,6 +75,9 @@ pub enum NoPam {
          is nobody for PAM to authenticate"
     )]
     User { uid: libc::uid_t },
+
+    #[error("cannot tell where this program is, so nor which PAM it runs: {0}")]
+    Myself(#[source] std::io::Error),
 }
 
 /// [`Pam::for_this_user`], logging an error when the machine does not declare
@@ -88,6 +91,13 @@ pub fn for_the_desk(service: &str, confdir: &Path) -> Result<Pam, NoPam> {
             file = %pam.named.file.display(),
             "the PAM service the config names is not on this machine; `domicile` checks \
              passphrases until its file is added"
+        );
+    }
+    if let Some(helper) = pam.missing_helper() {
+        error!(
+            helper = %helper.display(),
+            "this desktop does not lock until this machine has the program Nix's PAM checks \
+             passwords with (see docs/LOCK.md)"
         );
     }
     Ok(pam)
@@ -137,6 +147,9 @@ pub struct Pam {
     fallback: Service,
     confdir: CString,
     user: CString,
+    /// What libpam's `pam_unix` checks a password with, when the machine may
+    /// lack it: see [`helper_of`].
+    helper: Option<PathBuf>,
 }
 
 impl Pam {
@@ -159,6 +172,7 @@ impl Pam {
             confdir: CString::new(confdir.as_os_str().as_encoded_bytes())
                 .expect("a command-line argument holds no NUL"),
             user,
+            helper: helper_of(&std::env::current_exe().map_err(NoPam::Myself)?),
         })
     }
 
@@ -174,6 +188,12 @@ impl Pam {
     /// service.
     pub fn undeclared(&self) -> Option<Undeclared> {
         self.service().is_none().then(|| self.undeclared_named())
+    }
+
+    /// The helper the password check needs and the machine lacks. Looked for
+    /// on every lock, so adding it needs no restart.
+    fn missing_helper(&self) -> Option<&Path> {
+        self.helper.as_deref().filter(|helper| !helper.exists())
     }
 
     fn undeclared_named(&self) -> Undeclared {
@@ -208,9 +228,10 @@ impl Verifier for Pam {
         }
     }
 
-    /// Whether the machine declares a service.
+    /// Whether the machine declares a service, and has what checks its
+    /// password.
     fn checks_passphrases(&self) -> bool {
-        self.service().is_some()
+        self.service().is_some() && self.missing_helper().is_none()
     }
 }
 
@@ -334,6 +355,16 @@ unsafe fn symbol<T: Copy>(loaded: &Library, library: &str, name: &'static str) -
             symbol: name,
             source,
         })
+}
+
+/// The program the `pam_unix` of a compositor at `binary` runs to read the
+/// password, which only root may. Nix's names NixOS's, which another
+/// distribution lacks until its user links it (`distro/tmpfiles-nix.conf`).
+/// `None` for a distribution's own PAM, which comes with its helper.
+fn helper_of(binary: &Path) -> Option<PathBuf> {
+    binary
+        .starts_with("/nix/store")
+        .then(|| PathBuf::from("/run/wrappers/bin/unix_chkpwd"))
 }
 
 /// The name the password database gives `uid`.
@@ -462,6 +493,7 @@ unsafe fn answer(typed: &str) -> *mut c_char {
 mod tests {
     use std::ffi::{c_int, c_void, CStr};
     use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
     use std::process::Command;
     use std::ptr;
 
@@ -469,7 +501,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::{
-        converse, user_named_by, Libpam, NoPam, Pam, PamMessage, PamResponse, LIBRARY,
+        converse, helper_of, user_named_by, Libpam, NoPam, Pam, PamMessage, PamResponse, LIBRARY,
         PAM_CONV_ERR, PAM_SUCCESS,
     };
     use crate::lock::{CouldNotCheck, Verifier};
@@ -648,6 +680,29 @@ mod tests {
             Ok(false),
             "the one the config names comes first once it is there"
         );
+    }
+
+    #[test]
+    fn nix_s_pam_without_its_password_helper_checks_no_passphrases() {
+        let (confdir, pam) = a_service_that_takes("friend");
+        let helper = confdir.path().join("unix_chkpwd");
+        let pam = Pam {
+            helper: Some(helper.clone()),
+            ..pam
+        };
+        assert!(!pam.checks_passphrases(), "so the desk does not lock");
+
+        std::fs::write(&helper, "").expect("the helper");
+        assert!(pam.checks_passphrases(), "and the next lock happens");
+    }
+
+    #[test]
+    fn only_a_compositor_from_nix_needs_nixos_s_password_helper() {
+        assert_eq!(
+            helper_of(Path::new("/nix/store/abc-domicile/bin/domicile-compositor")),
+            Some(PathBuf::from("/run/wrappers/bin/unix_chkpwd"))
+        );
+        assert_eq!(helper_of(Path::new("/usr/bin/domicile-compositor")), None);
     }
 
     #[test]

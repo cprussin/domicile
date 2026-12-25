@@ -143,7 +143,8 @@ start ([Nix on another distribution](RUNNING-A-DESKTOP.md#nix-on-another-distrib
 `nix run` installs nothing on the system, so the password check the lock
 screen uses (`/etc/pam.d/domicile`) is missing. Without it the screen doesn't
 lock, not even when the machine sleeps, and a notification says so. To lock,
-install a package or add the file ([LOCK.md](LOCK.md#verifiers)).
+install a package or add two files
+([LOCK.md](LOCK.md#verifiers)).
 
 ## The newest build
 
