@@ -80,7 +80,8 @@ export const loadPage = async (
   const items = await source.search({
     endTime,
     maxResults,
-    text: [site, text].filter((words) => words).join(" "),
+    // Trimmed, as Chrome finds no page for a search of only spaces.
+    text: [site, text.trim()].filter((words) => words).join(" "),
   });
   const visited = await Promise.all(
     items.map(async (item) => ({
