@@ -78,7 +78,7 @@ See [docs/ELEMENTS.md](docs/ELEMENTS.md) for `<app>` input and focus, and the
 | `./shell-command` | The types of the commands `domicile send-shell` sends, and how a shell lists and answers them. |
 | `./window-state` | The states a shell sets on a window, and what clients ask for. |
 | `./keymap-choice`, `./inhibitor-action`, `./screen-keyboard`, `./previewed-window` | What `keyboard`'s keymaps, shortcuts inhibitor and on-screen keyboard, and a picker's window previews, take and report. |
-| `./streams`, `./sysfs` | `eachOf` reads the desktop's streams; `sysfsEntries`, `sysfsLine` and `anyOf` read `/sys`. |
+| `./streams`, `./sleep`, `./sysfs` | `eachOf` reads the desktop's streams; `sleep` waits until a signal aborts; `sysfsEntries`, `sysfsLine` and `anyOf` read `/sys`. |
 | `./system` | The types of the compositor's system calls: `SystemError`, `FileType`, `Listening`, … The calls are the desktop's `files`, `processes`, `dbus` and the rest; the compositor refuses most while the desktop is locked. See [SHELL-SYSTEM-ACCESS.md](/docs/SHELL-SYSTEM-ACCESS.md). |
 | `./portal` | The types of application dialogs from `xdg-desktop-portal` (`PortalRequest`, `PortalAnswer`, …) and of running sessions that record the screen or control or capture input (`Capturing`). The desktop's `portals` lists and answers them, and pauses, resumes and discards the shell's own recording; `hideFromCaptures` leaves an element of the shell's out of every capture of the desk; `<PortalDialogs />` in `@domicile-desktop/manganese-portal-dialogs` draws them. See [PORTALS.md](/docs/PORTALS.md). |
 | `./global-shortcuts` | `fireGlobalShortcuts`: grab the chords applications hold through the GlobalShortcuts portal and report each press and release. `<PortalDialogs />` calls it. |

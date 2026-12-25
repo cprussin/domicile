@@ -4,6 +4,7 @@
 
 import type { Result } from "@cprussin/option-result";
 import { logger } from "@domicile-desktop/sdk/logger";
+import { sleep } from "@domicile-desktop/sdk/sleep";
 
 import type { Audio } from "./audio";
 import { AudioError } from "./audio-error";
@@ -168,13 +169,3 @@ const forEachLine = async (
     }
   }
 };
-
-/** Resolves after `ms`, or at once when `signal` aborts. */
-const sleep = (ms: number, signal: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => {
-      clearTimeout(timer);
-      resolve();
-    });
-  });

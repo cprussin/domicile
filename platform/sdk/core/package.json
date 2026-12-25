@@ -294,6 +294,10 @@
       "types": "./dist/shell.d.ts",
       "default": "./dist/shell.js"
     },
+    "./sleep": {
+      "types": "./dist/sleep.d.ts",
+      "default": "./dist/sleep.js"
+    },
     "./streams": {
       "types": "./dist/streams.d.ts",
       "default": "./dist/streams.js"
