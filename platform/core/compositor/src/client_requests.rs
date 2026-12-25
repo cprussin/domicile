@@ -646,28 +646,7 @@ impl DomicileCompositor {
             ClientRequest::PointerConstrained { app_id, active } => {
                 self.page_constrained(&app_id, active);
             }
-            ClientRequest::PointerLeave => {
-                self.the_users_pointer_passes(None);
-                self.cancel_pinch();
-                self.cancel_swipe();
-                self.cast_pointer(None);
-                self.pointer.app = None;
-                self.pointer.cursor_surface = None;
-                self.pointer.surface = None;
-                self.offer_pointer_constraint();
-                let pointer = self.seat.get_pointer().unwrap();
-                let (serial, time) = (SERIAL_COUNTER.next_serial(), self.now_ms());
-                pointer.motion(
-                    self,
-                    None,
-                    &MotionEvent {
-                        location: (0.0, 0.0).into(),
-                        serial,
-                        time,
-                    },
-                );
-                pointer.frame(self);
-            }
+            ClientRequest::PointerLeave => self.the_pointer_leaves(),
             ClientRequest::PointerButton { button, pressed } => {
                 tracing::debug!(button, pressed, "pointer button -> client");
                 let state = if pressed {
@@ -933,6 +912,11 @@ impl DomicileCompositor {
                 // Catch up the new page on state it would otherwise only learn
                 // on the next change.
                 announce_open_apps(&self.hub);
+                // The page before this one said no release and no leave. The
+                // next motion enters the window again, which sends the new
+                // page its cursor and its pointer constraint.
+                self.release_held_buttons_dropping_nothing();
+                self.the_pointer_leaves();
                 // An empty clipboard is a valid message, so the normal
                 // broadcast works.
                 self.tell_the_chromes_the_clipboard();
