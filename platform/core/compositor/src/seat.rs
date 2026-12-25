@@ -281,6 +281,14 @@ impl DomicileCompositor {
             .is_some_and(|captures| captures.divert(seen, &self.desk()))
     }
 
+    /// Let go of the keys and buttons InputCapture clients hold, as
+    /// [`Self::release_pressed_keys`] does for the seat.
+    pub fn release_captured_input(&self) {
+        if let Some(captures) = &self.captures {
+            captures.let_go();
+        }
+    }
+
     /// Mark the window with keyboard focus as activated, and no other.
     ///
     /// Chromium treats `activated` as page focus. Without it, Electron windows
