@@ -1,5 +1,6 @@
 import { IconButton } from "@domicile-desktop/sdk-component-library/IconButton";
 import { Popover } from "@domicile-desktop/sdk-component-library/Popover";
+import { SearchField } from "@domicile-desktop/sdk-component-library/SearchField";
 import { CalendarDotsIcon } from "@phosphor-icons/react/dist/ssr/CalendarDots";
 
 import { css } from "../styled-system/css";
@@ -8,7 +9,6 @@ import type { ActionsProps } from "./Actions";
 import { Actions, ActionsMenu } from "./Actions";
 import type { FiltersProps } from "./Filters";
 import { Filters } from "./Filters";
-import { SearchField } from "./SearchField";
 
 type Props = FiltersProps &
   ActionsProps & {
@@ -31,7 +31,12 @@ export const Sidebar = ({
   <aside aria-label="Find in history" className={sidebarStyles}>
     <div className={searchRowStyles}>
       <div className={searchStyles}>
-        <SearchField onSearch={onSearch} search={search} />
+        <SearchField
+          hotkey
+          label="Search history"
+          onSearch={onSearch}
+          search={search}
+        />
       </div>
       <div className={openerStyles}>
         <Popover

@@ -1,8 +1,8 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { EmptyState } from "@domicile-desktop/sdk-component-library/EmptyState";
-import { Input } from "@domicile-desktop/sdk-component-library/Input";
 import { ModalDialog } from "@domicile-desktop/sdk-component-library/ModalDialog";
 import { RowGroup } from "@domicile-desktop/sdk-component-library/RowGroup";
+import { SearchField } from "@domicile-desktop/sdk-component-library/SearchField";
 import { DatabaseIcon } from "@phosphor-icons/react/dist/ssr/Database";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
 import { TrashIcon } from "@phosphor-icons/react/dist/ssr/Trash";
@@ -46,15 +46,10 @@ export const SiteDataPage = ({ host, onBack, report, title }: Props) => {
       )}
       {shown !== undefined && (
         <RowGroup>
-          <Input
-            aria-label="Search sites"
-            onChange={(event) => {
-              setSearch(event.target.value);
-            }}
-            placeholder="Search sites"
-            size="sm"
-            type="search"
-            value={search}
+          <SearchField
+            label="Search sites"
+            onSearch={setSearch}
+            search={search}
           />
           {shown.length === 0 ? (
             <EmptyState
