@@ -176,7 +176,7 @@ const EVENTS = [
 export type GuestPreferences = {
   additionalArguments?: readonly string[] | undefined;
   contextIsolation?: boolean | undefined;
-  /** False for no scripts, which the engine can't do. */
+  /** False for a page whose own scripts don't run. */
   javascript?: boolean | undefined;
   nodeIntegration?: boolean | undefined;
   partition?: string | undefined;
@@ -243,11 +243,6 @@ export const createWebviews = <Page extends Contents>(
     embedder.emit("will-attach-webview", event, preferences, params);
     if (event.defaultPrevented) {
       return null;
-    }
-    if (preferences.javascript === false) {
-      throw new Error(
-        "a <webview> without javascript would run its page's scripts here, so it doesn't open",
-      );
     }
     const guest = open(embedder, {
       ...preferences,

@@ -348,7 +348,8 @@ Read OpenWindowOf(Line& line, ElectronWindow window, GURL url) {
       .title = std::move(line.title).value_or(""),
       .hidden = line.hidden,
       .user_agent = std::move(line.user_agent).value_or(""),
-      .web_security = line.web_security};
+      .web_security = line.web_security,
+      .javascript = line.javascript};
 }
 
 Read Convert(electron_wire::RequestOpenWindow line) {

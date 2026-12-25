@@ -136,6 +136,8 @@ struct RequestOpenWindow {
   // navigationHistory.restore: the page opens with this history at entry
   // `index`, whose address `url` is, instead of loading `url`.
   std::optional<History> history;
+  // webPreferences.javascript: whether the page's own scripts run.
+  bool javascript = true;
   // What the first load carries besides `url`. Left out for nothing, and with
   // `history`.
   std::optional<LoadOptions> load;
@@ -190,6 +192,8 @@ struct RequestWindowOpenAnswer {
   bool context_isolation = true;
   // Whether the window opens hidden, as `show: false`. Never a view.
   bool hidden = false;
+  // webPreferences.javascript: whether the page's own scripts run.
+  bool javascript = true;
   // Node.js in the page of a window that isn't sandboxed; left out when it is.
   // Its `preloads` are files Node loads, so the top-level `preload` is left
   // out.

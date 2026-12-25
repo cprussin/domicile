@@ -66,6 +66,8 @@ namespace domicile {
 //                                           its session's)
 //    "web_security":false,                 (webSecurity: false; left out is
 //                                           held to the same-origin policy)
+//    "javascript":false,                   (javascript: false; left out runs
+//                                           the page's own scripts)
 //    "arguments":["--a=1"],                (additionalArguments, in the
 //                                           page's process.argv; left out
 //                                           for none)
@@ -521,6 +523,8 @@ struct ElectronOpenWindow {
   // webPreferences.webSecurity: whether the page is held to the same-origin
   // policy. Without it, it reads other origins' answers and frames.
   bool web_security = true;
+  // webPreferences.javascript: whether the page's own scripts run.
+  bool javascript = true;
 };
 
 // Where a window holds one of its views, in CSS pixels from the top left of

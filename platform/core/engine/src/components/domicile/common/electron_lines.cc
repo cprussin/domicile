@@ -599,6 +599,7 @@ bool ReadFields(const base::DictValue& dict, RequestOpenWindow& out, Path& at) {
          Defaulted(dict, "context_isolation", out.context_isolation, at) &&
          Defaulted(dict, "hidden", out.hidden, at) &&
          Optional(dict, "history", out.history, at) &&
+         Defaulted(dict, "javascript", out.javascript, at) &&
          Optional(dict, "load", out.load, at) &&
          Optional(dict, "node", out.node, at) &&
          Optional(dict, "preload", out.preload, at) &&
@@ -639,6 +640,7 @@ bool ReadFields(const base::DictValue& dict, RequestWindowOpenAnswer& out, Path&
          Required(dict, "ask", out.ask, at) &&
          Defaulted(dict, "context_isolation", out.context_isolation, at) &&
          Defaulted(dict, "hidden", out.hidden, at) &&
+         Defaulted(dict, "javascript", out.javascript, at) &&
          Optional(dict, "node", out.node, at) &&
          Optional(dict, "preload", out.preload, at) &&
          Optional(dict, "session", out.session, at) &&

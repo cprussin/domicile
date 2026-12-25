@@ -52,6 +52,8 @@ export type ElectronRequest =
       hidden?: boolean | undefined;
       /** navigationHistory.restore: the page opens with this history at entry `index`, whose address `url` is, instead of loading `url`. */
       history?: History | undefined;
+      /** webPreferences.javascript: whether the page's own scripts run. */
+      javascript?: boolean | undefined;
       /** What the first load carries besides `url`. Left out for nothing, and with `history`. */
       load?: LoadOptions | undefined;
       /** Node.js in the page of a window that isn't sandboxed; left out when it is. Its `preloads` are files Node loads, so the top-level `preload` is left out. */
@@ -83,6 +85,8 @@ export type ElectronRequest =
       context_isolation?: boolean | undefined;
       /** Whether the window opens hidden, as `show: false`. Never a view. */
       hidden?: boolean | undefined;
+      /** webPreferences.javascript: whether the page's own scripts run. */
+      javascript?: boolean | undefined;
       /** Node.js in the page of a window that isn't sandboxed; left out when it is. Its `preloads` are files Node loads, so the top-level `preload` is left out. */
       node?: Node | undefined;
       /** The preload's source, run before each page's own scripts, for a sandboxed page. Left out for none, and for a page with `node`. */

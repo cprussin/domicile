@@ -237,14 +237,21 @@ describe("webviews", () => {
       (preferences as { offscreen: boolean }).offscreen = true;
     });
     await expect(call(1, "attach", ATTRIBUTES)).rejects.toThrow("offscreen");
-    await expect(
-      call(1, "attach", { ...ATTRIBUTES, webpreferences: "javascript=no" }),
-    ).rejects.toThrow("without javascript");
-    window.webContents.on("will-attach-webview", (_event, preferences) => {
-      (preferences as { javascript: boolean }).javascript = false;
+  });
+
+  it("opens an element's page without scripts when it asks", async () => {
+    const { call, sent } = setUpPage();
+    await call(1, "attach", {
+      ...ATTRIBUTES,
+      webpreferences: "javascript=no",
     });
-    await expect(call(1, "attach", ATTRIBUTES)).rejects.toThrow(
-      "without javascript",
+    await call(1, "load", 2, "https://chat.test/");
+    expect(sent).toContainEqual(
+      expect.objectContaining({
+        javascript: false,
+        type: "open_window",
+        window: 2,
+      }),
     );
   });
 

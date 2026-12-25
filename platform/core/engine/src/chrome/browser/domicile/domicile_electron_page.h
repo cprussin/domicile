@@ -74,7 +74,8 @@ class ElectronPage final : public content::WebContentsObserver,
   // a `node` page's first renderer starts as one. A `node` page has Node.js,
   // as a window that isn't sandboxed has in Electron, and its preload is a
   // file, `node->preloads`, rather than `preload`. Without `web_security` it
-  // isn't held to the same-origin policy.
+  // isn't held to the same-origin policy, and without `javascript` its own
+  // scripts don't run.
   static void Attach(content::WebContents& contents,
                      std::string preload,
                      bool context_isolation,
@@ -82,11 +83,13 @@ class ElectronPage final : public content::WebContentsObserver,
                      std::optional<ElectronNode> node,
                      ElectronPageCalls calls,
                      base::WeakPtr<ElectronSession> session,
-                     bool web_security);
+                     bool web_security,
+                     bool javascript);
 
   // `contents`'s preferences when it is an Electron window's page, as
   // Electron has them: a page from a file reads the app's other files and the
-  // network's answers, and one without `web_security` any origin's. From
+  // network's answers, one without `web_security` any origin's, and one without
+  // `javascript` runs no scripts of its own. From
   // ChromeContentBrowserClient::OverrideWebPreferences.
   static void OverrideWebPreferences(content::WebContents& contents,
                                      blink::web_pref::WebPreferences& prefs);
@@ -266,7 +269,8 @@ class ElectronPage final : public content::WebContentsObserver,
                std::optional<ElectronNode> node,
                ElectronPageCalls calls,
                base::WeakPtr<ElectronSession> session,
-               bool web_security);
+               bool web_security,
+               bool javascript);
 
   // The frame an edit from the app goes to: the one with focus, or, while
   // focus is outside the page (in the shell's menu the edit was chosen from),
@@ -325,6 +329,7 @@ class ElectronPage final : public content::WebContentsObserver,
   const ElectronPageCalls calls_;
   const base::WeakPtr<ElectronSession> session_;
   const bool web_security_;
+  const bool javascript_;
   // The document that last committed, or is about to: its preload, IPC and
   // the app's scripts.
   mojo::AssociatedRemote<mojom::ElectronFrame> frame_;

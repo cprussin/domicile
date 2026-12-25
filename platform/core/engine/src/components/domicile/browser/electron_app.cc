@@ -636,6 +636,7 @@ ElectronWindowPage ElectronApp::PageFor(const ElectronOpenWindow& open) {
       .hidden = open.hidden,
       .user_agent = open.user_agent,
       .web_security = open.web_security,
+      .javascript = open.javascript,
   };
 }
 

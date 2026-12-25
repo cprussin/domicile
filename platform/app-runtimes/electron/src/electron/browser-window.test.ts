@@ -1366,6 +1366,18 @@ describe(createBrowserWindow, () => {
     expect(sent[1]).not.toHaveProperty("web_security");
   });
 
+  it("keeps a window's page from running scripts only when javascript is false", () => {
+    const { BrowserWindow, sent } = setUp();
+
+    void new BrowserWindow({ webPreferences: { javascript: false } }).loadURL(
+      "https://mail.test/",
+    );
+    void new BrowserWindow().loadURL("https://mail.test/");
+
+    expect(sent[0]).toMatchObject({ javascript: false, type: "open_window" });
+    expect(sent[1]).not.toHaveProperty("javascript");
+  });
+
   it("opens a window with nodeIntegration with Node.js in its page", () => {
     const { BrowserWindow, sent } = setUp();
 
@@ -1998,6 +2010,12 @@ describe("a page's new windows", () => {
       });
     },
   );
+
+  it("keeps scripts out of a window whose opener runs none", () => {
+    expect(answerTo("https://mail.test/", { javascript: false })).toMatchObject(
+      { javascript: false },
+    );
+  });
 
   it("holds the window to its opener's sandbox, one by default too, as Electron does", () => {
     const { BrowserWindow, say } = setUp();

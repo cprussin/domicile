@@ -281,7 +281,8 @@ ElectronPage::ElectronPage(content::WebContents* contents,
                            std::optional<ElectronNode> node,
                            ElectronPageCalls calls,
                            base::WeakPtr<ElectronSession> session,
-                           bool web_security)
+                           bool web_security,
+                           bool javascript)
     : content::WebContentsObserver(contents),
       content::WebContentsUserData<ElectronPage>(*contents),
       preload_(std::move(preload)),
@@ -290,7 +291,8 @@ ElectronPage::ElectronPage(content::WebContents* contents,
       node_(std::move(node)),
       calls_(std::move(calls)),
       session_(std::move(session)),
-      web_security_(web_security) {
+      web_security_(web_security),
+      javascript_(javascript) {
   // The protocol keeps a Node page's preloads in node_->preloads.
   CHECK(!node_.has_value() || preload_.empty());
   download_manager_observation_.Observe(
@@ -307,11 +309,12 @@ void ElectronPage::Attach(content::WebContents& contents,
                           std::optional<ElectronNode> node,
                           ElectronPageCalls calls,
                           base::WeakPtr<ElectronSession> session,
-                          bool web_security) {
+                          bool web_security,
+                          bool javascript) {
   CHECK(!FromWebContents(&contents));
   CreateForWebContents(&contents, std::move(preload), context_isolation,
                        std::move(arguments), std::move(node), std::move(calls),
-                       std::move(session), web_security);
+                       std::move(session), web_security, javascript);
   // They were worked out before it was an Electron window's.
   contents.OnWebPreferencesChanged();
 }
@@ -325,6 +328,9 @@ void ElectronPage::OverrideWebPreferences(
     prefs.allow_file_access_from_file_urls = true;
     prefs.allow_universal_access_from_file_urls = true;
     prefs.web_security_enabled = page->web_security_;
+    if (!page->javascript_) {
+      prefs.javascript_enabled = false;
+    }
   }
 }
 

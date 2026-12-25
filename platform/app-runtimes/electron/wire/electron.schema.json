@@ -2711,6 +2711,11 @@
               "$ref": "#/$defs/History",
               "description": "navigationHistory.restore: the page opens with this history at entry `index`, whose address `url` is, instead of loading `url`."
             },
+            "javascript": {
+              "default": true,
+              "description": "webPreferences.javascript: whether the page's own scripts run.",
+              "type": "boolean"
+            },
             "load": {
               "$ref": "#/$defs/LoadOptions",
               "description": "What the first load carries besides `url`. Left out for nothing, and with `history`."
@@ -2787,6 +2792,11 @@
             "hidden": {
               "default": false,
               "description": "Whether the window opens hidden, as `show: false`. Never a view.",
+              "type": "boolean"
+            },
+            "javascript": {
+              "default": true,
+              "description": "webPreferences.javascript: whether the page's own scripts run.",
               "type": "boolean"
             },
             "node": {

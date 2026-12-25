@@ -74,6 +74,8 @@ export type WebPreferences = {
   readonly additionalArguments?: readonly string[] | undefined;
   /** False for a page that isn't held to the same-origin policy. */
   readonly webSecurity?: boolean | undefined;
+  /** False for a page whose own scripts don't run. */
+  readonly javascript?: boolean | undefined;
   /** Whether the webContents hears preferred-size-changed. */
   readonly enablePreferredSizeMode?: boolean | undefined;
   /** Drawn to the app's `paint` listeners instead of the desk. */
@@ -241,6 +243,7 @@ const inheritedPreferences = (opener: WebPreferences): WebPreferences => ({
   partition: opener.partition,
   session: opener.session,
   ...(opener.contextIsolation === true && { contextIsolation: true }),
+  ...(opener.javascript === false && { javascript: false }),
   ...(opener.nodeIntegration === false && { nodeIntegration: false }),
   ...(opener.sandbox === true && { sandbox: true }),
   ...(opener.webviewTag === false && { webviewTag: false }),
@@ -1578,6 +1581,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           ? { context_isolation: false }
           : {}),
         ...(this.#webSecurity ? {} : { web_security: false }),
+        ...(this.runsWith.javascript === false ? { javascript: false } : {}),
         ...(session === "" ? {} : { session }),
         ...(this.#view ? { view: true } : {}),
         ...this.webContents.pageEvents.openKeys(),

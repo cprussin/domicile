@@ -387,6 +387,8 @@ struct ElectronWindowPage {
   std::string user_agent;
   // Without it, its pages read other origins' answers.
   bool web_security = true;
+  // Whether its pages' own scripts run.
+  bool javascript = true;
 };
 
 // What an Electron app's windows are on the desk: app windows, named by the
