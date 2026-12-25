@@ -128,8 +128,13 @@ impl Trashes {
     /// Deletes an item forever, in the trash or not. Refuses one that holds
     /// a mounted drive or this user's trash.
     pub fn delete(&self, path: &Path) -> std::result::Result<(), FilesError> {
-        let item = self.free_to_go(path)?;
-        remove(&item)?;
+        self.delete_at(path, path)
+    }
+
+    /// As [`Trashes::delete`], of what `path` led to before: `item`, reached
+    /// through no link.
+    pub fn delete_at(&self, item: &Path, path: &Path) -> std::result::Result<(), FilesError> {
+        remove(&self.free_to_go(item)?)?;
         match self.holding(path) {
             Some((trash, name)) => match fs::remove_file(trash.info_file(name)) {
                 Err(why) if why.kind() == ErrorKind::NotFound => Ok(()),

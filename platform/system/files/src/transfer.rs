@@ -58,21 +58,24 @@ pub fn transfer(
         };
         match job.start(&mut done) {
             Ok(Started::There(to)) => done.moved.push(job.went(to)),
-            Ok(Started::ToCopy) => to_copy.push((job, measure(path))),
+            Ok(Started::ToCopy(item)) => {
+                let bytes = measure(&item);
+                to_copy.push((job, item, bytes));
+            }
             Err(why) => done.failed.push(why.about(path.clone())),
         }
     }
 
-    let total = to_copy.iter().map(|(_, bytes)| bytes).sum();
+    let total = to_copy.iter().map(|(_, _, bytes)| bytes).sum();
     let mut before = 0;
     if !to_copy.is_empty() {
         sweep(into);
     }
     let mut goes_on = to_copy.is_empty() || going(0, total);
-    for (job, bytes) in to_copy {
+    for (job, item, bytes) in to_copy {
         let copied = if goes_on {
             let mut copied = before;
-            job.copy(&mut done, &mut |more| {
+            job.copy(&item, &mut done, &mut |more| {
                 copied += more;
                 goes_on = going(copied, total);
                 goes_on
@@ -101,8 +104,8 @@ struct Job<'a> {
 
 enum Started {
     There(PathBuf),
-    /// It takes a copy to get there.
-    ToCopy,
+    /// It takes a copy to get there, of the item here, reached through no link.
+    ToCopy(PathBuf),
 }
 
 impl Job<'_> {
@@ -127,27 +130,29 @@ impl Job<'_> {
             return Err(FilesError::IntoItself);
         }
         match self.manner {
-            Manner::Copy => Ok(Started::ToCopy),
+            Manner::Copy => Ok(Started::ToCopy(item)),
             Manner::Move if item == to => Ok(Started::There(self.path.to_path_buf())),
             Manner::Move => match self.settle(&item, self.clash, done) {
                 Err(FilesError::Io(why)) if why.kind() == ErrorKind::CrossesDevices => {
-                    Ok(Started::ToCopy)
+                    Ok(Started::ToCopy(item))
                 }
                 settled => settled.map(Started::There),
             },
         }
     }
 
-    /// Copies the item, and for a move deletes the original. Gives back where
-    /// it is, or nothing when `done` says what in it kept it from moving.
+    /// Copies `item`, and for a move deletes it: by the time it is copied, the
+    /// path given can lead to another. Gives back where it is, or nothing when
+    /// `done` says what in it kept it from moving.
     fn copy(
         &self,
+        item: &Path,
         done: &mut Transferred,
         going: &mut Going<'_>,
     ) -> Result<Option<PathBuf>, FilesError> {
         let to = self.into.join(self.name());
         // Beside the original, it would replace what it is a copy of.
-        let beside = without_links(self.path)? == without_links(&to)?;
+        let beside = item == without_links(&to)?;
         let clash = if beside { &Clash::KeepBoth } else { self.clash };
         if *clash == Clash::Refuse && fs::symlink_metadata(&to).is_ok() {
             return Err(std::io::Error::from(ErrorKind::AlreadyExists).into());
@@ -155,12 +160,12 @@ impl Job<'_> {
 
         // Hidden until it is whole.
         let partial = Partial::made_in(self.into)?;
-        let mut copied = copy(self.path, &partial.path, going)?;
+        let mut copied = copy(item, &partial.path, going)?;
         let moves = self.manner == Manner::Move;
         if moves && copied.left_out.is_empty() {
             // This can take minutes too.
             self.sync()?;
-            copied.left_out = copied.missed(self.path)?;
+            copied.left_out = copied.missed(item)?;
         }
         let whole = copied.left_out.is_empty();
         let left_out = copied.left_out.into_iter();
@@ -173,7 +178,7 @@ impl Job<'_> {
         if moves {
             // A drive pulled out next still has it, by its name.
             self.sync()?;
-            self.trashes.delete(self.path)?;
+            self.trashes.delete_at(item, self.path)?;
         }
         Ok(Some(to))
     }
@@ -244,7 +249,9 @@ pub fn keep_both(item: &Path, into: &Path, name: &str) -> Result<PathBuf, FilesE
 mod tests {
     use std::fs::{create_dir, read_dir, read_to_string, write};
     use std::ops::Deref;
+    use std::os::unix::fs::symlink;
     use std::os::unix::net::UnixListener;
+    use std::time::SystemTime;
 
     use super::*;
     use crate::test_folder::Folder;
@@ -513,6 +520,39 @@ mod tests {
             assert!(desk.at(changed).exists());
             assert_eq!(read_dir(drive.path()).expect("the drive").count(), 0);
         }
+    }
+
+    /// Such as a link to the newest of a day's folders.
+    #[test]
+    fn a_move_deletes_what_it_copied_wherever_its_path_leads_by_then() {
+        let desk = desk();
+        let drive = tempfile::tempdir_in("/dev/shm").expect("another drive");
+        let link = |to: &str| {
+            fs::remove_file(desk.at("link")).ok();
+            symlink(desk.at(to), desk.at("link")).expect("a link");
+        };
+        link("a");
+        let date = |name: &str| File::open(desk.at(name)).expect("a file");
+        let then = SystemTime::UNIX_EPOCH;
+        for name in ["a/x", "b/x"] {
+            date(name).set_modified(then).expect("a date");
+        }
+        let done = transfer(
+            Manner::Move,
+            &[desk.at("link/x")],
+            drive.path(),
+            &Clash::Refuse,
+            &desk.trashes,
+            &mut |done, _| {
+                if done > 0 {
+                    link("b");
+                }
+                true
+            },
+        );
+        assert_eq!(done.failed, vec![]);
+        assert_eq!(desk.says("b/x").as_deref(), Some("b/x"));
+        assert_eq!(desk.says("a/x"), None);
     }
 
     /// `/dev/shm` is a drive of its own.
