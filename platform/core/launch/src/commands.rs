@@ -996,7 +996,7 @@ pub const COMMANDS: &[Command] = &[
                 ),
             ],
         }],
-        examples: &["claude mcp add domicile -- domicile mcp"],
+        examples: &["claude mcp add --scope user domicile -- domicile mcp"],
         see_also: &["agent", "list-agents"],
     },
     Command {

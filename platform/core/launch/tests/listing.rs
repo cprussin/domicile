@@ -8,9 +8,10 @@ use domicile_launch::listing::{
 };
 use domicile_launch::paint::Paint;
 use domicile_protocol::{
-    AdaptiveSync, Capturing, CapturingKind, DesktopStatus, Devices, DisplayHdr, DisplayInfo,
-    DisplayTransform, InputConnection, InputKind, ListedDisplay, ListedInput, ListedWindow,
-    LogLevel, LogLevels, ShellBinding, ShellCommandHelp, Subsystem, Theme, WindowKind,
+    AdaptiveSync, AgentReach, AgentSession, Capturing, CapturingKind, DesktopStatus, Devices,
+    DisplayHdr, DisplayInfo, DisplayTransform, InputConnection, InputKind, ListedDisplay,
+    ListedInput, ListedWindow, LogLevel, LogLevels, ShellBinding, ShellCommandHelp, Subsystem,
+    Theme, WindowKind,
 };
 
 #[test]
@@ -167,13 +168,24 @@ fn the_status_prints_one_line_per_question() {
         keymap: Some("dvorak".to_string()),
         screens_off: false,
         held_awake_by: vec!["Firefox".to_string(), "mpv".to_string()],
-        capturing: vec![Capturing {
-            id: 2,
-            app_id: "org.example.Remote".to_string(),
-            kind: CapturingKind::InputCapture {
-                devices: Devices::default(),
+        capturing: vec![
+            Capturing {
+                id: 2,
+                app_id: "org.example.Remote".to_string(),
+                kind: CapturingKind::InputCapture {
+                    devices: Devices::default(),
+                },
             },
-        }],
+            Capturing {
+                id: 3,
+                app_id: String::new(),
+                kind: CapturingKind::Agent(AgentSession {
+                    agent: "Claude Code".to_string(),
+                    reach: AgentReach::Desk,
+                    actions: Vec::new(),
+                }),
+            },
+        ],
     };
     assert_eq!(
         status_table(Paint::PLAIN, Path::new("/desk/shell.js"), &status),
@@ -184,7 +196,7 @@ keymap      dvorak
 locked      no
 screens     lit
 held awake  Firefox, mpv
-capturing   org.example.Remote (input_capture)
+capturing   org.example.Remote (input_capture), Claude Code (agent)
 "
     );
     assert_eq!(

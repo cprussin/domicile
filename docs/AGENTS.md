@@ -49,7 +49,8 @@ The user guide's [Agents](use/AGENTS.md) page is the short version of this.
    need a restart. Filling in a login in an app that waits for it turns it on
    too, until the desktop next starts.
 
-Agents are refused while the desktop is locked. While any agent is in, the
+Agents are refused while the desktop is locked: every tool but
+`stop_using_desktop` answers that it is. While any agent is in, the
 desktop does not blank or lock on its own ([IDLE.md](IDLE.md#agents)).
 
 Each agent session has its own seat: a pointer and a keyboard that never move

@@ -246,6 +246,7 @@ fn an_address_opened_for_an_agent_puts_its_seats_keyboard_in_the_window() {
     let answered = reply_to(
         "{\"type\":\"open_url\",\"url\":\"https://example.com/\",\"agent\":3}",
         &Desktop {
+            status: &|| status(false),
             open: &|_, _, agent| {
                 opened.set(agent);
                 Ok(Some("7".to_string()))
@@ -268,6 +269,23 @@ fn an_address_opened_for_an_agent_puts_its_seats_keyboard_in_the_window() {
             }],
             Some(3)
         ))
+    );
+}
+
+#[test]
+fn an_agent_opens_no_address_while_the_desktop_is_locked() {
+    // `nothing_dialed` panics if the engine is told to open it.
+    assert_eq!(
+        reply_to(
+            "{\"type\":\"open_url\",\"url\":\"https://example.com/\",\"agent\":3}",
+            &Desktop {
+                status: &|| status(true),
+                ..nothing_dialed()
+            },
+        ),
+        Response::Refused {
+            why: "the desktop is locked".to_string()
+        }
     );
 }
 
@@ -304,6 +322,7 @@ fn an_agent_whose_engine_names_no_window_is_told_it_opened_unheld() {
     let Response::Refused { why } = reply_to(
         "{\"type\":\"open_url\",\"url\":\"https://example.com/\",\"agent\":3}",
         &Desktop {
+            status: &|| status(false),
             open: &|_, _, _| Ok(None),
             ..nothing_dialed()
         },
@@ -322,6 +341,7 @@ fn an_agent_whose_seat_cannot_take_the_window_is_told_it_opened_and_why() {
     let Response::Refused { why } = reply_to(
         "{\"type\":\"open_url\",\"url\":\"https://example.com/\",\"agent\":3}",
         &Desktop {
+            status: &|| status(false),
             open: &|_, _, _| Ok(Some("7".to_string())),
             emulate: &|_, _| Err("no agent is in as session 3".to_string()),
             ..nothing_dialed()
@@ -2996,6 +3016,26 @@ fn focusing_a_browser_window_asks_the_engine() {
         ),
         Response::Refused {
             why: "the desktop is locked".to_string()
+        }
+    );
+}
+
+/// A shell gives the user's keyboard to no window an agent holds, and says
+/// nothing.
+#[test]
+fn focusing_a_window_an_agent_uses_says_why_not() {
+    assert_eq!(
+        reply_to(
+            r#"{"type":"act_on_window","id":"n2","act":"focus"}"#,
+            &Desktop {
+                windows: &|| Ok(two_keyboards()),
+                ..nothing_dialed()
+            },
+        ),
+        Response::Refused {
+            why: "agent-3 is using window n2: take it over on the window, or stop the agent \
+                  with domicile stop-agent 3"
+                .to_string()
         }
     );
 }

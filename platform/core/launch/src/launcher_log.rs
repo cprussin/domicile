@@ -28,9 +28,18 @@ pub fn set(levels: &LogLevels) {
 /// Writes `said` at `level` to stderr, if it shows.
 pub fn say(level: LogLevel, said: &str) {
     let threshold = LEVELS[usize::from(THRESHOLD.load(Ordering::Relaxed))];
-    if !shown(level, threshold) {
-        return;
+    if shown(level, threshold) {
+        write(level, said);
     }
+}
+
+/// Writes `said` as a warning at any levels, for what must never happen
+/// unseen, such as agents let in without asking.
+pub fn notice(said: &str) {
+    write(LogLevel::Warn, said);
+}
+
+fn write(level: LogLevel, said: &str) {
     static JOURNAL: OnceLock<bool> = OnceLock::new();
     let journal = *JOURNAL.get_or_init(stderr_is_the_journal);
     // Nowhere is left to say a failed write.

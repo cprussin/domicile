@@ -9,7 +9,9 @@ use std::thread;
 use std::time::Duration;
 
 use domicile_atspi::MOST;
-use domicile_mcp::{serve, serve_following, Desktops, Grant, NotLetIn, Ran, LET_GO_AFTER};
+use domicile_mcp::{
+    serve, serve_following, versioned, Desktops, Grant, NotLetIn, Ran, LET_GO_AFTER,
+};
 use domicile_protocol::{AgentReach, AgentWindow, WindowKind};
 use serde_json::{json, Value};
 
@@ -142,6 +144,19 @@ fn initialize_names_the_server_and_offers_tools() {
             && instructions.contains("send_shell [\"workspace\", \"<name>\"]")
             && instructions.contains("pass show_to_user"),
         "{instructions}"
+    );
+}
+
+#[test]
+fn initialize_names_the_running_build() {
+    versioned("stable 229ac5589416".to_string());
+    let replies = served(
+        &[json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}})],
+        never_run,
+    );
+    assert_eq!(
+        replies[0]["result"]["serverInfo"]["version"],
+        "stable 229ac5589416"
     );
 }
 
@@ -476,7 +491,7 @@ fn a_page_shown_to_the_user_is_the_only_window_that_opens_beside_theirs() {
             "open",
             json!({"target": "https://example.com/", "show_to_user": true}),
         )],
-        opening(&mut ran, 1),
+        opening(&mut ran, 1, "https:"),
     );
     assert_eq!(ran.first().map(String::as_str), Some(WITH_USER));
     assert_eq!(ran.last().map(String::as_str), Some(OWN));
@@ -641,10 +656,11 @@ fn open_takes_an_app_flag_and_a_profile_for_the_agents_seat() {
 /// Stands in for `domicile` as `open` opens browser window `w2` for the
 /// agent's seat: listed once asked for after the open, at first with no
 /// title. Its page loads on the second ask, and has a size on the `sized`th.
-/// Records every run in `ran`.
+/// Its address's scheme is `protocol`. Records every run in `ran`.
 fn opening<'a>(
     ran: &'a mut Vec<String>,
     sized: usize,
+    protocol: &'a str,
 ) -> impl FnMut(&[String]) -> io::Result<Ran> + 'a {
     let (mut opened, mut listed, mut loading, mut measured) = (false, 0, 0, 0);
     move |args| {
@@ -670,6 +686,10 @@ fn opening<'a>(
                 loading += 1;
                 printed(&format!("{}\n", json!({"loading": loading < 2})))
             }
+            "agent-pipe" if args[3] == "Runtime.evaluate" => printed(&format!(
+                "{}\n",
+                json!({"result": {"type": "string", "value": protocol}})
+            )),
             "agent-pipe" => {
                 measured += 1;
                 let width = if measured < sized { 0 } else { 800 };
@@ -689,7 +709,7 @@ fn opening_an_address_answers_once_its_window_loads_with_its_id_and_title() {
     let mut ran = Vec::new();
     let replies = served(
         &[call("open", json!({"target": "https://example.com/"}))],
-        opening(&mut ran, 2),
+        opening(&mut ran, 2, "https:"),
     );
     assert_eq!(replies[0]["result"]["isError"], false, "{replies:?}");
     assert_eq!(
@@ -707,6 +727,7 @@ fn opening_an_address_answers_once_its_window_loads_with_its_id_and_title() {
             "list-windows --json",
             "agent-pipe --window w2 Domicile.loading {}",
             "agent-pipe --window w2 Domicile.loading {}",
+            "agent-pipe --window w2 Runtime.evaluate {\"expression\":\"location.protocol\",\"returnByValue\":true}",
             "agent-pipe --window w2 Page.getLayoutMetrics {}",
             "agent-pipe --window w2 Page.getLayoutMetrics {}",
             "list-windows --json",
@@ -715,11 +736,25 @@ fn opening_an_address_answers_once_its_window_loads_with_its_id_and_title() {
 }
 
 #[test]
+fn opening_an_address_that_does_not_load_says_so() {
+    let mut ran = Vec::new();
+    let replies = served(
+        &[call("open", json!({"target": "https://example.com/"}))],
+        opening(&mut ran, 2, "chrome-error:"),
+    );
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        "Opened browser window w2, \"Example Domain\". It did not load: the window shows an \
+         error page."
+    );
+}
+
+#[test]
 fn opening_an_address_says_when_the_shell_gives_its_window_no_size() {
     let mut ran = Vec::new();
     let replies = served(
         &[call("open", json!({"target": "https://example.com/"}))],
-        opening(&mut ran, usize::MAX),
+        opening(&mut ran, usize::MAX, "https:"),
     );
     assert_eq!(
         replies[0]["result"]["content"][0]["text"],
@@ -1330,6 +1365,7 @@ fn a_batch_reads_nothing_again_once_the_user_stops_it() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(move || stopped.get()),
+                locked: Box::new(|| Ok(false)),
                 gone: Box::new(|| false),
                 did: Box::new(|_| {}),
             })
@@ -2491,6 +2527,7 @@ fn reaching(reach: AgentReach) -> (Grant, Rc<RefCell<Vec<String>>>) {
             session: 7,
             reach: Box::new(move || reach.clone()),
             stopped: Box::new(|| false),
+            locked: Box::new(|| Ok(false)),
             gone: Box::new(|| false),
             did: Box::new(move |said| told.borrow_mut().push(said.to_string())),
         },
@@ -2598,6 +2635,51 @@ fn an_agent_the_desktop_could_not_ask_about_is_not_refused_and_asks_again() {
     assert_eq!(asked.get(), 3);
 }
 
+/// The lock screen covers what the tools would read and change.
+#[test]
+fn a_locked_desktop_runs_no_tool_and_still_lets_the_agent_go() {
+    let replies = served_letting(
+        &[
+            call("list_windows", json!({})),
+            call("status", json!({})),
+            call("theme", json!({"change": "light"})),
+            call("open", json!({"target": "https://example.com"})),
+            call(
+                "batch",
+                json!({"steps": [{"tool": "list_windows"}, {"tool": "theme"}]}),
+            ),
+            call("stop_using_desktop", json!({})),
+        ],
+        never_run,
+        |_| {
+            Ok(Grant {
+                locked: Box::new(|| Ok(true)),
+                ..reaching(AgentReach::Desk).0
+            })
+        },
+    );
+    let said: Vec<(&Value, &str)> = replies
+        .iter()
+        .map(|reply| {
+            let result = &reply["result"];
+            let text = result["content"][0]["text"].as_str().expect("text");
+            (&result["isError"], text)
+        })
+        .collect();
+    let locked = (&json!(true), "the desktop is locked");
+    assert_eq!(said[..4], [locked; 4]);
+    assert_eq!(
+        said[4..],
+        [
+            (
+                &json!(true),
+                "1. the desktop is locked\nStep 2 did not run."
+            ),
+            (&json!(false), "An agent no longer uses this desktop."),
+        ]
+    );
+}
+
 #[test]
 fn an_agent_the_user_stopped_is_refused() {
     let replies = served_letting(&[call("status", json!({}))], never_run, |_| {
@@ -2605,6 +2687,7 @@ fn an_agent_the_user_stopped_is_refused() {
             session: 7,
             reach: Box::new(|| AgentReach::Desk),
             stopped: Box::new(|| true),
+            locked: Box::new(|| Ok(false)),
             gone: Box::new(|| false),
             did: Box::new(|_| ()),
         })
@@ -2637,6 +2720,7 @@ fn an_agent_whose_grant_went_without_a_stop_asks_again() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(|| false),
+                locked: Box::new(|| Ok(false)),
                 gone: Box::new(move || gone.get()),
                 did: Box::new(|_| {}),
             })
@@ -2668,6 +2752,7 @@ fn asking_again_after_the_desktop_restarted_forgets_what_was_read_before() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(|| false),
+                locked: Box::new(|| Ok(false)),
                 gone: Box::new(move || gone.get()),
                 did: Box::new(|_| {}),
             })
@@ -2732,6 +2817,7 @@ fn a_stopped_agent_asks_again_only_through_ask_to_use_desktop() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(move || stopped),
+                locked: Box::new(|| Ok(false)),
                 gone: Box::new(|| false),
                 did: Box::new(|_| ()),
             })
@@ -2822,6 +2908,7 @@ fn stop_using_desktop_lets_go_of_the_grant_and_the_next_call_asks_again() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(|| false),
+                locked: Box::new(|| Ok(false)),
                 gone: Box::new(|| false),
                 did: Box::new(move |_| {
                     let _ = &ends;
@@ -2872,6 +2959,7 @@ fn an_agent_that_calls_nothing_for_a_while_lets_go_and_its_next_call_asks_again(
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(|| false),
+                locked: Box::new(|| Ok(false)),
                 gone: Box::new(|| false),
                 did: Box::new(move |_| {
                     let _ = &ends;
@@ -2917,6 +3005,7 @@ fn an_agent_the_user_stopped_is_still_told_so_after_a_while() {
                 session: 7,
                 reach: Box::new(|| AgentReach::Desk),
                 stopped: Box::new(move || stopped.get()),
+                locked: Box::new(|| Ok(false)),
                 gone: Box::new(|| false),
                 did: Box::new(|_| {}),
             })
@@ -3167,6 +3256,7 @@ fn a_change_the_user_makes_applies_from_the_next_call() {
         session: 7,
         reach: Box::new(move || changing.borrow().clone()),
         stopped: Box::new(|| false),
+        locked: Box::new(|| Ok(false)),
         gone: Box::new(|| false),
         did: Box::new(|_| ()),
     });

@@ -8,6 +8,9 @@ user-facing side: where lines go and how to turn them up.
 - **Quiet by default.** A desktop at its starting levels says errors and
   nothing else. Anything below an error is opt-in through
   `domicile set-log-level`.
+- **A notice shows at any levels**, as a warning. It is for what must never
+  happen unseen, such as agents let in without asking: `launcher_log::notice`,
+  or a target in `NOTICES` in the compositor's `log_levels.rs`.
 - **Every line has a level and a subsystem.** Write through the part's
   leveled logger (below), never to stderr or the console directly.
 - **Pick the level by what it says**, as the table under

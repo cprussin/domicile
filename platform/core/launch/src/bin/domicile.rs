@@ -201,6 +201,27 @@ const FETCH_WITHIN: &str = "30";
 /// panic backtrace.
 const WORTH_REPEATING: usize = 20;
 
+/// Prints a command's answer to stdout. A reader that has seen enough, such as
+/// `head`, ends the command quietly. The standard macros panic instead.
+fn print_or_end(said: std::fmt::Arguments) {
+    match std::io::stdout().write_fmt(said) {
+        Ok(()) => {}
+        Err(why) if why.kind() == std::io::ErrorKind::BrokenPipe => std::process::exit(0),
+        Err(why) => panic!("cannot print to stdout: {why}"),
+    }
+}
+
+/// [`print_or_end`], for every command here. What the running desktop prints
+/// is `std::println!`: exiting there would leave its parts behind.
+macro_rules! print {
+    ($($said:tt)*) => { print_or_end(format_args!($($said)*)) };
+}
+
+/// [`print!`], with a newline.
+macro_rules! println {
+    ($($said:tt)*) => { print_or_end(format_args!("{}\n", format_args!($($said)*))) };
+}
+
 fn main() -> ExitCode {
     // The MCP server's own lines follow the desktop's log levels.
     domicile_mcp::say_through(domicile_log::desk::say);
@@ -581,6 +602,20 @@ fn recorded_with(
     match status.success() {
         true => Ok(()),
         false => Err(format!("perfetto did not record: {status}")),
+    }
+}
+
+/// The build `binary` is of, such as `domicile stable 229ac5589416`: the first
+/// line of the version file beside it, or `None` for one cargo built.
+fn build(binary: &Path) -> Option<String> {
+    let said = std::fs::read_to_string(version_file(binary)).ok()?;
+    said.lines().next().map(str::to_string)
+}
+
+/// Tells the MCP server which build it serves from, for `initialize`.
+fn name_the_build(binary: &Path) {
+    if let Some(build) = build(binary) {
+        mcp::versioned(build.trim_start_matches("domicile ").to_string());
     }
 }
 
@@ -1420,9 +1455,10 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
         }
         // Only `domicile monitor` asks for this, and holds the connection.
         Response::VirtualMonitor { .. }
-        // Only `domicile agent` and `domicile debug-pipe` ask for this, and
+        // Only `domicile agent` and `domicile debug-pipe` ask for these, and
         // hold the connection.
         | Response::Agent { .. }
+        | Response::NotAsked { .. }
         // `subscribed` asks for these.
         | Response::Heard { .. }
         // Only `link_taken` asks for this.
@@ -1469,22 +1505,22 @@ fn asked(request: &Request) -> Result<ExitCode, String> {
     }
 }
 
-/// Asks the running desktop for `listing` and prints it as a table, or with
-/// `json` as the JSON array it answered with.
-/// Serves the Model Context Protocol on stdio, each tool running this
-/// binary.
+/// Whether the desktop at `socket` is locked.
+fn locked(socket: &Path) -> Result<bool, String> {
+    match ask(socket, &Request::Status, Some(ANSWER_WITHIN)).map_err(|why| why.to_string())? {
+        Response::Status { status, .. } => Ok(status.locked),
+        other => Err(format!("the desktop answered status with {other:?}")),
+    }
+}
+
 /// The process and title of native window `id`, as `list-windows` lists it,
 /// while the desktop is unlocked.
 fn native_window(id: Option<&str>, agent: Option<u32>) -> Result<(u32, String), String> {
     let socket = this_desktop().map_err(|why| why.to_string())?;
     let asked =
         |request| ask(&socket, &request, Some(ANSWER_WITHIN)).map_err(|why| why.to_string());
-    match asked(Request::Status)? {
-        Response::Status { status, .. } if status.locked => {
-            return Err("the desktop is locked".to_string())
-        }
-        Response::Status { .. } => {}
-        other => return Err(format!("the desktop answered status with {other:?}")),
+    if locked(&socket)? {
+        return Err("the desktop is locked".to_string());
     }
     let Response::Windows { windows } = asked(Request::Windows)? else {
         return Err("the desktop did not answer with its windows".to_string());
@@ -1511,8 +1547,11 @@ fn native_window(id: Option<&str>, agent: Option<u32>) -> Result<(u32, String), 
     }
 }
 
+/// Serves the Model Context Protocol on stdio, each tool running this
+/// binary.
 fn agents_served() -> Result<ExitCode, String> {
     let binary = myself()?;
+    name_the_build(&binary);
     let following = Following {
         socket: Arc::new(Mutex::new(advertised_in_env().map(PathBuf::from))),
         runtime_dir: std::env::var("XDG_RUNTIME_DIR").ok(),
@@ -1685,6 +1724,7 @@ fn agents_served_at(listener: std::net::TcpListener, base: String) -> Result<Exi
     // An agent's connection through the relay is about ten files.
     open_files::raise().map_err(|why| format!("mcp: could not open more files: {why}"))?;
     let binary = myself()?;
+    name_the_build(&binary);
     let web = mcp::Web {
         listener,
         base,
@@ -1908,10 +1948,15 @@ fn let_in(
             ended.store(true, Ordering::SeqCst);
         }
     });
+    let socket = socket.map(Path::to_path_buf);
     Ok(mcp::Grant {
         session,
         reach: Box::new(move || reach.lock().unwrap().clone()),
         stopped: Box::new(move || stopped.load(Ordering::SeqCst)),
+        locked: Box::new(move || match &socket {
+            Some(socket) => locked(socket),
+            None => locked(&this_desktop().map_err(|why| why.to_string())?),
+        }),
         gone: Box::new(move || gone.load(Ordering::SeqCst)),
         did: Box::new(move |said| {
             // Gone once it ended, which the next call finds.
@@ -1920,6 +1965,8 @@ fn let_in(
     })
 }
 
+/// Asks the running desktop for `listing` and prints it as a table, or with
+/// `json` as the JSON array it answered with.
 fn listed(listing: Listing, json: bool) -> Result<ExitCode, String> {
     let socket = this_desktop().map_err(|why| why.to_string())?;
     let answer =
@@ -2159,6 +2206,7 @@ fn admitted(name: String, sign_in: Option<String>) -> Result<ExitCode, String> {
             eprint!("{}", error(err(), &why));
             return Ok(ExitCode::from(STOPPED));
         }
+        Response::NotAsked { why } => return Err(why),
         answer => return Err(format!("the desktop answered {answer:?} to an agent")),
     }
     told.get_ref()
@@ -2378,8 +2426,8 @@ fn desktop(
         software_compositing::vmwgfx_has_3d,
     )
     .map_err(|why| why.to_string())?;
-    let version = std::fs::read_to_string(version_file(&binary)).ok();
-    let version = version.as_deref().and_then(|said| said.lines().next());
+    let version = build(&binary);
+    let version = version.as_deref();
 
     // On a terminal, print the choices before starting anything, so later
     // failures can be read against them. A login session's journal stays
@@ -2389,13 +2437,13 @@ fn desktop(
         let paint = out();
         let home = env("HOME").map(PathBuf::from);
         let at_home = |said: &str| at_home(said, home.as_deref());
-        println!("{}", heading(paint, version));
+        std::println!("{}", heading(paint, version));
         // What was asked for, so a wrong shell is visible.
-        println!("{}", row(paint, "shell", &at_home(&wanted.shown())));
+        std::println!("{}", row(paint, "shell", &at_home(&wanted.shown())));
         // A wrong config is a common cause of a wrong monitor layout.
-        println!("{}", row(paint, "config", &at_home(&config.to_string())));
+        std::println!("{}", row(paint, "config", &at_home(&config.to_string())));
         // The profile decides which sign-ins the desktop has.
-        println!(
+        std::println!(
             "{}",
             row(
                 paint,
@@ -2403,19 +2451,18 @@ fn desktop(
                 &at_home(&profile.path.display().to_string())
             )
         );
-        println!("{}", row(paint, "platform", &platform.to_string()));
+        std::println!("{}", row(paint, "platform", &platform.to_string()));
         if on_the_cpu {
-            println!("{}", row(paint, "engine", "composites on the CPU"));
+            std::println!("{}", row(paint, "engine", "composites on the CPU"));
         }
         // What `DOMICILE_SOCK` is in a terminal outside the desktop.
-        println!("{}", row(paint, "socket", &control.display().to_string()));
-        println!();
+        std::println!("{}", row(paint, "socket", &control.display().to_string()));
+        std::println!();
     }
-    // Loud on every run that sets it, on the terminal or in the journal,
-    // since it lets any agent that connects use the whole computer without
-    // asking.
+    // Said at any levels, on the terminal or in the journal, since it lets any
+    // agent that connects use the whole computer without asking.
     if agents_full_control {
-        launcher_log::warn(FULL_CONTROL_WARNING);
+        launcher_log::notice(FULL_CONTROL_WARNING);
     }
 
     let setup = match setup_app(&binary, &config, shell.is_some(), &platform, ran_before) {
@@ -2826,10 +2873,10 @@ fn up(desktop: &Desktop, heard: &Arc<Mutex<Heard>>) -> Result<(), Down> {
     // Scripts wait for this line, so it prints as it is off a terminal.
     match std::io::stdout().is_terminal() {
         true => {
-            println!();
-            println!("{}", startup::running(out()));
+            std::println!();
+            std::println!("{}", startup::running(out()));
         }
-        false => println!("{}", desktop.up),
+        false => std::println!("{}", desktop.up),
     }
     open_setup(desktop);
 
@@ -3028,7 +3075,7 @@ fn ended(exit: &Exit, over: &mut Option<Result<(), String>>) -> PartAttempt {
     *over = Some(match exit.how == CLEANLY {
         // The up line's counterpart: a clean end says why on stdout.
         true => {
-            println!("domicile is down: {exit}");
+            std::println!("domicile is down: {exit}");
             Ok(())
         }
         false => Err(exit.to_string()),
@@ -3154,7 +3201,7 @@ fn start_a_compositor(
             "WAYLAND_DISPLAY={}",
             published(desktop.places)?.wayland_display
         );
-        println!("{}", done(out(), "Compositor up", Some(&display)));
+        std::println!("{}", done(out(), "Compositor up", Some(&display)));
     }
     Ok(())
 }
@@ -3273,7 +3320,7 @@ fn start_an_engine(desktop: &Desktop, running: &mut Running) -> Result<(), Down>
         desktop,
     )?;
     if std::io::stdout().is_terminal() {
-        println!("{}", done(out(), "Engine up", None));
+        std::println!("{}", done(out(), "Engine up", None));
     }
     Ok(())
 }
@@ -3817,7 +3864,7 @@ fn first_build(
     match building.recv_timeout(SPLASH_AFTER) {
         Ok(page) => page.map(|page| {
             if std::io::stdout().is_terminal() {
-                println!("{}", built_in(out(), started.elapsed()));
+                std::println!("{}", built_in(out(), started.elapsed()));
             }
             (page, None)
         }),

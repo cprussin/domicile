@@ -76,6 +76,10 @@ pub struct Accessibility {
     pub enable: Box<dyn Fn(bool) + Send + Sync>,
 }
 
+/// The target of the line for each agent let in without asking, which the
+/// compositor shows at any levels.
+pub const UNASKED: &str = "domicile::agents::unasked";
+
 /// Every agent the desk lets in: those in now, and those remembered.
 pub struct Door {
     queue: Arc<Queue>,
@@ -210,7 +214,7 @@ impl Door {
         let (reach, remember) = if remembered {
             (AgentReach::Desk, true)
         } else if full_control {
-            warn!(agent = %agent.name, "an agent was given full control without asking (--agents-full-control)");
+            warn!(target: UNASKED, agent = %agent.name, "an agent was given full control without asking (--agents-full-control)");
             (AgentReach::Desk, false)
         } else {
             let offered = offered(windows());
