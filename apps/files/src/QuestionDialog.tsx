@@ -1,20 +1,54 @@
 import { Button } from "@domicile-desktop/sdk-component-library/Button";
 import { ModalDialog } from "@domicile-desktop/sdk-component-library/ModalDialog";
 
+import { useEffect, useRef } from "react";
+
 import { css } from "../styled-system/css";
 import type { Question } from "./question";
 import { ClashAnswer, QuestionKind } from "./question";
 import { subjectOf } from "./words";
 
-/** Asks `question`. Closing it is the answer that changes nothing. */
+/** How long after an answer a press can still be meant for that question. */
+const SETTLES_AFTER_MS = 500;
+
+/**
+ * Asks `question`, and the next in its place. Closing it is the answer that
+ * changes nothing.
+ */
 export const QuestionDialog = ({ question }: { question: Question }) => {
+  const settling = useRef(false);
+  const once =
+    <Answer,>(answer: (answer: Answer) => void) =>
+    (given: Answer) => {
+      // The second press of two would answer a question the user has not read.
+      if (!settling.current) {
+        settling.current = true;
+        setTimeout(() => {
+          settling.current = false;
+        }, SETTLES_AFTER_MS);
+        answer(given);
+      }
+    };
+  useEffect(() => {
+    document.addEventListener("keydown", ignoreHeldEnter, true);
+    return () => {
+      document.removeEventListener("keydown", ignoreHeldEnter, true);
+    };
+  }, []);
   switch (question.kind) {
     case QuestionKind.Clash: {
-      return <ClashDialog {...question} />;
+      return <ClashDialog {...question} answer={once(question.answer)} />;
     }
     case QuestionKind.Delete: {
-      return <DeleteDialog {...question} />;
+      return <DeleteDialog {...question} answer={once(question.answer)} />;
     }
+  }
+};
+
+/** Keeps Enter held down from pressing a button again and again. */
+const ignoreHeldEnter = (event: KeyboardEvent) => {
+  if (event.key === "Enter" && event.repeat) {
+    event.preventDefault();
   }
 };
 
