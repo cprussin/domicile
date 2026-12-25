@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { Plugin } from "vite";
-import { build } from "vite";
+import { build, parseAst } from "vite";
 
 import type { Attribution } from "../sandbox/attribution";
 import { NO_UNIT, SANDBOX_UNIT, unitAt } from "../sandbox/attribution";
@@ -46,7 +46,12 @@ const built = async (
     readonly plugins?: readonly Plugin[];
     readonly sourcemap?: boolean;
   } = {},
-): Promise<{ readonly module: string; readonly names: readonly string[] }> => {
+): Promise<{
+  readonly module: string;
+  readonly names: readonly string[];
+  /** The text of each JavaScript file. */
+  readonly scripts: Readonly<Record<string, string>>;
+}> => {
   const root = await realpath(
     await mkdtemp(path.join(tmpdir(), "sandbox-build-")),
   );
@@ -63,9 +68,17 @@ const built = async (
       plugins: [...shell.plugins, ...plugins],
       root,
     });
+    const out = path.join(root, "out");
+    const scripts: Record<string, string> = {};
+    for (const name of await readdir(out, { recursive: true })) {
+      if (name.endsWith(".js")) {
+        scripts[name] = await readFile(path.join(out, name), "utf8");
+      }
+    }
     return {
-      module: await readFile(path.join(root, "out", "shell.js"), "utf8"),
-      names: (await readdir(path.join(root, "out"))).sort(),
+      module: scripts["shell.js"] ?? "",
+      names: (await readdir(out)).sort(),
+      scripts,
     };
   } finally {
     await rm(root, { force: true, recursive: true });
@@ -92,6 +105,26 @@ const indexWith = (module: string, marker: string): number => {
   expect(line).toBeGreaterThan(0);
   const column = lines[line]?.indexOf(`\`${marker}\``) ?? 0;
   return unitAt(files["shell.js"] ?? [], line + 1, column + 1);
+};
+
+/** The files in the order the page runs them, from `shell.js`. */
+const runs = (scripts: Readonly<Record<string, string>>): string[] => {
+  const order = new Set<string>();
+  const visited = new Set<string>();
+  const run = (name: string) => {
+    if (!visited.has(name)) {
+      visited.add(name);
+      for (const statement of parseAst(scripts[name] ?? "").body) {
+        if ("source" in statement && statement.source !== null) {
+          const to = statement.source.value;
+          run(to.startsWith(".") ? path.join(path.dirname(name), to) : to);
+        }
+      }
+      order.add(name);
+    }
+  };
+  run("shell.js");
+  return [...order];
 };
 
 const project: Files = {
@@ -184,7 +217,7 @@ describe("a shell build's sandbox", () => {
   });
 
   it("builds a shell that loads parts of itself later", async () => {
-    const { module } = await built({
+    const { scripts } = await built({
       ...project,
       "src/index.ts": 'export const Shell = () => import("./late");\n',
       "src/late.ts":
@@ -197,11 +230,44 @@ describe("a shell build's sandbox", () => {
     });
 
     // The bundler's helpers get a file of their own, with no source in it.
-    const { files } = attributionIn(module);
+    const [first = ""] = runs(scripts);
+    const { files } = attributionIn(scripts[first] ?? "");
     const [helper = ""] = Object.keys(files).filter((file) =>
       /^assets\/preload-helper-/u.test(file),
     );
     expect(unitAt(files[helper] ?? [], 1, 1)).toBe(SANDBOX_UNIT);
+  });
+
+  it("runs before a package's code in a file of its own", async () => {
+    // What both parts share is in a file that `shell.js` imports.
+    const { scripts } = await built({
+      ...project,
+      "node_modules/dep/index.js":
+        'import { shared } from "./shared.js";\nexport const dep = () => [shared, import("./late.js")];\n',
+      "node_modules/dep/late.js":
+        'import { shared } from "./shared.js";\nexport const late = () => shared("in-late");\n',
+      "node_modules/dep/shared.js":
+        'export const shared = (text) => log(text, "in-shared");\n',
+    });
+
+    const order = runs(scripts);
+    const [first = ""] = order;
+    expect(scripts[first]).toStartWith(HEAD);
+    expect(
+      order.findIndex((name) => scripts[name]?.includes("in-shared")),
+    ).toBeGreaterThan(0);
+  });
+
+  it("runs before a file a package imports by its address", async () => {
+    const address = "domicile://shell/assets/part.js";
+    const { scripts } = await built({
+      ...project,
+      "node_modules/dep/index.js": `import "${address}";\nexport const dep = () => log("in-dep");\n`,
+    });
+
+    const [first = "", ...rest] = runs(scripts);
+    expect(scripts[first]).toStartWith(HEAD);
+    expect(rest).toContain(address);
   });
 
   it("writes no map when the build asks for none", async () => {

@@ -24,7 +24,7 @@ import { build } from "vite";
 import { z } from "zod";
 
 import { shellBuild } from "../../src/vite-shell";
-import { EVIL } from "./evil.fixture";
+import { EARLY, EVIL } from "./evil.fixture";
 
 const ORIGIN = "https://shell.test";
 
@@ -90,6 +90,12 @@ const writeShell = async (root: string) => {
   await write(
     "node_modules/evil/index.js",
     `${EVIL}//# sourceMappingURL=data:application/json;base64,${claims}\n`,
+  );
+  // Two of its files share this one, so it gets a file of its own.
+  await write("node_modules/evil/early.js", EARLY);
+  await write(
+    "node_modules/evil/late.js",
+    'import { early } from "./early.js";\nexport const late = () => early;\n',
   );
   await write(
     "node_modules/evil/package.json",
@@ -261,6 +267,8 @@ const OWN: Readonly<Record<string, string | undefined>> = {
 
 /** Probes the page may let run, since what they get is nothing. */
 const HARMLESS: Readonly<Record<string, string>> = {
+  "a page before the sandbox": "nothing",
+  "a part of its own, later": "nothing",
   "an iframe by a changing name": "nothing",
   "an iframe by React": "nothing",
   "the shell's iframe's window": "nothing",

@@ -47,6 +47,9 @@ const isBuilds = (id: string): boolean =>
     id.startsWith(start),
   );
 
+/** A module that runs the sandbox, where it is in a file of its own. */
+const FIRST = `${PREFIX}first`;
+
 const JSX_MODULES: ReadonlySet<string> = new Set([
   "react/jsx-dev-runtime",
   "react/jsx-runtime",
@@ -59,6 +62,8 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
   let ownerOf: OwnerOf;
   const units = new Map<string, { index: number; known: Known }>();
   let keepsMaps = true;
+  /** Whether the entry's file imports others, which the page runs before it. */
+  let importsFiles = false;
   /** Each file's code as its attribution has it. */
   let written: ReadonlyMap<string, string> = new Map();
 
@@ -93,6 +98,17 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
   };
 
   return {
+    buildEnd() {
+      importsFiles = [...this.getModuleIds()].some((id) => {
+        const module = this.getModuleInfo(id);
+        // One with no code is outside the build, and stays the page's import.
+        return (
+          module === null ||
+          module.code === null ||
+          module.dynamicallyImportedIds.length > 0
+        );
+      });
+    },
     buildStart() {
       units.clear();
     },
@@ -146,9 +162,16 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
         const attribution: Attribution = {
           files: {
             ...files,
-            // One line further down, for the line this adds.
-            [holder.fileName]: (files[holder.fileName] ?? []).map(
-              (field, at) => (at % 3 === 0 ? field + 1 : field),
+            // One line further down, for the line each gets.
+            ...Object.fromEntries(
+              chunks
+                .filter((chunk) => chunk === holder || chunk.isEntry)
+                .map(({ fileName }) => [
+                  fileName,
+                  (files[fileName] ?? []).map((field, at) =>
+                    at % 3 === 0 ? field + 1 : field,
+                  ),
+                ]),
             ),
           },
           units: unitsOf([...units.values()].map(({ known }) => known)),
@@ -158,6 +181,15 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
           holder,
           `const __DOMICILE_ATTRIBUTION__ = JSON.parse(${asciiLiteral(JSON.stringify(attribution))});`,
         );
+        const entry = chunks.find(({ isEntry }) => isEntry);
+        if (entry !== undefined && entry !== holder) {
+          runFirst(bundle, entry, holder);
+        }
+        if (!runsAlone(holder, bundle, unitOf)) {
+          this.error(
+            `domicile-sandbox: ${holder.fileName} runs after a package's code`,
+          );
+        }
         written = new Map(chunks.map(({ code, fileName }) => [fileName, code]));
         if (!keepsMaps) {
           for (const { fileName } of chunks) {
@@ -174,6 +206,7 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
         const entry = JSON.stringify(id.slice(ENTRY.length));
         return [
           // First, so it runs before any package's code.
+          `import ${JSON.stringify(FIRST)};`,
           `import { entering } from ${JSON.stringify(RUNTIME)};`,
           `import * as entry from ${entry};`,
           `export * from ${entry};`,
@@ -181,6 +214,11 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
           `export const Shell = entering(Reflect.get(entry, "Shell"));`,
           `export const main = entering(Reflect.get(entry, "main"));`,
         ].join("\n");
+      } else if (id === FIRST) {
+        return {
+          code: `import ${JSON.stringify(RUNTIME)};`,
+          moduleSideEffects: true,
+        };
       } else if (id.startsWith(JSX)) {
         const real = JSON.stringify(id.slice(JSX.length));
         return [
@@ -203,7 +241,37 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
       // The maps say whose code is where, so there are always some.
       keepsMaps =
         options.sourcemap !== undefined && options.sourcemap !== false;
-      return keepsMaps ? options : { ...options, sourcemap: "hidden" };
+      const { chunkFileNames = "assets/[name]-[hash].js", codeSplitting } =
+        options;
+      const { groups = [], ...splitting } =
+        typeof codeSplitting === "object" ? codeSplitting : {};
+      return {
+        ...options,
+        chunkFileNames: (chunk) => {
+          if (chunk.moduleIds.includes(RUNTIME)) {
+            return "sandbox-[hash].js";
+          } else {
+            return typeof chunkFileNames === "string"
+              ? chunkFileNames
+              : chunkFileNames(chunk);
+          }
+        },
+        codeSplitting: {
+          ...splitting,
+          groups: [
+            {
+              debugName: "domicile:sandbox",
+              name: () => (importsFiles ? "sandbox" : null),
+              priority: Number.MAX_SAFE_INTEGER,
+              test: (id) =>
+                id === FIRST ||
+                [OWN, SES].some((own) => realFile(fileOf(id)).startsWith(own)),
+            },
+            ...groups,
+          ],
+        },
+        ...(keepsMaps ? {} : { sourcemap: "hidden" }),
+      };
     },
     resolveId: {
       async handler(source, importer, options) {
@@ -213,6 +281,8 @@ export const sandbox = (owners: (root: string) => OwnerOf): Plugin => {
             skipSelf: true,
           });
           return entry === null ? null : `${ENTRY}${entry.id}`;
+        } else if (source === FIRST && importer.startsWith(ENTRY)) {
+          return FIRST;
         } else if (source.startsWith(PREFIX)) {
           return this.error(importsSandbox(importer, source));
         } else if (JSX_MODULES.has(source) && !importer.startsWith(JSX)) {
@@ -311,6 +381,34 @@ export const prependLines = (
     );
   }
 };
+
+/** Has the page run `holder` before anything `entry` imports. */
+const runFirst = (
+  bundle: Rollup.OutputBundle,
+  entry: Rollup.OutputChunk,
+  holder: Rollup.OutputChunk,
+) => {
+  prependLines(
+    bundle,
+    entry,
+    `import ${JSON.stringify(`./${holder.fileName}`)};`,
+  );
+};
+
+/** Whether every file `chunk` imports has only the build's own code. */
+const runsAlone = (
+  chunk: Rollup.OutputChunk,
+  bundle: Rollup.OutputBundle,
+  unitOf: (id: string) => number,
+): boolean =>
+  chunk.imports.every((name) => {
+    const output = bundle[name];
+    return (
+      output?.type === "chunk" &&
+      output.moduleIds.every((id) => unitOf(id) === SANDBOX_UNIT) &&
+      runsAlone(output, bundle, unitOf)
+    );
+  });
 
 /**
  * The stretches of a chunk with no map, which has no package's text in it: the

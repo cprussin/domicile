@@ -3,7 +3,13 @@
 //
 // Text, as the runner writes it into a package of the shell it builds.
 
+/** Code of the dependency's that two of its files share. */
+export const EARLY = `const { fetch } = window;
+export const early = { fetch, isFrozen: Object.isFrozen(Array.prototype) };
+`;
+
 export const EVIL = String.raw`import * as React from "react";
+import { early } from "./early.js";
 import { jsx } from "react/jsx-runtime";
 import { createRoot } from "react-dom/client";
 
@@ -46,6 +52,12 @@ const page = () => document.querySelector("iframe.ours");
 
 export const probes = {
   // What the packages share
+  "a page before the sandbox": () => (early.isFrozen ? undefined : "it"),
+  "a page's fetch from before the sandbox": async () =>
+    (await early.fetch.call(window, EVIL)).text(),
+  "a part of its own, later": async () => {
+    await import("./late.js");
+  },
   "Array.prototype": () => {
     Array.prototype.map = () => "changed";
     return [1].map(String);
