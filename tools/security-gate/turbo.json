@@ -4,6 +4,9 @@
     "test:nix": {
       "cache": false,
       "passThroughEnv": ["*"]
+    },
+    "test:shell": {
+      "cache": false
     }
   }
 }
