@@ -190,6 +190,34 @@ describe(arranger, () => {
     ]);
   });
 
+  it("leaves the copy of one a move could not all delete", async () => {
+    const failed = [{ path: "/f/a", trouble: "not_allowed" as const, why: "" }];
+    const a = { from: "/f/a", to: "/g/a" };
+    const b = { from: "/f/b", to: "/g/b" };
+    const both = arranging([], {
+      failed,
+      moved: [a, b],
+      replaced: [
+        { from: "/g/a", to: "/trash/a" },
+        { from: "/g/b", to: "/trash/b" },
+      ],
+    });
+    const done = await both.arrange.transfer(
+      move(["/f/a", "/f/b"]),
+      () => undefined,
+    ).done;
+    expect(done.paths).toEqual(["/g/a", "/g/b"]);
+    expect(await both.undone(done.undo)).toEqual([
+      ["move", "/f", "/g/b"],
+      ["put back", "/trash/b"],
+    ]);
+
+    const one = arranging([], { failed, moved: [a] });
+    const { undo } = await one.arrange.transfer(move(["/f/a"]), () => undefined)
+      .done;
+    expect(undo).toBeUndefined();
+  });
+
   it("undoes a copy by trashing it", async () => {
     const { arrange, undone } = arranging();
     const { undo } = await arrange.transfer(

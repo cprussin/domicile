@@ -5,7 +5,7 @@ use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use rustix::fs::syncfs;
+use rustix::fs::{access, syncfs, Access};
 
 use crate::copying::{copy, measure, Going};
 use crate::free_name::names;
@@ -84,8 +84,7 @@ pub fn transfer(
             Err(FilesError::Canceled)
         };
         match copied {
-            Ok(Some(to)) => done.moved.push(job.went(to)),
-            Ok(None) => {}
+            Ok(()) => {}
             Err(why) => done.failed.push(why.about(job.path.to_path_buf())),
         }
         before += bytes;
@@ -134,6 +133,10 @@ impl Job<'_> {
             Manner::Move if item == to => Ok(Started::There(self.path.to_path_buf())),
             Manner::Move => match self.settle(&item, self.clash, done) {
                 Err(FilesError::Io(why)) if why.kind() == ErrorKind::CrossesDevices => {
+                    // Copying it takes long, for nothing if it can't leave.
+                    let folder = item.parent().unwrap_or(Path::new("/"));
+                    access(folder, Access::WRITE_OK | Access::EXEC_OK)
+                        .map_err(std::io::Error::from)?;
                     Ok(Started::ToCopy(item))
                 }
                 settled => settled.map(Started::There),
@@ -142,14 +145,14 @@ impl Job<'_> {
     }
 
     /// Copies `item`, and for a move deletes it: by the time it is copied, the
-    /// path given can lead to another. Gives back where it is, or nothing when
-    /// `done` says what in it kept it from moving.
+    /// path given can lead to another. `done` hears where it is, or what in it
+    /// kept it from moving.
     fn copy(
         &self,
         item: &Path,
         done: &mut Transferred,
         going: &mut Going<'_>,
-    ) -> Result<Option<PathBuf>, FilesError> {
+    ) -> Result<(), FilesError> {
         let to = self.into.join(self.name());
         // Beside the original, it would replace what it is a copy of.
         let beside = item == without_links(&to)?;
@@ -172,15 +175,17 @@ impl Job<'_> {
         done.failed
             .extend(left_out.map(|(path, why)| why.about(path)));
         if moves && !whole {
-            return Ok(None);
+            return Ok(());
         }
         let to = self.settle(&partial.path, clash, done)?;
+        // It is there even when the original can't be deleted.
+        done.moved.push(self.went(to));
         if moves {
             // A drive pulled out next still has it, by its name.
             self.sync()?;
             self.trashes.delete_at(item, self.path)?;
         }
-        Ok(Some(to))
+        Ok(())
     }
 
     /// Waits until the drive it goes to has all it was given.
@@ -247,11 +252,13 @@ pub fn keep_both(item: &Path, into: &Path, name: &str) -> Result<PathBuf, FilesE
 
 #[cfg(test)]
 mod tests {
-    use std::fs::{create_dir, read_dir, read_to_string, write};
+    use std::fs::{create_dir, read_dir, read_to_string, set_permissions, write, Permissions};
     use std::ops::Deref;
-    use std::os::unix::fs::symlink;
+    use std::os::unix::fs::{symlink, PermissionsExt as _};
     use std::os::unix::net::UnixListener;
     use std::time::SystemTime;
+
+    use rustix::process::getuid;
 
     use super::*;
     use crate::test_folder::Folder;
@@ -520,6 +527,59 @@ mod tests {
             assert!(desk.at(changed).exists());
             assert_eq!(read_dir(drive.path()).expect("the drive").count(), 0);
         }
+    }
+
+    /// `/proc` deletes none of its files, whoever asks.
+    #[test]
+    fn a_copy_whose_original_cannot_be_deleted_is_told() {
+        let desk = desk();
+        let done = transfer(
+            Manner::Move,
+            &["/proc/version".into()],
+            &desk.at("b"),
+            &Clash::Refuse,
+            &desk.trashes,
+            &mut |_, _| true,
+        );
+        assert_eq!(troubles(&done), vec![Trouble::NotAllowed]);
+        let there: Vec<_> = done.moved.iter().map(|moved| moved.to.clone()).collect();
+        let copies = desk.names("b").into_iter().filter(|name| name != "x");
+        assert_eq!(
+            there,
+            copies
+                .map(|name| desk.at("b").join(name))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn an_item_that_cannot_leave_its_folder_is_not_copied() {
+        // Root changes any folder.
+        if getuid().is_root() {
+            return;
+        }
+        let desk = desk();
+        let drive = tempfile::tempdir_in("/dev/shm").expect("another drive");
+        let mode = |mode| {
+            set_permissions(desk.at("a"), Permissions::from_mode(mode)).expect("a mode");
+        };
+        mode(0o500);
+        let mut told = 0;
+        let done = transfer(
+            Manner::Move,
+            &[desk.at("a/x")],
+            drive.path(),
+            &Clash::Refuse,
+            &desk.trashes,
+            &mut |_, _| {
+                told += 1;
+                true
+            },
+        );
+        mode(0o700);
+        assert_eq!(troubles(&done), vec![Trouble::NotAllowed]);
+        assert_eq!((done.moved, told), (vec![], 0));
+        assert_eq!(read_dir(drive.path()).expect("the drive").count(), 0);
     }
 
     /// Such as a link to the newest of a day's folders.

@@ -14,6 +14,7 @@ import type {
   Moved,
   OnProgress,
   Transfer,
+  Transferred,
   Transferring,
   Trouble,
 } from "./files-service";
@@ -117,6 +118,28 @@ export const arranger = ({ clock, folders, service }: Options): Arranger => {
       return failed;
     };
 
+  /**
+   * What came of a move. One in both `failed` and `moved` was copied, but its
+   * original could not all be deleted. Undo leaves that copy where it is, as
+   * nothing else may still be whole.
+   */
+  const movedAway = (end: Transferred): Arranged => {
+    const failed = new Set(end.failed.map(({ path }) => path));
+    const gone = end.moved.filter(({ from }) => !failed.has(from));
+    const kept = new Set(
+      end.moved.filter(({ from }) => failed.has(from)).map(({ to }) => to),
+    );
+    return {
+      ...arranged({ ...end, moved: gone }, (moved) =>
+        undoMove(
+          moved,
+          end.replaced.filter(({ from }) => !kept.has(from)),
+        ),
+      ),
+      paths: end.moved.map(({ to }) => to),
+    };
+  };
+
   /** What makes something new, which trashing undoes. */
   const making = ({ cancel, done }: Transferring): Arranging => ({
     cancel,
@@ -189,16 +212,14 @@ export const arranger = ({ clock, folders, service }: Options): Arranger => {
       return {
         cancel,
         done: done.then((end) =>
-          arranged(end, (moved) =>
-            transfer.type === "move"
-              ? undoMove(moved, end.replaced)
-              : async () => [
-                  ...(await trash(moved.map(({ to }) => to))).failed,
-                  ...(end.replaced.length === 0
-                    ? []
-                    : await undoTrash(end.replaced)()),
-                ],
-          ),
+          transfer.type === "move"
+            ? movedAway(end)
+            : arranged(end, (moved) => async () => [
+                ...(await trash(moved.map(({ to }) => to))).failed,
+                ...(end.replaced.length === 0
+                  ? []
+                  : await undoTrash(end.replaced)()),
+              ]),
         ),
       };
     },

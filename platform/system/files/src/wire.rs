@@ -163,7 +163,8 @@ pub enum FilesReply {
         moved: Vec<Move>,
         failed: Vec<Failure>,
     },
-    /// Each item was moved or copied to `moved`'s `to`, or is in `failed`. A
+    /// Each item was moved or copied to `moved`'s `to`, or is in `failed`, or in
+    /// both when a move could not delete the original. A
     /// copied folder's `failed` can name items in it, left out of the copy.
     /// A zip was made or unpacked at the one `to`.
     Transferred {

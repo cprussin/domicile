@@ -372,7 +372,7 @@
           ]
         },
         {
-          "description": "Each item was moved or copied to `moved`'s `to`, or is in `failed`. A\ncopied folder's `failed` can name items in it, left out of the copy.\nA zip was made or unpacked at the one `to`.",
+          "description": "Each item was moved or copied to `moved`'s `to`, or is in `failed`, or in\nboth when a move could not delete the original. A\ncopied folder's `failed` can name items in it, left out of the copy.\nA zip was made or unpacked at the one `to`.",
           "type": "object",
           "properties": {
             "failed": {

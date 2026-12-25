@@ -31,7 +31,10 @@ export type Move = z.output<typeof moveSchema>;
 /** What was not done to an item, and why. */
 export type Failure = z.output<typeof failureSchema>;
 
-/** What was done to some items: each is in one of the two. */
+/**
+ * What was done to some items: each is in one of the two, or in both when a
+ * move could not delete the original.
+ */
 export type Moved = { failed: readonly Failure[]; moved: readonly Move[] };
 
 /** A move's or copy's end. */
