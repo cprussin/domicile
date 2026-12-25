@@ -486,14 +486,13 @@ export const BrowserWindow = ({
       setHideAt(undefined);
     }
   }
+  // What must be answered before anything else in the page.
+  const blocking =
+    pickerBox ?? appBoxButton ?? dialogBox ?? signInBox ?? promptBox;
   // What the page waits on, which takes the keyboard while it is open. So does
   // the pick mode's note.
   const waiting =
-    pickerBox ??
-    appBoxButton ??
-    dialogBox ??
-    signInBox ??
-    promptBox ??
+    blocking ??
     identityBox ??
     appAskBox ??
     pagePickerBox ??
@@ -1007,12 +1006,15 @@ export const BrowserWindow = ({
       // arrive through `WEBVIEW_GUEST_FOCUS_EVENT`; see `onReach`.
       onFocus={reach}
       // Browser chords pressed in the address bar. `preventDefault` keeps the
-      // input from also handling them.
+      // input from also handling them. In what the page must have answered,
+      // such as its file picker, they do nothing: the page behind stays put.
       onKeyDown={(event) => {
         const command = browserCommandFor(event);
         if (command !== undefined) {
           event.preventDefault();
-          run(command);
+          if (blocking === null || !holdsFocus(page)) {
+            run(command);
+          }
         }
       }}
       ref={element}
@@ -1438,7 +1440,7 @@ const isWebView = (target: EventTarget | null): target is HTMLWebViewElement =>
   target instanceof HTMLElement && target.localName === "webview";
 
 /**
- * Whether focus is anywhere in this window, page or chrome.
+ * Whether focus is anywhere in `frame`, such as this window, page or chrome.
  *
  * The engine fork makes a `<webview>` with a focused guest the document's
  * `activeElement`, so page focus counts. `frame` is `null` before the ref

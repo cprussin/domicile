@@ -5016,6 +5016,25 @@ describe("the keyboard as a page comes, fails or asks", () => {
     });
   });
 
+  // Alt+Left there would go back, and lose the form the file was for.
+  it("drives nothing behind a question the page waits on", async () => {
+    const answers: string[] = [];
+    const { container } = render(pageWindow());
+    const wentBack: string[] = [];
+    view(container).goBack = () => {
+      wentBack.push("back");
+    };
+    asksForAFile(view(container), answers);
+    await waitFor(() => {
+      expect(pickerBox()).toHaveFocus();
+    });
+
+    await userEvent.keyboard("{Alt>}{ArrowLeft}{/Alt}{Control>}l{/Control}");
+
+    expect(wentBack).toStrictEqual([]);
+    expect(pickerBox()).toHaveFocus();
+  });
+
   it("stays in a desktop panel though the page asks for the window in front", () => {
     const { container } = render(pageWindow({ behindPanel: true }));
     const field = typingElsewhere();

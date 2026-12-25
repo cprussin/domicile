@@ -167,6 +167,10 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Two-finger scrolling and flicks move as far as in Chrome.
 - A window opened by a page uses that page's profile.
 - The profile menu stays open when you pin a site.
+- Alt+Left and Ctrl+R leave a page alone while its file picker or dialog is open, so a filled-in form isn't lost.
+- After you enter an address, Space and the arrow keys scroll the page.
+- A page's alert, sign-in or failed load no longer takes the keyboard out of the launcher or the address you're typing.
+- A site's question about your camera, location or notifications stays until you answer it, and no longer takes the keyboard while you type.
 - A pinned site's sign-in on another of its addresses, such as DocuSign's, stays in the site's profile.
 - Dragging an image into another window drops the image, not its link.
 - Images, links and text drag from a page into native apps, such as ChatGPT's.
