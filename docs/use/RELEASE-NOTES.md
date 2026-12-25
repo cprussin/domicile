@@ -153,6 +153,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Apps reconnect after suspend, and apps that start at login open their window reliably.
 - Signing in works in apps whose sign-in goes through a redirect.
 - An app's open menu shows its new choice when the app switches between options, such as light and dark.
+- An app's menu shows one choice checked, not two, after the app switches between them itself.
 - Clicking an app's tray icon, such as Element's, shows its window right away instead of after half a second.
 - An app's tray icon comes back after the session bus restarts.
 - Claude desktop 18.19841.1 and later open again.
