@@ -274,6 +274,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Casting to a TV with the engine flag `--enable-native-gpu-memory-buffers` no longer restarts every 16 seconds.
 - On NixOS, the browser decodes video on your graphics card, and can encode casts there where the card's driver supports it.
 - Remote desktop apps can share the clipboard when you allow it.
+- What you copied on the far side of a remote desktop app still pastes in native apps after you disconnect.
 - Keyboard and mouse sharing apps, such as Input Leap, can cross the right and bottom edges of your screen, and a key or button held as you cross no longer sticks.
 
 #### Agents on the web

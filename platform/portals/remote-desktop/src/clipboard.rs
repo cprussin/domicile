@@ -29,6 +29,8 @@ pub enum Selection {
         session: OwnedObjectPath,
         mime_types: Vec<String>,
     },
+    /// `session` ended, so it writes no more pastes of its offer.
+    Ended { session: OwnedObjectPath },
     /// Write the clipboard, as `mime_type`, into `into`.
     Read { mime_type: String, into: OwnedFd },
     /// Put `contents` on the clipboard, served by the compositor: a
