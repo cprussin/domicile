@@ -153,17 +153,22 @@ The machine declares the service; a home-manager module cannot:
 - **Anywhere else**, add `/etc/pam.d/domicile`: copy the file for your
   distribution from `distro/pam/`. Each includes the distribution's password
   stack.
+- **Nix on another distribution** needs that file and
+  `distro/tmpfiles-nix.conf` as `/etc/tmpfiles.d/domicile.conf`, then
+  `sudo systemd-tmpfiles --create /etc/tmpfiles.d/domicile.conf`. Nix's PAM
+  runs `/run/wrappers/bin/unix_chkpwd` to check a password, a path only NixOS
+  has, and the file links it to the distribution's.
 
 A service the config names and the machine lacks gives way to `domicile`, with
 an error in the log.
 
-Without either file the desktop does not lock: locked, nothing could unlock it.
-`Lock::shut` asks the verifier on every lock, so adding the file turns the
-lock on with no restart. The compositor says so at startup in an urgent
-notification from Domicile, "This screen won't lock", and logs each lock it
-skips. A desktop that starts locked ([A crash while
-locked](#a-crash-while-locked)) stays locked instead, with no notification. See
-[Failures fail closed](#failures-fail-closed).
+Without either file, or from Nix without the link, the desktop does not lock:
+locked, nothing could unlock it. `Lock::shut` asks the verifier on every lock,
+so adding what is missing turns the lock on with no restart. The compositor
+says so at startup in an urgent notification from Domicile, "This screen won't
+lock", and logs each lock it skips. A desktop that starts locked ([A crash
+while locked](#a-crash-while-locked)) stays locked instead, with no
+notification. See [Failures fail closed](#failures-fail-closed).
 
 Tests inject their own verifier: unit tests pass one to `Lock::held_by`, and
 `tests/running` starts the compositor with `--pam-confdir` pointing at a

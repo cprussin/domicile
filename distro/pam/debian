@@ -1,4 +1,4 @@
 # The PAM service that unlocks the desk unless `lock.pam_service` names
 # another: it checks the user's password. See docs/LOCK.md.
-@include common-auth
-@include common-account
+auth     include common-auth
+account  include common-account

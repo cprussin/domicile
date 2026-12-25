@@ -129,7 +129,8 @@ start ([Nix on another distribution](../RUNNING-A-DESKTOP.md#nix-on-another-dist
 `nix run` installs nothing on the system, so the password check the lock
 screen uses (`/etc/pam.d/domicile`) is missing. Without it the screen doesn't
 lock, not even when the computer sleeps, and a notification says so. To lock,
-install a package or add the file ([LOCK.md](../LOCK.md#verifiers)).
+install a package or add two files
+([LOCK.md](../LOCK.md#verifiers)).
 
 Installed already? From a terminal on your current Wayland desktop:
 
