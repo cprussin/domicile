@@ -62,6 +62,7 @@ TOGETHER=(
   guard-shell-hmr
   guard-webview-scale-animation
   guard-shell-crash
+  guard-shell-crash-loading
   guard-shell-oom-score
   guard-webview-context-menu
   guard-webview-spellcheck
@@ -365,6 +366,10 @@ one() { # name, args...
       SOFTWARE=1 HEADLESS=1 engine_guard_and_control guard-client-window.sh ;;
     guard-shell-manganese)
       engine_guard_and_control_under_wayland guard-shell.sh manganese ;;
+    guard-shell-crash-loading)
+      # No control: guard-shell-crash's shows a shell left alone keeps the
+      # engine running.
+      LOADING=1 engine_guard guard-shell-crash.sh ;;
     guard-agent-popup-covered)
       # No control: guard-agent-popup's shows a click in the page is heard.
       COVERED=1 engine_guard guard-agent-popup.sh ;;
