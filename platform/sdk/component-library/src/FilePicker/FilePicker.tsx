@@ -146,7 +146,9 @@ export const FilePicker = ({ ref, request }: Props) => {
   // Marked file paths for multi-select, in marking order.
   const [marks, setMarks] = useState<readonly string[]>([]);
   const [name, setName] = useState(request.suggestedName);
-  // Whether the user is asked to confirm replacing a file.
+  // Whether the user is asked to confirm replacing a file. A new name or
+  // folder ends the question, or it could come back with Replace focused under
+  // the user's typing.
   const [replacing, setReplacing] = useState(false);
   // Whether dotfiles show without a dot typed.
   const [hidden, setHidden] = useState(false);
@@ -197,6 +199,7 @@ export const FilePicker = ({ ref, request }: Props) => {
     setDirectory(to);
     setQuery("");
     setStepped(undefined);
+    setReplacing(false);
   };
 
   // Chooses the answer, asking first if it replaces a file.
@@ -272,6 +275,7 @@ export const FilePicker = ({ ref, request }: Props) => {
       case ChooserMode.Save: {
         setName(row.name);
         setStepped(undefined);
+        setReplacing(false);
         break;
       }
     }
@@ -438,6 +442,7 @@ export const FilePicker = ({ ref, request }: Props) => {
             onChange={(event) => {
               if (saving) {
                 setName(event.target.value);
+                setReplacing(false);
               } else {
                 const to = walked({
                   directory,
@@ -500,6 +505,7 @@ export const FilePicker = ({ ref, request }: Props) => {
             ref={setBox}
             scroller={results}
             size={saving ? "lg" : "md"}
+            start={firstOf(rows) - 1}
             value={saving ? name : query}
           />
           {newFolder !== undefined && (

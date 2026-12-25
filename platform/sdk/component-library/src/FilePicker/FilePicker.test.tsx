@@ -706,6 +706,16 @@ describe("FilePicker", () => {
       expect(await answered).toStrictEqual([`${HOME}/photo.png`]);
     });
 
+    it("moves to the first folder where there is no way up", async () => {
+      const answered = picker(ChooserMode.Save, { currentFolder: "/" });
+      await rows();
+
+      await userEvent.type(nameBox(), "{ArrowDown}{Enter}");
+
+      expect(where()).toStrictEqual(["/", "home"]);
+      await cancel(answered);
+    });
+
     // A name is only a name; the folder is picked in the list.
     it("keeps a slash typed into the name, and saves nothing with one", async () => {
       const answered = picker(ChooserMode.Save);
@@ -803,6 +813,57 @@ describe("FilePicker", () => {
       await userEvent.clear(nameBox());
       await userEvent.type(nameBox(), "notes2.txt{Enter}");
       expect(await answered).toStrictEqual([`${HOME}/notes2.txt`]);
+    });
+
+    it("asks about another name only once it is saved", async () => {
+      const { change, folders } = foldersOf();
+      change(HOME, ["notes.txt", "photo.png"]);
+      const answered = picker(ChooserMode.Save, {
+        folders,
+        suggestedName: "photo.png",
+      });
+      await rows();
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await userEvent.clear(nameBox());
+      await userEvent.type(nameBox(), "notes.txt");
+      // The space would press a focused Replace.
+      await userEvent.keyboard(" copy{Enter}");
+
+      expect(await answered).toStrictEqual([`${HOME}/notes.txt copy`]);
+    });
+
+    it("asks about a file that is clicked only once it is saved", async () => {
+      const { change, folders } = foldersOf();
+      change(HOME, ["notes.txt", "photo.png"]);
+      const answered = picker(ChooserMode.Save, {
+        folders,
+        suggestedName: "photo.png",
+      });
+      await rows();
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await userEvent.click(screen.getByRole("option", { name: "notes.txt" }));
+
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      await cancel(answered);
+    });
+
+    it("asks in another folder only once it is saved there", async () => {
+      const { change, folders } = foldersOf();
+      change(`${HOME}/Documents`, ["notes.txt"]);
+      const answered = picker(ChooserMode.Save, {
+        folders,
+        suggestedName: "notes.txt",
+      });
+      await rows();
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      await userEvent.click(screen.getByRole("option", { name: "Documents" }));
+      await rows();
+
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      await cancel(answered);
     });
   });
 

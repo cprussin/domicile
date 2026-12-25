@@ -27,6 +27,11 @@ type Props = Without<
   scroller: RefObject<HTMLElement | null>;
   /** Moves the highlight to row `at`. */
   onStep: (at: number) => void;
+  /**
+   * The row a key steps from while none is highlighted, or -1 for above the
+   * first. The first row by default.
+   */
+  start?: number | undefined;
   /** Any key that doesn't move the highlight and isn't already taken. */
   onKeyDown?: ((event: KeyboardEvent<HTMLInputElement>) => void) | undefined;
 };
@@ -49,6 +54,7 @@ export const ListFilter = ({
   onKeyDown,
   onStep,
   scroller,
+  start = 0,
   ...props
 }: Props) => (
   <Input
@@ -70,7 +76,7 @@ export const ListFilter = ({
           if (count > 0) {
             // Step from the clamped highlight, since the caller's step may be
             // past the end of a narrowed list.
-            onStep(steppedTo(highlighted ?? 0, step, count));
+            onStep(steppedTo(highlighted ?? start, step, count));
           }
         }
       }
