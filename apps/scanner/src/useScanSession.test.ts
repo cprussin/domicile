@@ -20,7 +20,9 @@ const renderSession = (
   return {
     onPage,
     service,
-    ...renderHook(() => useScanSession({ onPage, opened, service })),
+    ...renderHook(() =>
+      useScanSession({ onHold: mock(), onPage, opened, service }),
+    ),
   };
 };
 

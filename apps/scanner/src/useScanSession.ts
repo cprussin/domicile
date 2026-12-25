@@ -109,6 +109,8 @@ type Options = {
   /** The scanner's options as it opened. */
   opened: readonly ScannerOption[];
   onPage: (page: ScannedPage) => void;
+  /** Keeps the pages `onPage` is yet to be given, in place of the last held. */
+  onHold: (pages: readonly ScannedPage[]) => void;
 };
 
 type Bed = {
@@ -120,6 +122,7 @@ type Bed = {
 const EMPTY: Bed = { drawn: undefined, preview: undefined, selected: 1 };
 
 export const useScanSession = ({
+  onHold,
   onPage,
   opened,
   service,
@@ -354,6 +357,7 @@ export const useScanSession = ({
       async (follow) => {
         if (flipsStack(options, wanted)) {
           await scanBothSides({
+            hold: onHold,
             onUneven: (error) => {
               fail(
                 error,
