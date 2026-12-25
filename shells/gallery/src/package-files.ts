@@ -93,21 +93,27 @@ const readEntry = (
 ): ArchiveEntry | undefined => {
   const header = archive.subarray(offset, offset + BLOCK);
   const size = octal(header.subarray(124, 136));
+  const folder = text(header.subarray(345, 500));
   const start = offset + BLOCK;
   return header.length < BLOCK ||
     size === undefined ||
     octal(header.subarray(148, 156)) !== checksum(header) ||
+    (folder !== "" && !isUstar(header)) ||
     start + size > archive.length
     ? undefined
     : {
         body: archive.subarray(start, start + size),
         kind: text(header.subarray(156, 157)),
-        name: [text(header.subarray(345, 500)), text(header.subarray(0, 100))]
+        name: [folder, text(header.subarray(0, 100))]
           .filter((part) => part !== "")
           .join("/"),
         next: start + Math.ceil(size / BLOCK) * BLOCK,
       };
 };
+
+/** Whether a header is of the one format that puts a folder before the name. */
+const isUstar = (header: Uint8Array): boolean =>
+  new TextDecoder().decode(header.subarray(257, 263)) === "ustar\0";
 
 /** The header's bytes added up, with its checksum field read as spaces. */
 const checksum = (header: Uint8Array): number =>
@@ -130,7 +136,7 @@ const text = (field: Uint8Array): string => {
 /** The path a pax header gives the next entry; undefined if it sets more. */
 const paxPath = (body: Uint8Array): string | undefined => {
   const record = new TextDecoder().decode(body);
-  const [, length, path] = /^(\d+) path=([^\n]+)\n$/.exec(record) ?? [];
+  const [, length, path] = /^(\d+) path=([^\0\n]+)\n$/.exec(record) ?? [];
   return Number(length) === body.length ? path : undefined;
 };
 

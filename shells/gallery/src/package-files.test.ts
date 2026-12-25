@@ -57,6 +57,21 @@ describe("packageFiles", () => {
     ["a path with .", [{ path: "package/./package.json" }]],
     ["an absolute path", [{ path: "/package.json" }]],
     ["a link", [{ kind: "2", path: "package/package.json" }]],
+    [
+      "a folder that a reader of its format passes over",
+      [
+        ...shellEntries(),
+        { folder: "x", format: "ustar  \0", path: "package/package.json" },
+      ],
+    ],
+    [
+      "a folder in an archive of no format",
+      [...shellEntries(), { folder: "x", format: "", path: "package/a" }],
+    ],
+    [
+      "a path with a zero byte",
+      [pax(`package/${"a".repeat(80)}\0.js`), { path: "package/aaa" }],
+    ],
     ["a header this can't read", [{ kind: "g", path: "package/x" }]],
   ])("refuses %s", (_name, entries) => {
     expect(names(tarball(entries)).isErr()).toBe(true);

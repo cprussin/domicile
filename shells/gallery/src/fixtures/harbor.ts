@@ -5,8 +5,18 @@ import { gzipSync } from "node:zlib";
 
 import type { Provenance, Published, Registry } from "../registry";
 
-/** One thing in a tarball; `kind` is tar's type flag, a plain file's unless set. */
-export type Entry = { body?: string; kind?: string; path: string };
+/**
+ * One thing in a tarball. `kind` is tar's type flag, a plain file's unless
+ * set, and `folder` what its header puts before `path`. `format` is what it
+ * says its archive is, npm's unless set.
+ */
+export type Entry = {
+  body?: string;
+  folder?: string;
+  format?: string;
+  kind?: string;
+  path: string;
+};
 
 export const REPOSITORY = "https://github.com/harbor-desktop/harbor-shell";
 
@@ -93,7 +103,13 @@ export const fakeRegistry = (
   };
 };
 
-const block = ({ body = "", kind = "0", path }: Entry): Buffer => {
+const block = ({
+  body = "",
+  folder = "",
+  format = "ustar\u000000",
+  kind = "0",
+  path,
+}: Entry): Buffer => {
   const header = Buffer.alloc(512);
   header.write(path, 0);
   header.write("0000644\0", 100);
@@ -103,7 +119,8 @@ const block = ({ body = "", kind = "0", path }: Entry): Buffer => {
   );
   header.write(" ".repeat(8), 148);
   header.write(kind, 156);
-  header.write("ustar\u000000", 257);
+  header.write(format, 257);
+  header.write(folder, 345);
   const sum = header.reduce((total, byte) => total + byte, 0);
   header.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148);
   const padded = Buffer.alloc(Math.ceil(Buffer.byteLength(body) / 512) * 512);
