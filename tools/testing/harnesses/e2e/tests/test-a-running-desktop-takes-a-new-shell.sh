@@ -54,7 +54,7 @@ mkdir -p "$WORK/first" "$WORK/second"
 
 # The user agreed to the first before, so nothing is asked.
 mkdir -p "$WORK/state/domicile"
-printf '{"shells":{"%s":{}}}' "$WORK/first" >"$WORK/state/domicile/shell-answers.json"
+printf '{"shells":{"%s":{}}}' "$WORK/first/shell.js" >"$WORK/state/domicile/shell-answers.json"
 # The app modules `domicile-settings` and `domicile-history` run.
 for app in settings history; do
   mkdir -p "$WORK/app-modules/$app"
@@ -256,8 +256,8 @@ echo agreed >"$WORK/user-says"
 
 echo "== load-shell reaches the engine as the line the protocol says it is =="
 SAID="$(ask_desktop load-shell "$WORK/second/shell.js")"
-HEARD="$(tail -n 1 "$WORK/engine-heard" 2>/dev/null)"
-WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/second\",\"module\":\"shell.js\",\"package\":{\"spec\":\"$WORK/second\",\"permissions\":[]}}"
+HEARD="$(grep load_shell "$WORK/engine-heard" 2>/dev/null | tail -n 1)"
+WANT="{\"type\":\"load_shell\",\"version\":1,\"root\":\"$WORK/second\",\"module\":\"shell.js\",\"package\":{\"spec\":\"$WORK/second/shell.js\",\"permissions\":[]}}"
 if [ "$HEARD" = "$WANT" ]; then
   echo "PASS: $HEARD"
 else

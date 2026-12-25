@@ -181,7 +181,7 @@ serves mine && no_card && grep -q "you kept your desktop" "$WORK/refused" || {
 echo "PASS: $(cat "$WORK/refused")"
 
 echo "== one they agreed to is served, with a card over it =="
-printf '{"shells":{"%s":{},"%s":{}}}' "$WORK/harbor" "$WORK/slate" >"$WORK/state/domicile/shell-answers.json"
+printf '{"shells":{"%s":{},"%s":{}}}' "$WORK/harbor/shell.js" "$WORK/slate/shell.js" >"$WORK/state/domicile/shell-answers.json"
 SAID="$(ask try-shell "$WORK/harbor/shell.js")" || { echo "FAIL: $SAID"; exit 1; }
 until_true "the engine serves the tried shell" serves harbor
 until_true "the card is up" test -e "$WORK/card"
