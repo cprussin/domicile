@@ -1286,7 +1286,13 @@ export const BrowserWindow = ({
             <PageDialog ref={setDialogBox} request={dialogRequest} />
           )}
           {dialogRequest === undefined && signIn !== undefined && (
-            <SignInAsk ref={setSignInBox} request={signIn} />
+            <SignInAsk
+              // A new form per server, so none gets what was typed for
+              // another.
+              key={[signIn.url, signIn.realm].join("\n")}
+              ref={setSignInBox}
+              request={signIn}
+            />
           )}
           {dialogRequest === undefined &&
             signIn === undefined &&
