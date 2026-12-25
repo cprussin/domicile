@@ -10,6 +10,8 @@
 #include <utility>
 
 #include "base/functional/bind.h"
+#include "base/functional/callback_helpers.h"
+#include "base/test/bind.h"
 #include "base/values.h"
 #include "components/domicile/browser/own_screen_answer.h"
 #include "testing/gtest/include/gtest/gtest.h"
@@ -109,6 +111,25 @@ TEST_F(OwnScreenQueueTest, ASiteThatStopsAskingIsNotAsked) {
   EXPECT_EQ(Up(), "askForSite 2");
   Answer(kAskForSite, 1);
   EXPECT_EQ(told_, "");
+}
+
+TEST_F(OwnScreenQueueTest, ASiteThatAsksAgainAsItsQuestionIsDroppedIsAsked) {
+  for (uint32_t id = 1; id <= 3; ++id) {
+    // As WrapCallbackWithDefaultInvokeIfNotRun does: dropped, it still answers.
+    queue_.AskForSite(
+        Question(kAskForSite, id),
+        base::BindOnce([](const base::ScopedClosureRunner&, base::DictValue) {},
+                       base::ScopedClosureRunner(base::BindLambdaForTesting(
+                           [this, id] { AskForSite(id + 10); }))));
+  }
+  queue_.StopAskingForSite(1);
+  EXPECT_EQ(Up(), "askForSite 2");
+  queue_.StopAskingForSite(2);
+  queue_.StopAskingForSite(3);
+  EXPECT_EQ(Up(), "askForSite 11");
+  Answer(kAskForSite, 11);
+  Answer(kAskForSite, 12);
+  EXPECT_EQ(Up(), "askForSite 13");
 }
 
 TEST_F(OwnScreenQueueTest, ASitesQuestionCanChangeWhileItWaits) {

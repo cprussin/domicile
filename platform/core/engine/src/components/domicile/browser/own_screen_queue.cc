@@ -13,12 +13,16 @@ OwnScreenQueue::OwnScreenQueue(bool locked) : locked_(locked) {}
 OwnScreenQueue::~OwnScreenQueue() = default;
 
 void OwnScreenQueue::AskForCompositor(OwnScreenQuestion question, Tell tell) {
-  compositor_.emplace(std::move(question), std::move(tell));
+  // The last one is destroyed once the queue has let go of it. See
+  // StopAskingForSite.
+  const std::optional<Waiting> last = std::exchange(
+      compositor_, Waiting{std::move(question), std::move(tell)});
 }
 
 void OwnScreenQueue::TakeBack(std::string_view ask) {
   if (compositor_ && compositor_->question.ask == ask) {
-    compositor_.reset();
+    // Destroyed once the queue has let go of it. See StopAskingForSite.
+    const std::optional<Waiting> taken = std::exchange(compositor_, {});
   }
 }
 
@@ -36,9 +40,16 @@ void OwnScreenQueue::ReviseForSite(uint32_t id, base::DictValue page) {
 }
 
 void OwnScreenQueue::StopAskingForSite(uint32_t id) {
-  std::erase_if(sites_, [id](const Waiting& waiting) {
+  const auto site = std::ranges::find_if(sites_, [id](const Waiting& waiting) {
     return waiting.question.id == id;
   });
+  if (site == sites_.end()) {
+    return;
+  }
+  // A Tell dropped unanswered can still tell its page, which can ask again. So
+  // it is destroyed once the queue has let go of it.
+  const Waiting taken = std::move(*site);
+  sites_.erase(site);
 }
 
 void OwnScreenQueue::SetLocked(bool locked) {
