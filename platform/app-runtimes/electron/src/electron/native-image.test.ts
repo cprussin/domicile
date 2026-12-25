@@ -14,6 +14,13 @@ const RED_BLUE = {
 };
 const RED_BLUE_PNG = Buffer.from(encodePng(RED_BLUE));
 
+/** RED_BLUE for a scale factor of 2, all white. */
+const TWICE = {
+  height: 2,
+  rgba: new Uint8Array(4 * 4 * 2).fill(255),
+  width: 4,
+};
+
 /** A JPEG's first bytes, with a baseline frame 3 wide and 2 high. */
 const JPEG = Buffer.from([
   0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x0b, 0x08,
@@ -53,6 +60,55 @@ describe("nativeImage", () => {
     expect(nativeImage.createFromPath("/no/such/icon.png").isEmpty()).toBe(
       true,
     );
+  });
+
+  it("is empty for a file it can't read as a picture, as Electron's is", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "native-image-"));
+    const path = join(directory, "icon.svg");
+    await writeFile(path, "<svg/>");
+
+    expect(nativeImage.createFromPath(path).isEmpty()).toBe(true);
+    expect(nativeImage.createFromPath(directory).isEmpty()).toBe(true);
+  });
+
+  it("reads the files for other scale factors beside the one named", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "native-image-"));
+    const twice = Buffer.from(encodePng(TWICE));
+    await writeFile(join(directory, "icon.png"), RED_BLUE_PNG);
+    await writeFile(join(directory, "icon@2x.png"), twice);
+    await writeFile(join(directory, "icon@1.5x.png"), RED_BLUE_PNG);
+
+    const image = nativeImage.createFromPath(join(directory, "icon.png"));
+    expect(image.getScaleFactors()).toEqual([1, 1.5, 2]);
+    expect(image.toPNG({ scaleFactor: 2 })).toEqual(twice);
+    expect(
+      nativeImage
+        .createFromPath(join(directory, "icon@2x.png"))
+        .getScaleFactors(),
+    ).toEqual([2]);
+  });
+
+  it("sizes, crops and resizes a picture for another scale factor in DIPs", () => {
+    for (const image of [
+      nativeImage.createFromBuffer(Buffer.from(encodePng(TWICE)), {
+        scaleFactor: 2,
+      }),
+      nativeImage.createFromBitmap(Buffer.from(TWICE.rgba), {
+        height: 2,
+        scaleFactor: 2,
+        width: 4,
+      }),
+    ]) {
+      expect(image.getScaleFactors()).toEqual([2]);
+      expect(image.getSize()).toEqual({ height: 1, width: 2 });
+      const cropped = image.crop({ height: 1, width: 1, x: 1, y: 0 });
+      expect(cropped.getSize()).toEqual({ height: 1, width: 1 });
+      expect(cropped.getSize(2)).toEqual({ height: 2, width: 2 });
+      expect(image.resize({ quality: "best" }).getSize()).toEqual({
+        height: 1,
+        width: 2,
+      });
+    }
   });
 
   it("keeps a JPEG as it is, and says it can't turn it into a PNG", () => {
@@ -111,11 +167,7 @@ describe("nativeImage", () => {
 
   it("keeps a picture per scale factor, giving the closest one", () => {
     const image = nativeImage.createEmpty();
-    const twice = encodePng({
-      height: 2,
-      rgba: new Uint8Array(4 * 4 * 2).fill(255),
-      width: 4,
-    });
+    const twice = encodePng(TWICE);
 
     image.addRepresentation({ buffer: RED_BLUE_PNG, scaleFactor: 1 });
     image.addRepresentation({
@@ -129,6 +181,10 @@ describe("nativeImage", () => {
     expect(image.getSize(2)).toEqual({ height: 2, width: 4 });
     expect(image.toPNG({ scaleFactor: 1.8 })).toEqual(Buffer.from(twice));
     expect(image.toPNG()).toEqual(RED_BLUE_PNG);
+    expect(image.toBitmap({ scaleFactor: 2 })).toEqual(Buffer.from(TWICE.rgba));
+    expect(image.toDataURL({ scaleFactor: 2 })).toBe(
+      `data:image/png;base64,${Buffer.from(twice).toString("base64")}`,
+    );
   });
 
   it("takes a representation as a BGRA bitmap, and sizes in DIPs from it", () => {
