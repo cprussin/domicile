@@ -247,6 +247,9 @@ echo "the builder runs the bundled bun against the bundled workspace, sandboxed"
 expect "the builder's command line" \
   "$(printf '%s\n%s' "$PRELOADED" "$LIBEXEC/workspace/tools/builder/src/main.ts --domicile $LIBEXEC/workspace --confine $LIBEXEC/../../bin/domicile-confine --entry desk.tsx")" \
   "$("$LIBEXEC/builder" --entry desk.tsx 2>&1)"
+expect "the builder runs with none of the system's programs in PATH" \
+  "$("$LIBEXEC/builder" --entry desk.tsx 2>&1)" \
+  "$(PATH="$USR/bin" "$LIBEXEC/builder" --entry desk.tsx 2>&1)"
 put "$WORK/desk/ahead.ts" 'console.log("ahead of the sandbox");'
 in_the_project() { (cd "$WORK/desk" && "$LIBEXEC/builder" 2>&1 | head -n 1); }
 put "$WORK/desk/bunfig.toml" 'preload = ["./ahead.ts"]'
