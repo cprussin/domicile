@@ -557,7 +557,12 @@ export const withLegacyProtocols = <P extends Protocol>(
   const legacy = new Set<string>();
   const register =
     (kind: LegacyKind) => (scheme: string, handler: LegacyHandler) => {
-      if (protocol.isProtocolHandled(scheme) && scheme !== "file") {
+      if (scheme === "file") {
+        // Electron keeps the handler and never asks it: it reads files itself.
+        const free = !legacy.has(scheme);
+        legacy.add(scheme);
+        return free;
+      } else if (protocol.isProtocolHandled(scheme)) {
         return false;
       }
       protocol.handle(scheme, fromLegacy(network, kind, handler));
@@ -584,7 +589,7 @@ export const withLegacyProtocols = <P extends Protocol>(
     uninterceptProtocol: protocol.unintercept,
     unregisterProtocol: (scheme: string) => {
       const had = legacy.delete(scheme);
-      if (had) {
+      if (had && scheme !== "file") {
         protocol.unhandle(scheme);
       }
       return had;

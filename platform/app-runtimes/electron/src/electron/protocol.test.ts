@@ -611,6 +611,52 @@ describe("the protocol registrations before protocol.handle", () => {
     expect(protocol.isProtocolHandled("vector")).toBe(false);
   });
 
+  // Electron reads files itself, so the handler never runs: r2modman's would
+  // answer its own page with nothing on Linux.
+  it("takes a registered file: handler, and still reads files itself", async () => {
+    const { protocols, sent } = setUp();
+    const protocol = protocols.forSession("");
+    const asked: unknown[] = [];
+
+    expect(
+      protocol.registerFileProtocol("file", (request, callback) => {
+        asked.push(request);
+        callback("/no/such/file");
+      }),
+    ).toBe(true);
+    expect(protocol.registerFileProtocol("file", () => undefined)).toBe(false);
+    sent.length = 0;
+    await protocols.answer(get("file:///opt/app/index.html"));
+
+    expect(asked).toEqual([]);
+    expect(sent).toEqual([
+      {
+        file: "/opt/app/index.html",
+        headers: [],
+        request: 1,
+        status: 200,
+        type: "protocol_response",
+      },
+    ]);
+    expect(protocol.isProtocolRegistered("file")).toBe(true);
+  });
+
+  it("keeps protocol.handle's file: handler when a registered one goes", async () => {
+    const { protocols } = setUp();
+    const protocol = protocols.forSession("");
+    let asked = 0;
+    protocol.handle("file", () => {
+      asked += 1;
+      return new Response("mine");
+    });
+
+    protocol.registerFileProtocol("file", () => undefined);
+    expect(protocol.unregisterProtocol("file")).toBe(true);
+    await protocols.answer(get("file:///opt/app/index.html"));
+
+    expect(asked).toBe(1);
+  });
+
   it("intercepts a scheme with each kind of answer", async () => {
     const { protocols, sent } = setUp();
     const protocol = protocols.forSession("");
