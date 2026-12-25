@@ -6,7 +6,8 @@
 use std::collections::HashSet;
 use std::io::{self, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
-use std::time::Duration;
+use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
 
 use zbus::export::ordered_stream::{join, OrderedStreamExt};
 use zbus::MatchRule;
@@ -17,12 +18,17 @@ use crate::wfd::RTSP_PORT;
 
 const AVAHI: &str = "org.freedesktop.Avahi";
 const BROWSER: &str = "org.freedesktop.Avahi.ServiceBrowser";
+const RECORD_BROWSER: &str = "org.freedesktop.Avahi.RecordBrowser";
 const BUS: &str = "org.freedesktop.DBus";
 const OWNER_CHANGED: &str = "NameOwnerChanged";
 const SERVICE: &str = "_display._tcp";
 /// Any interface, and IPv4: MICE displays take RTSP over IPv4.
 const ANY_INTERFACE: i32 = -1;
 const IPV4: i32 = 0;
+
+/// DNS's class `IN` and type `A`: a host's IPv4 addresses.
+const CLASS_IN: u16 = 1;
+const TYPE_A: u16 = 1;
 
 const VERSION: u8 = 1;
 const SOURCE_READY: u8 = 1;
@@ -32,6 +38,9 @@ const RTSP_PORT_TLV: u8 = 2;
 const SOURCE_ID: u8 = 3;
 
 const CONNECT_WITHIN: Duration = Duration::from_secs(10);
+
+/// How long Avahi may take to list a host's addresses: it asks for one second.
+const LOOK_UP_WITHIN: Duration = Duration::from_secs(3);
 
 #[derive(Debug, thiserror::Error)]
 pub enum MiceError {
@@ -202,8 +211,8 @@ type Resolved = (
     u32,
 );
 
-/// Where `display` takes MICE connections.
-fn resolve(connection: &Connection, display: &Display) -> Result<SocketAddr, MiceError> {
+/// Where `display` takes MICE connections, and its host name.
+fn resolve(connection: &Connection, display: &Display) -> Result<(SocketAddr, String), MiceError> {
     let server = zbus::block_on(Proxy::new(
         connection,
         AVAHI,
@@ -224,7 +233,71 @@ fn resolve(connection: &Connection, display: &Display) -> Result<SocketAddr, Mic
     ))
     .map_err(|_| MiceError::Gone)?;
     let address: IpAddr = resolved.7.parse().map_err(|_| MiceError::Gone)?;
-    Ok(SocketAddr::new(address, resolved.8))
+    Ok((SocketAddr::new(address, resolved.8), resolved.5))
+}
+
+/// The IPv4 addresses the display called `host` announces on `interface`.
+fn addresses(
+    connection: &Connection,
+    interface: i32,
+    host: &str,
+) -> Result<Vec<IpAddr>, MiceError> {
+    // Matched before the browser exists, as in `find`.
+    let rule = MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface(RECORD_BROWSER)
+        .build()?;
+    let mut signals = zbus::block_on(MessageStream::for_match_rule(rule, connection, None))?;
+    let server = zbus::block_on(Proxy::new(
+        connection,
+        AVAHI,
+        "/",
+        "org.freedesktop.Avahi.Server",
+    ))?;
+    let browser: OwnedObjectPath = zbus::block_on(server.call(
+        "RecordBrowserNew",
+        &(interface, IPV4, host, CLASS_IN, TYPE_A, 0u32),
+    ))?;
+    let path = browser.clone();
+    let (found, records) = channel();
+    std::thread::spawn(move || {
+        while let Some(Ok(signal)) = zbus::block_on(signals.next()) {
+            let header = signal.header();
+            if header.path().map(|path| path.as_str()) != Some(path.as_str()) {
+                continue;
+            }
+            let record = match header.member().map(|member| member.as_str()) {
+                Some("ItemNew") => signal
+                    .body()
+                    .deserialize::<(i32, i32, String, u16, u16, Vec<u8>, u32)>()
+                    .ok()
+                    .and_then(|record| <[u8; 4]>::try_from(record.5).ok()),
+                Some("ItemRemove" | "CacheExhausted") => None,
+                // There are no more, or `Failure`.
+                _ => break,
+            };
+            if found.send(record).is_err() {
+                break;
+            }
+        }
+    });
+    let deadline = Instant::now() + LOOK_UP_WITHIN;
+    let addresses = std::iter::from_fn(|| {
+        records
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .ok()
+    })
+    .flatten()
+    .map(IpAddr::from)
+    .collect();
+    zbus::block_on(connection.call_method(
+        Some(AVAHI),
+        browser.as_str(),
+        Some(RECORD_BROWSER),
+        "Free",
+        &(),
+    ))?;
+    Ok(addresses)
 }
 
 /// A display that was told this source is ready.
@@ -234,6 +307,29 @@ pub struct Announced {
     name: String,
     /// This computer's address, as the display reaches it.
     pub local: IpAddr,
+    pub display: Located,
+}
+
+/// Where a display is on the network it was found on.
+pub struct Located {
+    /// Its address, as this computer reaches it.
+    pub address: IpAddr,
+    interface: i32,
+    host: String,
+}
+
+impl Located {
+    /// Every address the display announces on the network it was found on.
+    pub fn addresses(&self, connection: &Connection) -> Vec<IpAddr> {
+        #[expect(
+            clippy::print_stderr,
+            reason = "domicile-miracast has no log levels; a TV turned away is an error"
+        )]
+        addresses(connection, self.interface, &self.host).unwrap_or_else(|why| {
+            eprintln!("domicile-miracast: the TV's other addresses are unknown: {why}");
+            Vec::new()
+        })
+    }
 }
 
 /// Tells `display` that this source, named `name`, is ready for it to open
@@ -243,7 +339,7 @@ pub fn announce(
     display: &Display,
     name: &str,
 ) -> Result<Announced, MiceError> {
-    let address = resolve(connection, display)?;
+    let (address, host) = resolve(connection, display)?;
     let mut stream =
         TcpStream::connect_timeout(&address, CONNECT_WITHIN).map_err(MiceError::Unreachable)?;
     let local = stream.local_addr().map_err(MiceError::Unreachable)?.ip();
@@ -256,6 +352,11 @@ pub fn announce(
         id,
         name: name.to_string(),
         local,
+        display: Located {
+            address: address.ip(),
+            interface: display.interface,
+            host,
+        },
     })
 }
 
@@ -318,7 +419,7 @@ mod tests {
     use super::*;
 
     use std::os::unix::net::UnixStream;
-    use std::sync::mpsc::{channel, Sender};
+    use std::sync::mpsc::Sender;
 
     use zbus::connection::Builder;
     use zbus::ObjectPath;
@@ -415,6 +516,69 @@ mod tests {
         announced(&bus, "Living Room");
         assert_eq!(next(), [""; 0]);
         assert_eq!(next(), ["Living Room"]);
+    }
+
+    /// An Avahi that knows a TV's two addresses, and another browser's record.
+    struct Addresses;
+
+    #[zbus::interface(name = "org.freedesktop.Avahi.Server")]
+    impl Addresses {
+        #[expect(clippy::too_many_arguments, reason = "Avahi's own signature")]
+        async fn record_browser_new(
+            &self,
+            #[zbus(connection)] bus: &Connection,
+            interface: i32,
+            protocol: i32,
+            host: String,
+            class: u16,
+            kind: u16,
+            _flags: u32,
+        ) -> ObjectPath<'static> {
+            assert_eq!((interface, protocol, class, kind), (2, IPV4, 1, 1));
+            const OURS: &str = "/Client1/RecordBrowser2";
+            for (path, last) in [(OURS, 20u8), ("/Client1/RecordBrowser1", 66), (OURS, 21)] {
+                let record = (2, IPV4, &host, 1u16, 1u16, vec![192u8, 168, 1, last], 0u32);
+                bus.emit_signal(None::<()>, path, RECORD_BROWSER, "ItemNew", &record)
+                    .await
+                    .expect("sent");
+            }
+            bus.emit_signal(None::<()>, OURS, RECORD_BROWSER, "AllForNow", &())
+                .await
+                .expect("sent");
+            ObjectPath::try_from(OURS).expect("a path")
+        }
+    }
+
+    /// The record browser, which is freed once it has answered.
+    struct Records;
+
+    #[zbus::interface(name = "org.freedesktop.Avahi.RecordBrowser")]
+    impl Records {
+        fn free(&self) {}
+    }
+
+    #[test]
+    fn a_tvs_addresses_are_every_one_it_announces() {
+        let (ours, theirs) = UnixStream::pair().expect("a connection");
+        let bus = std::thread::spawn(move || {
+            zbus::block_on(
+                Builder::unix_stream(theirs)
+                    .server(zbus::Guid::generate())
+                    .p2p()
+                    .serve_at("/", Addresses)
+                    .serve_at("/Client1/RecordBrowser2", Records)
+                    .build(),
+            )
+            .expect("the bus serves")
+        });
+        let connection =
+            zbus::block_on(Builder::unix_stream(ours).p2p().build()).expect("the finder connects");
+        let _bus = bus.join().expect("the bus serves");
+
+        assert_eq!(
+            addresses(&connection, 2, "tv.local").expect("Avahi answers"),
+            ["192.168.1.20", "192.168.1.21"].map(|ip| ip.parse::<IpAddr>().expect("an address"))
+        );
     }
 
     #[test]

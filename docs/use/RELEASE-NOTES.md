@@ -250,6 +250,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - A tall picture-in-picture video, such as one a phone recorded, opens inside its screen instead of over the bar.
 - Screenshots and recordings taken after you change time zone are named for the new one, without logging out first.
 - Casting to a TV from Intel Haswell graphics, such as a Surface Pro 3, shows video instead of a blank screen.
+- A Miracast cast waits for the TV you picked when another device connects first, instead of failing.
 - Sharing an app's window or a monitor in a browser call no longer adds a "Screen cast sound" microphone, which the call could switch to and mute you.
 - Starting a new share no longer hangs every dialog.
 - Closing a browser window while you pick what to share or screenshot no longer picks a different window.
