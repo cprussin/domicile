@@ -405,7 +405,7 @@ void ElectronApp::AnswerLine(std::string_view line) {
   } else if (auto* send = std::get_if<ElectronSendToPage>(&*request)) {
     if (const std::optional<std::string> id = IdOf(send->window)) {
       desk_->SendToPage(*id, send->channel,
-                        Json(base::Value(send->args.Clone())));
+                        Json(base::Value(send->args.Clone())), send->frame);
     }
   } else if (auto* run = std::get_if<ElectronExecuteJavaScript>(&*request)) {
     if (const std::optional<std::string> id = IdOf(run->window)) {
@@ -652,6 +652,7 @@ ElectronWindowPage ElectronApp::PageFor(const ElectronOpenWindow& open) {
       .web_security = open.web_security,
       .javascript = open.javascript,
       .blink_features = open.blink_features,
+      .preload_in_frames = open.preload_in_frames,
   };
 }
 
@@ -1028,10 +1029,11 @@ void ElectronApp::FailInvokes(ElectronWindow number, const std::string& why) {
 
 void ElectronApp::PageSent(ElectronWindow number,
                            std::string channel,
-                           base::ListValue args) {
+                           base::ListValue args,
+                           std::optional<ElectronFrame> frame) {
   // A window the app closed may still have its page for a moment.
   if (windows_.contains(number)) {
-    send_.Run(ElectronIpcMessage(number, channel, args));
+    send_.Run(ElectronIpcMessage(number, channel, args, frame));
   }
 }
 
@@ -1039,6 +1041,7 @@ void ElectronApp::PageInvoked(ElectronWindow number,
                               bool sync,
                               std::string channel,
                               base::ListValue args,
+                              std::optional<ElectronFrame> frame,
                               ElectronAnswer answer) {
   if (!windows_.contains(number)) {
     std::move(answer).Run(base::unexpected("the window is closed"));
@@ -1047,16 +1050,17 @@ void ElectronApp::PageInvoked(ElectronWindow number,
   const int invoke = next_invoke_++;
   invokes_.emplace(invoke,
                    Invoke{.window = number, .answer = std::move(answer)});
-  send_.Run(sync ? ElectronIpcSendSync(number, invoke, channel, args)
-                 : ElectronIpcInvoke(number, invoke, channel, args));
+  send_.Run(sync ? ElectronIpcSendSync(number, invoke, channel, args, frame)
+                 : ElectronIpcInvoke(number, invoke, channel, args, frame));
 }
 
 void ElectronApp::PagePosted(ElectronWindow number,
                              std::string channel,
                              base::Value message,
-                             std::vector<std::string> ports) {
+                             std::vector<std::string> ports,
+                             std::optional<ElectronFrame> frame) {
   if (windows_.contains(number)) {
-    send_.Run(ElectronIpcPost(number, channel, message, ports));
+    send_.Run(ElectronIpcPost(number, channel, message, ports, frame));
   }
 }
 

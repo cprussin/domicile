@@ -370,6 +370,12 @@ Read OpenWindowOf(Line& line, ElectronWindow window, GURL url) {
         "a view has no title or hidden of its own: its window has them",
         window);
   }
+  if (node.has_value() && line.preload_in_frames) {
+    // Its frames' renderers may be sandboxed, without the Node.js its preload
+    // needs.
+    return Refuse("a page with Node.js runs its preload in its main frame only",
+                  window);
+  }
   base::expected<ElectronBlinkFeatures, std::string> blink_features =
       BlinkFeaturesOf(std::move(line.blink_features),
                       std::move(line.disabled_blink_features));
@@ -391,7 +397,8 @@ Read OpenWindowOf(Line& line, ElectronWindow window, GURL url) {
       .user_agent = std::move(line.user_agent).value_or(""),
       .web_security = line.web_security,
       .javascript = line.javascript,
-      .blink_features = std::move(*blink_features)};
+      .blink_features = std::move(*blink_features),
+      .preload_in_frames = line.preload_in_frames};
 }
 
 Read Convert(electron_wire::RequestOpenWindow line) {
@@ -783,9 +790,14 @@ base::ListValue ListOf(std::vector<base::Value> values) {
 }
 
 Read Convert(electron_wire::RequestIpcSend line) {
-  return ElectronSendToPage{.window = line.window,
-                            .channel = std::move(line.channel),
-                            .args = ListOf(std::move(line.args))};
+  ElectronSendToPage send{.window = line.window,
+                          .channel = std::move(line.channel),
+                          .args = ListOf(std::move(line.args))};
+  if (line.frame.has_value()) {
+    send.frame = ElectronFrame{.process = line.frame->process,
+                               .routing = line.frame->routing};
+  }
+  return send;
 }
 
 Read Convert(electron_wire::RequestIpcPost line) {
@@ -1879,17 +1891,22 @@ std::string ElectronMessageBoxAnswered(ElectronWindow window,
 
 std::string ElectronIpcMessage(ElectronWindow window,
                                std::string_view channel,
-                               const base::ListValue& args) {
-  return LineOf(electron_wire::EventIpcMessage{
-      .args = ValuesOf(args), .channel = std::string(channel), .window = window});
+                               const base::ListValue& args,
+                               const std::optional<ElectronFrame>& frame) {
+  return LineOf(electron_wire::EventIpcMessage{.args = ValuesOf(args),
+                                               .channel = std::string(channel),
+                                               .frame = WireFrame(frame),
+                                               .window = window});
 }
 
 std::string ElectronIpcInvoke(ElectronWindow window,
                               int invoke,
                               std::string_view channel,
-                              const base::ListValue& args) {
+                              const base::ListValue& args,
+                              const std::optional<ElectronFrame>& frame) {
   return LineOf(electron_wire::EventIpcInvoke{.args = ValuesOf(args),
                                               .channel = std::string(channel),
+                                              .frame = WireFrame(frame),
                                               .invoke = invoke,
                                               .window = window});
 }
@@ -1897,19 +1914,22 @@ std::string ElectronIpcInvoke(ElectronWindow window,
 std::string ElectronIpcSendSync(ElectronWindow window,
                                 int invoke,
                                 std::string_view channel,
-                                const base::ListValue& args) {
-  return LineOf(electron_wire::EventIpcSendSync{
-      .args = ValuesOf(args),
-      .channel = std::string(channel),
-      .invoke = invoke,
-      .window = window});
+                                const base::ListValue& args,
+                                const std::optional<ElectronFrame>& frame) {
+  return LineOf(electron_wire::EventIpcSendSync{.args = ValuesOf(args),
+                                                .channel = std::string(channel),
+                                                .frame = WireFrame(frame),
+                                                .invoke = invoke,
+                                                .window = window});
 }
 
 std::string ElectronIpcPost(ElectronWindow window,
                             std::string_view channel,
                             const base::Value& message,
-                            const std::vector<std::string>& ports) {
+                            const std::vector<std::string>& ports,
+                            const std::optional<ElectronFrame>& frame) {
   return LineOf(electron_wire::EventIpcPost{.channel = std::string(channel),
+                                            .frame = WireFrame(frame),
                                             .message = message.Clone(),
                                             .ports = ports,
                                             .window = window});

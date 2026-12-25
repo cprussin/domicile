@@ -227,7 +227,7 @@ describe("a page's navigations", () => {
     ).not.toThrow();
     expect(() =>
       (frame as unknown as { send: (channel: string) => void }).send("a"),
-    ).toThrow("runs the app's scripts and IPC only in a page's main frame");
+    ).toThrow("a preload to hear IPC only in a sandboxed page");
 
     say({
       http_response_code: 200,

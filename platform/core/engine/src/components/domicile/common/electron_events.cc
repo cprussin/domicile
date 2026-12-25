@@ -586,6 +586,9 @@ base::DictValue FieldsOf(const EventIpcMessage& value) {
   base::DictValue dict;
   dict.Set("args", ValueOf(value.args));
   dict.Set("channel", ValueOf(value.channel));
+  if (value.frame) {
+    dict.Set("frame", ValueOf(*value.frame));
+  }
   dict.Set("window", ValueOf(value.window));
   return dict;
 }
@@ -594,6 +597,9 @@ base::DictValue FieldsOf(const EventIpcInvoke& value) {
   base::DictValue dict;
   dict.Set("args", ValueOf(value.args));
   dict.Set("channel", ValueOf(value.channel));
+  if (value.frame) {
+    dict.Set("frame", ValueOf(*value.frame));
+  }
   dict.Set("invoke", ValueOf(value.invoke));
   dict.Set("window", ValueOf(value.window));
   return dict;
@@ -603,6 +609,9 @@ base::DictValue FieldsOf(const EventIpcSendSync& value) {
   base::DictValue dict;
   dict.Set("args", ValueOf(value.args));
   dict.Set("channel", ValueOf(value.channel));
+  if (value.frame) {
+    dict.Set("frame", ValueOf(*value.frame));
+  }
   dict.Set("invoke", ValueOf(value.invoke));
   dict.Set("window", ValueOf(value.window));
   return dict;
@@ -611,6 +620,9 @@ base::DictValue FieldsOf(const EventIpcSendSync& value) {
 base::DictValue FieldsOf(const EventIpcPost& value) {
   base::DictValue dict;
   dict.Set("channel", ValueOf(value.channel));
+  if (value.frame) {
+    dict.Set("frame", ValueOf(*value.frame));
+  }
   dict.Set("message", ValueOf(value.message));
   dict.Set("ports", ValueOf(value.ports));
   dict.Set("window", ValueOf(value.window));

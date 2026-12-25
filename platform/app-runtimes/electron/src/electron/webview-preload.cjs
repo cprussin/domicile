@@ -49,7 +49,7 @@
       "dom-ready": [],
       "enter-html-full-screen": [],
       "found-in-page": ["result"],
-      "ipc-message": ["channel", "args"],
+      "ipc-message": ["channel", "args", "frameId"],
       "leave-html-full-screen": [],
       "load-commit": ["url", "isMainFrame"],
       "media-paused": [],
@@ -72,6 +72,7 @@
       "removeInsertedCSS",
       "send",
       "sendInputEvent",
+      "sendToFrame",
       "setVisualZoomLevelLimits",
     ];
     /** Answered at once, as the page waits. */
@@ -503,7 +504,12 @@
     customElements.define("webview", WebViewElement);
   };
 
-  if (process.argv.includes("--domicile-webview-tag")) {
+  // Only a main frame has <webview>s, and only there may a page have Node,
+  // whose process says nothing of frames.
+  if (
+    process.argv.includes("--domicile-webview-tag") &&
+    process.isMainFrame !== false
+  ) {
     ipcRenderer.invoke(CHANNEL, "start").catch(reportError);
     webFrame.defineWebview(defineElement, {
       attach: (params) => ipcRenderer.invoke(CHANNEL, "attach", params),

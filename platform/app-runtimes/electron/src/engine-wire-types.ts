@@ -66,6 +66,8 @@ export type ElectronRequest =
       node?: Node | undefined;
       /** The preload's source, run before each page's own scripts, for a sandboxed page. Left out for none, and for a page with `node`. */
       preload?: string | undefined;
+      /** webPreferences.nodeIntegrationInSubFrames: whether the preload runs in the page's frames too, not in its main frame alone. Only a sandboxed page's may. */
+      preload_in_frames?: boolean | undefined;
       /** Its session's Electron partition. Left out or empty for the app's own session. */
       session?: string | undefined;
       /** A window's own title, which the desktop shows over its page's. Left out for none; never a view's. */
@@ -101,6 +103,8 @@ export type ElectronRequest =
       node?: Node | undefined;
       /** The preload's source, run before each page's own scripts, for a sandboxed page. Left out for none, and for a page with `node`. */
       preload?: string | undefined;
+      /** webPreferences.nodeIntegrationInSubFrames: whether the preload runs in the page's frames too, not in its main frame alone. Only a sandboxed page's may. */
+      preload_in_frames?: boolean | undefined;
       /** Its session's Electron partition. Left out or empty for the app's own session. */
       session?: string | undefined;
       /** A window's own title, which the desktop shows over its page's. Left out for none; never a view's. */
@@ -333,6 +337,8 @@ export type ElectronRequest =
       args: readonly unknown[];
       /** The IPC channel. */
       channel: string;
+      /** The frame whose ipcRenderer hears it, one with a preload of its own (preload_in_frames). Left out for the main frame. */
+      frame?: Frame | undefined;
       type: "ipc_send";
       /** The window, numbered by the host from 1. */
       window: number;
@@ -1039,6 +1045,12 @@ export type ElectronRequest =
       certificate?: number | undefined;
       type: "client_certificate_answer";
     };
+
+/** A frame of a page, by Chromium's ids for it. */
+export type Frame = {
+  process: number;
+  routing: number;
+};
 
 /** navigationHistory.restore: the history a page opens with and the entry it shows. */
 export type History = {

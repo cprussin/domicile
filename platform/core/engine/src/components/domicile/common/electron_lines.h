@@ -159,6 +159,10 @@ struct RequestOpenWindow {
   // The preload's source, run before each page's own scripts, for a sandboxed
   // page. Left out for none, and for a page with `node`.
   std::optional<std::string> preload;
+  // webPreferences.nodeIntegrationInSubFrames: whether the preload runs in the
+  // page's frames too, not in its main frame alone. Only a sandboxed page's
+  // may.
+  bool preload_in_frames = false;
   // Its session's Electron partition. Left out or empty for the app's own
   // session.
   std::optional<std::string> session;
@@ -219,6 +223,10 @@ struct RequestWindowOpenAnswer {
   // The preload's source, run before each page's own scripts, for a sandboxed
   // page. Left out for none, and for a page with `node`.
   std::optional<std::string> preload;
+  // webPreferences.nodeIntegrationInSubFrames: whether the preload runs in the
+  // page's frames too, not in its main frame alone. Only a sandboxed page's
+  // may.
+  bool preload_in_frames = false;
   // Its session's Electron partition. Left out or empty for the app's own
   // session.
   std::optional<std::string> session;
@@ -666,12 +674,23 @@ struct RequestCloseMessageBox {
                          const RequestCloseMessageBox&) = default;
 };
 
+// A frame of a page, by Chromium's ids for it.
+struct Frame {
+  int32_t process = 0;
+  int32_t routing = 0;
+
+  friend bool operator==(const Frame&, const Frame&) = default;
+};
+
 // webContents.send: a message to the page's ipcRenderer.
 struct RequestIpcSend {
   // Its arguments, as the page's structured clone made them JSON.
   std::vector<base::Value> args;
   // The IPC channel.
   std::string channel;
+  // The frame whose ipcRenderer hears it, one with a preload of its own
+  // (preload_in_frames). Left out for the main frame.
+  std::optional<Frame> frame;
   // The window, numbered by the host from 1.
   int32_t window = 0;
 

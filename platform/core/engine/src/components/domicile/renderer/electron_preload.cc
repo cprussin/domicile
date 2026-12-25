@@ -464,6 +464,12 @@ constexpr char kBootstrap[] = R"JS(
                               'MessagePorts');
         }
       }
+      if (transfer.length > 0 && !facts.isMainFrame) {
+        // Each frame's names would be the same, and the app knows a port by
+        // its window and its name.
+        throw new Error('ipcRenderer.postMessage transfers MessagePorts ' +
+                        "only from a page's main frame on Domicile yet");
+      }
       const names = give([...transfer]);
       native.post(String(channel), toWire(message) ?? 'null', names);
     },
@@ -514,15 +520,13 @@ constexpr char kBootstrap[] = R"JS(
     }
     return running;
   };
-  // Electron's webFrame for this frame, the window's main frame: the only
-  // frame a preload runs in on Domicile, so it is its own top.
+  // Electron's webFrame for this frame.
   const inserted = new Map();
   // The zoom factor the app set with webFrame, if it set one.
   let keptZoom;
   const webFrame = {
     routingId: facts.routingId,
     frameToken: facts.frameToken,
-    parent: null,
     opener: null,
     firstChild: null,
     nextSibling: null,
@@ -613,7 +617,15 @@ constexpr char kBootstrap[] = R"JS(
     getFrameForSelector: unsupported('webFrame.getFrameForSelector'),
     findFrameByName: unsupported('webFrame.findFrameByName'),
   };
-  webFrame.top = webFrame;
+  if (facts.isMainFrame) {
+    webFrame.parent = null;
+    webFrame.top = webFrame;
+  } else {
+    for (const name of ['parent', 'top']) {
+      Object.defineProperty(
+          webFrame, name, { get: unsupported(`a frame's webFrame.${name}`) });
+    }
+  }
   const webUtils = {
     // Where a File the page was given is, empty for one the page made.
     getPathForFile(file) {
@@ -1091,9 +1103,7 @@ constexpr char kBootstrap[] = R"JS(
     type: 'renderer',
     sandboxed: true,
     contextIsolated: true,
-    // A preload runs only in a window's main frame on Domicile. Claude's
-    // preloads set up nothing of theirs without this.
-    isMainFrame: true,
+    isMainFrame: facts.isMainFrame,
     env: {},
     // The renderer's program, then what the window asked for: an app looks
     // there for the switches it gave webPreferences.additionalArguments.
@@ -1222,9 +1232,7 @@ ResultOnly(base::OnceCallback<void(std::optional<base::Value>)> done) {
 
 // static
 void ElectronPreload::Attach(content::RenderFrame* frame) {
-  if (frame->IsMainFrame()) {
-    new ElectronPreload(frame);
-  }
+  new ElectronPreload(frame);
 }
 
 ElectronPreload::ElectronPreload(content::RenderFrame* frame)
@@ -1536,6 +1544,7 @@ bool ElectronPreload::Run(ToRun to_run) {
        gin::StringToV8(isolate, std::string(version_info::GetVersionNumber())));
   fact("frameToken",
        gin::StringToV8(isolate, frame.GetLocalFrameToken().ToString()));
+  fact("isMainFrame", v8::Boolean::New(isolate, render_frame()->IsMainFrame()));
   fact("routingId", v8::Integer::New(isolate, routing_id_));
   // Made here, as crypto.randomUUID is for secure pages only.
   fact("contextId",

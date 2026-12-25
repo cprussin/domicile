@@ -4,6 +4,7 @@
 #ifndef CHROME_BROWSER_DOMICILE_DOMICILE_ELECTRON_PAGE_H_
 #define CHROME_BROWSER_DOMICILE_DOMICILE_ELECTRON_PAGE_H_
 
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -73,6 +74,8 @@ class ElectronPage final : public content::WebContentsObserver,
     // Its own scripts run. Its preload does either way.
     bool javascript = true;
     ElectronBlinkFeatures blink_features;
+    // Its preload runs in its frames too: see FrameReadyToCommit.
+    bool preload_in_frames = false;
   };
 
   // Makes `contents` an Electron window's page whose documents run `preload`,
@@ -157,8 +160,11 @@ class ElectronPage final : public content::WebContentsObserver,
   void Adopted(base::OnceClosure loaded);
 
   // The app's IPC to the page, each dropped while no document with the
-  // preload is up, as nothing in the page could hear it. webContents.send:
-  void Deliver(const std::string& channel, const std::string& args_json);
+  // preload is up, as nothing in the page could hear it. webContents.send, or
+  // `frame`'s send, one with a preload of its own:
+  void Deliver(const std::string& channel,
+               const std::string& args_json,
+               const std::optional<ElectronFrame>& frame);
   // webContents.postMessage:
   void DeliverPost(const std::string& channel,
                    const std::string& message_json,
@@ -302,17 +308,23 @@ class ElectronPage final : public content::WebContentsObserver,
   // does not.
   bool IsPort(const std::string& port);
 
-  // What a document sends the app, from its Document.
-  void Send(const std::string& channel, const std::string& args_json);
+  // What a document sends the app, from its Document. `frame` is its frame, or
+  // none for the main frame.
+  void Send(const std::string& channel,
+            const std::string& args_json,
+            const std::optional<ElectronFrame>& frame);
   void Invoke(const std::string& channel,
               const std::string& args_json,
+              const std::optional<ElectronFrame>& frame,
               mojom::ElectronFrameHost::InvokeCallback callback);
   void SendSync(const std::string& channel,
                 const std::string& args_json,
+                const std::optional<ElectronFrame>& frame,
                 mojom::ElectronFrameHost::SendSyncCallback callback);
   void Post(const std::string& channel,
             const std::string& message_json,
-            const std::vector<std::string>& ports);
+            const std::vector<std::string>& ports,
+            const std::optional<ElectronFrame>& frame);
   void PostToPort(const std::string& port, const std::string& data_json);
   void PortClosed(const std::string& port);
   void PreloadFailed(const std::string& name,
@@ -329,6 +341,11 @@ class ElectronPage final : public content::WebContentsObserver,
 
   // Whether a document has a preload, or Node, and so hears IPC.
   bool HasPreload() const;
+
+  // Gives the document `navigation` commits in one of the page's frames the
+  // preload, for a page that has it in its frames. Not the browser's own pages,
+  // such as the PDF viewer's.
+  void FrameReadyToCommit(content::NavigationHandle& navigation);
 
   // The app's will-navigate and kin decide on `navigation`; `answered` runs
   // once, with yes for a navigation not in the shown page.
@@ -355,6 +372,13 @@ class ElectronPage final : public content::WebContentsObserver,
   std::unique_ptr<Document> document_;
   // The document it replaced, until that one's renderer lets go of it.
   std::unique_ptr<Document> leaving_;
+  // The documents in the page's frames that have a preload, by their frames,
+  // each until its renderer lets go of it or another commits there.
+  struct InFrame {
+    mojo::AssociatedRemote<mojom::ElectronFrame> renderer;
+    std::unique_ptr<Document> document;
+  };
+  std::map<ElectronFrame, InFrame> in_frames_;
   // The size last told to the app, so a resize that changes nothing says
   // nothing.
   // Sends the page's view size to the app if it changed. `heard` names what

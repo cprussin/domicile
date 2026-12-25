@@ -15,6 +15,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 [Files](../FILES.md)
 ### Electron apps
 - Sites inside an app, such as Zulip's servers and Wire's accounts, show as part of its window: the app's menus and dialogs open over them, and they no longer blink out under one.
+- What an app adds to the pages embedded in its windows works.
 ### Other desktops, safely
 - Domicile asks before a desktop you installed first runs, with a switch for each private thing it wants.
 - A desktop can ask for one website, such as your mail, instead of all of them.

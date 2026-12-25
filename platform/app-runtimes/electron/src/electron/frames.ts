@@ -1,7 +1,8 @@
 // The frames of a page the engine names in its navigation events: the main
 // frame, and an object for each other frame. The engine runs the app's
-// scripts and IPC only in a page's main frame, so the others say who they are
-// and where they are, and nothing more.
+// scripts only in a page's main frame, and its IPC too but in a page with
+// nodeIntegrationInSubFrames. So the others say who they are and where they
+// are, and send.
 
 import { EventEmitter } from "node:events";
 
@@ -14,6 +15,13 @@ export type IdentifiedFrame = {
   readonly routingId: number;
 };
 
+/** Sends `args` on `channel` to `frame`'s ipcRenderer. */
+export type SendToFrame = (
+  frame: WireFrame,
+  channel: string,
+  args: readonly unknown[],
+) => void;
+
 /** A frame of a page but its main frame, as Electron's events give one. */
 export class SubFrame<Top> extends EventEmitter {
   #url = "";
@@ -25,12 +33,19 @@ export class SubFrame<Top> extends EventEmitter {
   readonly processId: number;
   readonly routingId: number;
   readonly top: Top;
+  readonly #send: SendToFrame | undefined;
 
-  constructor(processId: number, routingId: number, top: Top) {
+  constructor(
+    processId: number,
+    routingId: number,
+    top: Top,
+    send: SendToFrame | undefined,
+  ) {
     super();
     this.processId = processId;
     this.routingId = routingId;
     this.top = top;
+    this.#send = send;
   }
 
   get url() {
@@ -54,8 +69,16 @@ export class SubFrame<Top> extends EventEmitter {
   };
   readonly executeJavaScript = (_code: string) =>
     Promise.reject(new Error(MAIN_FRAME_ONLY));
-  readonly send = (_channel: string) => {
-    throw new Error(MAIN_FRAME_ONLY);
+  readonly send = (channel: string, ...args: unknown[]) => {
+    if (this.#send === undefined) {
+      throw new Error(NO_PRELOAD);
+    } else {
+      this.#send(
+        { process: this.processId, routing: this.routingId },
+        channel,
+        args,
+      );
+    }
   };
   readonly postMessage = (_channel: string) => {
     throw new Error(MAIN_FRAME_ONLY);
@@ -63,14 +86,19 @@ export class SubFrame<Top> extends EventEmitter {
 }
 
 const MAIN_FRAME_ONLY =
-  "Domicile's engine runs the app's scripts and IPC only in a page's main frame";
+  "Domicile's engine runs the app's scripts and passes its ports only in a page's main frame";
+const NO_PRELOAD =
+  "a page's frame has a preload to hear IPC only in a sandboxed page with nodeIntegrationInSubFrames";
 
 /**
  * The frames of a page whose main frame is `main`: each `frame` the engine
  * names, the main frame when it is that (`isMain`, or its ids), or null for
- * none.
+ * none. `send` reaches the others' preloads, for a page that has it in them.
  */
-export const createFrames = <Main extends IdentifiedFrame>(main: Main) => {
+export const createFrames = <Main extends IdentifiedFrame>(
+  main: Main,
+  send?: SendToFrame,
+) => {
   const others = new Map<string, SubFrame<Main>>();
   const frame = (
     wire: WireFrame | undefined,
@@ -89,7 +117,8 @@ export const createFrames = <Main extends IdentifiedFrame>(main: Main) => {
     } else {
       const key = `${wire.process}:${wire.routing}`;
       const known = others.get(key);
-      const found = known ?? new SubFrame(wire.process, wire.routing, main);
+      const found =
+        known ?? new SubFrame(wire.process, wire.routing, main, send);
       others.set(key, found);
       return found;
     }
@@ -103,7 +132,7 @@ export const createFrames = <Main extends IdentifiedFrame>(main: Main) => {
       isMain
         ? main
         : (others.get(`${wire.process}:${wire.routing}`) ??
-          new SubFrame(wire.process, wire.routing, main)),
+          new SubFrame(wire.process, wire.routing, main, send)),
     /** A new document in the main frame: the old one's frames are gone. */
     clear: () => {
       for (const other of others.values()) {
@@ -112,5 +141,8 @@ export const createFrames = <Main extends IdentifiedFrame>(main: Main) => {
       others.clear();
     },
     frame,
+    /** The frame but the main frame with these ids, if the engine named one. */
+    known: (processId: number, routingId: number) =>
+      others.get(`${processId}:${routingId}`),
   };
 };

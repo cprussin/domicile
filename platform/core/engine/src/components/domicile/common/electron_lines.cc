@@ -165,6 +165,8 @@ bool Named(std::string_view name, MessageBoxType& out);
 bool Read(const base::Value& value, MessageBoxType& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestShowMessageBox& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestCloseMessageBox& out, Path& at);
+bool ReadFields(const base::DictValue& dict, Frame& out, Path& at);
+bool Read(const base::Value& value, Frame& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestIpcSend& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestIpcPost& out, Path& at);
 bool ReadFields(const base::DictValue& dict, RequestPortPost& out, Path& at);
@@ -598,8 +600,7 @@ bool ReadFields(const base::DictValue& dict, RequestOpenWindow& out, Path& at) {
   return Optional(dict, "arguments", out.arguments, at) &&
          Optional(dict, "blink_features", out.blink_features, at) &&
          Defaulted(dict, "context_isolation", out.context_isolation, at) &&
-         Optional(dict, "disabled_blink_features", out.disabled_blink_features,
-                  at) &&
+         Optional(dict, "disabled_blink_features", out.disabled_blink_features, at) &&
          Optional(dict, "embedder", out.embedder, at) &&
          Defaulted(dict, "hidden", out.hidden, at) &&
          Optional(dict, "history", out.history, at) &&
@@ -607,6 +608,7 @@ bool ReadFields(const base::DictValue& dict, RequestOpenWindow& out, Path& at) {
          Optional(dict, "load", out.load, at) &&
          Optional(dict, "node", out.node, at) &&
          Optional(dict, "preload", out.preload, at) &&
+         Defaulted(dict, "preload_in_frames", out.preload_in_frames, at) &&
          Optional(dict, "session", out.session, at) &&
          Optional(dict, "title", out.title, at) &&
          Required(dict, "url", out.url, at) &&
@@ -644,12 +646,12 @@ bool ReadFields(const base::DictValue& dict, RequestWindowOpenAnswer& out, Path&
          Required(dict, "ask", out.ask, at) &&
          Optional(dict, "blink_features", out.blink_features, at) &&
          Defaulted(dict, "context_isolation", out.context_isolation, at) &&
-         Optional(dict, "disabled_blink_features", out.disabled_blink_features,
-                  at) &&
+         Optional(dict, "disabled_blink_features", out.disabled_blink_features, at) &&
          Defaulted(dict, "hidden", out.hidden, at) &&
          Defaulted(dict, "javascript", out.javascript, at) &&
          Optional(dict, "node", out.node, at) &&
          Optional(dict, "preload", out.preload, at) &&
+         Defaulted(dict, "preload_in_frames", out.preload_in_frames, at) &&
          Optional(dict, "session", out.session, at) &&
          Optional(dict, "title", out.title, at) &&
          Optional(dict, "user_agent", out.user_agent, at) &&
@@ -1018,9 +1020,23 @@ bool ReadFields(const base::DictValue& dict, RequestCloseMessageBox& out, Path& 
          Required(dict, "window", out.window, at);
 }
 
+bool Read(const base::Value& value, Frame& out, Path& at) {
+  const base::DictValue* dict = value.GetIfDict();
+  if (!dict) {
+    return at.Fail("is not an object");
+  }
+  return ReadFields(*dict, out, at);
+}
+
+bool ReadFields(const base::DictValue& dict, Frame& out, Path& at) {
+  return Required(dict, "process", out.process, at) &&
+         Required(dict, "routing", out.routing, at);
+}
+
 bool ReadFields(const base::DictValue& dict, RequestIpcSend& out, Path& at) {
   return Required(dict, "args", out.args, at) &&
          Required(dict, "channel", out.channel, at) &&
+         Optional(dict, "frame", out.frame, at) &&
          Required(dict, "window", out.window, at);
 }
 

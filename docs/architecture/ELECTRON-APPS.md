@@ -347,8 +347,9 @@ names it to apps in `DOMICILE_ELECTRON_SOCK`.
     ([`navigation.ts`](../../platform/app-runtimes/electron/src/electron/navigation.ts)).
     A main-frame `did-fail-load` rejects the `loadURL` under way with
     Electron's error. `mainFrame` takes the engine's ids; another frame is a
-    `SubFrame` that names itself and its address and throws on scripts and
-    IPC, as the engine runs those only in the main frame.
+    `SubFrame` that names itself and its address and throws on scripts, as the
+    engine runs those only in the main frame. It sends IPC where the preload
+    runs in frames (below).
   - **Will navigate:** a navigation the page starts itself, and each server
     redirect, waits for the app (`AppNavigationThrottle`, `will_navigate`,
     answered by `navigation_answer`). The host emits `will-redirect`, or
@@ -564,6 +565,17 @@ The host carries out the webContents members that act on the page with
   it to the window's main frame before each navigation commits, and the
   renderer runs it at document start, ahead of the page's own scripts
   ([`electron_preload.h`](../../platform/core/engine/src/components/domicile/renderer/electron_preload.h)).
+- **`nodeIntegrationInSubFrames`** (`open_window`'s `preload_in_frames`) runs a
+  sandboxed page's preload in each of its frames too, of any origin, but not in
+  the browser's own or an extension's, such as the PDF viewer. What a frame
+  sends names it as `frame`, which the host gives as `senderFrame`; an
+  `ipc_send` with `frame` goes to that frame. A frame's preload passes no
+  `MessagePort`s and has no `<webview>`s, and a frame that starts at
+  `about:blank` runs none, as no navigation of the browser's commits it. A
+  `<webview>`'s `ipc-message` has the sender's `frameId`, which its
+  `sendToFrame` takes. A page with Node.js runs its preload
+  in the main frame alone, and the host warns once
+  (`guard-electron-preload.sh`).
 - **Node in the page:** a window that isn't sandboxed (`sandbox: false`, or
   `nodeIntegration` without `sandbox: true`, as Electron decides) has Node.js
   in its page instead. The host sends `node` with `open_window` in place of
@@ -651,8 +663,7 @@ over it, in a shadow root too, and in no other page.
   go the same way. The engine refuses to turn on one of its own features or
   Mojo's. As Blink keeps them for a whole process, other pages of the app that
   share it get them too.
-- **Limits:** `nodeintegrationinsubframes` does nothing. `plugins` is always
-  on, as the PDF viewer is.
+- **Limits:** `plugins` is always on, as the PDF viewer is.
 
 ### Requests
 

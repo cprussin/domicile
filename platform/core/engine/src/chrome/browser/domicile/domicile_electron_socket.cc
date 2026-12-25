@@ -236,9 +236,10 @@ class ChromeElectronDesk final : public ElectronDesk {
   void Close(const std::string& id) override { CloseBrowserWindow(id); }
   void SendToPage(const std::string& id,
                   const std::string& channel,
-                  const std::string& args_json) override {
+                  const std::string& args_json,
+                  const std::optional<ElectronFrame>& frame) override {
     if (ElectronPage* page = ElectronPageOf(id)) {
-      page->Deliver(channel, args_json);
+      page->Deliver(channel, args_json, frame);
     }
   }
   void ExecuteJavaScript(

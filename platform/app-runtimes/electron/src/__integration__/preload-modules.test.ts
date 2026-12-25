@@ -573,3 +573,54 @@ describe("webFrame.defineWebview", () => {
     }).toThrow("Type error");
   });
 });
+
+describe("a preload in a page's frame", () => {
+  it("knows it is one, and sends but passes no ports", async () => {
+    const sent: unknown[] = [];
+    const threw: unknown[] = [];
+    const { port1 } = new MessageChannel();
+    await runBootstrap(
+      (require, process) => {
+        const { ipcRenderer, webFrame } = FrameElectron.parse(
+          require("electron"),
+        );
+        ipcRenderer.send("ran", FrameProcess.parse(process).isMainFrame);
+        for (const refused of [
+          () => ipcRenderer.postMessage("port", null, [port1]),
+          () => webFrame.top,
+        ]) {
+          try {
+            refused();
+          } catch (error) {
+            threw.push(String(error));
+          }
+        }
+      },
+      { send: (...args: unknown[]) => sent.push(args) },
+      false,
+    );
+    port1.close();
+
+    expect(sent).toEqual([["ran", "[false]"]]);
+    expect(threw).toEqual([
+      expect.stringContaining("only from a page's main frame"),
+      expect.stringContaining("a frame's webFrame.top"),
+    ]);
+  });
+});
+
+const FrameProcess = z.object({ isMainFrame: z.boolean() });
+
+const FrameElectron = z.object({
+  ipcRenderer: z.object({
+    postMessage: z.custom<
+      (channel: string, message: unknown, transfer: unknown[]) => void
+    >((value) => typeof value === "function"),
+    send: z.custom<(channel: string, ...args: unknown[]) => void>(
+      (value) => typeof value === "function",
+    ),
+  }),
+  webFrame: z.custom<{ readonly top: unknown }>(
+    (value) => typeof value === "object",
+  ),
+});

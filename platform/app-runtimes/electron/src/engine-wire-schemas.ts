@@ -440,12 +440,14 @@ export const electronEventSchema = z.union([
   z.object({
     args: z.array(z.unknown()),
     channel: z.string(),
+    frame: frameSchema.optional(),
     type: z.literal("ipc_message"),
     window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
   }),
   z.object({
     args: z.array(z.unknown()),
     channel: z.string(),
+    frame: frameSchema.optional(),
     invoke: z.number().int().min(-2_147_483_648).max(2_147_483_647),
     type: z.literal("ipc_invoke"),
     window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
@@ -453,12 +455,14 @@ export const electronEventSchema = z.union([
   z.object({
     args: z.array(z.unknown()),
     channel: z.string(),
+    frame: frameSchema.optional(),
     invoke: z.number().int().min(-2_147_483_648).max(2_147_483_647),
     type: z.literal("ipc_send_sync"),
     window: z.number().int().min(-2_147_483_648).max(2_147_483_647),
   }),
   z.object({
     channel: z.string(),
+    frame: frameSchema.optional(),
     message: z.unknown(),
     ports: z.array(z.string()),
     type: z.literal("ipc_post"),

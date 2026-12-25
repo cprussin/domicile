@@ -111,6 +111,7 @@ export const WEBVIEW_METHODS: ReadonlySet<string> = new Set([
   "selectAll",
   "send",
   "sendInputEvent",
+  "sendToFrame",
   "setAudioMuted",
   "setUserAgent",
   "setVisualZoomLevelLimits",
@@ -172,6 +173,8 @@ export type GuestPreferences = {
   /** False for no scripts. */
   javascript?: boolean | undefined;
   nodeIntegration?: boolean | undefined;
+  /** Whether its preload runs in its page's frames too. */
+  nodeIntegrationInSubFrames?: boolean | undefined;
   partition?: string | undefined;
   preload?: string | undefined;
   sandbox?: boolean | undefined;
@@ -194,16 +197,18 @@ type Contents = EventEmitter & {
   readonly setUserAgent: (userAgent: string) => void;
 };
 
+/** A frame, as Electron names one: its renderer's id and its own. */
+type FrameId = readonly [processId: number, routingId: number];
+
 type Answer = Promise<Result<{ readonly result: unknown }, string>>;
 
 /**
  * An app's `<webview>`s. `open` makes the page of one in `embedder`, or throws
- * why the engine can't; `warn` says once what an attribute doesn't do here.
+ * why the engine can't.
  */
 export const createWebviews = <Page extends Contents>(
   open: (embedder: Page, preferences: GuestPreferences) => Page,
   eventObject: () => { readonly defaultPrevented: boolean },
-  warn: (attribute: string, why: string) => void,
 ) => {
   /** Each open page of a <webview>'s, by the id of the page it is in. */
   const guests = new Map<number, Map<number, Page>>();
@@ -218,12 +223,6 @@ export const createWebviews = <Page extends Contents>(
     params: Params,
   ) => {
     const preferences = preferencesOf(runsWith, params);
-    if (params.nodeintegrationinsubframes) {
-      warn(
-        "nodeintegrationinsubframes",
-        "a <webview>'s nodeintegrationinsubframes does nothing here",
-      );
-    }
     const event = eventObject();
     // The app may change either, or refuse the page.
     embedder.emit("will-attach-webview", event, preferences, params);
@@ -275,6 +274,7 @@ export const createWebviews = <Page extends Contents>(
     page: Page,
     runsWith: GuestPreferences,
     call: z.infer<typeof Call>,
+    frameId: FrameId,
   ): Promise<unknown> => {
     const guestOf = (id: number) => {
       const guest = guests.get(page.id)?.get(id);
@@ -331,7 +331,7 @@ export const createWebviews = <Page extends Contents>(
         }
       }
       case "to-host": {
-        tell(page.id, "ipc-message", [call[1], call[2]]);
+        tell(page.id, "ipc-message", [call[1], call[2], frameId]);
         return undefined;
       }
     }
@@ -347,7 +347,8 @@ export const createWebviews = <Page extends Contents>(
 
   return {
     /**
-     * The answer to `page`'s call, or undefined when `channel` is the app's.
+     * The answer to a call from `page`'s frame `frameId`, or undefined when
+     * `channel` is the app's.
      * `runsWith` are its webPreferences: only a page with `webviewTag` has
      * <webview>s, and only one's own page tells the page it is in anything.
      */
@@ -358,6 +359,7 @@ export const createWebviews = <Page extends Contents>(
       },
       channel: string,
       args: readonly unknown[],
+      frameId: FrameId,
     ): Answer | undefined => {
       if (channel !== WEBVIEW_CHANNEL) {
         return undefined;
@@ -368,7 +370,7 @@ export const createWebviews = <Page extends Contents>(
       } else if (asked.data[0] !== "to-host" && runsWith.webviewTag !== true) {
         return Promise.resolve(Err("this window has no webviewTag"));
       } else {
-        return run(page, runsWith, asked.data).then(
+        return run(page, runsWith, asked.data, frameId).then(
           (result) => Ok({ result }),
           (error: unknown) =>
             Err(error instanceof Error ? error.message : String(error)),
@@ -429,6 +431,9 @@ const preferencesOf = (
       ? { javascript: false }
       : {}),
     nodeIntegration,
+    nodeIntegrationInSubFrames:
+      embedder.nodeIntegrationInSubFrames !== false &&
+      params.nodeintegrationinsubframes,
     sandbox:
       embedder.sandbox !== false || (asked.get("sandbox") ?? !nodeIntegration),
     webSecurity: !params.disablewebsecurity,

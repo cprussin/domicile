@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
+import type { WireFrame } from "../engine.ts";
 import type { WebContents } from "./browser-window.ts";
 import { setUp } from "./browser-window-fixture.ts";
 import {
@@ -38,16 +39,23 @@ const setUpPage = (webPreferences: object = { webviewTag: true }) => {
   window.loadURL("https://app.test/").catch(() => undefined);
   let nextInvoke = 1;
   /** The answer to page `from`'s half calling the host. */
-  const call = async (from: number, ...args: unknown[]) => {
+  const call = (from: number, ...args: unknown[]) =>
+    callIn(undefined, from, ...args);
+  /** As `call`, from `frame` of the page, or its main frame for none. */
+  const callIn = async (
+    frame: WireFrame | undefined,
+    from: number,
+    ...args: unknown[]
+  ) => {
     const invoke = nextInvoke++;
     made.say({
       args,
       channel: WEBVIEW_CHANNEL,
-      frame: { process: 1, routing: 1 },
       invoke,
       type: "ipc_invoke",
       window: from,
-    } as never);
+      ...(frame && { frame }),
+    });
     await new Promise((resolve) => setImmediate(resolve));
     const reply = made.sent.find(
       (each) => each.type === "ipc_reply" && each.invoke === invoke,
@@ -69,7 +77,7 @@ const setUpPage = (webPreferences: object = { webviewTag: true }) => {
         ? [each.args.map((arg) => fromWire(arg))]
         : [],
     );
-  return { ...made, call, told, window };
+  return { ...made, call, callIn, told, window };
 };
 
 describe("webviews", () => {
@@ -108,11 +116,32 @@ describe("webviews", () => {
     await call(2, "to-host", "unread", [3]);
     expect(told(1).slice(-2)).toEqual([
       [2, "did-navigate", ["https://chat.test/a", 200, "OK"]],
-      [2, "ipc-message", ["unread", [3]]],
+      [2, "ipc-message", ["unread", [3], [0, 0]]],
     ]);
 
     await call(1, "detach", 2);
     expect(sent.at(-2)).toEqual({ type: "destroy_window", window: 2 });
+  });
+
+  it("names the frame that sent to its element, which sends back to it", async () => {
+    const { call, callIn, sent, told } = setUpPage();
+    const frame = { process: 4, routing: 8 };
+    await call(1, "attach", {
+      ...ATTRIBUTES,
+      nodeintegrationinsubframes: true,
+    });
+    await call(1, "load", 2, "https://chat.test/", PLAIN);
+
+    await callIn(frame, 2, "to-host", "unread", [3]);
+    expect(told(1).at(-1)).toEqual([2, "ipc-message", ["unread", [3], [4, 8]]]);
+    await call(1, "call", 2, "sendToFrame", [[4, 8], "read", 3]);
+    expect(sent).toContainEqual({
+      args: [3],
+      channel: "read",
+      frame,
+      type: "ipc_send",
+      window: 2,
+    });
   });
 
   it("lets the app change an element's page, or refuse it", async () => {
@@ -157,6 +186,7 @@ describe("webviews", () => {
       {
         contextIsolation: true,
         nodeIntegration: false,
+        nodeIntegrationInSubFrames: false,
         preload: "/app/pre load.js",
         sandbox: true,
         webSecurity: true,
@@ -180,6 +210,13 @@ describe("webviews", () => {
     await expect(call(2, "call", 3, "getURL", [])).rejects.toThrow("gone");
     await expect(call(1, "call", 3, "close", [])).rejects.toThrow("no close");
     expect(await call(1, "call", 3, "getZoomFactor", [])).toBe(1);
+  });
+
+  it("answers no frame of the page's about <webview>s", async () => {
+    const { callIn } = setUpPage();
+    await expect(
+      callIn({ process: 4, routing: 8 }, 1, "attach", ATTRIBUTES),
+    ).rejects.toThrow("no webviewTag");
   });
 
   it("closes a page's <webview>s as it starts a new document", async () => {
@@ -282,6 +319,7 @@ describe("webviews", () => {
       blinkfeatures: "CSSFoo",
       disableblinkfeatures: "ExecCommand",
       enableblinkfeatures: "PreciseMemoryInfo, CSSBar",
+      nodeintegrationinsubframes: true,
       webpreferences: "javascript=no",
     });
     await call(1, "load", 2, "https://chat.test/", {
@@ -294,6 +332,7 @@ describe("webviews", () => {
         disabled_blink_features: ["ExecCommand"],
         javascript: false,
         load: { referrer: { policy: "default", url: "https://from.test/" } },
+        preload_in_frames: true,
         type: "open_window",
         user_agent: "Mine/1",
         window: 2,

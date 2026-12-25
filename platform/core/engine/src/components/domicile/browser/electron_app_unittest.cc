@@ -275,8 +275,13 @@ class FakeDesk final : public ElectronDesk {
   }
   void SendToPage(const std::string& id,
                   const std::string& channel,
-                  const std::string& args_json) override {
-    calls.push_back("send " + id + " " + channel + " " + args_json);
+                  const std::string& args_json,
+                  const std::optional<ElectronFrame>& frame) override {
+    calls.push_back("send " + id +
+                    (frame.has_value()
+                         ? "'s frame " + base::NumberToString(frame->routing)
+                         : std::string()) +
+                    " " + channel + " " + args_json);
   }
   void ExecuteJavaScript(
       const std::string& id,
@@ -1503,11 +1508,34 @@ TEST_F(ElectronAppTest, APagesSendReachesTheApp) {
   app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/"})");
   sent_.clear();
 
-  desk_.pages.at("10").sent.Run("ping", OneAndA());
+  desk_.pages.at("10").sent.Run("ping", OneAndA(), std::nullopt);
 
   EXPECT_EQ(sent_, Lines{R"({"args":[1,"a"],"channel":"ping",)"
                          R"("type":"ipc_message","window":2})"
                          "\n"});
+}
+
+TEST_F(ElectronAppTest, AFrameWithAPreloadOfItsOwnTalksToTheAppByName) {
+  Hello();
+  app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/",)"
+             R"("preload":"p","preload_in_frames":true})");
+  sent_.clear();
+  desk_.calls.clear();
+  const ElectronFrame frame{.process = 4, .routing = 2};
+  Answer answer;
+
+  desk_.pages.at("10").sent.Run("ping", base::ListValue(), frame);
+  desk_.pages.at("10").invoked.Run("get", base::ListValue(), frame,
+                                   Into(answer));
+  desk_.pages.at("10").posted.Run("port", base::Value(1), {}, frame);
+  app_->Take(R"({"type":"ipc_send","window":2,"channel":"pong","args":[],)"
+             R"("frame":{"process":4,"routing":2}})");
+
+  EXPECT_EQ(sent_,
+            (Lines{ElectronIpcMessage(2, "ping", base::ListValue(), frame),
+                   ElectronIpcInvoke(2, 1, "get", base::ListValue(), frame),
+                   ElectronIpcPost(2, "port", base::Value(1), {}, frame)}));
+  EXPECT_EQ(desk_.calls, Lines{"send 10's frame 2 pong []"});
 }
 
 TEST_F(ElectronAppTest, APagesInvokeIsAnsweredByTheAppsReply) {
@@ -1517,8 +1545,9 @@ TEST_F(ElectronAppTest, APagesInvokeIsAnsweredByTheAppsReply) {
   Answer first;
   Answer second;
 
-  desk_.pages.at("10").invoked.Run("get", OneAndA(), Into(first));
-  desk_.pages.at("10").invoked.Run("get", base::ListValue(), Into(second));
+  desk_.pages.at("10").invoked.Run("get", OneAndA(), std::nullopt, Into(first));
+  desk_.pages.at("10").invoked.Run("get", base::ListValue(), std::nullopt,
+                                   Into(second));
   app_->Take(R"({"type":"ipc_reply","invoke":2,"error":"no handler"})");
   app_->Take(R"({"type":"ipc_reply","invoke":1,"result":{"v":7}})");
 
@@ -1551,8 +1580,8 @@ TEST_F(ElectronAppTest, AnInvokeFromAClosedWindowFails) {
   sent_.clear();
   Answer answer;
 
-  page.invoked.Run("get", base::ListValue(), Into(answer));
-  page.sent.Run("ping", base::ListValue());
+  page.invoked.Run("get", base::ListValue(), std::nullopt, Into(answer));
+  page.sent.Run("ping", base::ListValue(), std::nullopt);
 
   ASSERT_TRUE(answer.has_value());
   EXPECT_EQ(*answer, base::unexpected("the window is closed"));
@@ -1565,8 +1594,10 @@ TEST_F(ElectronAppTest, APageThatGoesFailsItsInvokesAndNoOthers) {
   app_->Take(R"({"type":"open_window","window":3,"url":"https://a.test/"})");
   Answer going;
   Answer staying;
-  desk_.pages.at("10").invoked.Run("get", base::ListValue(), Into(going));
-  desk_.pages.at("11").invoked.Run("get", base::ListValue(), Into(staying));
+  desk_.pages.at("10").invoked.Run("get", base::ListValue(), std::nullopt,
+                                   Into(going));
+  desk_.pages.at("11").invoked.Run("get", base::ListValue(), std::nullopt,
+                                   Into(staying));
   sent_.clear();
 
   desk_.pages.at("10").gone.Run();
@@ -1588,8 +1619,10 @@ TEST_F(ElectronAppTest, AWindowThatClosesFailsItsPagesInvokes) {
   app_->Take(R"({"type":"open_window","window":2,"url":"https://a.test/"})");
   Answer invoke;
   Answer sync;
-  desk_.pages.at("10").invoked.Run("get", base::ListValue(), Into(invoke));
-  desk_.pages.at("10").sent_sync.Run("get", base::ListValue(), Into(sync));
+  desk_.pages.at("10").invoked.Run("get", base::ListValue(), std::nullopt,
+                                   Into(invoke));
+  desk_.pages.at("10").sent_sync.Run("get", base::ListValue(), std::nullopt,
+                                     Into(sync));
 
   app_->Listed({});
 
@@ -1637,7 +1670,8 @@ TEST_F(ElectronAppTest, APagesSendSyncIsAnsweredByTheAppsReply) {
   sent_.clear();
   Answer answer;
 
-  desk_.pages.at("10").sent_sync.Run("get", OneAndA(), Into(answer));
+  desk_.pages.at("10").sent_sync.Run("get", OneAndA(), std::nullopt,
+                                     Into(answer));
   app_->Take(R"({"type":"ipc_reply","invoke":1,"result":"v"})");
 
   EXPECT_EQ(sent_, Lines{R"({"args":[1,"a"],"channel":"get","invoke":1,)"
@@ -1653,7 +1687,7 @@ TEST_F(ElectronAppTest, APagesPortsReachTheApp) {
   sent_.clear();
   const ElectronPageCalls& page = desk_.pages.at("10");
 
-  page.posted.Run("port", base::Value("hi"), {"r1"});
+  page.posted.Run("port", base::Value("hi"), {"r1"}, std::nullopt);
   page.port_posted.Run("r1", base::Value(3));
   page.port_closed.Run("r1");
   page.gone.Run();
@@ -1678,8 +1712,8 @@ TEST_F(ElectronAppTest, AClosedWindowsPortsSayNothing) {
   sent_.clear();
   Answer answer;
 
-  page.sent_sync.Run("get", base::ListValue(), Into(answer));
-  page.posted.Run("port", base::Value(), {});
+  page.sent_sync.Run("get", base::ListValue(), std::nullopt, Into(answer));
+  page.posted.Run("port", base::Value(), {}, std::nullopt);
   page.port_posted.Run("r1", base::Value());
   page.port_closed.Run("r1");
   page.gone.Run();

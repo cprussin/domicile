@@ -44,21 +44,30 @@ class ElectronHeldPage {
 };
 
 struct ElectronPageCalls {
-  // ipcRenderer.send.
-  base::RepeatingCallback<void(std::string channel, base::ListValue args)> sent;
+  // ipcRenderer.send. `frame` is the one that sent it, here and in the next
+  // three; none for the main frame.
+  base::RepeatingCallback<void(std::string channel,
+                               base::ListValue args,
+                               std::optional<ElectronFrame> frame)>
+      sent;
   // ipcRenderer.invoke. `answer` runs once, with a failure when the page goes
   // or its window closes first, or is dropped when the app goes.
-  base::RepeatingCallback<
-      void(std::string channel, base::ListValue args, ElectronAnswer answer)>
+  base::RepeatingCallback<void(std::string channel,
+                               base::ListValue args,
+                               std::optional<ElectronFrame> frame,
+                               ElectronAnswer answer)>
       invoked;
   // ipcRenderer.sendSync: as invoked, while the page waits.
-  base::RepeatingCallback<
-      void(std::string channel, base::ListValue args, ElectronAnswer answer)>
+  base::RepeatingCallback<void(std::string channel,
+                               base::ListValue args,
+                               std::optional<ElectronFrame> frame,
+                               ElectronAnswer answer)>
       sent_sync;
   // ipcRenderer.postMessage, with the names of the page's ports that went.
   base::RepeatingCallback<void(std::string channel,
                                base::Value message,
-                               std::vector<std::string> ports)>
+                               std::vector<std::string> ports,
+                               std::optional<ElectronFrame> frame)>
       posted;
   // A message on one of the page's ports, and the page closing one.
   base::RepeatingCallback<void(std::string port, base::Value data)> port_posted;
@@ -395,6 +404,8 @@ struct ElectronWindowPage {
   // Without it, its pages' own scripts don't run.
   bool javascript = true;
   ElectronBlinkFeatures blink_features;
+  // Whether `preload` runs in its pages' frames too.
+  bool preload_in_frames = false;
 };
 
 // What an Electron app's windows are on the desk: app windows, named by the
@@ -507,7 +518,8 @@ class ElectronDesk {
   // `id`'s page, for its preload's ipcRenderer.
   virtual void SendToPage(const std::string& id,
                           const std::string& channel,
-                          const std::string& args_json) = 0;
+                          const std::string& args_json,
+                          const std::optional<ElectronFrame>& frame) = 0;
   // webContents.executeJavaScript: runs `code` in the main world of window
   // `id`'s page, as if the user had acted when `user_gesture`, and runs
   // `done` once with what it gave, after a promise it gives settles, or why
@@ -767,17 +779,20 @@ class ElectronApp {
   void FailInvokes(ElectronWindow number, const std::string& why);
   void PageSent(ElectronWindow number,
                 std::string channel,
-                base::ListValue args);
+                base::ListValue args,
+                std::optional<ElectronFrame> frame);
   // ipcRenderer.invoke and sendSync, which differ only in their event.
   void PageInvoked(ElectronWindow number,
                    bool sync,
                    std::string channel,
                    base::ListValue args,
+                   std::optional<ElectronFrame> frame,
                    ElectronAnswer answer);
   void PagePosted(ElectronWindow number,
                   std::string channel,
                   base::Value message,
-                  std::vector<std::string> ports);
+                  std::vector<std::string> ports,
+                  std::optional<ElectronFrame> frame);
   void PagePortPosted(ElectronWindow number,
                       std::string port,
                       base::Value data);

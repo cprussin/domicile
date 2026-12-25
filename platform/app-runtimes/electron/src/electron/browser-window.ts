@@ -81,6 +81,8 @@ export type WebPreferences = {
   /** Blink's names for the features to turn on, each after a comma. */
   readonly enableBlinkFeatures?: string | undefined;
   readonly disableBlinkFeatures?: string | undefined;
+  /** Whether a sandboxed page's preload runs in the page's frames too. */
+  readonly nodeIntegrationInSubFrames?: boolean | undefined;
   /** Drawn to the app's `paint` listeners instead of the desk. */
   readonly offscreen?: boolean | undefined;
   readonly webviewTag?: boolean | undefined;
@@ -248,6 +250,9 @@ const inheritedPreferences = (opener: WebPreferences): WebPreferences => ({
   ...(opener.contextIsolation === true && { contextIsolation: true }),
   ...(opener.javascript === false && { javascript: false }),
   ...(opener.nodeIntegration === false && { nodeIntegration: false }),
+  ...(opener.nodeIntegrationInSubFrames === false && {
+    nodeIntegrationInSubFrames: false,
+  }),
   ...(opener.sandbox === true && { sandbox: true }),
   ...(opener.webviewTag === false && { webviewTag: false }),
 });
@@ -497,7 +502,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
 
   /**
    * Electron's `WebFrameMain` for a page's main frame. The engine runs the
-   * app's scripts and IPC only in the main frame, so it has no others.
+   * app's scripts only in the main frame, so it has no others.
    */
   class WebFrameMain extends EventEmitter {
     /** The engine's ids for the frame, once a navigation event names them. */
@@ -740,9 +745,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
 
     /**
      * `webContents.send` to frame `frameId`, alone or with its renderer's id.
-     * The preload, and so `ipcRenderer`, runs only in the main frame, as in
-     * Electron without `nodeIntegrationInSubFrames`: another frame has
-     * nothing to hear it.
+     * Without `nodeIntegrationInSubFrames` the preload, and so `ipcRenderer`,
+     * runs only in the main frame: another frame has nothing to hear it.
      */
     readonly sendToFrame = (
       frameId: number | readonly [number, number],
@@ -751,6 +755,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     ) => {
       const [processId, routingId] =
         typeof frameId === "number" ? [this.getProcessId(), frameId] : frameId;
+      const frame = this.frames.known(processId, routingId);
       // Before the engine tells of the page's frame, it has none to send to.
       if (
         this.#state !== undefined &&
@@ -758,6 +763,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         routingId === this.#state.routing_id
       ) {
         this.send(channel, ...args);
+      } else if (this.owner.preloadsInFrames && frame !== undefined) {
+        frame.send(channel, ...args);
       } else {
         warnOnce(
           "sendToFrame",
@@ -790,7 +797,10 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     #frames: ReturnType<typeof createFrames<WebFrameMain>> | undefined;
     /** The page's frames the engine has named. */
     get frames() {
-      this.#frames ??= createFrames(this.mainFrame);
+      this.#frames ??= createFrames(
+        this.mainFrame,
+        this.owner.preloadsInFrames ? this.#sendTo : undefined,
+      );
       return this.#frames;
     }
 
@@ -1248,17 +1258,26 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
      * can't carry doesn't arrive.
      */
     readonly send = (channel: string, ...args: unknown[]) => {
+      this.#sendTo(undefined, channel, args);
+    };
+
+    /** Sends to `frame`'s `ipcRenderer`, or to the main frame's for none. */
+    readonly #sendTo = (
+      frame: WireFrame | undefined,
+      channel: string,
+      args: readonly unknown[],
+    ) => {
       this.owner.assertAlive();
       // Before its page opens there's no page to hear it, as in Electron.
-      if (!this.owner.isOpen()) {
-        return;
+      if (this.owner.isOpen()) {
+        toEngine({
+          args: allToWire(args),
+          channel,
+          ...(frame === undefined ? {} : { frame }),
+          type: "ipc_send",
+          window: this.owner.id,
+        });
       }
-      toEngine({
-        args: allToWire(args),
-        channel,
-        type: "ipc_send",
-        window: this.owner.id,
-      });
     };
 
     /**
@@ -1350,6 +1369,8 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     /** Node.js in its page, for a window that isn't sandboxed. */
     readonly #node: PageNode | undefined;
     readonly #view: boolean;
+    /** Whether its preload runs in its page's frames too. */
+    readonly preloadsInFrames: boolean;
     /** The pages of the <webview>s in its page. */
     readonly webviews = new Set<Page>();
     /**
@@ -1419,6 +1440,14 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
             integration: preferences.nodeIntegration === true,
             ...(nodePreloads.length > 0 && { preloads: nodePreloads }),
           };
+      this.preloadsInFrames =
+        sandboxed && preferences.nodeIntegrationInSubFrames === true;
+      if (!sandboxed && preferences.nodeIntegrationInSubFrames === true) {
+        warnOnce(
+          "nodeIntegrationInSubFrames",
+          `${app.getName()} asked for its preload in the frames of a page that isn't sandboxed, where it runs in the main frame alone`,
+        );
+      }
       this.session = session;
       this.#title = title;
       this.#view = view;
@@ -1603,6 +1632,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           : {}),
         ...(this.#webSecurity ? {} : { web_security: false }),
         ...(this.runsWith.javascript === false ? { javascript: false } : {}),
+        ...(this.preloadsInFrames ? { preload_in_frames: true } : {}),
         ...featuresOf("blink_features", this.runsWith.enableBlinkFeatures),
         ...featuresOf(
           "disabled_blink_features",
@@ -1801,15 +1831,25 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           break;
         }
         case "ipc_message": {
-          ipc.receive(this.webContents, event.channel, allFromWire(event.args));
+          ipc.receive(
+            this.webContents,
+            event.channel,
+            allFromWire(event.args),
+            this.#senderOf(event.frame),
+          );
           break;
         }
         case "ipc_invoke": {
           const args = allFromWire(event.args);
           this.#answer(
             event.invoke,
-            this.#answerModule(event.channel, args) ??
-              ipc.invoke(this.webContents, event.channel, args),
+            this.#answerModule(event.channel, args, event.frame) ??
+              ipc.invoke(
+                this.webContents,
+                event.channel,
+                args,
+                this.#senderOf(event.frame),
+              ),
           );
           break;
         }
@@ -1817,8 +1857,13 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           const args = allFromWire(event.args);
           this.#answer(
             event.invoke,
-            this.#answerModule(event.channel, args) ??
-              ipc.sendSync(this.webContents, event.channel, args),
+            this.#answerModule(event.channel, args, event.frame) ??
+              ipc.sendSync(
+                this.webContents,
+                event.channel,
+                args,
+                this.#senderOf(event.frame),
+              ),
           );
           break;
         }
@@ -1828,6 +1873,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
             event.channel,
             fromWire(event.message),
             ports.take(this.id, event.ports),
+            this.#senderOf(event.frame),
           );
           break;
         }
@@ -2099,12 +2145,36 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
     };
 
     /** The answer to a page's `shell`, `clipboard` or <webview>, if this is its call. */
-    readonly #answerModule = (channel: string, args: unknown[]) =>
-      ipc.modules.answer(
-        { hasNode: this.#node !== undefined },
-        channel,
-        args,
-      ) ?? webviews.answer(this.webContents, this.runsWith, channel, args);
+    readonly #answerModule = (
+      channel: string,
+      args: unknown[],
+      frame: WireFrame | undefined,
+    ) => {
+      const sender = this.#senderOf(frame) ?? this.webContents.mainFrame;
+      return (
+        ipc.modules.answer(
+          { hasNode: this.#node !== undefined },
+          channel,
+          args,
+        ) ??
+        webviews.answer(
+          this.webContents,
+          // Only the main frame has <webview>s.
+          frame === undefined
+            ? this.runsWith
+            : { ...this.runsWith, webviewTag: false },
+          channel,
+          args,
+          [sender.processId, sender.routingId],
+        )
+      );
+    };
+
+    /** The frame that sent a message of `frame`'s; none for the main frame. */
+    readonly #senderOf = (frame: WireFrame | undefined) => {
+      const found = this.webContents.frames.frame(frame, false);
+      return found instanceof SubFrame ? found : undefined;
+    };
 
     /** Answers invoke or sendSync `invoke` with `answer`, once it settles. */
     readonly #answer = (
@@ -2489,18 +2559,14 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
   const withWebviews = (pages: readonly Page[]) =>
     pages.flatMap((page) => [page, ...page.webviews]);
 
-  const webviews = createWebviews<WebContents>(
-    (embedder, webPreferences) => {
-      const unsupported = unsupportedPage(webPreferences);
-      if (unsupported !== undefined) {
-        // The one <webview>'s to say, not the app's end.
-        throw new Error(unsupported);
-      }
-      return new WebviewPage(webPreferences, embedder).webContents;
-    },
-    eventObject,
-    warnOnce,
-  );
+  const webviews = createWebviews<WebContents>((embedder, webPreferences) => {
+    const unsupported = unsupportedPage(webPreferences);
+    if (unsupported !== undefined) {
+      // The one <webview>'s to say, not the app's end.
+      throw new Error(unsupported);
+    }
+    return new WebviewPage(webPreferences, embedder).webContents;
+  }, eventObject);
 
   /**
    * Electron's `ImageView`: a view showing a picture, centered at its size.
@@ -3589,8 +3655,9 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
 
   /** Electron's `webContents` module: the app's pages. */
   const webContents = {
-    /** The page of `frame`, which is a page's main frame here. */
-    fromFrame: (frame: WebFrameMain) => frame.page.webContents,
+    /** The page `frame` is in. */
+    fromFrame: (frame: WebFrameMain | SubFrame<WebFrameMain>) =>
+      (frame instanceof SubFrame ? frame.top : frame).page.webContents,
     fromId: (id: number) =>
       listed().find((page) => page.id === id)?.webContents,
     getAllWebContents: () =>
@@ -3603,7 +3670,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         .find((contents) => contents.isFocused()) ?? null,
   };
 
-  /** Electron's `webFrameMain` module: each page's main frame, by its ids. */
+  /** Electron's `webFrameMain` module: the pages' frames, by their ids. */
   const webFrameMain = {
     fromFrameToken: (processId: number, frameToken: string) =>
       mainFrameWhere(
@@ -3614,7 +3681,10 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
       mainFrameWhere(
         (frame) =>
           frame.processId === processId && frame.routingId === routingId,
-      ),
+      ) ??
+      listed()
+        .map((page) => page.webContents.frames.known(processId, routingId))
+        .find((frame) => frame !== undefined),
   };
   const mainFrameWhere = (matches: (frame: WebFrameMain) => boolean) =>
     listed()

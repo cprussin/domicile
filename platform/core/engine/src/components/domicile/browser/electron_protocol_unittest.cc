@@ -1288,6 +1288,35 @@ TEST(ElectronProtocolTest, IpcSendCarriesItsChannelAndArguments) {
             (ElectronRefusal{.why = "ipc_send: has no `args`", .window = 2}));
 }
 
+TEST(ElectronProtocolTest, IpcNamesAFrameWithAPreloadOfItsOwn) {
+  const ElectronFrame frame{.process = 4, .routing = 2};
+  const auto request = ParseElectronRequest(
+      R"({"type":"ipc_send","window":2,"channel":"ping","args":[],)"
+      R"("frame":{"process":4,"routing":2}})");
+
+  ASSERT_TRUE(request.has_value()) << request.error().why;
+  EXPECT_EQ(std::get<ElectronSendToPage>(*request).frame, frame);
+  EXPECT_EQ(ElectronIpcMessage(1, "ping", base::ListValue(), frame),
+            R"({"args":[],"channel":"ping",)"
+            R"("frame":{"process":4,"routing":2},"type":"ipc_message",)"
+            R"("window":1})"
+            "\n");
+}
+
+TEST(ElectronProtocolTest, OnlyASandboxedPagesPreloadRunsInItsFrames) {
+  const auto open = [](std::string_view rest) {
+    return base::StrCat({R"({"type":"open_window","window":1,)"
+                         R"("url":"https://a.test/","preload_in_frames":true,)",
+                         rest, "}"});
+  };
+  const auto sandboxed = ParseElectronRequest(open(R"("preload":"p")"));
+
+  ASSERT_TRUE(sandboxed.has_value()) << sandboxed.error().why;
+  EXPECT_TRUE(std::get<ElectronOpenWindow>(*sandboxed).preload_in_frames);
+  EXPECT_EQ(WhyRefused(open(R"("node":{})")),
+            "a page with Node.js runs its preload in its main frame only");
+}
+
 TEST(ElectronProtocolTest, ExecuteJavaScriptCarriesItsCodeAndGesture) {
   const auto request = ParseElectronRequest(
       R"({"type":"execute_javascript","window":2,"call":5,"code":"1 + 1",)"
@@ -1366,11 +1395,11 @@ TEST(ElectronProtocolTest, IpcEventsAreOneLineEach) {
   base::ListValue args;
   args.Append(1);
   args.Append("a");
-  EXPECT_EQ(ElectronIpcMessage(1, "ping", args),
+  EXPECT_EQ(ElectronIpcMessage(1, "ping", args, std::nullopt),
             R"({"args":[1,"a"],"channel":"ping","type":"ipc_message",)"
             R"("window":1})"
             "\n");
-  EXPECT_EQ(ElectronIpcInvoke(2, 7, "get", args),
+  EXPECT_EQ(ElectronIpcInvoke(2, 7, "get", args, std::nullopt),
             R"({"args":[1,"a"],"channel":"get","invoke":7,)"
             R"("type":"ipc_invoke","window":2})"
             "\n");
@@ -1445,11 +1474,11 @@ TEST(ElectronProtocolTest, PortRequestsNameTheirPort) {
 TEST(ElectronProtocolTest, SyncPortAndPageEventsAreOneLineEach) {
   base::ListValue args;
   args.Append(1);
-  EXPECT_EQ(ElectronIpcSendSync(1, 3, "get", args),
+  EXPECT_EQ(ElectronIpcSendSync(1, 3, "get", args, std::nullopt),
             R"({"args":[1],"channel":"get","invoke":3,)"
             R"("type":"ipc_send_sync","window":1})"
             "\n");
-  EXPECT_EQ(ElectronIpcPost(1, "port", base::Value("hi"), {"r1"}),
+  EXPECT_EQ(ElectronIpcPost(1, "port", base::Value("hi"), {"r1"}, std::nullopt),
             R"({"channel":"port","message":"hi","ports":["r1"],)"
             R"("type":"ipc_post","window":1})"
             "\n");
@@ -2374,7 +2403,7 @@ TEST(ElectronProtocolTest, APagesValueIsReadOnlyIfItsEventCanBeWritten) {
 
   const std::optional<base::Value> args = ElectronPageJson(nested(198));
   ASSERT_TRUE(args.has_value());
-  EXPECT_EQ(ElectronIpcMessage(1, "a", args->GetList()),
+  EXPECT_EQ(ElectronIpcMessage(1, "a", args->GetList(), std::nullopt),
             base::StrCat({R"({"args":)", nested(198),
                           R"(,"channel":"a","type":"ipc_message","window":1})",
                           "\n"}));

@@ -32,8 +32,8 @@ namespace domicile {
 // process and asks the engine for its windows. A connection is one app. Each
 // line is one JSON object, in both directions.
 //
-// platform/app-runtimes/electron/wire/electron.schema.json is the one source of the
-// lines it names: electron-host's types and the engine's reader
+// platform/app-runtimes/electron/wire/electron.schema.json is the one source of
+// the lines it names: electron-host's types and the engine's reader
 // (common/electron_lines.h) and writer (common/electron_events.h) are
 // generated from it, and its descriptions say what each field means. The
 // examples below show the conversation; where they and the schema differ, the
@@ -68,6 +68,8 @@ namespace domicile {
 //                                           held to the same-origin policy)
 //    "javascript":false,                   (javascript: false; left out runs
 //                                           the page's own scripts)
+//    "preload_in_frames":true,             (nodeIntegrationInSubFrames; left
+//                                           out is the main frame alone)
 //    "arguments":["--a=1"],                (additionalArguments, in the
 //                                           page's process.argv; left out
 //                                           for none)
@@ -180,8 +182,10 @@ namespace domicile {
 //                                           answered with its cancel button)
 //   {"type":"close_window","window":1}     (the page may refuse)
 //   {"type":"destroy_window","window":1}   (closes without asking)
-//   {"type":"ipc_send","window":1,"channel":"c","args":[...]}
-//                                          (webContents.send)
+//   {"type":"ipc_send","window":1,"channel":"c","args":[...],
+//    "frame":{"process":4,"routing":2}}    (webContents.send, or a frame's
+//                                           with a preload of its own; left
+//                                           out is the main frame)
 //   {"type":"ipc_reply","invoke":3,"result":...}    (a handler's result)
 //   {"type":"ipc_reply","invoke":3,"error":"..."}   (or why it failed)
 //   {"type":"ipc_post","window":1,"channel":"c","message":...,
@@ -278,8 +282,10 @@ namespace domicile {
 //                                           its CSS pixels: Electron's
 //                                           context-menu. The engine draws
 //                                           none, as Electron draws none)
-//   {"type":"ipc_message","window":1,"channel":"c","args":[...]}
-//                                          (ipcRenderer.send)
+//   {"type":"ipc_message","window":1,"channel":"c","args":[...],
+//    "frame":{"process":4,"routing":2}}    (ipcRenderer.send; this and the
+//                                           next three name the frame that
+//                                           sent, if not the main frame)
 //   {"type":"ipc_invoke","window":1,"invoke":3,"channel":"c","args":[...]}
 //                                          (ipcRenderer.invoke; answer
 //                                           with ipc_reply)
@@ -541,6 +547,9 @@ struct ElectronOpenWindow {
   bool javascript = true;
   // webPreferences.enableBlinkFeatures and disableBlinkFeatures.
   ElectronBlinkFeatures blink_features;
+  // webPreferences.nodeIntegrationInSubFrames: whether the preload runs in the
+  // page's frames too. Never a page's with Node.js.
+  bool preload_in_frames = false;
 };
 
 // Where a window holds one of its views, in CSS pixels from the top left of
@@ -887,11 +896,22 @@ struct ElectronDestroyWindow {
   ElectronWindow window;
 };
 
+// A frame of a window's page, by Chromium's ids, as Electron's events name
+// one: its renderer's process id and its routing id.
+struct ElectronFrame {
+  int process = 0;
+  int routing = 0;
+
+  friend auto operator<=>(const ElectronFrame&, const ElectronFrame&) = default;
+};
+
 // webContents.send: `args` on `channel` to window `window`'s page.
 struct ElectronSendToPage {
   ElectronWindow window;
   std::string channel;
   base::ListValue args;
+  // webFrameMain.send: the frame that hears it. None for the main frame.
+  std::optional<ElectronFrame> frame;
 };
 
 // webContents.executeJavaScript: runs `code` in the main world of window
@@ -1034,15 +1054,6 @@ struct ElectronWebRequestAnswer {
 
   friend bool operator==(const ElectronWebRequestAnswer&,
                          const ElectronWebRequestAnswer&) = default;
-};
-
-// A frame of a window's page, by Chromium's ids, as Electron's events name
-// one: its renderer's process id and its routing id.
-struct ElectronFrame {
-  int process = 0;
-  int routing = 0;
-
-  friend bool operator==(const ElectronFrame&, const ElectronFrame&) = default;
 };
 
 // A request as session.webRequest's listeners see it. What an event does not
@@ -1582,21 +1593,26 @@ std::string ElectronMessageBoxAnswered(ElectronWindow window,
                                        int response,
                                        bool checkbox_checked);
 
+// Each names the frame that sent it, or none for the main frame.
 std::string ElectronIpcMessage(ElectronWindow window,
                                std::string_view channel,
-                               const base::ListValue& args);
+                               const base::ListValue& args,
+                               const std::optional<ElectronFrame>& frame);
 std::string ElectronIpcInvoke(ElectronWindow window,
                               int invoke,
                               std::string_view channel,
-                              const base::ListValue& args);
+                              const base::ListValue& args,
+                              const std::optional<ElectronFrame>& frame);
 std::string ElectronIpcSendSync(ElectronWindow window,
                                 int invoke,
                                 std::string_view channel,
-                                const base::ListValue& args);
+                                const base::ListValue& args,
+                                const std::optional<ElectronFrame>& frame);
 std::string ElectronIpcPost(ElectronWindow window,
                             std::string_view channel,
                             const base::Value& message,
-                            const std::vector<std::string>& ports);
+                            const std::vector<std::string>& ports,
+                            const std::optional<ElectronFrame>& frame);
 std::string ElectronPortMessage(ElectronWindow window,
                                 std::string_view port,
                                 const base::Value& data);

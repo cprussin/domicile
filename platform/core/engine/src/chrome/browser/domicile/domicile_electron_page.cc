@@ -57,6 +57,8 @@
 #include "content/public/common/content_switches.h"
 #include "content/public/common/result_codes.h"
 #include "content/public/common/stop_find_action.h"
+#include "content/public/common/url_constants.h"
+#include "extensions/common/constants.h"
 #include "media/base/mime_util.h"
 #include "mojo/public/cpp/bindings/associated_receiver.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
@@ -158,6 +160,14 @@ std::optional<ElectronFrame> FrameOf(content::RenderFrameHost* frame) {
                           : std::nullopt;
 }
 
+// Whether `url` is a page of the browser's own, or of an extension.
+bool IsBrowsersOwn(const GURL& url) {
+  return url.SchemeIs(content::kChromeUIScheme) ||
+         url.SchemeIs(content::kChromeUIUntrustedScheme) ||
+         url.SchemeIs(content::kChromeDevToolsScheme) ||
+         url.SchemeIs(extensions::kExtensionScheme);
+}
+
 // Whether `navigation` is in the page the window shows, rather than one
 // prerendering or a fenced frame's.
 bool InShownPage(content::NavigationHandle& navigation) {
@@ -204,8 +214,12 @@ mojom::ElectronNodePtr ToMojom(const ElectronNode& node) {
 // after it: what those send reaches the app.
 class ElectronPage::Document final : public mojom::ElectronFrameHost {
  public:
-  Document(ElectronPage& page, content::GlobalRenderFrameHostId frame)
-      : page_(page), frame_(frame) {}
+  Document(ElectronPage& page, content::RenderFrameHost& frame)
+      : page_(page),
+        frame_(frame.GetGlobalId()),
+        in_frame_(frame.IsInPrimaryMainFrame()
+                      ? std::nullopt
+                      : std::optional<ElectronFrame>(FrameOf(frame))) {}
   Document(const Document&) = delete;
   Document& operator=(const Document&) = delete;
   ~Document() override = default;
@@ -221,38 +235,43 @@ class ElectronPage::Document final : public mojom::ElectronFrameHost {
     receiver_.set_disconnect_handler(std::move(left));
   }
 
+  // `gone` runs once its renderer lets go of it, and may destroy this.
+  void OnGone(base::OnceClosure gone) {
+    receiver_.set_disconnect_handler(std::move(gone));
+  }
+
   // mojom::ElectronFrameHost:
   void Send(const std::string& channel, const std::string& args_json) override {
-    page_->Send(channel, args_json);
+    page_->Send(channel, args_json, in_frame_);
   }
   void Invoke(const std::string& channel,
               const std::string& args_json,
               InvokeCallback callback) override {
-    page_->Invoke(channel, args_json,
+    page_->Invoke(channel, args_json, in_frame_,
                   base::BindOnce(&Document::Answer, weak_factory_.GetWeakPtr(),
                                  std::move(callback)));
   }
   void SendSync(const std::string& channel,
                 const std::string& args_json,
                 SendSyncCallback callback) override {
-    page_->SendSync(channel, args_json, std::move(callback));
+    page_->SendSync(channel, args_json, in_frame_, std::move(callback));
   }
   // The app forgot a leaving document's ports.
   void Post(const std::string& channel,
             const std::string& message_json,
             const std::vector<std::string>& ports) override {
-    if (!leaving_ || ports.empty()) {
-      page_->Post(channel, message_json, ports);
+    if ((ports.empty() || MayHavePorts()) && (!leaving_ || ports.empty())) {
+      page_->Post(channel, message_json, ports, in_frame_);
     }
   }
   void PostToPort(const std::string& port,
                   const std::string& data_json) override {
-    if (!leaving_) {
+    if (MayHavePorts() && !leaving_) {
       page_->PostToPort(port, data_json);
     }
   }
   void PortClosed(const std::string& port) override {
-    if (!leaving_) {
+    if (MayHavePorts() && !leaving_) {
       page_->PortClosed(port);
     }
   }
@@ -270,6 +289,16 @@ class ElectronPage::Document final : public mojom::ElectronFrameHost {
   }
 
  private:
+  // Whether it is the main frame's, after reporting the renderer when it isn't:
+  // the app knows a page's ports by names each document counts from 1, so the
+  // preload posts none from a frame.
+  bool MayHavePorts() {
+    if (in_frame_.has_value()) {
+      receiver_.ReportBadMessage("ElectronFrameHost: a port in a page's frame");
+    }
+    return !in_frame_.has_value();
+  }
+
   void Answer(InvokeCallback callback, bool ok, const std::string& answer) {
     if (leaving_) {
       unanswered_.push_back(std::move(callback));
@@ -281,6 +310,8 @@ class ElectronPage::Document final : public mojom::ElectronFrameHost {
   const raw_ref<ElectronPage> page_;
   // Its frame.
   const content::GlobalRenderFrameHostId frame_;
+  // That frame, as the app knows it; none for the main frame.
+  const std::optional<ElectronFrame> in_frame_;
   bool leaving_ = false;
   // The invokes answered as it left. Mojo takes a dropped answer only once the
   // receiver is gone, so this is declared before it.
@@ -535,9 +566,14 @@ void ElectronPage::BindFrame(content::RenderFrameHost& frame) {
 }
 
 void ElectronPage::Deliver(const std::string& channel,
-                           const std::string& args_json) {
+                           const std::string& args_json,
+                           const std::optional<ElectronFrame>& frame) {
   // Without a preload there is no ipcRenderer to hear it, as in Electron.
-  if (frame_.is_bound()) {
+  if (frame.has_value()) {
+    if (const auto found = in_frames_.find(*frame); found != in_frames_.end()) {
+      found->second.renderer->Deliver(channel, args_json);
+    }
+  } else if (frame_.is_bound()) {
     frame_->Deliver(channel, args_json);
   }
 }
@@ -1043,7 +1079,13 @@ void ElectronPage::ExecuteJavaScript(
 
 void ElectronPage::ReadyToCommitNavigation(
     content::NavigationHandle* navigation) {
-  if (!navigation->IsInPrimaryMainFrame() || navigation->IsSameDocument()) {
+  if (navigation->IsSameDocument()) {
+    return;
+  }
+  if (!navigation->IsInPrimaryMainFrame()) {
+    if (runs_with_.preload_in_frames && InShownPage(*navigation)) {
+      FrameReadyToCommit(*navigation);
+    }
     return;
   }
   const bool replaces_a_page = frame_.is_bound() && HasPreload();
@@ -1101,14 +1143,47 @@ void ElectronPage::ReadyToCommitNavigation(
       return;
     }
     const ElectronHello& hello = session_->hello();
-    document_ = std::make_unique<Document>(
-        *this, navigation->GetRenderFrameHost()->GetGlobalId());
+    document_ =
+        std::make_unique<Document>(*this, *navigation->GetRenderFrameHost());
     frame_->Preload(preload_, context_isolation_, arguments_,
                     mojom::ElectronAppFacts::New(hello.electron_version,
                                                  hello.resources_path),
                     node_.has_value() ? ToMojom(*node_) : nullptr,
                     document_->Bind());
   }
+}
+
+void ElectronPage::FrameReadyToCommit(content::NavigationHandle& navigation) {
+  // The protocol refuses a Node page's.
+  CHECK(!node_.has_value());
+  content::RenderFrameHost& frame = *navigation.GetRenderFrameHost();
+  const ElectronFrame id = FrameOf(frame);
+  // What the document going sends from here on would pass for the new one's.
+  in_frames_.erase(id);
+  if (!HasPreload() || navigation.IsErrorPage() || !session_ ||
+      IsBrowsersOwn(navigation.GetURL())) {
+    return;
+  }
+  for (content::RenderFrameHost* outer = frame.GetParent(); outer != nullptr;
+       outer = outer->GetParent()) {
+    if (IsBrowsersOwn(outer->GetLastCommittedURL())) {
+      return;
+    }
+  }
+  InFrame& made = in_frames_[id];
+  // As the main frame's, it arrives before the commit.
+  frame.GetRemoteAssociatedInterfaces()->GetInterface(&made.renderer);
+  made.document = std::make_unique<Document>(*this, frame);
+  const ElectronHello& hello = session_->hello();
+  made.renderer->Preload(preload_, context_isolation_, arguments_,
+                         mojom::ElectronAppFacts::New(hello.electron_version,
+                                                      hello.resources_path),
+                         /*node=*/nullptr, made.document->Bind());
+  made.document->OnGone(
+      base::BindOnce([](ElectronPage* page,
+                        ElectronFrame gone) { page->in_frames_.erase(gone); },
+                     // `in_frames_` runs it, and is this page's.
+                     base::Unretained(this), id));
 }
 
 bool ElectronPage::ShowWebview(content::RenderFrameHost& frame,
@@ -1168,15 +1243,17 @@ std::optional<base::ListValue> ElectronPage::ArgsFrom(
 }
 
 void ElectronPage::Send(const std::string& channel,
-                        const std::string& args_json) {
+                        const std::string& args_json,
+                        const std::optional<ElectronFrame>& frame) {
   std::optional<base::ListValue> args = ArgsFrom(args_json);
   if (args.has_value()) {
-    calls_.sent.Run(channel, std::move(*args));
+    calls_.sent.Run(channel, std::move(*args), frame);
   }
 }
 
 void ElectronPage::Invoke(const std::string& channel,
                           const std::string& args_json,
+                          const std::optional<ElectronFrame>& frame,
                           mojom::ElectronFrameHost::InvokeCallback callback) {
   std::optional<base::ListValue> args = ArgsFrom(args_json);
   if (!args.has_value()) {
@@ -1185,7 +1262,7 @@ void ElectronPage::Invoke(const std::string& channel,
   }
   // An app that goes before it answers drops the answer; the page's promise
   // rejects instead of waiting forever.
-  calls_.invoked.Run(channel, std::move(*args),
+  calls_.invoked.Run(channel, std::move(*args), frame,
                      Answering(mojo::WrapCallbackWithDefaultInvokeIfNotRun(
                          std::move(callback), false,
                          std::string("the app's main process is gone"))));
@@ -1194,6 +1271,7 @@ void ElectronPage::Invoke(const std::string& channel,
 void ElectronPage::SendSync(
     const std::string& channel,
     const std::string& args_json,
+    const std::optional<ElectronFrame>& frame,
     mojom::ElectronFrameHost::SendSyncCallback callback) {
   std::optional<base::ListValue> args = ArgsFrom(args_json);
   if (!args.has_value()) {
@@ -1201,7 +1279,7 @@ void ElectronPage::SendSync(
     return;
   }
   // The page waits on this, so an app that goes must still answer it.
-  calls_.sent_sync.Run(channel, std::move(*args),
+  calls_.sent_sync.Run(channel, std::move(*args), frame,
                        Answering(mojo::WrapCallbackWithDefaultInvokeIfNotRun(
                            std::move(callback), false,
                            std::string("the app's main process is gone"))));
@@ -1209,7 +1287,8 @@ void ElectronPage::SendSync(
 
 void ElectronPage::Post(const std::string& channel,
                         const std::string& message_json,
-                        const std::vector<std::string>& ports) {
+                        const std::vector<std::string>& ports,
+                        const std::optional<ElectronFrame>& frame) {
   std::optional<base::Value> message = JsonFrom(message_json);
   if (!message.has_value()) {
     return;
@@ -1226,7 +1305,7 @@ void ElectronPage::Post(const std::string& channel,
     mojo::ReportBadMessage("ElectronFrameHost: a port posted twice");
     return;
   }
-  calls_.posted.Run(channel, std::move(*message), ports);
+  calls_.posted.Run(channel, std::move(*message), ports, frame);
 }
 
 void ElectronPage::PostToPort(const std::string& port,

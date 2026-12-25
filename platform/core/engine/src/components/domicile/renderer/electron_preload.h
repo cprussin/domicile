@@ -44,14 +44,14 @@ class ElectronNodeEnvironment;
 // the preload from its file, in the isolated world or, without context
 // isolation, in the page's own. See electron_node.h.
 //
-// Every main frame has one; only those the browser sends a preload to do
-// anything.
+// Every frame has one; only those the browser sends a preload to do anything:
+// main frames, and the frames of a page with nodeIntegrationInSubFrames.
 class ElectronPreload final
     : public content::RenderFrameObserver,
       public content::RenderFrameObserverTracker<ElectronPreload>,
       public mojom::ElectronFrame {
  public:
-  // Gives `frame` one when it is a main frame. The frame owns it.
+  // Gives `frame` one. The frame owns it.
   static void Attach(content::RenderFrame* frame);
 
   // Runs `frame`'s preload, if the browser sent one for the document just

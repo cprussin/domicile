@@ -51,6 +51,10 @@
 #                "web_security" false, showed a picture from this machine; the
 #                control, window 8, without it, was held to Local Network
 #                Access and didn't
+#   framed       window 9's preload, with "preload_in_frames", ran in its
+#                page's frame from another origin too, and the app's ipc_send
+#                to that frame reached that frame; the control, window 10,
+#                without the key, ran its preload in the page alone
 set -u
 
 SCRIPTS="$(cd "$(dirname "$0")" && pwd)"
@@ -339,7 +343,42 @@ let_through = shows(7, {"web_security": False})
 held_back = shows(8, {})
 print("local: %s, %s" % (let_through, held_back), flush=True)
 
-print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
+# The same preload in each page, which says where it ran and what it heard.
+FRAMES = """{
+  const { ipcRenderer } = require("electron");
+  ipcRenderer.on("to", (_event, value) => ipcRenderer.send("heard", value));
+  ipcRenderer.send("ran", process.isMainFrame);
+}"""
+frames = page.replace("index.html", "frames.html")
+
+def ran(window, keys):
+    """Opens a page with a frame, and gives each place its preload ran."""
+    send({"type": "open_window", "window": window, "preload": FRAMES,
+          "url": frames + "?inside=" + frames.replace("guard.test",
+                                                      "localhost"), **keys})
+    if hear_until(lambda e: e.get("type") == "title_changed" and
+                  e.get("window") == window and
+                  e.get("title") == "framed") is None:
+        return None
+    return [(e["args"][0], e.get("frame")) for e in heard
+            if message(window, "ran")(e)]
+
+framed = ran(9, {"preload_in_frames": True})
+if framed is not None and len(framed) < 2:
+    # The frame's own pipe is behind its page's title.
+    hear_until(lambda e: message(9, "ran")(e) and "frame" in e)
+    framed = [(e["args"][0], e.get("frame")) for e in heard
+              if message(9, "ran")(e)]
+inner = next((frame for _, frame in framed or [] if frame is not None), None)
+echoed = None
+if inner is not None:
+    send({"type": "ipc_send", "window": 9, "frame": inner, "channel": "to",
+          "args": ["frame"]})
+    echoed = hear_until(message(9, "heard"))
+unframed = ran(10, {})
+print("framed: %s, %s, %s" % (framed, echoed, unframed), flush=True)
+
+print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
     ready is not None and ready["type"] == "ready",
     said is not None,
     seen == {"earlySecond": True, "require": "undefined",
@@ -374,23 +413,28 @@ print("measured: %d %d %d %d %d %d %d %d %d %d %d %d %d" % (
     shared is not None and shared.get("result") == "left undefined" and
     given[2] is not None and "error" not in given[2] and
     given[3] is not None and "error" in given[3],
-    let_through == "local loaded" and held_back == "local blocked"),
+    let_through == "local loaded" and held_back == "local blocked",
+    inner is not None and
+    sorted(framed, key=lambda at: at[0]) == [(False, inner), (True, None)] and
+    echoed is not None and echoed.get("frame") == inner and
+    echoed.get("args") == ["frame"] and unframed == [(True, None)]),
     flush=True)
 PY
 
 MEASURED="$(sed -n 's/^measured: //p' "$APP_LOG")"
 echo
 echo "measured: $MEASURED"
-echo "  (ready preloaded isolated invoked synced delivered ported unpreloaded shaped bytes reads shared local)"
+echo "  (ready preloaded isolated invoked synced delivered ported unpreloaded shaped bytes reads shared local framed)"
 
 # Which end to blame. `platform/core/engine/tests/test-electron-preload-guard.sh`
 # runs this block directly. MEASURED is "<ready> <preloaded> <isolated>
 # <invoked> <synced> <delivered> <ported> <unpreloaded> <shaped> <bytes>
-# <reads> <shared> <local>".
+# <reads> <shared> <local>
+# <framed>".
 FAILURE=""
 PASSED=""
 case "$MEASURED" in
-"1 1 1 1 1 1 1 1 1 1 1 1 1")
+"1 1 1 1 1 1 1 1 1 1 1 1 1 1")
   PASSED="an Electron window's preload ran before its page in its own world, \
 its exposed API reached the app with send, invoke and sendSync, the app's \
 send reached the page, ports carried messages both ways, a window \
@@ -398,8 +442,9 @@ without a preload had none, the preload had Electron's webFrame, \
 webUtils, crashReporter, the window's additionalArguments and process's \
 document events, bytes crossed both ways, only a page from a file or \
 without web_security read another origin's answer, one without \
-context_isolation shared its world with its preload, and only one without \
-web_security reached this machine from a public address"
+context_isolation shared its world with its preload, only one without \
+web_security reached this machine from a public address, and one with \
+preload_in_frames ran it in its page's frame, which the app reached by name"
   ;;
 "0 "*)
   FAILURE="the Electron socket did not take the app's hello -- \
@@ -479,12 +524,19 @@ require: \"context_isolation\" false must reach ElectronPreload::Run \
 (ElectronOpenWindow, ElectronPage, ElectronFrame's Preload), which then runs \
 the preload in the main world, inside a function"
   ;;
-"1 1 1 1 1 1 1 1 1 1 1 1 0")
+"1 1 1 1 1 1 1 1 1 1 1 1 0 1")
   FAILURE="LOCAL NETWORK ACCESS HELD THE WRONG PAGE: one from a public address \
 opened with \"web_security\" false must reach this machine \
 (ElectronPage::OverrideURLLoaderFactoryParams, \
 local_network_access_request_policy), and one without must not, or this \
 measures nothing -- the app's log has what each showed"
+  ;;
+"1 1 1 1 1 1 1 1 1 1 1 1 1 0")
+  FAILURE="A PRELOAD DID NOT RUN IN ITS PAGE'S FRAME, or ran in one it was not \
+asked for: \"preload_in_frames\" must reach ElectronPage (ElectronOpenWindow), \
+whose FrameReadyToCommit sends Preload to each frame only with it, and an \
+event's and ipc_send's \"frame\" must name that frame -- the app's log has \
+where each ran"
   ;;
 *)
   FAILURE="there is no measurement here this guard can place ($MEASURED)"

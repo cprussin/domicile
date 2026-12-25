@@ -6,7 +6,8 @@ module domicile.mojom;
 import "mojo/public/mojom/base/values.mojom";
 import "third_party/blink/public/mojom/tokens/tokens.mojom";
 
-// An Electron app window's main frame, for its preload and IPC. See
+// A frame of an Electron app window's page, for its preload and IPC: the main
+// frame, and the others of a page with nodeIntegrationInSubFrames. See
 // docs/architecture/ELECTRON-APPS.md.
 //
 // Both are associated with the frame's channel, so a Preload sent before a
@@ -120,7 +121,7 @@ interface ElectronFrameHost {
   SendSync(string channel, string args_json) => (bool ok, string answer);
 
   // ipcRenderer.postMessage. `ports` name the page's ports that went with
-  // it, each "r" and a number.
+  // it, each "r" and a number. Only the main frame has ports.
   Post(string channel, string message_json, array<string> ports);
 
   // `data_json` on port `port`, to the main process's end.

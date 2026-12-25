@@ -328,14 +328,6 @@ struct EventMessageBoxAnswered {
                          const EventMessageBoxAnswered&) = default;
 };
 
-// A frame of a page, by Chromium's ids for it.
-struct Frame {
-  int32_t process = 0;
-  int32_t routing = 0;
-
-  friend bool operator==(const Frame&, const Frame&) = default;
-};
-
 // A navigation in a frame of the page: did-start-navigation.
 struct EventNavigationStarted {
   // The frame navigating; left out when Chromium has no frame for it.
@@ -475,6 +467,9 @@ struct EventIpcMessage {
   std::vector<base::Value> args;
   // The IPC channel.
   std::string channel;
+  // The frame it came from, one with a preload of its own (preload_in_frames).
+  // Left out for the main frame.
+  std::optional<Frame> frame;
   // The window, numbered by the host from 1.
   int32_t window = 0;
 
@@ -488,6 +483,9 @@ struct EventIpcInvoke {
   std::vector<base::Value> args;
   // The IPC channel.
   std::string channel;
+  // The frame it came from, one with a preload of its own (preload_in_frames).
+  // Left out for the main frame.
+  std::optional<Frame> frame;
   // Names the call in its ipc_reply, from 1.
   int32_t invoke = 0;
   // The window, numbered by the host from 1.
@@ -503,6 +501,9 @@ struct EventIpcSendSync {
   std::vector<base::Value> args;
   // The IPC channel.
   std::string channel;
+  // The frame it came from, one with a preload of its own (preload_in_frames).
+  // Left out for the main frame.
+  std::optional<Frame> frame;
   // Names the call in its ipc_reply, from 1.
   int32_t invoke = 0;
   // The window, numbered by the host from 1.
@@ -516,6 +517,9 @@ struct EventIpcSendSync {
 struct EventIpcPost {
   // The IPC channel.
   std::string channel;
+  // The frame it came from, one with a preload of its own (preload_in_frames).
+  // Left out for the main frame.
+  std::optional<Frame> frame;
   base::Value message;
   // The page's ports that go with it, each "r" then a number.
   std::vector<std::string> ports;

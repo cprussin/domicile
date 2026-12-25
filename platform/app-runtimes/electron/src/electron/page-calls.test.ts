@@ -308,6 +308,89 @@ describe("frames and pages", () => {
   });
 });
 
+describe("a page with nodeIntegrationInSubFrames", () => {
+  const FRAME = { process: 4, routing: 8 };
+  /** Such a page, one of whose frames is at https://in.test/. */
+  const setUpFrames = () => {
+    const made = setUp();
+    const window = new made.BrowserWindow({
+      webPreferences: { nodeIntegrationInSubFrames: true },
+    });
+    window.loadURL("https://a.test/").catch(() => undefined);
+    made.say(pageState(1, { process_id: 4, routing_id: 7 }));
+    made.say({
+      frame: FRAME,
+      http_response_code: 200,
+      http_status_text: "OK",
+      main_frame: false,
+      origin: "https://in.test",
+      same_document: false,
+      type: "navigation_committed",
+      url: "https://in.test/",
+      window: 1,
+    });
+    return { ...made, window };
+  };
+
+  it("runs its preload in its frames, but not in a page with Node.js", () => {
+    const { BrowserWindow, sent } = setUpFrames();
+    new BrowserWindow({
+      webPreferences: { nodeIntegrationInSubFrames: true, sandbox: false },
+    })
+      .loadURL("https://a.test/")
+      .catch(() => undefined);
+
+    const [sandboxed, node] = sent.filter(
+      (each) => each.type === "open_window",
+    );
+    expect(sandboxed).toHaveProperty("preload_in_frames", true);
+    expect(node).not.toHaveProperty("preload_in_frames");
+  });
+
+  it("names the frame a message came from, and answers it there", () => {
+    const { ipcMain, say, sent, webFrameMain } = setUpFrames();
+    const from: unknown[] = [];
+    ipcMain.on(
+      "ping",
+      (event: {
+        reply: (channel: string, ...args: unknown[]) => void;
+        frameId: number;
+        senderFrame: { origin: string; url: string };
+      }) => {
+        const { origin, url } = event.senderFrame;
+        from.push(event.frameId, origin, url);
+        expect(webFrameMain.fromId(4, 8)).toBe(event.senderFrame as never);
+        event.reply("pong", 1);
+      },
+    );
+    sent.length = 0;
+
+    say({
+      args: [],
+      channel: "ping",
+      frame: FRAME,
+      type: "ipc_message",
+      window: 1,
+    });
+
+    expect(from).toEqual([8, "https://in.test", "https://in.test/"]);
+    expect(sent).toEqual([
+      { args: [1], channel: "pong", frame: FRAME, type: "ipc_send", window: 1 },
+    ]);
+  });
+
+  it("sends to a frame by its id", () => {
+    const { sent, window } = setUpFrames();
+    sent.length = 0;
+
+    window.webContents.sendToFrame([4, 8], "a");
+
+    expect(sent).toEqual([
+      { args: [], channel: "a", frame: FRAME, type: "ipc_send", window: 1 },
+    ]);
+  });
+});
+
 describe("parents and modals", () => {
   it("keeps a window's parent and children, as the app set them", () => {
     const { BrowserWindow } = setUp();
