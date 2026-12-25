@@ -2036,12 +2036,13 @@ void WebViewGuest::WithdrawIdentity(int id) {
   client_->IdentityWithdrawn();
 }
 
-WebViewGuest* WebViewGuest::OpenWindowAt(const GURL& url) {
+WebViewGuest* WebViewGuest::OpenWindowAt(const GURL& url,
+                                         const GuestLoadOptions& load) {
   // A page in an app's <webview> is in the app's storage, which a browser
   // window does not share: its window has the profile's own. See
   // WebViewEmbedder::kApp.
   return Host().Open(*guest_contents_->GetBrowserContext(),
-                     NewWindowFrom::kPage, url,
+                     NewWindowFrom::kPage, url, load,
                      embedder_ == WebViewEmbedder::kApp
                          ? std::optional<WebViewPartition>()
                          : partition());
@@ -2149,6 +2150,7 @@ void WebViewGuest::Load(const GURL& url, const GuestLoadOptions& options) {
   }
   if (may_show) {
     params.referrer = options.referrer;
+    params.initiator_origin = options.initiator_origin;
     params.extra_headers = options.extra_headers;
     if (!options.base_url_for_data_url.is_empty()) {
       params.load_type = content::NavigationController::LOAD_TYPE_DATA;
@@ -3227,7 +3229,7 @@ void WebViewGuest::OpenBlockedPopup(int32_t id) {
   } else {
     // A window of its own, as the user opening a link in one: with no
     // opener, which a page's script can no longer reach.
-    ReportNewWindow(popup->url);
+    ReportNewWindow(popup->url, {.referrer = popup->referrer});
   }
 }
 
@@ -4882,7 +4884,7 @@ content::WebContents* WebViewGuest::AddNewContents(
     LOG(INFO) << "domicile: a page in an app's <webview> opened a window at "
               << target_url.possibly_invalid_spec()
               << "; it opens with no opener, in the profile's own storage.";
-    if (WebViewGuest* window = OpenWindowAt(target_url)) {
+    if (WebViewGuest* window = OpenWindowAt(target_url, GuestLoadOptions())) {
       WatchPopup(*guest_contents_, window->contents());
     }
     return nullptr;
@@ -4969,10 +4971,19 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
             nullptr);
         return nullptr;
       }
+      // about:blank and data: take the initiator's origin or process, which a
+      // window with no opener shares nothing of.
+      //
       // Returned so extensions hear which page opened it
       // (webNavigation.onCreatedNavigationTarget), unless its site is another
       // browser profile's, whose extensions know nothing of this page.
-      WebViewGuest* opened = ReportNewWindow(params.url);
+      WebViewGuest* opened = ReportNewWindow(
+          params.url, {.referrer = params.referrer,
+                       .initiator_origin = params.url.SchemeIsHTTPOrHTTPS()
+                                               ? params.initiator_origin
+                                               : std::nullopt,
+                       .extra_headers = params.extra_headers,
+                       .post_data = params.post_data});
       return opened != nullptr && opened->contents().GetBrowserContext() ==
                                       guest_contents_->GetBrowserContext()
                  ? &opened->contents()
@@ -4996,7 +5007,8 @@ content::WebContents* WebViewGuest::OpenURLFromTab(
   }
 }
 
-WebViewGuest* WebViewGuest::ReportNewWindow(const GURL& target_url) {
+WebViewGuest* WebViewGuest::ReportNewWindow(const GURL& target_url,
+                                            const GuestLoadOptions& load) {
   // Nothing could write into a blank window with no opener, so refuse it
   // instead of opening one.
   if (!target_url.is_valid()) {
@@ -5008,7 +5020,7 @@ WebViewGuest* WebViewGuest::ReportNewWindow(const GURL& target_url) {
   LOG(INFO) << "domicile: opened a browser window at "
             << target_url.possibly_invalid_spec() << " with no opener.";
 
-  return OpenWindowAt(target_url);
+  return OpenWindowAt(target_url, load);
 }
 
 void WebViewGuest::CloseContents(content::WebContents* source) {
@@ -5229,7 +5241,8 @@ WebViewGuest* WebViewGuest::RequestWindow(const GURL& url) {
   LOG(INFO) << "domicile: opened a browser window at "
             << url.possibly_invalid_spec() << " in the profile's own storage.";
   return Host().Open(*guest_contents_->GetBrowserContext(),
-                     NewWindowFrom::kExtension, url, std::nullopt);
+                     NewWindowFrom::kExtension, url, GuestLoadOptions(),
+                     std::nullopt);
 }
 
 void WebViewGuest::RequestPopupWindow(int window_id,

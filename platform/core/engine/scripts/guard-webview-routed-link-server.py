@@ -78,6 +78,8 @@ OPENED_HTML = """<!doctype html>
           ? "GUARD opened-loaded top"
           : "GUARD opened-loaded framed",
       );
+      // Whether the link's page came with it, as in Chrome.
+      console.log(`GUARD opened-referrer ${document.referrer === "" ? "none" : "kept"}`);
     </script>
   </body>
 </html>

@@ -64,7 +64,8 @@ class GuestAsker final : public IdentityAsker {
 
   content::WebContents* OpenWindow(const GURL& url,
                                    base::OnceClosure closed) override {
-    WebViewGuest* window = guest_ ? guest_->OpenWindowAt(url) : nullptr;
+    WebViewGuest* window =
+        guest_ ? guest_->OpenWindowAt(url, GuestLoadOptions()) : nullptr;
     if (window == nullptr) {
       return nullptr;
     }

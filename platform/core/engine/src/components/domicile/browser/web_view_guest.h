@@ -107,6 +107,7 @@ using GuestCreatedCallback =
 using MayCallback = base::RepeatingCallback<bool(wire::Permission)>;
 
 class WebViewGuest;
+struct GuestLoadOptions;
 
 // Where a copy of a guest's history goes: one step back or forward, as
 // Chrome's buttons step, or the entry at `index`, as its history menus pick.
@@ -150,12 +151,13 @@ class BrowserWindowHost {
   virtual ~BrowserWindowHost() = default;
 
   // Opens a browser window at `url` in `context`'s desk and `partition`, for
-  // `from`: a page's new window or an extension's tabs.create. Returns it, or
-  // null when there is no shell to own it.
+  // `from`: a page's new window or an extension's tabs.create. Its load carries
+  // `load`. Returns it, or null when there is no shell to own it.
   virtual WebViewGuest* Open(
       content::BrowserContext& context,
       NewWindowFrom from,
       const GURL& url,
+      const GuestLoadOptions& load,
       const std::optional<WebViewPartition>& partition) = 0;
 
   // Opens a browser window with a copy of `source`'s history, in its context
@@ -456,9 +458,12 @@ enum class WebViewEmbedder {
 };
 
 // What a guest's load carries besides its address: an Electron app's loadURL
-// options.
+// options, or what the page that opened a window sends with it.
 struct GuestLoadOptions {
   content::Referrer referrer;
+  // The site that asked for the load. Unset for the user, whose loads carry
+  // even `SameSite=Strict` cookies.
+  std::optional<url::Origin> initiator_origin;
   // "name: value" lines, separated by "\n".
   std::string extra_headers;
   // The body of a POST; null for a GET.
@@ -962,9 +967,9 @@ class WebViewGuest : public mojom::WebViewGuest,
   void WithdrawIdentity(int id);
 
   // Opens a browser window at `url` in this page's profile and partition, as
-  // a window its page opened with no opener. Returns it, or null when there
-  // is no shell to own it.
-  WebViewGuest* OpenWindowAt(const GURL& url);
+  // a window its page opened with no opener, whose load carries `load`. Returns
+  // it, or null when there is no shell to own it.
+  WebViewGuest* OpenWindowAt(const GURL& url, const GuestLoadOptions& load);
 
   // Binds a picker for `frame`, a frame of this guest's page. See
   // mojom::PagePicker and PopulateChromeFrameBinders.
@@ -1486,7 +1491,8 @@ class WebViewGuest : public mojom::WebViewGuest,
   //
   // A current-tab disposition navigates this guest. Anything asking for a new
   // window opens a browser window at the address with no opener, as Chrome
-  // opens a middle-clicked link (ReportNewWindow).
+  // opens a middle-clicked link (ReportNewWindow). Either sends the referrer,
+  // the initiator and a form's body.
   content::WebContents* OpenURLFromTab(
       content::WebContents* source,
       const content::OpenURLParams& params,
@@ -1857,9 +1863,10 @@ class WebViewGuest : public mojom::WebViewGuest,
   void Load(const GURL& url, const GuestLoadOptions& options);
 
   // Opens a browser window at `target_url`, with no opener, for a middle click
-  // or an extension. Never opens an empty window. Returns its page, or null
-  // when none opened.
-  WebViewGuest* ReportNewWindow(const GURL& target_url);
+  // or an extension, or a blocked popup, whose load carries `load`. Never opens
+  // an empty window. Returns its page, or null when none opened.
+  WebViewGuest* ReportNewWindow(const GURL& target_url,
+                                const GuestLoadOptions& load);
 
   // Reports back/forward availability to the element if it changed.
   // Opens a browser window that takes `step` through a copy of this guest's

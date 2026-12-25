@@ -360,14 +360,15 @@ class DeskWindows final : public base::SupportsUserData::Data,
 
   // Opens a window at `url` as a tab of the desk's own window, in browser
   // profile `profile` (BrowserWindowHost::ContextFor), in `partition` when
-  // there is one, for agent seat `agent` when it isn't empty. Returns it, or
-  // null when the profile has no shell to own it.
+  // there is one, for agent seat `agent` when it isn't empty, with a load that
+  // carries `load`. Returns it, or null when the profile has no shell to own it.
   WebViewGuest* Open(const GURL& url,
                      bool private_browsing,
                      const std::string& profile,
                      const std::optional<WebViewPartition>& partition,
-                     const std::string& agent = std::string()) {
-    return Make([&](WebViewGuest& guest) { guest.Navigate(url); },
+                     const std::string& agent = std::string(),
+                     const GuestLoadOptions& load = GuestLoadOptions()) {
+    return Make([&](WebViewGuest& guest) { guest.NavigateWith(url, load); },
                 /*popup_window=*/std::nullopt, 0, 0, private_browsing, profile,
                 /*app=*/false, partition, /*app_host=*/std::string(),
                 /*app_id=*/std::string(), /*view=*/false,
@@ -1792,6 +1793,7 @@ class Host final : public BrowserWindowHost {
       content::BrowserContext& context,
       NewWindowFrom from,
       const GURL& url,
+      const GuestLoadOptions& load,
       const std::optional<WebViewPartition>& partition) override {
     BrowserProfileRegistry& registry = BrowserProfileRegistry::Get();
     const bool private_browsing = context.IsOffTheRecord();
@@ -1801,7 +1803,7 @@ class Host final : public BrowserWindowHost {
         private_browsing
             ? asker
             : ProfileForNewWindow(registry.profiles(), asker, from, url),
-        partition);
+        partition, /*agent=*/std::string(), load);
   }
 
   // As Open, in `source`'s context and partition.

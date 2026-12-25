@@ -61,6 +61,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 - Taking a failed download off the list deletes the part of it left in your folder.
 - A site's question whether to open an app closes when the page goes to another site.
 - After the desktop falls back to drawing without your graphics card and its browser then restarts, app windows come back instead of staying blank until they draw again.
+- A link or form you open in a new window with a middle or Ctrl click works as in Chrome: the site hears where you came from, and a form's data is sent.
 - A shadow that takes the text's color fades smoothly, and no longer stops the desktop.
 - Domicile takes about 80 MiB less disk space: its spelling dictionaries are compressed until you use one.
 - Turkish text is spell-checked.

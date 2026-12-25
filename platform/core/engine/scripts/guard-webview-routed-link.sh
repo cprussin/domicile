@@ -316,6 +316,13 @@ in a browser window gets, measured end to end, with the browser's own line \
 saying it was THIS delegate rather than the target=_blank path that answered"
 fi
 
+if [ -n "$PASSED" ] && [ "$NEGATIVE" != "1" ] &&
+  [ "$(saw "GUARD opened-referrer kept")" != "1" ]; then
+  PASSED=""
+  FAILURE="the new window's page got no referrer, so OpenURLFromTab dropped what \
+the link sends with it (GuestLoadOptions, the referrer, initiator and body)"
+fi
+
 if [ -n "$PASSED" ]; then
   echo "PASS: $PASSED"
   exit 0
