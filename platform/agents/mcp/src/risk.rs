@@ -493,13 +493,10 @@ fn in_a_page(
             match pressing(&[modifiers.as_slice(), &[key.as_str()]].concat().join("+")) {
                 None => None,
                 Some(press) if press.key == Key::Move && page != Page::Desktop => None,
-                Some(press) => pressed(
-                    press,
-                    &reading(Aim::Focus)?,
-                    &place,
-                    page,
-                    WindowKind::Browser,
-                ),
+                Some(press) => {
+                    let focused = browser::focused_in(&window.id, view.clone(), domicile)?;
+                    pressed_in_a_page(&press, focused, &place, page)
+                }
             }
         }
         // A page asks before it deletes or sends, and hears the text.
@@ -626,26 +623,51 @@ fn in_the_seats_window(
     if press.key == Key::Move && page != Page::Desktop {
         return Ok(Ok(None));
     }
-    let focused = match window.kind {
+    Ok(Ok(match window.kind {
         WindowKind::Browser => {
-            browser::elements_at(&window.id, None, Aim::Focus, &|_| false, domicile)?
+            let focused = browser::focused_in(&window.id, None, domicile)?;
+            pressed_in_a_page(&press, focused, &place, page)
         }
-        WindowKind::Native => tree_of(&window.id, domicile)?
-            .into_iter()
-            .flatten()
-            .filter(|node| node.focused)
-            .map(|node| node.element)
-            .next_back()
-            .into_iter()
-            .collect(),
-    };
-    Ok(Ok(pressed(press, &focused, &place, page, window.kind)))
+        WindowKind::Native => {
+            let focused: Vec<Element> = tree_of(&window.id, domicile)?
+                .into_iter()
+                .flatten()
+                .filter(|node| node.focused)
+                .map(|node| node.element)
+                .next_back()
+                .into_iter()
+                .collect();
+            pressed(&press, &focused, &place, page, window.kind)
+        }
+    }))
+}
+
+/// The step `press` is in a page where each of `focused` may have the
+/// keyboard ([`browser::focused_in`]), if it waits on any: one known to do
+/// something first.
+fn pressed_in_a_page(
+    press: &Press,
+    focused: Option<Vec<Vec<Element>>>,
+    place: &str,
+    page: Page,
+) -> Option<Step> {
+    let on = |chain: &[Element]| pressed(press, chain, place, page, WindowKind::Browser);
+    match focused {
+        // It could press anything.
+        None => on(&[]).or_else(|| Some(unread(format!("{} {place}", press.said)))),
+        Some(chains) if chains.is_empty() => on(&[]),
+        Some(chains) => {
+            let mut steps: Vec<Step> = chains.iter().filter_map(|chain| on(chain)).collect();
+            let first = steps.iter().position(is_known).unwrap_or(0);
+            (!steps.is_empty()).then(|| steps.swap_remove(first))
+        }
+    }
 }
 
 /// The step `press` is with the focus in `focused`, an element and those it
 /// is in, in a window of `kind`, if it waits.
 fn pressed(
-    press: Press,
+    press: &Press,
     focused: &[Element],
     place: &str,
     page: Page,
@@ -700,7 +722,9 @@ fn pressed(
                 let takes = !focused
                     .first()
                     .is_some_and(|element| HARMLESS.contains(&element.role.as_str()));
-                (press.key == Key::Enter && takes).then(|| unread(what))
+                // What a frame focuses may be out of sight.
+                let hides = role.starts_with("Iframe");
+                (hides || (press.key == Key::Enter && takes)).then(|| unread(what))
             })
         }
         // Space with nothing focused scrolls a page; in an app that says

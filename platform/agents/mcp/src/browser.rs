@@ -1384,14 +1384,13 @@ pub(super) enum Aim {
     Element(u64),
     /// Those drawn at this point, in browser_screenshot's pixels.
     Point(f64, f64),
-    /// The one with the page's focus.
-    Focus,
 }
 
 /// The element `aim` names in browser window `window`'s page or its view
 /// `view`, then each it is in, innermost first, read as the page is now.
-/// Empty when it can't be read. At a point, only an element `wanted` is
-/// found: asking where every one is drawn would take a run each.
+/// Empty when it can't be read. An element in a frame is in what shows the
+/// frame too. At a point, only an element `wanted` is found: asking where
+/// every one is drawn would take a run each.
 pub(super) fn elements_at(
     window: &str,
     view: Option<String>,
@@ -1399,43 +1398,22 @@ pub(super) fn elements_at(
     wanted: &dyn Fn(&Element) -> bool,
     domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
 ) -> io::Result<Vec<Element>> {
-    let mut page = Page {
-        window: window.to_string(),
-        agent: None,
-        only_shared: false,
-        view,
-        domicile,
-        title: None,
-        hold: None,
-        refused: false,
-    };
-    let Ok(tree) = page.send("Accessibility.getFullAXTree", json!({}))? else {
+    let mut page = page_to_read(window, view, domicile);
+    let Ok(tree) = whole_tree(&mut page)? else {
         return Ok(Vec::new());
     };
-    let nodes: Vec<&Value> = tree["nodes"].as_array().into_iter().flatten().collect();
-    let read = |node: &Value| Element {
-        role: node["role"]["value"].as_str().unwrap_or("").to_string(),
-        name: node["name"]["value"].as_str().unwrap_or("").to_string(),
-    };
+    let nodes = nodes_of(&tree);
     let found = match aim {
         Aim::Element(element) => nodes
             .iter()
             .find(|node| node["backendDOMNodeId"].as_u64() == Some(element)),
-        // The innermost: a page is focused with what it holds.
-        Aim::Focus => nodes.iter().rfind(|node| {
-            node["properties"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|property| property["name"] == "focused" && property["value"]["value"] == true)
-        }),
         Aim::Point(x, y) => {
             let Ok(scale) = page.scale()? else {
                 return Ok(Vec::new());
             };
             let (x, y) = (x / scale, y / scale);
             let mut at = None;
-            for node in nodes.iter().filter(|node| wanted(&read(node))) {
+            for node in nodes.iter().filter(|node| wanted(&element_of(node))) {
                 let Some(element) = node["backendDOMNodeId"].as_u64() else {
                     continue;
                 };
@@ -1448,22 +1426,93 @@ pub(super) fn elements_at(
             at
         }
     };
-    let mut chain = Vec::new();
-    let mut at = found.copied();
-    while let Some(node) = at {
-        if !node["ignored"].as_bool().unwrap_or(false) {
-            chain.push(read(node));
-        }
-        // A tree that loops back on itself would never end.
-        if chain.len() > nodes.len() {
-            break;
-        }
-        at = node["parentId"]
-            .as_str()
-            .and_then(|parent| nodes.iter().find(|node| node["nodeId"] == parent))
-            .copied();
+    Ok(found.map_or_else(Vec::new, |node| chain_from(node, &nodes)))
+}
+
+/// Each element that may have the keyboard in browser window `window`'s page
+/// or its view `view`, then each it is in, innermost first. Every document
+/// says what it focuses, whichever frame has the keyboard, so there can be
+/// several. `None` when the page can't be read.
+pub(super) fn focused_in(
+    window: &str,
+    view: Option<String>,
+    domicile: &mut impl FnMut(&[String]) -> io::Result<Ran>,
+) -> io::Result<Option<Vec<Vec<Element>>>> {
+    let mut page = page_to_read(window, view, domicile);
+    let Ok(tree) = whole_tree(&mut page)? else {
+        return Ok(None);
+    };
+    let nodes = nodes_of(&tree);
+    let focused = |node: &&&Value| {
+        node["properties"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|property| property["name"] == "focused" && property["value"]["value"] == true)
+    };
+    let focused: Vec<&Value> = nodes.iter().filter(focused).copied().collect();
+    // A page is focused with what it holds, and so is what shows a frame.
+    let holds_another = |node: &Value| {
+        focused.iter().any(|other| {
+            above(other, &nodes)
+                .skip(1)
+                .any(|above| above["nodeId"] == node["nodeId"])
+        })
+    };
+    Ok(Some(
+        focused
+            .iter()
+            .filter(|node| !holds_another(node))
+            .map(|node| chain_from(node, &nodes))
+            .collect(),
+    ))
+}
+
+/// The page of `window`, or its view `view`, for reading it alone.
+fn page_to_read<'a, D: FnMut(&[String]) -> io::Result<Ran>>(
+    window: &str,
+    view: Option<String>,
+    domicile: &'a mut D,
+) -> Page<'a, D> {
+    Page {
+        window: window.to_string(),
+        agent: None,
+        only_shared: false,
+        view,
+        domicile,
+        title: None,
+        hold: None,
+        refused: false,
     }
-    Ok(chain)
+}
+
+fn nodes_of(tree: &Value) -> Vec<&Value> {
+    tree["nodes"].as_array().into_iter().flatten().collect()
+}
+
+fn element_of(node: &Value) -> Element {
+    Element {
+        role: node["role"]["value"].as_str().unwrap_or("").to_string(),
+        name: node["name"]["value"].as_str().unwrap_or("").to_string(),
+    }
+}
+
+/// `node` of `nodes`, then each it is in, innermost first.
+fn above<'a>(node: &'a Value, nodes: &'a [&'a Value]) -> impl Iterator<Item = &'a Value> {
+    std::iter::successors(Some(node), |node| {
+        let parent = node["parentId"].as_str()?;
+        nodes.iter().find(|node| node["nodeId"] == parent).copied()
+    })
+    // A tree that loops back on itself would never end.
+    .take(nodes.len())
+}
+
+/// The elements of [`above`] that the tree doesn't ignore.
+fn chain_from(node: &Value, nodes: &[&Value]) -> Vec<Element> {
+    above(node, nodes)
+        .filter(|node| !node["ignored"].as_bool().unwrap_or(false))
+        .map(element_of)
+        .collect()
 }
 
 /// Whether any of DOM.getContentQuads's boxes holds the point.
