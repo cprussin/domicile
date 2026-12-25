@@ -545,7 +545,7 @@ describe(App, () => {
       ).toBeVisible();
     });
 
-    it("lists only settings that are on their pages", async () => {
+    it("lists the settings that are on their pages, and no others", async () => {
       await renderApp("Appearance");
       const main = within(screen.getByRole("main"));
       try {
@@ -566,6 +566,19 @@ describe(App, () => {
               settings.filter(
                 ({ title }) => main.queryAllByText(title).length === 0,
               ),
+            ).toEqual([]);
+            // A row that opens another page is found as that page.
+            const titles = [...settings, ...Object.values(PAGES)].map(
+              ({ title }) => title,
+            );
+            expect(
+              [
+                ...screen
+                  .getByRole("main")
+                  .querySelectorAll("[data-row] > :first-child > :first-child"),
+              ]
+                .map((title) => title.textContent)
+                .filter((title) => !titles.includes(title)),
             ).toEqual([]);
           });
         }
@@ -1347,11 +1360,11 @@ describe(App, () => {
       });
     });
 
-    it("unlocks through another PAM service", async () => {
+    it("unlocks through another PAM service, without the spaces around it", async () => {
       const { host, user } = await renderApp("Power & lock");
       await user.type(
         screen.getByRole("textbox", { name: "PAM service" }),
-        "login",
+        " login ",
       );
       await user.tab();
       await waitFor(() => {
@@ -1735,6 +1748,23 @@ describe(App, () => {
       await waitFor(() => {
         expect(written(host.writes).output.profiles).toEqual([
           { displays: [{ display: "drm-1", scale: 1.5 }], name: "laptop" },
+        ]);
+      });
+    });
+
+    it("adds a described display right of the others", async () => {
+      const first = { name: "left", position: [-100, 50], size: [800, 600] };
+      const { host, user } = await renderApp("Displays", {
+        config: { output: { displays: [first] } },
+      });
+      await user.type(
+        screen.getByRole("textbox", { name: "New display name" }),
+        "right{Enter}",
+      );
+      await waitFor(() => {
+        expect(written(host.writes).output.displays).toEqual([
+          first,
+          { name: "right", position: [700, 50], size: [1920, 1080] },
         ]);
       });
     });

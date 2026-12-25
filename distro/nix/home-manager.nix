@@ -656,7 +656,7 @@ in {
           shell_options = lib.mkOption {
             description = ''
               Values for the options the shell declares, by key. The shell
-              reads them live; the Settings app's Shell page lists them.
+              reads them live, and the Settings app shows them.
               Applied on reload.
             '';
             type = lib.types.attrsOf json.type;

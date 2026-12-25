@@ -301,11 +301,13 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - An app can change your wallpaper after the last picture's copy was deleted.
 - Settings keeps every change when you make several quickly, and puts back a field whose change the desktop refused.
 - The desktop and Settings pick up edits to a config that is a link, as in a dotfiles folder. Settings also keeps working while its folder picker is open or logs are being saved.
+- Search in Settings finds every setting, such as Print, Play sound and Remove tracking from links.
 - Adding `localhost:3000` in Settings, under Site permissions, adds it as http.
 - Settings names a site served over `http` by its whole address, under Site permissions, so it reads apart from the `https` one.
 - Settings lists the sites you allowed and the cameras you plugged in since you opened it, once you come back to its window.
 - Removing a site in Settings, under Site permissions, also removes what you allowed it while the page was open.
 - The code editor in Settings keeps what you type while it saves and while you visit other pages, and still warns that the file changed elsewhere after you switch tabs.
+- In Settings, a second display you describe yourself lands beside the first, instead of being refused.
 - The cast panel lists your TVs again after the Miracast service restarts.
 - The desktop uses less CPU when no sound server is running.
 - A shell that stops reading a program's output still hears when the program ends.
