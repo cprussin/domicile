@@ -1997,6 +1997,43 @@ describe(App, () => {
         });
       });
 
+      it("keeps the monitors touching when one's scale changes", async () => {
+        const { host, user } = await renderApp("Displays", {
+          config: {
+            output: {
+              profiles: [
+                {
+                  displays: [
+                    { display: "drm-1", position: [0, 0] },
+                    { display: "drm-9", enabled: false },
+                    { display: "drm-2", position: [3840, 0] },
+                  ],
+                  name: "desk",
+                },
+              ],
+            },
+          },
+          monitors,
+        });
+        await screen.findByRole("group", { name: "desk arrangement" });
+        const scale = screen.getByRole("textbox", { name: "drm-1 scale" });
+        await user.clear(scale);
+        await user.type(scale, "2");
+        await user.tab();
+        await waitFor(() => {
+          expect(written(host.writes).output.profiles).toEqual([
+            {
+              displays: [
+                { display: "drm-1", position: [0, 0], scale: 2 },
+                { display: "drm-9", enabled: false },
+                { display: "drm-2", position: [1920, 0] },
+              ],
+              name: "desk",
+            },
+          ]);
+        });
+      });
+
       it("leaves a monitor that was only pressed", async () => {
         const { host } = await renderApp("Displays", { config: TWO, monitors });
         const map = await screen.findByRole("group", {

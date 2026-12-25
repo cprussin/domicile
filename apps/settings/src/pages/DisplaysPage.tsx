@@ -13,9 +13,10 @@ import { css } from "../../styled-system/css";
 import { flex, grid } from "../../styled-system/patterns";
 import { AddRow } from "../AddRow";
 import { ArrangementMap } from "../ArrangementMap";
-import { arranged } from "../arrangement";
-import type { ConfigPath } from "../config-document";
-import { listWithout, valueAt } from "../config-document";
+import type { Point } from "../arrangement";
+import { arranged, rejoined } from "../arrangement";
+import type { ConfigDocument, ConfigPath } from "../config-document";
+import { listWithout, valueAt, withValue } from "../config-document";
 import type { ConfigEditor, OptionsPageProps, Report } from "../config-editor";
 import type {
   Display,
@@ -254,6 +255,16 @@ const ProfileCard = ({
               index={at}
               key={`${at}-${placement.display}`}
               list={[...path, "displays"]}
+              onReshape={(reshape) => {
+                set(
+                  [...path, "displays"],
+                  reshaped(document, [...path, "displays"], profile.displays, {
+                    ...reshape,
+                    at,
+                    monitors,
+                  }),
+                );
+              }}
               placement={placement}
             />
           ))}
@@ -308,6 +319,45 @@ const ProfileCard = ({
   );
 };
 
+/** A change to how much of the desktop a monitor takes. */
+type Reshape = {
+  key: "enabled" | "scale" | "transform";
+  /** The monitor with the change. */
+  placement: Placement;
+  /** The value to write at `key`, or `undefined` for its default. */
+  written: unknown;
+};
+
+/**
+ * The profile's list as written at `path`, with one monitor reshaped and those
+ * it would leave a gap to, or cover, moved to touch it.
+ */
+const reshaped = (
+  document: ConfigDocument,
+  path: ConfigPath,
+  before: readonly Placement[],
+  {
+    at,
+    key,
+    monitors,
+    placement,
+    written,
+  }: Reshape & { at: number; monitors: readonly Monitor[] },
+): unknown => {
+  const list = valueAt(withValue(document, [...path, at, key], written), path);
+  const points = rejoined(before, before.with(at, placement), at, monitors);
+  return points === undefined
+    ? list
+    : positioned(
+        list,
+        new Map(
+          points.flatMap((point, index) =>
+            point === undefined ? [] : [[index, point]],
+          ),
+        ),
+      );
+};
+
 /** The profile's list as written, `list`, with each position `at` its index. */
 const positioned = (list: unknown, at: ReadonlyMap<number, Point>): unknown =>
   z
@@ -327,6 +377,7 @@ type PlacementRowProps = {
   index: number;
   /** The profile's list of monitors. */
   list: ConfigPath;
+  onReshape: (reshape: Reshape) => void;
   placement: Placement;
 };
 
@@ -352,6 +403,7 @@ const PlacementRow = ({
   hdrUnsupported,
   index,
   list,
+  onReshape,
   placement,
 }: PlacementRowProps) => {
   const { document, readOnly, set } = editor;
@@ -373,16 +425,25 @@ const PlacementRow = ({
           hideLabel
           label={placement.enabled ? "On" : "Off"}
           onCheckedChange={(enabled) => {
-            set([...path, "enabled"], enabled ? undefined : false);
+            onReshape({
+              key: "enabled",
+              placement: { ...placement, enabled },
+              written: enabled ? undefined : false,
+            });
           }}
         />
       </Field>
       <Field label="Scale">
-        <NumberSetting
+        <NumberInput
           editor={editor}
-          fallback={1}
           label={`${name} scale`}
-          path={[...path, "scale"]}
+          onNumber={(scale) => {
+            onReshape({
+              key: "scale",
+              placement: { ...placement, scale },
+              written: scale === 1 ? undefined : scale,
+            });
+          }}
           rule={SCALE}
           value={placement.scale}
         />
@@ -401,10 +462,13 @@ const PlacementRow = ({
           aria-label={`${name} rotation`}
           disabled={disabled}
           onValueChange={(transform) => {
-            set(
-              [...path, "transform"],
-              transform === "normal" ? undefined : transform,
-            );
+            if (transform !== null) {
+              onReshape({
+                key: "transform",
+                placement: { ...placement, transform },
+                written: transform === "normal" ? undefined : transform,
+              });
+            }
           }}
           options={ROTATIONS}
           size="sm"
@@ -542,8 +606,6 @@ const DescribedDisplay = ({
     </div>
   );
 };
-
-type Point = readonly [number, number];
 
 type PositionSettingProps = {
   editor: ConfigEditor;
