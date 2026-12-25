@@ -13,6 +13,7 @@ use super::layers::{taken_apart, Ink, Small};
 use super::moment::Moment;
 use super::objects::{hex, Id, Objects};
 use super::pack::{differences, zipped, Shades};
+use super::paper::{fitted, Fitted};
 use super::text::{Text, Word};
 use super::unseen_font::{truetype, ADVANCE};
 use super::How;
@@ -87,13 +88,11 @@ impl Sheet {
     fn content(&self, text: &Text, paper: Paper) -> ((f64, f64), String) {
         let point = 72.0 / self.dpi;
         let (width, height) = (self.width * point, self.height * point);
-        let size = match paper {
-            Paper::Scan => (width, height),
-            Paper::Letter => sideways((612.0, 792.0), width > height),
-            Paper::A4 => sideways((595.276, 841.89), width > height),
-        };
-        // A page smaller than the paper keeps its size.
-        let scale = (size.0 / width).min(size.1 / height).min(1.0);
+        let Fitted {
+            size,
+            scale,
+            corner,
+        } = fitted((width, height), paper);
         let mut content = String::new();
         let mut say = |line: std::fmt::Arguments<'_>| {
             content.write_fmt(line).expect("a String takes it");
@@ -102,8 +101,8 @@ impl Sheet {
         say(format_args!(
             "q {} 0 0 {0} {} {} cm 0 0 {} {} re W n",
             number(scale),
-            number((size.0 - width * scale) / 2.0),
-            number((size.1 - height * scale) / 2.0),
+            number(corner.0),
+            number(corner.1),
             number(width),
             number(height),
         ));
@@ -583,14 +582,6 @@ fn escaped(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
-}
-
-fn sideways((width, height): (f64, f64), wide: bool) -> (f64, f64) {
-    if wide {
-        (height, width)
-    } else {
-        (width, height)
-    }
 }
 
 /// A number as PDF writes one, with no more digits than show.
