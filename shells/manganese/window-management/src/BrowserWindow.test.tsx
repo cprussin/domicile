@@ -546,6 +546,61 @@ describe("BrowserWindow", () => {
       );
     });
 
+    // It is most of a window, and every window's motion changes at each
+    // workspace switch. Its profile menu reads the extensions as it renders.
+    it("does not render as its window's motion and box change", () => {
+      const read = { extensions: 0 };
+      const domicile: Domicile = {
+        ...silentDomicile,
+        extensions: Object.defineProperty(
+          { ...silentDomicile.extensions },
+          "installed",
+          {
+            get: () => {
+              read.extensions += 1;
+              return undefined;
+            },
+          },
+        ),
+      };
+      const window = (
+        motion: "resting" | "leaving-to-end",
+        covered: boolean,
+      ) => (
+        <BrowserWindow
+          behindPanel={false}
+          clickThrough={false}
+          covered={covered}
+          depth={0}
+          domicile={domicile}
+          dragging={false}
+          focused={false}
+          frame={FRAME}
+          fullscreen={false}
+          motion={motion}
+          onDescription={noDescription}
+          onFocusRequest={() => undefined}
+          onIcon={noIcon}
+          onMotionEnded={nothingEnded}
+          onPageFullscreen={noFullscreen}
+          onReach={() => undefined}
+          onSearchPages={() => undefined}
+          rect={ON_SCREEN}
+          resizing={false}
+          url="https://example.com"
+          window="1"
+        />
+      );
+      const { rerender } = render(window("resting", false));
+      const readAtFirst = read.extensions;
+
+      rerender(window("leaving-to-end", true));
+
+      expect(browser()).toHaveAttribute("data-motion", "leaving-to-end");
+      expect(readAtFirst).toBeGreaterThan(0);
+      expect(read.extensions).toBe(readAtFirst);
+    });
+
     // A video's fullscreen button: the page fills the window, as in Chrome.
     it("hides while its page is fullscreen, and comes back after", () => {
       const { container } = render(

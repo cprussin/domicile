@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -26,11 +27,47 @@ type Props = {
  */
 export const PopupScene = ({ children, scene }: Props) => {
   const outer = useContext(Scene);
-  return <Scene value={JSON.stringify([outer, scene])}>{children}</Scene>;
+  const [{ announce, subscribe }] = useState(createChanges);
+  const announced = useRef(scene);
+  // Before the effects in which popups that open with this scene subscribe,
+  // so those stay open.
+  useLayoutEffect(() => {
+    if (announced.current !== scene) {
+      announced.current = scene;
+      announce();
+    }
+  }, [announce, scene]);
+  useEffect(() => outer(announce), [announce, outer]);
+  return <Scene value={subscribe}>{children}</Scene>;
 };
 
-/** The scenes around a popup, outermost first, as one key. */
-const Scene = createContext("");
+/** Calls `onChange` at each change of a scene, until the returned call. */
+type Subscribe = (onChange: () => void) => () => void;
+
+/** A scene's changes, and who hears of them. */
+const createChanges = (): { announce: () => void; subscribe: Subscribe } => {
+  const listeners = new Set<() => void>();
+  return {
+    announce: () => {
+      for (const onChange of listeners) {
+        onChange();
+      }
+    },
+    subscribe: (onChange) => {
+      listeners.add(onChange);
+      return () => {
+        listeners.delete(onChange);
+      };
+    },
+  };
+};
+
+/**
+ * How a popup hears that a scene around it changed. The context holds this
+ * rather than the scene, which would render every closed popup inside at each
+ * change: on a desk, several for each window at each workspace switch.
+ */
+const Scene = createContext<Subscribe>(() => () => undefined);
 
 /** A popup root's imperative close, from its `actionsRef`. */
 type Closer = { close: () => void };
@@ -55,18 +92,29 @@ export const useClosedWithScene = <Details,>(
   actions: RefObject<Closer | null>,
   { defaultOpen = false, onOpenChange, open }: Openness<Details>,
 ): ((open: boolean, details: Details) => void) => {
-  const scene = useContext(Scene);
+  const subscribe = useContext(Scene);
   const [heard, setHeard] = useState(defaultOpen);
   const shown = open ?? heard;
-  const drawnIn = useRef(scene);
+  // Counted, so scenes that change together close it once.
+  const [changes, setChanges] = useState(0);
+  const handled = useRef(changes);
+  useEffect(
+    () =>
+      shown
+        ? subscribe(() => {
+            setChanges((count) => count + 1);
+          })
+        : undefined,
+    [shown, subscribe],
+  );
   useEffect(() => {
-    if (drawnIn.current !== scene) {
-      drawnIn.current = scene;
+    if (handled.current !== changes) {
+      handled.current = changes;
       if (shown) {
         closeWith(actions);
       }
     }
-  }, [actions, scene, shown]);
+  }, [actions, changes, shown]);
   return useCallback(
     (next: boolean, details: Details) => {
       setHeard(next);

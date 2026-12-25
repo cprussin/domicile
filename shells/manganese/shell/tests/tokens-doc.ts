@@ -5,6 +5,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import {
+  MAX_SPACING_STEP,
+  SPACING_STEPS_PER_UNIT,
+} from "@domicile-desktop/sdk-component-library/spacing";
 import { token } from "../styled-system/tokens";
 import type { Token } from "../styled-system/types/tokens";
 
@@ -78,14 +82,27 @@ export const tokensDoc = (): string => {
   ].join("\n");
 };
 
-/** Every token path in the generated `tokens` map, sorted. */
+/**
+ * The spacing scale's token paths, which the generated map leaves out; see
+ * the component library's `spacing-tokens.ts`.
+ */
+const STEP_PATHS = Array.from(
+  { length: MAX_SPACING_STEP * SPACING_STEPS_PER_UNIT + 1 },
+  (_, i) => (i / SPACING_STEPS_PER_UNIT).toString(),
+).flatMap((step) => [
+  `sizes.${step}`,
+  `spacing.${step}`,
+  ...(step === "0" ? [] : [`spacing.-${step}`]),
+]);
+
+/** Every token path: the generated `tokens` map's and the steps, sorted. */
 const tokenPaths = (source: string): string[] => {
   const literal = /^const tokens = (?<map>\{.*\})$/mu.exec(source)?.groups?.map;
   if (literal === undefined) {
     throw new Error("the generated tokens/index.js has no `tokens` map");
   } else {
-    return Object.keys(JSON.parse(literal)).toSorted((a, b) =>
-      a.localeCompare(b, "en", { numeric: true }),
+    return [...Object.keys(JSON.parse(literal)), ...STEP_PATHS].toSorted(
+      (a, b) => a.localeCompare(b, "en", { numeric: true }),
     );
   }
 };

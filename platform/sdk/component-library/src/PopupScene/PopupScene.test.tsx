@@ -6,7 +6,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { Profiler, useState } from "react";
 
 import { Autocomplete } from "../Autocomplete/Autocomplete";
 import { Button } from "../Button/Button";
@@ -188,7 +188,65 @@ describe(PopupScene, () => {
     });
   });
 
+  it("asks an owner once when nested scenes change together", () => {
+    const heard: boolean[] = [];
+    const nested = (scene: string) => (
+      <PopupScene scene={scene}>
+        <PopupScene scene={scene}>
+          <OpenContextMenu
+            onOpenChange={(open) => {
+              heard.push(open);
+            }}
+          />
+        </PopupScene>
+      </PopupScene>
+    );
+    const { rerender } = render(nested("desk"));
+
+    rerender(nested("overview"));
+
+    expect(heard).toEqual([false]);
+  });
+
   describe("leaving popups alone", () => {
+    // A desk has several popups for each window, and changes scene at each
+    // workspace switch.
+    it("does not render closed popups when the scene changes", () => {
+      const renders: string[] = [];
+      const popups = (
+        <Profiler
+          id="popups"
+          onRender={(id) => {
+            renders.push(id);
+          }}
+        >
+          <Popover trigger={<Button>Details</Button>}>Body</Popover>
+          <Tooltip content="Full title" trigger={<Button>Tab</Button>} />
+          <Address />
+        </Profiler>
+      );
+      const { rerender } = render(<Scenes outer="desk">{popups}</Scenes>);
+      renders.length = 0;
+
+      rerender(<Scenes outer="overview">{popups}</Scenes>);
+
+      expect(renders).toEqual([]);
+    });
+
+    it("keeps a popup that opens with the new scene", async () => {
+      const { rerender } = render(<PopupScene scene="desk">{null}</PopupScene>);
+
+      rerender(
+        <PopupScene scene="overview">
+          <Popover defaultOpen trigger={<Button>Details</Button>}>
+            Body
+          </Popover>
+        </PopupScene>,
+      );
+
+      expect(await screen.findByRole("dialog")).toBeVisible();
+    });
+
     it("keeps a popup open while the scene stays", async () => {
       const { rerender } = render(
         <PopupScene scene="desk">
