@@ -25,8 +25,7 @@ the detail, when there is one. Remove a gap when it's fixed.
 - **A chrome repaint damages the whole output.**
 - **Windows under a fullscreen window keep drawing,** so manganese can animate
   the fullscreen window back to its box.
-- **Extensions' media-key commands do nothing,** nor does an action's key when
-  the action opens the extension's side panel.
+- **Extensions' media-key commands do nothing.**
 - **An extension installed from the Chrome Web Store starts off in every
   profile, and nothing asks where to turn it on.** Only a folder loaded in
   Settings asks. Turn it on from the tray's menu, or with **Choose profiles**

@@ -4,6 +4,14 @@
 #ifndef CHROME_BROWSER_DOMICILE_DOMICILE_DESK_FUNCTIONS_H_
 #define CHROME_BROWSER_DOMICILE_DOMICILE_DESK_FUNCTIONS_H_
 
+namespace content {
+class BrowserContext;
+}  // namespace content
+
+namespace extensions {
+class Extension;
+}  // namespace extensions
+
 namespace domicile {
 
 // Registers the desk's chrome.tabs, chrome.windows, search.query,
@@ -57,6 +65,14 @@ namespace domicile {
 // Other functions (tabs.get, reload, sendMessage, executeScript, goBack) are
 // Chrome's, which find desk tabs through the lookup hooks.
 void RegisterDeskFunctions();
+
+// Opens `extension`'s side panel for tab `tab_id` on `context`'s desk, as
+// sidePanel.open does, or closes the window showing it: what an action does
+// under setPanelBehavior({openPanelOnActionClick: true}). The caller asks
+// SidePanelService::HasSidePanelActionForTab first.
+void ToggleSidePanel(content::BrowserContext* context,
+                     const extensions::Extension& extension,
+                     int tab_id);
 
 }  // namespace domicile
 

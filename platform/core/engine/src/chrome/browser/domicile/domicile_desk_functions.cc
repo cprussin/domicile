@@ -1536,17 +1536,18 @@ class DeskActionOpenPopupFunction : public ExtensionFunction {
   }
 };
 
-// The extension's side panel page, as sidePanel.open and close find it: a
-// tab's own panel, else the extension's global one, as Chrome picks. An
+// `extension`'s side panel page in `context`, as sidePanel.open and close find
+// it: a tab's own panel, else the extension's global one, as Chrome picks. An
 // invalid GURL when it has none, or turned it off.
-GURL SidePanelOf(ExtensionFunction& function, std::optional<int> tab_id) {
+GURL SidePanelOf(content::BrowserContext* context,
+                 const extensions::Extension& extension,
+                 std::optional<int> tab_id) {
   extensions::api::side_panel::PanelOptions options =
-      extensions::SidePanelService::Get(function.browser_context())
-          ->GetOptions(*function.extension(), tab_id);
+      extensions::SidePanelService::Get(context)->GetOptions(extension, tab_id);
   if (!options.path.has_value() || !options.enabled.value_or(false)) {
     return GURL();
   }
-  return function.extension()->GetResourceURL(*options.path);
+  return extension.GetResourceURL(*options.path);
 }
 
 // The desk's popup window already showing side panel `panel`, or null. Matched
@@ -1568,6 +1569,18 @@ DomicileWindowController* SidePanelWindow(DomicileWindowController& desk,
   return nullptr;
 }
 
+// Opens side panel `panel` as a popup window of `desk`. Returns false when the
+// desk has no window to ask the shell through.
+bool OpenSidePanel(DomicileWindowController& desk, const GURL& panel) {
+  content::WebContents* asker = AskerOn(desk);
+  if (asker == nullptr) {
+    return false;
+  }
+  DomicileWindowController& window = desk.OpenWindow(DeskWindowType::kPopup);
+  GuestOf(*asker).RequestPopupWindow(window.GetWindowId(), panel, 0, 0);
+  return true;
+}
+
 // sidePanel.open and close's checks, shared: a target, the desk, the window
 // named, and an enabled panel. Sets `panel`, or returns Chrome's error.
 std::optional<std::string> SidePanelCheck(ExtensionFunction& function,
@@ -1583,7 +1596,8 @@ std::optional<std::string> SidePanelCheck(ExtensionFunction& function,
   if (window_id.has_value() && WindowNamed(function, *window_id) == nullptr) {
     return WindowNotFound(*window_id);
   }
-  panel = SidePanelOf(function, tab_id);
+  panel =
+      SidePanelOf(function.browser_context(), *function.extension(), tab_id);
   if (!panel.is_valid()) {
     // In Chrome's words.
     return tab_id.has_value()
@@ -1627,12 +1641,9 @@ class DeskSidePanelOpenFunction : public ExtensionFunction {
       GuestOf(*open->GetActiveTab()).RequestFocus();
       return RespondNow(NoArguments());
     }
-    content::WebContents* asker = AskerOn(*desk);
-    if (asker == nullptr) {
+    if (!OpenSidePanel(*desk, panel)) {
       return RespondNow(Error(kNoWindowToAskError));
     }
-    DomicileWindowController& window = desk->OpenWindow(DeskWindowType::kPopup);
-    GuestOf(*asker).RequestPopupWindow(window.GetWindowId(), panel, 0, 0);
     return RespondNow(NoArguments());
   }
 };
@@ -1665,6 +1676,29 @@ class DeskSidePanelCloseFunction : public ExtensionFunction {
 };
 
 }  // namespace
+
+void ToggleSidePanel(content::BrowserContext* context,
+                     const extensions::Extension& extension,
+                     int tab_id) {
+  // An extension that runs spanning is of the original profile, from a private
+  // page too.
+  DomicileWindowController* desk = DomicileWindowController::Find(
+      Profile::FromBrowserContext(context)->GetOriginalProfile());
+  CHECK(desk);
+  const GURL panel = SidePanelOf(context, extension, tab_id);
+  CHECK(panel.is_valid());
+  if (DomicileWindowController* open = SidePanelWindow(*desk, panel)) {
+    LOG(INFO) << "domicile: " << extension.id()
+              << "'s action closes its side panel.";
+    GuestOf(*open->GetActiveTab()).RequestClose();
+  } else if (OpenSidePanel(*desk, panel)) {
+    LOG(INFO) << "domicile: " << extension.id()
+              << "'s action opens its side panel.";
+  } else {
+    LOG(WARNING) << "domicile: " << extension.id()
+                 << "'s action has no window to open its side panel through.";
+  }
+}
 
 void RegisterDeskFunctions() {
   ExtensionFunctionRegistry& registry =

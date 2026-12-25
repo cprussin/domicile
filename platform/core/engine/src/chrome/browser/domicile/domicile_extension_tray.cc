@@ -30,10 +30,12 @@
 #include "base/types/expected.h"
 #include "chrome/browser/domicile/domicile_browser_profiles.h"
 #include "chrome/browser/domicile/domicile_desk.h"
+#include "chrome/browser/domicile/domicile_desk_functions.h"
 #include "chrome/browser/domicile/domicile_extension_installer.h"
 #include "chrome/browser/domicile/domicile_extension_menus.h"
 #include "chrome/browser/domicile/domicile_extension_settings.h"
 #include "chrome/browser/domicile/domicile_shell_package.h"
+#include "chrome/browser/extensions/api/side_panel/side_panel_service.h"
 #include "chrome/browser/extensions/commands/command_service.h"
 #include "chrome/browser/extensions/extension_action_dispatcher.h"
 #include "chrome/browser/profiles/profile.h"
@@ -399,6 +401,16 @@ class ExtensionTray final
     const bool has_popup = action->HasPopup(TabIdOf(tab));
     if (has_popup) {
       LOG(INFO) << "domicile: the tray opened " << id << "'s popup.";
+    }
+
+    // The shell opens the popup by itself, so an action with one shows it even
+    // where Chrome's would open the side panel. As in Chrome, opening the panel
+    // grants no activeTab and sends no onClicked.
+    if (!has_popup &&
+        extensions::SidePanelService::Get(actions_)->HasSidePanelActionForTab(
+            *extension, TabIdOf(tab))) {
+      ToggleSidePanel(actions_, *extension, TabIdOf(tab));
+      return;
     }
 
     // With no desk tab, the page is the shell, which gets no grant.

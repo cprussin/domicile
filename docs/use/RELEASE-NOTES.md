@@ -34,6 +34,7 @@ Browse your folders with a preview beside them, search what is in your files, an
 ### Browser
 - What an extension downloads shows in the downloads list.
 - See a page before you print it: the print dialog shows its pages beside the options and redraws them as you change the paper or layout. Other apps' print dialogs get a Preview button.
+- Clicking the icon of an extension that lives in a side panel opens it. Click again to close it.
 - An extension you loaded from a folder or the Chrome Web Store turns on when you list it in your config. [Extensions](BROWSER.md#extensions)
 - Files, links, text and images drag from native apps into pages, and from one native app to another.
 - Pages an app opens with form data, extra headers or a referrer load as it asked, and a question it takes back closes.

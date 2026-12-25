@@ -319,6 +319,9 @@ interface DomicileExtension {
   panel), but ask for no user gesture, which the desk's clicks lack. Phantom
   opens in its side panel by default from 26.37.
 
+  The action's click and key do the same for an extension that set
+  `openPanelOnActionClick`: they open the panel, or close it when it is open.
+
 - **Commands** (`chrome.commands`). The browser matches the keys in a page and
   runs the command there, unless the shell listens for
   `extensioncommandpressed`:
