@@ -8,8 +8,8 @@ use std::borrow::Cow;
 use std::path::Path;
 
 use domicile_protocol::{
-    ChromeMessage, ConfigKey, HostMessage, Permission, PortalKind, ShellPackage, SystemErrorKind,
-    SystemRequest, WatchTopic,
+    ChromeMessage, ConfigKey, HostMessage, Permission, PortalKind, PortalWallpaper, ShellPackage,
+    SystemErrorKind, SystemRequest, WatchTopic,
 };
 
 use crate::shell_questions::ShellPermissions;
@@ -109,6 +109,25 @@ impl Shell {
             }
             _ => Some(Cow::Borrowed(message)),
         }
+    }
+
+    /// What empties each part the shell may not hear of. One that heard of it
+    /// before shows what it heard, and hears no more.
+    pub fn withheld(&self) -> Vec<HostMessage> {
+        let mut emptied = vec![
+            HostMessage::Clipboard { entries: vec![] },
+            HostMessage::Notifications { items: vec![] },
+            HostMessage::Tray { items: vec![] },
+            HostMessage::PortalRequests {
+                items: vec![],
+                capturing: vec![],
+                shortcuts: vec![],
+                wallpaper: PortalWallpaper::default(),
+                agents_full_control: false,
+            },
+        ];
+        emptied.retain(|message| self.told(message).is_none());
+        emptied
     }
 
     /// Whether the shell may show and answer an application's request of this

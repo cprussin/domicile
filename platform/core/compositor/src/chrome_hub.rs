@@ -534,14 +534,17 @@ impl ChromeHub {
         set
     }
 
-    /// Tell every page that runs `shell` what it may use now, and what it may
-    /// hear for the first time.
+    /// Tell every page that runs `shell` what it may use now, what it may hear
+    /// for the first time, and to drop what it may hear no more.
     fn tell_the_shell_what_it_may_use(&self, shell: &str) {
         let mut systems = Vec::new();
         for chrome in self.chromes.lock().unwrap().iter() {
             let package = chrome.shell.package();
             if package.is_some_and(|package| package.spec == shell) {
                 tell_what_it_may_use(&chrome.writer, &chrome.shell);
+                let emptied: String = chrome.shell.withheld().iter().map(to_line).collect();
+                // As above: a failed write means the page is gone.
+                let _ = chrome.writer.lock().unwrap().write_all(emptied.as_bytes());
                 systems.push((chrome.system.clone(), chrome.shell.clone()));
             }
         }

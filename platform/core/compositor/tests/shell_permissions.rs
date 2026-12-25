@@ -5,8 +5,10 @@
 
 mod running;
 
+use std::collections::HashMap;
 use std::io::{BufReader, Write};
 use std::os::unix::net::UnixStream;
+use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
 use domicile_protocol::{
@@ -534,6 +536,72 @@ fn an_app_no_shell_may_answer_is_refused_once_the_desk_opens() {
     answer
         .recv_timeout(AS_LONG_AS_AN_ANSWER_TAKES)
         .expect("the application is answered");
+}
+
+/// What it showed of a part goes with the part. Nothing else would ever take
+/// it off the screen: it hears no more of it.
+#[test]
+fn a_shell_drops_what_it_heard_of_a_part_the_user_takes_back() {
+    let compositor = Compositor::started_with(A_DESK);
+    let shell = ShellPackage {
+        permissions: Some(vec![
+            Permission::AppRequests,
+            Permission::ClipboardHistory,
+            Permission::NotificationCenter,
+        ]),
+        ..harbor()
+    };
+    let mut page = Page::running_a(&compositor, shell.clone());
+    // Settings changes only a shell the user has answered about.
+    page.say(&wants(Permission::ClipboardHistory));
+    let id = page.hears(question).id;
+    page.say(&ChromeMessage::AnswerAboutShell {
+        id,
+        answer: ShellAnswer::Declined,
+    });
+    assert!(!page.hears(permitted));
+    let mut settings = Page::connected(&compositor);
+    let mut switch = |permission, allowed| {
+        settings.say(&ChromeMessage::SetShellPermission {
+            change: ShellPermissionChange::Switch {
+                shell: shell.spec.clone(),
+                permission,
+                allowed,
+            },
+        });
+        settings.hears(|message| {
+            matches!(message, HostMessage::ShellPermissionSet { .. }).then_some(())
+        });
+    };
+    for permission in shell.permissions.clone().expect("a list") {
+        switch(permission, true);
+        page.hears(|message| match message {
+            HostMessage::ShellPermissions { allowed } => {
+                allowed.as_ref()?.contains(&permission).then_some(())
+            }
+            _ => None,
+        });
+        switch(permission, false);
+        page.hears(|message| match message {
+            HostMessage::ShellPermissions { allowed } => allowed.as_ref()?.is_empty().then_some(()),
+            _ => None,
+        });
+        page.hears(|message| {
+            let emptied = match message {
+                HostMessage::PortalRequests { items, .. } => {
+                    permission == Permission::AppRequests && items.is_empty()
+                }
+                HostMessage::Clipboard { entries } => {
+                    permission == Permission::ClipboardHistory && entries.is_empty()
+                }
+                HostMessage::Notifications { items } => {
+                    permission == Permission::NotificationCenter && items.is_empty()
+                }
+                _ => false,
+            };
+            emptied.then_some(())
+        });
+    }
 }
 
 /// A folder to pick, holding `boat.jpg`.
