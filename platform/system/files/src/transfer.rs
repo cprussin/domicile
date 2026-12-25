@@ -198,17 +198,26 @@ impl Job<'_> {
                 Ok(to)
             }
             Clash::KeepBoth => keep_both(item, self.into, &name.to_string_lossy()),
-            Clash::Replace { at } => match move_to_free(item, &to) {
-                Err(why) if why.kind() == ErrorKind::AlreadyExists => {
-                    done.replaced.push(Move {
-                        to: self.trashes.put(&to, at)?,
-                        from: to.clone(),
-                    });
-                    move_to_free(item, &to)?;
-                    Ok(to)
+            Clash::Replace { at } => {
+                match move_to_free(item, &to) {
+                    // What it would replace came with it.
+                    Err(why)
+                        if why.kind() == ErrorKind::AlreadyExists
+                            && done.moved.iter().any(|moved| moved.to == to) =>
+                    {
+                        keep_both(item, self.into, &name.to_string_lossy())
+                    }
+                    Err(why) if why.kind() == ErrorKind::AlreadyExists => {
+                        done.replaced.push(Move {
+                            to: self.trashes.put(&to, at)?,
+                            from: to.clone(),
+                        });
+                        move_to_free(item, &to)?;
+                        Ok(to)
+                    }
+                    moved => Ok(moved.map(|()| to)?),
                 }
-                moved => Ok(moved.map(|()| to)?),
-            },
+            }
         }
     }
 
@@ -358,6 +367,23 @@ mod tests {
             assert_eq!(done.replaced, vec![desk.went("b/x", "Trash/files/x")]);
             assert_eq!(desk.says("b/x").as_deref(), Some("a/x"));
             assert_eq!(desk.says("Trash/files/x").as_deref(), Some("b/x"));
+        }
+    }
+
+    /// Such as two photos of one name that a search found.
+    #[test]
+    fn items_of_one_name_do_not_replace_each_other() {
+        for manner in [Manner::Move, Manner::Copy] {
+            let desk = desk();
+            desk.file("c/x");
+            let done = desk.transfer(manner, &["a/x", "c/x"], "b", replace());
+            assert_eq!(
+                done.moved,
+                vec![desk.went("a/x", "b/x"), desk.went("c/x", "b/x (2)")]
+            );
+            assert_eq!(done.replaced, vec![desk.went("b/x", "Trash/files/x")]);
+            assert_eq!(desk.says("b/x").as_deref(), Some("a/x"));
+            assert_eq!(desk.says("b/x (2)").as_deref(), Some("c/x"));
         }
     }
 
