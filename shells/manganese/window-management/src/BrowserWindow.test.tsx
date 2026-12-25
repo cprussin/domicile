@@ -25,6 +25,7 @@ import {
   WEBVIEW_PROMPT_EVENT,
   WEBVIEW_RENDER_PROCESS_CHANGE_EVENT,
   WEBVIEW_SIGN_IN_EVENT,
+  WEBVIEW_SIGN_IN_WITHDRAWN_EVENT,
   WEBVIEW_SITE_PERMISSIONS_CHANGE_EVENT,
   WEBVIEW_SITE_PRIVACY_CHANGE_EVENT,
   WEBVIEW_TARGET_URL_CHANGE_EVENT,
@@ -2745,6 +2746,68 @@ describe("BrowserWindow", () => {
 
       expect(answers).toStrictEqual(["sign in admin hunter2"]);
       expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    // The engine withdraws one for a newer one in one go.
+    it("starts empty for another server that asks in its place", async () => {
+      const { container } = render(
+        <BrowserWindow
+          barHiddenAt="http://router.home"
+          behindPanel={false}
+          clickThrough={false}
+          covered={false}
+          depth={0}
+          domicile={silentDomicile}
+          dragging={false}
+          focused
+          frame={FRAME}
+          fullscreen={false}
+          motion="resting"
+          onDescription={noDescription}
+          onFocusRequest={() => undefined}
+          onIcon={noIcon}
+          onMotionEnded={nothingEnded}
+          onPageFullscreen={noFullscreen}
+          onReach={() => undefined}
+          onSearchPages={() => undefined}
+          rect={ON_SCREEN}
+          resizing={false}
+          url="http://router.home"
+          window="1"
+        />,
+      );
+      const asks = (url: string) => {
+        view(container).dispatchEvent(
+          Object.assign(
+            new Event(WEBVIEW_SIGN_IN_EVENT, { cancelable: true }),
+            {
+              dismiss: () => undefined,
+              proxy: false,
+              realm: "",
+              secure: true,
+              signIn: () => undefined,
+              url,
+            },
+          ),
+        );
+      };
+      act(() => {
+        asks("https://router.home/");
+      });
+      await userEvent.type(await screen.findByLabelText("Username"), "admin");
+      await userEvent.type(screen.getByLabelText("Password"), "hunter2");
+      act(() => {
+        view(container).dispatchEvent(
+          new Event(WEBVIEW_SIGN_IN_WITHDRAWN_EVENT),
+        );
+        asks("https://printer.home/");
+      });
+
+      expect(
+        screen.getByRole("alertdialog", { name: "Sign in to printer.home" }),
+      ).toBeInTheDocument();
+      expect(screen.getByLabelText("Username")).toHaveValue("");
+      expect(screen.getByLabelText("Password")).toHaveValue("");
     });
   });
 
