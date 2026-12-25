@@ -33,7 +33,7 @@ replaces them.
 | Meta+Shift+V | Toggle the clipboard history. |
 | Meta+Shift+Space | Open the copied URL, or search Google for the copied text. Private from a private window. |
 | Meta+Return | `terminal`: open the config's terminal. Nothing without one. |
-| Meta+Shift+Return | Lock. Does nothing if the config has no `lock`. |
+| Meta+Shift+Return | Lock. |
 | Meta+M, held | Dictate: the microphone is on while it is held, and what you said is typed into the focused window once you let go. Escape throws it away. |
 | Print | Take a screenshot: pick the area in the screenshot dialog. Ctrl+C there copies it instead of saving. |
 | XF86AudioRaiseVolume / XF86AudioLowerVolume | Raise or lower the default output's volume by 5%, between 0 and 100%. |
@@ -50,7 +50,8 @@ Build commands with the exported helpers (`focus`, `move`, `workspace`,
 `moveToWorkspace`, `grow`, `mode`, `exec`, `searchClipboard`, `fillLogin`, `volume`,
 `micMute`, `brightness`, `keymap`, `notifications`, `clearNotifications`,
 `hints`, `idleInhibitor`, `nightLight`, `tour`, `virtualMonitor`, `reopen`,
-`addressBar`, …). `exec(...argv)` is Domicile's `KeyAction.Exec`, not a
+`addressBar`, …). Call each one, even with nothing to pass: `nightLight()`.
+`exec(...argv)` is Domicile's `KeyAction.Exec`, not a
 manganese command: Domicile starts the program, found on the desktop's `PATH`,
 and says so in a notification when it can't. The rest use sway's names:
 

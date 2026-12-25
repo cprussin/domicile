@@ -51,13 +51,14 @@ Items no default bar has:
 import { runManganese } from "@domicile-desktop/manganese";
 import { Clock } from "@domicile-desktop/manganese-bar-module-clock";
 import { Tray } from "@domicile-desktop/manganese-bar-module-tray";
+import { Volume } from "@domicile-desktop/manganese-bar-module-volume";
 import { WorkspaceSwitcher } from "@domicile-desktop/manganese-bar-module-workspace-switcher";
 
 export const Shell = runManganese({
   bar: {
     left: [<Tray key="tray" />, <WorkspaceSwitcher key="workspaces" />],
     center: [<Clock key="clock" />],
-    right: [<MailCount key="mail" />],
+    right: [<Volume key="volume" />],
   },
 });
 ```
@@ -322,9 +323,9 @@ button, and their controls in one panel, each labeled in words.
 ## Brightness
 
 - A light bulb icon: empty, lit filament or filled by level.
-- With no backlight in `/sys/class/backlight`, a moon, filled while the night
-  light is on, that opens the night light switch alone. Until there is a
-  level, a dimmed bulb, `Brightness unavailable`.
+- With no backlight in `/sys/class/backlight`, a sun on the horizon, filled
+  while the night light is on, that opens the night light switch alone. Until
+  there is a level, a dimmed bulb, `Brightness unavailable`.
 - Click for a slider and the night light switch in a popover. Scroll over it
   to step by 5%.
 - The night light switch works as on macOS: against the schedule until its
@@ -400,7 +401,7 @@ import { messagesInbox } from "@domicile-desktop/manganese-inbox-google-messages
 export const Shell = runManganese({
   inboxes: [
     gmailInbox({
-      client: { id, secret },
+      client: { id: "….apps.googleusercontent.com", secret: "…" },
       email: "me@gmail.com",
       launcherName: "Email - Work",
       nickname: "Work",

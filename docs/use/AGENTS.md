@@ -9,8 +9,10 @@ the bar while it works, and can stop it at any time.
 Add your desktop to Claude Code, in a terminal:
 
 ```sh
-claude mcp add domicile -- domicile mcp
+claude mcp add --scope user domicile -- domicile mcp
 ```
+
+`--scope user` adds it for every folder you work in.
 
 Other agents that run on your computer take the same command, `domicile mcp`.
 
@@ -78,12 +80,13 @@ shows how many, and reads "Agents" when they're different agents. Click it to
 see what each can reach and what it did last, **Change** to give it more or
 less, or **Stop** to end it. **Stop all** ends every session.
 
-A window the agent is using has a violet ring with the agent's name, and its
-pointer is violet with its name too. Beside the name, **Take over** makes the
-window yours, and **Stop** ends the agent. The pill's panel lists the windows
-it's using now, with **Take over** too. Clicking, touching or typing in a
-window also makes it yours. Moving the pointer over it, scrolling it, or switching windows
-past it with the keyboard leaves it with the agent.
+With full control, a window the agent is using has a violet ring with the
+agent's name, and its pointer is violet with its name too. Beside the name,
+**Take over** makes the window yours, and **Stop** ends the agent. The pill's
+panel lists the windows it's using now, with **Take over** too. Clicking,
+touching or typing in a window also makes it yours. Moving the pointer over
+it, scrolling it, or switching windows past it with the keyboard leaves it
+with the agent.
 
 Agents usually work on a workspace you aren't on, so they stay out of your
 way, unless what you asked is better done in front of you. Their windows keep
@@ -125,8 +128,10 @@ sign in and ask again.
 - An agent works on a workspace of its own, one you aren't on, unless what it
   opens is meant for you. Its workspace commands never change what you're
   looking at.
-- Private browser windows are never offered to an agent, and an agent's
-  screenshots black them out, title, address and menus included.
-- An agent you cancel or stop asks again the next time it tries.
+- Agents' window lists and screenshots leave out your private browser windows'
+  contents, titles and addresses. An agent with Full control can still run any
+  program, and a program can take its own picture of the screen.
+- An agent you cancel or stop stays out until you ask it to try again. Then it
+  asks you again.
 - An agent can leave on its own when it's done, and its pill goes away. It
   asks again the next time it needs your desktop.
