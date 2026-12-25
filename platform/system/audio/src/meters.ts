@@ -88,7 +88,12 @@ export const meters = (
   };
 };
 
-/** `parec`'s arguments to record `meter` as mono floats, named as a meter. */
+/**
+ * `parec`'s arguments to record `meter` as mono floats, named as a meter.
+ *
+ * `stream.monitor` keeps WirePlumber from taking a meter on a Bluetooth
+ * headset's microphone for a call, which turns its music to call quality.
+ */
 const parecArguments = (meter: Meter): string[] => [
   meter.kind === MeterKind.Source
     ? `--device=${meter.name}`
@@ -99,6 +104,7 @@ const parecArguments = (meter: Meter): string[] => [
   `--rate=${RATE.toString()}`,
   "--latency-msec=30",
   `--property=application.id=${METER_APPLICATION}`,
+  "--property=stream.monitor=true",
 ];
 
 /**
