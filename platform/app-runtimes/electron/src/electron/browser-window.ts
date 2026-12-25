@@ -34,6 +34,7 @@ import type { MessagePortMain } from "./message-port-main.ts";
 import { createPagePorts } from "./message-port-main.ts";
 import type { NativeImage } from "./native-image.ts";
 import {
+  ABORTED,
   ASKS_BEFORE_NAVIGATING,
   asksBeforeNavigating,
   loadError,
@@ -300,6 +301,10 @@ const BLANK_PAGE = "about:blank";
 
 /** ERR_FAILED: what Electron rejects a load with that stopped with no page. */
 const FAILED = -2;
+
+/** Whether the app's `asked` is the address the engine names `url`. */
+const isSameUrl = (asked: string, url: string) =>
+  asked === url || (URL.canParse(asked) && new URL(asked).href === url);
 
 /** A load the app started, and whether the engine started its navigation. */
 type PendingLoad = {
@@ -1766,9 +1771,7 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
         case "frame_created":
         case "will_prevent_unload": {
           if (event.type === "navigation_started" && event.main_frame) {
-            for (const load of this.#loads) {
-              load.started = true;
-            }
+            this.#navigationStarted(event.url, event.same_document);
           }
           takeNavigation(
             {
@@ -1831,6 +1834,28 @@ export const createBrowserWindow = <Menu extends EventEmitter>(
           }
           break;
         }
+      }
+    };
+
+    /**
+     * The main frame started for `url`. A load that had started for another
+     * is replaced, as in Electron, unless this only moves in its document.
+     */
+    readonly #navigationStarted = (url: string, sameDocument: boolean) => {
+      if (!sameDocument) {
+        const replaced = this.#loads.filter(
+          (load) => load.started && !isSameUrl(load.url, url),
+        );
+        this.#loads = this.#loads.filter((load) => !replaced.includes(load));
+        for (const load of replaced) {
+          load.reject(loadError(ABORTED, "ERR_ABORTED", url));
+        }
+      }
+      const own = this.#loads.filter((load) => isSameUrl(load.url, url));
+      // One no load asked for may be a load's still, at an address the engine
+      // wrote its own way.
+      for (const load of own.length === 0 ? this.#loads : own) {
+        load.started = true;
       }
     };
 
