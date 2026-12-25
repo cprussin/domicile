@@ -200,6 +200,8 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - History shows the pages you visit while it's open.
 - History keeps answering while it clears browsing data.
 - Wi-Fi sign-in pages, as at a hotel, open even on slow networks.
+- The Wi-Fi sign-in page opens when you rejoin a network while the desktop is locked, with NetworkManager.
+- A network that blocks the sign-in check, as some offices' do, no longer opens a sign-in page each time you join it.
 - A web app or extension window asks before a site uses your camera, microphone or location, instead of leaving the page waiting forever.
 - Sites that notify often, such as Google Messages, keep their permission to show notifications.
 - Agents can press a page's buttons and checkboxes with Space.
@@ -297,6 +299,9 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The Wi-Fi panel keeps the password you're typing when the network changes, and joins WPA3-only networks.
 - A computer without Bluetooth no longer shows a Bluetooth warning in the bar.
 - Flipping the Wi-Fi or Bluetooth switch twice quickly no longer leaves an error on screen from the first flip.
+- The Wi-Fi panel loads while you're connected through iwd with a Wi-Fi card that doesn't report its speed.
+- A phone sharing its connection over USB shows as connected, instead of "No cable".
+- A Bluetooth device you're pairing appears once in the Bluetooth panel, instead of under both Connected and Nearby.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
 - Playing a song or scrolling a PDF in the launcher's preview, or removing a copy from the clipboard history, leaves you typing in the search box.
 - The lock screen's passphrase field keeps focus, also after you close the lid, switch monitors or click a window as it locks.

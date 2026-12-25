@@ -172,7 +172,11 @@ const hardwareOf = async (
   const wireless = await exists(domicile, `${at}/wireless`);
   const address = await line(domicile, `${at}/address`);
   const state = await line(domicile, `${at}/operstate`);
-  const up = state.map((operstate) => operstate === "up");
+  // A driver that never sets the state, such as a tethered phone's, leaves it
+  // `unknown` while running. A port turned off reads `down`.
+  const up = state.map(
+    (operstate) => operstate === "up" || operstate === "unknown",
+  );
   const speed =
     up.unwrapOr(false) && !wireless.unwrapOr(true)
       ? await speedOf(domicile, at)

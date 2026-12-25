@@ -77,7 +77,7 @@ const read = async (
     Err: (error) => Promise.resolve(Err(error)),
     Ok: async ({ body }) =>
       (await linkOf(domicile, managedObjectsSchema.parse(body)[0])).map(
-        (link) => ({ connectivity: Connectivity.Unknown, link }),
+        (link): Network => ({ connectivity: Connectivity.Unknown, link }),
       ),
   });
 };

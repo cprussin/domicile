@@ -337,7 +337,7 @@ const securityOf = (type: string): WifiSecurity => {
 
 type Diagnostics = Pick<WifiConnection, "bitrate" | "frequency">;
 
-/** The link's frequency and bitrate, when iwd offers diagnostics. */
+/** The link's frequency, and its bitrate when the driver reports one, from iwd's diagnostics. */
 const diagnosticsOf = async (
   domicile: NetworkDesktop,
   path: string,
@@ -349,7 +349,11 @@ const diagnosticsOf = async (
         await domicile.dbus.call(request(path, DIAGNOSTIC, "GetDiagnostics"))
       ).map(({ body }) => {
         const [found] = diagnosticsSchema.parse(body);
-        return { bitrate: found.RxBitrate / 10, frequency: found.Frequency };
+        return {
+          bitrate:
+            found.RxBitrate === undefined ? undefined : found.RxBitrate / 10,
+          frequency: found.Frequency,
+        };
       });
 
 const stationSchema = z.object({
@@ -399,11 +403,11 @@ const orderedNetworksSchema = z.tuple([
   z.array(z.tuple([z.string(), z.number()])),
 ]);
 
-/** `RxBitrate` is in 100 kbit/s. */
+/** `RxBitrate` is in 100 kbit/s, and left out when the driver reports none. */
 const diagnosticsSchema = z.tuple([
   z.object({
     Frequency: variant(z.number()),
-    RxBitrate: variant(z.number()),
+    RxBitrate: variant(z.number()).optional(),
   }),
 ]);
 

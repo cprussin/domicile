@@ -15,9 +15,9 @@ type Checked = Result<Option<string>, SystemError>;
 const heldNetwork = () => {
   const listeners: ((value: Result<Network, SystemError>) => void)[] = [];
   return {
-    report: (link: Network["link"]) => {
+    report: (link: Network["link"], connection?: string) => {
       for (const onValue of listeners) {
-        onValue(Ok({ connectivity: Connectivity.Unknown, link }));
+        onValue(Ok({ connection, connectivity: Connectivity.Unknown, link }));
       }
     },
     watch: sharedWatch(
@@ -133,6 +133,16 @@ describe("followPortals", () => {
     network.report(Link.Wifi("Airport", 0.5));
     network.report(Link.None());
     network.report(Link.Wifi("Airport", 0.5));
+    await settled();
+    expect(portal.checks).toBe(2);
+  });
+
+  it("checks again on a new connection to a network of the same name", async () => {
+    // The desk was locked meanwhile, so it saw no reading without a network.
+    const { network, portal } = follow(OPEN);
+    network.report(Link.Wifi("Hotel", 0.5), "/ActiveConnection/3");
+    network.report(Link.Wifi("Hotel", 0.7), "/ActiveConnection/3");
+    network.report(Link.Wifi("Hotel", 0.5), "/ActiveConnection/4");
     await settled();
     expect(portal.checks).toBe(2);
   });
