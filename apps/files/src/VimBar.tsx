@@ -1,6 +1,6 @@
 import { Input } from "@domicile-desktop/sdk-component-library/Input";
 import { Kbd } from "@domicile-desktop/sdk-component-library/Kbd";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { css } from "../styled-system/css";
 import type { Vim } from "./useVim";
@@ -68,7 +68,11 @@ const VimLine = ({ kind, vim }: { kind: LineKind; vim: Vim }) => {
   }>(NO_OFFER);
   const [back, setBack] = useState(0);
 
+  /** What the ways to go on are asked for. */
+  const asked = useRef("");
+
   const type = (next: string) => {
+    asked.current = next;
     setText(next);
     setBack(0);
     if (kind === LineKind.Find) {
@@ -76,7 +80,10 @@ const VimLine = ({ kind, vim }: { kind: LineKind; vim: Vim }) => {
     } else {
       vim.complete(next).then(
         (lines) => {
-          setOffer({ at: undefined, lines });
+          // A slow drive answers after more is typed.
+          if (asked.current === next) {
+            setOffer({ at: undefined, lines });
+          }
         },
         (error: unknown) => {
           // biome-ignore lint/suspicious/noConsole: a bug, which nothing else tells
@@ -102,8 +109,10 @@ const VimLine = ({ kind, vim }: { kind: LineKind; vim: Vim }) => {
   };
   const goBack = (by: -1 | 1) => {
     const next = Math.min(Math.max(back + by, 0), vim.history.length);
+    const line = next === 0 ? "" : (vim.history.at(-next) ?? "");
+    asked.current = line;
     setBack(next);
-    setText(next === 0 ? "" : (vim.history.at(-next) ?? ""));
+    setText(line);
     setOffer(NO_OFFER);
   };
 
