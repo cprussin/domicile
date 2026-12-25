@@ -277,5 +277,45 @@ describe("BluetoothPanel", () => {
         ),
       ).toHaveAttribute("title", "org.bluez.Error.Failed: Page Timeout");
     });
+
+    describe("paired, but not connected by its Pair button", () => {
+      const refused: SystemError = {
+        kind: SystemErrorKind.Dbus,
+        message: "org.bluez.Error.InProgress: br-connection-busy",
+      };
+      const paired = async (then: Partial<Device>) => {
+        const held = heldActions(([name]) =>
+          name === "connect" ? Err(refused) : Ok("done"),
+        );
+        const panel = shown(reading(), held);
+        await userEvent.click(
+          row("Kitchen").getByRole("button", { name: "Pair" }),
+        );
+        await row("Kitchen").findByRole("status");
+        panel.rerender(
+          <BluetoothPanel
+            actions={held.actions}
+            bluetooth={reading({
+              devices: [{ ...speaker, paired: true, ...then }],
+            })}
+            host={NO_HOST}
+          />,
+        );
+      };
+
+      it("says it couldn't connect", async () => {
+        await paired({});
+
+        expect(row("Kitchen").getByRole("status")).toHaveTextContent(
+          "Couldn't connect",
+        );
+      });
+
+      it("says nothing failed once the device connects by itself", async () => {
+        await paired({ connected: true });
+
+        expect(row("Kitchen").queryByRole("status")).toBeNull();
+      });
+    });
   });
 });
