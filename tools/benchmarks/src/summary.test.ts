@@ -1682,6 +1682,15 @@ describe("Electron host warnings", () => {
     ).toContain("A guest's clock reads left the vDSO for a system call");
   });
 
+  test("calls a run with Domicile's focus logged at debug unpublishable", () => {
+    const reasons = (focusLog: boolean) =>
+      unpublishable(
+        summarize([{ ...run("domicile", "web", 4096), focusLog }]),
+      ).join("\n");
+    expect(reasons(true)).toContain("logged Domicile's windows and input");
+    expect(reasons(false)).not.toContain("logged Domicile's windows and input");
+  });
+
   test("calls an emulated clock source unpublishable", () => {
     const rows = summarize([
       { ...run("domicile", "rest", 4096), clocksource: "acpi_pm" },

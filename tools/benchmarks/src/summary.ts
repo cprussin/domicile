@@ -150,6 +150,8 @@ const runSchema = z.object({
   focus: z
     .object({ after: z.array(z.string()), before: z.array(z.string()) })
     .optional(),
+  /** Whether Domicile logged windows and input at debug as the apps started. */
+  focusLog: z.boolean().optional(),
   gpuContexts: z.array(z.string()).optional(),
   /** On a GPU run, each app's browser's chrome://gpu feature status. */
   gpuFeatures: z
@@ -555,6 +557,8 @@ export type Row = {
   othersVideo?: number | null;
   /** Runs whose clock reads made a system call, or weren't checked. */
   clockSyscalls: number;
+  /** Runs that logged Domicile's focus at debug as the apps started. */
+  focusLogged: number;
   /** The branches or tags its runs' workflow ran from, other than main. */
   otherRefs: string[];
   /** Runs whose animation callbacks ran faster than the output refreshes. */
@@ -1067,6 +1071,7 @@ const summarizeWith = (runs: readonly Run[], baseline: Baseline): Row[] =>
             ),
           ),
         ].toSorted(),
+        focusLogged: group.filter((run) => run.focusLog === true).length,
         gpuContexts: [
           ...new Set(group.flatMap((run) => run.gpuContexts ?? [])),
         ].toSorted(),
@@ -2601,6 +2606,16 @@ const unpublishable = (
             .join(
               ", ",
             )}): kvm-clock without a stable TSC, so CPU counts how often a program reads the clock.`,
+        ]
+      : []),
+    ...(rows.some((row) => row.focusLogged > 0)
+      ? [
+          `A run logged Domicile's windows and input at debug as its apps started (${rows
+            .filter((row) => row.focusLogged > 0)
+            .map((row) => `${row.desktop} ${row.workload}`)
+            .join(
+              ", ",
+            )}): a diagnostic (\`BENCH_FOCUS_LOG\`), whose extra logging lands in Domicile's timed launches.`,
         ]
       : []),
     ...(varied.length > 0
