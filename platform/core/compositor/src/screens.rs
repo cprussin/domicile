@@ -866,6 +866,17 @@ impl Screens {
             .map_or_else(densest, |output| output.scale)
     }
 
+    /// Which output the frames of a window in `bounds` are synced to, for
+    /// `wp_presentation_feedback.sync_output`, by its place in [`outputs`]:
+    /// the one holding the most of it, or the first if it is on them all.
+    ///
+    /// [`outputs`]: Screens::outputs
+    pub fn synced_to(&self, bounds: Option<Bounds>) -> usize {
+        bounds
+            .and_then(|bounds| self.place_holding_most_of(bounds))
+            .unwrap_or(0)
+    }
+
     /// The area of the display holding the most of a window in `bounds`,
     /// which its menus are kept on. `None` when it is on no display.
     pub fn screen_of(&self, bounds: Bounds) -> Option<Bounds> {
@@ -891,12 +902,19 @@ impl Screens {
 
     /// The display holding the most of `bounds`, as sway picks it.
     fn holding_most_of(&self, bounds: Bounds) -> Option<&Advertised> {
+        self.place_holding_most_of(bounds)
+            .map(|at| &self.outputs[at])
+    }
+
+    /// The place in `outputs` of the display holding the most of `bounds`.
+    fn place_holding_most_of(&self, bounds: Bounds) -> Option<usize> {
         self.outputs
             .iter()
-            .map(|output| (overlap_area(&output.bounds(), &bounds), output))
-            .filter(|(area, _)| *area > 0.0)
-            .max_by(|(a, _), (b, _)| a.total_cmp(b))
-            .map(|(_, output)| output)
+            .map(|output| overlap_area(&output.bounds(), &bounds))
+            .enumerate()
+            .filter(|(_, area)| *area > 0.0)
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(at, _)| at)
     }
 
     /// The desktop's size in logical units — the bounding box of the outputs.
@@ -1512,6 +1530,18 @@ mod tests {
             1.5,
             "100 rows on the monitor, 180 on the laptop"
         );
+    }
+
+    #[test]
+    fn a_windows_frames_are_synced_to_the_display_holding_more_of_it() {
+        let screens = monitor_over_laptop();
+
+        assert_eq!(
+            screens.synced_to(Some(window_at((0.0, 1500.0), (800.0, 600.0)))),
+            1,
+            "100 rows on the monitor, 180 on the laptop"
+        );
+        assert_eq!(screens.synced_to(None), 0, "it is on them all");
     }
 
     #[test]
