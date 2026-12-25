@@ -5,6 +5,9 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{symlink, DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
+use rustix::fs::{fsetxattr, getxattr, getxattr_query, listxattr, listxattr_query, XattrFlags};
+use rustix::io::Errno;
+
 use crate::trouble::FilesError;
 use crate::wire::Trouble;
 
@@ -63,7 +66,7 @@ fn copy_item(
                 Ok(()) => {}
             }
         }
-        Ok(keep(&item, &File::open(to)?)?)
+        Ok(keep(&item, from, &File::open(to)?)?)
     } else if item.is_file() {
         let mut source = File::open(from)?;
         let mut copy = OpenOptions::new()
@@ -72,7 +75,7 @@ fn copy_item(
             .mode(0o600)
             .open(to)?;
         let copied =
-            copy_bytes(&mut source, &mut copy, going).and_then(|()| Ok(keep(&item, &copy)?));
+            copy_bytes(&mut source, &mut copy, going).and_then(|()| Ok(keep(&item, from, &copy)?));
         if copied.is_err() {
             fs::remove_file(to)?;
         }
@@ -106,9 +109,12 @@ pub fn copy_bytes(
     }
 }
 
-/// Gives `copy` the date and permissions of `item`, but none to run as its
-/// owner. A drive such as a USB stick's may keep neither.
-fn keep(item: &Metadata, copy: &File) -> io::Result<()> {
+/// Gives `copy` the date and permissions of `item`, which is at `from`, but
+/// none to run as its owner, and what the user noted on it. A drive such as a
+/// USB stick's may keep none.
+fn keep(item: &Metadata, from: &Path, copy: &File) -> io::Result<()> {
+    // First, as a file no one may write takes no more notes.
+    keep_notes(from, copy)?;
     let permissions = Permissions::from_mode(item.permissions().mode() & 0o777);
     for kept in [
         copy.set_modified(item.modified()?),
@@ -126,6 +132,37 @@ fn keep(item: &Metadata, copy: &File) -> io::Result<()> {
     Ok(())
 }
 
+/// Gives `copy` the extended attributes of the user's that `from` has, such as
+/// tags. One the drive does not take is left out.
+fn keep_notes(from: &Path, copy: &File) -> io::Result<()> {
+    let mut names = match listxattr_query(from) {
+        Err(Errno::NOTSUP) => return Ok(()),
+        length => vec![0; length?],
+    };
+    let length = listxattr(from, &mut names[..])?;
+    let names = names[..length]
+        .split(|&byte| byte == 0)
+        .filter(|name| name.starts_with(b"user."));
+    for name in names {
+        let mut value = vec![0; getxattr_query(from, name)?];
+        let length = getxattr(from, name, &mut value[..])?;
+        match fsetxattr(copy, name, &value[..length], XattrFlags::empty()) {
+            Err(
+                Errno::NOTSUP
+                | Errno::PERM
+                | Errno::ACCESS
+                | Errno::NOSPC
+                | Errno::DQUOT
+                | Errno::TOOBIG
+                | Errno::RANGE
+                | Errno::INVAL,
+            ) => {}
+            kept => kept?,
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs::{create_dir, create_dir_all, read, read_link, set_permissions, write};
@@ -133,6 +170,7 @@ mod tests {
     use std::os::unix::net::UnixListener;
     use std::time::{Duration, UNIX_EPOCH};
 
+    use rustix::fs::setxattr;
     use tempfile::tempdir;
 
     use super::*;
@@ -176,6 +214,29 @@ mod tests {
         // So the folder can be deleted.
         for name in ["from/deep", "to/deep"] {
             set_permissions(at(name), Permissions::from_mode(0o700)).expect("a mode");
+        }
+    }
+
+    /// Such as the tags and stars other file managers give files.
+    #[test]
+    fn a_copy_keeps_what_the_user_noted_on_it() {
+        let folder = tempdir().expect("a folder");
+        let at = |name: &str| folder.path().join(name);
+        create_dir(at("from")).expect("a folder");
+        write(at("from/a"), "a").expect("a file");
+        set_permissions(at("from/a"), Permissions::from_mode(0o400)).expect("a mode");
+        for name in ["from", "from/a"] {
+            setxattr(at(name), "user.xdg.tags", b"red", XattrFlags::empty()).expect("a tag");
+        }
+        copy(&at("from"), &at("to"), &mut |_| true).expect("it copies");
+        for name in ["to", "to/a"] {
+            let mut tag = [0; 8];
+            assert_eq!(
+                getxattr(at(name), "user.xdg.tags", &mut tag),
+                Ok(3),
+                "{name}"
+            );
+            assert_eq!(&tag[..3], b"red");
         }
     }
 
