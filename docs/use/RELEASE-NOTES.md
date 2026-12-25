@@ -285,6 +285,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - Choosing a file in a short window, or on a small monitor beside a tall one, no longer hides Open and Cancel.
 - The Wi-Fi panel keeps the password you're typing when the network changes, and joins WPA3-only networks.
 - A computer without Bluetooth no longer shows a Bluetooth warning in the bar.
+- Flipping the Wi-Fi or Bluetooth switch twice quickly no longer leaves an error on screen from the first flip.
 - Clearing the last downloads closes the downloads panel smoothly instead of blinking it away.
 - Playing a song or scrolling a PDF in the launcher's preview, or removing a copy from the clipboard history, leaves you typing in the search box.
 - The lock screen's passphrase field keeps focus, also after you close the lid, switch monitors or click a window as it locks.
