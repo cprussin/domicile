@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 
-import type { Direction } from "../direction";
+import type { Direction, Stretch } from "../direction";
 import type { PressOn } from "../handed-drag";
 import type { Rect } from "../rect";
 import { sameRect } from "../rect";
@@ -30,12 +30,14 @@ type Drag = {
   onDrop: () => void;
   onDropOn: (aim: Aim) => void;
   onPull: () => void;
-  onStretch: (edge: Direction, by: number) => void;
+  onStretch: (edge: Direction, stretch: Stretch) => void;
   /**
    * Whether a move has gone {@link SLOP} from the press. Until then it does not
    * aim, so a click is not a drop.
    */
   pulled: boolean;
+  /** Where the press was. */
+  start: { x: number; y: number };
   /** Whether it has moved along its strip, which a cancel undoes. */
   strayed: boolean;
 };
@@ -87,8 +89,8 @@ type Options = {
    * drag.
    */
   onPull: () => void;
-  /** An edge dragged `by` pixels, rightwards or downwards. */
-  onStretch: (edge: Direction, by: number) => void;
+  /** One move of an edge's drag. */
+  onStretch: (edge: Direction, stretch: Stretch) => void;
   /** Whether a drag started now resizes instead of moves. */
   resizes: boolean;
   /** What it can be dropped on, on every screen. */
@@ -223,6 +225,7 @@ export const useTileDrag = ({
         },
         onStretch,
         pulled: false,
+        start: { x: event.clientX, y: event.clientY },
         strayed: false,
       };
       setDrag({ corner, pulled: false });
@@ -238,20 +241,23 @@ const followed = (
   x: number,
   y: number,
 ): Drag => {
-  const { corner } = drag;
+  const { corner, last, start } = drag;
   if (corner === undefined) {
     // `last` stays at the press until pulled, so this is measured from it.
-    return drag.pulled || Math.hypot(x - drag.last.x, y - drag.last.y) >= SLOP
+    return drag.pulled || Math.hypot(x - last.x, y - last.y) >= SLOP
       ? aimed(drag, targets, x, y)
       : drag;
   } else {
-    const dx = x - drag.last.x;
-    const dy = y - drag.last.y;
+    const dx = x - last.x;
+    const dy = y - last.y;
     if (dx !== 0) {
-      drag.onStretch(corner.horizontal, dx);
+      drag.onStretch(corner.horizontal, {
+        by: dx,
+        from: last.x - start.x,
+      });
     }
     if (dy !== 0) {
-      drag.onStretch(corner.vertical, dy);
+      drag.onStretch(corner.vertical, { by: dy, from: last.y - start.y });
     }
     return { ...drag, last: { x, y } };
   }

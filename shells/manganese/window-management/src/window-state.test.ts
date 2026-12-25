@@ -2598,23 +2598,51 @@ describe("the pointer", () => {
     expect(activeIdOf(state)).toBe(APP("kitty"));
   });
 
+  // Two windows share a 1060px screen minus three 20px gaps, one between them
+  // and one at each edge, so 100px is a tenth of their share.
+  const WIDE = { height: 800, width: 1060, x: 0, y: 0 };
+
   it("drags a tiled window's edge by a share of the screen it is on", () => {
-    // Two windows share a 1060px screen minus three 20px gaps, one between
-    // them and one at each edge, so 100px is a tenth of their share.
     const state = reduce(
       desktop("kitty", "editor"),
       WindowAction.LayoutSet(Layout.SplitH),
-      WindowAction.WindowStretched(APP("kitty"), Direction.Right, 100, {
-        height: 800,
-        width: 1060,
-        x: 0,
-        y: 0,
-      }),
+      WindowAction.WindowStretched(
+        APP("kitty"),
+        Direction.Right,
+        { by: 100, from: 0 },
+        WIDE,
+      ),
     );
 
     expect(workspaceHere(state).tiling.root).toMatchObject({
       fractions: [0.6, 0.4],
     });
+  });
+
+  it("holds an edge dragged past its limit until the pointer is back", () => {
+    const drag = (by: number, from: number) =>
+      WindowAction.WindowStretched(
+        APP("kitty"),
+        Direction.Right,
+        { by, from },
+        WIDE,
+      );
+    const held = reduce(
+      desktop("kitty", "editor"),
+      WindowAction.LayoutSet(Layout.SplitH),
+      drag(900, 0),
+      drag(-440, 900),
+    );
+    // Kitty's share. The limit is 450px from the press.
+    const share = (state: WindowState) => {
+      const { root } = workspaceHere(state).tiling;
+      return root?.kind === NodeKind.Container ? root.fractions[0] : undefined;
+    };
+
+    expect(share(held)).toBeCloseTo(0.95);
+    expect(share(reduce(held, drag(-160, 460)))).toBeCloseTo(0.8);
+    // The next drag owes nothing to this one.
+    expect(share(reduce(held, drag(-100, 0)))).toBeCloseTo(0.85);
   });
 
   it("puts a dragged window where it was dropped", () => {
@@ -2670,7 +2698,12 @@ describe("a drag of a window that changed layers since the press", () => {
     expect(
       reduceWindows(
         state,
-        WindowAction.WindowStretched(APP("editor"), Direction.Left, 100, BOX),
+        WindowAction.WindowStretched(
+          APP("editor"),
+          Direction.Left,
+          { by: 100, from: 0 },
+          BOX,
+        ),
       ),
     ).toBe(state);
   });

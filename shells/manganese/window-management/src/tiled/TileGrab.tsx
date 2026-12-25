@@ -1,5 +1,5 @@
 import { css, cx } from "../../styled-system/css";
-import type { Direction } from "../direction";
+import type { Direction, Stretch } from "../direction";
 import { grabCursorStyles } from "../grab-cursor-styles";
 import type { Press } from "../handed-drag";
 import { TILED } from "../placement";
@@ -27,7 +27,7 @@ type Props = {
   /** The pointer entered the sheet, at this page position. See `WindowFrame`. */
   onHover: (at: Spot) => void;
   onPull: () => void;
-  onStretch: (edge: Direction, by: number) => void;
+  onStretch: (edge: Direction, stretch: Stretch) => void;
   /** Whether a drag started now resizes instead of moves. */
   resizes: boolean;
   /** What it can be dropped on, on every screen. */

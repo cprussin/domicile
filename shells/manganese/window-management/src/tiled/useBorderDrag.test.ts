@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { act, fireEvent, renderHook } from "@testing-library/react";
 
 import { capturingElement } from "../captured-element.fixture";
+import type { Stretch } from "../direction";
 import { Direction } from "../direction";
 import { useBorderDrag } from "./useBorderDrag";
 
@@ -29,7 +30,7 @@ const dragging = (edge: Direction, border = capturingElement()) => {
   const calls = {
     onDrop: mock(() => undefined),
     onGrab: mock(() => undefined),
-    onStretch: mock((_edge: Direction, _by: number) => undefined),
+    onStretch: mock((_edge: Direction, _stretch: Stretch) => undefined),
   };
   const { result } = renderHook(() => useBorderDrag({ edge, ...calls }));
   act(() => {
@@ -83,8 +84,8 @@ describe("useBorderDrag", () => {
       moveTo(140, 115);
     });
     expect(calls.onStretch.mock.calls).toEqual([
-      [Direction.Down, -10],
-      [Direction.Down, 25],
+      [Direction.Down, { by: -10, from: 0 }],
+      [Direction.Down, { by: 25, from: -10 }],
     ]);
   });
 

@@ -4,6 +4,7 @@ import { FakeDomicile } from "@domicile-desktop/sdk-react/fake-domicile";
 import { act, fireEvent, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 
+import type { Stretch } from "../direction";
 import { Direction } from "../direction";
 import { Layout } from "../tree/node";
 import { Aim } from "./aim";
@@ -64,7 +65,7 @@ const dragging = (resizes = false) => {
     onDropOn: mock((_aim: Aim) => undefined),
     onGrab: mock((_resizing: boolean) => undefined),
     onPull: mock(() => undefined),
-    onStretch: mock((_edge: Direction, _by: number) => undefined),
+    onStretch: mock((_edge: Direction, _stretch: Stretch) => undefined),
   };
   const { result, unmount } = renderHook(
     () =>
@@ -451,9 +452,9 @@ describe("useTileDrag", () => {
         moveTo(440, 320);
       });
       expect(calls.onStretch.mock.calls).toEqual([
-        [Direction.Right, 30],
-        [Direction.Down, 20],
-        [Direction.Right, 10],
+        [Direction.Right, { by: 30, from: 0 }],
+        [Direction.Down, { by: 20, from: 0 }],
+        [Direction.Right, { by: 10, from: 30 }],
       ]);
       expect(calls.onAim).not.toHaveBeenCalled();
     });
@@ -479,7 +480,10 @@ describe("useTileDrag", () => {
       act(() => {
         moveTo(90, 100);
       });
-      expect(calls.onStretch).toHaveBeenCalledWith(Direction.Left, -10);
+      expect(calls.onStretch).toHaveBeenCalledWith(Direction.Left, {
+        by: -10,
+        from: 0,
+      });
     });
 
     it("drops nothing on the window it ends over", () => {
