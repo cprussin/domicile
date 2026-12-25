@@ -7,7 +7,7 @@ use std::os::unix::fs::{symlink, MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use domicile_app_host::assistant::{AssistantAccount, AssistantProvider};
-use domicile_app_host::{answer, downloads, edited, replace, watched, Host, Rereads};
+use domicile_app_host::{answer, downloads, edited, replace, takes_long, watched, Host, Rereads};
 use domicile_config::{AdBlocking, SystemKeyboard};
 use domicile_control::browser_profiles::{
     BrowserProfileList, ListedBrowserProfile, ListedBrowserSite, ProfileExtension,
@@ -1655,6 +1655,20 @@ fn manganese_takes_over_from_any_shell_and_stays() {
     );
     assert_eq!(host.tried.take(), ["@domicile-desktop/manganese"]);
     assert_eq!(host.asked.take(), [Request::KeepShell]);
+}
+
+/// Each may build a shell, and wait for the user to agree to it.
+#[test]
+fn switching_shells_takes_long() {
+    for request in [
+        json!({"id": 1, "type": "try_shell", "package": "harbor-shell", "version": "2.4.0"}),
+        json!({"id": 2, "type": "try_made_desktop", "name": "rainy-library"}),
+        json!({"id": 3, "type": "leave_shell"}),
+        json!({"id": 4, "type": "use_manganese"}),
+    ] {
+        assert!(takes_long(&request), "{request}");
+    }
+    assert!(!takes_long(&json!({"id": 5, "type": "shell_trial"})));
 }
 
 #[test]

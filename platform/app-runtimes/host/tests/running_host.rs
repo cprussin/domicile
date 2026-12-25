@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime};
 
 use domicile_control::framed_json::{read_message, write_message};
 use domicile_control::site_permissions::SiteSettings;
-use domicile_control::{to_line, Request, Response, SettingsFiles};
+use domicile_control::{to_line, Request, Response, SettingsFiles, ShellTrial, TrialState};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
@@ -36,6 +36,18 @@ fn a_log_export_under_way_holds_up_no_other_request() {
         app.hears(),
         json!({"id": 1, "type": "exported_logs", "path": "/logs.txt", "unhidden": null})
     );
+}
+
+/// Going back from a kept shell builds the config's, and may ask the user.
+#[test]
+fn a_switch_of_shells_under_way_holds_up_no_other_request() {
+    let mut app = App::with_config(|directory| directory.join("domicile.json"));
+    app.asks(&json!({"id": 1, "type": "leave_shell"}));
+    app.asks(&json!({"id": 2, "type": "site_permissions"}));
+    assert_eq!(app.hears()["id"], json!(2));
+
+    app.finish.send(()).unwrap();
+    assert_eq!(app.hears()["id"], json!(1));
 }
 
 #[test]
@@ -121,7 +133,7 @@ struct App {
     host: Child,
     input: ChildStdin,
     messages: Receiver<Value>,
-    /// Finishes the log export or import under way.
+    /// Finishes the log export, import or switch of shells under way.
     finish: Sender<()>,
     directory: tempfile::TempDir,
 }
@@ -215,9 +227,9 @@ fn a_visit_a_minute_ago(path: &Path) {
         .unwrap();
 }
 
-/// Answers one request as the desktop does. A log export, an import and
-/// clearing browsing data wait on `finishing`, and a subscription hears
-/// nothing until the host hangs up.
+/// Answers one request as the desktop does. A log export, an import, clearing
+/// browsing data and a switch of shells wait on `finishing`, and a
+/// subscription hears nothing until the host hangs up.
 fn answer(mut asked: &UnixStream, files: SettingsFiles, finishing: &Mutex<Receiver<()>>) {
     let mut request = String::new();
     let mut reader = BufReader::new(asked);
@@ -245,6 +257,15 @@ fn answer(mut asked: &UnixStream, files: SettingsFiles, finishing: &Mutex<Receiv
         Request::ClearBrowsingData(_) => {
             finishing.lock().unwrap().recv().unwrap();
             Response::Cleared
+        }
+
+        Request::LeaveShell => {
+            finishing.lock().unwrap().recv().unwrap();
+            Response::ShellTrial(ShellTrial {
+                state: TrialState::Configured,
+                shell: "Manganese".to_string(),
+                back_to: None,
+            })
         }
         Request::Subscribe { .. } => {
             reader.read_line(&mut request).unwrap();
