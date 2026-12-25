@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { gzipSync } from "node:zlib";
 
-import { Err } from "@cprussin/option-result";
+import { Err, Ok } from "@cprussin/option-result";
 
 import { pax, shellEntries, tar, tarball } from "./fixtures/harbor";
 import { packageFiles } from "./package-files";
@@ -36,10 +36,16 @@ describe("packageFiles", () => {
   });
 
   test("takes a long name from the header before it", () => {
-    const long = `package/${"a".repeat(120)}.js`;
+    const long = `${"a".repeat(120)}é.js`;
+    // As `npm pack` writes it.
+    const header = pax(
+      ["path", `package/${long}`],
+      ["mtime", "499162500"],
+      ["size", "5"],
+    );
     expect(
-      names(tarball([pax(long), { path: "package/aaa" }])).unwrapOr([]),
-    ).toEqual([`${"a".repeat(120)}.js`]);
+      names(tarball([header, { body: "hello", path: "package/aaa" }])),
+    ).toEqual(Ok([long]));
   });
 
   // Two readers that disagree about which package.json counts would let a
@@ -70,9 +76,30 @@ describe("packageFiles", () => {
     ],
     [
       "a path with a zero byte",
-      [pax(`package/${"a".repeat(80)}\0.js`), { path: "package/aaa" }],
+      [
+        pax(["path", `package/${"a".repeat(80)}\0.js`]),
+        { path: "package/aaa" },
+      ],
     ],
     ["a header this can't read", [{ kind: "g", path: "package/x" }]],
+    [
+      "a header that sets more than a name",
+      [
+        pax(["path", "package/a"], ["linkpath", "package/b"]),
+        { path: "package/a" },
+      ],
+    ],
+    [
+      "a header with two names",
+      [
+        pax(["path", "package/a"], ["path", "package/b"]),
+        { path: "package/a" },
+      ],
+    ],
+    [
+      "a header with another size than its file's",
+      [pax(["path", "package/a"], ["size", "9"]), { path: "package/a" }],
+    ],
   ])("refuses %s", (_name, entries) => {
     expect(names(tarball(entries)).isErr()).toBe(true);
   });

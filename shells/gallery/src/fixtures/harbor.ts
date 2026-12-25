@@ -39,15 +39,12 @@ export const tar = (entries: readonly Entry[]): Buffer =>
 export const tarball = (entries: readonly Entry[]): Buffer =>
   gzipSync(tar(entries));
 
-/** A pax header giving the entry after it a name of 90 bytes or more. */
-export const pax = (path: string): Entry => {
-  const record = ` path=${path}\n`;
-  return {
-    body: `${String(record.length + 3)}${record}`,
-    kind: "x",
-    path: "PaxHeader/file",
-  };
-};
+/** A pax header giving the entry after it these, each a key and its value. */
+export const pax = (...records: [key: string, value: string][]): Entry => ({
+  body: records.map(paxRecord).join(""),
+  kind: "x",
+  path: "PaxHeader/file",
+});
 
 /** What one version of a stand-in package holds. */
 export type Version = {
@@ -101,6 +98,13 @@ export const fakeRegistry = (
         bytes(/-(\d.*)\.tgz$/.exec(url)?.[1] ?? "no version in the address"),
       ),
   };
+};
+
+/** A record starts with its length in bytes, which counts itself. */
+const paxRecord = ([key, value]: [string, string]): string => {
+  const rest = Buffer.byteLength(` ${key}=${value}\n`);
+  const length = rest + String(rest + String(rest).length).length;
+  return `${String(length)} ${key}=${value}\n`;
 };
 
 const block = ({

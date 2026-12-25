@@ -19,18 +19,21 @@ export const packageFiles = (
   unzip(tarball, maxBytes).andThen((archive) => {
     const files = new Map<string, Uint8Array>();
     let offset = 0;
-    let longName: string | undefined;
+    let pax: PaxHeader | undefined;
     while (!isEmpty(archive.subarray(offset, offset + BLOCK))) {
       const entry = readEntry(archive, offset);
       if (entry === undefined) {
         return Err("has a damaged file in its archive");
       }
-      const name = longName ?? entry.name;
-      longName = undefined;
+      const name = pax?.path ?? entry.name;
+      if (pax?.size !== undefined && pax.size !== entry.body.length) {
+        return Err(`has ${name} in it with two sizes`);
+      }
+      pax = undefined;
       switch (entry.kind) {
         case PAX: {
-          longName = paxPath(entry.body);
-          if (longName === undefined) {
+          pax = readPax(entry.body);
+          if (pax === undefined) {
             return Err(`has a header this can't read before ${name}`);
           }
           break;
@@ -133,11 +136,31 @@ const text = (field: Uint8Array): string => {
   return new TextDecoder().decode(end === -1 ? field : field.subarray(0, end));
 };
 
-/** The path a pax header gives the next entry; undefined if it sets more. */
-const paxPath = (body: Uint8Array): string | undefined => {
-  const record = new TextDecoder().decode(body);
-  const [, length, path] = /^(\d+) path=([^\0\n]+)\n$/.exec(record) ?? [];
-  return Number(length) === body.length ? path : undefined;
+/** What a pax header says of the entry after it. */
+type PaxHeader = { path: string; size: number | undefined };
+
+/** A pax header as npm writes it for a long name; undefined if it sets more. */
+const readPax = (body: Uint8Array): PaxHeader | undefined => {
+  const lines = new TextDecoder().decode(body).split("\n");
+  const records = lines.slice(0, -1).flatMap(paxRecord);
+  const { path, size } = Object.fromEntries(records);
+  return lines.at(-1) !== "" ||
+    records.length !== lines.length - 1 ||
+    new Set(records.map(([key]) => key)).size !== records.length ||
+    path === undefined
+    ? undefined
+    : { path, size: size === undefined ? undefined : Number(size) };
+};
+
+/** One line's key and value, or none for one this can't read. */
+const paxRecord = (line: string): [key: string, value: string][] => {
+  const [, length, key, value] =
+    /^(\d+) (mtime|path|size)=([^\0\n]+)$/.exec(line) ?? [];
+  return key === undefined ||
+    value === undefined ||
+    Number(length) !== Buffer.byteLength(`${line}\n`)
+    ? []
+    : [[key, value]];
 };
 
 /** The path npm unpacks to: without its first folder. */
