@@ -5,6 +5,7 @@ import {
   WEBVIEW_DIALOG_EVENT,
   WEBVIEW_GUEST_KEYDOWN_EVENT,
   WEBVIEW_PAGE_CHANGE_EVENT,
+  WEBVIEW_PERMISSION_REQUEST_EVENT,
 } from "@domicile-desktop/sdk/webview-element";
 import { FakeDomicile } from "@domicile-desktop/sdk-react/fake-domicile";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -126,6 +127,30 @@ describe("PagePane", () => {
     const { press } = page();
     press("l");
     expect(screen.getByLabelText("Address")).toHaveFocus();
+  });
+
+  it("leaves the keyboard in the window the user is in as another page asks", () => {
+    const { fake, view } = page();
+    act(() => {
+      fake.openBrowser("https://example.org/");
+    });
+    const typing = screen.getAllByLabelText("Address")[1];
+    act(() => {
+      typing?.focus();
+    });
+    act(() => {
+      view.dispatchEvent(
+        Object.assign(new Event(WEBVIEW_PERMISSION_REQUEST_EVENT), {
+          allow: () => undefined,
+          deny: () => undefined,
+          dismiss: () => undefined,
+          origin: "https://example.com",
+          permissions: ["location"],
+        }),
+      );
+    });
+    expect(screen.getByRole("dialog")).toHaveTextContent("example.com");
+    expect(typing).toHaveFocus();
   });
 
   it("finds in the page, until Escape", () => {

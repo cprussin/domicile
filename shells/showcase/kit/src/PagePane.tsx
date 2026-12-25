@@ -12,6 +12,7 @@ import { useDomicile } from "@domicile-desktop/sdk-react/domicile-provider";
 import type { ReactNode } from "react";
 import { useState } from "react";
 
+import { useDesk } from "./desk";
 import type { PageWindow } from "./open-window";
 import { PageFiles } from "./PageFiles";
 import { PageView } from "./PageView";
@@ -48,6 +49,7 @@ export const PagePane = ({
 }: Props) => {
   // `null` is React's value for a ref with no element.
   const [view, setView] = useState<HTMLWebViewElement | null>(null);
+  const active = useDesk().active?.id === window.id;
   const page = usePageState(view);
   const problem = usePageProblem(view);
   const question = usePageQuestion(window.ref, view);
@@ -107,7 +109,11 @@ export const PagePane = ({
         ) : undefined}
         {menu === undefined ? undefined : <ShownMenuList menu={menu} />}
         {question === undefined ? undefined : (
-          <QuestionForm key={question.title} question={question} />
+          <QuestionForm
+            active={active}
+            key={question.title}
+            question={question}
+          />
         )}
         <PageFiles screen={screen} view={view} />
       </div>
