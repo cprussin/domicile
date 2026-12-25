@@ -348,6 +348,7 @@ Every change to Domicile passes an automatic security gate that refuses code rea
 - The volume and brightness keys, your layout switch shortcut and Meta+Shift+Enter to lock work while the launcher is open.
 - Bar panels stay on their own screen and resize smoothly.
 - The launcher's preview of a folder with more than 200 files counts them all.
+- A network drive or sshfs folder you unmount and mount again is back in the launcher's file search.
 - After you press something in the top bar, typing goes to your window again without clicking it first.
 - `domicile send-shell keymap <name>` fails and lists your keymaps when none has that name, instead of doing nothing.
 - Small gray text in the bar's panels is brighter, so it reads over a bright wallpaper or page.

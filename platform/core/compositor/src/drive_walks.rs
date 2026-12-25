@@ -110,9 +110,11 @@ impl DriveWalks {
         self.threads.retain(|drive, _| drives.contains(drive));
     }
 
-    /// Walks the drives mounted since the last look.
+    /// Walks the drives mounted since the last look, and forgets those
+    /// unmounted, so one mounted again is walked again.
     pub fn follow_new(&mut self) {
         let mounted = (self.mounts.drives)(&self.home, &self.omit);
+        self.drives.retain(|drive| mounted.contains(drive));
         let new: Vec<String> = mounted
             .iter()
             .filter(|drive| !self.drives.contains(drive))
@@ -239,7 +241,8 @@ impl Walker {
             }
         });
         report_unwatched(&walking.watcher);
-        self.say(walking.round, Vec::new(), true);
+        // Unmounting takes the drive's own directory out of the index too.
+        self.say(walking.round, vec![self.drive.clone()], true);
         debug!(drive = self.drive, "a drive in the home is indexed");
     }
 
