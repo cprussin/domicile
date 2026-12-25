@@ -24,7 +24,7 @@ import { ClockCounterClockwiseIcon } from "@phosphor-icons/react/dist/ssr/ClockC
 import { DetectiveIcon } from "@phosphor-icons/react/dist/ssr/Detective";
 import { GlobeSimpleIcon } from "@phosphor-icons/react/dist/ssr/GlobeSimple";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react/dist/ssr/MagnifyingGlass";
-import type { CSSProperties, FormEvent, Ref } from "react";
+import type { CSSProperties, FormEvent, Ref, RefCallback } from "react";
 import { useState } from "react";
 import { css } from "../styled-system/css";
 import { hstack } from "../styled-system/patterns";
@@ -121,6 +121,8 @@ type Props = {
   onZoomReset: () => void;
   /** The permission request the page is waiting on, if any. */
   permissionRequest: PermissionRequest | undefined;
+  /** The site permissions panel while it asks {@link Props.permissionRequest}. */
+  permissionRequestRef?: RefCallback<HTMLElement> | undefined;
   /**
    * What the page blocks, for the protections button; nothing for a page
    * that is never blocked, which shows none.
@@ -175,6 +177,7 @@ export const AddressBar = ({
   onZoomOut,
   onZoomReset,
   permissionRequest,
+  permissionRequestRef,
   privacy,
   profile,
   ref,
@@ -286,6 +289,7 @@ export const AddressBar = ({
               onSet={onSetSitePermission}
               permissions={sitePermissions}
               request={permissionRequest}
+              requestRef={permissionRequestRef}
               url={address}
             />
           </>

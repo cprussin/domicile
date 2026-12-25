@@ -50,6 +50,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
+import { useState } from "react";
 import { css } from "../styled-system/css";
 import { BrowserWindow } from "./BrowserWindow";
 import { CROSSING } from "./placement";
@@ -4892,6 +4893,105 @@ describe("the address bar's controls and the page behind them", () => {
     } finally {
       errors.mockRestore();
     }
+  });
+});
+
+describe("the keyboard as a page comes, fails or asks", () => {
+  const pageWindow = (
+    props: Partial<ComponentProps<typeof BrowserWindow>> = {},
+  ) => (
+    <BrowserWindow
+      behindPanel={false}
+      clickThrough={false}
+      covered={false}
+      depth={0}
+      domicile={silentDomicile}
+      dragging={false}
+      focused
+      frame={FRAME}
+      fullscreen={false}
+      motion="resting"
+      onDescription={noDescription}
+      onFocusRequest={() => undefined}
+      onIcon={noIcon}
+      onMotionEnded={nothingEnded}
+      onPageFullscreen={noFullscreen}
+      onReach={() => undefined}
+      onSearchPages={() => undefined}
+      rect={ON_SCREEN}
+      resizing={false}
+      url="https://example.com"
+      window="1"
+      {...props}
+    />
+  );
+
+  /** A field elsewhere on the desk, such as the launcher's, being typed in. */
+  const typingElsewhere = (): HTMLInputElement => {
+    const field = document.createElement("input");
+    document.body.append(field);
+    act(() => {
+      field.focus();
+    });
+    return field;
+  };
+
+  /** A window the user is not in until they reach it, as the desk has it. */
+  const BesideTheUser = () => {
+    const [focused, setFocused] = useState(false);
+    return pageWindow({
+      focused,
+      onReach: () => {
+        setFocused(true);
+      },
+    });
+  };
+
+  /** Asks to show notifications from the page, recording the answer. */
+  const asksToNotify = (element: HTMLWebViewElement): string[] => {
+    const answers: string[] = [];
+    fireEvent(
+      element,
+      Object.assign(
+        new Event(WEBVIEW_PERMISSION_REQUEST_EVENT, { cancelable: true }),
+        {
+          allow: () => {
+            answers.push("allow");
+          },
+          deny: () => undefined,
+          dismiss: () => {
+            answers.push("dismiss");
+          },
+          origin: "https://example.com",
+          permissions: ["notifications"],
+        },
+      ),
+    );
+    return answers;
+  };
+
+  it("stays in the window being typed in though a page beside it asks for a permission", async () => {
+    const { container } = render(<BesideTheUser />);
+    const field = typingElsewhere();
+
+    const answers = asksToNotify(view(container));
+
+    await screen.findByRole("button", { name: "Allow" });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(field).toHaveFocus();
+    expect(answers).toStrictEqual([]);
+    field.remove();
+  });
+
+  it("lets a page beside the user be allowed what it asks for", async () => {
+    const { container } = render(<BesideTheUser />);
+    const field = typingElsewhere();
+    const answers = asksToNotify(view(container));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
+
+    expect(answers).toStrictEqual(["allow"]);
+    field.remove();
   });
 });
 

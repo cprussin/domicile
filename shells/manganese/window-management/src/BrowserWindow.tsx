@@ -428,6 +428,8 @@ export const BrowserWindow = ({
     [view],
   );
   const permissionRequest = usePermissionRequest(view);
+  // The address bar's panel while it asks that request, to focus.
+  const [permissionBox, setPermissionBox] = useState<HTMLElement | null>(null);
   // The device the page asked for. The engine draws no chooser; this window
   // asks over the page, address bar or not.
   const deviceRequest = useDeviceRequest(view);
@@ -491,6 +493,7 @@ export const BrowserWindow = ({
     signInBox ??
     promptBox ??
     identityBox ??
+    permissionBox ??
     appAskBox ??
     pagePickerBox ??
     problemBox ??
@@ -1079,6 +1082,7 @@ export const BrowserWindow = ({
               run(BrowserCommand.ZoomReset);
             }}
             permissionRequest={permissionRequest}
+            permissionRequestRef={setPermissionBox}
             privacy={privacy}
             profile={
               pageProfile === undefined
