@@ -32,19 +32,19 @@ export const InsideView = ({
   previews: { files, thumbnails },
 }: Props) => {
   const read = useInside(files, entry);
-  // Such as a picture of a kind the browser doesn't know.
-  const [broken, setBroken] = useState(false);
+  /** Such as a picture of a kind the browser doesn't know, until it changes. */
+  const [broken, setBroken] = useState<Inside | undefined>(undefined);
   const small = (
     <Thumb entry={entry} size={ThumbSize.Large} thumbnails={thumbnails} />
   );
   return (
     <div className={viewStyles} data-large={large ? "" : undefined}>
-      {read.kind === ReadKind.Read && !broken ? (
+      {read.kind === ReadKind.Read && read.inside !== broken ? (
         <Shown
           inside={read.inside}
           name={entry.name}
           onBroken={() => {
-            setBroken(true);
+            setBroken(read.inside);
           }}
           onFacts={onFacts}
           small={small}
