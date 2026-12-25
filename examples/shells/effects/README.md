@@ -30,7 +30,10 @@ Inside a desktop, from a checkout:
 domicile load-shell ./examples/shells/effects/src/index.ts
 ```
 
-Domicile builds it against its own SDK. It needs an engine with patch 0274.
+- Domicile builds it against its own SDK. It needs an engine with patch 0274.
+- It runs only inside a full checkout, as a workspace package. To use it
+  elsewhere, copy `src/` into a shell of your own and depend on
+  `@domicile-desktop/sdk` and `@cprussin/option-result`.
 
 ## Test
 
@@ -46,5 +49,4 @@ in the engine.
 
 The rest of `examples/` is outside the bun workspace, so nothing there runs
 `bun test` or `tsc`. The effects are worth testing, so this is a private
-workspace package. Copy `src/` into a shell of your own and depend on
-`@domicile-desktop/sdk` and `@cprussin/option-result`.
+workspace package.

@@ -26,6 +26,12 @@ nix run github:cprussin/domicile/efd3e703ec70efc67ed7b543a494960d89be5669 -- ./.
   a `stable` release. Run the shell on the commit its SDK names. To move
   forward, change both to a newer `stable` commit.
 
+With Domicile already installed, run the built shell on it instead:
+
+```sh
+domicile ./.vite/renderer/main_window/shell.js
+```
+
 To load a rebuilt shell, run this in a terminal inside the desktop:
 
 ```sh

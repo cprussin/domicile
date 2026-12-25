@@ -9,6 +9,8 @@ repository.
   shell in one file. Most shells use
   [`@domicile-desktop/sdk-react`](#with-react). This guide's examples use the
   `domicile` object `Shell` is handed; in React, `useDomicile()` returns it.
+- React samples leave out the imports of React's own hooks and of
+  `useDomicile`, from `@domicile-desktop/sdk-react/domicile-provider`.
 - [`examples/shells/minimal`](/examples/shells/minimal) is the worked example.
   It pins the SDK published from a `stable` commit and runs on that commit,
   and CI builds it. If this guide and the example disagree,
@@ -352,29 +354,57 @@ system this repo's shells use. Shells do not need it.
 ## Tests
 
 `FakeDesktop` is a desktop your tests drive, with every name as it is on
-`domicile`:
+`domicile`. A test also needs a DOM. With `bun test` and
+[happy-dom](https://github.com/capricorn86/happy-dom):
+
+```sh
+bun add -d @domicile-desktop/sdk @types/bun @happy-dom/global-registrator
+```
+
+```toml
+# bunfig.toml
+[test]
+preload = ["./dom.ts"]
+```
 
 ```ts
-import { Ok } from "@cprussin/option-result";
-import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
+// dom.ts
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
-const fake = new FakeDesktop();
-Shell(document.body, fake.domicile);
-
-fake.appear("term", { title: "Terminal" });
-fake.set({ windows: { focused: "term" } });
-fake.emit("windows.focusrequest", "term");
-fake.answer("files.readText", (path) => Ok(`the text of ${path}`));
-
-expect(fake.calls).toContainEqual(["windows.focus", "term"]);
+GlobalRegistrator.register();
 ```
+
+A test of the [quickstart](SHELL-QUICKSTART.md)'s shell:
+
+```ts
+// shell.test.ts
+import { expect, test } from "bun:test";
+import { FakeDesktop } from "@domicile-desktop/sdk/fake-desktop";
+import { Shell } from "./shell";
+
+test("draws each window and opens a terminal", async () => {
+  const fake = new FakeDesktop();
+  Shell(document.body, fake.domicile);
+
+  fake.appear("term", { title: "Terminal" });
+  await Bun.sleep(0); // React draws the change after the event
+  expect(document.querySelector('app[app-id="term"]')).not.toBeNull();
+
+  fake.press("Meta+Return");
+  expect(fake.calls).toContainEqual(["processes.launch", ["kitty"]]);
+});
+```
+
+For the test's own types, add `"bun"` to `types` in your `tsconfig.json`.
 
 - `set` changes attributes, by namespace, and fires their events. `appear`,
   `change` and `close` edit `windows.list`; `openBrowser`, `changeBrowser` and
   `closeBrowser` edit the browser windows.
 - `press("Meta+Return")` presses a chord, and `emit` fires any other event.
-- `answer` says what a call resolves, given its arguments; one that throws
-  rejects. A call waits until it is answered.
+- `answer` says what a call resolves, given its arguments, as in
+  `fake.answer("files.readText", (path) => Ok(path))`, with `Ok` from
+  `@cprussin/option-result`; one that throws rejects. A call waits until it is
+  answered.
 - For a call that listens, such as `windows.bells()`, make a
   `fakeListening()`, pass its `answer`, and `say` each item.
 - `calls` lists every call the shell made: its name, then its arguments.
@@ -392,7 +422,15 @@ import { mount } from "@domicile-desktop/sdk-react/mount";
 import { useWindows } from "@domicile-desktop/sdk-react/windows";
 
 const Desktop = () =>
-  useWindows().map(({ appId }) => <app app-id={appId} key={appId} />);
+  useWindows()
+    .filter(({ parent }) => parent === undefined) // popups are below
+    .map(({ appId }) => (
+      <app
+        app-id={appId}
+        key={appId}
+        style={{ height: "100%", inset: 0, position: "fixed", width: "100%" }}
+      />
+    ));
 
 export const Shell = mount(Desktop);
 ```
@@ -404,7 +442,9 @@ export const Shell = (root, domicile) => {
   const mounted = new Map();
 
   const show = () => {
-    const windows = domicile.windows.list;
+    const windows = domicile.windows.list.filter(
+      ({ parent }) => parent === undefined, // popups are below
+    );
     for (const [appId, element] of mounted) {
       if (!windows.some((window) => window.appId === appId)) {
         element.remove();
@@ -415,6 +455,8 @@ export const Shell = (root, domicile) => {
       if (!mounted.has(appId)) {
         const element = document.createElement("app");
         element.setAttribute("app-id", appId);
+        element.style.cssText =
+          "height: 100%; inset: 0; position: fixed; width: 100%";
         root.append(element);
         mounted.set(appId, element);
       }
@@ -430,6 +472,8 @@ export const Shell = (root, domicile) => {
 
 This is a working desktop: every window full-screen, newest on top.
 
+- Give each `<app>` a size: its box is the window's size, 300 by 150 without
+  one.
 - Domicile imports the module and then calls `Shell` once. Do no work at
   import time except CSS. Other exports are ignored. A missing or throwing
   `Shell` is reported on screen.
@@ -467,7 +511,7 @@ being typed in, just under its text cursor:
 
 To show one:
 
-- Mount an `<app>` for it at that position, above its parent. For a zoomed
+- Mount an `<app>` for it at that position and size, above its parent. For a zoomed
   window, give it the window's `zoom` (see [Windows](#windows)).
 - Give it no frame and do not tile it. Draw it only where its window is drawn.
 - Remove it when `windows.list` drops it.

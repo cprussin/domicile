@@ -15,7 +15,7 @@ are the examples this page names.
 ## Registering an effect
 
 ```ts
-const result = await domicile.effects.register("dissolve", {
+const registered = await domicile.effects.register("dissolve", {
   sksl: `
     uniform shader content;
     uniform float2 size;
@@ -26,8 +26,9 @@ const result = await domicile.effects.register("dissolve", {
     }
   `,
 });
-const dissolve = result.unwrapOrElse((why) => {
-  throw new Error(why);
+registered.match({
+  Err: (why) => console.error("dissolve does not draw:", why),
+  Ok: () => console.log("dissolve is ready"), // the CSS below draws it
 });
 ```
 
@@ -38,8 +39,8 @@ app[data-closing] {
 ```
 
 - `register` compiles the program in the GPU process and resolves a
-  `Result`: the registered effect, or the compiler's error or the image that
-  did not load.
+  `Result`: the registered effect, or why not: the compiler's error, an image
+  that did not load, or a desktop that draws without a GPU.
 - `domicile-shader(name, …)` draws it in `filter` or `backdrop-filter`, on
   any element: `<app>`, `<webview>`, your own elements and
   `::view-transition-*`. It composes with the built-in filter functions in
@@ -59,7 +60,7 @@ app[data-closing] {
 | `images` | Extra inputs by the name of their `uniform shader`: URLs the page can fetch, at most 4, each at most 2048 pixels on a side. The SDK fetches and decodes them. Each repeats. |
 | `outset` | How many CSS pixels the effect may draw outside the element, or `"screen"` for the screen's longer side. 0 by default. The engine scales it to device pixels. |
 
-`register` resolves to `{ arguments, update }`: how many numbers
+`register`'s `Ok` holds `{ arguments, update }`: how many numbers
 `domicile-shader()` passes, and the call that sets the effect's arrays (see
 [Arrays](#arrays)).
 
@@ -270,7 +271,8 @@ element's size and `p` runs from its top left, all in device pixels.
   whatever their order in the list.
 - An element draws one mesh effect. A later one in the list is skipped.
 - A mesh effect in `backdrop-filter` draws nothing.
-- A desktop that composites on the CPU draws no effects.
+- A desktop that composites on the CPU draws no effects, and `register`
+  answers `Err` there. Let your shell work without them.
 - An effect's run time can depend on pixel values, which the page could
   time. Only the shell registers effects, and the shell is the desktop the
   user chose.

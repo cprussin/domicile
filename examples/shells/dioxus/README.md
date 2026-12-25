@@ -21,9 +21,10 @@ The shell from [SHELL-QUICKSTART.md](/docs/SHELL-QUICKSTART.md), in Rust with
 
 Domicile's builder only bundles JavaScript, so build this yourself. Needs the
 `wasm32-unknown-unknown` target and `wasm-bindgen-cli` at the version
-`Cargo.toml` pins.
+`Cargo.toml` pins:
 
 ```sh
+rustup target add wasm32-unknown-unknown
 cargo build --release --target wasm32-unknown-unknown
 wasm-bindgen --target web --no-typescript --out-dir dist/pkg \
   target/wasm32-unknown-unknown/release/dioxus_shell.wasm

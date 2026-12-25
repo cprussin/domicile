@@ -13,7 +13,7 @@ kinds.
 
 ## A web app
 
-Any site is an app already:
+A site with a web app manifest is an app already:
 
 ```sh
 domicile open --app https://excalidraw.com/      # open it once
@@ -22,7 +22,9 @@ domicile install-app https://excalidraw.com/     # add it to the launcher
 
 `install-app` names and draws it from the site's
 [web app manifest](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Manifest).
-It shares the browser's profile, extensions and site permissions. Links that
+Without a manifest, `install-app` refuses the site: write a
+[desktop entry](#ship-it) that runs `domicile open --app <url>` instead. An app
+shares the browser's profile, extensions and site permissions. Links that
 leave its site open in a browser window. Design:
 [WEB-APPS.md](architecture/WEB-APPS.md).
 
@@ -64,6 +66,8 @@ const Notes = () => {
   );
 };
 
+document.title = "Notes";
+
 export const main = mount(Notes);
 ```
 
@@ -74,6 +78,7 @@ export const main = mount(Notes);
 const PATH = "notes.txt";
 
 export const main = async (root, domicile) => {
+  document.title = "Notes";
   const read = await domicile.files.readText(PATH);
   const text = document.createElement("textarea");
   text.value = read.unwrapOr("");
@@ -93,48 +98,111 @@ export const main = async (root, domicile) => {
   at the home folder. An app hears no desktop events and cannot
   touch windows, input or the lock.
 - Each call answers a `Result`: `Ok` with the answer, `Err` with why.
+- Set `document.title`. Without it, the window is titled with the app's
+  `domicile://` address.
+- An app can show web pages in a `<webview>`
+  ([APP-MODULES.md](architecture/APP-MODULES.md#webview)). In React, put
+  `/// <reference types="@domicile-desktop/sdk-react/elements" />` at the top
+  of the file for its type.
 - `prefers-color-scheme` and `prefers-reduced-motion` follow the desktop.
-- The desktop's accent color, contrast and reduced motion, live:
-  - With the component library, `await followPortalAppearance(domicile)` from
-    `@domicile-desktop/sdk-component-library/portal-appearance` before you
-    mount. The page draws nothing until `main` resolves, so it opens in the
-    desktop's look.
-  - Without it, `watchPortalAppearance` from
-    `@domicile-desktop/sdk/portal-appearance` gives you the three values.
-- The colors, corners and spacing the user gave the shell in
-  [the config's `theme` option](use/APPEARANCE.md#your-own-colors), live:
-  - With the component library, `await followPortalTheme(domicile, { token })`
-    from `@domicile-desktop/sdk-component-library/portal-theme` before you
-    mount. `token` is your own generated Panda `token`. An override of a token
-    only the shell has is left out.
-  - Without it, `watchPortalTheme` from `@domicile-desktop/sdk/portal-theme`
-    gives you the overrides.
+- `watchPortalAppearance` from `@domicile-desktop/sdk/portal-appearance` gives
+  you the desktop's accent color, contrast and reduced motion, live.
+- `watchPortalTheme` from `@domicile-desktop/sdk/portal-theme` gives you the
+  colors, corners and spacing the user gave the shell in
+  [the config's `theme` option](use/APPEARANCE.md#your-own-colors), live.
+- The component library does both for you:
+  [With the component library](#with-the-component-library).
 
-### Build it
+### With the component library
 
-Build one module, as a shell is built
-([SHELL-PACKAGING.md](SHELL-PACKAGING.md#bundling)):
+[Its components](/platform/sdk/component-library/README.md) look like the
+desktop's own. Root the app in its `Provider`, and follow the desktop before you
+mount. The page draws nothing until `main` resolves, so it opens in the
+desktop's look:
+
+```tsx
+// src/main.tsx, with `Notes` from above
+import type { AppMain } from "@domicile-desktop/sdk/app";
+import { mediaThemeSource } from "@domicile-desktop/sdk-component-library/media-theme-source";
+import { followPortalAppearance } from "@domicile-desktop/sdk-component-library/portal-appearance";
+import { followPortalTheme } from "@domicile-desktop/sdk-component-library/portal-theme";
+import { Provider } from "@domicile-desktop/sdk-component-library/Provider";
+import { mount } from "@domicile-desktop/sdk-react/mount";
+import { token } from "../styled-system/tokens";
+
+const theme = mediaThemeSource(); // light or dark, as the desktop is
+
+const App = () => (
+  <Provider theme={theme}>
+    <Notes />
+  </Provider>
+);
+
+export const main: AppMain = async (root, domicile) => {
+  document.title = "Notes";
+  await Promise.all([
+    followPortalAppearance(domicile), // accent, contrast and motion
+    followPortalTheme(domicile, { token }), // the user's own colors
+  ]);
+  mount(App)(root, domicile);
+};
+```
+
+`token` comes from [Panda CSS](https://panda-css.com). Generate it once, and
+again when you update the library:
 
 ```ts
-// vite.config.ts
-import { defineConfig } from "vite";
+// panda.config.ts
+import { domicilePreset } from "@domicile-desktop/sdk-component-library/pandacss-preset";
+import { defineConfig } from "@pandacss/dev";
 
 export default defineConfig({
-  base: "./",
-  build: {
-    outDir: "dist",
-    rollupOptions: {
-      input: "src/main.tsx",
-      output: { entryFileNames: "notes.js" },
-      preserveEntrySignatures: "exports-only",
-    },
-  },
+  hash: true, // as the library's own CSS is
+  include: ["./src/**/*.tsx"],
+  outdir: "styled-system",
+  presets: [domicilePreset],
 });
 ```
 
 ```sh
+bun add @domicile-desktop/sdk-component-library
+bun add -d @pandacss/dev@2
+bunx --bun panda codegen
+```
+
+To style with Panda's `css()` too, add its PostCSS plugin and stylesheet as in
+[SHELL-PACKAGING.md](SHELL-PACKAGING.md#panda-with-manganeses-tokens).
+
+### Build it
+
+A JavaScript app that imports no packages needs no build:
+
+```sh
+domicile open --app ./src/main.js
+```
+
+Build any other into one module, as a shell is built.
+[`shellBuild`](/platform/sdk/vite/README.md) puts its CSS in the module, which
+Domicile's page needs:
+
+```ts
+// vite.config.ts
+import { shellBuild } from "@domicile-desktop/sdk-vite";
+import { defineConfig } from "vite";
+
+const app = shellBuild({ entry: "src/main.tsx", fileName: "notes.js" });
+
+export default defineConfig({
+  base: "./",
+  build: { ...app.build, outDir: "dist" },
+  plugins: app.plugins,
+});
+```
+
+```sh
+echo '{ "type": "module" }' > package.json   # in a new project
 bun add @domicile-desktop/sdk-react @domicile-desktop/sdk react react-dom
-bun add -d vite
+bun add -d vite @domicile-desktop/sdk-vite
 bunx --bun vite build
 domicile open --app ./dist/notes.js
 ```

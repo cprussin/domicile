@@ -11,6 +11,9 @@ import type { Shell as ShellModule } from "@domicile-desktop/sdk/shell";
 /** The chord that opens a terminal. */
 const TERMINAL_CHORD = "Meta+Return";
 
+/** A window's box is its size: without one, an `<app>` is 300 by 150. */
+const FULL_SCREEN = "height: 100%; inset: 0; position: fixed; width: 100%";
+
 /** Draws the desktop into `root`, Domicile's empty `<body>`. */
 export const Shell: ShellModule = (root, domicile) => {
   // `<app>` is the engine's tag; the engine sends the pointer and keyboard
@@ -33,6 +36,7 @@ export const Shell: ShellModule = (root, domicile) => {
       if (element === undefined) {
         element = document.createElement("app");
         element.setAttribute("app-id", window.appId);
+        element.style.cssText = window.parent === undefined ? FULL_SCREEN : "";
         // The elements share a stacking context, so appending puts it on top.
         // Append only once: moving an `<app>` in the tree embeds it again.
         root.append(element);
@@ -102,6 +106,7 @@ const placePopup = (
   Object.assign(element.style, {
     height: `${(popup.height ?? 0).toString()}px`,
     left: `${x.toString()}px`,
+    position: "fixed",
     top: `${y.toString()}px`,
     width: `${(popup.width ?? 0).toString()}px`,
   });

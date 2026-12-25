@@ -7,7 +7,11 @@ the other packages extend.
   primitive. base-ui handles focus, keyboard navigation, portals and
   validation. This package adds styling and a simpler API.
 - Each component loads the prebuilt stylesheet (`styled-system/styles.css`,
-  from `panda cssgen`), so a shell that renders one needs no Panda step.
+  from `panda cssgen`), so a shell that renders one needs no Panda step. It
+  resets and styles the whole page.
+- Root your tree in `Provider`, with the desktop's theme:
+  [in a shell](/docs/SHELL-DESKTOP-EVENTS.md#with-the-component-library),
+  [in an app](/docs/BUILD-AN-APP.md#with-the-component-library).
 - Apps use these components instead of raw HTML buttons, inputs or dialogs.
   If one is missing, add it here. See
   [/docs/guidelines/STYLING.md](../../../docs/guidelines/STYLING.md).
@@ -45,7 +49,7 @@ Each export is `@domicile-desktop/sdk-component-library/<name>`.
 | `ListRow` | Row of a panel's `List`: icon, label over a detail, and something at the end. One button, or a `filled` tile holding its own buttons. `disclosure` folds what goes under it behind a toggle. |
 | `Loading` | What a panel waits for: a spinner over its words, what it searches for with rings spreading from it, or a spinner alone at a row's end. |
 | `MenuBar` | An app's menu bar. |
-| `ModalDialog` | Modal dialog with `title`, `footer` and `trigger` props. |
+| `ModalDialog` | Modal dialog with `title`, `footer` and `trigger` props. `screen` centers it on a display and dims only that one; `wide` dims and blocks every display. The same module's `PinnedDialog` around one keeps it on the display it opened on and leaves the others usable. |
 | `useSpringFrom` | Hook: a ref for a popup that springs from an element, as `ModalDialog`'s does. |
 | `Notice` | Pill that briefly shows a change, such as a zoom level or volume, with an optional level meter. Key it per change. |
 | `ContextMenu` | Menu opened at a point, such as a right click's. Parts: `Item`, `CheckboxItem`, `RadioGroup` and `RadioItem`, `Submenu`, `Separator`. Items take an `icon` and a `mnemonic`, whose letter chooses them. |
@@ -54,11 +58,10 @@ Each export is `@domicile-desktop/sdk-component-library/<name>`.
 | `PanelHeader` | A panel's title, with a back button when one level in and controls at the end. |
 | `PanelNote` | One line on how a panel stands beside its rows; `warning` says a refusal plainly, with the service's words in its tooltip. |
 | `PanelSection` | A group in a panel under a small label, such as Inboxes or Paired. |
-| `source-name` | `sourceName`: how a screen cast's source is named. |
 | `Popover` | Non-modal panel anchored to the control that opened it. `tone="overPhoto"` is a see-through panel for the bar, dark in either theme. |
 | `PopupBoundary` | Keeps every popup inside it (tooltips, popovers, menus, lists) within a box, such as a window's frame, and closes them when the box moves. Outside one, popups stay on their `Screen`. `Popover` and `Tooltip` take `spansWindows` to leave it. |
 | `PopupScene` | Closes every popup inside it when its `scene` key changes. A shell keys it on what moves or covers its windows: an overview, a fullscreen window, a workspace switch. |
-| `Provider` | Holds the theme and which way the page reads. Every app roots its tree in it. `direction="rtl"` mirrors every component; left out, the document's `dir` stands. |
+| `Provider` | Holds the theme and which way the page reads. `direction="rtl"` mirrors every component; left out, the document's `dir` stands. |
 | `QuickTile` | Quick settings tile into the details of something nearly always on, such as Wi-Fi: one button with an arrow, or only its state without details. Its icon's circle is lit in the accent color while `lit`. |
 | `QuickToggle` | Quick settings switch for something turned on and off often: an icon in a circle, in the accent color while on, over its label. |
 | `ResultList` | Rows under a search box, with one highlight the keyboard and pointer move. `RowTile` frames a row's icon and `Marked` bolds what matched. |
@@ -82,7 +85,7 @@ Each export is `@domicile-desktop/sdk-component-library/<name>`.
 | `useApps` | Hook: names and icons of applications by app id, from their desktop entries. |
 | `usePictureUrl` | Hook: a URL an `<img>` can show for a file read through `domicile.files`. |
 | `usePortalWallpaper` | Hook: the pictures applications set through the Wallpaper portal, as paths. |
-| `theme-core`, `theme-source`, `standalone-theme-source`, `media-theme-source` | Theme types and sources. Use the standalone source where there is no compositor, such as Storybook. |
+| `theme-core`, `theme-source`, `standalone-theme-source`, `media-theme-source` | Theme types and sources. An app module uses `mediaThemeSource()`, which follows the desktop. Use the standalone source where there is no compositor, such as Storybook. |
 | `appearance`, `font` | Apply the config's token overrides and font to a page. `fonts/inter.css` ships Inter. |
 | `new-tab-click` | Click handlers that tell a click from a middle or Ctrl+click. |
 | `control-sizes` | `Size` type and `SIZES` array for sized controls. |
