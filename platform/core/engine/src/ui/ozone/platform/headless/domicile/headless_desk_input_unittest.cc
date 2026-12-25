@@ -29,6 +29,7 @@ constexpr uint32_t kBtnExtra = 0x114;
 constexpr uint32_t kKeyA = 30;
 constexpr uint32_t kKeyLeftShift = 42;
 constexpr uint32_t kKeyLeftCtrl = 29;
+constexpr uint32_t kKeyNumLock = 69;
 
 DomicileDeskInput PointerAt(double x, double y) {
   return {.kind = DomicileDeskInput::Kind::kPointer, .x = x, .y = y};
@@ -134,6 +135,19 @@ TEST_F(HeadlessDeskInputTest, AScrollDownIsAWheelTurnedTowardTheUser) {
   const MouseWheelEvent& wheel = *heard_[1]->AsMouseWheelEvent();
   EXPECT_EQ(wheel.offset(), gfx::Vector2d(0, -120));
   EXPECT_EQ(wheel.location_f(), gfx::PointF(5, 6));
+}
+
+TEST_F(HeadlessDeskInputTest, EachPressTurnsNumLockOnOrOff) {
+  for (const bool on : {true, false}) {
+    heard_.clear();
+    input_.Inject(Key(kKeyNumLock, true));
+    input_.Inject(Key(kKeyNumLock, false));
+    input_.Inject(Key(kKeyA, true));
+    input_.Inject(Key(kKeyA, false));
+
+    ASSERT_EQ(heard_.size(), 4u);
+    EXPECT_EQ((Keyed(2).flags() & EF_NUM_LOCK_ON) != 0, on);
+  }
 }
 
 TEST_F(HeadlessDeskInputTest, AKeyTypesWhatTheLayoutSays) {

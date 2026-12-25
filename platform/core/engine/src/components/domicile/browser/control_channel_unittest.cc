@@ -911,12 +911,13 @@ TEST_F(ControlChannelTest, AKeysModifiersReachTheCompositor) {
   control_->Key("app-1", 30, true,
                 mojom::KeyModifiers::New(/*alt=*/false, /*alt_gr=*/false,
                                          /*caps_lock=*/true, /*ctrl=*/false,
-                                         /*logo=*/false, /*shift=*/true));
+                                         /*logo=*/false, /*num_lock=*/true,
+                                         /*shift=*/true));
   EXPECT_EQ(Heard(),
             "{\"app_id\":\"app-1\",\"keycode\":30,\"modifiers\":{"
             "\"alt\":false,\"alt_gr\":false,\"caps_lock\":true,"
-            "\"ctrl\":false,\"logo\":false,\"shift\":true},"
-            "\"pressed\":true,\"type\":\"key\"}");
+            "\"ctrl\":false,\"logo\":false,\"num_lock\":true,"
+            "\"shift\":true},\"pressed\":true,\"type\":\"key\"}");
 
   control_->Key("app-1", 30, false, nullptr);
   EXPECT_EQ(Heard(),
